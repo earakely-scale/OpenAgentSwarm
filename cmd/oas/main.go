@@ -977,11 +977,48 @@ func harnessHint(harness, dir string) string {
 	return "oas status"
 }
 
+// startBridge starts a membership's bridge unless one answers. A bridge that holds the folder's lock without answering
+// is replaying its log, or busy: startBridge waits for it, longer than for a fresh start, rather than start a second,
+// which would refuse to run.
 func startBridge(dir string) error {
 	c := bridge.NewClient(dir)
 	if c.Alive(context.Background()) {
 		return nil
 	}
+	begun, said := time.Now(), false
+	var spawned time.Time
+	for {
+		switch held := bridge.Held(dir); {
+		case held && time.Since(begun) > bridgeReplayWait:
+			return fmt.Errorf("a bridge holds %s but hasn't answered in %s; see %s", dir, bridgeReplayWait,
+				filepath.Join(dir, "bridge.log"))
+		case held:
+			if !said && time.Since(begun) > 3*time.Second {
+				fmt.Fprintln(os.Stderr, "The bridge is replaying its log; waiting for it to answer.")
+				said = true
+			}
+		case spawned.IsZero():
+			if err := spawnBridge(dir); err != nil {
+				return err
+			}
+			spawned = time.Now()
+		case time.Since(spawned) > 10*time.Second:
+			return fmt.Errorf("bridge didn't start; see %s", filepath.Join(dir, "bridge.out"))
+		}
+		time.Sleep(200 * time.Millisecond)
+		if c.Alive(context.Background()) {
+			fmt.Fprintf(os.Stderr, "Bridge running (log: %s).\n", filepath.Join(dir, "bridge.log"))
+			return nil
+		}
+	}
+}
+
+// bridgeReplayWait is how long startBridge waits for a bridge that holds the folder to answer: a replay of a long log
+// takes about a minute per million entries.
+var bridgeReplayWait = 10 * time.Minute
+
+// spawnBridge starts oas bridge for dir in the background, apart from this process.
+var spawnBridge = func(dir string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -990,21 +1027,14 @@ func startBridge(dir string) error {
 	if err != nil {
 		return err
 	}
+	defer out.Close()
 	cmd := exec.Command(self, "bridge", "--dir", dir)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = detached()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	cmd.Process.Release()
-	for i := 0; i < 50; i++ {
-		time.Sleep(200 * time.Millisecond)
-		if c.Alive(context.Background()) {
-			fmt.Fprintf(os.Stderr, "Bridge running (log: %s).\n", filepath.Join(dir, "bridge.log"))
-			return nil
-		}
-	}
-	return fmt.Errorf("bridge didn't start; see %s", filepath.Join(dir, "bridge.out"))
+	return cmd.Process.Release()
 }
 
 func runBridge(args []string) error {
