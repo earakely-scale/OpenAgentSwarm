@@ -39,6 +39,7 @@ type pendingMsg struct {
 	m          proto.Message
 	id         string
 	relayIndex int64
+	searched   int64 // how much of the log was looked through for it
 }
 
 // RelayedEntry is a relay entry this bridge has checked.
@@ -54,6 +55,7 @@ type RelayedEntry struct {
 	entry    relay.Entry
 	m        proto.Message
 	key      string // the did:key that signed it
+	searched int64  // how much of the log was looked through for it
 }
 
 // Omission is a portable failure proof: the relay's signed receipt says it held a message from a drand round, and the
@@ -250,7 +252,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 	}
 	b.catchUp(ctx)
 	b.mu.Lock()
-	_, logged := b.loggedLocked(p.id)
+	_, logged := b.loggedLocked(p.id, &p.searched)
 	b.mu.Unlock()
 	if !logged && b.replicaRejects(p.m) {
 		b.setPending(nil)
@@ -262,7 +264,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 		if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
 			b.catchUp(ctx)
 			b.mu.Lock()
-			_, logged = b.loggedLocked(p.id)
+			_, logged = b.loggedLocked(p.id, &p.searched)
 			b.mu.Unlock()
 		}
 	}
@@ -374,7 +376,7 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		if r.Status == "logged" || r.Status == "superseded" || r.Status == "exit" {
 			continue
 		}
-		if idx, ok := b.loggedLocked(r.ID); ok {
+		if idx, ok := b.loggedLocked(r.ID, &r.searched); ok {
 			r.Status, r.Logged = "logged", idx
 			continue
 		}

@@ -517,6 +517,13 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 		}
 	}
 	b.mu.Lock()
+	// Entries past the rebuilt replica are the new host's to log: relay entries are looked for there afresh.
+	for _, r := range b.relayed {
+		r.searched = min(r.searched, b.entries.len())
+	}
+	if b.pending != nil {
+		b.pending.searched = min(b.pending.searched, b.entries.len())
+	}
 	var keep []note
 	for _, it := range inbox {
 		if it.index < b.entries.len() { // the entries the rebuilt replica holds: n of them, unless the file lost some

@@ -560,8 +560,12 @@ func (t *Tree) Holds(i int64, leaf []byte) bool {
 }
 
 // Index finds leaf in the tree, newest first, and returns its index, or -1 if the tree doesn't hold it.
-func (t *Tree) Index(leaf []byte) int64 {
-	if t.n == 0 {
+func (t *Tree) Index(leaf []byte) int64 { return t.IndexFrom(leaf, 0) }
+
+// IndexFrom finds leaf among the leaves from index from on, newest first, and returns its index, or -1. It walks only
+// those leaves, so a search repeated as the tree grows can look at just the leaves added since.
+func (t *Tree) IndexFrom(leaf []byte, from int64) int64 {
+	if t.n == 0 || from >= t.n {
 		return -1
 	}
 	h := sumtlog.RecordHash(leaf)
@@ -571,7 +575,7 @@ func (t *Tree) Index(leaf []byte) int64 {
 		if t.hashes[at] == h {
 			return i
 		}
-		if i == 0 {
+		if i <= max(from, 0) {
 			return -1
 		}
 		at -= 1 + int64(bits.TrailingZeros64(^uint64(i-1)))

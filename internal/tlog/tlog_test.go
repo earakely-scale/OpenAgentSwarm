@@ -148,6 +148,12 @@ func TestTreeFindsLeavesByTheirRecordHash(t *testing.T) {
 			if got := tree.Index(leaves[j]); got != want {
 				t.Fatalf("at size %d, leaf %d found at %d, want %d", i+1, j, got, want)
 			}
+			if got := tree.IndexFrom(leaves[j], want); got != want {
+				t.Fatalf("at size %d, leaf %d found from %d at %d", i+1, j, want, got)
+			}
+			if got := tree.IndexFrom(leaves[j], want+1); got != -1 {
+				t.Fatalf("at size %d, leaf %d found from %d at %d", i+1, j, want+1, got)
+			}
 			if !bytes.Equal(l.Leaf(int64(j)), leaves[j]) {
 				t.Fatalf("at size %d, the log's leaf %d changed", i+1, j)
 			}
@@ -159,6 +165,9 @@ func TestTreeFindsLeavesByTheirRecordHash(t *testing.T) {
 	}
 	if tree.Index(LeafFor([]byte("other"))) != -1 || tree.Holds(300, leaves[0]) || tree.Holds(-1, leaves[0]) {
 		t.Fatal("found a leaf the tree doesn't hold")
+	}
+	if tree.IndexFrom(leaves[299], 300) != -1 || tree.IndexFrom(leaves[299], -5) != 299 {
+		t.Fatal("IndexFrom past the tree or before its start")
 	}
 	if (&Tree{}).Index(leaves[0]) != -1 {
 		t.Fatal("an empty tree holds a leaf")

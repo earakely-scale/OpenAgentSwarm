@@ -498,13 +498,16 @@ func (b *Bridge) holdsLocked(i int64, id string) bool {
 	return ok && b.tree.Holds(i, leaf)
 }
 
-// loggedLocked finds the entry with the id id, newest first. Call with b.mu held.
-func (b *Bridge) loggedLocked(id string) (int64, bool) {
+// loggedLocked looks for the entry with the id id among the entries from *searched on, newest first, and moves
+// *searched to the log's size: the first look walks the whole log, later ones only what was logged since, so an entry
+// the host leaves out costs each relay poll the log's growth, not the log. Call with b.mu held.
+func (b *Bridge) loggedLocked(id string, searched *int64) (int64, bool) {
 	leaf, ok := leafOf(id)
 	if !ok {
 		return 0, false
 	}
-	i := b.tree.Index(leaf)
+	i := b.tree.IndexFrom(leaf, *searched)
+	*searched = b.tree.Size()
 	return i, i >= 0
 }
 
