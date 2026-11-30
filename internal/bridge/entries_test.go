@@ -249,6 +249,58 @@ func TestTruncateRebuildsFromTheFile(t *testing.T) {
 	}
 }
 
+// Entries a failed write left out of the file before an exit's base are replayed in the rebuild from memory, and
+// stored once the file takes writes again.
+func TestTruncateKeepsUnsavedEntriesBeforeTheBase(t *testing.T) {
+	skipIfRoot(t)
+	path, g := genLog(t, 300, 0.5)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g.st.SwarmID, 200)
+	file := filepath.Join(dir, "entries.jsonl")
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	os.Chmod(file, 0o400)
+	for _, e := range log[200:300] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.truncate(250)
+	if root, n := b.Root(); n != 250 || root != rootAt(t, path, 250) {
+		t.Fatalf("after a rewind over unsaved entries: %d entries, root %s", n, root)
+	}
+	got := b.Entries(0, 1000)
+	if len(got) != 250 {
+		t.Fatalf("read back %d entries, want 250", len(got))
+	}
+	for i := range got {
+		if !bytes.Equal(got[i].Raw, log[i].Message) {
+			t.Fatalf("entry %d differs", i)
+		}
+	}
+	os.Chmod(file, 0o600)
+	for _, e := range log[250:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(readLog(t, file)); n != 300 {
+		t.Fatalf("entries.jsonl holds %d lines, want 300", n)
+	}
+	b.Close()
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if root, n := again.Root(); n != 300 || root != g.st.Root() {
+		t.Fatalf("reopened at %d entries, root %s", n, root)
+	}
+}
+
 // An exit rewinds the replica to the base. What the agent read past it was the old host's log; the new host's
 // entries at those indexes are new and reach the inbox. They used to be dropped as read, up to the old read mark.
 func TestTruncateKeepsTheNewHostsEntriesUnread(t *testing.T) {
