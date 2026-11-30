@@ -991,6 +991,12 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if resp.StatusCode != http.StatusOK {
+			// Not caught up: a host that can't read its entries answers an error, never an empty page.
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			resp.Body.Close()
+			return fmt.Errorf("entries from %d: %s %s", from, resp.Status, bytes.TrimSpace(body))
+		}
 		var batch []host.Entry
 		err = json.NewDecoder(resp.Body).Decode(&batch)
 		resp.Body.Close()

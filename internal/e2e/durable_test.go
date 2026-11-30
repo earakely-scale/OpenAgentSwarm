@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
@@ -138,9 +141,29 @@ func TestHostServesEntriesFromItsFolder(t *testing.T) {
 	if err := os.WriteFile(file, bytes.Replace(raw, []byte("four"), []byte("FOUR"), 1), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := served(revived.url + "/s/integrity"); len(got) != k {
-		t.Fatalf("with entry %d's file changed on disk the host served %d entries, want the %d before it", k,
-			len(got), k)
+	// An entry it can't read is an error, never a short page, which a member would take for caught up.
+	for _, from := range []int{0, k} {
+		resp, err := http.Get(fmt.Sprintf("%s/s/integrity/entries?from=%d", revived.url, from))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("with entry %d's file changed on disk, entries from %d answered %s: %s", k, from, resp.Status, body)
+		}
+	}
+	// A newcomer's bridge isn't caught up there: it used to acknowledge the goal it joined under from a partial
+	// replica, and judge the first-vote rule on it.
+	nb := member(t, revived.url+"/s/integrity", id, "founder", founderKey, revived.url, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); nb.Follow(ctx) }()
+	time.Sleep(1500 * time.Millisecond)
+	cancel()
+	<-done
+	if n, acked := nb.EntryCount(), nb.Config().GoalAcked; n > int64(k) || acked != 0 {
+		t.Fatalf("a bridge reading the host's entries replayed %d of them and acknowledged goal version %d", n, acked)
 	}
 }
 

@@ -1166,8 +1166,10 @@ func (h *Host) entries(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	for i := max(from, 0); i < s.log.Size() && len(out) < limit; i++ {
 		e, err := s.entry(i)
 		if err != nil {
+			// Never a short page: a member takes an empty one for caught up, on a partial replica.
 			log.Printf("swarm %s: %v", s.Handle, err)
-			break // the member asks again from here
+			http.Error(w, fmt.Sprintf("this host can't read entry %d", i), http.StatusInternalServerError)
+			return
 		}
 		out = append(out, e)
 	}
