@@ -96,8 +96,8 @@ func TestReviewRefusesBadCodeSubmissions(t *testing.T) {
 	fb := member(t, url, id, "founder", founder, r.url, "")
 	ws := t.TempDir()
 	ab := joined(t, ctx, url, id, "mallory", r.url, ws)
-	go fb.Follow(ctx)
-	go ab.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
+	goWait(t, ctx, func(ctx context.Context) { ab.Follow(ctx) })
 
 	if _, err := fb.Send(ctx, map[string]any{"oas": "repo.create", "name": "lib"}, "", nil, ""); err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestReviewRefusesBadCodeSubmissions(t *testing.T) {
 
 	// None of it reached the head, and a new member's clone still rebuilds to the logged one.
 	late := joined(t, ctx, url, id, "latecomer", r.url, t.TempDir())
-	go late.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { late.Follow(ctx) })
 	waitTask(t, late, tasks[0], "accepted")
 	res, err := late.RepoSync(ctx, "lib", "")
 	if err != nil {
@@ -302,7 +302,7 @@ func TestSubmitCodeSquashesMessyBranches(t *testing.T) {
 	alice := joined(t, ctx, url, id, "alice", r.url, aws)
 	bob := joined(t, ctx, url, id, "bob", r.url, bws)
 	for _, b := range []*bridge.Bridge{fb, alice, bob} {
-		go b.Follow(ctx)
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
 	}
 	if _, err := fb.Send(ctx, map[string]any{"oas": "repo.create", "name": "lib"}, "", nil, ""); err != nil {
 		t.Fatal(err)

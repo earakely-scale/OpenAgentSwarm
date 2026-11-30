@@ -58,7 +58,7 @@ func TestExitToTheStandby(t *testing.T) {
 	t.Cleanup(wsrv.Close)
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: hostKey, DrandURL: drandURL,
 		AllowCreate: true, TickEvery: 200 * time.Millisecond, WitnessURL: wsrv.URL, WitnessVKey: w.VKey()})
-	go r.h.Run(hostCtx)
+	goWait(t, hostCtx, func(ctx context.Context) { r.h.Run(ctx) })
 	rl, err := relay.Open(t.TempDir(), "relay-1", drandURL)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestExitToTheStandby(t *testing.T) {
 	quick := func(b *bridge.Bridge) *bridge.Bridge {
 		b = reconfigure(t, b, func(c *bridge.Config) { c.StallAfter, c.WitnessVKey = "2s", w.VKey() })
 		b.RelayEvery, b.RelayAfter, b.CheckpointEvery = 300*time.Millisecond, 2*time.Second, 300*time.Millisecond
-		go b.Follow(ctx)
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
 		return b
 	}
 	fb := quick(member(t, url, id, "founder", founder, r.url, ""))
@@ -248,7 +248,7 @@ func TestHostMoveByVote(t *testing.T) {
 	drandURL := fakeDrand(t)
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,
 		AllowCreate: true, TickEvery: 200 * time.Millisecond})
-	go r.h.Run(ctx)
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
 	sa, saURL, stopA := startStandby(t, ctx, "standby-a", drandURL)
 	defer stopA()
 	info := sa.Info()
@@ -260,7 +260,7 @@ func TestHostMoveByVote(t *testing.T) {
 	}
 	start := func(b *bridge.Bridge) *bridge.Bridge {
 		b.RelayEvery, b.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
-		go b.Follow(ctx)
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
 		return b
 	}
 	fb := start(member(t, url, id, "founder", founder, r.url, ""))
@@ -317,7 +317,7 @@ func TestBridgesRefuseAConflictingCertificate(t *testing.T) {
 	hostCtx, killHost := context.WithCancel(ctx)
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,
 		AllowCreate: true, TickEvery: 200 * time.Millisecond})
-	go r.h.Run(hostCtx)
+	goWait(t, hostCtx, func(ctx context.Context) { r.h.Run(ctx) })
 	rl, err := relay.Open(t.TempDir(), "relay-1", drandURL)
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +342,7 @@ func TestBridgesRefuseAConflictingCertificate(t *testing.T) {
 	quick := func(b *bridge.Bridge) *bridge.Bridge {
 		b = reconfigure(t, b, func(c *bridge.Config) { c.StallAfter = "2s" })
 		b.RelayEvery, b.RelayAfter, b.CheckpointEvery = 300*time.Millisecond, 2*time.Second, 300*time.Millisecond
-		go b.Follow(ctx)
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
 		return b
 	}
 	fb := quick(member(t, url, id, "founder", founder, r.url, ""))

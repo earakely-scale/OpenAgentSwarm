@@ -54,6 +54,15 @@ type hostRig struct {
 	srv *httptest.Server
 }
 
+// goWait runs f in a goroutine under a context the test's cleanup cancels, and makes the cleanup wait for f to
+// return, so nothing it started still writes to a folder the test is removing.
+func goWait(t *testing.T, ctx context.Context, f func(context.Context)) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); f(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
 func startHost(t *testing.T, dir string, key ed25519.PrivateKey, drandURL, witnessURL, witnessVKey string) *hostRig {
 	return startHostConfig(t, host.Config{Dir: dir, Name: "test-host", Key: key, DrandURL: drandURL,
 		AllowCreate: true, DisableTicks: true, WitnessURL: witnessURL, WitnessVKey: witnessVKey})
@@ -196,7 +205,7 @@ func TestHonestHostRaisesNoAlarm(t *testing.T) {
 	founder := proto.NewKey()
 	url, id := createSwarm(t, r, founder)
 	fb := member(t, url, id, "founder", founder, r.url, "")
-	go fb.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
 	if _, err := fb.Send(ctx, map[string]any{"oas": "msg.post"}, "<html> & -> are fine", []string{"*"}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -271,13 +280,13 @@ func TestTamperedEntryIsCaught(t *testing.T) {
 			founder := proto.NewKey()
 			url, id := createSwarm(t, r, founder)
 			fb := member(t, url, id, "founder", founder, r.url, "")
-			go fb.Follow(ctx)
+			goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
 			if _, err := fb.Send(ctx, map[string]any{"oas": "msg.post"}, "the real text", nil, ""); err != nil {
 				t.Fatal(err)
 			}
 			proxy := tamperProxy(t, r.url, recompute)
 			victim := member(t, proxy+strings.TrimPrefix(url, r.url), id, "observer", nil, r.url, "")
-			go victim.Follow(ctx)
+			goWait(t, ctx, func(ctx context.Context) { victim.Follow(ctx) })
 			if recompute {
 				// The bytes hash to the id the proxy gives, but the signature no longer verifies, and the host's
 				// signed checkpoint commits to the original entry.
@@ -307,7 +316,7 @@ func TestSplitViewIsCaughtByTheWitness(t *testing.T) {
 	founder := proto.NewKey()
 	urlA, id := createSwarm(t, a, founder)
 	fa := member(t, urlA, id, "founder", founder, a.url, w.VKey())
-	go fa.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { fa.Follow(ctx) })
 	if err := fa.CheckCheckpoint(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -331,14 +340,14 @@ func TestSplitViewIsCaughtByTheWitness(t *testing.T) {
 		t.Fatalf("A's checkpoint should be cosigned by the witness: %v", st["checkpoint"])
 	}
 	fork := member(t, urlB, id, "founder", founder, b.url, w.VKey())
-	go fork.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { fork.Follow(ctx) })
 	time.Sleep(300 * time.Millisecond)
 	if _, err := fork.Send(ctx, map[string]any{"oas": "msg.post"}, "history B", nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	// A member who follows B sees checkpoints the witness refuses to cosign.
 	observer := member(t, urlB, id, "observer", nil, b.url, w.VKey())
-	go observer.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { observer.Follow(ctx) })
 	for i := 0; i < 20; i++ {
 		observer.CheckCheckpoint(ctx)
 		time.Sleep(100 * time.Millisecond)
@@ -353,7 +362,7 @@ func TestRollbackIsCaught(t *testing.T) {
 	founder := proto.NewKey()
 	url, id := createSwarm(t, r, founder)
 	fb := member(t, url, id, "founder", founder, r.url, "")
-	go fb.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
 	var old []byte
 	resp, _ := http.Get(url + "/checkpoint")
 	old, _ = io.ReadAll(resp.Body)

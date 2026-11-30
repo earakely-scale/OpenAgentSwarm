@@ -40,6 +40,7 @@ jobs:
             CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -o "npm-bins/oas-${target%/*}-${target#*/}" ./cmd/oas
           done
           bash scripts/npm-pack.sh 0.0.0-ci npm-bins npm-out
+          bash scripts/npm-launcher-test.sh npm-out 0.0.0-ci
       - name: registry hosts
         run: ./oas registry check registry/hosts.json
   web:

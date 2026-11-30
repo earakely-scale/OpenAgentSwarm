@@ -1455,12 +1455,17 @@ func (b *Bridge) Serve(ctx context.Context) error {
 		return err
 	}
 	os.WriteFile(filepath.Join(b.Dir, "bridge.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
-	go b.Follow(ctx)
-	go b.renewLoop(ctx)
-	go b.checkRepos(ctx)
-	go b.standbyLoop(ctx)
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
+	defer cancel()  // first stop them, whatever ended the server
+	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop} {
+		wg.Add(1)
+		go func() { defer wg.Done(); loop(ctx) }()
+	}
 	if b.cfg.Autonomy == "work" && b.cfg.Harness != "" && b.cfg.Harness != "none" {
-		go b.workLoop(ctx)
+		wg.Add(1)
+		go func() { defer wg.Done(); b.workLoop(ctx) }()
 	}
 	srv := &http.Server{Handler: b.api()}
 	go func() {

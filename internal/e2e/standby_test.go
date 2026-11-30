@@ -133,7 +133,7 @@ func TestStandbyKeepsACopy(t *testing.T) {
 	defer cancel()
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(),
 		DrandURL: fakeDrand(t), AllowCreate: true, TickEvery: 200 * time.Millisecond})
-	go r.h.Run(ctx)
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
 	drandURL := fakeDrand(t)
 	sa, saURL, stopA := startStandby(t, ctx, "standby-a", drandURL)
 	info := sa.Info()
@@ -150,10 +150,10 @@ func TestStandbyKeepsACopy(t *testing.T) {
 	cfg.StandbyLag = "2s"
 	bridge.WriteConfig(fb.Dir, cfg)
 	fb, _ = bridge.Open(fb.Dir)
-	go fb.Serve(ctx)
+	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
 	ws := t.TempDir()
 	alice := joined(t, ctx, url, id, "alice", r.url, ws)
-	go alice.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { alice.Follow(ctx) })
 
 	post := func(n int) {
 		t.Helper()

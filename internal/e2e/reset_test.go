@@ -30,11 +30,11 @@ func TestPoisonedRepositoryIsVotedOut(t *testing.T) {
 	defer cancel()
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(),
 		DrandURL: fakeDrand(t), AllowCreate: true, TickEvery: 200 * time.Millisecond})
-	go r.h.Run(ctx)
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
 	founder := proto.NewKey()
 	url, id := createSwarmPolicy(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000})
 	fb := member(t, url, id, "founder", founder, r.url, "")
-	go fb.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
 	ws := map[string]string{}
 	bridges := map[string]*bridge.Bridge{}
 	for _, name := range []string{"alice", "bob", "rogue", "mallory"} {
@@ -44,7 +44,7 @@ func TestPoisonedRepositoryIsVotedOut(t *testing.T) {
 	alice := bridges["alice"]
 	serveCtx, stopServe := context.WithCancel(ctx)
 	defer stopServe()
-	go alice.Serve(serveCtx) // the daemon: follower, socket API and background repository check
+	goWait(t, serveCtx, func(ctx context.Context) { alice.Serve(ctx) }) // the daemon: follower, socket API and background repository check
 	for _, name := range []string{"bob", "rogue", "mallory"} {
 		go bridges[name].Follow(ctx)
 	}
@@ -199,7 +199,7 @@ func TestPoisonedRepositoryIsVotedOut(t *testing.T) {
 	// Work resumes: the reopened task lands honestly, and a newcomer rebuilds the repository.
 	head := landHonestly("bob", junkTask.ID)
 	late := joined(t, ctx, url, id, "latecomer", r.url, t.TempDir())
-	go late.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { late.Follow(ctx) })
 	// The junk task was accepted once before the reset, so wait for the latecomer to reach the final head.
 	for i := 0; i < 200; i++ {
 		if r := late.State().Repos["lib"]; r != nil && r.Head == head {

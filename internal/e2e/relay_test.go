@@ -50,7 +50,7 @@ func TestRelayCatchesACensoringHost(t *testing.T) {
 	drandURL := fakeDrand(t)
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,
 		AllowCreate: true, TickEvery: 200 * time.Millisecond})
-	go r.h.Run(ctx)
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
 	rl, err := relay.Open(t.TempDir(), "relay-1", drandURL)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestRelayCatchesACensoringHost(t *testing.T) {
 	bob := joined(t, ctx, swarmURL, id, "bob", r.url, t.TempDir())
 	for _, b := range []*bridge.Bridge{fb, alice, bob} {
 		b.RelayEvery, b.RelayAfter = 300*time.Millisecond, 3*time.Second
-		go b.Follow(ctx)
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
 	}
 	earn := func(b *bridge.Bridge) {
 		t.Helper()

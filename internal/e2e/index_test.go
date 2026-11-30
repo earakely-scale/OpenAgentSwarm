@@ -30,14 +30,14 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	defer cancel()
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(),
 		DrandURL: fakeDrand(t), AllowCreate: true, TickEvery: 200 * time.Millisecond})
-	go r.h.Run(ctx)
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
 	founder := proto.NewKey()
 	swarmURL, id := createSwarmPolicy(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000})
 	fb := member(t, swarmURL, id, "founder", founder, r.url, "")
-	go fb.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
 	ws := t.TempDir()
 	alice := joined(t, ctx, swarmURL, id, "alice", r.url, ws)
-	go alice.Follow(ctx)
+	goWait(t, ctx, func(ctx context.Context) { alice.Follow(ctx) })
 
 	if _, err := fb.Send(ctx, map[string]any{"oas": "repo.create", "name": "lib"}, "", nil, ""); err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	x := index.New(filepath.Join(t.TempDir(), "index"), func() ([]string, error) { return []string{r.url}, nil })
 	x.Refresh, x.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
 	x.Clock = func() uint64 { return 0 } // the fake beacon's rounds are far behind the wall clock: use the log's ticks
-	go x.Run(ctx)
+	goWait(t, ctx, func(ctx context.Context) { x.Run(ctx) })
 	api := httptest.NewServer(x.Handler())
 	t.Cleanup(api.Close)
 	get := func(path string, v any) {

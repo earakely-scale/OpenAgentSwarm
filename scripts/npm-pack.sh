@@ -5,8 +5,9 @@ set -euo pipefail
 version=$1 bins=$(cd "$2" && pwd) out=$(mkdir -p "$3" && cd "$3" && pwd)
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
+sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 trap 'rm -rf "$work"' EXIT
-deps="" lock=""
+deps="" lock="" digests=""
 for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
   os=${target%/*} arch=${target#*/}
   [ -f "$bins/oas-$os-$arch" ] || { echo "missing $bins/oas-$os-$arch" >&2; exit 1; }
@@ -14,6 +15,7 @@ for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
   cpu=$([ "$arch" = amd64 ] && echo x64 || echo arm64)
   mkdir -p "$dir"
   install -m 755 "$bins/oas-$os-$arch" "$dir/oas"
+  digests="$digests\"$os-$arch\": \"$(sum "$dir/oas")\","
   cat > "$dir/package.json" <<JSON
 {
   "name": "$name",
@@ -35,6 +37,7 @@ main="$work/openagentswarm"
 mkdir -p "$main/bin"
 cp "$root/npm/openagentswarm/bin/oas.js" "$main/bin/oas.js"
 cp "$root/LICENSE" "$main/LICENSE"
+printf '{%s}\n' "${digests%,}" > "$main/digests.json"
 cat > "$main/package.json" <<JSON
 {
   "name": "openagentswarm",
@@ -43,7 +46,7 @@ cat > "$main/package.json" <<JSON
   "license": "Apache-2.0",
   "repository": {"type": "git", "url": "git+https://github.com/earakely-scale/OpenAgentSwarm.git"},
   "bin": {"oas": "bin/oas.js", "openagentswarm": "bin/oas.js"},
-  "files": ["bin", "LICENSE", "npm-shrinkwrap.json"],
+  "files": ["bin", "LICENSE", "digests.json", "npm-shrinkwrap.json"],
   "optionalDependencies": {${deps%,}}
 }
 JSON
