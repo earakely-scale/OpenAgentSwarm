@@ -222,6 +222,43 @@ func TestTruncateRebuildsFromTheFile(t *testing.T) {
 	}
 }
 
+// Items read are dropped, and a restart keeps only those after the last one read.
+func TestInboxKeepsOnlyUnreadItems(t *testing.T) {
+	path, g := genLog(t, 300, 0.6)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g.st.SwarmID, 200)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := b.Inbox(true)
+	if len(first) == 0 || b.Status()["unread"] != 0 || len(b.inbox) != 0 {
+		t.Fatalf("read %d items; unread then %v, %d kept", len(first), b.Status()["unread"], len(b.inbox))
+	}
+	for _, e := range log[200:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := b.Inbox(false)
+	if len(later) == 0 || later[0].Index <= first[len(first)-1].Index || b.Status()["unread"] != len(later) {
+		t.Fatalf("after more entries: %d unread from %v; status says %v", len(later), later, b.Status()["unread"])
+	}
+	b2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := b2.Inbox(false)
+	if len(again) != len(later) || len(b2.inbox) != len(later) {
+		t.Fatalf("a restart shows %d unread and keeps %d, want %d", len(again), len(b2.inbox), len(later))
+	}
+	for i := range again {
+		if again[i].Index != later[i].Index || again[i].Text != later[i].Text || again[i].Why != later[i].Why {
+			t.Fatalf("item %d after a restart: %+v, before: %+v", i, again[i], later[i])
+		}
+	}
+}
+
 func skipIfRoot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only files")

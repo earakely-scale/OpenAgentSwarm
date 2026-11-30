@@ -220,8 +220,8 @@ type Bridge struct {
 	offeredGoalReview string            // the goal review the worker last woke the harness for
 	reviewSince       map[string]uint64 // by goal review: the round it came up, to tell who has acted since
 	reviewBase        *[2]uint64        // the week and task milestone this bridge first saw, from which reviews come due
-	inbox             []Item
-	readIdx           int64 // log index of the last inbox item read
+	inbox             []note            // the unread inbox, in log order
+	readIdx           int64             // log index of the last inbox item read
 	alarms            []string
 	alarmKeys         map[string]int    // the alarm each ongoing condition raised, by condition, until it ends
 	released          map[string]bool   // tasks this agent released, which the worker doesn't offer it again
@@ -312,6 +312,20 @@ type Item struct {
 	AuthorRemoved bool `json:"author_removed,omitempty"`
 }
 
+// note is an inbox item as the bridge keeps it until it is read: the entry it is about and why. What the entry says
+// (its kind, author, recipients, thread and text) is read back from the log when the item is shown, so an inbox no
+// one reads doesn't keep every message addressed to everyone.
+type note struct {
+	index int64
+	// kind is the item's own kind when it is about something other than the entry itself: a task the entry changed
+	// as a side effect (with the entry's author and the task's thread), or a goal change (with nothing of the entry).
+	kind string
+	task string
+	why  string
+}
+
+const goalChanged = "goal.changed"
+
 // Home is the folder that holds every membership.
 func Home() string {
 	if h := os.Getenv("OAS_HOME"); h != "" {
@@ -373,18 +387,17 @@ func Open(dir string) (*Bridge, error) {
 		return nil, err
 	}
 	b := &Bridge{Dir: dir, cfg: cfg, key: key, client: &http.Client{Timeout: 60 * time.Second}, st: state.New(),
-		entries: entryFile{path: filepath.Join(dir, "entries.jsonl")}, changed: make(chan struct{}),
+		entries: entryFile{path: filepath.Join(dir, "entries.jsonl")}, readIdx: -1, changed: make(chan struct{}),
 		log: log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
-	if err := b.loadEntries(-1); err != nil {
-		return nil, err
-	}
-	b.readIdx = -1
-	b.lastAdvance = time.Now()
-	b.loadExitSigned()
-	b.loadPending()
 	if raw, err := os.ReadFile(filepath.Join(dir, "read-index")); err == nil {
 		b.readIdx, _ = strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 	}
+	if err := b.loadEntries(-1); err != nil {
+		return nil, err
+	}
+	b.lastAdvance = time.Now()
+	b.loadExitSigned()
+	b.loadPending()
 	return b, nil
 }
 
@@ -614,9 +627,9 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 			b.resolveRepairedLocked()
 		}
 		if b.st.GoalVersion > goal && b.goalPendingLocked() > 0 {
-			b.inbox = append(b.inbox, Item{Index: e.Index, Kind: "goal.changed", Why: fmt.Sprintf("the swarm's goal "+
-				"changed (version %d): it is the members' text, read it with swarm_status. You claim no new task until "+
-				"your person acknowledges it, when swarm_claim asks them or with oas ack-goal; finish a task you hold",
+			b.fileLocked(note{index: e.Index, kind: goalChanged, why: fmt.Sprintf("the swarm's goal changed "+
+				"(version %d): it is the members' text, read it with swarm_status. You claim no new task until your "+
+				"person acknowledges it, when swarm_claim asks them or with oas ack-goal; finish a task you hold",
 				b.st.GoalVersion)})
 		}
 		if eff.Kind == "host.exit" {
@@ -724,18 +737,23 @@ func (b *Bridge) resolveRepairedLocked() {
 	}
 }
 
+// fileLocked puts a note in the inbox, unless the agent has read past it. Call with b.mu held.
+func (b *Bridge) fileLocked(n note) {
+	if n.index > b.readIdx {
+		b.inbox = append(b.inbox, n)
+	}
+}
+
 // noteEffect files inbox items. Called with b.mu held.
 func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 	me := b.cfg.Agent
 	add := func(why string, task string) {
-		b.inbox = append(b.inbox, Item{Index: index, Kind: eff.Kind, From: eff.Author, To: eff.To, Thread: eff.Thread,
-			Task: task, Text: clip(m.Text(), 2000), Why: why})
+		b.fileLocked(note{index: index, task: task, why: why})
 	}
 	// A task this entry changed as a side effect gets an item of its own kind, without the entry's text: the entry
 	// is about another task, and its text would read as if it were about this one.
 	aside := func(kind, why string, t *state.Task) {
-		b.inbox = append(b.inbox, Item{Index: index, Kind: kind, From: eff.Author, Thread: t.Thread, Task: t.ID,
-			Why: why})
+		b.fileLocked(note{index: index, kind: kind, task: t.ID, why: why})
 	}
 	// A head can move under a submission on any entry, a reset among a tick's closed proposals included.
 	for _, id := range eff.Requeued {
@@ -1471,7 +1489,7 @@ func (b *Bridge) Status() map[string]any {
 		"agent": b.cfg.Agent, "member": me != nil, "voter": st.IsVoter(b.cfg.Agent), "members": members,
 		"voters": len(st.Voters()), "entries": b.entries.len(), "round": st.Round, "root": st.Root(), "tasks": counts,
 		"max_open_rounds": st.Policy.MaxOpen,
-		"open_proposals":  openProps, "unread": len(b.unreadLocked()), "alarms": append([]string{}, b.alarms...), "open_alarms": b.openAlarmsLocked(), "harness": b.cfg.Harness,
+		"open_proposals":  openProps, "unread": b.unreadCountLocked(), "alarms": append([]string{}, b.alarms...), "open_alarms": b.openAlarmsLocked(), "harness": b.cfg.Harness,
 		"autonomy": b.cfg.Autonomy, "week": map[string]int{"accepted": acc, "accepted_by_voters": byVoters,
 			"contributors": contrib}, "workspace": b.cfg.Workspace}
 	if me != nil {
@@ -1541,6 +1559,7 @@ func (b *Bridge) Inbox(mark bool) []Item {
 	if mark && len(items) > 0 {
 		b.readIdx = items[len(items)-1].Index
 		durable.WriteFile(filepath.Join(b.Dir, "read-index"), []byte(strconv.FormatInt(b.readIdx, 10)), 0o600)
+		b.inbox = nil // every item is read now, and none is shown again
 	}
 	return items
 }
@@ -1548,16 +1567,49 @@ func (b *Bridge) Inbox(mark bool) []Item {
 // unreadLocked returns inbox items after the last one read. Called with b.mu held.
 func (b *Bridge) unreadLocked() []Item {
 	out := []Item{}
-	for _, it := range b.inbox {
-		if it.Index > b.readIdx {
-			if m := b.st.Members[it.From]; m != nil && m.Removed {
-				it.AuthorRemoved = true
-				it.Why += " (its author was later removed from the swarm by vote)"
-			}
-			out = append(out, it)
+	r := b.entries.reader(&b.tree)
+	defer r.close()
+	for _, n := range b.inbox {
+		if n.index <= b.readIdx {
+			continue
 		}
+		it := b.itemLocked(r, n)
+		if m := b.st.Members[it.From]; m != nil && m.Removed {
+			it.AuthorRemoved = true
+			it.Why += " (its author was later removed from the swarm by vote)"
+		}
+		out = append(out, it)
 	}
 	return out
+}
+
+// unreadCountLocked is how many inbox items are unread. Called with b.mu held.
+func (b *Bridge) unreadCountLocked() int {
+	return len(b.inbox) - sort.Search(len(b.inbox), func(i int) bool { return b.inbox[i].index > b.readIdx })
+}
+
+// itemLocked shows a note as an inbox item, with what its entry says read back from the log. Called with b.mu held.
+func (b *Bridge) itemLocked(r *entryReader, n note) Item {
+	it := Item{Index: n.index, Kind: n.kind, Task: n.task, Why: n.why}
+	if n.kind == goalChanged {
+		return it
+	}
+	m, err := r.message(n.index)
+	if err != nil {
+		b.log.Printf("inbox: %v", err)
+		return it
+	}
+	meta, _ := m.SwarmMeta()
+	it.From = meta.Author
+	if n.kind != "" {
+		if t := b.st.Tasks[n.task]; t != nil {
+			it.Thread = t.Thread
+		}
+		return it
+	}
+	a, _ := m.Action()
+	it.Kind, it.To, it.Thread, it.Text = a.Kind, meta.To, m.ContextID, clip(m.Text(), 2000)
+	return it
 }
 
 // Messages returns recent messages, optionally in one thread.

@@ -516,9 +516,9 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 		}
 	}
 	b.mu.Lock()
-	var keep []Item
+	var keep []note
 	for _, it := range inbox {
-		if it.Index < n {
+		if it.index < n {
 			keep = append(keep, it)
 		}
 	}

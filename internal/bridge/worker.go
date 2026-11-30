@@ -418,7 +418,7 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 			goalReview = key
 		}
 	}
-	if len(b.unreadLocked()) > 0 {
+	if b.unreadCountLocked() > 0 {
 		return true, "unread inbox", ""
 	}
 	for _, t := range b.st.Tasks {
