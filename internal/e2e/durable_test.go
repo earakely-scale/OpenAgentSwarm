@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,6 +41,18 @@ func getSummary(t *testing.T, swarmURL string) summary {
 
 func post(b *bridge.Bridge, text string) (bridge.Result, error) {
 	return b.Send(context.Background(), map[string]any{"oas": "msg.post"}, text, nil, "")
+}
+
+// collect gathers what a bridge's EntriesUpTo yields, up to the error it ends on.
+func collect(seq iter.Seq2[host.Entry, error]) ([]host.Entry, error) {
+	var out []host.Entry
+	for e, err := range seq {
+		if err != nil {
+			return out, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 func skipAsRoot(t *testing.T) {
@@ -113,7 +126,7 @@ func TestHostServesEntriesFromItsFolder(t *testing.T) {
 		return out
 	}
 	n := getSummary(t, url).Entries
-	replayed, err := b.EntriesUpTo(n)
+	replayed, err := collect(b.EntriesUpTo(n))
 	if err != nil {
 		t.Fatal(err)
 	}

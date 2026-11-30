@@ -160,7 +160,7 @@ func TestExitToTheStandby(t *testing.T) {
 	if base == 0 || standbyCosigned(t, saURL, id) < base {
 		t.Fatalf("the standby never caught up with %d before the outage", base)
 	}
-	before, err := fb.EntriesUpTo(base)
+	before, err := collect(fb.EntriesUpTo(base))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestExitToTheStandby(t *testing.T) {
 		if st.HostKey != sb.Key || len(st.Policy.Standbys) != 0 {
 			t.Fatalf("%s: the standby should be the host now: %+v", b.Config().Agent, st.Policy)
 		}
-		after, err := b.EntriesUpTo(base)
+		after, err := collect(b.EntriesUpTo(base))
 		if err != nil || len(after) != len(before) {
 			t.Fatalf("%s: reading back %d entries: %d, %v", b.Config().Agent, base, len(after), err)
 		}
@@ -207,7 +207,7 @@ func TestExitToTheStandby(t *testing.T) {
 	// Bob's waiting message lands on the new host.
 	for i := 0; i < 200; i++ {
 		found := false
-		entries, _ := fb.EntriesUpTo(fb.State().Entries)
+		entries, _ := collect(fb.EntriesUpTo(fb.State().Entries))
 		for _, e := range entries {
 			found = found || strings.Contains(string(e.Message), "is the host down?")
 		}

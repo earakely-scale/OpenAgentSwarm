@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log"
 	"net/http"
 	"os"
@@ -174,11 +176,16 @@ func (h *Host) load(handle string) (*Swarm, error) {
 
 // Import takes over a swarm after an exit: it carries the entries up to the exit's base unchanged, so log positions
 // and claims continue, and appends the exit certificate, which the rules check, as the first entry of its tenure.
-// The caller has checked the entries against a final checkpoint. The swarm is built in a folder of its own and moved
-// into place whole, so a host stopped partway never comes back serving part of the log without the certificate.
-func (h *Host) Import(handle string, entries []Entry, exit proto.Message) (*Swarm, error) {
+// entries yields the carried log in order, so no one holds it in memory whole; Import checks it against the base the
+// certificate names, its size and root. The swarm is built in a folder of its own and moved into place whole, so a
+// host stopped partway never comes back serving part of the log without the certificate.
+func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto.Message) (*Swarm, error) {
 	if !handleRe.MatchString(handle) {
 		return nil, fmt.Errorf("bad handle %q", handle)
+	}
+	var base state.ExitStatement
+	if a, ok := exit.Action(); !ok || a.Kind != "host.exit" || a.Decode(&base) != nil {
+		return nil, errors.New("the exit certificate isn't a host.exit")
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -202,10 +209,14 @@ func (h *Host) Import(handle string, entries []Entry, exit proto.Message) (*Swar
 		os.RemoveAll(stage)
 		return nil, err
 	}
-	for i, e := range entries {
+	var n int64
+	for e, err := range entries {
+		if err != nil {
+			return fail(err)
+		}
 		leaf := tlog.LeafFor(e.Message)
-		if e.Index != int64(i) || "sha256:"+hex.EncodeToString(leaf) != e.ID {
-			return fail(fmt.Errorf("entry %d doesn't match its id", i))
+		if e.Index != n || "sha256:"+hex.EncodeToString(leaf) != e.ID {
+			return fail(fmt.Errorf("entry %d doesn't match its id", n))
 		}
 		var m proto.Message
 		if err := json.Unmarshal(e.Message, &m); err != nil {
@@ -217,7 +228,14 @@ func (h *Host) Import(handle string, entries []Entry, exit proto.Message) (*Swar
 		if _, err := l.Append(leaf); err != nil {
 			return fail(err)
 		}
-		s.st.Apply(int64(i), e.ID, m)
+		s.st.Apply(n, e.ID, m)
+		n++
+	}
+	if n != base.BaseSize {
+		return fail(fmt.Errorf("the copy holds %d entries, the base is %d", n, base.BaseSize))
+	}
+	if root, err := l.Root(n); err != nil || base64.StdEncoding.EncodeToString(root[:]) != base.BaseRoot {
+		return fail(errors.New("the copy doesn't match the base's root"))
 	}
 	s.ID = s.st.SwarmID
 	s.mu.Lock()

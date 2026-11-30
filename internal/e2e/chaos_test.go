@@ -655,7 +655,7 @@ func TestChaos(t *testing.T) {
 		for i := 0; i < 100 && fb.State().Members["mallory"] == nil; i++ {
 			time.Sleep(20 * time.Millisecond)
 		}
-		first, err := fb.EntriesUpTo(6)
+		first, err := collect(fb.EntriesUpTo(6))
 		if err != nil || len(first) < 6 {
 			t.Fatalf("reading back the first entries: %d, %v", len(first), err)
 		}
@@ -1004,7 +1004,7 @@ func TestChaos(t *testing.T) {
 			map[string]any{"oas": "member.join", "harness": "none"}, ""))
 		// A replayed message: alice's latest entry, sent again.
 		var last proto.Message
-		entries, err := fb.EntriesUpTo(fb.State().Entries)
+		entries, err := collect(fb.EntriesUpTo(fb.State().Entries))
 		if err != nil {
 			t.Fatal(err)
 		}

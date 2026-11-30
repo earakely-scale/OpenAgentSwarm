@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,6 +48,18 @@ func genLog(t *testing.T, n int64, posts float64) (string, *loadLog) {
 	return path, g
 }
 
+// collect gathers what EntriesUpTo yields, up to the error it ends on.
+func collect(seq iter.Seq2[host.Entry, error]) ([]host.Entry, error) {
+	var out []host.Entry
+	for e, err := range seq {
+		if err != nil {
+			return out, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
 // The bridge reads entries back from entries.jsonl: they come back in the host's bytes, a restart rebuilds the
 // index, and a line changed on disk is refused rather than served.
 func TestEntriesReadBackFromTheFile(t *testing.T) {
@@ -76,7 +89,7 @@ func TestEntriesReadBackFromTheFile(t *testing.T) {
 				t.Fatalf("entry %d came back as other bytes", i)
 			}
 		}
-		all, err := b.EntriesUpTo(1000)
+		all, err := collect(b.EntriesUpTo(1000))
 		if err != nil || len(all) != len(log) || all[399].ID != log[399].ID {
 			t.Fatalf("EntriesUpTo: %d entries, %v", len(all), err)
 		}
@@ -127,7 +140,7 @@ func TestEntriesReadBackFromTheFile(t *testing.T) {
 	if got := b2.Entries(0, 1000); len(got) != target {
 		t.Fatalf("Entries served %d entries past a line changed on disk at %d", len(got), target)
 	}
-	if _, err := b2.EntriesUpTo(1000); err == nil {
+	if _, err := collect(b2.EntriesUpTo(1000)); err == nil {
 		t.Fatal("EntriesUpTo served a line changed on disk")
 	}
 	for _, m := range b2.Messages("", 100) {
@@ -364,5 +377,55 @@ func TestDamagedLineIsFetchedAgain(t *testing.T) {
 	}
 	if all := b.Status()["alarms"].([]string); len(all) != 1 {
 		t.Fatalf("alarms: %v", all)
+	}
+}
+
+// EntriesUpTo, which a standby's takeover streams into its host, holds a batch of the log at a time, never the whole
+// of it, and leaves b.mu free between batches. It used to return every entry at once, with b.mu held.
+func TestEntriesUpToStreams(t *testing.T) {
+	path, g := genLog(t, 4000, 0.8)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g.st.SwarmID, 4000)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	size := fileSize(t, path)
+	base := heapInUse()
+	var most uint64
+	n := 0
+	for e, err := range b.EntriesUpTo(4000) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Index != int64(n) || e.ID != log[n].ID || !bytes.Equal(e.Message, log[n].Message) {
+			t.Fatalf("entry %d came back as entry %d, %s", n, e.Index, e.ID)
+		}
+		if !b.mu.TryLock() {
+			t.Fatal("b.mu is held while an entry is handed over")
+		}
+		b.mu.Unlock()
+		if n%500 == 0 {
+			if h := heapInUse(); h > base {
+				most = max(most, h-base)
+			}
+		}
+		n++
+	}
+	if n != 4000 {
+		t.Fatalf("yielded %d entries, want 4000", n)
+	}
+	if most > uint64(size)/4 {
+		t.Fatalf("held up to %d bytes while streaming a %d-byte log", most, size)
+	}
+	n = 0
+	for range b.EntriesUpTo(4000) {
+		if n++; n == 300 {
+			break
+		}
+	}
+	if got, _ := collect(b.EntriesUpTo(5000)); len(got) != 4000 {
+		t.Fatalf("asked past the log, yielded %d of its 4000 entries", len(got))
 	}
 }

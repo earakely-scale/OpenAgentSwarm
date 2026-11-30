@@ -7,7 +7,6 @@ package standby
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -462,24 +461,10 @@ func (s *Standby) promote(c *copyOf, cert bridge.ExitCert) error {
 }
 
 // importSwarm carries the copy up to the exit's base, checked against the base's root, into the standby's host, with
-// the certificate as the first entry of the new tenure under the standby's own key.
+// the certificate as the first entry of the new tenure under the standby's own key. The copy streams from the
+// bridge's entries.jsonl into the host's folder, so a long log is never in memory whole.
 func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) error {
 	x := cert.Statement
-	entries, err := c.b.EntriesUpTo(x.BaseSize)
-	if err != nil {
-		return err
-	}
-	if int64(len(entries)) != x.BaseSize {
-		return fmt.Errorf("the copy holds %d entries, the base is %d", len(entries), x.BaseSize)
-	}
-	leaves := make([][]byte, len(entries))
-	for i, e := range entries {
-		leaves[i] = tlog.LeafFor(e.Message)
-	}
-	root, err := tlog.TreeRoot(leaves)
-	if err != nil || base64.StdEncoding.EncodeToString(root[:]) != x.BaseRoot {
-		return errors.New("the copy doesn't match the base's root")
-	}
 	sigs := make([]json.RawMessage, 0, len(cert.Signatures))
 	for _, m := range cert.Signatures {
 		raw, _ := json.Marshal(m)
@@ -493,7 +478,7 @@ func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) er
 	if err := proto.Sign(&m, proto.Meta{Swarm: x.Swarm, Author: s.Name, N: 1}, s.key); err != nil {
 		return err
 	}
-	_, err = s.Host.Import(handle, entries, m)
+	_, err = s.Host.Import(handle, c.b.EntriesUpTo(x.BaseSize), m)
 	return err
 }
 

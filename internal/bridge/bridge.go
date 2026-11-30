@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log"
 	"net"
 	"net/http"
@@ -1779,21 +1780,40 @@ func (b *Bridge) Progress() Progress {
 		Error: b.checkErr}
 }
 
-// EntriesUpTo returns the first n entries as the host served them.
-func (b *Bridge) EntriesUpTo(n int64) ([]host.Entry, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	r := b.entries.reader(&b.tree)
-	defer r.close()
-	var out []host.Entry
-	for i := int64(0); i < n && i < b.entries.len(); i++ {
-		e, err := r.entry(i)
-		if err != nil {
-			return nil, err
+// EntriesUpTo yields the first n entries as the host served them, each checked against the tree, and ends with an
+// error at one it can't read back; it stops early when the replica holds fewer. It reads a batch at a time and holds
+// b.mu only while it reads one, so a long log is never in memory whole and the bridge goes on meanwhile.
+func (b *Bridge) EntriesUpTo(n int64) iter.Seq2[host.Entry, error] {
+	return func(yield func(host.Entry, error) bool) {
+		const batch = 256
+		buf := make([]host.Entry, 0, batch)
+		for from := int64(0); from < n; from += batch {
+			buf = buf[:0]
+			var err error
+			b.mu.Lock()
+			r := b.entries.reader(&b.tree)
+			for i := from; i < min(from+batch, n, b.entries.len()) && err == nil; i++ {
+				var e host.Entry
+				if e, err = r.entry(i); err == nil {
+					buf = append(buf, e)
+				}
+			}
+			r.close()
+			b.mu.Unlock()
+			for _, e := range buf {
+				if !yield(e, nil) {
+					return
+				}
+			}
+			if err != nil {
+				yield(host.Entry{}, err)
+				return
+			}
+			if int64(len(buf)) < min(batch, n-from) {
+				return
+			}
 		}
-		out = append(out, e)
 	}
-	return out, nil
 }
 
 // NamedFiles lists the file digests the entries in [from, to) name.
