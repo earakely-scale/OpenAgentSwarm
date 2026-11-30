@@ -3,9 +3,13 @@ package bridge
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -273,5 +277,92 @@ func TestInboxKeepsOnlyUnreadItems(t *testing.T) {
 func skipIfRoot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only files")
+	}
+}
+
+// serveLog answers /entries from a generated log, as its host would.
+func serveLog(t *testing.T, log []host.Entry) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+		page := []host.Entry{}
+		for i := from; i < len(log) && len(page) < 1000; i++ {
+			page = append(page, log[i])
+		}
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		enc.Encode(page)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// A stored line found changed on disk is cut off with the lines after it, which the bridge fetches from the host
+// again, checks against its tree and stores again, entries it took meanwhile after them; it says so with an alarm
+// that resolves once the file is whole. The bridge used to read its views short until a restart.
+func TestDamagedLineIsFetchedAgain(t *testing.T) {
+	path, g := genLog(t, 450, 0.5)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g.st.SwarmID, 300)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	for _, e := range log[300:400] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(dir, "entries.jsonl")
+	raw, _ := os.ReadFile(file)
+	lines := bytes.SplitAfter(raw, []byte("\n"))
+	target := -1
+	for i := 350; i < len(lines) && target < 0; i++ {
+		if bytes.Contains(lines[i], []byte("status from ")) {
+			target = i
+		}
+	}
+	lines[target] = bytes.Replace(lines[target], []byte("status from "), []byte("STATUS FROM "), 1)
+	os.WriteFile(file, bytes.Join(lines, nil), 0o600)
+	if got := len(b.Entries(0, 1000)); got != target {
+		t.Fatalf("served %d entries past a line changed on disk at %d", got, target)
+	}
+	b.catchMu.Lock()
+	b.mu.Lock()
+	b.repairLocked()
+	b.mu.Unlock()
+	b.catchMu.Unlock()
+	if n := len(readLog(t, file)); n != target {
+		t.Fatalf("entries.jsonl holds %d lines after the cut, want %d", n, target)
+	}
+	if err := b.applyEntry(log[400], 0); err != nil { // an entry that arrives while the file lacks some before it
+		t.Fatal(err)
+	}
+	if open := b.Status()["open_alarms"].([]string); len(open) != 1 || !strings.Contains(open[0], "changed on disk") {
+		t.Fatalf("open alarms after the cut: %v", open)
+	}
+
+	b.SetSwarmURL(serveLog(t, log))
+	if err := b.catchUp(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if root, n := b.Root(); n != 450 || root != g.st.Root() {
+		t.Fatalf("after fetching again: %d entries, root %s", n, root)
+	}
+	stored := readLog(t, file)
+	if len(stored) != 450 {
+		t.Fatalf("entries.jsonl holds %d lines, want 450", len(stored))
+	}
+	for i, e := range b.Entries(0, 1000) {
+		if !bytes.Equal(e.Raw, log[i].Message) || !bytes.Equal(stored[i].Message, log[i].Message) {
+			t.Fatalf("entry %d differs after fetching it again", i)
+		}
+	}
+	if open := b.Status()["open_alarms"].([]string); len(open) != 0 {
+		t.Fatalf("alarms still open once the file is whole: %v", open)
+	}
+	if all := b.Status()["alarms"].([]string); len(all) != 1 {
+		t.Fatalf("alarms: %v", all)
 	}
 }

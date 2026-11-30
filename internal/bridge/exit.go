@@ -497,8 +497,9 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 	}
 	r.close()
 	// Entries before n that a failed write left out of the file are replayed after the file's, and stored again.
+	// Those the file lost to a damaged line, and any after them, come from the new host like the rest.
 	var unsaved []host.Entry
-	if s := b.entries.stored(); s < n {
+	if s := b.entries.stored(); s < n && b.entries.missing == 0 {
 		unsaved = append(unsaved, b.entries.unsaved[:n-s]...)
 	}
 	b.st, b.entries, b.tree, b.tenureBase = state.New(), entryFile{path: b.entries.path}, tlog.Tree{}, 0
@@ -518,7 +519,7 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 	b.mu.Lock()
 	var keep []note
 	for _, it := range inbox {
-		if it.index < n {
+		if it.index < b.entries.len() { // the entries the rebuilt replica holds: n of them, unless the file lost some
 			keep = append(keep, it)
 		}
 	}

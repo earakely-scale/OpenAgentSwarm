@@ -431,6 +431,44 @@ func (b *Bridge) loadEntries(limit int64) error {
 	return err
 }
 
+// errNotStored is a failed write to entries.jsonl: the host isn't at fault, and the entry is fetched again later.
+var errNotStored = errors.New("entries.jsonl")
+
+// storeAlarm keys the alarm about entries.jsonl lines changed on disk, resolved once they are stored again.
+const storeAlarm = "entries.jsonl"
+
+// repairLocked cuts entries.jsonl back to the first line a read found changed on disk (another process wrote it, or
+// the disk damaged it): that entry and the stored ones after it are fetched from the host again by catchUp, checked
+// against the tree, and stored again, so views don't stay short until a restart. Call with catchMu and b.mu held,
+// which keeps every other write to the file out.
+func (b *Bridge) repairLocked() {
+	from, cut, err := b.entries.cut()
+	if err != nil {
+		b.log.Printf("entries.jsonl: can't cut it back to entry %d: %v", from, err)
+	}
+	if cut {
+		b.alarmFor(storeAlarm, fmt.Sprintf("entries.jsonl: line %d no longer holds the entry this bridge replayed "+
+			"(changed on disk); the file was cut back there, and entries %d to %d are fetched from the host again",
+			from, from, b.entries.stored()+b.entries.missing-1))
+	}
+}
+
+// fillLocked stores again an entry the file lost, as the host serves it now: its bytes must hash to the entry the
+// tree holds, which applyEntry checked by its id. Call with b.mu held.
+func (b *Bridge) fillLocked(e host.Entry) error {
+	if id := idOf(tlog.LeafFor(e.Message)); id != e.ID {
+		return fmt.Errorf("entry %d: id %s doesn't match its bytes (%s)", e.Index, e.ID, id)
+	}
+	if err := b.entries.fill(e); err != nil {
+		return fmt.Errorf("%w: can't store entry %d again: %v", errNotStored, e.Index, err)
+	}
+	if b.entries.missing == 0 {
+		b.persistLocked()
+		b.resolve(storeAlarm)
+	}
+	return nil
+}
+
 // persistLocked appends to entries.jsonl the entries the file doesn't hold yet. Call with b.mu held.
 func (b *Bridge) persistLocked() {
 	if err := b.entries.save(); err != nil {
@@ -571,6 +609,9 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 			b.alarm(fmt.Sprintf("FORK: the host served entry %d as %s, earlier as %s", e.Index, e.ID,
 				b.idAtLocked(e.Index)))
 			return errors.New("fork detected")
+		}
+		if e.Index == b.entries.stored() && b.entries.missing > 0 {
+			return b.fillLocked(e)
 		}
 		return nil // already replayed
 	} else if e.Index != have {
@@ -939,7 +980,14 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
 	for {
-		resp, err := b.get(ctx, "/entries?from="+strconv.FormatInt(b.EntryCount(), 10))
+		b.mu.Lock()
+		b.repairLocked()
+		from, refill := b.entries.len(), b.entries.missing > 0
+		if refill {
+			from = b.entries.stored() // the entries the file lost first
+		}
+		b.mu.Unlock()
+		resp, err := b.get(ctx, "/entries?from="+strconv.FormatInt(from, 10))
 		if err != nil {
 			return err
 		}
@@ -948,6 +996,9 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		resp.Body.Close()
 		if err != nil {
 			return fmt.Errorf("entries: %w", err)
+		}
+		if len(batch) == 0 && refill {
+			return fmt.Errorf("entries: the host serves none from %d, which entries.jsonl lost", from)
 		}
 		if len(batch) == 0 {
 			// Caught up: the goal as it stands now is the one the person joined under.
@@ -968,7 +1019,7 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		}
 		for _, e := range batch {
 			if err := b.applyEntry(e, 0); err != nil {
-				if !errors.Is(err, state.ErrNewerRules) {
+				if !errors.Is(err, state.ErrNewerRules) && !errors.Is(err, errNotStored) {
 					b.mu.Lock()
 					b.alarm("host served a bad entry: " + err.Error())
 					b.mu.Unlock()
@@ -1000,13 +1051,14 @@ func (b *Bridge) checkpoints(ctx context.Context) {
 		if err != nil {
 			b.log.Printf("checkpoint: %v", err)
 		}
-		// The host signed entries this replica lacks: an event was missed, so fetch them now rather than at the next.
+		// The host signed entries this replica lacks, so an event was missed, or entries.jsonl lost lines a view found
+		// changed on disk: fetch them now rather than at the next event.
 		b.mu.Lock()
 		b.checkErr = ""
 		if err != nil {
 			b.checkErr = err.Error()
 		}
-		behind := b.hostSize > b.entries.len()
+		behind := b.hostSize > b.entries.len() || b.entries.bad > 0 || b.entries.missing > 0
 		b.mu.Unlock()
 		if behind {
 			if err := b.catchUp(ctx); err != nil {

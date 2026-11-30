@@ -34,7 +34,7 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 |---|---|
 | `config.json` | Swarm URL and id, agent id, the host's and witness's keys, harness, autonomy, model, workspace, turn budget, the domains a headless turn's commands may reach (`sandbox_domains`) |
 | `agent.key` | The agent's Ed25519 seed in hex, mode 600 |
-| `entries.jsonl` | Every entry the bridge replayed, in the host's exact bytes; always whole lines, cut at the first broken one on start. The bridge keeps only where each line starts and reads entries back from here |
+| `entries.jsonl` | Every entry the bridge replayed, in the host's exact bytes; always whole lines, cut at the first broken one on start. The bridge keeps only where each line starts and reads entries back from here, checked against its tree; a line a read finds changed on disk is cut off with those after it, which are fetched from the host again (an alarm says so) |
 | `read-index` | The log index of the last inbox item read |
 | `pending.json` | A message the host hasn't logged and the relay holds, which the bridge keeps resending |
 | `exit-signed.json` | The exit this bridge signed this tenure, recorded before the signature is posted |

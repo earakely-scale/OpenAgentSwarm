@@ -19,22 +19,25 @@ import (
 
 // entryFile is the replica's log as the bridge keeps it: entries.jsonl holds the entries in the host's exact bytes,
 // one line each, and the bridge keeps only where each line starts, so its memory doesn't grow with the bytes of the
-// log. Entries a failed write (a full disk) left out of the file wait in memory for the next write. Use it with b.mu
-// held.
+// log. Entries a failed write (a full disk) left out of the file wait in memory for the next write. A stored line a
+// read finds changed on disk is cut off with every line after it: those entries are missing until the bridge fetches
+// them from the host again (fill). Use it with b.mu held.
 type entryFile struct {
 	path    string
 	offsets []int64      // where each stored entry's line starts
 	size    int64        // where the last stored line ends: the file holds whole lines up to here
-	unsaved []host.Entry // the entries after the stored ones
+	missing int64        // entries after the stored ones that the file lost, fetched again from the host
+	unsaved []host.Entry // the entries after those
+	bad     int64        // 1 + the first stored entry a read found changed on disk, or 0
 }
 
-func (f *entryFile) len() int64    { return int64(len(f.offsets) + len(f.unsaved)) }
+func (f *entryFile) len() int64    { return f.stored() + f.missing + int64(len(f.unsaved)) }
 func (f *entryFile) stored() int64 { return int64(len(f.offsets)) }
 
 // add takes the entry the replica just replayed: one read from the file is its next line, line bytes long; one
 // fetched from the host (line 0) waits for save.
 func (f *entryFile) add(e host.Entry, line int64) {
-	if line > 0 && len(f.unsaved) == 0 {
+	if line > 0 && f.missing == 0 && len(f.unsaved) == 0 {
 		f.offsets = append(f.offsets, f.size)
 		f.size += line
 		return
@@ -42,17 +45,39 @@ func (f *entryFile) add(e host.Entry, line int64) {
 	f.unsaved = append(f.unsaved, e)
 }
 
-// save appends the unsaved entries to the file. A write that fails is cut back off, and its entries go out with the
-// next one, so the file is always the replica's first entries, whole.
+// save appends the unsaved entries to the file, once it lacks none before them. A write that fails is cut back off,
+// and its entries go out with the next one, so the file is always the replica's first entries, whole.
 func (f *entryFile) save() error {
-	if len(f.unsaved) == 0 {
+	if len(f.unsaved) == 0 || f.missing > 0 {
 		return nil
 	}
+	if err := f.write(f.unsaved); err != nil {
+		return err
+	}
+	clear(f.unsaved)
+	f.unsaved = f.unsaved[:0]
+	return nil
+}
+
+// fill stores e, fetched again from the host, as the first entry the file lost.
+func (f *entryFile) fill(e host.Entry) error {
+	if f.missing == 0 || e.Index != f.stored() {
+		return fmt.Errorf("entries.jsonl doesn't lack entry %d", e.Index)
+	}
+	if err := f.write([]host.Entry{e}); err != nil {
+		return err
+	}
+	f.missing--
+	return nil
+}
+
+// write appends entries after the stored ones, cutting a write that fails back off.
+func (f *entryFile) write(entries []host.Entry) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	lines := make([]int64, len(f.unsaved))
-	for i, e := range f.unsaved {
+	lines := make([]int64, len(entries))
+	for i, e := range entries {
 		start := buf.Len()
 		if err := enc.Encode(e); err != nil {
 			return err
@@ -79,9 +104,32 @@ func (f *entryFile) save() error {
 		f.offsets = append(f.offsets, f.size)
 		f.size += n
 	}
-	clear(f.unsaved)
-	f.unsaved = f.unsaved[:0]
 	return nil
+}
+
+// damaged records that a read found stored entry i changed on disk.
+func (f *entryFile) damaged(i int64) {
+	if i < f.stored() && (f.bad == 0 || i < f.bad-1) {
+		f.bad = i + 1
+	}
+}
+
+// cut cuts the file back to before the first entry a read found damaged, if any, and returns it: that entry and every
+// stored one after it are missing until fill stores them again.
+func (f *entryFile) cut() (int64, bool, error) {
+	if f.bad == 0 {
+		return 0, false, nil
+	}
+	i := f.bad - 1
+	if err := os.Truncate(f.path, f.offsets[i]); err != nil {
+		return i, false, err
+	}
+	if err := durable.SyncFile(f.path); err != nil {
+		return i, false, err
+	}
+	f.missing += f.stored() - i
+	f.size, f.offsets, f.bad = f.offsets[i], f.offsets[:i], 0
+	return i, true, nil
 }
 
 // scan reads the file's lines from the start, handing each to take with its length, until take refuses one, a line
@@ -155,8 +203,11 @@ func (r *entryReader) line(i int64) ([]byte, error) {
 	if i < 0 || i >= f.len() {
 		return nil, fmt.Errorf("no entry %d", i)
 	}
+	if u := i - f.stored() - f.missing; u >= 0 {
+		return f.unsaved[u].Message, nil
+	}
 	if i >= f.stored() {
-		return f.unsaved[i-f.stored()].Message, nil
+		return nil, fmt.Errorf("entries.jsonl: entry %d is being fetched from the host again", i)
 	}
 	if r.in == nil {
 		in, err := os.Open(f.path)
@@ -175,6 +226,9 @@ func (r *entryReader) line(i int64) ([]byte, error) {
 		r.buf = r.buf[:n]
 	}
 	if _, err := r.in.ReadAt(r.buf, f.offsets[i]); err != nil {
+		if errors.Is(err, io.EOF) {
+			f.damaged(i) // the file was cut short under the bridge
+		}
 		return nil, fmt.Errorf("entries.jsonl: entry %d: %w", i, err)
 	}
 	return r.buf, nil
@@ -182,8 +236,8 @@ func (r *entryReader) line(i int64) ([]byte, error) {
 
 // entry returns entry i as the host served it.
 func (r *entryReader) entry(i int64) (host.Entry, error) {
-	if i >= r.f.stored() && i < r.f.len() {
-		return r.f.unsaved[i-r.f.stored()], nil
+	if u := i - r.f.stored() - r.f.missing; u >= 0 && i < r.f.len() {
+		return r.f.unsaved[u], nil
 	}
 	line, err := r.line(i)
 	if err != nil {
@@ -191,6 +245,7 @@ func (r *entryReader) entry(i int64) (host.Entry, error) {
 	}
 	var e host.Entry
 	if err := json.Unmarshal(line, &e); err != nil || e.Index != i || !r.holds(i, e) {
+		r.f.damaged(i)
 		return host.Entry{}, fmt.Errorf("entries.jsonl: line %d no longer holds the entry this bridge replayed", i)
 	}
 	return e, nil
