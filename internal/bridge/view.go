@@ -11,9 +11,15 @@ type LogEntry struct {
 func (b *Bridge) Entries(from int64, limit int) []LogEntry {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	r := b.entries.reader(&b.tree)
+	defer r.close()
 	var out []LogEntry
-	for i := max(from, 0); i < int64(len(b.raws)) && len(out) < limit; i++ {
-		out = append(out, LogEntry{Raw: b.raws[i], Refused: b.refused[i]})
+	for i := max(from, 0); i < b.entries.len() && len(out) < limit; i++ {
+		e, err := r.entry(i)
+		if err != nil {
+			break // a reader asks again from here
+		}
+		out = append(out, LogEntry{Raw: e.Message, Refused: b.refused[i]})
 	}
 	return out
 }
@@ -22,5 +28,5 @@ func (b *Bridge) Entries(from int64, limit int) []LogEntry {
 func (b *Bridge) EntryCount() int64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return int64(len(b.raws))
+	return b.entries.len()
 }

@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -77,20 +76,26 @@ func (b *Bridge) failureLocked() string {
 	return ""
 }
 
-// stateAt replays the first n entries into a fresh state. Call with b.mu held.
-func (b *Bridge) stateAtLocked(n int64) *state.State {
+// stateAtLocked replays the first n entries into a fresh state. Call with b.mu held.
+func (b *Bridge) stateAtLocked(n int64) (*state.State, error) {
 	if b.exitState != nil && b.exitStateAt == n {
-		return b.exitState
+		return b.exitState, nil
 	}
 	st := state.New()
-	for i := int64(0); i < n && i < int64(len(b.raws)); i++ {
+	r := b.entries.reader(&b.tree)
+	defer r.close()
+	for i := int64(0); i < n && i < b.entries.len(); i++ {
+		e, err := r.entry(i)
+		if err != nil {
+			return nil, err
+		}
 		var m proto.Message
-		if json.Unmarshal(b.raws[i], &m) == nil {
-			st.ApplyTx(i, b.ids[i], m)
+		if json.Unmarshal(e.Message, &m) == nil {
+			st.ApplyTx(i, e.ID, m)
 		}
 	}
 	b.exitState, b.exitStateAt = st, n
-	return st
+	return st, nil
 }
 
 // checkProofLocked checks a fraud proof another member posted against this replica, once each, and says whether it
@@ -100,14 +105,14 @@ func (b *Bridge) checkProofLocked(author string, p *FraudProof) {
 		return
 	}
 	key := fmt.Sprintf("%s %d", author, p.Index)
-	if b.proofsChecked[key] || p.Index >= int64(len(b.ids)) {
+	if b.proofsChecked[key] || p.Index >= b.entries.len() {
 		return // not checked yet, or not until this replica holds the entry
 	}
 	if b.proofsChecked == nil {
 		b.proofsChecked = map[string]bool{}
 	}
 	b.proofsChecked[key] = true
-	if b.ids[p.Index] == p.ID && b.refused[p.Index] {
+	if b.holdsLocked(p.Index, p.ID) && b.refused[p.Index] {
 		b.alarm(fmt.Sprintf("FRAUD: %s proved the host logged entry %d, which the rules refuse (%s); this replica "+
 			"agrees", author, p.Index, p.Reason))
 		return
@@ -173,7 +178,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 			if b.checkNoticeLocked(n) {
 				notice = &n
 			} else if n.Statement.Swarm == b.cfg.SwarmID && n.Statement.Tenure == b.st.Tenure+1 &&
-				n.Statement.BaseSize > int64(len(b.leaves)) {
+				n.Statement.BaseSize > b.tree.Size() {
 				behind = &n // the first notice names a base past this replica: fetch up to it, then check it
 			}
 		case "exit.sign":
@@ -199,7 +204,12 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		return
 	}
 	b.mu.Lock()
-	base := b.stateAtLocked(notice.Statement.BaseSize)
+	base, err := b.stateAtLocked(notice.Statement.BaseSize)
+	if err != nil {
+		b.mu.Unlock()
+		b.log.Printf("exit: replaying to the base: %v", err)
+		return
+	}
 	me := b.st.Members[b.cfg.Agent]
 	// A statement recorded as signed but not on the relay is one a crash stopped between the record and the post:
 	// signing it again is the same signature, not a second exit.
@@ -268,7 +278,7 @@ func (b *Bridge) MoveCertificate() *ExitCert {
 		return nil
 	}
 	return &ExitCert{Statement: state.ExitStatement{Swarm: b.cfg.SwarmID, Tenure: b.st.Tenure + 1,
-		BaseSize: int64(len(b.leaves)), BaseRoot: base64.StdEncoding.EncodeToString(root[:]), Target: *b.st.Moving}}
+		BaseSize: b.tree.Size(), BaseRoot: base64.StdEncoding.EncodeToString(root[:]), Target: *b.st.Moving}}
 }
 
 // ExitCertificate is the complete exit certificate this bridge holds, if any.
@@ -309,7 +319,7 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 		if e.Index >= x.BaseSize {
 			break
 		}
-		if err := b.applyEntry(e, true); err != nil {
+		if err := b.applyEntry(e, 0); err != nil {
 			b.log.Printf("exit: an entry the new host carried: %v", err)
 			return
 		}
@@ -470,36 +480,42 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
 	b.mu.Lock()
-	raws, ids := append([][]byte(nil), b.raws...), append([]string(nil), b.ids...)
+	b.persistLocked() // the rebuild replays entries.jsonl
+	n = min(n, b.entries.len())
 	inbox := b.inbox
 	var mine []proto.Message
-	for i := n; i < int64(len(raws)); i++ {
-		var m proto.Message
-		if json.Unmarshal(raws[i], &m) != nil {
+	r := b.entries.reader(&b.tree)
+	for i := n; i < b.entries.len(); i++ {
+		m, err := r.message(i)
+		if err != nil {
+			b.log.Printf("exit: can't read entry %d to resend it: %v", i, err)
 			continue
 		}
 		if meta, err := m.SwarmMeta(); err == nil && meta.Author == b.cfg.Agent {
 			mine = append(mine, m)
 		}
 	}
-	b.st, b.raws, b.ids, b.leaves, b.tree, b.tenureBase = state.New(), nil, nil, nil, tlog.Tree{}, 0
-	b.persisted, b.fileSize = 0, 0
+	r.close()
+	// Entries before n that a failed write left out of the file are replayed after the file's, and stored again.
+	var unsaved []host.Entry
+	if s := b.entries.stored(); s < n {
+		unsaved = append(unsaved, b.entries.unsaved[:n-s]...)
+	}
+	b.st, b.entries, b.tree, b.tenureBase = state.New(), entryFile{path: b.entries.path}, tlog.Tree{}, 0
 	b.refused = nil
-	b.logged, b.closedAt, b.tickRounds, b.exitState = nil, nil, nil, nil
+	b.closedAt, b.tickRounds, b.exitState = nil, nil, nil
 	b.submittedAt, b.reviewTook = nil, nil
 	b.mu.Unlock()
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	for i := int64(0); i < n && i < int64(len(raws)); i++ {
-		e := host.Entry{Index: i, ID: ids[i], Message: raws[i]}
-		b.applyEntry(e, false)
-		enc.Encode(e)
+	if err := b.loadEntries(n); err != nil {
+		b.log.Printf("exit: rebuilding the replica: %v", err)
+	}
+	for _, e := range unsaved {
+		if err := b.applyEntry(e, 0); err != nil {
+			b.log.Printf("exit: rebuilding the replica: %v", err)
+			break
+		}
 	}
 	b.mu.Lock()
-	if err := durable.WriteFile(filepath.Join(b.Dir, "entries.jsonl"), buf.Bytes(), 0o600); err == nil {
-		b.persisted, b.fileSize = min(n, int64(len(raws))), int64(buf.Len())
-	}
 	var keep []Item
 	for _, it := range inbox {
 		if it.Index < n {

@@ -1,0 +1,229 @@
+package bridge
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+)
+
+// readLog returns the entries of a generated log file.
+func readLog(t *testing.T, path string) []host.Entry {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var out []host.Entry
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		var e host.Entry
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func genLog(t *testing.T, n int64, posts float64) (string, *loadLog) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 7)
+	g.genesis(5)
+	g.grow(n, posts)
+	return path, g
+}
+
+// The bridge reads entries back from entries.jsonl: they come back in the host's bytes, a restart rebuilds the
+// index, and a line changed on disk is refused rather than served.
+func TestEntriesReadBackFromTheFile(t *testing.T) {
+	path, g := genLog(t, 400, 0.5)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g.st.SwarmID, 300)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range log[300:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if root, n := b.Root(); n != 400 || root != g.st.Root() {
+		t.Fatalf("replica at %d entries, root %s; want 400, %s", n, root, g.st.Root())
+	}
+	check := func(b *Bridge) {
+		t.Helper()
+		got := b.Entries(0, 1000)
+		if len(got) != len(log) {
+			t.Fatalf("read back %d entries, want %d", len(got), len(log))
+		}
+		for i, e := range got {
+			if !bytes.Equal(e.Raw, log[i].Message) {
+				t.Fatalf("entry %d came back as other bytes", i)
+			}
+		}
+		all, err := b.EntriesUpTo(1000)
+		if err != nil || len(all) != len(log) || all[399].ID != log[399].ID {
+			t.Fatalf("EntriesUpTo: %d entries, %v", len(all), err)
+		}
+	}
+	check(b)
+	b2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(b2)
+
+	// A message posted to everyone reads back whole in the inbox and in the thread.
+	var post *Item
+	for _, it := range b2.Inbox(false) {
+		if it.Kind == "msg.post" {
+			post = &it
+			break
+		}
+	}
+	if post == nil || !strings.HasPrefix(post.Text, "status from ") || post.From == "" || post.Thread != g.st.SwarmID ||
+		len(post.To) != 1 || post.To[0] != "*" || post.Why != "addressed to you" {
+		t.Fatalf("inbox post read back as %+v", post)
+	}
+	if msgs := b2.Messages(g.st.SwarmID, 5); len(msgs) != 5 || msgs[4].Index != 399 {
+		t.Fatalf("the last messages read back as %+v", msgs)
+	}
+
+	// Change one message's text on disk, keeping the line valid JSON: the bridge no longer serves that entry.
+	raw, _ := os.ReadFile(filepath.Join(dir, "entries.jsonl"))
+	lines := bytes.SplitAfter(raw, []byte("\n"))
+	target := -1
+	for i := 350; i < len(lines) && target < 0; i++ {
+		if bytes.Contains(lines[i], []byte("status from ")) {
+			target = i
+		}
+	}
+	lines[target] = bytes.Replace(lines[target], []byte("status from "), []byte("STATUS FROM "), 1)
+	os.WriteFile(filepath.Join(dir, "entries.jsonl"), bytes.Join(lines, nil), 0o600)
+	if got := b2.Entries(0, 1000); len(got) != target {
+		t.Fatalf("Entries served %d entries past a line changed on disk at %d", len(got), target)
+	}
+	if _, err := b2.EntriesUpTo(1000); err == nil {
+		t.Fatal("EntriesUpTo served a line changed on disk")
+	}
+	for _, m := range b2.Messages("", 100) {
+		if m.Index == int64(target) {
+			t.Fatal("Messages served a line changed on disk")
+		}
+	}
+}
+
+// A torn last line is cut off at start, and a write that fails keeps its entries in memory, where they are read,
+// until the next write stores them after the whole lines.
+func TestEntriesFileSurvivesTornAndFailedWrites(t *testing.T) {
+	skipIfRoot(t)
+	path, g := genLog(t, 300, 0.5)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g.st.SwarmID, 200)
+	file := filepath.Join(dir, "entries.jsonl")
+	f, _ := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(`{"index":200,"id":"sha256:00`)
+	f.Close()
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.EntryCount() != 200 || len(readLog(t, file)) != 200 {
+		t.Fatalf("after a torn line: %d entries replayed, %d lines kept", b.EntryCount(), len(readLog(t, file)))
+	}
+	stored := func() int64 {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.entries.stored()
+	}
+	os.Chmod(file, 0o400)
+	for _, e := range log[200:250] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := stored(); n != 200 || len(b.Entries(0, 1000)) != 250 {
+		t.Fatalf("with the file read-only: %d stored, %d readable; want 200 and 250", n, len(b.Entries(0, 1000)))
+	}
+	os.Chmod(file, 0o600)
+	for _, e := range log[250:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := b.SyncEntries(); n != 300 || err != nil || len(readLog(t, file)) != 300 {
+		t.Fatalf("after the file is writable again: %d stored, %d lines", n, len(readLog(t, file)))
+	}
+	b2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root, n := b2.Root(); n != 300 || root != g.st.Root() {
+		t.Fatalf("reopened at %d entries, root %s", n, root)
+	}
+}
+
+// truncate, as an exit does, rebuilds the replica from the file's first entries, cuts the file there and returns
+// the member's own messages from after them.
+func TestTruncateRebuildsFromTheFile(t *testing.T) {
+	path, g := genLog(t, 400, 0.5)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g.st.SwarmID, 400)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, e := range log[250:] {
+		var m proto.Message
+		json.Unmarshal(e.Message, &m)
+		if meta, _ := m.SwarmMeta(); meta.Author == "load-0" {
+			want = append(want, e.ID)
+		}
+	}
+	mine := b.truncate(250)
+	if len(mine) != len(want) || len(want) == 0 {
+		t.Fatalf("truncate returned %d own messages, want %d", len(mine), len(want))
+	}
+	for i, m := range mine {
+		if id, _, _ := proto.ID(m); id != want[i] {
+			t.Fatalf("own message %d is %s, want %s", i, id, want[i])
+		}
+	}
+	if root, n := b.Root(); n != 250 || root != rootAt(t, path, 250) {
+		t.Fatalf("after truncate: %d entries, root %s", n, root)
+	}
+	if lines := readLog(t, filepath.Join(dir, "entries.jsonl")); len(lines) != 250 {
+		t.Fatalf("entries.jsonl holds %d lines after truncate, want 250", len(lines))
+	}
+	for _, it := range b.Inbox(false) {
+		if it.Index >= 250 {
+			t.Fatalf("an inbox item from after the base stayed: %+v", it)
+		}
+	}
+	for _, e := range log[250:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if root, n := b.Root(); n != 400 || root != g.st.Root() {
+		t.Fatalf("caught up again to %d entries, root %s", n, root)
+	}
+}
+
+func skipIfRoot(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to read-only files")
+	}
+}

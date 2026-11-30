@@ -552,6 +552,22 @@ func (t *Tree) Add(leaf []byte) error {
 // Size is the number of leaves.
 func (t *Tree) Size() int64 { return t.n }
 
+// Holds says whether leaf i is leaf, by its record hash, so a replica needn't keep the leaves themselves.
+func (t *Tree) Holds(i int64, leaf []byte) bool {
+	return i >= 0 && i < t.n && t.hashes[sumtlog.StoredHashIndex(0, i)] == sumtlog.RecordHash(leaf)
+}
+
+// Index finds leaf in the tree, newest first, and returns its index, or -1 if the tree doesn't hold it.
+func (t *Tree) Index(leaf []byte) int64 {
+	h := sumtlog.RecordHash(leaf)
+	for i := t.n - 1; i >= 0; i-- {
+		if t.hashes[sumtlog.StoredHashIndex(0, i)] == h {
+			return i
+		}
+	}
+	return -1
+}
+
 // Root is the root of the first n leaves.
 func (t *Tree) Root(n int64) (sumtlog.Hash, error) {
 	if n < 0 || n > t.n {

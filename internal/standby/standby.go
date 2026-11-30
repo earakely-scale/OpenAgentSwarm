@@ -349,7 +349,11 @@ func (s *Standby) step(ctx context.Context, c *copyOf) {
 	if done {
 		return
 	}
-	named := c.b.NamedFiles(from, size)
+	named, err := c.b.NamedFiles(from, size)
+	if err != nil {
+		s.log.Printf("cosign: %v", err)
+		return
+	}
 	s.mu.Lock()
 	for _, d := range named {
 		c.need[d] = true
@@ -451,7 +455,10 @@ func (s *Standby) promote(c *copyOf, cert bridge.ExitCert) error {
 // the certificate as the first entry of the new tenure under the standby's own key.
 func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) error {
 	x := cert.Statement
-	entries := c.b.EntriesUpTo(x.BaseSize)
+	entries, err := c.b.EntriesUpTo(x.BaseSize)
+	if err != nil {
+		return err
+	}
 	if int64(len(entries)) != x.BaseSize {
 		return fmt.Errorf("the copy holds %d entries, the base is %d", len(entries), x.BaseSize)
 	}

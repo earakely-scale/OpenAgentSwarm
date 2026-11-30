@@ -76,7 +76,7 @@ type tickAt struct {
 // replicaRejects reports whether the rules, as this replica stands, would refuse m.
 func (b *Bridge) replicaRejects(m proto.Message) bool {
 	b.mu.Lock()
-	c, idx := b.st.Clone(), int64(len(b.raws))
+	c, idx := b.st.Clone(), b.entries.len()
 	b.mu.Unlock()
 	id, _, err := proto.ID(m)
 	if err != nil {
@@ -108,7 +108,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 	deadline := time.Now().Add(wait)
 	for {
 		b.mu.Lock()
-		have := int64(len(b.raws))
+		have := b.entries.len()
 		ch := b.changed
 		b.mu.Unlock()
 		if have > res.Index {
@@ -128,7 +128,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.ids[res.Index] != res.ID {
+	if !b.holdsLocked(res.Index, res.ID) {
 		b.alarm(fmt.Sprintf("the host put another entry at index %d than the one it acknowledged", res.Index))
 		return res, errors.New("log index mismatch")
 	}
@@ -250,7 +250,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 	}
 	b.catchUp(ctx)
 	b.mu.Lock()
-	_, logged := b.logged[p.id]
+	_, logged := b.loggedLocked(p.id)
 	b.mu.Unlock()
 	if !logged && b.replicaRejects(p.m) {
 		b.setPending(nil)
@@ -262,7 +262,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 		if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
 			b.catchUp(ctx)
 			b.mu.Lock()
-			_, logged = b.logged[p.id]
+			_, logged = b.loggedLocked(p.id)
 			b.mu.Unlock()
 		}
 	}
@@ -374,7 +374,7 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		if r.Status == "logged" || r.Status == "superseded" || r.Status == "exit" {
 			continue
 		}
-		if idx, ok := b.logged[r.ID]; ok {
+		if idx, ok := b.loggedLocked(r.ID); ok {
 			r.Status, r.Logged = "logged", idx
 			continue
 		}
@@ -399,7 +399,7 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		if r.Status == "omitted" {
 			continue
 		}
-		c, idx := b.st.Clone(), int64(len(b.raws))
+		c, idx := b.st.Clone(), b.entries.len()
 		_, err := c.ApplyTx(idx, r.ID, r.m)
 		if errors.Is(err, state.ErrNewerRules) {
 			continue // newer rules than this build applies: it can't say whether the host should log it
