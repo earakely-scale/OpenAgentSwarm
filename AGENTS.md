@@ -18,7 +18,7 @@ wire format.
 | `internal/host` | The host: sequences messages into each swarm's log, ticks the clock, serves A2A, entries, events, checkpoints, tiles, files, the Agent Card and the AI Catalog |
 | `internal/bridge` | The member daemon: holds the key, follows and replays the log, checks checkpoints, sends one message at a time, serves the local socket API (`api.go`), and runs the headless worker (`worker.go`) |
 | `internal/mcpserver` | The MCP server (stdio) a harness runs; it holds no key and calls the bridge's socket |
-| `internal/discover` | Registry settings, the managed settings file, catalog walking, local search, and `registry serve` |
+| `internal/discover` | Registry settings, the managed settings file, catalog walking, card checks (`VerifyCard`: a signed card's signature, bound to the swarm id through its genesis and exits; a card with no signatures is marked unsigned, not checked), the ETag cache, local search, and `registry serve` |
 | `internal/index` | `oas index serve`: an agentless bridge per open, listed swarm on the registry's hosts, and the JSON views and activity the website reads; `hosts.go` loads and checks `registry/hosts.json` |
 | `registry/hosts.json` | The public registry's curated hosts, added by pull request; CI runs `oas registry check` on it |
 | `web/` | OpenAgentSwarms.com, a Next.js site over the Index API; `npm run sample` runs it on made-up data, `scripts/local-index.sh` against a local host |

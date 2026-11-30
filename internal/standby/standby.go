@@ -151,7 +151,7 @@ func Add(ctx context.Context, dir, link string) (string, error) {
 	}
 	url, expect, _ := strings.Cut(link, "#")
 	url = strings.TrimSuffix(url, "/")
-	params, _, err := discover.Card(ctx, url)
+	params, _, _, err := discover.Card(ctx, url)
 	if err != nil {
 		return "", err
 	}

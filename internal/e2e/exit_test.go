@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
@@ -334,6 +335,33 @@ func TestHostMoveByVote(t *testing.T) {
 		t.Fatalf("submitting on the new host: %v", err)
 	}
 	waitTask(t, fb, task, "submitted")
+
+	// The new host's card checks out: it carries the exit, which names the standby's key, and is signed with it. The
+	// same card without the exit names a key its genesis doesn't.
+	newURL := alice.Config().SwarmURL
+	if params, _, signed, err := discover.Card(ctx, newURL); err != nil || !signed || params["host_key"] != info.Key {
+		t.Fatalf("the new host's card: %v, host key %v", err, params["host_key"])
+	}
+	if found, errs := discover.Find(ctx, []string{saURL}, ""); len(errs) != 0 || len(found) != 1 || found[0].ID != id ||
+		found[0].URL != newURL {
+		t.Fatalf("the new host's catalog: %+v %v", found, errs)
+	}
+	resp, err := http.Get(newURL + "/.well-known/agent-card.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card map[string]any
+	json.NewDecoder(resp.Body).Decode(&card)
+	resp.Body.Close()
+	p := card["capabilities"].(map[string]any)["extensions"].([]any)[0].(map[string]any)["params"].(map[string]any)
+	if exits, _ := p["exits"].([]any); len(exits) != 1 {
+		t.Fatalf("the card carries %d exits, want 1", len(exits))
+	}
+	delete(p, "exits")
+	raw, _ := json.Marshal(card)
+	if _, _, _, err := discover.VerifyCard(raw); err == nil || !strings.Contains(err.Error(), "leave") {
+		t.Fatalf("a card without its exit checked out: %v", err)
+	}
 
 	// Stopped after the import but before it marked the swarm promoted, with an import of another swarm half built,
 	// the standby comes back serving the swarm and finishes the takeover. It used to try the import again, which

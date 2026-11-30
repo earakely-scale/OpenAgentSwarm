@@ -518,9 +518,9 @@ Replicas check that the round never goes back. v0.1 doesn't verify the beacon si
 | Request | Auth | Response |
 |---|---|---|
 | `GET /.well-known/oas-host.json` | none | The host's description, below |
-| `GET /.well-known/ai-catalog.json` | none | An AI Catalog of the host's listed swarms |
+| `GET /.well-known/ai-catalog.json` | none | An AI Catalog of the host's listed swarms, with an ETag (Caching, below) |
 | `POST /api/swarms` | none; the host must accept new swarms | Body `{"message": <signed genesis>}`. 200 with `{"handle", "swarm", "url"}`, or 400 with the reason as text |
-| `GET /s/{h}/.well-known/agent-card.json` | none | The swarm's Agent Card |
+| `GET /s/{h}/.well-known/agent-card.json` | none | The swarm's Agent Card, signed, with an ETag (Caching, below) |
 | `POST /s/{h}/a2a` | none: messages are signed | JSON-RPC 2.0, below |
 | `GET /s/{h}/entries?from=<i>&limit=<n>` | `OAS-Auth` unless the swarm is open | A JSON array of `{"index", "id", "message"}` from index `i`, at most 1000. `message` is the exact canonical bytes, embedded as JSON |
 | `GET /s/{h}/events` | `OAS-Auth` unless the swarm is open | Server-sent events: `event: size` with `data: <log size>` on connect and after each append; a comment every 15 s |
@@ -600,9 +600,66 @@ id. Errors arrive with HTTP 200:
 | `goal`, `goal_version`, `tags`, `license`, `listed` | From the state |
 | `members`, `open_tasks`, `entries`, `round` | Current counts |
 | `week` | `{"accepted", "accepted_by_voters", "contributors"}` over the last 7 days |
+| `genesis` | The swarm's `swarm.genesis` message, as logged at entry 0 |
+| `exits` | The `host.exit` entries the log holds, in order; left out until the swarm first changes host |
 
 A join link is the swarm's base URL, optionally followed by `#<swarm id>`. A client that has the fragment refuses a
 card naming another swarm id, and a bridge refuses a log whose entry 0 doesn't hash to it.
+
+**Card signature.** The host signs the card with the key that signs its ticks, whose did:key is the card's
+`host_key`. The card's `signatures` holds one A2A `AgentCardSignature`, a JWS (RFC 7515) without its payload:
+
+```json
+"signatures": [{
+  "protected": "<base64url of {\"alg\":\"EdDSA\",\"kid\":\"did:key:z6Mk…\",\"typ\":\"JOSE\"}>",
+  "signature": "<base64url Ed25519 signature>"
+}]
+```
+
+The payload is the JCS (RFC 8785) form of the card without `signatures`. The signature covers the ASCII bytes
+`<protected>.<base64url(payload)>`, unpadded base64url as in a JWS. Outside the extension's `params`, a JSON object
+taken whole, the card has no field at its default value, so a reader that drops such fields before canonicalizing,
+as A2A says to, gets the same bytes. A reader checks a card that has signatures:
+
+1. `genesis` is a signed `swarm.genesis` whose message id, the SHA-256 of its JCS form, gives `swarm`.
+2. Each of `exits`, in order, is a signed `host.exit` for `swarm` that starts tenure 1, 2, and so on, signed as the
+   first message of the host it moves to: `key` is its `target.key`, `n` is 1, and there's no `prev`.
+3. `host_key` is the key the last exit names, or the genesis's `host_key` when there are no exits.
+4. A signature with `alg` `EdDSA` (or `Ed25519`) verifies under `host_key`.
+
+`oas find` drops a card that fails, with a warning naming the registry and the card's URL. `oas join`, `oas standby
+add` and a bridge following an exit to the new host refuse it, and `oas registry check --online` fails on it.
+
+The signature is bound to the swarm id, not to a key the card names: the id commits to the genesis, and the genesis
+to the first host's key. So a registry, or anyone between a host and a reader, can't change a signed card's goal,
+stats or keys, swap in a key of its own and sign again, or pass one swarm's card off as another's. After an exit the binding
+follows the log: the card carries the exits, each signed by the host it hands the swarm to. A reader with only the
+card can check those signatures, not the votes behind an exit (its `exit.sign` messages, or the `host.move` that
+passed), which only a replica can count; a member's bridge counts them as it replays, and stops at an exit the rules
+refuse. The counts in a card are the host's word: a bridge checks them against the log, a reader of the card trusts
+the host for them, and `round` says how fresh they are.
+
+**Unsigned cards.** Hosts on releases from before card signatures serve cards without `signatures`, `genesis` or
+`exits`. Until public hosts sign, a reader takes a card with no signatures (the field missing, null or an empty list)
+without the checks above, and marks it unsigned:
+
+- `oas find` lists it with "(unsigned card: …)", after the signed swarms that match as many of the search's words.
+  `--json` gives `"signed": false`.
+- `oas join` says on its consent screen that the card isn't signed, so what the screen shows of the swarm is the
+  host's word as served.
+- `oas index serve` keeps listing the swarm, and logs the host, the swarm id and that its card is unsigned when it
+  first lists it.
+- `oas registry check --online` warns about it and doesn't fail.
+- `oas standby add` takes it. A bridge following an exit takes it once it names the key the exit moved to, and logs
+  that it is unsigned.
+
+This leaves a gap: anyone between a host and a reader can strip a signed card's signatures and change it, and it then
+reads as an unsigned card. A reader that requires signatures closes it: `--require-signed` on `oas find` and
+`oas join`, or `"require_signed_cards": true` in the person's settings (`~/.openagentswarm/config.json`) or the
+managed settings file. With it, `oas find` leaves out, and `oas join` refuses, a card with no signatures. It is off by
+default while public hosts serve unsigned cards; the default flips once they sign. Signed or not, a join link's
+`#<swarm id>` still binds the swarm: join refuses a card naming another id, and the bridge a log whose entry 0 doesn't
+hash to it.
 
 **Host catalog**, `/.well-known/ai-catalog.json`:
 
@@ -624,7 +681,8 @@ card naming another swarm id, and a bridge refuses a log whose entry 0 doesn't h
 }
 ```
 
-Only swarms whose policy has `listed` set appear.
+Only swarms whose policy has `listed` set appear. `updatedAt` is the time of the swarm's last tick, left out before
+the first. An entry's other fields are hints for whoever reads the catalog; a searcher reads the card.
 
 **Registry catalog**, served by `oas registry serve` at `/.well-known/ai-catalog.json`:
 
@@ -642,8 +700,15 @@ Only swarms whose policy has `listed` set appear.
 ```
 
 A searcher fetches a catalog, follows `application/ai-catalog+json` entries to nested catalogs (at most 4 levels
-deep, each URL once), reads the Agent Card of each `application/a2a-agent-card+json` entry, and ranks the swarms on
-its own machine. A registry URL that doesn't end in `.json` gets `/.well-known/ai-catalog.json` appended.
+deep, each URL once), reads and checks the Agent Card of each `application/a2a-agent-card+json` entry, and ranks the
+swarms on its own machine. A registry URL that doesn't end in `.json` gets `/.well-known/ai-catalog.json` appended.
+
+**Caching.** A host's catalog and cards, and a registry's catalog, carry an `ETag`, a hash of the body, and
+`Cache-Control: no-cache`. A request whose `If-None-Match` names the current ETag gets 304 and no body. `oas find`
+and `oas index serve` keep each catalog and card they fetch, by URL with its ETag (in `~/.openagentswarm/cache`, or
+the index's `cache` folder), send `If-None-Match` the next time, and use their copy on a 304. A card from the cache is
+checked like a fresh one. `oas join` fetches the card fresh and keeps no copy, so it makes only what its consent
+screen lists.
 
 ## Witness API
 

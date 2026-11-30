@@ -424,13 +424,17 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 	if a, ok := exit.Action(); !ok || a.Kind != "host.exit" {
 		return
 	}
-	params, _, err := discover.Card(ctx, newURL)
+	params, _, signed, err := discover.Card(ctx, newURL)
 	if err != nil {
 		return
 	}
 	str := func(k string) string { v, _ := params[k].(string); return v }
 	if str("host_key") != cert.Statement.Target.Key {
 		return
+	}
+	if !signed {
+		b.log.Printf("exit: %s serves an unsigned card, as a host on a release from before card signatures does; "+
+			"following it, since the card names the key the exit moved to", newURL)
 	}
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
