@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/bits"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -560,13 +561,21 @@ func (t *Tree) Holds(i int64, leaf []byte) bool {
 
 // Index finds leaf in the tree, newest first, and returns its index, or -1 if the tree doesn't hold it.
 func (t *Tree) Index(leaf []byte) int64 {
+	if t.n == 0 {
+		return -1
+	}
 	h := sumtlog.RecordHash(leaf)
-	for i := t.n - 1; i >= 0; i-- {
-		if t.hashes[sumtlog.StoredHashIndex(0, i)] == h {
+	// Leaf i's record hash is stored right after leaf i-1's and the 1 + (trailing ones of i-1) hashes it completed.
+	at := sumtlog.StoredHashIndex(0, t.n-1)
+	for i := t.n - 1; ; i-- {
+		if t.hashes[at] == h {
 			return i
 		}
+		if i == 0 {
+			return -1
+		}
+		at -= 1 + int64(bits.TrailingZeros64(^uint64(i-1)))
 	}
-	return -1
 }
 
 // Root is the root of the first n leaves.
