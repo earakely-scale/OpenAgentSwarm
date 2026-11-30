@@ -1037,7 +1037,16 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 				return err
 			}
 		}
+		if refill && b.storedCount() == from {
+			return fmt.Errorf("entries: the host's page from %d doesn't start with the entry entries.jsonl lost", from)
+		}
 	}
+}
+
+func (b *Bridge) storedCount() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.entries.stored()
 }
 
 // checkpoints verifies the host's signed checkpoint against the replica every few seconds.

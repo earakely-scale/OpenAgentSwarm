@@ -380,11 +380,12 @@ func skipIfRoot(t *testing.T) {
 	}
 }
 
-// serveLog answers /entries from a generated log, as its host would.
-func serveLog(t *testing.T, log []host.Entry) string {
+// serveLog answers /entries from a generated log, as its host would, or skip entries further on.
+func serveLog(t *testing.T, log []host.Entry, skip int) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+		from += skip
 		page := []host.Entry{}
 		for i := from; i < len(log) && len(page) < 1000; i++ {
 			page = append(page, log[i])
@@ -443,7 +444,11 @@ func TestDamagedLineIsFetchedAgain(t *testing.T) {
 		t.Fatalf("open alarms after the cut: %v", open)
 	}
 
-	b.SetSwarmURL(serveLog(t, log))
+	b.SetSwarmURL(serveLog(t, log, 1)) // a host that skips the entry asked for
+	if err := b.catchUp(context.Background()); err == nil || b.storedCount() != int64(target) {
+		t.Fatalf("a page that doesn't start with the lost entry filled the file to %d (%v)", b.storedCount(), err)
+	}
+	b.SetSwarmURL(serveLog(t, log, 0))
 	if err := b.catchUp(context.Background()); err != nil {
 		t.Fatal(err)
 	}
