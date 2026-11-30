@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -531,6 +532,14 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 		}
 	}
 	b.inbox = keep
+	if b.readIdx >= n {
+		// What the agent read past the base was the old host's; the new host's entries there are new to it.
+		b.readIdx = n - 1
+		if err := durable.WriteFile(filepath.Join(b.Dir, "read-index"), []byte(strconv.FormatInt(b.readIdx, 10)),
+			0o600); err != nil {
+			b.log.Printf("exit: read-index: %v", err)
+		}
+	}
 	b.mu.Unlock()
 	return mine
 }

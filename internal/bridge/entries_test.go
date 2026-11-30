@@ -249,6 +249,41 @@ func TestTruncateRebuildsFromTheFile(t *testing.T) {
 	}
 }
 
+// An exit rewinds the replica to the base. What the agent read past it was the old host's log; the new host's
+// entries at those indexes are new and reach the inbox. They used to be dropped as read, up to the old read mark.
+func TestTruncateKeepsTheNewHostsEntriesUnread(t *testing.T) {
+	path, g := genLog(t, 400, 0.6)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g.st.SwarmID, 400)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := b.Inbox(true)
+	if len(read) == 0 || read[len(read)-1].Index < 300 {
+		t.Fatalf("read %d items, the last at %v", len(read), read)
+	}
+	b.truncate(250)
+	for _, e := range log[250:] { // the new host's log from the base; here the same entries
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unread := b.Inbox(false)
+	if len(unread) == 0 || unread[0].Index < 250 {
+		t.Fatalf("after the exit, %d unread items from %v", len(unread), unread)
+	}
+	b.Close()
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if n := len(again.Inbox(false)); n != len(unread) {
+		t.Fatalf("a restart shows %d unread items, before it %d", n, len(unread))
+	}
+}
+
 // Items read are dropped, and a restart keeps only those after the last one read.
 func TestInboxKeepsOnlyUnreadItems(t *testing.T) {
 	path, g := genLog(t, 300, 0.6)
