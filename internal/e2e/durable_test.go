@@ -83,6 +83,67 @@ func TestHostKeepsItsReplicaWhenAWriteFails(t *testing.T) {
 	}
 }
 
+// The host keeps no copy of its entries in memory: it serves them from its msgs folder, so a restarted host serves
+// the same bytes, and a message file changed on disk is never served; the host stops before it.
+func TestHostServesEntriesFromItsFolder(t *testing.T) {
+	hostKey, founderKey := proto.NewKey(), proto.NewKey()
+	drandURL := fakeDrand(t)
+	r := startHost(t, t.TempDir(), hostKey, drandURL, "", "")
+	url, id := createSwarm(t, r, founderKey)
+	b := member(t, url, id, "founder", founderKey, r.url, "")
+	for _, text := range []string{"one", "two <&> three", "four"} {
+		if _, err := post(b, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	served := func(swarmURL string) []host.Entry {
+		t.Helper()
+		resp, err := http.Get(swarmURL + "/entries?from=0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out []host.Entry
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	n := getSummary(t, url).Entries
+	replayed, err := b.EntriesUpTo(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := func(got []host.Entry) {
+		t.Helper()
+		if len(got) != len(replayed) {
+			t.Fatalf("the host served %d entries, the bridge replayed %d", len(got), len(replayed))
+		}
+		for i, e := range got {
+			if e.Index != int64(i) || e.ID != replayed[i].ID || !bytes.Equal(e.Message, replayed[i].Message) {
+				t.Fatalf("entry %d served as %s, replayed as %s", i, e.ID, replayed[i].ID)
+			}
+		}
+	}
+	same(served(url))
+	revived := startHost(t, r.dir, hostKey, drandURL, "", "")
+	same(served(revived.url + "/s/integrity"))
+
+	k := len(replayed) - 1 // the post "four"
+	file := filepath.Join(r.dir, "swarms", "integrity", "msgs", strings.TrimPrefix(replayed[k].ID, "sha256:"))
+	raw, _ := os.ReadFile(file)
+	if !bytes.Contains(raw, []byte("four")) {
+		t.Fatalf("entry %d isn't the last post: %s", k, raw)
+	}
+	if err := os.WriteFile(file, bytes.Replace(raw, []byte("four"), []byte("FOUR"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := served(revived.url + "/s/integrity"); len(got) != k {
+		t.Fatalf("with entry %d's file changed on disk the host served %d entries, want the %d before it", k,
+			len(got), k)
+	}
+}
+
 // A host stopped while creating a swarm, before the genesis reached the log, used to come back serving an empty swarm
 // under the name, which then could never be created.
 func TestHostForgetsACreateThatNeverLogged(t *testing.T) {

@@ -29,7 +29,7 @@ type Log struct {
 	mu     sync.RWMutex
 	dir    string
 	f      *os.File
-	leaves [][]byte
+	leaves []byte // the entries, 32 bytes each
 	hashes []sumtlog.Hash
 	broken error // set when a failed append couldn't be undone
 }
@@ -48,8 +48,9 @@ func Open(dir string) (*Log, error) {
 	if len(raw)%32 != 0 {
 		raw = raw[:len(raw)/32*32] // a torn final write: keep only whole entries
 	}
+	l.leaves = make([]byte, 0, len(raw))
 	for i := 0; i+32 <= len(raw); i += 32 {
-		if _, err := l.add(append([]byte(nil), raw[i:i+32]...)); err != nil {
+		if _, err := l.add(raw[i : i+32]); err != nil {
 			return nil, err
 		}
 	}
@@ -73,7 +74,7 @@ func Open(dir string) (*Log, error) {
 
 // rewind cuts the file back to the entries the log holds and puts the next write after the last of them.
 func (l *Log) rewind() error {
-	end := int64(len(l.leaves)) * 32
+	end := int64(len(l.leaves))
 	if err := l.f.Truncate(end); err != nil {
 		return err
 	}
@@ -89,12 +90,12 @@ func (l *Log) Close() error {
 }
 
 func (l *Log) add(leaf []byte) (int64, error) {
-	n := int64(len(l.leaves))
+	n := int64(len(l.leaves) / 32)
 	hs, err := sumtlog.StoredHashes(n, leaf, l.reader())
 	if err != nil {
 		return 0, err
 	}
-	l.leaves = append(l.leaves, leaf)
+	l.leaves = append(l.leaves, leaf...)
 	l.hashes = append(l.hashes, hs...)
 	return n, nil
 }
@@ -135,21 +136,21 @@ func (l *Log) Append(leaf []byte) (int64, error) {
 		}
 		return 0, err
 	}
-	return l.add(append([]byte(nil), leaf...))
+	return l.add(leaf)
 }
 
 // Size is the number of entries.
 func (l *Log) Size() int64 {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	return int64(len(l.leaves))
+	return int64(len(l.leaves) / 32)
 }
 
 // Leaf returns entry i.
 func (l *Log) Leaf(i int64) []byte {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	return l.leaves[i]
+	return l.leaves[i*32 : (i+1)*32 : (i+1)*32]
 }
 
 // Root returns the RFC 6962 root of the first n entries.
@@ -185,7 +186,7 @@ func (l *Log) Tile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := int64(len(l.leaves))
+	n := int64(len(l.leaves) / 32)
 	if t.L == -1 {
 		start := t.N << uint(t.H)
 		if start+int64(t.W) > n {
@@ -193,8 +194,8 @@ func (l *Log) Tile(path string) ([]byte, error) {
 		}
 		var out []byte
 		for i := start; i < start+int64(t.W); i++ {
-			out = binary.BigEndian.AppendUint16(out, uint16(len(l.leaves[i])))
-			out = append(out, l.leaves[i]...)
+			out = binary.BigEndian.AppendUint16(out, 32)
+			out = append(out, l.leaves[i*32:(i+1)*32]...)
 		}
 		return out, nil
 	}
