@@ -38,6 +38,10 @@ jobs:
         # 300 random logs replayed in place and through a copy of the state per entry; without -race, which only
         # slows it.
         run: go test -count=1 -timeout 900s -run 'TestProperty|TestRollback' ./internal/state/
+      - name: replica memory
+        # What a bridge keeps in memory per log entry, on a generated log; it skips under -race, so it runs here.
+        if: runner.os == 'Linux'
+        run: go test -count=1 -timeout 600s -run 'TestReplicaMemoryPerEntry$' -v ./internal/bridge/
       - name: no fault modes in a release build
         run: |
           go build -tags faults -o oas-faults ./cmd/oas

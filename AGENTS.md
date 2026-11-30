@@ -100,7 +100,8 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
   only its `tlog.Tree` hashes and where its line starts in `entries.jsonl` (`entryFile`); it reads entries back from
   the file, checked against the tree, checks an entry id with `Tree.Holds`, and keeps an unread inbox item as a note
   pointing at its entry. The host serves entries from `msgs/`. Don't bring back per-entry copies, ids or maps:
-  `TestReplicaMemoryPerEntry` fails once a bridge keeps more than 400 bytes an entry (it keeps about 200).
+  `TestReplicaMemoryPerEntry` fails once a bridge keeps more than 250 bytes an entry (it keeps about 220; a slice of
+  per-entry ids or leaves takes it past 250). CI runs it without `-race`, under which it skips.
 - **Messages have a fixed shape.** The host decodes messages into `proto.Message` before hashing, which drops
   unknown fields and so breaks the signature. Don't add a field to `Message`, `Part` or `Meta` without treating it
   as a wire change.

@@ -223,12 +223,13 @@ func heapInUse() uint64 {
 // TestReplicaMemoryPerEntry measures what a bridge holds in memory for each entry of its log: it opens a membership
 // at half a generated log and at the whole of it, and takes the difference in live heap per entry. A bridge reads
 // entries back from entries.jsonl, so what it keeps grows with the swarm's state and the log's hashes, not with the
-// bytes of the log: about 200 bytes an entry for the default mix, where keeping the entries took over 1,300.
+// bytes of the log: about 220 bytes an entry for the default mix, where keeping the entries took over 1,300. The bound
+// is tight enough that a slice of per-entry ids (about +95 bytes) or leaves (+60) fails it. CI runs it without -race.
 func TestReplicaMemoryPerEntry(t *testing.T) {
 	if testing.Short() || raceEnabled {
 		t.Skip("generates and replays a long log; the race detector slows that tenfold")
 	}
-	n := int64(envInt("OAS_MEMORY_ENTRIES", 10000))
+	n := int64(envInt("OAS_MEMORY_ENTRIES", 20000))
 	posts := 0.8
 	if v := os.Getenv("OAS_MEMORY_POSTS"); v != "" {
 		fmt.Sscan(v, &posts)
@@ -265,8 +266,8 @@ func TestReplicaMemoryPerEntry(t *testing.T) {
 	}
 	per := float64(heap[1]-heap[0]) / float64(n-n/2)
 	t.Logf("%.0f bytes per entry", per)
-	if os.Getenv("OAS_MEMORY_POSTS") == "" && per > 400 {
-		t.Errorf("a replica keeps %.0f bytes per entry; it should be about 200, not grow with the log's bytes", per)
+	if os.Getenv("OAS_MEMORY_POSTS") == "" && per > 250 {
+		t.Errorf("a replica keeps %.0f bytes per entry; it should be about 220, not grow with the log's bytes", per)
 	}
 }
 
