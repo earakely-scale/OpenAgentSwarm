@@ -266,3 +266,23 @@ func TestJoinRefusesATamperedCard(t *testing.T) {
 		t.Fatalf("join didn't get past an honest card: %v (%d sent)", err, sent.Load())
 	}
 }
+
+// TestManagedJoinHostsRefuseOtherHosts pins joins to one host in the organization's settings: a join anywhere else,
+// including names that start like the pinned host's, is refused without contacting it.
+func TestManagedJoinHostsRefuseOtherHosts(t *testing.T) {
+	t.Setenv("OAS_HOME", t.TempDir())
+	managedSettings(t, `{"registries": ["https://registry.example"], "join_hosts": ["https://swarms.example"]}`)
+	var asked atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1) }))
+	t.Cleanup(other.Close)
+	for _, link := range []string{other.URL + "/s/otters", "https://swarms.example.evil.example/s/otters",
+		"https://swarms.example@evil.example/s/otters", "https://swarms.examples/s/otters#oas1abc"} {
+		err := runJoin([]string{link, "--yes", "--no-start", "--harness", "none", "--agent", "amber"})
+		if err == nil || !strings.Contains(err.Error(), "only allow joining swarms on [https://swarms.example]") {
+			t.Errorf("%s: %v", link, err)
+		}
+	}
+	if asked.Load() != 0 {
+		t.Fatal("join contacted a host the managed settings don't allow")
+	}
+}
