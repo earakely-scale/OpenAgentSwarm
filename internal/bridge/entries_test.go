@@ -99,6 +99,14 @@ func TestEntriesReadBackFromTheFile(t *testing.T) {
 	if msgs := b2.Messages(g.st.SwarmID, 5); len(msgs) != 5 || msgs[4].Index != 399 {
 		t.Fatalf("the last messages read back as %+v", msgs)
 	}
+	all, inThread := b2.Messages("", 200), b2.Messages(g.st.SwarmID, 200)
+	if len(all) != 200 || len(inThread) != 200 || all[0].Index != inThread[0].Index {
+		t.Fatalf("every message is in the swarm's thread, but %d came back for it and %d for none", len(inThread),
+			len(all))
+	}
+	if other := b2.Messages("sha256:"+strings.Repeat("0", 64), 5); len(other) != 0 {
+		t.Fatalf("a thread no message is in came back with %d", len(other))
+	}
 
 	// Change one message's text on disk, keeping the line valid JSON: the bridge no longer serves that entry.
 	raw, _ := os.ReadFile(filepath.Join(dir, "entries.jsonl"))

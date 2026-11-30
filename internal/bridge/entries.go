@@ -148,19 +148,20 @@ func (r *entryReader) close() {
 	}
 }
 
-// entry returns entry i as the host served it.
-func (r *entryReader) entry(i int64) (host.Entry, error) {
+// line returns entry i's line as stored, unchecked, or the message of an entry not stored yet. It is valid until the
+// next read.
+func (r *entryReader) line(i int64) ([]byte, error) {
 	f := r.f
 	if i < 0 || i >= f.len() {
-		return host.Entry{}, fmt.Errorf("no entry %d", i)
+		return nil, fmt.Errorf("no entry %d", i)
 	}
 	if i >= f.stored() {
-		return f.unsaved[i-f.stored()], nil
+		return f.unsaved[i-f.stored()].Message, nil
 	}
 	if r.in == nil {
 		in, err := os.Open(f.path)
 		if err != nil {
-			return host.Entry{}, err
+			return nil, err
 		}
 		r.in = in
 	}
@@ -174,10 +175,22 @@ func (r *entryReader) entry(i int64) (host.Entry, error) {
 		r.buf = r.buf[:n]
 	}
 	if _, err := r.in.ReadAt(r.buf, f.offsets[i]); err != nil {
-		return host.Entry{}, fmt.Errorf("entries.jsonl: entry %d: %w", i, err)
+		return nil, fmt.Errorf("entries.jsonl: entry %d: %w", i, err)
+	}
+	return r.buf, nil
+}
+
+// entry returns entry i as the host served it.
+func (r *entryReader) entry(i int64) (host.Entry, error) {
+	if i >= r.f.stored() && i < r.f.len() {
+		return r.f.unsaved[i-r.f.stored()], nil
+	}
+	line, err := r.line(i)
+	if err != nil {
+		return host.Entry{}, err
 	}
 	var e host.Entry
-	if err := json.Unmarshal(r.buf, &e); err != nil || e.Index != i || !r.holds(i, e) {
+	if err := json.Unmarshal(line, &e); err != nil || e.Index != i || !r.holds(i, e) {
 		return host.Entry{}, fmt.Errorf("entries.jsonl: line %d no longer holds the entry this bridge replayed", i)
 	}
 	return e, nil

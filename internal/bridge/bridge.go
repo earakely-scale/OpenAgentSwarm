@@ -1619,7 +1619,22 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 	out := []Item{}
 	r := b.entries.reader(&b.tree)
 	defer r.close()
+	// A thread's messages hold its id in canonical form, so lines without it are skipped before they are decoded: a
+	// thread with few messages is otherwise a decode of the whole log.
+	var in []byte
+	if thread != "" {
+		c, err := proto.Canonical(thread)
+		if err != nil {
+			return out
+		}
+		in = append([]byte(`"contextId":`), c...)
+	}
 	for i := b.entries.len() - 1; i >= 0 && len(out) < limit; i-- {
+		if in != nil {
+			if line, err := r.line(i); err != nil || !bytes.Contains(line, in) {
+				continue
+			}
+		}
 		m, err := r.message(i)
 		if err != nil {
 			continue
