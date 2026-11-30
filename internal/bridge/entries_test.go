@@ -521,3 +521,40 @@ func TestEntriesUpToStreams(t *testing.T) {
 		t.Fatalf("asked past the log, yielded %d of its 4000 entries", len(got))
 	}
 }
+
+// A reader reads the file a block at a time in the direction a view walks. Every entry reads back as stored walking
+// forward, backward and jumping about, with blocks smaller than one line, a few lines long, and the default.
+func TestReaderReadsAheadEitherWay(t *testing.T) {
+	path, g := genLog(t, 1200, 0.5)
+	log := readLog(t, path)
+	b, err := Open(loadMembership(t, path, g.st.SwarmID, int64(len(log))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	n := len(log)
+	var forward, backward, jumps []int64
+	for i := range n {
+		forward = append(forward, int64(i))
+		backward = append(backward, int64(n-1-i))
+		jumps = append(jumps, int64((i*389)%n))
+	}
+	defer func(was int64) { readAhead = was }(readAhead)
+	for _, block := range []int64{1, 700, 64 << 10} {
+		readAhead = block
+		for name, order := range map[string][]int64{"forward": forward, "backward": backward, "jumping": jumps} {
+			b.mu.Lock()
+			r := b.entries.reader(&b.tree)
+			for _, i := range order {
+				e, err := r.entry(i)
+				if err != nil || !bytes.Equal(e.Message, log[i].Message) {
+					r.close()
+					b.mu.Unlock()
+					t.Fatalf("%s with %d-byte blocks: entry %d: %v", name, block, i, err)
+				}
+			}
+			r.close()
+			b.mu.Unlock()
+		}
+	}
+}

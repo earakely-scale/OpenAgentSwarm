@@ -185,10 +185,18 @@ type entryReader struct {
 	f    *entryFile
 	tree *tlog.Tree
 	in   *os.File
-	buf  []byte
+	buf  []byte // the file from at to at+len(buf), read ahead in the direction the view walks
+	at   int64
+	last int64
 }
 
-func (f *entryFile) reader(tree *tlog.Tree) *entryReader { return &entryReader{f: f, tree: tree} }
+// readAhead is how much of the file a reader reads at once, so a view walking many entries makes one read per block
+// rather than one per entry.
+var readAhead int64 = 64 << 10
+
+func (f *entryFile) reader(tree *tlog.Tree) *entryReader {
+	return &entryReader{f: f, tree: tree, last: -1}
+}
 
 func (r *entryReader) close() {
 	if r.in != nil {
@@ -216,22 +224,33 @@ func (r *entryReader) line(i int64) ([]byte, error) {
 		}
 		r.in = in
 	}
-	end := f.size
+	start, end := f.offsets[i], f.size
 	if i+1 < f.stored() {
 		end = f.offsets[i+1]
 	}
-	if n := int(end - f.offsets[i]); cap(r.buf) < n {
+	backward := i < r.last
+	r.last = i
+	if start >= r.at && end <= r.at+int64(len(r.buf)) {
+		return r.buf[start-r.at : end-r.at], nil
+	}
+	from, to := start, min(f.size, max(end, start+readAhead))
+	if backward {
+		from, to = max(0, min(start, end-readAhead)), end
+	}
+	if n := int(to - from); cap(r.buf) < n {
 		r.buf = make([]byte, n)
 	} else {
 		r.buf = r.buf[:n]
 	}
-	if _, err := r.in.ReadAt(r.buf, f.offsets[i]); err != nil {
+	r.at = from
+	if _, err := r.in.ReadAt(r.buf, from); err != nil {
+		r.buf = r.buf[:0]
 		if errors.Is(err, io.EOF) {
 			f.damaged(i) // the file was cut short under the bridge
 		}
 		return nil, fmt.Errorf("entries.jsonl: entry %d: %w", i, err)
 	}
-	return r.buf, nil
+	return r.buf[start-from : end-from], nil
 }
 
 // entry returns entry i as the host served it.
