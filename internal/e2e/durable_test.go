@@ -196,6 +196,7 @@ func TestBridgeEntriesFileStaysWhole(t *testing.T) {
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"index":4,"id":"sha256:00`)
 	f.Close()
+	b.Close()
 	b2, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +210,7 @@ func TestBridgeEntriesFileStaysWhole(t *testing.T) {
 
 	// A write that fails leaves the file whole, and the next one stores what it missed.
 	os.Chmod(path, 0o400)
+	b2.Close()
 	b3, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -250,6 +252,7 @@ func TestPendingMessageSurvivesARestart(t *testing.T) {
 		t.Fatalf("want the message on the relay, got %v", err)
 	}
 	r.lazy.set(r.h.Handler())
+	b.Close()
 	b2, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)

@@ -167,6 +167,7 @@ func TestStandbyKeepsACopy(t *testing.T) {
 	cfg := fb.Config()
 	cfg.StandbyLag = "2s"
 	bridge.WriteConfig(fb.Dir, cfg)
+	fb.Close()
 	fb, _ = bridge.Open(fb.Dir)
 	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
 	ws := t.TempDir()

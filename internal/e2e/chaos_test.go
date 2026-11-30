@@ -952,6 +952,7 @@ func TestChaos(t *testing.T) {
 			}
 		}
 		time.Sleep(2 * time.Second)
+		alice.Close()
 		reopened, err := bridge.Open(alice.Dir)
 		if err != nil {
 			t.Fatal(err)

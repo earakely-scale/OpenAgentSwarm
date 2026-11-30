@@ -208,7 +208,8 @@ func (s *Standby) open(dir string) error {
 // Run follows every swarm in its folder, and cosigns, until ctx ends. It looks for newly added swarms every second.
 func (s *Standby) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	defer wg.Wait() // return only once everything it started has stopped
+	defer s.closeCopies() // then free their folders for the next Run
+	defer wg.Wait()       // return only once everything it started has stopped
 	wg.Add(3)
 	go func() { defer wg.Done(); s.Host.Run(ctx) }()
 	go func() { defer wg.Done(); s.followNamed(ctx) }()
@@ -248,6 +249,15 @@ func (s *Standby) Run(ctx context.Context) {
 		case <-ctx.Done():
 		case <-time.After(time.Second):
 		}
+	}
+}
+
+// closeCopies closes every copy's bridge, so a later Run (of this standby or another on its folder) can open them.
+func (s *Standby) closeCopies() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.copies {
+		c.b.Close()
 	}
 }
 

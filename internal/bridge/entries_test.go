@@ -78,6 +78,7 @@ func TestEntriesReadBackFromTheFile(t *testing.T) {
 		}
 	}
 	check(b)
+	b.Close()
 	b2, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -173,6 +174,7 @@ func TestEntriesFileSurvivesTornAndFailedWrites(t *testing.T) {
 	if n, err := b.SyncEntries(); n != 300 || err != nil || len(readLog(t, file)) != 300 {
 		t.Fatalf("after the file is writable again: %d stored, %d lines", n, len(readLog(t, file)))
 	}
+	b.Close()
 	b2, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -252,6 +254,7 @@ func TestInboxKeepsOnlyUnreadItems(t *testing.T) {
 	if len(later) == 0 || later[0].Index <= first[len(first)-1].Index || b.Status()["unread"] != len(later) {
 		t.Fatalf("after more entries: %d unread from %v; status says %v", len(later), later, b.Status()["unread"])
 	}
+	b.Close()
 	b2, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)

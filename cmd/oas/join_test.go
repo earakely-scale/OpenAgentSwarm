@@ -183,6 +183,7 @@ func TestConsentListsWhatJoinMakes(t *testing.T) {
 	}
 	cancel()
 	<-served
+	b.Close()
 
 	filepath.WalkDir(home, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && p != home && !onScreen(screen, dir, p) {

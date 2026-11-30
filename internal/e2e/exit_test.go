@@ -35,6 +35,7 @@ func reconfigure(t *testing.T, b *bridge.Bridge, change func(*bridge.Config)) *b
 	if err := bridge.WriteConfig(b.Dir, cfg); err != nil {
 		t.Fatal(err)
 	}
+	b.Close()
 	nb, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)

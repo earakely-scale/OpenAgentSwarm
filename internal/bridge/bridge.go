@@ -210,6 +210,7 @@ type Bridge struct {
 	Dir    string
 	cfg    Config
 	key    ed25519.PrivateKey
+	lock   *os.File // bridge.lock, held for the bridge's life: one bridge per membership folder
 	client *http.Client
 
 	mu                sync.Mutex
@@ -382,17 +383,25 @@ func Open(dir string) (*Bridge, error) {
 	if err != nil {
 		return nil, err
 	}
-	lf, err := os.OpenFile(filepath.Join(dir, "bridge.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	lock, err := lockDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	b := &Bridge{Dir: dir, cfg: cfg, key: key, client: &http.Client{Timeout: 60 * time.Second}, st: state.New(),
-		entries: entryFile{path: filepath.Join(dir, "entries.jsonl")}, readIdx: -1, changed: make(chan struct{}),
-		log: log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
+	os.WriteFile(filepath.Join(dir, "bridge.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	lf, err := os.OpenFile(filepath.Join(dir, "bridge.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	b := &Bridge{Dir: dir, cfg: cfg, key: key, lock: lock, client: &http.Client{Timeout: 60 * time.Second},
+		st: state.New(), entries: entryFile{path: filepath.Join(dir, "entries.jsonl")}, readIdx: -1,
+		changed: make(chan struct{}),
+		log:     log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
 	if raw, err := os.ReadFile(filepath.Join(dir, "read-index")); err == nil {
 		b.readIdx, _ = strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 	}
 	if err := b.loadEntries(-1); err != nil {
+		b.Close()
 		return nil, err
 	}
 	b.lastAdvance = time.Now()
@@ -2041,7 +2050,6 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	if err := os.Chmod(sock, 0o600); err != nil {
 		return err
 	}
-	os.WriteFile(filepath.Join(b.Dir, "bridge.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
