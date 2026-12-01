@@ -101,29 +101,34 @@ func startStandby(t *testing.T, ctx context.Context, name, drandURL string) (*st
 
 func startStandbyWitnessed(t *testing.T, ctx context.Context, name, drandURL, witnessURL, witnessVKey string) (
 	*standby.Standby, string, context.CancelFunc) {
-	return startStandbyIn(t, ctx, t.TempDir(), name, drandURL, witnessURL, witnessVKey)
-}
-
-func startStandbyIn(t *testing.T, ctx context.Context, dir, name, drandURL, witnessURL, witnessVKey string) (
-	*standby.Standby, string, context.CancelFunc) {
 	l := &lazy{h: http.NotFoundHandler()}
 	srv := httptest.NewServer(l)
+	s, stop := startStandbyAt(t, ctx, srv, l, t.TempDir(), name, drandURL, witnessURL, witnessVKey)
+	return s, srv.URL, func() {
+		stop()
+		srv.Close()
+	}
+}
+
+// startStandbyAt runs the standby in dir at srv, which serves l. Stopping it drops every connection, as a stopped
+// process does, but keeps the address bound, so the test can start the standby there again, at the URL its swarms know
+// it by, as an operator restarts one, with no other process taking the port meanwhile.
+func startStandbyAt(t *testing.T, ctx context.Context, srv *httptest.Server, l *lazy, dir, name, drandURL, witnessURL,
+	witnessVKey string) (*standby.Standby, context.CancelFunc) {
 	sctx, stop := context.WithCancel(ctx)
 	s, err := standby.OpenWitnessed(dir, name, srv.URL, drandURL, 200*time.Millisecond, witnessURL, witnessVKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.mu.Lock()
-	l.h = s.Handler()
-	l.mu.Unlock()
+	l.set(s.Handler())
 	done := make(chan struct{})
 	go func() { s.Run(sctx); close(done) }()
-	// Bridges hold event streams open to a standby that took a swarm over, and Close waits for them. Waiting for Run
-	// keeps its goroutines from writing into the folder while the test removes it.
-	return s, srv.URL, func() {
+	// Bridges hold event streams open to a standby that took a swarm over. Waiting for Run keeps its goroutines from
+	// writing into the folder while the test removes it or starts the standby there again.
+	return s, func() {
 		stop()
+		l.set(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
 		srv.CloseClientConnections()
-		srv.Close()
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
