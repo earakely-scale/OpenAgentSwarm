@@ -236,6 +236,27 @@ func TestExitAfterBridgesRestart(t *testing.T) {
 	rig.waitTenure(1, 20*time.Second)
 }
 
+// TestSendFallsBackToTheRelayWhenTheHostErrs has the host answer alice with errors rather than not at all: her
+// message must still go to the relay, or a host could keep a member off it by failing her catch-up.
+func TestSendFallsBackToTheRelayWhenTheHostErrs(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wh *withholder
+	rig := newExitRig(t, ctx, 1, func(who, hostURL string) string {
+		if who != "alice" {
+			return ""
+		}
+		var u string
+		wh, u = startWithholder(t, hostURL)
+		return u
+	})
+	wh.setDown(true)
+	if _, err := rig.b("alice").Send(ctx, map[string]any{"oas": "msg.post"}, "can anyone hear me?", nil,
+		""); err == nil || !strings.Contains(err.Error(), "on the relay") {
+		t.Fatalf("a message to a host that answers errors should go to the relay: %v", err)
+	}
+}
+
 // TestExitWhoseBaseFewReplicasHold has the host serve its last entries only to the founder and the standby, then die:
 // the founder proposes an exit at the base the standby cosigned, which alice and bob don't hold. They must still be
 // able to check and sign it, so the exit completes.

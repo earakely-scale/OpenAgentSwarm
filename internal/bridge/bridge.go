@@ -18,7 +18,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -1585,12 +1584,10 @@ func (b *Bridge) Send(ctx context.Context, action map[string]any, text string, t
 		return Result{}, err
 	}
 	// The author chain continues from the latest entry, so the replica must be current before we sign. A host that
-	// can't be reached is the one case to sign from the replica as it stands: delivery then falls back to the relay.
+	// can't be reached, or that fails the catch-up, is signed past from the replica as it stands, and delivery falls
+	// back to the relay: a host that could fail a member's catch-up could otherwise keep it off the relay too.
 	if err := b.catchUp(ctx); err != nil {
-		var unreachable *url.Error
-		if !errors.As(err, &unreachable) {
-			return Result{}, fmt.Errorf("can't catch up with the swarm before sending: %w", err)
-		}
+		b.log.Printf("send: catching up first: %v; signing from the replica as it stands", err)
 	}
 	b.mu.Lock()
 	if err := b.refuseFrozenLocked(kind); err != nil {
