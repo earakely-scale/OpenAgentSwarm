@@ -198,3 +198,50 @@ func TestQuietInboxTurnsAreFreeUpToACap(t *testing.T) {
 			len(again.free), again.turnSeq)
 	}
 }
+
+// TestALeaseLapsesWhileTheWorkerHasNoTurns checks when the bridge renews its agent's claim: not once the day's budget
+// is spent and the next turn is more than a lease away, nor while the harness can't start a turn; but while a turn
+// runs, when the next turn comes within the lease, and always for a membership a person drives.
+func TestALeaseLapsesWhileTheWorkerHasNoTurns(t *testing.T) {
+	st, task := reviewSwarm(2)
+	task.Status = "accepted"
+	st.Policy.Lease, st.Round = state.LeaseRounds, 10000
+	st.Tasks["t-2"] = &state.Task{ID: "t-2", Status: "claimed", Claimant: "a1", Creator: "founder",
+		LeaseUntil: st.Round + state.LeaseRounds/4}
+	b := &Bridge{st: st, cfg: Config{Agent: "a1", Harness: "claude-code", Autonomy: "work", TurnBudget: 3}}
+	renewed := func(what string) {
+		t.Helper()
+		if task, skip := b.renewDue(); task != "t-2" || skip != "" {
+			t.Fatalf("%s: %q not renewed: %s", what, task, skip)
+		}
+	}
+	renewed("turns left")
+
+	now := time.Now()
+	b.turns = []time.Time{now.Add(-time.Hour), now.Add(-50 * time.Minute), now.Add(-time.Minute)}
+	task2, skip := b.renewDue()
+	want := "no turns left until " + b.turns[0].Add(24*time.Hour).UTC().Format("15:04 UTC") +
+		", more than its 30m0s lease away"
+	if task2 != "t-2" || !strings.HasPrefix(skip, want) {
+		t.Fatalf("with the budget spent for 23 hours: %q, %q; want %q", task2, skip, want)
+	}
+	b.setTurnEnds(now.Add(10 * time.Minute))
+	renewed("a turn running")
+	b.setTurnEnds(time.Time{})
+	b.turns[0] = now.Add(-24*time.Hour + 10*time.Minute)
+	renewed("the next turn ten minutes off")
+
+	b.turns[0] = now.Add(-time.Hour)
+	b.cfg.Autonomy = "assist"
+	renewed("a person's membership")
+	b.cfg.Autonomy = "work"
+	b.turns, b.turnFails, b.turnFailLast = nil, HarnessFailures, "exit status 1: Not logged in"
+	if _, skip := b.renewDue(); !strings.Contains(skip, "can't start a turn") {
+		t.Fatalf("with a harness that can't start: %q", skip)
+	}
+
+	st.Tasks["t-2"].LeaseUntil = st.Round + state.LeaseRounds
+	if task, _ := b.renewDue(); task != "" {
+		t.Fatalf("a fresh lease is due for renewal: %q", task)
+	}
+}

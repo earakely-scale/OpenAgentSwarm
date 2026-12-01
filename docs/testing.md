@@ -191,6 +191,7 @@ sandbox allows all network or none (`sandbox_workspace_write.network_access`), s
 - `TestPostsInTheDebounceMakeOneWake`: three posts within the inbox debounce wake the worker once, a debounce after the last.
 - `TestInboxWakeWaitsForMoreButNotForever`: unread items wait for newer ones up to the longest wait, and never hold back a claimed task or a review.
 - `TestQuietInboxTurnsAreFreeUpToACap`: an inbox turn that sends nothing in seconds doesn't count, up to three times the budget a day, and a restart reads it back.
+- `TestALeaseLapsesWhileTheWorkerHasNoTurns`: a claim isn't renewed once the budget is spent past a lease or the harness can't start, and is while a turn runs, turns are near, or a person drives.
 
 ## Replaying large swarms
 

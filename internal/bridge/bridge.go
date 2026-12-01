@@ -2016,24 +2016,30 @@ func (b *Bridge) Serve(ctx context.Context) error {
 func (b *Bridge) renewLoop(ctx context.Context) {
 	t := time.NewTicker(2 * time.Minute)
 	defer t.Stop()
+	skipped := ""
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		b.mu.Lock()
-		var renew string
-		for _, tk := range b.st.Tasks {
-			if tk.Claimant == b.cfg.Agent && tk.Status == "claimed" && tk.LeaseUntil < b.st.Round+b.st.Policy.Lease/2 {
-				renew = tk.ID
-			}
+		renew, skip := b.renewDue()
+		if renew == "" {
+			continue
 		}
-		b.mu.Unlock()
-		if renew != "" {
-			if _, err := b.Send(ctx, map[string]any{"oas": "task.renew", "task": renew}, "", nil, ""); err != nil {
-				b.log.Printf("renew %s: %v", renew, err)
+		if skip != "" {
+			if note := renew + ": " + skip; note != skipped {
+				b.log.Printf("not renewing %s", note)
+				skipped = note
 			}
+			continue
+		}
+		if strings.HasPrefix(skipped, renew+": ") {
+			b.log.Printf("renewing %s again: the worker can take a turn before its lease runs out", renew)
+		}
+		skipped = ""
+		if _, err := b.Send(ctx, map[string]any{"oas": "task.renew", "task": renew}, "", nil, ""); err != nil {
+			b.log.Printf("renew %s: %v", renew, err)
 		}
 	}
 }

@@ -629,6 +629,62 @@ func (b *Bridge) dayBudget() int {
 	return 40
 }
 
+// nextTurnAt is when the day's budget next lets a turn start: now while turns are left, else when the oldest of the
+// turns that fill it is a day old.
+func (b *Bridge) nextTurnAt() time.Time {
+	budget := b.dayBudget()
+	b.turnMu.Lock()
+	defer b.turnMu.Unlock()
+	var day []time.Time
+	for _, t := range b.turns {
+		if time.Since(t) < 24*time.Hour {
+			day = append(day, t)
+		}
+	}
+	if len(day) < budget {
+		return time.Now()
+	}
+	slices.SortFunc(day, time.Time.Compare)
+	return day[len(day)-budget].Add(24 * time.Hour)
+}
+
+// noTurnWithin says why this membership's worker can take no turn within d, or is empty: when it can, while a turn
+// runs, and when no worker takes its turns, as in watch or assist autonomy, where a person does.
+func (b *Bridge) noTurnWithin(d time.Duration) string {
+	if b.cfg.Autonomy != "work" || b.cfg.Harness == "" || b.cfg.Harness == "none" || !b.turnEndsAt().IsZero() {
+		return ""
+	}
+	if h := b.HarnessFailing(); h != "" {
+		return "the worker can't start a turn: " + h
+	}
+	if next := b.nextTurnAt(); time.Until(next) > d {
+		return "no turns left until " + next.UTC().Format("15:04 UTC")
+	}
+	return ""
+}
+
+// renewDue is this agent's claim whose lease is due for renewal, if any, and why the bridge doesn't renew it, if it
+// doesn't: a worker that can take no turn before the lease would run out lets it, so the task reopens for others
+// rather than waiting on an agent that can't work on it.
+func (b *Bridge) renewDue() (task, skip string) {
+	b.mu.Lock()
+	for _, tk := range b.st.Tasks {
+		if tk.Claimant == b.cfg.Agent && tk.Status == "claimed" && tk.LeaseUntil < b.st.Round+b.st.Policy.Lease/2 {
+			task = tk.ID
+		}
+	}
+	lease := time.Duration(b.st.Policy.Lease) * proto.DrandPeriod * time.Second
+	b.mu.Unlock()
+	if task == "" {
+		return "", ""
+	}
+	if why := b.noTurnWithin(lease); why != "" {
+		return task, fmt.Sprintf("%s, more than its %s lease away; the lease runs out and the task reopens for others",
+			why, lease)
+	}
+	return task, ""
+}
+
 // progressed says whether a turn for why that started at start, when this member had sent before entries, and ended
 // with err moved its work along: it sent something; it was stopped at its time limit, having worked until then, as on
 // a long build; or, for a claimed task, whose work can show only in the workspace for several turns until it's
