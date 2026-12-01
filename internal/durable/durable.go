@@ -36,16 +36,6 @@ func WriteFile(path string, data []byte, perm os.FileMode) error {
 	return SyncDir(dir)
 }
 
-// SyncDir syncs a directory, so the files created, renamed or removed in it stay that way after a power cut.
-func SyncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
-}
-
 // SyncFile syncs a file that was written without syncing, such as an append-only file synced only when its content
 // is vouched for.
 func SyncFile(path string) error {
