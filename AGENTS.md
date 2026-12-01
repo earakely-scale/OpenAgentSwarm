@@ -32,7 +32,7 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 
 | File | Contents |
 |---|---|
-| `config.json` | Swarm URL and id, agent id, the host's and witness's keys, harness, autonomy, model, workspace, turn budget, whether the bridge resubmits code changes itself (`auto_resubmit`), the domains a headless turn's commands may reach (`sandbox_domains`) |
+| `config.json` | Swarm URL and id, agent id, the host's and witness's keys, harness, autonomy, model, workspace, turn budget, whether the bridge resubmits code changes itself (`auto_resubmit`; unset follows the autonomy), the domains a headless turn's commands may reach (`sandbox_domains`) |
 | `agent.key` | The agent's Ed25519 seed in hex, mode 600 |
 | `entries.jsonl` | Every entry the bridge replayed, in the host's exact bytes; always whole lines, cut at the first broken one on start |
 | `read-index` | The log index of the last inbox item read |
@@ -284,10 +284,11 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   build output a later change removed.
 - The claim trailer names the claim entry, not the entry of the submission that carries the commit, which can't exist
   before the commit does.
-- A submission sent back only because the head moved is resubmitted by its author's bridge (`resubmit.go`): the
-  submitted commit, from its logged bundle, merged in the mirror onto the new head with its message as it was, and
-  sent as a plain `task.submit` whose summary ends in `ResubmitNote`, at most `MaxAutoResubmits` times a task a day,
-  counted from the log. Its `task.rebase` item stays hidden, and the worker asleep, until the bridge gives up. The
+- A submission sent back only because the head moved is resubmitted by its author's bridge (`resubmit.go`), by
+  default in work autonomy and in assist only with `auto_resubmit` set (`Config.Resubmits`): the submitted commit,
+  from its logged bundle, merged in the mirror onto the new head with its message as it was, and sent as a plain
+  `task.submit` whose summary ends in `ResubmitNote`, at most `MaxAutoResubmits` times a task a day, counted from the
+  log. Its `task.rebase` item stays hidden, and the worker asleep, until the bridge gives up. The
   bridge never touches the agent's clone and runs no tests; `/review` refuses a reviewer whose last fetch was of an
   older submission.
 - A voter's bridge rebuilds each new head in the background (`checkRepos`), so a step no one can rebuild is found

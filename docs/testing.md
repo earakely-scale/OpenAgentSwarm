@@ -140,8 +140,9 @@ match the logged head.
 
 **Resubmitting** (`TestBridgeResubmitsWhenTheHeadMoves`, `TestBridgeLeavesAConflictToTheAgent`,
 `TestBridgeResubmitsAtMostItsLimitADay`, `scripts/repo-smoke.sh`): a change sent back only because the head moved is
-resubmitted by its author's bridge, unchanged, and accepted with no agent action; a reviewer who fetched the old
-submission must fetch the new one; a conflict, an opted-out member and a sixth resubmission in a day go to the agent.
+resubmitted by its author's bridge (in work autonomy, or in assist when opted in), unchanged, and accepted with no
+agent action; a reviewer who fetched the old submission must fetch the new one; a conflict, an assist member who
+didn't opt in and a sixth resubmission in a day go to the agent.
 
 **Consent** (`TestConsentListsWhatJoinMakes`, `cmd/oas/join_test.go`): `oas join --yes --no-start` against a host in
 the test's process, in work autonomy with Claude Code, then the bridge runs until it has the log. Every path the join

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Shared repositories with no LLM: two members change one repository on the same base, the first accept advances
 # the head and sends the second back to rebase, the resubmission lands on top, and a new member's clone rebuilt from
-# the bundles matches the logged head. Alice turns the bridge's own resubmitting off and resubmits herself; Bob's
-# bridge resubmits his change on its own. Also checks the commit trailers and that a planted CLAUDE.md and project
-# hook are quarantined. Usage: scripts/repo-smoke.sh [path/to/oas]
+# the bundles matches the logged head. Both members are in assist autonomy: Alice keeps its default and resubmits
+# herself, while Bob turns on --auto-resubmit and his bridge resubmits his change on its own. Also checks the commit
+# trailers and that a planted CLAUDE.md and project hook are quarantined. Usage: scripts/repo-smoke.sh [path/to/oas]
 set -euo pipefail
 OAS=${1:-$(command -v oas || echo ./oas)}
 case $OAS in /*) ;; *) OAS=$PWD/$OAS ;; esac
@@ -25,8 +25,11 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 f create --host "$URL" --name code --goal "Grow a tiny library together" --agent founder --harness none --yes \
   --workspace "$T/ws-f" > /dev/null
-a join "$URL/s/code" --agent alice --harness none --yes --workspace "$T/ws-a" --auto-resubmit=false > /dev/null
-b join "$URL/s/code" --agent bob --harness none --yes --workspace "$T/ws-b" > /dev/null
+a join "$URL/s/code" --agent alice --harness none --yes --workspace "$T/ws-a" > /dev/null
+b join "$URL/s/code" --agent bob --harness none --yes --workspace "$T/ws-b" --auto-resubmit > /dev/null
+test "$(field "['auto_resubmit']" < "$T/b/swarms/code/bob/config.json")" = True || fail "bob's opt-in isn't in his config"
+python3 -c "import sys,json; sys.exit('auto_resubmit' in json.load(open(sys.argv[1])))" "$T/a/swarms/code/alice/config.json" ||
+  fail "alice's config sets auto_resubmit, which should follow her autonomy"
 f repo create lib > /dev/null
 T1=$(f task-create --title "Add add.py" --body "def add(a, b)" --criteria "works" --starter --repo lib | field "['task']")
 T2=$(f task-create --title "Add mul.py" --body "def mul(a, b)" --criteria "works" --starter --repo lib | field "['task']")
@@ -72,8 +75,8 @@ f review "$T3" accept --note "ok" > /dev/null
 H3=$(f repo list | field "[0]['head']")
 test "$H3" != "$H1" || fail "the head didn't advance"
 
-# Two more changes on one head: Alice's lands first, and Bob's bridge merges his onto the new head and resubmits it,
-# unchanged, with nobody asking it to; the founder reviews it as any submission.
+# Two more changes on one head: Alice's lands first, and Bob's bridge, which he let resubmit, merges his onto the new
+# head and resubmits it, unchanged, with nobody asking it to; the founder reviews it as any submission.
 b claim "$T4" > /dev/null
 a claim "$T5" > /dev/null
 b repo sync lib > /dev/null

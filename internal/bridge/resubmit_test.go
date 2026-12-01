@@ -24,9 +24,28 @@ func requeued(t *testing.T, cfg Config) *Bridge {
 	return b
 }
 
+// TestResubmitsFollowsTheAutonomy checks who resubmits by default: the bridge in work autonomy, the agent in assist,
+// and that an explicit setting wins in either, but never in watch.
+func TestResubmitsFollowsTheAutonomy(t *testing.T) {
+	on, off := true, false
+	for _, c := range []struct {
+		autonomy string
+		setting  *bool
+		want     bool
+	}{
+		{"work", nil, true}, {"work", &on, true}, {"work", &off, false},
+		{"assist", nil, false}, {"assist", &on, true}, {"assist", &off, false},
+		{"watch", nil, false}, {"watch", &on, false}, {"", &on, false},
+	} {
+		if got := (Config{Autonomy: c.autonomy, AutoResubmit: c.setting}).Resubmits(); got != c.want {
+			t.Errorf("%q with auto_resubmit %v: %v, want %v", c.autonomy, c.setting, got, c.want)
+		}
+	}
+}
+
 // TestABridgeResubmittingDoesntWakeTheAgent checks that a change the bridge is resubmitting neither wakes the worker
-// nor shows in the inbox, that one it leaves to the agent does both and says why, and that with resubmitting off, or
-// in watch autonomy, the agent hears of it at once as before.
+// nor shows in the inbox, that one it leaves to the agent does both and says why, and that with resubmitting off (as
+// it is by default in assist autonomy), the agent hears of it at once as before.
 func TestABridgeResubmittingDoesntWakeTheAgent(t *testing.T) {
 	b := requeued(t, Config{Autonomy: "work"})
 	if ok, why, _ := b.actionable(); ok {
@@ -50,8 +69,12 @@ func TestABridgeResubmittingDoesntWakeTheAgent(t *testing.T) {
 		t.Fatalf("still due after giving up: %v", due)
 	}
 
-	off := false
-	for _, cfg := range []Config{{Autonomy: "work", AutoResubmit: &off}, {Autonomy: "watch"}} {
+	on, off := true, false
+	if b := requeued(t, Config{Autonomy: "assist", AutoResubmit: &on}); len(b.Inbox(false)) != 0 ||
+		len(b.dueResubmits()) != 1 {
+		t.Fatal("an assist member who turned resubmitting on isn't resubmitted")
+	}
+	for _, cfg := range []Config{{Autonomy: "work", AutoResubmit: &off}, {Autonomy: "assist"}, {Autonomy: "watch"}} {
 		b := requeued(t, cfg)
 		if got := b.Inbox(false); len(got) != 1 || got[0].Kind != "task.rebase" {
 			t.Fatalf("%+v: the agent's item: %+v", cfg, got)
@@ -65,7 +88,10 @@ func TestABridgeResubmittingDoesntWakeTheAgent(t *testing.T) {
 // TestAResubmissionSettlesItsItem checks that the bridge's own resubmission drops the item and counts toward the
 // day's limit, and that a later round a day on no longer counts it.
 func TestAResubmissionSettlesItsItem(t *testing.T) {
-	b := requeued(t, Config{Autonomy: "assist"})
+	b := requeued(t, Config{Autonomy: "work"})
+	if len(b.resubmits) != 1 {
+		t.Fatalf("due: %v", b.resubmits)
+	}
 	task := b.st.Tasks["t-1"]
 	task.Status, task.Rebase = "submitted", false
 	task.Submission = &state.Submitted{By: "a1", Entry: 60, Summary: resubmitSummary("add b")}

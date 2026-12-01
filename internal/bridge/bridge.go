@@ -70,14 +70,23 @@ type Config struct {
 	// GoalAcked is the goal version the person last acknowledged; the goal when this bridge first caught up with the
 	// swarm counts as acknowledged at joining. After a goal change, the agent claims no new task until they do.
 	GoalAcked int `json:"goal_acked,omitempty"`
-	// AutoResubmit, unless false, has the bridge in assist or work autonomy submit again on its own a code change of
-	// this member's that an accept left on an old head, when it merges onto the new head with no conflict.
+	// AutoResubmit has the bridge submit again on its own a code change of this member's that an accept left on an
+	// old head, when it merges onto the new head with no conflict. Unset, it follows the autonomy (Resubmits).
 	AutoResubmit *bool `json:"auto_resubmit,omitempty"`
 }
 
-// Resubmits reports whether the bridge resubmits this member's code changes a moved head sent back.
+// Resubmits reports whether the bridge resubmits this member's code changes a moved head sent back: by default in
+// work autonomy, where the bridge already acts unasked, and in assist only when the person turned it on; never in
+// watch.
 func (c Config) Resubmits() bool {
-	return (c.Autonomy == "assist" || c.Autonomy == "work") && (c.AutoResubmit == nil || *c.AutoResubmit)
+	switch {
+	case c.Autonomy != "assist" && c.Autonomy != "work":
+		return false
+	case c.AutoResubmit != nil:
+		return *c.AutoResubmit
+	default:
+		return c.Autonomy == "work"
+	}
 }
 
 // VoteModes are the settings of a VotePolicy.

@@ -40,12 +40,10 @@ func newCodeSwarm(t *testing.T) *codeSwarm {
 	return &codeSwarm{t: t, ctx: ctx, url: url, id: id, host: r.url, fb: fb}
 }
 
-// join adds a member in assist autonomy and runs its daemon. Its bridge resubmits on its own unless auto is false.
-func (s *codeSwarm) join(agent string, auto bool) *bridge.Bridge {
-	cfg := bridge.Config{Autonomy: "assist", Workspace: s.t.TempDir()}
-	if !auto {
-		cfg.AutoResubmit = new(bool)
-	}
+// join adds a member in autonomy, with auto_resubmit as setting (nil: left out), and runs its daemon. With no
+// harness, a member in work autonomy has no headless worker.
+func (s *codeSwarm) join(agent, autonomy string, setting *bool) *bridge.Bridge {
+	cfg := bridge.Config{Autonomy: autonomy, Workspace: s.t.TempDir(), AutoResubmit: setting}
 	b := joinedWith(s.t, s.ctx, s.url, s.id, agent, s.host, cfg)
 	goWait(s.t, s.ctx, func(ctx context.Context) { b.Serve(ctx) })
 	return b
@@ -136,19 +134,23 @@ func waitLog(t *testing.T, b *bridge.Bridge, want string) {
 	}
 }
 
-// TestBridgeResubmitsWhenTheHeadMoves: two members change different files on one head. The first accept sends the
-// other's change back, and its bridge merges it onto the new head and submits it again, with no agent, ready to be
-// accepted. A reviewer who fetched the old submission is told to fetch the new one first, and a member who turned
-// resubmitting off gets its change back as before.
+// TestBridgeResubmitsWhenTheHeadMoves: members change different files on one head. The first accept sends the others'
+// changes back. Bob is in work autonomy, so his bridge merges his onto the new head and submits it again, with no
+// agent, ready to be accepted; Dave is in assist and turned it on, so his bridge does the same; Carol is in assist and
+// didn't, so hers comes back to her agent as before. A reviewer who fetched the old submission is told to fetch the
+// new one first.
 func TestBridgeResubmitsWhenTheHeadMoves(t *testing.T) {
 	s := newCodeSwarm(t)
-	alice, bob, carol := s.join("alice", true), s.join("bob", true), s.join("carol", false)
-	first, ta, tb, tc := s.task("readme"), s.task("add a"), s.task("add b"), s.task("add c")
+	on := true
+	alice, bob := s.join("alice", "work", nil), s.join("bob", "work", nil)
+	carol, dave := s.join("carol", "assist", nil), s.join("dave", "assist", &on)
+	first, ta, tb, tc, td := s.task("readme"), s.task("add a"), s.task("add b"), s.task("add c"), s.task("add d")
 	s.change(alice, first, "README", "lib\n", "readme")
 	s.accept(first)
 	s.change(alice, ta, "a.py", "A = 1\n", "add a")
 	old := s.change(bob, tb, "b.py", "B = 2\n", "add b\n\nB is two.")
 	s.change(carol, tc, "c.py", "C = 3\n", "add c")
+	s.change(dave, td, "d.py", "D = 4\n", "add d")
 	if err := s.call("/fetch-submission", map[string]any{"task": tb}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -188,14 +190,27 @@ func TestBridgeResubmitsWhenTheHeadMoves(t *testing.T) {
 	if gitIn(t, rev.Dir, "rev-parse", "HEAD^") != head {
 		t.Fatalf("the resubmitted commit isn't on the new head")
 	}
-	s.accept(tb)
+	head = s.accept(tb)
+
+	if got := s.resubmitted(td, head); got.Submission.Summary != "add d\n\n"+bridge.ResubmitNote {
+		t.Fatalf("dave's resubmission: %+v", got.Submission)
+	}
+	for _, it := range dave.Inbox(false) {
+		if it.Task == td {
+			t.Fatalf("dave's agent was told of a change his bridge resubmitted: %+v", it)
+		}
+	}
+	s.accept(td)
 
 	it := sentBack(t, carol, tc)
 	if strings.Contains(it.Why, "bridge") {
 		t.Fatalf("carol's item: %+v", it)
 	}
 	if task, _ := s.fb.Task(tc); task.Status != "claimed" || !task.Rebase {
-		t.Fatalf("carol's change, which her bridge may not resubmit: %+v", task)
+		t.Fatalf("carol's change, which her bridge doesn't resubmit in assist: %+v", task)
+	}
+	if log := bridgeLog(t, carol); strings.Contains(log, "resubmit") {
+		t.Fatalf("carol's bridge tried to resubmit:\n%s", log)
 	}
 }
 
@@ -203,7 +218,7 @@ func TestBridgeResubmitsWhenTheHeadMoves(t *testing.T) {
 // item that sends the change back reaches the agent, naming the file.
 func TestBridgeLeavesAConflictToTheAgent(t *testing.T) {
 	s := newCodeSwarm(t)
-	alice, bob := s.join("alice", true), s.join("bob", true)
+	alice, bob := s.join("alice", "work", nil), s.join("bob", "work", nil)
 	t0, t1, t2 := s.task("add add()"), s.task("commute"), s.task("use sum")
 	s.change(alice, t0, "add.py", "def add(a, b):\n    return a + b\n", "add add()")
 	s.accept(t0)
@@ -225,7 +240,7 @@ func TestBridgeLeavesAConflictToTheAgent(t *testing.T) {
 // a day, and the next time it goes to the agent, so changes that keep landing first can't send it around forever.
 func TestBridgeResubmitsAtMostItsLimitADay(t *testing.T) {
 	s := newCodeSwarm(t)
-	alice, bob := s.join("alice", true), s.join("bob", true)
+	alice, bob := s.join("alice", "work", nil), s.join("bob", "work", nil)
 	tb := s.task("add b")
 	s.change(bob, tb, "b.py", "B = 1\n", "add b")
 	for i := 0; i <= bridge.MaxAutoResubmits; i++ {

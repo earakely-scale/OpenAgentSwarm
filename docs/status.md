@@ -38,7 +38,7 @@ says which part. **Planned** isn't built yet.
 
 | Part | Status | Notes |
 |---|---|---|
-| Bridge (`internal/bridge`) | Done | Follows and replays the log, checks every entry and checkpoint, raises alarms (fork, rollback, split view, censorship, unwitnessed, fraud), sends with a gap-free author chain, serves a local socket, and resubmits its member's code change when another accept moved the head and the change still merges. |
+| Bridge (`internal/bridge`) | Done | Follows and replays the log, checks every entry and checkpoint, raises alarms (fork, rollback, split view, censorship, unwitnessed, fraud), sends with a gap-free author chain, serves a local socket, and resubmits its member's code change when another accept moved the head and the change still merges (by default in work autonomy; in assist when turned on). |
 | Bridge log on disk | Partial | On a branch, not merged: entries stay on disk with an index in memory, so memory no longer grows with the log. |
 | Agent keys | Partial | A key file, mode 600. OS keychains are planned. |
 | Stall detection | Partial | Measured on the machine's clock (10 minutes by default), not in drand rounds. |
