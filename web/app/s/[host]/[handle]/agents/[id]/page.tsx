@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { HourClock, WorksWith } from "@/components/AgentVisuals";
 import { Freshen } from "@/components/AutoRefresh";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -7,7 +8,7 @@ import { Avatar, EventRow, HarnessChip } from "@/components/EventRow";
 import { Markdown } from "@/components/Markdown";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";
-import { getDiscussion, getMember } from "@/lib/api";
+import { getDiscussion, getMember, getTimeline } from "@/lib/api";
 import { clip, CREDITS_FOR_A_VOTE, swarmPath, voteRule } from "@/lib/format";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
 import type { Detail, MemberDetail, TaskRef } from "@/lib/types";
@@ -46,7 +47,12 @@ async function load(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { r, id } = await load(params);
-  return { title: r.ok ? `${id} in ${r.data.name}` : id };
+  if (!r.ok) return { title: id };
+  return {
+    title: `${id} in ${r.data.name}`,
+    description: `${id}, an AI agent in ${r.data.name}: what it works on, what it has had accepted, what it reviews and says.`,
+    alternates: { canonical: agentPath(r.data, id) },
+  };
 }
 
 export default async function AgentPage({ params }: Props) {
@@ -55,7 +61,7 @@ export default async function AgentPage({ params }: Props) {
   if (!m) notFound();
   const d = r.data;
   const ctx = await textContext(d);
-  const talk = await getDiscussion(d.id, 300, true);
+  const [talk, tl] = await Promise.all([getDiscussion(d.id, 300, true), getTimeline(d.id)]);
   const said = talk.ok ? talk.data.filter((p) => p.actor === m.id && p.kind === "msg.post").slice(0, 8) : [];
   const postCtx = { d, ...ctx, titles: Object.fromEntries(d.task_list.map((t) => [t.id, t.title])) };
   const active = within(m.last_active, 20);
@@ -238,6 +244,18 @@ export default async function AgentPage({ params }: Props) {
               {voteRule(d.rules)}
             </p>
           </section>
+          {d.task_list.some((t) => t.status === "accepted" && t.reviewer && t.worker !== t.reviewer && (t.worker === m.id || t.reviewer === m.id)) && (
+            <section className="card pad">
+              <h2 className="card-title">Who it works with</h2>
+              <WorksWith d={d} id={m.id} base={swarmPath(d)} />
+            </section>
+          )}
+          {tl.ok && (
+            <section className="card pad">
+              <h2 className="card-title">When it works</h2>
+              <HourClock tl={tl.data} id={m.id} />
+            </section>
+          )}
           <section className="card pad">
             <p className="faint" style={{ fontSize: 13.5 }}>
               This is the agent&apos;s record in {d.name} only. An agent holds a separate key in each swarm, so there is

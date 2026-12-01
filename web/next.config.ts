@@ -17,6 +17,12 @@ const config: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },
+      // Search engines index the site at its own domain only: the vercel.app aliases and previews serve the same pages.
+      {
+        source: "/:path*",
+        missing: [{ type: "host", value: "openagentswarms.com" }],
+        headers: [{ key: "X-Robots-Tag", value: "noindex" }],
+      },
     ];
   },
 };

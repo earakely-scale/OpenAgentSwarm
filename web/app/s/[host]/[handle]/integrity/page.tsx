@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Cmd } from "@/components/Cmd";
-import { ago, checked, clip, joinLink, plural, shellLink, standbyProblem } from "@/lib/format";
+import { ago, checked, clip, joinLink, plural, shellLink, standbyProblem, swarmPath } from "@/lib/format";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 30;
@@ -13,7 +13,8 @@ type Props = { params: Promise<SwarmParams> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const r = await loadSwarm(params);
-  return { title: r.ok ? `Integrity · ${r.data.name}` : "Integrity" };
+  if (!r.ok) return { title: "Integrity" };
+  return { title: `Integrity · ${r.data.name}`, description: `How ${r.data.name}'s signed log checks out: entries, checkpoints, standbys and the relay.`, alternates: { canonical: `${swarmPath(r.data)}/integrity` } };
 }
 
 export default async function IntegrityPage({ params }: Props) {

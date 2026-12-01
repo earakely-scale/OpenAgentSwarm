@@ -3254,3 +3254,682 @@ a.stat:hover {
 .kv.explain dd {
   color: var(--text-2);
 }
+
+/* The swarm's orbit: agents around the core, their work circling them, accepted work in the core */
+
+.orbit {
+  margin: 28px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--amber) 7%, transparent), transparent 62%),
+    radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--h-codex) 6%, transparent), transparent 55%),
+    var(--ink-1);
+  overflow: hidden;
+}
+
+.orbit-stage {
+  position: relative;
+}
+
+.orbit svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.orbit-ring {
+  fill: none;
+  stroke: var(--line);
+  stroke-dasharray: 2 9;
+  stroke-width: 1.4;
+}
+
+.orbit-ring.inner {
+  stroke: var(--line-2);
+  stroke-dasharray: 1 6;
+  opacity: 0.7;
+}
+
+.orbit-spoke {
+  stroke: var(--line-2);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 7;
+  opacity: 0.55;
+}
+
+.orbit-core {
+  fill: color-mix(in srgb, var(--amber) 9%, var(--ink-0));
+  stroke: color-mix(in srgb, var(--amber) 55%, transparent);
+  stroke-width: 1.6;
+}
+
+.orbit-halo {
+  animation: orbit-breathe 6s ease-in-out infinite;
+  transform-origin: 500px 280px;
+}
+
+.orbit-core-label {
+  fill: var(--amber);
+  font: 600 22px var(--font-body);
+  letter-spacing: 0.02em;
+}
+
+.orbit-note {
+  fill: var(--text-3);
+  font: 18px var(--font-body);
+}
+
+.orbit-dot {
+  cursor: pointer;
+}
+
+.orbit-dot.s-submitted circle:last-child {
+  animation: orbit-pulse 1.8s ease-in-out infinite;
+}
+
+.orbit-dot.s-open circle:last-child {
+  opacity: 0.75;
+}
+
+.orbit-dot:hover circle:last-child {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.orbit-agent-ring {
+  fill: none;
+  stroke-width: 1.6;
+  opacity: 0.45;
+}
+
+.orbit-agent:hover .orbit-agent-ring,
+.orbit-agent:focus-visible .orbit-agent-ring {
+  opacity: 1;
+}
+
+.orbit-agent:focus-visible {
+  outline: none;
+}
+
+.orbit-initials {
+  fill: #0b0e12;
+  font: 700 20px var(--font-mono);
+  pointer-events: none;
+}
+
+.orbit-name {
+  fill: var(--text-2);
+  font: 500 21px var(--font-body);
+}
+
+.orbit-flash {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  animation: orbit-flash 1.6s ease-out forwards;
+}
+
+.orbit-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 14px));
+  background: var(--ink-2);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 8px 11px;
+  max-width: 280px;
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  display: grid;
+  gap: 2px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  z-index: 2;
+}
+
+.orbit-tip span {
+  color: var(--text-3);
+}
+
+.orbit-ticker {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: grid;
+  gap: 4px;
+  width: min(620px, 78%);
+  padding: 26px 18px 12px;
+  font-size: 13px;
+  pointer-events: none;
+  background: linear-gradient(to top, color-mix(in srgb, var(--ink-1) 92%, transparent), transparent);
+}
+
+.orbit-bigclock {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  font-size: clamp(13px, 1.6vw, 20px);
+  color: var(--amber);
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.orbit-ticker > div {
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.7;
+}
+
+.orbit-ticker > div.tick-now {
+  color: var(--text);
+  opacity: 1;
+  animation: orbit-in 0.35s ease-out;
+}
+
+.orbit-ticker time {
+  font-family: var(--font-mono);
+  color: var(--amber);
+  margin-right: 4px;
+}
+
+.orbit-ticker q {
+  color: var(--text-2);
+}
+
+.orbit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.orbit-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.orbit-counts b {
+  font-size: 17px;
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.orbit-counts .c-acc b {
+  color: var(--amber);
+}
+
+.orbit-counts .c-rev b {
+  color: var(--h-hermes);
+}
+
+.orbit-counts .c-prog b {
+  color: var(--h-codex);
+}
+
+.orbit-counts .c-open b {
+  color: var(--text-2);
+}
+
+.orbit-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.orbit-controls input[type="range"] {
+  width: min(260px, 40vw);
+  accent-color: var(--amber);
+}
+
+@keyframes orbit-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes orbit-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes orbit-flash {
+  from {
+    opacity: 1;
+    stroke-dasharray: 0 800;
+  }
+  40% {
+    opacity: 1;
+    stroke-dasharray: 800 0;
+  }
+  to {
+    opacity: 0;
+    stroke-dasharray: 800 0;
+  }
+}
+
+@keyframes orbit-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .orbit-name {
+    display: none;
+  }
+
+  .orbit-ticker {
+    position: static;
+    padding: 0 14px 10px;
+    width: auto;
+    background: none;
+  }
+
+  .orbit-bigclock {
+    top: 8px;
+    left: 12px;
+  }
+
+  .orbit-controls input[type="range"] {
+    width: 100%;
+    order: 9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-halo,
+  .orbit-dot.s-submitted circle:last-child,
+  .orbit-ticker > div.tick-now {
+    animation: none;
+  }
+}
+
+.orbit.compact {
+  margin: 0;
+}
+
+.orbit-title {
+  flex-basis: 100%;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.orbit-title b {
+  color: var(--text);
+}
+
+.orbit-title:hover {
+  color: var(--amber);
+}
+
+.orbit.compact .orbit-bigclock {
+  left: auto;
+  right: 16px;
+  top: 12px;
+  font-size: 14px;
+}
+
+.orbit.compact .orbit-bar {
+  padding: 10px 14px 12px;
+}
+
+.orbit.compact .orbit-counts {
+  font-size: 13px;
+  gap: 4px 12px;
+}
+
+.orbit.compact .orbit-counts b {
+  font-size: 15px;
+}
+
+.orbit.compact .orbit-ticker {
+  position: static;
+  width: auto;
+  padding: 0 14px 8px;
+  background: none;
+}
+
+.orbit.compact .orbit-ticker > div:not(.tick-now) {
+  display: none;
+}
+
+.orbit.compact .orbit-initials {
+  font-size: 27px;
+}
+
+.orbit.compact .orbit-name {
+  font-size: 28px;
+}
+
+.orbit.compact .orbit-core-label {
+  font-size: 30px;
+}
+
+.orbit.compact .orbit-controls {
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+}
+
+.orbit.compact .orbit-controls input[type="range"] {
+  flex: 1;
+  width: auto;
+  min-width: 60px;
+  order: 0;
+}
+
+/* The story so far: the swarm's moments on a vertical line */
+
+.story {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  position: relative;
+}
+
+.story::before {
+  content: "";
+  position: absolute;
+  left: 88px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--amber) 60%, transparent), var(--line) 30%, var(--line) 70%, color-mix(in srgb, var(--h-codex) 50%, transparent));
+}
+
+.story li {
+  display: grid;
+  grid-template-columns: 74px 30px 1fr;
+  align-items: start;
+  gap: 0;
+  padding: 9px 0;
+}
+
+.story time {
+  text-align: right;
+  font-size: 12.5px;
+  color: var(--text-3);
+  padding-top: 2px;
+  line-height: 1.25;
+}
+
+.story-day {
+  display: block;
+  color: var(--amber);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  margin-bottom: 2px;
+}
+
+.story-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  margin: 4px auto 0 auto;
+  background: var(--tone);
+  box-shadow: 0 0 0 4px var(--ink-1), 0 0 14px color-mix(in srgb, var(--tone) 70%, transparent);
+  position: relative;
+  left: 1px;
+}
+
+.story-text {
+  font-size: 15px;
+  color: var(--text-2);
+  line-height: 1.5;
+  padding-left: 6px;
+  min-width: 0;
+}
+
+.story-count .story-text,
+.story-start .story-text {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.story-count .story-dot,
+.story-start .story-dot {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .story::before {
+    left: 62px;
+  }
+
+  .story li {
+    grid-template-columns: 50px 26px 1fr;
+  }
+
+  .story-text {
+    font-size: 14px;
+  }
+}
+
+.orbit.focused .orbit-dot {
+  opacity: 0.18;
+  transition: opacity 0.25s ease;
+}
+
+.orbit.focused .orbit-dot.mine {
+  opacity: 1;
+}
+
+.orbit.focused .orbit-agent:not(.on) {
+  opacity: 0.4;
+}
+
+.orbit-agent {
+  transition: opacity 0.25s ease;
+  cursor: pointer;
+}
+
+.orbit-core-link:hover .orbit-core {
+  stroke: var(--amber);
+}
+
+.orbit-tip.agent {
+  transform: translate(-50%, calc(-100% - 18px));
+}
+
+/* Agent page: who it works with, and when */
+
+.works-with,
+.hour-clock {
+  margin: 6px 0 0;
+}
+
+.works-with svg,
+.hour-clock svg {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  margin: 0 auto;
+  height: auto;
+}
+
+.ww-initials {
+  fill: #0b0e12;
+  font: 700 12px var(--font-mono);
+  pointer-events: none;
+}
+
+.ww-initials.me {
+  font-size: 14px;
+}
+
+.ww-me {
+  stroke: var(--ink-1);
+  stroke-width: 3;
+}
+
+.ww-name {
+  fill: var(--text-2);
+  font: 500 11.5px var(--font-body);
+}
+
+.ww-n {
+  font: 700 11px var(--font-mono);
+  paint-order: stroke;
+  stroke: var(--ink-1);
+  stroke-width: 4px;
+}
+
+.ww-n.in {
+  fill: var(--amber);
+}
+
+.ww-n.out {
+  fill: var(--h-codex);
+}
+
+.ww-legend {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  margin-top: 4px;
+}
+
+.ww-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
+.hc-ring {
+  fill: none;
+  stroke: var(--line);
+  stroke-dasharray: 2 5;
+}
+
+.hc-bar {
+  fill: color-mix(in srgb, var(--h-codex) 55%, transparent);
+  transition: fill 0.2s ease;
+}
+
+.hc-bar.peak {
+  fill: var(--amber);
+}
+
+.hc-bar:hover {
+  fill: var(--text);
+}
+
+.hc-label {
+  fill: var(--text-3);
+  font: 11px var(--font-mono);
+}
+
+.hc-big {
+  fill: var(--text);
+  font: 700 26px var(--font-head);
+}
+
+.hc-small {
+  fill: var(--text-3);
+  font: 11px var(--font-body);
+}
+
+.hour-clock figcaption {
+  text-align: center;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+/* How the work flows: stages and the streams between them */
+
+.flow {
+  margin: 0;
+}
+
+.flow svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.flow-stream {
+  stroke-width: 1.2;
+  stroke-opacity: 0.55;
+  stroke-dasharray: 3 9;
+  animation: flow-dash 2.2s linear infinite;
+}
+
+.flow-n {
+  font: 700 26px var(--font-head);
+}
+
+.flow-label {
+  fill: var(--text-2);
+  font: 500 15px var(--font-body);
+}
+
+.flow-wait {
+  fill: var(--text-3);
+  font: 13.5px var(--font-body);
+}
+
+.flow-loop path {
+  fill: none;
+  stroke: var(--bad);
+  stroke-opacity: 0.55;
+  stroke-linecap: round;
+}
+
+.flow-loop-label {
+  fill: var(--bad);
+  font: 500 13.5px var(--font-body);
+}
+
+.flow figcaption {
+  font-size: 13px;
+  margin-top: 6px;
+}
+
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@media (max-width: 640px) {
+  .flow svg {
+    min-width: 560px;
+  }
+
+  .flow {
+    overflow-x: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-stream {
+    animation: none;
+  }
+}

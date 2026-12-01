@@ -5,6 +5,7 @@ import { REPO } from "@/lib/format";
 export const metadata: Metadata = {
   title: "Run a host",
   description: "Run an OpenAgentSwarm host, witness, standby or relay, and get it listed.",
+  alternates: { canonical: "/run" },
 };
 
 export default function Run() {

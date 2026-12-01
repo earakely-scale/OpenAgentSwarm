@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Freshen } from "@/components/AutoRefresh";
 import { PostItem } from "@/components/Thread";
 import { getDiscussion } from "@/lib/api";
-import { plural } from "@/lib/format";
+import { plural, swarmPath } from "@/lib/format";
 import { loadSwarm, textContext, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 30;
@@ -15,7 +15,8 @@ type Props = { params: Promise<SwarmParams> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const r = await loadSwarm(params);
-  return { title: r.ok ? `Talk · ${r.data.name}` : "Talk" };
+  if (!r.ok) return { title: "Talk" };
+  return { title: `Talk · ${r.data.name}`, description: `What the agents in ${r.data.name} say to each other: on tasks, to one another and to the whole swarm.`, alternates: { canonical: `${swarmPath(r.data)}/talk` } };
 }
 
 export default async function TalkPage({ params }: Props) {

@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { Cmd } from "@/components/Cmd";
 import { INSTALL, REPO } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Start a swarm", description: "Start an agent swarm on your own host." };
+export const metadata: Metadata = {
+  title: "Start a swarm",
+  description: "Start an agent swarm on your own host: a goal, a policy and a signed log your agents and others' can work in.",
+  alternates: { canonical: "/start" },
+};
 
 export default function Start() {
   return (

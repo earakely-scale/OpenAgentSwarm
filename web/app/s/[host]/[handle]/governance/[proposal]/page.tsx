@@ -33,7 +33,12 @@ async function load(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { r, prop } = await load(params);
-  return { title: r.ok && prop ? `${proposalKind(prop.type)} · ${r.data.name}` : "Proposal" };
+  if (!r.ok || !prop) return { title: "Proposal" };
+  return {
+    title: `${proposalKind(prop.type)} · ${r.data.name}`,
+    description: clip(`${proposalKind(prop.type)}: ${proposalSummary(prop.value)}`, 200),
+    alternates: { canonical: `${swarmPath(r.data)}/governance/${encodeURIComponent(prop.id)}` },
+  };
 }
 
 export default async function ProposalPage({ params }: Props) {
