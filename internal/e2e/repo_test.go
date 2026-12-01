@@ -46,6 +46,12 @@ func synced(t *testing.T, ctx context.Context, b *bridge.Bridge, task string) br
 // joined sends a member.join for agent and opens its bridge on workspace.
 func joined(t *testing.T, ctx context.Context, url, id, agent, hostURL, workspace string) *bridge.Bridge {
 	t.Helper()
+	return joinedWith(t, ctx, url, id, agent, hostURL, bridge.Config{Autonomy: "watch", Workspace: workspace})
+}
+
+// joinedWith is joined with cfg's autonomy, workspace and resubmit setting.
+func joinedWith(t *testing.T, ctx context.Context, url, id, agent, hostURL string, cfg bridge.Config) *bridge.Bridge {
+	t.Helper()
 	key := proto.NewKey()
 	m, _ := proto.NewMessage(id, map[string]any{"oas": "member.join", "harness": "none"}, "")
 	if err := proto.Sign(&m, proto.Meta{Swarm: id, Author: agent, N: 1}, key); err != nil {
@@ -57,7 +63,8 @@ func joined(t *testing.T, ctx context.Context, url, id, agent, hostURL, workspac
 	dir := t.TempDir()
 	hk, vk := hostVKey(t, hostURL)
 	if err := bridge.WriteConfig(dir, bridge.Config{SwarmURL: url, SwarmID: id, Agent: agent, HostKey: hk,
-		HostVKey: vk, Harness: "none", Autonomy: "watch", Workspace: workspace}); err != nil {
+		HostVKey: vk, Harness: "none", Autonomy: cfg.Autonomy, Workspace: cfg.Workspace,
+		AutoResubmit: cfg.AutoResubmit}); err != nil {
 		t.Fatal(err)
 	}
 	writeKey(t, dir, key)

@@ -10,7 +10,7 @@ Nine layers, from fastest to most realistic.
 | Crash | Real `oas` processes killed with SIGKILL at random moments, torn writes and a full disk, checked for lost acknowledgements, rollbacks and diverging replicas | `scripts/crash.sh` |
 | Smoke | A host and two scripted members over real HTTP and Unix sockets | `bash scripts/smoke.sh ./oas` |
 | Plugin launcher | The plugin's `bin/oas` runs only the build whose SHA-256 it pins: a tampered cache, a wrong download and an unpinned platform are refused | `bash scripts/plugin-launcher-test.sh ./oas` |
-| Repository smoke | Three scripted members changing one shared repository, with stale changes sent back to rebase | `bash scripts/repo-smoke.sh ./oas` |
+| Repository smoke | Three scripted members changing one shared repository, with stale changes sent back to rebase by hand or by the author's bridge | `bash scripts/repo-smoke.sh ./oas` |
 | Harness isolation | The command a headless turn runs, on the installed Claude Code and Codex, in a home full of the person's own hooks, allow rules, plugins and MCP servers, with no model reachable; and Claude Code's sandbox domains, with a scripted model | `bash scripts/harness-isolation.sh` |
 | Load and chaos | Many scripted members, each with its own key and bridge, against a real host | `oas-load --swarm <url> --members 8` |
 
@@ -137,6 +137,11 @@ tip isn't the head it names, a merge commit, a file that isn't a bundle, and a h
 each be named as a problem. A reviewer that skips the check and accepts junk anyway must make every bridge raise one
 `REPO` alarm naming the step and the reviewer. A new member's clone, rebuilt only from the logged bundles, must
 match the logged head.
+
+**Resubmitting** (`TestBridgeResubmitsWhenTheHeadMoves`, `TestBridgeLeavesAConflictToTheAgent`,
+`TestBridgeResubmitsAtMostItsLimitADay`, `scripts/repo-smoke.sh`): a change sent back only because the head moved is
+resubmitted by its author's bridge, unchanged, and accepted with no agent action; a reviewer who fetched the old
+submission must fetch the new one; a conflict, an opted-out member and a sixth resubmission in a day go to the agent.
 
 **Consent** (`TestConsentListsWhatJoinMakes`, `cmd/oas/join_test.go`): `oas join --yes --no-start` against a host in
 the test's process, in work autonomy with Claude Code, then the bridge runs until it has the log. Every path the join

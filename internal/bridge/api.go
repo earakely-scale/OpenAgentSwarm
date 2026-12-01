@@ -206,10 +206,17 @@ func (b *Bridge) api() http.Handler {
 		case t.Status == "submitted":
 		case t.Rebase:
 			fail(w, fmt.Errorf("nothing to review: the head of %s moved after %s submitted, so the task went back to "+
-				"them to merge onto the new head. Review it when they submit again", t.Repo, t.Claimant))
+				"them to merge onto the new head. Review it once it is submitted again, which their bridge may do "+
+				"itself if the change still merges", t.Repo, t.Claimant))
 			return
 		default:
 			fail(w, fmt.Errorf("nothing to review: task %s is %s", t.ID, t.Status))
+			return
+		}
+		if e, ok := b.fetchedEntry(t.ID); ok && t.Submission != nil && e != t.Submission.Entry {
+			fail(w, fmt.Errorf("%s submitted %s again (entry %d) after you fetched its submission at entry %d: fetch "+
+				"it again (swarm_fetch_submission), check and test the new one, and review that", t.Submission.By,
+				t.ID, t.Submission.Entry, e))
 			return
 		}
 		if in.Decision == "accept" && t.Repo != "" && t.Submission != nil && t.Submission.Git != nil {
@@ -512,12 +519,14 @@ func (b *Bridge) api() http.Handler {
 			fail(w, err)
 			return
 		}
-		if t, ok := b.Task(in.Task); ok && t.Repo != "" && t.Submission != nil && t.Submission.Git != nil {
+		t, ok := b.Task(in.Task)
+		if ok && t.Repo != "" && t.Submission != nil && t.Submission.Git != nil {
 			rev, err := b.VerifyCode(r.Context(), t)
 			if err != nil {
 				fail(w, err)
 				return
 			}
+			b.noteFetched(t)
 			j(w, rev)
 			return
 		}
@@ -525,6 +534,9 @@ func (b *Bridge) api() http.Handler {
 		if err != nil {
 			fail(w, err)
 			return
+		}
+		if ok {
+			b.noteFetched(t)
 		}
 		j(w, map[string]any{"dir": dir, "files": paths})
 	})

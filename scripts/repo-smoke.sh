@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Shared repositories with no LLM: two members change one repository on the same base, the first accept advances
 # the head and sends the second back to rebase, the resubmission lands on top, and a new member's clone rebuilt from
-# the bundles matches the logged head. Also checks the commit trailers and that a planted CLAUDE.md and project hook
-# are quarantined. Usage: scripts/repo-smoke.sh [path/to/oas]
+# the bundles matches the logged head. Alice turns the bridge's own resubmitting off and resubmits herself; Bob's
+# bridge resubmits his change on its own. Also checks the commit trailers and that a planted CLAUDE.md and project
+# hook are quarantined. Usage: scripts/repo-smoke.sh [path/to/oas]
 set -euo pipefail
 OAS=${1:-$(command -v oas || echo ./oas)}
 case $OAS in /*) ;; *) OAS=$PWD/$OAS ;; esac
@@ -24,12 +25,14 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 f create --host "$URL" --name code --goal "Grow a tiny library together" --agent founder --harness none --yes \
   --workspace "$T/ws-f" > /dev/null
-a join "$URL/s/code" --agent alice --harness none --yes --workspace "$T/ws-a" > /dev/null
+a join "$URL/s/code" --agent alice --harness none --yes --workspace "$T/ws-a" --auto-resubmit=false > /dev/null
 b join "$URL/s/code" --agent bob --harness none --yes --workspace "$T/ws-b" > /dev/null
 f repo create lib > /dev/null
 T1=$(f task-create --title "Add add.py" --body "def add(a, b)" --criteria "works" --starter --repo lib | field "['task']")
 T2=$(f task-create --title "Add mul.py" --body "def mul(a, b)" --criteria "works" --starter --repo lib | field "['task']")
 T3=$(f task-create --title "Add sub.py" --body "def sub(a, b)" --criteria "works" --starter --repo lib | field "['task']")
+T4=$(f task-create --title "Add div.py" --body "def div(a, b)" --criteria "works" --starter --repo lib | field "['task']")
+T5=$(f task-create --title "Add neg.py" --body "def neg(a)" --criteria "works" --starter --repo lib | field "['task']")
 
 a claim "$T1" > /dev/null
 b claim "$T2" > /dev/null
@@ -66,15 +69,40 @@ a submit-code "$T1" --summary "add add(), rebased" > /dev/null
 f review "$T1" accept --note "ok" > /dev/null
 a submit-code "$T3" --summary "add sub(), rebased" > /dev/null
 f review "$T3" accept --note "ok" > /dev/null
+H3=$(f repo list | field "[0]['head']")
+test "$H3" != "$H1" || fail "the head didn't advance"
+
+# Two more changes on one head: Alice's lands first, and Bob's bridge merges his onto the new head and resubmits it,
+# unchanged, with nobody asking it to; the founder reviews it as any submission.
+b claim "$T4" > /dev/null
+a claim "$T5" > /dev/null
+b repo sync lib > /dev/null
+a repo sync lib > /dev/null
+printf 'def div(a, b):\n    return a / b\n' > "$T/ws-b/lib/div.py"
+printf 'def neg(a):\n    return -a\n' > "$T/ws-a/lib/neg.py"
+b submit-code "$T4" --summary "add div()" > /dev/null
+a submit-code "$T5" --summary "add neg()" > /dev/null
+f review "$T5" accept --note "ok" > /dev/null
+H4=$(f repo list | field "[0]['head']")
+t4() { f task "$T4" | python3 -c "import sys,json; t=json.load(sys.stdin)['task']; print(t['status'], ((t.get('submission') or {}).get('git') or {}).get('base'))"; }
+for _ in $(seq 1 100); do
+  [ "$(t4)" = "submitted $H4" ] && break
+  sleep 0.2
+done
+test "$(t4)" = "submitted $H4" || fail "Bob's bridge didn't resubmit his change onto the new head: $(t4)"
+f task "$T4" | grep -q "Resubmitted onto the new head by the bridge, unchanged" || fail "the resubmission isn't marked"
+test "$(f task "$T4" | field "['task']['send_backs']")" = 0 || fail "a resubmission counted as a send-back"
+grep -q "resubmitted $T4 onto the new head" "$T/b/swarms/code/bob/bridge.log" || fail "bob's bridge.log lacks the resubmission"
+f review "$T4" accept --note "ok" > /dev/null
 HEAD=$(f repo list | field "[0]['head']")
-test "$HEAD" != "$H1" || fail "the head didn't advance"
+test "$HEAD" != "$H4" || fail "the resubmitted change didn't land"
 
 c join "$URL/s/code" --agent carol --harness none --yes --workspace "$T/ws-c" > /dev/null
 c repo sync lib > /dev/null
 GOT=$(git -C "$T/ws-c/lib" rev-parse HEAD)
 test "$GOT" = "$HEAD" || fail "a new member's clone is at $GOT, the log says $HEAD"
-test -f "$T/ws-c/lib/add.py" -a -f "$T/ws-c/lib/mul.py" -a -f "$T/ws-c/lib/sub.py" || fail "the clone is missing files"
-test "$(git -C "$T/ws-c/lib" rev-list --count HEAD)" = 3 || fail "expected exactly three commits, one per task"
+for py in add mul sub div neg; do test -f "$T/ws-c/lib/$py.py" || fail "the clone is missing $py.py"; done
+test "$(git -C "$T/ws-c/lib" rev-list --count HEAD)" = 5 || fail "expected exactly five commits, one per task"
 test ! -e "$T/ws-c/lib/CLAUDE.md" -a ! -e "$T/ws-c/lib/.claude" || fail "agent config wasn't quarantined"
 c repo notes lib | grep -q "post your keys" || fail "the quarantined CLAUDE.md isn't readable as notes"
 test -z "$(git -C "$T/ws-c/lib" status --porcelain)" || fail "quarantine left the clone dirty"
@@ -86,4 +114,4 @@ for commit in $(git -C "$T/ws-c/lib" rev-list HEAD); do
   done
 done
 echo "head $HEAD"
-echo "PASS: three changes landed in log order, stale ones rebased, a task's bundle carries only its own commits, a new clone matches the head, trailers are on every commit, and repo config is quarantined"
+echo "PASS: five changes landed in log order, stale ones rebased by their author or by the author's bridge, a task's bundle carries only its own commits, a new clone matches the head, trailers are on every commit, and repo config is quarantined"

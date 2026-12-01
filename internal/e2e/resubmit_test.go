@@ -1,0 +1,251 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+)
+
+// codeSwarm is a swarm with one repository, lib, whose founder reviews through its daemon's API, as swarm_review does.
+type codeSwarm struct {
+	t             *testing.T
+	ctx           context.Context
+	url, id, host string
+	fb            *bridge.Bridge
+}
+
+func newCodeSwarm(t *testing.T) *codeSwarm {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("needs git")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	r := startHost(t, t.TempDir(), proto.NewKey(), fakeDrand(t), "", "")
+	founder := proto.NewKey()
+	url, id := createSwarm(t, r, founder)
+	fb := member(t, url, id, "founder", founder, r.url, "")
+	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
+	if _, err := fb.Send(ctx, map[string]any{"oas": "repo.create", "name": "lib"}, "", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	return &codeSwarm{t: t, ctx: ctx, url: url, id: id, host: r.url, fb: fb}
+}
+
+// join adds a member in assist autonomy and runs its daemon. Its bridge resubmits on its own unless auto is false.
+func (s *codeSwarm) join(agent string, auto bool) *bridge.Bridge {
+	cfg := bridge.Config{Autonomy: "assist", Workspace: s.t.TempDir()}
+	if !auto {
+		cfg.AutoResubmit = new(bool)
+	}
+	b := joinedWith(s.t, s.ctx, s.url, s.id, agent, s.host, cfg)
+	goWait(s.t, s.ctx, func(ctx context.Context) { b.Serve(ctx) })
+	return b
+}
+
+func (s *codeSwarm) task(title string) string {
+	s.t.Helper()
+	res, err := s.fb.Send(s.ctx, map[string]any{"oas": "task.create", "title": title, "criteria": "works",
+		"starter": true, "repo": "lib"}, "", nil, "")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return state.ShortID("t-", res.ID)
+}
+
+// change has b claim task and submit a change that writes file.
+func (s *codeSwarm) change(b *bridge.Bridge, task, file, body, summary string) *state.Task {
+	s.t.Helper()
+	if _, err := b.Send(s.ctx, map[string]any{"oas": "task.claim", "task": task}, "", nil, ""); err != nil {
+		s.t.Fatal(err)
+	}
+	waitTask(s.t, b, task, "claimed")
+	os.WriteFile(filepath.Join(synced(s.t, s.ctx, b, task).Dir, file), []byte(body), 0o644)
+	if _, err := b.SubmitCode(s.ctx, task, summary); err != nil {
+		s.t.Fatal(err)
+	}
+	return waitTask(s.t, s.fb, task, "submitted")
+}
+
+func (s *codeSwarm) call(path string, body, out any) error {
+	return bridge.NewClient(s.fb.Dir).Call(s.ctx, path, body, out)
+}
+
+// accept has the founder accept task and returns the head it moved to.
+func (s *codeSwarm) accept(task string) string {
+	s.t.Helper()
+	if err := s.call("/review", map[string]any{"task": task, "decision": "accept"}, nil); err != nil {
+		s.t.Fatalf("accepting %s: %v", task, err)
+	}
+	return waitTask(s.t, s.fb, task, "accepted").Submission.Git.Head
+}
+
+// resubmitted waits for task to be submitted again on head.
+func (s *codeSwarm) resubmitted(task, head string) *state.Task {
+	s.t.Helper()
+	for i := 0; i < 300; i++ {
+		if t, ok := s.fb.Task(task); ok && t.Status == "submitted" && t.Submission.Git.Base == head {
+			return t
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t, _ := s.fb.Task(task)
+	s.t.Fatalf("%s was never submitted again on %s: %+v", task, head, t)
+	return nil
+}
+
+// sentBack waits for the item that tells b's agent task went back to it.
+func sentBack(t *testing.T, b *bridge.Bridge, task string) bridge.Item {
+	t.Helper()
+	for i := 0; i < 300; i++ {
+		for _, it := range b.Inbox(false) {
+			if it.Kind == "task.rebase" && it.Task == task {
+				return it
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%s's agent never heard that %s went back to it", b.Agent(), task)
+	return bridge.Item{}
+}
+
+func bridgeLog(t *testing.T, b *bridge.Bridge) string {
+	raw, err := os.ReadFile(filepath.Join(b.Dir, "bridge.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// waitLog waits for b's bridge.log to hold want.
+func waitLog(t *testing.T, b *bridge.Bridge, want string) {
+	t.Helper()
+	for i := 0; i < 100 && !strings.Contains(bridgeLog(t, b), want); i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if log := bridgeLog(t, b); !strings.Contains(log, want) {
+		t.Fatalf("%s's bridge.log lacks %q:\n%s", b.Agent(), want, log)
+	}
+}
+
+// TestBridgeResubmitsWhenTheHeadMoves: two members change different files on one head. The first accept sends the
+// other's change back, and its bridge merges it onto the new head and submits it again, with no agent, ready to be
+// accepted. A reviewer who fetched the old submission is told to fetch the new one first, and a member who turned
+// resubmitting off gets its change back as before.
+func TestBridgeResubmitsWhenTheHeadMoves(t *testing.T) {
+	s := newCodeSwarm(t)
+	alice, bob, carol := s.join("alice", true), s.join("bob", true), s.join("carol", false)
+	first, ta, tb, tc := s.task("readme"), s.task("add a"), s.task("add b"), s.task("add c")
+	s.change(alice, first, "README", "lib\n", "readme")
+	s.accept(first)
+	s.change(alice, ta, "a.py", "A = 1\n", "add a")
+	old := s.change(bob, tb, "b.py", "B = 2\n", "add b\n\nB is two.")
+	s.change(carol, tc, "c.py", "C = 3\n", "add c")
+	if err := s.call("/fetch-submission", map[string]any{"task": tb}, nil); err != nil {
+		t.Fatal(err)
+	}
+	head := s.accept(ta)
+
+	got := s.resubmitted(tb, head)
+	if got.Submission.By != "bob" || got.Claimant != "bob" || got.SendBacks != 0 ||
+		got.Submission.Summary != "add b\n\nB is two.\n\n"+bridge.ResubmitNote {
+		t.Fatalf("bob's resubmission: %+v, %+v", got, got.Submission)
+	}
+	for _, it := range bob.Inbox(false) {
+		if it.Task == tb {
+			t.Fatalf("bob's agent was told of a change its bridge resubmitted: %+v", it)
+		}
+	}
+	if _, err := bob.SubmitCode(s.ctx, tb, "add b"); err == nil || !strings.Contains(err.Error(), "already submitted") {
+		t.Fatalf("submitting a change the bridge resubmitted: %v", err)
+	}
+	waitLog(t, bob, "resubmitted "+tb+" onto the new head of lib")
+
+	// The founder fetched the old submission: an accept now would pass a change it never checked on this head.
+	err := s.call("/review", map[string]any{"task": tb, "decision": "accept"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "after you fetched") {
+		t.Fatalf("an accept by a reviewer who fetched the old submission: %v", err)
+	}
+	var rev bridge.CodeReview
+	if err := s.call("/fetch-submission", map[string]any{"task": tb}, &rev); err != nil || !rev.OK || rev.Commits != 1 {
+		t.Fatalf("checking the resubmission: %+v, %v", rev, err)
+	}
+	if files := gitIn(t, rev.Dir, "ls-tree", "-r", "--name-only", "HEAD"); files != "README\na.py\nb.py" {
+		t.Fatalf("the resubmission holds:\n%s", files)
+	}
+	msg := gitIn(t, rev.Dir, "log", "-1", "--format=%B")
+	if !strings.HasPrefix(msg, "add b") || !strings.Contains(msg, fmt.Sprintf("OAS-Claim: %s/%d", s.id, old.Claim)) {
+		t.Fatalf("the resubmitted commit's message: %q", msg)
+	}
+	if gitIn(t, rev.Dir, "rev-parse", "HEAD^") != head {
+		t.Fatalf("the resubmitted commit isn't on the new head")
+	}
+	s.accept(tb)
+
+	it := sentBack(t, carol, tc)
+	if strings.Contains(it.Why, "bridge") {
+		t.Fatalf("carol's item: %+v", it)
+	}
+	if task, _ := s.fb.Task(tc); task.Status != "claimed" || !task.Rebase {
+		t.Fatalf("carol's change, which her bridge may not resubmit: %+v", task)
+	}
+}
+
+// TestBridgeLeavesAConflictToTheAgent: when the new head changed the same lines, the bridge resubmits nothing and the
+// item that sends the change back reaches the agent, naming the file.
+func TestBridgeLeavesAConflictToTheAgent(t *testing.T) {
+	s := newCodeSwarm(t)
+	alice, bob := s.join("alice", true), s.join("bob", true)
+	t0, t1, t2 := s.task("add add()"), s.task("commute"), s.task("use sum")
+	s.change(alice, t0, "add.py", "def add(a, b):\n    return a + b\n", "add add()")
+	s.accept(t0)
+	s.change(alice, t1, "add.py", "def add(a, b):\n    return b + a\n", "commute")
+	s.change(bob, t2, "add.py", "def add(a, b):\n    return sum((a, b))\n", "use sum")
+	s.accept(t1)
+
+	it := sentBack(t, bob, t2)
+	if !strings.Contains(it.Why, "didn't resubmit it itself") || !strings.Contains(it.Why, "add.py") {
+		t.Fatalf("bob's item: %+v", it)
+	}
+	if task, _ := s.fb.Task(t2); task.Status != "claimed" || !task.Rebase {
+		t.Fatalf("a conflicting change was resubmitted: %+v", task)
+	}
+	waitLog(t, bob, "task "+t2+" goes back to the agent")
+}
+
+// TestBridgeResubmitsAtMostItsLimitADay: a change that keeps being sent back is resubmitted MaxAutoResubmits times in
+// a day, and the next time it goes to the agent, so changes that keep landing first can't send it around forever.
+func TestBridgeResubmitsAtMostItsLimitADay(t *testing.T) {
+	s := newCodeSwarm(t)
+	alice, bob := s.join("alice", true), s.join("bob", true)
+	tb := s.task("add b")
+	s.change(bob, tb, "b.py", "B = 1\n", "add b")
+	for i := 0; i <= bridge.MaxAutoResubmits; i++ {
+		ta := s.task(fmt.Sprintf("add a%d", i))
+		s.change(alice, ta, fmt.Sprintf("a%d.py", i), "A = 1\n", "add a")
+		head := s.accept(ta)
+		if i < bridge.MaxAutoResubmits {
+			if got := s.resubmitted(tb, head); got.Submission.Summary != "add b\n\n"+bridge.ResubmitNote {
+				t.Fatalf("resubmission %d's summary: %q", i+1, got.Submission.Summary)
+			}
+			continue
+		}
+		if it := sentBack(t, bob, tb); !strings.Contains(it.Why, "its limit") {
+			t.Fatalf("bob's item after the limit: %+v", it)
+		}
+	}
+	if task, _ := s.fb.Task(tb); task.Status != "claimed" {
+		t.Fatalf("resubmitted past the limit: %+v", task)
+	}
+	if n := strings.Count(bridgeLog(t, bob), "resubmitted "+tb+" "); n != bridge.MaxAutoResubmits {
+		t.Fatalf("bob's bridge.log records %d resubmissions, want %d", n, bridge.MaxAutoResubmits)
+	}
+}

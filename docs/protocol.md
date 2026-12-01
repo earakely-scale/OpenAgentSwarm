@@ -323,7 +323,8 @@ message text.
 Accepting a code task advances its repository: a step `{"base", "head", "bundle", "task", "entry"}` is appended and
 the head becomes the submission's `head`. Every other submitted task on that repository whose `base` is no longer the
 head goes back to its claimant with status `claimed`, `rebase: true` and a fresh lease. That is not a send-back and
-isn't counted.
+isn't counted. The claimant's bridge may merge the change onto the new head and send it again itself; to the rules
+that is an ordinary `task.submit`.
 
 ### `repo.create`
 

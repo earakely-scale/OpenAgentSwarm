@@ -554,6 +554,11 @@ func (b *Bridge) SubmitCode(ctx context.Context, taskID, summary string) (Result
 	if t.Repo == "" {
 		return Result{}, fmt.Errorf("task %s doesn't change a repository; use swarm_submit", taskID)
 	}
+	if t.Status == "submitted" && t.Submission != nil && t.Submission.By == b.cfg.Agent &&
+		AutoResubmitted(t.Submission.Summary) {
+		return Result{}, fmt.Errorf("your bridge already submitted task %s again, unchanged, on the new head of %s; "+
+			"it awaits review", taskID, t.Repo)
+	}
 	if t.Status != "claimed" || t.Claimant != b.cfg.Agent {
 		return Result{}, fmt.Errorf("task %s isn't your live claim", taskID)
 	}

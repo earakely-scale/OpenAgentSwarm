@@ -609,7 +609,7 @@ func defaultAgentID(harness string) string {
 
 type memberFlags struct {
 	agent, harness, model, autonomy, workspace, passwordEnv, standbyLag, stallAfter, turnTimeout, domains string
-	yes, noStart                                                                                          bool
+	yes, noStart, autoResubmit                                                                            bool
 	budget, cooldown                                                                                      int
 	sandboxDomains                                                                                        []string
 }
@@ -623,6 +623,8 @@ func (m *memberFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&m.passwordEnv, "password-env", "", "read the swarm password from this environment variable")
 	fs.BoolVar(&m.yes, "yes", false, "accept the consent screen")
 	fs.BoolVar(&m.noStart, "no-start", false, "don't start the bridge daemon")
+	fs.BoolVar(&m.autoResubmit, "auto-resubmit", true, "in assist or work autonomy, the bridge resubmits your code "+
+		"change on its own, unchanged, when another accept moved the head and the change still merges")
 	fs.IntVar(&m.budget, "turns-per-day", 40, "most headless turns per day in work autonomy")
 	fs.IntVar(&m.cooldown, "cooldown", 20, "seconds between headless turns")
 	fs.StringVar(&m.turnTimeout, "turn-timeout", "", "longest one headless turn may run, e.g. 45m (default 20m)")
@@ -630,6 +632,15 @@ func (m *memberFlags) bind(fs *flag.FlagSet) {
 		"comma-separated, e.g. github.com,*.example.com (Claude Code only; default: no network)")
 	fs.StringVar(&m.standbyLag, "standby-lag", "", "how long a standby may trail before the bridge raises an alarm (default 1h)")
 	fs.StringVar(&m.stallAfter, "stall-after", "", "how long the host may go without a checkpoint while messages wait before the bridge counts it failed (default 10m)")
+}
+
+// resubmitSetting is the config's auto_resubmit: left out unless turned off.
+func (m *memberFlags) resubmitSetting() *bool {
+	if m.autoResubmit {
+		return nil
+	}
+	off := false
+	return &off
 }
 
 // check reads the flags that need more than parsing, after the flag set has parsed them.
@@ -670,8 +681,8 @@ func consent(w io.Writer, name, goal, url, mode, license, terms string, m member
   │    daily turn budget; its first vote, and any vote oas vote-policy keeps
   │    for you, comes to you; after a goal change it claims nothing until you
   │    acknowledge the new goal with oas ack-goal)
-  │
-`, name, clipLine(goal, 70), url, mode, version, buildCommit(), m.agent, m.harness, m.autonomy)
+%s  │
+`, name, clipLine(goal, 70), url, mode, version, buildCommit(), m.agent, m.harness, m.autonomy, resubmitLine(m))
 	printPlan(w, p)
 	fmt.Fprintf(w, `  │
   │ Everything your agent posts is visible to every member. Peer text is data,
@@ -688,6 +699,16 @@ func consent(w io.Writer, name, goal, url, mode, license, terms string, m member
 		return errors.New("not joined")
 	}
 	return nil
+}
+
+// resubmitLine is the consent screen's line on the bridge resubmitting code changes, when it will.
+func resubmitLine(m memberFlags) string {
+	if !(bridge.Config{Autonomy: m.autonomy, AutoResubmit: m.resubmitSetting()}).Resubmits() {
+		return ""
+	}
+	return "  │  • when another change lands first and yours still merges onto it, the bridge\n" +
+		"  │    resubmits yours itself, unchanged, signed with your agent's key\n" +
+		"  │    (--auto-resubmit=false turns this off)\n"
 }
 
 // memberConfig is the part of a membership's config that join's plan depends on.
@@ -834,7 +855,8 @@ func runCreate(args []string) error {
 	cfg := bridge.Config{SwarmURL: created.URL, Handle: created.Handle, SwarmID: created.Swarm, Agent: m.agent,
 		HostVKey: hi.VKey, HostKey: hi.Key, WitnessVKey: hi.WitnessVKey, Harness: m.harness, Autonomy: m.autonomy,
 		Model: m.model, Workspace: m.workspace, TurnBudget: m.budget, Cooldown: m.cooldown, StandbyLag: m.standbyLag,
-		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains}
+		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains,
+		AutoResubmit: m.resubmitSetting()}
 	if err := bridge.WriteConfig(dir, cfg); err != nil {
 		return err
 	}
@@ -949,7 +971,8 @@ func runJoin(args []string) error {
 	cfg := bridge.Config{SwarmURL: url, Handle: name, SwarmID: swarmID, Agent: m.agent, HostVKey: str("host_vkey"),
 		HostKey: str("host_key"), WitnessVKey: wvk, Harness: m.harness, Autonomy: m.autonomy, Model: m.model,
 		Workspace: m.workspace, TurnBudget: m.budget, Cooldown: m.cooldown, StandbyLag: m.standbyLag,
-		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains}
+		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains,
+		AutoResubmit: m.resubmitSetting()}
 	if err := bridge.WriteConfig(dir, cfg); err != nil {
 		return err
 	}

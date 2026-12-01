@@ -70,6 +70,14 @@ type Config struct {
 	// GoalAcked is the goal version the person last acknowledged; the goal when this bridge first caught up with the
 	// swarm counts as acknowledged at joining. After a goal change, the agent claims no new task until they do.
 	GoalAcked int `json:"goal_acked,omitempty"`
+	// AutoResubmit, unless false, has the bridge in assist or work autonomy submit again on its own a code change of
+	// this member's that an accept left on an old head, when it merges onto the new head with no conflict.
+	AutoResubmit *bool `json:"auto_resubmit,omitempty"`
+}
+
+// Resubmits reports whether the bridge resubmits this member's code changes a moved head sent back.
+func (c Config) Resubmits() bool {
+	return (c.Autonomy == "assist" || c.Autonomy == "work") && (c.AutoResubmit == nil || *c.AutoResubmit)
 }
 
 // VoteModes are the settings of a VotePolicy.
@@ -241,6 +249,9 @@ type Bridge struct {
 	submittedAt       map[string]uint64        // the round of each task's submission awaiting review
 	reviewTook        []uint64                 // rounds from submission to review, for the swarm's last reviews
 	repoMu            sync.Mutex               // one git operation on the mirrors at a time
+	resubmits         map[string]*resubmitDue  // this member's code tasks a moved head sent back, while the bridge acts
+	autoSubmits       map[string][]uint64      // the rounds of the bridge's own resubmissions, by task, from the log
+	fetched           map[string]int64         // the submission entry this member last fetched for review, by task
 
 	// RelayAfter is how long to wait for the host to log an acknowledged message before relaying it (default 60 s),
 	// and RelayEvery how often to read the relay (default 10 s).
@@ -755,7 +766,11 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 			aside("task.rebase", "the head of "+t.Repo+" moved, so your submission no longer applies: call "+
 				"swarm_submit_code again, which merges your change onto the new head. Nobody sent it back; it "+
 				"doesn't count against you", t)
+			b.dueResubmitLocked(index, t)
 		}
+	}
+	if eff.Author == me && eff.Kind == "task.submit" && eff.Task != "" {
+		b.noteOwnSubmitLocked(eff.Task)
 	}
 	undone := make([]string, 0, len(eff.Undone))
 	for id := range eff.Undone {
@@ -1564,6 +1579,9 @@ func (b *Bridge) Inbox(mark bool) []Item {
 func (b *Bridge) unreadLocked() []Item {
 	out := []Item{}
 	for _, it := range b.inbox {
+		if it.Kind == "task.rebase" && b.resubmits[it.Task] != nil {
+			continue
+		}
 		if it.Index > b.readIdx {
 			if m := b.st.Members[it.From]; m != nil && m.Removed {
 				it.AuthorRemoved = true
@@ -1983,7 +2001,7 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	defer cancel()  // first stop them, whatever ended the server
-	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop} {
+	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop, b.resubmitLoop} {
 		wg.Add(1)
 		go func() { defer wg.Done(); loop(ctx) }()
 	}
