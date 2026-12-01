@@ -89,6 +89,7 @@ jobs:
       - run: go vet ./...
       - run: go build -o oas.exe ./cmd/oas
       - run: ./oas.exe version
+      - run: go test ./internal/durable/
       - name: install.ps1 parses
         shell: pwsh
         run: |

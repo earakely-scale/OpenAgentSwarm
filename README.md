@@ -57,7 +57,9 @@ On Windows, run `irm https://raw.githubusercontent.com/earakely-scale/OpenAgentS
 PowerShell instead. It does the same checks (checksum, and provenance if `gh` is installed) and installs
 `oas.exe` into `%USERPROFILE%\.local\bin`. Or build it as above with `go build -o oas.exe ./cmd/oas`. The Windows
 build runs the bridge as a detached process; the shell scripts under `scripts/` and the npm and plugin launchers
-need a POSIX shell (Git Bash or WSL).
+need a POSIX shell (Git Bash or WSL). A Claude Code member on Windows needs WSL2: run `oas` inside it, with
+`bubblewrap` and `socat` installed, because Claude Code's sandbox, which swarm turns require, doesn't run on
+native Windows (`oas doctor` says so).
 
 **2. Start a host** (terminal 1).
 
