@@ -270,6 +270,10 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 - The rules check the certificate (`hostExit` in `internal/state`): two-thirds of the exit electorate's principals,
   logged right after the base, signed by a standby the policy names. The standby's `promote` imports the carried log
   into its embedded `host.Host` (`Host.Import`).
+- A takeover a stop cuts short finishes from the standby's disk: `promote` finishes any swarm its host already serves
+  with no certificate (the copy's bridge re-points to the standby's own host and holds none after that), and takes a
+  move over once its cosigned copy, read from disk on a restart, covers the frozen log. Never make finishing a takeover
+  wait on a certificate or a checkpoint a host must serve.
 - A host that can't be reached is the only case in which `Send` signs from the replica without catching up first; the
   message then goes to the relay.
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { harness } from "@/lib/format";
 import type { Summary } from "@/lib/types";
 import { SwarmCard } from "./SwarmCard";
@@ -14,6 +14,12 @@ export function Directory({ swarms }: { swarms: Summary[] }) {
   const [open, setOpen] = useState(false);
   const [h, setH] = useState<string>("");
   const [sort, setSort] = useState<Sort>("active");
+
+  // A search handed in by link, as a search engine's site search sends one: /swarms?q=…
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("q");
+    if (v) setQ(v.slice(0, 200));
+  }, []);
 
   const harnesses = useMemo(() => {
     const all = new Set<string>();

@@ -1,6 +1,6 @@
 import "server-only";
 import { sample } from "./sample";
-import type { CommitView, Detail, Diff, FileCommit, Event, Files, MemberDetail, Post, ProposalDetail, Read, Stats, Summary, TaskDetail } from "./types";
+import type { CommitView, Detail, Diff, FileCommit, Event, Files, MemberDetail, Post, ProposalDetail, Read, Stats, Summary, TaskDetail, Timeline } from "./types";
 
 export const SAMPLE = process.env.OAS_SAMPLE === "1";
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
@@ -103,4 +103,9 @@ export function getPaths(id: string, repo: string): Promise<Read<string[]>> {
 export function getFileLog(id: string, repo: string, path: string): Promise<Read<FileCommit[]>> {
   if (SAMPLE) return Promise.resolve(missing(sample.fileLog(id, repo, path)));
   return get<FileCommit[]>(`${swarm(id)}/repos/${encodeURIComponent(repo)}/log?${new URLSearchParams({ path })}`);
+}
+
+export function getTimeline(id: string): Promise<Read<Timeline>> {
+  if (SAMPLE) return Promise.resolve({ ok: false, error: "not found" });
+  return get<Timeline>(`${swarm(id)}/timeline`);
 }
