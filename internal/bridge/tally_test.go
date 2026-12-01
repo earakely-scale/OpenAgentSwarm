@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -19,7 +20,7 @@ func TestTallyHiddenWhileYoung(t *testing.T) {
 	st.Proposals["p-2"] = &state.Proposal{ID: "p-2", Type: "goal.set", Status: "open", OpenedAt: 900,
 		Votes: map[string]string{"alice": "yes", "bob": "no"}}
 	b := &Bridge{st: st, cfg: Config{Agent: "alice"}}
-	vote := func(author, pid, reason string) []byte {
+	vote := func(author, pid, reason string) {
 		m, err := proto.NewMessage("", map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "no"}, reason)
 		if err != nil {
 			t.Fatal(err)
@@ -28,10 +29,11 @@ func TestTallyHiddenWhileYoung(t *testing.T) {
 			t.Fatal(err)
 		}
 		raw, _ := json.Marshal(m)
-		return raw
+		b.entries.add(host.Entry{Index: b.entries.len(), Message: raw}, 0)
 	}
-	b.raws = [][]byte{vote("bob", "p-1", "bob's reason"), vote("alice", "p-1", "alice's reason"),
-		vote("bob", "p-2", "bob's old reason")}
+	vote("bob", "p-1", "bob's reason")
+	vote("alice", "p-1", "alice's reason")
+	vote("bob", "p-2", "bob's old reason")
 
 	ps := b.Proposals()
 	if young := ps[0]; young.TallyHiddenUntil != 1100 || len(young.Votes) != 1 || young.Votes["alice"] != "yes" {

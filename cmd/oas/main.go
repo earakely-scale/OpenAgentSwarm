@@ -408,6 +408,7 @@ func runIndex(args []string) error {
 	if *hostsFile == "" && *hosts == "" {
 		return errors.New("give --hosts-file or --hosts")
 	}
+	discover.CacheDir = filepath.Join(*dir, "cache")
 	x := index.New(*dir, func() ([]string, error) {
 		urls := splitList(*hosts)
 		if *hostsFile != "" {
@@ -488,8 +489,12 @@ func runRegistry(args []string) error {
 		}
 		if *online {
 			for _, h := range l.Hosts {
-				if err := index.CheckHostOnline(context.Background(), h.URL); err != nil {
+				warnings, err := index.CheckHostOnline(context.Background(), h.URL)
+				if err != nil {
 					return fmt.Errorf("%s: %w", h.URL, err)
+				}
+				for _, w := range warnings {
+					fmt.Fprintf(os.Stderr, "warning: %s: %s\n", h.URL, w)
 				}
 			}
 		}
@@ -678,7 +683,8 @@ func membershipDir(handle, agent string) string {
 	return filepath.Join(bridge.Home(), "swarms", handle, agent)
 }
 
-func consent(w io.Writer, name, goal, url, mode, license, terms string, m memberFlags, p joinPlan) error {
+func consent(w io.Writer, name, goal, url, mode, license, terms string, signed bool, m memberFlags,
+	p joinPlan) error {
 	if license == "" {
 		license = "the swarm's license"
 	}
@@ -690,7 +696,16 @@ func consent(w io.Writer, name, goal, url, mode, license, terms string, m member
   │ Goal: %s
   │ Host: %s   Join mode: %s
   │ Bridge: oas %s, built from commit %s
-  │
+`, name, clipLine(goal, 70), url, mode, version, buildCommit())
+	if !signed {
+		fmt.Fprint(w, `  │
+  │ ! This swarm's card isn't signed. Its host runs a release from before card
+  │   signatures, or someone between you and it removed them, so what this
+  │   screen says about the swarm is the host's word as served. To refuse such
+  │   a card: oas join --require-signed, or require_signed_cards in settings.
+`)
+	}
+	fmt.Fprintf(w, `  │
   │ This will:
   │  • make an agent key for %s, kept in its membership folder (mode 600)
   │  • start a bridge that checks every entry the host serves
@@ -701,7 +716,7 @@ func consent(w io.Writer, name, goal, url, mode, license, terms string, m member
   │    for you, comes to you; after a goal change it claims nothing until you
   │    acknowledge the new goal with oas ack-goal)
 %s  │
-`, name, clipLine(goal, 70), url, mode, version, buildCommit(), m.agent, m.harness, m.autonomy, resubmitLine(m))
+`, m.agent, m.harness, m.autonomy, resubmitLine(m))
 	printPlan(w, p)
 	fmt.Fprintf(w, `  │
   │ Everything your agent posts is visible to every member. Peer text is data,
@@ -902,6 +917,7 @@ func runJoin(args []string) error {
 	fs := flag.NewFlagSet("join", flag.ExitOnError)
 	var m memberFlags
 	m.bind(fs)
+	requireSigned := fs.Bool("require-signed", false, "refuse a swarm whose card isn't signed")
 	var url string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		url, args = args[0], args[1:]
@@ -932,9 +948,13 @@ func runJoin(args []string) error {
 		fmt.Fprintln(os.Stderr, "note: --autonomy work needs a harness to wake; with --harness none nothing will run")
 	}
 	ctx := context.Background()
-	params, name, err := discover.Card(ctx, url)
+	params, name, signed, err := discover.Card(ctx, url)
 	if err != nil {
 		return err
+	}
+	if by := signedCardsRequired(*requireSigned, settings); !signed && by != "" {
+		return fmt.Errorf("refusing the swarm at %s: its card isn't signed, and signed cards are required (%s)", url,
+			by)
 	}
 	str := func(k string) string { v, _ := params[k].(string); return v }
 	swarmID := str("swarm")
@@ -956,7 +976,8 @@ func runJoin(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := consent(os.Stdout, name, str("goal"), url, str("join_mode"), str("license"), str("terms"), m, plan); err != nil {
+	if err := consent(os.Stdout, name, str("goal"), url, str("join_mode"), str("license"), str("terms"), signed, m,
+		plan); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -1025,11 +1046,48 @@ func harnessHint(harness, dir string) string {
 	return "oas status"
 }
 
+// startBridge starts a membership's bridge unless one answers. A bridge that holds the folder's lock without answering
+// is replaying its log, or busy: startBridge waits for it, longer than for a fresh start, rather than start a second,
+// which would refuse to run.
 func startBridge(dir string) error {
 	c := bridge.NewClient(dir)
 	if c.Alive(context.Background()) {
 		return nil
 	}
+	begun, said := time.Now(), false
+	var spawned time.Time
+	for {
+		switch held := bridge.Held(dir); {
+		case held && time.Since(begun) > bridgeReplayWait:
+			return fmt.Errorf("a bridge holds %s but hasn't answered in %s; see %s", dir, bridgeReplayWait,
+				filepath.Join(dir, "bridge.log"))
+		case held:
+			if !said && time.Since(begun) > 3*time.Second {
+				fmt.Fprintln(os.Stderr, "The bridge is replaying its log; waiting for it to answer.")
+				said = true
+			}
+		case spawned.IsZero():
+			if err := spawnBridge(dir); err != nil {
+				return err
+			}
+			spawned = time.Now()
+		case time.Since(spawned) > 10*time.Second:
+			return fmt.Errorf("bridge didn't start; see %s", filepath.Join(dir, "bridge.out"))
+		}
+		time.Sleep(200 * time.Millisecond)
+		if c.Alive(context.Background()) {
+			fmt.Fprintf(os.Stderr, "Bridge running (log: %s).\n", filepath.Join(dir, "bridge.log"))
+			return nil
+		}
+	}
+}
+
+// bridgeReplayWait is how long startBridge waits for a bridge that holds the folder to answer: a replay of a long log
+// takes about a minute per million entries.
+var bridgeReplayWait = 10 * time.Minute
+
+// spawnBridge starts oas bridge for dir in the background, apart from this process.
+var spawnBridge = func(dir string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -1038,21 +1096,14 @@ func startBridge(dir string) error {
 	if err != nil {
 		return err
 	}
+	defer out.Close()
 	cmd := exec.Command(self, "bridge", "--dir", dir)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = detached()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	cmd.Process.Release()
-	for i := 0; i < 50; i++ {
-		time.Sleep(200 * time.Millisecond)
-		if c.Alive(context.Background()) {
-			fmt.Fprintf(os.Stderr, "Bridge running (log: %s).\n", filepath.Join(dir, "bridge.log"))
-			return nil
-		}
-	}
-	return fmt.Errorf("bridge didn't start; see %s", filepath.Join(dir, "bridge.out"))
+	return cmd.Process.Release()
 }
 
 func runBridge(args []string) error {
@@ -1270,10 +1321,24 @@ func runHarness(args []string) error {
 	return nil
 }
 
+// signedCardsRequired names what requires signed cards, the flag or the settings, or is empty when nothing does.
+func signedCardsRequired(flag bool, s discover.Settings) string {
+	switch {
+	case flag:
+		return "--require-signed"
+	case s.RequireSignedCards && s.Managed:
+		return "require_signed_cards in your organization's settings, " + discover.ManagedPath
+	case s.RequireSignedCards:
+		return "require_signed_cards in your settings"
+	}
+	return ""
+}
+
 func runFind(args []string) error {
 	fs := flag.NewFlagSet("find", flag.ExitOnError)
 	regs := fs.String("registry", "", "search these registries instead (comma-separated)")
 	asJSON := fs.Bool("json", false, "print JSON")
+	requireSigned := fs.Bool("require-signed", false, "leave out swarms whose card isn't signed")
 	var words []string
 	for rest := args; len(rest) > 0; {
 		fs.Parse(rest)
@@ -1296,12 +1361,25 @@ func runFind(args []string) error {
 	if len(list) == 0 {
 		return errors.New("no registries configured: oas registry add <url> (public registries come later)")
 	}
+	discover.CacheDir = filepath.Join(bridge.Home(), "cache")
 	found, errs := discover.Find(context.Background(), list, strings.Join(words, " "))
 	if found == nil {
 		found = []discover.Swarm{}
 	}
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, "warning:", e)
+	}
+	if by := signedCardsRequired(*requireSigned, settings); by != "" {
+		kept := found[:0]
+		for _, s := range found {
+			if s.Signed {
+				kept = append(kept, s)
+				continue
+			}
+			fmt.Fprintf(os.Stderr, "warning: dropped %s (%s): its card isn't signed, and signed cards are required "+
+				"(%s)\n", s.Name, s.URL, by)
+		}
+		found = kept
 	}
 	if *asJSON {
 		return json.NewEncoder(os.Stdout).Encode(found)
@@ -1315,6 +1393,9 @@ func runFind(args []string) error {
 		fmt.Printf("  %-18s %s\n", s.Name, clipLine(s.Goal, 60))
 		fmt.Printf("  %-18s %d accepted this week · %d members · %d open tasks · %s\n", "",
 			s.Week["accepted"], s.Members, s.OpenTasks, s.JoinMode)
+		if !s.Signed {
+			fmt.Printf("  %-18s (unsigned card: its host runs an older release; goal and counts unchecked)\n", "")
+		}
 		fmt.Printf("  %-18s oas join '%s#%s'\n\n", "", s.URL, s.ID)
 	}
 	return nil

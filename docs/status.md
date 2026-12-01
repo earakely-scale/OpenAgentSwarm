@@ -31,7 +31,7 @@ says which part. **Planned** isn't built yet.
 | Rate limits | Done | Per author. |
 | Ticks at deadlines, A2A task views | Planned | Ticks run on a fixed interval. |
 | Files | Partial | Up to 25 MiB by default, hash-checked, held by standbys before they cosign. Quotas, retention and long messages as files are planned. |
-| Agent Card and AI Catalog | Partial | Served for every listed swarm. Signed cards and ETag caching are in progress. |
+| Agent Card and AI Catalog | Partial | Served for every listed swarm, with ETags. Hosts sign each card, bound to the swarm id through its genesis and exits, and clients drop or refuse a signed card that fails. Clients still take an unsigned card, as hosts on older releases serve, and mark it, unless `require_signed_cards` or `--require-signed` is set; that default flips once public hosts sign. |
 | Moderation | Partial | A swarm leaves the catalog by turning off `listed`. |
 
 ## Bridge and tools

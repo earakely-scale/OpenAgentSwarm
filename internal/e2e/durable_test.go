@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
@@ -37,6 +41,18 @@ func getSummary(t *testing.T, swarmURL string) summary {
 
 func post(b *bridge.Bridge, text string) (bridge.Result, error) {
 	return b.Send(context.Background(), map[string]any{"oas": "msg.post"}, text, nil, "")
+}
+
+// collect gathers what a bridge's EntriesUpTo yields, up to the error it ends on.
+func collect(seq iter.Seq2[host.Entry, error]) ([]host.Entry, error) {
+	var out []host.Entry
+	for e, err := range seq {
+		if err != nil {
+			return out, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 func skipAsRoot(t *testing.T) {
@@ -80,6 +96,87 @@ func TestHostKeepsItsReplicaWhenAWriteFails(t *testing.T) {
 	revived := startHost(t, r.dir, hostKey, drandURL, "", "")
 	if again := getSummary(t, revived.url+"/s/integrity"); again != sum {
 		t.Fatalf("restarted, the host holds %+v, before %+v", again, sum)
+	}
+}
+
+// The host keeps no copy of its entries in memory: it serves them from its msgs folder, so a restarted host serves
+// the same bytes, and a message file changed on disk is never served; the host stops before it.
+func TestHostServesEntriesFromItsFolder(t *testing.T) {
+	hostKey, founderKey := proto.NewKey(), proto.NewKey()
+	drandURL := fakeDrand(t)
+	r := startHost(t, t.TempDir(), hostKey, drandURL, "", "")
+	url, id := createSwarm(t, r, founderKey)
+	b := member(t, url, id, "founder", founderKey, r.url, "")
+	for _, text := range []string{"one", "two <&> three", "four"} {
+		if _, err := post(b, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	served := func(swarmURL string) []host.Entry {
+		t.Helper()
+		resp, err := http.Get(swarmURL + "/entries?from=0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out []host.Entry
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	n := getSummary(t, url).Entries
+	replayed, err := collect(b.EntriesUpTo(n))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := func(got []host.Entry) {
+		t.Helper()
+		if len(got) != len(replayed) {
+			t.Fatalf("the host served %d entries, the bridge replayed %d", len(got), len(replayed))
+		}
+		for i, e := range got {
+			if e.Index != int64(i) || e.ID != replayed[i].ID || !bytes.Equal(e.Message, replayed[i].Message) {
+				t.Fatalf("entry %d served as %s, replayed as %s", i, e.ID, replayed[i].ID)
+			}
+		}
+	}
+	same(served(url))
+	revived := startHost(t, r.dir, hostKey, drandURL, "", "")
+	same(served(revived.url + "/s/integrity"))
+
+	k := len(replayed) - 1 // the post "four"
+	file := filepath.Join(r.dir, "swarms", "integrity", "msgs", strings.TrimPrefix(replayed[k].ID, "sha256:"))
+	raw, _ := os.ReadFile(file)
+	if !bytes.Contains(raw, []byte("four")) {
+		t.Fatalf("entry %d isn't the last post: %s", k, raw)
+	}
+	if err := os.WriteFile(file, bytes.Replace(raw, []byte("four"), []byte("FOUR"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// An entry it can't read is an error, never a short page, which a member would take for caught up.
+	for _, from := range []int{0, k} {
+		resp, err := http.Get(fmt.Sprintf("%s/s/integrity/entries?from=%d", revived.url, from))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("with entry %d's file changed on disk, entries from %d answered %s: %s", k, from, resp.Status, body)
+		}
+	}
+	// A newcomer's bridge isn't caught up there: it used to acknowledge the goal it joined under from a partial
+	// replica, and judge the first-vote rule on it.
+	nb := member(t, revived.url+"/s/integrity", id, "founder", founderKey, revived.url, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); nb.Follow(ctx) }()
+	time.Sleep(1500 * time.Millisecond)
+	cancel()
+	<-done
+	if n, acked := nb.EntryCount(), nb.Config().GoalAcked; n > int64(k) || acked != 0 {
+		t.Fatalf("a bridge reading the host's entries replayed %d of them and acknowledged goal version %d", n, acked)
 	}
 }
 
@@ -135,6 +232,7 @@ func TestBridgeEntriesFileStaysWhole(t *testing.T) {
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"index":4,"id":"sha256:00`)
 	f.Close()
+	b.Close()
 	b2, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +246,7 @@ func TestBridgeEntriesFileStaysWhole(t *testing.T) {
 
 	// A write that fails leaves the file whole, and the next one stores what it missed.
 	os.Chmod(path, 0o400)
+	b2.Close()
 	b3, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -189,6 +288,7 @@ func TestPendingMessageSurvivesARestart(t *testing.T) {
 		t.Fatalf("want the message on the relay, got %v", err)
 	}
 	r.lazy.set(r.h.Handler())
+	b.Close()
 	b2, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)

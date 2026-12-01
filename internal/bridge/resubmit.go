@@ -76,9 +76,9 @@ func (b *Bridge) noteOwnSubmitLocked(task string) {
 
 func (b *Bridge) dropRebaseItemsLocked(task string) {
 	kept := b.inbox[:0]
-	for _, it := range b.inbox {
-		if it.Kind != "task.rebase" || it.Task != task {
-			kept = append(kept, it)
+	for _, n := range b.inbox {
+		if n.kind != "task.rebase" || n.task != task {
+			kept = append(kept, n)
 		}
 	}
 	b.inbox = kept
@@ -190,8 +190,8 @@ func (b *Bridge) leaveToAgent(task, why string) {
 	}
 	delete(b.resubmits, task)
 	for i := range b.inbox {
-		if it := &b.inbox[i]; it.Kind == "task.rebase" && it.Task == task && it.Index == due.at {
-			it.Why += ". Your bridge didn't resubmit it itself: " + why
+		if n := &b.inbox[i]; n.kind == "task.rebase" && n.task == task && n.index == due.at {
+			n.why += ". Your bridge didn't resubmit it itself: " + why
 		}
 	}
 	b.log.Printf("task %s goes back to the agent: %s", task, why)

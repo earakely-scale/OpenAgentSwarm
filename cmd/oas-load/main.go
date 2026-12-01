@@ -37,7 +37,7 @@ func main() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	params, name, err := discover.Card(ctx, *swarmURL)
+	params, name, _, err := discover.Card(ctx, *swarmURL)
 	if err != nil {
 		fail(err)
 	}

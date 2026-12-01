@@ -162,6 +162,10 @@ func (x *Index) Discover(ctx context.Context) {
 				x.mu.Unlock()
 				continue // another listed host had it first
 			}
+			if !sw.Signed && (t == nil || t.cat.Signed) {
+				x.Log.Printf("catalog %s: swarm %s (%s) has an unsigned card; listing it on its host's word", r.host,
+					sw.ID, sw.URL)
+			}
 			if t != nil && (t.b != nil) == (sw.JoinMode == "open") {
 				t.cat, t.host, t.handle = sw, host, handle
 				seen[sw.ID] = true
@@ -233,7 +237,10 @@ func (x *Index) follow(ctx context.Context, t *tracked) bool {
 	}
 	fctx, cancel := context.WithCancel(ctx)
 	t.cancel = cancel
-	go t.b.Follow(fctx)
+	go func() {
+		t.b.Follow(fctx)
+		t.b.Close() // the folder is free for the bridge a later follow opens
+	}()
 	return true
 }
 
@@ -546,7 +553,7 @@ func roundTime(round uint64) string {
 	if round == 0 {
 		return ""
 	}
-	return time.Unix(proto.DrandGenesis+int64(round-1)*proto.DrandPeriod, 0).UTC().Format(time.RFC3339)
+	return proto.RoundTime(round).Format(time.RFC3339)
 }
 
 // wallRound is the drand quicknet round the wall clock is in.

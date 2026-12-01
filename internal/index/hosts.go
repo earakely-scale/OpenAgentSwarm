@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 )
 
 // HostList is the public registry's curated list of hosts, kept in registry/hosts.json and changed by pull request.
@@ -81,8 +83,10 @@ func (l HostList) URLs() []string {
 	return out
 }
 
-// CheckHostOnline fetches a host's description and catalog and checks they answer as a host should.
-func CheckHostOnline(ctx context.Context, hostURL string) error {
+// CheckHostOnline fetches a host's description, catalog and the cards it lists, and checks they answer as a host
+// should: every signed card signed by its swarm's host. It returns a warning for each card with no signatures, as a
+// host on a release from before card signatures serves.
+func CheckHostOnline(ctx context.Context, hostURL string) ([]string, error) {
 	base := strings.TrimSuffix(hostURL, "/")
 	get := func(path string, v any) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
@@ -105,19 +109,30 @@ func CheckHostOnline(ctx context.Context, hostURL string) error {
 		Name string `json:"name"`
 	}
 	if err := get("/.well-known/oas-host.json", &info); err != nil {
-		return err
+		return nil, err
 	}
 	if !strings.HasPrefix(info.Key, "did:key:") || info.VKey == "" {
-		return fmt.Errorf("its description names no host key")
+		return nil, fmt.Errorf("its description names no host key")
 	}
 	var cat struct {
 		SpecVersion string `json:"specVersion"`
 	}
 	if err := get("/.well-known/ai-catalog.json", &cat); err != nil {
-		return err
+		return nil, err
 	}
 	if cat.SpecVersion == "" {
-		return fmt.Errorf("its catalog has no specVersion")
+		return nil, fmt.Errorf("its catalog has no specVersion")
 	}
-	return nil
+	found, errs := discover.Find(ctx, []string{base}, "")
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("its catalog lists a swarm whose card doesn't check out: %w", errs[0])
+	}
+	var warnings []string
+	for _, sw := range found {
+		if !sw.Signed {
+			warnings = append(warnings, fmt.Sprintf("the card of %s (%s) isn't signed: the host runs a release from "+
+				"before card signatures", sw.Name, sw.URL))
+		}
+	}
+	return warnings, nil
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
@@ -35,6 +36,7 @@ func reconfigure(t *testing.T, b *bridge.Bridge, change func(*bridge.Config)) *b
 	if err := bridge.WriteConfig(b.Dir, cfg); err != nil {
 		t.Fatal(err)
 	}
+	b.Close()
 	nb, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +161,10 @@ func TestExitToTheStandby(t *testing.T) {
 	if base == 0 || standbyCosigned(t, saURL, id) < base {
 		t.Fatalf("the standby never caught up with %d before the outage", base)
 	}
-	before := fb.EntriesUpTo(base)
+	before, err := collect(fb.EntriesUpTo(base))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// The host dies. Bob's next message can't reach it and goes to the relay; the rest happens on its own.
 	killHost()
@@ -187,7 +192,10 @@ func TestExitToTheStandby(t *testing.T) {
 		if st.HostKey != sb.Key || len(st.Policy.Standbys) != 0 {
 			t.Fatalf("%s: the standby should be the host now: %+v", b.Config().Agent, st.Policy)
 		}
-		after := b.EntriesUpTo(base)
+		after, err := collect(b.EntriesUpTo(base))
+		if err != nil || len(after) != len(before) {
+			t.Fatalf("%s: reading back %d entries: %d, %v", b.Config().Agent, base, len(after), err)
+		}
 		for i := range before {
 			if after[i].ID != before[i].ID {
 				t.Fatalf("%s: entry %d changed across the exit", b.Config().Agent, i)
@@ -200,7 +208,8 @@ func TestExitToTheStandby(t *testing.T) {
 	// Bob's waiting message lands on the new host.
 	for i := 0; i < 200; i++ {
 		found := false
-		for _, e := range fb.EntriesUpTo(fb.State().Entries) {
+		entries, _ := collect(fb.EntriesUpTo(fb.State().Entries))
+		for _, e := range entries {
 			found = found || strings.Contains(string(e.Message), "is the host down?")
 		}
 		if found {
@@ -338,6 +347,33 @@ func TestHostMoveByVote(t *testing.T) {
 		t.Fatalf("submitting on the new host: %v", err)
 	}
 	waitTask(t, fb, task, "submitted")
+
+	// The new host's card checks out: it carries the exit, which names the standby's key, and is signed with it. The
+	// same card without the exit names a key its genesis doesn't.
+	newURL := alice.Config().SwarmURL
+	if params, _, signed, err := discover.Card(ctx, newURL); err != nil || !signed || params["host_key"] != info.Key {
+		t.Fatalf("the new host's card: %v, host key %v", err, params["host_key"])
+	}
+	if found, errs := discover.Find(ctx, []string{saURL}, ""); len(errs) != 0 || len(found) != 1 || found[0].ID != id ||
+		found[0].URL != newURL {
+		t.Fatalf("the new host's catalog: %+v %v", found, errs)
+	}
+	resp, err := http.Get(newURL + "/.well-known/agent-card.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card map[string]any
+	json.NewDecoder(resp.Body).Decode(&card)
+	resp.Body.Close()
+	p := card["capabilities"].(map[string]any)["extensions"].([]any)[0].(map[string]any)["params"].(map[string]any)
+	if exits, _ := p["exits"].([]any); len(exits) != 1 {
+		t.Fatalf("the card carries %d exits, want 1", len(exits))
+	}
+	delete(p, "exits")
+	raw, _ := json.Marshal(card)
+	if _, _, _, err := discover.VerifyCard(raw); err == nil || !strings.Contains(err.Error(), "leave") {
+		t.Fatalf("a card without its exit checked out: %v", err)
+	}
 
 	// The standby's own copy follows the standby as the swarm's host a moment later, which leaves it no certificate.
 	// Stopped then, after the import but before it marked the swarm promoted, with an import of another swarm half
