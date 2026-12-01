@@ -248,10 +248,10 @@ func (h *Host) Import(handle string, entries []Entry, exit proto.Message) (*Swar
 	return s, nil
 }
 
-// Tenure is the tenure of the swarm this host serves under handle, and whether it serves one.
-func (h *Host) Tenure(handle string) (int64, bool) {
+// Tenure is the tenure at which this host serves swarm id under handle, and whether it serves that swarm there.
+func (h *Host) Tenure(handle, id string) (int64, bool) {
 	s := h.swarm(handle)
-	if s == nil {
+	if s == nil || s.ID != id {
 		return 0, false
 	}
 	return s.tenure.Load(), true

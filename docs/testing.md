@@ -126,7 +126,9 @@ two of the three voters' keys), and checks that no bridge signs the rival, the s
 second never takes over. Without the membership check, the outsider's notice steers the swarm to the second standby
 and the test fails. `TestHostMove` and `TestHostMoveByVote`
 move a working host by vote: once the move passes, messages and the old host's ticks are refused, the standby takes
-over with no signatures, and both bridges follow it with an open claim intact.
+over with no signatures, and both bridges follow it with an open claim intact. The standby is then stopped once its own
+copy follows it as the swarm's host, which leaves the copy no certificate, with the takeover unmarked and another
+swarm's import half built; restarted at its address, it finishes the takeover from its disk, and the swarm goes on.
 
 **Shared repositories** (`TestSharedRepository`, `TestReviewRefusesBadCodeSubmissions` and
 `scripts/repo-smoke.sh`): a change on a stale base, an accept of a change the head has since moved past, a task
@@ -358,6 +360,7 @@ from runs after the first fixes.
 | The relay numbered past a torn mailbox line and, on its next start, lost the entries after it and gave their indexes out a second time | reading the code for the case the harness's tear makes; a unit test shows it | the relay cuts a torn last line off when it loads a mailbox and a failed write back off, and serves nothing of a mailbox whose whole entries are damaged (`TestRelayCutsATornEntry`) |
 | A bridge posted its exit signature and only then recorded it, so a crash between the two let it sign a second exit in the same tenure | reading the code | it records the statement first, and posts again a recorded signature the relay lacks (`TestExitToTheStandby` checks each signature the relay receives was recorded) |
 | A standby stopped during a takeover came back serving part of the old log, or the swarm without its files, and retried the import every second, forever | reading the code | the host builds an imported swarm in a folder of its own and renames it into place; the standby finishes a takeover whose import is done (`TestHostMoveByVote` restarts the standby mid-takeover) |
+| A standby stopped after a takeover's import never finished it once its own copy had followed it as the swarm's host: only a certificate led to the finishing step, and that copy no longer held one (a moved swarm's copy still on the old host needed that host's checkpoint instead) | `TestHostMoveByVote` never finishing on loaded CI runners, where the copy re-pointed before the test stopped the standby | the standby finishes a takeover of any swarm its host serves from its disk, and takes over a move once the copy it cosigned, read from disk after a restart, covers the frozen log (`TestHostMoveByVote` stops it once its copy follows it, and restarts it at its address) |
 | A host stopped between making a swarm's folder and logging its genesis came back holding the name with an empty swarm | reading the code | an empty log is no swarm, and the name is free (`TestHostForgetsACreateThatNeverLogged`) |
 | A bridge reading a checkpoint the host never finished answering raised "checkpoint doesn't verify" | reading the code, before the long runs | a cut-off read or an error status is a fetch error; a 200 that doesn't verify still raises the alarm |
 

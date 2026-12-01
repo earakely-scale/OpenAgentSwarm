@@ -109,6 +109,7 @@ export function SwarmOrbit({
   const [speed, setSpeed] = useState(1);
   const [flashes, setFlashes] = useState<Flash[]>([]);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
   const [replayTitles, setReplayTitles] = useState<Map<string, string>>(new Map());
 
   const snap = useMemo(() => (mode === "replay" ? snapAt(events, cursor) : live), [mode, events, cursor, live]);
@@ -279,7 +280,7 @@ export function SwarmOrbit({
   const label = `${name}: ${plural(shownMembers.length, "agent")}, ${counts.accepted} tasks accepted, ${counts.claimed} in progress, ${counts.submitted} in review, ${counts.open} open`;
 
   return (
-    <figure className={`orbit${compact ? " compact" : ""}${mode === "replay" ? " replaying" : ""}`}>
+    <figure className={`orbit${compact ? " compact" : ""}${mode === "replay" ? " replaying" : ""}${focus ? " focused" : ""}`}>
       <div className="orbit-stage">
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={label}>
           <defs>
@@ -303,7 +304,9 @@ export function SwarmOrbit({
             return <line key={`s-${m.id}`} x1={g.x} y1={g.y} x2={CX} y2={CY} className="orbit-spoke" />;
           })}
           <circle cx={CX} cy={CY} r={view.coreR * 1.9} fill="url(#orbit-core)" className="orbit-halo" />
-          <circle cx={CX} cy={CY} r={view.coreR} className="orbit-core" />
+          <a href={`${base}/progress`} aria-label={`${counts.accepted} tasks accepted: see the progress`} className="orbit-core-link">
+            <circle cx={CX} cy={CY} r={view.coreR} className="orbit-core" />
+          </a>
           {flashes.map((f) => {
             const from = view.agent.get(f.from);
             const to = view.pos.get(f.task) ?? { x: CX, y: CY };
@@ -325,7 +328,7 @@ export function SwarmOrbit({
                   else dots.current.delete(id);
                 }}
                 transform={`translate(${(at.current.get(id) ?? p).x.toFixed(1)} ${(at.current.get(id) ?? p).y.toFixed(1)})`}
-                className={`orbit-dot s-${t.s}`}
+                className={`orbit-dot s-${t.s}${focus && t.who === focus ? " mine" : ""}`}
                 onMouseEnter={() => setHover({ id, ...(at.current.get(id) ?? p) })}
                 onMouseLeave={() => setHover(null)}
               >
@@ -341,7 +344,16 @@ export function SwarmOrbit({
             const h = harness(m.harness);
             const below = g.y >= CY;
             return (
-              <a key={m.id} href={`${base}/agents/${encodeURIComponent(m.id)}`} className="orbit-agent" aria-label={`${m.id}, ${h.label}`}>
+              <a
+                key={m.id}
+                href={`${base}/agents/${encodeURIComponent(m.id)}`}
+                className={`orbit-agent${focus === m.id ? " on" : ""}`}
+                aria-label={`${m.id}, ${h.label}`}
+                onMouseEnter={() => setFocus(m.id)}
+                onMouseLeave={() => setFocus(null)}
+                onFocus={() => setFocus(m.id)}
+                onBlur={() => setFocus(null)}
+              >
                 <circle cx={g.x} cy={g.y} r={g.r + 7} className="orbit-agent-ring" stroke={h.color} />
                 <circle cx={g.x} cy={g.y} r={g.r} fill={h.color} />
                 <text x={g.x} y={g.y} textAnchor="middle" dominantBaseline="central" className="orbit-initials">
@@ -362,6 +374,20 @@ export function SwarmOrbit({
             </text>
           )}
         </svg>
+        {focus && view.agent.get(focus) && (
+          <div className="orbit-tip agent" style={{ left: `${(view.agent.get(focus)!.x / W) * 100}%`, top: `${((view.agent.get(focus)!.y - view.agent.get(focus)!.r) / H) * 100}%` }} role="tooltip">
+            <b>{clip(focus, 40)}</b>
+            <span>
+              {harness(order.find((m) => m.id === focus)?.harness).label}
+              {order.find((m) => m.id === focus)?.voter ? " · voter" : ""}
+            </span>
+            <span>
+              {[...snap.tasks.values()].filter((t) => t.who === focus && t.s === "accepted").length} accepted ·{" "}
+              {[...snap.tasks.values()].filter((t) => t.who === focus && t.s === "claimed").length} held ·{" "}
+              {[...snap.tasks.values()].filter((t) => t.who === focus && t.s === "submitted").length} in review
+            </span>
+          </div>
+        )}
         {hover && hoverTask && (
           <div className="orbit-tip" style={{ left: `${(hover.x / W) * 100}%`, top: `${(hover.y / H) * 100}%` }} role="tooltip">
             <b>{clip(allTitles.get(hover.id) ?? hover.id, 90)}</b>

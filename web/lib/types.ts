@@ -312,3 +312,9 @@ export type CommitView = {
 };
 
 export type FileCommit = { sha: string; subject: string; time?: string; task?: string; author?: string };
+
+/** A swarm's history as the index's timeline gives it: every task's steps and each member's arrival. */
+export type Timeline = {
+  tasks: { id: string; title: string; status: string; steps: { at: string; kind: string; actor?: string }[] }[];
+  members: { id: string; harness?: string; joined?: string; voter?: boolean; gone?: boolean }[];
+};

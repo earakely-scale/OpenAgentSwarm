@@ -312,7 +312,8 @@ func (s *Standby) addNamed(ctx context.Context, hostURL string) {
 	}
 }
 
-// keep fetches what each new checkpoint covers and cosigns it once everything is held.
+// keep fetches what each new checkpoint covers, cosigns it once everything is held, and takes the swarm over once a
+// certificate names this standby.
 func (s *Standby) keep(ctx context.Context, c *copyOf) {
 	for ctx.Err() == nil {
 		s.step(ctx, c)
@@ -321,16 +322,9 @@ func (s *Standby) keep(ctx context.Context, c *copyOf) {
 			c.caughtUp = time.Now()
 			s.mu.Unlock()
 		}
-		cert := c.b.ExitCertificate()
-		if move := c.b.MoveCertificate(); move != nil {
-			// A voted move: take over once a final checkpoint covers the whole frozen log.
-			if _, final := c.b.FinalCheckpoint(); final >= move.Statement.BaseSize {
-				cert = move
-			}
-		}
-		if cert != nil && cert.Statement.Target.Key == s.Key() && !c.promoted {
-			if err := s.promote(c, *cert); err != nil {
-				s.log.Printf("taking over %s: %v", cert.Statement.Swarm, err)
+		if !c.promoted {
+			if err := s.promote(c); err != nil {
+				s.log.Printf("taking over %s: %v", c.b.Config().SwarmID, err)
 			}
 		}
 		select {
@@ -401,20 +395,37 @@ func (s *Standby) step(ctx context.Context, c *copyOf) {
 	s.mu.Unlock()
 }
 
-// promote takes a swarm over after an exit that names this standby: it carries its copy up to the base, checked
-// against the base's root, and logs the certificate as the first entry of the new tenure under its own key.
-func (s *Standby) promote(c *copyOf, cert bridge.ExitCert) error {
-	x := cert.Statement
-	url := c.b.Config().SwarmURL
-	handle := url[strings.LastIndex(url, "/s/")+3:]
-	// A standby stopped after the import but before it marked the swarm promoted serves it already: it finishes
-	// the takeover rather than import again.
-	if tenure, serving := s.Host.Tenure(handle); !serving {
-		if err := s.importSwarm(c, cert, handle); err != nil {
+// promote takes a swarm over once an exit certificate names this standby, or a passed move does and its cosigned copy
+// holds the whole frozen log, and hands its host the copy's files. A takeover stopped after the import finishes from
+// the disk alone: the host's log holds the certificate by then, and the copy's bridge, which may have followed this
+// standby's own host since, no longer does.
+func (s *Standby) promote(c *copyOf) error {
+	cfg := c.b.Config()
+	handle := cfg.SwarmURL[strings.LastIndex(cfg.SwarmURL, "/s/")+3:]
+	tenure, serving := s.Host.Tenure(handle, cfg.SwarmID)
+	how := "finishing a takeover a stop cut short after its import"
+	if !serving {
+		cert := c.b.ExitCertificate()
+		if move := c.b.MoveCertificate(); move != nil {
+			s.mu.Lock()
+			held := c.size // read from disk after a restart: the old host needn't answer
+			s.mu.Unlock()
+			if held >= move.Statement.BaseSize {
+				cert = move
+			}
+		}
+		if cert == nil || cert.Statement.Target.Key != s.Key() {
+			return nil
+		}
+		if err := s.importSwarm(c, *cert, handle); err != nil {
 			return err
 		}
-	} else if tenure < int64(x.Tenure) {
-		return fmt.Errorf("this standby serves %s at tenure %d, not the exit's %d", handle, tenure, x.Tenure)
+		tenure = int64(cert.Statement.Tenure)
+		how = fmt.Sprintf("after an exit signed by %d voters at entry %d", len(cert.Signatures),
+			cert.Statement.BaseSize)
+		if len(cert.Signatures) == 0 {
+			how = fmt.Sprintf("after a voted move at entry %d", cert.Statement.BaseSize)
+		}
 	}
 	files, _ := os.ReadDir(filepath.Join(c.dir, "files"))
 	dst := filepath.Join(s.Host.Dir(), "swarms", handle, "files")
@@ -433,17 +444,13 @@ func (s *Standby) promote(c *copyOf, cert bridge.ExitCert) error {
 			return err
 		}
 	}
-	if err := durable.WriteFile(filepath.Join(c.dir, "promoted"), []byte(fmt.Sprint(x.Tenure)), 0o600); err != nil {
+	if err := durable.WriteFile(filepath.Join(c.dir, "promoted"), []byte(fmt.Sprint(tenure)), 0o600); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	c.promoted = true
 	s.mu.Unlock()
-	how := fmt.Sprintf("an exit signed by %d voters", len(cert.Signatures))
-	if len(cert.Signatures) == 0 {
-		how = "a voted move"
-	}
-	s.log.Printf("took over %s at entry %d after %s", x.Swarm, x.BaseSize, how)
+	s.log.Printf("took over %s for tenure %d %s", cfg.SwarmID, tenure, how)
 	return nil
 }
 
