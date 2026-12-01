@@ -3,12 +3,14 @@ package bridge
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
@@ -188,6 +190,7 @@ type entryReader struct {
 	buf  []byte // the file from at to at+len(buf), read ahead in the direction the view walks
 	at   int64
 	last int64
+	view shownMessage // the last message a view decoded, cleared and reused by the next
 }
 
 // readAhead is how much of the file a reader reads at once, so a view walking many entries makes one read per block
@@ -258,31 +261,125 @@ func (r *entryReader) entry(i int64) (host.Entry, error) {
 	if u := i - r.f.stored() - r.f.missing; u >= 0 && i < r.f.len() {
 		return r.f.unsaved[u], nil
 	}
-	line, err := r.line(i)
+	id, msg, err := r.stored(i)
 	if err != nil {
 		return host.Entry{}, err
 	}
-	var e host.Entry
-	if err := json.Unmarshal(line, &e); err != nil || e.Index != i || !r.holds(i, e) {
-		r.f.damaged(i)
-		return host.Entry{}, fmt.Errorf("entries.jsonl: line %d no longer holds the entry this bridge replayed", i)
+	return host.Entry{Index: i, ID: string(id), Message: bytes.Clone(msg)}, nil
+}
+
+// message returns entry i's message in the host's bytes. They are valid until the next read.
+func (r *entryReader) message(i int64) ([]byte, error) {
+	if u := i - r.f.stored() - r.f.missing; u >= 0 && i < r.f.len() {
+		return r.f.unsaved[u].Message, nil
 	}
-	return e, nil
+	_, msg, err := r.stored(i)
+	return msg, err
 }
 
-func (r *entryReader) holds(i int64, e host.Entry) bool {
-	leaf := tlog.LeafFor(e.Message)
-	return e.ID == idOf(leaf) && r.tree.Holds(i, leaf)
+// stored returns stored entry i's id and message, cut from its line rather than decoded: the line must be exactly the
+// one write makes, {"index":i,"id":"sha256:<hex>","message":<message>} and a newline, and the message must hash to
+// that id and to the leaf the replica's tree holds at i. They are valid until the next read.
+func (r *entryReader) stored(i int64) (id, msg []byte, err error) {
+	line, err := r.line(i)
+	if err != nil {
+		return nil, nil, err
+	}
+	const prefix, sep, end = "sha256:", `","message":`, "}\n"
+	var buf [48]byte
+	head := append(strconv.AppendInt(append(buf[:0], `{"index":`...), i, 10), `,"id":"`...)
+	at := len(head) + len(prefix) + 2*sha256.Size
+	if len(line) >= at+len(sep)+len(end) && bytes.HasPrefix(line, head) && string(line[at:at+len(sep)]) == sep &&
+		bytes.HasSuffix(line, []byte(end)) {
+		id, msg = line[len(head):at], line[at+len(sep):len(line)-len(end)]
+		leaf := tlog.LeafFor(msg)
+		var want [len(prefix) + 2*sha256.Size]byte
+		hex.Encode(want[copy(want[:], prefix):], leaf)
+		if bytes.Equal(id, want[:]) && r.tree.Holds(i, leaf) {
+			return id, msg, nil
+		}
+	}
+	r.f.damaged(i)
+	return nil, nil, fmt.Errorf("entries.jsonl: line %d no longer holds the entry this bridge replayed", i)
 }
 
-// message returns entry i's message.
-func (r *entryReader) message(i int64) (proto.Message, error) {
+// decoded returns entry i's message, decoded whole.
+func (r *entryReader) decoded(i int64) (proto.Message, error) {
 	var m proto.Message
-	e, err := r.entry(i)
+	raw, err := r.message(i)
 	if err != nil {
 		return m, err
 	}
-	return m, json.Unmarshal(e.Message, &m)
+	return m, json.Unmarshal(raw, &m)
+}
+
+// shown is what a view shows of a message: its thread, its action's kind, its text, and the author and recipients its
+// swarm metadata names.
+type shown struct {
+	Thread, Kind, Text, Author string
+	To                         []string
+}
+
+// shownMessage is what a view decodes of a message, in one pass. The bridge replays only messages in canonical form,
+// whose keys are exactly proto.Message's; metadata is a map, so that only the swarm extension's own key counts, where
+// a field would take any key that differs from it only in case.
+type shownMessage struct {
+	ContextID string `json:"contextId"`
+	Parts     []struct {
+		Text string `json:"text"`
+		Data struct {
+			Kind string `json:"oas"`
+		} `json:"data"`
+	} `json:"parts"`
+	Metadata map[string]shownMeta `json:"metadata"`
+}
+
+type shownMeta struct {
+	Author string   `json:"author"`
+	To     []string `json:"to"`
+}
+
+// shown decodes entry i's message for a view, once. A message that doesn't decode so (a data part that isn't an
+// object, say, or another metadata key's value that isn't one) is read whole.
+func (r *entryReader) shown(i int64) (shown, error) {
+	raw, err := r.message(i)
+	if err != nil {
+		return shown{}, err
+	}
+	// encoding/json decodes into what a value holds, so the last message's parts and metadata are cleared first.
+	parts := r.view.Parts[:cap(r.view.Parts)]
+	clear(parts)
+	clear(r.view.Metadata)
+	r.view = shownMessage{Parts: parts[:0], Metadata: r.view.Metadata}
+	if json.Unmarshal(raw, &r.view) != nil {
+		return shownWhole(raw)
+	}
+	meta := r.view.Metadata[proto.ExtURI]
+	v := shown{Thread: r.view.ContextID, Author: meta.Author, To: meta.To}
+	for _, p := range r.view.Parts {
+		if v.Kind == "" {
+			v.Kind = p.Data.Kind
+		}
+		switch {
+		case p.Text == "":
+		case v.Text == "":
+			v.Text = p.Text
+		default:
+			v.Text += "\n" + p.Text
+		}
+	}
+	return v, nil
+}
+
+// shownWhole reads what a view shows of a message by decoding it whole, then its metadata and action.
+func shownWhole(raw []byte) (shown, error) {
+	var m proto.Message
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return shown{}, err
+	}
+	meta, _ := m.SwarmMeta()
+	a, _ := m.Action()
+	return shown{m.ContextID, a.Kind, m.Text(), meta.Author, meta.To}, nil
 }
 
 func idOf(leaf []byte) string { return "sha256:" + hex.EncodeToString(leaf) }

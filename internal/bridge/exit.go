@@ -487,7 +487,7 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 	var mine []proto.Message
 	r := b.entries.reader(&b.tree)
 	for i := n; i < b.entries.len(); i++ {
-		m, err := r.message(i)
+		m, err := r.decoded(i)
 		if err != nil {
 			b.log.Printf("exit: can't read entry %d to resend it: %v", i, err)
 			continue

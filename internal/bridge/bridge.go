@@ -1646,7 +1646,7 @@ func (b *Bridge) Inbox(mark bool) []Item {
 
 // unreadLocked returns inbox items after the last one read. Called with b.mu held.
 func (b *Bridge) unreadLocked() []Item {
-	out := []Item{}
+	out := make([]Item, 0, b.unreadCountLocked())
 	r := b.entries.reader(&b.tree)
 	defer r.close()
 	for _, n := range b.inbox {
@@ -1674,21 +1674,19 @@ func (b *Bridge) itemLocked(r *entryReader, n note) Item {
 	if n.kind == goalChanged {
 		return it
 	}
-	m, err := r.message(n.index)
+	m, err := r.shown(n.index)
 	if err != nil {
 		b.log.Printf("inbox: %v", err)
 		return it
 	}
-	meta, _ := m.SwarmMeta()
-	it.From = meta.Author
+	it.From = m.Author
 	if n.kind != "" {
 		if t := b.st.Tasks[n.task]; t != nil {
 			it.Thread = t.Thread
 		}
 		return it
 	}
-	a, _ := m.Action()
-	it.Kind, it.To, it.Thread, it.Text = a.Kind, meta.To, m.ContextID, clip(m.Text(), 2000)
+	it.Kind, it.To, it.Thread, it.Text = m.Kind, m.To, m.Thread, clip(m.Text, 2000)
 	return it
 }
 
@@ -1715,24 +1713,24 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 				continue
 			}
 		}
-		m, err := r.message(i)
-		if err != nil {
+		m, err := r.shown(i)
+		if err != nil || m.Kind == "" || m.Kind == "clock.tick" {
 			continue
 		}
-		a, ok := m.Action()
-		if !ok || a.Kind == "clock.tick" {
+		if thread != "" && m.Thread != thread {
 			continue
 		}
-		if thread != "" && m.ContextID != thread {
-			continue
+		text := clip(m.Text, 2000)
+		if m.Kind == "vote.cast" {
+			vote, err := r.decoded(i)
+			if err != nil {
+				continue
+			}
+			if b.voteReasonHiddenLocked(vote, m.Author) {
+				text = "(the reason shows with the tally, once the proposal has been open its minimum time)"
+			}
 		}
-		meta, _ := m.SwarmMeta()
-		text := clip(m.Text(), 2000)
-		if b.voteReasonHiddenLocked(m, meta.Author) {
-			text = "(the reason shows with the tally, once the proposal has been open its minimum time)"
-		}
-		out = append(out, Item{Index: i, Kind: a.Kind, From: meta.Author, To: meta.To, Thread: m.ContextID,
-			Text: text})
+		out = append(out, Item{Index: i, Kind: m.Kind, From: m.Author, To: m.To, Thread: m.Thread, Text: text})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
 	return out
@@ -1836,7 +1834,7 @@ func (b *Bridge) NamedFiles(from, to int64) ([]string, error) {
 	defer r.close()
 	var out []string
 	for i := max(from, 0); i < to && i < b.entries.len(); i++ {
-		m, err := r.message(i)
+		m, err := r.decoded(i)
 		if err != nil {
 			return nil, err
 		}

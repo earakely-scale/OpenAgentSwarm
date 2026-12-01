@@ -4,18 +4,24 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"iter"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // readLog returns the entries of a generated log file.
@@ -556,5 +562,225 @@ func TestReaderReadsAheadEitherWay(t *testing.T) {
 			r.close()
 			b.mu.Unlock()
 		}
+	}
+}
+
+// The views decode each message once, into what they show. They show exactly what decoding the line, then its
+// message, then the message's metadata and action did: every inbox item's and every message's fields, the files the
+// entries name, and the entries, for a generated log that ends with votes on a proposal too young to show its tally.
+func TestViewsShowWhatDecodingWholeShowed(t *testing.T) {
+	path, g := genLog(t, 2080, 0.66)
+	log := readLog(t, path)
+	b, err := Open(loadMembership(t, path, g.st.SwarmID, int64(len(log))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	whole := func(i int64) (proto.Message, proto.Meta, error) {
+		var m proto.Message
+		err := json.Unmarshal(log[i].Message, &m)
+		meta, _ := m.SwarmMeta()
+		return m, meta, err
+	}
+	const hidden = "(the reason shows with the tally, once the proposal has been open its minimum time)"
+
+	b.mu.Lock()
+	var items []Item
+	for _, n := range b.inbox {
+		if n.index <= b.readIdx {
+			continue
+		}
+		it := Item{Index: n.index, Kind: n.kind, Task: n.task, Why: n.why}
+		if m, meta, err := whole(n.index); n.kind != goalChanged && err == nil {
+			it.From = meta.Author
+			if n.kind != "" {
+				if t := b.st.Tasks[n.task]; t != nil {
+					it.Thread = t.Thread
+				}
+			} else {
+				a, _ := m.Action()
+				it.Kind, it.To, it.Thread, it.Text = a.Kind, meta.To, m.ContextID, clip(m.Text(), 2000)
+			}
+		}
+		if m := b.st.Members[it.From]; m != nil && m.Removed {
+			it.AuthorRemoved = true
+			it.Why += " (its author was later removed from the swarm by vote)"
+		}
+		items = append(items, it)
+	}
+	messages := func(thread string, limit int) []Item {
+		out := []Item{}
+		for i := int64(len(log)) - 1; i >= 0 && len(out) < limit; i-- {
+			m, meta, err := whole(i)
+			if err != nil {
+				continue
+			}
+			a, ok := m.Action()
+			if !ok || a.Kind == "clock.tick" || thread != "" && m.ContextID != thread {
+				continue
+			}
+			text := clip(m.Text(), 2000)
+			if b.voteReasonHiddenLocked(m, meta.Author) {
+				text = hidden
+			}
+			out = append(out, Item{Index: i, Kind: a.Kind, From: meta.Author, To: meta.To, Thread: m.ContextID,
+				Text: text})
+		}
+		slices.Reverse(out)
+		return out
+	}
+	threads := []string{"", g.st.SwarmID, "sha256:" + strings.Repeat("0", 64)}
+	for _, id := range sortedIDs(g.st.Tasks)[:3] {
+		threads = append(threads, g.st.Tasks[id].Thread)
+	}
+	wantMessages := map[string][]Item{}
+	for _, thread := range threads {
+		wantMessages[thread] = messages(thread, len(log))
+	}
+	var files []string
+	for i := range int64(len(log)) {
+		m, _, _ := whole(i)
+		files = append(files, state.NamedFiles(m)...)
+	}
+	b.mu.Unlock()
+
+	kinds := map[string]int{}
+	for _, it := range items {
+		kinds[it.Kind]++
+	}
+	if len(items) < 500 || kinds["msg.post"] == 0 || len(kinds) < 3 {
+		t.Fatalf("the generated inbox is too plain to compare: %d items, kinds %v", len(items), kinds)
+	}
+	if got := b.Inbox(false); !reflect.DeepEqual(got, items) {
+		for k := range min(len(got), len(items)) {
+			if !reflect.DeepEqual(got[k], items[k]) {
+				t.Fatalf("inbox item %d is %+v, decoding whole showed %+v", k, got[k], items[k])
+			}
+		}
+		t.Fatalf("the inbox has %d items, decoding whole showed %d", len(got), len(items))
+	}
+	shown := 0
+	for _, thread := range threads {
+		want := wantMessages[thread]
+		if got := b.Messages(thread, len(log)); !reflect.DeepEqual(got, want) {
+			t.Fatalf("Messages(%q): %d items, decoding whole showed %d, or other fields", thread, len(got), len(want))
+		}
+		for _, it := range want {
+			if it.Text == hidden {
+				shown++
+			}
+		}
+	}
+	if shown == 0 {
+		t.Fatal("no vote's reason was hidden, so that path wasn't compared")
+	}
+	if got, err := b.NamedFiles(0, int64(len(log))); err != nil || !slices.Equal(got, files) || len(files) == 0 {
+		t.Fatalf("NamedFiles: %d files (%v), decoding whole named %d", len(got), err, len(files))
+	}
+	all, err := collect(b.EntriesUpTo(int64(len(log))))
+	if err != nil || !reflect.DeepEqual(all, log) {
+		t.Fatalf("EntriesUpTo: %d entries (%v), the log holds %d, or other bytes", len(all), err, len(log))
+	}
+}
+
+// Messages the one pass doesn't decode as the rules read them show what decoding them whole shows: the author is the
+// one under the swarm extension's own key, never under a key that differs from it only in case.
+func TestShownMessagesOfOtherShapes(t *testing.T) {
+	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	shapes := map[string]func(m *proto.Message){
+		"as signed": func(m *proto.Message) {},
+		"another key in the extension's in other case": func(m *proto.Message) {
+			m.Metadata[strings.ToLower(proto.ExtURI)] = json.RawMessage(`{"author":"mallory","to":["*"]}`)
+		},
+		"only a key in the extension's in other case": func(m *proto.Message) {
+			m.Metadata[strings.ToUpper(proto.ExtURI)] = m.Metadata[proto.ExtURI]
+			delete(m.Metadata, proto.ExtURI)
+		},
+		"another metadata value that isn't an object": func(m *proto.Message) {
+			m.Metadata["trace"] = json.RawMessage(`"abc"`)
+		},
+		"an author that isn't a string": func(m *proto.Message) {
+			m.Metadata[proto.ExtURI] = json.RawMessage(`{"author":5,"to":["bob"]}`)
+		},
+		"a data part that isn't an object, before the action": func(m *proto.Message) {
+			m.Parts = append([]proto.Part{{Data: json.RawMessage(`[1]`)}}, m.Parts...)
+		},
+		"a kind that isn't a string, before the action": func(m *proto.Message) {
+			m.Parts = append([]proto.Part{{Data: json.RawMessage(`{"oas":5}`)}}, m.Parts...)
+		},
+		"data without a kind, and text in three parts": func(m *proto.Message) {
+			m.Parts = append([]proto.Part{{Data: json.RawMessage(`{"x":1}`)}, {Text: "one"}, {Text: ""}},
+				append(m.Parts, proto.Part{Text: "three"})...)
+		},
+		"text and data in one part": func(m *proto.Message) {
+			m.Parts = []proto.Part{{Text: "both", Data: json.RawMessage(`{"oas":"msg.post"}`)}}
+		},
+		"no parts": func(m *proto.Message) { m.Parts = nil },
+	}
+	f := &entryFile{}
+	for name, change := range shapes {
+		m, err := proto.NewMessage("thread", map[string]any{"oas": "msg.post"}, "hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := proto.Sign(&m, proto.Meta{Swarm: "s", Author: "ann", N: 1, To: []string{"bob"}}, key); err != nil {
+			t.Fatal(err)
+		}
+		change(&m)
+		raw, err := proto.Canonical(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.unsaved = append(f.unsaved, host.Entry{Index: int64(len(f.unsaved)), Message: raw})
+		want, err := shownWhole(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := f.reader(&tlog.Tree{})
+		got, err := r.shown(int64(len(f.unsaved) - 1))
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: shown as %+v (%v), whole as %+v", name, got, err, want)
+		}
+		if strings.Contains(name, "other case") && got.Author == "mallory" {
+			t.Errorf("%s: shown as from the author under the key in other case", name)
+		}
+	}
+	r := f.reader(&tlog.Tree{})
+	for i := range int64(len(f.unsaved)) {
+		got, err := r.shown(i)
+		want, _ := shownWhole(f.unsaved[i].Message)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("entry %d read after others: shown as %+v (%v), whole as %+v", i, got, err, want)
+		}
+	}
+}
+
+// A stored line must be the very line the bridge wrote: the same entry in other JSON (a space, another key order) is
+// refused like a changed line.
+func TestReformattedLineIsRefused(t *testing.T) {
+	path, g := genLog(t, 300, 0.5)
+	log := readLog(t, path)
+	for name, reformat := range map[string]func(line []byte) []byte{
+		"a space": func(line []byte) []byte { return bytes.Replace(line, []byte(`"id":`), []byte(`"id": `), 1) },
+		"another key order": func(line []byte) []byte {
+			var e host.Entry
+			json.Unmarshal(line, &e)
+			return fmt.Appendf(nil, `{"id":%q,"index":%d,"message":%s}`+"\n", e.ID, e.Index, e.Message)
+		},
+	} {
+		dir := loadMembership(t, path, g.st.SwarmID, int64(len(log)))
+		b, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(dir, "entries.jsonl")
+		raw, _ := os.ReadFile(file)
+		lines := bytes.SplitAfter(raw, []byte("\n"))
+		lines[250] = reformat(lines[250])
+		os.WriteFile(file, bytes.Join(lines, nil), 0o600)
+		if got := b.Entries(0, 1000); len(got) != 250 {
+			t.Errorf("%s: Entries served %d entries past a reformatted line at 250", name, len(got))
+		}
+		b.Close()
 	}
 }
