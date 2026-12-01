@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -321,7 +322,8 @@ func resubmitSummary(s string) string {
 	return s + "\n\n" + ResubmitNote
 }
 
-// noteFetched records that this member fetched t's current submission to review it.
+// noteFetched records that this member fetched t's current submission to review it. fetched.json keeps it, so a
+// review after a restart of the bridge is still checked against the submission it fetched.
 func (b *Bridge) noteFetched(t *state.Task) {
 	if t.Submission == nil {
 		return
@@ -332,6 +334,27 @@ func (b *Bridge) noteFetched(t *state.Task) {
 		b.fetched = map[string]int64{}
 	}
 	b.fetched[t.ID] = t.Submission.Entry
+	for id := range b.fetched {
+		if cur := b.st.Tasks[id]; cur == nil || cur.Status == "accepted" {
+			delete(b.fetched, id)
+		}
+	}
+	if raw, err := json.Marshal(b.fetched); err == nil {
+		if err := os.WriteFile(filepath.Join(b.Dir, "fetched.json"), raw, 0o600); err != nil {
+			b.log.Printf("review: can't record the fetch of %s, so a restart forgets it: %v", t.ID, err)
+		}
+	}
+}
+
+func (b *Bridge) loadFetched() {
+	raw, err := os.ReadFile(filepath.Join(b.Dir, "fetched.json"))
+	if err != nil {
+		return
+	}
+	var f map[string]int64
+	if json.Unmarshal(raw, &f) == nil {
+		b.fetched = f
+	}
 }
 
 // fetchedEntry is the submission entry of task this member last fetched to review, if it fetched one.

@@ -120,3 +120,33 @@ func TestResubmitSummary(t *testing.T) {
 		t.Fatalf("a long summary: %d bytes, valid %v", len(long), utf8.ValidString(long))
 	}
 }
+
+// TestAFetchForReviewOutlastsARestart checks that the submission a reviewer fetched is remembered by a bridge started
+// again on the same folder, so its review is still checked against that submission, and that an accepted task's
+// record is dropped.
+func TestAFetchForReviewOutlastsARestart(t *testing.T) {
+	st, task := reviewSwarm(2)
+	task.Status, task.Claimant, task.Submission = "submitted", "a1", &state.Submitted{By: "a1", Entry: 42}
+	dir := t.TempDir()
+	b := &Bridge{Dir: dir, st: st, log: log.New(io.Discard, "", 0)}
+	b.noteFetched(task)
+
+	again := &Bridge{Dir: dir, st: st, log: log.New(io.Discard, "", 0)}
+	again.loadFetched()
+	if e, ok := again.fetchedEntry(task.ID); !ok || e != 42 {
+		t.Fatalf("after a restart, the fetch of %s: %d, %v", task.ID, e, ok)
+	}
+
+	task.Status = "accepted"
+	other := &state.Task{ID: "t-9", Status: "submitted", Submission: &state.Submitted{By: "a1", Entry: 60}}
+	st.Tasks[other.ID] = other
+	again.noteFetched(other)
+	third := &Bridge{Dir: dir, st: st, log: log.New(io.Discard, "", 0)}
+	third.loadFetched()
+	if _, ok := third.fetchedEntry(task.ID); ok {
+		t.Fatalf("kept the fetch of %s after it was accepted", task.ID)
+	}
+	if e, ok := third.fetchedEntry(other.ID); !ok || e != 60 {
+		t.Fatalf("the fetch of %s: %d, %v", other.ID, e, ok)
+	}
+}

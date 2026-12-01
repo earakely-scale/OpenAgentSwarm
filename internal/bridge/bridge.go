@@ -440,6 +440,7 @@ func Open(dir string) (*Bridge, error) {
 	b.lastAdvance = time.Now()
 	b.loadExitSigned()
 	b.loadPending()
+	b.loadFetched()
 	return b, nil
 }
 
