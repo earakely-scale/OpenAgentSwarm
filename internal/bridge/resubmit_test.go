@@ -58,8 +58,8 @@ func TestABridgeResubmittingDoesntWakeTheAgent(t *testing.T) {
 		t.Fatalf("due: %v", due)
 	}
 	b.leaveToAgent("t-1", "the new head changed the same lines in b.py")
-	if ok, why, _ := b.actionable(); !ok || why != "unread inbox" {
-		t.Fatalf("after the bridge gave up: %v %q", ok, why)
+	if ok, why, _ := b.actionable(); !ok || why != "finish claimed task t-1" {
+		t.Fatalf("after the bridge gave up, the agent isn't woken for its task: %v %q", ok, why)
 	}
 	if got := b.Inbox(false); len(got) != 1 || got[0].Kind != "task.rebase" ||
 		!strings.HasSuffix(got[0].Why, "Your bridge didn't resubmit it itself: the new head changed the same lines in b.py") {
