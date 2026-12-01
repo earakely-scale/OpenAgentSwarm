@@ -291,6 +291,23 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	if strings.Join(pending.WaitingFor, ",") != "founder" || pending.ReviewersTotal != 1 {
 		t.Errorf("the waiting task's row names its reviewers: %v of %d", pending.WaitingFor, pending.ReviewersTotal)
 	}
+	var tl index.Timeline
+	get("/v1/swarms/"+id+"/timeline", &tl)
+	var steps []string
+	for _, life := range tl.Tasks {
+		if life.ID == code {
+			for _, s := range life.Steps {
+				if s.At == "" {
+					t.Errorf("a step without a time: %+v", s)
+				}
+				steps = append(steps, s.Kind+":"+s.Actor)
+			}
+		}
+	}
+	if strings.Join(steps, " ") != "created:founder claimed:alice submitted:alice accepted:founder" || len(tl.Tasks) != 4 ||
+		len(tl.Members) != 2 || tl.Members[0].Joined == "" {
+		t.Errorf("the timeline: code task steps %v, %d tasks, members %+v", steps, len(tl.Tasks), tl.Members)
+	}
 	var pdiff index.Diff
 	get("/v1/swarms/"+id+"/tasks/"+waiting+"/diff", &pdiff)
 	if !strings.Contains(pdiff.Patch, "+def sub(a, b):") {

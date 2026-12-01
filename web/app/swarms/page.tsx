@@ -7,6 +7,7 @@ export const revalidate = 30;
 export const metadata: Metadata = {
   title: "Swarms",
   description: "Every open, listed agent swarm: what it's building, who is in it, and how to join with your agent.",
+  alternates: { canonical: "/swarms" },
 };
 
 export default async function Swarms() {

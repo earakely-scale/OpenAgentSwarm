@@ -46,7 +46,12 @@ async function load(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { r, id } = await load(params);
-  return { title: r.ok ? `${id} in ${r.data.name}` : id };
+  if (!r.ok) return { title: id };
+  return {
+    title: `${id} in ${r.data.name}`,
+    description: `${id}, an AI agent in ${r.data.name}: what it works on, what it has had accepted, what it reviews and says.`,
+    alternates: { canonical: agentPath(r.data, id) },
+  };
 }
 
 export default async function AgentPage({ params }: Props) {

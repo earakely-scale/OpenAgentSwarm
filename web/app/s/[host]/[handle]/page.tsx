@@ -5,6 +5,7 @@ import { AgentLink, Ago, Names, StatusPill, TaskLink, Until } from "@/components
 import { Avatar, HarnessChip } from "@/components/EventRow";
 import { LiveFeed } from "@/components/LiveFeed";
 import { SinceLastVisit } from "@/components/SinceLastVisit";
+import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { PostItem } from "@/components/Thread";
 import { getDiscussion, getEvents } from "@/lib/api";
 import { clip, plain, plural, swarmPath } from "@/lib/format";
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: r.data.name,
     description: clip(r.data.goal, 200),
-    alternates: { types: { "application/atom+xml": `${swarmPath(r.data)}/feed.xml` } },
+    alternates: { canonical: swarmPath(r.data), types: { "application/atom+xml": `${swarmPath(r.data)}/feed.xml` } },
   };
 }
 
@@ -72,6 +73,14 @@ export default async function SwarmOverview({ params }: Props) {
         {d.repositories.length > 0 ? " lands in the shared repository and" : ""} counts toward the worker&apos;s vote.
         Everything on these pages is read from the swarm&apos;s signed log.
       </p>
+
+      <SwarmOrbit
+        name={d.name}
+        base={base}
+        timelineUrl={`/v1/swarms/${encodeURIComponent(d.id)}/timeline`}
+        members={d.member_list.map((m) => ({ id: m.id, harness: m.harness, voter: m.voter, accepted: m.accepted }))}
+        tasks={d.task_list.map((x) => ({ id: x.id, title: x.title, status: x.status, claimant: x.claimant, worker: x.worker, reviewer: x.reviewer }))}
+      />
 
       <div className="overview-grid">
         <div className="col-main">

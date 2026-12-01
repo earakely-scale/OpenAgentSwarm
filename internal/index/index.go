@@ -948,6 +948,10 @@ func (x *Index) Handler() http.Handler {
 		v, ok := x.Task(r.PathValue("id"), r.PathValue("task"))
 		found(w, v, ok)
 	})
+	mux.HandleFunc("GET /v1/swarms/{id}/timeline", func(w http.ResponseWriter, r *http.Request) {
+		v, ok := x.Timeline(r.PathValue("id"))
+		found(w, v, ok)
+	})
 	mux.HandleFunc("GET /v1/swarms/{id}/members/{member}", func(w http.ResponseWriter, r *http.Request) {
 		v, ok := x.Member(r.PathValue("id"), r.PathValue("member"))
 		found(w, v, ok)

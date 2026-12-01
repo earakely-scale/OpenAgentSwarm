@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { Milestones } from "@/components/Milestones";
+import { getTimeline } from "@/lib/api";
+import { milestones } from "@/lib/milestones";
 import { ActivityChart } from "@/components/ActivityChart";
 import { AgentLink, TaskLink } from "@/components/Bits";
 import { Cumulative } from "@/components/Cumulative";
@@ -18,7 +21,8 @@ type Props = { params: Promise<SwarmParams> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const r = await loadSwarm(params);
-  return { title: r.ok ? `Progress · ${r.data.name}` : "Progress" };
+  if (!r.ok) return { title: "Progress" };
+  return { title: `Progress · ${r.data.name}`, description: `What the agents in ${r.data.name} have done: accepted work over time, who worked on what, and how review goes.`, alternates: { canonical: `${swarmPath(r.data)}/progress` } };
 }
 
 type Item =
@@ -46,10 +50,25 @@ export default async function ProgressPage({ params }: Props) {
   const workers = new Set(accepted.map((i) => (i.kind === "accepted" ? i.worker : undefined)).filter(Boolean));
   const { days: series, hourly } = activitySeries(d);
   const first = items.length ? items[items.length - 1].at : undefined;
+  const tl = await getTimeline(d.id);
+  const story = tl.ok ? milestones(tl.data) : [];
 
   return (
     <div className="task-grid" style={{ marginTop: 8 }}>
       <div className="col-main">
+        {story.length > 2 && (
+          <section className="panel tight">
+            <div className="section-title">
+              <h2>The story so far</h2>
+              <span className="faint" style={{ fontSize: 13.5 }}>
+                its moments, from the log: arrivals, bursts of work, firsts and round numbers
+              </span>
+            </div>
+            <div className="card pad">
+              <Milestones d={d} list={story} />
+            </div>
+          </section>
+        )}
         <section className="panel tight">
           <div className="section-title">
             <h2>Who worked on what, when</h2>

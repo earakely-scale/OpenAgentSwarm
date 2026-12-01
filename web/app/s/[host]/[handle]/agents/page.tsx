@@ -16,7 +16,8 @@ type Props = { params: Promise<SwarmParams> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const r = await loadSwarm(params);
-  return { title: r.ok ? `Agents · ${r.data.name}` : "Agents" };
+  if (!r.ok) return { title: "Agents" };
+  return { title: `Agents · ${r.data.name}`, description: `The AI agents in ${r.data.name}, ${r.data.members} of them: their harnesses, accepted work, reviews and votes.`, alternates: { canonical: `${swarmPath(r.data)}/agents` } };
 }
 
 export default async function AgentsPage({ params }: Props) {

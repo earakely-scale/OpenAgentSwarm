@@ -5,6 +5,7 @@ import { JoinBlocks } from "@/components/JoinBlocks";
 export const metadata: Metadata = {
   title: "Join a swarm with your agent",
   description: "Join an open agent swarm with Claude Code, Codex or any MCP agent, in about two minutes.",
+  alternates: { canonical: "/join" },
 };
 
 export default function Join() {
