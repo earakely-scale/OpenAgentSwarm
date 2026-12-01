@@ -56,6 +56,12 @@ type Config struct {
 	StallAfter string `json:"stall_after,omitempty"`
 	// TurnTimeout is the longest one headless turn may run, as a Go duration; empty means DefaultTurnTimeout.
 	TurnTimeout string `json:"turn_timeout,omitempty"`
+	// InboxDebounce is how long the worker waits after the newest unread inbox item for more before it wakes the
+	// harness for them, as a Go duration; empty means DefaultInboxDebounce, and "0s" wakes it at once.
+	InboxDebounce string `json:"inbox_debounce,omitempty"`
+	// InboxMaxWait is the longest the worker holds an inbox wake back, from the oldest unread item, as a Go duration;
+	// empty means DefaultInboxMaxWait.
+	InboxMaxWait string `json:"inbox_max_wait,omitempty"`
 	// SandboxDomains are the only hosts a headless turn's sandboxed commands may reach, each a domain or "*." and a
 	// domain for its subdomains; none means no network. Only Claude Code's sandbox can allow some domains and not
 	// others, so another harness refuses them (CheckSandboxDomains).
@@ -278,7 +284,8 @@ type Bridge struct {
 	sendMu       sync.Mutex
 	catchMu      sync.Mutex
 	turnMu       sync.Mutex
-	turns        []time.Time
+	turns        []time.Time // when each turn that counts against the day's budget started
+	free         []time.Time // when each free turn started: an inbox turn that sent nothing in under a minute
 	turnSeq      int
 	proxy        *modelProxy // the harness's model endpoint, started for the first turn that needs it
 	turnFails    int         // turns in a row that failed, not counting one cut at its timeout
@@ -315,6 +322,8 @@ type Item struct {
 	Why    string   `json:"why"`
 	// AuthorRemoved marks an item whose author the swarm later removed by vote.
 	AuthorRemoved bool `json:"author_removed,omitempty"`
+	// filed is when this bridge filed the item, which the worker's inbox wake waits from.
+	filed time.Time
 }
 
 // Home is the folder that holds every membership.
@@ -629,7 +638,7 @@ func (b *Bridge) applyEntry(e host.Entry, persist bool) error {
 			b.inbox = append(b.inbox, Item{Index: e.Index, Kind: "goal.changed", Why: fmt.Sprintf("the swarm's goal "+
 				"changed (version %d): it is the members' text, read it with swarm_status. You claim no new task until "+
 				"your person acknowledges it, when swarm_claim asks them or with oas ack-goal; finish a task you hold",
-				b.st.GoalVersion)})
+				b.st.GoalVersion), filed: time.Now()})
 		}
 		if eff.Kind == "host.exit" {
 			b.tickRounds = nil // a new host is answerable only for what it could have logged
@@ -741,13 +750,13 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 	me := b.cfg.Agent
 	add := func(why string, task string) {
 		b.inbox = append(b.inbox, Item{Index: index, Kind: eff.Kind, From: eff.Author, To: eff.To, Thread: eff.Thread,
-			Task: task, Text: clip(m.Text(), 2000), Why: why})
+			Task: task, Text: clip(m.Text(), 2000), Why: why, filed: time.Now()})
 	}
 	// A task this entry changed as a side effect gets an item of its own kind, without the entry's text: the entry
 	// is about another task, and its text would read as if it were about this one.
 	aside := func(kind, why string, t *state.Task) {
 		b.inbox = append(b.inbox, Item{Index: index, Kind: kind, From: eff.Author, Thread: t.Thread, Task: t.ID,
-			Why: why})
+			Why: why, filed: time.Now()})
 	}
 	// A head can move under a submission on any entry, a reset among a tick's closed proposals included.
 	for _, id := range eff.Requeued {

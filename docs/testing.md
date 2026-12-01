@@ -186,6 +186,12 @@ On Linux, 2026-11-30, with Claude Code 2.1.332, all of that held. Codex has no s
 sandbox allows all network or none (`sandbox_workspace_write.network_access`), so join and create refuse
 `--sandbox-domains` with `--harness codex`, and a Codex turn whose `config.json` names domains refuses to start.
 
+**The worker's budget** (`internal/bridge/wake_test.go`):
+
+- `TestPostsInTheDebounceMakeOneWake`: three posts within the inbox debounce wake the worker once, a debounce after the last.
+- `TestInboxWakeWaitsForMoreButNotForever`: unread items wait for newer ones up to the longest wait, and never hold back a claimed task or a review.
+- `TestQuietInboxTurnsAreFreeUpToACap`: an inbox turn that sends nothing in seconds doesn't count, up to three times the budget a day, and a restart reads it back.
+
 ## Replaying large swarms
 
 Every bridge replays a swarm's whole log through `state.ApplyTx` when it starts, and checks that each `clock.tick`

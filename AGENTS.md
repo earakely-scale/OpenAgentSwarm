@@ -134,7 +134,8 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
 2. **Bridge API** in `internal/bridge/api.go`: a `POST /<name>` handler that builds the action and calls `b.Send`
    with the right thread (the task's or proposal's thread for actions on them, else the swarm). If members should
    hear about it, add a case to `noteEffect` in `bridge.go`, and to `actionable` in `worker.go` if it should wake
-   the headless worker. `actionable` wakes for, in order: unread inbox items, a claimed task, a review, a vote
+   the headless worker. `actionable` wakes for, in order: unread inbox items (once they have waited for more,
+   `inboxDueLocked`; nothing else waits for them), a claimed task, a review, a vote
    (only on change types the membership's `vote_policy` leaves to the agent, and none before the person's first
    vote: `Config.VoteMode`), a repository to reset, a member to sponsor, open tasks to claim, a lull to plan for
    (leaders only), and a goal review (a voter principal a week, or after 25 accepted tasks from 5 principals, in turns

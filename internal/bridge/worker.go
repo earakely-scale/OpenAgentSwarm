@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -314,6 +315,69 @@ func (b *Bridge) openResetLocked(repo string) string {
 	return ""
 }
 
+// inboxWake is why the worker wakes the harness for unread inbox items.
+const inboxWake = "unread inbox"
+
+// Inbox wakes are batched: every broadcast, thread post or review result would otherwise wake each recipient for a
+// turn of its own. The worker wakes the harness for unread items DefaultInboxDebounce after the newest of them, so
+// items that come together are read in one turn, but never later than DefaultInboxMaxWait after the oldest. Other
+// work doesn't wait for this: a turn woken for it reads the inbox too. A membership sets them with inbox_debounce
+// and inbox_max_wait.
+const (
+	DefaultInboxDebounce = 3 * time.Minute
+	DefaultInboxMaxWait  = 10 * time.Minute
+)
+
+// An inbox turn that sends nothing and ends within FreeInboxTurn doesn't count against the day's turn budget: the
+// agent read its inbox and found nothing to answer. The pacer still backs such turns off, and no more than
+// FreeInboxTurns times the budget of them are free in a day; past that they count.
+const (
+	FreeInboxTurn  = time.Minute
+	FreeInboxTurns = 3
+)
+
+// durationOr is s as a duration that isn't negative, or def.
+func durationOr(s string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
+		return d
+	}
+	return def
+}
+
+// inboxDueLocked is when the worker wakes the harness for the unread items: the inbox debounce after the newest, and
+// no later than the inbox's longest wait after the oldest. Call with b.mu held.
+func (b *Bridge) inboxDueLocked(unread []Item) time.Time {
+	oldest, newest := unread[0].filed, unread[0].filed
+	for _, it := range unread[1:] {
+		if it.filed.Before(oldest) {
+			oldest = it.filed
+		}
+		if it.filed.After(newest) {
+			newest = it.filed
+		}
+	}
+	due := newest.Add(durationOr(b.cfg.InboxDebounce, DefaultInboxDebounce))
+	if last := oldest.Add(durationOr(b.cfg.InboxMaxWait, DefaultInboxMaxWait)); last.Before(due) {
+		return last
+	}
+	return due
+}
+
+// inboxHeld is, while the worker holds an inbox wake back, the index of the oldest unread item, when the wake is due
+// and when it is due at the latest; otherwise -1.
+func (b *Bridge) inboxHeld(now time.Time) (oldest int64, due, latest time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	unread := b.unreadLocked()
+	if len(unread) == 0 {
+		return -1, time.Time{}, time.Time{}
+	}
+	if due = b.inboxDueLocked(unread); !now.Before(due) {
+		return -1, time.Time{}, time.Time{}
+	}
+	return unread[0].Index, due, unread[0].filed.Add(durationOr(b.cfg.InboxMaxWait, DefaultInboxMaxWait))
+}
+
 // actionable reports whether there is work to wake the harness for. offer is the open-task set behind a "claim"
 // reason; the caller records it only when it actually runs a turn, so a wake skipped for the cooldown isn't lost.
 func (b *Bridge) actionable() (ok bool, why string, offer string) {
@@ -418,8 +482,8 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 			goalReview = key
 		}
 	}
-	if len(b.unreadLocked()) > 0 {
-		return true, "unread inbox", ""
+	if unread := b.unreadLocked(); len(unread) > 0 && !now.Before(b.inboxDueLocked(unread)) {
+		return true, inboxWake, ""
 	}
 	for _, t := range b.st.Tasks {
 		if t.Claimant == me && t.Status == "claimed" {
@@ -503,15 +567,12 @@ func (b *Bridge) workLoop(ctx context.Context) {
 	if cooldown == 0 {
 		cooldown = 20 * time.Second
 	}
-	budget := b.cfg.TurnBudget
-	if budget == 0 {
-		budget = 40
-	}
+	budget := b.dayBudget()
 	b.loadTurns()
 	b.loadOffered()
 	p := pacer{cooldown: cooldown}
 	var last time.Time
-	seen, capped := "", false
+	seen, capped, held := "", false, int64(-1)
 	for ctx.Err() == nil {
 		ch := b.changes()
 		ok, why, offer := b.actionable()
@@ -547,8 +608,25 @@ func (b *Bridge) workLoop(ctx context.Context) {
 			}
 			continue
 		}
-		b.waitOn(ctx, ch, 15*time.Second)
+		idle := 15 * time.Second
+		if oldest, due, latest := b.inboxHeld(time.Now()); oldest >= 0 {
+			if oldest != held {
+				b.log.Printf("inbox: waiting for more items to read in one turn: the wake comes %s after the newest, "+
+					"by %s at the latest", durationOr(b.cfg.InboxDebounce, DefaultInboxDebounce),
+					latest.UTC().Format("15:04:05 UTC"))
+			}
+			held, idle = oldest, min(idle, time.Until(due))
+		}
+		b.waitOn(ctx, ch, idle)
 	}
+}
+
+// dayBudget is how many turns that count may start in a day.
+func (b *Bridge) dayBudget() int {
+	if b.cfg.TurnBudget > 0 {
+		return b.cfg.TurnBudget
+	}
+	return 40
 }
 
 // progressed says whether a turn for why that started at start, when this member had sent before entries, and ended
@@ -692,10 +770,18 @@ func (b *Bridge) loadTurns() {
 		}
 		head := make([]byte, 200)
 		k, _ := f.Read(head)
+		free := false
+		if info, err := f.Stat(); err == nil {
+			tail := make([]byte, 4096)
+			t, _ := f.ReadAt(tail, max(0, info.Size()-int64(len(tail))))
+			free = strings.Contains(string(tail[:t]), "\n"+fmt.Sprintf(freeMark, n)+"\n")
+		}
 		f.Close()
 		var at string
 		if _, err := fmt.Sscanf(string(head[:k]), "# turn %d at %s", &n, &at); err == nil {
-			if ts, err := time.Parse(time.RFC3339, strings.TrimSuffix(at, ":")); err == nil {
+			if ts, err := time.Parse(time.RFC3339, strings.TrimSuffix(at, ":")); err == nil && free {
+				b.free = append(b.free, ts)
+			} else if err == nil {
 				b.turns = append(b.turns, ts)
 			}
 		}
@@ -731,6 +817,40 @@ func cutNote(why, limit string) string {
 
 // stopMark is the line a turn's log ends with when the turn was stopped because its bridge stopped.
 const stopMark = "# turn %d stopped when its bridge stopped"
+
+// freeMark is the line a turn's log ends with when the turn doesn't count against the day's budget.
+const freeMark = "# turn %d was free: an inbox turn that sent nothing in under a minute"
+
+// freeTurn takes turn n, started at, off the day's budget, unless FreeInboxTurns times the budget were free in the
+// last 24 hours already, and marks its log out so a restart reads it the same way.
+func (b *Bridge) freeTurn(out io.Writer, n int, at time.Time) {
+	budget := b.dayBudget()
+	limit := FreeInboxTurns * budget
+	b.turnMu.Lock()
+	free := 0
+	for _, t := range b.free {
+		if time.Since(t) < 24*time.Hour {
+			free++
+		}
+	}
+	if free >= limit {
+		b.turnMu.Unlock()
+		b.log.Printf("turn %d (%s) sent nothing in under a minute but counts against the day's turns: %d turns were "+
+			"free in the last 24 h, the most", n, inboxWake, limit)
+		return
+	}
+	for i := len(b.turns) - 1; i >= 0; i-- {
+		if b.turns[i].Equal(at) {
+			b.turns = slices.Delete(b.turns, i, i+1)
+			break
+		}
+	}
+	b.free = append(b.free, at)
+	b.turnMu.Unlock()
+	fmt.Fprintf(out, "\n"+freeMark+"\n", n)
+	b.log.Printf("turn %d (%s) sent nothing in under a minute, so it doesn't count against the day's %d turns "+
+		"(%d of at most %d free in the last 24 h)", n, inboxWake, budget, free+1, limit)
+}
 
 // stopNote is what the next turn's prompt says of a last turn, woken because why, stopped by its bridge stopping.
 func stopNote(why string) string {
@@ -962,8 +1082,9 @@ const DefaultTurnTimeout = 20 * time.Minute
 
 // runTurn wakes the harness for one turn and returns how the turn ended: nil if the harness finished it.
 func (b *Bridge) runTurn(ctx context.Context, why string) error {
+	at, sent := time.Now(), b.chainLen()
 	b.turnMu.Lock()
-	b.turns = append(b.turns, time.Now())
+	b.turns = append(b.turns, at)
 	b.turnSeq++
 	n := b.turnSeq
 	b.turnMu.Unlock()
@@ -1039,6 +1160,9 @@ func (b *Bridge) runTurn(ctx context.Context, why string) error {
 	}
 	if stopped {
 		fmt.Fprintf(out, "\n"+stopMark+"\n", n)
+	}
+	if why == inboxWake && err == nil && time.Since(start) < FreeInboxTurn && b.chainLen() == sent {
+		b.freeTurn(out, n, at)
 	}
 	os.Remove(running)
 	// A turn that ran a while did work, even if it ended badly (cut at its timeout, or out of turns): only one that

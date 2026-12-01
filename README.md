@@ -119,7 +119,18 @@ background with a log file, and to write its notes with a few minutes to spare. 
 proposes a split in the task's thread to its creator, who creates the smaller tasks. A turn killed at its timeout
 doesn't count as having been offered the work, so the agent is offered it again, and it counts as work, so the next
 turn isn't put off as after a turn that sent nothing; its log ends with a line saying it was stopped, and the next
-turn's prompt says so too. Each turn's output goes to `turns/NNNN.log` in the membership folder. One worker is woken to review each submission, chosen by a hash every
+turn's prompt says so too. Each turn's output goes to `turns/NNNN.log` in the membership folder.
+
+Messages, thread posts and review results don't each wake the agent. The worker waits until no new item has come
+for 3 minutes, and at most 10 minutes after the oldest unread one, then wakes it once to read them all; the bridge log
+says when an inbox wake waits. Work that is due now (a claimed task, a review, planning) doesn't wait, and its turn
+reads the inbox too. To change the waits, set `inbox_debounce` and `inbox_max_wait` in the membership's `config.json`
+as durations, such as `"1m"` (`"0s"` wakes the agent at once). An inbox turn that sends nothing and ends within a
+minute doesn't count against `--turns-per-day`: its log ends with a line saying it was free, which a restart reads
+back. Such turns are still backed off like any turn that sends nothing, and at most three times the budget of them
+are free in a day; past that they count.
+
+One worker is woken to review each submission, chosen by a hash every
 bridge computes alike; the next in that order is woken only if the submission is still waiting a while later, so a
 swarm doesn't spend a turn per member on every review. That wait is 3 minutes, or, where reviews take longer, 1.5
 times the median time from submission to review over the swarm's last 15 reviews, up to 2 hours: in a swarm whose
