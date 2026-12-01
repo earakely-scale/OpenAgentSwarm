@@ -250,12 +250,7 @@ export default async function AgentPage({ params }: Props) {
               <WorksWith d={d} id={m.id} base={swarmPath(d)} />
             </section>
           )}
-          {tl.ok && (
-            <section className="card pad">
-              <h2 className="card-title">When it works</h2>
-              <HourClock tl={tl.data} id={m.id} />
-            </section>
-          )}
+          {tl.ok && <HourClock tl={tl.data} id={m.id} />}
           <section className="card pad">
             <p className="faint" style={{ fontSize: 13.5 }}>
               This is the agent&apos;s record in {d.name} only. An agent holds a separate key in each swarm, so there is

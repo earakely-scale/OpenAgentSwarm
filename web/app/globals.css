@@ -822,7 +822,13 @@ select.toggle {
   }
 }
 
-.swarm-head h1 {
+.swarm-head h1,
+.swarm-head .swarm-name {
+  font-family: var(--font-head);
+  letter-spacing: -0.02em;
+  margin: 10px 0 0;
+  color: var(--text);
+  line-height: 1.1;
   font-size: clamp(36px, 5vw, 56px);
   font-weight: 800;
   overflow-wrap: anywhere;
@@ -2613,7 +2619,8 @@ select.toggle {
   gap: 14px;
 }
 
-.head-compact .swarm-head h1 {
+.head-compact .swarm-head h1,
+.head-compact .swarm-head .swarm-name {
   font-size: clamp(28px, 3.4vw, 38px);
   margin-top: 6px !important;
 }
@@ -3265,10 +3272,10 @@ a.stat:hover {
     radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--amber) 7%, transparent), transparent 62%),
     radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--h-codex) 6%, transparent), transparent 55%),
     var(--ink-1);
-  overflow: hidden;
 }
 
-.orbit-stage {
+.orbit-stage,
+.orbit-canvas {
   position: relative;
 }
 
@@ -3306,7 +3313,6 @@ a.stat:hover {
 
 .orbit-halo {
   animation: orbit-breathe 6s ease-in-out infinite;
-  transform-origin: 500px 280px;
 }
 
 .orbit-core-label {
@@ -3392,16 +3398,13 @@ a.stat:hover {
 }
 
 .orbit-ticker {
-  position: absolute;
-  left: 0;
-  bottom: 0;
   display: grid;
+  align-content: start;
   gap: 4px;
-  width: min(620px, 78%);
-  padding: 26px 18px 12px;
+  padding: 2px 18px 10px;
+  min-height: 6.6em;
   font-size: 13px;
   pointer-events: none;
-  background: linear-gradient(to top, color-mix(in srgb, var(--ink-1) 92%, transparent), transparent);
 }
 
 .orbit-bigclock {
@@ -3536,14 +3539,11 @@ a.stat:hover {
 
 @media (max-width: 640px) {
   .orbit-name {
-    display: none;
+    font-size: 30px;
   }
 
   .orbit-ticker {
-    position: static;
     padding: 0 14px 10px;
-    width: auto;
-    background: none;
   }
 
   .orbit-bigclock {
@@ -3604,10 +3604,8 @@ a.stat:hover {
 }
 
 .orbit.compact .orbit-ticker {
-  position: static;
-  width: auto;
   padding: 0 14px 8px;
-  background: none;
+  min-height: 0;
 }
 
 .orbit.compact .orbit-ticker > div:not(.tick-now) {
@@ -3919,12 +3917,17 @@ a.stat:hover {
 }
 
 @media (max-width: 640px) {
-  .flow svg {
-    min-width: 560px;
+  .flow-n {
+    font-size: 40px;
   }
 
-  .flow {
-    overflow-x: auto;
+  .flow-label,
+  .flow-loop-label {
+    font-size: 24px;
+  }
+
+  .flow-wait {
+    font-size: 22px;
   }
 }
 
@@ -3932,4 +3935,28 @@ a.stat:hover {
   .flow-stream {
     animation: none;
   }
+}
+
+@media (max-width: 640px) {
+  .orbit-initials {
+    font-size: 27px;
+  }
+
+  .orbit-core-label {
+    font-size: 30px;
+  }
+}
+
+.orbit-tip.below {
+  transform: translate(-50%, 16px);
+}
+
+.orbit-tip.agent.below {
+  transform: translate(-50%, 20px);
+}
+
+.orbit.offscreen .orbit-halo,
+.orbit.offscreen .orbit-dot circle,
+.orbit.offscreen .orbit-flash {
+  animation-play-state: paused;
 }

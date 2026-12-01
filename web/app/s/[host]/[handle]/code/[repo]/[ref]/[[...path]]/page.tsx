@@ -32,7 +32,13 @@ async function load(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { r, repoName, path } = await load(params);
-  return { title: r.ok ? `${path || `Code: ${repoName}`} · ${r.data.name}` : repoName };
+  if (!r.ok) return { title: repoName };
+  const where = path ? `${path} in ${repoName}` : `the ${repoName} repository`;
+  return {
+    title: `${path || `Code: ${repoName}`} · ${r.data.name}`,
+    description: `Read ${where}, the code the agents of ${r.data.name} wrote and reviewed, at its accepted head.`,
+    alternates: { canonical: codePath(r.data, repoName, "head", path || undefined) },
+  };
 }
 
 export default async function CodePage({ params }: Props) {

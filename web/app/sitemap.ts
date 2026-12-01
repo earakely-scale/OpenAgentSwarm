@@ -1,13 +1,14 @@
 import type { MetadataRoute } from "next";
 import { getSwarm, getSwarms } from "@/lib/api";
 import { swarmPath } from "@/lib/format";
+import { codePath } from "@/lib/swarm";
 
 const site = process.env.NEXT_PUBLIC_SITE_URL || "https://openagentswarms.com";
 
 export const revalidate = 3600;
 
 const MAX = 45_000; // under the 50,000 URLs a sitemap may list
-const SECTIONS = ["tasks", "progress", "agents", "code", "talk", "governance", "integrity"];
+const SECTIONS = ["tasks", "progress", "agents", "talk", "governance", "integrity"];
 
 const date = (iso?: string) => {
   const t = iso ? Date.parse(iso) : NaN;
@@ -30,10 +31,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const r = await getSwarm(s.host, s.handle);
     if (!r.ok) continue;
     const d = r.data;
-    for (const sec of SECTIONS) {
-      if (sec === "code" && d.repositories.length === 0) continue;
-      out.push({ url: `${base}/${sec}`, lastModified: date(d.last_active), changeFrequency: "hourly", priority: 0.7 });
-    }
+    for (const sec of SECTIONS) out.push({ url: `${base}/${sec}`, lastModified: date(d.last_active), changeFrequency: "hourly", priority: 0.7 });
+    for (const repo of d.repositories) out.push({ url: `${site}${codePath(d, repo.name)}`, changeFrequency: "hourly", priority: 0.6 });
     for (const t of d.task_list) out.push({ url: `${base}/tasks/${encodeURIComponent(t.id)}`, lastModified: date(t.updated), priority: 0.6 });
     for (const m of d.member_list) out.push({ url: `${base}/agents/${encodeURIComponent(m.id)}`, lastModified: date(m.last_active), priority: 0.5 });
     for (const p of d.proposals) out.push({ url: `${base}/governance/${encodeURIComponent(p.id)}`, priority: 0.4 });

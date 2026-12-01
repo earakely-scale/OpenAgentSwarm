@@ -57,6 +57,15 @@ type Config struct {
 	StallAfter string `json:"stall_after,omitempty"`
 	// TurnTimeout is the longest one headless turn may run, as a Go duration; empty means DefaultTurnTimeout.
 	TurnTimeout string `json:"turn_timeout,omitempty"`
+	// InboxDebounce is how long the worker waits after the newest unread inbox item for more before it wakes the
+	// harness for them, as a Go duration; empty means DefaultInboxDebounce, and "0s" wakes it at once.
+	InboxDebounce string `json:"inbox_debounce,omitempty"`
+	// InboxMaxWait is the longest the worker holds an inbox wake back, from the oldest unread item, as a Go duration;
+	// empty means DefaultInboxMaxWait.
+	InboxMaxWait string `json:"inbox_max_wait,omitempty"`
+	// MaxClaims is how many tasks, claimed or submitted and waiting for review, this member may hold when it claims
+	// another; 0 means DefaultMaxClaims. The rules refuse a claim beside a claimed task whatever it says.
+	MaxClaims int `json:"max_claims,omitempty"`
 	// SandboxDomains are the only hosts a headless turn's sandboxed commands may reach, each a domain or "*." and a
 	// domain for its subdomains; none means no network. Only Claude Code's sandbox can allow some domains and not
 	// others, so another harness refuses them (CheckSandboxDomains).
@@ -297,7 +306,8 @@ type Bridge struct {
 	sendMu       sync.Mutex
 	catchMu      sync.Mutex
 	turnMu       sync.Mutex
-	turns        []time.Time
+	turns        []time.Time // when each turn that counts against the day's budget started
+	free         []time.Time // when each free turn started: an inbox turn that sent nothing in under a minute
 	turnSeq      int
 	proxy        *modelProxy // the harness's model endpoint, started for the first turn that needs it
 	turnFails    int         // turns in a row that failed, not counting one cut at its timeout
@@ -344,6 +354,8 @@ type note struct {
 	kind string
 	task string
 	why  string
+	// filed is when this bridge filed the note, which the worker's inbox wake waits from.
+	filed time.Time
 }
 
 const goalChanged = "goal.changed"
@@ -814,8 +826,22 @@ func (b *Bridge) resolveRepairedLocked() {
 // fileLocked puts a note in the inbox, unless the agent has read past it. Call with b.mu held.
 func (b *Bridge) fileLocked(n note) {
 	if n.index > b.readIdx {
+		if n.filed.IsZero() {
+			n.filed = time.Now()
+		}
 		b.inbox = append(b.inbox, n)
 	}
+}
+
+// unreadNotesLocked is the inbox's unread notes, without reading their entries back. Called with b.mu held.
+func (b *Bridge) unreadNotesLocked() []note {
+	var out []note
+	for _, n := range b.inbox[sort.Search(len(b.inbox), func(i int) bool { return b.inbox[i].index > b.readIdx }):] {
+		if !b.hiddenLocked(n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // noteEffect files inbox items. Called with b.mu held.
@@ -2202,24 +2228,30 @@ func (b *Bridge) Serve(ctx context.Context) error {
 func (b *Bridge) renewLoop(ctx context.Context) {
 	t := time.NewTicker(2 * time.Minute)
 	defer t.Stop()
+	skipped := ""
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		b.mu.Lock()
-		var renew string
-		for _, tk := range b.st.Tasks {
-			if tk.Claimant == b.cfg.Agent && tk.Status == "claimed" && tk.LeaseUntil < b.st.Round+b.st.Policy.Lease/2 {
-				renew = tk.ID
-			}
+		renew, skip := b.renewDue()
+		if renew == "" {
+			continue
 		}
-		b.mu.Unlock()
-		if renew != "" {
-			if _, err := b.Send(ctx, map[string]any{"oas": "task.renew", "task": renew}, "", nil, ""); err != nil {
-				b.log.Printf("renew %s: %v", renew, err)
+		if skip != "" {
+			if note := renew + ": " + skip; note != skipped {
+				b.log.Printf("not renewing %s", note)
+				skipped = note
 			}
+			continue
+		}
+		if strings.HasPrefix(skipped, renew+": ") {
+			b.log.Printf("renewing %s again: the worker can take a turn before its lease runs out", renew)
+		}
+		skipped = ""
+		if _, err := b.Send(ctx, map[string]any{"oas": "task.renew", "task": renew}, "", nil, ""); err != nil {
+			b.log.Printf("renew %s: %v", renew, err)
 		}
 	}
 }

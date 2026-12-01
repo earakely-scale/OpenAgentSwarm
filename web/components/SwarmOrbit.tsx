@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clip, harness, initials, plural } from "@/lib/format";
-import { CX, CY, H, layout, nowSnap, TONE, W, type OrbitMember, type OrbitState, type OrbitTask, type Snap } from "@/lib/orbit";
+import { layout, nowSnap, TALL, TONE, WIDE, type Geo, type OrbitMember, type OrbitState, type OrbitTask, type Snap } from "@/lib/orbit";
 
 export type { OrbitMember, OrbitTask };
 
@@ -25,6 +25,7 @@ const VERB: Record<string, string> = {
   accepted: "accepted",
   sent_back: "sent back",
   reopened: "reopened",
+  released: "let go of",
 };
 
 /** The replay's events, each with a virtual time in which long idle stretches are cut short. */
@@ -50,6 +51,7 @@ function eventsOf(tl: Timeline): Ev[] {
 function snapAt(events: Ev[], upto: number): Snap {
   const tasks = new Map<string, { s: OrbitState; who?: string; order?: number }>();
   const members = new Set<string>();
+  const sentBacks = new Map<string, number>();
   let order = 0;
   for (let i = 0; i < upto; i++) {
     const e = events[i];
@@ -70,10 +72,18 @@ function snapAt(events: Ev[], upto: number): Snap {
       case "accepted":
         tasks.set(e.task, { s: "accepted", who: cur?.who, order: order++ });
         break;
-      case "sent_back":
-        tasks.set(e.task, { s: "claimed", who: cur?.who });
+      case "sent_back": {
+        // A task sent back three times waits for a person, as the swarm's rules have it.
+        const backs = (sentBacks.get(e.task) ?? 0) + 1;
+        sentBacks.set(e.task, backs);
+        tasks.set(e.task, backs >= 3 ? { s: "human" } : { s: "claimed", who: cur?.who });
+        break;
+      }
+      case "released":
+        tasks.set(e.task, { s: "open" });
         break;
     }
+    if (e.kind === "reopened") sentBacks.delete(e.task);
   }
   return { tasks, members };
 }
@@ -112,7 +122,11 @@ export function SwarmOrbit({
   const [focus, setFocus] = useState<string | null>(null);
   const [replayTitles, setReplayTitles] = useState<Map<string, string>>(new Map());
 
-  const snap = useMemo(() => (mode === "replay" ? snapAt(events, cursor) : live), [mode, events, cursor, live]);
+  // The last frame is the swarm as it is now: some changes (a lapsed lease, a rebase, a member leaving) write no post.
+  const snap = useMemo(
+    () => (mode === "replay" && cursor < events.length ? snapAt(events, cursor) : live),
+    [mode, events, cursor, live],
+  );
   const order = useMemo(() => {
     const seen = new Set<string>();
     const list: OrbitMember[] = [];
@@ -127,6 +141,9 @@ export function SwarmOrbit({
   const cursorRef = useRef(0);
   const visible = useRef(true);
   const reduce = useRef(false);
+  const kick = useRef<(jump?: boolean) => void>(() => {});
+  const [offscreen, setOffscreen] = useState(false);
+  const primaryRef = useRef<HTMLButtonElement>(null);
   const flashKey = useRef(0);
   const scrubRef = useRef<HTMLInputElement>(null);
   const clockRef = useRef<HTMLSpanElement>(null);
@@ -155,44 +172,104 @@ export function SwarmOrbit({
   }, [tasks, mode]);
   const orderRef = useRef(order);
   orderRef.current = order;
-  const big = compact ? 1.4 : 1;
+  // A phone held upright gets the tall rings; the server renders the wide ones, and the first measure may switch.
+  const [narrow, setNarrow] = useState(false);
+  const big = compact || narrow ? 1.4 : 1;
   const bigRef = useRef(big);
   bigRef.current = big;
-
+  const geo: Geo = narrow ? TALL : WIDE;
+  const geoRef = useRef(geo);
+  geoRef.current = geo;
+  const stageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    reduce.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const el = svgRef.current;
+    const el = stageRef.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => (visible.current = e.isIntersecting));
-    io.observe(el);
-    return () => io.disconnect();
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 560));
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
-  // The one animation loop: moves every dot toward where the current snapshot puts it, and plays the replay clock.
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onMotion = () => {
+      reduce.current = mq.matches;
+      kick.current();
+    };
+    onMotion();
+    mq.addEventListener("change", onMotion);
+    const el = svgRef.current;
+    const io = el
+      ? new IntersectionObserver(([e]) => {
+          visible.current = e.isIntersecting;
+          setOffscreen(!e.isIntersecting);
+          if (e.isIntersecting) kick.current(true);
+        })
+      : undefined;
+    if (el) io!.observe(el);
+    return () => {
+      mq.removeEventListener("change", onMotion);
+      io?.disconnect();
+    };
+  }, []);
+
+  // The one animation loop: moves every dot toward where the current snapshot puts it. It runs only while the orbit is
+  // on screen in a visible tab, drifts at 30 frames a second when nothing is moving, and under reduced motion stops once
+  // the dots have reached their places.
   useEffect(() => {
     let raf = 0;
-    let last = performance.now();
+    let last = 0;
+    let moving = true;
+    let jump = false;
     const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
-      const dt = Math.min(64, now - last);
-      last = now;
+      raf = 0;
       if (!visible.current || document.visibilityState !== "visible") return;
+      if (!moving && !reduce.current && now - last < 33) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      const dt = last ? Math.min(64, now - last) : 16;
+      last = now;
       const phase = reduce.current ? 0 : now / 1000;
-      const { pos } = layout(orderRef.current, snapRef.current, phase, bigRef.current);
-      const k = reduce.current ? 1 : 1 - Math.pow(0.0015, dt / 1000);
+      const { pos } = layout(orderRef.current, snapRef.current, phase, bigRef.current, geoRef.current);
+      const k = reduce.current || jump ? 1 : 1 - Math.pow(0.0015, dt / 1000);
+      jump = false;
+      let far = 0;
       for (const [id, g] of dots.current) {
         const target = pos.get(id);
         if (!target) continue;
         const cur = at.current.get(id) ?? target;
         const nx = cur.x + (target.x - cur.x) * k;
         const ny = cur.y + (target.y - cur.y) * k;
+        far = Math.max(far, Math.abs(target.x - nx), Math.abs(target.y - ny));
         at.current.set(id, { x: nx, y: ny });
         g.setAttribute("transform", `translate(${nx.toFixed(1)} ${ny.toFixed(1)})`);
       }
+      moving = far > 1.5;
+      if (reduce.current && !moving) return;
+      raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    // After a pause, or when the rings change shape, the dots take their places at once rather than fly there.
+    const start = (leap = false) => {
+      moving = true;
+      if (leap) jump = true;
+      if (!raf && visible.current && document.visibilityState === "visible") {
+        last = 0;
+        raf = requestAnimationFrame(frame);
+      }
+    };
+    kick.current = start;
+    start();
+    const onVisible = () => start(true);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
+
+  // A new snapshot (a refresh, a replay step) sets the dots moving; new rings put them in place.
+  useEffect(() => kick.current(), [snap]);
+  useEffect(() => kick.current(true), [geo, big]);
 
   // The replay's clock: advances virtual time and moves the cursor past each event it reaches.
   useEffect(() => {
@@ -257,6 +334,14 @@ export function SwarmOrbit({
     setPlaying(false);
     setMode("live");
     setFlashes([]);
+    requestAnimationFrame(() => primaryRef.current?.focus());
+  }
+
+  function primary() {
+    if (mode === "loading") return;
+    if (mode !== "replay") return replay();
+    if (vt.current >= total) return replay();
+    setPlaying((p) => !p);
   }
 
   function scrub(v: number) {
@@ -268,7 +353,8 @@ export function SwarmOrbit({
     if (clockRef.current) clockRef.current.textContent = clockAt(events, v);
   }
 
-  const view = layout(order, snap, 0, big);
+  const view = layout(order, snap, 0, big, geo);
+  const { w: W, h: H, cx: CX, cy: CY } = geo;
   const counts = { open: 0, claimed: 0, submitted: 0, accepted: 0 };
   for (const t of snap.tasks.values()) {
     if (t.s === "open" || t.s === "human") counts.open++;
@@ -277,11 +363,12 @@ export function SwarmOrbit({
   const shownMembers = order.slice(0, MAX_MEMBERS_SHOWN).filter((m) => snap.members.has(m.id));
   const ticker = mode === "replay" ? events.slice(Math.max(0, cursor - 4), cursor).reverse() : [];
   const hoverTask = hover ? snap.tasks.get(hover.id) : undefined;
-  const label = `${name}: ${plural(shownMembers.length, "agent")}, ${counts.accepted} tasks accepted, ${counts.claimed} in progress, ${counts.submitted} in review, ${counts.open} open`;
+  const label = `${name}: ${plural(mode === "replay" ? shownMembers.length : order.length, "agent")}, ${counts.accepted} tasks accepted, ${counts.claimed} in progress, ${counts.submitted} in review, ${counts.open} open`;
 
   return (
-    <figure className={`orbit${compact ? " compact" : ""}${mode === "replay" ? " replaying" : ""}${focus ? " focused" : ""}`}>
-      <div className="orbit-stage">
+    <figure className={`orbit${compact ? " compact" : ""}${mode === "replay" ? " replaying" : ""}${focus ? " focused" : ""}${offscreen ? " offscreen" : ""}`}>
+      <div className="orbit-stage" ref={stageRef}>
+        <div className="orbit-canvas">
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={label}>
           <defs>
             <radialGradient id="orbit-core" cx="50%" cy="50%" r="50%">
@@ -297,13 +384,13 @@ export function SwarmOrbit({
               </feMerge>
             </filter>
           </defs>
-          <ellipse cx={CX} cy={CY} rx={455} ry={246} className="orbit-ring" />
-          <ellipse cx={CX} cy={CY} rx={300} ry={160} className="orbit-ring inner" />
+          <ellipse cx={CX} cy={CY} rx={geo.orx} ry={geo.ory} className="orbit-ring" />
+          <ellipse cx={CX} cy={CY} rx={geo.arx} ry={geo.ary} className="orbit-ring inner" />
           {shownMembers.map((m) => {
             const g = view.agent.get(m.id)!;
             return <line key={`s-${m.id}`} x1={g.x} y1={g.y} x2={CX} y2={CY} className="orbit-spoke" />;
           })}
-          <circle cx={CX} cy={CY} r={view.coreR * 1.9} fill="url(#orbit-core)" className="orbit-halo" />
+          <circle cx={CX} cy={CY} r={view.coreR * 1.9} fill="url(#orbit-core)" className="orbit-halo" style={{ transformOrigin: `${CX}px ${CY}px` }} />
           <a href={`${base}/progress`} aria-label={`${counts.accepted} tasks accepted: see the progress`} className="orbit-core-link">
             <circle cx={CX} cy={CY} r={view.coreR} className="orbit-core" />
           </a>
@@ -319,7 +406,7 @@ export function SwarmOrbit({
             if (t.s === "none") return null;
             const p = view.pos.get(id);
             if (!p) return null;
-            const r = (t.s === "accepted" ? 4.6 : t.s === "open" ? 4.4 : 6.6) * (compact ? 1.35 : 1);
+            const r = (t.s === "accepted" ? 4.6 : t.s === "open" ? 4.4 : 6.6) * (compact || narrow ? 1.35 : 1);
             return (
               <g
                 key={id}
@@ -332,7 +419,7 @@ export function SwarmOrbit({
                 onMouseEnter={() => setHover({ id, ...(at.current.get(id) ?? p) })}
                 onMouseLeave={() => setHover(null)}
               >
-                <a href={`${base}/tasks/${encodeURIComponent(id)}`} tabIndex={-1} aria-label={clip(allTitles.get(id) ?? id, 120)}>
+                <a href={`${base}/tasks/${encodeURIComponent(id)}`} tabIndex={-1} aria-hidden="true">
                   <circle r={r + 6} fill="transparent" />
                   <circle r={r} fill={TONE[t.s]} filter={t.s === "submitted" || t.s === "claimed" ? "url(#orbit-glow)" : undefined} />
                 </a>
@@ -348,7 +435,6 @@ export function SwarmOrbit({
                 key={m.id}
                 href={`${base}/agents/${encodeURIComponent(m.id)}`}
                 className={`orbit-agent${focus === m.id ? " on" : ""}`}
-                aria-label={`${m.id}, ${h.label}`}
                 onMouseEnter={() => setFocus(m.id)}
                 onMouseLeave={() => setFocus(null)}
                 onFocus={() => setFocus(m.id)}
@@ -365,7 +451,7 @@ export function SwarmOrbit({
               </a>
             );
           })}
-          <text x={CX} y={CY + view.coreR + 34} textAnchor="middle" className="orbit-core-label">
+          <text x={CX + view.coreR + 14} y={CY + 9} textAnchor="start" className="orbit-core-label">
             {counts.accepted} accepted
           </text>
           {view.openOverflow > 0 && (
@@ -375,7 +461,14 @@ export function SwarmOrbit({
           )}
         </svg>
         {focus && view.agent.get(focus) && (
-          <div className="orbit-tip agent" style={{ left: `${(view.agent.get(focus)!.x / W) * 100}%`, top: `${((view.agent.get(focus)!.y - view.agent.get(focus)!.r) / H) * 100}%` }} role="tooltip">
+          <div
+            className={`orbit-tip agent${view.agent.get(focus)!.y < H * 0.35 ? " below" : ""}`}
+            style={{
+              left: `${(view.agent.get(focus)!.x / W) * 100}%`,
+              top: `${((view.agent.get(focus)!.y + (view.agent.get(focus)!.y < H * 0.35 ? 1 : -1) * view.agent.get(focus)!.r) / H) * 100}%`,
+            }}
+            role="tooltip"
+          >
             <b>{clip(focus, 40)}</b>
             <span>
               {harness(order.find((m) => m.id === focus)?.harness).label}
@@ -389,7 +482,7 @@ export function SwarmOrbit({
           </div>
         )}
         {hover && hoverTask && (
-          <div className="orbit-tip" style={{ left: `${(hover.x / W) * 100}%`, top: `${(hover.y / H) * 100}%` }} role="tooltip">
+          <div className={`orbit-tip${hover.y < H * 0.25 ? " below" : ""}`} style={{ left: `${(hover.x / W) * 100}%`, top: `${(hover.y / H) * 100}%` }} role="tooltip">
             <b>{clip(allTitles.get(hover.id) ?? hover.id, 90)}</b>
             <span>
               {hoverTask.s === "claimed" ? `held by ${hoverTask.who}` : hoverTask.s === "submitted" ? `in review, by ${hoverTask.who}` : hoverTask.s === "accepted" ? "accepted" : "open"}
@@ -401,10 +494,11 @@ export function SwarmOrbit({
             {events.length ? clockAt(events, 0) : ""}
           </span>
         )}
+        </div>
         {mode === "replay" && (
-          <div className="orbit-ticker" aria-live="polite">
+          <div className="orbit-ticker" aria-live={playing ? "off" : "polite"}>
             {ticker.map((e, i) => (
-              <div key={`${e.at}-${i}-${e.task ?? e.member}`} className={i === 0 ? "tick-now" : undefined}>
+              <div key={cursor - 1 - i} className={i === 0 ? "tick-now" : undefined}>
                 <time>{hhmm(e.at)}</time> <b>{clip(e.actor ?? "", 20)}</b>{" "}
                 {e.kind === "joined" ? "joined the swarm" : <>{VERB[e.kind] ?? e.kind} <q>{clip(replayTitles.get(e.task ?? "") ?? e.task ?? "", 54)}</q></>}
               </div>
@@ -433,24 +527,40 @@ export function SwarmOrbit({
           </span>
         </div>
         <div className="orbit-controls">
+          <button
+            ref={primaryRef}
+            type="button"
+            className={`btn btn-sm${mode === "replay" ? "" : " btn-primary"}`}
+            onClick={primary}
+            aria-busy={mode === "loading" || undefined}
+          >
+            {mode === "loading"
+              ? "Loading the history…"
+              : mode !== "replay"
+                ? "▶ Replay its history"
+                : playing
+                  ? "Pause"
+                  : vt.current >= total
+                    ? "Replay again"
+                    : "Play"}
+          </button>
           {mode === "replay" ? (
             <>
-              <button type="button" className="btn btn-sm" onClick={() => (vt.current >= total ? replay() : setPlaying((p) => !p))}>
-                {playing ? "Pause" : vt.current >= total ? "Replay again" : "Play"}
-              </button>
               <input
                 ref={scrubRef}
                 type="range"
                 min={0}
                 max={Math.max(1, Math.round(total))}
+                step={Math.max(1, Math.round(total / 200))}
                 defaultValue={0}
                 aria-label="Replay position"
+                aria-valuetext={cursor > 0 && events[cursor - 1] ? `${new Date(events[cursor - 1].at).toISOString().slice(5, 16).replace("T", " ")} UTC` : "the start"}
                 onChange={(e) => {
                   setPlaying(false);
                   scrub(Number(e.target.value));
                 }}
               />
-              <button type="button" className="btn btn-sm" onClick={() => setSpeed((s) => (s >= 4 ? 1 : s * 2))} aria-label="Replay speed">
+              <button type="button" className="btn btn-sm" onClick={() => setSpeed((s) => (s >= 4 ? 1 : s * 2))} aria-label={`Replay speed, ${speed}×`}>
                 {speed}×
               </button>
               <button type="button" className="btn btn-sm" onClick={backToLive}>
@@ -459,9 +569,6 @@ export function SwarmOrbit({
             </>
           ) : (
             <>
-              <button type="button" className="btn btn-sm btn-primary" onClick={replay} disabled={mode === "loading"}>
-                {mode === "loading" ? "Loading the history…" : "▶ Replay its history"}
-              </button>
               {mode === "error" && <span className="faint">The history isn&apos;t available from this index yet.</span>}
             </>
           )}

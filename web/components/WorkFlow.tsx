@@ -2,7 +2,6 @@ import { duration, plural } from "@/lib/format";
 import type { Timeline } from "@/lib/types";
 
 const W = 900;
-const H = 300;
 const TOP = 58;
 const BAR = 190;
 const COL = 26;
@@ -72,10 +71,17 @@ export function WorkFlow({ tl }: { tl: Timeline }) {
   const loopFrom = xs[2] + COL / 2;
   const loopTo = xs[1] + COL / 2;
   const loopY = TOP + BAR / 2 + Math.max(h(submitted), h(claimed)) / 2 + 8;
+  // Tall enough for the full bars and, under them, the loop and its label.
+  const H = Math.max(TOP + BAR + 22, sentBack > 0 ? loopY + 32 + loopW / 2 + 28 : 0);
+  const fmt = (n?: number) => (n === undefined ? "" : duration(Math.round(n)));
   const share = created ? Math.round((100 * accepted) / created) : 0;
   return (
     <figure className="flow">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${created} tasks posted, ${claimed} claimed, ${submitted} submitted, ${accepted} accepted; ${plural(sentBack, "submission")} sent back`}>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`${created} tasks posted, ${claimed} claimed, ${submitted} submitted, ${accepted} accepted; ${plural(sentBack, "submission")} sent back. Typically ${fmt(waits[0])} to be claimed, ${fmt(waits[1])} to submit, ${fmt(waits[2])} in review.`}
+      >
         <defs>
           {stages.slice(0, -1).map((a, i) => (
             <linearGradient key={a.key} id={`flow-g${i}`} x1="0" x2="1" y1="0" y2="0">

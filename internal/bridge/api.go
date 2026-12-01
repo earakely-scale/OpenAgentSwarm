@@ -27,6 +27,49 @@ func NeedRationale(rationale, how string) error {
 		"open time; say why %s", how)
 }
 
+// DefaultMaxClaims is how many tasks a member may hold, claimed or submitted and waiting for review, when it claims
+// another, unless its membership sets max_claims: one waiting for review while it works on the next.
+const DefaultMaxClaims = 2
+
+// claimRefusal says why this member may not claim task now, or is nil. A submitted task counts toward max_claims
+// until it is reviewed, since a send-back, or another change landing first in its repository, hands it back claimed:
+// left out, a member could pile up claims that come back together. A claimed task always blocks, as in the rules.
+func (b *Bridge) claimRefusal(task string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.claimRefusalLocked(task)
+}
+
+func (b *Bridge) claimRefusalLocked(task string) error {
+	limit := b.cfg.MaxClaims
+	if limit < 1 {
+		limit = DefaultMaxClaims
+	}
+	var claimed, submitted []string
+	for _, t := range b.st.SortedTasks() {
+		if t.Claimant != b.cfg.Agent || t.ID == task {
+			continue
+		}
+		switch t.Status {
+		case "claimed":
+			claimed = append(claimed, t.ID)
+		case "submitted":
+			submitted = append(submitted, t.ID)
+		}
+	}
+	if len(claimed) > 0 {
+		return fmt.Errorf("you hold %s, claimed: submit it, or give it up with swarm_release, before you claim "+
+			"another", strings.Join(claimed, ", "))
+	}
+	if len(submitted) >= limit {
+		return fmt.Errorf("you hold %s, submitted and waiting for review, and this membership claims nothing while it "+
+			"holds %s (its max_claims), since a send-back, or another change landing first in a repository, hands a "+
+			"submitted task back claimed. Review others' submissions meanwhile (swarm_tasks with status submitted)",
+			strings.Join(submitted, ", "), plural(limit, "task"))
+	}
+	return nil
+}
+
 func (b *Bridge) api() http.Handler {
 	mux := http.NewServeMux()
 	j := func(w http.ResponseWriter, v any) {
@@ -146,6 +189,9 @@ func (b *Bridge) api() http.Handler {
 				fail(w, err)
 				return
 			}
+			if kind == "claim" {
+				b.catchUp(r.Context()) // the limit reads the replica, which must have the latest reviews
+			}
 			t, ok := b.Task(in.Task)
 			if !ok {
 				fail(w, fmt.Errorf("no task %s", in.Task))
@@ -156,6 +202,12 @@ func (b *Bridge) api() http.Handler {
 					"acknowledges a new goal before you claim work toward it: tell them, and they run oas ack-goal "+
 					"(swarm_claim asks them itself where it can). Finishing a task you already hold is fine", v))
 				return
+			}
+			if kind == "claim" {
+				if err := b.claimRefusal(t.ID); err != nil {
+					fail(w, err)
+					return
+				}
 			}
 			send(w, r, map[string]any{"oas": "task." + kind, "task": in.Task}, "", nil, t.Thread)
 		})

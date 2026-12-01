@@ -28,7 +28,12 @@ async function load(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { r, c } = await load(params);
-  return { title: r.ok && c?.ok ? `${clip(c.data.subject, 80)} · ${r.data.name}` : "Commit" };
+  if (!r.ok || !c?.ok) return { title: "Commit" };
+  return {
+    title: `${clip(c.data.subject, 80)} · ${r.data.name}`,
+    description: clip(`A reviewed commit in ${r.data.name}: ${c.data.subject}`, 200),
+    alternates: { canonical: commitPath(r.data, c.data.repo, c.data.sha) },
+  };
 }
 
 /** One reviewed commit: what it says, who made and reviewed it, and what it changed. */

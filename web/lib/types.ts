@@ -315,6 +315,9 @@ export type FileCommit = { sha: string; subject: string; time?: string; task?: s
 
 /** A swarm's history as the index's timeline gives it: every task's steps and each member's arrival. */
 export type Timeline = {
+  founder?: string;
+  /** Older tasks were left out, so counts over the timeline are not the swarm's. */
+  capped?: boolean;
   tasks: { id: string; title: string; status: string; steps: { at: string; kind: string; actor?: string }[] }[];
   members: { id: string; harness?: string; joined?: string; voter?: boolean; gone?: boolean }[];
 };

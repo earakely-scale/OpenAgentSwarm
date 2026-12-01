@@ -271,7 +271,8 @@ Effects: status `claimed`, `claimant`, `claim` = this entry's index, `lease_unti
 ### `task.renew`
 
 Fields: `task`. It must be the author's live claim. Sets `lease_until` = round + `lease_rounds`. Bridges renew a
-claim automatically when less than half the lease is left.
+claim automatically when less than half the lease is left, unless the member's headless worker can take no turn
+before the lease would run out.
 
 ### `task.release`
 

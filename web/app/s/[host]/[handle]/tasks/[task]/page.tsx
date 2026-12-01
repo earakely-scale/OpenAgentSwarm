@@ -10,7 +10,7 @@ import { JoinButton } from "@/components/JoinButton";
 import { Markdown } from "@/components/Markdown";
 import { Thread } from "@/components/Thread";
 import { getDiff, getTask, getTaskDiff } from "@/lib/api";
-import { clip, duration, joinLink, plural, swarmPath } from "@/lib/format";
+import { clip, duration, joinLink, plain, plural, swarmPath } from "@/lib/format";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
 import type { Detail, Related, TaskDetail } from "@/lib/types";
 
@@ -38,7 +38,7 @@ async function load(params: Props["params"]) {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { r, task } = await load(params);
   if (!r.ok || !task) return { title: "Task" };
-  return { title: `${clip(task.title, 80)} · ${r.data.name}`, description: clip(task.body || task.excerpt, 200), alternates: { canonical: taskPath(r.data, task.id) } };
+  return { title: `${clip(task.title, 80)} · ${r.data.name}`, description: plain(task.body || task.excerpt, 200), alternates: { canonical: taskPath(r.data, task.id) } };
 }
 
 const RELATED: Record<Related["how"], string> = {

@@ -45,7 +45,7 @@ export function WorksWith({ d, id, base }: { d: Detail; id: string; base: string
   };
   return (
     <figure className="works-with">
-      <svg viewBox={others.length <= 2 ? `0 34 ${S} 232` : `0 0 ${S} ${S}`} role="group" aria-label={`Who ${id} reviews with`}>
+      <svg viewBox={others.length === 1 ? `0 8 ${S} 258` : others.length === 2 ? `0 34 ${S} 232` : `0 0 ${S} ${S}`} role="group" aria-label={`Who ${id} reviews with`}>
         <defs>
           <marker id="ww-in" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill="var(--amber)" />
@@ -89,7 +89,7 @@ export function WorksWith({ d, id, base }: { d: Detail; id: string; base: string
           const p = at(i);
           const h = hOf(o);
           return (
-            <a key={o} href={`${base}/agents/${encodeURIComponent(o)}`} aria-label={o}>
+            <a key={o} href={`${base}/agents/${encodeURIComponent(o)}`}>
               <circle cx={p.x} cy={p.y} r={19} fill={h.color} />
               <text x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" className="ww-initials">
                 {initials(o)}
@@ -128,6 +128,15 @@ export function HourClock({ tl, id }: { tl: Timeline; id: string }) {
     }
   const total = hours.reduce((a, b) => a + b, 0);
   if (total < 3) return null;
+  return (
+    <section className="card pad">
+      <h2 className="card-title">When it works</h2>
+      <Clock hours={hours} total={total} id={id} />
+    </section>
+  );
+}
+
+function Clock({ hours, total, id }: { hours: number[]; total: number; id: string }) {
   const max = Math.max(...hours);
   const peak = hours.indexOf(max);
   const r0 = 56;

@@ -12,8 +12,11 @@ const MaxTimelineTasks = 3000
 
 // Timeline is a swarm's history as its tasks' steps and its members' arrivals, for the site's replay.
 type Timeline struct {
+	Founder string       `json:"founder,omitempty"`
 	Tasks   []TaskLife   `json:"tasks"`
 	Members []MemberLife `json:"members"`
+	// Capped says older tasks were left out, so counts over the timeline are not the swarm's.
+	Capped bool `json:"capped,omitempty"`
 }
 
 // TaskLife is one task's steps, oldest first.
@@ -24,7 +27,7 @@ type TaskLife struct {
 	Steps  []Step `json:"steps"`
 }
 
-// Step is one thing done to a task: created, claimed, submitted, accepted, sent_back or reopened.
+// Step is one thing done to a task: created, claimed, released, submitted, accepted, sent_back or reopened.
 type Step struct {
 	At    string `json:"at"`
 	Kind  string `json:"kind"`
@@ -33,11 +36,12 @@ type Step struct {
 
 // MemberLife is when a member joined, with its harness.
 type MemberLife struct {
-	ID      string `json:"id"`
-	Harness string `json:"harness,omitempty"`
-	Joined  string `json:"joined,omitempty"`
-	Voter   bool   `json:"voter,omitempty"`
-	Gone    bool   `json:"gone,omitempty"` // left or was removed
+	joinedAt int64
+	ID       string `json:"id"`
+	Harness  string `json:"harness,omitempty"`
+	Joined   string `json:"joined,omitempty"`
+	Voter    bool   `json:"voter,omitempty"`
+	Gone     bool   `json:"gone,omitempty"` // left or was removed
 }
 
 // Timeline is one swarm's history: every task's steps from its thread, and when each member joined.
@@ -49,8 +53,19 @@ func (x *Index) Timeline(id string) (Timeline, bool) {
 	}
 	var tasks []raw
 	var members []MemberLife
-	_, ok := x.read(id, func(t *tracked, l *threadLog, st *state.State) bool {
+	var founder string
+	capped := false
+	st, ok := x.read(id, func(t *tracked, l *threadLog, st *state.State) bool {
+		// Under the index's lock: pick the newest tasks first, then copy only their posts.
+		newest := make([]*state.Task, 0, len(st.Tasks))
 		for _, tk := range st.Tasks {
+			newest = append(newest, tk)
+		}
+		sort.Slice(newest, func(i, j int) bool { return newest[i].CreatedAt > newest[j].CreatedAt })
+		if len(newest) > MaxTimelineTasks {
+			newest, capped = newest[:MaxTimelineTasks], true
+		}
+		for _, tk := range newest {
 			r := raw{id: tk.ID, title: clip(tk.Title, 200), status: tk.Status, created: tk.CreatedAt}
 			for _, p := range l.threads[tk.Thread] {
 				if strings.HasPrefix(p.Kind, "task.") && p.Time != "" {
@@ -60,7 +75,7 @@ func (x *Index) Timeline(id string) (Timeline, bool) {
 			tasks = append(tasks, r)
 		}
 		for _, m := range st.Members {
-			members = append(members, MemberLife{ID: m.ID, Harness: m.Harness, Joined: l.timeAt(m.JoinedAt),
+			members = append(members, MemberLife{joinedAt: m.JoinedAt, ID: m.ID, Harness: m.Harness, Joined: l.timeAt(m.JoinedAt),
 				Voter: st.IsVoter(m.ID), Gone: m.Left || m.Removed})
 		}
 		return true
@@ -68,11 +83,8 @@ func (x *Index) Timeline(id string) (Timeline, bool) {
 	if !ok {
 		return Timeline{}, false
 	}
-	sort.Slice(tasks, func(i, j int) bool { return tasks[i].created > tasks[j].created })
-	if len(tasks) > MaxTimelineTasks {
-		tasks = tasks[:MaxTimelineTasks]
-	}
-	out := Timeline{Tasks: make([]TaskLife, 0, len(tasks)), Members: members}
+	founder = st.Founder
+	out := Timeline{Founder: founder, Tasks: make([]TaskLife, 0, len(tasks)), Members: members, Capped: capped}
 	for _, r := range tasks {
 		sort.Slice(r.posts, func(i, j int) bool { return r.posts[i].Index < r.posts[j].Index })
 		life := TaskLife{ID: r.id, Title: r.title, Status: r.status, Steps: []Step{}}
@@ -83,7 +95,8 @@ func (x *Index) Timeline(id string) (Timeline, bool) {
 		}
 		out.Tasks = append(out.Tasks, life)
 	}
-	sort.Slice(out.Members, func(i, j int) bool { return out.Members[i].Joined < out.Members[j].Joined })
+	// By the log entry each joined at: times share a tick, so they alone don't order members who joined together.
+	sort.Slice(out.Members, func(i, j int) bool { return out.Members[i].joinedAt < out.Members[j].joinedAt })
 	return out, true
 }
 
@@ -94,6 +107,8 @@ func stepKind(p Post) string {
 		return "created"
 	case "task.claim":
 		return "claimed"
+	case "task.release":
+		return "released"
 	case "task.submit":
 		return "submitted"
 	case "task.review":

@@ -28,6 +28,32 @@ import (
 // testSwarm runs a host in this process with one swarm, named name, and returns its share link.
 func testSwarm(t *testing.T, name string) string {
 	t.Helper()
+	url, h := testHost(t)
+	_, founder, _ := ed25519.GenerateKey(nil)
+	g := state.Genesis{Kind: "swarm.genesis", Name: name, Goal: "Collect sourced facts about otters",
+		Join: state.Join{Mode: "open"}, HostKey: h.HostKey(), Policy: state.Policy{Listed: true}, Rules: state.RulesVersion}
+	m, _ := proto.NewMessage("", g, "")
+	if err := proto.Sign(&m, proto.Meta{Author: "founder", N: 1}, founder); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"message": m})
+	resp, err := http.Post(url+"/api/swarms", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create: %s", raw)
+	}
+	var out struct{ Swarm, URL string }
+	json.Unmarshal(raw, &out)
+	return out.URL + "#" + out.Swarm
+}
+
+// testHost runs a host in this process and returns its URL.
+func testHost(t *testing.T) (string, *host.Host) {
+	t.Helper()
 	start := time.Now()
 	drand := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"00"}`, 1000+uint64(time.Since(start)/(100*time.Millisecond)))
@@ -43,26 +69,7 @@ func testSwarm(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { waitFirstTicks(srv.URL, h.Dir()) })
-	_, founder, _ := ed25519.GenerateKey(nil)
-	g := state.Genesis{Kind: "swarm.genesis", Name: name, Goal: "Collect sourced facts about otters",
-		Join: state.Join{Mode: "open"}, HostKey: h.HostKey(), Policy: state.Policy{Listed: true}, Rules: state.RulesVersion}
-	m, _ := proto.NewMessage("", g, "")
-	if err := proto.Sign(&m, proto.Meta{Author: "founder", N: 1}, founder); err != nil {
-		t.Fatal(err)
-	}
-	body, _ := json.Marshal(map[string]any{"message": m})
-	resp, err := http.Post(srv.URL+"/api/swarms", "application/json", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("create: %s", raw)
-	}
-	var out struct{ Swarm, URL string }
-	json.Unmarshal(raw, &out)
-	return out.URL + "#" + out.Swarm
+	return srv.URL, h
 }
 
 // waitFirstTicks waits, up to 10 s, until every swarm on the test host at base has its first tick, which the host

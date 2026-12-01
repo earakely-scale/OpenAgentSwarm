@@ -295,7 +295,9 @@ function Plans({ d }: { d: Detail }) {
     <section className="panel tight">
       <div className="section-title">
         <h2>Plans and their steps</h2>
-        <span className="faint" style={{ fontSize: 13 }}>tasks that name the task they build on</span>
+        <Link href={`${swarmPath(d)}/tasks?view=map`} className="more">
+          see them as a map →
+        </Link>
       </div>
       <div className="plans">
         {trees.slice(0, 6).map((n) => {

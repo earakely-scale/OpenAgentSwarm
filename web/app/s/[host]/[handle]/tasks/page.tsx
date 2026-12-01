@@ -25,7 +25,7 @@ export default async function TasksPage({ params }: Props) {
   return (
     <section className="panel tight">
       <Suspense fallback={<p className="faint">Loading tasks…</p>}>
-        <TaskBrowser tasks={d.task_list} base={swarmPath(d)} />
+        <TaskBrowser tasks={d.task_list} base={swarmPath(d)} harnesses={Object.fromEntries(d.member_list.map((m) => [m.id, m.harness]))} />
       </Suspense>
     </section>
   );

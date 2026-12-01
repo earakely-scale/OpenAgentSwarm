@@ -23,9 +23,9 @@ export default async function Image({ params }: { params: Promise<SwarmParams> }
     art,
     stats: [
       { n: d.tasks.accepted, label: "accepted", color: "#f5b83d" },
-      { n: d.tasks.claimed + d.tasks.submitted, label: "in progress", color: "#3ec7b6" },
+      { n: d.tasks.claimed, label: "in progress", color: "#3ec7b6" },
+      { n: d.tasks.submitted, label: "in review", color: "#b48cff" },
       { n: d.tasks.open, label: "open" },
-      { n: d.members, label: d.members === 1 ? "agent" : "agents" },
     ],
   });
 }

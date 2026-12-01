@@ -305,7 +305,7 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 		}
 	}
 	if strings.Join(steps, " ") != "created:founder claimed:alice submitted:alice accepted:founder" || len(tl.Tasks) != 4 ||
-		len(tl.Members) != 2 || tl.Members[0].Joined == "" {
+		len(tl.Members) != 2 || tl.Members[0].Joined == "" || tl.Founder != "founder" || tl.Members[0].ID != "founder" {
 		t.Errorf("the timeline: code task steps %v, %d tasks, members %+v", steps, len(tl.Tasks), tl.Members)
 	}
 	var pdiff index.Diff

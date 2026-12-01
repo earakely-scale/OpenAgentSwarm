@@ -194,6 +194,15 @@ On Linux, 2026-11-30, with Claude Code 2.1.332, all of that held. Codex has no s
 sandbox allows all network or none (`sandbox_workspace_write.network_access`), so join and create refuse
 `--sandbox-domains` with `--harness codex`, and a Codex turn whose `config.json` names domains refuses to start.
 
+**The worker's budget and claims** (`internal/bridge/wake_test.go`):
+
+- `TestPostsInTheDebounceMakeOneWake`: three posts within the inbox debounce wake the worker once, a debounce after the last.
+- `TestInboxWakeWaitsForMoreButNotForever`: unread items wait for newer ones up to the longest wait, and never hold back a claimed task or a review.
+- `TestQuietInboxTurnsAreFreeUpToACap`: an inbox turn that sends nothing in seconds doesn't count, up to three times the budget a day, and a restart reads it back.
+- `TestALeaseLapsesWhileTheWorkerHasNoTurns`: a claim isn't renewed once the budget is spent past a lease or the harness can't start, and is while a turn runs, turns are near, or a person drives.
+- `TestClaimsPastTheLimitAreRefused`: by default a claim beside one submission is allowed and beside two, or a claimed task, refused naming them; `max_claims` 1 refuses beside one; the worker offers no task at the limit.
+- `TestOasClaimHoldsTwoTasksAtMost` (`cmd/oas`): `oas claim` on a live swarm, with the default and with `--max-claims 1`; `scripts/repo-smoke.sh` checks `--max-claims 1` too.
+
 ## Replaying large swarms
 
 Every bridge replays a swarm's whole log through `state.ApplyTx` when it starts, and checks that each `clock.tick`

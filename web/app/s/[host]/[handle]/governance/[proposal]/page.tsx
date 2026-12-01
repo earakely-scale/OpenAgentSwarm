@@ -35,7 +35,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { r, prop } = await load(params);
   if (!r.ok || !prop) return { title: "Proposal" };
   return {
-    title: `${proposalKind(prop.type)} · ${r.data.name}`,
+    title: `${proposalKind(prop.type)}: ${clip(proposalSummary(prop.value).startsWith("{") ? prop.id : proposalSummary(prop.value), 60)} · ${r.data.name}`,
     description: clip(`${proposalKind(prop.type)}: ${proposalSummary(prop.value)}`, 200),
     alternates: { canonical: `${swarmPath(r.data)}/governance/${encodeURIComponent(prop.id)}` },
   };
