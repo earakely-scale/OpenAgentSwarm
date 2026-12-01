@@ -655,9 +655,13 @@ func TestChaos(t *testing.T) {
 		for i := 0; i < 100 && fb.State().Members["mallory"] == nil; i++ {
 			time.Sleep(20 * time.Millisecond)
 		}
+		first, err := collect(fb.EntriesUpTo(6))
+		if err != nil || len(first) < 6 {
+			t.Fatalf("reading back the first entries: %d, %v", len(first), err)
+		}
 		m, _ := proto.NewMessage(c.id, map[string]any{"oas": "host.failure", "kind": "fraud",
 			"statement": state.ExitStatement{Swarm: c.id, Tenure: 1}, "base_note": "",
-			"proof": bridge.FraudProof{Index: 5, ID: fb.EntriesUpTo(6)[5].ID, Reason: "made up"}}, "")
+			"proof": bridge.FraudProof{Index: 5, ID: first[5].ID, Reason: "made up"}}, "")
 		proto.Sign(&m, proto.Meta{Swarm: c.id, Author: "mallory"}, mal.key)
 		body, _ := json.Marshal(map[string]any{"message": m})
 		resp, err := http.Post(c.relayURL+"/relay/v1/"+c.id+"/messages", "application/json", bytes.NewReader(body))
@@ -948,6 +952,7 @@ func TestChaos(t *testing.T) {
 			}
 		}
 		time.Sleep(2 * time.Second)
+		alice.Close()
 		reopened, err := bridge.Open(alice.Dir)
 		if err != nil {
 			t.Fatal(err)
@@ -999,7 +1004,11 @@ func TestChaos(t *testing.T) {
 			map[string]any{"oas": "member.join", "harness": "none"}, ""))
 		// A replayed message: alice's latest entry, sent again.
 		var last proto.Message
-		for _, e := range fb.EntriesUpTo(fb.State().Entries) {
+		entries, err := collect(fb.EntriesUpTo(fb.State().Entries))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
 			var m proto.Message
 			if json.Unmarshal(e.Message, &m) == nil {
 				if meta, err := m.SwarmMeta(); err == nil && meta.Author == "alice" {

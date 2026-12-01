@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log"
 	"net/http"
 	"os"
@@ -69,7 +71,8 @@ type Host struct {
 	swarms map[string]*Swarm
 }
 
-// Swarm is one swarm's log and replica on the host.
+// Swarm is one swarm's log and replica on the host. The log holds each entry's hash; its message is in
+// msgs/<hash>, which is where entries are read back from.
 type Swarm struct {
 	Handle    string
 	ID        string
@@ -77,8 +80,6 @@ type Swarm struct {
 	log       *tlog.Log
 	mu        sync.Mutex
 	st        *state.State
-	msgs      [][]byte
-	ids       []string
 	exits     []int64 // the log indexes of the host.exit entries the rules took, which cards carry
 	subs      map[chan int64]bool
 	sinceTick int
@@ -171,7 +172,6 @@ func (h *Host) load(handle string) (*Swarm, error) {
 		} else if eff.Kind == "host.exit" {
 			s.exits = append(s.exits, i)
 		}
-		s.msgs, s.ids = append(s.msgs, raw), append(s.ids, id)
 	}
 	s.ID = s.st.SwarmID
 	s.tenure.Store(int64(s.st.Tenure))
@@ -180,11 +180,16 @@ func (h *Host) load(handle string) (*Swarm, error) {
 
 // Import takes over a swarm after an exit: it carries the entries up to the exit's base unchanged, so log positions
 // and claims continue, and appends the exit certificate, which the rules check, as the first entry of its tenure.
-// The caller has checked the entries against a final checkpoint. The swarm is built in a folder of its own and moved
-// into place whole, so a host stopped partway never comes back serving part of the log without the certificate.
-func (h *Host) Import(handle string, entries []Entry, exit proto.Message) (*Swarm, error) {
+// entries yields the carried log in order, so no one holds it in memory whole; Import checks it against the base the
+// certificate names, its size and root. The swarm is built in a folder of its own and moved into place whole, so a
+// host stopped partway never comes back serving part of the log without the certificate.
+func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto.Message) (*Swarm, error) {
 	if !handleRe.MatchString(handle) {
 		return nil, fmt.Errorf("bad handle %q", handle)
+	}
+	var base state.ExitStatement
+	if a, ok := exit.Action(); !ok || a.Kind != "host.exit" || a.Decode(&base) != nil {
+		return nil, errors.New("the exit certificate isn't a host.exit")
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -208,10 +213,14 @@ func (h *Host) Import(handle string, entries []Entry, exit proto.Message) (*Swar
 		os.RemoveAll(stage)
 		return nil, err
 	}
-	for i, e := range entries {
+	var n int64
+	for e, err := range entries {
+		if err != nil {
+			return fail(err)
+		}
 		leaf := tlog.LeafFor(e.Message)
-		if e.Index != int64(i) || "sha256:"+hex.EncodeToString(leaf) != e.ID {
-			return fail(fmt.Errorf("entry %d doesn't match its id", i))
+		if e.Index != n || "sha256:"+hex.EncodeToString(leaf) != e.ID {
+			return fail(fmt.Errorf("entry %d doesn't match its id", n))
 		}
 		var m proto.Message
 		if err := json.Unmarshal(e.Message, &m); err != nil {
@@ -223,10 +232,16 @@ func (h *Host) Import(handle string, entries []Entry, exit proto.Message) (*Swar
 		if _, err := l.Append(leaf); err != nil {
 			return fail(err)
 		}
-		if eff, err := s.st.Apply(int64(i), e.ID, m); err == nil && eff.Kind == "host.exit" {
-			s.exits = append(s.exits, int64(i))
+		if eff, err := s.st.Apply(n, e.ID, m); err == nil && eff.Kind == "host.exit" {
+			s.exits = append(s.exits, n)
 		}
-		s.msgs, s.ids = append(s.msgs, e.Message), append(s.ids, e.ID)
+		n++
+	}
+	if n != base.BaseSize {
+		return fail(fmt.Errorf("the copy holds %d entries, the base is %d", n, base.BaseSize))
+	}
+	if root, err := l.Root(n); err != nil || base64.StdEncoding.EncodeToString(root[:]) != base.BaseRoot {
+		return fail(errors.New("the copy doesn't match the base's root"))
 	}
 	s.ID = s.st.SwarmID
 	s.mu.Lock()
@@ -306,7 +321,6 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 		return 0, "", err
 	}
 	s.st.Keep()
-	s.msgs, s.ids = append(s.msgs, canonical), append(s.ids, id)
 	s.tenure.Store(int64(s.st.Tenure))
 	if a, ok := m.Action(); ok && a.Kind != "clock.tick" {
 		s.sinceTick++
@@ -321,6 +335,21 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 		}
 	}
 	return index, id, nil
+}
+
+// entry reads log entry i back from msgs/, which holds every message the log names: writeMsg stores it before its
+// leaf goes into the log, and files there are never changed. Nothing but the log is locked, so serving entries never
+// holds up appends.
+func (s *Swarm) entry(i int64) (Entry, error) {
+	leaf := s.log.Leaf(i)
+	raw, err := os.ReadFile(filepath.Join(s.dir, "msgs", hex.EncodeToString(leaf)))
+	if err != nil {
+		return Entry{}, fmt.Errorf("entry %d: %w", i, err)
+	}
+	if !bytes.Equal(tlog.LeafFor(raw), leaf) {
+		return Entry{}, fmt.Errorf("entry %d: msgs/%x doesn't hash to its name", i, leaf)
+	}
+	return Entry{Index: i, ID: "sha256:" + hex.EncodeToString(leaf), Message: raw}, nil
 }
 
 // writeMsg stores an entry's message by its leaf hash, whole and synced, before the leaf goes into the log: a log
@@ -788,13 +817,22 @@ func (s *Swarm) cardLocked() map[string]any {
 		"join_salt": st.Join.Salt, "goal": st.Goal, "goal_version": st.GoalVersion, "tags": st.Tags,
 		"license": st.License, "terms": st.Terms, "listed": st.Policy.Listed, "members": active, "open_tasks": open,
 		"entries": st.Entries, "round": st.Round,
-		"week":    map[string]int{"accepted": acc, "accepted_by_voters": byVoters, "contributors": contrib},
-		"genesis": json.RawMessage(s.msgs[0]),
+		"week": map[string]int{"accepted": acc, "accepted_by_voters": byVoters, "contributors": contrib},
+	}
+	if g, err := s.entry(0); err == nil {
+		params["genesis"] = json.RawMessage(g.Message)
+	} else {
+		log.Printf("swarm %s: its card's genesis: %v", s.Handle, err)
 	}
 	if len(s.exits) > 0 {
-		exits := make([]json.RawMessage, len(s.exits))
-		for i, at := range s.exits {
-			exits[i] = s.msgs[at]
+		exits := make([]json.RawMessage, 0, len(s.exits))
+		for _, at := range s.exits {
+			e, err := s.entry(at)
+			if err != nil {
+				log.Printf("swarm %s: its card's exits: %v", s.Handle, err)
+				break
+			}
+			exits = append(exits, e.Message)
 		}
 		params["exits"] = exits
 	}
@@ -1187,12 +1225,17 @@ func (h *Host) entries(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
-	s.mu.Lock()
 	var out []Entry
-	for i := from; i < int64(len(s.msgs)) && len(out) < limit; i++ {
-		out = append(out, Entry{Index: i, ID: s.ids[i], Message: s.msgs[i]})
+	for i := max(from, 0); i < s.log.Size() && len(out) < limit; i++ {
+		e, err := s.entry(i)
+		if err != nil {
+			// Never a short page: a member takes an empty one for caught up, on a partial replica.
+			log.Printf("swarm %s: %v", s.Handle, err)
+			http.Error(w, fmt.Sprintf("this host can't read entry %d", i), http.StatusInternalServerError)
+			return
+		}
+		out = append(out, e)
 	}
-	s.mu.Unlock()
 	if faultServe != nil {
 		out = faultServe(s, out)
 	}
@@ -1210,7 +1253,7 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	ch := make(chan int64, 16)
 	s.mu.Lock()
 	s.subs[ch] = true
-	size := int64(len(s.msgs))
+	size := s.log.Size()
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()

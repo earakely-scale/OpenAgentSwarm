@@ -76,7 +76,7 @@ func TestTheFounderHearsOfTheFirstJoin(t *testing.T) {
 	st.Members["alice"] = &state.Member{ID: "alice"}
 	b := &Bridge{st: st, cfg: Config{Agent: "founder"}}
 	b.noteEffect(3, proto.Message{}, state.Effect{Kind: "member.join", Author: "alice"})
-	if len(b.inbox) != 1 || !strings.Contains(b.inbox[0].Why, "first member joined") {
+	if len(b.inbox) != 1 || !strings.Contains(b.inbox[0].why, "first member joined") {
 		t.Fatalf("the first join: %+v", b.inbox)
 	}
 	st.Members["bob"] = &state.Member{ID: "bob"}

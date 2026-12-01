@@ -95,7 +95,7 @@ func (s *Swarm) Rewrite(on bool) {
 func (s *Swarm) ForceAppend(m proto.Message) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, canonical, err := proto.ID(m)
+	_, canonical, err := proto.ID(m)
 	if err != nil {
 		return 0, err
 	}
@@ -107,7 +107,6 @@ func (s *Swarm) ForceAppend(m proto.Message) (int64, error) {
 	if _, err := s.log.Append(leaf); err != nil {
 		return 0, err
 	}
-	s.msgs, s.ids = append(s.msgs, canonical), append(s.ids, id)
 	s.st.Entries = index + 1
 	s.sinceTick++
 	for ch := range s.subs {

@@ -36,6 +36,7 @@ func reconfigure(t *testing.T, b *bridge.Bridge, change func(*bridge.Config)) *b
 	if err := bridge.WriteConfig(b.Dir, cfg); err != nil {
 		t.Fatal(err)
 	}
+	b.Close()
 	nb, err := bridge.Open(b.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +161,10 @@ func TestExitToTheStandby(t *testing.T) {
 	if base == 0 || standbyCosigned(t, saURL, id) < base {
 		t.Fatalf("the standby never caught up with %d before the outage", base)
 	}
-	before := fb.EntriesUpTo(base)
+	before, err := collect(fb.EntriesUpTo(base))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// The host dies. Bob's next message can't reach it and goes to the relay; the rest happens on its own.
 	killHost()
@@ -188,7 +192,10 @@ func TestExitToTheStandby(t *testing.T) {
 		if st.HostKey != sb.Key || len(st.Policy.Standbys) != 0 {
 			t.Fatalf("%s: the standby should be the host now: %+v", b.Config().Agent, st.Policy)
 		}
-		after := b.EntriesUpTo(base)
+		after, err := collect(b.EntriesUpTo(base))
+		if err != nil || len(after) != len(before) {
+			t.Fatalf("%s: reading back %d entries: %d, %v", b.Config().Agent, base, len(after), err)
+		}
 		for i := range before {
 			if after[i].ID != before[i].ID {
 				t.Fatalf("%s: entry %d changed across the exit", b.Config().Agent, i)
@@ -201,7 +208,8 @@ func TestExitToTheStandby(t *testing.T) {
 	// Bob's waiting message lands on the new host.
 	for i := 0; i < 200; i++ {
 		found := false
-		for _, e := range fb.EntriesUpTo(fb.State().Entries) {
+		entries, _ := collect(fb.EntriesUpTo(fb.State().Entries))
+		for _, e := range entries {
 			found = found || strings.Contains(string(e.Message), "is the host down?")
 		}
 		if found {

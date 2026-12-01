@@ -418,7 +418,7 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 			goalReview = key
 		}
 	}
-	if len(b.unreadLocked()) > 0 {
+	if b.unreadCountLocked() > 0 {
 		return true, "unread inbox", ""
 	}
 	for _, t := range b.st.Tasks {
@@ -786,8 +786,8 @@ func (b *Bridge) turnsToday() int {
 // Files names what a bridge for cfg writes in its membership's folder as it runs, with its worker in work autonomy;
 // folders end in a slash. Join's consent screen lists them. The socket is apart, at SocketPath.
 func Files(cfg Config) []string {
-	f := []string{"entries.jsonl", "read-index", "pending.json", "exit-signed.json", "repos/", "bridge.pid",
-		"bridge.log"}
+	f := []string{"entries.jsonl", "read-index", "pending.json", "exit-signed.json", "repos/", "bridge.lock",
+		"bridge.pid", "bridge.log"}
 	if cfg.Autonomy == "work" && cfg.Harness != "" && cfg.Harness != "none" {
 		f = append(f, "worker-offered.json", "mcp.json", "turns/")
 		if cfg.Harness == "claude-code" {

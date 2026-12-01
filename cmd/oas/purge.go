@@ -130,10 +130,11 @@ func readLineFrom(in io.Reader) (string, error) {
 	}
 }
 
-// stopBridgeAndWait stops a membership's bridge and waits until it has gone.
+// stopBridgeAndWait stops a membership's bridge, one answering or one still replaying its log, and waits until it has
+// gone: until nothing holds the folder's lock.
 func stopBridgeAndWait(dir string) error {
 	c := bridge.NewClient(dir)
-	if !c.Alive(context.Background()) {
+	if !c.Alive(context.Background()) && !bridge.Held(dir) {
 		return nil
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "bridge.pid"))
@@ -146,7 +147,7 @@ func stopBridgeAndWait(dir string) error {
 		stopProcess(p)
 	}
 	for i := 0; i < 50; i++ {
-		if !c.Alive(context.Background()) {
+		if !bridge.Held(dir) && !c.Alive(context.Background()) {
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)

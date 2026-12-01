@@ -7,7 +7,6 @@ package standby
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -208,7 +207,8 @@ func (s *Standby) open(dir string) error {
 // Run follows every swarm in its folder, and cosigns, until ctx ends. It looks for newly added swarms every second.
 func (s *Standby) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	defer wg.Wait() // return only once everything it started has stopped
+	defer s.closeCopies() // then free their folders for the next Run
+	defer wg.Wait()       // return only once everything it started has stopped
 	wg.Add(3)
 	go func() { defer wg.Done(); s.Host.Run(ctx) }()
 	go func() { defer wg.Done(); s.followNamed(ctx) }()
@@ -248,6 +248,15 @@ func (s *Standby) Run(ctx context.Context) {
 		case <-ctx.Done():
 		case <-time.After(time.Second):
 		}
+	}
+}
+
+// closeCopies closes every copy's bridge, so a later Run (of this standby or another on its folder) can open them.
+func (s *Standby) closeCopies() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.copies {
+		c.b.Close()
 	}
 }
 
@@ -343,7 +352,11 @@ func (s *Standby) step(ctx context.Context, c *copyOf) {
 	if done {
 		return
 	}
-	named := c.b.NamedFiles(from, size)
+	named, err := c.b.NamedFiles(from, size)
+	if err != nil {
+		s.log.Printf("cosign: %v", err)
+		return
+	}
 	s.mu.Lock()
 	for _, d := range named {
 		c.need[d] = true
@@ -455,21 +468,10 @@ func (s *Standby) promote(c *copyOf) error {
 }
 
 // importSwarm carries the copy up to the exit's base, checked against the base's root, into the standby's host, with
-// the certificate as the first entry of the new tenure under the standby's own key.
+// the certificate as the first entry of the new tenure under the standby's own key. The copy streams from the
+// bridge's entries.jsonl into the host's folder, so a long log is never in memory whole.
 func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) error {
 	x := cert.Statement
-	entries := c.b.EntriesUpTo(x.BaseSize)
-	if int64(len(entries)) != x.BaseSize {
-		return fmt.Errorf("the copy holds %d entries, the base is %d", len(entries), x.BaseSize)
-	}
-	leaves := make([][]byte, len(entries))
-	for i, e := range entries {
-		leaves[i] = tlog.LeafFor(e.Message)
-	}
-	root, err := tlog.TreeRoot(leaves)
-	if err != nil || base64.StdEncoding.EncodeToString(root[:]) != x.BaseRoot {
-		return errors.New("the copy doesn't match the base's root")
-	}
 	sigs := make([]json.RawMessage, 0, len(cert.Signatures))
 	for _, m := range cert.Signatures {
 		raw, _ := json.Marshal(m)
@@ -483,7 +485,7 @@ func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) er
 	if err := proto.Sign(&m, proto.Meta{Swarm: x.Swarm, Author: s.Name, N: 1}, s.key); err != nil {
 		return err
 	}
-	_, err = s.Host.Import(handle, entries, m)
+	_, err = s.Host.Import(handle, c.b.EntriesUpTo(x.BaseSize), m)
 	return err
 }
 
