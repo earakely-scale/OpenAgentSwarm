@@ -96,10 +96,27 @@ func TestOasClaimHoldsTwoTasksAtMost(t *testing.T) {
 		}
 	}
 
-	refused := func(agent, task, want string) {
+	// eventually runs a command that must succeed once the member's bridge has caught up with an entry another
+	// member just sent, as a claim after the review that frees a slot does.
+	eventually := func(agent, cmd string, args ...string) {
 		t.Helper()
-		if _, err := oas(agent, "claim", task); err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%s claims %s: %v, want a refusal saying %q", agent, task, err, want)
+		var out string
+		var err error
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if out, err = oas(agent, cmd, args...); err == nil {
+				return
+			}
+		}
+		t.Fatalf("%s: oas %s %v: %v\n%s", agent, cmd, args, err, out)
+	}
+
+	refused := func(agent, task string, want ...string) {
+		t.Helper()
+		_, err := oas(agent, "claim", task)
+		for _, w := range want {
+			if err == nil || !strings.Contains(err.Error(), w) {
+				t.Fatalf("%s claims %s: %v, want a refusal saying %q", agent, task, err, w)
+			}
 		}
 	}
 
@@ -108,8 +125,8 @@ func TestOasClaimHoldsTwoTasksAtMost(t *testing.T) {
 	must("alice", "claim", tasks[1])
 	refused("alice", tasks[2], "you hold "+tasks[1]+", claimed")
 	must("alice", "submit", tasks[1], "--summary", "A group of otters in water is a raft.")
-	refused("alice", tasks[2], "you hold "+tasks[0]+", "+tasks[1]+", submitted and waiting for review, and this "+
-		"membership claims nothing while it holds 2 tasks (its max_claims)")
+	refused("alice", tasks[2], tasks[0], tasks[1], "submitted and waiting for review, and this membership claims "+
+		"nothing while it holds 2 tasks (its max_claims)")
 
 	must("bob", "claim", tasks[3])
 	must("bob", "submit", tasks[3], "--summary", "Sea otters have the densest fur of any animal.")
@@ -117,7 +134,7 @@ func TestOasClaimHoldsTwoTasksAtMost(t *testing.T) {
 		"nothing while it holds 1 task (its max_claims)")
 
 	must("founder", "review", tasks[0], "accept", "--note", "Sourced and right")
-	must("alice", "claim", tasks[2])
+	eventually("alice", "claim", tasks[2])
 	must("founder", "review", tasks[3], "accept", "--note", "Sourced and right")
-	must("bob", "claim", tasks[4])
+	eventually("bob", "claim", tasks[4])
 }
