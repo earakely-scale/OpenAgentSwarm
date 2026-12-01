@@ -346,7 +346,7 @@ func durationOr(s string, def time.Duration) time.Duration {
 
 // inboxDueLocked is when the worker wakes the harness for the unread items: the inbox debounce after the newest, and
 // no later than the inbox's longest wait after the oldest. Call with b.mu held.
-func (b *Bridge) inboxDueLocked(unread []Item) time.Time {
+func (b *Bridge) inboxDueLocked(unread []note) time.Time {
 	oldest, newest := unread[0].filed, unread[0].filed
 	for _, it := range unread[1:] {
 		if it.filed.Before(oldest) {
@@ -368,14 +368,14 @@ func (b *Bridge) inboxDueLocked(unread []Item) time.Time {
 func (b *Bridge) inboxHeld(now time.Time) (oldest int64, due, latest time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	unread := b.unreadLocked()
+	unread := b.unreadNotesLocked()
 	if len(unread) == 0 {
 		return -1, time.Time{}, time.Time{}
 	}
 	if due = b.inboxDueLocked(unread); !now.Before(due) {
 		return -1, time.Time{}, time.Time{}
 	}
-	return unread[0].Index, due, unread[0].filed.Add(durationOr(b.cfg.InboxMaxWait, DefaultInboxMaxWait))
+	return unread[0].index, due, unread[0].filed.Add(durationOr(b.cfg.InboxMaxWait, DefaultInboxMaxWait))
 }
 
 // actionable reports whether there is work to wake the harness for. offer is the open-task set behind a "claim"
@@ -482,7 +482,7 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 			goalReview = key
 		}
 	}
-	if unread := b.unreadLocked(); len(unread) > 0 && !now.Before(b.inboxDueLocked(unread)) {
+	if unread := b.unreadNotesLocked(); len(unread) > 0 && !now.Before(b.inboxDueLocked(unread)) {
 		return true, inboxWake, ""
 	}
 	for _, t := range b.st.Tasks {
@@ -963,8 +963,8 @@ func (b *Bridge) turnsToday() int {
 // Files names what a bridge for cfg writes in its membership's folder as it runs, with its worker in work autonomy;
 // folders end in a slash. Join's consent screen lists them. The socket is apart, at SocketPath.
 func Files(cfg Config) []string {
-	f := []string{"entries.jsonl", "read-index", "pending.json", "exit-signed.json", "repos/", "bridge.pid",
-		"bridge.log"}
+	f := []string{"entries.jsonl", "read-index", "pending.json", "exit-signed.json", "repos/", "bridge.lock",
+		"bridge.pid", "bridge.log"}
 	if cfg.Autonomy == "work" && cfg.Harness != "" && cfg.Harness != "none" {
 		f = append(f, "worker-offered.json", "mcp.json", "turns/")
 		if cfg.Harness == "claude-code" {

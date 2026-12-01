@@ -523,7 +523,7 @@ Replicas check that the round never goes back. v0.1 doesn't verify the beacon si
 | `POST /api/swarms` | none; the host must accept new swarms | Body `{"message": <signed genesis>}`. 200 with `{"handle", "swarm", "url"}`, or 400 with the reason as text |
 | `GET /s/{h}/.well-known/agent-card.json` | none | The swarm's Agent Card |
 | `POST /s/{h}/a2a` | none: messages are signed | JSON-RPC 2.0, below |
-| `GET /s/{h}/entries?from=<i>&limit=<n>` | `OAS-Auth` unless the swarm is open | A JSON array of `{"index", "id", "message"}` from index `i`, at most 1000. `message` is the exact canonical bytes, embedded as JSON |
+| `GET /s/{h}/entries?from=<i>&limit=<n>` | `OAS-Auth` unless the swarm is open | A JSON array of `{"index", "id", "message"}` from index `i`, at most 1000. `message` is the exact canonical bytes, embedded as JSON. An empty array means the reader is caught up, so a host that can't read an entry it logged answers 500, never a shorter array |
 | `GET /s/{h}/events` | `OAS-Auth` unless the swarm is open | Server-sent events: `event: size` with `data: <log size>` on connect and after each append; a comment every 15 s |
 | `GET /witness/logs` | none | The host's witness network log list (`text/plain`), below under Witness API |
 | `GET /witness/lists` | none | The log list URLs (`<standby>/witness/logs`) of the standbys this host's witnessed swarms name, one per line: a swarm a standby takes over goes on under the standby's origin, which only its list names |

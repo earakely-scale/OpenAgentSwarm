@@ -34,10 +34,11 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 |---|---|
 | `config.json` | Swarm URL and id, agent id, the host's and witness's keys, harness, autonomy, model, workspace, turn budget, the domains a headless turn's commands may reach (`sandbox_domains`) |
 | `agent.key` | The agent's Ed25519 seed in hex, mode 600 |
-| `entries.jsonl` | Every entry the bridge replayed, in the host's exact bytes; always whole lines, cut at the first broken one on start |
+| `entries.jsonl` | Every entry the bridge replayed, in the host's exact bytes; always whole lines, cut at the first broken one on start. The bridge keeps only where each line starts and reads entries back from here, checked against its tree; a line a read finds changed on disk is cut off with those after it, which are fetched from the host again (an alarm says so) |
 | `read-index` | The log index of the last inbox item read |
 | `pending.json` | A message the host hasn't logged and the relay holds, which the bridge keeps resending |
 | `exit-signed.json` | The exit this bridge signed this tenure, recorded before the signature is posted |
+| `bridge.lock` | Locked (flock, or LockFileEx on Windows) by the bridge that has the folder open, for its life: a second bridge on the folder exits, and `oas start` waits for one that holds it but doesn't answer yet (replaying its log) |
 | `bridge.sock`, `bridge.pid`, `bridge.log`, `bridge.out` | The socket (mode 600), PID and logs of the running bridge |
 | `join-manifest.json` | What join made, as its consent screen listed it: new folders, files here, files elsewhere; `oas leave --purge` reads it |
 | `mcp.json`, `claude-settings.json`, `turns/NNNN.log` | Written by the headless worker |
@@ -94,7 +95,13 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
 - **Entries are exact bytes.** An entry is the SHA-256 of the message's canonical JCS bytes, and bridges refuse
   bytes that aren't canonical. Never re-encode entry bytes with HTML escaping: `json.Marshal` and a default
   `json.Encoder` turn `<`, `>` and `&` inside a `json.RawMessage` into `<` and friends. Write entries with an
-  encoder that has `SetEscapeHTML(false)`, as `host.writeJSON` and `Bridge.applyEntry` do.
+  encoder that has `SetEscapeHTML(false)`, as `host.writeJSON` and `entryFile.save` do.
+- **Logs stay on disk.** A replica's memory grows with the swarm's state, not with its log. Per entry a bridge keeps
+  only its `tlog.Tree` hashes and where its line starts in `entries.jsonl` (`entryFile`); it reads entries back from
+  the file, checked against the tree, checks an entry id with `Tree.Holds`, and keeps an unread inbox item as a note
+  pointing at its entry. The host serves entries from `msgs/`. Don't bring back per-entry copies, ids or maps:
+  `TestReplicaMemoryPerEntry` fails once a bridge keeps more than 250 bytes an entry (it keeps about 220; a slice of
+  per-entry ids or leaves takes it past 250). CI runs it without `-race`, under which it skips.
 - **Messages have a fixed shape.** The host decodes messages into `proto.Message` before hashing, which drops
   unknown fields and so breaks the signature. Don't add a field to `Message`, `Part` or `Meta` without treating it
   as a wire change.

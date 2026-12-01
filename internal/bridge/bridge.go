@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log"
 	"net"
 	"net/http"
@@ -219,20 +220,19 @@ type Bridge struct {
 	Dir    string
 	cfg    Config
 	key    ed25519.PrivateKey
+	lock   *os.File // bridge.lock, held for the bridge's life: one bridge per membership folder
 	client *http.Client
 
 	mu                sync.Mutex
 	st                *state.State
-	raws              [][]byte
+	entries           entryFile         // the replica's log, in entries.jsonl
 	upgrade           string            // why this bridge stopped replaying: the swarm moved to rules this build doesn't apply
 	offeredPlan       string            // the lull the worker last woke the harness to plan for
 	offeredGoalReview string            // the goal review the worker last woke the harness for
 	reviewSince       map[string]uint64 // by goal review: the round it came up, to tell who has acted since
 	reviewBase        *[2]uint64        // the week and task milestone this bridge first saw, from which reviews come due
-	ids               []string
-	leaves            [][]byte
-	inbox             []Item
-	readIdx           int64 // log index of the last inbox item read
+	inbox             []note            // the unread inbox, in log order
+	readIdx           int64             // log index of the last inbox item read
 	alarms            []string
 	alarmKeys         map[string]int    // the alarm each ongoing condition raised, by condition, until it ends
 	released          map[string]bool   // tasks this agent released, which the worker doesn't offer it again
@@ -262,7 +262,6 @@ type Bridge struct {
 	disputed               map[string]string // proposals that closed without a vote the relay held on time
 	closedAt               map[string]uint64 // the round each proposal closed at, in this replay
 	tickRounds             []tickAt          // each tick's log index and round
-	logged                 map[string]int64  // log index by message id
 	refused                map[int64]bool    // log indexes of entries the rules refused (each raised an alarm)
 	forkSeen               bool              // the host showed this bridge a fork
 	lastAdvance            time.Time         // when the final checkpoint last grew
@@ -299,8 +298,8 @@ type Bridge struct {
 	offeredTasks string
 	// offeredSponsors are the members this agent was asked to consider sponsoring.
 	offeredSponsors map[string]bool
-	// tree holds the log's hashes, for the root at any size; tenureBase is where the current host's tenure began,
-	// and splitBy the authors whose seen didn't match this log.
+	// tree holds the log's hashes, for the root at any size and to check an entry id against the log; tenureBase is
+	// where the current host's tenure began, and splitBy the authors whose seen didn't match this log.
 	tree       tlog.Tree
 	tenureBase int64
 	splitBy    map[string]bool
@@ -309,8 +308,6 @@ type Bridge struct {
 	fraud         *FraudProof
 	proofsChecked map[string]bool
 	log           *log.Logger
-	// persisted is how many entries entries.jsonl holds, in its first fileSize bytes.
-	persisted, fileSize int64
 }
 
 // Item is something in the agent's inbox.
@@ -325,9 +322,23 @@ type Item struct {
 	Why    string   `json:"why"`
 	// AuthorRemoved marks an item whose author the swarm later removed by vote.
 	AuthorRemoved bool `json:"author_removed,omitempty"`
-	// filed is when this bridge filed the item, which the worker's inbox wake waits from.
+}
+
+// note is an inbox item as the bridge keeps it until it is read: the entry it is about and why. What the entry says
+// (its kind, author, recipients, thread and text) is read back from the log when the item is shown, so an inbox no
+// one reads doesn't keep every message addressed to everyone.
+type note struct {
+	index int64
+	// kind is the item's own kind when it is about something other than the entry itself: a task the entry changed
+	// as a side effect (with the entry's author and the task's thread), or a goal change (with nothing of the entry).
+	kind string
+	task string
+	why  string
+	// filed is when this bridge filed the note, which the worker's inbox wake waits from.
 	filed time.Time
 }
+
+const goalChanged = "goal.changed"
 
 // Home is the folder that holds every membership.
 func Home() string {
@@ -385,87 +396,98 @@ func Open(dir string) (*Bridge, error) {
 	if err != nil {
 		return nil, err
 	}
-	lf, err := os.OpenFile(filepath.Join(dir, "bridge.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	lock, err := lockDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	b := &Bridge{Dir: dir, cfg: cfg, key: key, client: &http.Client{Timeout: 60 * time.Second}, st: state.New(),
-		changed: make(chan struct{}), log: log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
-	if err := b.loadEntries(); err != nil {
+	os.WriteFile(filepath.Join(dir, "bridge.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	lf, err := os.OpenFile(filepath.Join(dir, "bridge.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		lock.Close()
 		return nil, err
 	}
-	b.readIdx = -1
-	b.lastAdvance = time.Now()
-	b.loadExitSigned()
-	b.loadPending()
+	b := &Bridge{Dir: dir, cfg: cfg, key: key, lock: lock, client: &http.Client{Timeout: 60 * time.Second},
+		st: state.New(), entries: entryFile{path: filepath.Join(dir, "entries.jsonl")}, readIdx: -1,
+		changed: make(chan struct{}),
+		log:     log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
 	if raw, err := os.ReadFile(filepath.Join(dir, "read-index")); err == nil {
 		b.readIdx, _ = strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 	}
+	if err := b.loadEntries(-1); err != nil {
+		b.Close()
+		return nil, err
+	}
+	b.lastAdvance = time.Now()
+	b.loadExitSigned()
+	b.loadPending()
 	return b, nil
 }
 
-// loadEntries replays entries.jsonl. The file is a cache of the host's log: it stops at the first line that isn't a
-// whole entry the replica takes (a write a crash or a full disk cut short), cuts the file there, and the bridge
-// fetches the rest from the host again, so new entries never land behind a broken line.
-func (b *Bridge) loadEntries() error {
-	path := filepath.Join(b.Dir, "entries.jsonl")
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+// loadEntries replays the first limit entries of entries.jsonl (limit < 0: all of it). The file is a cache of the
+// host's log: it stops at the first line that isn't a whole entry the replica takes (a write a crash or a full disk
+// cut short), cuts the file there, and the bridge fetches the rest from the host again, so new entries never land
+// behind a broken line.
+func (b *Bridge) loadEntries(limit int64) error {
+	bad, err := b.entries.scan(limit, func(e host.Entry, line int64) error {
+		before := b.EntryCount()
+		if err := b.applyEntry(e, line); err != nil {
+			return err
+		}
+		if b.EntryCount() != before+1 {
+			return fmt.Errorf("the replica holds entry %d already", e.Index)
+		}
 		return nil
+	})
+	if bad != "" {
+		b.log.Printf("entries.jsonl: %s; fetching it again", bad)
 	}
+	return err
+}
+
+// errNotStored is a failed write to entries.jsonl: the host isn't at fault, and the entry is fetched again later.
+var errNotStored = errors.New("entries.jsonl")
+
+// storeAlarm keys the alarm about entries.jsonl lines changed on disk, resolved once they are stored again.
+const storeAlarm = "entries.jsonl"
+
+// repairLocked cuts entries.jsonl back to the first line a read found changed on disk (another process wrote it, or
+// the disk damaged it): that entry and the stored ones after it are fetched from the host again by catchUp, checked
+// against the tree, and stored again, so views don't stay short until a restart. Call with catchMu and b.mu held,
+// which keeps every other write to the file out.
+func (b *Bridge) repairLocked() {
+	from, cut, err := b.entries.cut()
 	if err != nil {
-		return err
+		b.log.Printf("entries.jsonl: can't cut it back to entry %d: %v", from, err)
 	}
-	for rest := raw; len(rest) > 0; {
-		line, after, whole := bytes.Cut(rest, []byte("\n"))
-		var e host.Entry
-		if !whole || json.Unmarshal(line, &e) != nil {
-			b.log.Printf("entries.jsonl: entry %d was cut short; fetching it again", b.persisted)
-			break
-		}
-		if err := b.applyEntry(e, false); err != nil || int64(len(b.raws)) != b.persisted+1 {
-			b.log.Printf("entries.jsonl: stored entry %d doesn't follow the replica (%v); fetching it again", e.Index, err)
-			break
-		}
-		b.persisted++
-		b.fileSize += int64(len(line)) + 1
-		rest = after
+	if cut {
+		b.alarmFor(storeAlarm, fmt.Sprintf("entries.jsonl: line %d no longer holds the entry this bridge replayed "+
+			"(changed on disk); the file was cut back there, and entries %d to %d are fetched from the host again",
+			from, from, b.entries.stored()+b.entries.missing-1))
 	}
-	if int64(len(raw)) > b.fileSize {
-		return os.Truncate(path, b.fileSize)
+}
+
+// fillLocked stores again an entry the file lost, as the host serves it now: its bytes must hash to the entry the
+// tree holds, which applyEntry checked by its id. Call with b.mu held.
+func (b *Bridge) fillLocked(e host.Entry) error {
+	if id := idOf(tlog.LeafFor(e.Message)); id != e.ID {
+		return fmt.Errorf("entry %d: id %s doesn't match its bytes (%s)", e.Index, e.ID, id)
+	}
+	if err := b.entries.fill(e); err != nil {
+		return fmt.Errorf("%w: can't store entry %d again: %v", errNotStored, e.Index, err)
+	}
+	if b.entries.missing == 0 {
+		b.persistLocked()
+		b.resolve(storeAlarm)
 	}
 	return nil
 }
 
-// persistLocked appends to entries.jsonl the entries the file doesn't hold yet. A write that fails (a full disk) is
-// cut back off and its entries go out with the next one, so the file is always the replica's first entries, whole.
-// Call with b.mu held.
+// persistLocked appends to entries.jsonl the entries the file doesn't hold yet. Call with b.mu held.
 func (b *Bridge) persistLocked() {
-	if b.persisted >= int64(len(b.raws)) {
-		return
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	for i := b.persisted; i < int64(len(b.raws)); i++ {
-		enc.Encode(host.Entry{Index: i, ID: b.ids[i], Message: b.raws[i]})
-	}
-	f, err := os.OpenFile(filepath.Join(b.Dir, "entries.jsonl"), os.O_CREATE|os.O_WRONLY, 0o600)
-	if err == nil {
-		if err = f.Truncate(b.fileSize); err == nil {
-			_, err = f.WriteAt(buf.Bytes(), b.fileSize)
-		}
-		if err != nil {
-			f.Truncate(b.fileSize)
-		}
-		f.Close()
-	}
-	if err != nil {
+	if err := b.entries.save(); err != nil {
 		b.log.Printf("entries.jsonl: can't store entries %d to %d (kept in memory, stored with the next): %v",
-			b.persisted, len(b.raws)-1, err)
-		return
+			b.entries.stored(), b.entries.len()-1, err)
 	}
-	b.persisted, b.fileSize = int64(len(b.raws)), b.fileSize+int64(buf.Len())
 }
 
 // SyncEntries syncs entries.jsonl and returns how many entries it holds, for a standby about to vouch that it holds
@@ -473,13 +495,43 @@ func (b *Bridge) persistLocked() {
 func (b *Bridge) SyncEntries() (int64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.persisted == 0 {
+	if b.entries.stored() == 0 {
 		return 0, nil
 	}
-	if err := durable.SyncFile(filepath.Join(b.Dir, "entries.jsonl")); err != nil {
+	if err := durable.SyncFile(b.entries.path); err != nil {
 		return 0, err
 	}
-	return b.persisted, nil
+	return b.entries.stored(), nil
+}
+
+// holdsLocked says whether this replica's entry i has the id id. Call with b.mu held.
+func (b *Bridge) holdsLocked(i int64, id string) bool {
+	leaf, ok := leafOf(id)
+	return ok && b.tree.Holds(i, leaf)
+}
+
+// loggedLocked looks for the entry with the id id among the entries from *searched on, newest first, and moves
+// *searched to the log's size: the first look walks the whole log, later ones only what was logged since, so an entry
+// the host leaves out costs each relay poll the log's growth, not the log. Call with b.mu held.
+func (b *Bridge) loggedLocked(id string, searched *int64) (int64, bool) {
+	leaf, ok := leafOf(id)
+	if !ok {
+		return 0, false
+	}
+	i := b.tree.IndexFrom(leaf, *searched)
+	*searched = b.tree.Size()
+	return i, i >= 0
+}
+
+// idAtLocked is the id of this replica's entry i, as entries.jsonl has it. Call with b.mu held.
+func (b *Bridge) idAtLocked(i int64) string {
+	r := b.entries.reader(&b.tree)
+	defer r.close()
+	e, err := r.entry(i)
+	if err != nil {
+		return fmt.Sprintf("(unreadable: %v)", err)
+	}
+	return e.ID
 }
 
 func (b *Bridge) swarmURL() string {
@@ -562,20 +614,24 @@ func (b *Bridge) checkSeenLocked(index int64, tenure int, meta proto.Meta) {
 		meta.Author, why))
 }
 
-// applyEntry checks and replays one entry. persist appends it to entries.jsonl.
-func (b *Bridge) applyEntry(e host.Entry, persist bool) error {
+// applyEntry checks and replays one entry. line is the length of its line in entries.jsonl for an entry read from
+// there, and 0 for one fetched from the host, which is appended to the file.
+func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if e.Index < int64(len(b.raws)) {
-		if b.ids[e.Index] != e.ID {
+	if have := b.entries.len(); e.Index < have {
+		if !b.holdsLocked(e.Index, e.ID) {
 			b.forkSeen = true
-			b.alarm(fmt.Sprintf("FORK: the host served entry %d as %s, earlier as %s", e.Index, e.ID, b.ids[e.Index]))
+			b.alarm(fmt.Sprintf("FORK: the host served entry %d as %s, earlier as %s", e.Index, e.ID,
+				b.idAtLocked(e.Index)))
 			return errors.New("fork detected")
 		}
+		if e.Index == b.entries.stored() && b.entries.missing > 0 {
+			return b.fillLocked(e)
+		}
 		return nil // already replayed
-	}
-	if e.Index != int64(len(b.raws)) {
-		return fmt.Errorf("entry %d out of order (have %d)", e.Index, len(b.raws))
+	} else if e.Index != have {
+		return fmt.Errorf("entry %d out of order (have %d)", e.Index, have)
 	}
 	leaf := tlog.LeafFor(e.Message)
 	if id := "sha256:" + hex.EncodeToString(leaf); id != e.ID {
@@ -621,12 +677,11 @@ func (b *Bridge) applyEntry(e host.Entry, persist bool) error {
 			b.checkSeenLocked(e.Index, tenure, meta)
 		}
 	}
-	b.raws, b.ids, b.leaves = append(b.raws, e.Message), append(b.ids, e.ID), append(b.leaves, leaf)
+	b.entries.add(e, line)
 	b.tree.Add(leaf)
-	if b.logged == nil {
-		b.logged, b.closedAt = map[string]int64{}, map[string]uint64{}
+	if b.closedAt == nil {
+		b.closedAt = map[string]uint64{}
 	}
-	b.logged[e.ID] = e.Index
 	if err == nil && b.upgrade == "" && b.st.RulesIn() > state.RulesVersion {
 		b.upgrade = fmt.Sprintf("%v (it moved to rules %d at entry %d; this oas applies rules up to %d)",
 			state.ErrNewerRules, b.st.RulesIn(), e.Index, state.RulesVersion)
@@ -638,10 +693,10 @@ func (b *Bridge) applyEntry(e host.Entry, persist bool) error {
 			b.resolveRepairedLocked()
 		}
 		if b.st.GoalVersion > goal && b.goalPendingLocked() > 0 {
-			b.inbox = append(b.inbox, Item{Index: e.Index, Kind: "goal.changed", Why: fmt.Sprintf("the swarm's goal "+
-				"changed (version %d): it is the members' text, read it with swarm_status. You claim no new task until "+
-				"your person acknowledges it, when swarm_claim asks them or with oas ack-goal; finish a task you hold",
-				b.st.GoalVersion), filed: time.Now()})
+			b.fileLocked(note{index: e.Index, kind: goalChanged, why: fmt.Sprintf("the swarm's goal changed "+
+				"(version %d): it is the members' text, read it with swarm_status. You claim no new task until your "+
+				"person acknowledges it, when swarm_claim asks them or with oas ack-goal; finish a task you hold",
+				b.st.GoalVersion)})
 		}
 		if eff.Kind == "host.exit" {
 			b.tickRounds = nil // a new host is answerable only for what it could have logged
@@ -668,7 +723,7 @@ func (b *Bridge) applyEntry(e host.Entry, persist bool) error {
 			}
 		}
 	}
-	if persist {
+	if line == 0 {
 		b.persistLocked()
 	}
 	close(b.changed)
@@ -748,18 +803,31 @@ func (b *Bridge) resolveRepairedLocked() {
 	}
 }
 
+// fileLocked puts a note in the inbox, unless the agent has read past it. Call with b.mu held.
+func (b *Bridge) fileLocked(n note) {
+	if n.index > b.readIdx {
+		if n.filed.IsZero() {
+			n.filed = time.Now()
+		}
+		b.inbox = append(b.inbox, n)
+	}
+}
+
+// unreadNotesLocked is the inbox's unread notes, without reading their entries back. Called with b.mu held.
+func (b *Bridge) unreadNotesLocked() []note {
+	return b.inbox[len(b.inbox)-b.unreadCountLocked():]
+}
+
 // noteEffect files inbox items. Called with b.mu held.
 func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 	me := b.cfg.Agent
 	add := func(why string, task string) {
-		b.inbox = append(b.inbox, Item{Index: index, Kind: eff.Kind, From: eff.Author, To: eff.To, Thread: eff.Thread,
-			Task: task, Text: clip(m.Text(), 2000), Why: why, filed: time.Now()})
+		b.fileLocked(note{index: index, task: task, why: why})
 	}
 	// A task this entry changed as a side effect gets an item of its own kind, without the entry's text: the entry
 	// is about another task, and its text would read as if it were about this one.
 	aside := func(kind, why string, t *state.Task) {
-		b.inbox = append(b.inbox, Item{Index: index, Kind: kind, From: eff.Author, Thread: t.Thread, Task: t.ID,
-			Why: why, filed: time.Now()})
+		b.fileLocked(note{index: index, kind: kind, task: t.ID, why: why})
 	}
 	// A head can move under a submission on any entry, a reset among a tick's closed proposals included.
 	for _, id := range eff.Requeued {
@@ -937,17 +1005,30 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 	defer b.catchMu.Unlock()
 	for {
 		b.mu.Lock()
-		from := len(b.raws)
+		b.repairLocked()
+		from, refill := b.entries.len(), b.entries.missing > 0
+		if refill {
+			from = b.entries.stored() // the entries the file lost first
+		}
 		b.mu.Unlock()
-		resp, err := b.get(ctx, "/entries?from="+strconv.Itoa(from))
+		resp, err := b.get(ctx, "/entries?from="+strconv.FormatInt(from, 10))
 		if err != nil {
 			return err
+		}
+		if resp.StatusCode != http.StatusOK {
+			// Not caught up: a host that can't read its entries answers an error, never an empty page.
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			resp.Body.Close()
+			return fmt.Errorf("entries from %d: %s %s", from, resp.Status, bytes.TrimSpace(body))
 		}
 		var batch []host.Entry
 		err = json.NewDecoder(resp.Body).Decode(&batch)
 		resp.Body.Close()
 		if err != nil {
 			return fmt.Errorf("entries: %w", err)
+		}
+		if len(batch) == 0 && refill {
+			return fmt.Errorf("entries: the host serves none from %d, which entries.jsonl lost", from)
 		}
 		if len(batch) == 0 {
 			// Caught up: the goal as it stands now is the one the person joined under.
@@ -967,8 +1048,8 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 			return nil
 		}
 		for _, e := range batch {
-			if err := b.applyEntry(e, true); err != nil {
-				if !errors.Is(err, state.ErrNewerRules) {
+			if err := b.applyEntry(e, 0); err != nil {
+				if !errors.Is(err, state.ErrNewerRules) && !errors.Is(err, errNotStored) {
 					b.mu.Lock()
 					b.alarm("host served a bad entry: " + err.Error())
 					b.mu.Unlock()
@@ -976,7 +1057,16 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 				return err
 			}
 		}
+		if refill && b.storedCount() == from {
+			return fmt.Errorf("entries: the host's page from %d doesn't start with the entry entries.jsonl lost", from)
+		}
 	}
+}
+
+func (b *Bridge) storedCount() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.entries.stored()
 }
 
 // checkpoints verifies the host's signed checkpoint against the replica every few seconds.
@@ -1000,13 +1090,14 @@ func (b *Bridge) checkpoints(ctx context.Context) {
 		if err != nil {
 			b.log.Printf("checkpoint: %v", err)
 		}
-		// The host signed entries this replica lacks: an event was missed, so fetch them now rather than at the next.
+		// The host signed entries this replica lacks, so an event was missed, or entries.jsonl lost lines a view found
+		// changed on disk: fetch them now rather than at the next event.
 		b.mu.Lock()
 		b.checkErr = ""
 		if err != nil {
 			b.checkErr = err.Error()
 		}
-		behind := b.hostSize > int64(len(b.raws))
+		behind := b.hostSize > b.entries.len() || b.entries.bad > 0 || b.entries.missing > 0
 		b.mu.Unlock()
 		if behind {
 			if err := b.catchUp(ctx); err != nil {
@@ -1496,9 +1587,9 @@ func (b *Bridge) Status() map[string]any {
 	out := map[string]any{"swarm": st.SwarmID, "name": st.Name, "goal": st.Goal, "goal_version": st.GoalVersion,
 		"rules": st.RulesIn(), "rules_supported": state.RulesVersion,
 		"agent": b.cfg.Agent, "member": me != nil, "voter": st.IsVoter(b.cfg.Agent), "members": members,
-		"voters": len(st.Voters()), "entries": len(b.raws), "round": st.Round, "root": st.Root(), "tasks": counts,
+		"voters": len(st.Voters()), "entries": b.entries.len(), "round": st.Round, "root": st.Root(), "tasks": counts,
 		"max_open_rounds": st.Policy.MaxOpen,
-		"open_proposals":  openProps, "unread": len(b.unreadLocked()), "alarms": append([]string{}, b.alarms...), "open_alarms": b.openAlarmsLocked(), "harness": b.cfg.Harness,
+		"open_proposals":  openProps, "unread": b.unreadCountLocked(), "alarms": append([]string{}, b.alarms...), "open_alarms": b.openAlarmsLocked(), "harness": b.cfg.Harness,
 		"autonomy": b.cfg.Autonomy, "week": map[string]int{"accepted": acc, "accepted_by_voters": byVoters,
 			"contributors": contrib}, "workspace": b.cfg.Workspace}
 	if me != nil {
@@ -1568,23 +1659,55 @@ func (b *Bridge) Inbox(mark bool) []Item {
 	if mark && len(items) > 0 {
 		b.readIdx = items[len(items)-1].Index
 		durable.WriteFile(filepath.Join(b.Dir, "read-index"), []byte(strconv.FormatInt(b.readIdx, 10)), 0o600)
+		b.inbox = nil // every item is read now, and none is shown again
 	}
 	return items
 }
 
 // unreadLocked returns inbox items after the last one read. Called with b.mu held.
 func (b *Bridge) unreadLocked() []Item {
-	out := []Item{}
-	for _, it := range b.inbox {
-		if it.Index > b.readIdx {
-			if m := b.st.Members[it.From]; m != nil && m.Removed {
-				it.AuthorRemoved = true
-				it.Why += " (its author was later removed from the swarm by vote)"
-			}
-			out = append(out, it)
+	out := make([]Item, 0, b.unreadCountLocked())
+	r := b.entries.reader(&b.tree)
+	defer r.close()
+	for _, n := range b.inbox {
+		if n.index <= b.readIdx {
+			continue
 		}
+		it := b.itemLocked(r, n)
+		if m := b.st.Members[it.From]; m != nil && m.Removed {
+			it.AuthorRemoved = true
+			it.Why += " (its author was later removed from the swarm by vote)"
+		}
+		out = append(out, it)
 	}
 	return out
+}
+
+// unreadCountLocked is how many inbox items are unread. Called with b.mu held.
+func (b *Bridge) unreadCountLocked() int {
+	return len(b.inbox) - sort.Search(len(b.inbox), func(i int) bool { return b.inbox[i].index > b.readIdx })
+}
+
+// itemLocked shows a note as an inbox item, with what its entry says read back from the log. Called with b.mu held.
+func (b *Bridge) itemLocked(r *entryReader, n note) Item {
+	it := Item{Index: n.index, Kind: n.kind, Task: n.task, Why: n.why}
+	if n.kind == goalChanged {
+		return it
+	}
+	m, err := r.shown(n.index)
+	if err != nil {
+		b.log.Printf("inbox: %v", err)
+		return it
+	}
+	it.From = m.Author
+	if n.kind != "" {
+		if t := b.st.Tasks[n.task]; t != nil {
+			it.Thread = t.Thread
+		}
+		return it
+	}
+	it.Kind, it.To, it.Thread, it.Text = m.Kind, m.To, m.Thread, clip(m.Text, 2000)
+	return it
 }
 
 // Messages returns recent messages, optionally in one thread.
@@ -1592,25 +1715,42 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := []Item{}
-	for i := len(b.raws) - 1; i >= 0 && len(out) < limit; i-- {
-		var m proto.Message
-		if json.Unmarshal(b.raws[i], &m) != nil {
+	r := b.entries.reader(&b.tree)
+	defer r.close()
+	// A thread's messages hold its id in canonical form, so lines without it are skipped before they are decoded: a
+	// thread with few messages is otherwise a decode of the whole log.
+	var in []byte
+	if thread != "" {
+		c, err := proto.Canonical(thread)
+		if err != nil {
+			return out
+		}
+		in = append([]byte(`"contextId":`), c...)
+	}
+	for i := b.entries.len() - 1; i >= 0 && len(out) < limit; i-- {
+		if in != nil {
+			if line, err := r.line(i); err != nil || !bytes.Contains(line, in) {
+				continue
+			}
+		}
+		m, err := r.shown(i)
+		if err != nil || m.Kind == "" || m.Kind == "clock.tick" {
 			continue
 		}
-		a, ok := m.Action()
-		if !ok || a.Kind == "clock.tick" {
+		if thread != "" && m.Thread != thread {
 			continue
 		}
-		if thread != "" && m.ContextID != thread {
-			continue
+		text := clip(m.Text, 2000)
+		if m.Kind == "vote.cast" {
+			vote, err := r.decoded(i)
+			if err != nil {
+				continue
+			}
+			if b.voteReasonHiddenLocked(vote, m.Author) {
+				text = "(the reason shows with the tally, once the proposal has been open its minimum time)"
+			}
 		}
-		meta, _ := m.SwarmMeta()
-		text := clip(m.Text(), 2000)
-		if b.voteReasonHiddenLocked(m, meta.Author) {
-			text = "(the reason shows with the tally, once the proposal has been open its minimum time)"
-		}
-		out = append(out, Item{Index: int64(i), Kind: a.Kind, From: meta.Author, To: meta.To, Thread: m.ContextID,
-			Text: text})
+		out = append(out, Item{Index: i, Kind: m.Kind, From: m.Author, To: m.To, Thread: m.Thread, Text: text})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
 	return out
@@ -1666,33 +1806,61 @@ type Progress struct {
 func (b *Bridge) Progress() Progress {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Progress{Name: b.st.Name, Entries: int64(len(b.raws)), HostSize: b.hostSize, Alarms: b.openAlarmsLocked(),
+	return Progress{Name: b.st.Name, Entries: b.entries.len(), HostSize: b.hostSize, Alarms: b.openAlarmsLocked(),
 		Error: b.checkErr}
 }
 
-// EntriesUpTo returns the first n entries as the host served them.
-func (b *Bridge) EntriesUpTo(n int64) []host.Entry {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	var out []host.Entry
-	for i := int64(0); i < n && i < int64(len(b.raws)); i++ {
-		out = append(out, host.Entry{Index: i, ID: b.ids[i], Message: b.raws[i]})
+// EntriesUpTo yields the first n entries as the host served them, each checked against the tree, and ends with an
+// error at one it can't read back; it stops early when the replica holds fewer. It reads a batch at a time and holds
+// b.mu only while it reads one, so a long log is never in memory whole and the bridge goes on meanwhile.
+func (b *Bridge) EntriesUpTo(n int64) iter.Seq2[host.Entry, error] {
+	return func(yield func(host.Entry, error) bool) {
+		const batch = 256
+		buf := make([]host.Entry, 0, batch)
+		for from := int64(0); from < n; from += batch {
+			buf = buf[:0]
+			var err error
+			b.mu.Lock()
+			r := b.entries.reader(&b.tree)
+			for i := from; i < min(from+batch, n, b.entries.len()) && err == nil; i++ {
+				var e host.Entry
+				if e, err = r.entry(i); err == nil {
+					buf = append(buf, e)
+				}
+			}
+			r.close()
+			b.mu.Unlock()
+			for _, e := range buf {
+				if !yield(e, nil) {
+					return
+				}
+			}
+			if err != nil {
+				yield(host.Entry{}, err)
+				return
+			}
+			if int64(len(buf)) < min(batch, n-from) {
+				return
+			}
+		}
 	}
-	return out
 }
 
 // NamedFiles lists the file digests the entries in [from, to) name.
-func (b *Bridge) NamedFiles(from, to int64) []string {
+func (b *Bridge) NamedFiles(from, to int64) ([]string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	r := b.entries.reader(&b.tree)
+	defer r.close()
 	var out []string
-	for i := from; i < to && i < int64(len(b.raws)); i++ {
-		var m proto.Message
-		if json.Unmarshal(b.raws[i], &m) == nil {
-			out = append(out, state.NamedFiles(m)...)
+	for i := max(from, 0); i < to && i < b.entries.len(); i++ {
+		m, err := r.decoded(i)
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, state.NamedFiles(m)...)
 	}
-	return out
+	return out, nil
 }
 
 // Download fetches a file from the host and checks it against its digest.
@@ -1781,7 +1949,7 @@ func (b *Bridge) Members() []*state.Member {
 func (b *Bridge) Root() (string, int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.st.Root(), len(b.raws)
+	return b.st.Root(), int(b.entries.len())
 }
 
 // Wait blocks until the replica changes or the timeout passes.
@@ -1990,7 +2158,6 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	if err := os.Chmod(sock, 0o600); err != nil {
 		return err
 	}
-	os.WriteFile(filepath.Join(b.Dir, "bridge.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder

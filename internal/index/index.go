@@ -233,7 +233,10 @@ func (x *Index) follow(ctx context.Context, t *tracked) bool {
 	}
 	fctx, cancel := context.WithCancel(ctx)
 	t.cancel = cancel
-	go t.b.Follow(fctx)
+	go func() {
+		t.b.Follow(fctx)
+		t.b.Close() // the folder is free for the bridge a later follow opens
+	}()
 	return true
 }
 

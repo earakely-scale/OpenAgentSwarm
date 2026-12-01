@@ -98,7 +98,7 @@ func TestInboxWakeWaitsForMoreButNotForever(t *testing.T) {
 	filedAgo := func(ago ...time.Duration) {
 		b.inbox = nil
 		for i, d := range ago {
-			b.inbox = append(b.inbox, Item{Index: int64(i + 1), Kind: "msg.post", From: "a0", filed: time.Now().Add(-d)})
+			b.inbox = append(b.inbox, note{index: int64(i + 1), filed: time.Now().Add(-d)})
 		}
 	}
 	for _, c := range []struct {

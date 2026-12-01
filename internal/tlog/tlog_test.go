@@ -116,3 +116,68 @@ func TestFailedAppendLeavesWholeEntries(t *testing.T) {
 		t.Fatalf("the reopened log doesn't take entries: %v", err)
 	}
 }
+
+// A replica keeps no leaves, only the tree: Holds and Index answer from the record hashes, and Log keeps its leaves
+// packed, so both must agree with the leaves they were given, at every size.
+func TestTreeFindsLeavesByTheirRecordHash(t *testing.T) {
+	l, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var tree Tree
+	var leaves [][]byte
+	for i := 0; i < 300; i++ {
+		leaf := LeafFor([]byte{byte(i), byte(i >> 8)})
+		if i == 250 {
+			leaf = leaves[7] // a leaf logged twice is found at its newest index
+		}
+		leaves = append(leaves, leaf)
+		tree.Add(leaf)
+		if _, err := l.Append(leaf); err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j <= i; j++ {
+			if !tree.Holds(int64(j), leaves[j]) || tree.Holds(int64(j), LeafFor([]byte("other"))) {
+				t.Fatalf("at size %d, Holds is wrong about leaf %d", i+1, j)
+			}
+			want := int64(j)
+			if j == 7 && i >= 250 {
+				want = 250
+			}
+			if got := tree.Index(leaves[j]); got != want {
+				t.Fatalf("at size %d, leaf %d found at %d, want %d", i+1, j, got, want)
+			}
+			if got := tree.IndexFrom(leaves[j], want); got != want {
+				t.Fatalf("at size %d, leaf %d found from %d at %d", i+1, j, want, got)
+			}
+			if got := tree.IndexFrom(leaves[j], want+1); got != -1 {
+				t.Fatalf("at size %d, leaf %d found from %d at %d", i+1, j, want+1, got)
+			}
+			if !bytes.Equal(l.Leaf(int64(j)), leaves[j]) {
+				t.Fatalf("at size %d, the log's leaf %d changed", i+1, j)
+			}
+		}
+		lr, _ := l.Root(int64(i + 1))
+		if tr, _ := tree.Root(int64(i + 1)); tr != lr {
+			t.Fatalf("at size %d the tree's root and the log's differ", i+1)
+		}
+	}
+	if tree.Index(LeafFor([]byte("other"))) != -1 || tree.Holds(300, leaves[0]) || tree.Holds(-1, leaves[0]) {
+		t.Fatal("found a leaf the tree doesn't hold")
+	}
+	if tree.IndexFrom(leaves[299], 300) != -1 || tree.IndexFrom(leaves[299], -5) != 299 {
+		t.Fatal("IndexFrom past the tree or before its start")
+	}
+	if (&Tree{}).Index(leaves[0]) != -1 {
+		t.Fatal("an empty tree holds a leaf")
+	}
+	reopened, err := Open(l.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if reopened.Size() != 300 || !bytes.Equal(reopened.Leaf(299), leaves[299]) {
+		t.Fatalf("reopened at size %d", reopened.Size())
+	}
+}
