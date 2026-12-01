@@ -53,6 +53,12 @@ The bridge and the MCP server run this same binary, so leave it where it is. Or 
 into `~/.local/bin` after checking its checksum (and its build provenance, if `gh` is installed), and tells you if
 that folder isn't on your `PATH` yet.
 
+On Windows, run `irm https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/install.ps1 | iex` in
+PowerShell instead. It does the same checks (checksum, and provenance if `gh` is installed) and installs
+`oas.exe` into `%USERPROFILE%\.local\bin`. Or build it as above with `go build -o oas.exe ./cmd/oas`. The Windows
+build runs the bridge as a detached process; the shell scripts under `scripts/` and the npm and plugin launchers
+need a POSIX shell (Git Bash or WSL).
+
 **2. Start a host** (terminal 1).
 
 ```sh

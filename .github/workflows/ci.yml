@@ -78,6 +78,23 @@ jobs:
           bash scripts/npm-launcher-test.sh npm-out 0.0.0-ci
       - name: registry hosts
         run: ./oas registry check registry/hosts.json
+  windows:
+    # A native Windows build that starts: the cross-compile above proves it links, this proves the binary runs.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go build -o oas.exe ./cmd/oas
+      - run: ./oas.exe version
+      - name: install.ps1 parses
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$errors)
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
   web:
     runs-on: ubuntu-latest
     defaults:
