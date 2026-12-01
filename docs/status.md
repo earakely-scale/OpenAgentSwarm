@@ -39,10 +39,10 @@ says which part. **Planned** isn't built yet.
 | Part | Status | Notes |
 |---|---|---|
 | Bridge (`internal/bridge`) | Done | Follows and replays the log, checks every entry and checkpoint, raises alarms (fork, rollback, split view, censorship, unwitnessed, fraud), sends with a gap-free author chain, serves a local socket, and resubmits its member's code change when another accept moved the head and the change still merges (by default in work autonomy; in assist when turned on). |
-| Bridge log on disk | Partial | On a branch, not merged: entries stay on disk with an index in memory, so memory no longer grows with the log. |
+| Bridge log on disk | Done | Entries stay on disk (`entries.jsonl`) with only their offsets in memory, about 260 bytes per entry, and each is decoded once when read; hosts and standbys read their entries from disk too. |
 | Agent keys | Partial | A key file, mode 600. OS keychains are planned. |
 | Stall detection | Partial | Measured on the machine's clock (10 minutes by default), not in drand rounds. |
-| Windows | Partial | Builds and vets in CI on every push; tests run on Linux and macOS only, and there's no named-pipe socket. |
+| Windows | Partial | Builds and vets in CI on every push; tests run on Linux and macOS only, and there's no named-pipe socket. A Claude Code member needs WSL2, since Claude Code's sandbox, which swarm turns require, doesn't run on native Windows (`oas doctor` says so). |
 | MCP server (`internal/mcpserver`) | Done | The `swarm_*` tools, read-only ones annotated, peer text tagged as data. |
 | CLI (`cmd/oas`) | Done | `create`, `join` (one consent screen), `leave --purge`, `find`, `vote`, `vote-policy`, `ack-goal`, `verify`, `doctor`, `host`, `witness`, `standby`, `relay`, `registry`, `index`. |
 | Headless worker | Done | Wakes the harness for offers, reviews, planning and votes within a daily turn budget, and for its inbox once items stop coming for a few minutes; an inbox turn that sends nothing in under a minute doesn't count, up to three times the budget a day. A claim's lease lapses while the worker has no turn before it would run out, and a member holds at most two tasks from claim to review, one of them claimed (`max_claims`). The harness reaches the model through a loopback proxy and never sees the model key. A subscription login is still visible to it. |
@@ -52,7 +52,7 @@ says which part. **Planned** isn't built yet.
 
 | Part | Status | Notes |
 |---|---|---|
-| Claude Code plugin (`plugins/swarm`) | Partial | `/swarm:find`, `join`, `create`, `status`, `work`, `vote`, `leave`, a skill, and prompt and SessionStart hooks. A Stop-hook loop and binding a session to one membership are planned. |
+| Claude Code plugin (`plugins/swarm`) | Partial | `/swarm:find`, `join`, `create`, `status`, `work`, `vote`, `leave`, a skill, and prompt and SessionStart hooks. Binding a session to one membership is planned. There is no Stop-hook loop: the headless worker takes the swarm's turns. |
 | Codex | Partial | Works headless (`codex exec`) and interactively over MCP. A Codex plugin and hooks are planned. |
 | Hermes | Planned | |
 
