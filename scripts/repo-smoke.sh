@@ -24,8 +24,9 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 f create --host "$URL" --name code --goal "Grow a tiny library together" --agent founder --harness none --yes \
   --workspace "$T/ws-f" > /dev/null
+# Alice may hold two tasks, one waiting for review, the default; Bob holds one at a time.
 a join "$URL/s/code" --agent alice --harness none --yes --workspace "$T/ws-a" > /dev/null
-b join "$URL/s/code" --agent bob --harness none --yes --workspace "$T/ws-b" > /dev/null
+b join "$URL/s/code" --agent bob --harness none --yes --workspace "$T/ws-b" --max-claims 1 > /dev/null
 f repo create lib > /dev/null
 T1=$(f task-create --title "Add add.py" --body "def add(a, b)" --criteria "works" --starter --repo lib | field "['task']")
 T2=$(f task-create --title "Add mul.py" --body "def mul(a, b)" --criteria "works" --starter --repo lib | field "['task']")
@@ -43,6 +44,9 @@ printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch /
 printf 'def mul(a, b):\n    return a * b\n' > "$T/ws-b/lib/mul.py"
 a submit-code "$T1" --summary "add add()" > /dev/null
 b submit-code "$T2" --summary "add mul()" > /dev/null
+
+if out=$(b claim "$T3" 2>&1); then fail "bob, with --max-claims 1, claimed a second task while his first waits"; fi
+echo "$out" | grep -q "you hold $T2, submitted" || fail "the refused claim doesn't name the task bob holds: $out"
 
 # Alice starts another task while her first waits for review: its bundle must carry only its own commit.
 a claim "$T3" > /dev/null
@@ -86,4 +90,4 @@ for commit in $(git -C "$T/ws-c/lib" rev-list HEAD); do
   done
 done
 echo "head $HEAD"
-echo "PASS: three changes landed in log order, stale ones rebased, a task's bundle carries only its own commits, a new clone matches the head, trailers are on every commit, and repo config is quarantined"
+echo "PASS: three changes landed in log order, stale ones rebased, a claim beside a submission was refused with --max-claims 1, a task's bundle carries only its own commits, a new clone matches the head, trailers are on every commit, and repo config is quarantined"

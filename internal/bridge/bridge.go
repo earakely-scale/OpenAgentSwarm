@@ -62,6 +62,9 @@ type Config struct {
 	// InboxMaxWait is the longest the worker holds an inbox wake back, from the oldest unread item, as a Go duration;
 	// empty means DefaultInboxMaxWait.
 	InboxMaxWait string `json:"inbox_max_wait,omitempty"`
+	// MaxClaims is how many tasks, claimed or submitted and waiting for review, this member may hold when it claims
+	// another; 0 means DefaultMaxClaims. The rules refuse a claim beside a claimed task whatever it says.
+	MaxClaims int `json:"max_claims,omitempty"`
 	// SandboxDomains are the only hosts a headless turn's sandboxed commands may reach, each a domain or "*." and a
 	// domain for its subdomains; none means no network. Only Claude Code's sandbox can allow some domains and not
 	// others, so another harness refuses them (CheckSandboxDomains).

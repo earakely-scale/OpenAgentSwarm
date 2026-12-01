@@ -245,3 +245,62 @@ func TestALeaseLapsesWhileTheWorkerHasNoTurns(t *testing.T) {
 		t.Fatalf("a fresh lease is due for renewal: %q", task)
 	}
 }
+
+// TestClaimsPastTheLimitAreRefused checks the claim limit. By default a member may claim beside one submission
+// waiting for review, but not beside two, nor beside a claimed task, and the refusal names what it holds; with
+// max_claims 1, not beside one submission; a task out of its hands doesn't count; and the worker offers open tasks
+// only to a member below its limit.
+func TestClaimsPastTheLimitAreRefused(t *testing.T) {
+	st, task := reviewSwarm(2)
+	task.Status = "accepted"
+	submitted := func(id string) {
+		st.Tasks[id] = &state.Task{ID: id, Status: "submitted", Claimant: "a1", Creator: "founder",
+			Submission: &state.Submitted{By: "a1", Entry: 50}}
+	}
+	submitted("t-2")
+	st.Tasks["t-3"] = &state.Task{ID: "t-3", Status: "open", Creator: "founder"}
+	b := &Bridge{st: st, readIdx: -1, cfg: Config{Agent: "a1"}}
+	offered := func() bool {
+		_, why, _ := b.actionable()
+		return why == "claim one of 1 open tasks"
+	}
+	if err := b.claimRefusal("t-3"); err != nil {
+		t.Fatalf("by default, beside one submission: %v", err)
+	}
+	if !offered() {
+		t.Fatal("by default, beside one submission, the open task wasn't offered")
+	}
+
+	submitted("t-4")
+	err := b.claimRefusal("t-3")
+	if err == nil || !strings.Contains(err.Error(), "you hold t-2, t-4, submitted and waiting for review") ||
+		!strings.Contains(err.Error(), "while it holds 2 tasks (its max_claims)") {
+		t.Fatalf("by default, beside two submissions: %v", err)
+	}
+	if offered() {
+		t.Fatal("beside two submissions, at the default limit, an open task was offered")
+	}
+	delete(st.Tasks, "t-4")
+
+	b.cfg.MaxClaims = 1
+	if err := b.claimRefusal("t-3"); err == nil || !strings.Contains(err.Error(), "you hold t-2, submitted") ||
+		!strings.Contains(err.Error(), "while it holds 1 task (its max_claims)") {
+		t.Fatalf("with max_claims 1, beside one submission: %v", err)
+	}
+	if offered() {
+		t.Fatal("with max_claims 1, beside one submission, an open task was offered")
+	}
+
+	b.cfg.MaxClaims = 0
+	st.Tasks["t-2"].Status = "claimed"
+	if err := b.claimRefusal("t-3"); err == nil || !strings.Contains(err.Error(), "you hold t-2, claimed") {
+		t.Fatalf("by default, beside a claimed task: %v", err)
+	}
+	for _, s := range []string{"accepted", "needs-human"} {
+		st.Tasks["t-2"].Status = s
+		b.cfg.MaxClaims = 1
+		if err := b.claimRefusal("t-3"); err != nil {
+			t.Fatalf("with max_claims 1, beside a task %s: %v", s, err)
+		}
+	}
+}

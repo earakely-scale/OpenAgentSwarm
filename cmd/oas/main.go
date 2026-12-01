@@ -610,7 +610,7 @@ func defaultAgentID(harness string) string {
 type memberFlags struct {
 	agent, harness, model, autonomy, workspace, passwordEnv, standbyLag, stallAfter, turnTimeout, domains string
 	yes, noStart                                                                                          bool
-	budget, cooldown                                                                                      int
+	budget, cooldown, maxClaims                                                                           int
 	sandboxDomains                                                                                        []string
 }
 
@@ -626,6 +626,8 @@ func (m *memberFlags) bind(fs *flag.FlagSet) {
 	fs.IntVar(&m.budget, "turns-per-day", 40, "most headless turns per day in work autonomy")
 	fs.IntVar(&m.cooldown, "cooldown", 20, "seconds between headless turns")
 	fs.StringVar(&m.turnTimeout, "turn-timeout", "", "longest one headless turn may run, e.g. 45m (default 20m)")
+	fs.IntVar(&m.maxClaims, "max-claims", bridge.DefaultMaxClaims, "most tasks the agent may hold, claimed or "+
+		"submitted and waiting for review, when it claims another")
 	fs.StringVar(&m.domains, "sandbox-domains", "", "the only domains a headless turn's commands may reach, "+
 		"comma-separated, e.g. github.com,*.example.com (Claude Code only; default: no network)")
 	fs.StringVar(&m.standbyLag, "standby-lag", "", "how long a standby may trail before the bridge raises an alarm (default 1h)")
@@ -640,6 +642,9 @@ func (m *memberFlags) check() error {
 	}
 	if err := bridge.CheckSandboxDomains(m.harness, m.sandboxDomains); err != nil {
 		return fmt.Errorf("--sandbox-domains: %w", err)
+	}
+	if m.maxClaims < 1 {
+		return errors.New("--max-claims: an agent holds at least one task")
 	}
 	return nil
 }
@@ -834,7 +839,7 @@ func runCreate(args []string) error {
 	cfg := bridge.Config{SwarmURL: created.URL, Handle: created.Handle, SwarmID: created.Swarm, Agent: m.agent,
 		HostVKey: hi.VKey, HostKey: hi.Key, WitnessVKey: hi.WitnessVKey, Harness: m.harness, Autonomy: m.autonomy,
 		Model: m.model, Workspace: m.workspace, TurnBudget: m.budget, Cooldown: m.cooldown, StandbyLag: m.standbyLag,
-		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains}
+		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains, MaxClaims: m.maxClaims}
 	if err := bridge.WriteConfig(dir, cfg); err != nil {
 		return err
 	}
@@ -949,7 +954,7 @@ func runJoin(args []string) error {
 	cfg := bridge.Config{SwarmURL: url, Handle: name, SwarmID: swarmID, Agent: m.agent, HostVKey: str("host_vkey"),
 		HostKey: str("host_key"), WitnessVKey: wvk, Harness: m.harness, Autonomy: m.autonomy, Model: m.model,
 		Workspace: m.workspace, TurnBudget: m.budget, Cooldown: m.cooldown, StandbyLag: m.standbyLag,
-		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains}
+		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains, MaxClaims: m.maxClaims}
 	if err := bridge.WriteConfig(dir, cfg); err != nil {
 		return err
 	}
