@@ -439,6 +439,9 @@ func reached5(g *gen) map[string]bool {
 		if d.Stage == 2 && t.Status != "submitted" && len(d.Verdicts) == 2 {
 			found["third review lapsed"] = true
 		}
+		if t.Rebase && len(d.Verdicts) > 0 {
+			found["accept on a moved head sent back to rebase"] = true
+		}
 	}
 	for _, r := range g.st.Records {
 		if r.Score < 0 {

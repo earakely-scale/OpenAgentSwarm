@@ -34,12 +34,13 @@ jobs:
       - name: chaos
         run: go test -tags faults -race -timeout 600s -run TestChaos ./internal/e2e/
       - name: e2e tests the race job skips
-        # Two swarms through tens of tasks, the exit tests again on rules 4, a rules-5 committee's epochs and a rules-5
-        # graph of tasks through claim windows: too slow under -race for its 300 s. The rules-5 ring's claims each wait
+        # Two swarms through tens of tasks, the exit tests again on rules 4, a rules-5 committee's epochs, a rules-5
+        # graph of tasks through claim windows and two audited code changes on one head: too slow under -race for its
+        # 300 s. The rules-5 ring's claims each wait
         # out a claim window, about 4 minutes in all.
         # Linux only: with them, the macOS job outlasts the 15 minutes its runners get.
         if: runner.os == 'Linux'
-        run: go test -count=1 -timeout 900s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown|TestCommitteeOfTwoHandsTheLogBack|TestCommitteeMemberCatchesUpAfterSleeping|TestAllocWorksTheGraph' ./internal/e2e/
+        run: go test -count=1 -timeout 900s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown|TestCommitteeOfTwoHandsTheLogBack|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestCommitteeMemberCatchesUpAfterSleeping' ./internal/e2e/
       - name: three swarms on one host, 5,000 messages
         if: runner.os == 'Linux'
         run: OAS_HOST_MESSAGES=5000 go test -race -count=1 -timeout 600s -run TestThreeSwarmsOneHost ./internal/e2e/

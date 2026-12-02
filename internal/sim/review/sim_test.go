@@ -14,6 +14,7 @@ import (
 func rules5(cfg Config) Config {
 	cfg.Rules, cfg.Weighted, cfg.ScoreAudits, cfg.AuditLate, cfg.WeightAudits, cfg.WorkRecord = 5, true, true, true,
 		true, true
+	cfg.NeedThird = true
 	return cfg
 }
 

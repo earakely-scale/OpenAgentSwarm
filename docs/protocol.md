@@ -401,8 +401,9 @@ that made the submission reviewed (rules 3).
   submission with a `draw` is a verdict that waits for its audit draw rather than applying at once
   ([Audits and records](#audits-and-records-rules-5)).
 
-For a code task, `accept` also requires the submission's `base` to equal the repository's current head; reviewers'
-bridges also refuse to send it unless the bundle applies, its tip is `head`, the commits are linear, and every commit
+For a code task, `accept` also requires the submission's `base` to equal the repository's current head, but for a
+rules-5 verdict in stage 1 or 2, which judges the change on the head it built on ([Audits and records](#audits-and-records-rules-5));
+reviewers' bridges also refuse to send it unless the bundle applies, its tip is `head`, the commits are linear, and every commit
 carries `Signed-off-by`, `Assisted-by` and `OAS-Claim: <swarm id>/<claim>` trailers, the claim being the task's claim
 entry (a commit can't name the entry that will contain it, so it names the claim, which exists first).
 
@@ -895,8 +896,9 @@ tick's round and the last verdict's `seen_round`, plus `delay_rounds`, `draws` o
 `open_round` a window after the last. Effects list it among the ticks' scheduled tasks, and a bridge checks the first
 of those rounds for `TICKS LAG` as it does a draw's. In stage 1, the tick at the first round decides first: it settles
 the submission with the first verdict, unaudited, when the SHA-256 of `"oas-review-audit\n" + hex(R) + "\n" + task id +
-"\n" + submission entry`, as a big-endian integer modulo 1000, is at least `audit_rate`; otherwise the same tick draws
-the auditor. Each later round of a stage draws one more. A stage whose first draw finds no one left settles the
+"\n" + submission entry`, as a big-endian integer modulo 1000, is at least `audit_rate`, or when fewer than two
+candidates are left to draw from (none would be left for a third reviewer after the auditor); otherwise the same tick
+draws the auditor. Each later round of a stage draws one more. A stage whose first draw finds no one left settles the
 submission as its lapse would; a later draw that finds no one adds no one, and the stage lapses at its `open_round`.
 Only members in the stage's `drawn` give its verdict; a stage has no open phase. The first tick at or past a stage's
 `open_round` with its verdict not given settles the submission: with the first verdict in stage 1, as a send back in
@@ -910,7 +912,14 @@ the rest. It moves records: the worker's principal's `work` up by 1 for an accep
 stage-1 verdict was given and a verdict settled the outcome, each of the first two verdicts' principals' `score` up by 1
 and `upheld` by 1 if its decision is the outcome, else `overturned` up by 1 and `score` down by `score_down` for an
 accept or by 2 for a send back. Every score and work stays within ±`score_bound`. Tasks a tick settles are settled in
-id order. A submission that goes back to rebase while its verdicts wait moves no record.
+id order.
+
+**A head that moves while verdicts wait.** A code submission with a verdict isn't sent back to rebase when its
+repository's head moves; it settles first. An accept that settles on a base other than the head doesn't apply: the task
+goes back to its submitter to rebase, `claimed` with `rebase` set and a fresh lease, as a submission built on an old
+head does, and its draw's `candidates` and `weights` are dropped; the verdicts are scored as for any settled outcome,
+and the worker's `work` doesn't move. A send back settles as one. A submission with no verdict yet goes back to rebase
+at once, as under rules 4.
 
 **Resets.** A `repo.reset` that drops accepted steps counts the first dropped step's task as an overturned accept:
 each member whose verdict accepted it (its `reviewer`, when it has no verdicts) has its principal's score lowered and

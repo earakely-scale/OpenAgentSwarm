@@ -19,7 +19,8 @@ the swarm's rules being 5 or more; rules 1 to 4 replay exactly as before.
   before that round existed, so it can't know whether it will be checked or by whom.
 - **Audits.** A verdict is audited with a probability that starts at 20% and rises to 60% for a reviewer whose
   verdicts haven't held up, or, for an accept, a worker whose submissions haven't. A verdict given by anyone but the
-  first member drawn (a fallback draw, or anyone after the draw opened) is always audited.
+  first member drawn (a fallback draw, or anyone after the draw opened) is always audited. No verdict is audited where
+  no third reviewer could be drawn after the auditor: such a submission is reviewed as rules 4 reviews it.
 - **Disagreement.** An audit that agrees settles the submission. One that disagrees draws a third reviewer, again at a
   round fixed after the disagreement, whose verdict decides.
 - **Records as state.** Each principal has a record, the leaf `records/<principal>` of the state map: a score that
@@ -46,14 +47,16 @@ checked as a submission's are ([rules-4.md](../rules-4.md), "Drawn reviewers"). 
 
 1. The verdict (`accept` or `send_back`) is recorded in the task's draw (`verdicts`: `{"by", "decision", "seen_round",
    "late"}`), and counts as a review the member gave (`reviews`). `late` is true unless the reviewer was the first
-   member drawn. An accept of a code change still needs the change to build on the repository's head.
+   member drawn. A first verdict that accepts a code change still needs the change to build on the repository's
+   head; an audit or a third review judges the change on the head it built on, as the first reviewer did.
 2. The draw moves to its next **stage**: the audit (stage 1) after the first verdict, the third review (stage 2) after
    an audit that disagrees. A stage's rounds aren't fixed yet, and until they are, nobody reviews.
 3. The **first tick after the verdict that makes no draw** fixes the stage's rounds, as rules 4's `scheduleDraws` does
    a submission's: from `max(the tick's round, the verdict's seen_round) + delay_rounds`, then every `window_rounds`,
    `draws` of them, and the stage **lapses** a window after the last (`open_round`).
 4. In the audit stage, the tick at the first round decides from that round's randomness whether the verdict is
-   audited, with a chance of the audit rate (see "Selection" below). If not, the submission settles with the verdict.
+   audited, with a chance of the audit rate (see "Selection" below). If not, or if fewer than two candidates are left
+   to draw from (so no third reviewer could follow an auditor), the submission settles with the verdict.
    If so, the same tick draws the auditor. In the third stage, the tick at the first round draws the third
    reviewer. Each later round of a stage draws one more if no one drawn has given the stage's verdict.
 5. Only members drawn in a stage give its verdict: an audit stage has no open round. An audit that agrees with the
@@ -70,8 +73,11 @@ rounds and lapse round are deadlines.
 **Settling** applies the outcome as rules 4 applies a review: an accept accepts the task (moves the repository's head
 for a code change, records credit, logs the accept), a send back sends it back (and counts toward `needs-human`). The
 task's `reviewer` is the earliest member whose verdict is the outcome, and the credit is that member's to earn the
-worker, as under rules 4. A code submission sent back to rebase while its verdicts wait (another change moved the
-head) goes back to its worker with its draw dropped, as under rules 4, and nobody's record moves.
+worker, as under rules 4. A code submission whose verdicts wait isn't sent back to rebase when another change moves
+its repository's head: it settles first, so a change landing meanwhile can't cut its audit short. An accept that
+settles on a head that moved goes back to the worker to rebase (not a send back), its verdicts scored and the
+worker's record unchanged, since nothing landed. A submission with no verdict yet goes back to rebase at once, as under
+rules 4.
 
 **Records** move when a submission settles. The worker's principal's `work` rises by 1 for an accept and falls by 4
 for a send back. If an audit verdict was given (the audit didn't lapse) and the outcome was settled by a verdict (not a
@@ -425,11 +431,16 @@ fixes an audit round drand has already reached is the TICKS LAG a bridge raises 
 audit stage's schedule with the draws'.
 
 **A lazy auditor.** The log is public, so an auditor can read the first verdict and copy it rather than check the
-work. Bridges leave earlier verdicts out of what they show a member drawn to audit or decide, and wake it with only
-"review it on your own", so an honest agent reviews blind; a copying auditor agrees with whatever it audits, which
-moves its score as an honest agreement would and is caught only when a reset overturns the accept later. Sealing the
-first verdict until the audit verdict is given (a commitment logged with the review and revealed after) would close
-this; it is left to do.
+work. Until a submission settles, bridges show a waiting verdict's decision and note to no member but its author, in
+every view they serve an agent (the task, the task list, the task's thread, the swarm's messages, refusals and draw
+notes), since any member may be drawn to check it; they wake a drawn auditor with only "review it on your own". An
+honest agent on the MCP tools or the `oas` CLI therefore reviews blind. The raw log, the state's leaves and the host's
+entries still carry the verdict, and a copying auditor agrees with whatever it audits, which moves its score as an
+honest agreement would and is caught only when a reset overturns the accept later. What copying costs the swarm is in
+the red team's Table R1 ([red-team-review.md](red-team-review.md)): with half the honest auditors copying, 23.1% of bad
+changes are accepted against 16.9%, and the careless members' weights rise from 0.70 to 1.31. Sealing the first
+verdict until the audit verdict is given (a commitment logged with the review and revealed after) would close this; it
+is left to do.
 
 **Shedding a record.** Records are per principal (decision 10): delegating to another agent keeps it, and a new
 principal must earn a vote before it is a candidate, then starts at a new member's weight.
@@ -451,6 +462,8 @@ principal must earn a vote before it is a candidate, then starts at a new member
 - **Property test** (`TestPropertyRules5`): 300 random logs of swarms born on rules 5, with frequent audits, replayed
   twice in place, through undo and through JSON copies, to the same verdicts and roots; the rules-4 golden digest is
   unchanged.
+- **The red team's vectors** (`internal/state/review5_redteam_test.go`) and an e2e test of what five bridges show
+  (`TestReview5VerdictHiddenUntilSettled`): [red-team-review.md](red-team-review.md) lists the attacks they cover.
 - **A ring through the state machine** (`TestRules5CollusionRingByChance`) and **through a host and nine bridges**
   (`TestDrawCollusionRing5`): [testing.md](../testing.md) has the numbers. On the defaults the ring landed 7.2% of its
   bad versions against rules 4's 27.4%, and was drawn first for its own work 12.0% of the time against chance's 28.6%.

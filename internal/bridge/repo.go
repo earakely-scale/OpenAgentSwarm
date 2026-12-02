@@ -757,6 +757,7 @@ type CodeReview struct {
 	Commits  int      `json:"commits"`
 	OK       bool     `json:"ok"`
 	Problems []string `json:"problems,omitempty"`
+	Note     string   `json:"note,omitempty"`
 }
 
 // VerifyCode fetches a code submission's bundle into the mirror, checks it builds on the logged head with only
@@ -788,7 +789,13 @@ func (b *Bridge) VerifyCode(ctx context.Context, t *state.Task) (CodeReview, err
 	if got, _ := b.git(ctx, m, "rev-parse", ref); got != g.Head {
 		rev.Problems = append(rev.Problems, fmt.Sprintf("the bundle's tip is %s, the submission says %s", got, g.Head))
 	}
-	if g.Base != r.Head {
+	switch {
+	case g.Base != r.Head && t.VerdictsWait():
+		// Rules 5: an audit or a third review judges the change on the head it built on; if the swarm accepts it, it
+		// goes back to its worker to rebase.
+		rev.Note = "another change landed after this one's first verdict: judge this change on the head it builds " +
+			"on, as its first reviewer did; if the swarm accepts it, it goes back to its worker to rebase"
+	case g.Base != r.Head:
 		rev.Problems = append(rev.Problems, "it builds on an old head; send it back to rebase")
 	}
 	rng := g.Head
