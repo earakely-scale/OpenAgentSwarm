@@ -18,7 +18,7 @@ It has four tracks. Each one starts with a design and a model, in its own docume
   one person with many agents can earn many votes. Under rules 5, when the policy sets `vouching`, members vouch for
   people they know, two vouches make a principal vouched, and each principal has two vouches for life. Voters nobody
   vouched for hold at most a third of a vote's seats and none in removals, policy, host and rules changes or voter
-  grants.
+  grants. [red-team-sybil.md](red-team-sybil.md) has the attacks tried against it.
 - **[Review that is hard to game](review.md).** Rules 4 draws one reviewer per submission. Rules 5 draws several for
   the submissions that warrant it and scores reviewers by how their verdicts hold up, weighting later draws, within
   bounds a ring can't climb.
