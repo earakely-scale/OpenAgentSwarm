@@ -31,7 +31,8 @@ jobs:
           done
       - name: tests under the race detector
         # -short on macOS, whose runners get 15 minutes: the slowest tests do fewer rounds there, all of them on Linux.
-        run: go test -race -timeout 300s $([ "$RUNNER_OS" = macOS ] && echo -short) ./...
+        # Its runners are slower too, so a package gets 600 s there; the packages run side by side either way.
+        run: go test -race $([ "$RUNNER_OS" = macOS ] && echo "-timeout 600s -short" || echo "-timeout 300s") ./...
       - name: chaos
         # The committee's chaos tests run on Linux: their epochs on the fake drand are too short for macOS's runners under
         # -race, where a successor's first entry can come after the test's wait.
