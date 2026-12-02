@@ -147,8 +147,8 @@ function forget(swarm: string, partial = false) {
   } catch {}
 }
 
-/** What the next run starts from: where a stopped one got to, when that's past what a finished one verified. */
-const startOf = (saved?: Saved, partial?: Saved) => (partial && partial.size > (saved?.size ?? 0) ? partial : saved);
+/** Where a stopped run got to, when that's past what a finished one verified: the next run goes on from there. */
+const goesOn = (saved?: Saved, partial?: Saved) => (partial && partial.size > (saved?.size ?? 0) ? partial : undefined);
 
 /**
  * "Verify this swarm": the browser checks the whole log itself, in a worker, from the swarm id alone, and draws the
@@ -166,6 +166,8 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
   const worker = useRef<Worker | null>(null);
   /** A check is under way: its buttons stay focusable, so a keyboard keeps its place, but start nothing more. */
   const busy = useRef(false);
+  /** The running check is the tamper demo's: it checked nothing real, so it leaves what this browser kept alone. */
+  const demoRun = useRef(false);
   const [said, setSaid] = useState("");
 
   useEffect(() => {
@@ -195,18 +197,21 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
           setSaved(e.verdict.saved);
         }
         // A finished run, or one that found the log wrong, leaves nothing to go on from; one that couldn't finish does.
-        if (!e.verdict.incomplete) forget(swarm, true);
-        setPartial(e.verdict.incomplete ? loadSaved(swarm, true) : undefined);
+        if (!demoRun.current) {
+          if (!e.verdict.incomplete) forget(swarm, true);
+          setPartial(e.verdict.incomplete ? loadSaved(swarm, true) : undefined);
+        }
         flush();
       } else if (!frame.current) frame.current = requestAnimationFrame(flush);
     },
-    [flush],
+    [flush, swarm],
   );
 
   const start = useCallback(
     (tamper?: Tamper, fresh = false) => {
       if (busy.current) return;
       busy.current = true;
+      demoRun.current = !!tamper;
       loadVerdict();
       worker.current?.terminate();
       if (fresh) {
@@ -215,8 +220,10 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
         setSaved(undefined);
         setPartial(undefined);
       }
-      const prior = fresh || tamper ? undefined : startOf(loadSaved(swarm), loadSaved(swarm, true));
-      const job: Job = { base: hostApi({ host, handle }), swarm, witnesses: witnessKeys, quorum, prior, tamper };
+      const kept = !fresh && !tamper;
+      const prior = kept ? loadSaved(swarm) : undefined;
+      const resume = kept ? goesOn(prior, loadSaved(swarm, true)) : undefined;
+      const job: Job = { base: hostApi({ host, handle }), swarm, witnesses: witnessKeys, quorum, prior, resume, tamper };
       dispatch({ type: "start", tamper });
       try {
         const w = new Worker(new URL("../../lib/verify/worker.ts", import.meta.url), { type: "module" });
@@ -230,7 +237,7 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
     },
     [host, handle, swarm, witnessKeys, quorum, onEvent],
   );
-  const goOn = startOf(saved, partial)?.partial ? partial : undefined;
+  const goOn = goesOn(saved, partial);
 
   // Screen readers hear where the check is at most every couple of seconds, and its verdict once.
   const lastSaid = useRef(0);
@@ -275,7 +282,8 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
           {goOn && st.status === "idle" ? (
             <p className={s.prior}>
               This browser checked {fmt(goOn.size)} of this log&apos;s entries on {when(goOn.at)} before that check stopped. It
-              goes on from there, and checks every entry against the root the host signed once it has them all.
+              goes on from there, and checks every entry against the root the host signed once it has them all
+              {saved ? `, and the host's proof that its log still extends the ${fmt(saved.size)} this browser verified on ${when(saved.at)}` : ""}.
             </p>
           ) : (
             saved &&

@@ -83,6 +83,8 @@ export type Verdict = {
   checked: number;
   from: number;
   priorAt?: number;
+  /** The size of the log this browser had verified whole before, which the host's consistency proof was checked from. */
+  priorSize?: number;
   /** It went on from where an earlier run stopped, rather than from a log this browser had verified whole. */
   resumed?: boolean;
   /** The entries a run that couldn't finish kept, so the next one goes on from there. */
@@ -107,7 +109,10 @@ export type Options = {
   /** The swarm policy's witness keys and quorum as the index replayed them; the genesis's are used without them. */
   witnesses?: string[];
   quorum?: number;
+  /** What this browser last verified whole: the log must still extend it. */
   prior?: Saved;
+  /** Where a run that stopped part way got to, past the prior: the run goes on from there when the log still reaches it. */
+  resume?: Saved;
   /** Leave nothing to save: a tamper demo's run. */
   dry?: boolean;
   engine?: "noble";
@@ -217,11 +222,13 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
     }
     Object.assign(verdict, { size: cp.size, root: b64(cp.root), origin: cp.origin });
 
-    const kept = o.prior && o.prior.swarm === o.swarm && o.prior.v === 1 ? o.prior : undefined;
+    const ours = (x?: Saved) => (x && x.swarm === o.swarm && x.v === 1 ? x : undefined);
+    const prior = ours(o.prior)?.partial ? undefined : ours(o.prior);
     // A run that stopped part way goes on from the tile it got to. It proved nothing against a root the host signed, so
-    // there is nothing to roll back from or prove consistent with; a log now shorter than it got starts over.
-    const resume = kept?.partial && cp.size >= kept.size ? kept : undefined;
-    const prior = kept && !kept.partial ? kept : undefined;
+    // the log is still held to the prior: a rollback from it or a proof that the log doesn't extend it fails the run. A
+    // log now shorter than where the stopped run got goes on from the prior, or from its start.
+    const r = ours(o.resume);
+    const resume = r?.partial && r.size > (prior?.size ?? 0) && cp.size >= r.size ? r : undefined;
     const start = resume ?? prior;
     if (prior && cp.size < prior.size) {
       issue({ reason: "rollback", detail: `the host's checkpoint went back from ${fmt(prior.size)} entries, which this browser verified, to ${fmt(cp.size)}` });
@@ -234,6 +241,7 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
     const from = start?.size ?? 0;
     verdict.from = from;
     verdict.priorAt = prior?.at;
+    verdict.priorSize = prior?.size;
     verdict.resumed = !!resume;
     const full = !start;
     const level0 = tilesOf(cp.size).filter((t) => t.level === 0 && (t.n + 1) * TILE > from);

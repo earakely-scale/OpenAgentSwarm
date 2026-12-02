@@ -132,7 +132,7 @@ export default function VerdictView({ v, crash, tamper, changed, host, handle }:
       </h3>
       <p>
         {v.resumed
-          ? `This browser went on from entry #${fmt(v.from)}, where its earlier check stopped. Every entry carries its author's signature and follows its author's chain, and the ${fmt(v.size)} make the tree whose root the host signed. `
+          ? `This browser went on from entry #${fmt(v.from)}, where its earlier check stopped. Every entry carries its author's signature and follows its author's chain, and the ${fmt(v.size)} make the tree whose root the host signed${v.priorSize ? `; the host's proof shows its log extends the ${fmt(v.priorSize)} verified ${v.priorAt ? `on ${when(v.priorAt)}` : "before"}` : ""}. `
           : v.from > 0 && v.checked === 0
           ? `Nothing new since ${v.priorAt ? when(v.priorAt) : "this browser's last check"}: the host's checkpoint is the one this browser verified then. `
           : v.from > 0
