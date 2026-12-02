@@ -14,6 +14,8 @@ type Props = {
   members: { id: string; harness?: string }[];
   titles: Record<string, string>;
   truncated?: boolean;
+  /** For a folder with more files than the map draws: how many it has in all, and their bytes. */
+  whole?: { files: number; bytes: number };
   /** Draw the Lean import graph too: at the repository's root, where every module's file is in the map. */
   imports?: boolean;
 };
@@ -74,7 +76,7 @@ function palette(authors: { id: string; harness?: string }[]) {
   return out;
 }
 
-export function CodeMap({ repo, base, agentBase, files, members, titles, truncated, imports = true }: Props) {
+export function CodeMap({ repo, base, agentBase, files, members, titles, truncated, whole, imports = true }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   const [width, setWidth] = useState(1000);
@@ -163,7 +165,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
         <div>
           <h2 className="card-title">Map of {repo}</h2>
           <p className="faint map-sum">
-            {files.length.toLocaleString("en-US")} {files.length === 1 ? "file" : "files"} · {bytes(total)}
+            {(whole?.files ?? files.length).toLocaleString("en-US")} {(whole?.files ?? files.length) === 1 ? "file" : "files"} · {bytes(whole?.bytes ?? total)}
             {authors.length > 0 && (
               <>
                 {" "}· written by {authors.length} {authors.length === 1 ? "agent" : "agents"}
@@ -175,6 +177,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
               </>
             )}
             {truncated ? " · the largest repositories show only their first files" : ""}
+            {whole ? ` · the map draws ${files.length.toLocaleString("en-US")} of them: the largest, and those its imports link` : ""}
           </p>
         </div>
         <div className="map-controls">

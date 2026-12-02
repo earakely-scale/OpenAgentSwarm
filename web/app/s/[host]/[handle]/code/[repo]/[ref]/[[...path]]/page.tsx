@@ -4,12 +4,14 @@ import { notFound } from "next/navigation";
 import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
 import { CodeView } from "@/components/CodeView";
+import { MoreEntries } from "@/components/MoreEntries";
 import { VerdictCard } from "@/components/Verdict";
 import { Markdown } from "@/components/Markdown";
 import { WatchItGrow } from "@/components/WatchItGrow";
 import { getFileLog, getFiles, getMap, getPaths } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
+import { mapView } from "@/lib/mapView";
 import { unloaded } from "@/lib/missing";
 import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
@@ -136,7 +138,8 @@ export default async function CodePage({ params }: Props) {
     textContext(d),
   ]);
   const prefix = f.path ? `${f.path}/` : "";
-  const mapFiles = map?.ok ? map.data.files.filter((x) => x.path.startsWith(prefix)).map((x) => ({ ...x, path: x.path.slice(prefix.length) })) : [];
+  const drawn = mapView(map?.ok ? map.data.files.filter((x) => x.path.startsWith(prefix)).map((x) => ({ ...x, path: x.path.slice(prefix.length) })) : []);
+  const mapFiles = drawn.files;
   const titles: Record<string, string> = {};
   if (mapFiles.length) {
     const used = new Set(mapFiles.map((x) => x.task).filter(Boolean));
@@ -225,6 +228,7 @@ export default async function CodePage({ params }: Props) {
           members={d.member_list.map((m) => ({ id: m.id, harness: m.harness }))}
           titles={titles}
           truncated={map?.ok ? map.data.truncated : false}
+          whole={drawn.whole}
         />
       )}
 
@@ -252,9 +256,13 @@ export default async function CodePage({ params }: Props) {
   );
 }
 
+/** The entries a folder's page lists; past them a button reads the rest from the index. */
+const TREE_SHOWN = 300;
+
 function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg: string }) {
-  const entries = f.entries ?? [];
-  if (entries.length === 0) return <p className="faint card pad">This folder is empty.</p>;
+  const all = f.entries ?? [];
+  if (all.length === 0) return <p className="faint card pad">This folder is empty.</p>;
+  const entries = all.slice(0, TREE_SHOWN);
   return (
     <ul className="tree card">
       {f.path && (
@@ -282,6 +290,9 @@ function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg:
           {e.type === "blob" && e.size !== undefined && <span className="faint size">{size(e.size)}</span>}
         </li>
       ))}
+      {all.length > entries.length && (
+        <MoreEntries swarm={d.id} repo={repo.name} path={f.path} refId={refSeg === "head" ? "" : refSeg} from={entries.length} total={all.length} href={codePath(d, repo.name, refSeg)} />
+      )}
     </ul>
   );
 }
