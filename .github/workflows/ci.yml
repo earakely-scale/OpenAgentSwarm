@@ -39,7 +39,7 @@ jobs:
         # out a claim window, about 4 minutes in all.
         # Linux only: with them, the macOS job outlasts the 15 minutes its runners get.
         if: runner.os == 'Linux'
-        run: go test -count=1 -timeout 900s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown|TestCommitteeOfTwoHandsTheLogBack|TestAllocWorksTheGraph' ./internal/e2e/
+        run: go test -count=1 -timeout 900s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown|TestCommitteeOfTwoHandsTheLogBack|TestCommitteeMemberCatchesUpAfterSleeping|TestAllocWorksTheGraph' ./internal/e2e/
       - name: three swarms on one host, 5,000 messages
         if: runner.os == 'Linux'
         run: OAS_HOST_MESSAGES=5000 go test -race -count=1 -timeout 600s -run TestThreeSwarmsOneHost ./internal/e2e/
