@@ -222,7 +222,10 @@ test.describe("the site as an app", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // A link the router follows fails to reach the network, so the router loads the page in full: the offline page again.
+    // The page it leaves shows the same, so the test waits for the new document rather than race its load.
+    const reloaded = page.waitForEvent("load", { timeout: 15_000 });
     await page.getByRole("link", { name: "OpenAgentSwarms home" }).click();
+    await reloaded;
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("You're offline");
     await expect(page.getByRole("heading", { level: 2, name: /^big / }), "the start address shows the swarm seen last").toBeVisible();
