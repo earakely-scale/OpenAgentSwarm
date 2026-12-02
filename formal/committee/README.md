@@ -205,11 +205,13 @@ then holds 1.5 s and checks again, so that a Go side that goes past the model's 
 What doesn't map one to one:
 
 - **The clock.** A Go host ticks only with something to tick for, and the model's ticks are optional, so the clock
-  isn't compared; `InTerm` and `Bounded` are left to the model.
+  isn't compared; the test checks only that it stays before the term's end, as `InTerm` says.
 - **Time within an epoch.** drand stays at an epoch's first round until the next `Advance`, so a deadline of
   `handoff_rounds` after a round in epoch x passes exactly when the model's `Due(x)` does, at x + 1. `stall_after`,
   measured in wall time, keeps its ten-minute default and never passes: with honest and stopped members only, no host
-  that serves leaves a message unlogged.
+  that serves leaves a message unlogged. A replay can't scale it to an epoch: a bridge counts a stall from the final
+  checkpoint's last growth, not from the message's own wait, so in a swarm quiet for longer than `stall_after` a
+  message relayed once counts as a stall at once, where the model gives the host until the next epoch.
 - **Faulty members.** Only `"down"` is replayed. The model's `"arbitrary"` member chooses step by step what to skip;
   the `faults` hooks (a censoring or a stalled host) fix a behavior for a whole tenure, so a behavior of it would need
   the replay to choose among them, and doesn't yet.
