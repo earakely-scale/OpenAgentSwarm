@@ -9,7 +9,7 @@ Twelve layers, from fastest to most realistic.
 | Model | TLC checks a TLA+ model of leaving a failed host, standby takeovers and host moves, with restarts at any point, and one of the relay following a rules-5 exit only with its certificate, against faulty members and standbys ([formal/exit](../formal/exit/README.md)) | `formal/exit/check.sh` |
 | Model | TLC checks a TLA+ model of rules 4's clock and drawn reviewers: ticks from an honest, a late or an adversarial host, draws and their open round with and without a submission's `seen_round`, a lazy proposal with an objection and finality, and a bridge's FROZEN CLOCK and TICKS LAG ([formal/clock](../formal/clock/README.md)) | `formal/clock/check.sh` |
 | Trace validation | Behaviors TLC draws from the committee and exit models, replayed on hosts, standbys, a relay and bridges in one process, each step checked against the model's state ([below](#trace-validation)) | `go test -run Traces ./internal/e2e/` (a sample); `OAS_TRACES=50 go test -run TracesTLC ./internal/e2e/` |
-| Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test ./internal/e2e/` |
+| Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test -timeout 30m ./internal/e2e/` |
 | Chaos | Every fault the threat model names, injected into a full swarm, with a report of who caught it and how it recovered | `go test -tags faults -run TestChaos ./internal/e2e/` |
 | Crash | Real `oas` processes killed with SIGKILL at random moments, torn writes and a full disk, checked for lost acknowledgements, rollbacks and diverging replicas | `scripts/crash.sh` |
 | Smoke | A host and two scripted members over real HTTP and Unix sockets | `bash scripts/smoke.sh ./oas` |
@@ -272,8 +272,21 @@ in `internal/e2e` replays each on real components in one process, with drand und
 the environment does in the model (drand's next epoch, a member's message, a member that is down, a host that
 fails), lets the hosts, standbys, relay and bridges take every other step on their own, and after each environment
 step waits for them to show the state the model is quiet in next (who serves, the tenure, its term and frozen log,
-the host each bridge follows, the messages logged, the relay's first notice of each tenure), then holds a moment to
-see they go no further. Each model's README has its refinement mapping and what it found.
+the host each bridge follows, the messages logged, the relay's first notice of each tenure, the signatures and
+certificates, what each copy holds), then holds a moment to see they go no further. Each model's README has its
+refinement mapping and what it found.
+
+The committee's configs (`formal/committee/trace/`) are committees of two to four with every member honest, one
+down, one a silent winner or one a late winner. The exit models' (`formal/exit/trace/`) are `cert` (`RelayCert.tla`:
+a faulty voter's notices and signatures racing the honest bridges', and the relay following by the exit's
+certificate), `takeover1` and `takeover2` (`ExitTakeover.tla` with one or two standbys: appends some replicas don't
+fetch, a dead host, members finding it failed, restarts), `race` (copies fetching at the replay's pace, a move by vote
+racing an exit) and `censor` (a host that refuses every member's messages while it keeps serving). Between them the
+replays found seven bugs in the bridge, each fixed with a test of its own: a stale drand read that started a
+handoff's deadline in the past, the same read dating a frozen log's finality, a message sent during a handoff that
+never reached the relay, a bridge that met the members' exit before its own finding and never signed it, a hand-back
+that kept the exit that made it, a quiet swarm's host found stalled at once, and a relayed message ahead of a replica
+marked superseded for good, so that a member short of the log never signed the exit.
 
 - `go test -run Traces ./internal/e2e/` replays the behaviors kept in `internal/e2e/testdata/traces`, a sample that
   needs no Java, in under a minute; it is skipped under `-short` and the race detector, and CI runs it with the e2e

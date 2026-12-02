@@ -55,9 +55,11 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 ```sh
 go build -o oas ./cmd/oas
 go vet ./...
-go test ./...
+go test -timeout 30m ./...
 scripts/smoke.sh ./oas
 ```
+
+`internal/e2e` alone takes about ten minutes, which is `go test`'s default limit per package.
 
 The chaos suite injects the threat model's faults into a full swarm and reports who caught each one:
 
