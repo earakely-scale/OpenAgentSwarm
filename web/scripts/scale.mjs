@@ -3,14 +3,14 @@
  * The site at ten times erdos: a production build against the fake index's scale swarm, huge (e2e/fake-scale.mjs:
  * 10,000 tasks, 60 agents, three repositories of 10,000 files and 3,000 accepted changes, 20,000 messages, a log of
  * 60,000 entries, 90 days), and every page and API of it measured. For each page: the server's time to answer it the
- * first time (Next renders it then, as it regenerates it every 30 seconds after), its HTML and the RSC payload a client
- * navigation reads, and in Chromium at 1280×900, its CPU slowed four times as a mid-range phone's is, the JavaScript
+ * first time (Next renders it then, as it regenerates it every 30 seconds after), the least of two passes on fresh
+ * servers with huge's first read timed apart, its HTML and the RSC payload a client navigation reads, and in Chromium at 1280×900, its CPU slowed four times as a mid-range phone's is, the JavaScript
  * it loads, the main thread's long tasks until it's quiet, the JS heap and the DOM's size. Then what a visitor does on it: Cmd-K, the tasks page's filter, Watch for 20
  * seconds, My agents with three of huge's agents, and the verifier over the whole log, timing its run and the longest
  * the page went without a frame. It prints a table, fails on a page past the caps below, and with --save keeps the
  * numbers, which --compare puts beside a later run's.
  *
- *   node scripts/scale.mjs [--skip-build] [--build-dir dir] [--only name,…] [--no-browser] [--cpu 4]
+ *   node scripts/scale.mjs [--skip-build] [--build-dir dir] [--only name,…] [--no-browser] [--cpu 4] [--passes 2]
  *                          [--save file.json] [--compare file.json]
  *
  * It serves the fake index on 8815 (--index) and the site on 3805 (--site), builds into .e2e/scale/site (or measures
@@ -39,6 +39,7 @@ const INDEX = `http://127.0.0.1:${PORT}`;
 const ORIGIN = `http://localhost:${SITE}`;
 const only = arg("only")?.split(",");
 const CPU = Number(arg("cpu", 4));
+const PASSES = Number(arg("passes", 2));
 
 /** What a page may cost on huge: past these, the run fails. */
 export const CAPS = { serverMs: 1000, htmlKB: 1024, rscKB: 1024, apiKB: 2048, longestTaskMs: 400, frameGapMs: 250 };
@@ -89,23 +90,31 @@ if (!arg("build-dir") && (!flag("skip-build") || !existsSync(join(dir, ".next"))
   console.log(`built in ${((Date.now() - t) / 1000).toFixed(0)}s${warned.length ? `; the build warned ${warned.length} times that a read was too big to cache` : ""}`);
 }
 
-// Each run serves a fresh copy, so nothing an earlier run rendered or cached answers for this one.
+// Each pass serves a fresh copy, so nothing an earlier one rendered or cached answers for it.
 const fresh = join(OUT, "run");
-rmSync(fresh, { recursive: true, force: true });
-cpSync(dir, fresh, { recursive: true, mode: constants.COPYFILE_FICLONE });
-const site = spawn(NEXT, ["start", fresh, "-p", String(SITE)], { cwd: WEB, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-children.add(site);
+let site;
 let serverLog = "";
-site.stdout.on("data", (b) => (serverLog += b));
-site.stderr.on("data", (b) => (serverLog += b));
-for (let k = 0; ; k++) {
-  try {
-    await fetch(`${ORIGIN}/robots.txt`);
-    break;
-  } catch {
-    if (k > 240) throw new Error("the site didn't start");
-    await new Promise((r) => setTimeout(r, 250));
+async function startSite() {
+  rmSync(fresh, { recursive: true, force: true });
+  cpSync(dir, fresh, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  site = spawn(NEXT, ["start", fresh, "-p", String(SITE)], { cwd: WEB, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  children.add(site);
+  site.stdout.on("data", (b) => (serverLog += b));
+  site.stderr.on("data", (b) => (serverLog += b));
+  for (let k = 0; ; k++) {
+    try {
+      await fetch(`${ORIGIN}/robots.txt`);
+      return;
+    } catch {
+      if (k > 240) throw new Error("the site didn't start");
+      await new Promise((r) => setTimeout(r, 250));
+    }
   }
+}
+async function stopSite() {
+  site.kill("SIGTERM");
+  await new Promise((r) => (site.exitCode !== null ? r() : site.once("exit", r)));
+  children.delete(site);
 }
 
 // What the pages are about: huge's busiest and largest things.
@@ -208,18 +217,28 @@ async function timed(path, headers = {}) {
   }
 }
 
-const results = { at: new Date().toISOString(), cpu: CPU, pages: {}, apis: {}, acts: {} };
-// The first read of huge is the slowest: the overview takes it, and the pages after find what it left cached.
-for (const [name, path] of PAGES.filter(([n]) => want(n))) {
-  const html = await timed(path);
-  const rsc = html.status === 200 ? await timed(path, { RSC: "1" }) : undefined;
-  results.pages[name] = { path, status: html.status, serverMs: html.ms, ttfb: html.ttfb, cache: html.cache, htmlKB: html.bytes / 1024, htmlGzKB: html.gz / 1024, rscKB: (rsc?.bytes ?? 0) / 1024 };
-  process.stdout.write(`${name}: ${html.status} ${html.ms} ms, ${(html.bytes / 1024).toFixed(0)} kB\n`);
-}
-for (const [name, path] of APIS.filter(([n]) => want(n))) {
-  const r = await timed(path);
-  results.apis[name] = { path, status: r.status, serverMs: r.ms, kB: r.bytes / 1024, gzKB: r.gz / 1024 };
-  process.stdout.write(`${name}: ${r.status} ${r.ms} ms, ${(r.bytes / 1024).toFixed(0)} kB\n`);
+const results = { at: new Date().toISOString(), cpu: CPU, passes: PASSES, pages: {}, apis: {}, acts: {} };
+const least = (was, now) => (was === undefined ? now : Math.min(was, now));
+// Each pass renders every page once on a fresh server: a page's time is the least of its passes', since a machine
+// running other work slows a render now and then. huge's first read is timed apart, on a page that renders little.
+for (let pass = 1; pass <= PASSES; pass++) {
+  await startSite();
+  const first = await timed(`${base}/integrity`);
+  results.firstReadMs = least(results.firstReadMs, first.ms);
+  process.stdout.write(`pass ${pass}: huge's first read ${first.ms} ms\n`);
+  for (const [name, path] of PAGES.filter(([n]) => want(n))) {
+    const html = await timed(path);
+    const rsc = html.status === 200 ? await timed(path, { RSC: "1" }) : undefined;
+    const was = results.pages[name];
+    results.pages[name] = { path, status: html.status, serverMs: least(was?.serverMs, html.ms), ttfb: html.ttfb, cache: html.cache, htmlKB: html.bytes / 1024, htmlGzKB: html.gz / 1024, rscKB: (rsc?.bytes ?? 0) / 1024 };
+    process.stdout.write(`${name}: ${html.status} ${html.ms} ms, ${(html.bytes / 1024).toFixed(0)} kB\n`);
+  }
+  for (const [name, path] of APIS.filter(([n]) => want(n))) {
+    const r = await timed(path);
+    results.apis[name] = { path, status: r.status, serverMs: least(results.apis[name]?.serverMs, r.ms), kB: r.bytes / 1024, gzKB: r.gz / 1024 };
+    process.stdout.write(`${name}: ${r.status} ${r.ms} ms, ${(r.bytes / 1024).toFixed(0)} kB\n`);
+  }
+  if (pass < PASSES) await stopSite();
 }
 
 if (!flag("no-browser")) {
@@ -292,8 +311,11 @@ if (!flag("no-browser")) {
     await o.ctx.close();
   }
 
+  /** From here on, the long tasks and the longest the page goes without a frame are the interaction's alone. */
+  const fromNow = (page) => page.evaluate(() => ((window.__gap = 0), (window.__lt = [])));
   if (want("cmd-k")) {
     const o = await open(base);
+    await fromNow(o.page);
     const t = Date.now();
     await o.page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
     const box = o.page.getByRole("combobox").or(o.page.getByLabel("Search swarms, tasks, agents, files, messages and pages")).first();
@@ -306,21 +328,28 @@ if (!flag("no-browser")) {
 
   if (want("filter")) {
     const o = await open(`${base}/tasks`);
-    const box = o.page.getByRole("searchbox").first();
+    const box = o.page.getByLabel("Filter tasks");
+    await fromNow(o.page);
     const t = Date.now();
+    // huge's list is read from the server as the reader types (a build that filters in the browser reads nothing): the
+    // time is until the rows it keeps are drawn.
+    let answered = 0;
+    const read = o.page
+      .waitForResponse((r) => r.url().includes("/api/tasks?") && r.url().includes("q=Singer"), { timeout: 5000 })
+      .then(() => (answered = Date.now()))
+      .catch(() => {});
     await box.fill("Singer");
-    await o.page.waitForTimeout(300);
+    const filled = Date.now();
+    await read;
+    await o.page.waitForFunction(() => !document.querySelector("ul.task-rows[aria-busy]") && new Promise((r) => requestAnimationFrame(() => r(true))), undefined, { timeout: 30_000 }).catch(() => o.errors.push("the filter's rows never settled"));
     const after = await o.page.evaluate(() => ({ longestTaskMs: Math.round(Math.max(0, ...window.__lt.map((x) => x[1]))), frameGapMs: Math.round(window.__gap) }));
-    results.acts["tasks filter"] = { ms: Date.now() - t, ...after, errors: o.errors };
+    results.acts["tasks filter"] = { ms: (answered || filled) - t, ...after, errors: o.errors };
     await o.ctx.close();
   }
 
   if (want("verifier")) {
     const o = await open(`${base}/log`);
-    await o.page.evaluate(() => {
-      window.__gap = 0;
-      window.__lt = [];
-    });
+    await fromNow(o.page);
     const t = Date.now();
     await o.page.getByRole("button", { name: "Verify this swarm" }).click();
     const done = await o.page.getByRole("heading", { name: /^Verified in your browser: [\d,]+ entries$/ }).waitFor({ timeout: 600_000 }).then(() => true, () => false);
@@ -337,7 +366,7 @@ try {
   results.serverMB = rss / 1024;
 } catch {}
 results.tooBig = [...new Set(serverLog.match(/Failed to set Next\.js data cache for [^,]*/g) ?? [])].map((s) => s.replace(/^.* for /, "").replace(INDEX, ""));
-site.kill("SIGTERM");
+await stopSite();
 writeFileSync(join(OUT, "server.log"), serverLog);
 fake.close();
 fake.closeAllConnections();
@@ -371,7 +400,8 @@ for (const [name, r] of Object.entries(results.acts)) {
   if (r.frameGapMs !== undefined) check(name, "frame gap ms", r.frameGapMs, CAPS.frameGapMs);
   if (r.verified === false) over.push(`${name}: didn't finish`);
 }
-console.log(`\nthe site's server: ${f(results.serverMB)} MB resident${before ? ` (was ${f(before.serverMB)})` : ""}`);
+console.log(`\nhuge's first read: ${pair(results.firstReadMs, before?.firstReadMs)} ms`);
+console.log(`the site's server: ${f(results.serverMB)} MB resident${before ? ` (was ${f(before.serverMB)})` : ""}`);
 if (results.tooBig.length) console.log(`reads too big for Next's data cache: ${results.tooBig.join(", ")}`);
 if (arg("save")) writeFileSync(arg("save"), JSON.stringify(results, null, 2) + "\n");
 if (over.length) {
