@@ -1694,6 +1694,18 @@ epoch, else at `TermEnd` itself. The standby `moving` names takes the frozen log
 its cosigned copy covers it, it posts a `host.move` notice to the relay, and if that notice is the next tenure's first,
 imports the log with its `host.exit`. A standby whose host handed the swarm on stops serving that tenure once its copy
 follows a later one (the folder is kept aside as `.retired-<handle>`) and takes the swarm over again at its next turn.
+A standby's host holds every swarm it loads at start, logging nothing there, until the standby's copy has read the
+relay (or a minute has passed with the relay unreachable); if the copy holds an exit certificate of a later tenure
+naming another member, the standby stops serving the tenure it held.
+
+**Following missed tenures.** Under rules 5, a bridge whose next tenure's decided target doesn't serve the swarm (it
+handed the swarm on since) asks each committee member, its host at `/s/<handle>` and its copy at
+`/standby/v1/<swarm>`, for the entry at the base, and takes it only if it is the `host.exit` of exactly the decided
+statement. It goes back to the base, applies that entry, follows that tenure's host (its URL and keys from the
+statement) and fetches nothing more from a host until it follows one that serves the swarm; the tenure's other
+entries come up to the next decided notice's base from that notice's target, as for any notice past the replica, and
+the next tenure is followed the same way. A relay pass takes up to eight such steps while each moves the replica on.
+Its own messages from after the bases it went back to are sent again once it follows a host that serves.
 
 **Forced inclusion.** Under rules 5, right after a takeover's `host.exit` the new host logs, in the relay's order and
 before any entry of its own, every member message the relay holds that the log lacks and the rules take; a host that

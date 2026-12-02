@@ -125,6 +125,33 @@ current host but during a handoff. During a handoff the target `moving` names ne
 the outgoing host among them, needs the exit quorum (a skip). An exit's (not a handoff's) `host.exit` carries `round` and `signature`, a drand round from the state's round
 on, verified under the beacon, whose epoch is the new term. `moving` and `handoff` clear.
 
+**A replica that missed tenures.** A member's bridge that slept, or a restarted standby's copy, may come back two or
+more tenures behind, when the hosts of the tenures it missed have handed the swarm on and serve it no more. Following
+the next tenure one step at a time, as step 4 does, would wait on a host that will never serve again. So under rules
+5, when the target of the next tenure's decided notice doesn't serve the swarm, the replica asks any committee member,
+its host or its standby copy, for the entry at the base, and takes it only if it is the `host.exit` of exactly the
+statement the relay's first notice decided (and its certificate carries); the rules then check it as any entry. It
+goes back to the base, applies that one entry, and follows that tenure's host, fetching nothing from a host until one
+it follows serves the swarm. The rest of the tenure comes as it does for any notice past a replica: up to the next
+notice's base, from that notice's target, checked against the notice's witnessed base note. Then the next tenure goes
+the same way, until the replica reaches a host that serves, where it repoints as step 4 does and sends again its own
+messages from after the bases it went back to. A relay pass takes up to eight such steps while each moves the replica
+on; the next pass goes on from there.
+
+*Why one tenure at a time, against the relay's notices.* The log a serving host offers holds every later tenure's
+`host.exit`, and the rules accept any of them that is valid: a handoff's from its incoming member, an exit's with its
+quorum. But a valid `host.exit` isn't necessarily the decided one: a member that imports on its move certificate after
+an exit won the relay writes a valid one (the model's `order-prefix`). Taking each tenure's `host.exit` only when it is
+the statement the relay decided, and each tenure's entries only up to a base the next decided notice's witnessed note
+vouches for, keeps the replica on the tenures every bridge followed, as the one-step follow does.
+
+**A standby that restarts.** A standby restarted while it hosted a swarm serves that tenure from its folder, though
+the members may have left it while it was down. Its host now holds every swarm it loads at start, logging nothing there
+(no tick, no `epoch.end`, no member's message), until the standby's copy has read the relay. If the copy then holds an
+exit certificate of a later tenure naming another member, the standby stops serving that tenure; otherwise its host
+goes on. A copy that can't read the relay releases the swarm after a minute, as a host that never restarted would
+serve it.
+
 *Why reuse the move.* A passed move already freezes the log at an entry every replica agrees on, needs no signatures
 because the log says who comes next, carries the log over at a witnessed checkpoint the incoming standby cosigned, is
 ordered against a rival exit by the relay's first notice, and is followed by the relay's membership proofs through the
@@ -417,6 +444,13 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
 - `oas create --committee <epoch_rounds>[,<handoff_rounds>]` (with `--rules 5` and two or more `--standby`); a
   `committee` in `--policy` below rules 5 is refused rather than ignored. `oas propose policy.set '{"committee":…}'`
   starts, changes or (`{}`) stops one.
+
+- A replica that missed tenures carries each from any committee member's host or copy, checked against the relay's
+  decided notice (`carryTenure`, `exitFor`, `carryCap`, `relayLoop`'s `maxCarrySteps`), and a restarted standby's host
+  holds the swarms it loads until its copy has read the relay (`Config.HoldLoaded`, `Host.Held`, `Host.Release`,
+  `Standby.promote`). `TestCommitteeMemberRestartedTakesItsTurn` stops a leading member and starts it two tenures
+  later; it takes its next turn by a handoff. `TestCommitteeMemberCatchesUpAfterSleeping` stops a member's bridge
+  through three tenures or more, an exit among them, and opens it again: it follows the current host and posts.
 
 Left to do:
 
