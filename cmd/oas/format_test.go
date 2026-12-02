@@ -49,6 +49,9 @@ func TestPrintText(t *testing.T) {
 			[]string{"key        rotating to did:key:z6Mknew"}},
 		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"fingerprint":"ab12 cd34 ef56 7890"}`,
 			[]string{"key        fingerprint ab12 cd34 ef56 7890: read it to someone you ask to vouch for you"}},
+		{"task-create", `{"index":-1,"id":"sha256:ab","task":"t-ab12","relay_entry":15,"relayed":"sent to the relay as ` +
+			`entry 15: the log is frozen while standby-c takes the swarm over"}`,
+			[]string{"Sent (t-ab12): sent to the relay as entry 15: the log is frozen while standby-c takes the swarm over"}},
 	}
 	for _, c := range cases {
 		var b bytes.Buffer

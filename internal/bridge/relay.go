@@ -80,21 +80,48 @@ type tickAt struct {
 
 // replicaRejects reports whether the rules, as this replica stands, would refuse m. Under rules 5 a log frozen for a
 // takeover (a committee's handoff, a passed move) refuses every member's message only until the next host's host.exit,
-// which logs what the relay holds before its first tick: m is checked as it applies once the log moves on, so a message
-// sent during a handoff goes to the relay rather than back to its author.
+// which logs what the relay holds before its first tick: m is checked as it applies once the log moves on, after this
+// member's messages the relay holds ahead of it, so a message sent during a handoff goes to the relay rather than back
+// to its author.
 func (b *Bridge) replicaRejects(m proto.Message) bool {
 	b.mu.Lock()
 	c, idx := b.st.Clone(), b.entries.len()
-	b.mu.Unlock()
+	var ahead []*pendingMsg
 	if c.Moving != nil && c.RulesIn() >= 5 {
 		c.Moving, c.Handoff = nil, nil
+		ahead = b.pendingChainLocked()
 	}
+	b.mu.Unlock()
 	id, _, err := proto.ID(m)
 	if err != nil {
 		return true
 	}
+	for _, p := range ahead {
+		if p.id == id {
+			break
+		}
+		if _, err := c.ApplyTx(idx, p.id, p.m); err != nil {
+			return true
+		}
+		idx++
+	}
 	_, err = c.ApplyTx(idx, id, m)
 	return err != nil
+}
+
+// pendingChainLocked is this member's messages the relay holds and the log doesn't yet, in chain order: the pending one,
+// then those sent after it while the log was frozen. Call with b.mu held.
+func (b *Bridge) pendingChainLocked() []*pendingMsg {
+	if b.pending == nil {
+		return nil
+	}
+	return append([]*pendingMsg{b.pending}, b.later...)
+}
+
+// handingOnLocked says whether the log is frozen for a change of host under rules 5, with a relay to send to: the host
+// takes no member's message until the next host's host.exit, which logs the relay's first. Call with b.mu held.
+func (b *Bridge) handingOnLocked() bool {
+	return b.st.Moving != nil && b.st.RulesIn() >= 5 && b.st.Policy.Relay != nil
 }
 
 // deliver sends a signed message to the host and waits for it in the log. When the host refuses a message this
@@ -146,26 +173,40 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 	return res, nil
 }
 
-// toRelay posts m to the policy's relay and keeps it pending, or returns cause when there is no relay.
+// toRelay posts m to the policy's relay and keeps it pending, or returns cause when there is no relay. While the log
+// is frozen for a change of host (rules 5), that is how a message is sent: it is chained after this member's messages
+// the relay already holds, and the answer says the relay took it, not that sending failed.
 func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause error) (Result, error) {
 	b.mu.Lock()
 	rp := b.st.Policy.Relay
+	handing := b.handingOnLocked()
+	moving := ""
+	if b.st.Moving != nil {
+		moving = b.st.Moving.Name
+	}
 	b.mu.Unlock()
 	if rp == nil {
 		return Result{}, cause
 	}
 	// Recorded before the post, so a bridge stopped right after it still resends what the relay holds. A message it
 	// can't record (a full disk) isn't relayed: a restart would forget it, and the host would be found censoring it.
-	if err := b.setPending(&pendingMsg{m: m, id: id, relayIndex: -1}); err != nil {
+	if err := b.holdPending(&pendingMsg{m: m, id: id, relayIndex: -1}); err != nil {
 		return Result{}, fmt.Errorf("%v; and it can't be relayed, since this bridge can't record it: %w", cause, err)
 	}
 	e, err := b.postRelay(ctx, *rp, m, id)
 	if err != nil {
-		b.setPending(nil)
+		b.dropPending(id)
 		return Result{}, fmt.Errorf("%v; the relay didn't take it either: %w", cause, err)
 	}
-	b.setPending(&pendingMsg{m: m, id: id, relayIndex: e.Index})
+	b.holdPending(&pendingMsg{m: m, id: id, relayIndex: e.Index})
 	b.log.Printf("relay: posted %s as entry %d: %v", id, e.Index, cause)
+	if handing {
+		entry := e.Index
+		return Result{ID: id, Index: -1, RelayEntry: &entry, Relayed: fmt.Sprintf("sent to the relay as entry %d: the log "+
+			"is frozen while %s takes the swarm over, so the host logs nothing now; the next host logs the relay's "+
+			"messages, this one among them, before anything of its own, and your bridge checks that it does", e.Index,
+			moving)}, nil
+	}
 	return Result{ID: id, Index: -1}, fmt.Errorf("the host didn't log this message (%v). It is on the relay as entry "+
 		"%d, where every member sees it, and your bridge keeps resending it to the host; nothing else can be sent "+
 		"until the host logs it", cause, e.Index)
@@ -307,34 +348,84 @@ func (b *Bridge) relayProofLocked() *relay.Proof {
 }
 
 // pendingFile is pending.json: the message the bridge keeps resending, so a restart keeps resending it. Without it a
-// restarted bridge would forget a message the relay holds, and every member would find the host censoring it.
+// restarted bridge would forget a message the relay holds, and every member would find the host censoring it. Later
+// holds the messages sent after it while a rules-5 log was frozen for a change of host, chained after it.
 type pendingFile struct {
 	Message    proto.Message `json:"message"`
 	RelayIndex int64         `json:"relay_index"`
+	Later      []pendingFile `json:"later,omitempty"`
 }
 
-// setPending holds p (or nothing) as the message to resend, on disk first. It returns an error, holding nothing, when
-// it can't record p.
+// setPending holds p (or nothing) as the message to resend, and nothing after it, on disk first. It returns an error,
+// holding nothing new, when it can't record p.
 func (b *Bridge) setPending(p *pendingMsg) error {
-	path := filepath.Join(b.Dir, "pending.json")
 	if p == nil {
+		return b.savePending(nil)
+	}
+	return b.savePending([]*pendingMsg{p})
+}
+
+// holdPending holds p: as the message to resend when nothing else is pending or p is the one pending, else, sent while
+// the log is frozen for a change of host, after those pending, in place of a copy of it there.
+func (b *Bridge) holdPending(p *pendingMsg) error {
+	b.mu.Lock()
+	chain := b.pendingChainLocked()
+	b.mu.Unlock()
+	for i, q := range chain {
+		if q.id == p.id {
+			chain[i] = p
+			return b.savePending(chain)
+		}
+	}
+	return b.savePending(append(chain, p))
+}
+
+// dropPending stops holding the message id and those chained after it, which the relay didn't take.
+func (b *Bridge) dropPending(id string) {
+	b.mu.Lock()
+	chain := b.pendingChainLocked()
+	b.mu.Unlock()
+	for i, q := range chain {
+		if q.id == id {
+			b.savePending(chain[:i])
+			return
+		}
+	}
+}
+
+// savePending holds chain, this member's messages the relay holds and the log doesn't, in chain order, on disk first.
+func (b *Bridge) savePending(chain []*pendingMsg) error {
+	path := filepath.Join(b.Dir, "pending.json")
+	if len(chain) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			b.log.Printf("relay: %v", err)
 		}
 	} else {
-		raw, _ := json.Marshal(pendingFile{Message: p.m, RelayIndex: p.relayIndex})
+		f := pendingFile{Message: chain[0].m, RelayIndex: chain[0].relayIndex}
+		for _, p := range chain[1:] {
+			f.Later = append(f.Later, pendingFile{Message: p.m, RelayIndex: p.relayIndex})
+		}
+		raw, _ := json.Marshal(f)
 		if err := durable.WriteFile(path, raw, 0o600); err != nil {
 			b.log.Printf("relay: can't record the pending message: %v", err)
 			b.mu.Lock()
-			held := b.pending != nil && b.pending.id == p.id // already on disk, under its earlier relay index
+			held := map[string]bool{}
+			for _, q := range b.pendingChainLocked() {
+				held[q.id] = true // already on disk, under an earlier relay index
+			}
 			b.mu.Unlock()
-			if !held {
-				return err
+			for _, p := range chain {
+				if !held[p.id] {
+					return err
+				}
 			}
 		}
 	}
 	b.mu.Lock()
-	b.pending = p
+	b.pending, b.later = nil, nil
+	if len(chain) > 0 {
+		b.pending, b.later = chain[0], chain[1:]
+	}
 	b.mu.Unlock()
 	return nil
 }
@@ -355,44 +446,60 @@ func (b *Bridge) loadPending() {
 		return
 	}
 	b.pending = &pendingMsg{m: f.Message, id: id, relayIndex: f.RelayIndex}
+	for _, l := range f.Later {
+		if id, _, err := proto.ID(l.Message); err == nil {
+			b.later = append(b.later, &pendingMsg{m: l.Message, id: id, relayIndex: l.RelayIndex})
+		}
+	}
 }
 
 // flushPending resends a pending message to the host. It returns nil once the message is logged, or once the rules
 // can no longer take it (the relay keeps the evidence either way), and an error while it still waits.
 func (b *Bridge) flushPending(ctx context.Context) error {
-	b.mu.Lock()
-	p := b.pending
-	b.mu.Unlock()
-	if p == nil {
-		return nil
-	}
-	b.catchUp(ctx)
-	b.mu.Lock()
-	_, logged := b.loggedLocked(p.id, &p.searched)
-	// Under rules 5 a log frozen for a change of host refuses every member's entry for now, not for good: the next
-	// host takes the message, from the relay first.
-	frozen := b.st.Moving != nil && b.st.RulesIn() >= 5
-	b.mu.Unlock()
-	if !logged && !frozen && b.replicaRejects(p.m) {
-		b.setPending(nil)
-		b.log.Printf("relay: dropping %s, which the rules can no longer take; relay entry %d keeps it", p.id,
-			p.relayIndex)
-		return nil
-	}
-	if !logged {
-		if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
-			b.catchUp(ctx)
-			b.mu.Lock()
-			_, logged = b.loggedLocked(p.id, &p.searched)
-			b.mu.Unlock()
+	for {
+		b.mu.Lock()
+		p := b.pending
+		b.mu.Unlock()
+		if p == nil {
+			return nil
 		}
+		b.catchUp(ctx)
+		b.mu.Lock()
+		_, logged := b.loggedLocked(p.id, &p.searched)
+		// Under rules 5 a log frozen for a change of host refuses every member's entry for now, not for good: the next
+		// host takes the message, from the relay first.
+		frozen := b.st.Moving != nil && b.st.RulesIn() >= 5
+		b.mu.Unlock()
+		if !logged && !frozen && b.replicaRejects(p.m) {
+			b.log.Printf("relay: dropping %s, which the rules can no longer take; relay entry %d keeps it", p.id,
+				p.relayIndex)
+			b.popPending(p.id)
+			continue
+		}
+		if !logged {
+			if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
+				b.catchUp(ctx)
+				b.mu.Lock()
+				_, logged = b.loggedLocked(p.id, &p.searched)
+				b.mu.Unlock()
+			}
+		}
+		if !logged {
+			return fmt.Errorf("your previous message is still waiting for the host; it is on the relay as entry %d",
+				p.relayIndex)
+		}
+		b.popPending(p.id)
 	}
-	if logged {
-		b.setPending(nil)
-		return nil
+}
+
+// popPending stops holding the pending message id, logged or dropped, and holds the next in its chain in its place.
+func (b *Bridge) popPending(id string) {
+	b.mu.Lock()
+	chain := b.pendingChainLocked()
+	b.mu.Unlock()
+	if len(chain) > 0 && chain[0].id == id {
+		b.savePending(chain[1:])
 	}
-	return fmt.Errorf("your previous message is still waiting for the host; it is on the relay as entry %d",
-		p.relayIndex)
 }
 
 // maxCarrySteps bounds how many exit steps (following, carrying or fetching a tenure) a relay pass takes while each

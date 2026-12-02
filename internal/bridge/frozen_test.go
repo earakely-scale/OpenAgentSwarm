@@ -413,6 +413,40 @@ func TestAMessageDuringAHandoffGoesToTheRelay(t *testing.T) {
 	if !b.replicaRejects(post(founder.n + 2)) {
 		t.Fatal("the replica takes a post that skips a chain position")
 	}
+
+	// A second post during the handoff follows the first, which the relay holds: the replica takes it after the first,
+	// and the bridge keeps both, in order, across a restart.
+	first := post(founder.n + 1)
+	firstID, _, _ := proto.ID(first)
+	second, err := proto.NewMessage(g.st.SwarmID, map[string]any{"oas": "msg.post"}, "the second during the handoff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Sign(&second, proto.Meta{Swarm: g.st.SwarmID, Author: founder.id, N: founder.n + 2,
+		Prev: firstID}, founder.key); err != nil {
+		t.Fatal(err)
+	}
+	secondID, _, _ := proto.ID(second)
+	b.Dir = t.TempDir()
+	if err := b.holdPending(&pendingMsg{m: first, id: firstID, relayIndex: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if b.replicaRejects(first) || b.replicaRejects(second) {
+		t.Fatal("the replica refuses the posts the relay holds, or the one after them")
+	}
+	if err := b.holdPending(&pendingMsg{m: second, id: secondID, relayIndex: 8}); err != nil {
+		t.Fatal(err)
+	}
+	again := &Bridge{Dir: b.Dir}
+	again.loadPending()
+	if got := again.pendingChainLocked(); len(got) != 2 || got[0].id != firstID || got[1].id != secondID ||
+		got[1].relayIndex != 8 {
+		t.Fatalf("after a restart the bridge holds %d messages, want the two in order", len(got))
+	}
+	b.popPending(firstID)
+	if got := b.pendingChainLocked(); len(got) != 1 || got[0].id != secondID {
+		t.Fatalf("with the first logged, the bridge holds %d messages, want the second", len(got))
+	}
 }
 
 // TestAnExitNoticeKeepsAStalledHandoffFound checks that a bridge that finds a committee's handoff stalled still finds it

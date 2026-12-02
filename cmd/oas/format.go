@@ -28,8 +28,25 @@ func clean(s string) string {
 // JSON they parse. /dev/null is a character device but no terminal.
 func isTerminal(f *os.File) bool { return isTTY(f.Fd()) }
 
-// printText writes a reading command's answer as text for a person, and reports whether cmd has a text form.
+// printText writes a reading command's answer as text for a person, and reports whether cmd has a text form. A
+// message the bridge sent to the relay while the log is frozen for a change of host, whatever the command, says so.
 func printText(w io.Writer, cmd string, raw []byte) bool {
+	var relayed struct {
+		RelayEntry *int64 `json:"relay_entry"`
+		Relayed    string `json:"relayed"`
+		Task       string `json:"task"`
+		Proposal   string `json:"proposal"`
+	}
+	if json.Unmarshal(raw, &relayed) == nil && relayed.RelayEntry != nil && relayed.Relayed != "" {
+		what := ""
+		if relayed.Task != "" {
+			what = " (" + relayed.Task + ")"
+		} else if relayed.Proposal != "" {
+			what = " (" + relayed.Proposal + ")"
+		}
+		fmt.Fprintf(w, "Sent%s: %s\n", what, clean(relayed.Relayed))
+		return true
+	}
 	switch cmd {
 	case "status":
 		var s statusView
