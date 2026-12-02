@@ -102,6 +102,9 @@ const old = process.env.E2E_MODE === "old";
 /** The index isn't answering (outage.spec's modes): a page's live example has nothing to fetch. */
 const outage = process.env.E2E_MODE === "503" || process.env.E2E_MODE === "down";
 const wide = (p: Tab) => (p.viewportSize()?.width ?? 0) >= 1000;
+/** The key that moves focus to the next control: Option-Tab in Safari, whose Tab reaches only fields unless its settings
+ * say otherwise. */
+const nextKey = (p: Tab) => (p.context().browser()?.browserType().name() === "webkit" ? "Alt+Tab" : "Tab");
 
 /** Whether the focused element shows, not under a sticky bar or the dock; `within` names where it must be. */
 const focusShows = (p: Tab, within: string) =>
@@ -155,7 +158,7 @@ async function reviewByKeyboard(p: Tab) {
     const own = [...document.querySelector('[id$="-files"]')!.querySelectorAll<HTMLElement>("a[href], button, input")].filter((e) => e.offsetParent);
     own[own.length - 1].focus({ preventScroll: true });
   });
-  await p.keyboard.press("Tab");
+  await p.keyboard.press(nextKey(p));
   await expect.poll(() => focusShows(p, "aside"), "Tab into the rail at the end of the page lands clear of the sticky bars").toBe(true);
   await p.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -402,7 +405,7 @@ async function missingAgents(p: Tab) {
   await p.getByRole("button", { name: "Forget them all" }).focus();
   await p.keyboard.press("Enter");
   await expect(p.getByRole("button", { name: "Yes, forget them" }), "the question's answer has focus").toBeFocused();
-  await p.keyboard.press("Tab");
+  await p.keyboard.press(nextKey(p));
   await p.keyboard.press("Enter");
   await expect(p.getByRole("button", { name: "Forget them all" }), "No hands it back").toBeFocused();
   await p.keyboard.press("Enter");
@@ -740,7 +743,16 @@ export const PAGES: Row[] = [
   { name: "health of a swarm with no tasks", path: (s) => s.handle === "empty" && `${s.base}/health`, landmark: heading("What to do"), says: /The swarm has no tasks yet/ },
   { name: "health of a password swarm", path: `/s/${HOST}/locked/health`, landmark: heading("Only the catalog entry is public"), lacks: /What to do/ },
   { name: "log", path: (s) => `${s.base}/log`, landmark: heading("The signed log") },
-  { name: "log, verified in the browser", path: (s) => s.handle === "big" && `${s.base}/log`, landmark: heading("The signed log"), act: verifies, slow: true },
+  // The verifier reads big's pages of near-megabyte messages in halves when the pass-through answers 413, from a
+  // worker whose failed reads WebKit logs on the page's console and Chromium doesn't.
+  {
+    name: "log, verified in the browser",
+    path: (s) => s.handle === "big" && `${s.base}/log`,
+    landmark: heading("The signed log"),
+    act: verifies,
+    allow: /^Failed to load resource: the server responded with a status of 413\b.* https?:\/\/[^/]+\/api\/host\/[^/]+\/big\/entries\?/,
+    slow: true,
+  },
   { name: "log, the tamper demo", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: tamperCaught },
   { name: "log, filtered by its address", path: (s) => s.handle === "big" && `${s.base}/log?kind=talk&actor=${enc(XSS_AGENT)}`, landmark: (p) => p.getByRole("button", { name: /^Talk/, pressed: true }), act: pressedInForcedColors },
   { name: "log entry, the genesis", path: (s) => `${s.base}/log/0`, landmark: heading(/^#0$/), says: /In the log the host signed: entry #0/ },
