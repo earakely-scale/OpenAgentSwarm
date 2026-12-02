@@ -71,6 +71,8 @@ function toAddress(f: Filters, fallback: SearchKind) {
 
 const answers = new Map<string, FindAnswer>();
 
+const hitKey = (h: SearchHit) => `${h.swarm?.host ?? ""}/${h.swarm?.handle ?? ""}/${h.kind}/${h.repo ?? ""}/${h.path ?? ""}/${h.task ?? ""}/${h.post ?? ""}`;
+
 /** Text with the ranges the index matched marked, in UTF-16 code units as a JavaScript string counts them. */
 function Marked({ text, ranges }: { text: string; ranges?: [number, number][] }) {
   if (!ranges?.length) return <>{text}</>;
@@ -323,15 +325,17 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     return () => clearTimeout(t);
   }, [typed, ready]);
 
+  // The page refreshes itself, handing in a new scope each time: what to search is its address, which doesn't change.
+  const where = scope ? `${scope.host}/${scope.handle}` : "";
   const request = useCallback(
     (x: Filters, next?: string) => {
       const p = new URLSearchParams({ q: x.q, kind: x.kind });
-      if (scope) p.set("in", `${scope.host}/${scope.handle}`);
+      if (where) p.set("in", where);
       if (x.kind === "code") for (const k of ["repo", "path", "lang"] as const) if (x[k]) p.set(k, x[k]);
       if (next) p.set("cursor", next);
       return `/api/find?${p}`;
     },
-    [scope],
+    [where],
   );
 
   useEffect(() => {
@@ -378,6 +382,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     return () => ctl.abort();
   }, [f, ready, request, fallback]);
 
+  const res: SearchResults | undefined = answer?.state === "ok" ? answer.results : undefined;
   const showMore = async () => {
     if (!cursor || paging) return;
     setPaging(true);
@@ -385,7 +390,11 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       const r = await fetch(request(f, cursor));
       const body = (await r.json()) as FindAnswer;
       if (body.state === "ok") {
-        setMore((m) => [...m, ...body.results.hits]);
+        // A page read after the index moved on may repeat a hit an earlier page showed.
+        setMore((m) => {
+          const seen = new Set([...(res?.hits ?? []), ...m].map(hitKey));
+          return [...m, ...body.results.hits.filter((h) => !seen.has(hitKey(h)))];
+        });
         setCursor(body.results.cursor);
       }
     } catch {
@@ -426,7 +435,6 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     }
   };
 
-  const res: SearchResults | undefined = answer?.state === "ok" ? answer.results : undefined;
   const hits = useMemo(() => [...(res?.hits ?? []), ...more], [res, more]);
   const refOf = useCallback(
     (repo: string) => {
@@ -441,7 +449,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     return n >= MAX_HITS ? `${MAX_HITS.toLocaleString("en-US")}+` : n.toLocaleString("en-US");
   };
   const langs = res ? Object.entries(res.langs).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) : [];
-  const where = scope ? scope.name : "every followed swarm";
+  const named = scope ? scope.name : "every followed swarm";
   const set = (patch: Partial<Filters>) => setF((x) => ({ ...x, ...patch }));
   const pick = (q: string) => {
     setTyped(q);
@@ -590,7 +598,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         </nav>
       )}
 
-      {!f.q && <Start where={where} examples={examples} onPick={pick} />}
+      {!f.q && <Start where={named} examples={examples} onPick={pick} />}
       {f.q && answer?.state === "old" && (
         <>
           <p className={s.notice}>
@@ -630,7 +638,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           {hits.map((h, i) => {
             const w = h.swarm ?? scope!;
             return (
-              <li key={`${h.swarm?.host ?? ""}/${h.swarm?.handle ?? ""}/${h.kind}/${h.repo ?? ""}/${h.path ?? h.task ?? h.post}`}>
+              <li key={hitKey(h)}>
                 {h.kind === "code" ? <CodeHit h={h} w={w} refOf={refOf} i={i} /> : h.kind === "task" ? <TaskHit h={h} w={w} i={i} /> : <TalkHit h={h} w={w} i={i} />}
               </li>
             );
