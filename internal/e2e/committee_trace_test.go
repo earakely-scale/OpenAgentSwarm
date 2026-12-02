@@ -70,8 +70,7 @@ type traceRig struct {
 	down    map[int]bool
 
 	sendMu  sync.Mutex
-	sent    map[string]bool // messages the replay has sent and the log holds
-	sending map[string]bool
+	sending map[string]bool // messages the replay has sent, or is sending
 }
 
 func (r *traceRig) roundOf(epoch int) uint64 { return uint64((r.e0 + epoch) * traceEpoch) }
@@ -93,7 +92,7 @@ func (r *traceRig) memberOf(keyOrURL string) int {
 // the genesis host's epoch.end at epoch e0), witnessed, followed by both bridges, and the members listed down stopped.
 func startTraceRig(t *testing.T, ctx context.Context, n int, down []int) *traceRig {
 	t.Helper()
-	r := &traceRig{n: n, e0: 10 * n, down: map[int]bool{}, sent: map[string]bool{}, sending: map[string]bool{}}
+	r := &traceRig{n: n, e0: 10 * n, down: map[int]bool{}, sending: map[string]bool{}}
 	r.drand = startControlledDrand(t, r.roundOf(0)-traceHandoff)
 	rl, err := relay.Open(t.TempDir(), "relay-1", r.drand.url)
 	if err != nil {
