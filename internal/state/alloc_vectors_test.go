@@ -489,6 +489,9 @@ func TestPropertyAlloc(t *testing.T) {
 	logs, entries := envInt("OAS_PROPERTY_LOGS5", 100), envInt("OAS_PROPERTY_ENTRIES5", 160)
 	if raceEnabled && os.Getenv("OAS_PROPERTY_LOGS5") == "" {
 		logs = 8
+		if testing.Short() {
+			logs = 3
+		}
 	}
 	seen := map[string]int{}
 	for seed := uint64(1); seed <= uint64(logs); seed++ {

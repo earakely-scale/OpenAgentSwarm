@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -427,6 +428,9 @@ func TestStateVectors45(t *testing.T) {
 		paths = append(paths, p...)
 	}
 	sort.Strings(paths)
+	if testing.Short() { // the random logs are most of the bytes; the full run and the Python checker replay them
+		paths = slices.DeleteFunc(paths, func(p string) bool { return strings.HasPrefix(filepath.Base(p), "seed-") })
+	}
 	logs, entries, refused := 0, 0, map[string]int{}
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
