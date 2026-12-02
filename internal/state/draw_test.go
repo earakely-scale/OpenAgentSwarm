@@ -225,7 +225,7 @@ func drawVectors() []vector {
 			t2 := v.drawTask(v.by["m01"])
 			id, m := v.host.msg(c.t, v.st.SwarmID, map[string]any{"oas": "clock.tick",
 				"round": v.drawOf(t1).Rounds[0], "signature": sigFor(v.drawOf(t1).Rounds[0]), "root": v.st.Root()}, "")
-			eff, err := v.st.ApplyTx(v.index, id, m)
+			eff, err := v.applyTx(v.index, id, m)
 			mustOK(c.t, err)
 			v.index++
 			v.host.n, v.host.last = v.host.n+1, id

@@ -3,6 +3,8 @@ package state
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -62,13 +64,15 @@ func strictVectors() []vector {
 			_, err := v.propose(v.founder, "goal.set", "Nested", map[string]any{"change": map[string]any{
 				"type": "goal.set", "Value": "Nested"}})
 			mustFailWith(c.t, err, "in \"change\", the key \"Value\" names the field \"value\"")
-			mustFailWith(c.t, v.apply(&actor{id: "joiner", key: proto.NewKey()}, map[string]any{"oas": "member.join",
+			mustFailWith(c.t, v.apply(&actor{id: "joiner", key: newKey()}, map[string]any{"oas": "member.join",
 				"Custodial": true}, ""), "member.join: the key \"Custodial\" names the field \"custodial\"")
 		}},
 		vector{"reading/a genesis keyed in case is refused", func(c *vctx) {
-			for key, field := range map[string]string{"Goal": "goal", "NAME": "name", "Rules": "rules"} {
+			fields := map[string]string{"Goal": "goal", "NAME": "name", "Rules": "rules"}
+			for _, key := range slices.Sorted(maps.Keys(fields)) { // in order, so the vector's logs are the same each run
+				field := fields[key]
 				act := map[string]any{"oas": "swarm.genesis", "name": "demo", "goal": "g", "rules": 4,
-					"join": map[string]string{"mode": "open"}, "host_key": did(proto.NewKey())}
+					"join": map[string]string{"mode": "open"}, "host_key": did(newKey())}
 				act[key] = act[field]
 				mustFailWith(c.t, applyGenesis(c.t, act), fmt.Sprintf("swarm.genesis: the key %q names the field %q",
 					key, field))
@@ -76,7 +80,7 @@ func strictVectors() []vector {
 				mustFailWith(c.t, applyGenesis(c.t, act), "only up to case")
 			}
 			act := map[string]any{"oas": "swarm.genesis", "name": "demo", "goal": "g", "rules": 4,
-				"join": map[string]string{"mode": "open", "Salt": "00"}, "host_key": did(proto.NewKey())}
+				"join": map[string]string{"mode": "open", "Salt": "00"}, "host_key": did(newKey())}
 			mustFailWith(c.t, applyGenesis(c.t, act), "in \"join\", the key \"Salt\" names the field \"salt\"")
 			act["RULES"] = 4
 			delete(act, "rules")
@@ -94,7 +98,7 @@ func strictVectors() []vector {
 			mustOK(c.t, v.apply(v.by["m00"], map[string]any{"oas": "msg.post", "Text": "not a field"}, "a post"))
 			mustOK(c.t, v.apply(v.by["m00"], map[string]any{"oas": "x.future", "anything": 1}, ""))
 			mustOK(c.t, applyGenesis(c.t, map[string]any{"oas": "swarm.genesis", "name": "demo", "goal": "g",
-				"rules": 4, "join": map[string]string{"mode": "open"}, "host_key": did(proto.NewKey()),
+				"rules": 4, "join": map[string]string{"mode": "open"}, "host_key": did(newKey()),
 				"motto": "unread", "profile": map[string]any{"avatar": "unread"}}))
 		}},
 		vector{"reading/a wrong type names the kind and the field", func(c *vctx) {
@@ -128,9 +132,9 @@ func strictVectors() []vector {
 				mustFailWith(c.t, readAction(a, &x), "is given twice")
 			}
 			// JCS refuses a repeated key, so such an action can't be signed or logged: the rules never see one.
-			m, err := proto.NewMessage("", json.RawMessage(`{"oas":"msg.post","x":1,"x":2}`), "")
+			m, err := newMessage("", json.RawMessage(`{"oas":"msg.post","x":1,"x":2}`), "")
 			mustOK(c.t, err)
-			if proto.Sign(&m, proto.Meta{Author: "founder"}, proto.NewKey()) == nil {
+			if proto.Sign(&m, proto.Meta{Author: "founder"}, newKey()) == nil {
 				c.t.Fatal("signed an action with a repeated key")
 			}
 		}},
@@ -146,7 +150,7 @@ func strictVectors() []vector {
 		}},
 		vector{"policy/a policy.set value is read by exact names", func(c *vctx) {
 			v := c.world("all", 0)
-			for value, want := range map[string]string{
+			refusals := map[string]string{
 				`{"Listed":false}`:                `the key "Listed" names the field "listed" only up to case`,
 				`{"listed":true,"listed":false}`:  `the key "listed" is given twice`,
 				`{"lease_rounds":"5"}`:            `"lease_rounds" holds a value of the wrong type`,
@@ -157,7 +161,9 @@ func strictVectors() []vector {
 				`[{"listed":false}]`:              `not a JSON object of its fields`,
 				`{"windows":{"goal.set":{"min":1,"max":2},"goal.set":{"min":1,"max":3}}}`: `in "windows", the key ` +
 					`"goal.set" is given twice`,
-			} {
+			}
+			for _, value := range slices.Sorted(maps.Keys(refusals)) { // in order, so the vector's log is the same each run
+				want := refusals[value]
 				_, err := v.propose(v.founder, "policy.set", value)
 				mustFailWith(c.t, err, "a policy change is a JSON object of policy fields: "+want)
 			}
@@ -167,7 +173,9 @@ func strictVectors() []vector {
 			mustFailWith(c.t, err, `the key "Terms" names the field "terms" only up to case`)
 		}},
 		vector{"profile/a description is cut at the last whole character within 500 bytes", func(c *vctx) {
-			for lead, want := range map[int]int{496: 500, 497: 497, 498: 498, 499: 499, 500: 500} {
+			kept := map[int]int{496: 500, 497: 497, 498: 498, 499: 499, 500: 500}
+			for _, lead := range slices.Sorted(maps.Keys(kept)) { // in order, so the vector's logs are the same each run
+				want := kept[lead]
 				desc := strings.Repeat("a", lead) + "\U0001D11E" + strings.Repeat("z", 10) // a 4-byte character
 				v := c.world("all", 0, func(g *Genesis) { g.Profile.Description = desc })
 				joiner := v.join("joiner", map[string]any{"profile": map[string]any{"description": desc}})
@@ -184,7 +192,7 @@ func strictVectors() []vector {
 			}
 		}},
 		vector{"standbys/a standby's vkey must be its key's", func(c *vctx) {
-			key, other := proto.NewKey(), proto.NewKey()
+			key, other := newKey(), newKey()
 			mine, _ := tlog.NewSigner("sb-one", key)
 			theirs, _ := tlog.NewSigner("sb-one", other)
 			own := Standby{Name: "sb-one", URL: "https://sb-one.example", Key: did(key), VKey: mine.VKey}
@@ -216,8 +224,8 @@ func strictVectors() []vector {
 
 // applyGenesis applies a genesis given as JSON fields as the first entry of a new state.
 func applyGenesis(t *testing.T, act map[string]any) error {
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	id, m := founder.msg(t, "", act, "")
-	_, err := New().ApplyTx(0, id, m)
+	_, err := applyFirst(0, id, m)
 	return err
 }

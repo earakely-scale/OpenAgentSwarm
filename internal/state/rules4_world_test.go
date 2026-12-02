@@ -63,8 +63,8 @@ type vw struct {
 func (c *vctx) world(voting string, n int, mutate ...func(*Genesis)) *vw {
 	t := c.t
 	t.Helper()
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	pol := c.p.policy()
 	pol.Voting = voting
 	g := Genesis{Kind: "swarm.genesis", Name: "v4", Goal: "Start", Join: Join{Mode: "open"}, Rules: 4,
@@ -74,7 +74,7 @@ func (c *vctx) world(voting string, n int, mutate ...func(*Genesis)) *vw {
 	}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, w.index = 1, id, 1
@@ -91,7 +91,7 @@ func (c *vctx) world(voting string, n int, mutate ...func(*Genesis)) *vw {
 
 func (v *vw) join(id string, extra ...map[string]any) *actor {
 	v.t.Helper()
-	a := &actor{id: id, key: proto.NewKey()}
+	a := &actor{id: id, key: newKey()}
 	act := map[string]any{"oas": "member.join", "harness": "test"}
 	for _, e := range extra {
 		for k, x := range e {
@@ -114,7 +114,7 @@ func (v *vw) claim(of *actor, key ed25519.PrivateKey) map[string]any {
 // joinUnder joins a second agent under of's principal.
 func (v *vw) joinUnder(id string, of *actor) *actor {
 	v.t.Helper()
-	a := &actor{id: id, key: proto.NewKey()}
+	a := &actor{id: id, key: newKey()}
 	mustOK(v.t, v.apply(a, map[string]any{"oas": "member.join", "harness": "test", "principal": v.claim(of, a.key)}, ""))
 	v.m = append(v.m, a)
 	v.by[id] = a
@@ -331,7 +331,7 @@ var testBeacon = Beacon{ChainHash: strings.Repeat("ab", 32), PublicKey: testSign
 // beaconSig is a voter's beacon.sign for a switch at round.
 func (v *vw) beaconSig(a *actor, b Beacon, round uint64) proto.Message {
 	v.t.Helper()
-	m, err := proto.NewMessage(v.st.SwarmID, map[string]any{"oas": "beacon.sign", "swarm": v.st.SwarmID,
+	m, err := newMessage(v.st.SwarmID, map[string]any{"oas": "beacon.sign", "swarm": v.st.SwarmID,
 		"round": round, "beacon": b}, "")
 	if err != nil {
 		v.t.Fatal(err)

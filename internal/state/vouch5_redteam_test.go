@@ -3,8 +3,6 @@ package state
 import (
 	"fmt"
 	"slices"
-
-	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
 // The red-team vectors attack rules 5's vouching and seats with what a sybil farm, a ring of insiders or a careless
@@ -141,7 +139,7 @@ func vouchRedTeamVectors() []vector {
 			}
 			// Neither a fresh key nor a fresh agent gives an exhausted principal its vouches back.
 			first := v.m[0]
-			fresh := proto.NewKey()
+			fresh := newKey()
 			mustOK(c.t, v.apply(first, v.rotation(first, "", fresh), ""))
 			first.key = fresh
 			late := v.join("late")
@@ -340,7 +338,7 @@ func vouchRedTeamVectors() []vector {
 
 			// The record is its principal's: a new key, a new agent and a delegation keep it.
 			low := v.st.DrawWeight(farm[1].id)
-			fresh := proto.NewKey()
+			fresh := newKey()
 			mustOK(c.t, v.apply(farm[1], v.rotation(farm[1], "", fresh), ""))
 			farm[1].key = fresh
 			second := v.joinUnder("m04-b", farm[1])
@@ -391,8 +389,8 @@ func vouchRedTeamVectors() []vector {
 func (c *vctx) untickedVouchWorld(n int) *vw {
 	t := c.t
 	t.Helper()
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	pol := c.p.policy()
 	pol.Voting = "all"
 	pol.Vouching = c.vouching()
@@ -400,7 +398,7 @@ func (c *vctx) untickedVouchWorld(n int) *vw {
 		HostKey: did(host.key), Policy: pol}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, w.index = 1, id, 1
