@@ -58,6 +58,8 @@ waits for.
 - under the decided tenure's checkpoint, a tick of that tenure after its base, signed by its target, whose `host_key`
   leaf names the target (as before); or a tick of the tenure the relay follows, after that tenure's base and before the
   decided one's, signed by the host the relay follows;
+- under the checkpoint of an exit that skips a winner the relay followed, which starts from the frozen log the host
+  before the winner signed, a tick of that host from before the frozen log;
 - under any checkpoint the relay takes, the newest tick it verified, by index and leaf hash (`Anchor.Leaf`).
 
 The decided target's checkpoint, witnessed and extending the base (and, for an exit, the certificate), is what moves the

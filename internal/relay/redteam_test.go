@@ -157,3 +157,36 @@ func TestRelayFollowsAnExitWithoutATickOnlyWithItsCertificate(t *testing.T) {
 		t.Fatalf("the relay follows tenure %d", tenure)
 	}
 }
+
+// TestRelayFollowsASkipPastALateWinnerWithoutATick is TestRelayFollowsASkipPastALateWinner with a skip's target that
+// logs no tick of its own: the relay, following the late winner, takes its log by a proof against the last tick of the
+// host before the winner, from before the frozen log both tenures began at.
+func TestRelayFollowsASkipPastALateWinnerWithoutATick(t *testing.T) {
+	r := newRig(t, func(*Relay) {}).open()
+	w, win, winKey, next, nextKey := committeeWorld(t, r)
+	alice := w.keys["alice"]
+	i := w.tree.Size() - 1 // committeeWorld's last tick, the frozen log's last
+	last := &Proof{Tick: TickProof{Index: i, Message: w.leaves[i]}}
+	at := w.state()
+	if err := w.announce(r, w.frozenNotice("host.failure", "alice", alice, w.tenure+2, next),
+		w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
+		t.Fatalf("alice's skip: %v", err)
+	}
+	late := w.fork()
+	late.exitTo(win, winKey)
+	c, cert := w.skipTo(next, nextKey)
+	if err := late.say(r, "bob", w.keys["bob"], late.tick(1010, "bob")); err != nil {
+		t.Fatalf("the late winner's log: %v", err)
+	}
+	p := c.under(last, at, "alice")
+	p.Exit = cert
+	if err := c.say(r, "alice", alice, p); err != nil {
+		t.Fatalf("the skip's target's log without a tick, after the relay followed the winner: %v", err)
+	}
+	r.mu.Lock()
+	tenure := r.trusts[w.swarm].Tenure
+	r.mu.Unlock()
+	if tenure != 2 {
+		t.Fatalf("the relay follows tenure %d", tenure)
+	}
+}

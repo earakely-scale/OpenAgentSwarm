@@ -409,6 +409,10 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		signer = next.Target.Key
 	case p.Tick.Index > from || from == 0:
 		signer = t.hostKey
+	case next != nil && t.Prior != nil && next.Base.Size <= from && p.Tick.Index < next.Base.Size:
+		// A skip of the winner the relay followed starts from the frozen log the host before the winner signed: a tick
+		// before it is that host's.
+		signer = t.Prior.Key
 	case newest:
 		signer = ""
 	default:
