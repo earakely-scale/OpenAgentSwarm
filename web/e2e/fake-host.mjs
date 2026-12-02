@@ -12,8 +12,8 @@
  * With `cache` (a folder), a log is signed once and kept there, named by what made it, so the next run reads it back.
  */
 import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const EXT = "https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1";
@@ -287,11 +287,16 @@ function readKept(file) {
   });
 }
 
+/** Writes a log for readKept, in place of the handle's logs an older fake host signed (each is tens of MB). */
 function writeKept(file, entries) {
-  mkdirSync(join(file, ".."), { recursive: true });
+  const dir = dirname(file);
+  mkdirSync(dir, { recursive: true });
   const head = JSON.stringify({ kinds: entries.map((e) => e.kind), authors: entries.map((e) => e.author), lengths: entries.map((e) => e.message.length) });
   writeFileSync(file + ".tmp", Buffer.concat([Buffer.from(head + "\n"), ...entries.map((e) => e.message)]));
   renameSync(file + ".tmp", file);
+  const handle = basename(file).slice(0, -"-0123456789abcdef.log".length);
+  const older = (f) => f !== basename(file) && f.startsWith(handle + "-") && /^[0-9a-f]{16}\.log$/.test(f.slice(handle.length + 1));
+  for (const f of readdirSync(dir)) if (older(f)) rmSync(join(dir, f));
 }
 
 /** The id of the swarm fakeLog(handle) makes: its genesis's, the same whatever else the log holds. */

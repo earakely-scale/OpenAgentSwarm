@@ -392,7 +392,10 @@ for (const [name, r] of Object.entries(results.apis)) {
   const b = before?.apis?.[name] ?? {};
   console.log(`| ${name} | ${pair(r.serverMs, b.serverMs)} | ${pair(r.kB, b.kB)} | ${pair(r.gzKB, b.gzKB)} |`);
   if (r.status !== 200) over.push(`${name}: answered ${r.status}`);
-  check(name, "server ms", r.serverMs, name.endsWith(".csv") || name.endsWith(".json") ? CAPS.serverMs * 3 : CAPS.serverMs);
+  // The open data's downloads are the whole swarm by design: they get three seconds, and no cap on their size.
+  const download = name.endsWith(".csv") || name.endsWith(".json");
+  check(name, "server ms", r.serverMs, download ? CAPS.serverMs * 3 : CAPS.serverMs);
+  if (!download) check(name, "kB", r.kB, CAPS.apiKB);
 }
 for (const [name, r] of Object.entries(results.acts)) {
   const b = before?.acts?.[name] ?? {};
