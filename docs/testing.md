@@ -280,8 +280,10 @@ see they go no further. Each model's README has its refinement mapping and what 
   tests the race job skips.
 - `OAS_TRACES=<n> go test -run TracesTLC -parallel 8 -timeout 60m ./internal/e2e/` draws `n` fresh behaviors of each
   trace config with TLC and replays them. It needs Java and the jar `formal/*/check.sh` downloads (or `TLA2TOOLS`).
-  `OAS_TRACE_SEED` seeds TLC (default 1), `OAS_TRACE_CONFIGS` names configs to run only those, and `OAS_TRACE_KEEP`
-  names a folder that each behavior that diverged is written to, as a trace the sample's test reads.
+  `OAS_TRACE_SEED` seeds TLC (default 1), `OAS_TRACE_CONFIGS` names configs to run only those, `OAS_TRACE_KEEP`
+  names a folder that each behavior that diverged is written to, as a trace the sample's test reads, and
+  `OAS_TRACE_SAVE` one that every behavior drawn is written to. Configs with a silent or late committee member, or a
+  censoring host, need `-tags faults`; without it they are skipped.
 
 ## Replaying large swarms
 
