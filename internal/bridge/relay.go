@@ -176,8 +176,16 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 		b.CheckCheckpoint(ctx)
 		if _, p := b.relayCredentials(); p != nil && (sub.Proof == nil || p.Tick.Index != sub.Proof.Tick.Index) {
 			sub.Proof = b.withBase(m, p)
-			e, _, err = b.submitRelay(ctx, rp, sub, id)
+			e, status, err = b.submitRelay(ctx, rp, sub, id)
 		}
+	}
+	b.mu.Lock()
+	before := b.relayProofBefore
+	b.mu.Unlock()
+	if status == http.StatusUnauthorized && before != nil {
+		// A relay that hasn't followed the swarm to this tenure yet takes the proof under the host before.
+		sub.Proof = b.withBase(m, before)
+		e, _, err = b.submitRelay(ctx, rp, sub, id)
 	}
 	return e, err
 }
@@ -279,6 +287,9 @@ func (b *Bridge) relayProofLocked() *relay.Proof {
 	}
 	leaf := func(lp state.LeafProof) relay.Leaf {
 		return relay.Leaf{Key: lp.Key, Found: lp.Found, Value: lp.Value, Proof: lp.Proof}
+	}
+	if stale {
+		b.relayProofBefore = b.relayProof
 	}
 	b.relayProof = &relay.Proof{Checkpoint: b.cpRaw, Tick: relay.TickProof{Index: tick.Index, Message: bytes.Clone(msg),
 		Inclusion: incl}, Member: leaf(mem), Policy: leaf(pol), Base: base, Host: host}
