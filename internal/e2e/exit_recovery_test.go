@@ -28,6 +28,7 @@ type exitRig struct {
 	host     *hostRig
 	killHost context.CancelFunc
 	relayURL string
+	relayDir string
 	url, id  string
 	sbs      []state.Standby
 	standbys []*standby.Standby
@@ -51,13 +52,14 @@ func newExitRigRules(t *testing.T, ctx context.Context, rules, standbys int, via
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,
 		AllowCreate: true, TickEvery: 200 * time.Millisecond})
 	goWait(t, hostCtx, func(ctx context.Context) { r.h.Run(ctx) })
-	rl, err := relay.Open(t.TempDir(), "relay-1", drandURL)
+	relayDir := t.TempDir()
+	rl, err := relay.Open(relayDir, "relay-1", drandURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	relaySrv := httptest.NewServer(rl.Handler())
 	t.Cleanup(relaySrv.Close)
-	rig := &exitRig{t: t, ctx: ctx, host: r, killHost: killHost, relayURL: relaySrv.URL,
+	rig := &exitRig{t: t, ctx: ctx, host: r, killHost: killHost, relayURL: relaySrv.URL, relayDir: relayDir,
 		members: map[string]*rigMember{}}
 	at := func(who string) string {
 		if u := via(who, r.url); u != "" {
