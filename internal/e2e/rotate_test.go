@@ -149,13 +149,18 @@ func TestRotateKeyThenKeepWorking(t *testing.T) {
 	if err := c.Call(ctx, "/post", map[string]any{"body": "after a restart"}, nil); err != nil {
 		t.Fatalf("posting after a restart: %v", err)
 	}
-	for i := 0; i < 100; i++ {
-		if fb.State().Members["bob"].N == bob.State().Members["bob"].N && fb.State().Root() == bob.State().Root() {
+	// The roots are compared as read together, at one entry count: an entry either replica takes in between, a tick
+	// say, would make two honest replicas look apart.
+	var a, b string
+	for i := 0; i < 200; i++ {
+		n := fb.EntryCount()
+		if a, b = fb.State().Root(), bob.State().Root(); a == b && n == bob.EntryCount() && n == fb.EntryCount() &&
+			fb.State().Members["bob"].N == bob.State().Members["bob"].N {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if a, b := fb.State().Root(), bob.State().Root(); a != b {
+	if a != b {
 		t.Fatalf("the replicas disagree: %s and %s", a, b)
 	}
 	waitTask(t, fb, task, "claimed")
