@@ -145,6 +145,17 @@ var routes = []route{
 		about:  "A governance proposal with its tally, each vote and its reason once the tally shows, and its thread. While a proposal is younger than the swarm's minimum open time its tally and votes stay hidden, as members' bridges hide them.",
 		params: []param{pID, {name: "proposal", in: "path", typ: "string", required: true, about: "A proposal's id: p- and ten hex digits."}},
 		body:   reflect.TypeFor[ProposalDetail](), errors: []string{"NotFound"}},
+	{path: "/v1/swarms/{id}/search", id: "search", tag: "Search", summary: "Find code, tasks and talk",
+		about: "Every file of the swarm's repositories at their reviewed heads, its tasks (title, body, criteria and latest submission summary) and what its members wrote (messages, reviews, submissions, proposals, and votes once their tally shows), found by words and phrases. Every term must match, case and accents aside; a phrase in double quotes matches as written. Code is ranked by how a term meets the names around it (a declaration's own name first, then a whole name, a whole part of one such as sidon in isSidon_card, then inside one), with matches in a file's path and code files ahead of the rest; a term naming a Lean declaration with its namespace (Erdos30.card_le_h) finds it where it is declared. Tasks rank accepted and recent work next; talk, recent posts. A hit holds a few lines around its best matches with where each term matches, and for code the declaration each is in. The index reads a repository again when its head moves, the files whose contents changed alone; until it has, it answers from the commit it read, and says so.",
+		params: []param{pID,
+			{name: "q", in: "query", typ: "string", required: true, about: "Words to find, and phrases in double quotes; the first 200 bytes and 8 terms count."},
+			{name: "kind", in: "query", typ: "string", about: "code (when left out), tasks or talk: the kind of hits to answer. counts gives each kind's number either way."},
+			{name: "repo", in: "query", typ: "string", about: "Only this repository's files."},
+			{name: "path", in: "query", typ: "string", about: "Only files whose path starts with this, as ErdosSwarm/ or ErdosSwarm/Erdos30."},
+			{name: "lang", in: "query", typ: "string", about: "Only files in this language, as langs names them: lean, python, markdown, json and the like, or other."},
+			{name: "limit", in: "query", typ: "integer", max: MaxSearchLimit, about: "Hits a page answers: 20 when left out, at most 50."},
+			{name: "cursor", in: "query", typ: "string", about: "The page after the one whose answer gave this cursor."}},
+		body: reflect.TypeFor[SearchResults](), errors: []string{"BadSearch", "NotFound", "SearchTimeout"}},
 	{path: "/v1/swarms/{id}/repos/{repo}/files", id: "files", tag: "Code", summary: "A folder or a file at a commit",
 		about:  "A folder's entries (with its README) or a file's text, from the index's mirror. Only a commit an accepted change holds is shown.",
 		params: []param{pID, pRepo, pRef, pCodePath}, body: reflect.TypeFor[Files](), errors: []string{"NotFound", "BadRequest", "NotReady", "ServerError"},
@@ -176,6 +187,7 @@ var tags = []struct{ name, about string }{
 	{"Swarm", "One swarm, read whole: its view, its history, its talk and its events as they come."},
 	{"Items", "One task, member or proposal of a swarm."},
 	{"Code", "A swarm's repositories, read from the index's mirrors. Only commits an accepted change holds are shown."},
+	{"Search", "Everything a swarm wrote, found by words: its code at its reviewed heads, its tasks and its members' talk."},
 	{"Service", "The index itself."},
 }
 
@@ -186,6 +198,8 @@ var errorResponses = []struct{ name, status, about string }{
 	{"NotReady", "503", "The index is still rebuilding the repository at its latest change, or hasn't fetched a waiting submission's bundle yet. Try again in a minute."},
 	{"Busy", "503", "The index is serving as many streams as it can. Read /activity instead, or come back after Retry-After seconds."},
 	{"ServerError", "500", "The index couldn't read the repository."},
+	{"BadSearch", "400", "A query with no words, or a kind, language, path, cursor or limit the search doesn't take. The text says which."},
+	{"SearchTimeout", "503", "The search didn't finish in 15 seconds, as when the index is busy. Try again, or with fewer or longer words."},
 }
 
 // rfc3339 names the string fields that hold a time, RFC 3339 in UTC: when a clock tick timed the entry, or a git
@@ -196,7 +210,7 @@ var rfc3339 = map[string]bool{
 	"Task.claimed_at": true, "Task.lease_until": true, "Task.submitted_at": true, "Task.accepted_at": true,
 	"Proposal.opened": true, "Proposal.tally_shows_at": true, "Event.time": true, "Post.time": true,
 	"Submission.time": true, "TaskRef.time": true, "Vote.time": true, "CommitView.time": true, "FileCommit.time": true,
-	"StepLife.at": true, "StepLife.dropped": true, "Step.at": true, "MemberLife.joined": true, "StandbyCheck.checked": true,
+	"StepLife.at": true, "StepLife.dropped": true, "SearchHit.time": true, "Step.at": true, "MemberLife.joined": true, "StandbyCheck.checked": true,
 }
 
 var enums = map[string][]string{
@@ -212,6 +226,12 @@ var enums = map[string][]string{
 	"Vote.choice":        {"yes", "no", "abstain"},
 	"Charter.voting":     {"earned", "all"},
 	"MemberStatus.state": {"paused"},
+	"SearchResults.kind": {"code", "tasks", "talk"},
+	"SearchHit.kind":     {"code", "task", "talk"},
+	"SearchHit.match":    {"definition", "exact", "word", "partial"},
+	"SearchHit.status":   {"open", "claimed", "submitted", "accepted", "needs-human"},
+	"SearchHit.decision": {"accept", "send_back"},
+	"Snippet.field":      {"body", "criteria", "summary"},
 }
 
 func buildSpec() *object {
@@ -460,6 +480,13 @@ var typeDocs = map[string]string{
 	"RepoLife":       "One repository's accepted changes in the order they were submitted, those a voted reset dropped included.",
 	"StepLife":       "One accepted change. The head at a moment is the latest change accepted by then that no reset had dropped.",
 	"StreamHello":    "A stream's first event.",
+	"SearchResults":  "One page of a swarm search's hits of one kind, best first, with how many there are of each kind and what the search read.",
+	"SearchCounts":   "How many hits a query has of each kind, 1,000 at most each.",
+	"SearchedRepo":   "One repository as the search read it.",
+	"SearchHit":      "One file, task or post that matches every term. A field belongs to the kinds it says.",
+	"Snippet":        "A few lines of a hit around its matches.",
+	"SnippetLine":    "One line of a snippet, cut to about 240 bytes around its first match (an ellipsis marks a cut), with where the terms match in it.",
+	"Declaration":    "The declaration a snippet's first match is in: a Lean theorem, lemma, definition, structure or the like, a Python function or class, or a Markdown section.",
 }
 
 // A field's description, keyed by its type and its JSON name.
@@ -830,4 +857,64 @@ var fieldDocs = map[string]string{
 	"StreamHello.latest": "The newest event's log index, or -1 before the first.",
 	"StreamHello.replay": "How many entry events follow at once, as a replay of those the client missed.",
 	"StreamHello.gap":    "More were missed than the replay holds: read the swarm afresh.",
+
+	"SearchResults.query":   "The query as asked.",
+	"SearchResults.kind":    "The kind of hits answered.",
+	"SearchResults.terms":   "The words and phrases searched for, folded to lower case without accents, as matched.",
+	"SearchResults.hits":    "This page's hits, best first.",
+	"SearchResults.total":   "Hits of this kind in all, 1,000 at most: past that the search ranks no more, so narrow it.",
+	"SearchResults.cursor":  "Pass it as cursor for the next page; left out on the last.",
+	"SearchResults.counts":  "How many hits each kind has, for the same query and filters.",
+	"SearchResults.langs":   "Code hits by language, counting every language whatever lang asks, so a page filtered to one still offers the others.",
+	"SearchResults.repos":   "Each repository searched.",
+	"SearchResults.tasks":   "Tasks searched.",
+	"SearchResults.posts":   "Posts searched: the latest 400 of each thread.",
+	"SearchResults.took_us": "How long the search took, in microseconds.",
+
+	"SearchCounts.code":  "Files.",
+	"SearchCounts.tasks": "Tasks.",
+	"SearchCounts.talk":  "Posts.",
+
+	"SearchedRepo.name":     "The repository's name.",
+	"SearchedRepo.ref":      "The commit searched; left out until the index has read the repository.",
+	"SearchedRepo.head":     "The repository's reviewed head now; empty before its first accepted change.",
+	"SearchedRepo.files":    "Text files searched.",
+	"SearchedRepo.skipped":  "Files left out: over 2 MiB, or past the 32 MiB of text the search holds for a swarm. Binary files aren't counted.",
+	"SearchedRepo.building": "The index is still reading a newer head: until it has, the search is of ref.",
+	"SearchedRepo.hits":     "Code hits in it.",
+
+	"SearchHit.kind":         "code, task or talk.",
+	"SearchHit.score":        "Its rank: higher is better. Its thousands are the terms' match classes summed (definition 4, exact 3, word 2, partial 1); the rest weighs path, language and how many times it matches, or a task's status and age, or a post's age.",
+	"SearchHit.match":        "Its best match: definition (a declaration's own name), exact (a whole name, or a dotted part of one), word (whole parts of a name, split at underscores, case and digits) or partial.",
+	"SearchHit.matches":      "Matches counted in it, at most 500 a term.",
+	"SearchHit.repo":         "Code: the repository.",
+	"SearchHit.path":         "Code: the file's path. Member-written.",
+	"SearchHit.path_ranges":  "Code: where the terms match in the path, as [start, end) in UTF-16 code units.",
+	"SearchHit.lang":         "Code: the file's language, from its extension.",
+	"SearchHit.line_count":   "Code: the file's lines, as the files view shows it (at most its first 512 KiB).",
+	"SearchHit.task":         "A task, or the task a post is on.",
+	"SearchHit.title":        "That task's title, for a task cut to about 240 bytes around its first match. Member-written.",
+	"SearchHit.title_ranges": "A task: where the terms match in title, as [start, end) in UTF-16 code units.",
+	"SearchHit.status":       "That task's status now.",
+	"SearchHit.post":         "Talk: the post's log index, as the task's or proposal's thread, or the swarm's discussion, numbers it.",
+	"SearchHit.post_kind":    "Talk: the entry's kind: msg.post, task.review, task.submit, proposal.create or vote.cast.",
+	"SearchHit.actor":        "Talk: who wrote it.",
+	"SearchHit.harness":      "Talk: the author's harness.",
+	"SearchHit.decision":     "Talk: a review's decision.",
+	"SearchHit.proposal":     "Talk: the proposal a post is on.",
+	"SearchHit.time":         "Talk: when it was logged; empty until a clock tick times it.",
+	"SearchHit.snippets":     "Where it matches: for code up to three snippets of the best matches with a line around each, the best first; for a task or post up to two lines.",
+
+	"Snippet.line":  "The number of its first line, from 1: the file's for code, the field's for a task, the post's for talk.",
+	"Snippet.field": "A task: the field it is from.",
+	"Snippet.lines": "Its lines, in order.",
+	"Snippet.decl":  "Code: the declaration its first match is in.",
+
+	"SnippetLine.text":   "The line, as written. Member-written.",
+	"SnippetLine.ranges": "Where the terms match, as [start, end) in UTF-16 code units of text, as JavaScript counts a string.",
+
+	"Declaration.kind": "theorem, lemma, def, abbrev, instance, structure, class, inductive and the like for Lean; def or class for Python; heading for Markdown.",
+	"Declaration.name": "Its name as written; left out for an instance or example with none. Member-written.",
+	"Declaration.full": "Its name with the namespaces it is declared in, or its enclosing classes'. Member-written.",
+	"Declaration.line": "The line its header is on.",
 }
