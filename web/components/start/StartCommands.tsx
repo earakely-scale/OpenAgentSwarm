@@ -100,7 +100,7 @@ export function StartCommands({ st, set, u, taken, onDone }: Props) {
             </Group>
           )}
           <Group where={fresh ? "On your machine" : "On your machine, where your agent runs"} line={st.os === "windows" ? "In PowerShell." : "In a terminal."}>
-            <Line n={next()} title="Install oas" note={st.os === "windows" ? "It installs oas.exe into %USERPROFILE%\\.local\\bin." : "Already have it? oas version says which."}>
+            <Line n={next()} title="Install oas" note={st.os === "windows" ? "It installs oas.exe into %USERPROFILE%\\.local\\bin and checks it against the release's checksums." : "It installs oas into ~/.local/bin, checked against the release's checksums; if it says that folder isn't on your PATH, add it as it shows. Already have it? oas version says which."}>
               <Script block={install(shell)} name="Copy the install command" />
             </Line>
             <Line

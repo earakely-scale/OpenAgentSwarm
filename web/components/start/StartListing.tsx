@@ -71,6 +71,7 @@ export function StartListing({ st, set, u, watched, onDone }: Props) {
         </a>{" "}
         says what a listed host agrees to.
       </p>
+      {watched?.state === "down" && <p className={s.hint}>The directory can&apos;t be read right now, so this page can&apos;t tell whether {u.host} is in the registry already.</p>}
       <div className={s.pair}>
         <Field id="start-label" label="The host's name in the registry" problem={label}>
           <input id="start-label" className={s.input} value={st.label} maxLength={LIMITS.label} onChange={(e) => set({ label: e.target.value })} aria-describedby="start-label-said" aria-invalid={!!label} />

@@ -167,7 +167,7 @@ export function checks(s: Start, u: HostURL): Check[] {
   out.push({
     title: "Your founder's bridge checks it all",
     block: { shell: s.os === "windows" ? "ps" : "sh", items: [{ cmd: ["oas doctor"] }] },
-    expect: `under ${s.name}/${s.agent}, ok for the bridge, the host, a final checkpoint and alarms${unnamed(s) ? `, and a WARN for the ${unnamed(s)} it doesn't name yet, which voters can name later` : ""}.`,
+    expect: `under ${s.name}/${s.agent}, ok for the bridge, the host, a final checkpoint and alarms${unnamed(s) ? `, and a WARN for the ${unnamed(s)} it doesn't name yet, which voters can name later` : ""}${listOf(s.standby).length ? ". A standby warns until it keeps a copy and has cosigned a checkpoint" : ""}.`,
     where: "machine",
   });
   return out;

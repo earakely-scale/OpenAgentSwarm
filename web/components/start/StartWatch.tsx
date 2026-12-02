@@ -66,7 +66,7 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
         ) : state === "waiting" ? (
           <>Waiting for the registry to list {u.host}. A maintainer merges the pull request; the index reads the registry again within a minute, and this page sees it then.</>
         ) : state === "down" ? (
-          <>The directory isn&apos;t answering right now; the page keeps asking.</>
+          <>The directory can&apos;t be read right now; the page keeps asking.</>
         ) : (
           <>Asking the directory…</>
         )}
@@ -80,7 +80,9 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
       )}
       {real && (
         <div className={s.found}>
-          <Preview real={real} now={now} />
+          <div className={s.onlyNarrow}>
+            <Preview real={real} now={now} />
+          </div>
           <div className={s.foundActions}>
             <IntentLink className="btn btn-primary btn-sm" href={sitePath(real.host, real.handle)}>
               Open {st.name}&apos;s page

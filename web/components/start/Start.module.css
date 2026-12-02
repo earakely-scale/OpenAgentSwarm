@@ -905,11 +905,16 @@ input.input {
   pointer-events: none;
 }
 
-.share {
+.share,
+.share dl {
   display: grid;
   gap: 10px;
   margin: 14px 0 0;
   font-size: 13.5px;
+}
+
+.share dl {
+  margin: 0;
 }
 
 .share dt {

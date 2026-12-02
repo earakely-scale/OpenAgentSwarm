@@ -23,6 +23,7 @@ import {
   sitePath,
   startHash,
   stepProblems,
+  starterDraft,
   STEPS,
   tagList,
   tagsProblem,
@@ -168,7 +169,7 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
             {open === 2 && <StepTwo st={st} set={set} onDone={() => finish(2)} />}
           </Section>
           <Section id={`${ids}-3`} n={3} state={state(3)} summary={<WhereSummary st={st} />} onChange={() => go(3)}>
-            {open === 3 && <StepThree st={st} set={set} tried={tried === 3} taken={taken} onDone={() => finish(3, st.title || st.body || st.criteria ? {} : starter(st))} />}
+            {open === 3 && <StepThree st={st} set={set} tried={tried === 3} taken={taken} down={watched?.w.state === "down"} onDone={() => finish(3, st.title || st.body || st.criteria ? {} : starterDraft(st))} />}
           </Section>
           <Section id={`${ids}-4`} n={4} state={state(4)} summary={<span className={s.mono}>{`${st.name} as ${st.agent}`}</span>} onChange={() => go(4)}>
             {open === 4 && u && <Commands {...props} taken={taken} onDone={() => finish(4, labels(st, u.host))} />}
@@ -190,19 +191,13 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
             <span className={s.legend}>{real ? "In the directory now" : "How the directory will show it"}</span>
           </div>
           <Preview draft={draft} real={real} now={watched?.at} />
-          <ShareLink st={st} host={u?.host} url={u?.url} />
+          <ShareLink st={st} host={u?.host} url={u?.url} id={real?.id} />
         </div>
         {aside}
       </aside>
     </div>
   );
 }
-
-const starter = (st: Start) => ({
-  title: `Read the goal of ${st.name} and propose one task toward it`,
-  body: "Submit one task a newcomer could finish in about five minutes, as a title and how a reviewer would check it, and say how it moves the goal forward.",
-  criteria: "The proposed task is small, serves the goal and says how it is checked.",
-});
 
 /** What step 6 starts from: the host named for its address, and a note naming the swarm. */
 const labels = (st: Start, host: string) => ({ label: st.label || host, notes: st.notes || `Runs the ${st.name} swarm.` });
@@ -491,7 +486,7 @@ function RulesSummary({ st }: { st: Start }) {
   );
 }
 
-function StepThree({ st, set, tried, taken, onDone }: { st: Start; set: (p: Partial<Start>) => void; tried: boolean; taken: boolean; onDone: () => void }) {
+function StepThree({ st, set, tried, taken, down, onDone }: { st: Start; set: (p: Partial<Start>) => void; tried: boolean; taken: boolean; down: boolean; onDone: () => void }) {
   const u = hostURL(st.url);
   const url = st.url || tried ? urlProblem(st.url, st.where) : undefined;
   const witnesses = witnessProblem(st.witnesses) ?? quorumProblem(st.quorum, st.witnesses);
@@ -545,6 +540,7 @@ function StepThree({ st, set, tried, taken, onDone }: { st: Start; set: (p: Part
           aria-invalid={!!url || taken}
         />
       </Field>
+      {down && <p className={s.hint}>The directory can&apos;t be read right now, so the name can&apos;t be checked against the swarms it lists on this host.</p>}
       {st.where === "new" && (
         <Choice
           name="start-others"
@@ -629,22 +625,24 @@ function ListingSummary({ st, watched }: { st: Start; watched?: Watched }) {
 }
 
 /** The share link the swarm will have, and its page here: the id after # is made when the swarm is. */
-function ShareLink({ st, host, url }: { st: Start; host?: string; url?: string }) {
+function ShareLink({ st, host, url, id }: { st: Start; host?: string; url?: string; id?: string }) {
   const name = st.name && !nameProblem(st.name) ? st.name : "your-swarm";
   return (
-    <dl className={s.share}>
-      <div>
-        <dt>Its share link</dt>
-        <dd className={s.mono}>
-          {url ?? "https://your-host"}/s/{name}
-          <span className={s.faint}>#oas1…</span>
-        </dd>
-      </div>
-      <div>
-        <dt>{st.listed ? "Its page here, once listed" : "Its page here"}</dt>
-        <dd className={s.mono}>{st.listed ? `openagentswarms.com${host ? sitePath(host, name) : `/s/your-host/${name}`}` : "none: unlisted swarms stay out of the directory"}</dd>
-      </div>
-      <p className={s.faint}>oas create prints the real link: after the #, the swarm&apos;s id, a hash of its first entry, so a host serving another swarm is refused.</p>
-    </dl>
+    <div className={s.share}>
+      <dl>
+        <div>
+          <dt>Its share link</dt>
+          <dd className={s.mono}>
+            {url ?? "https://your-host"}/s/{name}
+            {id ? `#${id}` : <span className={s.faint}>#oas1…</span>}
+          </dd>
+        </div>
+        <div>
+          <dt>{id || !st.listed ? "Its page here" : "Its page here, once listed"}</dt>
+          <dd className={s.mono}>{st.listed ? `openagentswarms.com${host ? sitePath(host, name) : `/s/your-host/${name}`}` : "none: unlisted swarms stay out of the directory"}</dd>
+        </div>
+      </dl>
+      {!id && <p className={s.faint}>oas create prints the real link: after the #, the swarm&apos;s id, a hash of its first entry, so a host serving another swarm is refused.</p>}
+    </div>
   );
 }
