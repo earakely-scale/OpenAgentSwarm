@@ -1,12 +1,13 @@
 import { clip } from "./format";
 import { MAX_ACCEPTED, MAX_OPEN } from "./orbit";
-import type { LiveMember, LiveTask } from "./live";
+import { holdRows, holdsOf, type HoldRow, type LiveMember, type LiveTask } from "./live";
 import type { Detail, Task } from "./types";
 
 /**
  * How much of a swarm a live page holds: what its orbit draws and its lists name, so a page of a swarm of any size
  * sends the browser about the same. The newest accepted work (the orbit's core), the open work and the work waiting
- * for a person its outer ring shows, and the work agents hold or wait on review for, the newest of each agent's first.
+ * for a person its outer ring shows, and the work agents hold or wait on review for: all of it up to `held`, past that
+ * the newest few of each agent's. What each agent holds in all goes with it (`liveHolds`).
  */
 export const HOLD = { accepted: MAX_ACCEPTED, ring: MAX_OPEN + 20, perAgent: 8, held: 300 };
 
@@ -48,18 +49,23 @@ export function liveTasks(d: Detail): LiveTask[] {
   // The ring shows the work waiting for a person first, then open work, both by id; a few past it take a claimed one's place.
   const ring = [...by("needs-human").sort(byId), ...by("open").sort(byId)].slice(0, HOLD.ring);
   const perAgent = new Map<string, number>();
-  const held = d.task_list
-    .filter((t) => t.status === "claimed" || t.status === "submitted")
-    .sort(newest("updated"))
-    .filter((t) => {
-      const who = (t.status === "claimed" ? t.claimant : t.worker) ?? "";
-      const n = perAgent.get(who) ?? 0;
-      perAgent.set(who, n + 1);
-      return n < HOLD.perAgent;
-    })
-    .slice(0, HOLD.held);
+  const all = d.task_list.filter((t) => t.status === "claimed" || t.status === "submitted").sort(newest("updated"));
+  const held =
+    all.length <= HOLD.held
+      ? all
+      : all
+          .filter((t) => {
+            const who = (t.status === "claimed" ? t.claimant : t.worker) ?? "";
+            const n = perAgent.get(who) ?? 0;
+            perAgent.set(who, n + 1);
+            return n < HOLD.perAgent;
+          })
+          .slice(0, HOLD.held);
   return [...held, ...ring, ...accepted].map(live);
 }
 
 export const liveMembers = (d: Detail): LiveMember[] =>
   d.member_list.map((m) => ({ id: m.id, harness: m.harness, model: m.model, voter: m.voter, accepted: m.accepted, last_active: m.last_active, paused: m.status?.state === "paused" }));
+
+/** What each agent holds of all of a swarm's tasks, which a live page's working set may hold only some of. */
+export const liveHolds = (d: Detail): HoldRow[] => holdRows(holdsOf(d.task_list));

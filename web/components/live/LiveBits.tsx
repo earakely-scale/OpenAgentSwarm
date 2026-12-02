@@ -4,7 +4,7 @@ import { useMemo, useRef } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { plural } from "@/lib/format";
-import { sentBack, tally, total } from "@/lib/live";
+import { holding, sentBack, total } from "@/lib/live";
 import styles from "./Live.module.css";
 import { useLive } from "./LiveSwarm";
 import type { LiveStatus } from "./useSwarmStream";
@@ -62,7 +62,7 @@ export function LiveStats({
 }) {
   const live = useLive()!;
   const t = live.world.counts;
-  const working = useMemo(() => tally(live.world.tasks.values()).working, [live.world.tasks]);
+  const working = useMemo(() => holding(live.world.holds).claims, [live.world.holds]);
   const all = total(t);
   const acceptedSince = live.since.filter((e) => e.kind === "task.review" && !sentBack(e)).length;
   return (
@@ -72,7 +72,7 @@ export function LiveStats({
         href={`${base}/tasks?status=claimed`}
         n={t.claimed}
         label="in progress"
-        sub={working.size ? plural(working.size, "agent") : "no claims now"}
+        sub={working ? plural(working, "agent") : "no claims now"}
         tone="codex"
       />
       <Stat href={`${base}/tasks?status=submitted`} n={t.submitted} label="in review" sub="waiting for a reviewer" tone="hermes" />

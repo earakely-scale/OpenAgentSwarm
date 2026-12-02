@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { ago, clip, harness, initials, plural, swarmPath } from "@/lib/format";
-import { tally, worldOf, type LiveTask } from "@/lib/live";
+import { holding, tally, worldOf, type LiveTask } from "@/lib/live";
 import { narrate, type Line, type Part, type Tone } from "@/lib/narrate";
 import { nowSnap } from "@/lib/orbit";
 import { OFFLINE_PATH } from "@/lib/pwa/names";
@@ -85,7 +85,7 @@ function Sentence({ parts }: { parts: Part[] }) {
 /** A saved swarm, read once: its numbers, who held what, its orbit as it stood and the play-by-play of its newest events. */
 function useSwarmRead(s: SavedSwarm) {
   return useMemo(() => {
-    const world = worldOf(s.tasks, s.members, s.counts);
+    const world = worldOf(s.tasks, s.members, s.counts, s.holds);
     const lines: Line[] = s.events.slice(0, LINES).map((e) => narrate(e, world, NO_EFFORTS, false));
     const counts = { ...tally(s.tasks), ...s.counts };
     const at = (t: LiveTask) => t.accepted_at ?? "";
@@ -99,7 +99,7 @@ function useSwarmRead(s: SavedSwarm) {
     const working = [...by]
       .map(([id, ts]) => ({ id, tasks: ts.sort((a, b) => held(b) - held(a)) }))
       .sort((a, b) => held(b.tasks[0]) - held(a.tasks[0]));
-    return { lines, counts, tasks, working, snap: nowSnap(tasks, s.members) };
+    return { lines, counts, tasks, working, holders: holding(world.holds).any, snap: nowSnap(tasks, s.members) };
   }, [s]);
 }
 
@@ -165,7 +165,7 @@ function Featured({ s }: { s: SavedSwarm }) {
         </div>
         <div className={styles.side}>
           <section className={styles.panel} aria-labelledby="offline-on-it">
-            <h3 id="offline-on-it">On it then{r.working.length > 1 ? ` · ${plural(r.working.length, "agent")}` : ""}</h3>
+            <h3 id="offline-on-it">On it then{r.holders > 1 ? ` · ${plural(r.holders, "agent")}` : ""}</h3>
             {r.working.length === 0 ? (
               <p className={styles.quiet}>No one held a claim.</p>
             ) : (
@@ -226,8 +226,8 @@ function Featured({ s }: { s: SavedSwarm }) {
 }
 
 function Card({ s }: { s: SavedSwarm }) {
-  const counts = useMemo(() => tally(s.tasks), [s.tasks]);
-  const top = useMemo(() => (s.events[0] ? narrate(s.events[0], worldOf(s.tasks, s.members), NO_EFFORTS, false) : undefined), [s]);
+  const counts = useMemo(() => ({ ...tally(s.tasks), ...s.counts }), [s.tasks, s.counts]);
+  const top = useMemo(() => (s.events[0] ? narrate(s.events[0], worldOf(s.tasks, s.members, s.counts, s.holds), NO_EFFORTS, false) : undefined), [s]);
   return (
     <li className={styles.card}>
       <a href={`${swarmPath(s)}/watch`} className={styles.cardLink}>

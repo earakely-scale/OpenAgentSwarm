@@ -4,7 +4,7 @@
  * Every call settles, empty when storage is refused (a private window, a full disk).
  */
 
-import type { Counts, LiveEvent, LiveMember, LiveTask } from "@/lib/live";
+import type { Counts, HoldRow, LiveEvent, LiveMember, LiveTask } from "@/lib/live";
 
 export type SavedSwarm = {
   v: 1;
@@ -18,6 +18,8 @@ export type SavedSwarm = {
   tasks: LiveTask[];
   /** The counts of all its tasks, when `tasks` is the part of a big swarm its page held. */
   counts?: Counts;
+  /** What each agent held of all its tasks, likewise. */
+  holds?: HoldRow[];
   members: LiveMember[];
   /** Its newest events, newest first. */
   events: LiveEvent[];
@@ -58,7 +60,8 @@ async function withStore<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => 
 const valid = (s: unknown): s is SavedSwarm => {
   const x = s as SavedSwarm | null;
   const counts = x?.counts === undefined || (["open", "claimed", "submitted", "accepted", "needs_human"] as const).every((k) => typeof x.counts?.[k] === "number");
-  return !!x && x.v === 1 && typeof x.id === "string" && HOST.test(x.host) && HANDLE.test(x.handle) && typeof x.at === "number" && Array.isArray(x.tasks) && Array.isArray(x.members) && Array.isArray(x.events) && counts;
+  const holds = x?.holds === undefined || (Array.isArray(x.holds) && x.holds.every((r) => Array.isArray(r) && typeof r[0] === "string" && typeof r[1] === "number" && typeof r[2] === "number"));
+  return !!x && x.v === 1 && typeof x.id === "string" && HOST.test(x.host) && HANDLE.test(x.handle) && typeof x.at === "number" && Array.isArray(x.tasks) && Array.isArray(x.members) && Array.isArray(x.events) && counts && holds;
 };
 
 export const savable = (host: string, handle: string) => HOST.test(host) && HANDLE.test(handle);

@@ -5,7 +5,7 @@ import { Qr } from "@/components/watch/Qr";
 import { WatchView } from "@/components/watch/WatchView";
 import { getEvents } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
-import { liveMembers, liveTasks } from "@/lib/liveProps";
+import { liveHolds, liveMembers, liveTasks } from "@/lib/liveProps";
 import { planSteps } from "@/lib/planmap";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
@@ -42,7 +42,7 @@ export default async function Watch({ params }: Props) {
     .filter((p) => p.done < p.ids.length);
   const now = new Date();
   return (
-    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={liveTasks(d)} counts={d.tasks} members={liveMembers(d)} steady>
+    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={liveTasks(d)} counts={d.tasks} holds={liveHolds(d)} members={liveMembers(d)} steady>
       <KeepOffline swarm={{ id: d.id, host: d.host, handle: d.handle, name: clip(d.name, 60), goal: clip(d.goal, 220) }} />
       <WatchView
         name={clip(d.name, 60)}

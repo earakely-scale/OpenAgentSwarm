@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useLive } from "@/components/live/LiveSwarm";
+import { holdRows } from "@/lib/live";
 import { connect, save, saveNow, type SavedSwarm } from "@/lib/pwa/saved";
 
 /** A page saves its swarm at most this often while events arrive, and once more as the visitor leaves. */
@@ -39,7 +40,7 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
     };
     const record = (): SavedSwarm => {
       const { live, swarm } = latest.current;
-      return { v: 1, ...swarm, at: Date.now(), tasks: [...live.world.tasks.values()], counts: live.world.counts, members: [...live.world.members.values()], events: live.events.slice(0, EVENTS) };
+      return { v: 1, ...swarm, at: Date.now(), tasks: [...live.world.tasks.values()], counts: live.world.counts, holds: holdRows(live.world.holds), members: [...live.world.members.values()], events: live.events.slice(0, EVENTS) };
     };
     const write = (leaving: boolean) => {
       window.clearTimeout(timer);

@@ -6,7 +6,7 @@ import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import type { HistoryTimeline, HPost } from "@/lib/history";
 import { pack } from "@/lib/historyPack";
-import { liveTasks } from "@/lib/liveProps";
+import { liveHolds, liveTasks } from "@/lib/liveProps";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Task } from "@/lib/types";
 
@@ -88,6 +88,7 @@ export default async function HistoryPage({ params }: Props) {
           })),
         )}
         counts={tasks.length < d.task_list.length ? d.tasks : undefined}
+        holds={tasks.length < d.task_list.length ? liveHolds(d) : undefined}
         missing={tl.ok ? undefined : "The history isn't available from this index yet, so this is the swarm as it is now."}
         members={d.member_list.map((m) => ({ id: m.id, harness: m.harness, voter: m.voter, accepted: m.accepted, last_active: m.last_active, joined: m.joined, founder: m.founder }))}
         repos={d.repositories.map((x) => ({

@@ -30,7 +30,7 @@ import {
   type Story,
 } from "@/lib/history";
 import { unpack, type Packed } from "@/lib/historyPack";
-import type { Counts as Whole } from "@/lib/live";
+import type { Counts as Whole, Hold, HoldRow } from "@/lib/live";
 import { ordinal, type Milestone } from "@/lib/milestones";
 import { nowSnap, type Ev } from "@/lib/orbit";
 import { Scrubber, type ScrubMark, type Tick } from "./Scrubber";
@@ -53,8 +53,10 @@ type Props = {
   history: Packed;
   /** Why there's no timeline, when there isn't one. */
   missing?: string;
-  /** The counts of all the swarm's tasks now, when the tasks sent are only those the history can show. */
+  /** The counts of all the swarm's tasks now, and what each agent holds of them, when the tasks sent are only those the
+   * history can show. */
   counts?: Whole;
+  holds?: HoldRow[];
   members: HMember[];
   repos: HRepo[];
   /** The newest messages, newest first, their text cut to an excerpt. */
@@ -174,7 +176,8 @@ function dayTicks(st: Story): Tick[] {
   return shown;
 }
 
-export function TimeMachine({ id, name, base, history, missing, counts: whole, members, repos, talk, messages, allTalk, renderedAt }: Props) {
+export function TimeMachine({ id, name, base, history, missing, counts: whole, holds: holdRows, members, repos, talk, messages, allTalk, renderedAt }: Props) {
+  const holds = useMemo(() => (holdRows ? new Map(holdRows.map(([who, claimed, submitted]) => [who, { claimed, submitted }])) : undefined), [holdRows]);
   const { timeline, tasks } = useMemo(() => unpack(history), [history]);
   const story = useMemo(() => (timeline ? storyOf(timeline, tasks, members, repos) : undefined), [timeline, tasks, members, repos]);
   const tracker = useMemo(() => (story ? new Tracker(story) : undefined), [story]);
@@ -464,7 +467,7 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, m
       <Board base={base} moment={moment} now={boardNow} byId={byId} titles={story?.titles} whole={moment.live ? whole : undefined} />
 
       <div className={s.pair}>
-        <Agents base={base} moment={moment} members={members} />
+        <Agents base={base} moment={moment} members={members} holds={holds} />
         <Talk id={id} base={base} moment={moment} initial={talk} complete={allTalk} messages={messages} titles={story?.titles} />
       </div>
 
@@ -652,8 +655,8 @@ const Board = memo(function Board({
 });
 
 /** The agents in the swarm at the moment, with what each had accepted and held then. */
-const Agents = memo(function Agents({ base, moment, members }: { base: string; moment: Moment; members: HMember[] }) {
-  const list = agentsOf(moment, members);
+const Agents = memo(function Agents({ base, moment, members, holds }: { base: string; moment: Moment; members: HMember[]; holds?: ReadonlyMap<string, Hold> }) {
+  const list = agentsOf(moment, members, holds);
   const max = Math.max(1, ...list.map((a) => a.accepted));
   const shown = list.slice(0, 14);
   return (
