@@ -4,12 +4,14 @@
 the policy's standbys lead in turn, a leader per drand epoch, round robin; each hands the log on with `epoch.end`, the
 next takes over at the witnessed frozen log once its notice is the relay's first of the next tenure, logging the
 relay's held messages first; members leave a host or a handoff that fails by an exit to the next member in rotation
-that answers. One member may be faulty. TLC checks it at small bounds with `check.sh`. Five flags switch on the
+that answers. One member may be faulty. TLC checks it at small bounds with `check.sh`. Six flags switch on the
 design's rules; with one off a `*-prefix` config keeps what TLC finds.
 
 Where [formal/exit](../exit/README.md) models one change of host process by process, with restarts, this model is one
 level up: many changes of host, abstract logs, and the members as one honest party. The exit model's results (a move
 or exit completes, members follow, a restart loses nothing) are what a single handoff here relies on.
+`LateWinner.tla` ([below](#one-handoff-with-the-members-apart-latewinnertla)) takes the one case where acting as one
+hides something: a faulty winner that serves some members and not others.
 
 ## What is modelled
 
@@ -25,12 +27,16 @@ or exit completes, members follow, a restart loses nothing) are what a single ha
   `host.failure`, with its signatures), with its base, the tenure it starts, its receipt epoch and the member it skips.
   The first valid notice of a tenure decides it, valid as a bridge and the relay check it against the base.
 - **Members**, honest and acting as one: they find a failure (omission, stall, overstay, a stalled handoff, a silent
-  winner), post an exit notice and sign it.
+  winner: the incoming member whose `host.move` is the relay's first of the next tenure, and that hasn't served it
+  witnessed by the epoch after the notice's receipt), post an exit notice and sign it.
 - **Witnesses** cosign the host's checkpoint when it asks (`Witness`); a faulty host may never ask.
 - **The faulty member** (`Bad`) in mode `arbitrary` may take any step a member may, none of them fair, and also forge a
   move notice naming itself once a tenure, skip forced messages when it imports, take any term from the base's clock
   to drand's epoch when it imports by an exit, and, with `TickGate` off, tick past its term. In mode `down` it never
-  answers or acts.
+  answers or acts. In mode `silent` it takes every honest step, timely and fair, but never takes over a tenure its own
+  `host.move` won: every turn of its is a silent winner's. In mode `late` it does the same but may take that tenure
+  over, unfairly, once the members have posted the exit that skips it, so the members can follow it before the skip
+  lands.
 
 | Action | Go, under rules 5 |
 |---|---|
@@ -41,9 +47,9 @@ or exit completes, members follow, a restart loses nothing) are what a single ha
 | `Forge` | any `host.move` post; the relay (`movingAtBase`) and bridges (`checkNoticeLocked`) check it |
 | `Import(m, i)` | `Standby.promote` -> `importSwarm` -> `Host.Import`, then `Swarm.drainForced`; `State.committeeExit` |
 | `RivalImport(m, i)` | the same on a second machine, which the relay's first notice (`ClaimMove`, `progressExit`) rules out |
-| `PostExit` | `progressExit` -> `postNotice` with `exitTargetsLocked`, on `committeeFailureLocked`'s finding; the skip of a silent winner (tenure + 2) is in the rules only |
+| `PostExit` | `progressExit` -> `postNotice` with `exitTargetsLocked`, on `committeeFailureLocked`'s finding; for a silent winner the notice starts tenure + 2 from the frozen log and its target is neither the host left nor the winner, which bridges sign and the relay decides as its `Skip`; under a frozen handoff, when no other member answers, the rotation wraps around to the host left (`Eligible`) |
 | `Log(m)` | `Swarm.DrainRelay`, and at a takeover `drainForced` |
-| `Omission` with `owed` | `checkRelayedLocked`'s forced check (`forcedBelow`) at the new tenure's first clock entry |
+| `Omission` with `owed` | `checkForcedLocked`: the relay's held messages in its order right after the `host.exit`, a forced one missing at its turn omitted at that entry |
 
 **Timeliness.** Honest members are timely: drand doesn't move to the next epoch while an honest member owes something
 due within the epoch (log what the relay holds, hand off once its term ends, have its checkpoints witnessed, take over
@@ -62,6 +68,7 @@ counts as passed there only for the faulty member (`Due`).
 | `Skip` | an exit from a stalled handoff may name another member | only the incoming member |
 | `Order` | a member takes over only once its notice is the relay's first of its tenure | it takes over on its certificate alone |
 | `SkipSilent` | an exit may skip the tenure of a winner that never served | no notice can follow a silent winner |
+| `WrapHost` | `"on"`: during a handoff an exit may go back to the host it leaves, which bridges try last, only when no other member answers, and for a stalled handoff only once the incoming member has had its deadline since a witnessed checkpoint covered the frozen log (`wAt`) | `"off"`: never; `"early"`: as soon as the handoff is found stalled |
 
 ## Properties
 
@@ -85,27 +92,36 @@ Temporal:
 ## Results
 
 TLC 2.19 (TLA+ v1.7.4) on a 16-core Linux VM, 4 to 14 workers. The prefix configs' counts when found vary from run
-to run with several workers. `y` is on; the flags are `TickGate`, `Forced`, `Skip`,
-`Order`, `SkipSilent`.
+to run with several workers. `y` is on; the flags are `TickGate`, `Forced`, `Skip`, `Order`, `SkipSilent` and
+`WrapHost` (`y` for `"on"`, `n` for `"off"`, `e` for `"early"`).
 
 | Config | N | Faulty | Epochs | Messages | Flags | Checks | Result | Distinct states (generated) | Depth | Time |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `honest` | 3 | none | 4 | 1 | y y y y y | all | pass | 600 (816) | 30 | 1 s |
-| `committee` | 3 | 2, arbitrary | 4 | 1 | y y y y y | all | pass | 242,903 (526,294) | 35 | 19 s |
-| `down` | 3 | 2, down | 4 | 1 | y y y y y | all | pass | 677 (896) | 26 | 1 s |
-| `tickgate-prefix` | 3 | 2, arbitrary | 4 | 1 | n y y y y | invariants | `InTerm` violated | 330 when found | | 1 s |
-| `forced-prefix` | 3 | 2, arbitrary | 4 | 1 | y n y y y | invariants | `Bounded` violated | 725 when found | | 1 s |
-| `skip-prefix` | 3 | 2, down | 4 | 1 | y y n y y | invariants, `Settles` | `Settles` violated | 43 (45) | | 1 s |
-| `order-prefix` | 3 | 2, arbitrary | 4 | 1 | y y y n y | invariants | `OneHostPerTenure` violated | 670 when found | | 1 s |
-| `silent-prefix` | 3 | 2, arbitrary | 4 | 1 | y y y y n | invariants, `Settles` | `Settles` violated | 150,068 when found | | 4 s |
+| `honest` | 3 | none | 4 | 1 | y y y y y y | all | pass | 600 (816) | 30 | 1 s |
+| `committee` | 3 | 2, arbitrary | 4 | 1 | y y y y y y | all | pass | 175,092 (395,026) | 35 | 19 s |
+| `down` | 3 | 2, down | 4 | 1 | y y y y y y | all | pass | 677 (956) | 26 | 1 s |
+| `silent` | 3 | 2, silent | 4 | 1 | y y y y y y | all | pass | 845 (2,602) | 28 | 1 s |
+| `late` | 3 | 2, late | 4 | 1 | y y y y y y | all | pass | 3,293 (12,339) | 30 | 2 s |
+| `two-down` | 2 | 2, down | 4 | 1 | y y y y y y | all | pass | 519 (681) | 21 | 1 s |
+| `two-silent` | 2 | 2, silent | 4 | 1 | y y y y y y | all | pass | 706 (1,882) | 23 | 1 s |
+| `two-arbitrary` | 2 | 2, arbitrary | 4 | 1 | y y y y y y | all | pass | 236,398 (492,372) | 33 | 23 s |
+| `silent-reach` | 3 | 2, silent | 4 | 1 | y y y y y y | `NoSkippedTenure` | violated: a tenure is skipped | 61 when found | | 1 s |
+| `late-reach` | 3 | 2, late | 4 | 1 | y y y y y y | `NotFollowingLate` | violated: members follow a late winner | 126 when found | | 1 s |
+| `tickgate-prefix` | 3 | 2, arbitrary | 4 | 1 | n y y y y y | invariants | `InTerm` violated | 243 when found | | 1 s |
+| `forced-prefix` | 3 | 2, arbitrary | 4 | 1 | y n y y y y | invariants | `Bounded` violated | 548 when found | | 1 s |
+| `skip-prefix` | 3 | 2, down | 4 | 1 | y y n y y y | invariants, `Settles` | `Settles` violated | 483 (609) | | 1 s |
+| `order-prefix` | 3 | 2, arbitrary | 4 | 1 | y y y n y y | invariants | `OneHostPerTenure` violated | 483 when found | | 1 s |
+| `silent-prefix` | 3 | 2, arbitrary | 4 | 1 | y y y y n y | invariants, `Settles` | `Settles` violated | 68,118 when found | | 4 s |
+| `two-down-prefix` | 2 | 2, down | 4 | 1 | y y y y y n | invariants, `Settles` | `Settles` violated | 43 (45) | | 1 s |
+| `two-early-prefix` | 2 | 2, arbitrary | 4 | 1 | y y y y y e | invariants | `Bounded` violated | 16,332 when found | | 2 s |
 
 The deep configs run only when named:
 
 | Config | N | Faulty | Epochs | Messages | Checks | Result | Distinct states (generated) | Depth | Time |
 |---|---|---|---|---|---|---|---|---|---|
-| `two-msgs` | 3 | 2, arbitrary | 4 | 2 | invariants | pass | 3,047,805 (7,202,416) | 38 | 17 s |
-| `four` | 4 | 2, arbitrary | 5 | 1 | all | pass | 768,271 (1,665,926) | 41 | 145 s (4 workers) |
-| `committee-deep` | 3 | 2, arbitrary | 6 | 1 | all | pass | 4,998,585 (11,028,407) | 42 | 428 s (14 workers) |
+| `two-msgs` | 3 | 2, arbitrary | 4 | 2 | invariants | pass | 2,103,508 (5,124,004) | 38 | 26 s (4 workers) |
+| `four` | 4 | 2, arbitrary | 5 | 1 | all | pass | 466,971 (1,064,024) | 41 | 48 s (4 workers) |
+| `committee-deep` | 3 | 2, arbitrary | 6 | 1 | all | pass | 2,766,964 (6,372,494) | 42 | 301 s (4 workers) |
 
 With two messages and six epochs TLC explored 22,229,060 distinct states (51,220,014 generated) without breaking an
 invariant before its liveness check, over 66,746,058 states of the tableau, outlasted an hour; that config was cut to
@@ -126,15 +142,43 @@ brings back:
   member 2 never claims; at epoch 3 the members skip it to member 3, which takes over and, as rules 4's host does to a
   stale clock, ticks at drand's epoch before logging the relay's messages: the clock passes the message's window and
   it is lost.
-- **`skip-prefix`** (12 states): member 1 hands to member 2, which is down; the members find the handoff stalled, but the only exit
-  the rules take from the frozen log names member 2, which never answers, so no notice can be posted: the swarm stays
-  frozen.
+- **`skip-prefix`** (12 states): member 1 hands to member 2, which is down; the members find the handoff stalled, but
+  the only exit the rules take from the frozen log names member 2, which never answers, so no notice can be posted (the
+  wrap back to member 1 is a skip too, which the rules without `Skip` refuse): the swarm stays frozen.
 - **`order-prefix`** (10 states): the faulty incoming member doesn't claim at once; the members find the handoff stalled and exit
   to member 3, which takes the tenure over; the faulty member then claims and imports by its move certificate, which
   the rules take, on its own machine: two members serve one tenure.
 - **`silent-prefix`** (17 states): the faulty incoming member claims its turn, wins the relay and takes over, but
   never has a checkpoint of its tenure witnessed, so the members never follow it; no notice of that tenure can follow
   its winning one, and the swarm stays where it was.
+
+The `silent` and `late` modes show the skip itself, with the members' finding as the bridges make it (a silent winner is
+the incoming member whose `host.move` won the relay, never an exit's target). In `silent` the faulty member claims every
+turn and never serves: each of its tenures is skipped by an exit of tenure + 2 to the next member in rotation, and the
+swarm settles with every message delivered. `silent-reach` breaks `NoSkippedTenure`, so a tenure nobody served is
+reached (11 states: member 1 hands to member 2, which claims tenure 1 at epoch 1 and never serves it; epochs later the
+members post the skip and member 3 takes tenure 2 over). In `late` the faulty member may also take its tenure over once
+the skip is posted, and the members follow it there; they still end on the skip's target, since the skip is the relay's
+first notice of tenure + 2 and its base, the frozen log the host before the winner signed, is valid whatever tenure they
+follow (`Valid`), and no two members serve one tenure. `late-reach` breaks `NotFollowingLate`, so that case is reached
+(11 states: member 2 claims tenure 1 at epoch 1, the members post the skip at epoch 2, member 2 then takes tenure 1 over
+and has it witnessed, and the members follow it while the skip waits).
+
+**Two members.** With N = 2 a handoff that stalls leaves no member but the incoming one and the host it leaves, so
+without `WrapHost` no exit can be posted: `two-down-prefix` (43 states) has member 1 hand to member 2, which is down,
+at epoch 1, the members find the handoff stalled, and the swarm stays frozen for good, as the live run did. With it the
+exit goes back to member 1, which takes the frozen log over under the next tenure, and `two-down`, `two-silent` (a
+winner that never serves, skipped back to the host it leaves) and `two-arbitrary` (a member that does anything) settle
+with every message delivered and every invariant kept. The wrap waits: for a stalled handoff it names the host left
+only once the incoming member has had its deadline since a witnessed checkpoint covered the frozen log. Without that
+wait (`"early"`), `two-early-prefix` finds a faulty host take the log back: member 1 hands to member 2 (faulty) at
+epoch 1 and a message reaches the relay; member 2 takes tenure 1 over leaving the message out, logs `epoch.end` for
+member 1 at once and has it witnessed only at epoch 3, past the deadline counted from the `epoch.end`; the members find
+the honest member 1 stalled, the only member left in rotation is member 2, the exit goes back to it, and it ticks past
+the message's window (`Bounded`). So bridges measure the wrap's deadline from the first final checkpoint that covers
+the `epoch.end` (the incoming member can claim only then), not from the `epoch.end` itself, and sign an exit back to
+the host only then (`backToHostLocked`); for the skip of a silent winner, whose own notice shows it silent, the wrap
+needs no wait.
 
 ## What is not modelled
 
@@ -147,6 +191,84 @@ brings back:
   into timeliness. A message received during the epoch of a handoff counts as forced.
 - Policy changes: the committee, its order and `epoch_rounds` are fixed.
 - More than one faulty member, a relay that lies, a relay that drops posts, a member that loses messages.
+- Members that part over a late winner: here the members either all follow a winner that served late or all skip it.
+  `LateWinner.tla`, below, models them apart for one handoff.
+
+## One handoff with the members apart: LateWinner.tla
+
+Host A froze tenure t's log (base F) for W, whose `host.move` is the relay's first notice of t+1. W is faulty: it may
+take t+1 over, serve any members and standby copies it likes and not the rest, hand on to `Succ` at its term's end,
+post notices of its own at bases in its log, or never serve. The members (three, honest; two make an exit's
+certificate) and the copies of A and C each hold F, or W's log once W serves them; the relay holds what the posts it
+keeps prove. Everyone else is honest and fair.
+
+- A member W didn't serve finds it silent and posts the skip, an exit of t+2 from F to C. A member W serves that finds
+  it failed (it overstays) or its handoff stalled posts an exit of t+2 from W's log, to a member whose copy holds it.
+  `Succ`'s copy, holding W's frozen log, posts its `host.move`.
+- A party decides t+2 by the relay's first notice of t+2 that it can check and that is valid: the skip, at F, anyone
+  can (one that followed W by the previous host's signature on F); a notice at a base in W's log only a party holding
+  that log. A member signs the exit it decided, once, on its own finding. A target takes t+2 over by the notice its
+  copy decided, a move or an exit with its certificate, and a party follows it once it serves by that notice.
+- The relay decides each notice as it arrives, as `Relay.decide` does, and a post that proves W's log (any of W's,
+  `Succ`'s or a follower's at a base in W's log) moves it onto that log first, as a proof of the decided tenure does.
+
+Three rules, each a constant, keep the parties together; each `split-*-prefix` config turns one off:
+
+| Constant | The design | Off |
+|---|---|---|
+| `Evidence` | `"others"`: a party without W's log stops at a notice of t+2 at a base in W's log that W didn't post (a standby's `host.move` by its key, a member's `host.failure`), and posts and signs no skip after it | `"none"`: it passes over such a notice to the skip; `"any"`: it stops at W's own too |
+| `CatchUp` | a party stopped so fetches W's log, up to the notice's base, from the copy of the notice's target, which holds it, and decides from there | it waits until W serves it |
+| `FallBack` | a member W serves that finds it failed posts the skip when no standby's copy holds W's log for an exit from it | it posts nothing |
+
+| Config | `Succ` | Evidence, CatchUp, FallBack | Checks | Result | Distinct states (generated) | Depth | Time |
+|---|---|---|---|---|---|---|---|
+| `split` | A | others y y | `OneTakeover`, `Agree`, `RelayAgrees`, `Settles` | pass | 48,349 (299,906) | 21 | 11 s |
+| `split-succ-c` | C | others y y | the same | pass | 48,349 (299,906) | 21 | 11 s |
+| `split-none-prefix` | A | none y y | `OneTakeover` | `OneTakeover` violated | 13,689 when found | | 1 s |
+| `split-any-prefix` | A | any y y | invariants, `Settles` | `Settles` violated | 14,272 when found | | 4 s |
+| `split-fetch-prefix` | A | others n y | invariants, `Settles` | `Settles` violated | 17,429 when found | | 4 s |
+| `split-fallback-prefix` | A | others y n | invariants, `Settles` | `Settles` violated | 17,102 when found | | 4 s |
+
+TLC 2.19 on the same VM, 16 workers. `OneTakeover`: t+2 is taken over once. `Agree`: every party that follows t+2
+follows the same notice's tenure; `RelayAgrees`: the relay too. `Settles`: every member and the relay end on t+2.
+
+What each prefix finds:
+
+- **`split-none-prefix`** (10 states): W takes t+1 over, ends its term and serves only A's copy, which posts its
+  `host.move` of t+2. The members, holding only F, pass over it, post the skip and sign it; C's copy, holding only F,
+  takes the skip as the first notice of t+2 and C takes t+2 over by its certificate, while A's copy takes its own
+  move as the first and A takes t+2 over too: two hosts of one tenure, the members and the relay on different ones.
+- **`split-any-prefix`** (9 states): W posts a notice of t+2 at a base in its log naming itself, which no one can
+  take, then serves one member and the copies. The members it didn't serve stop at that notice, can't fetch W's log
+  from its target, W itself, and never sign the skip, while the member W serves exits to C alone: a faulty winner
+  holds the swarm, which is what the skip is for.
+- **`split-fetch-prefix`** (9 states): W serves one member and the copies; that member finds it overstaying and posts
+  an exit of t+2 from W's log. The others stop at it and, without fetching W's log, wait for W, which never serves
+  them; the exit never gets their signatures.
+- **`split-fallback-prefix`** (7 states): W serves every member but no standby's copy, and ends its term: the members
+  find the handoff stalled, but no standby holds a base in W's log for an exit (or `Succ`'s move), and they post
+  nothing, though the skip from F is a notice the rules take.
+
+So bridges need all three, beyond checking a skip's base note against the previous host's key: a bridge that didn't
+follow the winner treats a notice of t+2 at a base in the winner's log, posted by anyone but the winner, as the first
+notice of t+2 (it posts and signs no skip after it) and fetches the winner's log from that notice's target, as it
+fetches up to a base past its replica for a notice of t+1; and a bridge that follows the winner posts the skip when no
+standby's copy holds a base in the winner's log. With them, `split` and `split-succ-c` pass with every order of
+notices, every subset W serves, and W handing on to A or to C.
+
+What it leaves out: faulty members. W colluding with a member that posts a `host.failure` at a base in W's log, from a
+copy no one can fetch, stops the members W didn't serve as `split-any-prefix`'s notice does; a bridge could refuse to
+stop at a notice whose target can't serve that log, but whether a copy answers isn't a fact every bridge sees alike.
+
+| Action | Go, under rules 5 |
+|---|---|
+| `PostSkip(m)` | `progressExit` -> `postNotice` on the silent-winner finding (`committeeFailureLocked`), and, with `FallBack`, on a follower's finding when no standby answers with a base in the winner's log |
+| `PostSucc` | `Bridge.ClaimMove` on `Succ`'s copy |
+| `PostExit(m)` | `postNotice` on a follower's finding (`committeeFailureLocked`, `failureLocked`) |
+| `Sign(m)` | `progressExit`'s signature on the first notice that checks out |
+| `Arrive(n)` | `Relay.Submit`: the proof's `keep` (moving onto the decided tenure's log), then `decide`, and the skip's decision |
+| `Import(c)` | `Standby.promote` on the target's copy |
+| `Fetch(x)` | `fetchCarried` from the notice's target, as for a notice of t+1 past the replica |
 
 ## Running
 
@@ -205,11 +327,13 @@ then holds 1.5 s and checks again, so that a Go side that goes past the model's 
 What doesn't map one to one:
 
 - **The clock.** A Go host ticks only with something to tick for, and the model's ticks are optional, so the clock
-  isn't compared; `InTerm` and `Bounded` are left to the model.
+  isn't compared; the test checks only that it stays before the term's end, as `InTerm` says.
 - **Time within an epoch.** drand stays at an epoch's first round until the next `Advance`, so a deadline of
   `handoff_rounds` after a round in epoch x passes exactly when the model's `Due(x)` does, at x + 1. `stall_after`,
   measured in wall time, keeps its ten-minute default and never passes: with honest and stopped members only, no host
-  that serves leaves a message unlogged.
+  that serves leaves a message unlogged. A replay can't scale it to an epoch: a bridge counts a stall from the final
+  checkpoint's last growth, not from the message's own wait, so in a swarm quiet for longer than `stall_after` a
+  message relayed once counts as a stall at once, where the model gives the host until the next epoch.
 - **Faulty members.** Only `"down"` is replayed. The model's `"arbitrary"` member chooses step by step what to skip;
   the `faults` hooks (a censoring or a stalled host) fix a behavior for a whole tenure, so a behavior of it would need
   the replay to choose among them, and doesn't yet.
@@ -218,13 +342,41 @@ What doesn't map one to one:
 
 **Results.** On a 16-core Linux VM, eight replays at a time:
 
-| Config | N | Down | Epochs | Messages | Behaviors replayed | Divergences | Time per behavior |
-|---|---|---|---|---|---|---|---|
-RESULTS
+| Config | N | Down | Epochs | Messages | Replays | Diverged before the fixes | After | Time per replay |
+|---|---|---|---|---|---|---|---|---|
+| `honest2` | 2 | none | 6 | 2 | 64 | 0 of 34 | 0 of 30 | 40 s |
+| `honest3` | 3 | none | 6 | 2 | 66 | 1 of 36 | 0 of 30 | 39 s |
+| `honest4` | 4 | none | 7 | 2 | 64 | 0 of 34 | 0 of 30 | 44 s |
+| `down3` | 3 | 2 | 6 | 2 | 64 | 2 of 34 | 0 of 30 | 35 s |
+| `down3c` | 3 | 3 | 6 | 2 | 64 | 6 of 34 | 0 of 30 | 33 s |
+| `down4` | 4 | 3 | 7 | 2 | 64 | 3 of 34 | 0 of 30 | 37 s |
+
+"Before" counts the replays on the code before each fix landed (seeds 1 and 2), "after" a fresh draw
+(seed 3) on the fixed code. `internal/e2e/testdata/traces/committee` keeps four of them, replayed by every
+`go test ./internal/e2e/`, 43 s with the four at once.
 
 **What it found.**
 
-FINDINGS
+Three divergences, each a Go bug, each fixed with a regression test of its own:
+
+- **A stale drand read started a handoff's deadline in the past** (`TestAStaleDrandReadDoesntStartAHandoffsDeadline`).
+  `pollDrand` reads drand without the bridge's lock, so a read that began before the replica applied an `epoch.end`
+  could return a round from before the handoff's; taken as the bridge's first reading since the freeze, it put the
+  handoff's deadline behind already. The next read found a timely handoff stalled, and the members exited from the
+  incoming member's turn (the second behavior replayed, three honest members). With drand moving an epoch at once, as the replay moves
+  it, that cost the member its tenure; at drand's 3-second rounds the deadline came a few rounds early. A reading
+  older than the handoff's round no longer counts.
+- **A message sent during a handoff never reached the relay** (`TestAMessageDuringAHandoffGoesToTheRelay`). A frozen
+  log refuses every member's message, and a bridge relays only what its replica takes, so a message sent while a
+  handoff stalled went back to its author. The model has it reach the relay, and the next host logs the relay's
+  messages before its first tick: in the code a vote sent then lost its window at the new host's first tick unless
+  its author sent it again first. Under rules 5 a replica now checks a message as it applies once the log moves on.
+- **A bridge that met the members' exit before its own finding never signed it**
+  (`TestAnExitNoticeKeepsAStalledHandoffFound`). The handoff finding asked for no notice of the next tenure, so it was
+  gone once the relay's first notice was the members' own exit; a bridge signs only on its own finding, so one whose
+  deadline passed a poll after another bridge posted, or whose first try to sign failed, never signed, and with both
+  voters needed the log stayed frozen for the member that was down (10 of 90 behaviors with a member down). Only the
+  incoming member's `host.move` decides a handoff now, as on the branch that adds the hand-back to the outgoing host.
 
 Run it with `OAS_TRACES=<n> go test -run TestCommitteeTracesTLC ./internal/e2e/` (needs Java and the jar `check.sh`
 fetches); `docs/testing.md` has the options.

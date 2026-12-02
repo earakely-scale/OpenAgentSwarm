@@ -276,7 +276,8 @@ the host each bridge follows, the messages logged, the relay's first notice of e
 see they go no further. Each model's README has its refinement mapping and what it found.
 
 - `go test -run Traces ./internal/e2e/` replays the behaviors kept in `internal/e2e/testdata/traces`, a sample that
-  needs no Java; it is skipped under `-short` and the race detector.
+  needs no Java, in under a minute; it is skipped under `-short` and the race detector, and CI runs it with the e2e
+  tests the race job skips.
 - `OAS_TRACES=<n> go test -run TracesTLC -parallel 8 -timeout 60m ./internal/e2e/` draws `n` fresh behaviors of each
   trace config with TLC and replays them. It needs Java and the jar `formal/*/check.sh` downloads (or `TLA2TOOLS`).
   `OAS_TRACE_SEED` seeds TLC (default 1), `OAS_TRACE_CONFIGS` names configs to run only those, and `OAS_TRACE_KEEP`

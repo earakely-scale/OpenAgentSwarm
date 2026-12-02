@@ -13,7 +13,7 @@ import (
 func vouchVectors() []vector {
 	var vs []vector
 	for _, f := range []func() []vector{vouchPolicyVectors, vouchActionVectors, vouchSeatVectors,
-		vouchLifecycleVectors} {
+		vouchLifecycleVectors, vouchRedTeamVectors} {
 		vs = append(vs, f()...)
 	}
 	return vs
@@ -217,13 +217,15 @@ func vouchActionVectors() []vector {
 	}
 }
 
-// seatWorld is a vouching swarm of the founder, four vouched members and five unvouched, every one voting with tenure.
+// seatWorld is a vouching swarm of the founder, four vouched members and five unvouched, every one voting with tenure
+// and none dormant.
 func (c *vctx) seatWorld(mutate ...func(*Vouching)) (v *vw, vouched, unvouched []*actor) {
 	v = c.vouchWorld(9, mutate...)
 	for _, a := range v.m[:4] {
 		mustOK(c.t, v.vouch(v.founder, a))
 	}
 	v.establish()
+	v.post(append([]*actor{v.founder}, v.m...)...)
 	return v, append([]*actor{v.founder}, v.m[:4]...), v.m[4:]
 }
 
@@ -269,6 +271,7 @@ func vouchSeatVectors() []vector {
 				mustOK(c.t, v.vouch(v.founder, a))
 			}
 			v.establish()
+			v.post(append([]*actor{v.founder}, v.m...)...)
 			pid := v.open(v.founder, "goal.set", "Grow")
 			// Two unvouched seats in all (half of five vouched), the earliest joined: none of them custodial.
 			v.electorateIs(pid, "founder", "m00", "m01", "m02", "m03", "m04", "m05")

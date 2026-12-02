@@ -346,6 +346,12 @@ func TestAStaleDrandReadDoesntStartAHandoffsDeadline(t *testing.T) {
 		if got := poll(c.round); got != c.want {
 			t.Fatalf("drand at %d (the handoff at 400, handoff_rounds 40): finding %q, want %q", c.round, got, c.want)
 		}
+		if c.round == 330 && b.finalDrand != 0 {
+			t.Fatalf("the stale read set the round the frozen log was final at: %d", b.finalDrand)
+		}
+	}
+	if b.finalDrand != 400 {
+		t.Fatalf("the frozen log was final at round %d, want 400, the first read since the handoff", b.finalDrand)
 	}
 }
 

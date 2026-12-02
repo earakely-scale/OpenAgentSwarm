@@ -159,12 +159,13 @@ func (s *State) committeeTick(round uint64) error {
 	return nil
 }
 
-// committeeExit is hostExit under a committee: the target isn't the host it leaves and stays a standby. A handoff's
+// committeeExit is hostExit under a committee: the target stays a standby, and isn't the host it leaves but during a
+// handoff, when the electorate may hand the frozen log back to it (with two members, the only one up). A handoff's
 // incoming member takes over without signatures, for the handoff's epoch; any other target needs the exit quorum (or,
 // for a voted move, the vote) and names the drand round it takes over at, which starts its term. During a handoff an
 // exit may skip the incoming member's tenure (tenure + 2), for one that won the relay and never served.
 func (s *State) committeeExit(x ExitStatement, act proto.Action, sigs []proto.Message) error {
-	if x.Target.Key == s.HostKey {
+	if x.Target.Key == s.HostKey && s.Handoff == nil {
 		return errors.New("an exit can't move to the host it leaves")
 	}
 	skip := s.Handoff != nil && x.Tenure == s.Tenure+2

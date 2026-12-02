@@ -600,7 +600,15 @@ func (s *State) seats(typ string, principals []string) (agents, dormant []string
 			plain = append(plain, va)
 		}
 	}
-	agents = s.seatUnvouched(typ, unvouched, len(plain))
+	if len(unvouched) > 0 {
+		awake := 0
+		for _, a := range plain {
+			if !s.dormantAgent(s.Members[a]) {
+				awake++
+			}
+		}
+		agents = s.seatUnvouched(typ, unvouched, awake)
+	}
 	if !excludesCustodial(typ) {
 		sort.Slice(custodial, func(i, j int) bool {
 			if custodial[i].JoinedAt != custodial[j].JoinedAt {

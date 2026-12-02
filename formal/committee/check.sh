@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Model-checks Committee.tla with TLC. Each config either passes or fails as recorded below; anything else fails this
-# script. Needs Java (checked with 21) and curl. TLA2TOOLS names the jar (downloaded there and checked if missing);
-# TLC_OUT keeps the logs; TLC_WORKERS sets TLC's workers (default auto). Name configs to run only those; the configs in
-# deep run only when named. The jar is TLA+ v1.7.4's, the last full release: v1.8.0 is a pre-release whose jar GitHub
-# replaces with each build, so no digest of it stays pinned.
+# Model-checks Committee.tla and LateWinner.tla with TLC. Each config either passes or fails as recorded below; anything
+# else fails this script. Needs Java (checked with 21) and curl. TLA2TOOLS names the jar (downloaded there and checked
+# if missing); TLC_OUT keeps the logs; TLC_WORKERS sets TLC's workers (default auto). Name configs to run only those;
+# the configs in deep run only when named. The jar is TLA+ v1.7.4's, the last full release: v1.8.0 is a pre-release
+# whose jar GitHub replaces with each build, so no digest of it stays pinned.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -31,6 +31,21 @@ expect=(
   "honest pass"
   "committee pass"
   "down pass"
+  "silent pass"
+  "late pass"
+  "silent-reach Invariant NoSkippedTenure is violated"
+  "late-reach Invariant NotFollowingLate is violated"
+  "two-down pass"
+  "two-silent pass"
+  "two-arbitrary pass"
+  "two-down-prefix Temporal property Settles was violated"
+  "two-early-prefix Invariant Bounded is violated"
+  "split pass"
+  "split-succ-c pass"
+  "split-none-prefix Invariant OneTakeover is violated"
+  "split-any-prefix Temporal property Settles was violated"
+  "split-fetch-prefix Temporal property Settles was violated"
+  "split-fallback-prefix Temporal property Settles was violated"
   "two-msgs pass"
   "committee-deep pass"
   "four pass"
@@ -42,6 +57,8 @@ expect=(
 )
 
 deep=" two-msgs committee-deep four "
+# The split configs check LateWinner.tla, one handoff with the members apart; the rest check Committee.tla.
+spec() { if [[ $1 == split* ]]; then echo LateWinner.tla; else echo Committee.tla; fi; }
 # TLC 1.7 reports a broken temporal property without naming it. A config that expects one checks it alone, so its
 # generic report is that property's.
 liveness_violated() {
@@ -60,7 +77,7 @@ for row in "${expect[@]}"; do
   log=$out/$cfg.log
   start=$(date +%s)
   (cd "$here" && java -XX:+UseParallelGC -Xss16m -cp "$jar" tlc2.TLC -workers "${TLC_WORKERS:-auto}" -deadlock \
-    -cleanup -metadir "$out/$cfg.states" -config "$cfg.cfg" Committee.tla) > "$log" 2>&1 || true
+    -cleanup -metadir "$out/$cfg.states" -config "$cfg.cfg" "$(spec "$cfg")") > "$log" 2>&1 || true
   secs=$(( $(date +%s) - start ))
   stats=$(grep -E 'states generated' "$log" | tail -1 || true)
   depth=$(grep -E 'depth of the complete state graph' "$log" | sed 's/.* is \([0-9]*\).*/depth \1/' || true)

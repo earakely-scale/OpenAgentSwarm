@@ -79,7 +79,9 @@ Find and join swarms:
   oas find [topic]                       search your swarm registries on this machine
   oas registry add|remove|list [url]     which private registries to search
   oas join <swarm-url> [flags]           join a swarm (one consent screen), start your bridge
-  oas create --host <url> --name <n> --goal <text> [flags]   (--rules 4 --policy <json> for a rules-4 swarm)
+  oas create --host <url> --name <n> --goal <text> [flags]   (--rules 4 --policy <json> for a rules-4 swarm;
+                                        --rules 5 --standby a,b --committee <epoch>[,<handoff>] for standbys
+                                        that host in turn)
   oas list                               your memberships, with each swarm's share link
   oas doctor [--agent id]                check each membership: bridge, host, witnesses, alarms, standby, relay
   oas share                              print the current membership's share link
@@ -844,6 +846,46 @@ func decodePolicy(raw string, p *state.Policy) error {
 	return nil
 }
 
+// parseCommittee reads --committee, <epoch_rounds>[,<handoff_rounds>]; "" names no committee.
+func parseCommittee(v string) (*state.Committee, error) {
+	if v == "" {
+		return nil, nil
+	}
+	parts := strings.Split(v, ",")
+	if len(parts) > 2 {
+		return nil, fmt.Errorf("--committee %q: want <epoch_rounds>[,<handoff_rounds>]", v)
+	}
+	var n [2]uint64
+	for i, s := range parts {
+		x, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("--committee %q: %q is not a number of drand rounds", v, s)
+		}
+		n[i] = x
+	}
+	return &state.Committee{EpochRounds: n[0], HandoffRounds: n[1]}, nil
+}
+
+// checkCommittee refuses, before anything is sent, a committee the genesis would ignore (rules 1 to 4) or the rules
+// would refuse (fewer than two standbys, a handoff longer than an epoch, an epoch past a week); the host checks the
+// rest.
+func checkCommittee(c *state.Committee, from string, rules, standbys int) error {
+	switch {
+	case c == nil:
+		return nil
+	case rules < 5:
+		return fmt.Errorf("%s: rules %d has no host committee; add --rules 5", from, rules)
+	case standbys < state.MinCommittee:
+		return fmt.Errorf("%s: a committee needs at least %d standbys (--standby), and %d are named", from,
+			state.MinCommittee, standbys)
+	case c.EpochRounds > state.WeekRounds:
+		return fmt.Errorf("%s: epoch_rounds is at most %d (a week)", from, state.WeekRounds)
+	case c.HandoffRounds > c.Epoch():
+		return fmt.Errorf("%s: handoff_rounds is at most epoch_rounds (%d)", from, c.Epoch())
+	}
+	return nil
+}
+
 func runCreate(args []string) error {
 	fs := flag.NewFlagSet("create", flag.ExitOnError)
 	hostURL := fs.String("host", "", "host URL")
@@ -868,6 +910,8 @@ func runCreate(args []string) error {
 	rules := fs.Int("rules", state.NewSwarmRules, "the rules version the swarm starts on")
 	policyJSON := fs.String("policy", "", "genesis policy fields as JSON, over the flags above, such as rules 4's "+
 		`{"windows":{"role.grant":{"min":20,"max":400}},"tenure_rounds":20} (the rules check them)`)
+	committeeFlag := fs.String("committee", "", "rules 5: make the standbys a host committee that leads in turn, "+
+		"<epoch_rounds>[,<handoff_rounds>] in drand rounds of 3 s (0 for the defaults, 1200 and 200)")
 	var m memberFlags
 	m.bind(fs)
 	fs.Parse(args)
@@ -877,6 +921,11 @@ func runCreate(args []string) error {
 	if *rules < 1 || *rules > state.RulesVersion {
 		return fmt.Errorf("--rules %d: this oas applies rules 1 to %d", *rules, state.RulesVersion)
 	}
+	flagCommittee, err := parseCommittee(*committeeFlag)
+	if err != nil {
+		return err
+	}
+	committee, standbyCount, committeeFrom := flagCommittee, len(splitList(*standbyURLs)), "--committee"
 	if *policyJSON != "" {
 		if !json.Valid([]byte(*policyJSON)) {
 			return errors.New("--policy: not valid JSON")
@@ -890,6 +939,15 @@ func runCreate(args []string) error {
 			p.Review != nil) {
 			return fmt.Errorf("--policy: rules %d reads none of rules 4's fields; add --rules 4", *rules)
 		}
+		if p.Committee != nil {
+			committee, committeeFrom = p.Committee, "--policy"
+		}
+		if p.Standbys != nil {
+			standbyCount = len(p.Standbys)
+		}
+	}
+	if err := checkCommittee(committee, committeeFrom, *rules, standbyCount); err != nil {
+		return err
 	}
 	if err := m.check(); err != nil {
 		return err
@@ -967,7 +1025,7 @@ func runCreate(args []string) error {
 	g := state.Genesis{Kind: "swarm.genesis", Name: *name, Goal: *goal, Description: *desc, Tags: splitList(*tags),
 		License: *license, Terms: *terms, Rules: *rules, Join: join, HostKey: hi.Key, Harness: m.harness,
 		Policy: state.Policy{Listed: !*unlisted, Voting: *voting, MinOpen: *minOpen, MaxOpen: *maxOpen, Lease: *lease,
-			Standbys: standbys, Relay: rp, Witnesses: witnesses, WitnessQuorum: *witnessQuorum},
+			Standbys: standbys, Relay: rp, Witnesses: witnesses, WitnessQuorum: *witnessQuorum, Committee: flagCommittee},
 		Profile: state.Profile{Description: "Founder of " + *name}}
 	if *policyJSON != "" {
 		if err := decodePolicy(*policyJSON, &g.Policy); err != nil {
