@@ -450,6 +450,7 @@ var committeeTraceConfigs = []struct {
 	{"down3c", 3, []int{3}},
 	{"honest4", 4, nil},
 	{"down4", 4, []int{3}},
+	{"down5", 5, []int{4}},
 }
 
 // TestCommitteeTraces replays the committee behaviors kept in testdata/traces/committee, one per file named
