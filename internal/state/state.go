@@ -1761,11 +1761,10 @@ func (s *State) review(mem *Member, act proto.Action) (string, error) {
 	if worker != nil {
 		s.touchMember(worker)
 	}
-	if r.Decision == "accept" && t.Repo != "" {
-		repo := s.Repos[t.Repo]
-		if t.Submission.Git == nil || repo == nil || t.Submission.Git.Base != repo.Head {
-			return t.ID, fmt.Errorf("the submission builds on an old head of %s; send it back to rebase", t.Repo)
-		}
+	// An audit or a third review judges the change its first verdict judged, on the head it built on, even if
+	// another change has landed since (rules 5): an accept that settles on an old head goes back to rebase.
+	if r.Decision == "accept" && t.Repo != "" && !s.verdictsWait(t) && s.staleBase(t) {
+		return t.ID, fmt.Errorf("the submission builds on an old head of %s; send it back to rebase", t.Repo)
 	}
 	mem.Reviews++
 	if s.RulesIn() >= 5 && t.Draw != nil {
@@ -1858,18 +1857,41 @@ func (s *State) requeueStale(repo *Repo) {
 		if other.Repo != repo.Name || other.Status != "submitted" || other.Submission == nil {
 			continue
 		}
-		if other.Submission.Git != nil && other.Submission.Git.Base != repo.Head {
+		if other.Submission.Git != nil && other.Submission.Git.Base != repo.Head && !s.verdictsWait(other) {
 			stale = append(stale, other)
 		}
 	}
 	sort.Slice(stale, func(i, j int) bool { return stale[i].ID < stale[j].ID })
 	for _, other := range stale {
 		s.touchTask(other)
-		other.Status, other.Rebase, other.LeaseUntil = "claimed", true, s.addRounds(s.Round, s.Policy.Lease)
-		other.Claimant = other.Submission.By
-		s.endDraw(other)
-		s.requeued = append(s.requeued, other.ID)
+		s.toRebase(other)
 	}
+}
+
+// toRebase sends t's submission back to its worker to rebase onto the repository's new head, which isn't a send
+// back and isn't counted. Call after touchTask.
+func (s *State) toRebase(t *Task) {
+	t.Status, t.Rebase, t.LeaseUntil = "claimed", true, s.addRounds(s.Round, s.Policy.Lease)
+	t.Claimant = t.Submission.By
+	s.endDraw(t)
+	s.requeued = append(s.requeued, t.ID)
+}
+
+// staleBase says whether t's code submission builds on another head than its repository's.
+func (s *State) staleBase(t *Task) bool {
+	repo := s.Repos[t.Repo]
+	return t.Submission.Git == nil || repo == nil || t.Submission.Git.Base != repo.Head
+}
+
+// verdictsWait says whether t's rules-5 submission has a verdict waiting for its audit or a third review. Such a
+// submission isn't sent back to rebase when its repository's head moves: it settles first, so a change landing
+// meanwhile can't cut its audit short and spare an overturned accept its score (docs/rules-5/red-team-review.md).
+func (s *State) verdictsWait(t *Task) bool { return s.RulesIn() >= 5 && t.VerdictsWait() }
+
+// VerdictsWait says whether t's submission has a verdict waiting for its audit or a third review, which only rules 5
+// gives.
+func (t *Task) VerdictsWait() bool {
+	return t.Status == "submitted" && t.Draw != nil && len(t.Draw.Verdicts) > 0
 }
 
 // ParseReset reads a repo.reset proposal's value, "<repo>@<steps to keep>".

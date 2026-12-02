@@ -70,6 +70,13 @@ type Config struct {
 	WeightAudits bool // rules 5: draw auditors and third reviewers by weight too (else uniformly)
 	WorkRecord   bool // rules 5: audit an accept at the worker's rate by its record, if higher than the reviewer's
 	SkipDown     int  // an option rules 5 leaves out: a drawn member that lets its window pass loses this much score
+	// Copy is the chance an honest auditor gives the first verdict it audits back, read from the log, instead of
+	// checking the work (docs/rules-5/red-team-review.md, "A lazy auditor").
+	Copy float64
+	// Options the red team weighed for a disagreement no third reviewer can settle: NeedThird audits a verdict only
+	// when a third reviewer could be drawn after the auditor; UnresolvedNoWork leaves the worker's record alone when a
+	// disagreement goes unresolved.
+	NeedThird, UnresolvedNoWork bool
 }
 
 // Default is the swarm the e2e collusion test runs: nine members (the founder and eight workers), a ring of three
@@ -391,7 +398,7 @@ func (s *sim) submission() {
 	r, at, first := s.stage(delay, cands, weighted, true, worker, colluding)
 	vs := []verdict{{by: r, accept: s.decide(r, worker, bad, colluding), at: at}}
 	settled, final := at, vs[0].accept
-	audited, resolved := false, false
+	audited, resolved, unresolved := false, false, false
 	if cfg.Rules >= 5 {
 		// The verdict waits for the round the next tick fixes, a delay after it, whose randomness says whether it is
 		// audited and draws the auditor.
@@ -408,7 +415,7 @@ func (s *sim) submission() {
 		if !first && cfg.AuditLate {
 			q = 1000
 		}
-		if uint64(s.rng.IntN(1000)) < q {
+		if uint64(s.rng.IntN(1000)) < q && (!cfg.NeedThird || len(cands) > 2) {
 			audited = true
 			s.res.Audits++
 			left := without(cands, r)
@@ -417,14 +424,18 @@ func (s *sim) submission() {
 				s.res.Lapsed++ // no auditor in time: the verdict stands
 				settled = aAt
 			} else {
-				vs = append(vs, verdict{by: a, accept: s.decide(a, worker, bad, colluding), at: aAt})
+				acc := s.decide(a, worker, bad, colluding)
+				if cfg.Copy > 0 && s.m[a].kind != Ring && s.rng.Float64() < cfg.Copy {
+					acc = vs[0].accept
+				}
+				vs = append(vs, verdict{by: a, accept: acc, at: aAt})
 				settled, resolved = aAt, true
 				if vs[1].accept != vs[0].accept {
 					s.res.Thirds++
 					t, tAt, _ := s.stage(aAt+delay, without(left, a), auditWeighted, false, worker, colluding)
 					if t < 0 {
 						s.res.Lapsed++ // no third reviewer in time: sent back, as no accept stands disputed
-						final, settled, resolved = false, tAt, false
+						final, settled, resolved, unresolved = false, tAt, false, true
 					} else {
 						vs = append(vs, verdict{by: t, accept: s.decide(t, worker, bad, colluding), at: tAt})
 						final, settled = vs[2].accept, tAt
@@ -479,7 +490,7 @@ func (s *sim) submission() {
 			s.res.GoodHonestSentBack++
 		}
 	}
-	if cfg.Rules >= 5 {
+	if cfg.Rules >= 5 && !(cfg.UnresolvedNoWork && unresolved) {
 		s.m[worker].rec = p.Worked(s.m[worker].rec, final)
 	}
 	if audited && resolved {

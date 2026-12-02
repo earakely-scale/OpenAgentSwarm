@@ -32,3 +32,6 @@ where it is a rate (how often a ring captures a review, how often a bad change g
 
 [red-team-hosting.md](red-team-hosting.md) records attacks on the first two tracks' hosting, run against the code, and
 what each changed.
+
+[red-team-review.md](red-team-review.md) records attacks on the review track, the rules-4 draws it builds on and work
+allocation, run against the code, and what each changed.

@@ -163,10 +163,11 @@ func (b *Bridge) noteOutcomeLocked(id string) {
 		}
 	}
 	delete(b.asked, id)
-	if t.Status == "accepted" {
+	switch {
+	case t.Status == "accepted":
 		rec(t.Submission.By).Accepted++
 		rec(t.Reviewer).AcceptsGiven++
-	} else {
+	case !t.Rebase: // an accept on a head that moved meanwhile goes back to rebase, neither accepted nor sent back
 		rec(t.Submission.By).SentBack++
 	}
 }

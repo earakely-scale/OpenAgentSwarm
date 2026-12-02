@@ -212,7 +212,7 @@ func (s *State) drawStage(t *Task, rnd [32]byte) bool {
 	d := *t.Draw
 	d.Drawn = slices.Clone(d.Drawn)
 	for r, ok := d.Pending(); ok && r <= s.Round; r, ok = d.Pending() {
-		if d.Stage == 1 && d.Made == 0 && AuditCoin(rnd, t.ID, t.Submission.Entry) >= d.AuditRate {
+		if d.Stage == 1 && d.Made == 0 && (AuditCoin(rnd, t.ID, t.Submission.Entry) >= d.AuditRate || !s.thirdLeft(&d)) {
 			t.Draw = &d
 			s.settle(t, d.Verdicts[0].Decision, false)
 			return false
@@ -229,6 +229,19 @@ func (s *State) drawStage(t *Task, rnd [32]byte) bool {
 	}
 	t.Draw = &d
 	return true
+}
+
+// thirdLeft says whether, after an auditor, a third reviewer could still be drawn for d: at least two candidates of
+// principals that gave no verdict. With fewer, an auditor's objection would settle the submission unchecked, a veto
+// over honest accepts that rules 4's single draw never gave anyone, so the verdict isn't audited.
+func (s *State) thirdLeft(d *Draw) bool {
+	out, left := s.out(d), 0
+	for _, c := range d.Candidates {
+		if !slices.Contains(out, c) {
+			left++
+		}
+	}
+	return left >= 2
 }
 
 // unresolved is how a stage that ends without a verdict settles its submission: an audit no one gave lets the
@@ -260,7 +273,9 @@ func (s *State) lapseStages() {
 
 // settle applies the outcome of t's rules-5 submission: the decision as rules 1 to 4 apply a review, by the
 // earliest member whose verdict it is; the worker's record; and, when an audit verdict was given and a verdict
-// decided, the first two verdicts' scores against the outcome.
+// decided, the first two verdicts' scores against the outcome. An accept of a code change whose repository's head
+// moved while its verdicts waited goes back to its worker to rebase instead, and moves the scores but not the
+// worker's record, since nothing landed.
 func (s *State) settle(t *Task, decision string, scored bool) {
 	s.touchTask(t)
 	d := t.Draw
@@ -272,8 +287,9 @@ func (s *State) settle(t *Task, decision string, scored bool) {
 			break
 		}
 	}
+	rebase := decision == "accept" && t.Repo != "" && s.staleBase(t)
 	worker := s.Members[t.Submission.By]
-	if worker != nil {
+	if worker != nil && !rebase {
 		s.touchMember(worker)
 		s.setRecord(worker.Principal, p.Worked(s.Record(worker.Principal), decision == "accept"))
 	}
@@ -284,8 +300,12 @@ func (s *State) settle(t *Task, decision string, scored bool) {
 			}
 		}
 	}
-	s.endDraw(t)
-	s.decide(t, rev, decision)
+	if rebase {
+		s.toRebase(t)
+	} else {
+		s.endDraw(t)
+		s.decide(t, rev, decision)
+	}
 	s.settled = append(s.settled, t.ID)
 }
 
@@ -333,16 +353,14 @@ func (s *State) stageRefusal(t *Task, id string) error {
 	var b strings.Builder
 	switch {
 	case d.Stage == 1 && d.Unscheduled():
-		fmt.Fprintf(&b, "%s's verdict on %s's submission (%s) waits for the drand round the swarm's next tick fixes, "+
-			"whose randomness decides whether a second drawn reviewer audits it", first.By, t.ID, first.Decision)
+		fmt.Fprintf(&b, "%s's verdict on %s's submission waits for the drand round the swarm's next tick fixes, "+
+			"whose randomness decides whether a second drawn reviewer audits it", first.By, t.ID)
 	case d.Stage == 1 && d.Made == 0:
-		fmt.Fprintf(&b, "%s's verdict on %s's submission (%s) waits for drand round %d (the swarm is at round %d), "+
-			"whose randomness decides whether a second drawn reviewer audits it", first.By, t.ID, first.Decision,
-			d.Rounds[0], s.Round)
+		fmt.Fprintf(&b, "%s's verdict on %s's submission waits for drand round %d (the swarm is at round %d), "+
+			"whose randomness decides whether a second drawn reviewer audits it", first.By, t.ID, d.Rounds[0], s.Round)
 	case d.Stage == 1:
-		fmt.Fprintf(&b, "%s's verdict on %s's submission (%s) is audited by %s, drawn from the voters who could "+
-			"review it when it was submitted, and you weren't drawn", first.By, t.ID, first.Decision,
-			strings.Join(d.Drawn, " or "))
+		fmt.Fprintf(&b, "%s's verdict on %s's submission is audited by %s, drawn from the voters who could review it "+
+			"when it was submitted, and you weren't drawn", first.By, t.ID, strings.Join(d.Drawn, " or "))
 	case d.Unscheduled() || d.Made == 0:
 		fmt.Fprintf(&b, "the verdicts on %s's submission disagree, and a third reviewer, who decides, is drawn at a "+
 			"round the swarm's next tick fixes", t.ID)

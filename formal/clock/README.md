@@ -240,7 +240,12 @@ author signs it: a host holding it gains what holding the tick that fixes its st
 honest host's liveness a verdict that opens a stage is given only while drand + `HostLag` + `Delay` + `Draws` ×
 `Window` ≤ `MaxDrand`, so its stage can lapse before drand stops, as `Object` is bounded; the adversary's verdicts
 aren't bounded. With three members a disagreeing audit's third stage finds no one to draw and settles at its first
-round; `audit-third` has a fourth member, so a third reviewer is drawn.
+round; `audit-third` has a fourth member, so a third reviewer is drawn. The code no longer audits where no third
+reviewer could follow the auditor: it settles the verdict at the coin round, unaudited, when fewer than two
+candidates are left ([red-team-review.md](../../docs/rules-5/red-team-review.md)). The three-member configs keep the
+audits the code used to make there: every transition of the code's is one the model has (a settle at the coin round)
+but for a late verdict, which the model always audits, and the properties are of rounds and who knew them, which a
+settle at the coin round doesn't change. `audit-third` checks the audits the code makes.
 
 Properties, beside rules 4's, which hold in every audit config that checks them:
 

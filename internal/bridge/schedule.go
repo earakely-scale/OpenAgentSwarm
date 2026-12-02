@@ -17,8 +17,15 @@ import (
 // that members spread over the work instead of all contesting the top task. None of this is a rule; every bridge
 // computes it alike from the state, and an agent that can't do its match takes another task.
 
+// maxWaiting caps how many of the tasks waiting on a task CriticalPath counts: past it the order needs no finer
+// count, and counting every task behind every task costs time in the square of the tasks, which a creator of tasks
+// could make every free member's bridge spend at each entry.
+const maxWaiting = 100
+
 // CriticalPath is, for each task not accepted, the number of tasks in the longest chain of unaccepted tasks that starts
-// at it and runs through tasks that need it, and how many unaccepted tasks wait on it, directly or not.
+// at it and runs through tasks that need it; and, for each task in play (inPlay), how many unaccepted tasks wait on it,
+// directly or not, up to maxWaiting. It walks the tasks in id order, so every bridge computes it alike, and costs time
+// in proportion to the tasks and their needs.
 func CriticalPath(st *state.State) (chain, waiting map[string]int) {
 	dependents := map[string][]string{}
 	for _, t := range st.SortedTasks() {
@@ -50,25 +57,44 @@ func CriticalPath(st *state.State) (chain, waiting map[string]int) {
 		chain[id] = 1 + best
 		return chain[id]
 	}
-	for _, t := range st.Tasks {
+	for _, t := range st.SortedTasks() {
 		if t.Status == "accepted" {
 			continue
 		}
 		walk(t.ID)
-		seen := map[string]bool{}
-		stack := append([]string{}, dependents[t.ID]...)
-		for len(stack) > 0 {
-			id := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if seen[id] || id == t.ID {
-				continue
-			}
-			seen[id] = true
-			stack = append(stack, dependents[id]...)
+		if inPlay(st, t) {
+			waiting[t.ID] = countWaiting(dependents, t.ID)
 		}
-		waiting[t.ID] = len(seen)
 	}
 	return chain, waiting
+}
+
+// waitingCount says a count of waiting tasks, which stops at maxWaiting.
+func waitingCount(n int) string {
+	if n >= maxWaiting {
+		return fmt.Sprintf("%d or more", maxWaiting)
+	}
+	return fmt.Sprint(n)
+}
+
+// countWaiting is how many tasks wait on id through dependents, directly or not, up to maxWaiting.
+func countWaiting(dependents map[string][]string, id string) int {
+	seen := map[string]bool{}
+	stack := []string{id}
+	for len(stack) > 0 && len(seen) < maxWaiting {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, d := range dependents[cur] {
+			if d == id || seen[d] {
+				continue
+			}
+			if seen[d] = true; len(seen) >= maxWaiting {
+				break
+			}
+			stack = append(stack, d)
+		}
+	}
+	return len(seen)
 }
 
 // OfferOrder sorts tasks as the worker offers them: the longest chain of work waiting on them first, then the most
@@ -193,8 +219,8 @@ func (b *Bridge) offerLocked(open []*state.Task) (why, key string) {
 		}
 		fmt.Fprintf(&sb, "contest %s: the swarm's schedule matches you to it, and %s claimed it within its claim "+
 			"window. Claim it too with swarm_claim before %s and a drand draw decides who holds it; until then you "+
-			"may work on it, but submit only once it is yours. %d tasks wait on it", t.ID, t.Claimant, until,
-			waiting[t.ID])
+			"may work on it, but submit only once it is yours. %s tasks wait on it", t.ID, t.Claimant, until,
+			waitingCount(waiting[t.ID]))
 		return sb.String(), "contest " + t.ID + "@" + fmt.Sprint(w.Bids[0].Entry)
 	}
 	if len(open) == 0 {
@@ -202,8 +228,8 @@ func (b *Bridge) offerLocked(open []*state.Task) (why, key string) {
 	}
 	fmt.Fprintf(&sb, "claim one of %d open tasks", len(open))
 	if match != "" && st.Tasks[match].Status == "open" {
-		fmt.Fprintf(&sb, ": the swarm's schedule matches you to %s (on a chain of %d tasks, %d waiting on it), so "+
-			"take it unless you can't do it well", match, chain[match], waiting[match])
+		fmt.Fprintf(&sb, ": the swarm's schedule matches you to %s (on a chain of %d tasks, %s waiting on it), so "+
+			"take it unless you can't do it well", match, chain[match], waitingCount(waiting[match]))
 	}
 	top := ids[:min(len(ids), 5)]
 	fmt.Fprintf(&sb, "; by the work waiting on them: %s", strings.Join(top, ", "))

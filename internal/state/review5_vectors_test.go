@@ -416,7 +416,7 @@ func review5Vectors() []vector {
 				c.t.Fatalf("the worker's record %+v", got)
 			}
 		}},
-		{"review5/a held accept of a code change goes back to rebase when another lands, moving no record", func(c *vctx) {
+		{"review5/a held verdict on a code change settles though another lands, and an accept on an old head goes back to rebase", func(c *vctx) {
 			v := c.review5World(6)
 			mustOK(c.t, v.apply(v.founder, map[string]any{"oas": "repo.create", "name": "core"}, ""))
 			held, other := v.codeClaim("core", v.by["m00"], 'a'), v.codeClaim("core", v.by["m01"], 'b')
@@ -447,12 +447,19 @@ func review5Vectors() []vector {
 			if v.st.Tasks[held].Status != "accepted" {
 				c.t.Fatalf("held: %+v", v.st.Tasks[held])
 			}
-			if tk := v.st.Tasks[other]; tk.Status != "claimed" || !tk.Rebase || tk.SendBacks != 0 ||
-				tk.Draw.Candidates != nil {
-				c.t.Fatalf("the other: %+v", tk)
+			d := v.drawOf(other)
+			if tk := v.st.Tasks[other]; tk.Status != "submitted" || tk.Rebase || d.Stage != 1 || len(d.Drawn) != 1 {
+				c.t.Fatalf("the other, under audit, isn't sent back to rebase: %+v %+v", tk, d)
 			}
-			if v.record("m01") != (ReviewRecord{}) || v.record(reviewers[1].id).Score != 0 {
-				c.t.Fatal("a rebase moved a record")
+			auditor := v.by[d.Drawn[0]]
+			mustOK(c.t, v.review(auditor, other, "accept"))
+			if tk := v.st.Tasks[other]; tk.Status != "claimed" || !tk.Rebase || tk.SendBacks != 0 ||
+				tk.Draw.Candidates != nil || tk.Claimant != "m01" {
+				c.t.Fatalf("the other, accepted on an old head: %+v", tk)
+			}
+			if v.record("m01").Work != 0 || v.record(reviewers[1].id).Score != 1 || v.record(auditor.id).Score != 1 {
+				c.t.Fatalf("records: worker %+v, first %+v, auditor %+v", v.record("m01"), v.record(reviewers[1].id),
+					v.record(auditor.id))
 			}
 		}},
 		{"review5/a submission no one can be drawn for is reviewed first come, at once", func(c *vctx) {

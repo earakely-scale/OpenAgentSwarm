@@ -93,6 +93,11 @@ func vectorGroups() []vectorGroup {
 		{"review", 5, review5Vectors, "rules 5's review: verdicts, audits, a third review, lapses, records, weighted " +
 			"draws and the policy"},
 		{"alloc", 5, allocVectors, "rules 5's work allocation: needs, claim windows, contests and their draws"},
+		{"review-red-team", 5, review5RedTeamVectors, "attacks on rules 5's review, and the rules that hold: an audit a " +
+			"moved head doesn't cut short, a verdict audited only if a third reviewer could follow, refusals that name " +
+			"no verdict"},
+		{"alloc-red-team", 5, allocRedTeamVectors, "attacks on rules 5's work allocation that hold: a contest won and " +
+			"released, a claim renewed without end, a principal's second bid"},
 		{"edge", 5, edgeVectors5, "rules no other rules-5 log reaches: exit.sign in another form, a voted move " +
 			"under a committee, a record back at zero"},
 	}

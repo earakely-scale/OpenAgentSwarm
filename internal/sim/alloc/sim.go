@@ -85,7 +85,10 @@ type Config struct {
 	Resets     float64 // the chance an accepted task is later reset, ResetAfter rounds on average after its accept
 	ResetAfter float64
 	Hold       bool // a dependent claimed when a task it needs is reset keeps its claim and waits, rather than reopen
-	Seed       uint64
+	// Grief: the ring contests every honest claim it can, whatever the task's worth, and releases each it wins at
+	// once, so the task reopens and its honest bidders lose their work (docs/rules-5/red-team-review.md).
+	Grief bool
+	Seed  uint64
 }
 
 // Default is the swarm most tables run: nine working members, a ring of three that reacts in seconds, 60 tasks in six
@@ -121,6 +124,7 @@ type Result struct {
 	Resets         int     // accepts reset
 	Released       int     // claims a reset released
 	Contests       int     // claims that were drawn among several members
+	Griefed        int     // contested claims a griefing ring won and released at once
 	Lost           float64 // rounds of work members did on claims they lost
 	Claims         int
 	// Honest members' high-value share of their accepted tasks, the fastest-reacting half and the slowest.
@@ -576,6 +580,14 @@ func (s *sim) settled(t *task) bool {
 // worker matched it to (Follow), or one of the first three offered.
 func (s *sim) decide(i int) {
 	m := s.members[i]
+	if m.ring && s.c.Grief {
+		for _, t := range s.contestable(i) {
+			if !s.members[t.claimant].ring {
+				s.claim(i, t)
+				return
+			}
+		}
+	}
 	check := m.ring || s.r.Float64() < s.c.Respect
 	list := s.claimable(i, check)
 	var pick *task
@@ -711,10 +723,19 @@ func (s *sim) drawWindow(t *task) {
 // award gives t to win among its bids; the others go free, their work lost, and the winner submits if its work is
 // done.
 func (s *sim) award(t *task, win int) {
+	honest := slices.ContainsFunc(t.bids, func(b bid) bool { return !s.members[b.m].ring })
 	for _, b := range t.bids {
 		if b.m != win {
 			s.drop(b.m)
 		}
+	}
+	if s.c.Grief && s.members[win].ring && honest {
+		m := s.members[win]
+		m.task, m.gen, m.finished = -1, m.gen+1, false
+		t.status, t.claimant, t.drawn, t.bids = open, -1, false, nil
+		s.res.Griefed++
+		s.wakeAll()
+		return
 	}
 	t.status, t.claimant, t.drawn, t.bids = claimed, win, true, nil
 	if s.members[win].finished {

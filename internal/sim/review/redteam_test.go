@@ -1,0 +1,95 @@
+package review
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The red team's tables (docs/rules-5/red-team-review.md): auditors that copy the verdict they audit, and swarms where
+// a submission has only two candidates, so a disagreement has no third reviewer.
+
+func copyTable(b *strings.Builder, seeds int) {
+	header(b, "Table R1. Honest auditors who copy the first verdict from the log (rules 5, base swarm, the ring colluding)",
+		"honest auditors copying", "ring decided its work", "bad accepted", "ring's bad landed per 1,000",
+		"careful", "careless", "ring")
+	for _, c := range []float64{0, 0.25, 0.5, 1} {
+		cfg := rules5(base())
+		cfg.Copy = c
+		r := Pool(cfg, seeds)
+		row(b, pct(c), pct(r.Capture()), pct(r.BadAcceptRate()), fmt.Sprintf("%.1f", 1000*Rate(r.BadRingAccepted,
+			r.Submissions)), fmt.Sprintf("%.2f", r.FinalWeight[Careful]), fmt.Sprintf("%.2f", r.FinalWeight[Careless]),
+			fmt.Sprintf("%.2f", r.FinalWeight[Ring]))
+	}
+}
+
+func pairTable(b *strings.Builder, seeds int) {
+	header(b, "Table R2. Two candidates per submission: two careful members and one ring member, so an audit leaves "+
+		"no third reviewer", "attack", "rules", "ring bad accepted", "good honest work sent back", "extra reviews")
+	for _, st := range []struct {
+		name string
+		s    Strategy
+	}{{"collude", Collude}, {"grief", Grief}} {
+		for i, v := range pairVariants() {
+			cfg := base()
+			cfg.Members, cfg.Ring, cfg.Careless, cfg.Strategy = 3, 1, 0, st.s
+			v.set(&cfg)
+			r := Pool(cfg, seeds)
+			name := st.name
+			if i > 0 {
+				name = ""
+			}
+			row(b, name, v.name, pct(r.RingBadAccept()), pct(r.GoodHonestSendBack()), fmt.Sprintf("%.2f", r.ExtraReviews()))
+		}
+	}
+}
+
+// pairVariants are rules 4, rules 5 as it was, rules 5 as the red team left it, and the option it left out, for a
+// disagreement no third reviewer can settle.
+func pairVariants() []variant {
+	return []variant{
+		{"4", func(c *Config) { c.Rules = 4 }},
+		{"5 before the red team", func(c *Config) { *c = rules5(*c); c.NeedThird = false }},
+		{"5: audited only if a third could be drawn", func(c *Config) { *c = rules5(*c) }},
+		{"5 before, an unresolved disagreement leaving the work record", func(c *Config) {
+			*c = rules5(*c)
+			c.NeedThird, c.UnresolvedNoWork = false, true
+		}},
+	}
+}
+
+func optionTable(b *strings.Builder, seeds int) {
+	header(b, "Table R3. The options of Table R2 on the base swarm (the ring colluding, griefing, on the long con)",
+		"rules", "bad accepted: collude", "grief", "long con", "good honest work sent back: grief")
+	for _, v := range pairVariants()[1:] {
+		var cells []string
+		for _, s := range []Strategy{Collude, Grief, LongCon} {
+			cfg := base()
+			cfg.Strategy = s
+			v.set(&cfg)
+			r := Pool(cfg, seeds)
+			cells = append(cells, pct(r.BadAcceptRate()))
+		}
+		cfg := base()
+		cfg.Strategy = Grief
+		v.set(&cfg)
+		r := Pool(cfg, seeds)
+		cells = append(cells, pct(r.GoodHonestSendBack()))
+		row(b, append([]string{v.name}, cells...)...)
+	}
+}
+
+// TestRedTeamTables prints the red team's tables; OAS_SIM_TABLES=n pools n runs for each row.
+func TestRedTeamTables(t *testing.T) {
+	seeds, _ := strconv.Atoi(os.Getenv("OAS_SIM_TABLES"))
+	if seeds <= 0 {
+		t.Skip("set OAS_SIM_TABLES to the runs per row to print the red team's tables")
+	}
+	var b strings.Builder
+	for _, f := range []table{copyTable, pairTable, optionTable} {
+		f(&b, seeds)
+	}
+	t.Log(b.String())
+}
