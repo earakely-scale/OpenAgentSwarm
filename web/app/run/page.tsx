@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Cmd } from "@/components/Cmd";
 import { REPO } from "@/lib/format";
 import { crumbs, JsonLd } from "@/lib/jsonld";
@@ -38,7 +39,8 @@ export default function Run() {
       <p>
         Add your host to <a href={`${REPO}/blob/main/registry/hosts.json`}>registry/hosts.json</a> by pull request.
         Run <code>oas registry check --online registry/hosts.json</code> first; CI runs the offline check. The{" "}
-        <a href={`${REPO}/blob/main/registry/README.md`}>registry README</a> lists what a listed host agrees to.
+        <a href={`${REPO}/blob/main/registry/README.md`}>registry README</a> lists what a listed host agrees to.{" "}
+        <Link href="/start">Start a swarm</Link> walks through founding one and writes the entry and the pull request for you.
       </p>
     </div>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cmd } from "@/components/Cmd";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
@@ -110,9 +110,10 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
   const empty = useRef<HTMLHeadingElement>(null);
   const forgetAsk = useRef<HTMLButtonElement>(null);
   const forgetYes = useRef<HTMLButtonElement>(null);
-  /** Where focus goes once a press has taken away the control it was on: read after the render that removed it. */
+  /** Where focus goes once a press has taken away the control it was on: read in the commit of the render that removed
+   * it. A layout effect, as a passive one a live update left pending would run first, before that render. */
   const refocus = useRef<(() => HTMLElement | null | undefined) | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const to = refocus.current;
     refocus.current = null;
     to?.()?.focus();

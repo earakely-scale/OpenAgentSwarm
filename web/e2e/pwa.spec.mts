@@ -32,6 +32,23 @@ const FIREFOX_OFFLINE = "Playwright's offline mode in Firefox stops a page's req
 
 const controlled = (page: Page) => page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30_000 });
 
+/** Has the worker in charge say its build, as the page asks it to; the page's own listener hears the answer too, so
+ * from then on it knows the build it started under and a deploy after this counts as one. */
+const heard = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const sw = navigator.serviceWorker;
+        const on = (e: MessageEvent) => {
+          if (e.source !== sw.controller || e.data?.type !== "build") return;
+          sw.removeEventListener("message", on);
+          resolve(e.data.build);
+        };
+        sw.addEventListener("message", on);
+        sw.controller?.postMessage({ type: "build" });
+      }),
+  );
+
 /** Every cache the site made, with the paths it holds. */
 const cached = (page: Page) =>
   page.evaluate(async () => {
@@ -245,6 +262,7 @@ test.describe("the site as an app", () => {
     try {
       await page.goto(`${site.origin}${newborn.base}`);
       await controlled(page);
+      await heard(page);
       await page.waitForTimeout(500);
       await expect(page.getByText("The site was updated since this page opened."), "a page newer than its worker isn't stale").toHaveCount(0);
 
@@ -272,6 +290,7 @@ test.describe("the site as an app", () => {
     try {
       await page.goto(`${site.origin}${big.base}/watch`);
       await controlled(page);
+      await heard(page);
       await page.waitForTimeout(500);
       site.rules.sw = (b) => b.replace(/const BUILD = "[^"]+";/, 'const BUILD = "e2e-next";');
       site.rules.gone = true;

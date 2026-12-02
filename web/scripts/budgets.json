@@ -53,9 +53,9 @@
     "/data": 147,
     "/data/s/[host]/[handle]": 147,
     "/run": 147,
-    "/start": 147,
     "/_not-found": 146,
-    "/this-week": 146
+    "/this-week": 146,
+    "/start": 161
   },
   "css": {
     "/s/[host]/[handle]/tasks/[task]/changes": 28,
@@ -111,7 +111,7 @@
     "/swarms": 17,
     "/embed/[host]/[handle]": 17,
     "/run": 15,
-    "/start": 15,
-    "/_not-found": 15
+    "/_not-found": 15,
+    "/start": 19
   }
 }

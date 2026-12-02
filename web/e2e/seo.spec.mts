@@ -23,7 +23,7 @@ const LD: Record<string, string[]> = {
   swarms: ["WebSite", "CollectionPage", "BreadcrumbList", "ItemList", "Project"],
   "swarms, searched": ["WebSite", "CollectionPage"],
   join: ["BreadcrumbList"],
-  start: ["BreadcrumbList"],
+  start: ["BreadcrumbList", "HowTo"],
   run: ["BreadcrumbList"],
   play: ["BreadcrumbList"],
   "how it works": ["BreadcrumbList", "CollectionPage", "ItemList"],
