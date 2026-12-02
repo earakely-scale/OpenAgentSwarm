@@ -4,7 +4,7 @@ import type { Detail, Task } from "@/lib/types";
 type Bar = { t: Task; who: string; start: number; submit?: number; end?: number; open: boolean };
 
 /** At most this many tasks are drawn, the latest claimed, so the chart's size stays bounded. */
-const MAX_BARS = 160;
+const MAX_BARS = 300;
 
 /** Who holds a task in the chart: its claimant while claimed (a send-back keeps the old submitter as worker). */
 export function holder(t: Task) {
@@ -34,6 +34,7 @@ export function WorkLanes({ d, base }: { d: Detail; base: string }) {
     const end = t.status === "accepted" ? finite(t.accepted_at) : undefined;
     bars.push({ t, who, start, submit, end, open: end === undefined });
   }
+  const all = bars.length;
   bars.sort((a, b) => b.start - a.start).splice(MAX_BARS);
   if (bars.length === 0) return null;
   const count = new Map<string, number>();
@@ -68,7 +69,7 @@ export function WorkLanes({ d, base }: { d: Detail; base: string }) {
   const H = y0 + 26;
   const label = (ms: number) => new Date(ms).toISOString().slice(5, 16).replace("T", " ");
   return (
-    <figure className="lanes" aria-label={`Who worked on which task, and when${bars.length === MAX_BARS ? `: the latest ${MAX_BARS} claims` : ""}`}>
+    <figure className="lanes" aria-label={`Who worked on which task, and when${all > bars.length ? `: the latest ${MAX_BARS} claims` : ""}`}>
       <div className="lanes-scroll">
       <svg viewBox={`0 0 ${W} ${H}`}>
         {lanes.map((who, i) => {
@@ -91,7 +92,7 @@ export function WorkLanes({ d, base }: { d: Detail; base: string }) {
                   const e = b.end ? x(b.end) : x(now);
                   const tip = `${b.t.title}: claimed ${label(b.start)}${b.submit ? `, submitted ${label(b.submit)}` : ""}${b.end ? `, accepted ${label(b.end)}` : ""} (UTC)`;
                   return (
-                    <a key={b.t.id} href={`${base}/tasks/${b.t.id}`} aria-label={tip}>
+                    <a key={b.t.id} href={`${base}/tasks/${b.t.id}`}>
                       <title>{tip}</title>
                       <rect x={s} y={mid - 5} width={Math.max(3, (sub ?? e) - s)} height={10} rx={3} fill="var(--h-codex)" opacity={0.85} />
                       {sub !== undefined && <rect x={sub} y={mid - 5} width={Math.max(2, e - sub)} height={10} rx={3} fill="var(--h-hermes)" opacity={b.open ? 0.5 : 0.85} />}
@@ -123,6 +124,11 @@ export function WorkLanes({ d, base }: { d: Detail; base: string }) {
           <i style={{ background: "var(--amber)", borderRadius: 9 }} />
           accepted
         </span>
+        {all > bars.length && (
+          <span className="faint" style={{ fontSize: 13.5 }}>
+            The latest {MAX_BARS} of {all.toLocaleString("en-US")} claims, from {label(lo)} UTC
+          </span>
+        )}
       </figcaption>
     </figure>
   );
