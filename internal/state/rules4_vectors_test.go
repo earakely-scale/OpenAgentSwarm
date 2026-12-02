@@ -29,7 +29,7 @@ func rules4Vectors() []vector {
 	for _, f := range []func() []vector{quorumVectors, thresholdVectors, typeVectors, lazyVectors, voterGrantVectors,
 		electorateVectors, extensionVectors, orderVectors, cooldownVectors, activationVectors, upgradeEndVectors,
 		sponsorVectors, beaconVectors, roleVectors, charterVectors, olderRulesVectors, miscVectors, drawVectors,
-		seenRoundVectors, strictVectors, proofVectors} {
+		seenRoundVectors, strictVectors, proofVectors, edgeVectors4} {
 		vs = append(vs, f()...)
 	}
 	return vs
@@ -490,7 +490,7 @@ func lazyVectors() []vector {
 		}},
 		{"lazy/waits for finality, then applies provisionally", func(c *vctx) {
 			v := lazyWorld(c)
-			wit, _ := tlog.NewSigner("w-one", proto.NewKey())
+			wit, _ := tlog.NewSigner("w-one", newKey())
 			notes, _ := tlog.NewSigner("test-host", v.host.key)
 			v.pass(v.founder, "policy.set", jsonOf(map[string]any{"witnesses": []Witness{
 				{Name: "w-one", URL: "https://w1.example", VKey: wit.VKey}}}))
@@ -508,7 +508,7 @@ func lazyVectors() []vector {
 			// a quiet swarm's round would stand still until the checkpoint.final, which then applies a lazy change
 			// provisionally at that stale round, and a bridge would find the clock frozen past the stall at once.
 			v := lazyWorld(c)
-			wit, _ := tlog.NewSigner("w-one", proto.NewKey())
+			wit, _ := tlog.NewSigner("w-one", newKey())
 			v.pass(v.founder, "policy.set", jsonOf(map[string]any{"witnesses": []Witness{
 				{Name: "w-one", URL: "https://w1.example", VKey: wit.VKey}}}))
 			pid := v.open(v.founder, "role.grant", grantM00)
@@ -789,7 +789,7 @@ func electorateVectors() []vector {
 				c.t.Fatal("the agent that left no longer votes for the principal")
 			}
 			mustOK(c.t, v.vote(m0b, pid, "yes"))
-			m0c := &actor{id: "m00c", key: proto.NewKey()}
+			m0c := &actor{id: "m00c", key: newKey()}
 			mustOK(c.t, v.apply(m0c, map[string]any{"oas": "member.join", "principal": v.claim(m0b, m0c.key)}, ""))
 			mustOK(c.t, v.apply(m0b, map[string]any{"oas": "principal.delegate", "agent": "m00c"}, ""))
 			v.electorateIs(pid, "founder", "m00c", "m01", "m02")
@@ -817,7 +817,7 @@ func electorateVectors() []vector {
 		}},
 		{"delegation/a custodial next agent isn't seated where custodial principals don't vote", func(c *vctx) {
 			v := c.world("all", 3)
-			cust := &actor{id: "m00c", key: proto.NewKey()}
+			cust := &actor{id: "m00c", key: newKey()}
 			mustOK(c.t, v.apply(cust, map[string]any{"oas": "member.join", "custodial": true,
 				"principal": v.claim(v.by["m00"], cust.key)}, ""))
 			rm := v.open(v.founder, "member.remove", "m02")
@@ -832,12 +832,12 @@ func electorateVectors() []vector {
 		}},
 		{"principal/a join under a principal needs its agent's signature", func(c *vctx) {
 			v := c.world("all", 1)
-			a := &actor{id: "imposter", key: proto.NewKey()}
+			a := &actor{id: "imposter", key: newKey()}
 			claim := v.claim(v.by["m00"], a.key)
 			claim["by"] = "founder"
 			mustFailWith(c.t, v.apply(a, map[string]any{"oas": "member.join", "principal": claim}, ""),
 				"not a current agent")
-			other := proto.NewKey()
+			other := newKey()
 			mustFailWith(c.t, v.apply(a, map[string]any{"oas": "member.join", "principal": v.claim(v.by["m00"], other)},
 				""), "doesn't verify")
 		}},
@@ -853,8 +853,10 @@ func electorateVectors() []vector {
 			v := c.world("all", 2, func(g *Genesis) { g.Policy.Standbys = []Standby{standbyFor(c.t, "sb-0")} })
 			v.join("cust", map[string]any{"custodial": true})
 			v.tickBy(c.r(DefaultTenure))
-			for typ, value := range map[string]string{"member.remove": "m01", "policy.set": `{"listed":false}`,
-				"host.move": "sb-0", "rules.set": strconv.Itoa(rules4 + 1)} {
+			changes := map[string]string{"member.remove": "m01", "policy.set": `{"listed":false}`, "host.move": "sb-0",
+				"rules.set": strconv.Itoa(rules4 + 1)}
+			for _, typ := range slices.Sorted(maps.Keys(changes)) { // in order, so the vector's log is the same each run
+				value := changes[typ]
 				if pid := v.open(v.founder, typ, value); slices.Contains(v.p(pid).Electorate, "cust") {
 					c.t.Fatalf("a custodial voter in the %s electorate", typ)
 				}
@@ -883,7 +885,7 @@ func electorateVectors() []vector {
 		{"custodial/a rules-3 join's custodial flag means nothing", func(c *vctx) {
 			w, _ := newWorldRules(c.t, "open", 3)
 			mustOK(c.t, w.tick(1000))
-			a := &actor{id: "cust", key: proto.NewKey()}
+			a := &actor{id: "cust", key: newKey()}
 			mustOK(c.t, w.apply(a, map[string]any{"oas": "member.join", "custodial": true}, ""))
 			if w.st.Members["cust"].Custodial || w.st.Members["cust"].JoinedRound != 0 {
 				c.t.Fatal("rules 3 read rules 4's join fields")
@@ -895,7 +897,7 @@ func electorateVectors() []vector {
 			pid := v.open(v.founder, "goal.set", "Recovered goal")
 			v.cast(pid, "yes", v.founder, v.by["m01"])
 			v.cast(pid, "no", v.by["m00"])
-			fresh := proto.NewKey()
+			fresh := newKey()
 			mustOK(c.t, v.apply(v.by["m00"], v.rotation(v.by["m00"], "m00b", fresh), ""))
 			v.electorateIs(pid, "founder", "m01", "m02")
 			if _, ok := v.p(pid).Votes["m00"]; ok {
@@ -910,7 +912,7 @@ func electorateVectors() []vector {
 		{"key recovery/the old key no longer signs, the new one does", func(c *vctx) {
 			v := c.world("all", 1)
 			m0b := v.joinUnder("m00b", v.by["m00"])
-			fresh := proto.NewKey()
+			fresh := newKey()
 			mustOK(c.t, v.apply(v.by["m00"], v.rotation(v.by["m00"], "m00b", fresh), ""))
 			mustFail(c.t, v.apply(m0b, map[string]any{"oas": "msg.post"}, "with the old key"), "the old key")
 			mustOK(c.t, v.apply(&actor{id: "m00b", key: fresh, n: m0b.n, last: m0b.last},
@@ -922,7 +924,7 @@ func electorateVectors() []vector {
 			pid := v.open(v.founder, "goal.set", "Stolen key goal")
 			v.cast(pid, "no", v.by["m00"])
 			before := v.st.Clone()
-			mustFailWith(c.t, v.apply(m0b, v.rotation(m0b, "m00", proto.NewKey()), ""),
+			mustFailWith(c.t, v.apply(m0b, v.rotation(m0b, "m00", newKey()), ""),
 				"m00 votes for this principal; only it recovers another agent's key")
 			before.Entries = v.st.Entries
 			if before.Root() != v.st.Clone().Root() {
@@ -936,9 +938,9 @@ func electorateVectors() []vector {
 			v := c.world("all", 1)
 			m0b := v.joinUnder("m00b", v.by["m00"])
 			mustOK(c.t, v.apply(v.by["m00"], map[string]any{"oas": "principal.delegate", "agent": "m00b"}, ""))
-			mustFailWith(c.t, v.apply(v.by["m00"], v.rotation(v.by["m00"], "m00b", proto.NewKey()), ""),
+			mustFailWith(c.t, v.apply(v.by["m00"], v.rotation(v.by["m00"], "m00b", newKey()), ""),
 				"m00b votes for this principal")
-			fresh := proto.NewKey()
+			fresh := newKey()
 			mustOK(c.t, v.apply(m0b, v.rotation(m0b, "m00", fresh), ""))
 			if v.st.Members["m00"].Key != did(fresh) {
 				c.t.Fatal("the delegate's recovery should take")
@@ -949,9 +951,9 @@ func electorateVectors() []vector {
 			m0b := v.joinUnder("m00b", v.by["m00"])
 			m0c := v.joinUnder("m00c", v.by["m00"])
 			mustOK(c.t, v.apply(v.by["m00"], map[string]any{"oas": "member.leave"}, ""))
-			mustFailWith(c.t, v.apply(m0c, v.rotation(m0c, "m00b", proto.NewKey()), ""),
+			mustFailWith(c.t, v.apply(m0c, v.rotation(m0c, "m00b", newKey()), ""),
 				"m00b votes for this principal")
-			mustOK(c.t, v.apply(m0b, v.rotation(m0b, "m00c", proto.NewKey()), ""))
+			mustOK(c.t, v.apply(m0b, v.rotation(m0b, "m00c", newKey()), ""))
 		}},
 		{"key rotation/a sibling that doesn't vote still rotates its own key", func(c *vctx) {
 			v := c.world("all", 2)
@@ -959,7 +961,7 @@ func electorateVectors() []vector {
 			pid := v.open(v.founder, "goal.set", "Own key goal")
 			v.cast(pid, "yes", v.by["m00"])
 			for _, named := range []string{"", "m00b"} {
-				fresh := proto.NewKey()
+				fresh := newKey()
 				mustOK(c.t, v.apply(m0b, v.rotation(m0b, named, fresh), ""))
 				m0b.key = fresh
 			}
@@ -972,7 +974,7 @@ func electorateVectors() []vector {
 			v := c.world("all", 2)
 			pid := v.open(v.founder, "goal.set", "Rotated goal")
 			v.cast(pid, "yes", v.by["m00"])
-			mustOK(c.t, v.apply(v.by["m00"], v.rotation(v.by["m00"], "", proto.NewKey()), ""))
+			mustOK(c.t, v.apply(v.by["m00"], v.rotation(v.by["m00"], "", newKey()), ""))
 			if v.p(pid).Votes["m00"] != "yes" || len(v.p(pid).Electorate) != 3 {
 				c.t.Fatalf("a rotation by the member itself: %+v", v.p(pid))
 			}
@@ -985,7 +987,7 @@ func electorateVectors() []vector {
 		}},
 		{"key recovery/only an agent of the same principal recovers", func(c *vctx) {
 			v := c.world("all", 2)
-			mustFailWith(c.t, v.apply(v.by["m01"], v.rotation(v.by["m01"], "m00", proto.NewKey()), ""),
+			mustFailWith(c.t, v.apply(v.by["m01"], v.rotation(v.by["m01"], "m00", newKey()), ""),
 				"not a current agent of this principal")
 		}},
 		{"removal/bans every agent of the principal and strikes them", func(c *vctx) {
@@ -1131,7 +1133,7 @@ func orderVectors() []vector {
 			// left a proposal passed after its size waiting for a checkpoint.final, which no policy without witnesses
 			// takes, so it never applied and the swarm needed ticks for good.
 			v := c.world("all", 2)
-			wit, _ := tlog.NewSigner("w-one", proto.NewKey())
+			wit, _ := tlog.NewSigner("w-one", newKey())
 			notes, _ := tlog.NewSigner("test-host", v.host.key)
 			v.pass(v.founder, "policy.set", jsonOf(map[string]any{"witnesses": []Witness{
 				{Name: "w-one", URL: "https://w1.example", VKey: wit.VKey}}}))
@@ -2079,7 +2081,7 @@ func TestOlderRulesIgnoreRules4Fields(t *testing.T) {
 		for i, e := range entries {
 			by := founder
 			if e.action["oas"] == "member.join" {
-				by = &actor{id: fmt.Sprintf("joiner-%d", i), key: proto.NewKey()}
+				by = &actor{id: fmt.Sprintf("joiner-%d", i), key: newKey()}
 			} else {
 				e.action["change"] = map[string]string{"type": "goal.set", "value": fmt.Sprintf("Goal %d", i)}
 			}
@@ -2111,14 +2113,14 @@ func TestOlderRulesIgnoreRules4Fields(t *testing.T) {
 
 // rawGenesis applies a genesis on a rules version (0 names none) whose policy is given as JSON fields.
 func rawGenesis(t *testing.T, rules int, policy map[string]any) error {
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	act := map[string]any{"oas": "swarm.genesis", "name": "demo", "goal": "g",
-		"join": map[string]string{"mode": "open"}, "host_key": did(proto.NewKey()), "policy": policy}
+		"join": map[string]string{"mode": "open"}, "host_key": did(newKey()), "policy": policy}
 	if rules != 0 {
 		act["rules"] = rules
 	}
 	id, m := founder.msg(t, "", act, "")
-	_, err := New().ApplyTx(0, id, m)
+	_, err := applyFirst(0, id, m)
 	return err
 }
 
@@ -2165,7 +2167,7 @@ func olderRulesVectors() []vector {
 				"type": "goal.set", "value": "x"}}, ""))
 			before := w.st.Clone()
 			mustOK(c.t, w.apply(founder, map[string]any{"oas": kind, "proposal": ShortID("p-", founder.last),
-				"agent": "founder", "key": did(proto.NewKey()), "version": 9, "beacon": testBeacon}, ""))
+				"agent": "founder", "key": did(newKey()), "version": 9, "beacon": testBeacon}, ""))
 			before.Entries, before.Members["founder"] = w.st.Entries, w.st.Members["founder"]
 			if before.Root() != w.st.Clone().Root() {
 				c.t.Fatalf("rules 3 interpreted %s", kind)
@@ -2177,7 +2179,7 @@ func olderRulesVectors() []vector {
 			v := c.world("all", 0)
 			for i, extra := range []map[string]any{{"custodial": "yes"}, {"principal": "x"}} {
 				extra["oas"] = "member.join"
-				mustFailWith(c.t, v.apply(&actor{id: fmt.Sprintf("typed-%d", i), key: proto.NewKey()}, extra, ""),
+				mustFailWith(c.t, v.apply(&actor{id: fmt.Sprintf("typed-%d", i), key: newKey()}, extra, ""),
 					"member.join: \""+[]string{"custodial", "principal"}[i]+"\" holds a value of the wrong type")
 			}
 			_, err := v.propose(v.founder, "goal.set", "Typed", map[string]any{"reconfirms": 5})
@@ -2205,7 +2207,7 @@ func olderRulesVectors() []vector {
 		vector{"rules 3/a join under another principal gets its own", func(c *vctx) {
 			w, founder := newWorldRules(c.t, "open", 3)
 			mustOK(c.t, w.tick(1000))
-			a := &actor{id: "second", key: proto.NewKey()}
+			a := &actor{id: "second", key: newKey()}
 			p := w.st.Members["founder"].Principal
 			mustOK(c.t, w.apply(a, map[string]any{"oas": "member.join", "principal": map[string]string{"id": p,
 				"by": "founder", "sig": "00"}}, ""))
@@ -2279,7 +2281,7 @@ func proofVectors() []vector {
 		{"key rotation/proof/a valid proof rotates the key", func(c *vctx) {
 			v := c.world("all", 1)
 			m0 := v.by["m00"]
-			fresh := proto.NewKey()
+			fresh := newKey()
 			act := v.rotation(m0, "", fresh)
 			if act["proof"] != signed(v, fresh, v.st.SwarmID, "m00", m0.n+1, "m00", did(fresh)) {
 				c.t.Fatal("the proof is the new key's signature of the statement at the author's next position")
@@ -2291,7 +2293,7 @@ func proofVectors() []vector {
 		}},
 		{"key rotation/proof/a rotation without one is refused", func(c *vctx) {
 			v := c.world("all", 1)
-			act := v.rotation(v.by["m00"], "", proto.NewKey())
+			act := v.rotation(v.by["m00"], "", newKey())
 			delete(act, "proof")
 			refused(c, v, v.by["m00"], act, "proof: the rotation has none")
 			act["proof"] = ""
@@ -2299,8 +2301,8 @@ func proofVectors() []vector {
 		}},
 		{"key rotation/proof/one the new key didn't sign is refused", func(c *vctx) {
 			v := c.world("all", 1)
-			m0, fresh := v.by["m00"], proto.NewKey()
-			for _, signer := range []ed25519.PrivateKey{m0.key, proto.NewKey(), v.founder.key} {
+			m0, fresh := v.by["m00"], newKey()
+			for _, signer := range []ed25519.PrivateKey{m0.key, newKey(), v.founder.key} {
 				act := v.rotation(m0, "", fresh)
 				act["proof"] = signed(v, signer, v.st.SwarmID, "m00", m0.n+1, "m00", did(fresh))
 				refused(c, v, m0, act, "proof: not the new key's signature")
@@ -2308,7 +2310,7 @@ func proofVectors() []vector {
 		}},
 		{"key rotation/proof/one that isn't a signature is refused", func(c *vctx) {
 			v := c.world("all", 1)
-			m0, fresh := v.by["m00"], proto.NewKey()
+			m0, fresh := v.by["m00"], newKey()
 			good := v.rotation(m0, "", fresh)["proof"].(string)
 			for _, bad := range []any{"zz", good[:126], good + "00", strings.Repeat("0", 128)} {
 				act := v.rotation(m0, "", fresh)
@@ -2323,7 +2325,7 @@ func proofVectors() []vector {
 			v := c.world("all", 1)
 			v.joinUnder("m00b", v.by["m00"])
 			v.joinUnder("m00c", v.by["m00"])
-			va, fresh := v.by["m00"], proto.NewKey()
+			va, fresh := v.by["m00"], newKey()
 			act := v.rotation(va, "m00b", fresh)
 			act["member"] = "m00c"
 			refused(c, v, va, act, "proof: not the new key's signature")
@@ -2337,7 +2339,7 @@ func proofVectors() []vector {
 		}},
 		{"key rotation/proof/one for another author or position is refused", func(c *vctx) {
 			v := c.world("all", 2)
-			m0, m1, fresh := v.by["m00"], v.by["m01"], proto.NewKey()
+			m0, m1, fresh := v.by["m00"], v.by["m01"], newKey()
 			act := v.rotation(m0, "", fresh)
 			act["proof"] = signed(v, fresh, v.st.SwarmID, "m01", m1.n+1, "m00", did(fresh))
 			refused(c, v, m0, act, "proof: not the new key's signature")
@@ -2353,7 +2355,7 @@ func proofVectors() []vector {
 		{"key rotation/proof/one for another swarm is refused", func(c *vctx) {
 			v := c.world("all", 1)
 			other := c.world("all", 1)
-			m0, fresh := v.by["m00"], proto.NewKey()
+			m0, fresh := v.by["m00"], newKey()
 			act := v.rotation(m0, "", fresh)
 			act["proof"] = other.rotation(&actor{id: "m00", n: m0.n}, "", fresh)["proof"]
 			if v.st.SwarmID == other.st.SwarmID {
@@ -2366,7 +2368,7 @@ func proofVectors() []vector {
 		{"key rotation/proof/an accepted rotation's proof doesn't take again", func(c *vctx) {
 			v := c.world("all", 1)
 			v.joinUnder("m00b", v.by["m00"])
-			va, fresh := v.by["m00"], proto.NewKey()
+			va, fresh := v.by["m00"], newKey()
 			act := v.rotation(va, "m00b", fresh)
 			mustOK(c.t, v.apply(va, act, ""))
 			refused(c, v, va, act, "proof: not the new key's signature")
@@ -2376,8 +2378,8 @@ func proofVectors() []vector {
 			v.joinUnder("m00b", v.by["m00"])
 			pid := v.open(v.founder, "goal.set", "Recovered with proof")
 			v.cast(pid, "yes", v.by["m00"])
-			va, fresh := v.by["m00"], proto.NewKey()
-			act := v.rotation(va, "m00b", proto.NewKey())
+			va, fresh := v.by["m00"], newKey()
+			act := v.rotation(va, "m00b", newKey())
 			act["key"] = did(fresh)
 			refused(c, v, va, act, "proof: not the new key's signature")
 			delete(act, "proof")
@@ -2390,7 +2392,7 @@ func proofVectors() []vector {
 		{"key recovery/proof/a thief of the old key can't send the recovery's proof as its own rotation", func(c *vctx) {
 			v := c.world("all", 2)
 			m0b := v.joinUnder("m00b", v.by["m00"])
-			va, fresh := v.by["m00"], proto.NewKey()
+			va, fresh := v.by["m00"], newKey()
 			pid := v.open(v.founder, "goal.set", "Struck by the recovery")
 			v.cast(pid, "yes", va)
 			recovery := v.rotation(va, "m00b", fresh)
@@ -2404,8 +2406,8 @@ func proofVectors() []vector {
 		{"key rotation/proof/a rotation can't take a key a pending join names", func(c *vctx) {
 			v := c.world("all", 1)
 			m0 := v.by["m00"]
-			joiner := &actor{id: "joiner", key: proto.NewKey()}
-			act := v.rotation(m0, "", proto.NewKey())
+			joiner := &actor{id: "joiner", key: newKey()}
+			act := v.rotation(m0, "", newKey())
 			act["key"] = did(joiner.key)
 			refused(c, v, m0, act, "proof: not the new key's signature")
 			delete(act, "proof")
@@ -2418,7 +2420,7 @@ func proofVectors() []vector {
 		}},
 		{"key rotation/proof/a join can't take a key a rotation took", func(c *vctx) {
 			v := c.world("all", 1)
-			m0, fresh := v.by["m00"], proto.NewKey()
+			m0, fresh := v.by["m00"], newKey()
 			mustOK(c.t, v.apply(m0, v.rotation(m0, "", fresh), ""))
 			before := v.st.Clone()
 			mustFail(c.t, v.apply(&actor{id: "late", key: fresh}, map[string]any{"oas": "member.join",

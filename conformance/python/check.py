@@ -1,5 +1,5 @@
 """Checks OpenAgentSwarm's conformance vectors (docs/conformance.md) with its own JCS, Ed25519, JWS, RFC 6962 proofs,
-signed notes and cosignatures, on the standard library alone.
+signed notes, cosignatures, BLS12-381 and state machine of rules 1 to 5, on the standard library alone.
 
 Usage: python3 check.py <conformance dir>
 """
@@ -14,7 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from oascheck import chain, ed25519, exitcert, jcs, merkle, note, smt, state, wire  # noqa: E402
+from oascheck import bls, chain, ed25519, exitcert, jcs, merkle, note, smt, state, wire  # noqa: E402
 
 FORMAT = "oas-conformance/v1"
 
@@ -183,13 +183,41 @@ def check_exit_certificate(v):
 
 
 def check_beacon(v):
-    """The message a round's signature signs and a valid round's randomness; the BLS pairing check itself is left to
-    an implementation with a pairing library."""
+    """The message a round's signature signs, the BLS pairing check (oascheck/bls.py), and a valid round's
+    randomness."""
     if hashlib.sha256(struct.pack(">Q", v["round"])).hexdigest() != v["message"]:
         return "the round's message differs"
+    ok = bls.verify(v["public_key"], v["round"], v["signature"])
+    if ok != v["valid"]:
+        return "verify says %s" % ok
     if v["valid"] and hashlib.sha256(h(v["signature"])).hexdigest() != v["randomness"]:
         return "the randomness isn't the SHA-256 of the signature"
     return None
+
+
+def check_bytes(name, entries, final_state):
+    """What a rules-4 or rules-5 log's entries and final state must be before the state machine replays them: each
+    entry canonical JSON whose id is its SHA-256 and whose kind is its action's, and the final state canonical."""
+    problems = []
+    for i, e in enumerate(entries):
+        raw = e["entry"].encode("utf-8")
+        try:
+            msg = jcs.parse(raw)
+        except jcs.JCSError as x:
+            problems.append("%s entry %d: not JSON: %s" % (name, i, x))
+            continue
+        if jcs.canonical(msg) != raw:
+            problems.append("%s entry %d: not canonical" % (name, i))
+        if wire.digest(raw) != e["id"]:
+            problems.append("%s entry %d: its id isn't its hash" % (name, i))
+        act = wire.action_of(msg)
+        if (act["oas"] if act else None) != e.get("kind"):
+            problems.append("%s entry %d: kind %r, the entry's action is %r" % (name, i, e.get("kind"),
+                                                                                 act and act["oas"]))
+    raw = final_state.encode("utf-8")
+    if jcs.canonical(jcs.parse(raw)) != raw:
+        problems.append("%s: the final state isn't canonical" % name)
+    return problems
 
 
 CHECKS = {"jcs": check_jcs, "jcs-number": check_number, "did-key": check_did, "ed25519": check_ed25519,
@@ -235,7 +263,7 @@ def run(root):
                 problems += p + state.check_log(name, log["entries"])[0]
                 n += len(log["entries"])
             note_text = ", every verdict predicted, and every root replayed"
-        elif kind == "state-log":
+        elif kind == "state-log" and f.get("applies", 3) <= 3:
             problems, counts = chain.check_log(rel, f["entries"], final_state=f["final_state"], swarm=f["swarm"])
             p, matched = state.check_log(rel, f["entries"], final_state=f["final_state"])
             problems += p
@@ -243,6 +271,27 @@ def run(root):
             note_text = ": %d predicted by the chains, %d applied with their chain checked, %d refusals left " \
                 "to the rules; the state machine matches %d of %d" % (
                     counts["confirmed"], counts["chain_checked"], counts["rules_only"], matched, n)
+        elif kind in ("state-log", "state-logs"):
+            logs = [dict(f, name=rel)] if kind == "state-log" else f["vectors"]
+            n = matched = 0
+            counts = {"confirmed": 0, "chain_checked": 0, "rules_only": 0}
+            for log in logs:
+                name = rel if kind == "state-log" else "%s %s" % (rel, log["name"])
+                problems += check_bytes(name, log["entries"], log["final_state"])
+                p, c = chain.check_log(name, log["entries"], final_state=log["final_state"], swarm=log["swarm"],
+                                       later=True)
+                problems += p
+                for k in counts:
+                    counts[k] += c[k]
+                p, m = state.check_log(name, log["entries"], final_state=log["final_state"],
+                                       supports=log.get("applies", f["applies"]),
+                                       default_beacon=log.get("default_beacon", f["default_beacon"]))
+                problems += p
+                n, matched = n + len(log["entries"]), matched + m
+            note_text = ": rules up to %d, %d logs; %d predicted by the chains, %d applied with their chain " \
+                "checked, %d refusals left to the rules; the state machine matches %d of %d" % (
+                    f["applies"], len(logs), counts["confirmed"], counts["chain_checked"], counts["rules_only"],
+                    matched, n)
         else:
             problems = ["%s: unknown kind %r" % (rel, kind)]
             n = 0

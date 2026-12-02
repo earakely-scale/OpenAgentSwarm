@@ -12,10 +12,14 @@ HOST_KINDS = {"clock.tick", "checkpoint.final"}
 # What the chain model predicts for an entry: a verdict and class it is sure of, or MAYBE when the chains allow the
 # entry and only the rest of the rules decide.
 MAYBE = ("maybe", "")
+# What it predicts for an entry only the rules in force decide, rules 4 and 5 being free to take or refuse it with any
+# class the chains allow: a rules-5 epoch.end, or a member's entry signed with a key a rotation named.
+UNSURE = ("unsure", "")
 
 
 class Replica:
-    def __init__(self):
+    def __init__(self, later=False):
+        self.later = later  # a rules-4 or rules-5 log: keys rotate, and epoch.end may be the host's
         self.swarm = None
         self.host_key, self.host_n, self.host_last = "", 0, ""
         self.members, self.keys = {}, set()
@@ -42,6 +46,8 @@ class Replica:
             return ("refused", "wrong_swarm"), False
         if self.stopped:
             return ("refused", "newer_rules"), False
+        if kind == "epoch.end" and self.later:
+            return UNSURE, True
         if kind in HOST_KINDS:
             if key != self.host_key:
                 return ("refused", "rule"), True
@@ -55,8 +61,10 @@ class Replica:
                 return ("refused", "rule"), True
             return MAYBE, True
         m = self.members.get(author)
-        if m is None or m["key"] != key or m["left"] or m["removed"]:
+        if m is None or m["left"] or m["removed"] or (m["key"] != key and key not in m.get("named", ())):
             return ("refused", "not_member"), True
+        if m["key"] != key:
+            return UNSURE, True  # a key a rotation named, which the rules may have taken
         if n != m["n"] + 1 or prev != m["last"]:
             return ("refused", "author_chain"), True
         return MAYBE, True
@@ -69,7 +77,7 @@ class Replica:
             self.swarm, self.host_key = wire.swarm_id(eid), act.get("host_key")
             self.members[author] = {"key": key, "n": 1, "last": eid, "left": False, "removed": False}
             self.keys.add(key)
-        elif kind in HOST_KINDS:
+        elif kind in HOST_KINDS or (kind == "epoch.end" and self.later and author not in self.members):
             self.host_n, self.host_last = n, eid
         elif kind == "host.exit":
             self.host_key, self.host_n, self.host_last = act["target"]["key"], 1, eid
@@ -80,17 +88,23 @@ class Replica:
             self.keys.add(key)
         else:
             m = self.members[author]
-            m["n"], m["last"] = n, eid
+            m["n"], m["last"], m["key"] = n, eid, key
             if kind == "member.leave":
                 m["left"] = True
+            if kind == "member.key_rotate" and self.later and isinstance(act.get("key"), str):
+                target = self.members.get(act.get("member") or author)
+                if target is not None:
+                    # A key change the chains allow: to a key an earlier entry of the member's principal named.
+                    target.setdefault("named", set()).add(act["key"])
+                    self.keys.add(act["key"])
         return None
 
 
-def check_log(name, entries, final_state=None, swarm=None, predict_all=False):
+def check_log(name, entries, final_state=None, swarm=None, predict_all=False, later=False):
     """Checks one log; returns its problems and counts: outcomes the chains predict and the vector confirms, applied
     entries whose chain held (the rules decided the rest), and refusals only the rules explain."""
     problems, counts = [], {"confirmed": 0, "chain_checked": 0, "rules_only": 0}
-    rep = Replica()
+    rep = Replica(later)
     counted = 0
     last_root = None
 
@@ -117,13 +131,15 @@ def check_log(name, entries, final_state=None, swarm=None, predict_all=False):
         if verdict not in ("applied", "refused") or (verdict == "refused") != (cls in CLASSES):
             bad(i, "verdict %r with class %r" % (verdict, cls))
             continue
-        want, overridable = rep.predict(i, msg, eid)
+        want, overridable = rep.predict(e.get("index", i), msg, eid)
         if want == MAYBE and predict_all:
             text_blank = act and act["oas"] == "msg.post" and wire.text_of(msg).strip() == ""
             want = ("refused", "rule") if text_blank else ("applied", "")
         got = (verdict, cls)
         if got == want:
             counts["confirmed"] += 1
+        elif want == UNSURE:
+            counts["chain_checked" if verdict == "applied" else "rules_only"] += 1
         elif want == MAYBE and verdict == "applied":
             counts["chain_checked"] += 1
         elif want == MAYBE and (cls in ("rule", "moving", "newer_rules") or (
@@ -139,11 +155,14 @@ def check_log(name, entries, final_state=None, swarm=None, predict_all=False):
         if cls == "not_member" and act:
             m = rep.members.get(wire.meta_of(msg).get("author"))
             if m and m["key"] == wire.meta_of(msg).get("key") and not m["left"]:
-                m["removed"] = True
+                if m.get("named"):
+                    m["key"] = None  # a rotation took the key: only a key one named signs now
+                else:
+                    m["removed"] = True
         if cls == "newer_rules":
             rep.stopped = True
         else:
-            counted = i + 1
+            counted = e.get("index", i) + 1
         if verdict == "applied":
             why = rep.apply(i, msg, eid)
             if why:
@@ -151,14 +170,15 @@ def check_log(name, entries, final_state=None, swarm=None, predict_all=False):
     if swarm is not None and swarm != (rep.swarm or ""):
         problems.append("%s: swarm %s, the genesis gives %s" % (name, swarm, rep.swarm))
     if final_state is not None:
-        problems += check_final(name, final_state, last_root, rep, counted)
+        problems += check_final(name, final_state, last_root, rep, counted, later)
     return problems, counts
 
 
-def check_final(name, final_state, last_root, rep, counted):
+def check_final(name, final_state, last_root, rep, counted, later=False):
+    """The final state against the chains; under rules 4 the root is the state map's, which the state machine checks."""
     problems = []
     raw = final_state.encode("utf-8")
-    if "sha256:" + hashlib.sha256(raw).hexdigest() != last_root:
+    if last_root.startswith("sha256:") and "sha256:" + hashlib.sha256(raw).hexdigest() != last_root:
         problems.append("%s: the final state doesn't hash to the last root" % name)
     try:
         st = jcs.parse(raw)
@@ -177,7 +197,8 @@ def check_final(name, final_state, last_root, rep, counted):
         if got is None:
             problems.append("%s: member %s missing from the final state" % (name, mid))
             continue
-        if (got.get("key"), got.get("n"), got.get("last")) != (m["key"], m["n"], m["last"]):
+        keys = {m["key"]} | (m.get("named", set()) if later else set())
+        if got.get("key") not in keys or (got.get("n"), got.get("last")) != (m["n"], m["last"]):
             problems.append("%s: member %s's chain differs from the log's" % (name, mid))
         if m["left"] and not got.get("left"):
             problems.append("%s: member %s left but the final state doesn't say so" % (name, mid))

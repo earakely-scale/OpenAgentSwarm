@@ -62,7 +62,7 @@ func (v *vw) submitBy(a *actor, tid string) error {
 // applyEff applies a's action and returns its effects.
 func (v *vw) applyEff(a *actor, action any) (Effect, error) {
 	id, m := a.msg(v.t, v.st.SwarmID, action, "")
-	eff, err := v.st.ApplyTx(v.index, id, m)
+	eff, err := v.applyTx(v.index, id, m)
 	v.index++
 	if err == nil {
 		a.n++

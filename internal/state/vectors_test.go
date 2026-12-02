@@ -30,16 +30,19 @@ const vectorRoot = "../../conformance"
 var vectorSeeds = []uint64{3, 9, 12, 17, 24, 37, 45, 47, 52, 57, 58}
 
 type stateLog struct {
-	Format      string       `json:"format"`
-	Kind        string       `json:"kind"`
-	Description string       `json:"description"`
-	Source      string       `json:"source"`
-	Swarm       string       `json:"swarm"`
-	Entries     []stateEntry `json:"entries"`
-	FinalState  string       `json:"final_state"`
+	Format        string       `json:"format"`
+	Kind          string       `json:"kind"`
+	Description   string       `json:"description"`
+	Applies       int          `json:"applies,omitempty"`        // rules 4 on (vectors45_test.go)
+	DefaultBeacon string       `json:"default_beacon,omitempty"` // rules 4 on
+	Source        string       `json:"source"`
+	Swarm         string       `json:"swarm"`
+	Entries       []stateEntry `json:"entries"`
+	FinalState    string       `json:"final_state"`
 }
 
 type stateEntry struct {
+	Index   *int64 `json:"index,omitempty"` // the entry's index, when it isn't its position in the log
 	Entry   string `json:"entry"`
 	ID      string `json:"id"`
 	Kind    string `json:"kind,omitempty"`
@@ -80,7 +83,10 @@ func refusalClass(st *State, m proto.Message, err error) string {
 		return "newer_rules"
 	}
 	switch act.Kind {
-	case "clock.tick", "checkpoint.final", "host.exit":
+	case "clock.tick", "checkpoint.final", "host.exit", "epoch.end":
+		if act.Kind == "epoch.end" && st.RulesIn() < 5 {
+			break
+		}
 		if err.Error() == "host chain broken" {
 			return "host_chain"
 		}

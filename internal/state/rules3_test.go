@@ -267,7 +267,7 @@ func TestAFounderActiveOnlyBeforeTheFirstTickCanSignAnExit(t *testing.T) {
 	}
 	x := ExitStatement{Swarm: w.st.SwarmID, Tenure: 1, BaseSize: w.st.Entries, BaseRoot: "r",
 		Target: Standby{Name: "sb", URL: "http://sb", Key: "k", VKey: "v"}}
-	m, err := proto.NewMessage(w.st.SwarmID, map[string]any{"oas": "exit.sign", "swarm": x.Swarm, "tenure": x.Tenure,
+	m, err := newMessage(w.st.SwarmID, map[string]any{"oas": "exit.sign", "swarm": x.Swarm, "tenure": x.Tenure,
 		"base_size": x.BaseSize, "base_root": x.BaseRoot, "target": x.Target}, "")
 	if err != nil {
 		t.Fatal(err)

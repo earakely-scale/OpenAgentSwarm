@@ -30,10 +30,10 @@ model is [formal/committee](../../formal/committee/README.md), which changed thi
 
 `policy.committee` = `{"epoch_rounds", "handoff_rounds"}`. Its members are the policy's `standbys`, in their listed
 order; a committee needs at least two. `epoch_rounds` (0 or absent: 1200, an hour) is 20 to 201,600 (a minute to a
-week); `handoff_rounds` (0 or absent: 200, ten minutes) is 1 to `epoch_rounds`. A genesis on rules 5 may set it; a
-rules-5 `policy.set` sets it (`{}` removes it) or changes the standbys under it, and is refused if it would leave a
-committee with fewer than two standbys. Rules 1 to 4 ignore a field of that name, of any type, as they ignore every
-later field. It is part of the policy leaf, so a membership proof carries it to the relay.
+week); `handoff_rounds` (0 or absent: 200, ten minutes, or `epoch_rounds` if that is less) is 1 to `epoch_rounds`. A
+genesis on rules 5 may set it; a rules-5 `policy.set` sets it (`{}` removes it) or changes the standbys under it, and is
+refused if it would leave a committee with fewer than two standbys. Rules 1 to 4 ignore a field of that name, of any
+type, as they ignore every later field. It is part of the policy leaf, so a membership proof carries it to the relay.
 
 *Why the standbys.* They already keep a cosigned copy of every entry and file, so any of them can take over at any
 moment; that is what a leader needs. A separate list would duplicate the standbys' keys, URLs and checks, and a member

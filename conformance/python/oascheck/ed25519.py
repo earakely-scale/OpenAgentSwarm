@@ -20,13 +20,34 @@ def _add(a, b):
     return (e * f % P, g * h % P, f * g % P, e * h % P)
 
 
+def _double(a):
+    x1, y1, z1, _ = a
+    pa, pb, pc = x1 * x1 % P, y1 * y1 % P, 2 * z1 * z1 % P
+    e = ((x1 + y1) * (x1 + y1) - pa - pb) % P
+    g, h = pb - pa, -pa - pb
+    f = g - pc
+    return (e * f % P, g * h % P, f * g % P, e * h % P)
+
+
 def _mul(s, pt):
+    """[s]pt by 4-bit windows: a table of pt's first 15 multiples, then four doublings and an add per window."""
+    table = [IDENTITY, pt]
+    for _ in range(14):
+        table.append(_add(table[-1], pt))
     q = IDENTITY
-    while s > 0:
-        if s & 1:
-            q = _add(q, pt)
-        pt = _add(pt, pt)
-        s >>= 1
+    for shift in range((max(s.bit_length(), 1) + 3) // 4 * 4 - 4, -4, -4):
+        q = _double(_double(_double(_double(q))))
+        q = _add(q, table[(s >> shift) & 15])
+    return q
+
+
+def _base_mul(s):
+    """[s]B from a table of each 4-bit window's multiples of the base point, built once."""
+    q = IDENTITY
+    for i, row in enumerate(_BASE_TABLE):
+        n = (s >> (4 * i)) & 15
+        if n:
+            q = _add(q, row[n])
     return q
 
 
@@ -69,12 +90,26 @@ _BY = 4 * pow(5, P - 2, P) % P
 BASE = (_x(_BY, 0), _BY, 1, _x(_BY, 0) * _BY % P)
 
 
+def _base_table():
+    rows, pt = [], BASE
+    for _ in range(64):
+        row = [IDENTITY, pt]
+        for _ in range(14):
+            row.append(_add(row[-1], pt))
+        rows.append(row)
+        pt = _double(_double(_double(_double(pt))))
+    return rows
+
+
+_BASE_TABLE = _base_table()
+
+
 def public_key(seed):
     h = hashlib.sha512(seed).digest()
     a = int.from_bytes(h[:32], "little")
     a &= (1 << 254) - 8
     a |= 1 << 254
-    return encode(_mul(a, BASE))
+    return encode(_base_mul(a))
 
 
 def verify(pub, msg, sig):
@@ -88,5 +123,5 @@ def verify(pub, msg, sig):
         return False
     k = int.from_bytes(hashlib.sha512(sig[:32] + pub + msg).digest(), "little") % L
     neg_a = ((-a[0]) % P, a[1], a[2], (-a[3]) % P)
-    r = _add(_mul(s, BASE), _mul(k, neg_a))
+    r = _add(_base_mul(s), _mul(k, neg_a))
     return encode(r) == sig[:32]
