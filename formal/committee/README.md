@@ -11,7 +11,8 @@ Where [formal/exit](../exit/README.md) models one change of host process by proc
 level up: many changes of host, abstract logs, and the members as one honest party. The exit model's results (a move
 or exit completes, members follow, a restart loses nothing) are what a single handoff here relies on.
 `LateWinner.tla` ([below](#one-handoff-with-the-members-apart-latewinnertla)) takes the one case where acting as one
-hides something: a faulty winner that serves some members and not others.
+hides something: a faulty winner that serves some members and not others. `CatchUp.tla`
+([below](#a-replica-that-missed-several-tenures-catchuptla)) takes another: a replica that missed several tenures.
 
 ## What is modelled
 
@@ -193,6 +194,9 @@ needs no wait.
 - More than one faulty member, a relay that lies, a relay that drops posts, a member that loses messages.
 - Members that part over a late winner: here the members either all follow a winner that served late or all skip it.
   `LateWinner.tla`, below, models them apart for one handoff.
+- A replica that lags the others by several tenures, as a member's bridge that slept or a restarted standby's copy
+  does: here every member follows each tenure as it begins. `Committee.tla` doesn't cover it, and neither does
+  `LateWinner.tla`, whose parties miss one handoff at most. `CatchUp.tla`, below, models one replica catching up.
 
 ## One handoff with the members apart: LateWinner.tla
 
@@ -269,6 +273,71 @@ stop at a notice whose target can't serve that log, but whether a copy answers i
 | `Arrive(n)` | `Relay.Submit`: the proof's `keep` (moving onto the decided tenure's log), then `decide`, and the skip's decision |
 | `Import(c)` | `Standby.promote` on the target's copy |
 | `Fetch(x)` | `fetchCarried` from the notice's target, as for a notice of t+1 past the replica |
+
+## A replica that missed several tenures: CatchUp.tla
+
+A live soak found a replica stuck behind tenures it missed: following tenure t+1 needs its target to serve the swarm
+with the `host.exit` at the base, and a committee member stops serving once it hands the swarm on, so a replica that
+missed two tenures or more (a member's bridge asleep across epochs, a restarted standby's copy) waited until that member
+happened to host again. `CatchUp.tla` has the relay decide tenures 1 to 3 in order, to members a, b and c; each serves
+the swarm only while it is the current host, and b answers nothing at all once its turn is over. Every member's host
+or copy holds the decided log, but a, which is faulty: it serves a rival log from tenure 2 on, a `host.exit` of tenure
+2 to itself that the rules take but the relay didn't decide (as a member that imports on its certificate alone would,
+`order-prefix`'s case). A replica L wakes at tenure 0, whose host never hosts again, while the swarm is at tenure 2 and
+moves on to 3, and steps as the bridge does:
+
+- `Repoint`: the next tenure's decided target serves the swarm, the current host; L follows it and its log (`tryRepoint`).
+- `Carry(s)`: the target doesn't serve, or L can't reach it once (`Blips`); L takes the `host.exit` at the base from
+  any member s that answers, only if it is the decided statement (`Match`), goes back to the base and pauses fetching
+  from hosts (`carryTenure`, `exitFor`, `carryCap`).
+- `Fetch(s)`: the next decided notice names a base past L's replica; L fetches up to it, from that notice's target or,
+  with `FetchAny`, from any member, and keeps it only if it matches the notice's witnessed base note: never from a
+  rival log (`fetchCarried`).
+- `Follow`: L catches up from the host its config names once that host serves the swarm (`catchUp`); with `Unpause`
+  off, only while it isn't paused.
+
+`Agree`: L only ever follows the decided host of a tenure. `Caught`: L ends following the current tenure, live.
+
+| Config | CarryOn, Match, FetchAny, Unpause | Checks | Result | Distinct states (generated) | Time |
+|---|---|---|---|---|---|
+| `catchup` | y y y y | `Agree`, `Caught` | pass | 15 (71) | 1 s |
+| `catchup-old-prefix` | n y y y | `Agree`, `Caught` | `Caught` violated | 4 (13) | 1 s |
+| `catchup-match-prefix` | y n y y | `Agree` | `Agree` violated | 14 (51) | 1 s |
+| `catchup-fetch-prefix` | y y n y | `Agree`, `Caught` | `Caught` violated | 15 (52) | 1 s |
+| `catchup-pause-prefix` | y y y n | `Agree`, `Caught` | `Caught` violated | 15 (67) | 1 s |
+
+`Blips` is on in every config. TLC 2.19 on a 16-core VM, 4 workers.
+
+- **`catchup-old-prefix`** (3 states), the bug as the soak found it: L fetches tenure 0 up to tenure 1's base, but
+  tenure 1's host, a, no longer serves, and L waits for it for good.
+- **`catchup-match-prefix`** (6 states): L carries tenure 1 from any member, fetches up to tenure 2's base, then takes
+  a's rival `host.exit` of tenure 2, which the rules accept: it follows a host the relay never decided. Matching the
+  carried entry against the relay's decided statement is what keeps a carried tenure the swarm's.
+- **`catchup-fetch-prefix`** (4 states): L carries tenure 1, then the swarm moves to tenure 3; L needs tenure 1's entries
+  up to tenure 2's base, asks only that notice's target, b, which stopped answering when its turn ended, and waits for
+  good, though c's copy holds them.
+- **`catchup-pause-prefix`** (7 states): L reaches tenure 2, the swarm moves to 3, and L fails to reach c once and
+  carries tenure 3's `host.exit` from another member. It now follows tenure 3, the current one, with fetching from
+  hosts paused until it repoints; but no later notice comes to repoint it, and c, which serves, is never read again.
+
+For the Go, `catchup` passes only with all four: the carry, the match, fetching from any member and an unpause.
+`carryTenure` and `exitFor` are the first two. The last two are findings: `fetchCarried` asks only the notice's target
+(its host, then its copy), which a member killed after its turn can't answer; and `carryCap` is cleared only by a
+repoint, which a replica that carried the current tenure never gets. A fetch that tries every committee member's copy,
+as `carryTenure` does, and a `catchUp` that lifts the pause once the host the config names serves the replica's last
+entry, close them.
+
+| Action | Go, under rules 5 |
+|---|---|
+| `Repoint` | `tryRepoint`: the decided target serves the swarm with the `host.exit` at the base |
+| `Carry(s)` | `tryRepoint` -> `carryTenure`, `exitFor`; `carryCap` pauses `catchUp`; `relayLoop` takes up to `maxCarrySteps` steps a pass |
+| `Fetch(s)` | `progressExit`'s notice past the replica -> `fetchCarried`, checked by `checkNoticeLocked` against the base note |
+| `Follow` | `catchUp` from the host the config names |
+
+The restarted standby's own host is the other half of the fix and isn't modelled: under `Config.HoldLoaded` it holds
+the swarm it served (`Host.Held`), logging nothing, until its copy has read the relay (`Bridge.RelayChecked`); then
+`Standby.promote` retires the tenure if the copy holds an exit certificate of a later tenure to another member, and
+otherwise releases it (`Host.Release`), so it logs no `epoch.end` on a log every member left.
 
 ## Running
 
