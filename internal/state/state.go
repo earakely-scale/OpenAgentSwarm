@@ -109,6 +109,8 @@ type Policy struct {
 	Beacon       *Beacon           `json:"beacon,omitempty"`
 	// Review is the review draw (draw.go): when a submission's reviewer is drawn, and how often again.
 	Review *ReviewPolicy `json:"review,omitempty"`
+	// Audit is rules 5's audits, records and draw weights (review5.go, audit.go).
+	Audit *AuditPolicy `json:"audit,omitempty"`
 	// Committee makes the standbys a rotating host committee (rules 5, rules5.go).
 	Committee *Committee `json:"committee,omitempty"`
 	// Vouching seats principals by who vouched for them (rules 5, vouch5.go).
@@ -763,7 +765,10 @@ type State struct {
 	Delegates        map[string]string `json:"delegates,omitempty"`
 	GoalChangedRound uint64            `json:"goal_changed_round,omitempty"`
 	Upgrade          *Upgrade          `json:"upgrade,omitempty"`
+	// Records are rules 5's records of each principal's audited verdicts and settled work (audit.go), by principal.
+	Records map[string]*ReviewRecord `json:"records,omitempty"`
 
+	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
 	drawn     []string          // tasks whose reviewer the entry being applied drew; not part of the state
 	scheduled []string          // tasks whose draw rounds the tick being applied fixed; not part of the state
@@ -798,8 +803,12 @@ type Effect struct {
 	Undone map[string]string
 	// Drawn lists the tasks whose next reviewer this tick drew (rules 4).
 	Drawn []string
-	// Scheduled lists the tasks whose draw rounds this tick fixed (rules 4).
+	// Scheduled lists the tasks whose draw rounds this tick fixed (rules 4), or an audit's or a third review's
+	// (rules 5).
 	Scheduled []string
+	// Settled lists the tasks whose submission this entry accepted or sent back after its verdicts waited for their
+	// audit draw (rules 5).
+	Settled []string
 }
 
 // New returns an empty state; the genesis entry fills it.
@@ -1000,9 +1009,10 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	defer func() {
 		s.Entries = index + 1
 		if err == nil {
-			eff.Requeued, eff.Undone, eff.Drawn, eff.Scheduled = s.requeued, s.undone, s.drawn, s.scheduled
+			eff.Requeued, eff.Undone, eff.Drawn, eff.Scheduled, eff.Settled = s.requeued, s.undone, s.drawn,
+				s.scheduled, s.settled
 		}
-		s.requeued, s.undone, s.drawn, s.scheduled = nil, nil, nil, nil
+		s.requeued, s.undone, s.drawn, s.scheduled, s.settled = nil, nil, nil, nil, nil
 	}()
 	meta, err := proto.Verify(m)
 	if err != nil {
@@ -1204,6 +1214,11 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 			return err
 		}
 	}
+	if g.Policy.Audit != nil {
+		if err := checkAuditPolicy(*g.Policy.Audit); err != nil {
+			return err
+		}
+	}
 	if g.Rules >= 5 {
 		if err := checkCommittee(g.Policy.Committee, g.Policy.Standbys); err != nil {
 			return err
@@ -1292,6 +1307,9 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	s.HostN, s.HostLast = meta.N, id
 	if !s.makeDraws(t.Sig) {
 		s.scheduleDraws()
+	}
+	if s.RulesIn() >= 5 {
+		s.lapseStages()
 	}
 	for _, tk := range s.Tasks { // each task's change depends only on itself, so the order doesn't matter
 		if tk.Status == "claimed" && tk.LeaseUntil < s.Round {
@@ -1691,20 +1709,52 @@ func (s *State) review(mem *Member, act proto.Action) (string, error) {
 	if r.Decision != "accept" && r.Decision != "send_back" {
 		return t.ID, fmt.Errorf("decision must be accept or send_back, not %q", r.Decision)
 	}
+	// Rules 5: the drand round the reviewer last read, which bounds its audit draw's rounds as a submission's
+	// seen_round bounds its draw's. Older rules don't read it.
+	var seen struct {
+		Round uint64 `json:"seen_round"`
+		Sig   string `json:"seen_signature"`
+	}
+	if s.RulesIn() >= 5 {
+		if err := s.read(act, &seen); err != nil {
+			return t.ID, fmt.Errorf("seen_round: %w", err)
+		}
+		if err := s.checkSeenRound(seen.Round, seen.Sig); err != nil {
+			return t.ID, err
+		}
+	}
 	s.touchTask(t)
 	s.touchMember(mem)
 	if worker != nil {
 		s.touchMember(worker)
 	}
-	s.endDraw(t)
-	switch r.Decision {
-	case "accept":
-		if t.Repo != "" {
-			repo := s.Repos[t.Repo]
-			if t.Submission.Git == nil || repo == nil || t.Submission.Git.Base != repo.Head {
-				return t.ID, fmt.Errorf("the submission builds on an old head of %s; send it back to rebase", t.Repo)
-			}
+	if r.Decision == "accept" && t.Repo != "" {
+		repo := s.Repos[t.Repo]
+		if t.Submission.Git == nil || repo == nil || t.Submission.Git.Base != repo.Head {
+			return t.ID, fmt.Errorf("the submission builds on an old head of %s; send it back to rebase", t.Repo)
 		}
+	}
+	mem.Reviews++
+	if s.RulesIn() >= 5 && t.Draw != nil {
+		s.verdict(t, mem, r.Decision, seen.Round)
+		return t.ID, nil
+	}
+	s.endDraw(t)
+	s.decide(t, mem, r.Decision)
+	if s.RulesIn() >= 5 && worker != nil {
+		p := s.auditPolicy()
+		s.setRecord(worker.Principal, p.Worked(s.Record(worker.Principal), r.Decision == "accept"))
+	}
+	return t.ID, nil
+}
+
+// decide applies a review's decision on t's submission, by rev: under rules 1 to 4 the review itself, under rules 5
+// the outcome its verdicts settled on.
+func (s *State) decide(t *Task, rev *Member, decision string) {
+	worker := s.Members[t.Submission.By]
+	mem := rev
+	switch decision {
+	case "accept":
 		t.Status, t.Reviewer = "accepted", mem.ID
 		if t.Repo != "" {
 			s.advance(t)
@@ -1731,11 +1781,7 @@ func (s *State) review(mem *Member, act proto.Action) (string, error) {
 		} else {
 			t.Status, t.LeaseUntil = "claimed", s.addRounds(s.Round, s.Policy.Lease)
 		}
-	default:
-		return t.ID, fmt.Errorf("decision must be accept or send_back, not %q", r.Decision)
 	}
-	mem.Reviews++
-	return t.ID, nil
 }
 
 var commitRe = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -1811,6 +1857,11 @@ func ParseReset(v string) (repo string, keep int, err error) {
 func (s *State) resetRepo(repo *Repo, keep int, proposal string) {
 	s.touchRepo(repo)
 	dropped := append([]RepoStep{}, repo.Steps[keep:]...)
+	if s.RulesIn() >= 5 && len(dropped) > 0 {
+		if t := s.Tasks[dropped[0].Task]; t != nil && t.Status == "accepted" && t.Submission != nil {
+			s.revertRecords(t)
+		}
+	}
 	repo.Resets = append(repo.Resets, RepoReset{Proposal: proposal, Round: s.Round, From: repo.Head, Kept: keep,
 		Dropped: dropped})
 	repo.Steps = repo.Steps[:keep]

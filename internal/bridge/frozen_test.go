@@ -407,3 +407,52 @@ func TestAMessageDuringAHandoffGoesToTheRelay(t *testing.T) {
 		t.Fatal("the replica takes a post that skips a chain position")
 	}
 }
+
+// TestAnExitNoticeKeepsAStalledHandoffFound checks that a bridge that finds a committee's handoff stalled still finds it
+// once the relay's first notice of the next tenure is the members' exit: it signs only on its own finding, so a bridge
+// whose first try to sign failed (its replica short of the base, the relay unreachable) would never sign again, and
+// with every voter needed the exit would never complete, as trace validation of the committee model found. A host.move
+// first decides the handoff.
+func TestAnExitNoticeKeepsAStalledHandoffFound(t *testing.T) {
+	a := state.Standby{Name: "member-a", Key: "did:key:a"}
+	c := state.Standby{Name: "member-b", Key: "did:key:b"}
+	st := state.New()
+	st.Rules, st.HostKey, st.Round, st.TermRound = 5, a.Key, 330, 320
+	st.Policy = state.Policy{Voting: "all", Standbys: []state.Standby{a, c},
+		Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40}}
+	st.Moving, st.Handoff = &c, &state.Handoff{Round: 400, From: a.Key}
+	b := &Bridge{st: st, frozenAt: 400, handoffDrand: 400, drandRound: 441}
+	for _, n := range []struct {
+		first *exitNotice
+		want  string
+	}{{nil, "handoff"}, {&exitNotice{Kind: "handoff"}, "handoff"}, {&exitNotice{Move: true}, ""}} {
+		b.firstNotice = n.first
+		if got := b.committeeFailureLocked(); got != n.want {
+			t.Fatalf("first notice %+v: finding %q, want %q", n.first, got, n.want)
+		}
+	}
+}
+
+// TestATenureTakenOverEndsItsExit checks that a bridge drops the exit it worked on (the notice it posted, its host.move,
+// the certificate) once its replica has taken the next tenure over, even when it caught up with that tenure on its own
+// rather than moving to a new host (tryRepoint): a committee's hand-back serves the next tenure at the address the
+// membership follows, and a kept certificate held every later exit up, as trace validation of the committee model
+// found when a two-member committee's down member had its turn twice.
+func TestATenureTakenOverEndsItsExit(t *testing.T) {
+	st := state.New()
+	st.Tenure = 1
+	b := &Bridge{st: st}
+	b.exitForTenureLocked()
+	b.noticePosted, b.moveClaimed = true, true
+	b.exitCert = &ExitCert{Statement: state.ExitStatement{Tenure: 2}}
+	b.exitForTenureLocked()
+	if !b.noticePosted || !b.moveClaimed || b.exitCert == nil {
+		t.Fatal("the exit for the next tenure was dropped before the replica took it over")
+	}
+	st.Tenure = 2 // the replica applied the hand-back's host.exit, caught up from the host it follows
+	b.exitForTenureLocked()
+	if b.noticePosted || b.moveClaimed || b.exitCert != nil {
+		t.Fatalf("tenure 2 holds tenure 2's exit: notice posted %v, move claimed %v, certificate %v", b.noticePosted,
+			b.moveClaimed, b.exitCert)
+	}
+}

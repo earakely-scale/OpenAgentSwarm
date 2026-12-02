@@ -112,7 +112,8 @@ func (b *Bridge) committeeFailureLocked() string {
 		if b.drandRound > satAdd(end, c.Handoff()) {
 			return "handoff"
 		}
-	case b.st.Handoff != nil && b.firstNotice == nil && b.handoffDrand > 0:
+	case b.st.Handoff != nil && (b.firstNotice == nil || !b.firstNotice.Move) && b.handoffDrand > 0:
+		// An exit notice first decides the tenure, and members sign it once they find the handoff stalled themselves.
 		if b.drandRound > satAdd(b.handoffDrand, c.Handoff()) {
 			return "handoff"
 		}
@@ -229,15 +230,16 @@ func (b *Bridge) noteDrandLocked(latest drand.Beacon, key string) bool {
 	return true
 }
 
-// seenRound adds to a rules-4 task.submit the drand round this bridge read last, with its signature (seen_round and
-// seen_signature), reading drand first: the submission's draws then count from no earlier than that round, whatever
-// the round of the tick that schedules them. A bridge with no reading verified under the swarm's beacon adds nothing.
-func (b *Bridge) seenRound(ctx context.Context, action map[string]any) map[string]any {
+// seenRound adds to a rules-4 task.submit, or a rules-5 task.review, the drand round this bridge read last, with its
+// signature (seen_round and seen_signature), reading drand first: the submission's draws, or the review's audit
+// draw, then count from no earlier than that round, whatever the round of the tick that schedules them. A bridge with
+// no reading verified under the swarm's beacon adds nothing.
+func (b *Bridge) seenRound(ctx context.Context, kind string, action map[string]any) map[string]any {
 	if _, named := action["seen_round"]; named {
 		return action
 	}
 	b.mu.Lock()
-	if b.st.RulesIn() < 4 {
+	if b.st.RulesIn() < 4 || (kind == "task.review" && b.st.RulesIn() < 5) {
 		b.mu.Unlock()
 		return action
 	}
@@ -443,6 +445,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		return
 	}
 	b.mu.Lock()
+	b.exitForTenureLocked()
 	if b.exitSigned != nil && b.exitSigned.Tenure <= b.st.Tenure {
 		// The exit it records was taken: tryRepoint stopped between writing the config and removing the record.
 		b.exitSigned = nil
@@ -575,6 +578,19 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	if cert != nil {
 		b.tryRepoint(ctx, *cert)
 	}
+}
+
+// exitForTenureLocked drops what this bridge holds of an exit or move once the replica has taken a tenure over since:
+// the notice it posted, the relay's first notice, its host.move and the certificate, which were for the tenure it left.
+// tryRepoint drops them when it moves the membership to the new host; a committee's hand-back to the host the log froze
+// on serves the next tenure at the address the membership already follows, so the replica catches up with it on its
+// own, tryRepoint finds nothing to do, and a kept certificate would hold every later exit up. Call with b.mu held.
+func (b *Bridge) exitForTenureLocked() {
+	if b.exitFor == b.st.Tenure {
+		return
+	}
+	b.exitFor = b.st.Tenure
+	b.noticePosted, b.firstNotice, b.moveClaimed, b.exitCert = false, nil, false, nil
 }
 
 // MoveCertificate is the statement a passed host.move implies, once this replica holds the whole frozen log: its base

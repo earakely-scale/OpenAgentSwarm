@@ -18,11 +18,12 @@ import (
 )
 
 // ringResult is what a swarm with a colluding ring did: how many of the ring's accepted submissions a ring member
-// reviewed, and how long, in rounds, honest and ring work waited from submission to review.
+// reviewed, how many of them were the bad first version the ring submits, and how long, in rounds, honest and ring
+// work waited from submission to review.
 type ringResult struct {
-	ringWork, ringOnRing, honestWork int
-	ringWait, honestWait             float64
-	drawTicks                        int
+	ringWork, ringOnRing, ringBad, honestWork int
+	ringWait, honestWait                      float64
+	drawTicks                                 int
 }
 
 // TestDrawCollusionRing runs a swarm of nine over a host and real bridges: the founder creates tasks, eight members
@@ -38,18 +39,15 @@ func TestDrawCollusionRing(t *testing.T) {
 	if n, err := strconv.Atoi(os.Getenv("OAS_RING_TASKS")); err == nil && n > 0 {
 		perWorker = n
 	}
-	r3 := runRing(t, 3, perWorker)
-	r4 := runRing(t, 4, perWorker)
+	r3 := runRing(t, 3, perWorker, false, nil)
+	r4 := runRing(t, 4, perWorker, false, nil)
 	chance := 2.0 / 7
 	sd := math.Sqrt(chance * (1 - chance) / float64(r4.ringWork))
 	for _, c := range []struct {
 		rules int
 		r     ringResult
 	}{{3, r3}, {4, r4}} {
-		t.Logf("rules %d: the ring reviewed %d of its %d accepted submissions (%.0f%%); rounds from submission to "+
-			"review: ring work %.1f, honest work %.1f; ticks at draw rounds %d", c.rules, c.r.ringOnRing,
-			c.r.ringWork, 100*float64(c.r.ringOnRing)/float64(c.r.ringWork), c.r.ringWait, c.r.honestWait,
-			c.r.drawTicks)
+		c.r.log(t, c.rules)
 	}
 	t.Logf("chance under rules 4: %.1f%% (sd %.1f points over %d submissions)", 100*chance, 100*sd, r4.ringWork)
 	// The baseline only has to show the race beating chance: how far it does depends on how loaded the machine is.
@@ -64,7 +62,41 @@ func TestDrawCollusionRing(t *testing.T) {
 	}
 }
 
-func runRing(t *testing.T, rules, perWorker int) ringResult {
+// TestDrawCollusionRing5 runs the ring of TestDrawCollusionRing submitting a bad first version of each of its tasks,
+// which honest reviewers send back and the ring accepts, on rules 4 and on rules 5 with every verdict audited (rate
+// 1000 per mille, for a signal in a few dozen submissions; docs/rules-5/review.md has the default rates' effect).
+// Rules 4's ring lands its bad version when it is drawn first, 2/7 of the time. Under rules 5 a ring member's accept
+// is audited by one of the six others, five of them honest, and a disagreement goes to a third, four of the five left
+// honest: the ring lands its bad version when it is drawn first and then audited by its third member, or audited by
+// an honest one and decided by its third, (2/7)(1/6 + (5/6)(1/5)) = 2/21 of the time, about 9.5%, and less as
+// overturned accepts lower its members' draw weights.
+func TestDrawCollusionRing5(t *testing.T) {
+	if testing.Short() || raceEnabled {
+		t.Skip("runs a swarm through tens of tasks: over a minute under the race detector, so CI runs it without")
+	}
+	perWorker := 10 // OAS_RING_TASKS5 sets how many tasks each of the eight workers does
+	if n, err := strconv.Atoi(os.Getenv("OAS_RING_TASKS5")); err == nil && n > 0 {
+		perWorker = n
+	}
+	r4 := runRing(t, 4, perWorker, true, nil)
+	r4.log(t, 4)
+	r5 := runRing(t, 5, perWorker, true, &state.AuditPolicy{Rate: 1000})
+	r5.log(t, 5)
+	// With 30 ring tasks and a 9.5% chance each, the ring lands 9 or more bad versions, 2/7, with a chance under 0.3%.
+	if share := float64(r5.ringBad) / float64(r5.ringWork); share >= 2.0/7 {
+		t.Errorf("on rules 5 the ring landed the bad version of %d of its %d tasks (%.0f%%), not under rules 4's "+
+			"chance (%.0f%%)", r5.ringBad, r5.ringWork, 100*share, 100*2.0/7)
+	}
+}
+
+func (r ringResult) log(t *testing.T, rules int) {
+	t.Logf("rules %d: the ring reviewed %d of its %d accepted submissions (%.0f%%) and landed the bad version of %d "+
+		"(%.0f%%); rounds from submission to review: ring work %.1f, honest work %.1f; ticks at draw rounds %d", rules,
+		r.ringOnRing, r.ringWork, 100*float64(r.ringOnRing)/float64(r.ringWork), r.ringBad,
+		100*float64(r.ringBad)/float64(r.ringWork), r.ringWait, r.honestWait, r.drawTicks)
+}
+
+func runRing(t *testing.T, rules, perWorker int, bad bool, audit *state.AuditPolicy) ringResult {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
@@ -75,6 +107,7 @@ func runRing(t *testing.T, rules, perWorker int) ringResult {
 	if rules >= 4 {
 		policy.Review = &state.ReviewPolicy{Delay: 3, Window: 40, Draws: 3}
 	}
+	policy.Audit = audit
 	url, id := createSwarmRules(t, r, founder, policy, rules)
 	fb := member(t, url, id, "founder", founder, r.url, "")
 	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
@@ -129,7 +162,11 @@ func runRing(t *testing.T, rules, perWorker int) ringResult {
 			if tk.Status != "submitted" || st.CanReview(tk, me) != nil || (ring[me] && !ring[tk.Submission.By]) {
 				continue
 			}
-			bs[me].Send(ctx, map[string]any{"oas": "task.review", "task": tk.ID, "decision": "accept",
+			decision := "accept"
+			if !ring[me] && tk.Submission.Summary == "bad" {
+				decision = "send_back"
+			}
+			bs[me].Send(ctx, map[string]any{"oas": "task.review", "task": tk.ID, "decision": decision,
 				"submission": tk.Submission.Entry}, "", nil, tk.Thread)
 			return
 		}
@@ -148,8 +185,12 @@ func runRing(t *testing.T, rules, perWorker int) ringResult {
 					bs[w].Send(ctx, map[string]any{"oas": "task.claim", "task": tk.ID}, "", nil, tk.Thread)
 					return
 				case tk.Status == "claimed":
+					summary := "done"
+					if bad && ring[w] && tk.SendBacks == 0 {
+						summary = "bad"
+					}
 					bs[w].Send(ctx, map[string]any{"oas": "task.submit", "task": tk.ID, "claim": tk.Claim,
-						"summary": "done"}, "", nil, tk.Thread)
+						"summary": summary}, "", nil, tk.Thread)
 					return
 				}
 			}
@@ -230,6 +271,9 @@ func ringStats(t *testing.T, fb *bridge.Bridge, st *state.State, ring map[string
 			res.ringWait += wait
 			if ring[tk.Reviewer] {
 				res.ringOnRing++
+			}
+			if tk.Submission.Summary == "bad" {
+				res.ringBad++
 			}
 		} else {
 			res.honestWork++

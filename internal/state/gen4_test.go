@@ -20,6 +20,10 @@ import (
 // upgrades activate, are cancelled and lapse, within the log.
 func randomLog4(seed uint64, n int) *gen { return randomLogRules(seed, n, 4) }
 
+// randomLog5 is randomLog4 for a swarm born on rules 5, with audits frequent and records quick to move, so draws are
+// weighted, verdicts audited, disagreements decided by a third reviewer and stages lapse within the log.
+func randomLog5(seed uint64, n int) *gen { return randomLogRules(seed, n, 5) }
+
 // randomLogRules is randomLog4's log on a genesis of the rules given, 4 or later.
 func randomLogRules(seed uint64, n, rules int) *gen {
 	g := newGen4(seed, rules)
@@ -65,6 +69,13 @@ func newGen4(seed uint64, rules int) *gen {
 		gov.Vouching = &Vouching{Vouches: 2 + cr.IntN(2), Established: uint64(1 + cr.IntN(40)),
 			VouchedOnly: cr.IntN(5) == 0}
 	}
+	if rules >= 5 {
+		gov.Audit = &AuditPolicy{Rate: uint64(200 + cr.IntN(800)), Down: uint64(1 + cr.IntN(6)),
+			Bound: uint64(6 + cr.IntN(10)), MinWeight: uint64(100 + cr.IntN(900)),
+			MaxWeight: uint64(1000 + cr.IntN(3000))}
+		gov.Review = &ReviewPolicy{Delay: uint64(1 + cr.IntN(3)), Window: uint64(10 + cr.IntN(40)),
+			Draws: uint64(1 + cr.IntN(3))}
+	}
 	cfg.gov = gov
 	g := newGen(seed, cfg)
 	g.genesis()
@@ -73,6 +84,10 @@ func newGen4(seed uint64, rules int) *gen {
 }
 
 func (g *gen) randomStep4(a *gActor) {
+	if g.cfg.rules >= 5 && g.chance(0.3) {
+		g.randomStageVerdict()
+		return
+	}
 	if g.st.VouchingOn() != nil && g.chance(0.15) {
 		g.randomVouch(a)
 		return
@@ -233,6 +248,13 @@ func (g *gen) randomPolicyChange4() string {
 				"draws": g.r.IntN(5)}
 			if g.chance(0.1) {
 				c["review"] = map[string]any{"draws": 11}
+			}
+			if g.cfg.rules >= 5 && g.chance(0.5) {
+				c["audit"] = map[string]any{"rate_permille": g.r.IntN(1100), "score_down": g.r.IntN(8),
+					"score_bound": g.r.IntN(12), "min_weight_permille": g.r.IntN(1100)}
+				if g.chance(0.2) {
+					c["audit"] = map[string]any{}
+				}
 			}
 		case 8:
 			b := g.beacon()
@@ -568,4 +590,22 @@ func (g *gen) randomReconfirm(a *gActor) {
 	}
 	_ = g.send(a, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": p.Type,
 		"value": value}, "reconfirms": p.ID}, "")
+}
+
+// randomStageVerdict has a member drawn to audit or decide a rules-5 submission give its verdict, half the time the
+// other than the first's, so audits agree and disagree and third reviewers decide within a log.
+func (g *gen) randomStageVerdict() {
+	for _, t := range g.st.SortedTasks() {
+		d := t.Draw
+		if t.Status != "submitted" || d == nil || d.Stage == 0 || len(d.Drawn) == 0 || g.chance(0.3) {
+			continue
+		}
+		for _, id := range d.Drawn {
+			if a := g.byID[id]; a != nil && g.st.CanReview(t, id) == nil {
+				_ = g.send(a, map[string]any{"oas": "task.review", "task": t.ID,
+					"decision": g.disagree(t, d.Verdicts[0].Decision)}, "")
+				return
+			}
+		}
+	}
 }

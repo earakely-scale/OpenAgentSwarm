@@ -42,6 +42,13 @@ expect=(
   "seen-late pass"
   "seen-adversary pass"
   "seen-collude pass"
+  "audit-honest pass"
+  "audit-seen pass"
+  "audit-late pass"
+  "audit-third pass"
+  "audit-adversary pass"
+  "audit-seen-adversary pass"
+  "audit-collude pass"
 )
 
 # TLC 1.7 reports a broken temporal property without naming it. A config that expects one checks it alone, so its

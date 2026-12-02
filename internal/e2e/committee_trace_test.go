@@ -70,8 +70,7 @@ type traceRig struct {
 	down    map[int]bool
 
 	sendMu  sync.Mutex
-	sent    map[string]bool // messages the replay has sent and the log holds
-	sending map[string]bool
+	sending map[string]bool // messages the replay has sent, or is sending
 }
 
 func (r *traceRig) roundOf(epoch int) uint64 { return uint64((r.e0 + epoch) * traceEpoch) }
@@ -93,7 +92,7 @@ func (r *traceRig) memberOf(keyOrURL string) int {
 // the genesis host's epoch.end at epoch e0), witnessed, followed by both bridges, and the members listed down stopped.
 func startTraceRig(t *testing.T, ctx context.Context, n int, down []int) *traceRig {
 	t.Helper()
-	r := &traceRig{n: n, e0: 10 * n, down: map[int]bool{}, sent: map[string]bool{}, sending: map[string]bool{}}
+	r := &traceRig{n: n, e0: 10 * n, down: map[int]bool{}, sending: map[string]bool{}}
 	r.drand = startControlledDrand(t, r.roundOf(0)-traceHandoff)
 	rl, err := relay.Open(t.TempDir(), "relay-1", r.drand.url)
 	if err != nil {
@@ -170,9 +169,11 @@ type follow struct{ member, tenure int }
 
 // traceObs is what the replay compares: the model's st (tenure, host, term, frozen and ho), the host each bridge
 // follows, the messages the log holds, the members serving the swarm, and the relay's first notice of each tenure. The
-// clock isn't compared: a Go host ticks only with something to tick for, and the model's ticks are optional.
+// clock isn't compared: a Go host ticks only with something to tick for, and the model's ticks are optional; but it
+// must be before the term's end (the model's InTerm), as it always is in the model.
 type traceObs struct {
 	tenure, host, term, frozen, ho int
+	pastTerm                       string // the clock's round and the term's end, if the clock is past it
 	follow                         []follow
 	logged                         []string
 	serving                        []int
@@ -195,6 +196,9 @@ func (want traceObs) diff(got traceObs) string {
 	if got.tenure != want.tenure || got.host != want.host || got.term != want.term {
 		d = append(d, fmt.Sprintf("tenure/host/term %d/%d/%d, want %d/%d/%d", got.tenure, got.host, got.term,
 			want.tenure, want.host, want.term))
+	}
+	if got.pastTerm != "" {
+		d = append(d, "the clock is past the term's end: "+got.pastTerm)
 	}
 	if got.frozen != want.frozen || (want.frozen != 0 && got.ho != want.ho) {
 		d = append(d, fmt.Sprintf("frozen for %d at epoch %d, want %d at %d", got.frozen, got.ho, want.frozen, want.ho))
@@ -228,6 +232,9 @@ func (r *traceRig) observe() traceObs {
 	st := fb.State()
 	o := traceObs{tenure: st.Tenure - 1, host: r.memberOf(st.HostKey), term: r.epochOf(st.TermRound),
 		notices: map[int]traceNotice{}}
+	if end, ok := st.TermEnd(); ok && st.Round >= end {
+		o.pastTerm = fmt.Sprintf("round %d, term ends at %d", st.Round, end)
+	}
 	if st.Moving != nil {
 		o.frozen = r.memberOf(st.Moving.Key)
 		if st.Handoff != nil {
@@ -474,7 +481,7 @@ func TestCommitteeTraces(t *testing.T) {
 
 // TestCommitteeTracesTLC generates OAS_TRACES behaviors of each trace config with TLC (seeded by OAS_TRACE_SEED,
 // default 1) and replays them. OAS_TRACE_CONFIGS names configs to run only those; OAS_TRACE_KEEP names a folder to
-// copy each behavior that diverged into.
+// write each behavior that diverged to, and OAS_TRACE_SAVE one to write every behavior to, as the sample's files.
 func TestCommitteeTracesTLC(t *testing.T) {
 	num, _ := strconv.Atoi(os.Getenv("OAS_TRACES"))
 	if num <= 0 {
@@ -485,7 +492,7 @@ func TestCommitteeTracesTLC(t *testing.T) {
 		seed = 1
 	}
 	only := os.Getenv("OAS_TRACE_CONFIGS")
-	keep := os.Getenv("OAS_TRACE_KEEP")
+	keep, save := os.Getenv("OAS_TRACE_KEEP"), os.Getenv("OAS_TRACE_SAVE")
 	for _, c := range committeeTraceConfigs {
 		if only != "" && !strings.Contains(" "+only+" ", " "+c.cfg+" ") {
 			continue
@@ -495,6 +502,12 @@ func TestCommitteeTracesTLC(t *testing.T) {
 			traces := tlcTraces(t, filepath.Join("..", "..", "formal", "committee"), "CommitteeTrace.tla",
 				filepath.Join("trace", c.cfg+".cfg"), num, 120, seed)
 			t.Logf("%d behaviors of %s", len(traces), c.cfg)
+			if save != "" {
+				os.MkdirAll(save, 0o755)
+				for _, tr := range traces {
+					os.WriteFile(filepath.Join(save, c.cfg+"-"+tr.name+".trace"), []byte(formatTrace(tr)), 0o644)
+				}
+			}
 			for _, tr := range traces {
 				tr := tr
 				t.Run(tr.name, func(t *testing.T) {

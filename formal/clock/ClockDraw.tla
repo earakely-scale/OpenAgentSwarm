@@ -2,7 +2,8 @@
 (* Rules 4's clock and drawn reviewers: drand rounds, the host's ticks (honest, possibly late, or adversarial within
    the rules), submissions whose draws the next tick schedules, the draws and fallback draws, the open round, reviews,
    a lazy proposal with an objection and finality, and one bridge that applies the log and raises FROZEN CLOCK and
-   TICKS LAG. README.md maps each action to the Go code. *)
+   TICKS LAG; with Audit, rules 5's audit stages, whose rounds the next tick schedules as a submission's draws.
+   README.md maps each action to the Go code. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -29,7 +30,8 @@ CONSTANTS
     PreFixFresh,    \* the host logs a member's entry against however stale a round
     PreFixPassed,   \* a proposal waiting for finality doesn't need ticks
     SeenRound,      \* a task.submit carries seen_round, and its draws count from the later of it and the tick's round
-    LieLow          \* the author may name any round it has read as seen_round, not only drand's latest
+    LieLow,         \* the author may name any round it has read as seen_round, not only drand's latest
+    Audit           \* rules 5: a drawn reviewer's verdict opens an audit stage, and a disagreeing audit a third
 
 ASSUME Worker \in Members /\ Delay >= 1 /\ Window >= 1 /\ Draws >= 1 /\ LazyMin <= LazyMax /\ ObjMin <= ObjMax
 
@@ -56,8 +58,14 @@ VARIABLES
 
 vars == <<drand, round, len, sinceTick, task, left, prop, sched, bSize, bHost, lagAlarm, frozenAlarm, lagSeen>>
 
+\* A stage: 1 the audit, 2 the third review; its first round (0 until a tick fixes it), the draws made and drawn, and
+\* the verdict that opened it: the swarm's round when logged, drand when signed, its seen_round, and whether it is late
+\* (not the first drawn member's), which the coin always audits.
+NoStage == [stage |-> 0, at |-> 0, made |-> 0, drawn |-> {}, vR |-> 0, vD |-> 0, seen |-> 0, late |-> FALSE,
+            schedD |-> 0, schedI |-> 0]
 NoTask == [st |-> "idle", sent |-> 0, seen |-> 0, subR |-> 0, subD |-> 0, cands |-> {}, first |-> 0, schedD |-> 0,
-           schedI |-> 0, made |-> 0, drawn |-> {}, reviewer |-> Worker, revR |-> 0]
+           schedI |-> 0, made |-> 0, drawn |-> {}, d1 |-> Worker, reviewer |-> Worker, revR |-> 0, verdicts |-> {},
+           a |-> NoStage]
 NoProp == [st |-> "none", rule |-> "lazy", min |-> 0, max |-> 0, obj |-> FALSE, openD |-> 0, passD |-> 0,
            finalD |-> 0, finalR |-> 0]
 
@@ -73,17 +81,35 @@ OpenRound(t) == task[t].first + Draws * Window
 Pending(t) == Sched(t) /\ task[t].made < Draws
 PendingRound(t) == DrawRound(t, task[t].made + 1)
 PendingSet == {t \in Tasks : Pending(t)}
-AnyUnsched == \E t \in Tasks : Unsched(t)
 
-NextDraw == IF PendingSet = {} THEN 0 ELSE Min({PendingRound(t) : t \in PendingSet})
+\* Rules 5's stages, whose rounds are fixed as a submission's draws are: at an audit's first round the coin decides
+\* whether the verdict is audited and, if it is, draws; at the others, fallback draws; a window after the last, the
+\* stage lapses.
+InStage(t) == task[t].st = "audit"
+StageUnsched(t) == InStage(t) /\ task[t].a.at = 0
+StageSched(t) == InStage(t) /\ task[t].a.at # 0
+StageRound(t, k) == task[t].a.at + (k - 1) * Window
+Lapse(t) == task[t].a.at + Draws * Window
+StagePending(t) == StageSched(t) /\ task[t].a.made < Draws
+StagePendingRound(t) == StageRound(t, task[t].a.made + 1)
+StagePendingSet == {t \in Tasks : StagePending(t)}
+Coin(t) == task[t].a.stage = 1 /\ task[t].a.made = 0
+
+AnyUnsched == \E t \in Tasks : Unsched(t) \/ StageUnsched(t)
+PendingRounds == {PendingRound(t) : t \in PendingSet} \cup {StagePendingRound(t) : t \in StagePendingSet}
+
+NextDraw == IF PendingRounds = {} THEN 0 ELSE Min(PendingRounds)
 TickRound(l) == IF NextDraw # 0 /\ NextDraw < l THEN NextDraw ELSE l
 TickOK(r) == r >= round /\ r <= drand /\ (NextDraw = 0 \/ r <= NextDraw)     \* tick, checkDrawTick
 
 DrawWaits(t) == Unsched(t) \/ (Sched(t) /\ round < OpenRound(t))
-NeedsTick == (\E t \in Tasks : DrawWaits(t)) \/ prop.st \in {"open", "provisional"} \/ (prop.st = "passed" /\ ~PreFixPassed)
+NeedsTick ==
+    \/ \E t \in Tasks : DrawWaits(t) \/ InStage(t)
+    \/ prop.st \in {"open", "provisional"} \/ (prop.st = "passed" /\ ~PreFixPassed)
 
 Deadlines ==
-    {PendingRound(t) : t \in PendingSet} \cup {OpenRound(t) : t \in {u \in Tasks : Sched(u)}}
+    PendingRounds \cup {OpenRound(t) : t \in {u \in Tasks : Sched(u)}}
+    \cup {Lapse(t) : t \in {u \in Tasks : StageSched(u)}}
     \cup (IF prop.st = "open" THEN {prop.min, prop.max} ELSE {})
     \cup (IF prop.st = "provisional" THEN {prop.max} ELSE {})
 Future == {r \in Deadlines : r > round}
@@ -150,35 +176,59 @@ MemberEntry(p1) ==
     /\ Out(Next1, sched)
     /\ UNCHANGED <<drand, round, sched, bHost, frozenAlarm>>
 
-\* The round t's draws count from when a tick at r fixes them (scheduleDraws).
+\* The round t's draws count from when a tick at r fixes them (scheduleDraws), and a stage's from when one fixes its.
 From(t, r) == IF SeenRound THEN Max(r, task[t].seen) ELSE r
+StageFrom(t, r) == IF SeenRound THEN Max(r, task[t].a.seen) ELSE r
 
+Settle(x) == [x EXCEPT !.st = "reviewed", !.a = NoStage]
+
+\* A tick at a stage's round draws from the candidates who gave no verdict and weren't drawn in the stage (drawStage);
+\* at the coin round, only if the round's randomness audits the verdict, else the verdict settles. A stage that finds
+\* no one to draw while it has drawn no one settles, as a tick at or past its lapse does (lapseStages).
 DoTick(r) ==
     LET made == {t \in PendingSet : PendingRound(t) = r}
-        new == IF PreFixSchedule \/ made = {} THEN {t \in Tasks : Unsched(t)} ELSE {}
+        smade == {t \in StagePendingSet : StagePendingRound(t) = r}
+        lapsed == {t \in Tasks : StageSched(t) /\ Lapse(t) <= r}
+        fixes == PreFixSchedule \/ made \cup smade = {}
+        new == IF fixes THEN {t \in Tasks : Unsched(t)} ELSE {}
+        snew == IF fixes THEN {t \in Tasks : StageUnsched(t)} ELSE {}
         i == Next1
-        sch == IF new = {} THEN sched
-               ELSE sched \cup {[i |-> i, r |-> r, f |-> Min({From(t, r) + Delay : t \in new})]}
+        firsts == {From(t, r) + Delay : t \in new} \cup {StageFrom(t, r) + Delay : t \in snew}
+        sch == IF firsts = {} THEN sched ELSE sched \cup {[i |-> i, r |-> r, f |-> Min(firsts)]}
     IN /\ len < MaxLog /\ TickOK(r)
-       /\ \E who \in [made -> Members \cup {"none"}] :
+       /\ \E who \in [made \cup smade -> Members \cup {"none"}], audited \in [smade -> BOOLEAN] :
             /\ \A t \in made : IF task[t].cands \ task[t].drawn = {} THEN who[t] = "none"
                                ELSE who[t] \in task[t].cands \ task[t].drawn
+            /\ \A t \in smade :
+                 LET pool == task[t].cands \ (task[t].verdicts \cup task[t].a.drawn) IN
+                 /\ Coin(t) \/ audited[t]
+                 /\ Coin(t) /\ task[t].a.late => audited[t]
+                 /\ IF pool = {} \/ ~audited[t] THEN who[t] = "none" ELSE who[t] \in pool
             /\ task' = [t \in Tasks |->
                  IF t \in made THEN [task[t] EXCEPT !.made = @ + 1,
-                                                    !.drawn = IF who[t] = "none" THEN @ ELSE @ \cup {who[t]}]
+                                                    !.drawn = IF who[t] = "none" THEN @ ELSE @ \cup {who[t]},
+                                                    !.d1 = IF Audit /\ task[t].made = 0 THEN who[t] ELSE @]
+                 ELSE IF t \in smade THEN
+                     IF ~audited[t] \/ (who[t] = "none" /\ task[t].a.drawn = {}) THEN Settle(task[t])
+                     ELSE [task[t] EXCEPT !.a.made = @ + 1,
+                                          !.a.drawn = IF who[t] = "none" THEN @ ELSE @ \cup {who[t]}]
+                 ELSE IF t \in lapsed THEN Settle(task[t])
                  ELSE IF t \in new THEN [task[t] EXCEPT !.first = From(t, r) + Delay, !.schedD = drand,
                                                          !.schedI = i]
+                 ELSE IF t \in snew THEN [task[t] EXCEPT !.a.at = StageFrom(t, r) + Delay, !.a.schedD = drand,
+                                                          !.a.schedI = i]
                  ELSE task[t]]
        /\ round' = r /\ len' = i /\ sinceTick' = FALSE /\ sched' = sch
        /\ prop' \in Closes(prop, r, drand)
        /\ Out(i, sch)
        /\ UNCHANGED <<drand, left, bHost, frozenAlarm>>
 
-\* What an honest host owes, by the round it became due: a submission sent to it, a draw's rounds to fix, a deadline
-\* published, an interval tick while the swarm needs one.
+\* What an honest host owes, by the round it became due: a submission sent to it, a draw's or a stage's rounds to fix,
+\* a deadline published, an interval tick while the swarm needs one.
 Owed ==
     {task[t].sent : t \in {u \in Tasks : task[u].st = "sent"}}
     \cup {task[t].subD : t \in {u \in Tasks : Unsched(u)}}
+    \cup {task[t].a.vD : t \in {u \in Tasks : StageUnsched(u)}}
     \cup (IF Future # {} /\ Min(Future) <= drand THEN {Min(Future)} ELSE {})
     \cup (IF (sinceTick \/ NeedsTick) /\ round + TickEvery <= drand THEN {round + TickEvery} ELSE {})
 
@@ -226,9 +276,33 @@ LogSubmit(t) ==
     /\ MemberEntry(prop)
     /\ UNCHANGED left
 
+\* A verdict that opens a stage names seen_round as a submission does. The bound, for an honest host's liveness: its
+\* stage can lapse before drand stops, however late the host fixes it.
+VerdictSeen == IF ~SeenRound THEN {0} ELSE IF LieLow THEN 1..drand ELSE {drand}
+StageBy == Adversary \/ drand + HostLag + Delay + Draws * Window <= MaxDrand
+Stage(n, s, l) == [NoStage EXCEPT !.stage = n, !.vR = round, !.vD = drand, !.seen = s, !.late = l]
+
+\* With Audit a verdict on a submission with a draw opens the audit stage (verdict), late unless it is the first drawn
+\* member's; one on a submission with no draw settles it.
 Review(t, m) ==
     /\ CanReview(t, m)
-    /\ task' = [task EXCEPT ![t].st = "reviewed", ![t].reviewer = m, ![t].revR = round]
+    /\ IF Audit /\ HasDraw(t)
+       THEN /\ StageBy
+            /\ \E s \in VerdictSeen :
+                 task' = [task EXCEPT ![t].st = "audit", ![t].reviewer = m, ![t].revR = round, ![t].verdicts = {m},
+                                      ![t].a = Stage(1, s, m # task[t].d1)]
+       ELSE task' = [task EXCEPT ![t].st = "reviewed", ![t].reviewer = m, ![t].revR = round]
+    /\ MemberEntry(prop)
+    /\ UNCHANGED left
+
+\* Only a drawn member of the stage gives its verdict (stageRefusal). An audit's either settles the submission, or,
+\* disagreeing, opens the third stage; the third's settles it.
+StageVerdict(t, m) ==
+    /\ InStage(t) /\ m \in task[t].a.drawn /\ m \notin left
+    /\ LET vs == task[t].verdicts \cup {m} IN
+       \/ task' = [task EXCEPT ![t] = Settle([task[t] EXCEPT !.verdicts = vs])]
+       \/ /\ task[t].a.stage = 1 /\ StageBy
+          /\ \E s \in VerdictSeen : task' = [task EXCEPT ![t].verdicts = vs, ![t].a = Stage(2, s, FALSE)]
     /\ MemberEntry(prop)
     /\ UNCHANGED left
 
@@ -296,7 +370,7 @@ HostStep ==
 Next ==
     \/ HostStep
     \/ \E t \in Tasks : Send(t)
-    \/ \E t \in Tasks, m \in Members : Review(t, m)
+    \/ \E t \in Tasks, m \in Members : Review(t, m) \/ StageVerdict(t, m)
     \/ \E m \in Members : Leave(m)
     \/ Propose \/ Object
     \/ Advance \/ CheckCP \/ Event \/ Poll
@@ -315,7 +389,8 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 TypeOK ==
     /\ drand \in 1..MaxDrand /\ round \in 0..MaxDrand /\ round <= drand /\ len \in 1..MaxLog
     /\ sinceTick \in BOOLEAN /\ left \subseteq Cands0 /\ bSize <= len /\ bHost <= len
-    /\ \A t \in Tasks : task[t].st \in {"idle", "sent", "submitted", "reviewed"} /\ task[t].made \in 0..Draws
+    /\ \A t \in Tasks : task[t].st \in {"idle", "sent", "submitted", "audit", "reviewed"} /\ task[t].made \in 0..Draws
+                       /\ task[t].a.made \in 0..Draws
 
 \* Every draw's rounds come after the round the log had at the submission.
 DrawAfterSubmission == \A t \in Tasks : task[t].first # 0 => task[t].first > task[t].subR
@@ -327,7 +402,7 @@ HostBlind == \A t \in Tasks : task[t].first # 0 => task[t].first > task[t].sched
 
 \* Before the open round only a drawn member's review is accepted.
 OnlyDrawnBeforeOpen ==
-    \A t \in Tasks : task[t].st = "reviewed" /\ task[t].cands # {} =>
+    \A t \in Tasks : task[t].st \in {"audit", "reviewed"} /\ task[t].cands # {} =>
         task[t].reviewer \in task[t].drawn \/ task[t].revR >= OpenRound(t)
 
 \* No tick passed a pending draw round: every draw round the clock reached was drawn at.
@@ -345,12 +420,15 @@ LazyWindowReal ==
 \* An honest host raises neither alarm.
 HonestNoAlarm == ~Adversary => ~lagAlarm /\ ~frozenAlarm
 
-\* A host that knew a draw's randomness when it fixed it is caught once the bridge holds that tick.
+\* A host that knew a draw's or a stage's first randomness when it fixed it is caught once the bridge holds that tick.
 LagDetected ==
-    \A t \in Tasks : task[t].first # 0 /\ task[t].first <= task[t].schedD /\ task[t].schedI <= bSize => lagAlarm
+    \A t \in Tasks :
+        /\ task[t].first # 0 /\ task[t].first <= task[t].schedD /\ task[t].schedI <= bSize => lagAlarm
+        /\ task[t].a.at # 0 /\ task[t].a.at <= task[t].a.schedD /\ task[t].a.schedI <= bSize => lagAlarm
 
-\* The slack: a tick that fixed draws and raised no alarm trailed drand by less than the delay, so the host could pick
-\* the draw's round only among rounds not yet published; with PreFixSlack, by up to the delay plus lagSlack.
+\* The slack: a tick that fixed draws or a stage's rounds and raised no alarm trailed drand by less than the delay, so
+\* the host could pick the first round only among rounds not yet published; with PreFixSlack, by up to the delay plus
+\* lagSlack.
 ChoiceBlind == lagSeen < Delay
 ChoiceSlack == lagSeen <= Delay + Slack
 
@@ -358,9 +436,26 @@ ChoiceSlack == lagSeen <= Delay + Slack
 \* fixed it, the delay after the author signed: with the delay at least the relay's grace, an omission or a TICKS LAG.
 \* Without SeenRound a host whose round lags drand by the delay knows it at once.
 HostWaited ==
-    \A t \in Tasks : task[t].first # 0 /\ task[t].first <= task[t].schedD => task[t].schedD >= task[t].seen + Delay
+    \A t \in Tasks :
+        /\ task[t].first # 0 /\ task[t].first <= task[t].schedD => task[t].schedD >= task[t].seen + Delay
+        /\ task[t].a.at # 0 /\ task[t].a.at <= task[t].a.schedD => task[t].a.schedD >= task[t].a.seen + Delay
 
-Safety == TypeOK /\ DrawAfterSubmission /\ OnlyDrawnBeforeOpen /\ NoTickPassesDraw /\ LazyFinal
+\* Rules 5's stages. Every stage's first round comes after the round the log had at the verdict that opened it...
+AuditAfterVerdict == \A t \in Tasks : task[t].a.at # 0 => task[t].a.at > task[t].a.vR
+\* ... and wasn't published when its verdict was signed, nor when the host logged the tick that fixed it, so neither
+\* the reviewer nor the host knew whether it is audited (a late verdict always is) or who audits.
+ReviewerBlind == \A t \in Tasks : task[t].a.at # 0 => task[t].a.at > task[t].a.vD
+HostBlindAudit == \A t \in Tasks : task[t].a.at # 0 => task[t].a.at > task[t].a.schedD
+\* No tick passed a pending stage round: every stage round the clock reached was acted on.
+NoTickPassesAudit ==
+    \A t \in Tasks : StageSched(t) => task[t].a.made = Cardinality({k \in 1..Draws : StageRound(t, k) <= round})
+\* A verdict in a stage is from a member drawn in it.
+OnlyDrawnAudit ==
+    [][\A t \in Tasks : InStage(t) => task'[t].verdicts \subseteq task[t].verdicts \cup task[t].a.drawn]_vars
+
+Safety ==
+    TypeOK /\ DrawAfterSubmission /\ OnlyDrawnBeforeOpen /\ NoTickPassesDraw /\ LazyFinal /\ AuditAfterVerdict
+    /\ NoTickPassesAudit
 
 -----------------------------------------------------------------------------
 (* Liveness, for an honest host under fairness, and detection of an adversary that stops the clock. *)
@@ -369,5 +464,6 @@ ReviewOpens == \A t \in Tasks : Sub(t) ~> (task[t].st = "reviewed" \/ MayReview(
 ProposalSettles == prop.st \in {"open", "passed", "provisional"} ~> prop.st \in {"applied", "rejected"}
 QuietEventually == <>[]~NeedsTick
 FrozenDetected == <>[](NeedsTick /\ drand > round + Stall) => <>frozenAlarm
+AuditSettles == \A t \in Tasks : InStage(t) ~> task[t].st = "reviewed"
 
 =============================================================================

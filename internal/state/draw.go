@@ -63,13 +63,21 @@ func (s *State) reviewPolicy() (delay, window, draws uint64) {
 // drew; and the round from which any eligible member may review. Candidates is dropped once the submission is
 // reviewed or goes back to rebase. A task's Draw is replaced, never changed in place, since the undo log keeps a
 // task's fields by value.
+//
+// Under rules 5 (audit.go) the candidates carry their draw weights, fixed with them; Stage says which review the
+// rounds, Made, Drawn and OpenRound are of: the first (0), the audit of its verdict (1) or the third that decides
+// between them (2); Verdicts are the reviews given, and AuditRate the chance, per mille, that the first is audited.
 type Draw struct {
-	Candidates []string `json:"candidates,omitempty"`
-	Seen       uint64   `json:"seen_round,omitempty"`
-	Rounds     []uint64 `json:"rounds"`
-	Made       int      `json:"made,omitempty"`
-	Drawn      []string `json:"drawn,omitempty"`
-	OpenRound  uint64   `json:"open_round"`
+	Candidates []string  `json:"candidates,omitempty"`
+	Weights    []uint64  `json:"weights,omitempty"`
+	Seen       uint64    `json:"seen_round,omitempty"`
+	Rounds     []uint64  `json:"rounds"`
+	Made       int       `json:"made,omitempty"`
+	Drawn      []string  `json:"drawn,omitempty"`
+	OpenRound  uint64    `json:"open_round"`
+	Stage      int       `json:"stage,omitempty"`
+	Verdicts   []Verdict `json:"verdicts,omitempty"`
+	AuditRate  uint64    `json:"audit_rate,omitempty"`
 }
 
 // Pending is the round of the next draw still to be made, if any.
@@ -91,6 +99,12 @@ func (s *State) startDraw(t *Task, seen uint64) {
 		return
 	}
 	t.Draw = &Draw{Candidates: cands, Seen: seen}
+	if s.RulesIn() >= 5 {
+		t.Draw.Weights = make([]uint64, len(cands))
+		for i, c := range cands {
+			t.Draw.Weights[i] = s.DrawWeight(c)
+		}
+	}
 }
 
 // checkSeenRound checks the drand round a rules-4 submission says its author last read: none (no round and no
@@ -132,7 +146,7 @@ func (s *State) scheduleDraws() {
 		s.touchTask(t)
 		d := *t.Draw
 		d.Rounds = make([]uint64, draws)
-		at := satAdd(max(s.Round, d.Seen), delay)
+		at := satAdd(max(s.Round, d.from()), delay)
 		for i := range d.Rounds {
 			d.Rounds[i] = at
 			at = satAdd(at, window)
@@ -178,11 +192,12 @@ func (s *State) drawCandidates(t *Task) []string {
 	return s.vouchedCandidates(out)
 }
 
-// endDraw drops a settled draw's candidates, keeping whom it drew. Call after touchTask.
+// endDraw drops a settled draw's candidates and their weights, keeping whom it drew and the verdicts. Call after
+// touchTask.
 func (s *State) endDraw(t *Task) {
-	if t.Draw != nil && t.Draw.Candidates != nil {
+	if t.Draw != nil && (t.Draw.Candidates != nil || t.Draw.Weights != nil) {
 		d := *t.Draw
-		d.Candidates = nil
+		d.Candidates, d.Weights = nil, nil
 		t.Draw = &d
 	}
 }
@@ -259,12 +274,33 @@ func (s *State) makeDraws(sig string) bool {
 		return false
 	}
 	made := false
+	rnd, _ := TickRandomness(sig) // checkDrawTick checked it
+	if s.RulesIn() >= 5 {
+		// In task order: a draw can settle a submission, which can move a repository's head and a record.
+		var due []*Task
+		for _, t := range s.Tasks {
+			if r, ok := t.pendingDraw(); ok && r <= s.Round {
+				due = append(due, t)
+			}
+		}
+		slices.SortFunc(due, func(a, b *Task) int { return strings.Compare(a.ID, b.ID) })
+		for _, t := range due {
+			if t.Status != "submitted" { // a settled submission before it sent this one back to rebase
+				continue
+			}
+			made = true
+			s.touchTask(t)
+			if s.drawStage(t, rnd) {
+				s.drawn = append(s.drawn, t.ID)
+			}
+		}
+		return made
+	}
 	for _, t := range s.Tasks { // each task's draw depends only on itself and the round, so the order doesn't matter
 		if r, ok := t.pendingDraw(); !ok || r > s.Round {
 			continue
 		}
 		made = true
-		rnd, _ := TickRandomness(sig) // checkDrawTick checked it
 		s.touchTask(t)
 		d := *t.Draw
 		d.Drawn = slices.Clone(d.Drawn)
@@ -311,6 +347,9 @@ func (s *State) drawRefusal(t *Task, id string) error {
 	d := t.Draw
 	if s.RulesIn() < 4 || d == nil || t.Status != "submitted" {
 		return nil
+	}
+	if s.RulesIn() >= 5 && (d.Stage > 0 || len(d.Verdicts) > 0) {
+		return s.stageRefusal(t, id)
 	}
 	if d.Unscheduled() {
 		return fmt.Errorf("the reviewer of %s's submission is drawn from the %d voters who could review it when it "+

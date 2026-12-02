@@ -1,0 +1,482 @@
+---- MODULE trace ----
+STATE_1 ==
+/\ endAt = 0
+/\ inlog = <<>>
+/\ notices = <<>>
+/\ now = 0
+/\ owed = <<>>
+/\ rcv = [a |-> -1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0]>>
+/\ since = 0
+/\ st = [clock |-> 0, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 0, term |-> 0]
+/\ step = [a |-> "Init"]
+/\ ticked = FALSE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_2 ==
+/\ endAt = 0
+/\ inlog = <<>>
+/\ notices = <<>>
+/\ now = 1
+/\ owed = <<>>
+/\ rcv = [a |-> -1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0]>>
+/\ since = 0
+/\ st = [clock |-> 0, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 0, term |-> 0]
+/\ step = [a |-> "Advance"]
+/\ ticked = FALSE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_3 ==
+/\ endAt = 1
+/\ inlog = <<>>
+/\ notices = <<>>
+/\ now = 1
+/\ owed = <<>>
+/\ rcv = [a |-> -1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0]>>
+/\ since = 0
+/\ st = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+/\ step = [a |-> "EndEpoch", h |-> 1, x |-> 1]
+/\ ticked = TRUE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_4 ==
+/\ endAt = 1
+/\ inlog = <<>>
+/\ notices = <<>>
+/\ now = 1
+/\ owed = <<>>
+/\ rcv = [a |-> -1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0]>>
+/\ since = 0
+/\ st = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+/\ step = [a |-> "Witness", h |-> 1]
+/\ ticked = TRUE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_5 ==
+/\ endAt = 1
+/\ inlog = <<>>
+/\ notices = <<>>
+/\ now = 1
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0]>>
+/\ since = 0
+/\ st = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+/\ step = [a |-> "Send", m |-> "a"]
+/\ ticked = TRUE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_6 ==
+/\ endAt = 1
+/\ inlog = <<>>
+/\ notices = <<>>
+/\ now = 2
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0]>>
+/\ since = 0
+/\ st = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+/\ step = [a |-> "Advance"]
+/\ ticked = TRUE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_7 ==
+/\ endAt = 1
+/\ inlog = <<>>
+/\ notices = <<[at |-> 2, base |-> [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0], blog |-> <<>>, kind |-> "exit", skips |-> 0, target |-> 3, tenure |-> 1]>>
+/\ now = 2
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0]>>
+/\ since = 0
+/\ st = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+/\ step = [a |-> "PostExit"]
+/\ ticked = TRUE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_8 ==
+/\ endAt = 1
+/\ inlog = <<"a">>
+/\ notices = <<[at |-> 2, base |-> [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0], blog |-> <<>>, kind |-> "exit", skips |-> 0, target |-> 3, tenure |-> 1]>>
+/\ now = 2
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 2
+/\ st = [clock |-> 0, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 1, term |-> 2]
+/\ step = [a |-> "Import", h |-> 3, i |-> 1]
+/\ ticked = FALSE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_9 ==
+/\ endAt = 1
+/\ inlog = <<"a">>
+/\ notices = <<[at |-> 2, base |-> [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0], blog |-> <<>>, kind |-> "exit", skips |-> 0, target |-> 3, tenure |-> 1]>>
+/\ now = 2
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 2
+/\ st = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 1, term |-> 2]
+/\ step = [a |-> "Tick", h |-> 3]
+/\ ticked = TRUE
+/\ winlog = <<>>
+/\ wst = [clock |-> 0, frozen |-> 2, ho |-> 1, host |-> 1, tenure |-> 0, term |-> 0]
+
+STATE_10 ==
+/\ endAt = 1
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 2
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 2
+/\ st = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 1, term |-> 2]
+/\ step = [a |-> "Witness", h |-> 3]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 1, term |-> 2]
+
+STATE_11 ==
+/\ endAt = 1
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 3
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 2
+/\ st = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 1, term |-> 2]
+/\ step = [a |-> "Advance"]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 1, term |-> 2]
+
+STATE_12 ==
+/\ endAt = 3
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 3
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 2
+/\ st = [clock |-> 2, frozen |-> 1, ho |-> 3, host |-> 3, tenure |-> 1, term |-> 2]
+/\ step = [a |-> "EndEpoch", h |-> 3, x |-> 3]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 1, term |-> 2]
+
+STATE_13 ==
+/\ endAt = 3
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 3
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 2
+/\ st = [clock |-> 2, frozen |-> 1, ho |-> 3, host |-> 3, tenure |-> 1, term |-> 2]
+/\ step = [a |-> "Witness", h |-> 3]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 1, ho |-> 3, host |-> 3, tenure |-> 1, term |-> 2]
+
+STATE_14 ==
+/\ endAt = 3
+/\ inlog = <<"a">>
+/\ notices = <<[at |-> 3, base |-> [clock |-> 2, frozen |-> 1, ho |-> 3, host |-> 3, tenure |-> 1, term |-> 2], blog |-> <<"a">>, kind |-> "move", skips |-> 0, target |-> 1, tenure |-> 2]>>
+/\ now = 3
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 2
+/\ st = [clock |-> 2, frozen |-> 1, ho |-> 3, host |-> 3, tenure |-> 1, term |-> 2]
+/\ step = [a |-> "Claim", h |-> 1]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 1, ho |-> 3, host |-> 3, tenure |-> 1, term |-> 2]
+
+STATE_15 ==
+/\ endAt = 3
+/\ inlog = <<"a">>
+/\ notices = <<[at |-> 3, base |-> [clock |-> 2, frozen |-> 1, ho |-> 3, host |-> 3, tenure |-> 1, term |-> 2], blog |-> <<"a">>, kind |-> "move", skips |-> 0, target |-> 1, tenure |-> 2]>>
+/\ now = 3
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 3
+/\ st = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 2, term |-> 3]
+/\ step = [a |-> "Import", h |-> 1, i |-> 1]
+/\ ticked = FALSE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 1, ho |-> 3, host |-> 3, tenure |-> 1, term |-> 2]
+
+STATE_16 ==
+/\ endAt = 3
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 3
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 3
+/\ st = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 2, term |-> 3]
+/\ step = [a |-> "Witness", h |-> 1]
+/\ ticked = FALSE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_17 ==
+/\ endAt = 3
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 4
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 3
+/\ st = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 2, term |-> 3]
+/\ step = [a |-> "Advance"]
+/\ ticked = FALSE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_18 ==
+/\ endAt = 4
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 4
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 3
+/\ st = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+/\ step = [a |-> "EndEpoch", h |-> 1, x |-> 4]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_19 ==
+/\ endAt = 4
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 4
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> -1]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 3
+/\ st = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+/\ step = [a |-> "Witness", h |-> 1]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_20 ==
+/\ endAt = 4
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 4
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 3
+/\ st = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+/\ step = [a |-> "Send", m |-> "b"]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_21 ==
+/\ endAt = 4
+/\ inlog = <<"a">>
+/\ notices = <<>>
+/\ now = 5
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 3
+/\ st = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+/\ step = [a |-> "Advance"]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_22 ==
+/\ endAt = 4
+/\ inlog = <<"a">>
+/\ notices = <<[at |-> 5, base |-> [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3], blog |-> <<"a">>, kind |-> "exit", skips |-> 0, target |-> 3, tenure |-> 3]>>
+/\ now = 5
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1]>>
+/\ since = 3
+/\ st = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+/\ step = [a |-> "PostExit"]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_23 ==
+/\ endAt = 4
+/\ inlog = <<"a", "b">>
+/\ notices = <<[at |-> 5, base |-> [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3], blog |-> <<"a">>, kind |-> "exit", skips |-> 0, target |-> 3, tenure |-> 3]>>
+/\ now = 5
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 5
+/\ st = [clock |-> 2, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 3, term |-> 5]
+/\ step = [a |-> "Import", h |-> 3, i |-> 1]
+/\ ticked = FALSE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_24 ==
+/\ endAt = 4
+/\ inlog = <<"a", "b">>
+/\ notices = <<[at |-> 5, base |-> [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3], blog |-> <<"a">>, kind |-> "exit", skips |-> 0, target |-> 3, tenure |-> 3]>>
+/\ now = 5
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 5
+/\ st = [clock |-> 5, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 3, term |-> 5]
+/\ step = [a |-> "Tick", h |-> 3]
+/\ ticked = TRUE
+/\ winlog = <<"a">>
+/\ wst = [clock |-> 2, frozen |-> 2, ho |-> 4, host |-> 1, tenure |-> 2, term |-> 3]
+
+STATE_25 ==
+/\ endAt = 4
+/\ inlog = <<"a", "b">>
+/\ notices = <<>>
+/\ now = 5
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 5
+/\ st = [clock |-> 5, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 3, term |-> 5]
+/\ step = [a |-> "Witness", h |-> 3]
+/\ ticked = TRUE
+/\ winlog = <<"a", "b">>
+/\ wst = [clock |-> 5, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 3, term |-> 5]
+
+STATE_26 ==
+/\ endAt = 4
+/\ inlog = <<"a", "b">>
+/\ notices = <<>>
+/\ now = 6
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 5
+/\ st = [clock |-> 5, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 3, term |-> 5]
+/\ step = [a |-> "Advance"]
+/\ ticked = TRUE
+/\ winlog = <<"a", "b">>
+/\ wst = [clock |-> 5, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 3, term |-> 5]
+
+STATE_27 ==
+/\ endAt = 6
+/\ inlog = <<"a", "b">>
+/\ notices = <<>>
+/\ now = 6
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 5
+/\ st = [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5]
+/\ step = [a |-> "EndEpoch", h |-> 3, x |-> 6]
+/\ ticked = TRUE
+/\ winlog = <<"a", "b">>
+/\ wst = [clock |-> 5, frozen |-> 0, ho |-> 0, host |-> 3, tenure |-> 3, term |-> 5]
+
+STATE_28 ==
+/\ endAt = 6
+/\ inlog = <<"a", "b">>
+/\ notices = <<>>
+/\ now = 6
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 5
+/\ st = [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5]
+/\ step = [a |-> "Witness", h |-> 3]
+/\ ticked = TRUE
+/\ winlog = <<"a", "b">>
+/\ wst = [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5]
+
+STATE_29 ==
+/\ endAt = 6
+/\ inlog = <<"a", "b">>
+/\ notices = <<[at |-> 6, base |-> [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5], blog |-> <<"a", "b">>, kind |-> "move", skips |-> 0, target |-> 1, tenure |-> 4]>>
+/\ now = 6
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 5
+/\ st = [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5]
+/\ step = [a |-> "Claim", h |-> 1]
+/\ ticked = TRUE
+/\ winlog = <<"a", "b">>
+/\ wst = [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5]
+
+STATE_30 ==
+/\ endAt = 6
+/\ inlog = <<"a", "b">>
+/\ notices = <<[at |-> 6, base |-> [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5], blog |-> <<"a", "b">>, kind |-> "move", skips |-> 0, target |-> 1, tenure |-> 4]>>
+/\ now = 6
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "move", m |-> 1, t |-> 4, x |-> 6], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 6
+/\ st = [clock |-> 5, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 4, term |-> 6]
+/\ step = [a |-> "Import", h |-> 1, i |-> 1]
+/\ ticked = FALSE
+/\ winlog = <<"a", "b">>
+/\ wst = [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5]
+
+STATE_31 ==
+/\ endAt = 6
+/\ inlog = <<"a", "b">>
+/\ notices = <<[at |-> 6, base |-> [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5], blog |-> <<"a", "b">>, kind |-> "move", skips |-> 0, target |-> 1, tenure |-> 4]>>
+/\ now = 6
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "move", m |-> 1, t |-> 4, x |-> 6], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 6
+/\ st = [clock |-> 6, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 4, term |-> 6]
+/\ step = [a |-> "Tick", h |-> 1]
+/\ ticked = TRUE
+/\ winlog = <<"a", "b">>
+/\ wst = [clock |-> 5, frozen |-> 1, ho |-> 6, host |-> 3, tenure |-> 3, term |-> 5]
+
+STATE_32 ==
+/\ endAt = 6
+/\ inlog = <<"a", "b">>
+/\ notices = <<>>
+/\ now = 6
+/\ owed = <<>>
+/\ rcv = [a |-> 1, b |-> 4]
+/\ served = <<[how |-> "move", m |-> 1, t |-> 0, x |-> 0], [how |-> "move", m |-> 1, t |-> 2, x |-> 3], [how |-> "move", m |-> 1, t |-> 4, x |-> 6], [how |-> "exit", m |-> 3, t |-> 1, x |-> 1], [how |-> "exit", m |-> 3, t |-> 3, x |-> 4]>>
+/\ since = 6
+/\ st = [clock |-> 6, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 4, term |-> 6]
+/\ step = [a |-> "Witness", h |-> 1]
+/\ ticked = TRUE
+/\ winlog = <<"a", "b">>
+/\ wst = [clock |-> 6, frozen |-> 0, ho |-> 0, host |-> 1, tenure |-> 4, term |-> 6]
+
+====

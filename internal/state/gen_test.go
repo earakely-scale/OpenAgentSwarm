@@ -199,6 +199,9 @@ func (g *gen) genesis() {
 		p.GoalCooldown, p.Extension, p.Reconfirm, p.UpgradeLapse = gv.GoalCooldown, gv.Extension, gv.Reconfirm,
 			gv.UpgradeLapse
 		p.Vouching = gv.Vouching
+		if g.cfg.rules >= 5 {
+			p.Audit, p.Review = gv.Audit, gv.Review
+		}
 	}
 	for i := 0; i < g.cfg.standbys; i++ {
 		p.Standbys = append(p.Standbys, g.standby(i))
@@ -449,6 +452,7 @@ func (g *gen) bigWork(active []string) []string {
 		if g.chance(0.1) {
 			d = "send_back"
 		}
+		d = g.disagree(t, d)
 		if err := g.send(best, map[string]any{"oas": "task.review", "task": t.ID, "decision": d}, ""); err != nil {
 			panic(err)
 		}
@@ -840,6 +844,7 @@ func (g *gen) progress() {
 			if g.chance(0.35) {
 				d = "send_back"
 			}
+			d = g.disagree(t, d)
 			_ = g.send(pick(g, ok), map[string]any{"oas": "task.review", "task": t.ID, "decision": d}, "")
 		}
 	case "needs-human":
@@ -1108,4 +1113,16 @@ func (g *gen) brokenMessage() {
 		_ = g.send(a, Genesis{Kind: "swarm.genesis", Name: "again", Goal: "again", Join: Join{Mode: "open"},
 			HostKey: did(g.host.key)}, "")
 	}
+}
+
+// disagree has a rules-5 swarm's auditor or third reviewer often give the other verdict than the first's, so
+// disagreements, third reviews and overturned verdicts happen within a log. Rules 1 to 4 logs draw nothing more.
+func (g *gen) disagree(t *Task, d string) string {
+	if g.cfg.rules < 5 || t.Draw == nil || t.Draw.Stage == 0 || len(t.Draw.Verdicts) == 0 || !g.chance(0.5) {
+		return d
+	}
+	if t.Draw.Verdicts[0].Decision == "accept" {
+		return "send_back"
+	}
+	return "accept"
 }

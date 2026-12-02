@@ -161,3 +161,70 @@ It needs Java (checked with OpenJDK 21) and curl. It uses tla2tools.jar from TLA
 with each build (it was replaced on 2026-12-01), so a digest of it doesn't stay pinned. The script downloads the jar to
 `TLA2TOOLS` (default `~/.cache/tlaplus/v1.7.4/tla2tools.jar`) if it is missing and refuses one whose digest differs.
 Each config must pass, or fail with the error the script names; `TLC_OUT` keeps TLC's logs and traces.
+
+## Trace validation
+
+`check.sh` checks the design; trace validation checks the Go code against it. `CommitteeTrace.tla` takes
+`Committee.tla`'s behaviors as the Go code runs them, TLC's simulator writes random ones, and
+`internal/e2e/committee_trace_test.go` replays each on a genesis host, the committee's standbys (each a copy bridge, a
+keep loop and an embedded host), a relay and two members' bridges, in one process, with drand under the test's
+control.
+
+**Behaviors.** TLC 1.7.4 has no JSON output for traces; `-simulate file=<prefix>,num=<n>` writes each behavior it
+draws as a module of states, which the test reads (`internal/e2e/tlatrace_test.go`). `CommitteeTrace.tla` adds a
+history variable, `step`, that names the action leading to each state and its arguments, and one restriction: the
+environment's steps, drand's next epoch and a member's message, come only once the model is quiet, with no honest step
+but a tick and no exit enabled. The Go members act at once, so a behavior in which drand moves on while an honest
+member could still act, which the model allows within an epoch, has nothing to replay it with. A tick stays optional,
+and time stops at `MaxEpoch`. The configs in `trace/` set the committee's size and the member that is down; every
+flag is on.
+
+**The refinement mapping.** The test drives only the environment; every other step is the Go code's own:
+
+| Model | Go, in the replay |
+|---|---|
+| member k; `Leader(e)` | the policy's k-th standby; the model's epoch e is drand epoch e0 + e, e0 a multiple of N, at 80 rounds an epoch and `handoff_rounds` 40 |
+| `Init` | the genesis host's `epoch.end` at e0's first round hands the swarm to member 1: Go tenure 1 is the model's tenure 0 |
+| `Advance` | drand's latest round set to the next epoch's first, where it stays until the next `Advance` |
+| `Send(m)` | a member's bridge sends a `msg.post` reading `trace message <m>` to its host, which logs it or, during a handoff, refuses it so that it goes to the relay |
+| `BadMode = "down"` | the member's standby (server, keep loop and host) stopped before the first step |
+| `Log`, `Tick`, `EndEpoch`, `Witness`, `Claim`, `Import`, `PostExit` | not driven: `Swarm.DrainRelay`, `tick`, `endTerm`, the standbys' cosigning, `ClaimMove`, `promote` and `progressExit` on their own |
+
+After each environment step the test waits, up to 45 s, for the Go side to show the state the model is quiet in next,
+then holds 1.5 s and checks again, so that a Go side that goes past the model's state is caught too:
+
+| Model, at a quiet state | Go |
+|---|---|
+| `st.tenure`, `st.host`, `st.term` | the founder's replica: `Tenure` less 1, the standby holding `HostKey`, `EpochOf(TermRound)` less e0 |
+| `st.frozen`, `st.ho` | the standby `Moving` names and `EpochOf(Handoff.Round)` less e0 |
+| `wst.host`, `wst.tenure`: whom the members follow | the host in each bridge's swarm URL and its replica's tenure |
+| `inlog` | the `trace message` posts in the log |
+| `st.host` serves | the standbys whose report says they host the swarm (a stopped one's isn't read) |
+| the first valid notice of each tenure so far (`First`) | the relay's first `host.move` or `host.failure` naming that tenure, its kind and target |
+
+What doesn't map one to one:
+
+- **The clock.** A Go host ticks only with something to tick for, and the model's ticks are optional, so the clock
+  isn't compared; `InTerm` and `Bounded` are left to the model.
+- **Time within an epoch.** drand stays at an epoch's first round until the next `Advance`, so a deadline of
+  `handoff_rounds` after a round in epoch x passes exactly when the model's `Due(x)` does, at x + 1. `stall_after`,
+  measured in wall time, keeps its ten-minute default and never passes: with honest and stopped members only, no host
+  that serves leaves a message unlogged.
+- **Faulty members.** Only `"down"` is replayed. The model's `"arbitrary"` member chooses step by step what to skip;
+  the `faults` hooks (a censoring or a stalled host) fix a behavior for a whole tenure, so a behavior of it would need
+  the replay to choose among them, and doesn't yet.
+- **The members as one.** Both bridges detect, post and sign; the model's one notice per exit is the relay's first of
+  the tenure, and a second bridge's later notice isn't compared.
+
+**Results.** On a 16-core Linux VM, eight replays at a time:
+
+| Config | N | Down | Epochs | Messages | Behaviors replayed | Divergences | Time per behavior |
+|---|---|---|---|---|---|---|---|
+RESULTS
+
+**What it found.**
+
+FINDINGS
+
+Run it with `OAS_TRACES=<n> go test -run TestCommitteeTracesTLC ./internal/e2e/` (needs Java and the jar `check.sh`
+fetches); `docs/testing.md` has the options.
