@@ -1399,6 +1399,12 @@ func (s *State) applyProposal4(p *Proposal) {
 			conflict = "the swarm is already moving to " + s.Moving.Name
 			break
 		}
+		if s.RulesIn() >= 5 && sb.Key == s.HostKey {
+			// Under a rules-5 committee the host stays a standby, and a turn may make the standby a move names the host
+			// while the vote is open. Frozen for it, the log would wait for a host.exit no rule takes.
+			conflict = p.Value + " hosts the swarm already"
+			break
+		}
 		moving := *sb
 		s.Moving = &moving
 	case "rules.set":

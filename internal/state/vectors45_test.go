@@ -83,6 +83,8 @@ func vectorGroups() []vectorGroup {
 		{"skip", 5, skipVectors, "a committee skipping a member that is down"},
 		{"committee-exit", 5, committeeExitVectors, "exits from a committee"},
 		{"older-rules-committee", 5, olderRulesCommitteeVectors, "what rules 4 makes of a committee"},
+		{"hosting-attack", 5, hostingAttackVectors, "attacks on a committee's hosting: a move to the host, a schedule " +
+			"change under a term"},
 		{"vouch-policy", 5, vouchPolicyVectors, "vouching in the policy"},
 		{"vouch-action", 5, vouchActionVectors, "member.vouch"},
 		{"vouch-seat", 5, vouchSeatVectors, "the seats unvouched voters take"},

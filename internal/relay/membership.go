@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -96,11 +97,13 @@ type Leaf struct {
 	Proof smt.Proof       `json:"proof"`
 }
 
-// Anchor is a verified tick: the checkpoint size that covered it, its log index and its round.
+// Anchor is a verified tick: the checkpoint size that covered it, its log index, its round and its leaf hash (hex), by
+// which a later proof may name the same tick under a later tenure's checkpoint.
 type Anchor struct {
 	Size  int64  `json:"size"`
 	Tick  int64  `json:"tick"`
 	Round uint64 `json:"round"`
+	Leaf  string `json:"leaf,omitempty"`
 }
 
 func (a *Anchor) before(b Anchor) bool {
@@ -371,17 +374,12 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		from = t.Base.Size
 	}
 	if next != nil {
-		hostKey, from = next.Target.Key, next.Base.Size
 		if err := extendsBase(p.Base, cp, next.Base); err != nil {
 			return nil, bad("%v", err)
 		}
 	}
 	if p.Tick.Index < 0 || p.Tick.Index >= cp.Size {
 		return nil, bad("names tick %d, outside the checkpoint's %d entries", p.Tick.Index, cp.Size)
-	}
-	if p.Tick.Index <= from && from > 0 {
-		// Entry from is the host.exit that began the tenure: ticks before it are the previous host's.
-		return nil, bad("names tick %d, from before the tenure began at entry %d", p.Tick.Index, from)
 	}
 	if len(p.Tick.Inclusion) > 63 {
 		return nil, bad("has an inclusion proof longer than a tree's")
@@ -394,11 +392,35 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 	if err != nil {
 		return nil, bad("tick: %v", err)
 	}
-	if err := tlog.CheckInclusion(p.Tick.Inclusion, cp.Size, cp.Root, p.Tick.Index, tlog.LeafFor(canonical)); err != nil {
+	leaf := tlog.LeafFor(canonical)
+	if err := tlog.CheckInclusion(p.Tick.Inclusion, cp.Size, cp.Root, p.Tick.Index, leaf); err != nil {
 		return nil, bad("tick isn't entry %d of the checkpoint's tree", p.Tick.Index)
 	}
+	// The tick is the next tenure's own, after the host.exit that begins it; or the tenure the relay follows, after the
+	// host.exit that began it, also under the next tenure's checkpoint; or the newest tick the relay verified, under any
+	// checkpoint it takes. A tenure may log no tick of its own (a quiet one, or one whose term was over when it began),
+	// and members then prove against the newest tick before it.
+	own := next != nil && p.Tick.Index >= next.Base.Size
+	newest := t.Newest != nil && t.Newest.Leaf != "" && t.Newest.Tick == p.Tick.Index &&
+		t.Newest.Leaf == hex.EncodeToString(leaf)
+	signer := hostKey
+	switch {
+	case own:
+		signer = next.Target.Key
+	case p.Tick.Index > from || from == 0:
+		signer = t.hostKey
+	case next != nil && t.Prior != nil && next.Base.Size <= from && p.Tick.Index < next.Base.Size:
+		// A skip of the winner the relay followed starts from the frozen log the host before the winner signed: a tick
+		// before it is that host's.
+		signer = t.Prior.Key
+	case newest:
+		signer = ""
+	default:
+		// Entry from is the host.exit that began the tenure: ticks before it are the previous host's.
+		return nil, bad("names tick %d, from before the tenure began at entry %d", p.Tick.Index, from)
+	}
 	tmeta, err := proto.Verify(tm)
-	if err != nil || tmeta.Key != hostKey || tmeta.Swarm != swarm {
+	if err != nil || (signer != "" && tmeta.Key != signer) || tmeta.Swarm != swarm {
 		return nil, bad("tick isn't signed by the swarm's host key for this swarm")
 	}
 	var tick struct {
@@ -422,15 +444,18 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 			tick.Round)
 	}
 	if next != nil {
-		var host string
-		if p.Host == nil {
-			return nil, bad("is of the next tenure's log and carries no host_key leaf")
-		}
-		if err := verifyLeaf(root, "host_key", *p.Host, &host); err != nil {
-			return nil, bad("%v", err)
-		}
-		if host != next.Target.Key {
-			return nil, bad("tick's state names host %s, not %s, which the next tenure moves to", host, next.Target.Name)
+		if own {
+			var host string
+			if p.Host == nil {
+				return nil, bad("is of the next tenure's log and carries no host_key leaf")
+			}
+			if err := verifyLeaf(root, "host_key", *p.Host, &host); err != nil {
+				return nil, bad("%v", err)
+			}
+			if host != next.Target.Key {
+				return nil, bad("tick's state names host %s, not %s, which the next tenure moves to", host,
+					next.Target.Name)
+			}
 		}
 		if next.Certify {
 			// Checked last: only the target can sign this checkpoint, so only the target can make the relay check a
@@ -449,7 +474,7 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		}
 	}
 	ws, q := pol.rule()
-	a := Anchor{Size: cp.Size, Tick: p.Tick.Index, Round: tick.Round}
+	a := Anchor{Size: cp.Size, Tick: p.Tick.Index, Round: tick.Round, Leaf: hex.EncodeToString(leaf)}
 	if kind == "host.move" {
 		for _, sb := range pol.Standbys {
 			if sb.Key == meta.Key {

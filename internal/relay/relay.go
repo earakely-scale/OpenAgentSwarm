@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -135,10 +136,12 @@ type mailbox struct {
 	size    int64 // the length of the file's whole entries; a write that fails is cut back to it
 }
 
-// author is what one key has in a mailbox: its entries, and the times of its posts in the last minute.
+// author is what one key has in a mailbox: its entries, the times of its posts in the last minute, and the latest
+// tenure it announced taking over (a standby's host.move), which the relay keeps past the limits (handoffLocked).
 type author struct {
 	entries int
 	recent  []time.Time
+	handoff int
 }
 
 func newMailbox() *mailbox {
@@ -231,6 +234,9 @@ func (r *Relay) box(swarm string) (*mailbox, error) {
 		id, _, _ := proto.ID(m)
 		meta, _ := m.SwarmMeta()
 		b.author(meta.Key).entries++
+		if tenure, ok := moveTenure(m, meta.Key); ok {
+			b.author(meta.Key).handoff = max(b.author(meta.Key).handoff, tenure)
+		}
 		b.ids[id] = e.Index
 		b.entries = append(b.entries, e)
 		b.size += int64(len(line)) + 1
@@ -260,8 +266,9 @@ func (b *mailbox) author(key string) *author {
 }
 
 // refuseLocked says why the relay won't keep a line of n bytes from key in a swarm's mailbox b (nil for a swarm it
-// has no mailbox for), or returns nil. Call with r.mu held.
-func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time) error {
+// has no mailbox for), or returns nil. A handoff's announcement (handoffLocked) is held only to the relay's own bytes
+// and the key's rate. Call with r.mu held.
+func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time, handoff bool) error {
 	if maxSwarms := orDefault(r.MaxSwarms, DefaultMaxSwarms); b == nil && len(r.boxes) >= maxSwarms {
 		return fmt.Errorf("%w: it keeps mailboxes for %d swarms, its limit, and takes no new swarm", ErrFull,
 			len(r.boxes))
@@ -272,6 +279,9 @@ func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time) err
 	}
 	if b == nil {
 		return nil
+	}
+	if handoff {
+		return rateLocked(b.authors[key], now)
 	}
 	if maxEntries := orDefault(r.MaxSwarmEntries, DefaultMaxSwarmEntries); len(b.entries) >= maxEntries {
 		return fmt.Errorf("%w: this swarm's mailbox holds %d entries, its limit", ErrFull, len(b.entries))
@@ -287,6 +297,14 @@ func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time) err
 	if maxAuthor := orDefault(r.MaxAuthorEntries, DefaultMaxAuthorEntries); a.entries >= maxAuthor {
 		return fmt.Errorf("%w: it has %d entries in this swarm's mailbox, as many as one key may have",
 			ErrAuthorLimit, a.entries)
+	}
+	return rateLocked(a, now)
+}
+
+// rateLocked refuses a key over its rate. Call with r.mu held.
+func rateLocked(a *author, now time.Time) error {
+	if a == nil {
+		return nil
 	}
 	recent := a.recent[:0]
 	for _, t := range a.recent {
@@ -339,7 +357,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	}
 	// Checked before the proof and the drand read as well, with the message's length for its line's, so a post the
 	// relay won't keep costs it no more than this.
-	if e, ok, err := r.precheck(swarm, id, meta.Key, int64(len(canonical))); ok || err != nil {
+	if e, ok, err := r.precheck(swarm, id, meta.Key, int64(len(canonical)), m); ok || err != nil {
 		return e, err
 	}
 	t, cached, err := r.trustView(swarm, sub.Genesis, meta.Key)
@@ -382,7 +400,11 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	line, _ := json.Marshal(e)
 	line = append(line, '\n')
 	now := time.Now()
-	if err := r.refuseLocked(b, meta.Key, int64(len(line)), now); err != nil {
+	handoff, err := r.handoffLocked(swarm, b, meta.Key, m)
+	if err != nil {
+		return Entry{}, err
+	}
+	if err := r.refuseLocked(b, meta.Key, int64(len(line)), now, handoff); err != nil {
 		return Entry{}, err
 	}
 	held, err := r.trustLocked(swarm)
@@ -436,6 +458,9 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	}
 	a := b.author(meta.Key)
 	a.recent = append(a.recent, now)
+	if tenure, ok := moveTenure(m, meta.Key); ok {
+		a.handoff = max(a.handoff, tenure)
+	}
 	if err := b.append(filepath.Join(r.dir, "swarms", swarm+".jsonl"), line); err != nil {
 		undo() // the trust file still names it, and a restart drops it with the notice missing
 		return Entry{}, err
@@ -479,7 +504,7 @@ func (r *Relay) trustView(swarm string, genesis *proto.Message, key string) (tru
 
 // precheck returns the entry that already holds message id, with true, or why the relay won't keep a line of n bytes
 // from key in the swarm's mailbox.
-func (r *Relay) precheck(swarm, id, key string, n int64) (Entry, bool, error) {
+func (r *Relay) precheck(swarm, id, key string, n int64, m proto.Message) (Entry, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	b, err := r.box(swarm)
@@ -491,7 +516,49 @@ func (r *Relay) precheck(swarm, id, key string, n int64) (Entry, bool, error) {
 			return b.entries[i], true, nil
 		}
 	}
-	return Entry{}, false, r.refuseLocked(b, key, n, time.Now())
+	handoff, err := r.handoffLocked(swarm, b, key, m)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	return Entry{}, false, r.refuseLocked(b, key, n, time.Now(), handoff)
+}
+
+// moveTenure is the tenure a host.move signed by key announces taking over, when key is its statement's target's.
+func moveTenure(m proto.Message, key string) (int, bool) {
+	a, ok := m.Action()
+	var n noticeWire
+	if !ok || a.Kind != "host.move" || a.Decode(&n) != nil || n.Statement.Target.Key != key {
+		return 0, false
+	}
+	return n.Statement.Tenure, true
+}
+
+// handoffLocked says whether a post is a standby's announcement of a change of host the relay keeps past its key's
+// and its swarm's limits: a host.move by the standby its statement names, one the newest policy the relay verified
+// lists, of one of the next two tenures, and the first from its key for that tenure. A committee's member posts one
+// at each turn for the swarm's life, so with the limits a member's key, then the mailbox, would be full in time and no
+// handoff could be announced; this keeps at most one a standby a tenure. Call with r.mu held.
+func (r *Relay) handoffLocked(swarm string, b *mailbox, key string, m proto.Message) (bool, error) {
+	tenure, ok := moveTenure(m, key)
+	if !ok {
+		return false, nil
+	}
+	t, err := r.trustLocked(swarm)
+	if err != nil || t == nil || tenure <= t.Tenure || tenure > t.Tenure+2 {
+		return false, err
+	}
+	var n noticeWire
+	a, _ := m.Action()
+	a.Decode(&n)
+	if !slices.Contains(t.Standbys, n.Statement.Target) {
+		return false, nil
+	}
+	if b != nil {
+		if a := b.authors[key]; a != nil && a.handoff >= tenure {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // append writes one entry's line and syncs it. A write that fails (a full disk) is cut back off, so the next entry

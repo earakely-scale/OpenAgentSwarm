@@ -2726,7 +2726,10 @@ class State:
             for k in ("beacon", "review") + (("committee", "audit") if self.rules_in() >= 5 else ()):
                 if c[k] is not None:
                     self.policy[k] = c[k] if any(c[k].values()) else None
-            if not was_on and self.committee_on() is not None:
+            # A committee that starts hosting, or whose epochs or members change while it hosts, starts the host's
+            # term at the clock: under the new schedule the old term's epoch may lie epochs behind it.
+            if self.committee_on() is not None and (not was_on or c.get("committee") is not None
+                                                    or c["standbys"] is not None):
                 self.term_round = self.round
             if self.rules_in() >= 5 and c["vouching"] is not None:
                 was = self.vouching_on() is not None
@@ -2742,6 +2745,8 @@ class State:
                 conflict = "the policy no longer names " + value
             elif self.moving is not None:
                 conflict = "the swarm is already moving to " + self.moving["name"]
+            elif self.rules_in() >= 5 and sb["key"] == self.host_key:
+                conflict = value + " hosts the swarm already"
             else:
                 self.moving = dict(sb)
         elif typ == "rules.set":

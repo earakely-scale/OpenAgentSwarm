@@ -234,6 +234,9 @@ the statement bridges took.
   512 KiB), beside the membership proof's 256 KiB; the post's body grows by as much.
 - **What it keeps.** The decision on disk gains `certify` and the base's state root. Once a certificate moved it,
   nothing more: the tenure is the target's, as before.
+- **A tenure with no tick.** The proof that moves the relay may name a tick of the tenure it follows, or the newest tick
+  it verified, under the target's checkpoint: what moves it is that checkpoint (and the certificate), not the tick, and
+  a committee's tenure may log no tick of its own ([red-team-hosting.md](red-team-hosting.md)).
 
 ## Bridges
 

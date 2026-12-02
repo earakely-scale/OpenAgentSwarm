@@ -43,12 +43,22 @@ func startCommittee(t *testing.T, ctx context.Context, withRelay bool) *committe
 // startCommitteeOf starts the rig with a committee of the members named, in that order.
 func startCommitteeOf(t *testing.T, ctx context.Context, withRelay bool, names ...string) *committeeRig {
 	t.Helper()
+	return startCommitteeWith(t, ctx, withRelay, nil, names...)
+}
+
+// startCommitteeWith is startCommitteeOf with tune, if not nil, setting the relay's limits before it serves.
+func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune func(*relay.Relay),
+	names ...string) *committeeRig {
+	t.Helper()
 	c := &committeeRig{drandURL: fakeDrand(t)}
 	var named *state.Relay
 	if withRelay {
 		rl, err := relay.Open(t.TempDir(), "relay-1", c.drandURL)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if tune != nil {
+			tune(rl)
 		}
 		srv := httptest.NewServer(rl.Handler())
 		t.Cleanup(srv.Close)

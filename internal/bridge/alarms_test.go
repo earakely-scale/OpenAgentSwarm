@@ -90,3 +90,34 @@ func TestTheFounderHearsOfTheFirstJoin(t *testing.T) {
 		t.Fatalf("a member who isn't the founder was told: %+v", alice.inbox)
 	}
 }
+
+// TestAnExitAheadOfAHandoffIsNotTheIncomingMembers checks the alarm a stalled handoff raises: with no notice of the
+// next tenure, the incoming member's own, or an exit posted once the handoff stalled, it names that member, for voters
+// to drop; with a member's exit notice first, posted before anyone could find the handoff stalled, which holds the
+// handoff up whatever the incoming member does, it names the exit's author instead.
+func TestAnExitAheadOfAHandoffIsNotTheIncomingMembers(t *testing.T) {
+	sbs := []state.Standby{{Name: "sb-a"}, {Name: "sb-b"}, {Name: "sb-c"}}
+	stalled := func(first *exitNotice) []string {
+		st := state.New()
+		st.Rules, st.Tenure = 5, 1
+		st.Policy.Standbys, st.Policy.Committee = sbs, &state.Committee{EpochRounds: 100, HandoffRounds: 10}
+		st.Moving, st.Handoff = &sbs[1], &state.Handoff{Round: 150, From: "did:key:host"}
+		b := &Bridge{st: st, drandRound: 200, handoffDrand: 151, firstNotice: first}
+		b.handoffAlarmLocked()
+		return b.openAlarmsLocked()
+	}
+	if open := stalled(nil); len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") {
+		t.Fatalf("a stall with no notice: %v", open)
+	}
+	exit := &exitNotice{Author: "mallory", Round: 151, Statement: state.ExitStatement{Tenure: 2, BaseSize: 9,
+		Target: sbs[2]}}
+	open := stalled(exit)
+	if len(open) != 1 || strings.Contains(open[0], "STANDBY sb-b") || !strings.Contains(open[0], "mallory's exit to sb-c") {
+		t.Fatalf("a stall behind mallory's exit notice: %v", open)
+	}
+	// A member's exit notice posted once the handoff stalled, as every member posts one, came after the fact.
+	exit.Round = 162
+	if open := stalled(exit); len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") {
+		t.Fatalf("a stall behind an exit notice posted once it stalled: %v", open)
+	}
+}

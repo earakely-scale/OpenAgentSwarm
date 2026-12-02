@@ -279,6 +279,7 @@ type Bridge struct {
 	cp                *tlog.Checkpoint
 	cpRaw             string
 	relayProof        *relay.Proof // the membership proof last built for the relay (relayProofLocked)
+	relayProofBefore  *relay.Proof // under rules 5, the one before the tenure changed, for a relay still on that tenure
 	unwitSince        time.Time
 	unwitWarned       bool
 	cpSeen            []cpSeen                 // when each final checkpoint size was first seen, while a standby trails it
@@ -316,6 +317,9 @@ type Bridge struct {
 	exitMsgs     []*RelayedEntry   // exit and move notices and exit signatures read from the relay
 	firstNotice  *exitNotice       // the relay's first notice of the next tenure this replica can check
 	moveClaimed  bool              // this standby posted the host.move announcing the move it takes
+	// movedAt is the log's size right after the entry that froze it for a passed move or a committee's epoch.end, 0
+	// while nothing moves: under rules 5 a move's base is at least that, whatever the old host logged after it.
+	movedAt      int64
 	exitSigned   *state.ExitStatement
 	exitCert     *ExitCert
 	exitState    *state.State // the state at an exit's base, cached
@@ -863,6 +867,11 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			if b.fraud != nil && b.fraud.Index < e.Index {
 				b.fraud = nil
 			}
+		}
+		if eff.Kind == "host.exit" || b.st.Moving == nil {
+			b.movedAt = 0
+		} else if b.movedAt == 0 {
+			b.movedAt = e.Index + 1
 		}
 		if eff.Kind == "epoch.end" && b.st.Handoff != nil {
 			b.frozenAt, b.handoffDrand, b.finalDrand = b.st.Handoff.Round, 0, 0

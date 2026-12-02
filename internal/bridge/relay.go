@@ -176,8 +176,16 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 		b.CheckCheckpoint(ctx)
 		if _, p := b.relayCredentials(); p != nil && (sub.Proof == nil || p.Tick.Index != sub.Proof.Tick.Index) {
 			sub.Proof = b.withBase(m, p)
-			e, _, err = b.submitRelay(ctx, rp, sub, id)
+			e, status, err = b.submitRelay(ctx, rp, sub, id)
 		}
+	}
+	b.mu.Lock()
+	before := b.relayProofBefore
+	b.mu.Unlock()
+	if status == http.StatusUnauthorized && before != nil {
+		// A relay that hasn't followed the swarm to this tenure yet takes the proof under the host before.
+		sub.Proof = b.withBase(m, before)
+		e, _, err = b.submitRelay(ctx, rp, sub, id)
 	}
 	return e, err
 }
@@ -237,12 +245,18 @@ func (b *Bridge) RelayProof() *relay.Proof {
 // covers with the tick's inclusion proof, and the map proofs of this member's leaf and the policy against the tick's
 // root. A tick past the final checkpoint can't be proven yet, so the proof built at the last tick that could is kept
 // for it, as it is for a tick from before the current tenure's base, which the new host's checkpoint covers but the old
-// host signed. After an exit or a move the proof also shows the checkpoint's tree extends the tenure's base, and the
-// tick's host_key leaf, so a relay still on the old host can follow the swarm here. Call with b.mu held.
+// host signed, until that checkpoint passes the base; under rules 5 the proof then names that tick under the new
+// host's checkpoint, which a relay takes, so a tenure that logs no tick of its own doesn't leave the relay behind.
+// After an exit or a move the proof also shows the checkpoint's tree extends the tenure's base, and the tick's host_key
+// leaf, so a relay still on the old host can follow the swarm here. Call with b.mu held.
 func (b *Bridge) relayProofLocked() *relay.Proof {
 	tick, _, ok := b.st.LatestTick()
+	before := b.st.Tenure > 0 && tick.Index <= b.tenureBase
+	// A proof against a tick before the base is built again once, under the new host's checkpoint.
+	stale := before && b.relayProof != nil && (b.relayProof.Base == nil || b.relayProof.Base.Size != b.tenureBase)
 	if !ok || b.cp == nil || tick.Index >= b.cp.Size || b.st.Policy.Relay == nil ||
-		(b.relayProof != nil && b.relayProof.Tick.Index == tick.Index) || (b.st.Tenure > 0 && tick.Index <= b.tenureBase) {
+		(b.relayProof != nil && b.relayProof.Tick.Index == tick.Index && !stale) ||
+		(before && (b.st.RulesIn() < 5 || b.cp.Size <= b.tenureBase)) {
 		return b.relayProof
 	}
 	mem, err1 := b.st.ProveLeaf("members/" + b.cfg.Agent)
@@ -273,6 +287,9 @@ func (b *Bridge) relayProofLocked() *relay.Proof {
 	}
 	leaf := func(lp state.LeafProof) relay.Leaf {
 		return relay.Leaf{Key: lp.Key, Found: lp.Found, Value: lp.Value, Proof: lp.Proof}
+	}
+	if stale {
+		b.relayProofBefore = b.relayProof
 	}
 	b.relayProof = &relay.Proof{Checkpoint: b.cpRaw, Tick: relay.TickProof{Index: tick.Index, Message: bytes.Clone(msg),
 		Inclusion: incl}, Member: leaf(mem), Policy: leaf(pol), Base: base, Host: host}

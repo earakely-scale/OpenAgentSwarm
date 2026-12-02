@@ -39,11 +39,13 @@ import (
 var hexDigestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Fault hooks, set only in a build with the faults tag (faults.go), so the chaos suite can make the host misbehave:
-// refuse an author's messages with a rules error the rules don't make, stall a swarm, or alter the entries it serves.
+// refuse an author's messages with a rules error the rules don't make, stall a swarm, alter the entries it serves, or
+// log no clock.tick.
 var (
 	faultRefuse func(s *Swarm, author string) bool
 	faultStall  func(s *Swarm) bool
 	faultServe  func(s *Swarm, out []Entry) []Entry
+	faultNoTick func(s *Swarm) bool
 )
 
 // Config configures a host.
@@ -554,7 +556,7 @@ func (s *Swarm) tick(ctx context.Context, force bool, by uint64) error {
 	if ends {
 		return s.endTerm(ctx, b)
 	}
-	if !need {
+	if !need || (faultNoTick != nil && faultNoTick(s)) {
 		return nil
 	}
 	if at < b.Round {
@@ -676,12 +678,15 @@ func (s *Swarm) drainForced(ctx context.Context) error {
 		}
 		for _, e := range entries {
 			var m proto.Message
+			// A committee's mailbox is mostly its handoffs' notices, one a turn for the swarm's life, and every takeover
+			// reads it whole: they are passed over before any signature is checked.
 			if json.Unmarshal(e.Message, &m) == nil {
-				meta, verr := proto.Verify(m)
-				a, _ := m.Action()
-				refused := faultRefuse != nil && faultRefuse(s, meta.Author)
-				if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !exitKind(a.Kind) && !refused {
-					s.appendLocked(m)
+				if a, _ := m.Action(); !exitKind(a.Kind) {
+					meta, verr := proto.Verify(m)
+					refused := faultRefuse != nil && faultRefuse(s, meta.Author)
+					if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !refused {
+						s.appendLocked(m)
+					}
 				}
 			}
 			from = max(from, e.Index+1)

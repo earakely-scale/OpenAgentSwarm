@@ -1448,7 +1448,11 @@ go past a limit before checking its proof, reading a drand round or writing: mai
 a new swarm is refused), bytes across them (1 GiB), and per mailbox its bytes (64 MiB), its entries (50,000) and one
 key's entries (2,000). The room limits answer 507 and the key's 429. On rules 1 to 3 fresh keys can still fill a
 swarm's mailbox; and since anyone can make a swarm whose policy names the relay, made-up swarms can still use up its
-mailboxes, which takes it away from new swarms.
+mailboxes, which takes it away from new swarms. A standby's `host.move` by the standby its statement names, one the
+newest policy the relay verified lists, of one of the two tenures after the one the relay follows, and the first from
+its key for that tenure, is held only to the bytes across mailboxes and the key's rate: a rules-5 committee's member
+posts one each turn for the swarm's life, and held to its key's and its mailbox's limits it would in time announce no
+handoff, and the swarm would stop at its next term's end.
 
 **Posting.** A bridge whose message the host refuses with an error its own replica doesn't share (the replica would
 accept it), that the host doesn't answer, or that the host acknowledges but doesn't log within 60 seconds, posts it
@@ -1515,7 +1519,9 @@ base note names. `exit` comes from a bridge whose tenure began with an exit at a
    with it admit members of its own and move the relay's newest tick and witnesses.
 2. `tick.message` is entry `tick.index` of that checkpoint's tree, by its RFC 6962 inclusion proof (at most 63 hashes)
    over the leaf SHA-256(canonical bytes), is a `clock.tick` for this swarm signed by that host's key, comes after the
-   tenure's base once the swarm changed host, and carries an `smt-sha256:` root.
+   tenure's base once the swarm changed host, and carries an `smt-sha256:` root. A tick the relay verified as its
+   newest (the same index and leaf) passes this step under any checkpoint it takes, whoever signed it, since a tenure
+   may log no tick of its own (below).
 3. The policy leaf verifies against that root (see [The state map](#the-state-map-rules-4)) and its `relay.vkey` is
    this relay's.
 4. The member leaf verifies against that root, holds the author (absent: not a member), isn't `left` or `removed`, and
@@ -1533,13 +1539,13 @@ moves it to a new host a consistency proof (at most 126 hashes) and a third map 
 genesis included, is at most 388 KiB. The relay checks a proof after its room and rate limits, and before it reads
 drand or writes.
 
-**What it keeps.** Per swarm: the origin it follows, the newest tick it verified (the checkpoint size, the tick's index
-and round) and the witness rule and standbys that tick's policy names, the tenure it follows with that tenure's host
-and base once the swarm changed host, and the next tenure once a notice decided it, all on disk; and in memory each
-member key it verified, with the round of the tick that showed it. A key it holds is admitted without a proof while
-that round is fresh; a post with a proof is checked when the relay holds no fresh entry for the key, when its tick
-claims to be newer than the newest the relay verified, which moves the relay forward, or when it carries `base` while
-a notice has decided the next tenure.
+**What it keeps.** Per swarm: the origin it follows, the newest tick it verified (the checkpoint size, the tick's index,
+round and leaf hash) and the witness rule and standbys that tick's policy names, the tenure it follows with that
+tenure's host and base once the swarm changed host, and the next tenure once a notice decided it, all on disk; and in
+memory each member key it verified, with the round of the tick that showed it. A key it holds is admitted without a
+proof while that round is fresh; a post with a proof is checked when the relay holds no fresh entry for the key, when
+its tick claims to be newer than the newest the relay verified, which moves the relay forward, or when it carries `base`
+while a notice has decided the next tenure.
 
 **Freshness.** A proof, or a cached key, is fresh while its tick's round is at most `max_proof_lag` rounds (200, ten
 minutes, by default) behind the newest tick the relay verified for the swarm; an older one is refused with 401 naming
@@ -1582,15 +1588,21 @@ decides nothing; one for a tenure already decided is kept like any message and d
 Until a proof shows the target's log, the relay takes the current host's proofs as before, so a notice the swarm never
 acts on (the host recovers, or too few sign) costs no member the relay. A proof shows the target's log when its
 checkpoint is under the decided tenure's origin, signed by the target's key with the witness quorum, and `base` names
-the base's size with the RFC 6962 consistency proof from the base to the checkpoint; its tick comes after the base
-(entry `base_size` is the `host.exit`) and is signed by the target's key; and `host`, the tick's `host_key` leaf, names
-the target, as the state does after the `host.exit` of an exit or a passed move; and, when an exit's notice at a
-rules-5 base decided the tenure, `exit` is a certificate of exactly the decided statement that checks against the base's
-state root. The first such proof moves the relay:
+the base's size with the RFC 6962 consistency proof from the base to the checkpoint; its tick either comes after the
+base (entry `base_size` is the `host.exit`), is signed by the target's key and has `host`, the tick's `host_key` leaf,
+name the target, as the state does after the `host.exit` of an exit or a passed move, or is a tick of the tenure the
+relay follows (after that tenure's base and before the decided one's, signed by the host it follows) or the newest tick
+the relay verified; and, when an exit's notice at a rules-5 base decided the tenure, `exit` is a certificate of exactly
+the decided statement that checks against the base's state root. The first such proof moves the relay:
 the target is the host it follows, under that origin, with the decided base as the tenure's and the proof's tick as its
 newest; it forgets the keys it cached, which it may have verified on the old host's log past the base; and from then on
-it refuses proofs under the old host. The next tenure repeats this. A bridge adds `base` and `host` once its tenure has
-changed, and builds no proof against a tick before its tenure's base, keeping its last one meanwhile.
+it refuses proofs under the old host. The next tenure repeats this. What moves the relay is the target's witnessed
+checkpoint extending the base (and an exit's certificate); the tick only gives the state root the leaves are proved
+against, and a rules-5 committee's tenure may log no tick of its own (a quiet one, or one whose term was over when it
+began), so a proof may name the newest tick before it. A bridge adds `base` and `host` once its tenure has changed.
+Under rules 4 it builds no proof against a tick before its tenure's base, keeping its last one meanwhile; under rules 5,
+once the new host's final checkpoint passes the base, it proves against that tick under the new host's checkpoint, so
+the first post after a takeover moves the relay whether or not the new host has ticked.
 
 So the old host can't make up a successor (the target's key signs it), a second notice can't move the relay to its
 target, a non-member's notice isn't taken, nor does a standby's `host.move` decide unless its move took effect by the
@@ -1731,7 +1743,10 @@ hour), `handoff_rounds` 1 to `epoch_rounds` (0 or absent: 200, ten minutes, or `
 that would set one over fewer is refused. A rules-5 `policy.set` takes `committee` (`{}` removes it) beside rules 4's
 fields, and its precondition leaf is `policy/committee`; a rules-4 `policy.set` refuses the field, and a genesis on
 rules 1 to 4 ignores a field of that name of any type. A committee that starts hosting by a `policy.set` starts the
-current host's term at the clock's round.
+current host's term at the clock's round, and so does a `policy.set` that sets `committee` or `standbys` while one
+hosts: under the new schedule the old term's epoch may lie epochs behind the clock. A `host.move` whose standby's key is
+the host's when it passes conflicts ("hosts the swarm already"): the host stays a standby under a committee, and a move
+to it would freeze the log for a `host.exit` no rule takes.
 
 **The schedule.** Epoch e is the rounds [e·E, (e+1)·E), E = `epoch_rounds`; its leader is `standbys[e mod n]`. The
 state's `term_round` is the round whose epoch the host's term began in: a swarm's first tick sets it, a handoff's
