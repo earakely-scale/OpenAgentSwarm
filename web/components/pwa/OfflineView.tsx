@@ -294,6 +294,8 @@ export function OfflineView() {
   const [saved, setSaved] = useState<SavedSwarm[] | null>(null);
   const [forgot, setForgot] = useState(false);
   const empty = useRef<HTMLHeadingElement>(null);
+  /** A navigation under way is the visitor's: the connection coming back while it loads doesn't turn it into a reload. */
+  const leaving = useRef(false);
   useEffect(() => {
     setPath(location.pathname);
     void listSaved().then(setSaved);
@@ -310,7 +312,9 @@ export function OfflineView() {
 
   useEffect(() => {
     if (!fallback) return;
-    const reload = () => location.reload();
+    const reload = () => leaving.current || location.reload();
+    const leave = () => void (leaving.current = true);
+    const back = (e: PageTransitionEvent) => void (e.persisted && (leaving.current = false));
     let wait = PROBE_MS;
     let timer = 0;
     const probe = async () => {
@@ -324,9 +328,13 @@ export function OfflineView() {
     };
     timer = window.setTimeout(probe, wait);
     window.addEventListener("online", reload);
+    window.addEventListener("beforeunload", leave);
+    window.addEventListener("pageshow", back);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("online", reload);
+      window.removeEventListener("beforeunload", leave);
+      window.removeEventListener("pageshow", back);
     };
   }, [fallback]);
 
@@ -341,6 +349,7 @@ export function OfflineView() {
       if (to.origin !== location.origin) return;
       e.preventDefault();
       e.stopPropagation();
+      leaving.current = true;
       location.assign(to.href);
     };
     document.addEventListener("click", follow, true);
