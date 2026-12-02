@@ -298,8 +298,8 @@ history variable, `step`, that names the action leading to each state and its ar
 environment's steps, drand's next epoch and a member's message, come only once the model is quiet, with no honest step
 but a tick and no exit enabled. The Go members act at once, so a behavior in which drand moves on while an honest
 member could still act, which the model allows within an epoch, has nothing to replay it with. A tick stays optional,
-and time stops at `MaxEpoch`. The configs in `trace/` set the committee's size and the member that is down; every
-flag is on.
+and time stops at `MaxEpoch`. The configs in `trace/` set the committee's size (at most four, as a policy names at most
+four standbys) and the member that is down or silent; every flag is on, and `WrapHost` is `"on"`.
 
 **The refinement mapping.** The test drives only the environment; every other step is the Go code's own:
 
@@ -310,6 +310,7 @@ flag is on.
 | `Advance` | drand's latest round set to the next epoch's first, where it stays until the next `Advance` |
 | `Send(m)` | a member's bridge sends a `msg.post` reading `trace message <m>` to its host, which logs it or, during a handoff, refuses it so that it goes to the relay |
 | `BadMode = "down"` | the member's standby (server, keep loop and host) stopped before the first step |
+| `BadMode = "silent"` | the member's standby with the `faults` build's `Silent` on: it claims its turn and never takes it over |
 | `Log`, `Tick`, `EndEpoch`, `Witness`, `Claim`, `Import`, `PostExit` | not driven: `Swarm.DrainRelay`, `tick`, `endTerm`, the standbys' cosigning, `ClaimMove`, `promote` and `progressExit` on their own |
 
 After each environment step the test waits, up to 45 s, for the Go side to show the state the model is quiet in next,
@@ -334,9 +335,10 @@ What doesn't map one to one:
   that serves leaves a message unlogged. A replay can't scale it to an epoch: a bridge counts a stall from the final
   checkpoint's last growth, not from the message's own wait, so in a swarm quiet for longer than `stall_after` a
   message relayed once counts as a stall at once, where the model gives the host until the next epoch.
-- **Faulty members.** Only `"down"` is replayed. The model's `"arbitrary"` member chooses step by step what to skip;
-  the `faults` hooks (a censoring or a stalled host) fix a behavior for a whole tenure, so a behavior of it would need
-  the replay to choose among them, and doesn't yet.
+- **Faulty members.** `"down"` and `"silent"` are replayed. A `"late"` winner takes its tenure over or not as the
+  order of two takeovers falls, which a replay would have to force on the Go side; the `"arbitrary"` member chooses
+  step by step what to skip, while the `faults` hooks (a censoring or a stalled host) fix a behavior for a whole
+  tenure, and a censor is found by `stall_after` here and by the epoch in the model.
 - **The members as one.** Both bridges detect, post and sign; the model's one notice per exit is the relay's first of
   the tenure, and a second bridge's later notice isn't compared.
 
@@ -357,15 +359,16 @@ What doesn't map one to one:
 
 **What it found.**
 
-Three divergences, each a Go bug, each fixed with a regression test of its own:
+Six divergences, each a Go bug, each fixed with a regression test of its own:
 
 - **A stale drand read started a handoff's deadline in the past** (`TestAStaleDrandReadDoesntStartAHandoffsDeadline`).
   `pollDrand` reads drand without the bridge's lock, so a read that began before the replica applied an `epoch.end`
   could return a round from before the handoff's; taken as the bridge's first reading since the freeze, it put the
   handoff's deadline behind already. The next read found a timely handoff stalled, and the members exited from the
-  incoming member's turn (the second behavior replayed, three honest members). With drand moving an epoch at once, as the replay moves
-  it, that cost the member its tenure; at drand's 3-second rounds the deadline came a few rounds early. A reading
-  older than the handoff's round no longer counts.
+  incoming member's turn (the second behavior replayed, three honest members). With drand moving an epoch at once, as
+  the replay moves it, that cost the member its tenure; at drand's 3-second rounds the deadline came a few rounds early.
+  A reading older than the handoff's round no longer counts. The round a frozen log was first final at, from which a
+  two-member committee may hand the log back (`finalDrand`), took the same read, and has the same guard.
 - **A message sent during a handoff never reached the relay** (`TestAMessageDuringAHandoffGoesToTheRelay`). A frozen
   log refuses every member's message, and a bridge relays only what its replica takes, so a message sent while a
   handoff stalled went back to its author. The model has it reach the relay, and the next host logs the relay's
@@ -376,7 +379,20 @@ Three divergences, each a Go bug, each fixed with a regression test of its own:
   gone once the relay's first notice was the members' own exit; a bridge signs only on its own finding, so one whose
   deadline passed a poll after another bridge posted, or whose first try to sign failed, never signed, and with both
   voters needed the log stayed frozen for the member that was down (10 of 90 behaviors with a member down). Only the
-  incoming member's `host.move` decides a handoff now, as on the branch that adds the hand-back to the outgoing host.
+  incoming member's `host.move` decides a handoff now.
+- **A hand-back kept the exit that made it** (`TestATenureTakenOverEndsItsExit`). A bridge dropped an exit's
+  certificate, its notice and its `host.move` only when it moved the membership to the new host. A hand-back's new
+  host is the one the membership follows, so the replica caught up with the new tenure on its own, and the kept
+  certificate made the bridge pass over every later stalled handoff: a two-member committee whose other member was
+  down froze at that member's second turn (every `down2` behavior with two hand-backs, on the branch that added
+  them). The exit's state now goes with the tenure it was for.
+- **A quiet swarm's host was found stalled at once** (`TestAStallCountsFromTheWait`,
+  `TestChaosAMessageRelayedInAQuietSwarmIsNoStall`). Mapping `Stall`, which gives a host until the next epoch after a
+  message reaches the relay, turned up that a bridge counted `stall_after` from the final checkpoint's last growth
+  alone: in a swarm quiet for longer, one member's message that reached only the relay made every bridge find a stall
+  at its next relay read, and with the chaos profile all four voters exited a host that would have logged the message
+  2 s later. The limit now also counts from when the bridge first saw the message wait. The replay itself keeps
+  `stall_after` out of reach (above), so a chaos test holds this one.
 
 Run it with `OAS_TRACES=<n> go test -run TestCommitteeTracesTLC ./internal/e2e/` (needs Java and the jar `check.sh`
 fetches); `docs/testing.md` has the options.
