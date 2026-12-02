@@ -352,18 +352,24 @@ What doesn't map one to one:
 
 **Results.** On a 16-core Linux VM, eight replays at a time:
 
-| Config | N | Down | Epochs | Messages | Replays | Diverged before the fixes | After | Time per replay |
-|---|---|---|---|---|---|---|---|---|
-| `honest2` | 2 | none | 6 | 2 | 64 | 0 of 34 | 0 of 30 | 40 s |
-| `honest3` | 3 | none | 6 | 2 | 66 | 1 of 36 | 0 of 30 | 39 s |
-| `honest4` | 4 | none | 7 | 2 | 64 | 0 of 34 | 0 of 30 | 44 s |
-| `down3` | 3 | 2 | 6 | 2 | 64 | 2 of 34 | 0 of 30 | 35 s |
-| `down3c` | 3 | 3 | 6 | 2 | 64 | 6 of 34 | 0 of 30 | 33 s |
-| `down4` | 4 | 3 | 7 | 2 | 64 | 3 of 34 | 0 of 30 | 37 s |
+| Config | N | Faulty member | Epochs | Messages | Diverged before the fixes | After | Time per replay |
+|---|---|---|---|---|---|---|---|
+| `honest2` | 2 | none | 6 | 2 | 0 of 34 | 0 of 55 | 40 s |
+| `down2` | 2 | 2, down | 6 | 2 | 3 of 3 | 0 of 49 | 25 s |
+| `silent2` | 2 | 2, silent | 6 | 2 | | 0 of 6 | 30 s |
+| `honest3` | 3 | none | 6 | 2 | 1 of 36 | 0 of 55 | 39 s |
+| `down3` | 3 | 2, down | 6 | 2 | 2 of 34 | 0 of 55 | 35 s |
+| `down3c` | 3 | 3, down | 6 | 2 | 6 of 34 | 0 of 55 | 33 s |
+| `silent3` | 3 | 2, silent | 6 | 2 | | 0 of 48 | 34 s |
+| `late3` | 3 | 2, late | 6 | 2 | 2 of 6 (the replay's mapping) | 0 of 12 | 36 s |
+| `honest4` | 4 | none | 7 | 2 | 0 of 34 | 0 of 55 | 44 s |
+| `down4` | 4 | 3, down | 7 | 2 | 3 of 34 | 0 of 55 | 37 s |
+| `silent4` | 4 | 3, silent | 7 | 2 | | 0 of 48 | 38 s |
 
-"Before" counts the replays on the code before each fix landed (seeds 1 and 2), "after" a fresh draw
-(seed 3) on the fixed code. `internal/e2e/testdata/traces/committee` keeps four of them, replayed by every
-`go test ./internal/e2e/`, 43 s with the four at once.
+That is 708 replays. "Before" counts the replays on the code before each fix landed (seeds 1 and 2; `down2` on the
+committee gaps' branch before the hand-back fix), "after" fresh draws (seeds 3 to 8) on the fixed code, the last 225
+of them with every config at once. `internal/e2e/testdata/traces/committee` keeps five of them, replayed by every
+`go test ./internal/e2e/` in under a minute with the five at once.
 
 **What it found.**
 
