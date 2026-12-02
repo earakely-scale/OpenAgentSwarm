@@ -207,7 +207,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
       ctx.setTransform(k, 0, 0, k, (el.width - g.w * k) / 2, (el.height - g.h * k) / 2);
       st.sparks = st.sparks.filter((x) => t - x.at < 1.6);
       const px = k / Math.min(2, window.devicePixelRatio || 1);
-      paintOrbit(ctx, { view, motion, snap: st.snap, marks: st.marks, t, sparks: still && !st.replay ? [] : st.sparks, fonts, still, coreLabel: true, px });
+      paintOrbit(ctx, { view, motion, snap: st.snap, marks: st.marks, t, sparks: still && !st.replay ? [] : st.sparks, fonts, still, coreLabel: true, accepted: st.replay ? undefined : wholeRef.current?.accepted, px });
       // Under reduced motion the orbit is drawn once per change, unless a replay someone asked for is playing.
       if (still && !st.replay) return;
       raf = requestAnimationFrame(frame);
