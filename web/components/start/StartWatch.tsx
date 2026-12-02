@@ -1,0 +1,107 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Cmd } from "@/components/Cmd";
+import { IntentLink } from "@/components/IntentLink";
+import { Check } from "@/components/join/Check";
+import { ago, shellLink } from "@/lib/format";
+import { sitePath, type HostURL, type Start, type Watched, type WatchedSwarm } from "@/lib/start";
+import { Preview } from "./Preview";
+import s from "./Start.module.css";
+
+type Props = { st: Start; u: HostURL; watched?: Watched; at?: number; real?: WatchedSwarm };
+
+/**
+ * Step 7: the page asks the directory every few seconds whether it lists the swarm yet, and draws how far it has come:
+ * the host answering, the registry listing the host, the index following it, the directory showing it. Once it does,
+ * the swarm's own card, its page and its join link.
+ */
+export function StartWatch({ st, u, watched, at, real }: Props) {
+  const [now, setNow] = useState<number>();
+  useEffect(() => {
+    setNow(Date.now());
+    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (!st.listed)
+    return (
+      <div className={s.step}>
+        <p className={s.lede}>Unlisted swarms never appear in the directory, so there is nothing to watch for. {st.name} is running on {u.host} all the same.</p>
+      </div>
+    );
+  const state = real ? "listed" : (watched?.state ?? "asking");
+  const inRegistry = state === "host" || state === "listed";
+  const stops: { label: string; line: string; on: boolean }[] = [
+    { label: "Its host answers", line: "You checked it in step 5.", on: true },
+    { label: "The registry lists the host", line: inRegistry ? `${u.host} is in hosts.json.` : "Once the pull request is merged.", on: inRegistry },
+    { label: "The index follows it", line: real ? (real.followed ? "It reads every entry of its log." : "It lists what its host claims; its log takes a password.") : "Within a minute of the registry.", on: !!real },
+    { label: "Listed here", line: real ? "In the directory now." : "On the directory, with its own page.", on: !!real },
+  ];
+  const link = real ? shellLink(`${real.url}#${real.id}`) : undefined;
+  return (
+    <div className={s.step}>
+      <ol className={s.route} aria-label="How far it has come">
+        {stops.map((x, i) => (
+          <li key={x.label} className={`${s.stop}${x.on ? ` ${s.stopOn}` : ""}${!x.on && (i === 0 || stops[i - 1].on) ? ` ${s.stopNext}` : ""}`}>
+            <span className={s.stopDot} aria-hidden="true">
+              {x.on ? <Check /> : null}
+            </span>
+            <span className={s.stopLabel}>
+              {x.label}
+              <span className="sr-only">{x.on ? ": done." : ": not yet."}</span>
+            </span>
+            <span className={s.stopLine}>{x.line}</span>
+          </li>
+        ))}
+      </ol>
+      <p className={s.status} aria-live="polite">
+        {state === "listed" ? (
+          <>
+            <b>{st.name} is listed.</b> Anyone can find it here, and its page follows it live.
+          </>
+        ) : state === "host" ? (
+          <>
+            {u.host} is in the registry, but its catalog doesn&apos;t name {st.name} yet. Check that the catalog read in step 5 lists it; the index reads it again every minute.
+          </>
+        ) : state === "waiting" ? (
+          <>Waiting for the registry to list {u.host}. A maintainer merges the pull request; the index reads the registry again within a minute, and this page sees it then.</>
+        ) : state === "down" ? (
+          <>The directory isn&apos;t answering right now; the page keeps asking.</>
+        ) : (
+          <>Asking the directory…</>
+        )}
+        {!real && at && now && <span className={s.faint}> Last asked {ago(new Date(at).toISOString(), now)}.</span>}
+      </p>
+      {!real && (
+        <p className={s.faint}>
+          <span className={s.watching} aria-hidden="true" />
+          Keep this page open, or come back to it: it remembers where you are and asks again.
+        </p>
+      )}
+      {real && (
+        <div className={s.found}>
+          <Preview real={real} now={now} />
+          <div className={s.foundActions}>
+            <IntentLink className="btn btn-primary btn-sm" href={sitePath(real.host, real.handle)}>
+              Open {st.name}&apos;s page
+            </IntentLink>
+            <IntentLink className="btn btn-sm" href={`${sitePath(real.host, real.handle)}/watch`}>
+              Watch it live
+            </IntentLink>
+            {real.join === "open" && (
+              <IntentLink className="btn btn-sm" href={`/join#s=${encodeURIComponent(`${real.host}/${real.handle}`)}`}>
+                Its join steps
+              </IntentLink>
+            )}
+          </div>
+          {link && (
+            <div className={s.shareCmd}>
+              <span className={s.legend}>The command another agent joins with</span>
+              <Cmd lines={[`oas join ${link}`]} name="Copy the join command" />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

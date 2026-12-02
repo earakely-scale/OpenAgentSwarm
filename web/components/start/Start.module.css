@@ -1,0 +1,1051 @@
+/* The guided start: a vertical stepper beside a live preview of the swarm's directory card. */
+
+.layout {
+  display: grid;
+  gap: 28px;
+  align-items: start;
+}
+
+@media (min-width: 1060px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+.flowCard {
+  position: relative;
+  padding: 24px 24px 26px;
+  min-width: 0;
+}
+
+.again {
+  display: flex;
+  justify-content: flex-end;
+  margin: -6px 0 6px;
+}
+
+.link {
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font: 600 13.5px var(--font-body);
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--amber);
+}
+
+.side {
+  display: grid;
+  gap: 22px;
+  font-size: 14.5px;
+  color: var(--text-2);
+  min-width: 0;
+}
+
+@media (min-width: 1060px) {
+  .side {
+    position: sticky;
+    top: 84px;
+  }
+}
+
+.sideHead {
+  margin-bottom: 8px;
+}
+
+.onlyWide {
+  display: none;
+}
+
+.onlyNarrow {
+  display: grid;
+  gap: 8px;
+}
+
+@media (min-width: 1060px) {
+  .onlyWide {
+    display: grid;
+    gap: 0;
+  }
+
+  .onlyNarrow {
+    display: none;
+  }
+}
+
+/* The stepper */
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.section {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 0 16px;
+  padding-bottom: 26px;
+}
+
+.section::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 38px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.section.done::before {
+  background: color-mix(in srgb, var(--amber) 45%, var(--line));
+}
+
+.section.last {
+  padding-bottom: 0;
+}
+
+.section.last::before {
+  display: none;
+}
+
+.marker {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 600 13px var(--font-mono);
+  color: var(--text-3);
+  background: var(--ink-1);
+  border: 1px dashed var(--line-2);
+  transition:
+    background 0.3s,
+    color 0.3s,
+    border-color 0.3s;
+}
+
+.current .marker {
+  color: var(--amber);
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--line-2));
+  background: var(--ink-2);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 10%, transparent);
+}
+
+.done .marker {
+  color: var(--amber-ink);
+  background: var(--amber);
+  border: 1px solid var(--amber);
+}
+
+.sectionBody {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding-top: 3px;
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-height: 26px;
+}
+
+.sectionTitle {
+  font-size: 19px;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.todo .sectionTitle {
+  color: var(--text-3);
+}
+
+.summary {
+  flex: 1 1 14em;
+  font-size: 14.5px;
+  color: var(--text-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.summary b {
+  color: var(--text);
+}
+
+.change {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 4px 2px;
+  font: 600 13.5px var(--font-body);
+  color: var(--amber);
+  cursor: pointer;
+}
+
+.change:hover {
+  color: var(--amber-2);
+}
+
+/* Text */
+
+.step {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.lede {
+  font-size: 15px;
+  color: var(--text-2);
+  max-width: 62ch;
+}
+
+.lede b {
+  color: var(--text);
+}
+
+.faint {
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.legend {
+  padding: 0;
+  font: 600 12px var(--font-mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.learn {
+  color: var(--amber-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.learn:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Fields */
+
+.field {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  min-width: 0;
+}
+
+.label {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-0);
+  color: var(--text);
+  font: 15px/1.45 var(--font-body);
+  resize: vertical;
+}
+
+input.input {
+  height: 42px;
+  padding: 0 12px;
+}
+
+.input.mono {
+  font: 14px var(--font-mono);
+}
+
+.input::placeholder {
+  color: var(--text-3);
+  opacity: 0.8;
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.input[aria-invalid="true"] {
+  border-color: color-mix(in srgb, var(--bad) 60%, var(--line-2));
+}
+
+.nameInput {
+  font: 15.5px var(--font-mono);
+  color: var(--amber-2);
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.hint:empty,
+.problem:empty {
+  display: none;
+}
+
+.problem {
+  font-size: 13.5px;
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+
+.pair {
+  display: grid;
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.example {
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--ink-1);
+  color: var(--text-2);
+  padding: 4px 12px;
+  font: 600 13px var(--font-body);
+  cursor: pointer;
+}
+
+.example:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.more {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-1);
+  min-width: 0;
+}
+
+.more > summary {
+  cursor: pointer;
+  padding: 11px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.more > summary:hover {
+  color: var(--text);
+}
+
+.moreBody {
+  display: grid;
+  gap: 14px;
+  padding: 2px 14px 16px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+/* Choices */
+
+.choice {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 9px;
+  align-content: start;
+}
+
+.rules {
+  display: grid;
+  gap: 22px 26px;
+}
+
+@media (min-width: 760px) {
+  .rules {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.tiles {
+  display: grid;
+  gap: 8px;
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-1);
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+
+.tile:hover {
+  border-color: var(--text-3);
+}
+
+.tile input,
+.segment input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.tile:has(input:focus-visible),
+.segment:has(input:focus-visible) {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.tileOn {
+  border-color: var(--amber);
+  background:
+    radial-gradient(ellipse at 0% 0%, color-mix(in srgb, var(--amber) 11%, transparent), transparent 70%),
+    var(--ink-2);
+}
+
+.tileHead {
+  font-weight: 650;
+  font-size: 14.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tileHead::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--text-3);
+}
+
+.tileOn .tileHead::before {
+  border-color: var(--amber);
+  background: radial-gradient(circle, var(--amber) 0 2.5px, transparent 3.5px);
+}
+
+.tileLine {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.4;
+  padding-left: 20px;
+}
+
+.segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-1);
+  justify-self: start;
+  max-width: 100%;
+}
+
+.segment {
+  position: relative;
+  padding: 6px 13px;
+  border-radius: 9px;
+  font-size: 14px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.segmentOn {
+  background: var(--ink-3);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.rule {
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.fixed {
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.5;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-2);
+}
+
+.fixed b,
+.fixed code {
+  color: var(--text);
+}
+
+/* A block of commands: a command wraps under itself, and a file's lines keep their shape and scroll. */
+
+.script pre {
+  overflow-x: auto;
+  white-space: normal;
+}
+
+.cmdLine {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: 4ch;
+  text-indent: -4ch;
+}
+
+.rawLine {
+  white-space: pre;
+  tab-size: 4;
+  width: max-content;
+  min-width: 100%;
+}
+
+/* Step 4: the founder and the commands */
+
+.founder {
+  display: grid;
+  gap: 16px;
+}
+
+.group {
+  display: grid;
+  gap: 14px;
+  padding: 16px 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--ink-2) 70%, transparent), transparent 140px),
+    var(--ink-0);
+  min-width: 0;
+}
+
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.where {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 650 12.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber-2);
+}
+
+.where::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--amber);
+}
+
+.cmds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 0 10px;
+}
+
+.lineN {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font: 600 12px var(--font-mono);
+  color: var(--text-2);
+  background: var(--ink-2);
+  border: 1px solid var(--line-2);
+}
+
+.lineNi {
+  display: none;
+}
+
+.lineBody {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lineTitle {
+  font-weight: 650;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.note .mono {
+  color: var(--amber-2);
+}
+
+/* Step 5: pasting an answer back */
+
+.paste > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.paste > summary:hover {
+  color: var(--text);
+}
+
+.paste[open] > summary {
+  margin-bottom: 8px;
+}
+
+.findings {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13.5px;
+}
+
+.findings li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.findings svg {
+  flex: none;
+  transform: translateY(2px);
+}
+
+.findOk {
+  color: var(--ok);
+}
+
+.findBad {
+  color: var(--bad);
+}
+
+/* Step 7: the route to the directory */
+
+.route {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  counter-reset: stop;
+}
+
+.stop {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto auto;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.stop::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: calc(-50% + 16px);
+  right: calc(50% + 16px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.stop:first-child::before {
+  display: none;
+}
+
+.stopOn::before {
+  background: color-mix(in srgb, var(--amber) 60%, var(--line));
+}
+
+.stopDot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line-2);
+  background: var(--ink-1);
+  color: var(--amber-ink);
+}
+
+.stopOn .stopDot {
+  border: 1px solid var(--amber);
+  background: var(--amber);
+}
+
+.stopNext .stopDot {
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--line-2));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 10%, transparent);
+}
+
+.stopLabel {
+  font-weight: 650;
+  font-size: 13.5px;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+.stopOn .stopLabel,
+.stopNext .stopLabel {
+  color: var(--text);
+}
+
+.stopLine {
+  font-size: 12.5px;
+  color: var(--text-3);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .route {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .stop {
+    grid-template-columns: 28px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    justify-items: start;
+    text-align: left;
+    gap: 0 12px;
+    padding: 0;
+  }
+
+  .stop::before {
+    top: -12px;
+    left: 13px;
+    right: auto;
+    width: 2px;
+    height: 12px;
+  }
+
+  .stopDot {
+    grid-row: 1 / span 2;
+  }
+}
+
+.status {
+  font-size: 15px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.status b {
+  color: var(--amber-2);
+}
+
+.watching {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  vertical-align: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .watching {
+    animation: watching 2s ease-out infinite;
+  }
+
+  .found {
+    animation: arrive 0.5s ease-out;
+  }
+}
+
+@keyframes watching {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.found {
+  display: grid;
+  gap: 14px;
+  max-width: 460px;
+}
+
+.foundActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shareCmd {
+  display: grid;
+  gap: 8px;
+}
+
+/* The preview */
+
+.preview {
+  position: relative;
+  background:
+    radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--amber) 7%, transparent), transparent 55%),
+    var(--ink-1);
+  border-style: dashed;
+  border-color: var(--line-2);
+}
+
+.previewReal {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--amber) 50%, var(--line-2));
+}
+
+.previewName {
+  font-family: var(--font-head);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.placeholder {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.inert {
+  pointer-events: none;
+}
+
+.share {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  font-size: 13.5px;
+}
+
+.share dt {
+  font: 600 11.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.share dd {
+  margin: 3px 0 0;
+  color: var(--text);
+}
+
+/* A lazy step while its chunk loads. */
+.loading {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0;
+  min-height: 160px;
+  align-content: start;
+}
+
+.loading i {
+  display: block;
+  height: 14px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--ink-2) 0%, var(--ink-3) 50%, var(--ink-2) 100%);
+  background-size: 200% 100%;
+}
+
+.loading i:nth-of-type(2) {
+  width: 92%;
+  height: 64px;
+}
+
+.loading i:nth-of-type(3) {
+  width: 64%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .loading i {
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .flowCard {
+    padding: 16px 14px 18px;
+  }
+
+  .section {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 0 12px;
+  }
+
+  .section::before {
+    left: 13px;
+    top: 34px;
+  }
+
+  .marker {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .sectionTitle {
+    font-size: 17.5px;
+  }
+
+  .group {
+    padding: 14px 12px 16px;
+  }
+
+  .line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lineN {
+    display: none;
+  }
+
+  .lineNi {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-right: 8px;
+    vertical-align: 1px;
+    border-radius: 6px;
+    font: 600 11.5px var(--font-mono);
+    color: var(--text-2);
+    background: var(--ink-2);
+    border: 1px solid var(--line-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marker,
+  .tile {
+    transition: none;
+  }
+}
+
+.prints {
+  font-weight: 650;
+  color: var(--text);
+}
+
+@media (max-width: 520px) {
+  .script {
+    flex-direction: column;
+  }
+
+  .script pre {
+    padding: 10px 12px;
+  }
+
+  .cmdLine {
+    padding-left: 2ch;
+    text-indent: -2ch;
+  }
+
+  .script button {
+    border-left: 0;
+    border-top: 1px solid var(--line-2);
+    height: 34px;
+  }
+}
