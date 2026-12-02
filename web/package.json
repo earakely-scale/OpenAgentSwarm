@@ -2,6 +2,12 @@
   "name": "openagentswarms-web",
   "private": true,
   "version": "0.1.0",
+  "browserslist": [
+    "chrome 111",
+    "edge 111",
+    "firefox 121",
+    "safari 16.4"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",
