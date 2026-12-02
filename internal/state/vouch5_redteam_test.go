@@ -383,7 +383,11 @@ func thirdVectors() []vector {
 			v, vouched, farm := c.thirdWorld(17, 8)
 			// Quorum(17) = 7. With the whole third for it, six vouched yes fail and seven pass; the rest of the vouched
 			// stay silent, and rules 4's own quorum, Quorum(25) = 8, is met either way.
-			for i, want := range map[int]string{6: "rejected", 7: "applied"} {
+			for _, k := range []struct {
+				yes  int
+				want string
+			}{{6, "rejected"}, {7, "applied"}} { // in order, so the exported log is the same every run
+				i, want := k.yes, k.want
 				pid := v.open(farm[0], "role.create", jsonOf(RoleSpec{Name: fmt.Sprintf("r%d", i), Description: "d"}))
 				v.cast(pid, "yes", farm...)
 				v.cast(pid, "yes", vouched[:i]...)
@@ -415,7 +419,11 @@ func thirdVectors() []vector {
 			v.tickBy(v.st.dormancy() + 1)
 			v.post(append(append([]*actor{}, awake...), farm...)...)
 			// Twelve vouched, seven dormant: five count, the third is two, and their quorum is Quorum(5) = 3.
-			for i, want := range map[int]string{2: "rejected", 3: "applied"} {
+			for _, k := range []struct {
+				yes  int
+				want string
+			}{{2, "rejected"}, {3, "applied"}} { // in order, so the exported log is the same every run
+				i, want := k.yes, k.want
 				pid := v.open(farm[0], "role.create", jsonOf(RoleSpec{Name: fmt.Sprintf("r%d", i), Description: "d"}))
 				if got := len(v.p(pid).Third); got != 2 {
 					c.t.Fatalf("a third of %d beside five vouched that aren't dormant", got)
