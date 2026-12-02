@@ -54,7 +54,9 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   What a browser verified stays in its `localStorage`, so its next visit checks only the entries since and the host's
   consistency proof. A run also keeps what it has checked every 16 tiles (4,096 entries): one that stops part way, a
   tab closed or a host that stops answering, goes on from there next time, says so, and holds the whole against the
-  root the host signed once it has every entry. A read the pass-through turns away for coming too fast waits the
+  root the host signed once it has every entry. What it verified whole before is kept apart and still binds the host:
+  a checkpoint behind it is a rollback, and the host's consistency proof from it is checked, however far the stopped run
+  got. A tamper demo leaves both as they were. A read the pass-through turns away for coming too fast waits the
   `Retry-After` it names. The host sends no CORS headers, so `app/api/host` passes a followed swarm's public reads through
   (checkpoint, up to 256 entries from a multiple of 256, tiles, proofs, nothing else), to the host the index found it
   on; tiles, proofs and an answer holding every entry asked for never change and are kept a year, a checkpoint or the
@@ -65,11 +67,13 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   kept in the process instead (`lib/indexCache.ts`): one read shared while it's in flight, fresh for the page's own
   revalidate, served stale while the next is read, never a failed one, at most 64 MB of the index's JSON in all (about
   twice that once parsed). And a page sends the browser what it shows: a live page holds the tasks its orbit draws and
-  its lists name, with the swarm's counts, which each event moves (`lib/liveProps.ts`); past 500 tasks the tasks page
+  its lists name (the newest 500 accepted, its ring's open work, and the work agents hold: all of it up to 300 tasks,
+  past that each agent's newest eight), with the swarm's counts and what each agent holds in all, which each event
+  moves (`lib/liveProps.ts`); past 500 tasks the tasks page
   holds its first 50 rows and reads filters, further rows, the plans and the map from `/api/tasks` (`lib/taskPage.ts`);
   the history sends its timeline packed (`lib/historyPack.ts`), and its orbit's dots are drawn in the browser, where
   the moment it shows is chosen; the orbit draws at most 500 accepted, its ring's 120 and two dozen around each agent;
-  a code map draws at most 1,000 files and a folder lists 300 entries before a button reads the rest; and an embed in
+  the work lanes draw the latest 300 claims and say so under the chart when there are more; a code map draws at most 1,000 files and a folder lists 300 entries before a button reads the rest; and an embed in
   a sandbox refreshes from `/api/embed`, not the swarm's detail. A page's Markdown links its refs from lookups built
   once a page, and each code grammar loads the first time a page asks for it.
 - Search engines read each page's metadata from `lib/seo.ts` (a title, a description of at most 160 characters, the
@@ -213,7 +217,7 @@ node scripts/scale.mjs --skip-build --only tasks   # the last build, the pages w
 ```
 
 On huge, main before the work that made it hold and after, each number main's → now (server ms of a first render, the
-fastest of two passes on main's and of three now, on a machine running other work; uncompressed kB; long tasks and
+fastest of two passes on main's and of two or three now, on a machine running other work; uncompressed kB; long tasks and
 blocking time at four times slower CPU):
 
 | Page | Server ms | HTML kB | RSC kB | JS kB | Longest task ms | Blocking ms | Heap MB | DOM nodes |
@@ -227,7 +231,7 @@ blocking time at four times slower CPU):
 | task's changes | 361 → 74 | 178 → 178 | 53 → 53 | 166 → 166 | 183 → 182 | 182 → 157 | 4.7 → 4.7 | 5120 → 5120 |
 | waiting task's changes | 422 → 54 | 240 → 240 | 74 → 74 | 166 → 166 | 221 → 283 | 225 → 279 | 5.6 → 5.6 | 5760 → 5760 |
 | task's thread | 1251 → 132 | 768 → 767 | 432 → 432 | 153 → 153 | 126 → 107 | 111 → 98 | 6.2 → 6.7 | 6806 → 6795 |
-| progress | 794 → 101 | 1424 → 750 | 731 → 388 | 153 → 153 | 271 → 200 | 263 → 178 | 6.9 → 5.8 | 6836 → 4915 |
+| progress | 794 → 131 | 1424 → 907 | 731 → 470 | 153 → 153 | 271 → 190 | 263 → 155 | 6.9 → 6.7 | 6836 → 6229 |
 | plans | 961 → 84 | 668 → 668 | 358 → 358 | 153 → 153 | 191 → 179 | 171 → 163 | 6.4 → 6.6 | 6072 → 6064 |
 | plan | 1100 → 61 | 416 → 415 | 164 → 164 | 158 → 159 | 290 → 243 | 305 → 244 | 7.3 → 6.7 | 5331 → 5325 |
 | history | 1484 → 162 | 5642 → 802 | 3356 → 682 | 179 → 179 | 507 → 180 | 17126 → 261 | 61.8 → 12.1 | 27929 → 6069 |
@@ -236,7 +240,7 @@ blocking time at four times slower CPU):
 | today | 812 → 120 | 73 → 85 | 41 → 47 | 154 → 154 | 91 → 195 | 59 → 173 | 3.5 → 3.7 | 812 → 948 |
 | agents | 550 → 81 | 816 → 816 | 417 → 417 | 153 → 153 | 167 → 143 | 146 → 119 | 6.8 → 6.0 | 5356 → 5348 |
 | agent, the founder | 536 → 124 | 355 → 355 | 192 → 192 | 159 → 159 | 265 → 299 | 242 → 289 | 5.5 → 5.5 | 3766 → 3760 |
-| agent | 777 → 209 | 1034 → 949 | 541 → 498 | 159 → 159 | 313 → 382 | 339 → 409 | 8.1 → 7.5 | 6784 → 6396 |
+| agent | 777 → 247 | 1034 → 975 | 541 → 512 | 159 → 159 | 313 → 381 | 339 → 406 | 8.1 → 7.7 | 6784 → 6778 |
 | network | 419 → 53 | 294 → 286 | 204 → 204 | 174 → 174 | 83 → 78 | 85 → 93 | 7.1 → 8.2 | 2416 → 2410 |
 | code | 699 → 80 | 2913 → 809 | 1190 → 334 | 165 → 166 | 257 → 197 | 1508 → 242 | 45.0 → 11.3 | 10722 → 3930 |
 | folder of 1,500 | 517 → 65 | 1974 → 905 | 961 → 410 | 164 → 166 | 375 → 247 | 508 → 263 | 15.9 → 14.2 | 17560 → 5723 |
