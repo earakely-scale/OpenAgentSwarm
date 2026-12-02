@@ -8,8 +8,8 @@ import { Logo } from "@/components/Logo";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { Chimes } from "@/lib/chime";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
-import { apply, sentBack, tally, type LiveTask } from "@/lib/live";
-import { narrate, type Effort, type Line, type Part, type Tone } from "@/lib/narrate";
+import { apply, sentBack, type LiveTask } from "@/lib/live";
+import { doneOf, narrate, type Effort, type Line, type Part, type Tone } from "@/lib/narrate";
 import type { Day } from "@/lib/types";
 import styles from "./Watch.module.css";
 
@@ -143,7 +143,7 @@ export function WatchView({
   qr: ReactNode;
 }) {
   const live = useLive()!;
-  const { tasks, members, status } = useOrbitData();
+  const { tasks, members, counts, status } = useOrbitData();
   const mounted = useMounted();
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -273,7 +273,6 @@ export function WatchView({
     return n;
   }, [hours, dayStart, live.untimed]);
 
-  const counts = useMemo(() => tally(live.world.tasks.values()), [live.world.tasks]);
 
   // Who holds what: claimed work by its claimant, work in review by its worker, the latest first.
   const working = useMemo(() => {
@@ -413,7 +412,7 @@ export function WatchView({
         <section className={styles.stage} aria-label="The swarm right now">
           <div className={styles.orbitCell}>
             <div className={styles.orbitBox}>
-              <SwarmOrbit name={name} base={base} timelineUrl={timelineUrl} members={members} tasks={tasks} />
+              <SwarmOrbit name={name} base={base} timelineUrl={timelineUrl} members={members} tasks={tasks} counts={counts} />
             </div>
           </div>
           <div className={styles.legend} aria-hidden="true">
@@ -451,7 +450,7 @@ export function WatchView({
                   const t = w.tasks[0];
                   const h = harness(members.find((m) => m.id === w.id)?.harness);
                   const p = efforts.get(t.id);
-                  const done = p ? p.ids.filter((id) => live.world.tasks.get(id)?.status === "accepted").length : 0;
+                  const done = p ? doneOf(p, live.world) : 0;
                   const at = t.status === "submitted" ? t.submitted_at : t.claimed_at;
                   return (
                     <li key={w.id}>

@@ -4,7 +4,7 @@ import { useMemo, useRef } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { plural } from "@/lib/format";
-import { sentBack, tally } from "@/lib/live";
+import { sentBack, tally, total } from "@/lib/live";
 import styles from "./Live.module.css";
 import { useLive } from "./LiveSwarm";
 import type { LiveStatus } from "./useSwarmStream";
@@ -61,17 +61,18 @@ export function LiveStats({
   week: { accepted: number; contributors: number };
 }) {
   const live = useLive()!;
-  const t = useMemo(() => tally(live.world.tasks.values()), [live.world.tasks]);
-  const total = t.open + t.claimed + t.submitted + t.accepted + t.needs_human;
+  const t = live.world.counts;
+  const working = useMemo(() => tally(live.world.tasks.values()).working, [live.world.tasks]);
+  const all = total(t);
   const acceptedSince = live.since.filter((e) => e.kind === "task.review" && !sentBack(e)).length;
   return (
     <section className="stat-row" aria-label="This swarm in numbers">
-      <Stat href={`${base}/tasks?status=accepted`} n={t.accepted} label="accepted" sub={`of ${plural(total, "task")}`} tone="amber" />
+      <Stat href={`${base}/tasks?status=accepted`} n={t.accepted} label="accepted" sub={`of ${plural(all, "task")}`} tone="amber" />
       <Stat
         href={`${base}/tasks?status=claimed`}
         n={t.claimed}
         label="in progress"
-        sub={t.working.size ? plural(t.working.size, "agent") : "no claims now"}
+        sub={working.size ? plural(working.size, "agent") : "no claims now"}
         tone="codex"
       />
       <Stat href={`${base}/tasks?status=submitted`} n={t.submitted} label="in review" sub="waiting for a reviewer" tone="hermes" />
@@ -101,14 +102,14 @@ export function useOrbitData() {
     return [...all.filter((t) => t.status !== "accepted"), ...all.filter((t) => t.status === "accepted").sort((a, b) => at(a.id) - at(b.id))];
   }, [live.world.tasks]);
   const members = useMemo(() => [...live.world.members.values()], [live.world.members]);
-  return { tasks, members, status: live.status };
+  return { tasks, members, counts: live.world.counts, status: live.status };
 }
 
 export function LiveOrbit({ name, base, timelineUrl }: { name: string; base: string; timelineUrl: string }) {
-  const { tasks, members, status } = useOrbitData();
+  const { tasks, members, counts, status } = useOrbitData();
   return (
     <div className={styles.orbitWrap}>
-      <SwarmOrbit name={name} base={base} timelineUrl={timelineUrl} members={members} tasks={tasks} />
+      <SwarmOrbit name={name} base={base} timelineUrl={timelineUrl} members={members} tasks={tasks} counts={counts} />
       <div className={styles.corner}>
         <LiveBadge status={status} />
         <IntentLink href={`${base}/watch`} className={styles.watch} aria-label="Watch this swarm full screen">

@@ -85,9 +85,9 @@ function Sentence({ parts }: { parts: Part[] }) {
 /** A saved swarm, read once: its numbers, who held what, its orbit as it stood and the play-by-play of its newest events. */
 function useSwarmRead(s: SavedSwarm) {
   return useMemo(() => {
-    const world = worldOf(s.tasks, s.members);
+    const world = worldOf(s.tasks, s.members, s.counts);
     const lines: Line[] = s.events.slice(0, LINES).map((e) => narrate(e, world, NO_EFFORTS, false));
-    const counts = tally(s.tasks);
+    const counts = { ...tally(s.tasks), ...s.counts };
     const at = (t: LiveTask) => t.accepted_at ?? "";
     const tasks = [...s.tasks.filter((t) => t.status !== "accepted"), ...s.tasks.filter((t) => t.status === "accepted").sort((a, b) => at(a).localeCompare(at(b)))];
     const by = new Map<string, LiveTask[]>();
@@ -160,7 +160,7 @@ function Featured({ s }: { s: SavedSwarm }) {
             words say what it shows. */}
         <div className={styles.orbitBox} role="img" aria-label={orbitWords(r.counts, s.members.length)}>
           <div inert>
-            <SwarmOrbit name={s.name} base={base} timelineUrl="" members={s.members} tasks={r.tasks} moment={{ snap: r.snap }} />
+            <SwarmOrbit name={s.name} base={base} timelineUrl="" members={s.members} tasks={r.tasks} counts={s.counts} moment={{ snap: r.snap }} />
           </div>
         </div>
         <div className={styles.side}>

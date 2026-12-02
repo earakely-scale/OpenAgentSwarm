@@ -1,21 +1,57 @@
+import { clip } from "./format";
+import { MAX_ACCEPTED, MAX_OPEN } from "./orbit";
 import type { LiveMember, LiveTask } from "./live";
-import type { Detail } from "./types";
+import type { Detail, Task } from "./types";
 
-/** The fields of a swarm's tasks the live view keeps, so the page sends the browser no more than that. */
-export const liveTasks = (d: Detail): LiveTask[] =>
-  d.task_list.map((t) => ({
-    id: t.id,
-    title: t.title,
-    status: t.status,
-    claimant: t.claimant,
-    worker: t.worker,
-    reviewer: t.reviewer,
-    starter: t.starter,
-    send_backs: t.send_backs,
-    claimed_at: t.claimed_at,
-    submitted_at: t.submitted_at,
-    accepted_at: t.accepted_at,
-  }));
+/**
+ * How much of a swarm a live page holds: what its orbit draws and its lists name, so a page of a swarm of any size
+ * sends the browser about the same. The newest accepted work (the orbit's core), the open work and the work waiting
+ * for a person its outer ring shows, and the work agents hold or wait on review for, the newest of each agent's first.
+ */
+export const HOLD = { accepted: MAX_ACCEPTED, ring: MAX_OPEN, perAgent: 8, held: 400 };
+
+/** The most of a title a live view shows: the play-by-play's, the orbit's and Watch's are all shorter. */
+const TITLE = 120;
+
+/** The most accepts a swarm's page sends for what happened since a visit: the newest, which name the latest and count
+ * the rest unless every one is since the visit. */
+export const SINCE_ACCEPTED = 200;
+
+const live = (t: Task): LiveTask => ({
+  id: t.id,
+  title: clip(t.title, TITLE),
+  status: t.status,
+  claimant: t.claimant,
+  worker: t.worker,
+  reviewer: t.reviewer,
+  starter: t.starter,
+  send_backs: t.send_backs,
+  claimed_at: t.claimed_at,
+  submitted_at: t.submitted_at,
+  accepted_at: t.accepted_at,
+});
+
+const newest = (k: "accepted_at" | "updated") => (a: Task, b: Task) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
+
+/** The tasks a live page holds, in the order the orbit places them: its core's oldest accepted work first. */
+export function liveTasks(d: Detail): LiveTask[] {
+  const by = (s: string) => d.task_list.filter((t) => t.status === s);
+  const byId = (a: Task, b: Task) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const accepted = by("accepted").sort(newest("accepted_at")).slice(0, HOLD.accepted).reverse();
+  const ring = [...by("needs-human").sort(byId).slice(0, HOLD.ring), ...by("open").sort(byId).slice(0, HOLD.ring)];
+  const perAgent = new Map<string, number>();
+  const held = d.task_list
+    .filter((t) => t.status === "claimed" || t.status === "submitted")
+    .sort(newest("updated"))
+    .filter((t) => {
+      const who = (t.status === "claimed" ? t.claimant : t.worker) ?? "";
+      const n = perAgent.get(who) ?? 0;
+      perAgent.set(who, n + 1);
+      return n < HOLD.perAgent;
+    })
+    .slice(0, HOLD.held);
+  return [...held, ...ring, ...accepted].map(live);
+}
 
 export const liveMembers = (d: Detail): LiveMember[] =>
   d.member_list.map((m) => ({ id: m.id, harness: m.harness, model: m.model, voter: m.voter, accepted: m.accepted, last_active: m.last_active, paused: m.status?.state === "paused" }));

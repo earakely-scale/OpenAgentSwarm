@@ -36,10 +36,13 @@ export default async function Watch({ params }: Props) {
   const d = r.data;
   const events = await getEvents(60, d.id, 30);
   const link = SITE + swarmPath(d);
-  const trees = planSteps(d.task_list).map((p) => ({ root: p.root.id, title: p.root.title, ids: p.steps.map((t) => t.id) }));
+  // Only a plan with steps still to do can have one accepted while the page is open.
+  const trees = planSteps(d.task_list)
+    .map((p) => ({ root: p.root.id, title: p.root.title, ids: p.steps.map((t) => t.id), done: p.steps.filter((t) => t.status === "accepted").length }))
+    .filter((p) => p.done < p.ids.length);
   const now = new Date();
   return (
-    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={liveTasks(d)} members={liveMembers(d)} steady>
+    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={liveTasks(d)} counts={d.tasks} members={liveMembers(d)} steady>
       <KeepOffline swarm={{ id: d.id, host: d.host, handle: d.handle, name: clip(d.name, 60), goal: clip(d.goal, 220) }} />
       <WatchView
         name={clip(d.name, 60)}

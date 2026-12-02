@@ -39,7 +39,7 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
     };
     const record = (): SavedSwarm => {
       const { live, swarm } = latest.current;
-      return { v: 1, ...swarm, at: Date.now(), tasks: [...live.world.tasks.values()], members: [...live.world.members.values()], events: live.events.slice(0, EVENTS) };
+      return { v: 1, ...swarm, at: Date.now(), tasks: [...live.world.tasks.values()], counts: live.world.counts, members: [...live.world.members.values()], events: live.events.slice(0, EVENTS) };
     };
     const write = (leaving: boolean) => {
       window.clearTimeout(timer);
