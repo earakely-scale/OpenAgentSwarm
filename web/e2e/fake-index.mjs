@@ -1030,12 +1030,14 @@ function searchable(data, s) {
   const code = (s.map?.files ?? []).flatMap((f) => {
     const blob = data.files(s, f.path, "")?.blob;
     if (!blob?.text) return [];
-    const lines = blob.text.split("\n").slice(0, f.path.endsWith(".lean") ? 14 : 6);
+    const lines = blob.text.slice(0, 6000).split("\n").slice(0, f.path.endsWith(".lean") ? 14 : 6);
+    let count = 1;
+    for (let i = blob.text.indexOf("\n"); i >= 0; i = blob.text.indexOf("\n", i + 1)) count++;
     const decls = lines.flatMap((l, k) => {
       const m = DECL.exec(l);
       return m ? [{ kind: m[1], name: m[2], full: m[2], line: k + 1 }] : [];
     });
-    return [{ path: f.path, lang: langOf(f.path), lines, fold: lines.map(foldText), decls, count: blob.text.split("\n").length }];
+    return [{ path: f.path, lang: langOf(f.path), lines, fold: lines.map(foldText), decls, count }];
   });
   const tasks = s.detail.task_list.map((t) => ({ t, title: t.title, body: [t.excerpt ?? "", t.summary ?? ""].join("\n") }));
   const talk = data.discussion(s, 1000, true).filter((p) => p.text);
@@ -1261,7 +1263,11 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, host, () => resolve({ server, data }));
+    server.listen(port, host, () => {
+      // What the search reads, made once while the first pages load rather than in the first search's time.
+      setImmediate(() => data.swarms.filter((x) => x.summary.followed).forEach((x) => searchable(data, x)));
+      resolve({ server, data });
+    });
   });
 }
 

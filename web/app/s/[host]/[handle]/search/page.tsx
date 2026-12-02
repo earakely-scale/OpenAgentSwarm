@@ -42,8 +42,9 @@ export default async function SearchPage({ params }: Props) {
       <div className="section-title">
         <h2>Search {clip(d.name, 60)}</h2>
         <span className="faint" style={{ fontSize: 13.5 }}>
-          {repos.length > 0 ? `${plural(paths.length, "file")} at the reviewed head · ` : ""}
-          {plural(d.task_list.length, "task")} · {plural(d.messages ?? 0, "message")}
+          {[paths.length > 0 && `${plural(paths.length, "file")} at the reviewed head`, plural(d.task_list.length, "task"), d.messages !== undefined && plural(d.messages, "message")]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </div>
       <Find scope={{ host: d.host, handle: d.handle, name: d.name, repos: d.repositories.map((x) => x.name) }} examples={examplesOf(d, paths)} />

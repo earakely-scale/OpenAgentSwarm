@@ -424,11 +424,7 @@
 
 .ns {
   color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 0 1 auto;
+  font-weight: 400;
 }
 
 .declName {

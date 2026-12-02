@@ -11,7 +11,10 @@ function numbered(pre: Element): Element {
   const code = pre.children.find((c): c is Element => c.type === "element" && c.tagName === "code");
   let n = 0;
   for (const c of code?.children ?? []) {
-    if (c.type === "element" && (c.properties?.className as string[] | undefined)?.includes("line")) c.properties = { ...c.properties, id: `L${++n}` };
+    if (c.type !== "element") continue;
+    // Shiki writes a line's class as a string; hast's own form is a list.
+    const cls = c.properties?.className ?? c.properties?.class;
+    if (Array.isArray(cls) ? cls.includes("line") : String(cls ?? "").split(" ").includes("line")) c.properties = { ...c.properties, id: `L${++n}` };
   }
   return pre;
 }

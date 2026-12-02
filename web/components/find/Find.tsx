@@ -162,10 +162,12 @@ function CodeHit({ h, w, refOf, i }: { h: SearchHit; w: SwarmRef; refOf: (repo: 
           {sn.decl && (
             <IntentLink href={at(sn.decl.line)} className={s.decl} tabIndex={-1}>
               <span className={`${s.declKind} ${KIND_TONE[sn.decl.kind] ?? ""}`}>{sn.decl.kind === "heading" ? "§" : sn.decl.kind}</span>
-              {sn.decl.full && sn.decl.name && sn.decl.full.endsWith(sn.decl.name) && sn.decl.full !== sn.decl.name && (
-                <span className={s.ns}>{namespace(sn.decl.full.slice(0, sn.decl.full.length - sn.decl.name.length))}</span>
-              )}
-              <span className={s.declName}>{clip(sn.decl.name ?? "(anonymous)", 120)}</span>
+              <span className={s.declName}>
+                {sn.decl.full && sn.decl.name && sn.decl.full.endsWith(sn.decl.name) && sn.decl.full !== sn.decl.name && (
+                  <span className={s.ns}>{namespace(sn.decl.full.slice(0, sn.decl.full.length - sn.decl.name.length))}</span>
+                )}
+                {clip(sn.decl.name ?? "(anonymous)", 120)}
+              </span>
               <span className={s.declLine}>line {sn.decl.line.toLocaleString("en-US")}</span>
             </IntentLink>
           )}
@@ -499,7 +501,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         </kbd>
       </form>
 
-      {f.q && (
+      {f.q && answer?.state !== "old" && (
         <div className={s.bar}>
           <div className={s.kinds} role="group" aria-label="What to find">
             {KINDS.map((k) => (

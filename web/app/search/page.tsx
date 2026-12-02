@@ -31,7 +31,7 @@ export default async function SearchEverywhere() {
         <div className="section-title">
           <h1 style={{ fontSize: "clamp(26px, 3.4vw, 34px)" }}>Search every swarm</h1>
           <span className="faint" style={{ fontSize: 13.5 }}>
-            {list.ok ? `${plural(followed.length, "swarm")} the index follows: their code, tasks and talk` : "The index isn't answering right now"}
+            {list.ok ? `${plural(followed.length, "swarm")} the index follows: their code, tasks and talk` : "The swarms can't be read right now"}
           </span>
         </div>
         <Find examples={examples} />

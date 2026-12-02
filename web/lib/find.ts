@@ -61,7 +61,13 @@ async function colour(hits: SearchHit[]) {
 async function fallback(q: string, here?: string): Promise<FindAnswer> {
   const found = await search(q, here);
   if (found.error) return { state: "down" };
-  if (here) found.groups = found.groups.map((g) => ({ ...g, hits: g.hits.filter((h) => h.href.startsWith(`/s/${here.split("/").map(encodeURIComponent).join("/")}`)) })).filter((g) => g.hits.length);
+  if (here) {
+    const base = `/s/${here.split("/").map(encodeURIComponent).join("/")}/`;
+    found.groups = found.groups
+      .filter((g) => g.kind !== "swarm" && g.kind !== "page" && g.kind !== "search")
+      .map((g) => ({ ...g, hits: g.hits.filter((h) => h.href.startsWith(base)) }))
+      .filter((g) => g.hits.length);
+  } else found.groups = found.groups.filter((g) => g.kind !== "search");
   return { state: "old", fallback: found };
 }
 

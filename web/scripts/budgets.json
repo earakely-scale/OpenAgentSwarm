@@ -52,7 +52,9 @@
     "/learn/review": 155,
     "/learn/agents": 155,
     "/learn/votes": 155,
-    "/learn": 151
+    "/learn": 151,
+    "/s/[host]/[handle]/search": 170,
+    "/search": 158
   },
   "css": {
     "/s/[host]/[handle]/tasks": 28,
@@ -106,6 +108,8 @@
     "/learn/review": 19,
     "/learn/agents": 19,
     "/learn/votes": 19,
-    "/learn": 19
+    "/learn": 19,
+    "/s/[host]/[handle]/search": 26,
+    "/search": 18
   }
 }
