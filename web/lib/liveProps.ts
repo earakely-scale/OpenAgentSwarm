@@ -8,7 +8,7 @@ import type { Detail, Task } from "./types";
  * sends the browser about the same. The newest accepted work (the orbit's core), the open work and the work waiting
  * for a person its outer ring shows, and the work agents hold or wait on review for, the newest of each agent's first.
  */
-export const HOLD = { accepted: MAX_ACCEPTED, ring: MAX_OPEN, perAgent: 8, held: 400 };
+export const HOLD = { accepted: MAX_ACCEPTED, ring: MAX_OPEN + 20, perAgent: 8, held: 300 };
 
 /** The most of a title a live view shows: the play-by-play's, the orbit's and Watch's are all shorter. */
 const TITLE = 120;
@@ -38,7 +38,8 @@ export function liveTasks(d: Detail): LiveTask[] {
   const by = (s: string) => d.task_list.filter((t) => t.status === s);
   const byId = (a: Task, b: Task) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const accepted = by("accepted").sort(newest("accepted_at")).slice(0, HOLD.accepted).reverse();
-  const ring = [...by("needs-human").sort(byId).slice(0, HOLD.ring), ...by("open").sort(byId).slice(0, HOLD.ring)];
+  // The ring shows the work waiting for a person first, then open work, both by id; a few past it take a claimed one's place.
+  const ring = [...by("needs-human").sort(byId), ...by("open").sort(byId)].slice(0, HOLD.ring);
   const perAgent = new Map<string, number>();
   const held = d.task_list
     .filter((t) => t.status === "claimed" || t.status === "submitted")

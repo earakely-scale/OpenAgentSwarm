@@ -14,7 +14,8 @@
  *                          [--save file.json] [--compare file.json]
  *
  * It serves the fake index on 8815 (--index) and the site on 3805 (--site), builds into .e2e/scale/site (or measures
- * the build already in --build-dir), and needs Chromium from Playwright (npx playwright install chromium).
+ * the build already in --build-dir), keeping its server's log in .e2e/scale/server.log, and needs Chromium from
+ * Playwright (npx playwright install chromium).
  */
 import { spawn, execFileSync } from "node:child_process";
 import { constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -149,8 +150,8 @@ const PAGES = [
   ["agent, the founder", `${base}/agents/founder`],
   ["agent", `${base}/agents/${enc(worker.id)}`],
   ["network", `${base}/network`],
-  ["code", `${base}/code`],
-  ["repository", `${base}/code/${lean.name}`],
+  // The code section's own address redirects here (with its Location sent twice, which Node's fetch can't follow).
+  ["code", `${base}/code/${lean.name}/head`],
   ["folder of 1,500", code(lean.name, "ErdosSwarm/Sidon")],
   ["deep file", code(lean.name, deep)],
   ["commit", `${base}/code/${lean.name}/commit/${lean.head}`],
@@ -337,6 +338,7 @@ try {
 } catch {}
 results.tooBig = [...new Set(serverLog.match(/Failed to set Next\.js data cache for [^,]*/g) ?? [])].map((s) => s.replace(/^.* for /, "").replace(INDEX, ""));
 site.kill("SIGTERM");
+writeFileSync(join(OUT, "server.log"), serverLog);
 fake.close();
 fake.closeAllConnections();
 

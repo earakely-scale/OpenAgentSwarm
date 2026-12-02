@@ -4,7 +4,7 @@ import type { Detail, Task } from "@/lib/types";
 type Bar = { t: Task; who: string; start: number; submit?: number; end?: number; open: boolean };
 
 /** At most this many tasks are drawn, the latest claimed, so the chart's size stays bounded. */
-const MAX_BARS = 300;
+const MAX_BARS = 160;
 
 /** Who holds a task in the chart: its claimant while claimed (a send-back keeps the old submitter as worker). */
 export function holder(t: Task) {
