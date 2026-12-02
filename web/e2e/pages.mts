@@ -198,6 +198,60 @@ async function agentPicked(p: Tab) {
 
 const enc = encodeURIComponent;
 
+/** A search by keyboard: / comes back to the box, ↓ goes into the hits and along them, ↑ back, and a hit's line opens
+ * its file with that line marked. An older index has no search to move through. */
+async function searchByKeyboard(p: Tab) {
+  if (old) return;
+  const box = p.getByRole("searchbox", { name: /code, tasks and talk/ });
+  await p.locator("h2").first().click();
+  await p.keyboard.press("/");
+  await expect(box, "/ comes back to the search box").toBeFocused();
+  await p.keyboard.press("ArrowDown");
+  await expect(p.locator('[data-hit="0"]'), "↓ from the box goes to the first hit").toBeFocused();
+  await p.keyboard.press("ArrowDown");
+  await expect(p.locator('[data-hit="1"]'), "↓ goes to the next hit").toBeFocused();
+  await p.keyboard.press("ArrowUp");
+  await p.keyboard.press("ArrowUp");
+  await expect(box, "↑ from the first hit goes back to the box").toBeFocused();
+  const line = p.locator("article").first().locator('a[aria-label^="Line "]:not([tabindex="-1"])').first();
+  const n = (await line.getAttribute("aria-label"))!.replace("Line ", "");
+  await line.click();
+  await p.waitForURL(new RegExp(`#L${n}$`));
+  await expect(p.locator(`[id="L${n}"][data-line-target]`), "the hit's line is marked in its file").toBeVisible();
+}
+
+/** Filters a search by language from its chips and by kind from its buttons, each kept in the address. */
+async function searchFilters(p: Tab) {
+  if (old) return;
+  await p.getByRole("group", { name: "Language" }).getByRole("button", { name: /^Markdown/ }).click();
+  await p.waitForURL(/lang=markdown/);
+  await expect(p.locator("article").first(), "the language filter leaves its files").toContainText(".md");
+  await p.getByRole("button", { name: /^Talk/ }).click();
+  await p.waitForURL(/kind=talk/);
+  await expect(p.getByText(/posts? match/), "talk answers in posts").toBeVisible();
+}
+
+/** Show more, then another word before that page comes back: the late page is dropped, not added to the new word's. */
+async function searchMoreThenAnother(p: Tab) {
+  if (old) return;
+  let late: () => void = () => {};
+  const held = new Promise<void>((done) => (late = done));
+  await p.route(/\/api\/find\?.*cursor=/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await p.getByRole("button", { name: /^Show more/ }).click();
+  await p.getByRole("searchbox", { name: /code, tasks and talk/ }).fill("central_binom_bounds");
+  await p.waitForURL(/q=central_binom_bounds/);
+  const said = p.locator("p[aria-live=polite][id$=said]");
+  await expect(said).toHaveText(/match/);
+  const total = Number((await said.textContent())!.match(/^([\d,]+)/)![1].replace(/,/g, ""));
+  late();
+  await p.waitForTimeout(500);
+  await expect(p.locator("article"), "only the new word's first page").toHaveCount(Math.min(total, 20));
+  await p.unroute(/\/api\/find\?.*cursor=/);
+}
+
 /** Three agents in two swarms, as their person keeps them on /me, with the visit before nine hours ago: on big, one sent
  * back whose claims ran out, with tasks waiting for a person, and one paused for a goal acknowledgement; on newborn, one
  * idle after its accepts. */
@@ -877,6 +931,47 @@ export const PAGES: Row[] = [
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
+  { name: "search", path: (s) => `${s.base}/search`, landmark: (p) => p.getByRole("searchbox") },
+  {
+    name: "search for a lemma",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=central_binom_bounds`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByText("defines it").first()),
+    says: old ? /matches in titles, names and file paths/ : /theorem.*central_binom_bounds/,
+    act: searchByKeyboard,
+    slow: true,
+  },
+  {
+    name: "search with hostile words",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=${enc('<script> "__proto__"')}`,
+    landmark: (p) => p.getByRole("searchbox"),
+    says: old ? /newer index/ : /match/,
+  },
+  { name: "search for every kind", path: (s) => s.handle === "big" && `${s.base}/search?q=script`, landmark: (p) => p.getByRole("searchbox"), act: searchFilters, slow: true },
+  {
+    name: "search, a further page then another word",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=theorem`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Show more/ })),
+    act: searchMoreThenAnother,
+    slow: true,
+  },
+  {
+    name: "search for a lone quote, in a language there isn't",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=${enc('"')}&lang=klingon`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, tasks and talk/ }),
+    says: /in double quotes matches as written/,
+    lacks: /Nothing to search here|Type a word/,
+  },
+  { name: "search of tasks", path: (s) => s.handle === "big" && `${s.base}/search?q=lemma&kind=tasks`, landmark: (p) => p.getByRole("searchbox"), says: old ? /newer index/ : /tasks match/ },
+  {
+    name: "search finding nothing",
+    path: (s) => s.handle === "newborn" && `${s.base}/search?q=zzqxnothingzz`,
+    landmark: (p) => p.getByRole("searchbox"),
+    says: old ? /Nothing matches in titles/ : /Nothing matches/,
+  },
+  { name: "search of a swarm with no code", path: (s) => s.handle === "empty" && `${s.base}/search?q=founder`, landmark: (p) => p.getByRole("searchbox"), url: /\/search\?q=founder$/ },
+  { name: "search of a password swarm", path: `/s/${HOST}/locked/search`, landmark: heading("Only the catalog entry is public"), lacks: /Search locked/ },
+  { name: "search every swarm", path: "/search", landmark: h1("Search every swarm"), says: /Find any lemma, file, task or message/ },
+  { name: "search every swarm for a word", path: `/search?q=${enc("lemma")}&kind=tasks`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /tasks match/ },
   { name: "proposal", path: (s) => !!s.proposal && `${s.base}/governance/${enc(s.proposal)}`, landmark: h1() },
   { name: "days", path: (s) => `${s.base}/days`, landmark: heading("Day by day") },
   { name: "day", path: (s) => `${s.base}/days/${s.day}`, landmark: h1(), old: 404 },
@@ -926,6 +1021,8 @@ export const PAGES: Row[] = [
   { name: "badge of who's live", path: (s) => `/badge/${HOST}/${s.handle}.svg?metric=live`, fetch: "svg" },
   { name: "badge of an unknown swarm", path: `/badge/${HOST}/no-such-swarm`, fetch: "svg" },
   { name: "oEmbed", path: (s) => `/oembed?url=${enc(`https://openagentswarms.com${s.base}`)}`, fetch: "json", down: 503 },
+  { name: "search through the index", path: (s) => s.handle === "big" && `/api/find?q=theorem&in=${enc(`${HOST}/${s.handle}`)}`, fetch: "json" },
+  { name: "search through the index, every swarm", path: "/api/find?q=lemma&kind=tasks", fetch: "json" },
   { name: "galaxy", path: "/api/galaxy", fetch: "json", down: 502 },
   { name: "status, checked now", path: "/api/status", fetch: "json" },
   { name: "status, the monitor's record", path: "/api/status/history", fetch: "json" },

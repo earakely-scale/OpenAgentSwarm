@@ -68,6 +68,9 @@ type Index struct {
 
 	codeOnce sync.Once
 	codeR    *codeReader
+
+	searchOnce sync.Once
+	searchR    *searcher
 }
 
 type tracked struct {
@@ -299,6 +302,7 @@ func (x *Index) refresh(ctx context.Context) {
 		x.syncPending(pctx, t, st)
 		cancel()
 	}
+	x.refreshSearch(ctx)
 }
 
 func gitLog(ctx context.Context, mirror, head string, st *state.State, r *state.Repo) ([]Commit, error) {
@@ -1085,6 +1089,7 @@ func (x *Index) Handler() http.Handler {
 		v, err := x.Commit(ctx, r.PathValue("id"), r.PathValue("repo"), r.PathValue("sha"))
 		code(w, v, err, true)
 	})
+	mux.HandleFunc("GET /v1/swarms/{id}/search", x.serveSearch)
 	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/diff", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), CodeTimeout)
 		defer cancel()

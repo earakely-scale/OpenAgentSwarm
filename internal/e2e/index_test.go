@@ -330,6 +330,26 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	if len(paths) != 1 || paths[0] != "add.py" {
 		t.Fatalf("the repository's paths at its head: %v", paths)
 	}
+	var found index.SearchResults
+	get("/v1/swarms/"+id+"/search?q=add", &found)
+	if len(found.Hits) != 1 || found.Hits[0].Path != "add.py" || found.Hits[0].Match != "definition" ||
+		len(found.Hits[0].Snippets) == 0 || found.Hits[0].Snippets[0].Decl == nil || found.Hits[0].Snippets[0].Decl.Name != "add" ||
+		found.Hits[0].Snippets[0].Lines[0].Text != "def add(a, b):" || len(found.Repos) != 1 || found.Repos[0].Ref != task.Change.Head {
+		t.Fatalf("code search finds add's definition at the reviewed head: %+v", found)
+	}
+	get("/v1/swarms/"+id+"/search?kind=tasks&q=haiku", &found)
+	if len(found.Hits) != 1 || found.Hits[0].Task != plain || found.Hits[0].Status != "accepted" || found.Counts.Code != 0 {
+		t.Fatalf("task search: %+v", found)
+	}
+	get("/v1/swarms/"+id+"/search?kind=talk&q="+url.QueryEscape(`"shared lib"`), &found)
+	if len(found.Hits) != 1 || found.Hits[0].Actor != "founder" || found.Hits[0].PostKind != "msg.post" || found.Hits[0].Time == "" {
+		t.Fatalf("talk search: %+v", found)
+	}
+	for q, status := range map[string]int{"?q=": 400, "?q=a&kind=files": 400, "?q=a&repo=nope": 404, "?q=a&limit=x": 400} {
+		if resp, err := http.Get(api.URL + "/v1/swarms/" + id + "/search" + q); err != nil || resp.StatusCode != status {
+			t.Errorf("search%s: %v %v, want %d", q, resp.Status, err, status)
+		}
+	}
 	var hist []index.FileCommit
 	get("/v1/swarms/"+id+"/repos/lib/log?path=add.py", &hist)
 	if len(hist) != 1 || hist[0].Task != code || hist[0].Author != "alice" {
