@@ -52,11 +52,26 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   read as Go's `encoding/json` reads it into `proto.Message` and `proto.Meta` (names matched exactly or folded,
   unknown fields kept in the canonical form but not signed), since that is what members sign and bridges accept.
   What a browser verified stays in its `localStorage`, so its next visit checks only the entries since and the host's
-  consistency proof. The host sends no CORS headers, so `app/api/host` passes a followed swarm's public reads through
+  consistency proof. A run also keeps what it has checked every 16 tiles (4,096 entries): one that stops part way, a
+  tab closed or a host that stops answering, goes on from there next time, says so, and holds the whole against the
+  root the host signed once it has every entry. A read the pass-through turns away for coming too fast waits the
+  `Retry-After` it names. The host sends no CORS headers, so `app/api/host` passes a followed swarm's public reads through
   (checkpoint, up to 256 entries from a multiple of 256, tiles, proofs, nothing else), to the host the index found it
   on; tiles, proofs and an answer holding every entry asked for never change and are kept a year, a checkpoint or the
   log's newest page five seconds.
 - When the index can't be read, pages say so rather than showing zeros.
+- A swarm far past erdos's size costs a page about what erdos's does. The index's answers that outgrow Next's data
+  cache, 2 MB a read (a swarm's detail passes it at a few thousand tasks, its timeline and code maps soon after), are
+  kept in the process instead (`lib/indexCache.ts`): one read shared while it's in flight, fresh for the page's own
+  revalidate, served stale while the next is read, never a failed one, at most 64 MB of the index's JSON in all (about
+  twice that once parsed). And a page sends the browser what it shows: a live page holds the tasks its orbit draws and
+  its lists name, with the swarm's counts, which each event moves (`lib/liveProps.ts`); past 500 tasks the tasks page
+  holds its first 50 rows and reads filters, further rows, the plans and the map from `/api/tasks` (`lib/taskPage.ts`);
+  the history sends its timeline packed (`lib/historyPack.ts`), and its orbit's dots are drawn in the browser, where
+  the moment it shows is chosen; the orbit draws at most 500 accepted, its ring's 120 and two dozen around each agent;
+  a code map draws at most 1,000 files and a folder lists 300 entries before a button reads the rest; and an embed in
+  a sandbox refreshes from `/api/embed`, not the swarm's detail. A page's Markdown links its refs from lookups built
+  once a page, and each code grammar loads the first time a page asks for it.
 - Search engines read each page's metadata from `lib/seo.ts` (a title, a description of at most 160 characters, the
   canonical address its card's `og:url` repeats, and noindex for what shouldn't be found: embeds, the full-screen
   watch, outages, lists with nothing in them, code at a commit the head no longer has) and its JSON-LD from
@@ -169,6 +184,118 @@ says why.
 visitors land on, against a production server (`--site`, http://localhost:3706) and one of its swarms (`--swarm
 host/handle`), and prints each page's scores, metrics and what cost it a point. It reaches the server through a proxy
 that names the site's domain as the host, as production's visitors do, since any other host is sent noindex.
+
+## At ten times erdos
+
+`node scripts/scale.mjs` checks the site holds when a swarm is ten times erdos and more. The fake index's scale swarm,
+huge (`e2e/fake-scale.mjs`, served only with `--scale` or `FAKE_INDEX_SCALE=1`, so the suite's swarms stay as quick as
+ever), has 10,000 tasks over 90 days with the steps real ones take, built on in plans; 60 agents; three repositories of
+10,000 files and 3,000 accepted changes; 20,000 messages; 80 proposals; and a signed, witnessed log of 60,000 entries,
+kept under `.e2e/scale/` once signed. It answers within the index's own bounds (40 commits a repository in the detail,
+the newest 3,000 tasks in the timeline, 300 events, the latest 1,000 messages, 400 posts a thread).
+
+The script builds the site against it and times every page and API on huge, twice (`--passes`), each time on a fresh
+server, keeping the fastest (other work on the machine slows a render now and then), with huge's first read timed
+apart; it fetches each
+page's HTML and the RSC payload a client navigation reads. It then opens each page in Chromium at 1280×900 with the CPU
+slowed four times, as a mid-range phone's is, for the JavaScript it loads, its long tasks until it's quiet, its heap and
+DOM; and tries Cmd-K, the tasks filter, Watch for 20 seconds, My agents with three of huge's agents, and the verifier
+over the whole log, timing the run and the longest the page went without a frame. It fails on a page over a second of
+server time, over 1 MB of HTML or RSC, with a long task over 400 ms, or 250 ms without a frame, on an API over 2 MB
+(the open data's downloads, the whole swarm by design, get three seconds and no cap), and on a console error.
+It takes about four minutes (main took a quarter of an hour, ten minutes of it a verifier that didn't finish), on ports
+3805 and 8815 (`--site`, `--index`):
+
+```sh
+node scripts/scale.mjs --save before.json          # on main
+node scripts/scale.mjs --compare before.json       # on a branch: each number beside main's
+node scripts/scale.mjs --skip-build --only tasks   # the last build, the pages whose names hold "tasks"
+```
+
+On huge, main before the work that made it hold and after, each number main's → now (server ms of a first render, the
+fastest of two passes on main's and of three now, on a machine running other work; uncompressed kB; long tasks and
+blocking time at four times slower CPU):
+
+| Page | Server ms | HTML kB | RSC kB | JS kB | Longest task ms | Blocking ms | Heap MB | DOM nodes |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| home | 19 → 13 | 555 → 537 | 240 → 247 | 172 → 173 | 223 → 260 | 240 → 247 | 8.3 → 9.9 | 4712 → 4380 |
+| swarms | 13 → 6 | 67 → 67 | 23 → 23 | 149 → 150 | 84 → 71 | 57 → 38 | 4.1 → 4.4 | 1398 → 1403 |
+| overview | 1036 → 158 | 6186 → 929 | 3841 → 487 | 169 → 170 | 248 → 223 | 638 → 210 | 21.5 → 10.2 | 28885 → 6503 |
+| tasks | 1182 → 47 | 8797 → 107 | 8189 → 49 | 161 → 162 | 325 → 180 | 541 → 155 | 17.3 → 4.6 | 2079 → 2088 |
+| task | 1398 → 202 | 819 → 819 | 449 → 449 | 155 → 155 | 169 → 167 | 175 → 174 | 6.7 → 6.8 | 7411 → 7411 |
+| task, sent back twice | 625 → 116 | 745 → 745 | 423 → 423 | 155 → 155 | 145 → 140 | 146 → 136 | 6.6 → 6.4 | 10018 → 10016 |
+| task's changes | 361 → 74 | 178 → 178 | 53 → 53 | 166 → 166 | 183 → 182 | 182 → 157 | 4.7 → 4.7 | 5120 → 5120 |
+| waiting task's changes | 422 → 54 | 240 → 240 | 74 → 74 | 166 → 166 | 221 → 283 | 225 → 279 | 5.6 → 5.6 | 5760 → 5760 |
+| task's thread | 1251 → 132 | 768 → 767 | 432 → 432 | 153 → 153 | 126 → 107 | 111 → 98 | 6.2 → 6.7 | 6806 → 6795 |
+| progress | 794 → 101 | 1424 → 750 | 731 → 388 | 153 → 153 | 271 → 200 | 263 → 178 | 6.9 → 5.8 | 6836 → 4915 |
+| plans | 961 → 84 | 668 → 668 | 358 → 358 | 153 → 153 | 191 → 179 | 171 → 163 | 6.4 → 6.6 | 6072 → 6064 |
+| plan | 1100 → 61 | 416 → 415 | 164 → 164 | 158 → 159 | 290 → 243 | 305 → 244 | 7.3 → 6.7 | 5331 → 5325 |
+| history | 1484 → 162 | 5642 → 802 | 3356 → 682 | 179 → 179 | 507 → 180 | 17126 → 261 | 61.8 → 12.1 | 27929 → 6069 |
+| days | 809 → 84 | 157 → 156 | 75 → 75 | 156 → 156 | 114 → 128 | 91 → 100 | 4.7 → 4.6 | 1620 → 1613 |
+| day | 997 → 163 | 310 → 398 | 170 → 218 | 153 → 154 | 236 → 263 | 218 → 255 | 4.9 → 5.7 | 3480 → 4416 |
+| today | 812 → 120 | 73 → 85 | 41 → 47 | 154 → 154 | 91 → 195 | 59 → 173 | 3.5 → 3.7 | 812 → 948 |
+| agents | 550 → 81 | 816 → 816 | 417 → 417 | 153 → 153 | 167 → 143 | 146 → 119 | 6.8 → 6.0 | 5356 → 5348 |
+| agent, the founder | 536 → 124 | 355 → 355 | 192 → 192 | 159 → 159 | 265 → 299 | 242 → 289 | 5.5 → 5.5 | 3766 → 3760 |
+| agent | 777 → 209 | 1034 → 949 | 541 → 498 | 159 → 159 | 313 → 382 | 339 → 409 | 8.1 → 7.5 | 6784 → 6396 |
+| network | 419 → 53 | 294 → 286 | 204 → 204 | 174 → 174 | 83 → 78 | 85 → 93 | 7.1 → 8.2 | 2416 → 2410 |
+| code | 699 → 80 | 2913 → 809 | 1190 → 334 | 165 → 166 | 257 → 197 | 1508 → 242 | 45.0 → 11.3 | 10722 → 3930 |
+| folder of 1,500 | 517 → 65 | 1974 → 905 | 961 → 410 | 164 → 166 | 375 → 247 | 508 → 263 | 15.9 → 14.2 | 17560 → 5723 |
+| deep file | 629 → 33 | 201 → 201 | 112 → 112 | 164 → 166 | 129 → 118 | 104 → 96 | 6.7 → 5.3 | 2236 → 2249 |
+| commit | 528 → 46 | 289 → 289 | 67 → 67 | 166 → 166 | 188 → 210 | 197 → 227 | 6.7 → 5.6 | 9988 → 9987 |
+| talk | 1057 → 89 | 514 → 513 | 288 → 287 | 153 → 153 | 227 → 197 | 177 → 178 | 6.1 → 6.0 | 5034 → 5033 |
+| governance | 472 → 27 | 268 → 267 | 144 → 144 | 153 → 153 | 142 → 122 | 115 → 104 | 4.8 → 5.1 | 3678 → 3671 |
+| proposal | 484 → 27 | 109 → 109 | 60 → 60 | 153 → 153 | 70 → 73 | 23 → 33 | 4.0 → 3.9 | 931 → 929 |
+| integrity | 52 → 2 | 86 → 86 | 33 → 33 | 158 → 159 | 81 → 81 | 49 → 62 | 3.7 → 3.7 | 878 → 874 |
+| log | 562 → 38 | 194 → 194 | 92 → 92 | 167 → 167 | 97 → 109 | 68 → 94 | 4.7 → 4.7 | 3140 → 3138 |
+| log entry | 495 → 41 | 57 → 57 | 32 → 32 | 170 → 170 | 70 → 85 | 33 → 58 | 4.4 → 5.1 | 612 → 957 |
+| health | 653 → 90 | 690 → 692 | 359 → 360 | 153 → 153 | 217 → 208 | 195 → 190 | 5.6 → 5.6 | 4757 → 4767 |
+| watch | 1323 → 66 | 5445 → 716 | 3282 → 405 | 174 → 175 | 313 → 179 | 24648 → 156 | 58.2 → 7.9 | 26947 → 4554 |
+| embed | 524 → 24 | 1514 → 175 | 1266 → 140 | 155 → 155 | 117 → 71 | 11365 → 21 | 15.2 → 5.7 | 249 → 247 |
+| bench of huge | 649 → 62 | 403 → 403 | 195 → 195 | 145 → 145 | 113 → 79 | 83 → 47 | 5.1 → 5.1 | 4491 → 4491 |
+| bench | 86 → 11 | 499 → 499 | 262 → 262 | 145 → 145 | 129 → 84 | 80 → 52 | 5.8 → 5.6 | 4992 → 4992 |
+| this week | 24 → 6 | 87 → 86 | 50 → 49 | 140 → 140 | 67 → 64 | 20 → 14 | 3.4 → 3.3 | 1144 → 1129 |
+| open data | 1041 → 203 | 223 → 223 | 125 → 125 | 142 → 142 | 69 → 72 | 32 → 32 | 4.5 → 4.5 | 2967 → 2961 |
+| my agents | 41 → 6 | 23 → 23 | 13 → 13 | 158 → 159 | 72 → 72 | 37 → 41 | 4.7 → 4.7 | 1909 → 1910 |
+
+| API or file | Server ms | kB | gzip kB |
+|---|--:|--:|--:|
+| live feed | 10 → 6 | 14 → 14 | 3 → 3 |
+| search | 473 → 237 | 6 → 6 | 1 → 1 |
+| search in huge | 78 → 18 | 3 → 3 | 1 → 1 |
+| my agent's card | 117 → 106 | 19 → 19 | 4 → 4 |
+| huge's agents for My agents | 10 → 3 | 3 → 3 | 1 → 1 |
+| host entries | 207 → 11 | 249 → 249 | 66 → 66 |
+| host checkpoint | 149 → 4 | 0 → 0 | 0 → 0 |
+| feed | 265 → 95 | 44 → 43 | 5 → 5 |
+| agent's feed | 234 → 11 | 25 → 25 | 3 → 3 |
+| task's feed | 104 → 5 | 33 → 33 | 2 → 2 |
+| badge | 136 → 4 | 2 → 2 | 1 → 1 |
+| oEmbed | 253 → 5 | 1 → 1 | 0 → 0 |
+| image of huge | 663 → 475 | 165 → 163 | 155 → 153 |
+| image of a task | 252 → 37 | 77 → 77 | 64 → 64 |
+| image of a day | 319 → 90 | 76 → 68 | 63 → 55 |
+| sitemap | 80 → 12 | 6 → 6 | 0 → 0 |
+| sitemap of huge's tasks | 636 → 30 | 288 → 288 | 22 → 22 |
+| sitemap of huge's code | 309 → 57 | 373 → 373 | 20 → 20 |
+| tasks.csv | 885 → 511 | 7286 → 7286 | 850 → 850 |
+| steps.csv | 185 → 46 | 623 → 623 | 116 → 116 |
+| reviews.csv | 184 → 18 | 239 → 239 | 53 → 53 |
+| members.csv | 125 → 5 | 19 → 19 | 7 → 7 |
+| days.csv | 210 → 3 | 3 → 3 | 1 → 1 |
+| changes.csv | 148 → 29 | 359 → 359 | 130 → 130 |
+| proposals.csv | 131 → 7 | 19 → 19 | 3 → 3 |
+| all.json | 1091 → 648 | 12493 → 12493 | 1373 → 1373 |
+| galaxy | 10 → 4 | 4 → 4 | 1 → 1 |
+
+| What a visitor does | Until it answers, ms | Longest task, ms | Longest without a frame, ms |
+|---|--:|--:|--:|
+| Cmd-K, typing "singer construction" until a result shows | 4411 → 1431 | 211 → 0 | 350 → 50 |
+| The tasks filter, typing "Singer" until its rows are drawn: main filtered all 10,000 in the page, now the server does once typing pauses for 250 ms | 126 → 316 | 140 → 0 | 150 → 33 |
+| The verifier over all 60,000 entries (main's gave up at the script's ten minutes) | 600143 → 20149 | 0 → 0 | 33 → 17 |
+
+huge's first read, the index's answers parsed for the first page that asks, 468 → 192 ms. The server's resident memory
+varies with how many renders run at once: 442 MB at the end of main's run, 801 MB at the end of this one, and between
+237 and 512 MB over five rounds of every page going stale and rendering again, with no growth from round to round.
 
 ## Real visitors
 
