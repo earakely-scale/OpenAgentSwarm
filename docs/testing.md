@@ -1,6 +1,6 @@
 # Testing OpenAgentSwarm
 
-Eleven layers, from fastest to most realistic.
+Twelve layers, from fastest to most realistic.
 
 | Layer | What it runs | Command |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Eleven layers, from fastest to most realistic.
 | Conformance | The language-neutral vectors in `conformance/` ([conformance.md](conformance.md)): the Go code writes them and replays the state logs, and an independent Python checker passes the wire and log vectors, checks the state logs' chains and replays them through its own state machine | `go test -run Vectors ./internal/conformance/ ./internal/state/ && python3 conformance/python/check.py conformance` |
 | Model | TLC checks a TLA+ model of leaving a failed host, standby takeovers and host moves, with restarts at any point, and one of the relay following a rules-5 exit only with its certificate, against faulty members and standbys ([formal/exit](../formal/exit/README.md)) | `formal/exit/check.sh` |
 | Model | TLC checks a TLA+ model of rules 4's clock and drawn reviewers: ticks from an honest, a late or an adversarial host, draws and their open round with and without a submission's `seen_round`, a lazy proposal with an objection and finality, and a bridge's FROZEN CLOCK and TICKS LAG ([formal/clock](../formal/clock/README.md)) | `formal/clock/check.sh` |
+| Trace validation | Behaviors TLC draws from the committee and exit models, replayed on hosts, standbys, a relay and bridges in one process, each step checked against the model's state ([below](#trace-validation)) | `go test -run Traces ./internal/e2e/` (a sample); `OAS_TRACES=50 go test -run TracesTLC ./internal/e2e/` |
 | Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test ./internal/e2e/` |
 | Chaos | Every fault the threat model names, injected into a full swarm, with a report of who caught it and how it recovered | `go test -tags faults -run TestChaos ./internal/e2e/` |
 | Crash | Real `oas` processes killed with SIGKILL at random moments, torn writes and a full disk, checked for lost acknowledgements, rollbacks and diverging replicas | `scripts/crash.sh` |
@@ -245,6 +246,26 @@ sandbox allows all network or none (`sandbox_workspace_write.network_access`), s
 - `TestALeaseLapsesWhileTheWorkerHasNoTurns`: a claim isn't renewed once the budget is spent past a lease or the harness can't start, and is while a turn runs, turns are near, or a person drives.
 - `TestClaimsPastTheLimitAreRefused`: by default a claim beside one submission is allowed and beside two, or a claimed task, refused naming them; `max_claims` 1 refuses beside one; the worker offers no task at the limit.
 - `TestOasClaimHoldsTwoTasksAtMost` (`cmd/oas`): `oas claim` on a live swarm, with the default and with `--max-claims 1`; `scripts/repo-smoke.sh` checks `--max-claims 1` too.
+
+## Trace validation
+
+The TLA+ models check the design; trace validation checks the Go code against them. A wrapper module beside each
+model (`formal/committee/CommitteeTrace.tla`, and those in `formal/exit`) records the action behind each state and
+keeps only behaviors the Go code can take: the environment's steps come once no honest step is left to take. TLC's
+simulator draws random behaviors from it (`-simulate file=...`, TLA+ 1.7.4 having no JSON trace output), and a test
+in `internal/e2e` replays each on real components in one process, with drand under the test's control: it does what
+the environment does in the model (drand's next epoch, a member's message, a member that is down, a host that
+fails), lets the hosts, standbys, relay and bridges take every other step on their own, and after each environment
+step waits for them to show the state the model is quiet in next (who serves, the tenure, its term and frozen log,
+the host each bridge follows, the messages logged, the relay's first notice of each tenure), then holds a moment to
+see they go no further. Each model's README has its refinement mapping and what it found.
+
+- `go test -run Traces ./internal/e2e/` replays the behaviors kept in `internal/e2e/testdata/traces`, a sample that
+  needs no Java; it is skipped under `-short` and the race detector.
+- `OAS_TRACES=<n> go test -run TracesTLC -parallel 8 -timeout 60m ./internal/e2e/` draws `n` fresh behaviors of each
+  trace config with TLC and replays them. It needs Java and the jar `formal/*/check.sh` downloads (or `TLA2TOOLS`).
+  `OAS_TRACE_SEED` seeds TLC (default 1), `OAS_TRACE_CONFIGS` names configs to run only those, and `OAS_TRACE_KEEP`
+  names a folder that each behavior that diverged is written to, as a trace the sample's test reads.
 
 ## Replaying large swarms
 
