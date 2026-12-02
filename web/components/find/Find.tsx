@@ -96,7 +96,7 @@ function Marked({ text, ranges }: { text: string; ranges?: [number, number][] })
   return <>{out}</>;
 }
 
-/** A line of code in its colours, the matches marked over them. */
+/** A line of code in its colours, the matches marked over them in the text's own colour, which reads on the mark. */
 function Code({ line }: { line: SnippetLine }) {
   const tokens = line.tokens?.length ? line.tokens : [[line.text] as [string, string?]];
   const ranges = line.ranges ?? [];
@@ -115,9 +115,7 @@ function Code({ line }: { line: SnippetLine }) {
       const piece = text.slice(i, next - pos);
       out.push(
         inside ? (
-          <mark key={at} style={style}>
-            {piece}
-          </mark>
+          <mark key={at}>{piece}</mark>
         ) : (
           <span key={at} style={style}>
             {piece}
