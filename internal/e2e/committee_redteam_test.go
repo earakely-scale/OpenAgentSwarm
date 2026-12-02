@@ -239,4 +239,11 @@ func TestChaosCommitteeOutlivesTheRelaysLimits(t *testing.T) {
 		t.Fatalf("the committee stopped at tenure %d (moving %v) with %d relay entries; alarms %v", st.Tenure,
 			st.Moving != nil, len(es), alarms(fb))
 	}
+	es, _ := c.relay.Entries(c.id, 0, 1<<20)
+	size := 0
+	for _, e := range es {
+		line, _ := json.Marshal(e)
+		size += len(line) + 1
+	}
+	t.Logf("%d relay entries, %d bytes a handoff", len(es), size/max(len(es), 1))
 }
