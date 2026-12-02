@@ -297,6 +297,8 @@ marked superseded for good, so that a member short of the log never signed the e
   names a folder that each behavior that diverged is written to, as a trace the sample's test reads, and
   `OAS_TRACE_SAVE` one that every behavior drawn is written to. Configs with a silent or late committee member, or a
   censoring host, need `-tags faults`; without it they are skipped.
+- With `OAS_TRACE_LAG` set, each committee replay has a third member whose bridge stops once it follows the second
+  tenure's host and must catch up after the behavior, tenures behind.
 
 ## Replaying large swarms
 

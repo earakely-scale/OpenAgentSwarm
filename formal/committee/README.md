@@ -408,5 +408,13 @@ Six divergences, each a Go bug, each fixed with a regression test of its own:
   2 s later. The limit now also counts from when the bridge first saw the message wait. The replay itself keeps
   `stall_after` out of reach (above), so a chaos test holds this one.
 
+One more, outside the model and not fixed here: with `OAS_TRACE_LAG` set, a third member's bridge stops once it
+follows the second tenure's host and starts again after the behavior. The model's members act as one and follow each
+tenure at once, so it has no replica tenures behind; in the code such a bridge follows the hosts it knows of until one
+has handed on and retired the swarm (404), and stops there. In all four `down3` replays, none of the twelve
+`honest3`, `honest4` and `down2` ones, bob reached tenure 2 on member 3, the exit's target, which had handed the swarm
+on and retired it, while the swarm was at tenure 4 on member 1. A standby's copy that sleeps through tenures is in the
+same place.
+
 Run it with `OAS_TRACES=<n> go test -run TestCommitteeTracesTLC ./internal/e2e/` (needs Java and the jar `check.sh`
 fetches); `docs/testing.md` has the options.
