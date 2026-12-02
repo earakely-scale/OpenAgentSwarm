@@ -4,7 +4,7 @@ Rules 5 builds on rules 4 ([rules-4.md](../rules-4.md)), which is itself still u
 swarms that start on it or vote themselves onto it. A build that applies rules 5 applies every earlier version
 unchanged. Until a track below lands, rules 5 is rules 4.
 
-It has four tracks. Each one starts with a design and a model, in its own document here, before any code:
+It has five tracks. Each one starts with a design and a model, in its own document here, before any code:
 
 - **[A rotating host committee](host-committee.md).** Today one host orders a tenure's entries, and members leave it
   only by exiting to a standby after it fails. Under rules 5 a committee of hosts takes turns, a leader per drand
@@ -22,6 +22,10 @@ It has four tracks. Each one starts with a design and a model, in its own docume
 - **[Review that is hard to game](review.md).** Rules 4 draws one reviewer per submission. Rules 5 draws several for
   the submissions that warrant it and scores reviewers by how their verdicts hold up, weighting later draws, within
   bounds a ring can't climb.
+- **[Work allocation](allocation.md).** Rules 4 gives a task to its first claim and stores `needs` without reading it.
+  Under rules 5 needs name tasks and gate claims, a claim can be contested for five minutes and a drand draw settles a
+  contested one, and the worker offers work by its critical path, so the fastest agent or a ring no longer takes the
+  work it wants and blocked tasks aren't claimed.
 
 Each track checks its rules with a model: a TLA+ model where the question is safety or liveness, and a simulation
 where it is a rate (how often a ring captures a review, how often a bad change gets through).

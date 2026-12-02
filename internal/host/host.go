@@ -367,6 +367,13 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
+	// The replica applies the entry as the log holds it and every other replica reads it, its canonical JSON, not
+	// the message as it arrived: JCS writes numbers as doubles, so an integer past 2^53 arrives as one value and is
+	// logged as another.
+	m = proto.Message{}
+	if err := json.Unmarshal(canonical, &m); err != nil {
+		return 0, "", err
+	}
 	index := s.log.Size()
 	if s.st.RulesIn() > s.st.Supports() {
 		return 0, "", s.errOutdated()

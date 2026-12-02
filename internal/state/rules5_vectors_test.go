@@ -15,7 +15,8 @@ import (
 // certificate checked against the state root.
 func rules5Vectors() []vector {
 	var vs []vector
-	for _, f := range []func() []vector{electorateLeafVectors, exitSignatureVectors, certificateVectors} {
+	for _, f := range []func() []vector{electorateLeafVectors, exitSignatureVectors, certificateVectors,
+		edgeVectors5} {
 		vs = append(vs, f()...)
 	}
 	return vs
@@ -44,7 +45,7 @@ func TestRules5Vectors(t *testing.T) {
 // world5 is c.world on rules 5, with a standby an exit can name. Its founder last spoke at the genesis, before the
 // first tick, so it is early once the round passes dormancy_rounds, as it is from the start under the test profile.
 func (c *vctx) world5(voting string, n int) (*vw, *actor) {
-	sbKey := proto.NewKey()
+	sbKey := newKey()
 	signer, err := tlog.NewSigner("standby-a", sbKey)
 	if err != nil {
 		c.t.Fatal(err)
@@ -175,7 +176,7 @@ func electorateLeafVectors() []vector {
 		{"electorate/a rotated key replaces the leaf's", func(c *vctx) {
 			v, _ := c.world5("all", 1)
 			m := v.by["m00"]
-			fresh := proto.NewKey()
+			fresh := newKey()
 			mustOK(c.t, v.apply(m, v.rotation(m, "", fresh), ""))
 			m.key = fresh
 			v.summary()

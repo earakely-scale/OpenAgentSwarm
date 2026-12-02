@@ -74,8 +74,8 @@ func TestRulesSetNeedsRules3(t *testing.T) {
 
 // TestGenesisOnNewerRulesSaysUpgrade checks that a swarm begun on newer rules gives the same upgrade error.
 func TestGenesisOnNewerRulesSaysUpgrade(t *testing.T) {
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "Later rules", Join: Join{Mode: "open"},
 		Rules: RulesVersion + 1, HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey))}
 	id, m := founder.msg(t, "", g, "")

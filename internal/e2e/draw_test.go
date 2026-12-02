@@ -184,7 +184,8 @@ func runRing(t *testing.T, rules, perWorker int, bad bool, audit *state.AuditPol
 				case tk.Status == "open":
 					bs[w].Send(ctx, map[string]any{"oas": "task.claim", "task": tk.ID}, "", nil, tk.Thread)
 					return
-				case tk.Status == "claimed":
+				// Rules 5 takes no submission while the claim may still change hands.
+				case tk.Status == "claimed" && tk.Window == nil:
 					summary := "done"
 					if bad && ring[w] && tk.SendBacks == 0 {
 						summary = "bad"

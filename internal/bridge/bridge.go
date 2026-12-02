@@ -274,6 +274,7 @@ type Bridge struct {
 	alarms            []string
 	alarmKeys         map[string]int    // the alarm each ongoing condition raised, by condition, until it ends
 	released          map[string]bool   // tasks this agent released, which the worker doesn't offer it again
+	bids              map[string]bool   // tasks whose claim this agent made or contested in a rules-5 claim window
 	resolved          map[int]time.Time // alarms whose condition ended, by index into alarms
 	cp                *tlog.Checkpoint
 	cpRaw             string
@@ -883,12 +884,16 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			// is measured, and only once a checkpoint said which that is: a replay or a catch-up meets ticks logged
 			// long before this bridge received them, while a host that follows a tick with another entry before this
 			// bridge looks mustn't hide it.
-			if len(eff.Scheduled) > 0 && b.cfg.DrandURL != "" && line == 0 && b.hostSize > 0 &&
-				(e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom)) {
+			measured := b.cfg.DrandURL != "" && line == 0 && b.hostSize > 0 &&
+				(e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
+			if len(eff.Scheduled) > 0 && measured {
 				c := lagCheck{index: e.Index, round: b.st.Round, at: time.Now(), tasks: eff.Scheduled}
 				for _, id := range eff.Scheduled {
 					c.first = append(c.first, b.st.Tasks[id].Draw.Rounds[0])
 				}
+				b.lagChecks = append(b.lagChecks, c)
+			}
+			if c, ok := windowLagCheck(b.st, e.Index, eff.Windows); ok && measured {
 				b.lagChecks = append(b.lagChecks, c)
 			}
 		}
@@ -1074,6 +1079,7 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 				b.st.Round), t)
 		}
 	}
+	b.noteClaimsLocked(eff, aside)
 	b.noteReviewTimeLocked(eff)
 	b.noteRecordLocked(eff)
 	if eff.Author == me || eff.Kind == "clock.tick" {

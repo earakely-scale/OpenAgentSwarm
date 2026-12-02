@@ -232,11 +232,12 @@ func (b *Bridge) frozenLocked(stall time.Duration) bool {
 // lagCheck is a tick, received as the newest entry, that fixed review draws' rounds (rules 4): the first draw round
 // of each submission it scheduled should still be to come when the host logged it.
 type lagCheck struct {
-	index int64
-	round uint64
-	at    time.Time
-	tasks []string
-	first []uint64 // each task's first draw round
+	index  int64
+	round  uint64
+	at     time.Time
+	tasks  []string
+	first  []uint64 // each task's first draw round, or for a claim window its draw round
+	claims bool     // the tasks are rules-5 claim windows the tick fixed or closed
 }
 
 // checkLagLocked raises TICKS LAG for each pending check that fixed a first draw round drand had already reached: the
@@ -250,11 +251,17 @@ func (b *Bridge) checkLagLocked(latest uint64, now time.Time) {
 		then := latest - min(latest, uint64(now.Sub(c.at)/(proto.DrandPeriod*time.Second)))
 		var seen []string
 		for i, t := range c.tasks {
-			if then >= c.first[i] {
+			if then >= c.first[i] && c.claims {
+				seen = append(seen, fmt.Sprintf("%s (drawn at round %d)", t, c.first[i]))
+			} else if then >= c.first[i] {
 				seen = append(seen, fmt.Sprintf("%s (first drawn at round %d)", t, c.first[i]))
 			}
 		}
-		if len(seen) > 0 {
+		if len(seen) > 0 && c.claims {
+			b.alarm(fmt.Sprintf("TICKS LAG: the tick at entry %d fixed or closed the claim windows of %s at round %d, "+
+				"while drand was at round %d or later: the host could already see whom their draws pick while it could "+
+				"still take claims", c.index, strings.Join(seen, ", "), c.round, then))
+		} else if len(seen) > 0 {
 			b.alarm(fmt.Sprintf("TICKS LAG: the tick at entry %d fixed the review draws of %s at round %d, while "+
 				"drand was at round %d or later: the host could already see the first draw's randomness", c.index,
 				strings.Join(seen, ", "), c.round, then))

@@ -21,7 +21,7 @@ type actor struct {
 
 func (a *actor) msg(t *testing.T, swarm string, action any, text string) (string, proto.Message) {
 	t.Helper()
-	m, err := proto.NewMessage(swarm, action, text)
+	m, err := newMessage(swarm, action, text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,11 +40,12 @@ type world struct {
 	st    *State
 	host  *actor
 	index int64
+	rec   []recorded // every entry applied to st, while exporting (vectors45_test.go)
 }
 
 func (w *world) apply(a *actor, action any, text string) error {
 	id, m := a.msg(w.t, w.st.SwarmID, action, text)
-	_, err := w.st.ApplyTx(w.index, id, m)
+	_, err := w.applyTx(w.index, id, m)
 	w.index++
 	if err == nil {
 		a.n++
@@ -63,13 +64,13 @@ func newWorld(t *testing.T, mode string) (*world, *actor) {
 
 // newWorldRules starts a swarm on a given rules version; 0 is a genesis that names none, as before versions existed.
 func newWorldRules(t *testing.T, mode string, rules int) (*world, *actor) {
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "Test the rules", Join: Join{Mode: mode}, Rules: rules,
 		HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey)), Policy: Policy{Listed: true, MinOpen: 1, MaxOpen: 10}}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, w.index = 1, id, 1
@@ -96,7 +97,7 @@ func TestCloneKeepsRoot(t *testing.T) {
 
 func join(t *testing.T, w *world, id string, proof string) *actor {
 	t.Helper()
-	a := &actor{id: id, key: proto.NewKey()}
+	a := &actor{id: id, key: newKey()}
 	act := map[string]any{"oas": "member.join", "harness": "test"}
 	if proof != "" {
 		act["proof"] = proof
@@ -133,23 +134,23 @@ func TestTaskLifecycleAndAdversaries(t *testing.T) {
 	root := w.st.Root()
 
 	// Forged signature: alice's message signed by another key.
-	m, err := proto.NewMessage(w.st.SwarmID, map[string]any{"oas": "task.claim", "task": tid}, "")
+	m, err := newMessage(w.st.SwarmID, map[string]any{"oas": "task.claim", "task": tid}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	evil := proto.NewKey()
+	evil := newKey()
 	proto.Sign(&m, proto.Meta{Swarm: w.st.SwarmID, Author: "alice", N: alice.n + 1, Prev: alice.last}, evil)
 	id, _, _ := proto.ID(m)
-	_, err = w.st.ApplyTx(w.index, id, m)
+	_, err = w.applyTx(w.index, id, m)
 	w.index++
 	mustFail(t, err, "a message signed with a key that isn't alice's")
 
 	// Tampered after signing.
-	m2, _ := proto.NewMessage(w.st.SwarmID, map[string]any{"oas": "msg.post"}, "hello")
+	m2, _ := newMessage(w.st.SwarmID, map[string]any{"oas": "msg.post"}, "hello")
 	proto.Sign(&m2, proto.Meta{Swarm: w.st.SwarmID, Author: "alice", N: alice.n + 1, Prev: alice.last}, alice.key)
 	m2.Parts[0].Text = "hello, edited by the host"
 	id2, _, _ := proto.ID(m2)
-	_, err = w.st.ApplyTx(w.index, id2, m2)
+	_, err = w.applyTx(w.index, id2, m2)
 	w.index++
 	mustFail(t, err, "a message changed after signing")
 	if w.st.Root() == root {
@@ -223,7 +224,7 @@ func TestTickRootMustMatch(t *testing.T) {
 	w, _ := newWorld(t, "open")
 	err := w.apply(w.host, map[string]any{"oas": "clock.tick", "round": 5, "root": "sha256:" + strings.Repeat("0", 64)}, "")
 	mustFail(t, err, "a tick claiming a state root replay doesn't give")
-	impostor := &actor{id: "host", key: proto.NewKey()}
+	impostor := &actor{id: "host", key: newKey()}
 	mustFail(t, w.apply(impostor, map[string]any{"oas": "clock.tick", "round": 5, "root": w.st.Root()}, ""),
 		"a tick signed by another key")
 }
@@ -232,26 +233,26 @@ func TestJoinRules(t *testing.T) {
 	w, _ := newWorld(t, "open")
 	join(t, w, "alice", "")
 	for _, id := range []string{"alice", "host", "admin", "Alice", "x", "swarm-x", "claude"} {
-		a := &actor{id: id, key: proto.NewKey()}
+		a := &actor{id: id, key: newKey()}
 		mustFail(t, w.apply(a, map[string]any{"oas": "member.join"}, ""), "joining as "+id)
 	}
 }
 
 func TestPasswordJoin(t *testing.T) {
-	jk := proto.NewKey()
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	jk := newKey()
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "p", Goal: "g", HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey)),
 		Join: Join{Mode: "password", Key: proto.DIDKey(jk.Public().(ed25519.PublicKey))}}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	w.index = 1
-	stranger := &actor{id: "stranger", key: proto.NewKey()}
+	stranger := &actor{id: "stranger", key: newKey()}
 	mustFail(t, w.apply(stranger, map[string]any{"oas": "member.join"}, ""), "a password join without a proof")
-	wrong := proto.NewKey()
+	wrong := newKey()
 	bad := hex.EncodeToString(ed25519.Sign(wrong, JoinStatement(w.st.SwarmID, proto.DIDKey(stranger.key.Public().(ed25519.PublicKey)))))
 	mustFail(t, w.apply(stranger, map[string]any{"oas": "member.join", "proof": bad}, ""), "a proof from the wrong password")
 	good := hex.EncodeToString(ed25519.Sign(jk, JoinStatement(w.st.SwarmID, proto.DIDKey(stranger.key.Public().(ed25519.PublicKey)))))
@@ -435,7 +436,7 @@ func TestRulesV1Unchanged(t *testing.T) {
 
 func TestGenesisRefusesNewerRules(t *testing.T) {
 	for _, rules := range []int{RulesVersion + 1, -1} {
-		host, founder := proto.NewKey(), &actor{id: "founder", key: proto.NewKey()}
+		host, founder := newKey(), &actor{id: "founder", key: newKey()}
 		g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "g", Join: Join{Mode: "open"}, Rules: rules,
 			HostKey: proto.DIDKey(host.Public().(ed25519.PublicKey))}
 		id, m := founder.msg(t, "", g, "")
@@ -520,12 +521,12 @@ func TestVotesAreEarnedFromVoters(t *testing.T) {
 }
 
 func TestVotingAllLetsEveryoneLead(t *testing.T) {
-	host, founder := &actor{id: "host", key: proto.NewKey()}, &actor{id: "founder", key: proto.NewKey()}
+	host, founder := &actor{id: "host", key: newKey()}, &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "trusted", Goal: "g", Join: Join{Mode: "open"}, Rules: oneAccept,
 		HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey)), Policy: Policy{Voting: "all"}}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, w.index = 1, id, 1
@@ -598,7 +599,7 @@ func TestRepoReset(t *testing.T) {
 	w.apply(bob, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "no"}, "")
 
 	id, m := w.host.msg(t, w.st.SwarmID, map[string]any{"oas": "clock.tick", "round": 1002, "root": w.st.Root()}, "")
-	eff, err := w.st.ApplyTx(w.index, id, m)
+	eff, err := w.applyTx(w.index, id, m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -652,7 +653,7 @@ func TestRepoReset(t *testing.T) {
 
 func standbyFor(t *testing.T, name string) Standby {
 	t.Helper()
-	key := proto.NewKey()
+	key := newKey()
 	signer, err := tlog.NewSigner(name, key)
 	if err != nil {
 		t.Fatal(err)
@@ -740,7 +741,7 @@ func TestPolicySet(t *testing.T) {
 }
 
 func TestGenesisChecksStandbys(t *testing.T) {
-	host, founder := proto.NewKey(), &actor{id: "founder", key: proto.NewKey()}
+	host, founder := newKey(), &actor{id: "founder", key: newKey()}
 	bad := standbyFor(t, "standby")
 	bad.URL = "nope"
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "g", Join: Join{Mode: "open"}, Rules: oneAccept,
@@ -760,7 +761,7 @@ func exitSign(t *testing.T, a *actor, x ExitStatement) proto.Message {
 	t.Helper()
 	act := map[string]any{"oas": "exit.sign", "swarm": x.Swarm, "tenure": x.Tenure, "base_size": x.BaseSize,
 		"base_root": x.BaseRoot, "target": x.Target}
-	m, err := proto.NewMessage(x.Swarm, act, "")
+	m, err := newMessage(x.Swarm, act, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -774,18 +775,18 @@ func exitSign(t *testing.T, a *actor, x ExitStatement) proto.Message {
 // certificate is the first entry after its base, signed by the standby it names, and from then on that standby's key
 // is the host's.
 func TestHostExit(t *testing.T) {
-	sbKey := proto.NewKey()
+	sbKey := newKey()
 	signer, _ := tlog.NewSigner("standby-a", sbKey)
 	sb := Standby{Name: "standby-a", URL: "https://standby.example", Key: proto.DIDKey(sbKey.Public().(ed25519.PublicKey)),
 		VKey: signer.VKey}
 	other := standbyFor(t, "standby-b")
-	host, founder := &actor{id: "host", key: proto.NewKey()}, &actor{id: "founder", key: proto.NewKey()}
+	host, founder := &actor{id: "host", key: newKey()}, &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "g", Join: Join{Mode: "open"}, Rules: oneAccept,
 		HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey)), Policy: Policy{MinOpen: 1, MaxOpen: 10,
 			Standbys: []Standby{sb, other}}}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, w.index = 1, id, 1
@@ -807,14 +808,14 @@ func TestHostExit(t *testing.T) {
 			b, _ := json.Marshal(s)
 			raw = append(raw, b)
 		}
-		m, err := proto.NewMessage(w.st.SwarmID, map[string]any{"oas": "host.exit", "swarm": x.Swarm, "tenure": x.Tenure,
+		m, err := newMessage(w.st.SwarmID, map[string]any{"oas": "host.exit", "swarm": x.Swarm, "tenure": x.Tenure,
 			"base_size": x.BaseSize, "base_root": x.BaseRoot, "target": x.Target, "signatures": raw}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		proto.Sign(&m, proto.Meta{Swarm: w.st.SwarmID, Author: by.id, N: 1}, by.key)
 		id, _, _ := proto.ID(m)
-		_, err = w.st.ApplyTx(w.index, id, m)
+		_, err = w.applyTx(w.index, id, m)
 		if err == nil {
 			by.n, by.last = 1, id
 			w.index++
@@ -831,7 +832,7 @@ func TestHostExit(t *testing.T) {
 		"an exit counting a signature for another standby")
 	mustFail(t, certify(newHost, stale, exitSign(t, founder, stale), exitSign(t, alice, stale)),
 		"an exit logged anywhere but right after its base")
-	mustFail(t, certify(&actor{id: "imposter", key: proto.NewKey()}, x, exitSign(t, founder, x),
+	mustFail(t, certify(&actor{id: "imposter", key: newKey()}, x, exitSign(t, founder, x),
 		exitSign(t, alice, x)), "an exit certificate not signed by the standby it names")
 	outside := standbyFor(t, "standby-c")
 	toOutside := x
@@ -872,17 +873,17 @@ func TestDormantVotersDontHoldUpAnExit(t *testing.T) {
 // TestHostMove moves a working host by vote: a host.move passes with a policy change's margin, freezes the log, and
 // the standby it names takes over with a host.exit that needs no signatures.
 func TestHostMove(t *testing.T) {
-	sbKey := proto.NewKey()
+	sbKey := newKey()
 	signer, _ := tlog.NewSigner("standby-a", sbKey)
 	sb := Standby{Name: "standby-a", URL: "https://standby.example", Key: proto.DIDKey(sbKey.Public().(ed25519.PublicKey)),
 		VKey: signer.VKey}
-	host, founder := &actor{id: "host", key: proto.NewKey()}, &actor{id: "founder", key: proto.NewKey()}
+	host, founder := &actor{id: "host", key: newKey()}, &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "g", Join: Join{Mode: "open"}, Rules: oneAccept,
 		HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey)), Policy: Policy{MinOpen: 1, MaxOpen: 10,
 			Standbys: []Standby{sb}}}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, w.index = 1, id, 1
@@ -906,11 +907,11 @@ func TestHostMove(t *testing.T) {
 	mustFail(t, w.tick(1004), "the old host ticking after a move passed")
 	x := ExitStatement{Swarm: w.st.SwarmID, Tenure: 1, BaseSize: w.index, BaseRoot: "root", Target: sb}
 	newHost := &actor{id: "standby-a", key: sbKey}
-	exit, _ := proto.NewMessage(w.st.SwarmID, map[string]any{"oas": "host.exit", "swarm": x.Swarm, "tenure": 1,
+	exit, _ := newMessage(w.st.SwarmID, map[string]any{"oas": "host.exit", "swarm": x.Swarm, "tenure": 1,
 		"base_size": x.BaseSize, "base_root": x.BaseRoot, "target": sb, "signatures": []any{}}, "")
 	proto.Sign(&exit, proto.Meta{Swarm: w.st.SwarmID, Author: newHost.id, N: 1}, sbKey)
 	eid, _, _ := proto.ID(exit)
-	if _, err := w.st.ApplyTx(w.index, eid, exit); err != nil {
+	if _, err := w.applyTx(w.index, eid, exit); err != nil {
 		t.Fatalf("the moved-to standby's host.exit: %v", err)
 	}
 	w.index++

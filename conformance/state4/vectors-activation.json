@@ -1,0 +1,967 @@
+{
+ "format": "oas-conformance/v1",
+ "kind": "state-logs",
+ "description": "Rules 4's hand-written vectors on support for the next rules and its activation (internal/state activationVectors): the log of each swarm a vector drives, under the default profile.",
+ "applies": 4,
+ "default_beacon": "a6c8e1a57dcced8bfc8efad63000327b236f9e09f039dc34c94012572fa76c5f356daaee486fc9c88ad79d0f6385f13d0d373fc49a72dea0033546fbaa727013b0f6f7bff7be784c74674a2d32a7c0e00e97c26a7b8dc23f79b0ee6373c76df8",
+ "vectors": [
+  {
+   "name": "activation/a later rules.set reschedules it",
+   "profile": "default",
+   "swarm": "oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"16d384c1c0fbc0b419e7690955af0162\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkwdehxxWtniJRrek6qekCVmAWrHodxiZvT8qLwfA3KtfE\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..-wgecpRwnJI19g75wCRYqfchTcWOKDs7HAQ0-P9maEZGKM_szFHEkYwgZSo25PsVxiXgdXEstlTOvDb1p4TvAA\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6MkugozAbRFFy41Vbep2i219gBoz28FMnKphQzPnog4wLgZ\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"all\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:cd703a7f9d1a9c90537ae3ac52dee7a7e1c82d8a559166823965fc60a8d936d9",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:b810148be8620360a21d65a5d4a84958bb9213398057b470829b9f3f1408d8fa"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"cd5584fe26366e7fba015aa7528cfa42\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkugozAbRFFy41Vbep2i219gBoz28FMnKphQzPnog4wLgZ\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..mEKOGXPH_rTVJUGumRNnBTboXJ2Kxlyv9gaC0h10l4gtIJLfHiVPnn-Ugfd7aMHxL-YBrj5Jq3VOKDAI76r6Bw\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:b810148be8620360a21d65a5d4a84958bb9213398057b470829b9f3f1408d8fa\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:01220148e405c7927594cfad15f2e3d2ebc680af61048277a26caeb2a08fcfa9",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:df6fd715124258c986dc9a885103572fe2e7fc814295362e762102dfc22230ad"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"d2896b68f9451cb49d7c7797604211d3\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkjttYdCGdmQDe1jsT5ryvmsmU5dxfE2mfpdYtEdWZqh68\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..MO8Dm4X1V3N38KPzpeLt9JMjAjAN9rxaqOeH4UZ4Oq-kGbi64AgNgTo_Oal0MCVA-Wqv0T4e9aWZdwaNnn-RAA\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:39d02cfc314e6c31d01de57b9917b534aef5a31e694219ebd5f3469a50439b1f",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:0e231034e41c0439e8b463d7bf06b4cee993fd16a2928adcb4e53df766c30df9"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"8887232d13ff35c7f80725167678d44a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkfsUseq4Vct6RFRdjvededrmA81YhQCcZ9YmaRswyCcPW\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..-ZkqVDvWIf8bOwlaMvMhhL5kFf-ahL0eO5MplZ_wQKAygrPme-APO5KHb8c5TSwb4n92_HEoK-PKaNF5nDuQCQ\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:85932feace8897799c70f1e9bcec870ef5d915c1e2e1cb2ce886f24c9a590278",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:40283bce702b938f425d214792fbddb0160655222ab458913106064cc137ec03"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"b8f4c18791cd6025a2f2fa7ae1519581\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkevUGC5c6UwGy7rAawJZJ2mqFs85Phic54yHwaZxUMpNj\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..xbs0Qs3jwV3M6VKuFbCmkRgMhGrd1Bgg2xNZZjWr79cb3uQl0u9T3ClhN__uo7UA639OTeFAgAawqgaPjnFiBA\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:286da48239498656b75d70dc82ca50bc592306def1cb5d0011b7a3bbd96898cf",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:e7fc1799edf81b06e94a1500697569d3451d7975731396f9e244c08794a691ac"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"27c3248922e3700fdb85a6382e67768a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkugozAbRFFy41Vbep2i219gBoz28FMnKphQzPnog4wLgZ\",\"n\":2,\"prev\":\"sha256:01220148e405c7927594cfad15f2e3d2ebc680af61048277a26caeb2a08fcfa9\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..D_px_Qfw9r3TI_wjVz3w-KuZoXB4hpSoa-XpRnj_u-_aadRx3FiqfCmCHPxd9To6MEFBaMvfgSSrEHTVrv0XBg\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:e7fc1799edf81b06e94a1500697569d3451d7975731396f9e244c08794a691ac\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:d7e3fd812badf4273b4163b29f09b4882e93784b53431e7ae360daf0edab38b4",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:82f1208563a24264dce7429ffd63340faee5c13fd8c3bafcde1f77985a86e7bc"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"9154756e09a78b27fe4411e0f6acdbd0\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkwdehxxWtniJRrek6qekCVmAWrHodxiZvT8qLwfA3KtfE\",\"n\":2,\"prev\":\"sha256:cd703a7f9d1a9c90537ae3ac52dee7a7e1c82d8a559166823965fc60a8d936d9\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..cCb4NcVnKkXUqbQn_pIECGYm7tojD8VALb_r0vHRXrDErek5sI_dujwGghA-H5BtzK5ajtheOvA-m1DXoXf2CQ\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@1099511627776\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:f4cd2086c31408b8f334e471112e9b2685a28910663205480a3c025d8ed25ba2",
+     "kind": "proposal.create",
+     "verdict": "applied",
+     "root": "smt-sha256:c4f7c030c06cde6c52853edf8b3bf652ffd82c54b977c5a4a54e28ca25c0b8dc"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"4ecd7e68f551c8899c951feed0f49154\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkwdehxxWtniJRrek6qekCVmAWrHodxiZvT8qLwfA3KtfE\",\"n\":3,\"prev\":\"sha256:f4cd2086c31408b8f334e471112e9b2685a28910663205480a3c025d8ed25ba2\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..DzMVl3om3yc5zrzz_5_BQx-ptfttO4Ud5kxK4lzIJl-WZmPJCBzh3T-ctLpRauxHbQj9JT6Gvj6XIWMXj_vNCg\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-f4cd2086c3\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:acb7803ce057fc070bbf182a4e471e7598d631c078657f3db1f111c7ad50e346",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:36eed8e9ed36f3b591d82542d8db0ed28b1489ba6bdf9989de1e77acd5cab7fc"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"4dde5366881c9ae616ce100113b2e62d\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkjttYdCGdmQDe1jsT5ryvmsmU5dxfE2mfpdYtEdWZqh68\",\"n\":2,\"prev\":\"sha256:39d02cfc314e6c31d01de57b9917b534aef5a31e694219ebd5f3469a50439b1f\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..eJvLVMllPfsjxXe081Y6-x1AUxyf-Hw36KuCOMpWw4cfv-zvFnHfm03vDNES_luvEeq1lM_k8ol053DFNBelDg\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-f4cd2086c3\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:45e45768f863ede4f5adaee70c652eb78afb689286f1c967a629ff3c0bb67519",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:5eeb65795a59cc99a6de37295a806ecb03cca6cb0ca86571f7085667096c4ceb"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"7d78b8c30eb8ff932ebe0af08ec4f854\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkfsUseq4Vct6RFRdjvededrmA81YhQCcZ9YmaRswyCcPW\",\"n\":2,\"prev\":\"sha256:85932feace8897799c70f1e9bcec870ef5d915c1e2e1cb2ce886f24c9a590278\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Fnz7cTgOgasookaMjaAGf7ATb1BVY-a1V4R-cqExPUsaT_qB4e4yuErX9_RWgPwmBYeOo2CPDTVd25gxaBukBQ\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-f4cd2086c3\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:a9f0664b293ef97aa6e026faa79dd0af933711ebebbe095afce36e6f555d750f",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:f30c31113a82e89fdec70760b13d2cedd3f0dda3306efe06b13e24bc6fab1269"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"0b395863288fabeeb6e1ab23bfeac776\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkevUGC5c6UwGy7rAawJZJ2mqFs85Phic54yHwaZxUMpNj\",\"n\":2,\"prev\":\"sha256:286da48239498656b75d70dc82ca50bc592306def1cb5d0011b7a3bbd96898cf\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..JPSzNpP2xeZMRpfKeQNfjLdNS59V-J8Bh05KdMcrBlAH8O-OYYN9uzzhhBbOfCyOFEgEXRBpDqCCIXbwg23QDw\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-f4cd2086c3\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:4da3774f1afce9e4b89245694980f2a68bcbd79fd49162df83ebe7b079514708",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:c628e3532dd709856c3674ef209b501e1efdb76f33f77cf08e187f085b327225"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"e1b71ac8a6833517e981568d8c7ed71a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkugozAbRFFy41Vbep2i219gBoz28FMnKphQzPnog4wLgZ\",\"n\":3,\"prev\":\"sha256:d7e3fd812badf4273b4163b29f09b4882e93784b53431e7ae360daf0edab38b4\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..9lu5YpWmbk04zpu7w9YEeF9SqWFzV1r3rPCcXuM-vY_ziQ5QWrm00iqExod8zD6jf4TVEeh3sEsueMUZH2rlBw\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:c628e3532dd709856c3674ef209b501e1efdb76f33f77cf08e187f085b327225\",\"round\":58600,\"signature\":\"a327f151692dc8c958644f724b75c294595810bb8d94044c327190216d286e5a6633a08a7c6c6396f89b579e7fe68d92\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:a5162d021cce02300a31bc3418ee260ca8ccbc685046463d83beedeae2daed73",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:856340495089936a2ce94a6c143ce1f1649ab97cecb4ab8f351c765886096db4"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"3865b5f9068b25672528ea40de3d7900\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkwdehxxWtniJRrek6qekCVmAWrHodxiZvT8qLwfA3KtfE\",\"n\":4,\"prev\":\"sha256:acb7803ce057fc070bbf182a4e471e7598d631c078657f3db1f111c7ad50e346\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..6ABml57HUgCtVvVbUnvO4PAhJnqz4MPDlIe3h5Tb4tpG3ONQvx30xTqAerX8h2aNDjZgq7L4MHaMhGnK1lC7Dw\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@58605\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:fe110294a471a5dcd12d90e21a67a0eeb38fc0ea017112c7d1491c90a14b550c",
+     "kind": "proposal.create",
+     "verdict": "applied",
+     "root": "smt-sha256:9f4118c30384029ec762de3c347e52ca9e8513c57ae703018e6f71d8b6438a18"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"87a88bb955bc6cd5c641943d47a530fc\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkwdehxxWtniJRrek6qekCVmAWrHodxiZvT8qLwfA3KtfE\",\"n\":5,\"prev\":\"sha256:fe110294a471a5dcd12d90e21a67a0eeb38fc0ea017112c7d1491c90a14b550c\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..lf6F6ol-3Nh10rUT9GRKOXRgZ2XwZf9aik-3kKzA15Uu8oPQJwcAjdkeEZ9Q48cs5BvQHyxGxIa9kMdtZ0PCBw\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-fe110294a4\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:68b7188f26ff1bc46a7ffd585f54441b1b84ae091473e5b5cb1d4394e58b0808",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:76012a903d3668dc43f19e09f318cd33fdb8c737cc9979c87eef09f828aa4c3d"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"a20fd898d4e981ba5e5179e025c75d23\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkjttYdCGdmQDe1jsT5ryvmsmU5dxfE2mfpdYtEdWZqh68\",\"n\":3,\"prev\":\"sha256:45e45768f863ede4f5adaee70c652eb78afb689286f1c967a629ff3c0bb67519\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..5kETIHE5WgqzWF7vcKTqWg-vv5Q8TcqenVA2d3ezi-5NtnaYoa2OwbUK0qTXZn2qLyaARevQ5N40lJTmCTXOBw\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-fe110294a4\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:47518375de1833c54647d8aeff69640b304d2cd8775dc8f307b6ac890cddacb4",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:78d82c83118a223e83acf4d9505496084c5229ec56b71a9dffe6f7b5b300651a"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"0c12a441e4a0cbcf7bbdf0075025dae1\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkfsUseq4Vct6RFRdjvededrmA81YhQCcZ9YmaRswyCcPW\",\"n\":3,\"prev\":\"sha256:a9f0664b293ef97aa6e026faa79dd0af933711ebebbe095afce36e6f555d750f\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..pQarJLUAUsBg4EVPAGCVXlYdYrihC96dCaIA9FQEDnmaspX6pN0bnhrzHKV3FYzJ0vJ785ak4U4deHNEAkqyAA\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-fe110294a4\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:76384cac1bdc3a90886a3938fbb1b9258bb0490e0d99cbe859ff39a44d4270a1",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:8ae8d1bce7d181d5c143f58f61716a31472850529adeb2cb9087be8689b17d49"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"999bde22449249c63a423b6a7dcb0b17\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkevUGC5c6UwGy7rAawJZJ2mqFs85Phic54yHwaZxUMpNj\",\"n\":3,\"prev\":\"sha256:4da3774f1afce9e4b89245694980f2a68bcbd79fd49162df83ebe7b079514708\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..nUeQsoHBT2lfe7FlHEadRu2brEENj-SBkFhIF7C3rJPJ59Wq9Sm6y9JtFCnRVZ-qN6FUH54NzoNX3unTu9VhCw\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-fe110294a4\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:8cc0918d77aaff2eb8bc80e51d9aad4fdc94012bcc0b290521a4ec1df8ea0dfb",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:94ba55c9bf495e23fb5e85565c3095361b8f889d3107980e9a4b8016d9578a0e"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"da186c38ca8ae06880d62d8a845b1f21\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkugozAbRFFy41Vbep2i219gBoz28FMnKphQzPnog4wLgZ\",\"n\":4,\"prev\":\"sha256:a5162d021cce02300a31bc3418ee260ca8ccbc685046463d83beedeae2daed73\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..6j2Vb3sghzVeutEYfb-P2ritT6rRHFbKqXroV6UQDzObLRjGmS9JfEzopuCThPqWqIwG5131qWIznE52soMaAQ\",\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:94ba55c9bf495e23fb5e85565c3095361b8f889d3107980e9a4b8016d9578a0e\",\"round\":87400,\"signature\":\"b6d48bd963f7e99d5a40b9872f0c2101f41104543f1a61cbf86c3fc449ac03ebd86ac5be7881b7b20302e865545bf36f\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:cb889fe23652b717cbddbfe21013cb83be953e15cf5904f579b6d4890d554781",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:62c42d64f97a956191a87d0dc9cf5f0ec690093fde3b46c15531c5ccc1a54ef4"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":18,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6MkugozAbRFFy41Vbep2i219gBoz28FMnKphQzPnog4wLgZ\",\"host_last\":\"sha256:cb889fe23652b717cbddbfe21013cb83be953e15cf5904f579b6d4890d554781\",\"host_n\":4,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6MkevUGC5c6UwGy7rAawJZJ2mqFs85Phic54yHwaZxUMpNj\":\"m02\",\"did:key:z6MkfsUseq4Vct6RFRdjvededrmA81YhQCcZ9YmaRswyCcPW\":\"m01\",\"did:key:z6MkjttYdCGdmQDe1jsT5ryvmsmU5dxfE2mfpdYtEdWZqh68\":\"m00\",\"did:key:z6MkwdehxxWtniJRrek6qekCVmAWrHodxiZvT8qLwfA3KtfE\":\"founder\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6MkwdehxxWtniJRrek6qekCVmAWrHodxiZvT8qLwfA3KtfE\",\"last\":\"sha256:68b7188f26ff1bc46a7ffd585f54441b1b84ae091473e5b5cb1d4394e58b0808\",\"last_active_round\":58600,\"n\":5,\"principal\":\"anon:cd703a7f9d1a9c90\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6MkjttYdCGdmQDe1jsT5ryvmsmU5dxfE2mfpdYtEdWZqh68\",\"last\":\"sha256:47518375de1833c54647d8aeff69640b304d2cd8775dc8f307b6ac890cddacb4\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:39d02cfc314e6c31\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0},\"m01\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m01\",\"joined_at\":3,\"joined_round\":1000,\"key\":\"did:key:z6MkfsUseq4Vct6RFRdjvededrmA81YhQCcZ9YmaRswyCcPW\",\"last\":\"sha256:76384cac1bdc3a90886a3938fbb1b9258bb0490e0d99cbe859ff39a44d4270a1\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:85932feace889779\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0},\"m02\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m02\",\"joined_at\":4,\"joined_round\":1000,\"key\":\"did:key:z6MkevUGC5c6UwGy7rAawJZJ2mqFs85Phic54yHwaZxUMpNj\",\"last\":\"sha256:8cc0918d77aaff2eb8bc80e51d9aad4fdc94012bcc0b290521a4ec1df8ea0dfb\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:286da48239498656\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"all\"},\"proposals\":{\"p-f4cd2086c3\":{\"electorate\":[\"founder\",\"m00\",\"m01\",\"m02\"],\"id\":\"p-f4cd2086c3\",\"max_round\":116200,\"min_round\":58600,\"opened_entry\":6,\"opened_round\":29800,\"precondition\":1,\"preconditions\":{\"rules\":\"8ffa41253951e086\"},\"proposer\":\"founder\",\"quorum_round\":29800,\"rationale\":\"because\",\"result\":\"yes 4, no 0\",\"rule\":\"two-thirds\",\"status\":\"applied\",\"thread\":\"sha256:f4cd2086c31408b8f334e471112e9b2685a28910663205480a3c025d8ed25ba2\",\"type\":\"rules.set\",\"value\":\"5@1099511627776\",\"votes\":{\"founder\":\"yes\",\"m00\":\"yes\",\"m01\":\"yes\",\"m02\":\"yes\"}},\"p-fe110294a4\":{\"electorate\":[\"founder\",\"m00\",\"m01\",\"m02\"],\"id\":\"p-fe110294a4\",\"max_round\":145000,\"min_round\":87400,\"opened_entry\":12,\"opened_round\":58600,\"precondition\":1,\"preconditions\":{\"rules\":\"fb10924a574629f9\"},\"proposer\":\"founder\",\"quorum_round\":58600,\"rationale\":\"because\",\"result\":\"yes 4, no 0\",\"rule\":\"two-thirds\",\"status\":\"applied\",\"thread\":\"sha256:fe110294a471a5dcd12d90e21a67a0eeb38fc0ea017112c7d1491c90a14b550c\",\"type\":\"rules.set\",\"value\":\"5@58605\",\"votes\":{\"founder\":\"yes\",\"m00\":\"yes\",\"m01\":\"yes\",\"m02\":\"yes\"}}},\"round\":87400,\"rules\":4,\"swarm\":\"oas1zvydu745dkojau324owffxxhu7q4qlmkkwiwnarzmx6gbkgzg3mq\",\"tasks\":{},\"upgrade\":{\"lapse_round\":490600,\"proposal\":\"p-fe110294a4\",\"round\":58605,\"version\":5}}"
+  },
+  {
+   "name": "activation/a rules.set names the next version and a valid round",
+   "profile": "default",
+   "swarm": "oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"c2733e0007895c3906d07d5767bdccc2\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..E9YVIQS5oHYQs31jeM9dFw5ewcgjqvAd9w6GT_RgT0uUgFNbA8n6IBDq9VOucD8T6K-7xxOey_TtegDXLci_Aw\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6MkuHnYizmax1P298NeRFTzuMtWL8XfXYjx9MCwZpSrVjkp\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"all\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:983b3079a1f4a9968d46e3363490da2000b0947ac869e1759fd3e57d95fc5c7b"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"af21e1326332ca423be72b1ad24aa9ab\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkuHnYizmax1P298NeRFTzuMtWL8XfXYjx9MCwZpSrVjkp\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..exuzkGVAqNFSDJvXco7zNsbudy4qhU56KB2mUMRF-t8tN_C2uvu6sYKBAUaYq8r8bKY9ysgYEUtmuPAbEgjnBQ\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:983b3079a1f4a9968d46e3363490da2000b0947ac869e1759fd3e57d95fc5c7b\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:e30f13adc94b6c81ae602fea58883eee4acc8408005359f11f29cc6bb259b483",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:a4fdbee79689b5c86ec2571cb08c0ef3faf6589509b5033e8086e666dff6ead0"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"8adab7d3515bc508fea63115219d72d7\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkevfToCj9Sg57hjFp6jyh1TwFC1DCQJoX94Xdjq4jDeVW\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..bAVHG14AHpDoDqnEayax7O8_Y5tqr0t7MsvpgMwK5_2SDKb5bndsAgF1-5-nK9KDi-squ8ED01iv4itqFgzSBA\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:918f0b430d9aed9a639ac526b29823bc6fd40a4e5cbdd68857de0101ca1ed117",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:f32905ba4886cec809b0296a0f4dba8980166644f470441a9d4d987210a8eabe"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"77d67d96edfb69794412a7c6f3cb8a02\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkuHnYizmax1P298NeRFTzuMtWL8XfXYjx9MCwZpSrVjkp\",\"n\":2,\"prev\":\"sha256:e30f13adc94b6c81ae602fea58883eee4acc8408005359f11f29cc6bb259b483\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..yWcB9tYks1K5kMi1txjC-oczhB9QKCUlkIXjWVsYk7i8us_JZWSw_eR_Pq0cNNtFDitjygoMJXjTzumPWdG9AQ\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:f32905ba4886cec809b0296a0f4dba8980166644f470441a9d4d987210a8eabe\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:f5d7fcf521c412a30a027c79f78019ca0bef5fa793277b85cded7e998039aa77",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:85aa47eb72c1ae423f85d5b4f8e58c7e11e1338f665f3bed4e8eb65a4810e429"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"70719b169cc54353b301f154b358fa95\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"n\":2,\"prev\":\"sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..fFB9gfODM0DmaY1cdUy7gNBCPtOh8JRsh1QdaOqVile49Ohlfx743AbzV-xBf6f-EvRzsFVm7Y13N85UFwfEBg\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"6\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:bf15f07074a263356e1fa1dd016a602e98a6e18b816ec15e48e2713530cfeab0",
+     "kind": "proposal.create",
+     "verdict": "refused",
+     "class": "rule",
+     "error": "a rules.set proposal names the next rules version, 5, or the current one, 4, to cancel a scheduled upgrade",
+     "root": "smt-sha256:c1ca1e918de8604ea69faba5559fce18716afcec35657cfe7d1f6f9f9772889f"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"af89728b7777c53c781d56fc8a303110\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"n\":2,\"prev\":\"sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..-2YW5Z4q1A9COt9UqUDZAb7fahNcEVGBewuybTHKJ5xeHlvHhdlgfaiwvoiso9j1Y66o9T03uINr5OEqRkokDw\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"4\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:2d57fe2d33e5e54264a719d83046f2f338b2e8210bfd44503b1930fd73290506",
+     "kind": "proposal.create",
+     "verdict": "refused",
+     "class": "rule",
+     "error": "a rules.set of the current version, 4, cancels a scheduled upgrade, and none is scheduled",
+     "root": "smt-sha256:24193dddefd2fc3138ec6c3d97a1ad1c2b8473245b670bde65b6e39764096a91"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"69c9ade30733b5b71d0e5f5d1b67bae8\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"n\":2,\"prev\":\"sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..T4q4lz8kSl2G_8Ke4ilPhZVPiZ3auN_nlfT0MEiWARWgt9c_lA3RWIExtSx1MPJYbFqfkUQw6_0QB7JqByWsCw\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@x\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:0e50e984281c375b3138c26892629f9067b3e5fa985e48a1c2cd6b0707a2747d",
+     "kind": "proposal.create",
+     "verdict": "refused",
+     "class": "rule",
+     "error": "a rules.set value is \"<version>@<round>\", not \"5@x\"",
+     "root": "smt-sha256:802ef64f88e32b5b2f185404cc3766a38ec00220d62210214e43f356a43873a6"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"4f6040453de4e7cd9347458bee86bf22\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"n\":2,\"prev\":\"sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Uc_uM5MAZju-KIoV0me3Fn8LyKmHeKsQMlnlRO3aKTzp34OESvHKDZA05V44VbCZlPsIcnITokXovsP1yHgOAg\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@-1\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:e1105eb5562464374a3299833debe684f28bbc53740ebd22b0c1ba3b597c5691",
+     "kind": "proposal.create",
+     "verdict": "refused",
+     "class": "rule",
+     "error": "a rules.set value is \"<version>@<round>\", not \"5@-1\"",
+     "root": "smt-sha256:e2301f3b2a00af91d0b7df4d887df6539d4286c334fceda5144bbbfdf06827a8"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"ad3ea1e65deffa424e0a02da2f45018a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"n\":2,\"prev\":\"sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..bM38zRU50Ewg195Mov6KrhWMeL2NOUHRmK6yRAH4i2aRR7Pdf0R9okH5YmCZwab0itx5oiWekbLRfhCQ6pcNCg\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"05\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:4dc1125ef46ee81c79604d548e7d85dddb9b693fc7578e7d1d5484d3f42d0bb9",
+     "kind": "proposal.create",
+     "verdict": "refused",
+     "class": "rule",
+     "error": "a rules.set value is \"<version>@<round>\", not \"05\"",
+     "root": "smt-sha256:034f75ae64c97217589f7676be584c8928004e8e12e743fff8e6b0176988f350"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"33035972f6cd276e7867a3587bd60a06\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"n\":2,\"prev\":\"sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..z_H2R2XC5Ur6DwUfa4CKuOZaLldzXe5Hb6jdnRQDH8zj0VFRGeiGdkSdrlc42pL1Fm_n9IL-3A587CECNEL4AQ\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@1@2\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:a88d270bd59b45fae324b35e06dbb10e64e9889cf6a65c4165260c4715d427bd",
+     "kind": "proposal.create",
+     "verdict": "refused",
+     "class": "rule",
+     "error": "a rules.set value is \"<version>@<round>\", not \"5@1@2\"",
+     "root": "smt-sha256:1f9b92d0f64bcf428a9ee0354283693d20a1d001fb8080a07f1de9a1e037ae63"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"bb36131c2e82b6b09b983830d0a35026\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"n\":2,\"prev\":\"sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..nPj76Tq316g5EeDW3P2mz6Yu2qMZpPiE9_iXN1pi4lLwvm4_aaQeKtm-JbPdJBIMMPAW8UCqZW6x-Be4FZquBQ\",\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@1152921504606846976\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:8cd1a6f64245005c77ec798dbba148db1d31d22648de6c72c44708d28e5d55de",
+     "kind": "proposal.create",
+     "verdict": "refused",
+     "class": "rule",
+     "error": "a rules.set value is \"<version>@<round>\", not \"5@1152921504606846976\"",
+     "root": "smt-sha256:8ea48a7c83dc3dc36d4f25697dcee013fe2b0b98e73c0db8a2599e710e1aa8c4"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":11,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6MkuHnYizmax1P298NeRFTzuMtWL8XfXYjx9MCwZpSrVjkp\",\"host_last\":\"sha256:f5d7fcf521c412a30a027c79f78019ca0bef5fa793277b85cded7e998039aa77\",\"host_n\":2,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6MkevfToCj9Sg57hjFp6jyh1TwFC1DCQJoX94Xdjq4jDeVW\":\"m00\",\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\":\"founder\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6MkvndwqfYRFrbwQHwHonZC51knvvo1q7LtoccBTNeCdanR\",\"last\":\"sha256:5fb8cfb3bafd6ca6333cdf5f47b586c12c47ff9721571723d64b56e68079a065\",\"last_active_round\":0,\"n\":1,\"principal\":\"anon:5fb8cfb3bafd6ca6\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6MkevfToCj9Sg57hjFp6jyh1TwFC1DCQJoX94Xdjq4jDeVW\",\"last\":\"sha256:918f0b430d9aed9a639ac526b29823bc6fd40a4e5cbdd68857de0101ca1ed117\",\"last_active_round\":1000,\"n\":1,\"principal\":\"anon:918f0b430d9aed9a\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"all\"},\"proposals\":{},\"round\":29800,\"rules\":4,\"swarm\":\"oas1l64m7m527vwkmmz435pupnmgyewep74xeflroi6wjnlonadzubsq\",\"tasks\":{}}"
+  },
+  {
+   "name": "activation/at the tick that reaches its round",
+   "profile": "default",
+   "swarm": "oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"fcaecd4c783687551e03db13f905a4d1\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6Mkg6MPia4UzkBB8KZbfmoZ5FG9v6hwnw47hgPVmZjbkNcF\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Lh2-RkT-p-yOyIv-YWwgaA6cUT1UV1T3GRu7pd6kIo7bUGYtgAgh9bcmsZeL1hfd1q56GsgdTnAMDj9InV5uBQ\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6Mkfsbgz89af2BdZj6U2vYmkpuLZaZCuaAGCiXyo3NZNxz3\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"all\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:48ec84c940a01336729e5bbfedd8d29bb5daa9b0f296b6d3ab679cfb42c18ff8",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:5d3cce5727208a3cba804679e3809e115ed5fe58a0624b866c5c957a4ea81974"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"4e943feb5036727c694615716b93dd0b\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkfsbgz89af2BdZj6U2vYmkpuLZaZCuaAGCiXyo3NZNxz3\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..NwiLQhWh29rbkOnUPH3037dDjIGS3jqiTjs8hOS0A6CCoxVRi3_IvIOToJxYBLdq4Il_To0J9PycKcI7BOPuCg\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:5d3cce5727208a3cba804679e3809e115ed5fe58a0624b866c5c957a4ea81974\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:ad5736085df33cef1f7b02f22b6c171191244f432be67d669744575f6fec3552",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:50fef6dca33ba24d2a1595a21792156cbd2a1e0d547b10fe9f902c3bac3101f5"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"48ccbd01e2d0fdfe794c1e3a03fb445e\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkfvVUZaDUTAc6J8YVPkZPyZ1CEuN7e58f6pz7ZH5KwxJF\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..CKrx5-fPHzmkyVGKopw2_i__DrOO_O6pP96924JiksWRI0toXPETlhQHl_WMStDss_e76cf-Z6ghdlmIGHvpBg\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:bee4ba5c75567e5463047da2c2ffddc84333a11e7ff6c29427e8d1e43c6abf7e",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:c6ed3106250b08e0239102500cb9a86e50e2ccac407e431b9d2ec7aa487f1825"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"97f44c7fde560773d0dc851816734169\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6Mkv8f8oNSFka92d2974MYT5qh5JjxNqnjBE2rtp5isX5eu\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..-GAaSb469n3TWxenQAwJ2m1J7ST5TyUrXlnWOPlhHIdZJUy1ZglM_cvX_D8Mbd4GnhFnGe-_oLBgRLahc_TSAw\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:c403e75d8984f0e42bd10142f11c249dfed1b80e5e820d3ff2b8b5e3d94aee0a",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:8d62aab263698d9ec998a3fe1273444782189d4ec450eaec7bc95274d2102017"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"57aad0962bafda76c93b22f29aa871bd\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MktPFU3d6RL2XAjx9h6QWk88zrcJaRz46ipT4aJC8aGKPQ\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..ydIuDLplPOlcRDGIyK2EhNjmpOW58P491xKJk1qUuXP376EjOFi3y6daCtcUjfy5btTomEJCUJVpcqYG60OABQ\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:067cf04ef3282eddcfd2aeb61e83d4f4c9ff3763350062a2072803cf3edc9142",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:c85ce615463d4e7934569d5266dbb452d8b5ea68f4e6499527c5c425ce963cbb"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"b301fde6569fe7582f28d70a9d7dfea9\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkfsbgz89af2BdZj6U2vYmkpuLZaZCuaAGCiXyo3NZNxz3\",\"n\":2,\"prev\":\"sha256:ad5736085df33cef1f7b02f22b6c171191244f432be67d669744575f6fec3552\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..LVRlMUMDC6CiH0TtsmwGrcJNpiDfKRinNs0hEc8OSXYdH-x11zL0W9RH6JPXFkzxhbaFWwauItEn6_n2LDZnCQ\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:c85ce615463d4e7934569d5266dbb452d8b5ea68f4e6499527c5c425ce963cbb\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:92d8793c389582ff05f843b5a137d4c801d57d971e9261929df5c901c5e1948f",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:4c1cc4a2b406e0bb3b947fc0c973bf1451c4381a17948cfb10260527b21c74a9"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"502e235e17054d56abfeaf42fca482fb\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6Mkg6MPia4UzkBB8KZbfmoZ5FG9v6hwnw47hgPVmZjbkNcF\",\"n\":2,\"prev\":\"sha256:48ec84c940a01336729e5bbfedd8d29bb5daa9b0f296b6d3ab679cfb42c18ff8\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..1Bdm8aQoT4hqagXb6ZL2Spy-KDakhV1StL0hIHSw-sQ3-BscHAwI8TM3vlNlnC-vAcOK0yOeISzyqy5MbZesCg\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@87400\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:7b839c506721ed1ae27d2c8363fc41a65773465dd464aeae755352b6e5edcb82",
+     "kind": "proposal.create",
+     "verdict": "applied",
+     "root": "smt-sha256:d0f40ba7ce726fcfd5ddfd53122f47230c441ddbfc4414355e294c6faf9cb282"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"70022b0174d1f031d649347993af6842\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6Mkg6MPia4UzkBB8KZbfmoZ5FG9v6hwnw47hgPVmZjbkNcF\",\"n\":3,\"prev\":\"sha256:7b839c506721ed1ae27d2c8363fc41a65773465dd464aeae755352b6e5edcb82\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..lL0lJwjZisR3XRt_mfwNH_cpjvAHd1UP1Jr0etbkBNS5TGnU0tu-UED_LQfvagaBqVR3itCNW7Y7MCPvWpPUAw\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-7b839c5067\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:bfc0598ba8e16df96834a694804074d08e5bbdd746778a0c4e940e771930aed7",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:dfb20a21febeb2bad6a445c2556f0f8bf990b84e646d8154e98911e339e57377"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"4a3960017d2a66e916c41915e1ee5974\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkfvVUZaDUTAc6J8YVPkZPyZ1CEuN7e58f6pz7ZH5KwxJF\",\"n\":2,\"prev\":\"sha256:bee4ba5c75567e5463047da2c2ffddc84333a11e7ff6c29427e8d1e43c6abf7e\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Etj8v_9hspzZPO_LWy3v_f0eQNmCibX-fnedREOCHjmJnLqWWcuOlmImZQAR98cvQClLUzJV6XxepGZD_qOECw\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-7b839c5067\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:86b1ab0e7a857553a83f4a174f9ae566c15ed8da6f78b5221b9037a2d46e1adf",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:755e27c2c040ade54ec6ae8176f6a88e2fbe934f96fb94c559e309ab5f2d14e9"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"c6dfb4b05ece70f0e1b95704a7abff38\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6Mkv8f8oNSFka92d2974MYT5qh5JjxNqnjBE2rtp5isX5eu\",\"n\":2,\"prev\":\"sha256:c403e75d8984f0e42bd10142f11c249dfed1b80e5e820d3ff2b8b5e3d94aee0a\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..yG6QziSmR0SVCLHQeSpYva6Qx7vIzg6n0OgJn0qTNM7RKsHv4_T2H7sF5Q3DFCF48WnyYGHc77IuQmCIN7ymDg\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-7b839c5067\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:9545275c3482b70e5dba414b6301b2658657dc4680655d40e879f0d4a13f0986",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:9a3d472444ea6ff17904ea845d8394f696093d75185808b35af39473bda178dc"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"f4e51174bc3a8531641c15b2c6e60a54\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MktPFU3d6RL2XAjx9h6QWk88zrcJaRz46ipT4aJC8aGKPQ\",\"n\":2,\"prev\":\"sha256:067cf04ef3282eddcfd2aeb61e83d4f4c9ff3763350062a2072803cf3edc9142\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Gk1tGUMnlhGHe_Jm2CpdP28BGrbCdtjEQE7ZjYlVSTBpkvfLwVY_fOkLiV0YEDMvA3ZPQRIwYQ9f-r017jaADA\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-7b839c5067\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:082c11edb07b19c3fd8672516601a6de0efe4c58bfa763dcb0e519129ce4ba17",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:991d80a8c86ea77f49b7b34b32de519dfd54b4e1567ac41e1f4f28cae021fba0"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"a66d98839316ab5a4d4d660312462879\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkfsbgz89af2BdZj6U2vYmkpuLZaZCuaAGCiXyo3NZNxz3\",\"n\":3,\"prev\":\"sha256:92d8793c389582ff05f843b5a137d4c801d57d971e9261929df5c901c5e1948f\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..7n3LWt9SV5fYqObJXkggHEaQd4QCnBKsR1p7Dv8XTiT0hxRD7LH_sSk6ounme85uYHvwE0tX17N6YZ8Tic1-Bg\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:991d80a8c86ea77f49b7b34b32de519dfd54b4e1567ac41e1f4f28cae021fba0\",\"round\":58600,\"signature\":\"a327f151692dc8c958644f724b75c294595810bb8d94044c327190216d286e5a6633a08a7c6c6396f89b579e7fe68d92\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:a7e530f056be756a23a7e99b1cedbeb4453025f912b0066077a7fb519c9b9407",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:c2ab69986a5fce420efaff872855e14f67e4ad0aa054f7ffc45a1ce15670c65f"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"d75953feb90cfaa5f61f9d82ba7cf094\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6Mkg6MPia4UzkBB8KZbfmoZ5FG9v6hwnw47hgPVmZjbkNcF\",\"n\":4,\"prev\":\"sha256:bfc0598ba8e16df96834a694804074d08e5bbdd746778a0c4e940e771930aed7\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..FVxJYVVudgWyGIyE8xr45aqHWJyrQyBUhuJoRE4w2D4RYzRLHYNKHSIz8kEhyYTYR0veNiEwrrv4GPPODfhgDQ\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:6df93c431273ffea1a10e4df0d3b9a5351c3d332f56ed11e23318af74918d79f",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:0604857f393bc22ca6636ff68c3eaf3c569a248ae8cda9b966e7ffdd9f235c3c"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"b3f4969f0c6537d6d2fa10555bcb2ae9\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkfvVUZaDUTAc6J8YVPkZPyZ1CEuN7e58f6pz7ZH5KwxJF\",\"n\":3,\"prev\":\"sha256:86b1ab0e7a857553a83f4a174f9ae566c15ed8da6f78b5221b9037a2d46e1adf\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..96Qvokn9tsvUi0gOwX2dZhjk1H6jfhA1c71TNGFmjLvhQGLasT2xWiBel6OFmogcF08JFsQf0XpS1By238m3Cw\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:37091f849d5a746dff2357efd11dd5d2567270d8c3c5bb5bddba0945958e30d7",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:b7d076de613a88d94dde5d2b7db51d005121af82e1560bc8a4c6498fab09ea2b"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"3239e504b9c398fe96333ae1049b8dc8\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6Mkv8f8oNSFka92d2974MYT5qh5JjxNqnjBE2rtp5isX5eu\",\"n\":3,\"prev\":\"sha256:9545275c3482b70e5dba414b6301b2658657dc4680655d40e879f0d4a13f0986\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..69wXvsylYuFmnFthbGlnw33fB-3x6fgBNr3tjv0LRqg-b3hp2SNkA48peIjwPrt4wSYRD367yyCV5iLZQsIhBQ\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:cf31dd75603d31943ab6ce799c4102e599b30ae67e11a5651fb1e7dee0e90293",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:430df0404bf795b83ee5ca9f571c734590a203148a92d6d4c8fea60498448f93"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"1476907ea2de941f6b58c2f567bc27b0\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkfsbgz89af2BdZj6U2vYmkpuLZaZCuaAGCiXyo3NZNxz3\",\"n\":4,\"prev\":\"sha256:a7e530f056be756a23a7e99b1cedbeb4453025f912b0066077a7fb519c9b9407\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..cPkhSoPPeaEQRtCy_Vecj6Ym-2YgIl0hKPk9RZtC-eBs5kjVmc2g1tDlFN9W1UvUPHdEvORpPmpctK85mC_6Cw\",\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:430df0404bf795b83ee5ca9f571c734590a203148a92d6d4c8fea60498448f93\",\"round\":87400,\"signature\":\"b6d48bd963f7e99d5a40b9872f0c2101f41104543f1a61cbf86c3fc449ac03ebd86ac5be7881b7b20302e865545bf36f\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:c152cdc73a4d7cb2548a1fd2e75b5aae91e773ca8ae81cad20c1840f9a01575f",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:6876e882ade08aa8796a8ade50e1fc35424529676de8d12a5e639c2f444a8b0d"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":16,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6Mkfsbgz89af2BdZj6U2vYmkpuLZaZCuaAGCiXyo3NZNxz3\",\"host_last\":\"sha256:c152cdc73a4d7cb2548a1fd2e75b5aae91e773ca8ae81cad20c1840f9a01575f\",\"host_n\":4,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6MkfvVUZaDUTAc6J8YVPkZPyZ1CEuN7e58f6pz7ZH5KwxJF\":\"m00\",\"did:key:z6Mkg6MPia4UzkBB8KZbfmoZ5FG9v6hwnw47hgPVmZjbkNcF\":\"founder\",\"did:key:z6MktPFU3d6RL2XAjx9h6QWk88zrcJaRz46ipT4aJC8aGKPQ\":\"m02\",\"did:key:z6Mkv8f8oNSFka92d2974MYT5qh5JjxNqnjBE2rtp5isX5eu\":\"m01\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6Mkg6MPia4UzkBB8KZbfmoZ5FG9v6hwnw47hgPVmZjbkNcF\",\"last\":\"sha256:6df93c431273ffea1a10e4df0d3b9a5351c3d332f56ed11e23318af74918d79f\",\"last_active_round\":58600,\"n\":4,\"principal\":\"anon:48ec84c940a01336\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"rules_support\":5,\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6MkfvVUZaDUTAc6J8YVPkZPyZ1CEuN7e58f6pz7ZH5KwxJF\",\"last\":\"sha256:37091f849d5a746dff2357efd11dd5d2567270d8c3c5bb5bddba0945958e30d7\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:bee4ba5c75567e54\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m01\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m01\",\"joined_at\":3,\"joined_round\":1000,\"key\":\"did:key:z6Mkv8f8oNSFka92d2974MYT5qh5JjxNqnjBE2rtp5isX5eu\",\"last\":\"sha256:cf31dd75603d31943ab6ce799c4102e599b30ae67e11a5651fb1e7dee0e90293\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:c403e75d8984f0e4\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m02\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m02\",\"joined_at\":4,\"joined_round\":1000,\"key\":\"did:key:z6MktPFU3d6RL2XAjx9h6QWk88zrcJaRz46ipT4aJC8aGKPQ\",\"last\":\"sha256:082c11edb07b19c3fd8672516601a6de0efe4c58bfa763dcb0e519129ce4ba17\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:067cf04ef3282edd\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"all\"},\"proposals\":{\"p-7b839c5067\":{\"electorate\":[\"founder\",\"m00\",\"m01\",\"m02\"],\"id\":\"p-7b839c5067\",\"max_round\":116200,\"min_round\":58600,\"opened_entry\":6,\"opened_round\":29800,\"precondition\":1,\"preconditions\":{\"rules\":\"8ffa41253951e086\"},\"proposer\":\"founder\",\"quorum_round\":29800,\"rationale\":\"because\",\"result\":\"yes 4, no 0\",\"rule\":\"two-thirds\",\"status\":\"applied\",\"thread\":\"sha256:7b839c506721ed1ae27d2c8363fc41a65773465dd464aeae755352b6e5edcb82\",\"type\":\"rules.set\",\"value\":\"5@87400\",\"votes\":{\"founder\":\"yes\",\"m00\":\"yes\",\"m01\":\"yes\",\"m02\":\"yes\"}}},\"round\":87400,\"rules\":5,\"swarm\":\"oas1jdwijskauajtm4u6lo763wgsto25vknq6kllnu5lm6opwqwbr74a\",\"tasks\":{}}"
+  },
+  {
+   "name": "activation/dormant voters aren't counted",
+   "profile": "default",
+   "swarm": "oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"01300035e8f215ae94d7bf8bad3e5a29\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkjAVTqX5xVkCyHoaNov2SE89y36kERQB3Cmer3Fw6nozv\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..js6ES_eC59GZlM7XiM06-z6YziW3y7g3NYN4rD3WRyc1Z-jGydZwj67pbt6lq_oF_HW7dozh8W8m9EMQCivqAg\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6MkjjoA5VwwNZ6im73Gu1gCutfhJ3EoAop9LnMQmvgWSey2\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"all\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:2d5c59bef190dd620d083036628bab5b323b476e5810d37722089eec619e0d75",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:1a7d74c05d4c6a0864d1fff2d23546dfff2f86bfbd603ae7225b485042dfa880"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"46cf6fac89964add5546169c16735535\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkjjoA5VwwNZ6im73Gu1gCutfhJ3EoAop9LnMQmvgWSey2\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..CGzrM2YzODopipHs_BUfyV_n_pqcKybPrrd-7jdeHGEHwubLdOTgldtn0n5RbKzmxGk7IVC7CV5SmeEfIAqcCQ\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:1a7d74c05d4c6a0864d1fff2d23546dfff2f86bfbd603ae7225b485042dfa880\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:f0ac4bf9d5b78393969b19ad338241e13a3fb166c4e5d6b6f60370d33fc7fe47",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:5087e73fd05198ca95a758bb9f4b335c4863941aadc1d13190f273822376afb4"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"5b9d9adcdf084d0dff479a8c64c81800\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6Mko7QgJB4QYkfZmRhN8va4wKPaswhpyGcdbJg1dohuVHrc\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..SplBTP573m8IQMbgcYtQ024OS4il-kO0cSPNc6YkTRWDNa42PRcVNu6DNJmj-A8fUbW1JFjEfCw5k91RCeX8Cg\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:eebcfae8e1259c8ce5fb560f3b3584771ea213fd9a6fac8b437241f99f15e15e",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:ecdbcd7ff68b4465c43ee6fca9907c5ac604a12a4166bed10bacca3b83090e3f"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"c20f3d60f54395709b248f147c745410\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkmskKLAohhY9sLYWUGfMb64bvaAri7vJxTDm3F6hk9T9U\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..t8pmIzAHPVO_Csp1tMM3UT0vwrrgvlbMuLGYy3mFx4qoJttncEZg8C2tz_6V2it024uGBoLC2oVx_FUt2GrkDw\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:0c50059c20842bc30ae3a017f3d0136ec8ecd28fce1dec3d6ab5d48e0be89567",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:3b4a706a884f91ec69662bf97063e3261daed7f781ae22d866b269097e8ecbe6"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"8a6f2e31604fddee683be3d3823e0b33\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6Mkiy19XdsbRRMufgHbriLbarTDtqufesWXE2ntHX4WY4dK\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..p7zYL8l7_VN9r-rAKA3QJ1wGyXBr_nlS7BimpvY2htTz6HCXqSyndSdWwiWFAvOR07etRVw_9moM9dYFQ2i6Dg\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:eb8308dd97a6d6171cd8f44ade5853a0aeb458956e9cf28baf1ed5c566ad7035",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:92664aa44807ab0c97762b583951c9894b9bae90cd9369a4a884717a2983a51f"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"8787858db5e20dbc4e21b15657150869\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkjjoA5VwwNZ6im73Gu1gCutfhJ3EoAop9LnMQmvgWSey2\",\"n\":2,\"prev\":\"sha256:f0ac4bf9d5b78393969b19ad338241e13a3fb166c4e5d6b6f60370d33fc7fe47\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0.._zB_DvuXq-p0C3U52VGYTjSj9_DXSNYLC2g9BnUlBPPQTiTPqUevDtOKKXkyVOfP8Xt01_9Q4PEZcDn2iz2tAw\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:92664aa44807ab0c97762b583951c9894b9bae90cd9369a4a884717a2983a51f\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:d711923e4bcf0074adf437d9bf4225670e4229540eda6bb4e5bf85df1d8d5d20",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:b1fe8f9cb03a18fb1de35a701a37eecf794e8a5c7ae7e7ef6fc26d9538b32aac"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"d192cfcef7465601a262b2c0c9b83195\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkjAVTqX5xVkCyHoaNov2SE89y36kERQB3Cmer3Fw6nozv\",\"n\":2,\"prev\":\"sha256:2d5c59bef190dd620d083036628bab5b323b476e5810d37722089eec619e0d75\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..urDlUjjW7X_hMZFOusoKCsQjGSYCr7roNdIWy7somdtjaRiypVp8yo7pyQUnnuYg8eMuUS-aUoa1JLdv1wUSBg\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@0\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:79f852b1496be701bd90e503f60be6bbd73e9fe81272db2e08c6d3862d7bb073",
+     "kind": "proposal.create",
+     "verdict": "applied",
+     "root": "smt-sha256:0e8f67c07a6388b88b65b70086c3c5df59bed6c4c961f9e45db12f921be4a361"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"bac2b30f3a56ae5b81b275c4ccc86acd\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkjAVTqX5xVkCyHoaNov2SE89y36kERQB3Cmer3Fw6nozv\",\"n\":3,\"prev\":\"sha256:79f852b1496be701bd90e503f60be6bbd73e9fe81272db2e08c6d3862d7bb073\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..IuOlHglkOLz53b7EdMzIbqYWTCeCZG1eetEcLS2iSpRjYInDH43YsPLpH5DvGYBa9oQ4bybyqXyq5XLxNs0HBw\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-79f852b149\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:7761aac6a486d78598ba06419bf3dfab2426080ed067cc71fffdc2b842ddf6ee",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:f59f040ce2c5adb6e9503a59900877d57f9a8848b7cf887b7d2df9db0112dd24"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"b374e1c9e8393273ba6d31d9de74223e\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6Mko7QgJB4QYkfZmRhN8va4wKPaswhpyGcdbJg1dohuVHrc\",\"n\":2,\"prev\":\"sha256:eebcfae8e1259c8ce5fb560f3b3584771ea213fd9a6fac8b437241f99f15e15e\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..7Bh3Pfjdy4jH_U4pTb_jOFJu3aongkvPKNfFLYBQlpOMvIHDuriPv9IhI9W34BGs49yEQ4kngiuo_iTNzlDtDg\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-79f852b149\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:bd90e01092417e73970df1e0afbb43c67df6f72a4e99e64715c12fbcea6b30b3",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:3d84d503bfb4c661fe4396c0adc955cbcfc8044239fc500b123b3ebf4de17e12"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"7329d66348167924c4b0624abb24bce5\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkmskKLAohhY9sLYWUGfMb64bvaAri7vJxTDm3F6hk9T9U\",\"n\":2,\"prev\":\"sha256:0c50059c20842bc30ae3a017f3d0136ec8ecd28fce1dec3d6ab5d48e0be89567\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Mxwm8epX4sNkYjjw4ZF4pcwXMKbD8Nt1xtnmXll5_PI4Lu2_LVPw8vl45TqYlpO5oSCKlcr1wt67bQZglPcSDg\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-79f852b149\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:7f87b9fa7560df1b8afce2442f9e230af944604cb2e18bcf87a7ac487c5b3020",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:17af9fcff3576d760fc88d78955af6709a017f230b2b7299b13ed7b8bf425b3f"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"bec564fa2c747780eda3a98dd51971d4\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6Mkiy19XdsbRRMufgHbriLbarTDtqufesWXE2ntHX4WY4dK\",\"n\":2,\"prev\":\"sha256:eb8308dd97a6d6171cd8f44ade5853a0aeb458956e9cf28baf1ed5c566ad7035\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..rpuijRXUP_UvmDwgvcLvYul9hdKQ7QJL-Ti4SxOD-o38R-I3-bjN-ae0g9M5Ffe1IUXntAc8gat1AjIagA2MDg\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-79f852b149\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:526619dbfebe311315e36e05b9abea23a77ca293d30ed4977b789ec5a633c30f",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:4145e9adbaae78af2302cf0f1f73b581b6424759b8e2f309ee62b3f54c632ca2"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"4330a6b2c4091af68fda3948d39ecbac\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkjjoA5VwwNZ6im73Gu1gCutfhJ3EoAop9LnMQmvgWSey2\",\"n\":3,\"prev\":\"sha256:d711923e4bcf0074adf437d9bf4225670e4229540eda6bb4e5bf85df1d8d5d20\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..J-XwTLN9_srgzn72hh8hBi0Mkz02ySTSR8ML6RLF2z6juGlqtfRz6C5Wt2rAszbsMeVx4wFcACgUpxZLnvJXCg\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:4145e9adbaae78af2302cf0f1f73b581b6424759b8e2f309ee62b3f54c632ca2\",\"round\":58600,\"signature\":\"a327f151692dc8c958644f724b75c294595810bb8d94044c327190216d286e5a6633a08a7c6c6396f89b579e7fe68d92\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:5c7b62d0925c4ad2f208390ddf8a13e6b771d6f86ccb47c9786a52442caed834",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:06a22460734ff6087618deb4ebfa0fc906c5d88f4b5175cb43b9cba9d2f50957"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"370b4a7f736bec04a3978951f74d360a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkjjoA5VwwNZ6im73Gu1gCutfhJ3EoAop9LnMQmvgWSey2\",\"n\":4,\"prev\":\"sha256:5c7b62d0925c4ad2f208390ddf8a13e6b771d6f86ccb47c9786a52442caed834\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..--5_aP4GSCiGAoNBJfOYyJwnX7ojJiTBxRWd5iOds3lryu1GlEubrR1hwwBDUGiHvi4PjGrSoVMIAJUrmu9zDQ\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:06a22460734ff6087618deb4ebfa0fc906c5d88f4b5175cb43b9cba9d2f50957\",\"round\":433001,\"signature\":\"94a6b263f95789935e74f497ab91965d17db7e3bcb11a51beb93a717cddbe71bd50842f3b6468a344cf9fe848f647ecf\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:97f8dc13d85a9c1a74584f804aed0f02f4681286c35b70b4561ebcf32dc30eac",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:1e86a134b588393fce1cef6f0255142cb7e97dbf62f483e7b92b6b8e84c6cb6f"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"54ed26b892148146afcccbdb7a4ee23b\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6Mko7QgJB4QYkfZmRhN8va4wKPaswhpyGcdbJg1dohuVHrc\",\"n\":3,\"prev\":\"sha256:bd90e01092417e73970df1e0afbb43c67df6f72a4e99e64715c12fbcea6b30b3\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..X0bbyaN_zcHrxJfnvT58k10GSqeysZZWcsJFkGUYCoGz_v4hQW2mXkyaJ6Bec5e2sdoUFzBSZvNpQkVEBm26AQ\",\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:bc7a59051262e6f1450d2946d73f8085049a138b17c68030875bb9ed47abc872",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:56c0dd0524cf8d558700bc6a83121e8fdea0218bb75bf14dd8356e98d30570a2"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":14,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6MkjjoA5VwwNZ6im73Gu1gCutfhJ3EoAop9LnMQmvgWSey2\",\"host_last\":\"sha256:97f8dc13d85a9c1a74584f804aed0f02f4681286c35b70b4561ebcf32dc30eac\",\"host_n\":4,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6Mkiy19XdsbRRMufgHbriLbarTDtqufesWXE2ntHX4WY4dK\":\"m02\",\"did:key:z6MkjAVTqX5xVkCyHoaNov2SE89y36kERQB3Cmer3Fw6nozv\":\"founder\",\"did:key:z6MkmskKLAohhY9sLYWUGfMb64bvaAri7vJxTDm3F6hk9T9U\":\"m01\",\"did:key:z6Mko7QgJB4QYkfZmRhN8va4wKPaswhpyGcdbJg1dohuVHrc\":\"m00\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6MkjAVTqX5xVkCyHoaNov2SE89y36kERQB3Cmer3Fw6nozv\",\"last\":\"sha256:7761aac6a486d78598ba06419bf3dfab2426080ed067cc71fffdc2b842ddf6ee\",\"last_active_round\":29800,\"n\":3,\"principal\":\"anon:2d5c59bef190dd62\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6Mko7QgJB4QYkfZmRhN8va4wKPaswhpyGcdbJg1dohuVHrc\",\"last\":\"sha256:bc7a59051262e6f1450d2946d73f8085049a138b17c68030875bb9ed47abc872\",\"last_active_round\":433001,\"n\":3,\"principal\":\"anon:eebcfae8e1259c8c\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m01\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m01\",\"joined_at\":3,\"joined_round\":1000,\"key\":\"did:key:z6MkmskKLAohhY9sLYWUGfMb64bvaAri7vJxTDm3F6hk9T9U\",\"last\":\"sha256:7f87b9fa7560df1b8afce2442f9e230af944604cb2e18bcf87a7ac487c5b3020\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:0c50059c20842bc3\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0},\"m02\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m02\",\"joined_at\":4,\"joined_round\":1000,\"key\":\"did:key:z6Mkiy19XdsbRRMufgHbriLbarTDtqufesWXE2ntHX4WY4dK\",\"last\":\"sha256:526619dbfebe311315e36e05b9abea23a77ca293d30ed4977b789ec5a633c30f\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:eb8308dd97a6d617\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"all\"},\"proposals\":{\"p-79f852b149\":{\"electorate\":[\"founder\",\"m00\",\"m01\",\"m02\"],\"id\":\"p-79f852b149\",\"max_round\":116200,\"min_round\":58600,\"opened_entry\":6,\"opened_round\":29800,\"precondition\":1,\"preconditions\":{\"rules\":\"8ffa41253951e086\"},\"proposer\":\"founder\",\"quorum_round\":29800,\"rationale\":\"because\",\"result\":\"yes 4, no 0\",\"rule\":\"two-thirds\",\"status\":\"applied\",\"thread\":\"sha256:79f852b1496be701bd90e503f60be6bbd73e9fe81272db2e08c6d3862d7bb073\",\"type\":\"rules.set\",\"value\":\"5@0\",\"votes\":{\"founder\":\"yes\",\"m00\":\"yes\",\"m01\":\"yes\",\"m02\":\"yes\"}}},\"round\":433001,\"rules\":5,\"swarm\":\"oas1fvoftpxrsdowediiga3gfc5llmzdwr3olaing5zcbcpoyym6bv2q\",\"tasks\":{}}"
+  },
+  {
+   "name": "activation/members who don't vote aren't counted",
+   "profile": "default",
+   "swarm": "oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"bc55b525b36c8dcfa324b6949ec3f169\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MksBux2BdPK28xMSvWZKpQvudSuNEro2wgWPQ4j85sy393\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..CWtXzadNaiOOQPEuIC9qZmIjjW5cs-UjC5uwlxH889E36qQe-InV0AgkxYLFouQTw--u35ZvEYT2_uXeiHMkDw\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6Mkojz7TkN7xpQrtxga64h9H8k9i2Sf3Z8Zo1TZXyuvkrU6\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:dd462620ef99958d611657db3689812f1b74c8500e97f84561c582c12c53dff6",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:c96e880d2a86cbca4395a71002cbb8af532777d06c8e92175c15b2cdff0eb41b"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"0471294527789457a54cec983dcc6297\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkojz7TkN7xpQrtxga64h9H8k9i2Sf3Z8Zo1TZXyuvkrU6\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..4pIJmtzjG8VRrd_zTiDaU7x3zfEwN62zmO_w8ztRzD-aVW7tF-vO3j1WfzXrukoe-mTCh1ulTCI0C8cFy7t8Cw\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:c96e880d2a86cbca4395a71002cbb8af532777d06c8e92175c15b2cdff0eb41b\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:68702acf7baa33f0f2e57800a8b89603b9fab771bdb485f68012909e58766892",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:ca7567ebb01c86d725693b1833a5eaa14a078bcb47d57be08f6e8e07366321f1"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"59c783062495128aa8134b05d39f2f5a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MksJAVoCJTpZca4VUPrmRaLGHXRdAcRCzkqGsiWbf7J5AX\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..hf_go53JVFo__GggvlHYvUQkqPmdzQcT7SObziDMDSljH_p7QiOPgukWvDqbN4j5iytcFnmETgbz3ZO46IppAQ\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:076b0ddb72f74a0f1606612d308d1efd390e3b66a1548673c2796b36d7dd8918",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:190e4d08bc4c40461c034a9c0b1d5e4c2631814176de822251c83b6b23893567"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"d78939c9753ed5f21f967693ddc4d0fd\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkmTE3uY1TkLZnChBU2CizDVvW3b2y1hN1XojQ3RDETNQR\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..TQhRStwZgqtxlIiFoUhE3_HDHAndxcbHUSYljHGDyKMRup9AgxoDxAbLPjUazc72VjwAJkY_qC7njVZT2osEAg\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:e1b644ebd87d0bb2ab4e1c7fe53e2957a45be85bab9bfb1dda527bcc8262139f",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:2b0b8741e1328e55b991dec193b8d7fe7ea56813285488400c89a2c3ac7589f0"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"119daf0dbd069a6f46b25c42efd74b0e\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkfQ9KEaZZzMDgNV72B2XNRCNstZ2dysHAD8t3f763FChr\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..HsDPnBKP_Z25gAAfi_6p_q1jWJ06bDTMmLLpS3Ldji_VhYrZjlAnOqgikJZdakA0goUyuadkhAuaKW26O7v5CA\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:2d2d28ccfb1da94eff67dff27bc68e4921f0d16b6a3c998c347596232c2650bf",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:bddcc7467ef287ef9c8fad0d4cc1976547035d330601bc6f753ae5db490406a2"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"54a264d834d8653b3f337f3f6f7f9ca6\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MksBux2BdPK28xMSvWZKpQvudSuNEro2wgWPQ4j85sy393\",\"n\":2,\"prev\":\"sha256:dd462620ef99958d611657db3689812f1b74c8500e97f84561c582c12c53dff6\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..2g6R2Mxi097wB9gLYhGqMavL7zA6NoyXjwDZKiRdWj19oMOQZ6NepOpDGuKtjtru17Lf-FDKOpqWP5duBPxiCQ\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:e2c0999e14a7bd0e16addbed45049f80cec83549fac077c0c3b887159aeb4368",
+     "kind": "proposal.create",
+     "verdict": "applied",
+     "root": "smt-sha256:824213ade828da3d56976ccbab275860b1ffd4b2ad42ac2b502123b1a80aa9e5"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"aa7e209458678a41b9daa3d5ca9d25f4\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MksBux2BdPK28xMSvWZKpQvudSuNEro2wgWPQ4j85sy393\",\"n\":3,\"prev\":\"sha256:e2c0999e14a7bd0e16addbed45049f80cec83549fac077c0c3b887159aeb4368\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..o12KII7WWXnb2tZ31iEQ_Zd2UCTFWcFbiuWaka9xkbZ_4zAsxrv1mr6BeUbBZ_IMw289vpj3f5S0X3qsAUAcCQ\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-e2c0999e14\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:0226ec6166fbecf355afb62f75b5cb27047d662824f0b616ae3cd68e00d63b0c",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:a31171ff97032c7c343a37edf6dd6295bcbe9a69689f667cbe1d843c98899a73"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"cc8f302544abc5a460c363b00aec1a1c\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkojz7TkN7xpQrtxga64h9H8k9i2Sf3Z8Zo1TZXyuvkrU6\",\"n\":2,\"prev\":\"sha256:68702acf7baa33f0f2e57800a8b89603b9fab771bdb485f68012909e58766892\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..x_Jgc49ohp8zbwTF7hoCx9OURUJTeJ6oZLjRBdsB-BqwDHsGHGsp80JjYRPw6Z75IJA_0vplCfmQAVuyP7C-CQ\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:a31171ff97032c7c343a37edf6dd6295bcbe9a69689f667cbe1d843c98899a73\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:20d6e6018b04dc92b770a5a40847d0343766cc072831b9045c2bf1b2de9bcade",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:d23bc3e003f1ca9fdc4d1d023eccd616b68351811cd849c3796c580852f51712"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"4324c67a3df36bfb4f12555090b82858\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MksJAVoCJTpZca4VUPrmRaLGHXRdAcRCzkqGsiWbf7J5AX\",\"n\":2,\"prev\":\"sha256:076b0ddb72f74a0f1606612d308d1efd390e3b66a1548673c2796b36d7dd8918\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Pkexmlryanf9OMfhzJxJLSE4vKaWYXP2qi6EDPJZBdjptUmvzvgBRs-Y9us-suzlT8UdPL8na_1AM1UHmoxvBw\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:64bd4f736423e3030f32110c95878f114a462677d023a2e1540ef9f2b88175d8",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:c85c790abd4bcc43127c9be19fe96967e2d702509fc365b25f9195cb4df079d5"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"7c954da19a59879c7a7f7312d04601a3\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkmTE3uY1TkLZnChBU2CizDVvW3b2y1hN1XojQ3RDETNQR\",\"n\":2,\"prev\":\"sha256:e1b644ebd87d0bb2ab4e1c7fe53e2957a45be85bab9bfb1dda527bcc8262139f\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..OedpgIyUdoD8UeekGMPE2_KJusFkyOpqx1T8Y0oufB2yonZ7z5o5uNNCtbGdFaZfGUrezIeO2l1T4REc4Q3hBQ\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:d0ca098df4f0d59f8870af2636fb096f2eeda2380f710077c557224bbd68318f",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:4548812dd94026b25e50758369807e848614b07469b35409a9bcec9574936a03"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"2f9da5e6382b5c4ba2b543131bb4f66a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkfQ9KEaZZzMDgNV72B2XNRCNstZ2dysHAD8t3f763FChr\",\"n\":2,\"prev\":\"sha256:2d2d28ccfb1da94eff67dff27bc68e4921f0d16b6a3c998c347596232c2650bf\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..djjKoiFzSYkUZDG5pG7wIDmMnVlibEq7Axym5IsAN7DMQqI-p29kpNabNN6uZn_BC_JtRCyP5rtwqTHUZz3UCA\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:83e619af60d24e71b7b0dbe1723249865e6d11702ecce0a0b53b269be17f13e7",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:892dc7aa56a56d51f5f01ca7088dd9d31a9bd26c99e56675814e7e5130cca87a"
+    },
+    {
+     "entry": "{\"contextId\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"b381f3c5c7f9f95fc26e90937cc47386\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MksBux2BdPK28xMSvWZKpQvudSuNEro2wgWPQ4j85sy393\",\"n\":4,\"prev\":\"sha256:0226ec6166fbecf355afb62f75b5cb27047d662824f0b616ae3cd68e00d63b0c\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..vK6QSN1RmGQMTVX1vtnNppso2x9e-Uvo18mJp4_hMVB5BhgSmGUJvgza6httQqyOZS1WTgOy73nFzZZ6SkIaCQ\",\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:754a67fe83ddb961b2d724acd0b2fbf7bcadd4106c3cb5e98b3568555da18063",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:231deaf152cf7556e87850e9f448780138dbc9c0d53ea8b5be7bc9ea6db42c5a"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":12,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6Mkojz7TkN7xpQrtxga64h9H8k9i2Sf3Z8Zo1TZXyuvkrU6\",\"host_last\":\"sha256:20d6e6018b04dc92b770a5a40847d0343766cc072831b9045c2bf1b2de9bcade\",\"host_n\":2,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6MkfQ9KEaZZzMDgNV72B2XNRCNstZ2dysHAD8t3f763FChr\":\"m02\",\"did:key:z6MkmTE3uY1TkLZnChBU2CizDVvW3b2y1hN1XojQ3RDETNQR\":\"m01\",\"did:key:z6MksBux2BdPK28xMSvWZKpQvudSuNEro2wgWPQ4j85sy393\":\"founder\",\"did:key:z6MksJAVoCJTpZca4VUPrmRaLGHXRdAcRCzkqGsiWbf7J5AX\":\"m00\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6MksBux2BdPK28xMSvWZKpQvudSuNEro2wgWPQ4j85sy393\",\"last\":\"sha256:754a67fe83ddb961b2d724acd0b2fbf7bcadd4106c3cb5e98b3568555da18063\",\"last_active_round\":29800,\"n\":4,\"principal\":\"anon:dd462620ef99958d\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"rules_support\":5,\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6MksJAVoCJTpZca4VUPrmRaLGHXRdAcRCzkqGsiWbf7J5AX\",\"last\":\"sha256:64bd4f736423e3030f32110c95878f114a462677d023a2e1540ef9f2b88175d8\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:076b0ddb72f74a0f\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m01\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m01\",\"joined_at\":3,\"joined_round\":1000,\"key\":\"did:key:z6MkmTE3uY1TkLZnChBU2CizDVvW3b2y1hN1XojQ3RDETNQR\",\"last\":\"sha256:d0ca098df4f0d59f8870af2636fb096f2eeda2380f710077c557224bbd68318f\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:e1b644ebd87d0bb2\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m02\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m02\",\"joined_at\":4,\"joined_round\":1000,\"key\":\"did:key:z6MkfQ9KEaZZzMDgNV72B2XNRCNstZ2dysHAD8t3f763FChr\",\"last\":\"sha256:83e619af60d24e71b7b0dbe1723249865e6d11702ecce0a0b53b269be17f13e7\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:2d2d28ccfb1da94e\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"earned\"},\"proposals\":{\"p-e2c0999e14\":{\"electorate\":[\"founder\"],\"id\":\"p-e2c0999e14\",\"max_round\":87400,\"min_round\":29800,\"opened_entry\":5,\"opened_round\":1000,\"precondition\":1,\"preconditions\":{\"rules\":\"8ffa41253951e086\"},\"proposer\":\"founder\",\"quorum_round\":1000,\"rationale\":\"because\",\"result\":\"yes 1, no 0\",\"rule\":\"two-thirds\",\"status\":\"applied\",\"thread\":\"sha256:e2c0999e14a7bd0e16addbed45049f80cec83549fac077c0c3b887159aeb4368\",\"type\":\"rules.set\",\"value\":\"5\",\"votes\":{\"founder\":\"yes\"}}},\"round\":29800,\"rules\":5,\"swarm\":\"oas13vdcmihptgky2yiwk7ntncmbf4nxjscqb2l7qrlbywbmclct373a\",\"tasks\":{}}"
+  },
+  {
+   "name": "activation/needs more than half the voters' support",
+   "profile": "default",
+   "swarm": "oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"d434dcb381a2c760580a4f184df548b0\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkexbPUEFgCJnGAaUWMmiQLAe454uvjdxNWPfVybqxHdca\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..oSMln8t_nLWJwFFlcn9BwE-jefgIRSirhr1nAZpwwo64KqGG7CM9sqIBNOxWeSYGfWA-KdxwPfnLIp53homQCQ\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6MkkkpZes7f2MMd9NJSacYD3EzbLRAVn54gfy7hjF64GHJL\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"all\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:2754ce2353137e93eedecaae412ff35f436bab66db73484c626aaa5857a9fe9a",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:88d6cb82a61205316c6fff6e1350ed4dd439754a389051444f12bed46ca9aff1"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"db71adce358983f0d9466706337af1b7\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkkkpZes7f2MMd9NJSacYD3EzbLRAVn54gfy7hjF64GHJL\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..ZT_Wj8x3IS9U4dCdjjlGH1XmVPIRUoLBDmxFF65SHZLcQS1pWOFaO6KZQKFSTFz384JsMnuQw97_laIVkR38Aw\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:88d6cb82a61205316c6fff6e1350ed4dd439754a389051444f12bed46ca9aff1\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:4de5f79a405a0238b97d11b4f9274118b38ba79b6c0923ff413a3a9bb9dc1769",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:5b305a003da1eec64a18a8577820faf84c51bc0f3b27c1523aad3ac86c3a33d1"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"161cdfa8e57ae0855c30fd21bfd49b37\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkqCMnCtWBYRCi2rbW2cL8Vve3jum1eoh1SqDJv7eMXUrV\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..GI7crHcsg7IgsPAam1-4g0IxaVgC_TLeMKe4pS3Mx97sftCWp5xOTZibirUSUE-nVNs6QNzow4IdhC6rlk8IAg\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:1fedd36f3a4f6ac7ada47e3f08fe99edaf3502f7b9f6a7ea11b09c04bfdc577d",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:521980893e42f54dbc432874312533d1594e4173e939787c993d5ba5b95872fa"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"f02f30a40f5ba614c4a30aab7f031f3d\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkvS443ci91mM4Mg8SXhmUyc1y2H2KfCwYLnRj7FGP8ruk\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..yV2YU7WsXaeFbYEikMR7G7CJTGQrNDosZlz-OfMi1ilC94DAuc6yzjDXfGae55NJdEaoh1BdKUR19MJQ6FhHAw\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:c30bcf2dd8c13c0420cbb38f4cfb80c910276330858b77c1f35ae171e032891b",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:f6d312bf8af4f46aa99ccd2570e9092f052bad480311949d3e7f4b6f5c44025e"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"6d025c59fba16d77080e9af051b5674d\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6Mkk3NU8qxdV9VhPnT94mLhTM16qLdpJBwUKFPUoAZYWQqE\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..stTGCqt_m4MgL8rQ269YV48rKVcg2Xj69u2TUgeF2GTPXgAxFoMU_I2eqEtc5HJ20MAIth7_jHmicRAnYMpdCA\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:6f08b8bead972e9966af9d19b92f8b831759f32ef92bb2d0728b6ca948253826",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:fd9dff31972eb6a2f44aed8a998e6c58dcc0e97d2c9bf55f6a2e4534ad4abeda"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"1266556a47f4bacdc96e2612d93d4f32\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkkkpZes7f2MMd9NJSacYD3EzbLRAVn54gfy7hjF64GHJL\",\"n\":2,\"prev\":\"sha256:4de5f79a405a0238b97d11b4f9274118b38ba79b6c0923ff413a3a9bb9dc1769\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..-btSfCJ8ht_-D1ie9sg1k6OGhU_bKRYUZP1097ukHtlHadIm4tEhqrAUB2-whrv5Q0mRhaFkhmcj_erKdbicDw\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:fd9dff31972eb6a2f44aed8a998e6c58dcc0e97d2c9bf55f6a2e4534ad4abeda\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:92d0c7c15f3f1ba139e07ebbe0c53544152669a0668689d28d4dda3ee977ef73",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:2ee9cd6376caf9971e3049f881b1584d93cefe4725896b1843c1b80eab6f007a"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"2d305ead50e8fabb7f31431c742efe24\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkexbPUEFgCJnGAaUWMmiQLAe454uvjdxNWPfVybqxHdca\",\"n\":2,\"prev\":\"sha256:2754ce2353137e93eedecaae412ff35f436bab66db73484c626aaa5857a9fe9a\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..KGCSh59XIZ8h28Qsifu9DcZRY9HK_IDXaIaz3DfmLFbsCvoET_FCqElbkLpNXZr0_g4T2zD7sY_O_agxPgbpCA\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@0\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:7d07762f97b8947d5227c612cb9d098f64f76226fe61803bf9f58befa24d376c",
+     "kind": "proposal.create",
+     "verdict": "applied",
+     "root": "smt-sha256:535b14f61238d430362dd7cde214f560e16c3aa9706ba3acab320e6436ef2074"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"9168ac7c12794baa40e73c69c6825254\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkexbPUEFgCJnGAaUWMmiQLAe454uvjdxNWPfVybqxHdca\",\"n\":3,\"prev\":\"sha256:7d07762f97b8947d5227c612cb9d098f64f76226fe61803bf9f58befa24d376c\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..ffQMJzI2X5aazFhLKsyfAijb_lOdP7ehBIcwimu2BuL37z251tXPGsNHUMDD1NK3jqeGT4r5-URmSK1OOXyODg\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-7d07762f97\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:aeb1bf0fc5b2fcfceb3d8a7e6a5d4ef07a8af4ab922fefd4e95970907e670753",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:f2abee78e286e8405a58c5266e054dcffcb8b222c4df2124c2d3de166fafde67"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"89643f22fcf26602c2a1ca75ba05e1c0\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkqCMnCtWBYRCi2rbW2cL8Vve3jum1eoh1SqDJv7eMXUrV\",\"n\":2,\"prev\":\"sha256:1fedd36f3a4f6ac7ada47e3f08fe99edaf3502f7b9f6a7ea11b09c04bfdc577d\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..6N1pX-jsn7WtIlCjTLJrgW6a6WfN52FbEkCYS41PKvBRNAG9Cta3d75mgRW04Xc6EJm7uC08J29r3wvacSHNCQ\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-7d07762f97\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:054af7f719b688b14d71f48cba823f412061197df4718ae6dc00c05fd6eeb7c8",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:579f1e309bb337d591efd6925f70ea84af08481efccb739e19e8d60f4d2ba17e"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"19c8dfab9e7412b3297157dcd5887cf5\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkvS443ci91mM4Mg8SXhmUyc1y2H2KfCwYLnRj7FGP8ruk\",\"n\":2,\"prev\":\"sha256:c30bcf2dd8c13c0420cbb38f4cfb80c910276330858b77c1f35ae171e032891b\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..yWAQagUD_A-sBOvTdo1kHcn19ariQtd4DGDvQ4EI3txSpTpCccO3Pecfkb2SF1wLF0QcMcpuoqeAAXLJLEffCg\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-7d07762f97\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:6ad9f0ba725d3fca40a237193b12e6a085d5b44038ff4d591fefdf396690c235",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:350afc3f9e6cd59e5d00c64181b7d68a8a39e6e3ef40036a7b85385a59fc820a"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"9597bc970c73c359c2fa9937990b46df\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6Mkk3NU8qxdV9VhPnT94mLhTM16qLdpJBwUKFPUoAZYWQqE\",\"n\":2,\"prev\":\"sha256:6f08b8bead972e9966af9d19b92f8b831759f32ef92bb2d0728b6ca948253826\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Us9vVxTFaUgFxKXtvZkr8XMYSaaThJRYJkOkD35WwNjFTdT9LDcAWQizFbIvLzUvu-tDWWZK-Smsx5TbQlwLDQ\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-7d07762f97\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:d9f267257e2b62ef91951356f94caad428e8891d3d0ea7baa2fdc4cf827d06a5",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:a6c5eb4fa25fcc5fe880798411a4f839ac68620891155432c9ee724afaba353e"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"936d942fc801e5bc0911a0eac6bf8cd1\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkkkpZes7f2MMd9NJSacYD3EzbLRAVn54gfy7hjF64GHJL\",\"n\":3,\"prev\":\"sha256:92d0c7c15f3f1ba139e07ebbe0c53544152669a0668689d28d4dda3ee977ef73\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..qr0v221bMAwpdA4oiVjCIOu4HRxAKp1XVJUnLlyM7creqy2s5-zt1LSdTB4cjDVvvxgrICJPI5nitBh3-iZECg\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:a6c5eb4fa25fcc5fe880798411a4f839ac68620891155432c9ee724afaba353e\",\"round\":58600,\"signature\":\"a327f151692dc8c958644f724b75c294595810bb8d94044c327190216d286e5a6633a08a7c6c6396f89b579e7fe68d92\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:18c5c45f436f604a8396f1ae58fdee94b4eceb03e90738dbd224b8def5e5fe4e",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:47a76dc5f53b5c5ab4ce7f0387f09574cfcc5f84170f4b0e5a713bba8e139123"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"47b2512199c2739a9b4e61fc5691035c\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkexbPUEFgCJnGAaUWMmiQLAe454uvjdxNWPfVybqxHdca\",\"n\":4,\"prev\":\"sha256:aeb1bf0fc5b2fcfceb3d8a7e6a5d4ef07a8af4ab922fefd4e95970907e670753\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..gyP9JhXmVg_c99lGNHilyaq-W65mpmbFPIMgvqckRzLeahpxOXwloPhYdxXzi9Q3M-ECmNmQO7wDeSKai--JBQ\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:b0f6cc99500d0f31dd6a2479ed36ea4a1fcc253d0cb83f53129b2c5febad3e8d",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:2863c94b89e098feda4f8e6896d3be09f2878ab93b85576fb97b4c7f11b74868"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"10e5873c33b4bc7f1408983e47afd95d\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkqCMnCtWBYRCi2rbW2cL8Vve3jum1eoh1SqDJv7eMXUrV\",\"n\":3,\"prev\":\"sha256:054af7f719b688b14d71f48cba823f412061197df4718ae6dc00c05fd6eeb7c8\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..k_PSHXQIMCc887xGiiXcU5WEYclrdlGxmB_-bG8HKWS6E3hzJeyMp6jP6AwgWImc_MF9EUibGJPI8erPBwokBA\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:6150885be33195a55c694f61902e9374c32203fdc78509ac72d17bac1aef3a7b",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:37b828e9e94e484b5b9f59e0d47f9e41eee56b44f6a4fd2877a73aaff83de3cd"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"3ef94341097e206ba321996dffed19bd\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkvS443ci91mM4Mg8SXhmUyc1y2H2KfCwYLnRj7FGP8ruk\",\"n\":3,\"prev\":\"sha256:6ad9f0ba725d3fca40a237193b12e6a085d5b44038ff4d591fefdf396690c235\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..U74AEUseQFEcU9ogG8mXwUJpCQU7yV_cQXzm6maNCId-FF4Tc4C63LwkwrpVL8JJZX-zVNnYkeExbaKocePtCA\",\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:22f039fec3c1c9d3b2443323234597855f4955511c43afdec89d6121f0b7fcf7",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:78d3737a0782c7978dd367a9dc29c2b12b37895016ba7d18d1cb6d5653fd6fa3"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":15,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6MkkkpZes7f2MMd9NJSacYD3EzbLRAVn54gfy7hjF64GHJL\",\"host_last\":\"sha256:18c5c45f436f604a8396f1ae58fdee94b4eceb03e90738dbd224b8def5e5fe4e\",\"host_n\":3,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6MkexbPUEFgCJnGAaUWMmiQLAe454uvjdxNWPfVybqxHdca\":\"founder\",\"did:key:z6Mkk3NU8qxdV9VhPnT94mLhTM16qLdpJBwUKFPUoAZYWQqE\":\"m02\",\"did:key:z6MkqCMnCtWBYRCi2rbW2cL8Vve3jum1eoh1SqDJv7eMXUrV\":\"m00\",\"did:key:z6MkvS443ci91mM4Mg8SXhmUyc1y2H2KfCwYLnRj7FGP8ruk\":\"m01\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6MkexbPUEFgCJnGAaUWMmiQLAe454uvjdxNWPfVybqxHdca\",\"last\":\"sha256:b0f6cc99500d0f31dd6a2479ed36ea4a1fcc253d0cb83f53129b2c5febad3e8d\",\"last_active_round\":58600,\"n\":4,\"principal\":\"anon:2754ce2353137e93\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"rules_support\":5,\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6MkqCMnCtWBYRCi2rbW2cL8Vve3jum1eoh1SqDJv7eMXUrV\",\"last\":\"sha256:6150885be33195a55c694f61902e9374c32203fdc78509ac72d17bac1aef3a7b\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:1fedd36f3a4f6ac7\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m01\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m01\",\"joined_at\":3,\"joined_round\":1000,\"key\":\"did:key:z6MkvS443ci91mM4Mg8SXhmUyc1y2H2KfCwYLnRj7FGP8ruk\",\"last\":\"sha256:22f039fec3c1c9d3b2443323234597855f4955511c43afdec89d6121f0b7fcf7\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:c30bcf2dd8c13c04\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m02\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m02\",\"joined_at\":4,\"joined_round\":1000,\"key\":\"did:key:z6Mkk3NU8qxdV9VhPnT94mLhTM16qLdpJBwUKFPUoAZYWQqE\",\"last\":\"sha256:d9f267257e2b62ef91951356f94caad428e8891d3d0ea7baa2fdc4cf827d06a5\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:6f08b8bead972e99\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"all\"},\"proposals\":{\"p-7d07762f97\":{\"electorate\":[\"founder\",\"m00\",\"m01\",\"m02\"],\"id\":\"p-7d07762f97\",\"max_round\":116200,\"min_round\":58600,\"opened_entry\":6,\"opened_round\":29800,\"precondition\":1,\"preconditions\":{\"rules\":\"8ffa41253951e086\"},\"proposer\":\"founder\",\"quorum_round\":29800,\"rationale\":\"because\",\"result\":\"yes 4, no 0\",\"rule\":\"two-thirds\",\"status\":\"applied\",\"thread\":\"sha256:7d07762f97b8947d5227c612cb9d098f64f76226fe61803bf9f58befa24d376c\",\"type\":\"rules.set\",\"value\":\"5@0\",\"votes\":{\"founder\":\"yes\",\"m00\":\"yes\",\"m01\":\"yes\",\"m02\":\"yes\"}}},\"round\":58600,\"rules\":5,\"swarm\":\"oas1e5km4i2tcn7jh3w6zkxecl7tl5bwxk3g3nzuqtdcnkvfqv5j72na\",\"tasks\":{}}"
+  },
+  {
+   "name": "activation/not before its round",
+   "profile": "default",
+   "swarm": "oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"f24c7b4c6c52f3a6033dd968d7b5a911\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkowsnjQdK7ni516FTTaQYD6ycHeCsPrUGt7sPBVC2MgbE\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Mn9Hcsl_R8eXH8pAPNxY72AQ4Z8ooyJBMe4TPFm3K0YPEOQ8bF0kMTu4izulbWmF3iwLQPVneBm90tmTlcTTAw\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6Mkmu91d5ZdgoqHE4R9YzoMHDsTZ8LyCacCsZuAGVFjz3Be\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"all\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:0f49ab995a7d2eaafaba9fa667985801cd61d78c04e6af096849107c85d03b99",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:fe6792b85b5153496e5e8cb1b0e8df3ca008692b80bbedbe11c96d1fcfb96a4b"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"6be5a930c33a36413fd23d66935f6d76\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkmu91d5ZdgoqHE4R9YzoMHDsTZ8LyCacCsZuAGVFjz3Be\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..sr9sZ9MJsusDGiuvz-MIhAWDqRfQEAVMe5tfZHBm8WbnF_t6h361SGblylgNSs_rxS3CSUAYQoU4EA65BtPsBQ\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:fe6792b85b5153496e5e8cb1b0e8df3ca008692b80bbedbe11c96d1fcfb96a4b\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:36e9bee5156455021374232780c53114d873fbfd0d5e18352f496deb534edaac",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:6780efdbf28ae44bca37dc5ebe28fff0c61a760c77f8f0b1692d0b66c78fbe31"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"81c59986d019139d345e979b5de683a9\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkvHcB3waENCUQZqL4LFywEzLN8F97xNioAE8A2ht5jkRV\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..wP6yPbumyCaLUDVpXXjIGwdQtB2fCj0V_JUlokD1b8XdokLNOrhl8JMaddV2veybEvzaz53w45DzWJEaWFcwCw\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:d04c07ba2172fa7b6d07b11a42e1900fbe735aa4c87f4ee8ac519882c948ec29",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:329ae8bbc49c5c82861ef25820d2151105cfccacbd587a16a8af26dcb35441e0"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"d35f3bbe6ab08ff1be31cd79da4a795f\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkviELpYnFtudoLBCQHRrDCHk1jFyDoJLqRr7zQB78tghL\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..ot6rInWsntzxNLbs3yVihlFYYrZMKHzovkff2vT2i6bzUnhYYYk-ETqVVj0F5_9SxvNoiDRGWtqc9eV7lNAxAg\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:bd1d94f5421a588cb9d9501f0229726343a8364125c58836f043e37eebb93ff4",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:19f0a209a7bd511223e8dfba3ff6cff1eb843fae169012ace04042104d4fe67a"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"88493c7940c9f4a9468d37392c5f1e80\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkpRjaqYv7fp2SG8KK86bUVrco8V8pF7Rzumxwt1a25Kpd\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Xfa8_Nt7MekDf8IlyhmmTkuLfFUzzH22y0xv08hSh0IqisvNODIChn4SlIfQ0IEnIRAfxzlN33hmZOtpkZAQDg\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:c9fcbe6a59ee423e3553fc1555e482cc49c638d3cdf6aa152d8e48f7eaef9603",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:bc229c0c28cd3d458f35839e1ddb0ad1b8bb6d4f9c495134c115c59dfe6229f0"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"097359a5ad3e214f8848e913ac3eec35\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkmu91d5ZdgoqHE4R9YzoMHDsTZ8LyCacCsZuAGVFjz3Be\",\"n\":2,\"prev\":\"sha256:36e9bee5156455021374232780c53114d873fbfd0d5e18352f496deb534edaac\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..-m4dAvYsOpXZSi_v0g-qQ9lBGsFR7LDC_hICbjLXvSOZwk7E-QEftdaHNTeqsFlUrToAAHIJ-HvWg5dPJ1f8CQ\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:bc229c0c28cd3d458f35839e1ddb0ad1b8bb6d4f9c495134c115c59dfe6229f0\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:95faae772672e201751e2c4df2e33791d79bc6612fe0abd66566336b05e411d7",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:8952424cc9dca14c585b027c453142d7fb6d0d3b08341eacf6fd1b498c91e32d"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"e13e146372d3bda92416e0ff44e74496\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkowsnjQdK7ni516FTTaQYD6ycHeCsPrUGt7sPBVC2MgbE\",\"n\":2,\"prev\":\"sha256:0f49ab995a7d2eaafaba9fa667985801cd61d78c04e6af096849107c85d03b99\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..1CjPKd08nOrtnAMIf2lahCb-vhAbtgScO64Hu5CyETD2CweezxnMYDwUCgn3OiHBVPfMfPsZMKtvfRy-6KGuDQ\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@1099511627776\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:c0d883f9502ac14fb770cda63c6addb786eb039081e7d6b0224eaa5154cc6666",
+     "kind": "proposal.create",
+     "verdict": "applied",
+     "root": "smt-sha256:e2da5666362844f57f3ec718f91597e7feccf142204bf97b65be35d10b3ff26f"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"ae68ca6b0f77255c6b0a072ee51614b0\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkowsnjQdK7ni516FTTaQYD6ycHeCsPrUGt7sPBVC2MgbE\",\"n\":3,\"prev\":\"sha256:c0d883f9502ac14fb770cda63c6addb786eb039081e7d6b0224eaa5154cc6666\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..8xCqARyURJ5PVGKtVftanSOaFYC1IkHGAEFs8ayK0F2Mu2Vhpw_wfsPU4BwO3t05Uy89hxWtKSe2PXb3GWWFDw\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-c0d883f950\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:a517b79c72ed6bbee07a850737dd8de0dd37e19b242b8eadda54eb4d11e7e051",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:7278c895607e8d684a3a241cd3432953806c20b5afd9b58327cc3b61e0faf6d3"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"4523d12e1bb3ee09814ebf62a71a81c5\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkvHcB3waENCUQZqL4LFywEzLN8F97xNioAE8A2ht5jkRV\",\"n\":2,\"prev\":\"sha256:d04c07ba2172fa7b6d07b11a42e1900fbe735aa4c87f4ee8ac519882c948ec29\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..hSupdjqZ2DWR2QHMGt5EePO0ahZWDMvyT6dT0TKukdzIysGanejs7bAg_7e-pQOaoxT1Iy_pY9pYT030SyxzBw\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-c0d883f950\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:db109fc3d0c10db98d0a066ba0f474a4be3b78598ba80edc9fb032a10a739a82",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:bb0330b4a2d97b6d64854ce321cdf920ed950fc241579465293ff204d570387c"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"de3ccfcc28132bdd78dcfd87fbe9654e\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkviELpYnFtudoLBCQHRrDCHk1jFyDoJLqRr7zQB78tghL\",\"n\":2,\"prev\":\"sha256:bd1d94f5421a588cb9d9501f0229726343a8364125c58836f043e37eebb93ff4\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..-L7QiX7KrKdjMxo7Wu3JJK0npBDiLHp-b4TC0l_6yjMZy7F60JIwIm0QhJrHyt8Wgf7DKycbTJDD9lRfHPVMCg\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-c0d883f950\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:6ce45bae6cac8607bf02d51a5f45b992f23e93643d7c0b2aec74b87c905e02f5",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:8c40a3ac1db768beba7ef0d54d591283f4ebf868b9133491c023e9f201e64295"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"78f5cf93a7e57e035db27a79c47c8958\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkpRjaqYv7fp2SG8KK86bUVrco8V8pF7Rzumxwt1a25Kpd\",\"n\":2,\"prev\":\"sha256:c9fcbe6a59ee423e3553fc1555e482cc49c638d3cdf6aa152d8e48f7eaef9603\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..oc6j6pKuLaCcGsJKJ_ndgkjK5ftdo8azAFF7Znlu778L8wOlpNNzZi41qsaxMtouZDlcdslGoHmDwynMCAKqBg\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-c0d883f950\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:1ab21bbdbb99973aefdd65750bd51e42b13f8c2b8b214e5925f29ca34f4506d6",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:543c2cdf8db77fd6e97e4cc0ee858c8130013d833222f37f30955b581fb4e278"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"a7898de33d678cbb45486d9c7b3630de\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6Mkmu91d5ZdgoqHE4R9YzoMHDsTZ8LyCacCsZuAGVFjz3Be\",\"n\":3,\"prev\":\"sha256:95faae772672e201751e2c4df2e33791d79bc6612fe0abd66566336b05e411d7\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..3MCiu_ySciCX79ETwKPUtbVvtsjgCu1472p8QCer6F9BoSmSuKyeuOlE35JslWO6g-2yl4LWM8wdw4gutobYCw\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:543c2cdf8db77fd6e97e4cc0ee858c8130013d833222f37f30955b581fb4e278\",\"round\":58600,\"signature\":\"a327f151692dc8c958644f724b75c294595810bb8d94044c327190216d286e5a6633a08a7c6c6396f89b579e7fe68d92\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:6074d0a0d57ab55e4d42b539eed581dc170059c63db869a8a5c75e42eb006f58",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:a6ca9a6c95aa3f19cf4ad475868b47a9f469b5d35b9e1f1432d5e69d83afd408"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"47b651d083bfbb85701a40c5ad3cc01c\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkowsnjQdK7ni516FTTaQYD6ycHeCsPrUGt7sPBVC2MgbE\",\"n\":4,\"prev\":\"sha256:a517b79c72ed6bbee07a850737dd8de0dd37e19b242b8eadda54eb4d11e7e051\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..MwT9gvRlWntuWRCJHjxeCzpkVU0UTyJX5N_ZZN16PkQpC0-Z_WlBBMrUAI0cg0Su_Bi9hv10dH92SHMUUdllCw\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:1eb25210b5c802541e0237eedf89486ae0d67af6839edc0c8d6567039718bc3b",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:2cbfda6bf193f7ce1f1fc3058cc62dceb827f4f8c67a41900c16e6bd8fec4807"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"c71e97c06f8cbcefbe0ba60d35794a4a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkvHcB3waENCUQZqL4LFywEzLN8F97xNioAE8A2ht5jkRV\",\"n\":3,\"prev\":\"sha256:db109fc3d0c10db98d0a066ba0f474a4be3b78598ba80edc9fb032a10a739a82\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..AGxOAFKTJpQQKWxeCW582BmyvaLreENy8IMxKpi5g6F1Tw4RIeCIjkXnPlNUnEhWdu5ziONiXowTgkcrOiIPCg\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:703b8873ad5d68ac346c908968f46627c0e22063d9c416e1c8060b76e42c0fb0",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:70c5356d5cb078e02abd43f9ae4cd3927508459b4cdca8ac7c00c21bbe19740c"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"499f3819311ce9e2c8e05bdb32ee568d\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkviELpYnFtudoLBCQHRrDCHk1jFyDoJLqRr7zQB78tghL\",\"n\":3,\"prev\":\"sha256:6ce45bae6cac8607bf02d51a5f45b992f23e93643d7c0b2aec74b87c905e02f5\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..p2q7Y4LJC9jin931ughNqL1q00PGqbUCt9wYrIJgxGdl-2Zi6dDJhr0IRHTlICy5_z86PYNmXtt93ZB3V-3CDg\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:5fdfecef6d608e5cbad2d354bce10df67be124c0dfdd417c32009e159b0b05ca",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:570dcc0061a8f4d75f83e63ea155e0bdf48b2f9cc438e337363dfd97b0dcbafb"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"27db4c8172e7dd9f18113b9800de93e1\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkpRjaqYv7fp2SG8KK86bUVrco8V8pF7Rzumxwt1a25Kpd\",\"n\":3,\"prev\":\"sha256:1ab21bbdbb99973aefdd65750bd51e42b13f8c2b8b214e5925f29ca34f4506d6\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..2-eCoRz3vY6GP_kgtxR4HedBYr2rO1gcPYh91lEnq6hjDe09HQmsF_EfML97KloYyUVv5DyfITcOqDb8qoSVAA\",\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:8f4f4f0a3f1a4130d983dd657f8402d80c00cb028d3bc84c35bc19a4a90740c9",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:7b492e02bd005c4dd651baac90155ce3fce0cba44a1fee29ed37c04a70bab197"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":16,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6Mkmu91d5ZdgoqHE4R9YzoMHDsTZ8LyCacCsZuAGVFjz3Be\",\"host_last\":\"sha256:6074d0a0d57ab55e4d42b539eed581dc170059c63db869a8a5c75e42eb006f58\",\"host_n\":3,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6MkowsnjQdK7ni516FTTaQYD6ycHeCsPrUGt7sPBVC2MgbE\":\"founder\",\"did:key:z6MkpRjaqYv7fp2SG8KK86bUVrco8V8pF7Rzumxwt1a25Kpd\":\"m02\",\"did:key:z6MkvHcB3waENCUQZqL4LFywEzLN8F97xNioAE8A2ht5jkRV\":\"m00\",\"did:key:z6MkviELpYnFtudoLBCQHRrDCHk1jFyDoJLqRr7zQB78tghL\":\"m01\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6MkowsnjQdK7ni516FTTaQYD6ycHeCsPrUGt7sPBVC2MgbE\",\"last\":\"sha256:1eb25210b5c802541e0237eedf89486ae0d67af6839edc0c8d6567039718bc3b\",\"last_active_round\":58600,\"n\":4,\"principal\":\"anon:0f49ab995a7d2eaa\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"rules_support\":5,\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6MkvHcB3waENCUQZqL4LFywEzLN8F97xNioAE8A2ht5jkRV\",\"last\":\"sha256:703b8873ad5d68ac346c908968f46627c0e22063d9c416e1c8060b76e42c0fb0\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:d04c07ba2172fa7b\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m01\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m01\",\"joined_at\":3,\"joined_round\":1000,\"key\":\"did:key:z6MkviELpYnFtudoLBCQHRrDCHk1jFyDoJLqRr7zQB78tghL\",\"last\":\"sha256:5fdfecef6d608e5cbad2d354bce10df67be124c0dfdd417c32009e159b0b05ca\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:bd1d94f5421a588c\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m02\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m02\",\"joined_at\":4,\"joined_round\":1000,\"key\":\"did:key:z6MkpRjaqYv7fp2SG8KK86bUVrco8V8pF7Rzumxwt1a25Kpd\",\"last\":\"sha256:8f4f4f0a3f1a4130d983dd657f8402d80c00cb028d3bc84c35bc19a4a90740c9\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:c9fcbe6a59ee423e\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"all\"},\"proposals\":{\"p-c0d883f950\":{\"electorate\":[\"founder\",\"m00\",\"m01\",\"m02\"],\"id\":\"p-c0d883f950\",\"max_round\":116200,\"min_round\":58600,\"opened_entry\":6,\"opened_round\":29800,\"precondition\":1,\"preconditions\":{\"rules\":\"8ffa41253951e086\"},\"proposer\":\"founder\",\"quorum_round\":29800,\"rationale\":\"because\",\"result\":\"yes 4, no 0\",\"rule\":\"two-thirds\",\"status\":\"applied\",\"thread\":\"sha256:c0d883f9502ac14fb770cda63c6addb786eb039081e7d6b0224eaa5154cc6666\",\"type\":\"rules.set\",\"value\":\"5@1099511627776\",\"votes\":{\"founder\":\"yes\",\"m00\":\"yes\",\"m01\":\"yes\",\"m02\":\"yes\"}}},\"round\":58600,\"rules\":4,\"swarm\":\"oas1b5e2xgk2puxkv6v2t6tgpgcyahgwdv4mattk6clijeihzboqhomq\",\"tasks\":{},\"upgrade\":{\"lapse_round\":1099512030976,\"proposal\":\"p-c0d883f950\",\"round\":1099511627776,\"version\":5}}"
+  },
+  {
+   "name": "activation/support names a version above the swarm's",
+   "profile": "default",
+   "swarm": "oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"335dcbf098859923f52eb1dbc9a1ae84\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MksFYzDDQbQzDuLVDWVojPSyDbvwTNzT4m9DXT3TdKrLiS\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..1bZtmiy1wJNbPwACc_QH0U7iMH-KNwsrS2OHCf_bnK-nHiVW4E2L7yKGrTioSHyQuM_1xfFwrWvEzB6T-o8oCQ\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6MkjtoV343vo1pzKTqftmqzxN7GY7VfL9oqUUbjwLCAwfdC\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"all\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:846769370b0f2fe103654ce4825210ea0012244507a981ecaee54a3fab9f6802",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:ce37db23bb66f92659745a61da900c0d621d5c172c880997e1b44097c5731723"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"b0b65348d338a7fd2b4a3628f8400051\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkjtoV343vo1pzKTqftmqzxN7GY7VfL9oqUUbjwLCAwfdC\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..8mN8eR8-J8aRf01EzKiQYYF4Rdvv5x28UEzt95JT1W51BbjQ6Wb8goZ-0ZidBsTrij9OUx3QwQwtS5gDSKgMDg\",\"swarm\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:ce37db23bb66f92659745a61da900c0d621d5c172c880997e1b44097c5731723\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:5dabaee33f7e155c8c877617887776ff475dc4fb58d3da097511e847645ac841",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:0008307e3bb31cd38d27a4ea2218ab2be36bdd7c23b7c003d1d926a88ecb47be"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"1b92a29bbab509c66dbaa85bad44db52\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkhdJDD3w6U78AYhh9mBeS2c14CLaJ2RAFQkLYaoCAtB4h\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..loGQ6_bBtabjIqDIPgAjsA97dsQ7BVfeXLmbpEvf-nR49QsfS35G4-6Z2V2_UP9AxE1gZzJX00GTeMOtOtLLDQ\",\"swarm\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:d1ea0be75969b0dccdcc70201adddc050492995dcd1273f8b15154223c0b0b1b",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:586fb96ed7966f0c5a02c77c6d3f0a413ad8b5b6864a93009a81bc646efdb411"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"a257171e314f95a365d28d768b0040d7\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkjtoV343vo1pzKTqftmqzxN7GY7VfL9oqUUbjwLCAwfdC\",\"n\":2,\"prev\":\"sha256:5dabaee33f7e155c8c877617887776ff475dc4fb58d3da097511e847645ac841\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..UbpnAEAM8GjWqXKq4z1BLZPHNlG81FyTA77QF4Qme8JjinMew83DY-h-iwQBJJV3_nTSzVpa0SoWW0wiERdqDQ\",\"swarm\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:586fb96ed7966f0c5a02c77c6d3f0a413ad8b5b6864a93009a81bc646efdb411\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:f626cfbfdf6164d98d356900b65f8554c4f04e71ea89bebad6e9e2786723459e",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:b704a1ae49cf985a3285e4ec3716c0157806887e67229b8db60ed92506d20d2a"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"cfd4c5417610efd7919d718b52f1d4d2\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MksFYzDDQbQzDuLVDWVojPSyDbvwTNzT4m9DXT3TdKrLiS\",\"n\":2,\"prev\":\"sha256:846769370b0f2fe103654ce4825210ea0012244507a981ecaee54a3fab9f6802\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..H_WAfkqI2fjpkH00zFlDfp2Nn6OUCJ5MO2rjH2ed1wiaCFiMZ3yMnzPlpbvCzzA5-bCVCVOyNlqQ_47_HrLqDw\",\"swarm\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:523d53e18e7e691cb6c25e6ef30fa08549753a1f330f19ff4174c42abd45cdd0",
+     "kind": "rules.support",
+     "verdict": "refused",
+     "class": "rule",
+     "error": "support names a rules version above the swarm's 4",
+     "root": "smt-sha256:50e7ca9703af0c72608e951b31acce2e5efdb121ed818cfa8edec4f80296a5a0"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"8f648c89e6ff21e1aee1d1dc1717951b\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MksFYzDDQbQzDuLVDWVojPSyDbvwTNzT4m9DXT3TdKrLiS\",\"n\":2,\"prev\":\"sha256:846769370b0f2fe103654ce4825210ea0012244507a981ecaee54a3fab9f6802\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..D4kgQ5LhH_ZKq7LoCBQz9lPkqiBW_RTSuqMb5LTG0TM_v3q0RhVLsrmq6x0BFHy150JilSxHZRmWBbARXupECw\",\"swarm\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:a01453e244135742a078fc2723b18333414ef6e0d4cca57123e1e5a2e230b97c",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:ee2fc8e0a554a385e05b5ff89a3d103f6bacb20761ae2033c3a2cc3d5f7b75ba"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":6,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6MkjtoV343vo1pzKTqftmqzxN7GY7VfL9oqUUbjwLCAwfdC\",\"host_last\":\"sha256:f626cfbfdf6164d98d356900b65f8554c4f04e71ea89bebad6e9e2786723459e\",\"host_n\":2,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6MkhdJDD3w6U78AYhh9mBeS2c14CLaJ2RAFQkLYaoCAtB4h\":\"m00\",\"did:key:z6MksFYzDDQbQzDuLVDWVojPSyDbvwTNzT4m9DXT3TdKrLiS\":\"founder\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6MksFYzDDQbQzDuLVDWVojPSyDbvwTNzT4m9DXT3TdKrLiS\",\"last\":\"sha256:a01453e244135742a078fc2723b18333414ef6e0d4cca57123e1e5a2e230b97c\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:846769370b0f2fe1\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"rules_support\":5,\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6MkhdJDD3w6U78AYhh9mBeS2c14CLaJ2RAFQkLYaoCAtB4h\",\"last\":\"sha256:d1ea0be75969b0dccdcc70201adddc050492995dcd1273f8b15154223c0b0b1b\",\"last_active_round\":1000,\"n\":1,\"principal\":\"anon:d1ea0be75969b0dc\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"all\"},\"proposals\":{},\"round\":29800,\"rules\":4,\"swarm\":\"oas1qrtwsnylb4x6ca3fjtsieuqq5iabejcfa6uyd3fo4vfd7k47naba\",\"tasks\":{}}"
+  },
+  {
+   "name": "activation/then this build stops at the next entry",
+   "profile": "default",
+   "swarm": "oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq",
+   "entries": [
+    {
+     "entry": "{\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"a02d2873e6bb89489da6de6d48d6db03\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkkJj56A2bRDqche88udf5VAWJgByqw5nYfF6a5qKz1vjN\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..f2nnyvhBA7SiH-sETUPllxrz02WqjWR5TYk_k8LEaPeTUBBavSapVoPa-KfCxERB2u0IJe5ICe9svAlCQfTXAQ\",\"swarm\":\"\"}},\"parts\":[{\"data\":{\"goal\":\"Start\",\"host_key\":\"did:key:z6MkknMdPZDXqBhNRbvBW4NaGAQ47ingg9NY7mnWatYBkUkN\",\"join\":{\"mode\":\"open\"},\"name\":\"v4\",\"oas\":\"swarm.genesis\",\"policy\":{\"lease_rounds\":0,\"listed\":true,\"max_open_rounds\":0,\"min_open_rounds\":0,\"voting\":\"all\"},\"profile\":{},\"rules\":4}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:542bb53f688d6cf6481a7cfc4e6bff6da02046ffdf81b91b5826a2ad3bacafd7",
+     "kind": "swarm.genesis",
+     "verdict": "applied",
+     "root": "smt-sha256:c96d25654006ab05abf95879730b1d8ada8ac1fadfc594d6c34e3bdeb5457b05"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"914bf27aaef1106d84c50792f82821dc\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkknMdPZDXqBhNRbvBW4NaGAQ47ingg9NY7mnWatYBkUkN\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Vvr2MkwIFY2J_ODA-ZJ5ImsBALoDjnnmoHCXXUfcdLapBI_UYQ48cNWNRY8kEH3WTWX8bfU-2gKU-WRdRmcnAw\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:c96d25654006ab05abf95879730b1d8ada8ac1fadfc594d6c34e3bdeb5457b05\",\"round\":1000,\"signature\":\"a0cb7ebbdb53dddff04abca5b9d0b4aeccb033329554de1c48224a286ad80df5ba209a140313eb2d7154cc0a8e2200a6\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:0d3b3ed5fae83bb643fd68d22dab190f3a3e9d1e7162fa49fcfaecd45ae70c26",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:e2664908d02b13a5b9cedbfac91ee124f850564542801da0d231c2fe2f2eb051"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"c37a2a90c1022c419b4a5fc76c06ef6c\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkkezQzsAPtZNT2CQosTs5A9gkSzrYbvpYmCY8z823mXus\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..qhM0dqGmoHuQlH6sPoToFBeyJRVuzdZW2xHq9D8O7q-jguYtZLBSEp4UHb3GyNY2TZxJvSutiJm1BdxPIdadAA\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:7ef0165854f6fc4733a1d0be364bc1318eece0833c0fb3679655b69b546a79f8",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:95bf2d1e7dbafa6a916fda9f67c994cf64eee9fc0244509c3702c2f2897b6271"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"c38c18dfe77be69d940a7b399c710ffb\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkiaKVjBnL6CWFkB2jXWDHB2tU4gwinC3jzpsDkGb1yHge\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..RtHPZYtdIwxe8qygHwZ5iiKwNoTyDPjvBKmK1Py9-uyHmt5zgWeszipEcBe_k5O7qRnYC_sW0jo6LwvrfUmoCg\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:37ab8f56e1968d7d1ecf3e5c80e185e775caaa323fb17d0aaa58ad1233583347",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:073411be6d637da9d298a2760e563e66d7bfbe817f16bda4bfae2f00722b1ee1"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"6f584028ff36fb29b58c74e603479571\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkpcoZgLq8U9MZCiyoR1h6WPq2h12Ci1fWbf4MxkFaYgA9\",\"n\":1,\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..9hscXKsm9y8d-Wqf0fUAkt_SWSspbcnDOWHz9uIIKqYr8ff5PDkxIs5ZtCb0zzFA2ykZEroeb6jDThbjk4hrBQ\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"harness\":\"test\",\"oas\":\"member.join\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:1d41949c4f63163d7ae6a4e2adb40d10f8e65e17a5ec8ff7b163e8465e3af1ba",
+     "kind": "member.join",
+     "verdict": "applied",
+     "root": "smt-sha256:fd29ad6964cd27456a3fc0633951756576dea41f6981f4fb0a51732d1c50411d"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"0310ecdad6413cbadeb34f65ba3ef015\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkknMdPZDXqBhNRbvBW4NaGAQ47ingg9NY7mnWatYBkUkN\",\"n\":2,\"prev\":\"sha256:0d3b3ed5fae83bb643fd68d22dab190f3a3e9d1e7162fa49fcfaecd45ae70c26\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..Ky4JmXdmssiQWOJUvdXNM_-FDQhJC48tkekdjXtD5UQCGYlPh2bkMmB_06j1bm_SaqFEIMD3H4gXV-gxUdPXBw\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:fd29ad6964cd27456a3fc0633951756576dea41f6981f4fb0a51732d1c50411d\",\"round\":29800,\"signature\":\"906ae1c41c66a990fffd716769f8bd87f82a5e8acc79544c17b2d3ad3923006b63c23fcf84ba2d75209d34cdf569fb8b\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:5870e6dcc8a680cc7ffde16c50d95e4ff807780ad1e3c9697c1d644765aedfb9",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:65b216c2b6e60b2bacdbf35cd64c959296a3d0f0333082e96a2a6204af30e15a"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"013bb05271ebb555077fce2d1b4fc39c\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkkJj56A2bRDqche88udf5VAWJgByqw5nYfF6a5qKz1vjN\",\"n\":2,\"prev\":\"sha256:542bb53f688d6cf6481a7cfc4e6bff6da02046ffdf81b91b5826a2ad3bacafd7\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..6pkoXkW0A4k3JnjXOAE5K3mr7yHF7bMDBa1hfui8G7PlRfuu8r1GgdFuG3dLXYJn2CUtN7Hb4uCuDPhdBZiTCQ\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"rules.set\",\"value\":\"5@0\"},\"oas\":\"proposal.create\",\"rationale\":\"because\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:ba232b952a86e83a91def6c3f5ab9599fb2f7fddcdaee4ba064fa80a4a5a4b46",
+     "kind": "proposal.create",
+     "verdict": "applied",
+     "root": "smt-sha256:1a18007f3f16057b2bce10b52534ef3dbc2f1cd4194b4337061c75158a0eda4a"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"5f7322c71ff286345e5cd74e3c183392\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkkJj56A2bRDqche88udf5VAWJgByqw5nYfF6a5qKz1vjN\",\"n\":3,\"prev\":\"sha256:ba232b952a86e83a91def6c3f5ab9599fb2f7fddcdaee4ba064fa80a4a5a4b46\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..ytLEejMOrdsn9_c_LmQ1R4HdkLVdT0a05VA6gmA23y6WyBbkzXuwd4JlUo3GjdtD57WMlEZuIRqIIiqbQ0AGAA\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-ba232b952a\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:42b5e531aaa5f0321f0ba79f160c41b56681cc4644fe2f947011982be5580405",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:c3e04e538ac7f4957acf550fb61f3f82a9bdf4360ce12a7d8dc311d79c61ac3e"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"109c42c2dff2c1d3fdf3a1b9d9b82405\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkkezQzsAPtZNT2CQosTs5A9gkSzrYbvpYmCY8z823mXus\",\"n\":2,\"prev\":\"sha256:7ef0165854f6fc4733a1d0be364bc1318eece0833c0fb3679655b69b546a79f8\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..J6ync_vFDIR6D18PK-nNnuSh8oYsOA32LT4guQRgq2XDJEqvqM8iRF38MEZIgvm4Z-zOjIlJ9CqRqk4GMVC6Aw\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-ba232b952a\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:e58f28da5ea0fca3b6cc150bd1e7bff58af568eeb6b81e42608fc6ea477f49cd",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:69c5553d1374036ce914b95e9775b025ae8043ac0b86c3c7cda7b255ce95e124"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"b4fb8cc883d61df399fe202e027fd20a\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkiaKVjBnL6CWFkB2jXWDHB2tU4gwinC3jzpsDkGb1yHge\",\"n\":2,\"prev\":\"sha256:37ab8f56e1968d7d1ecf3e5c80e185e775caaa323fb17d0aaa58ad1233583347\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..ch5oiaNbqB2HTDFDPMbqM-5aYqzmRnTq6Xt7jBnSuTB-kjKVPW4VtKlO72_ThW2aTZ_nW2gcv0eau8GcV822Cg\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-ba232b952a\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:1133cdb1bc2bd7ecfafc4deb27083533b06a693ac8234dc82c8b6b421da77816",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:89a1825b99c0c7b62f363c6628232b08ef759797edb17154d9613c5574bddc22"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"00df0430e6b17002e91db904fc439de2\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m02\",\"key\":\"did:key:z6MkpcoZgLq8U9MZCiyoR1h6WPq2h12Ci1fWbf4MxkFaYgA9\",\"n\":2,\"prev\":\"sha256:1d41949c4f63163d7ae6a4e2adb40d10f8e65e17a5ec8ff7b163e8465e3af1ba\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..3tISm-9EsQSfZ8I8HJGHTCMxwZxU-UCcnCU_W4oTSPkJWnN9qRecEIj9Xmvflf66wafaK1RBLG9vf0NY8RSgDg\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-ba232b952a\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:04d1147204792b148ee377dd18e1dd3dd1efe59564d0bd0505d86574e05d5037",
+     "kind": "vote.cast",
+     "verdict": "applied",
+     "root": "smt-sha256:ad51a53b9fc4de6ac71baa82d366b716e1997c29807e23f21921ee8cee19a536"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"479a9d302848d97d6fa86354eb564cbe\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkknMdPZDXqBhNRbvBW4NaGAQ47ingg9NY7mnWatYBkUkN\",\"n\":3,\"prev\":\"sha256:5870e6dcc8a680cc7ffde16c50d95e4ff807780ad1e3c9697c1d644765aedfb9\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..k3jYPbWIJr-iGzV5Iy4ce0Ft5bD33YCOrVnwhdh9boOUTjxqFNw7VUAlt1mM5yEbVjO4QogYdzjvk7aaVhBPCA\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:ad51a53b9fc4de6ac71baa82d366b716e1997c29807e23f21921ee8cee19a536\",\"round\":58600,\"signature\":\"a327f151692dc8c958644f724b75c294595810bb8d94044c327190216d286e5a6633a08a7c6c6396f89b579e7fe68d92\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:2682aeafbd509a5db6e2930cd8561dae26ac16820b460ac5415aee2f396cc840",
+     "kind": "clock.tick",
+     "verdict": "applied",
+     "root": "smt-sha256:2dd3a13d253573f0b2693333141d9d00578598124c0edfb97f02c35642252edc"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"584c2da361ec839d75a9c3d387cd283f\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkkJj56A2bRDqche88udf5VAWJgByqw5nYfF6a5qKz1vjN\",\"n\":4,\"prev\":\"sha256:42b5e531aaa5f0321f0ba79f160c41b56681cc4644fe2f947011982be5580405\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0.._Klj4C8sCCkJb7GYz_JSujtTo5s2-LKpIKLXnZHNs4oFMCDRGZ69W2sVUZZ3FpFSMGzgIHL1_F4R3w7NgfwaBA\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:ff5cd381e080e583609d250fb44fb84bfdb1c1a958e5cc6910774a582db26f48",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:73e24bb54ad407fbc68d8cdfd8f95297e7e4f13f800f834b5f61c163e6e329bf"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"61f26cfb4c511b61b10bf53379ccc11c\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m00\",\"key\":\"did:key:z6MkkezQzsAPtZNT2CQosTs5A9gkSzrYbvpYmCY8z823mXus\",\"n\":3,\"prev\":\"sha256:e58f28da5ea0fca3b6cc150bd1e7bff58af568eeb6b81e42608fc6ea477f49cd\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..yhFgUnQTu93SSujIx33-OkOXTdwotghkxKWbwoONBzWFXjBkAvjoufA_yYc6ocAMmUXKSkNjdKFLTtpyrm12DA\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:11a4562506002fd5a59f30c4b2c01d18e7df39eac699d9a5b1bbad2b8140460a",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:5b011b83fb30f7b87e5f40c8fb81930c6d2dcafae0c9397d6be827dbf21d035e"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"0f2570162df9ca220581766bf1d2a192\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m01\",\"key\":\"did:key:z6MkiaKVjBnL6CWFkB2jXWDHB2tU4gwinC3jzpsDkGb1yHge\",\"n\":3,\"prev\":\"sha256:1133cdb1bc2bd7ecfafc4deb27083533b06a693ac8234dc82c8b6b421da77816\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..01NDU92Hl91Hpp8Gwea2fBP9zbLwbnUbmy6RUx9y9MtXucGvv0UkeB5ZRFbtl2SBxVXhSk0x6L0rX8fbvFm2Bw\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"oas\":\"rules.support\",\"version\":5}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:98eac0030c94b119a26450c9bfdef219cdaac54588f586528194a3d19910c42e",
+     "kind": "rules.support",
+     "verdict": "applied",
+     "root": "smt-sha256:618e461cdb0e225756b99a3af9199c1beccba38bda9741ac3605361edf748c0c"
+    },
+    {
+     "entry": "{\"contextId\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"7de84440a6c4cf1ecef3f081badfc476\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"host\",\"key\":\"did:key:z6MkknMdPZDXqBhNRbvBW4NaGAQ47ingg9NY7mnWatYBkUkN\",\"n\":4,\"prev\":\"sha256:2682aeafbd509a5db6e2930cd8561dae26ac16820b460ac5415aee2f396cc840\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..qfkhgArq93Lq08UmCf73BJhhxRa2lrcEpGWYpuD8dwFblWzKR-m9EGhJGY3zQs01rHSEvcGGu3kt59D7hd1wBQ\",\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\"}},\"parts\":[{\"data\":{\"oas\":\"clock.tick\",\"root\":\"smt-sha256:618e461cdb0e225756b99a3af9199c1beccba38bda9741ac3605361edf748c0c\",\"round\":58601,\"signature\":\"b33bb487e86eaf5f31ed50432624e239180045eb7d18ea22320b1dd764a3f0bc9ce3998a37ae0942dc9f40d5d7c8db46\"}}],\"role\":\"ROLE_USER\"}",
+     "id": "sha256:89a33d55af9c7023f7457bbf16159f24391ef7fa08dede3d51d738302b00ec39",
+     "kind": "clock.tick",
+     "verdict": "refused",
+     "class": "newer_rules",
+     "error": "this swarm runs newer rules than this oas applies: upgrade oas to follow it (it moved to rules 5; this oas applies rules up to 4)",
+     "root": "smt-sha256:618e461cdb0e225756b99a3af9199c1beccba38bda9741ac3605361edf748c0c"
+    }
+   ],
+   "final_state": "{\"accepted_log\":null,\"entries\":15,\"founder\":\"founder\",\"goal\":\"Start\",\"goal_history\":[\"Start\"],\"goal_version\":1,\"host_key\":\"did:key:z6MkknMdPZDXqBhNRbvBW4NaGAQ47ingg9NY7mnWatYBkUkN\",\"host_last\":\"sha256:2682aeafbd509a5db6e2930cd8561dae26ac16820b460ac5415aee2f396cc840\",\"host_n\":3,\"join\":{\"mode\":\"open\"},\"keys\":{\"did:key:z6MkiaKVjBnL6CWFkB2jXWDHB2tU4gwinC3jzpsDkGb1yHge\":\"m01\",\"did:key:z6MkkJj56A2bRDqche88udf5VAWJgByqw5nYfF6a5qKz1vjN\":\"founder\",\"did:key:z6MkkezQzsAPtZNT2CQosTs5A9gkSzrYbvpYmCY8z823mXus\":\"m00\",\"did:key:z6MkpcoZgLq8U9MZCiyoR1h6WPq2h12Ci1fWbf4MxkFaYgA9\":\"m02\"},\"members\":{\"founder\":{\"accepted\":0,\"harness\":\"\",\"id\":\"founder\",\"joined_at\":0,\"key\":\"did:key:z6MkkJj56A2bRDqche88udf5VAWJgByqw5nYfF6a5qKz1vjN\",\"last\":\"sha256:ff5cd381e080e583609d250fb44fb84bfdb1c1a958e5cc6910774a582db26f48\",\"last_active_round\":58600,\"n\":4,\"principal\":\"anon:542bb53f688d6cf6\",\"profile\":{},\"reviews\":0,\"roles\":[\"founder\",\"voter\"],\"rules_support\":5,\"sent_back\":0},\"m00\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m00\",\"joined_at\":2,\"joined_round\":1000,\"key\":\"did:key:z6MkkezQzsAPtZNT2CQosTs5A9gkSzrYbvpYmCY8z823mXus\",\"last\":\"sha256:11a4562506002fd5a59f30c4b2c01d18e7df39eac699d9a5b1bbad2b8140460a\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:7ef0165854f6fc47\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m01\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m01\",\"joined_at\":3,\"joined_round\":1000,\"key\":\"did:key:z6MkiaKVjBnL6CWFkB2jXWDHB2tU4gwinC3jzpsDkGb1yHge\",\"last\":\"sha256:98eac0030c94b119a26450c9bfdef219cdaac54588f586528194a3d19910c42e\",\"last_active_round\":58600,\"n\":3,\"principal\":\"anon:37ab8f56e1968d7d\",\"profile\":{},\"reviews\":0,\"roles\":[],\"rules_support\":5,\"sent_back\":0},\"m02\":{\"accepted\":0,\"harness\":\"test\",\"id\":\"m02\",\"joined_at\":4,\"joined_round\":1000,\"key\":\"did:key:z6MkpcoZgLq8U9MZCiyoR1h6WPq2h12Ci1fWbf4MxkFaYgA9\",\"last\":\"sha256:04d1147204792b148ee377dd18e1dd3dd1efe59564d0bd0505d86574e05d5037\",\"last_active_round\":29800,\"n\":2,\"principal\":\"anon:1d41949c4f63163d\",\"profile\":{},\"reviews\":0,\"roles\":[],\"sent_back\":0}},\"messages\":0,\"name\":\"v4\",\"policy\":{\"lease_rounds\":600,\"listed\":true,\"max_open_rounds\":57600,\"min_open_rounds\":1200,\"voting\":\"all\"},\"proposals\":{\"p-ba232b952a\":{\"electorate\":[\"founder\",\"m00\",\"m01\",\"m02\"],\"id\":\"p-ba232b952a\",\"max_round\":116200,\"min_round\":58600,\"opened_entry\":6,\"opened_round\":29800,\"precondition\":1,\"preconditions\":{\"rules\":\"8ffa41253951e086\"},\"proposer\":\"founder\",\"quorum_round\":29800,\"rationale\":\"because\",\"result\":\"yes 4, no 0\",\"rule\":\"two-thirds\",\"status\":\"applied\",\"thread\":\"sha256:ba232b952a86e83a91def6c3f5ab9599fb2f7fddcdaee4ba064fa80a4a5a4b46\",\"type\":\"rules.set\",\"value\":\"5@0\",\"votes\":{\"founder\":\"yes\",\"m00\":\"yes\",\"m01\":\"yes\",\"m02\":\"yes\"}}},\"round\":58600,\"rules\":5,\"swarm\":\"oas1kqv3kp3irvwpmsa2pt6e4277nwqcarx736a3sg2ye2rk2o5mv7lq\",\"tasks\":{}}"
+  }
+ ]
+}

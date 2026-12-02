@@ -5,7 +5,7 @@ Eleven layers, from fastest to most realistic.
 | Layer | What it runs | Command |
 | --- | --- | --- |
 | Rules | The state machine against honest and adversarial message sequences | `go test ./internal/state/` |
-| Conformance | The language-neutral vectors in `conformance/` ([conformance.md](conformance.md)): the Go code writes them and replays the state logs, and an independent Python checker passes the wire and log vectors, checks the state logs' chains and replays them through its own state machine | `go test -run Vectors ./internal/conformance/ ./internal/state/ && python3 conformance/python/check.py conformance` |
+| Conformance | The language-neutral vectors in `conformance/` ([conformance.md](conformance.md)): the Go code writes them and replays the state logs, and an independent Python checker passes the wire, log, map, exit and drand vectors, checks the state logs' chains and replays them, rules 1 to 5, through its own state machine | `go test -run Vectors ./internal/conformance/ ./internal/state/ && python3 conformance/python/check.py conformance` |
 | Model | TLC checks a TLA+ model of leaving a failed host, standby takeovers and host moves, with restarts at any point, and one of the relay following a rules-5 exit only with its certificate, against faulty members and standbys ([formal/exit](../formal/exit/README.md)) | `formal/exit/check.sh` |
 | Model | TLC checks a TLA+ model of rules 4's clock and drawn reviewers: ticks from an honest, a late or an adversarial host, draws and their open round with and without a submission's `seen_round`, a lazy proposal with an objection and finality, and a bridge's FROZEN CLOCK and TICKS LAG ([formal/clock](../formal/clock/README.md)) | `formal/clock/check.sh` |
 | Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test ./internal/e2e/` |
@@ -355,6 +355,16 @@ Half of the random rules-5 logs set the policy's `vouching` ([rules-5/sybil.md](
 `TestVouchVectors` pins vouching case by case, `TestSybilFarmStaysUnderItsCap` grows a farm of 30 voting sybils behind
 one vouched insider and checks it never holds more than its third, and `internal/sim/sybil` measures over a year what
 vouching bounds and what it costs honest newcomers.
+
+Rules 5's work allocation ([rules-5/allocation.md](rules-5/allocation.md)) is measured by `internal/sim/alloc`, whose
+tables its parameters come from (`OAS_SIM_TABLES=1000 go test -run TestTables -v ./internal/sim/alloc/`, about 50 s on
+the dev VM) and whose tests check the design's claims. `TestAllocVectors` pins needs, claim windows, their draws and a
+reset that holds dependents case by case, under both profiles. `TestPropertyAlloc` replays random rules-5 logs whose
+tasks need others and whose claims are contested, in place and through copies, and requires them to reach a contested
+claim drawn and a window ended uncontested. `TestAllocWorksTheGraph` runs a rules-5 swarm of four workers over a host
+and real bridges through a graph of five tasks, each claimed by the worker the schedule matches to it: a claim of a
+blocked task is refused, every task is claimed after the tasks it needs were accepted, and a contested claim goes to
+the bid the draw at its window's draw round picks.
 
 `TestSnapshotStartsAReplica` starts a second replica from each kept tick's snapshot of random rules-4 logs: it must
 hold the state the full replay held right before the tick, and reach the same verdict and root at every entry after

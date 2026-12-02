@@ -231,10 +231,14 @@ func (t *Task) drawWaits(round uint64) bool {
 	return t.Status == "submitted" && t.Draw != nil && (t.Draw.Unscheduled() || round < t.Draw.OpenRound)
 }
 
-// TickRound is the round a host whose drand reads latest ticks at next: the earliest pending draw round if latest is
-// past it, since no tick may pass one, else latest.
+// TickRound is the round a host whose drand reads latest ticks at next: the earliest pending draw round, or under rules
+// 5 claim window round, if latest is past it, since no tick may pass one, else latest.
 func (s *State) TickRound(latest uint64) uint64 {
-	if next, task := s.NextDraw(); task != "" && next < latest {
+	next, task := s.NextDraw()
+	if r, w := s.NextWindowRound(); w != "" && (task == "" || r < next) {
+		next, task = r, w
+	}
+	if task != "" && next < latest {
 		return next
 	}
 	return latest

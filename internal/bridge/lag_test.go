@@ -29,6 +29,7 @@ import (
 func TestTicksLagSeesATickTheHostFollowedAtOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log.jsonl")
 	g := newLoadLog(t, path, 5)
+	g.rules = 4 // rules 5 holds a submission until its claim window closes
 	g.genesis(4)
 	g.grow(600, 0.2)
 	var entries []host.Entry

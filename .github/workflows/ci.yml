@@ -34,11 +34,12 @@ jobs:
       - name: chaos
         run: go test -tags faults -race -timeout 600s -run TestChaos ./internal/e2e/
       - name: e2e tests the race job skips
-        # Two swarms through tens of tasks, the exit tests again on rules 4, and a rules-5 committee's epochs: too slow
-        # under -race for its 300 s.
+        # Two swarms through tens of tasks, the exit tests again on rules 4, a rules-5 committee's epochs and a rules-5
+        # graph of tasks through claim windows: too slow under -race for its 300 s. The rules-5 ring's claims each wait
+        # out a claim window, about 4 minutes in all.
         # Linux only: with them, the macOS job outlasts the 15 minutes its runners get.
         if: runner.os == 'Linux'
-        run: go test -count=1 -timeout 600s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown|TestCommitteeOfTwoHandsTheLogBack' ./internal/e2e/
+        run: go test -count=1 -timeout 900s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown|TestCommitteeOfTwoHandsTheLogBack|TestAllocWorksTheGraph' ./internal/e2e/
       - name: committee red team
         # Attacks on a rules-5 committee's hosting with the host's fault modes (docs/rules-5/red-team-hosting.md): too
         # slow under -race for the chaos job's 600 s. Linux only, as above.
@@ -58,8 +59,9 @@ jobs:
           go test -count=1 -timeout 1800s -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance|TestRules5CollusionRingByChance' ./internal/state/
       - name: conformance vectors
         # conformance/ must be what this code writes, and the rules must replay its state logs; then an independent
-        # checker on the Python standard library passes every wire and log vector, checks each state log's chains,
-        # and replays the state logs through its own state machine to the same verdicts and roots.
+        # checker on the Python standard library passes every wire, log, map, exit and beacon vector (BLS pairings
+        # included), checks each rules 1-3 state log's chains, and replays every state log, rules 1 to 5, through its
+        # own state machine to the same verdicts, roots and final states.
         run: |
           go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/
           python3 conformance/python/check.py conformance

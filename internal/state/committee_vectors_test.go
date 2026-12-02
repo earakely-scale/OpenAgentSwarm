@@ -63,11 +63,11 @@ func committeeWorld(t *testing.T, mutate ...func(*Genesis)) *cw {
 	t.Helper()
 	c := &cw{}
 	for _, name := range []string{"sb-a", "sb-b", "sb-c"} {
-		key := proto.NewKey()
+		key := newKey()
 		c.members = append(c.members, &actor{id: name, key: key})
 		c.sbs = append(c.sbs, keyedStandby(t, name, key))
 	}
-	host, founder := &actor{id: "host", key: proto.NewKey()}, &actor{id: "founder", key: proto.NewKey()}
+	host, founder := &actor{id: "host", key: newKey()}, &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "v5", Goal: "Rotate", Join: Join{Mode: "open"}, Rules: 5,
 		HostKey: did(host.key), Policy: Policy{Listed: true, Voting: "all", Standbys: c.sbs,
 			Committee: &Committee{EpochRounds: testEpoch, HandoffRounds: 10}}}
@@ -76,7 +76,7 @@ func committeeWorld(t *testing.T, mutate ...func(*Genesis)) *cw {
 	}
 	c.world = &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := c.st.ApplyTx(0, id, m); err != nil {
+	if _, err := c.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, c.index = 1, id, 1
@@ -102,7 +102,7 @@ func keyedStandby(t *testing.T, name string, key ed25519.PrivateKey) Standby {
 func (c *cw) put(key []byte, meta proto.Meta, act map[string]any) (string, error) {
 	c.t.Helper()
 	meta.Swarm = c.st.SwarmID
-	m, err := proto.NewMessage(c.st.SwarmID, act, "")
+	m, err := newMessage(c.st.SwarmID, act, "")
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func (c *cw) put(key []byte, meta proto.Meta, act map[string]any) (string, error
 		c.t.Fatal(err)
 	}
 	id, _, _ := proto.ID(m)
-	if _, err := c.st.ApplyTx(c.index, id, m); err != nil {
+	if _, err := c.applyTx(c.index, id, m); err != nil {
 		return "", err
 	}
 	c.log = append(c.log, cwEntry{c.index, id, m})
@@ -201,12 +201,12 @@ func (c *cw) termEnd() uint64 {
 func committeePolicyVectors() []vector {
 	genesisWith := func(name string, f func(*Genesis, []Standby), want string) vector {
 		return vector{"committee/genesis/" + name, func(c *vctx) {
-			founder := &actor{id: "founder", key: proto.NewKey()}
+			founder := &actor{id: "founder", key: newKey()}
 			g := Genesis{Kind: "swarm.genesis", Name: "v5", Goal: "Rotate", Join: Join{Mode: "open"}, Rules: 5,
-				HostKey: did(proto.NewKey()), Policy: Policy{Listed: true}}
+				HostKey: did(newKey()), Policy: Policy{Listed: true}}
 			f(&g, []Standby{standbyFor(c.t, "sb-a"), standbyFor(c.t, "sb-b")})
 			id, m := founder.msg(c.t, "", g, "")
-			_, err := New().ApplyTx(0, id, m)
+			_, err := applyFirst(0, id, m)
 			if want == "" {
 				mustOK(c.t, err)
 			} else if err == nil || !strings.Contains(err.Error(), want) {
@@ -237,11 +237,11 @@ func committeePolicyVectors() []vector {
 			}
 		}},
 		{"committee/genesis/a committee of the wrong type is refused on rules 5", func(c *vctx) {
-			founder := &actor{id: "founder", key: proto.NewKey()}
+			founder := &actor{id: "founder", key: newKey()}
 			act := map[string]any{"oas": "swarm.genesis", "name": "v5", "goal": "Rotate", "join": map[string]any{"mode": "open"},
-				"rules": 5, "host_key": did(proto.NewKey()), "policy": map[string]any{"listed": true, "committee": 5}}
+				"rules": 5, "host_key": did(newKey()), "policy": map[string]any{"listed": true, "committee": 5}}
 			id, m := founder.msg(c.t, "", act, "")
-			mustFail(c.t, func() error { _, err := New().ApplyTx(0, id, m); return err }(), "a committee that is a number")
+			mustFail(c.t, func() error { _, err := applyFirst(0, id, m); return err }(), "a committee that is a number")
 		}},
 		{"committee/inactive below two standbys", func(c *vctx) {
 			w := committeeWorld(c.t)
@@ -313,12 +313,12 @@ func termVectors() []vector {
 		{"term/a swarm's first tick starts its host's term", func(c *vctx) {
 			w := committeeWorld(c.t, func(g *Genesis) {})
 			fresh := &cw{world: &world{t: c.t, st: New(), host: w.host}, sbs: w.sbs, members: w.members}
-			founder := &actor{id: "founder", key: proto.NewKey()}
+			founder := &actor{id: "founder", key: newKey()}
 			g := Genesis{Kind: "swarm.genesis", Name: "v5", Goal: "Rotate", Join: Join{Mode: "open"}, Rules: 5,
 				HostKey: did(w.host.key), Policy: Policy{Listed: true, Standbys: w.sbs,
 					Committee: &Committee{EpochRounds: testEpoch}}}
 			id, m := founder.msg(c.t, "", g, "")
-			if _, err := fresh.st.ApplyTx(0, id, m); err != nil {
+			if _, err := fresh.applyTx(0, id, m); err != nil {
 				c.t.Fatal(err)
 			}
 			fresh.index = 1
@@ -628,16 +628,16 @@ func committeeExitVectors() []vector {
 func olderRulesCommitteeVectors() []vector {
 	return []vector{
 		{"older/rules 4 ignores a committee of any type", func(c *vctx) {
-			founder := &actor{id: "founder", key: proto.NewKey()}
+			founder := &actor{id: "founder", key: newKey()}
 			act := map[string]any{"oas": "swarm.genesis", "name": "v4", "goal": "Rotate", "join": map[string]any{"mode": "open"},
-				"rules": 4, "host_key": did(proto.NewKey()), "policy": map[string]any{"listed": true, "committee": 5,
+				"rules": 4, "host_key": did(newKey()), "policy": map[string]any{"listed": true, "committee": 5,
 					"Committee": "x"}}
 			id, m := founder.msg(c.t, "", act, "")
-			st := New()
-			if _, err := st.ApplyTx(0, id, m); err != nil {
+			w := &world{st: New()}
+			if _, err := w.applyTx(0, id, m); err != nil {
 				c.t.Fatal(err)
 			}
-			if st.Policy.Committee != nil {
+			if w.st.Policy.Committee != nil {
 				c.t.Fatal("rules 4 read a committee")
 			}
 		}},

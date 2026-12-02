@@ -1843,9 +1843,9 @@ func (s *State) NeedsTick() bool {
 
 // NextDeadline is the earliest round past the swarm's at which a tick changes something here: a claimed task's lease
 // lapsing, a proposal's window opening or closing, a provisional change becoming final, a review draw or its opening
-// to everyone, a scheduled upgrade's round or lapse, a committee host's term ending; a draw whose rounds wait for a
-// tick, or a term already over, is due at once. A host ticks then rather than at its next interval. ok is false when
-// nothing waits on the clock.
+// to everyone, a scheduled upgrade's round or lapse, a committee host's term ending, a rules-5 claim window's close or
+// draw; a draw or claim window whose rounds wait for a tick, or a term already over, is due at once. A host ticks then
+// rather than at its next interval. ok is false when nothing waits on the clock.
 func (s *State) NextDeadline() (round uint64, ok bool) {
 	consider := func(r uint64) {
 		if r > s.Round && (!ok || r < round) {
@@ -1855,6 +1855,12 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 	for _, t := range s.Tasks {
 		if t.Status == "claimed" {
 			consider(satAdd(t.LeaseUntil, 1))
+		}
+		if w := t.Window; w != nil {
+			if w.Unscheduled() {
+				return s.Round, true
+			}
+			consider(w.Pending(s.Round))
 		}
 		if t.Status == "submitted" && t.Draw != nil {
 			if t.Draw.Unscheduled() {

@@ -244,7 +244,7 @@ func randomExitSigs(r *rand.Rand, g *gen, x ExitStatement) []proto.Message {
 		case 1:
 			stmt.Tenure++
 		case 2:
-			m, _ := proto.NewMessage(x.Swarm, map[string]any{"oas": "exit.sign", "swarm": x.Swarm,
+			m, _ := newMessage(x.Swarm, map[string]any{"oas": "exit.sign", "swarm": x.Swarm,
 				"tenure": x.Tenure, "base_size": x.BaseSize, "base_root": x.BaseRoot, "target": x.Target}, "")
 			if proto.Sign(&m, proto.Meta{Swarm: x.Swarm, Author: a.id}, a.key) == nil {
 				sigs = append(sigs, m)

@@ -262,7 +262,7 @@ func TestClaimsPastTheLimitAreRefused(t *testing.T) {
 	b := &Bridge{st: st, readIdx: -1, cfg: Config{Agent: "a1"}}
 	offered := func() bool {
 		_, why, _ := b.actionable()
-		return why == "claim one of 1 open tasks"
+		return strings.HasPrefix(why, "claim one of 1 open tasks")
 	}
 	if err := b.claimRefusal("t-3"); err != nil {
 		t.Fatalf("by default, beside one submission: %v", err)

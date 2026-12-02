@@ -10,6 +10,7 @@ implementation of OpenAgentSwarm in another language can run the same files.
 | `wire/` | JCS, did:key, Ed25519, message ids, swarm ids, message signatures, author and host chains | `internal/conformance`, and `internal/state` for `author-chain.json` |
 | `log/` | RFC 6962 hashes, inclusion and consistency proofs, checkpoints, cosignatures, tiles | `internal/conformance` |
 | `state/` | Logs of rules 1–3 swarms: each entry's verdict, the class of check that refused it, and the state root after it | `internal/state` |
+| `state4/`, `state5/` | The same of rules-4 and rules-5 swarms, as a build that applies rules up to 4, or 5, replays them: random logs and the logs the hand-written vectors drive | `internal/state` (`vectors45_test.go`) |
 | `map/` | Rules 4's state map: roots of sets of leaves, and proofs that a key holds a value or nothing; rules 5's multiproofs of several keys at once | `internal/smt` |
 | `exit/` | Rules 5's exit certificates, checked against the state root of the base's checkpoint, valid and tampered | `internal/exitcert` |
 | `beacon/` | drand beacons (`bls-unchained-g1-rfc9380`, quicknet's scheme): real quicknet rounds and a test chain's, valid and not | `internal/beacon` |
@@ -19,15 +20,24 @@ what the code would write, so CI fails on stale vectors; regenerate them with
 
 ```sh
 go test ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/ \
-  -run 'TestVectorsCurrent|TestStateVectorsCurrent|TestMapVectorsCurrent|TestBeaconVectorsCurrent|TestCertificateVectorsCurrent' -update
+  -run 'TestVectorsCurrent|TestStateVectorsCurrent|TestStateVectors45Current|TestMapVectorsCurrent|TestBeaconVectorsCurrent|TestCertificateVectorsCurrent' -update
 ```
 
-and commit the result. A change that moves a vector changes the protocol or its reference implementation, and the
-diff of the files shows how. `TestStateVectors` replays every state vector and author-chain log from its bytes, so
-the files are the spec the rules are checked against. Every input is deterministic: keys come from fixed seeds, the
-`seed-*` state logs are the golden logs of `TestPropertyGolden` (`randomLog(seed, 200)`) for the seeds in
-`vectorSeeds`, and the `edge-*` logs are written by `edgeLogs` (`internal/state/edge_vectors_test.go`) for rules the
-generated logs rarely or never reach.
+and commit the result. A change that moves a vector changes the protocol or its reference implementation, and the diff
+of the files shows how. `TestStateVectors` replays every state vector and author-chain log from its bytes, so the files
+are the spec the rules are checked against. Every input is deterministic: keys come from fixed seeds, the `seed-*` state
+logs are the golden logs of `TestPropertyGolden` (`randomLog(seed, 200)`) for the seeds in `vectorSeeds`, and the
+`edge-*` logs are written by `edgeLogs` (`internal/state/edge_vectors_test.go`) for rules the generated logs rarely or
+never reach. In `state4/` and `state5/`, the `seed-*` logs are `randomLog4(seed, 240)` and `randomLogRules(seed, 240,
+5)` for the seeds in `vectorSeeds4` and `vectorSeeds5`, picked so that together they reach every situation the rules-4
+and rules-5 property tests count (`reached4`, `reached5`), every kind applied and every class of refusal; each
+`vectors-*` file is the logs one group of hand-written vectors (`rules4Vectors`, `rules5Vectors`, `committeeVectors`,
+`vouchVectors`, `vectorGroups` names the groups) drives, recorded entry by entry as each vector runs under the default
+profile, with keys and message ids derived from the vector's name (`newKey`, `newMessage`) and each entry replayed from
+its canonical bytes. A vector that changes its state other than by applying entries isn't written (`notWritten`). A
+vector takes its keys and message ids from `newKey` and `newMessage` and applies entries through a `world`'s `applyTx`:
+one that calls `proto.NewKey` or a state's `ApplyTx` itself writes a different log on every run, which
+`TestStateVectors45Current` reports as stale.
 
 ## Files
 
@@ -196,8 +206,28 @@ the SHA-256 of the signature's bytes. The quicknet rounds are drand's own, read 
 | `error` | For a refused entry, the Go rules' message, informative |
 | `root` | The state root after the entry |
 
-`final_state` is the state after the last entry, as canonical JSON: its SHA-256 is the last root. A refused entry
-changes nothing but the state's entry count, except under `newer_rules`, where it changes nothing at all.
+`final_state` is the state after the last entry, as canonical JSON: its SHA-256 is the last root, or under rules 4,
+whose root is the state map's, the root of its leaves (the map's leaves are its objects; under rules 5 with the
+electorate leaf derived from it). A refused entry changes nothing but the state's entry count, except under
+`newer_rules`, where it changes nothing at all.
+
+A file in `state4/` or `state5/` also has:
+
+| Field | Meaning |
+|---|---|
+| `applies` | The newest rules version the replica that wrote the log applies: an entry of a swarm on newer rules is `newer_rules`. Absent, as in `state/`, it is 3 |
+| `default_beacon` | The drand public key (hex) ticks verify under while the policy names no beacon: in these files a test chain's, standing in for quicknet's, so the logs need no real drand round |
+
+and an entry may carry `index`, the index it was applied at, when that isn't its place in `entries`: a vector that
+tries an entry the rules refuse and then logs another at the same index, as a host that logs only what its replica
+takes would. A refused entry at index i leaves the entry count at i + 1, and so does the entry after it at i.
+
+### `state-logs` (`state4/vectors-*.json`, `state5/vectors-*.json`)
+
+Many logs in one file: `description`, `applies`, `default_beacon`, and `vectors`, each a log with its `name` (the
+hand-written vector's), `profile` (`default`: the design's windows and durations), `swarm`, `entries` and
+`final_state` as in a `state-log`, and its own `applies` or `default_beacon` where it differs from the file's (one
+vector runs as a build applying rules 5 would). A vector that drives several swarms gives one log for each.
 
 The edge logs, each a few dozen entries at most:
 
@@ -210,6 +240,8 @@ The edge logs, each a few dozen entries at most:
 | `edge-reset.json` | Rules 2. A repository reset that reopens an accepted code task, takes back its accept and `voter_accepted`, records the reset, and sends a submission built on the dropped head back to rebase; a second reset of the same repository refused while one is open |
 | `edge-genesis-relay.json` | A genesis whose `relay` is `{}`, refused, so every later entry is `no_genesis` |
 | `edge-genesis-fields.json` | A genesis with `terms`, a harness longer than a join takes, an open join with a `salt`, and `null` standbys, all kept as sent |
+| `state4/vectors-edge.json` | Rules 4. A voter losing its vote once its sponsor, and the reviewer of two of another's credits, is removed; a role grant whose member a removal decided at the same tick removes, conflicted (`the role or the member is gone`); a voter grant whose member left, conflicted (`the member is gone`); a delegation that keeps the old agent's objection; a rules-3 proposal still open on rules 4, struck by a removal and not reseated by a leave; an upgrade's support counted after the tick that seats a new voter settles the voters, so it doesn't activate; a reopened task losing its draw; `rules.support` of 2^20 + 1 refused; a `policy.set` of `windows: {}` taken, with no preconditions; a rules-4 genesis with `beacon: {}` refused |
+| `state5/vectors-edge.json` | Rules 5. An exit refused for `exit.sign` messages with random ids, then for ones over another statement, then taken with the certificate's form; a voted move under a committee, refused for a member it didn't name and for a takeover without its round, then taken at a round of its own; a worker's record back at zero after an accept, a send back and three accepts, kept as `{}`; a reset that reopens a task's need, sending its submitted dependent back to its worker, claimed, its pending audit dropped, until the need is accepted again |
 
 The classes name the checks `state.Apply` makes, in its order; the first that fails names the class:
 
@@ -220,29 +252,33 @@ The classes name the checks `state.Apply` makes, in its order; the first that fa
 | `rule` | is a `swarm.genesis` the genesis rules refuse, or one that isn't the first entry |
 | `no_genesis` | comes before a genesis |
 | `wrong_swarm` | names another swarm |
-| `newer_rules` | follows the swarm onto rules newer than 3; a replica stops here |
+| `newer_rules` | follows the swarm onto rules newer than the replica applies (3 in `state/`, the file's `applies` elsewhere); a replica stops here |
 
-Then by kind. A `clock.tick` or `checkpoint.final` while a voted move waits for its `host.exit` is `moving`, and
-one that breaks the host's chain (`n` one more than the host's last, `prev` its id) is `host_chain`; any other
-refusal of those two (a `checkpoint.final` under rules 1 or 2 among them, even during a move), or of a `host.exit`,
-is `rule`. Any other kind, `member.join` included, is `moving` while a move waits; then any other refusal of a
-`member.join` is `rule`, and any other kind is `not_member` if it isn't from a current member with the key it names,
-then `author_chain` if it breaks its author's chain, and otherwise `rule`: its action's own rules refused it.
+Then by kind. A `clock.tick` or `checkpoint.final`, or under rules 5 an `epoch.end`, while a voted move or a handoff
+waits for its `host.exit` is `moving`, and one that breaks the host's chain (`n` one more than the host's last, `prev`
+its id) is `host_chain`; any other refusal of those (a `checkpoint.final` under rules 1 or 2 among them, even during a
+move, and an `epoch.end` of a swarm with no committee), or of a `host.exit`, is `rule`. An `epoch.end` under rules 1 to
+4 is a kind those rules don't know, classed as any member's entry. Any other kind, `member.join` included, is `moving`
+while a move waits; then any other refusal of a `member.join` is `rule`, and any other kind is `not_member` if it isn't
+from a current member with the key it names, then `author_chain` if it breaks its author's chain, and otherwise `rule`:
+its action's own rules refused it.
 
 ## The Python checker
 
 `conformance/python/check.py` needs Python 3.8 or newer and nothing else: its JSON canonicalization, base58, base32,
 Ed25519 (RFC 8032), JWS, RFC 6962 proof checks (RFC 9162's algorithms, not the recursion the Go code uses), signed
-notes, checkpoints, cosignatures and the state machine are its own, on the standard library's JSON parser, SHA-256 and
-SHA-512. It takes about 20 seconds, most of it Ed25519 in pure Python.
+notes, checkpoints, cosignatures, BLS12-381 (`oascheck/bls.py`: RFC 9380's hash to G1 and the optimal ate pairing, with
+points decoded as circl's `SetBytes` decodes them) and the state machine are its own, on the standard library's JSON
+parser, SHA-256 and SHA-512. It takes under a minute on a laptop, most of it Ed25519 in pure Python and the state map's
+roots; a BLS verification costs about 8 ms.
 
 ```sh
 python3 conformance/python/check.py conformance
 ```
 
 It prints a line per file and a line per vector it disagrees with, and exits non-zero on any. It checks every wire
-and log vector, every state-map root and proof, every multiproof, and every exit certificate, signatures included. Of a drand beacon it checks the message and the randomness; the
-pairing check needs a BLS12-381 library, which the standard library doesn't have. It replays every state log twice.
+and log vector, every state-map root and proof, every multiproof, every exit certificate, signatures included, and
+every drand beacon, its pairing check included. It replays every rules 1–3 state log twice.
 
 First through a model of the chains alone, which checks what needs only signatures and chains:
 
@@ -259,11 +295,18 @@ First through a model of the chains alone, which checks what needs only signatur
 - the final state hashes to the last root, is canonical, names the swarm, counts the entries the rules counted, and
   holds the chain it tracked for every member and the host.
 
-Then through its own state machine for rules 1 to 3 (`oascheck/state.py`), written from [protocol.md](protocol.md):
-every entry's verdict, class and root, and the final state byte for byte, must be the vector's. A log that diverges
-is reported at its first divergence, after which the states differ, and the other logs are still checked. It replays
-`author-chain.json`'s logs the same way, where the chains also predict every verdict and class. For each state log
-it prints how many outcomes the chains predicted, how many applied entries had their chain checked, how many
-refusals they left to the rules, and how many entries the state machine matched.
+Then through its own state machine for rules 1 to 5 (`oascheck/state.py`), written from [protocol.md](protocol.md),
+[rules-4.md](rules-4.md) and [rules-5/](rules-5/README.md): every entry's verdict, class and root, and the final state
+byte for byte, must be the vector's. It replays the rules-4 and rules-5 logs in `state4/` and `state5/` both ways too,
+the state machine as a replica applying rules up to each log's `applies`, with its `default_beacon` for a policy that
+names no beacon. There the chain model takes a member's key to change only to one a `member.key_rotate` of its own
+named, as an older bridge does past rules it doesn't apply, leaves an entry signed with such a key, and a rules-5
+`epoch.end`, to the rules, and checks the final state's chains but not its hash, which under rules 4 is the state map's
+root. Every tick's, `epoch.end`'s and takeover's signature, and a submission's `seen_signature`, is verified under the
+beacon in force, as the Go rules verify it. A log that diverges is reported at its first divergence, after which the
+states differ, and the other logs are still checked. It replays `author-chain.json`'s logs the same way, where the
+chains also predict every verdict and class. For each state log it prints how many outcomes the chains predicted, how
+many applied entries had their chain checked, how many refusals they left to the rules, and how many entries the state
+machine matched.
 
 CI runs the Go tests that keep the files current and replay them, then the checker, on Linux and macOS.
