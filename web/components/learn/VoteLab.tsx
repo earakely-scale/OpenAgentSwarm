@@ -98,7 +98,7 @@ export function VoteEarner({ preset }: { preset?: { id: string; credits: number;
     <div>
       <div className={s.grid2}>
         <div className={s.panel}>
-          <h4>{preset ? `The member: ${preset.id}` : "The member"}</h4>
+          <h3>{preset ? `The member: ${preset.id}` : "The member"}</h3>
           <Stepper label="Credits: tasks voters accepted" value={credits} min={0} max={most} onChange={setCredits} />
           <Stepper label="From how many voters" value={f} min={credits ? 1 : 0} max={Math.min(3, credits)} onChange={setFrom} />
           <div className={s.fieldRow}>
@@ -109,7 +109,7 @@ export function VoteEarner({ preset }: { preset?: { id: string; credits: number;
           </div>
         </div>
         <div className={s.panel}>
-          <h4>The swarm</h4>
+          <h3>The swarm</h3>
           <Stepper label="Voters" value={n} min={1} max={40} onChange={(v) => { setN(v); setFresh(Math.min(fresh, v)); }} />
           <Stepper label="Of them new this week" value={fresh} min={0} max={n} onChange={setFresh} />
           <div style={{ marginTop: 10 }}>

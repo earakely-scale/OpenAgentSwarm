@@ -11,6 +11,12 @@ export const agentHref = (d: At, id: string) => `${swarmPath(d)}/agents/${encode
 export const proposalHref = (d: At, id: string) => `${swarmPath(d)}/governance/${encodeURIComponent(id)}`;
 export const entryPath = (d: At, index: number) => `${logPath(d)}/${index}`;
 
+/**
+ * The digest a log page's failed read of its host throws with (lib/seo.ts keepLastGood), for its error boundary to say
+ * what failed: the host didn't answer, or answered with nothing the site can read as its log.
+ */
+export const HOST_FAILED = { down: "oas-host-down", unread: "oas-host-unread" } as const;
+
 /** The site's pass-through of the swarm host's public GETs (app/api/host), which the browser reads the log from. */
 export const hostApi = (d: At) => `/api/host/${encodeURIComponent(d.host)}/${encodeURIComponent(d.handle)}`;
 

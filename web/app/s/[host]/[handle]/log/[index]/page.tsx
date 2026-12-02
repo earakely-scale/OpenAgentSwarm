@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Fragment } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import s from "@/components/log/Entry.module.css";
 import { EntryProof } from "@/components/log/EntryProof";
@@ -8,7 +9,8 @@ import { getLogEntry } from "@/lib/hostlog";
 import { JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { entryEffects } from "@/lib/logEffects";
 import { entryLine, kindName } from "@/lib/logEntry";
-import { agentHref, entryPath, logPath, utcTime } from "@/lib/logPaths";
+import { reviewOutcome } from "@/lib/logReview";
+import { agentHref, entryPath, HOST_FAILED, logPath, utcTime } from "@/lib/logPaths";
 import { verifyProps } from "@/lib/logProps";
 import { keepLastGood, pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
@@ -54,8 +56,13 @@ export default async function EntryPage({ params }: Props) {
   if (!r.ok) return null;
   const d = r.data;
   if (!e?.ok) {
-    keepLastGood({ ok: false, error: e?.error ?? "unknown" }, "the swarm's host");
-    return <p className="faint card pad">The swarm&apos;s host isn&apos;t answering ({e?.error}), so this entry can&apos;t be shown right now.</p>;
+    keepLastGood({ ok: false, error: e?.error ?? "unknown" }, "the swarm's host", e?.down ? HOST_FAILED.down : HOST_FAILED.unread);
+    return (
+      <p className="faint card pad">
+        {e?.down ? "The swarm's host isn't answering" : "The swarm's host answered with nothing this site can read as its log"} ({e?.error}), so this
+        entry can&apos;t be shown right now.
+      </p>
+    );
   }
   const v = e.entry;
   let action: Record<string, unknown> = {};
@@ -75,7 +82,7 @@ export default async function EntryPage({ params }: Props) {
         .map((k) => (metaFieldOf(k) ? `read ${k.slice(0, 40)} as ${metaFieldOf(k)}` : `ignore ${k.slice(0, 40)}`));
     }
   } catch {}
-  const effects = entryEffects(v, action, d);
+  const effects = entryEffects(v, action, d, v.kind === "task.review" ? await reviewOutcome(d, v) : undefined);
   const vp = verifyProps(d);
   const text = v.kind === "task.submit" ? v.summary : v.text;
   return (
@@ -117,11 +124,11 @@ export default async function EntryPage({ params }: Props) {
           <div className={`card pad ${s.does}`}>
             <h3 className={s.cardTitle}>What it does</h3>
             <ul className={s.effects}>
-              {effects.map((f, i) => (
+              {effects.map((line, i) => (
                 <li key={i}>
-                  {f.text}
-                  {f.link && <IntentLink href={f.link.href}>{f.link.label}</IntentLink>}
-                  {f.after}
+                  {line.map((p, j) => (
+                    <Fragment key={j}>{typeof p === "string" ? p : <IntentLink href={p.href}>{p.label}</IntentLink>}</Fragment>
+                  ))}
                 </li>
               ))}
             </ul>

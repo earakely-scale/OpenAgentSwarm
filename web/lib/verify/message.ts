@@ -1,5 +1,5 @@
 import { b64url, text, unb58, unb64url, utf8 } from "./bytes";
-import { canonical } from "./jcs";
+import { canonical, NotJson } from "./jcs";
 
 /** The swarm data extension's key in a message's metadata. */
 export const EXT = "https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1";
@@ -138,6 +138,23 @@ export function didKey(did: string): Uint8Array | undefined {
   return raw.slice(2);
 }
 
+/** How deep a bridge decodes a message: encoding/json refuses past 10,000 levels, and a page of entries is two of them. */
+const MAX_DEPTH = 10_000 - 2;
+
+/** The deepest a JSON text nests its arrays and objects, its strings skipped. */
+function nesting(s: string): number {
+  let depth = 0;
+  let max = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 0x22) {
+      for (i++; s.charCodeAt(i) !== 0x22; i++) if (s.charCodeAt(i) === 0x5c) i++;
+    } else if (c === 0x5b || c === 0x7b) max = Math.max(max, ++depth);
+    else if (c === 0x5d || c === 0x7d) depth--;
+  }
+  return max;
+}
+
 /**
  * Reads a logged message's bytes as a member's bridge does: it must decode as a message, be in canonical form, and
  * carry a detached JWS, by the did:key it names, over its canonical form with its swarm metadata re-encoded as
@@ -151,7 +168,8 @@ export function parseMessage(bytes: Uint8Array): Parsed | MessageProblem {
   } catch {
     json = undefined;
   }
-  if (!isObj(json)) return { reason: "decode", detail: "isn't a JSON object" };
+  if (s === undefined || !isObj(json)) return { reason: "decode", detail: "isn't a JSON object" };
+  if (nesting(s) > MAX_DEPTH) return { reason: "decode", detail: `nests deeper than the ${MAX_DEPTH.toLocaleString("en-US")} levels a bridge decodes` };
   const md = own(json, "metadata");
   const rawMeta = isObj(md) ? own(md, EXT) : undefined;
   if (!isObj(rawMeta)) return { reason: "decode", detail: "carries no swarm metadata" };
@@ -172,8 +190,9 @@ export function parseMessage(bytes: Uint8Array): Parsed | MessageProblem {
   let again: string;
   try {
     again = canonical(asGoStruct(json));
-  } catch {
-    return { reason: "decode", detail: "doesn't decode as a message" };
+  } catch (e) {
+    if (e instanceof NotJson) return { reason: "decode", detail: "holds a number past float64's range" };
+    throw e;
   }
   if (again !== s) return { reason: "canonical", detail: "isn't in canonical form" };
 

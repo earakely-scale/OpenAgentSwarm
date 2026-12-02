@@ -19,6 +19,9 @@
  * (checkpoint, entries, tile, proof) for a real signed and witnessed log of each (e2e/fake-host.mjs), whose genesis
  * gives the swarm its id. The site reads them where OAS_HOST_URLS points the host.
  *
+ * Under /_github/ it answers as GitHub's public API does for the production monitor's runs and issues
+ * (e2e/fake-github.mjs), which the status page reads where OAS_GITHUB_API points it, so no test reaches GitHub.
+ *
  * Under /v1 it answers as a current index. Under /503/v1 it answers 503 to everything, as an index that is starting.
  * Under /old/v1 it is an index from before the per-task, per-member, code, timeline and stream endpoints: those 404
  * and the newer optional fields are left out. Point a site at http://127.0.0.1:<port>/503 or /old to see either.
@@ -32,6 +35,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { fakeGithub, githubAnswer } from "./fake-github.mjs";
 import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
 import { buildHuge } from "./fake-scale.mjs";
 
@@ -39,6 +43,40 @@ export const HOST = "host.openagentswarms.com";
 
 const sha = (s) => createHash("sha256").update(s).digest();
 const h = (s, n = 10) => sha(s).toString("hex").slice(0, n);
+
+/**
+ * The tasks a fake host's log makes, as the index replays them, each with its thread: the founder creates them all, a
+ * member claims and submits, and the founder accepts, or sends back, three times leaving the task for a person, until
+ * it reopens. Only the first accept is a credit toward its worker's vote, given while the founder was the swarm's only
+ * voter; every later one is of a task its reviewer created.
+ */
+function logTasks(log) {
+  const tasks = new Map();
+  const credits = [];
+  for (const e of log.entries) {
+    const m = JSON.parse(e.message.toString("utf8"));
+    const data = m.parts.find((p) => p.data)?.data ?? {};
+    const tid = e.kind === "task.create" ? "t-" + e.id.slice(7, 17) : data.task;
+    if (!tid || !e.kind?.startsWith("task.")) continue;
+    if (e.kind === "task.create") tasks.set(tid, { id: tid, title: data.title, status: "open", creator: e.author, body: data.body, criteria: "", thread: [] });
+    const t = tasks.get(tid);
+    if (!t) continue;
+    const text = m.parts.find((p) => typeof p.text === "string")?.text;
+    t.thread.push({ index: e.index, kind: e.kind, actor: e.author, thread: m.contextId, task: tid, ...(data.decision ? { decision: data.decision } : {}), ...(text ? { text } : {}) });
+    if (e.kind === "task.claim") Object.assign(t, { status: "claimed", claimant: e.author });
+    if (e.kind === "task.submit") Object.assign(t, { status: "submitted", worker: e.author, summary: data.summary, submission: { by: e.author, summary: data.summary } });
+    if (e.kind === "task.review" && data.decision === "accept") {
+      Object.assign(t, { status: "accepted", reviewer: e.author });
+      if (!credits.length) credits.push({ task: tid, title: t.title, reviewer: e.author, worker: t.worker });
+    }
+    if (e.kind === "task.review" && data.decision === "send_back") {
+      t.send_backs = (t.send_backs ?? 0) + 1;
+      t.status = t.send_backs >= 3 ? "needs-human" : "claimed";
+    }
+    if (e.kind === "task.reopen") Object.assign(t, { status: "open", claimant: undefined, send_backs: 0, submission: undefined });
+  }
+  return { tasks, credits };
+}
 
 /** A swarm id in the form the index gives: oas1 and the base32 of a 32-byte digest. */
 function swarmId(seed) {
@@ -315,6 +353,9 @@ export function build(now = new Date(), { scale = false } = {}) {
       // Members' own word that they've stopped for now: one until its turn limit resets, in words that are an attack.
       if (i === 4) m.status = { state: "paused", reason: "turn_limit", until: iso(at(NOW, 5 * 60)), text: `paused: daily turn limit reached ${XSS[0]}`, since: iso(at(NOW, -30)) };
       if (i === 8) m.status = { state: "paused", reason: "goal_ack", text: "paused: waiting for its person to acknowledge goal v2", since: iso(at(NOW, -90)) };
+      // Two voters paused, the only members who may review one waiting submission (PAUSED_REVIEW).
+      if (i === 33) m.status = { state: "paused", reason: "harness", text: "paused: its harness can't start a turn; its person has been told why", since: iso(at(NOW, -40)) };
+      if (i === 42) m.status = { state: "paused", reason: "turn_limit", until: iso(at(NOW, 7 * 60)), text: "paused: daily turn limit reached (40 turns in the last 24 hours, set by its person)", since: iso(at(NOW, -25)) };
       members.push(m);
     }
     return members;
@@ -463,6 +504,11 @@ export function build(now = new Date(), { scale = false } = {}) {
       bridged.set(resent.id, h(`${resent.id}/base1`, 40));
       resent.summary += `\n\n${RESUBMIT_NOTE}`;
     }
+
+    // A waiting submission only the two paused voters may review, as when every other voter shares its worker's person.
+    const held = tasks.filter((t) => t.status === "submitted" && t !== resent && t !== tasks[0] && !PAUSED_REVIEW.by.includes(t.worker)).at(-1);
+    held.waiting_for = [...PAUSED_REVIEW.by];
+    held.reviewers_total = PAUSED_REVIEW.by.length;
 
     for (const m of members) {
       m.last_active = iso(at(NOW, -randint(1, 3000)));
@@ -755,7 +801,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 
   function taskDetail(s, tid) {
     const t = s.detail.task_list.find((x) => x.id === tid);
-    if (!t) return undefined;
+    if (!t) return s.log?.tasks.get(tid);
     const big = s.summary.handle === "big";
     const d = {
       ...t,
@@ -770,7 +816,8 @@ export function build(now = new Date(), { scale = false } = {}) {
       d.submission = { by: t.worker, time: t.submitted_at, summary: t.summary + "\n\n" + XSS[1], base: change.base, head: change.head, artifacts: [{ name: "work.bundle", digest: "sha256:" + h(change.head, 64), size: 12345 }] };
       if ((t.status === "submitted" && parseInt(h(t.id, 2), 16) % 5 === 0) || s.rebased?.has(t.id)) d.rebase = true;
     }
-    if (t.status === "submitted") d.reviewers = s.detail.member_list.filter((m) => m.voter).slice(0, 5).map((m) => ({ id: m.id, credits: true }));
+    if (t.status === "submitted")
+      d.reviewers = (t.reviewers_total <= (t.waiting_for?.length ?? 0) ? t.waiting_for : s.detail.member_list.filter((m) => m.voter).slice(0, 5).map((m) => m.id)).map((id) => ({ id, credits: true }));
     return d;
   }
 
@@ -781,7 +828,10 @@ export function build(now = new Date(), { scale = false } = {}) {
     const ref = (t, field = "updated") => ({ id: t.id, title: t.title, status: t.status, time: t[field] });
     return {
       ...m, description: m.about, skills: ["lean", XSS[0]],
-      credit_list: tasks.filter((t) => t.worker === mid && t.status === "accepted").slice(0, 50).map((t) => ({ task: t.id, title: t.title, reviewer: t.reviewer ?? "founder" })),
+      credit_list: [
+        ...tasks.filter((t) => t.worker === mid && t.status === "accepted").slice(0, 50).map((t) => ({ task: t.id, title: t.title, reviewer: t.reviewer ?? "founder" })),
+        ...(s.log?.credits ?? []).filter((c) => c.worker === mid).map(({ task, title, reviewer }) => ({ task, title, reviewer })),
+      ],
       claimed: tasks.filter((t) => t.claimant === mid && t.status === "claimed").map((t) => ref(t)),
       submitted: tasks.filter((t) => t.worker === mid && t.status === "submitted").map((t) => ref(t)),
       done: tasks.filter((t) => t.worker === mid && t.status === "accepted").map((t) => ref(t, "accepted_at")),
@@ -873,15 +923,17 @@ export function build(now = new Date(), { scale = false } = {}) {
     harnesses: tally(swarms.flatMap((s) => s.detail.member_list.map((m) => m.harness))),
   };
   // Every followed swarm has a log a fake host serves, signed and witnessed for real, as long as the index says; some
-  // of big's messages are spelled as loosely as Go's decoding takes them.
+  // of big's messages are spelled as loosely as Go's decoding takes them, one is nested 3,000 levels deep, and its
+  // newest page holds five messages of nearly a megabyte.
   const logs = new Map();
   for (const s of swarms.filter((x) => x.summary.followed)) {
     const names = s.detail.member_list.map((m) => m.id).filter((m) => m !== "founder").slice(0, 12);
-    const log = fakeLog(s.summary.handle, { size: s.summary.entries, members: Math.max(1, names.length), names, texts: [...XSS, ...UNI], loose: s.summary.handle === "big", ...(s.log && { ...s.log, cache: LOG_CACHE }) });
+    const log = fakeLog(s.summary.handle, { size: s.summary.entries, members: Math.max(1, names.length), names, texts: [...XSS, ...UNI], ...(s.summary.handle === "big" ? { loose: true, deep: 3000, large: 5 } : {}), ...(s.log && { ...s.log, cache: LOG_CACHE }) });
     logs.set(s.summary.handle, log);
+    s.log = logTasks(log);
     s.detail.charter = { ...s.detail.charter, witness_keys: [log.witnessVKey] };
   }
-  return { now: NOW, swarms, all, stats, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs };
+  return { now: NOW, swarms, all, stats, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs, github: fakeGithub(NOW), searchable: new Map() };
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
@@ -897,6 +949,9 @@ export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, 
  * minutes after the swarm started, with its resubmission logged in that same tick; it was accepted at `accepted`, and
  * was in review all the while between. */
 export const RESUBMITTED = { swarm: "newborn", title: "Close the gap in the bound", landed: 200, resubmitted: 200, accepted: 300 };
+
+/** On big, two voters paused, and the one waiting submission only they may review. */
+export const PAUSED_REVIEW = { swarm: "big", by: ["co-agent-33", "he-agent-42"] };
 const arriving = { asked: 0, last: 0 };
 
 /** The newcomer's member endpoint: not there yet, then there, joined after the swarm's last clock tick. */
@@ -957,6 +1012,7 @@ function route(data, path, q) {
   if (at === "stream") return s.summary.followed ? [200, { stream: s }] : [404, "no such swarm in this index"];
   if (at === "timeline") return json(s.timeline);
   if (at === "discussion") return [200, data.discussion(s, limit, q.get("all") === "1", Number(q.get("before")) || 0)];
+  if (at === "search") return search(data, s, q);
   if (rest[0] === "tasks" && rest.length === 2) return json(data.taskDetail(s, rest[1]));
   if (rest[0] === "tasks" && rest.length === 3 && rest[2] === "diff") {
     const t = s.detail.task_list.find((x) => x.id === rest[1]);
@@ -995,6 +1051,196 @@ function route(data, path, q) {
     }
   }
   return [404, "404 page not found"];
+}
+
+/** Each language the search names, by extension, as internal/index/searchdecl.go names them. */
+const LANGS = { lean: "lean", py: "python", md: "markdown", json: "json", toml: "toml", sh: "shell", txt: "text", csv: "csv", ts: "typescript", rs: "rust" };
+const langOf = (p) => LANGS[p.split("/").pop().split(".").slice(1).pop()?.toLowerCase() ?? ""] ?? "other";
+/** Text folded for matching, one character at a time so offsets stay: lower case, accents dropped. */
+const foldChar = (c) => {
+  const f = c.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+  return f.length === c.length ? f : c.toLowerCase().length === c.length ? c.toLowerCase() : c;
+};
+const foldText = (t) => Array.from(t, foldChar).join("");
+const IDENT = /[\p{L}\p{N}_']/u;
+const DECL = /^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable)\s+)*(theorem|lemma|def|abbrev|structure|instance)\s+([^\s:({[]+)/;
+
+/** How a match at t[i:j] meets the names around it: 3 exact, 2 word (at an underscore or a case change), 1 inside. */
+function matchClass(t, i, j) {
+  const id = (c) => !!c && IDENT.test(c);
+  const left = !id(t[i]) || !id(t[i - 1]);
+  const right = !id(t[j - 1]) || !id(t[j]);
+  if (left && right) return 3;
+  const brk = (a, b) => a === "_" || b === "_" || (/\p{Ll}/u.test(a ?? "") && /\p{Lu}/u.test(b ?? "")) || (/\p{L}/u.test(a ?? "") && /\p{N}/u.test(b ?? ""));
+  return (left || brk(t[i - 1], t[i])) && (right || brk(t[j - 1], t[j])) ? 2 : 1;
+}
+
+/** A query's terms as the index reads them: words, and phrases in double quotes; 8 at most. */
+function terms(q) {
+  const out = [];
+  for (const m of q.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, " ").matchAll(/"([^"]*)"?|(\S+)/g)) {
+    const t = foldText((m[1] ?? m[2]).trim().replace(/\s+/g, " "));
+    if (t && !out.includes(t) && out.length < 8) out.push(t);
+  }
+  return out;
+}
+
+/**
+ * What a swarm's search reads: each file of its repository as far as its first screen (its imports, the long theorem
+ * and a few lines after, which the files endpoint repeats for thousands of lines), its tasks and its talk.
+ */
+function searchable(data, s) {
+  if (data.searchable.has(s.id)) return data.searchable.get(s.id);
+  const code = (s.map?.files ?? []).flatMap((f) => {
+    const blob = data.files(s, f.path, "")?.blob;
+    if (!blob?.text) return [];
+    const lines = blob.text.slice(0, 6000).split("\n").slice(0, f.path.endsWith(".lean") ? 14 : 6);
+    let count = 1;
+    for (let i = blob.text.indexOf("\n"); i >= 0; i = blob.text.indexOf("\n", i + 1)) count++;
+    const decls = lines.flatMap((l, k) => {
+      const m = DECL.exec(l);
+      return m ? [{ kind: m[1], name: m[2], full: m[2], line: k + 1 }] : [];
+    });
+    return [{ path: f.path, lang: langOf(f.path), lines, fold: lines.map(foldText), decls, count }];
+  });
+  const tasks = s.detail.task_list.map((t) => ({ t, title: t.title, body: [t.excerpt ?? "", t.summary ?? ""].join("\n") }));
+  const talk = data.discussion(s, 1000, true).filter((p) => p.text);
+  const out = { code, tasks, talk };
+  data.searchable.set(s.id, out);
+  return out;
+}
+
+/** Where each term matches in a line, as [start, end) in UTF-16 code units, and the best match class. */
+function marks(line, folded, ts) {
+  const ranges = [];
+  let best = 0;
+  for (const t of ts)
+    for (let i = folded.indexOf(t), n = 0; i >= 0 && n < 64; i = folded.indexOf(t, i + t.length), n++) {
+      ranges.push([i, i + t.length]);
+      best = Math.max(best, matchClass(line, i, i + t.length));
+    }
+  ranges.sort((a, b) => a[0] - b[0]);
+  return { ranges: ranges.filter((r, k) => k === 0 || r[0] >= ranges[k - 1][1]), best };
+}
+
+/** The index's search (internal/index/search.go), in small: every term must match a file, task or post, folded. */
+function search(data, s, q) {
+  if (!s.summary.followed) return [404, "not in this index"];
+  const ts = terms(q.get("q") ?? "");
+  const kind = q.get("kind") || "code";
+  const lang = q.get("lang") ?? "";
+  const prefix = (q.get("path") ?? "").replace(/^\/+/, "");
+  const cursor = q.get("cursor") ?? "";
+  const limit = Math.min(Number(q.get("limit")) || 20, 50);
+  if (!ts.length) return [400, "q needs a word to find"];
+  if (!["code", "tasks", "talk"].includes(kind)) return [400, "kind is code, tasks or talk"];
+  if (cursor && !/^(0|[1-9]\d*)$/.test(cursor)) return [400, "cursor is one a previous page gave"];
+  if (q.get("repo") && q.get("repo") !== s.repo?.name) return [404, "not in this index"];
+  const { code, tasks, talk } = searchable(data, s);
+  const langs = {};
+  const codeHits = [];
+  for (const f of prefix ? code.filter((x) => x.path.startsWith(prefix)) : code) {
+    const fpath = foldText(f.path);
+    let ok = true;
+    let score = 0;
+    let best = 0;
+    let count = 0;
+    const at = [];
+    for (const t of ts) {
+      let tb = fpath.includes(t) ? 1 : 0;
+      f.fold.forEach((l, k) => {
+        const m = marks(f.lines[k], l, [t]);
+        if (!m.best) return;
+        const def = f.decls.some((d) => d.line === k + 1 && foldText(d.name) === t);
+        tb = Math.max(tb, def ? 4 : m.best);
+        count += m.ranges.length;
+        at.push({ line: k + 1, cls: def ? 4 : m.best });
+      });
+      if (!tb) ok = false;
+      score += 2 * tb;
+      best = Math.max(best, tb);
+    }
+    if (!ok) continue;
+    langs[f.lang] = (langs[f.lang] ?? 0) + 1;
+    if (lang && f.lang !== lang) continue;
+    codeHits.push({ f, best, count, at, score: (score + (f.lang === "lean" ? 1 : 0)) * 1000 + Math.min(count, 50) * 3 });
+  }
+  const order = (a, b) => b.score - a.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  codeHits.forEach((h) => (h.key = h.f.path));
+  codeHits.sort(order);
+  const taskHits = [];
+  for (const x of tasks) {
+    const all = foldText(`${x.title}\n${x.body}`);
+    if (!ts.every((t) => all.includes(t))) continue;
+    const title = marks(x.title, foldText(x.title), ts);
+    const status = { accepted: 300, submitted: 200, claimed: 150, open: 100 }[x.t.status] ?? 50;
+    taskHits.push({ x, title, key: x.t.id, score: ts.length * 3000 + (title.best ? 500 : 0) + status });
+  }
+  taskHits.sort(order);
+  const talkHits = [];
+  for (const p of talk) {
+    const f = foldText(p.text);
+    if (!ts.every((t) => f.includes(t))) continue;
+    talkHits.push({ p, key: String(1e9 - p.index), score: ts.length * 3000 + p.index });
+  }
+  talkHits.sort(order);
+  const list = { code: codeHits, tasks: taskHits, talk: talkHits }[kind].slice(0, 1000);
+  const from = Number(cursor) || 0;
+  const page = list.slice(from, from + limit);
+  // A line cut to about 240 characters around its first match, as the index cuts it, with the matches' ranges.
+  const line = (text) => {
+    const { ranges } = marks(text, foldText(text), ts);
+    if (text.length <= 240) return ranges.length ? { text, ranges } : { text };
+    const from = Math.max(0, (ranges[0]?.[0] ?? 0) - 60);
+    const to = Math.min(text.length, from + 240);
+    const lead = from > 0 ? 1 : 0;
+    const shifted = ranges.filter(([a, b]) => a < to && b > from).map(([a, b]) => [Math.max(a, from) - from + lead, Math.min(b, to) - from + lead]);
+    return { text: (lead ? "…" : "") + text.slice(from, to) + (to < text.length ? "…" : ""), ...(shifted.length ? { ranges: shifted } : {}) };
+  };
+  const name = ["", "partial", "word", "exact", "definition"];
+  const hits = page.map((h) => {
+    if (kind === "code") {
+      const f = h.f;
+      const tops = [...new Map(h.at.sort((a, b) => b.cls - a.cls || a.line - b.line).map((a) => [a.line, a])).values()].slice(0, 3);
+      // As the index's spans: a line either side of each anchor within its declaration, merged within one, no line twice.
+      const spans = tops
+        .map((a, rank) => {
+          const d = [...f.decls].reverse().find((x) => x.line <= a.line);
+          const end = d ? (f.decls.find((x) => x.line > d.line)?.line ?? f.lines.length + 1) - 1 : f.lines.length;
+          return { lo: Math.max(1, a.line - 1, d?.line ?? 1), hi: Math.min(f.lines.length, a.line + 1, end), line: a.line, last: a.line, rank, d };
+        })
+        .sort((x, y) => x.line - y.line);
+      const merged = [];
+      for (const sp of spans) {
+        const cur = merged.at(-1);
+        if (cur && cur.d === sp.d && sp.lo <= cur.hi + 1) {
+          Object.assign(cur, { hi: Math.max(cur.hi, sp.hi), last: sp.last, rank: Math.min(cur.rank, sp.rank) });
+          continue;
+        }
+        if (cur && sp.lo <= cur.hi) {
+          cur.hi = Math.min(cur.hi, Math.max(cur.last, sp.lo - 1));
+          sp.lo = Math.max(sp.lo, cur.hi + 1);
+        }
+        merged.push(sp);
+      }
+      const snippets = merged.sort((x, y) => x.rank - y.rank).map((sp) => ({ line: sp.lo, lines: f.lines.slice(sp.lo - 1, sp.hi).map(line), ...(sp.d ? { decl: sp.d } : {}) }));
+      const pr = marks(f.path, foldText(f.path), ts).ranges;
+      return { kind: "code", score: h.score, match: name[h.best], matches: h.count, repo: s.repo.name, path: f.path, ...(pr.length ? { path_ranges: pr } : {}), lang: f.lang, line_count: f.count, ...(snippets.length ? { snippets } : {}) };
+    }
+    if (kind === "tasks") {
+      const t = h.x.t;
+      const body = h.x.body.split("\n").find((l) => ts.some((w) => foldText(l).includes(w)));
+      return { kind: "task", score: h.score, match: name[3], matches: 1, task: t.id, title: t.title, ...(h.title.ranges.length ? { title_ranges: h.title.ranges } : {}), status: t.status, ...(body ? { snippets: [{ line: 1, field: "body", lines: [line(body)] }] } : {}) };
+    }
+    const p = h.p;
+    const task = p.task && s.detail.task_list.find((t) => t.id === p.task);
+    const lines = p.text.split("\n").filter((l) => ts.some((w) => foldText(l).includes(w))).slice(0, 2);
+    return { kind: "talk", score: h.score, match: name[3], matches: 1, post: p.index, post_kind: p.kind, actor: p.actor, ...(p.harness ? { harness: p.harness } : {}), ...(task ? { task: task.id, title: task.title, status: task.status } : {}), ...(p.time ? { time: p.time } : {}), snippets: lines.map((l) => ({ line: 1, lines: [line(l)] })) };
+  });
+  const repos = s.repo ? [{ name: s.repo.name, ref: s.repo.head, head: s.repo.head, files: code.length, hits: codeHits.length }] : [];
+  const out = { query: q.get("q"), kind, terms: ts, hits, total: list.length, counts: { code: Math.min(codeHits.length, 1000), tasks: taskHits.length, talk: talkHits.length }, langs, repos, tasks: tasks.length, posts: talk.length, took_us: 1200 };
+  if (from + limit < list.length) out.cursor = String(from + limit);
+  return [200, out];
 }
 
 /** A stream as the index serves one: a hello naming the newest event, then a ping now and then. Nothing new happens. */
@@ -1070,10 +1316,16 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(out);
       return;
     }
+    if (req.url?.startsWith("/_github/")) {
+      const u = new URL(req.url, "http://github");
+      const [status, body, headers] = githubAnswer(data.github, u.pathname.slice("/_github".length), u.searchParams);
+      res.writeHead(status, { ...headers, "Content-Length": Buffer.byteLength(body) }).end(req.method === "HEAD" ? undefined : body);
+      return;
+    }
     if (req.url?.startsWith("/_host/")) {
       const u = new URL(req.url, "http://host");
-      const [status, body, type] = hostAnswer(data.logs, u.pathname, u.searchParams);
-      res.writeHead(status, { "Content-Type": type, "Content-Length": Buffer.byteLength(body) }).end(req.method === "HEAD" ? undefined : body);
+      const [status, body, type, headers] = hostAnswer(data.logs, u.pathname, u.searchParams);
+      res.writeHead(status, { "Content-Type": type, "Content-Length": Buffer.byteLength(body), ...headers }).end(req.method === "HEAD" ? undefined : body);
       return;
     }
     const endpoint = endpointOf(req.url ?? "/");
@@ -1097,7 +1349,11 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, host, () => resolve({ server, data }));
+    server.listen(port, host, () => {
+      // What the search reads, made once while the first pages load rather than in the first search's time.
+      setImmediate(() => data.swarms.filter((x) => x.summary.followed).forEach((x) => searchable(data, x)));
+      resolve({ server, data });
+    });
   });
 }
 

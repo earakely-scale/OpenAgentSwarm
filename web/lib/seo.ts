@@ -98,11 +98,12 @@ export function pageMeta(p: Page): Metadata {
 /**
  * For a page the build prerenders: at request time a read that failed throws, so the page's last good render keeps
  * being served (Next keeps it when a regeneration fails) rather than an outage cached in its place for crawlers and
- * readers alike. A build or the dev server renders the page's outage state instead.
+ * readers alike. A build or the dev server renders the page's outage state instead. A `digest` names the failure to
+ * the page's error boundary, which in production gets nothing else of a server's error.
  */
-export function keepLastGood(read: { ok: true } | { ok: false; error: string }, what: string) {
+export function keepLastGood(read: { ok: true } | { ok: false; error: string }, what: string, digest?: string) {
   if (!read.ok && process.env.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build")
-    throw new Error(`${what}: ${read.error}`);
+    throw Object.assign(new Error(`${what}: ${read.error}`), digest ? { digest } : {});
 }
 
 /** The card every page of a swarm shares unless it draws its own. */

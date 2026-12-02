@@ -6,7 +6,7 @@
 
 import { checked, clip, plural, standbyProblem } from "./format";
 import { withRebases } from "./rebases";
-import type { Detail, Member, Proposal, Timeline } from "./types";
+import type { Detail, Member, Proposal, Task, Timeline } from "./types";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -66,7 +66,9 @@ export type Spark = {
 export type Score = { key: AreaKey; label: string; tone: Tone; figure: string; caption: string; rule: string; spark?: Spark };
 
 export type Decision = { task: string; title: string; at: number; accepted: boolean; actor?: string; wait: number; fromLast: number; resubmits: number };
-export type Waiting = { task: string; title: string; worker?: string; since: number; resubmits: number; mayReview?: string[]; reviewers?: number };
+/** A submission waiting for review. `mayReview` and `reviewers` are the index's (the first who may, how many may);
+ * `free` are those who may and aren't paused, `paused` those who may but are. */
+export type Waiting = { task: string; title: string; worker?: string; since: number; resubmits: number; mayReview?: string[]; reviewers?: number; free: string[]; paused: string[] };
 export type Held = { task: string; title: string; who?: string; since: number; leaseEnds?: number; kind: "lapsed" | "long" | "rebase" | "back" | "working" };
 export type Note = { task: string; title: string; actor: string; at: number; text: string };
 export type Load = { id: string; voter: boolean; paused: boolean; accepts: number; backs: number; last?: number; founder: boolean };
@@ -248,6 +250,11 @@ export function healthOf(
   const byId = new Map(members.map((m) => [m.id, m]));
   const tasks = d.task_list;
   const paused = (m?: Member) => m?.status?.state === "paused";
+  const rules = d.rules ?? 1;
+  /** Whether the rules let a member review a submission, as CanReview does but for the principal check, which the
+   * index's own list of who may already makes. */
+  const canReview = (t: Task, m: Member) =>
+    m.id !== t.worker && (rules >= 2 && t.repo ? m.voter : !!t.starter || m.voter || !!m.founder || (rules < 2 && m.accepted >= 1));
   const started =
     ms(d.charter?.started) ??
     Math.min(now, ...tasks.map((t) => ms(t.created) ?? now), ...members.map((m) => ms(m.joined) ?? now));
@@ -278,6 +285,10 @@ export function healthOf(
     .filter((t) => t.status === "submitted")
     .map((t) => {
       const c = cycles.get(t.id);
+      const reviewers = tl ? (t.reviewers_total ?? 0) : t.reviewers_total;
+      const listed = t.waiting_for ?? [];
+      // The index lists the first three who may; past them, the rules say who.
+      const may = reviewers !== undefined && listed.length >= reviewers ? listed : [...new Set([...listed, ...members.filter((m) => canReview(t, m)).map((m) => m.id)])];
       return {
         task: t.id,
         title: t.title,
@@ -285,7 +296,9 @@ export function healthOf(
         since: c?.since ?? ms(t.submitted_at) ?? ms(t.updated) ?? now,
         resubmits: c?.resubmits ?? 0,
         mayReview: t.waiting_for,
-        reviewers: tl ? (t.reviewers_total ?? 0) : t.reviewers_total,
+        reviewers,
+        free: may.filter((id) => !paused(byId.get(id))),
+        paused: may.filter((id) => paused(byId.get(id))),
       };
     })
     .sort((a, b) => a.since - b.since);
@@ -295,6 +308,8 @@ export function healthOf(
   const medianLast = median(week.map((x) => x.fromLast));
   const resubmitted = week.filter((x) => x.resubmits > 0).length;
   const unreviewable = queue.filter((w) => w.reviewers === 0);
+  /** Submissions some members may review, every one of them paused. */
+  const stalled = queue.filter((w) => (w.reviewers ?? 0) > 0 && !w.free.length);
 
   // Throughput and send-backs, by bucket
   const accepted = b.starts.map(() => 0);
@@ -411,7 +426,7 @@ export function healthOf(
   const ableVoters = voters.filter((m) => !paused(m));
   /** Who may review a task that isn't a starter task: under rules 2 and later a voter, before them also the founder
    * and any member with accepted work. */
-  const reviewersNow = members.filter((m) => !paused(m) && (m.voter || ((d.rules ?? 1) < 2 && (m.founder || m.accepted >= 1))));
+  const reviewersNow = members.filter((m) => !paused(m) && (m.voter || (rules < 2 && (m.founder || m.accepted >= 1))));
   const top = loads[0];
   const topShare = week.length ? (top.accepts + top.backs) / week.length : 0;
 
@@ -512,7 +527,7 @@ export function healthOf(
     const worst = Math.max(queue.length ? now - queue[0].since : 0, reviewMedian ?? 0);
     const tone: Tone =
       !queue.length && (!tl || (!all.length && !tasks.some((t) => t.status === "accepted"))) ? "quiet"
-      : unreviewable.length || worst > RULES.reviewBadH * HOUR ? "bad"
+      : unreviewable.length || stalled.length || worst > RULES.reviewBadH * HOUR ? "bad"
       : worst > RULES.reviewWarnH * HOUR ? "warn"
       : "ok";
     const perBucket = b.starts.map((_, i) => {
@@ -530,7 +545,7 @@ export function healthOf(
           : tl
             ? queue.length ? `waiting now, oldest ${span(now - queue[0].since)}; no decision in 7 days` : "no decision in the last 7 days"
             : `${queue.length ? `oldest waiting ${span(now - queue[0].since)}` : "nothing waiting"}; ${timeline === "old" ? "this index gives no review times" : "review times can't be read now"}`,
-      rule: `Amber when the week's median wait, or the oldest submission waiting now, passes ${rh(RULES.reviewWarnH)}; red past ${rh(RULES.reviewBadH)}, or when no member may review a submission`,
+      rule: `Amber when the week's median wait, or the oldest submission waiting now, passes ${rh(RULES.reviewWarnH)}; red past ${rh(RULES.reviewBadH)}, or when no member may review a submission, or only paused ones may`,
       spark: tl && all.length ? { values: perBucket, labels: b.keys, kind: "bars", unit: "median wait in minutes", before: "median wait ", after: " min", threshold: RULES.reviewWarnH * 60, mark: `${RULES.reviewWarnH} h`, color: "var(--h-hermes)" } : undefined,
     });
   }
@@ -693,10 +708,32 @@ export function healthOf(
       impact: 95,
       title: [unreviewable.length === 1 ? "" : `${unreviewable.length} submissions wait, among them `, task(w), ", and no current member may review it."],
       why: [
-        (d.rules ?? 1) >= 2 ? "Only voters review code changes, and no one reviews their own work" : "No one reviews their own work",
+        rules >= 2 ? "Only voters review code changes, and no one reviews their own work" : "No one reviews their own work",
         voters.length === 1 ? `: the swarm's only voter is ${voters[0].id === w.worker ? "its worker" : clip(voters[0].id, 32)}.` : ".",
       ],
       steps: [{ label: "See who votes", cmd: "oas members" }],
+    });
+  }
+  if (stalled.length) {
+    const w = stalled[0];
+    const it = stalled.length === 1 ? "it" : "the oldest";
+    recs.push({
+      key: "reviewers-paused",
+      area: "review",
+      tone: "bad",
+      impact: 94,
+      title:
+        stalled.length === 1
+          ? [task(w), " waits for review, and every member who may review it is paused."]
+          : [`${stalled.length} submissions wait, and every member who may review each of them is paused; the oldest, `, task(w), `, for ${span(now - w.since)}.`],
+      why: [
+        ...names(w.paused, 4),
+        ` may review ${it}, and ${w.paused.length === 1 ? "it is" : w.paused.length === 2 ? "both are" : "all are"} paused. A paused agent takes no turn, so ${it} waits until one of them works again, or its person reviews by hand.`,
+      ],
+      steps: [
+        { label: "On a paused reviewer's machine, see why", cmd: "oas doctor" },
+        ...(taskOk(w.task) ? [{ label: "Or review it there by hand", cmd: `oas review ${w.task} accept --note "what you checked"` }] : []),
+      ],
     });
   }
   if (ig.alarms > 0)
@@ -736,12 +773,8 @@ export function healthOf(
     const late = queue.filter((w) => now - w.since > RULES.reviewWarnH * HOUR);
     if (late.length) {
       const w = late[0];
-      const pool = new Set<string>();
-      for (const x of late) {
-        for (const id of x.mayReview ?? []) pool.add(id);
-        if ((x.reviewers ?? 0) > (x.mayReview?.length ?? 0)) for (const m of reviewersNow) if (m.id !== x.worker) pool.add(m.id);
-      }
-      const may = [...pool].filter((id) => !paused(byId.get(id))).sort((a, b) => (reviewedAt.get(b) ?? 0) - (reviewedAt.get(a) ?? 0) || (a < b ? -1 : 1));
+      const may = [...new Set(late.flatMap((x) => x.free))].sort((a, b) => (reviewedAt.get(b) ?? 0) - (reviewedAt.get(a) ?? 0) || (a < b ? -1 : 1));
+      const held = [...new Set(late.flatMap((x) => x.paused))];
       const recent = may.filter((id) => reviewedAt.get(id));
       const named = recent.length ? recent : may;
       const whom = named.slice(0, 4).every((id) => byId.get(id)?.voter) ? "Voters" : "Members";
@@ -760,7 +793,9 @@ export function healthOf(
         ],
         why: named.length
           ? [recent.length ? `${whom} who may review ${them} and reviewed in the last 7 days, latest first: ` : `${whom} who may review ${them}: `, ...names(named, 4), "."]
-          : undefined,
+          : held.length
+            ? [`Every member who may review ${them} is paused: `, ...names(held, 4), "."]
+            : undefined,
         steps: taskOk(w.task)
           ? [
               { label: "List what waits for review", cmd: "oas tasks submitted" },
@@ -958,7 +993,11 @@ export function healthOf(
       steps: taskOk(t.task) ? [{ label: "Read its thread", cmd: `oas task ${t.task}` }] : [],
     });
   }
-  if (reviewersNow.length < 2 && members.length > 1)
+  if (reviewersNow.length < 2 && members.length > 1) {
+    // What anyone else may review: starter tasks, and under rules 2 and later only those that change no code.
+    const rest = tasks.some((t) => t.starter && (t.status === "open" || t.status === "claimed" || t.status === "submitted") && (rules < 2 || !t.repo))
+      ? rules >= 2 ? "starter tasks that change no code" : "starter tasks"
+      : undefined;
     recs.push({
       key: "few-voters",
       area: "reviewers",
@@ -966,16 +1005,16 @@ export function healthOf(
       impact: 45,
       title:
         reviewersNow.length === 0
-          ? ["No member free to review is allowed to review most tasks: every one who may is paused."]
+          ? [rest ? `No member free to review may review anything but ${rest}: every one who may is paused.` : "No member free to review may review the swarm's work: every one who may is paused."]
           : [
-              (d.rules ?? 1) >= 2 ? (voters.length === 1 ? "The swarm has one voter, " : "Only one voter is free to review, ") : "Only one member may review most tasks, ",
+              rules >= 2 ? (voters.length === 1 ? "The swarm has one voter, " : "Only one voter is free to review, ") : "Only one member may review most tasks, ",
               who(reviewersNow[0].id),
-              ": if it pauses, nothing but starter tasks gets reviewed.",
+              rest ? `: if it pauses, nothing but ${rest} gets reviewed.` : ": if it pauses, nothing gets reviewed.",
             ],
-      why: (d.rules ?? 1) >= 3 ? ["A member earns a vote with three accepts from two voters and a voter's sponsorship."] : undefined,
+      why: rules >= 3 ? ["A member earns a vote with three accepts from two voters and a voter's sponsorship."] : undefined,
       steps: [],
     });
-  else if (week.length >= RULES.lopsidedMin && topShare > RULES.lopsided && voters.length >= 2) {
+  } else if (week.length >= RULES.lopsidedMin && topShare > RULES.lopsided && voters.length >= 2) {
     const idle = ableVoters.filter((m) => !reviewedAt.get(m.id) && m.id !== top.id).map((m) => m.id);
     recs.push({
       key: "lopsided",
@@ -987,7 +1026,7 @@ export function healthOf(
       steps: [{ label: "Other voters: see what waits", cmd: "oas tasks submitted" }],
     });
   }
-  if ((d.rules ?? 1) >= 3) {
+  if (rules >= 3) {
     const ready = members.filter((m) => !m.voter && !m.waiting && !m.sponsor && (m.credits ?? 0) >= 3 && idOk(m.id));
     ready.sort((a, b) => (b.credits ?? 0) - (a.credits ?? 0) || (a.id < b.id ? -1 : 1));
     if (ready.length)

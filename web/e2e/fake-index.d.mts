@@ -11,14 +11,25 @@ export const ARRIVAL: { swarm: string; id: string; afterMs: number; idleMs: numb
 /** A task of one swarm resubmitted onto a change that landed in the tick it was logged, its times in minutes after the
  * swarm started. */
 export const RESUBMITTED: { swarm: string; title: string; landed: number; resubmitted: number; accepted: number };
+/** On big, two voters paused, and the one waiting submission only they may review. */
+export const PAUSED_REVIEW: { swarm: string; by: string[] };
 
 /** A swarm as the fake builds it; `gone` holds the members who joined and left, whom the member list no longer has,
  * `rebased` the claimed tasks whose last submission went back to rebase, and `bridged` the waiting task its worker's
  * bridge resubmitted, with the base of its first submission. */
 export type FakeSwarm = { id: string; summary: Summary; detail: Detail; map?: RepoMap; repo?: Repo; gone?: Member[]; rebased?: Set<string>; bridged?: Map<string, string> };
-/** A log its fake host serves: each entry's message in its exact bytes. */
-export type FakeLog = { id: string; size: number; witnessVKey: string; entries: { index: number; id: string; kind: string; author: string; message: Buffer }[] };
-export type FakeData = { now: Date; swarms: FakeSwarm[]; stats: Stats; logs: Map<string, FakeLog> };
+/** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
+ * and cosigned by its witness, of this log or of the one `origin` names. */
+export type FakeLog = {
+  id: string;
+  size: number;
+  witnessVKey: string;
+  entries: { index: number; id: string; kind: string; author: string; message: Buffer }[];
+  checkpoint(n?: number, origin?: string): Buffer;
+};
+/** A run of the production monitor's workflow as GitHub's API gives it (e2e/fake-github.mjs). */
+export type FakeRun = { id: number; event: string; status: string; conclusion: string | null; created_at: string; run_started_at: string };
+export type FakeData = { now: Date; swarms: FakeSwarm[]; stats: Stats; logs: Map<string, FakeLog>; github: { runs: FakeRun[]; issues: unknown[] } };
 
 export function build(now?: Date): FakeData;
 /** A value as an index from before the newer optional fields gives it. */

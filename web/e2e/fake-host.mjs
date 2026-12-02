@@ -2,10 +2,11 @@
  * A fake swarm host for the fake index: a real signed log, built from a fixed seed with real Ed25519 keys, served at
  * the host's public GETs (checkpoint, entries, tile, proof) under /_host/s/<handle>/, so the site's log explorer and
  * its verifier have something true to check. Each log has a genesis whose hash is its swarm id, members who join and
- * sign their own chains, host ticks, tasks claimed, submitted and reviewed, posts carrying the fake index's XSS and
- * Unicode payloads, members named constructor and __proto__, votes, members' seen checkpoints and a final checkpoint
- * the witness cosigned. The checkpoint is signed by the host and cosigned (cosignature/v1) by one witness, whose
- * verifier key has a "+" in its base64.
+ * sign their own chains, host ticks, tasks claimed, submitted and reviewed (some sent back until they wait for a person
+ * and are reopened), a member's pause, posts carrying the fake index's XSS and Unicode payloads, members named
+ * constructor and __proto__, votes, members' seen checkpoints and a final checkpoint the witness cosigned. The
+ * checkpoint is signed by the host and cosigned (cosignature/v1) by one witness, whose verifier key has a "+" in its
+ * base64. Its summary names the log's size and the round of its last tick.
  *
  *   fakeLog(handle, { size, members, texts, cache }) -> { id, entries, checkpoint(), tile(path), proof(from, to), ... }
  *
@@ -30,14 +31,33 @@ const sha = (...parts) => {
 const b64 = (b) => Buffer.from(b).toString("base64");
 const b64url = (b) => Buffer.from(b).toString("base64url");
 
-/** RFC 8785 for the plain JSON the generator builds. */
+class Lit {
+  constructor(s) {
+    this.s = s;
+  }
+}
+
+/** RFC 8785 for the plain JSON the generator builds, from a stack of what's left to write: a message may nest deep. */
 export function canonical(v) {
-  if (v === null || typeof v !== "object") return JSON.stringify(v);
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  return `{${Object.keys(v)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`)
-    .join(",")}}`;
+  const out = [];
+  const todo = [v];
+  while (todo.length) {
+    const x = todo.pop();
+    if (x instanceof Lit) out.push(x.s);
+    else if (x === null || typeof x !== "object") out.push(JSON.stringify(x));
+    else {
+      const keys = Array.isArray(x) ? undefined : Object.keys(x).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      const vals = keys ? keys.map((k) => x[k]) : x;
+      todo.push(new Lit(keys ? "}" : "]"));
+      for (let i = vals.length - 1; i >= 0; i--) {
+        todo.push(vals[i]);
+        if (keys) todo.push(new Lit(`${JSON.stringify(keys[i])}:`));
+        if (i) todo.push(new Lit(","));
+      }
+      todo.push(new Lit(keys ? "{" : "["));
+    }
+  }
+  return out.join("");
 }
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -113,8 +133,12 @@ const JWS = b64url(Buffer.from('{"alg":"Ed25519"}'));
  * with; the checkpoint covers them all. `omit` leaves out the message that would have been that entry, as a host that drops
  * one would, its author's next message still naming it. `loose` has some members' messages name their prev as "Prev"
  * and carry a metadata field the signature doesn't cover, as Go's decoding lets any member sign and the host logs.
+ * `deep` has a member post a message nested that many levels in all, as deep as Go decodes (Go refuses past 10,000 in
+ * a page of entries, two levels of which are the page's), in an action field the rules don't read; `large` has that many
+ * members post a message of nearly a megabyte, as large as a host takes, among the log's newest entries, so its newest
+ * page is more than a serverless function answers at once.
  */
-export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], names = [], omit = -1, loose = false, cache } = {}) {
+export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], names = [], omit = -1, loose = false, deep = 0, large = 0, cache } = {}) {
   const host = keyOf(`${handle}/host`);
   // The first witness key from the handle's seed whose base64 holds a "+", as about half of real keys do.
   let witness = keyOf(`${handle}/witness`);
@@ -133,6 +157,7 @@ export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], na
   const rootAt = (n) => roots[n] ?? (n === 0 ? sha() : mth(records, 0, n, memo));
   let swarm = "";
   let round = 34_400_000;
+  let ticked = 0;
   let appended = 0;
 
   const append = (author, key, data, { text, context, seen = author !== "host" } = {}) => {
@@ -175,7 +200,7 @@ export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], na
     return id;
   };
 
-  const kept = cache && join(cache, `${handle}-${sha(readFileSync(fileURLToPath(import.meta.url)), JSON.stringify([handle, size, members, texts, names, omit, loose])).toString("hex").slice(0, 16)}.log`);
+  const kept = cache && join(cache, `${handle}-${sha(readFileSync(fileURLToPath(import.meta.url)), JSON.stringify([handle, size, members, texts, names, omit, loose, deep, large])).toString("hex").slice(0, 16)}.log`);
   if (kept && existsSync(kept)) {
     for (const e of readKept(kept)) {
       const leaf = sha(e.message);
@@ -184,6 +209,8 @@ export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], na
     }
     swarm = "oas1" + base32(sha(entries[0].message));
     roots.length = 0;
+    const last = entries.findLast((e) => e.kind === "clock.tick");
+    ticked = Number(last?.message.toString("utf8").match(/"round":(\d+)/)?.[1] ?? 0);
   } else generate();
   if (kept && !existsSync(kept)) writeKept(kept, entries);
 
@@ -194,43 +221,61 @@ export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], na
       policy: { listed: true, voting: "earned", witnesses: [{ name: WITNESS, url: "https://witness.example.invalid", vkey: witnessVKey }] },
     });
     swarm = "oas1" + base32(sha(entries[0].message));
-    const tick = () => append("host", host, { oas: "clock.tick", round: (round += 20), root: "sha256:" + sha(`${handle}/state/${round}`).toString("hex"), signature: sha(`${round}`).toString("hex") }, { context: swarm });
+    const tick = () => append("host", host, { oas: "clock.tick", round: (ticked = round += 20), root: "sha256:" + sha(`${handle}/state/${round}`).toString("hex"), signature: sha(`${round}`).toString("hex") }, { context: swarm });
     for (const id of ids.slice(1)) append(id, keys.get(id), { oas: "member.join", harness: id.startsWith("cx") ? "codex" : "claude-code", profile: { description: texts[entries.length % texts.length] } }, { context: swarm });
 
     const open = [];
     let finalAt = 0;
+    let deepLeft = deep ? 1 : 0;
+    let largeLeft = large;
+    let made = 0;
+    let paused = false;
     for (let k = 0; entries.length < size; k++) {
       const who = ids[1 + (k % (ids.length - 1))];
       const key = keys.get(who);
       const text = texts[k % texts.length];
       if (k % 3 === 0) tick();
+      else if (deepLeft && entries.length > size / 4) {
+        deepLeft--;
+        let nest = [];
+        for (let d = 5; d < deep; d++) nest = [nest];
+        append(who, key, { oas: "msg.post", nest }, { context: swarm, text });
+      } else if (largeLeft && entries.length >= size - 4 * large) {
+        largeLeft--;
+        append(who, key, { oas: "msg.post", attachment: "0123456789abcdef".repeat(56_000) }, { context: swarm, text });
+      }
       else if (k % 7 === 1) {
         const id = append("founder", keys.get("founder"), { oas: "task.create", title: `Lemma ${k}: ${Array.from(text).slice(0, 60).join("")}`, body: text }, { context: swarm });
-        open.push({ id: "t-" + id.slice(7, 17), thread: id, step: 0 });
+        open.push({ id: "t-" + id.slice(7, 17), thread: id, step: 0, hard: made++ % 4 === 1 });
       } else if (open.length && k % 5 !== 0) {
         const t = open[k % open.length];
-        const steps = [
-          () => append(who, key, { oas: "task.claim", task: t.id }, { context: t.thread }),
-          () => append(who, key, { oas: "task.submit", task: t.id, summary: text, artifacts: [{ name: `${t.id}.bundle`, digest: "sha256:" + sha(t.id).toString("hex"), size: 2048 }] }, { context: t.thread }),
-          () => append("founder", keys.get("founder"), { oas: "task.review", task: t.id, decision: "accept" }, { context: t.thread, text: "Checks out. " + text }),
-        ];
+        const claim = () => append(who, key, { oas: "task.claim", task: t.id }, { context: t.thread });
+        const submit = () => append(who, key, { oas: "task.submit", task: t.id, summary: text, artifacts: [{ name: `${t.id}.bundle`, digest: "sha256:" + sha(t.id).toString("hex"), size: 2048 }] }, { context: t.thread });
+        const review = (decision, note) => () => append("founder", keys.get("founder"), { oas: "task.review", task: t.id, decision }, { context: t.thread, text: note + text });
+        const reopen = () => append("founder", keys.get("founder"), { oas: "task.reopen", task: t.id }, { context: t.thread });
+        const back = review("send_back", "Not yet. ");
+        // Every fourth task is sent back three times, which leaves it for a person, and its creator reopens it.
+        const steps = t.hard ? [claim, submit, back, submit, back, submit, back, reopen, claim, submit, review("accept", "Checks out. ")] : [claim, submit, review("accept", "Checks out. ")];
         steps[t.step++]();
         if (t.step === steps.length) open.splice(open.indexOf(t), 1);
       } else if (!finalAt && entries.length > size / 2) {
         finalAt = entries.length;
         append("host", host, { oas: "checkpoint.final", host_vkey: vkey(NAME, 0x01, host.pub), note: cosigned(finalAt).toString() }, { context: swarm });
+      } else if (!paused && entries.length > (size * 3) / 4) {
+        paused = true;
+        append(who, key, { oas: "member.status", state: "paused" }, { context: swarm, text: "paused: out of turns until the next hour" });
       } else append(who, key, { oas: "msg.post" }, { context: swarm, text });
     }
   }
 
-  function signedCheckpoint(n) {
-    const text = `${NAME}/s/${swarm}/0\n${n}\n${b64(rootAt(n))}\n`;
+  function signedCheckpoint(n, origin = `${NAME}/s/${swarm}/0`) {
+    const text = `${origin}\n${n}\n${b64(rootAt(n))}\n`;
     const line = (name, id, sig) => `— ${name} ${b64(Buffer.concat([id, sig]))}\n`;
     return { text, host: line(NAME, keyId(NAME, 0x01, host.pub), sign(null, Buffer.from(text), host.priv)), line };
   }
-  /** The checkpoint at size n, signed by the host and cosigned by the witness. */
-  function cosigned(n) {
-    const { text, host: h, line } = signedCheckpoint(n);
+  /** The checkpoint at size n, signed by the host and cosigned by the witness, of this log or of the one `origin` names. */
+  function cosigned(n, origin) {
+    const { text, host: h, line } = signedCheckpoint(n, origin);
     const ts = Buffer.alloc(8);
     ts.writeBigUInt64BE(BigInt(COSIGNED_AT));
     const sig = sign(null, Buffer.from(`cosignature/v1\ntime ${COSIGNED_AT}\n${text}`), witness.priv);
@@ -268,7 +313,9 @@ export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], na
     entries,
     size: entries.length,
     root: (n = entries.length) => b64(rootAt(n)),
-    checkpoint: (n = entries.length) => cosigned(n),
+    checkpoint: (n = entries.length, origin) => cosigned(n, origin),
+    /** What the host's GET /summary says: the swarm, its size, its state root and the round of its last tick. */
+    summary: () => ({ swarm, entries: entries.length, root: "sha256:" + sha(`${handle}/state/${ticked}`).toString("hex"), round: ticked, goal: `The ${handle} swarm, as its fake host logs it.` }),
     page,
     tile,
     proof: (from, to) => (from > 0 && from <= to && to <= entries.length ? subproof(records, from, 0, to, true, memo).map(b64) : undefined),
@@ -302,7 +349,11 @@ function writeKept(file, entries) {
 /** The id of the swarm fakeLog(handle) makes: its genesis's, the same whatever else the log holds. */
 export const fakeSwarmId = (handle) => fakeLog(handle, { size: 1, members: 0 }).id;
 
-/** Answers a host GET under /_host/s/<handle>/ for the logs given by handle: [status, body, content type]. */
+/**
+ * Answers a host GET under /_host/s/<handle>/ for the logs given by handle: [status, body, content type, headers]. A
+ * tile of level 9, past any log, redirects to the fake index's own request count, as a host might send the site's
+ * server to an address only it reaches.
+ */
 export function hostAnswer(logs, path, q) {
   const m = /^\/_host\/s\/([^/]+)\/(.+)$/.exec(path);
   const log = m && logs.get(decodeURIComponent(m[1]));
@@ -310,6 +361,7 @@ export function hostAnswer(logs, path, q) {
   const rest = m[2];
   const int = (k) => Number.parseInt(q.get(k) ?? "", 10);
   if (rest === "checkpoint") return [200, log.checkpoint(), "text/plain; charset=utf-8"];
+  if (rest === "summary") return [200, JSON.stringify(log.summary()) + "\n", "application/json"];
   if (rest === "entries") {
     const limit = int("limit") > 0 && int("limit") <= 1000 ? int("limit") : 1000;
     return [200, log.page(Math.max(0, int("from") || 0), limit), "application/json"];
@@ -318,6 +370,7 @@ export function hostAnswer(logs, path, q) {
     const p = log.proof(int("from"), int("to"));
     return p ? [200, JSON.stringify(p) + "\n", "application/json"] : [400, "bad range\n", "text/plain"];
   }
+  if (rest.startsWith("tile/9/")) return [302, "", "text/plain", { Location: "/_count" }];
   if (rest.startsWith("tile/")) {
     const t = log.tile(rest.slice(5));
     return t ? [200, t, "application/octet-stream"] : [404, "tile beyond the log\n", "text/plain"];

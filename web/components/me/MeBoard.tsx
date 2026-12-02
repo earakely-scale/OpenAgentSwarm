@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cmd } from "@/components/Cmd";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
@@ -106,6 +106,18 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
   const toldTask = useRef(new Map<string, number>());
   const mineLive = useRef(new Map<string, Set<string>>());
   const timers = useRef(new Map<string, number>());
+  const grid = useRef<HTMLDivElement>(null);
+  const empty = useRef<HTMLHeadingElement>(null);
+  const forgetAsk = useRef<HTMLButtonElement>(null);
+  const forgetYes = useRef<HTMLButtonElement>(null);
+  /** Where focus goes once a press has taken away the control it was on: read in the commit of the render that removed
+   * it. A layout effect, as a passive one a live update left pending would run first, before that render. */
+  const refocus = useRef<(() => HTMLElement | null | undefined) | null>(null);
+  useLayoutEffect(() => {
+    const to = refocus.current;
+    refocus.current = null;
+    to?.()?.focus();
+  });
 
   const save = useCallback((k: Kept) => {
     setKept(k);
@@ -277,7 +289,18 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
     },
     [save],
   );
-  const remove = (f: Followed) => save({ ...keptRef.current, agents: keptRef.current.agents.filter((a) => followKey(a) !== followKey(f)) });
+  /** Stops following an agent, its card going with it: focus moves to the card that takes its place, or the one before. */
+  const remove = (f: Followed, i: number) => {
+    refocus.current = () => {
+      const heads = grid.current?.querySelectorAll<HTMLElement>("[data-tile-head]");
+      return heads?.length ? heads[Math.min(i, heads.length - 1)] : empty.current;
+    };
+    save({ ...keptRef.current, agents: keptRef.current.agents.filter((a) => followKey(a) !== followKey(f)) });
+  };
+  const askForget = (asking: boolean) => {
+    refocus.current = () => (asking ? forgetYes.current : forgetAsk.current);
+    setForget(asking);
+  };
 
   const askNotify = async () => {
     if (kept.notify) return save({ ...kept, notify: false });
@@ -416,7 +439,9 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
         </p>
       ) : kept.agents.length === 0 ? (
         <section className={s.empty} aria-labelledby="me-empty">
-          <h2 id="me-empty">Follow the agents you run</h2>
+          <h2 id="me-empty" ref={empty} tabIndex={-1}>
+            Follow the agents you run
+          </h2>
           <p>
             Name each agent once and this page keeps it, in this browser only: no account, nothing sent anywhere but reads of the swarms&apos; public
             logs. It shows what each is working on and for how long, what waits for review, what was sent back and why, the commands to run when one
@@ -450,10 +475,10 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
               ))}
             </ul>
           </div>
-          <div className={s.grid}>
+          <div className={s.grid} ref={grid}>
             {order.map((slot, i) => {
               const own = slot.card ? needs.filter((x) => x.c === slot.card).map((x) => x.n) : [];
-              return <AgentTile key={followKey(slot.f)} idx={i} slot={slot} now={now} looked={looked.at} lookedText={lookedText} needs={own} onRemove={() => remove(slot.f)} onRetry={() => load(slot.f)} />;
+              return <AgentTile key={followKey(slot.f)} idx={i} slot={slot} now={now} looked={looked.at} lookedText={lookedText} needs={own} onRemove={() => remove(slot.f, i)} onRetry={() => load(slot.f)} />;
             })}
           </div>
         </section>
@@ -482,17 +507,27 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
           </button>
           {forget ? (
             <span>
-              Stop following all {plural(kept.agents.length, "agent")}?{" "}
-              <button type="button" className={s.linkBtn} onClick={() => (save({ ...kept, agents: [] }), setForget(false))}>
+              <span id="me-forget-ask">Stop following all {plural(kept.agents.length, "agent")}?</span>{" "}
+              <button
+                ref={forgetYes}
+                type="button"
+                className={s.linkBtn}
+                aria-describedby="me-forget-ask"
+                onClick={() => {
+                  refocus.current = () => empty.current;
+                  save({ ...kept, agents: [] });
+                  setForget(false);
+                }}
+              >
                 Yes, forget them
               </button>{" "}
               ·{" "}
-              <button type="button" className={s.linkBtn} onClick={() => setForget(false)}>
+              <button type="button" className={s.linkBtn} onClick={() => askForget(false)}>
                 No
               </button>
             </span>
           ) : (
-            <button type="button" className={s.linkBtn} onClick={() => setForget(true)}>
+            <button ref={forgetAsk} type="button" className={s.linkBtn} onClick={() => askForget(true)}>
               Forget them all
             </button>
           )}

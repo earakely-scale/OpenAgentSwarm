@@ -25,6 +25,7 @@ export function TryIt({ path, stream }: { path: string; stream?: boolean }) {
   const source = useRef<EventSource | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stopRef = useRef<() => void>(undefined);
+  const out = useRef<HTMLPreElement>(null);
   useEffect(
     () => () => {
       clearTimeout(timer.current);
@@ -34,6 +35,7 @@ export function TryIt({ path, stream }: { path: string; stream?: boolean }) {
   );
 
   async function fetchIt() {
+    if (got === "loading") return;
     setGot("loading");
     setAll(false);
     const t = performance.now();
@@ -95,7 +97,7 @@ export function TryIt({ path, stream }: { path: string; stream?: boolean }) {
   return (
     <div className={s.try}>
       <div className={s.tryBar}>
-        <button type="button" className="btn btn-sm" onClick={live ? () => stopRef.current?.() : stream ? listen : fetchIt} disabled={got === "loading" && !stream}>
+        <button type="button" className="btn btn-sm" onClick={live ? () => stopRef.current?.() : stream ? listen : fetchIt} aria-disabled={got === "loading" && !stream}>
           {live ? "Stop listening" : done ? (stream ? "Listen again" : "Fetch again") : stream ? "Listen live for a few seconds" : "Fetch a live example"}
         </button>
         <span className={s.tryStatus} role="status" aria-live="polite">
@@ -112,11 +114,18 @@ export function TryIt({ path, stream }: { path: string; stream?: boolean }) {
       </div>
       {done && done.lines.length > 0 && (
         <>
-          <pre className={s.tryOut} tabIndex={0} aria-label={`What ${path} answered`}>
+          <pre ref={out} className={s.tryOut} tabIndex={0} aria-label={`What ${path} answered`}>
             {shown.join("\n")}
           </pre>
           {!all && done.lines.length > SHOWN && (
-            <button type="button" className={s.moreLines} onClick={() => setAll(true)}>
+            <button
+              type="button"
+              className={s.moreLines}
+              onClick={() => {
+                setAll(true);
+                out.current?.focus();
+              }}
+            >
               Show {done.lines.length > MOST ? `${MOST.toLocaleString("en-US")} of its` : "all"} {done.lines.length.toLocaleString("en-US")} lines
             </button>
           )}

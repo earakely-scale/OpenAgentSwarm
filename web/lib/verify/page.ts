@@ -60,3 +60,43 @@ export function parseEntries(b: Uint8Array): RawEntry[] | string {
     if (!expect(",")) return "the host's entries aren't a JSON list";
   }
 }
+
+const enc = new TextEncoder();
+
+/** A page of entries in the host's layout, each message's bytes as given. */
+export function writeEntries(list: RawEntry[]): Uint8Array {
+  const parts: Uint8Array[] = [enc.encode("[")];
+  list.forEach((e, i) => parts.push(enc.encode(`${i ? "," : ""}{"index":${e.index},"id":"${e.id}","message":`), e.message, enc.encode("}")));
+  parts.push(enc.encode("]\n"));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** A read of entries whose answer is more than the site passes on at once; a smaller range of them may not be. */
+export class TooLarge extends Error {}
+
+/**
+ * The host's entries from `from`, read whole or, where the answer is too large to pass on at once, in halves down to
+ * single entries, joined as one page in the host's layout: a member may log a message as large as the megabyte its host
+ * takes in a request, and a few of them fill a page past what a serverless function answers. A part that doesn't
+ * parse is handed on as it came, for its reader to refuse.
+ */
+export async function readInParts(read: (from: number, limit: number) => Promise<Uint8Array>, from: number, limit: number): Promise<Uint8Array> {
+  try {
+    return await read(from, limit);
+  } catch (e) {
+    if (!(e instanceof TooLarge)) throw e;
+    if (limit === 1) throw new TooLarge(`entry #${from.toLocaleString("en-US")} alone is more than this site passes on at once`);
+  }
+  const half = Math.ceil(limit / 2);
+  const [a, b] = await Promise.all([readInParts(read, from, half), readInParts(read, from + half, limit - half)]);
+  const [x, y] = [parseEntries(a), parseEntries(b)];
+  if (typeof x === "string") return a;
+  if (typeof y === "string") return b;
+  return writeEntries([...x, ...y]);
+}
