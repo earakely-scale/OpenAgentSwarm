@@ -4,8 +4,9 @@
 ticks (an honest host, one late on what it owes, or an adversary within the rules), submissions whose review draws the
 next tick schedules, the draws and fallback draws, the open round, reviews by drawn or open reviewers, a lazy proposal
 with an objection and finality, and one bridge that applies the log and raises FROZEN CLOCK and TICKS LAG
-([docs/rules-4.md](../../docs/rules-4.md), "Drawn reviewers"). TLC checks it at small bounds with `check.sh`. Each
-counterexample it found in the code is kept reachable under a `PreFix…` flag, as `formal/exit` does.
+([docs/rules-4.md](../../docs/rules-4.md), "Drawn reviewers"). With `Audit` it also models rules 5's audit stages
+("Rules 5's audit draws" below). TLC checks it at small bounds with `check.sh`. Each counterexample it found in the
+code is kept reachable under a `PreFix…` flag, as `formal/exit` does.
 
 ## What is modelled
 
@@ -67,8 +68,12 @@ Liveness, under weak fairness for drand, an honest host and the bridge:
 
 Three members, `m1` the worker; delay 2, window 2 and two draws (the late host's configs: delay 1, one draw; the
 adversary's: one draw), `lagSlack` 1, the interval 2 rounds, `FreshLag` 2, the lazy window 2 to 4 rounds and the
-objected one 1 to 2; drand to round 12 (an adversary's to 8, `frozen`'s to 7, with at most 7 and 5 log entries). TLC
-v1.8.0 on a 16-core Linux VM, 8 workers, shared with other jobs, so the times are rough.
+objected one 1 to 2; drand to round 12 (an adversary's to 8, `frozen`'s to 7, with at most 7 and 5 log entries). The
+audit configs take the settings of the config they extend: `audit-honest` and `audit-seen` `honest`'s, `audit-third`
+too but with four members, drand to 14 and no proposal, `audit-late` `late`'s with drand to 9 and submissions by
+round 3, and the adversary ones `adversary`'s with drand to 7 and at most 8 log entries (`audit-collude`'s drand to 6,
+the task sent at round 1). TLC v1.8.0 on a 16-core Linux VM, 8 workers (the audit rows: TLC
+v1.7.4, 16 workers), shared with other jobs, so the times are rough.
 
 | Config | Host | What runs | Flag | Checks | Result | Distinct states (generated) | Depth | Time |
 |---|---|---|---|---|---|---|---|---|
@@ -88,12 +93,20 @@ v1.8.0 on a 16-core Linux VM, 8 workers, shared with other jobs, so the times ar
 | `seen-adversary` | adversary | a task | `SeenRound` | `Safety`, `LagDetected`, `ChoiceBlind`, `HostWaited` | pass | 11,644,450 (54,549,428) | 20 | 73 s |
 | `seen-collude` | adversary, the author naming any round it read | a task | `SeenRound`, `LieLow` | `Safety`, `LagDetected`, `ChoiceBlind` | pass | 16,931,596 (79,180,187) | 20 | 119 s |
 | `unseen` | adversary | a task | | `HostWaited` | violated, 6 steps | 1,562 when found | | 0 s |
+| `audit-honest` | on time | a task, the proposal and an objection, a member leaving; audits | `Audit` | `Safety`, `SubmitterBlind`, `HostBlind`, `LazyWindowReal`, `HonestNoAlarm`, `ChoiceBlind`, `ReviewerBlind`, `HostBlindAudit`; `OnlyDrawnAudit`; `ReviewOpens`, `ProposalSettles`, `QuietEventually`, `AuditSettles` | pass | 236,335 (398,804) | 28 | 24 s |
+| `audit-seen` | on time | as `audit-honest`; authors name any round they read | `Audit`, `SeenRound`, `LieLow` | as `audit-honest` | pass | 926,612 (2,139,206) | 28 | 162 s |
+| `audit-late` | a round late | two tasks; audits | `Audit` | `Safety`, `SubmitterBlind`, `HostBlind`, `HonestNoAlarm`, `ReviewerBlind`, `HostBlindAudit`; `OnlyDrawnAudit`; `ReviewOpens`, `QuietEventually`, `AuditSettles` | pass | 2,570,815 (6,872,572) | 29 | 1,545 s |
+| `audit-third` | on time | four members, a task, a member leaving; audits and the third stage | `Audit` | `Safety`, `SubmitterBlind`, `HostBlind`, `HonestNoAlarm`, `ChoiceBlind`, `ReviewerBlind`, `HostBlindAudit`; `OnlyDrawnAudit`; `ReviewOpens`, `QuietEventually`, `AuditSettles` | pass | 89,549 (167,759) | 29 | 9 s |
+| `audit-adversary` | adversary | a task; audits | `Audit` | `Safety`, `LagDetected`, `ChoiceBlind`; `OnlyDrawnAudit` | pass | 30,327,891 (130,744,517) | 20 | 161 s |
+| `audit-seen-adversary` | adversary | a task; audits, the authors naming drand's latest | `Audit`, `SeenRound` | `Safety`, `LagDetected`, `ChoiceBlind`, `HostWaited`, `ReviewerBlind`; `OnlyDrawnAudit` | pass | 29,694,458 (126,175,412) | 20 | 160 s |
+| `audit-collude` | adversary, the authors naming any round they read | a task; audits | `Audit`, `SeenRound`, `LieLow` | `Safety`, `LagDetected`, `ChoiceBlind`; `OnlyDrawnAudit` | pass | 20,656,857 (88,007,160) | 19 | 105 s |
 
-`Safety` is `TypeOK`, `DrawAfterSubmission`, `OnlyDrawnBeforeOpen`, `NoTickPassesDraw` and `LazyFinal`; they hold
-in every config that checks them. Every counterexample is from the weak side of a property the
+`Safety` is `TypeOK`, `DrawAfterSubmission`, `OnlyDrawnBeforeOpen`, `NoTickPassesDraw`, `LazyFinal`,
+`AuditAfterVerdict` and `NoTickPassesAudit` (the last two say nothing with `Audit` off); they hold in every config that
+checks them. Every counterexample is from the weak side of a property the
 fixed configs pass: `late` and `prefix-schedule` differ only in the flag, as do `witness` and `prefix-passed`,
 `adversary` and `prefix-measure` or `prefix-slack`, and `seen-adversary` and `unseen` in `SeenRound`. Every config
-before `seen-honest` runs with `SeenRound` and `LieLow` off.
+before `seen-honest` runs with `SeenRound` and `LieLow` off, and every config before `audit-honest` with `Audit` off.
 
 ## What TLC found
 
@@ -202,6 +215,63 @@ off from its host while running measures, once it catches up, the ticks logged m
 can flag an honest host's. Measuring a tick from the bridge's last answered checkpoint check that didn't hold it,
 rather than from its receipt, would keep that out; a host would then gain as many rounds as it fails those checks.
 
+## Rules 5's audit draws
+
+Under rules 5 a verdict on a submission with a draw, an accept or a send back, doesn't settle it: it is recorded and
+opens an audit stage, whose rounds the clock fixes as it fixes a submission's draws
+([docs/rules-5](../../docs/rules-5/README.md), "Review that is hard to game"). `Audit` turns it on; the configs from
+`audit-honest` on run with it, and every other config runs with it off and reaches the same states as before it.
+
+| Action | Go |
+|---|---|
+| `Review(t, m)` | `verdict`: a verdict on a submission with a draw opens the audit stage, its rounds not yet fixed, naming `seen_round` as a submission does (with `SeenRound` drand's latest, with `LieLow` any round its author read); it is late unless it is the first drawn member's (a fallback reviewer's, or one in the open round), and a late verdict is always audited. A verdict on a submission with no draw settles it, as under rules 4 |
+| `DoTick(r)` | `scheduleDraws`: the first tick after the verdict that makes no draw (no review draw, coin or auditor draw) fixes the stage's coin round at the later of `r` and the verdict's `seen_round`, plus `Delay`, then a round every `Window`, `Draws` in all, and its lapse round a window after the last. `drawStage`: the tick at the coin round decides whether the verdict is audited; if not, the submission settles, and if it is, the tick draws an auditor from the candidates who gave no verdict and weren't drawn in the stage. Ticks at the later rounds draw fallback auditors. A stage round that finds no one to draw while the stage has drawn no one settles the submission, as the lapse does: `lapseStages`, the first tick at or past the lapse round |
+| `StageVerdict(t, m)` | `stageRefusal`, then `verdict`: a verdict by a member drawn in the stage, the only ones it takes, settles the submission, or, disagreeing with the first, opens a third stage the same way, whose first round draws without a coin; the third's verdict, its lapse or finding no one to draw settles it |
+
+The rest is rules 4's, extended to stages: no tick passes a stage's pending round (`TickOK`, as `checkDrawTick`), a
+stage needs ticks (`NeedsTick`), `NextDeadline` is the swarm's round while a stage's rounds are unfixed, a stage's
+pending round and lapse round are deadlines, an honest host owes the tick that fixes a stage from drand's round when
+the verdict was logged, and the bridge measures a tick that fixed a stage's rounds as one that fixed draws, at the
+earliest first round the tick fixed, a draw's or a stage's.
+
+Abstractions: whether the coin audits, whom a draw picks among the candidates left and which way a verdict goes are
+choices; the audit rate, the scores and the weighted draws are `internal/sim/review`'s. A verdict is logged as its
+author signs it: a host holding it gains what holding the tick that fixes its stage gains, which is modelled. For an
+honest host's liveness a verdict that opens a stage is given only while drand + `HostLag` + `Delay` + `Draws` ×
+`Window` ≤ `MaxDrand`, so its stage can lapse before drand stops, as `Object` is bounded; the adversary's verdicts
+aren't bounded. With three members a disagreeing audit's third stage finds no one to draw and settles at its first
+round; `audit-third` has a fourth member, so a third reviewer is drawn.
+
+Properties, beside rules 4's, which hold in every audit config that checks them:
+
+- `AuditAfterVerdict` (in `Safety`): every stage's first round is after the swarm's round at the verdict that opened
+  it.
+- `ReviewerBlind`, `HostBlindAudit`: the coin round wasn't published when the reviewer signed its verdict, nor when the
+  host logged the tick that fixed it, so neither knew whether the verdict is audited (a late verdict always is) or who
+  audits.
+- `NoTickPassesAudit` (in `Safety`): every stage round the clock reached was acted on at that round.
+- `OnlyDrawnAudit`: a verdict in a stage is from a member drawn in it (an action property).
+- `LagDetected`, `ChoiceBlind` and `HostWaited` now cover a stage's first round as they cover a submission's first draw.
+- `AuditSettles`, under the same fairness: every stage ends with its submission settled, by the coin, a verdict in the
+  stage, a round that finds no one to draw or the lapse.
+
+Each path is reached, as TLC shows by violating its negation: in `audit-honest` a coin that audits and draws (12 steps),
+an audit verdict (14), a stage whose lapse round drand has reached (18), a fallback reviewer's late verdict (11) and its
+coin auditing it (15), and a third stage fixed with no one to draw (14); in `audit-late` two stages at once, a stage
+beside a pending draw and a late verdict in the open round (10 each); in `audit-third` a late verdict in the open round
+(16), the third stage (15) and its verdict (18); and in `audit-adversary` and `audit-collude` an audit verdict (13).
+
+The coin round is fixed as a first draw round is, and the TICKS LAG argument is the same. An adversary that ticks at a
+stale round fixes a coin round drand has published (`HostBlindAudit` fails in `audit-adversary` in 11 steps) and knows
+whether the verdict it logged is audited, and by whom, before it logs the tick; without `seen_round` on the verdict, a
+reviewer colluding with it knows as well (`ReviewerBlind` fails in 11 steps). TICKS LAG catches every such tick once
+the bridge holds it (`LagDetected`) and stays quiet only for a tick that trailed drand by less than the delay, whose
+coin round wasn't published (`ChoiceBlind`), even when the reviewer names any older round it read (`audit-collude`).
+With `seen_round` on verdicts an honest reviewer can't see its coin round whatever the host does (`ReviewerBlind` holds
+in `audit-seen-adversary`), and a host that knew it when it fixed it had held the verdict, or the tick, the delay after
+it was signed (`HostWaited`). The Go bridge measures such a tick as the model does: `scheduleDraws` lists a stage's
+task among those the tick scheduled, and TICKS LAG measures each one's first round, an audit stage's coin round.
+
 ## What is not modelled
 
 - Leases (claimed tasks), rules upgrades, re-confirms, the voter grant, early close by votes, the electorate
@@ -214,6 +284,7 @@ rather than from its receipt, would keep that out; a host would then gain as man
 - Real time: the host's interval, `stall_after` and the honest host's lateness are counted in rounds, and the bridge
   measures drand exactly at receipt.
 - An honest host's lateness is bounded by `HostLag`; the configs use 0 and 1.
+- Rules 5's audit rate, scores and weighted draws, and the verdicts' outcomes; the third stage only in `audit-third`.
 
 ## Running
 
@@ -223,6 +294,6 @@ formal/clock/check.sh honest late     # some
 ```
 
 It needs Java (checked with OpenJDK 21) and curl, and uses tla2tools.jar from TLA+ v1.7.4 (a release whose jar doesn't change, unlike the rolling v1.8.0) with the SHA-256 the GitHub
-release publishes, `df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469`, downloaded to `TLA2TOOLS`
+release publishes, `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`, downloaded to `TLA2TOOLS`
 (default `~/.cache/tlaplus/v1.7.4/tla2tools.jar`) if missing. Each config must pass, or fail with the error the script
 names; `TLC_OUT` keeps TLC's logs and traces, `TLC_WORKERS` sets its workers.

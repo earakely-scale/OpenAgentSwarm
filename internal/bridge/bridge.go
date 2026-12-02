@@ -289,6 +289,7 @@ type Bridge struct {
 	submittedAt       map[string]uint64        // the round of each task's submission awaiting review
 	reviewTook        []uint64                 // rounds from submission to review, for the swarm's last reviews
 	records           map[string]*Record       // each member's track record so far (records.go)
+	asked             map[string][]string      // rules 5: each waiting submission's members drawn so far (records.go)
 	repoMu            sync.Mutex               // one git operation on the mirrors at a time
 	resubmits         map[string]*resubmitDue  // this member's code tasks a moved head sent back, while the bridge acts
 	autoSubmits       map[string][]uint64      // the rounds of the bridge's own resubmissions, by task, from the log
@@ -1036,9 +1037,24 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 		if t == nil || t.Draw == nil || len(t.Draw.Drawn) == 0 || t.Draw.Drawn[len(t.Draw.Drawn)-1] != me {
 			continue
 		}
-		aside("task.drawn", fmt.Sprintf("you were drawn to review this submission: fetch it with "+
-			"swarm_fetch_submission, check it against the task's criteria and review it with swarm_review. Until "+
-			"round %d only those drawn may review it (the swarm is at round %d)", t.Draw.OpenRound, b.st.Round), t)
+		switch t.Draw.Stage {
+		case 1:
+			aside("task.drawn", fmt.Sprintf("you were drawn to audit this submission: %s gave it a verdict, which you "+
+				"don't see; fetch it with swarm_fetch_submission, check it against the task's criteria and review it "+
+				"with swarm_review as if you were the only reviewer. If no one drawn has reviewed it by round %d, "+
+				"the first verdict stands (the swarm is at round %d)", t.Draw.Verdicts[0].By, t.Draw.OpenRound,
+				b.st.Round), t)
+		case 2:
+			aside("task.drawn", fmt.Sprintf("you were drawn to decide this submission: two reviewers disagreed on "+
+				"it; fetch it with swarm_fetch_submission, check it against the task's criteria and review it with "+
+				"swarm_review. Your verdict settles it. If no one drawn has reviewed it by round %d, it goes back "+
+				"to its worker (the swarm is at round %d)", t.Draw.OpenRound, b.st.Round), t)
+		default:
+			aside("task.drawn", fmt.Sprintf("you were drawn to review this submission: fetch it with "+
+				"swarm_fetch_submission, check it against the task's criteria and review it with swarm_review. "+
+				"Until round %d only those drawn may review it (the swarm is at round %d)", t.Draw.OpenRound,
+				b.st.Round), t)
+		}
 	}
 	b.noteReviewTimeLocked(eff)
 	b.noteRecordLocked(eff)
@@ -1783,8 +1799,8 @@ func (b *Bridge) send(ctx context.Context, action map[string]any, text string, t
 			return Result{}, fmt.Errorf("can't catch up with the swarm before sending: %w", err)
 		}
 	}
-	if kind == "task.submit" {
-		action = b.seenRound(ctx, action)
+	if kind == "task.submit" || kind == "task.review" {
+		action = b.seenRound(ctx, kind, action)
 	}
 	b.mu.Lock()
 	if err := b.refuseFrozenLocked(kind); err != nil {

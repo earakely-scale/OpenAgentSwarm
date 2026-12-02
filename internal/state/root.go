@@ -27,6 +27,7 @@ const (
 	byTask
 	byProposal
 	byRepo
+	byRecord
 	nKinds
 )
 
@@ -155,6 +156,8 @@ func (s *State) writeCanonical(h hash.Hash) bool {
 			ok = writeObjects(h, &s.cache.objs[byProposal], s.Proposals)
 		case "repos":
 			ok = writeObjects(h, &s.cache.objs[byRepo], s.Repos)
+		case "records":
+			ok = writeObjects(h, &s.cache.objs[byRecord], s.Records)
 		case "keys":
 			ok = s.writeKeys(h)
 		case "accepted_log":

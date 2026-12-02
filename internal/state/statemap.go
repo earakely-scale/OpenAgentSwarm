@@ -26,9 +26,10 @@ import (
 
 // mapFields are the state's keyed maps, whose entries are leaves of their own.
 var mapFields = map[string]bool{"members": true, "keys": true, "tasks": true, "proposals": true, "repos": true,
-	"roles": true, "delegates": true}
+	"roles": true, "delegates": true, "records": true}
 
-var kindField = [nKinds]string{byMember: "members", byTask: "tasks", byProposal: "proposals", byRepo: "repos"}
+var kindField = [nKinds]string{byMember: "members", byTask: "tasks", byProposal: "proposals", byRepo: "repos",
+	byRecord: "records"}
 
 // stateMap is the map behind a rules-4 root, kept between Roots in the root cache.
 type stateMap struct {
@@ -175,6 +176,7 @@ func (s *State) mapRoot() string {
 		syncAll(&m.tree, "tasks/", s.Tasks)
 		syncAll(&m.tree, "proposals/", s.Proposals)
 		syncAll(&m.tree, "repos/", s.Repos)
+		syncAll(&m.tree, "records/", s.Records)
 		m.keysDirty = true
 		c.smap = m
 		if s.certified() {
@@ -196,6 +198,7 @@ func (s *State) mapRoot() string {
 		syncDirty(&m.tree, m.dirty[byTask], "tasks/", s.Tasks)
 		syncDirty(&m.tree, m.dirty[byProposal], "proposals/", s.Proposals)
 		syncDirty(&m.tree, m.dirty[byRepo], "repos/", s.Repos)
+		syncDirty(&m.tree, m.dirty[byRecord], "records/", s.Records)
 	}
 	if m.keysDirty {
 		for k, v := range s.Keys {

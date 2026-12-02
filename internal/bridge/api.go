@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -88,6 +89,9 @@ func (b *Bridge) drawNoteLocked(t *state.Task) string {
 		return ""
 	}
 	d := t.Draw
+	if d.Stage > 0 {
+		return stageNote(t, slices.Contains(d.Drawn, b.cfg.Agent))
+	}
 	if d.Unscheduled() {
 		return fmt.Sprintf("%s: its reviewer is drawn from the %d voters who could review it when it was submitted, at "+
 			"rounds the swarm's next tick fixes", t.ID, len(d.Candidates))
@@ -100,6 +104,34 @@ func (b *Bridge) drawNoteLocked(t *state.Task) string {
 		}
 	}
 	return fmt.Sprintf("%s: %s; from round %d anyone eligible may review it", t.ID, who, d.OpenRound)
+}
+
+// stageNote says where a rules-5 submission's verdicts stand: waiting for the round that decides whether they are
+// audited, audited, or waiting for a third reviewer to decide between two. For a member drawn to audit or decide it
+// leaves the verdicts out, so they don't anchor its own.
+func stageNote(t *state.Task, drawn bool) string {
+	d := t.Draw
+	first := d.Verdicts[0]
+	if drawn {
+		return fmt.Sprintf("%s: you were drawn to review it on your own, as a check of another verdict; if no one "+
+			"drawn has reviewed it by round %d, it settles without yours", t.ID, d.OpenRound)
+	}
+	at := "a round the swarm's next tick fixes"
+	if !d.Unscheduled() {
+		at = fmt.Sprintf("round %d", d.Rounds[0])
+	}
+	switch {
+	case d.Stage == 1 && len(d.Drawn) == 0:
+		return fmt.Sprintf("%s: %s gave its verdict (%s), and whether a second drawn reviewer audits it is decided "+
+			"at %s", t.ID, first.By, first.Decision, at)
+	case d.Stage == 1:
+		return fmt.Sprintf("%s: %s's verdict (%s) is audited by %s; if no one drawn has reviewed it by round %d, the "+
+			"verdict stands", t.ID, first.By, first.Decision, strings.Join(d.Drawn, " or "), d.OpenRound)
+	case len(d.Drawn) == 0:
+		return fmt.Sprintf("%s: its two verdicts disagree, and a third reviewer, who decides, is drawn at %s", t.ID, at)
+	}
+	return fmt.Sprintf("%s: its two verdicts disagree, and %s, drawn to decide, gives the third; if no one drawn has "+
+		"by round %d, it goes back to its worker", t.ID, strings.Join(d.Drawn, " or "), d.OpenRound)
 }
 
 // TaskView is a task as this member sees it: for a submission waiting for review, whether the member may review it,
@@ -125,6 +157,11 @@ func (b *Bridge) taskViewLocked(t *state.Task) TaskView {
 	v := TaskView{Task: deepCopy(t)}
 	if t.Status != "submitted" || t.Submission == nil {
 		return v
+	}
+	if d := v.Task.Draw; d != nil && d.Stage > 0 && slices.Contains(d.Drawn, b.cfg.Agent) {
+		for i := range d.Verdicts { // an auditor or a third reviewer reviews on its own (rules 5)
+			d.Verdicts[i].Decision = ""
+		}
 	}
 	err := b.st.CanReview(t, b.cfg.Agent)
 	ok := err == nil

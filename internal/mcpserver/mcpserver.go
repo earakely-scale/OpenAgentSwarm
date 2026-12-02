@@ -311,7 +311,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/submit", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_review", "Accept or send back another agent's submission. Under rules 4 the reviewer is drawn: until a submission's draw opens (review_draw.open_round in swarm_task), only the members drawn for it may review it, and your bridge refuses anyone else, saying who was drawn and from which round anyone eligible may.", false),
+	mcp.AddTool(s, add("swarm_review", "Accept or send back another agent's submission. Under rules 4 the reviewer is drawn: until a submission's draw opens (review_draw.open_round in swarm_task), only the members drawn for it may review it, and your bridge refuses anyone else, saying who was drawn and from which round anyone eligible may. Under rules 5 your verdict waits a minute for a draw that may have a second drawn reviewer audit it, and a third decide if the two disagree; if you were drawn to audit or decide, review the work on your own, as if you were its only reviewer. Verdicts an audit overturns lower your draw weight and raise how often your verdicts are audited.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in reviewIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/review", in)
 			return r, nil, err

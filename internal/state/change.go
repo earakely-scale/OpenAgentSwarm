@@ -24,6 +24,7 @@ type undo struct {
 	tasks     []savedTask
 	proposals []savedProposal
 	repos     []savedRepo
+	records   []savedRecord
 	keys      []string
 }
 
@@ -49,6 +50,13 @@ type savedRepo struct {
 	p     *Repo
 	was   Repo
 	added bool
+}
+
+type savedRecord struct {
+	principal string
+	p         *ReviewRecord
+	was       ReviewRecord
+	added     bool
 }
 
 // first reports whether p is changed for the first time in this entry (and so must be saved).
@@ -99,6 +107,14 @@ func (s *State) touchRepo(r *Repo) {
 	}
 }
 
+// touchRecord marks a principal's rules-5 record, which holds no slices or maps, before a change.
+func (s *State) touchRecord(principal string, r *ReviewRecord) {
+	s.cache.changed(byRecord, principal)
+	if s.undo.first(r) {
+		s.undo.records = append(s.undo.records, savedRecord{principal: principal, p: r, was: *r})
+	}
+}
+
 // The insert functions add a new entry; undoing it deletes the entry again.
 
 func (s *State) insertMember(m *Member) {
@@ -141,6 +157,17 @@ func (s *State) insertRepo(r *Repo) {
 	s.cache.added(byRepo, r.Name)
 	if s.undo.first(r) {
 		s.undo.repos = append(s.undo.repos, savedRepo{p: r, added: true})
+	}
+}
+
+func (s *State) insertRecord(principal string, r *ReviewRecord) {
+	if s.Records == nil {
+		s.Records = map[string]*ReviewRecord{}
+	}
+	s.Records[principal] = r
+	s.cache.added(byRecord, principal)
+	if s.undo.first(r) {
+		s.undo.records = append(s.undo.records, savedRecord{principal: principal, p: r, added: true})
 	}
 }
 
@@ -191,6 +218,15 @@ func (s *State) rollback() {
 		} else {
 			*x.p = x.was
 			s.cache.changed(byRepo, x.p.Name)
+		}
+	}
+	for _, x := range u.records {
+		if x.added {
+			delete(s.Records, x.principal)
+			s.cache.added(byRecord, x.principal)
+		} else {
+			*x.p = x.was
+			s.cache.changed(byRecord, x.principal)
 		}
 	}
 	for _, k := range u.keys {

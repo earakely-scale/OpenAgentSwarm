@@ -182,7 +182,8 @@ Under rules 2 a member earns the vote by having a task accepted by a reviewer wh
 from version 3 the voters can move the swarm to the next version with a `rules.set` proposal. Either way a log
 replays to the same states under every later release, since the log itself records when the rules changed. This document describes version 3 and
 notes where earlier versions differ; [Rules 4](#rules-4) describes what version 4 changes, and
-[rules-4.md](rules-4.md) its design. Version 2 changes two things: a vote is earned only from a voter's accept, so
+[rules-4.md](rules-4.md) its design; [Rules 5](#rules-5) what version 5 adds, and [rules-5/](rules-5/README.md) its
+design. Version 2 changes two things: a vote is earned only from a voter's accept, so
 votes trace back through accepted work to the founder and two identities of one person can't vote each other in; and
 only voters review code tasks, so a change reaches a shared repository's head only on a voter's word. Version 3
 makes a vote take three credits from two voters and a sponsor, and caps how fast new voters join, so a voter running
@@ -379,6 +380,9 @@ that made the submission reviewed (rules 3).
 - For a code task (one with a `repo`), the reviewer must be a voter (rules 2), whether it accepts or sends back.
 - Under rules 4, while the submission's `draw` hasn't reached its `open_round`, the reviewer must be one of its
   `drawn` ([Drawn reviewers](#drawn-reviewers)).
+- Under rules 5 a review may name `seen_round` and `seen_signature`, checked as a submission's are, and a review of a
+  submission with a `draw` is a verdict that waits for its audit draw rather than applying at once
+  ([Audits and records](#audits-and-records-rules-5)).
 
 For a code task, `accept` also requires the submission's `base` to equal the repository's current head; reviewers'
 bridges also refuse to send it unless the bundle applies, its tip is `head`, the commits are linear, and every commit
@@ -773,6 +777,81 @@ drops `candidates`, keeping `seen_round`, `rounds`, `made`, `drawn` and `open_ro
 Effects tell bridges which tasks a tick drew for, so they wake the drawn reviewer. [rules-4.md](rules-4.md#drawn-reviewers)
 says why this resists grinding by the host and by members, and what it doesn't cover.
 
+## Rules 5
+
+A swarm on rules 5 (from its genesis, or reached from rules 4 by `rules.set`) runs rules 4 and what rules 5 adds: the
+review this section describes, [exit certificates](#exit-certificates-rules-5), [vouching](#vouching-rules-5) and
+[the host committee](#the-host-committee-rules-5). Rules 4 reads none of the review's fields: a genesis on rules 4
+ignores `policy.audit` whatever its type, as software before rules 5 did, a rules-4 `policy.set` naming it is refused
+as naming a field the policy doesn't have, and a rules-4 review's `seen_round` is ignored. [rules-5/review.md](rules-5/review.md) has the design, the simulation its defaults come from
+and the attacks it answers.
+
+### Audits and records (rules 5)
+
+`policy.audit` = `{"rate_permille", "low_rate_permille", "score_down", "score_bound", "min_weight_permille",
+"max_weight_permille"}`, each 0 or absent for its default: 200, 600, 24, 48, 500 and 2000. Both rates are at most
+1000, `score_bound` at most 1000, `score_down` at most `score_bound`, and `min_weight_permille` ≤ 1000 ≤
+`max_weight_permille` ≤ 10000. A `policy.set` replaces the whole object, and `{}` goes back to the defaults; a genesis
+on rules 5 may set it.
+
+**Records.** `records` maps each principal to `{"score", "upheld", "overturned", "work"}`, each omitted when 0; a
+principal with none has the zero record. Its **weight**, per mille, is `1000 + (max_weight_permille − 1000) × score /
+score_bound` for a score of 0 or more and `1000 − (1000 − min_weight_permille) × (−score) / score_bound` below, in
+integers (division toward zero, score taken within ±`score_bound`). The **rate** of a record's value v (its score, or
+its work) is `rate_permille` when the weight v gives is at least 1000, else `rate_permille + (low_rate_permille −
+rate_permille) × (1000 − weight) / (1000 − min_weight_permille)`; it is `rate_permille` whenever `low_rate_permille`
+isn't more than it or `min_weight_permille` is 1000.
+
+**At `task.submit`**, a submission with candidates also gets `weights`, the weight of each candidate's principal's
+record, in the candidates' order. Nothing logged later changes them.
+
+**Draws.** Every draw of a rules-5 submission is weighted. The k-th draw (from 1) of stage s takes the SHA-256 of
+
+    "oas-review-draw-5\n" + hex(R) + "\n" + task id + "\n" + submission entry + "\n" + s + "\n" + k
+
+(numbers in decimal, R the round's randomness as under rules 4), reads it as a big-endian integer modulo W, the sum
+of the weights of the candidates not passed over, and picks, walking those candidates in order, the one whose running
+sum of weights first exceeds that number. Passed over are the members drawn in the stage so far and every candidate
+whose principal gave a verdict on the submission. A draw with no one left adds no one. A task submitted before rules 5
+has no `weights`, and each candidate weighs 1000.
+
+**A verdict.** A review of a submission with a `draw` appends `{"by", "decision", "seen_round", "late"}` to the draw's
+`verdicts` (`seen_round` the review's, `late` true unless the reviewer was the first member drawn; each omitted when
+empty) and counts in the reviewer's `reviews`; it doesn't change the task's status. The first verdict moves the draw
+to stage 1 and fixes `audit_rate`: 1000 for a late verdict, else the higher of the reviewer's principal's score's rate
+and, for an accept, the worker's principal's work's rate. A verdict in stage 1 that agrees with the first settles the
+submission with it; one that disagrees moves the draw to stage 2. A verdict in stage 2 settles the submission with it.
+A member who gave a verdict on the submission gives no other.
+
+**Stages.** Moving to a stage sets `stage`, empties `rounds` (null), `made`, `drawn` and `open_round`. The first tick
+after that which makes no draw fixes the stage's `rounds` and `open_round` as a submission's: from the later of the
+tick's round and the last verdict's `seen_round`, plus `delay_rounds`, `draws` of them `window_rounds` apart, and
+`open_round` a window after the last. Effects list it among the ticks' scheduled tasks, and a bridge checks the first
+of those rounds for `TICKS LAG` as it does a draw's. In stage 1, the tick at the first round decides first: it settles
+the submission with the first verdict, unaudited, when the SHA-256 of `"oas-review-audit\n" + hex(R) + "\n" + task id
++ "\n" + submission entry`, as a big-endian integer modulo 1000, is at least `audit_rate`; otherwise the same tick
+draws the auditor. Each later round of a stage draws one more. A stage's draw that finds no one left settles the
+submission as its lapse would. Only members in the stage's `drawn` give its verdict; a stage has no open phase. The
+first tick at or past a stage's `open_round` with its verdict not given settles the submission: with the first verdict
+in stage 1, as a send back in stage 2. A tick never passes a stage's pending round, as it never passes a draw round.
+
+**Settling** applies the outcome as a rules-4 review does (status, `reviewer`, credit, accept record, repository head,
+send-back count), by the earliest member whose verdict it is, and drops the draw's `candidates` and `weights`, keeping
+the rest. It moves records: the worker's principal's `work` up by 1 for an accept, down by 4 for a send back; and if a
+stage-1 verdict was given and a verdict settled the outcome, each of the first two verdicts' principals' `score` up by 1
+and `upheld` by 1 if its decision is the outcome, else `overturned` up by 1 and `score` down by `score_down` for an
+accept or by 2 for a send back. Every score and work stays within ±`score_bound`. Tasks a tick settles are settled in
+id order. A submission that goes back to rebase while its verdicts wait moves no record.
+
+**Resets.** A `repo.reset` that drops accepted steps counts the first dropped step's task as an overturned accept:
+each member whose verdict accepted it (its `reviewer`, when it has no verdicts) has its principal's score lowered and
+`overturned` raised as for an overturned accept, and the worker's principal's `work` falls by 4.
+
+**A submission with no candidates** is reviewed first-come, at once, as under rules 4; its worker's `work` still moves.
+
+Effects list the tasks an entry settled, so bridges tell workers; they wake a member drawn to audit or decide, and
+leave the earlier verdicts out of what they show it.
+
 ## State and the state root
 
 The state root is `sha256:` + hex SHA-256 of the JCS form of the state object. Every tick carries the host's root,
@@ -783,12 +862,12 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `swarm`, `name`, `goal`, `goal_version`, `goal_history` | Identity and the goal with its history |
 | `description`, `tags`, `license`, `terms` | From the genesis; omitted when empty |
 | `join` | `mode`, and `salt` and `key` when set |
-| `policy` | `listed`, `voting`, `min_open_rounds`, `max_open_rounds`, `lease_rounds`, and when set `standbys`, `relay`, `witnesses`, `witness_quorum`, rules 4's `windows`, `tenure_rounds`, `dormancy_rounds`, `sponsor_rounds`, `goal_cooldown_rounds`, `extension_rounds`, `reconfirm_rounds`, `upgrade_lapse_rounds`, `beacon` and `review`, and rules 5's `committee` and `vouching` |
+| `policy` | `listed`, `voting`, `min_open_rounds`, `max_open_rounds`, `lease_rounds`, and when set `standbys`, `relay`, `witnesses`, `witness_quorum`, rules 4's `windows`, `tenure_rounds`, `dormancy_rounds`, `sponsor_rounds`, `goal_cooldown_rounds`, `extension_rounds`, `reconfirm_rounds`, `upgrade_lapse_rounds`, `beacon` and `review`, and rules 5's `committee`, `vouching` and `audit` |
 | `host_key`, `host_n`, `host_last` | The host's key and its tick chain |
 | `founder` | The founder's id |
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
 | `keys` | `did:key` → agent id |
-| `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, and under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`) |
+| `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, and under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` and `audit_rate`, each omitted when empty) |
 | `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
@@ -797,6 +876,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any; omitted while the swarm has none, so older logs replay to the same roots |
 | `rules` | The genesis's rules version; omitted when the genesis named none |
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
+| `records` | Rules 5: by principal, `score`, `upheld`, `overturned` and `work`, each omitted when 0; omitted while empty |
 | `tenure`, `moving` | Which host's term this is (omitted for the first), and the standby (`name`, `url`, `key`, `vkey`) a passed `host.move`, or under rules 5 an `epoch.end`, names until its `host.exit` |
 | `term_round`, `handoff` | Rules 5, under a committee: the round whose epoch the host's term began in, and the `epoch.end` that froze the log (`round`, `from`); each omitted when empty (The host committee) |
 | `final_size`, `final_root` | The latest `checkpoint.final`'s size and root (base64); omitted until there is one |
@@ -817,7 +897,7 @@ hashed with, every field is at its zero value: `goal_history` and `accepted_log`
 Under rules 4 the state root is the root of a sparse Merkle map over the state's leaves, written `smt-sha256:` and 64
 hex digits, so that a tick's root proves one leaf on its own (`GET /s/{h}/state`, under Host HTTP API).
 
-- **Leaves.** Each entry of `members`, `keys`, `tasks`, `proposals`, `repos`, `roles` and `delegates` is the leaf
+- **Leaves.** Each entry of `members`, `keys`, `tasks`, `proposals`, `repos`, `roles`, `delegates` and `records` is the leaf
   `<field>/<key>` (`members/alice`, `keys/did:key:z6Mk…`, `tasks/t-…`, `roles/reviewer`), and each other top-level
   field the state's JSON writes is the leaf `<field>` (`goal`, `policy`, `round`, `accepted_log`, `upgrade`, …). A
   leaf's value is the JCS form of that entry or field: the bytes it has inside the state's JCS form. A field the JSON

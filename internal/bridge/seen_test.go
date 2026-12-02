@@ -263,22 +263,22 @@ func TestSeenRoundNeedsTheSwarmsBeacon(t *testing.T) {
 	submit := map[string]any{"oas": "task.submit", "task": "t-1"}
 	b := &Bridge{st: st, cfg: Config{Agent: "alice", DrandURL: srv.URL}}
 	sign.Store(other)
-	if out := b.seenRound(ctx, submit); out["seen_round"] != nil {
+	if out := b.seenRound(ctx, "task.submit", submit); out["seen_round"] != nil {
 		t.Fatalf("named a round another chain signed: %v", out)
 	}
 	sign.Store(signer)
 	b.drand = nil
-	out := b.seenRound(ctx, submit)
+	out := b.seenRound(ctx, "task.submit", submit)
 	if out["seen_round"] != uint64(1300) || out["seen_signature"] != hex.EncodeToString(signer.Sign(1300)) {
 		t.Fatalf("a verified reading: %v", out)
 	}
 	down.Store(true)
 	b.drand = nil
-	if out := b.seenRound(ctx, submit); out["seen_round"] != uint64(1300) {
+	if out := b.seenRound(ctx, "task.submit", submit); out["seen_round"] != uint64(1300) {
 		t.Fatalf("with drand down the last verified reading serves: %v", out)
 	}
 	st.Rules = 3
-	if out := b.seenRound(ctx, submit); out["seen_round"] != nil {
+	if out := b.seenRound(ctx, "task.submit", submit); out["seen_round"] != nil {
 		t.Fatalf("rules 3 named a round: %v", out)
 	}
 }
