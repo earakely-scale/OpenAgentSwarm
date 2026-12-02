@@ -474,7 +474,7 @@ func TestCommitteeTraces(t *testing.T) {
 
 // TestCommitteeTracesTLC generates OAS_TRACES behaviors of each trace config with TLC (seeded by OAS_TRACE_SEED,
 // default 1) and replays them. OAS_TRACE_CONFIGS names configs to run only those; OAS_TRACE_KEEP names a folder to
-// copy each behavior that diverged into.
+// write each behavior that diverged to, and OAS_TRACE_SAVE one to write every behavior to, as the sample's files.
 func TestCommitteeTracesTLC(t *testing.T) {
 	num, _ := strconv.Atoi(os.Getenv("OAS_TRACES"))
 	if num <= 0 {
@@ -485,7 +485,7 @@ func TestCommitteeTracesTLC(t *testing.T) {
 		seed = 1
 	}
 	only := os.Getenv("OAS_TRACE_CONFIGS")
-	keep := os.Getenv("OAS_TRACE_KEEP")
+	keep, save := os.Getenv("OAS_TRACE_KEEP"), os.Getenv("OAS_TRACE_SAVE")
 	for _, c := range committeeTraceConfigs {
 		if only != "" && !strings.Contains(" "+only+" ", " "+c.cfg+" ") {
 			continue
@@ -495,6 +495,12 @@ func TestCommitteeTracesTLC(t *testing.T) {
 			traces := tlcTraces(t, filepath.Join("..", "..", "formal", "committee"), "CommitteeTrace.tla",
 				filepath.Join("trace", c.cfg+".cfg"), num, 120, seed)
 			t.Logf("%d behaviors of %s", len(traces), c.cfg)
+			if save != "" {
+				os.MkdirAll(save, 0o755)
+				for _, tr := range traces {
+					os.WriteFile(filepath.Join(save, c.cfg+"-"+tr.name+".trace"), []byte(formatTrace(tr)), 0o644)
+				}
+			}
 			for _, tr := range traces {
 				tr := tr
 				t.Run(tr.name, func(t *testing.T) {
