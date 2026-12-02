@@ -26,42 +26,42 @@ let held = 0;
  * read is never kept, so a page sees an outage as it would without this.
  */
 export function keptRead<T>(path: string, revalidate: number): Promise<Read<T>> {
+  // One copy an address, as Next's cache keeps: a reader content with an hour-old one (the open data, the bench) gets
+  // the copy the pages keep fresh.
   const url = INDEX + path;
-  // A read kept an hour, as the open data's, is its own copy: its page and its files show the same moment.
-  const key = `${revalidate} ${url}`;
-  const k = kept.get(key);
+  const k = kept.get(url);
   const age = k ? Date.now() - k.at : Infinity;
   if (k) {
-    kept.delete(key);
-    kept.set(key, k);
+    kept.delete(url);
+    kept.set(url, k);
   }
   if (k && age < revalidate * 1000) return Promise.resolve(k.read as Read<T>);
   if (k && age < Math.max(5 * revalidate, 120) * 1000) {
-    load(key, url).catch(() => {});
+    load(url).catch(() => {});
     return Promise.resolve(k.read as Read<T>);
   }
-  return load(key, url) as Promise<Read<T>>;
+  return load(url) as Promise<Read<T>>;
 }
 
-function load(key: string, url: string): Promise<Read<unknown>> {
-  const now = flying.get(key);
+function load(url: string): Promise<Read<unknown>> {
+  const now = flying.get(url);
   if (now) return now;
   const p = fetchJson(url)
     .then(({ read, bytes }) => {
-      if (read.ok) keep(key, { at: Date.now(), read, bytes });
+      if (read.ok) keep(url, { at: Date.now(), read, bytes });
       return read;
     })
-    .finally(() => flying.delete(key));
-  flying.set(key, p);
+    .finally(() => flying.delete(url));
+  flying.set(url, p);
   return p;
 }
 
-function keep(key: string, k: Kept) {
-  const old = kept.get(key);
+function keep(url: string, k: Kept) {
+  const old = kept.get(url);
   if (old) held -= old.bytes;
-  kept.delete(key);
+  kept.delete(url);
   if (k.bytes > BUDGET / 2) return;
-  kept.set(key, k);
+  kept.set(url, k);
   held += k.bytes;
   for (const [u, x] of kept) {
     if (held <= BUDGET) break;
