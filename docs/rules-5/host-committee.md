@@ -83,7 +83,14 @@ The term **ends** at `TermEnd` = the first boundary after epoch(`term_round`) wh
 relay that takes proofs admits no one, not even the incoming member's notice: the first handoff never happens. So the
 genesis host ticks once, leads until the next boundary another member leads, and hands on then. A committee started
 by a vote starts the term at the clock for the same reason a term is fixed at all: an epoch long past would hand the
-log through every epoch since, one handoff each.
+log through every epoch since, one handoff each. So does a vote that changes a hosting committee's `epoch_rounds` or its
+members: under the new schedule the term's old round may lie epochs behind the clock, and an `epoch.end` at any round
+since, below the clock, would let the outgoing host choose its successor and hand it a term already over (the red team
+found it: [red-team-hosting.md](red-team-hosting.md)).
+
+*Why a move to the host conflicts.* The host stays a standby, so a `host.move` can name it, or name a member the
+rotation makes the host while the vote is open. Applied, it would freeze the log for a `host.exit` to the host it
+leaves, which no rule takes, for good. Under rules 5 such a move conflicts when it passes.
 
 An honest host logs `epoch.end` as soon as drand reaches `TermEnd`, at drand's latest round when the leader of its
 epoch isn't the host, and at `TermEnd` itself when it is (drand serves every past round). It reads the relay and logs
@@ -240,7 +247,9 @@ left as a refinement.
 | **An incoming member down, partitioned or silent** | Skipped after `handoff_rounds` by an exit (above); the frozen log loses nothing. The model's `skip-prefix` and `silent-prefix` show the swarm stuck without each skip. |
 | **Network splits** | Outgoing leader cut off from its witnesses: `epoch.end` never becomes final, the incoming member can't take over, and members exit at the last witnessed checkpoint before it (no handoff there, so any member). Incoming member cut off from the relay: skipped. A minority of members cut off: they can't reach two-thirds and follow once they reconnect, as today. Relay unreachable by everyone: no handoff or exit can be decided, and the swarm stays frozen at `epoch.end` until it returns, as a voted move waits today. |
 | **Consecutive faulty members** | Censorship lasts at most as many epochs as the longest run of faulty members in the list, plus one; voters reorder or replace standbys. |
-| **A relay that lies** | Trusted for order, as today: one that shows bridges different first notices could split a tenure. Its receipts are signed, so it can't forge a message or the round a bridge holds against an honest leader. |
+| **A relay that lies** | Trusted for order, as today: one that shows bridges different first notices could split a tenure. An exit needs two-thirds, so two can't both pass, but a handoff needs no signatures: a relay can split off up to a third of the electorate behind the incoming member while the rest exit ([red-team-hosting.md](red-team-hosting.md)). Its receipts are signed, so it can't forge a message or the round a bridge holds against an honest leader. |
+| **A host that never ticks** | A tenure may log no tick of its own (a quiet swarm, a term over when it began, or on purpose). The relay follows it by proofs against the newest tick before it, under the new host's witnessed checkpoint, so it is never left on an older tenure ([red-team-hosting.md](red-team-hosting.md)). |
+| **A member's exit notice ahead of the incoming member's** | It is the first notice, so the handoff becomes an exit: members sign it once they find the handoff stalled. One faulty member can make each handoff cost `handoff_rounds` and the exit quorum; voters remove it. |
 
 **The bound.** With round robin, at most one faulty committee member, honest members that meet their deadlines, and a
 relay and witnesses that work, a relayed message the rules take is logged before the swarm's clock moves more than one
@@ -277,8 +286,9 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
 
 - `internal/state/rules5.go`: the policy field, the schedule (`CommitteeOn`, `EpochOf`, `LeaderOf`, `TermEnd`,
   `EndsTerm`, `EpochEndRound`), the tick rule, `epoch.end`, `host.exit` under a committee (the handoff, skips by the
-  quorum including tenure + 2, the takeover round), `policy.set` of the committee; 42 vectors in
-  `committee_vectors_test.go` for each rule and refusal.
+  quorum including tenure + 2, the takeover round), `policy.set` of the committee (restarting the term when it changes
+  the schedule), a `host.move` to the host conflicting; 42 vectors in `committee_vectors_test.go` for each rule and
+  refusal, and the red team's in `redteam_vectors_test.go`.
 - Host: `epoch.end` at the term's end after reading the relay, drand read every interval, forced inclusion in `Import`
   (refusing to take over without reading the relay), `Retire`.
 - Standby: a takeover at each turn (`promoted` records the tenure), the tenure it handed on retired, the takeover's
@@ -287,7 +297,8 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
   it, the rotation's exit targets, skip notices, the forced inclusion check, a pending message and relay entries kept
   waiting across a frozen handoff (it refuses everything for now, not for good), the replica kept when the base is all
   of it.
-- Relay: a skip's notice decides, by the `handoff` leaf its proof carries.
+- Relay: a skip's notice decides, by the `handoff` leaf its proof carries; a tenure with no tick of its own is
+  followed by proofs against the newest tick before it.
 - End to end: `TestCommitteeRotates` (three hosts through five tenures while two members post),
   `TestCommitteeSkipsAMemberThatIsDown`, `TestChaosCommitteeForcedInclusion` (a leader withholds a member's post; the
   next leader logs it right after its `host.exit`), `TestChaosCommitteeCensoringSuccessorIsCaught` (the next leader

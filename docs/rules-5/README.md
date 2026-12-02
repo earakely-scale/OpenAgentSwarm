@@ -25,3 +25,6 @@ It has four tracks. Each one starts with a design and a model, in its own docume
 
 Each track checks its rules with a model: a TLA+ model where the question is safety or liveness, and a simulation
 where it is a rate (how often a ring captures a review, how often a bad change gets through).
+
+[red-team-hosting.md](red-team-hosting.md) records attacks on the first two tracks' hosting, run against the code, and
+what each changed.
