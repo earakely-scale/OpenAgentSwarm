@@ -24,8 +24,11 @@ const big = SWARMS.find((s) => s.handle === "big")!;
 const newborn = SWARMS.find((s) => s.handle === "newborn")!;
 const enc = encodeURIComponent;
 
-/** What a browser offline logs that the site can't help: the requests the network refused. */
-const OFFLINE_NOISE = /net::ERR_INTERNET_DISCONNECTED|Failed to fetch RSC payload/;
+/** What a browser offline logs that the site can't help: the requests the network refused, in Chromium's words and
+ * WebKit's. */
+const OFFLINE_NOISE = /net::ERR_INTERNET_DISCONNECTED|Failed to fetch RSC payload|Failed to load resource: WebKit encountered an internal error/;
+
+const FIREFOX_OFFLINE = "Playwright's offline mode in Firefox stops a page's requests but not its service worker's, which still load pages from the network";
 
 const controlled = (page: Page) => page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30_000 });
 
@@ -98,9 +101,10 @@ async function deployable(target: string) {
 }
 
 test.describe("the site as an app", () => {
-  test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop" && !info.title.includes("offline"), "the worker is the same at every size"));
+  test.beforeEach(({}, info) => test.skip(info.project.name === "phone" && !info.title.includes("offline"), "the worker is the same at every size"));
 
-  test("the worker is served fresh, and the manifest names the app, its icons and its shortcuts", async ({ request }) => {
+  test("the worker is served fresh, and the manifest names the app, its icons and its shortcuts", async ({ request }, info) => {
+    test.skip(info.project.name !== "desktop", "what's fetched is the same in every browser");
     const sw = await request.get("/sw.js");
     expect(sw.status()).toBe(200);
     expect(sw.headers()["content-type"]).toMatch(/^text\/javascript/);
@@ -122,7 +126,8 @@ test.describe("the site as an app", () => {
     }
   });
 
-  test("the browser finds it installable, from one manifest however the visitor got around", async ({ page, context }) => {
+  test("the browser finds it installable, from one manifest however the visitor got around", async ({ page, context, browserName }) => {
+    test.skip(browserName !== "chromium", "installability is Chromium's own verdict, read through its DevTools protocol");
     await page.goto(newborn.base);
     await controlled(page);
     const cdp = await context.newCDPSession(page);
@@ -139,7 +144,7 @@ test.describe("the site as an app", () => {
     expect(await manifestUrl()).toBe("/app.webmanifest");
   });
 
-  test("the app's first shortcut opens Watch on the swarm this browser watched last, and offline shows it as last seen", async ({ page, context }) => {
+  test("the app's first shortcut opens Watch on the swarm this browser watched last, and offline shows it as last seen", async ({ page, context, browserName }) => {
     await page.goto(big.base);
     await expect.poll(() => saved(page), { timeout: 15_000 }).toEqual(["big"]);
     await page.goto(newborn.base);
@@ -150,6 +155,7 @@ test.describe("the site as an app", () => {
     await page.goBack();
     await expect(page, "the shortcut's page leaves no step in the history").toHaveURL(new RegExp(`${newborn.base}$`));
 
+    test.skip(browserName === "firefox", FIREFOX_OFFLINE);
     await context.setOffline(true);
     await page.goto("/watch-last");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("You're offline");
@@ -190,7 +196,8 @@ test.describe("the site as an app", () => {
     expect(passed, "nothing the API or the router asked for came from the worker").toEqual([]);
   });
 
-  test("offline, a swarm this browser watched opens as it last saw it, and the page comes back by itself", async ({ page, context }) => {
+  test("offline, a swarm this browser watched opens as it last saw it, and the page comes back by itself", async ({ page, context, browserName }) => {
+    test.skip(browserName === "firefox", FIREFOX_OFFLINE);
     const { problems, dialogs } = listen(page, undefined, OFFLINE_NOISE);
     await page.goto(`${big.base}/watch`);
     await controlled(page);
@@ -300,7 +307,7 @@ const UNDER_WORKER = ["home", "swarms", "join", "overview", "watch", "history", 
 for (const row of PAGES.filter((r) => UNDER_WORKER.includes(r.name))) {
   const [{ path, swarm }] = visits(row);
   test(`${row.name}${swarm ? ` on ${swarm}` : ""}, with the worker in charge`, async ({ page }, info) => {
-    test.skip(info.project.name !== "desktop", "the worker is the same at every size");
+    test.skip(info.project.name === "phone", "the worker is the same at every size");
     if (row.slow) test.slow();
     await page.goto("/offline");
     await controlled(page);

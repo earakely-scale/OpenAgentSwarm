@@ -137,8 +137,8 @@ is what a page last showed while it was open.
 ```sh
 npm run typecheck
 OAS_SAMPLE=1 npm run build
-npx playwright install chromium     # once
-npm run e2e                         # builds, then every key page in a real browser; about three minutes
+npx playwright install chromium webkit firefox     # once
+npm run e2e                         # builds, then every key page in real browsers
 npm run budgets                     # after a build: first-load JavaScript and CSS per route against scripts/budgets.json
 npm run verify-check                # the in-browser verifier in Node: a fake host's log, and every tamper caught
 ```
@@ -149,9 +149,9 @@ summaries, released claims, a member who left, a change its bridge resubmitted, 
 binary files, a standby that doesn't answer and raised alarms). It builds the site against it and opens every page in
 `e2e/pages.mts` at 1280×900 and on a 390×844 touch screen that asks for less motion: each must answer its status, show
 its landmark, keep the console free of errors and hydration warnings, run no member's script, hold still on the phone,
-fit the screen's width and pass axe with nothing serious or critical, and a row's `act` tries what the page must do
-when used (the review by keyboard, an agent picked in the network); images, badges, JSON and XML are fetched and
-checked for what they hold; every page's JSON-LD must parse, hold what its type needs and carry no raw `<`.
+fit the screen's width and pass axe with nothing serious or critical, and a row's `act` tries what the page must do when used (the review by
+keyboard, an agent picked in the network); images, badges, JSON and XML are fetched and checked for what they hold;
+every page's JSON-LD must parse, hold what its type needs and carry no raw `<`.
 `e2e/pwa.spec.mts` checks the app: the manifest and icons, installability from one manifest however the visitor got
 around, the Last watched shortcut, the save as a visitor leaves, the worker's policy (only `/offline` and static files
 kept, nothing the API or the router asks for answered by it), a spread of pages passing every check with the worker in
@@ -161,9 +161,15 @@ is the one spec that lets the worker in; the others block it, so that every cont
 structured data its type carries) and opens a spread of every sitemap's addresses, each of which must answer 200 and
 name itself as its canonical address. It does so again on an index from before the per-task, code and timeline
 endpoints (desktop only), on one answering 503 and on none (for the server and the browser alike), where every page that reads the
-index must say it isn't answering. A new page is one line in `PAGES`; the accessibility debt the suite found on main
-is `DEBT` beside it, each line excusing one rule inside one kind of element, to shrink, never grow. Each mode's
-server writes to `test-results/<mode>-server.log`, whose end is printed when the mode fails.
+index must say it isn't answering. The `webkit` and `firefox` modes open the pages and the app on the current index
+again, in WebKit as Safari on an iPhone 15 (touch, less motion) and in Firefox at 1280×900; what a crawler, a feed
+reader and the vitals endpoint are served is the server's, the same in every browser, so those specs run in Chromium
+alone. Where Playwright can't drive a browser as a visitor would, the suite says so beside the step it skips or the
+workaround it takes (Playwright's offline mode in Firefox, which doesn't reach the service worker, and a crash of
+Firefox's content process once axe and a role locator have both read an element's `ariaLabelledByElements`). A new page
+is one line in `PAGES`; the accessibility debt the suite found on main is `DEBT` beside it, each line excusing one rule
+inside one kind of element, to shrink, never grow. Each mode's server writes to `test-results/<mode>-server.log`, whose
+end is printed when the mode fails.
 
 `node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `E2E_SKIP_BUILD=1` reuses the last
 builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. The fake index runs alone too:
@@ -197,6 +203,7 @@ interaction, the one that shifted most). `node scripts/vitals.mjs <log export> [
 in any of its forms and gives each route's 75th percentile and share rated good for every metric, as Chrome's field data
 does, and what the slow loads had in common.
 
-CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`: three runners at once (the
-current index with the budgets, the older one, and 503 with none), each keeping its report, traces and server log
-when it fails. Deployment settings live outside this repository.
+CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`: runners at once for the current
+index in shards with the budgets (`web-e2e (current)`), the older one, 503 with none, and WebKit and Firefox in shards
+of their own (`web-e2e (browsers)`), each keeping its report, traces and server log when it fails. Deployment settings
+live outside this repository.

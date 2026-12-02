@@ -2,11 +2,13 @@
 /**
  * The end-to-end suite: the fake index, a production build of the site for each way the index can be (current, older,
  * answering 503), since a deploy prerenders some pages from the index it finds, then each mode in turn against a
- * production server of its own. Each server runs from a fresh copy of its build, so what one mode renders and caches
- * never reaches another; down is the outage build reading a closed port, from the server and from the browser alike.
+ * production server of its own: the current index in Chromium at desktop and phone sizes, then in WebKit as an iPhone
+ * and in Firefox (webkit, firefox), an older one, 503 and none. Each server runs from a fresh copy of its build, so what
+ * one mode renders and caches never reaches another; down is the outage build reading a closed port, from the server
+ * and from the browser alike.
  * Each server's output goes to test-results/<mode>-server.log, and its end is printed when its mode fails.
  *
- *   node e2e/run.mjs [current|old|503|down ...] [-- playwright args]
+ *   node e2e/run.mjs [current|webkit|firefox|old|503|down ...] [-- playwright args]
  *
  * E2E_PORT (3100) is the site's port and FAKE_INDEX_PORT (8100) the fake index's; E2E_SKIP_BUILD=1 reuses the builds
  * in .e2e/ from an earlier run.
@@ -59,11 +61,15 @@ const vacant = (port) =>
   });
 
 const MODES = new Map([
-  ["current", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts", "pwa.spec.mts", "vitals.spec.mts", "status.spec.mts"] }],
+  ["current", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts", "pwa.spec.mts", "vitals.spec.mts", "status.spec.mts"], projects: ["desktop", "phone"] }],
+  // The other engines open what the browser runs: the pages and the app. What a crawler, a feed reader or the vitals
+  // endpoint is served is the server's, the same whoever asks.
+  ["webkit", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts"], projects: ["iphone"] }],
+  ["firefox", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts"], projects: ["firefox"] }],
   // What an older index lacks shows in what a page holds, not in how it's laid out: desktop is enough.
-  ["old", { build: "old", index: () => `${INDEX}/old`, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts"], args: ["--project=desktop"] }],
-  ["503", { build: "outage", index: () => `${INDEX}/503`, spec: "outage.spec.mts" }],
-  ["down", { build: "outage", index: async () => `http://127.0.0.1:${await closedPort()}`, spec: "outage.spec.mts", repoint: `${INDEX}/503` }],
+  ["old", { build: "old", index: () => `${INDEX}/old`, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts"], projects: ["desktop"] }],
+  ["503", { build: "outage", index: () => `${INDEX}/503`, spec: "outage.spec.mts", projects: ["desktop", "phone"] }],
+  ["down", { build: "outage", index: async () => `http://127.0.0.1:${await closedPort()}`, spec: "outage.spec.mts", repoint: `${INDEX}/503`, projects: ["desktop", "phone"] }],
 ]);
 
 const children = new Set();
@@ -153,7 +159,7 @@ async function mode(name) {
   try {
     await up(`http://127.0.0.1:${SITE}/robots.txt`, 60_000, server);
     console.log(`\n${name}: the site on :${SITE} reads the index at ${index}; its log is ${logFile}`);
-    ({ code } = await run(PLAYWRIGHT, ["test", "-c", "e2e/playwright.config.mts", ...[m.spec].flat(), ...(m.args ?? []), ...extra], { E2E_MODE: name, E2E_PORT: String(SITE) }));
+    ({ code } = await run(PLAYWRIGHT, ["test", "-c", "e2e/playwright.config.mts", ...[m.spec].flat(), ...m.projects.map((p) => `--project=${p}`), ...extra], { E2E_MODE: name, E2E_PORT: String(SITE) }));
     return code;
   } finally {
     server.kill("SIGTERM");

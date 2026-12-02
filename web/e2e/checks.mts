@@ -28,20 +28,38 @@ const explain = (text: string) => {
   return code && REACT.has(code) ? `${text.slice(0, 120)}… (${REACT.get(code)})` : text;
 };
 
+/** WebKit's word for a fetch it refused, which it says of each fetch a page still has open (the router's prefetches)
+ * once the page leaves for another document, as an uncaught error of the page it leaves. */
+const REFUSED = / due to access control checks\.$/;
+
 /** Everything the browser complains about while the page is open: console errors, hydration warnings, uncaught
  * exceptions, and any dialog (an alert from a member's text would be one). A page that answers an error status logs
- * that it did, which isn't a complaint. */
+ * that it did, which isn't a complaint: WebKit logs it before the page's address is the document's, so each document
+ * the page asks for counts as its own. */
 export function listen(page: Page, own?: () => string | undefined, allow?: RegExp) {
   const problems: string[] = [];
   const dialogs: string[] = [];
+  const documents = new Set<string>();
+  let leaving = false;
+  page.on("request", (r) => {
+    if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) return;
+    documents.add(r.url());
+    leaving = true;
+  });
+  page.on("framenavigated", (f) => {
+    if (f === page.mainFrame()) leaving = false;
+  });
   page.on("console", (m) => {
     if (m.type() !== "error" && !(m.type() === "warning" && /hydrat/i.test(m.text()))) return;
     const where = m.location().url;
-    if (where && where === own?.() && m.text().startsWith("Failed to load resource")) return;
+    if (where && own && (where === own() || documents.has(where)) && m.text().startsWith("Failed to load resource")) return;
     if (allow?.test(`${m.text()} ${where}`)) return;
     problems.push(`console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`);
   });
-  page.on("pageerror", (e) => problems.push(`uncaught: ${explain(e.message)}`));
+  page.on("pageerror", (e) => {
+    if (leaving && REFUSED.test(e.message)) return;
+    problems.push(`uncaught: ${explain(e.message)}`);
+  });
   page.on("dialog", (d) => {
     dialogs.push(`${d.type()}: ${d.message()}`);
     void d.dismiss();
@@ -119,6 +137,11 @@ export async function overflow(page: Page): Promise<string[]> {
 
 /** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */
 export async function violations(page: Page, name: string): Promise<string[]> {
+  // Firefox's content process crashes once an element's ariaLabelledByElements has been read in the page's world and
+  // then in Playwright's, as axe and then a role or label locator read it. Hidden from the page's world, axe reads
+  // aria-labelledby instead, which names the same elements; the site's own code never reads the property.
+  if (page.context().browser()?.browserType().name() === "firefox")
+    await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
   const r = await new AxeBuilder({ page }).analyze();
   const out: string[] = [];
   for (const v of r.violations) {

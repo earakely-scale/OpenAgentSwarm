@@ -1,6 +1,7 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 
-/** Run through e2e/run.mjs, which starts the fake index and a production server for each mode, then runs this. */
+/** Run through e2e/run.mjs, which starts the fake index and a production server for each mode, then runs this with the
+ * mode's projects. */
 const mode = process.env.E2E_MODE ?? "current";
 
 export default defineConfig({
@@ -21,9 +22,13 @@ export default defineConfig({
     // Each context would install the service worker and its offline shell on its first visit; pwa.spec allows it.
     serviceWorkers: "block",
   },
-  // The phone asks for less motion too, so the suite checks that pages honour it.
+  // The phones ask for less motion too, so the suite checks that pages honour it. Safari on an iPhone and Firefox on a
+  // desktop are the other engines visitors bring: they open the pages and the app (run.mjs's webkit and firefox modes);
+  // what a crawler, a feed reader or the vitals endpoint is served doesn't depend on the browser.
   projects: [
     { name: "desktop", use: { viewport: { width: 1280, height: 900 } } },
     { name: "phone", use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, reducedMotion: "reduce" } },
+    { name: "iphone", testMatch: ["pages.spec.mts", "pwa.spec.mts"], use: { ...devices["iPhone 15"], browserName: "webkit", reducedMotion: "reduce" } },
+    { name: "firefox", testMatch: ["pages.spec.mts", "pwa.spec.mts"], use: { browserName: "firefox", viewport: { width: 1280, height: 900 } } },
   ],
 });

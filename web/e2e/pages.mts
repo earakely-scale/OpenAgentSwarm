@@ -68,6 +68,10 @@ export type Row = {
   fetch?: "png" | "svg" | "json" | "xml" | "csv" | "bin";
   /** The status a fetched row answers while the index is down, when not 200. */
   down?: number;
+  /** It answers with a redirect: `next start` sends one it renders afresh with its Location twice (Next 16.4 appends
+   * the render's headers to a response that already holds them; Vercel, which serves the site, sends one), which WebKit,
+   * unlike Chromium and Firefox, reads as one address joined by a comma. In WebKit the suite asks for it once first. */
+  redirects?: true;
   /** A page heavy enough (a two-thousand-line file, a thread of four hundred entries, a change review drawn line by
    * line) that its checks, axe above all, get three times the usual time on a small CI runner. */
   slow?: true;
@@ -95,6 +99,8 @@ export const notFound = heading("Not in the directory");
 const proven = (p: Tab) => p.getByRole("status").filter({ hasText: /^In the log the host signed/ });
 
 const old = process.env.E2E_MODE === "old";
+/** The index isn't answering (outage.spec's modes): a page's live example has nothing to fetch. */
+const outage = process.env.E2E_MODE === "503" || process.env.E2E_MODE === "down";
 const wide = (p: Tab) => (p.viewportSize()?.width ?? 0) >= 1000;
 
 /** Whether the focused element shows, not under a sticky bar or the dock; `within` names where it must be. */
@@ -673,7 +679,7 @@ export const PAGES: Row[] = [
   { name: "open data of a password swarm", path: `/data/s/${HOST}/locked`, status: 404, landmark: notFound },
   { name: "open data of an unknown swarm", path: `/data/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // The reference renders from its own copy of the document, so it shows itself while the index is down.
-  { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: process.env.E2E_MODE === "current" || old ? liveExample : undefined },
+  { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
   // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its
   // three incidents, none of the issues that only look like one, and each failed check's text as text.
   {
@@ -702,7 +708,7 @@ export const PAGES: Row[] = [
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together") },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
-  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code") },
+  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), redirects: true },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
