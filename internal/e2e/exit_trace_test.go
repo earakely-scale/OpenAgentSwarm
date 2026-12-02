@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -573,6 +574,8 @@ type takeoverRig struct {
 	*exitRig
 	sw     *host.Swarm
 	wh     map[string]*withholder
+	sbWh   []*withholder // with held copies, each standby's
+	chain  map[string]state.Member
 	sbSrv  []*httptest.Server
 	sbLazy []*lazy
 	sbDir  []string
@@ -580,7 +583,7 @@ type takeoverRig struct {
 	g      []int64
 }
 
-func newTakeoverRig(t *testing.T, ctx context.Context, standbys int) *takeoverRig {
+func newTakeoverRig(t *testing.T, ctx context.Context, standbys int, held bool) *takeoverRig {
 	t.Helper()
 	drandURL := fakeDrand(t)
 	hostCtx, killHost := context.WithCancel(ctx)
@@ -611,7 +614,8 @@ func newTakeoverRig(t *testing.T, ctx context.Context, standbys int) *takeoverRi
 	}
 	founder := proto.NewKey()
 	policy := state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000, Standbys: rig.sbs, Beacon: testBeacon(),
-		Voting: "all", Tenure: 1, Relay: &state.Relay{Name: rl.Name(), URL: relaySrv.URL, VKey: rl.VKey()}}
+		Voting: "all", Tenure: 1, Relay: &state.Relay{Name: rl.Name(), URL: relaySrv.URL, VKey: rl.VKey()},
+		Windows: map[string]state.Window{"host.move": {Min: 1, Max: 6000}}}
 	g := state.Genesis{Kind: "swarm.genesis", Name: "integrity", Goal: "Stay honest", Join: state.Join{Mode: "open"},
 		HostKey: r.h.HostKey(), Policy: policy, Rules: 5}
 	m, _ := proto.NewMessage("", g, "")
@@ -624,7 +628,12 @@ func newTakeoverRig(t *testing.T, ctx context.Context, standbys int) *takeoverRi
 	rig.id, rig.url = rig.sw.ID, r.url+"/s/"+rig.sw.Handle
 	handle := "/s/" + rig.sw.Handle
 	for i, s := range rig.standbys {
-		if _, err := standby.Add(ctx, s.Dir, rig.url+"#"+rig.id); err != nil {
+		at := r.url
+		if held {
+			wh, u := startWithholder(t, r.url)
+			rig.sbWh, at = append(rig.sbWh, wh), u
+		}
+		if _, err := standby.Add(ctx, s.Dir, at+handle+"#"+rig.id); err != nil {
 			t.Fatalf("%s: %v", rig.sbs[i].Name, err)
 		}
 	}
@@ -646,8 +655,75 @@ func newTakeoverRig(t *testing.T, ctx context.Context, standbys int) *takeoverRi
 	for _, w := range rig.wh {
 		w.set(size, "")
 	}
+	for _, w := range rig.sbWh {
+		w.set(size, "")
+	}
+	rig.chain = map[string]state.Member{}
+	for name := range takeoverAgentNames() {
+		rig.chain[name] = *fb(rig).State().Members[name]
+	}
 	rig.g = []int64{0, size}
 	return rig
+}
+
+func fb(rig *takeoverRig) *bridge.Bridge { return rig.b("founder") }
+
+// send logs a member's message at the host, signed with its key at its chain's next position, bypassing its bridge,
+// whose replica the withholder may keep short of it.
+func (rig *takeoverRig) send(name string, action map[string]any) (string, error) {
+	key, err := bridge.LoadKey(rig.b(name).Dir, false)
+	if err != nil {
+		return "", err
+	}
+	c := rig.chain[name]
+	m, err := proto.NewMessage(rig.id, action, "")
+	if err != nil {
+		return "", err
+	}
+	if err := proto.Sign(&m, proto.Meta{Swarm: rig.id, Author: name, N: c.N + 1, Prev: c.Last}, key); err != nil {
+		return "", err
+	}
+	id, _, err := proto.ID(m)
+	if err != nil {
+		return "", err
+	}
+	if _, err := bridge.SendMessage(rig.ctx, http.DefaultClient, rig.url, m); err != nil {
+		return "", err
+	}
+	c.N, c.Last = c.N+1, id
+	rig.chain[name] = c
+	return id, nil
+}
+
+// move passes a host.move to standby i: the founder proposes it, every member votes for it, and the host ticks until
+// a tick closes the vote and the log freezes. The model's HostMove is the entry that passes it, the last of these.
+func (rig *takeoverRig) move(i int) error {
+	p, err := rig.send("founder", map[string]any{"oas": "proposal.create", "change": map[string]string{
+		"type": "host.move", "value": rig.sbs[i].Name}, "rationale": "a replayed behavior moves the swarm"})
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{"founder", "alice", "bob"} {
+		if _, err := rig.send(name, map[string]any{"oas": "vote.cast", "proposal": state.ShortID("p-", p),
+			"choice": "yes"}); err != nil {
+			return err
+		}
+	}
+	still := 0
+	for j := 0; j < 80 && still < 4; j++ {
+		before := rig.size()
+		time.Sleep(150 * time.Millisecond)
+		rig.sw.Tick(rig.ctx, true)
+		if rig.size() == before {
+			still++
+		} else {
+			still = 0
+		}
+	}
+	if still < 4 {
+		return errors.New("the host kept ticking: the move never passed")
+	}
+	return nil
 }
 
 // size is the host's log size.
@@ -915,10 +991,10 @@ func (v takeoverView) diff(m takeoverView) string {
 
 // replayTakeover drives an ExitTakeover behavior on a new rig: each of the replay's steps once the Go side matches the
 // quiet state before it, and at the end the final state. It returns the divergence, or "".
-func replayTakeover(t *testing.T, tr tlaTrace, standbys int) string {
+func replayTakeover(t *testing.T, tr tlaTrace, standbys int, held bool) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	rig := newTakeoverRig(t, ctx, standbys)
+	rig := newTakeoverRig(t, ctx, standbys, held)
 	const wait = 60 * time.Second
 	settle := func(st tlaState) string {
 		m := takeoverModel(st)
@@ -932,8 +1008,8 @@ func replayTakeover(t *testing.T, tr tlaTrace, standbys int) string {
 		st, prev := tr.states[i], tr.states[i-1]
 		step := st.rec("step")
 		a := step.str("a")
-		env := map[string]bool{"HostAppend": true, "HostDown": true, "Fetch": true, "Detect": true,
-			"RestartMember": true, "RestartStandby": true}
+		env := map[string]bool{"HostAppend": true, "HostMove": true, "HostDown": true, "Fetch": true, "Detect": true,
+			"RestartMember": true, "RestartStandby": true, "CopyFetch": held}
 		if !env[a] {
 			continue
 		}
@@ -947,9 +1023,19 @@ func replayTakeover(t *testing.T, tr tlaTrace, standbys int) string {
 			if l := st.int("oldLen"); len(rig.g) != l+1 {
 				return fmt.Sprintf("step %d: the host's log has %d lengths, the model's %d", i, len(rig.g)-1, l)
 			}
+		case "HostMove":
+			if err := rig.move(takeoverStandby[step.str("s")]); err != nil {
+				return fmt.Sprintf("step %d: %v", i, err)
+			}
+			rig.g = append(rig.g, rig.size())
+		case "CopyFetch":
+			rig.sbWh[takeoverStandby[step.str("s")]].set(rig.g[st.int("oldLen")], "")
 		case "HostDown":
 			rig.kill()
 			for _, w := range rig.wh {
+				w.setGone()
+			}
+			for _, w := range rig.sbWh {
 				w.setGone()
 			}
 		case "Fetch":
@@ -976,8 +1062,13 @@ var exitTraceConfigs = []struct {
 	replay    func(*testing.T, tlaTrace) string
 }{
 	{"cert", "RelayCertTrace.tla", replayCert},
-	{"takeover1", "ExitTakeoverTrace.tla", func(t *testing.T, tr tlaTrace) string { return replayTakeover(t, tr, 1) }},
-	{"takeover2", "ExitTakeoverTrace.tla", func(t *testing.T, tr tlaTrace) string { return replayTakeover(t, tr, 2) }},
+	{"takeover1", "ExitTakeoverTrace.tla", func(t *testing.T, tr tlaTrace) string {
+		return replayTakeover(t, tr, 1, false)
+	}},
+	{"takeover2", "ExitTakeoverTrace.tla", func(t *testing.T, tr tlaTrace) string {
+		return replayTakeover(t, tr, 2, false)
+	}},
+	{"race", "ExitTakeoverTrace.tla", func(t *testing.T, tr tlaTrace) string { return replayTakeover(t, tr, 2, true) }},
 }
 
 // replayExit replays a behavior and fails the test with the divergence and the behavior's steps.

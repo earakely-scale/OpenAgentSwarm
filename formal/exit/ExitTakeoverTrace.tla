@@ -9,8 +9,12 @@
 (* a bridge, copy or standby is enabled. Restarts then fall between a      *)
 (* process's steps, not inside them. Within that:                          *)
 (*  - a bridge posts a notice only when the relay holds none, and names    *)
-(*    the first standby in the policy's order (FirstSB), as postNotice     *)
-(*    does while each answers;                                             *)
+(*    the first standby in the policy's order (SBOrder) it may, as         *)
+(*    postNotice tries them;                                               *)
+(*  - with CopiesHeld, the copies fetch at the replay's pace too (each     *)
+(*    standby reaches the host through a withholder), and a behavior       *)
+(*    starts once every copy and replica has fetched the genesis, a state  *)
+(*    Init reaches by CopyFetch and Fetch steps;                           *)
 (*  - once one member found the failure, every member does: a Go member   *)
 (*    finds it through the message it relayed, which every bridge reads in *)
 (*    the relay and counts as waiting, so only the first Detect is the     *)
@@ -20,32 +24,59 @@
 (*    and finds the failure again from it, which the model's restart, that *)
 (*    loses the finding, doesn't show;                                     *)
 (*  - the host fails by going down (HostFault, a host that answers while   *)
-(*    faulty, needs the test bed's fault modes), and no move is voted.     *)
+(*    faulty, needs the test bed's fault modes).                           *)
 (***************************************************************************)
 EXTENDS ExitTakeover
 
-CONSTANT FirstSB \* the first standby in the policy's order
+CONSTANTS
+    SBOrder,    \* the standbys in the policy's order
+    CopiesHeld  \* the copies fetch at the replay's pace
 
 VARIABLE step
 
+\* The policy's orders of the trace configs' standbys (a config names one: SBOrder <- OneStandby).
+OneStandby == <<"s1">>
+TwoStandbys == <<"s1", "s2">>
+
 Found == \E n \in Members : mFind[n]
+
+\* postNotice's target: the first standby in the policy's order whose cosigned checkpoint makes a notice this replica
+\* takes.
+NoticeTo(m, s) ==
+    /\ notices = <<>> /\ PostNotice(m, s)
+    /\ \A j \in 1..Len(SBOrder) : SBOrder[j] = s => \A k \in 1..(j - 1) : ~ENABLED PostNotice(m, SBOrder[k])
 
 \* What the Go members' bridges, the standbys' copies and the standbys do on their own.
 Auto ==
     \/ \E m \in Members :
         \/ Found /\ Detect(m)
-        \/ notices = <<>> /\ PostNotice(m, FirstSB)
+        \/ \E s \in Standbys : NoticeTo(m, s)
         \/ RecordSig(m) \/ PostSig(m) \/ FetchCarried(m) \/ RepointExit(m) \/ RepointMove(m)
     \/ \E s \in Standbys :
-        \/ CopyFetch(s) \/ CopyTally(s) \/ CopyFetchCarried(s) \/ CopyRepoint(s) \/ PostMove(s) \/ Import(s)
+        \/ ~CopiesHeld /\ CopyFetch(s)
+        \/ CopyTally(s) \/ CopyFetchCarried(s) \/ CopyRepoint(s) \/ PostMove(s) \/ Import(s)
         \/ Finish(s)
 
 Quiet == ~ENABLED Auto
 
-TInit == Init /\ step = [a |-> "Init"]
+\* Init after every copy and replica fetched the genesis (CopyFetch, Fetch), where the replay's rig starts.
+TInit ==
+    /\ hostMode = "ok" /\ oldLen = 1 /\ moveAt = 0 /\ moveTo = Old
+    /\ notices = <<>> /\ sigs = {}
+    /\ mHost = [m \in Members |-> Old] /\ mLen = [m \in Members |-> 1]
+    /\ mSigned = [m \in Members |-> NoStmt]
+    /\ mFind = [m \in Members |-> FALSE] /\ mCp = [m \in Members |-> TRUE]
+    /\ cHost = [s \in Standbys |-> Old] /\ cLen = [s \in Standbys |-> 1]
+    /\ cCert = [s \in Standbys |-> NoStmt] /\ cFinal = [s \in Standbys |-> TRUE]
+    /\ sbCos = [s \in Standbys |-> 1] /\ sbBase = [s \in Standbys |-> 0]
+    /\ sbPromoted = [s \in Standbys |-> FALSE] /\ inPromote = [s \in Standbys |-> FALSE]
+    /\ restarts = 0
+    /\ step = [a |-> "Init"]
 
 TNext ==
     \/ HostAppend /\ Quiet /\ step' = [a |-> "HostAppend"]
+    \/ \E s \in Standbys : HostMove(s) /\ Quiet /\ step' = [a |-> "HostMove", s |-> s]
+    \/ \E s \in Standbys : CopiesHeld /\ CopyFetch(s) /\ Quiet /\ step' = [a |-> "CopyFetch", s |-> s]
     \/ HostDown /\ Quiet /\ step' = [a |-> "HostDown"]
     \/ \E m \in Members : Fetch(m) /\ Quiet /\ step' = [a |-> "Fetch", m |-> m]
     \/ \E m \in Members : Detect(m) /\ ~Found /\ Quiet /\ step' = [a |-> "Detect", m |-> m]
@@ -53,14 +84,14 @@ TNext ==
     \/ \E m \in Members : RestartMember(m) /\ ~mFind[m] /\ Quiet /\ step' = [a |-> "RestartMember", m |-> m]
     \/ \E s \in Standbys : RestartStandby(s) /\ Quiet /\ step' = [a |-> "RestartStandby", s |-> s]
     \/ \E m \in Members :
-        \/ notices = <<>> /\ PostNotice(m, FirstSB) /\ step' = [a |-> "PostNotice", m |-> m, s |-> FirstSB]
+        \/ \E s \in Standbys : NoticeTo(m, s) /\ step' = [a |-> "PostNotice", m |-> m, s |-> s]
         \/ RecordSig(m) /\ step' = [a |-> "RecordSig", m |-> m]
         \/ PostSig(m) /\ step' = [a |-> "PostSig", m |-> m]
         \/ FetchCarried(m) /\ step' = [a |-> "FetchCarried", m |-> m]
         \/ RepointExit(m) /\ step' = [a |-> "RepointExit", m |-> m]
         \/ RepointMove(m) /\ step' = [a |-> "RepointMove", m |-> m]
     \/ \E s \in Standbys :
-        \/ CopyFetch(s) /\ step' = [a |-> "CopyFetch", s |-> s]
+        \/ ~CopiesHeld /\ CopyFetch(s) /\ step' = [a |-> "CopyFetch", s |-> s]
         \/ CopyTally(s) /\ step' = [a |-> "CopyTally", s |-> s]
         \/ CopyFetchCarried(s) /\ step' = [a |-> "CopyFetchCarried", s |-> s]
         \/ CopyRepoint(s) /\ step' = [a |-> "CopyRepoint", s |-> s]

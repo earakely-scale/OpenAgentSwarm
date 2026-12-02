@@ -265,15 +265,20 @@ The Go side may be ahead by honest steps: its honest signatures may come before 
 notice's target. At the end it must equal the model's state.
 
 **ExitTakeover** (`trace/takeover1.cfg`, `trace/takeover2.cfg`: three voters, one standby or two, a log of up to
-three entries, one notice, two restarts, no move). The host ticks only when the replay appends, so the model's log
-positions are host sizes. Each member's bridge reaches the host through its own withholder, which serves entries only
-up to what the model's `Fetch` gave it; the standbys' copies reach it directly. The bridges, copies and standbys act on
-their own and at once, so the wrapper lets the replay's steps come only once the model is quiet (no step of a bridge,
-copy or standby enabled), and the replay waits for the Go side to reach that quiet state before it takes each one.
+three entries, one notice, two restarts, no move; `trace/race.cfg`: two standbys whose copies fetch at the replay's
+pace, a move by vote and an exit racing, two notices, one restart). A behavior starts once every copy and replica has
+fetched the genesis, a state `Init` reaches. The host ticks only when the replay appends, so the model's log positions
+are host sizes. Each member's bridge reaches the host through its own withholder, which serves entries only up to what
+the model's `Fetch` gave it; in `race` each standby's copy does too, and otherwise reaches it directly. The bridges,
+copies and standbys act on their own and at once, so the wrapper lets the replay's steps come only once the model is
+quiet (no step of a bridge, copy or standby enabled), and the replay waits for the Go side to reach that quiet state
+before it takes each one.
 
 | Model | The replay |
 |---|---|
 | `HostAppend` | the host ticks (`Swarm.Tick`), one entry |
+| `HostMove(s)` | the founder proposes `host.move` to `s` and every member votes for it, each signed at its chain's next position and sent to the host past the bridges, whose replicas the withholders keep; the host ticks until a tick closes the vote and the log freezes. The model's one entry is the last of these, and its length the host's size then |
+| `CopyFetch(s)`, in `race` | `s`'s withholder serves up to the host's size |
 | `HostDown` | stops the host and drops every connection to it, the withholders' too |
 | `Fetch(m)` | `m`'s withholder serves up to the host's size |
 | `Detect(m)`, the first | `m` sends a message the dead host can't take |
@@ -298,9 +303,9 @@ What doesn't map one to one, and how the wrappers and the replay take it:
   before it found the failure: a Go bridge keeps the message the host didn't log across a restart (`pending.json`) and
   finds the failure again from it, while the model's restart loses the finding.
 - **One notice.** A Go bridge posts a notice only when the relay holds none it can take, and names the first standby in
-  the policy's order that answers (`FirstSB`); the model's honest members may post behind another notice on a stale
-  read, and to any standby. Bridges that find the host failed at the same moment may still each post one; only the
-  first counts, so the replay compares the first.
+  the policy's order whose cosigned checkpoint makes one its replica takes (`SBOrder`, `NoticeTo`); the model's honest
+  members may post behind another notice on a stale read, and to any standby. Bridges that find the host failed at the
+  same moment may still each post one; only the first counts, so the replay compares the first.
 - **Who signs after two-thirds did.** A member that finds the failure after reading a complete certificate re-points
   without signing; one that finds it first signs. Which is a race in Go as in the model, so ExitTakeover's replay
   compares the statements signed and whether two-thirds signed each, not the signers. RelayCert's compares the signers.
@@ -310,8 +315,17 @@ What doesn't map one to one, and how the wrappers and the replay take it:
 - **Not mapped.** A faulty standby (`FaultyServe`), a false state root (`FalseRoot`) and `LeafMode`s other than
   `refuse` need a standby or host that breaks the rules, which the Go code has no way to do outside the test bed's fault
   modes; the trace configs leave them out, and `cert-*` keep checking them in the model. So are a host that answers
-  while faulty (`HostFault`), a move by vote (`HostMove`), whose proposal, votes and closing tick span entries the
-  model takes as one, and the counterexample configs, whose flags turn off fixes the Go code has.
+  while faulty (`HostFault`) and the counterexample configs, whose flags turn off fixes the Go code has. A move's
+  proposal, votes and closing tick are several entries where the model has one; the replay never lets a replica or
+  copy stop between them.
+
+What the replays found: **a member short of the log never counted another member's relayed message** (`race`; fixed
+in `checkRelayedLocked`). A move to `s2` passes; the host has served it to one member and to `s1`'s copy, and goes
+down. That member's next message waits on the relay. The other two members' replicas lack its votes, so the message
+failed their check against the author's chain and was marked superseded for good: they never found the host failed,
+never signed, and the exit the model completes (to `s2`, at the base before the move, the only exit `s1`'s cosigned
+checkpoint leaves) stayed at one signature. Such a message now waits until the replica holds the author's earlier
+messages. The other differences the replays showed are the mapping's, above.
 
 ## Running
 
