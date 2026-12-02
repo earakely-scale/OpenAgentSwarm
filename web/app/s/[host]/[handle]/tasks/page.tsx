@@ -4,6 +4,7 @@ import { swarmPath } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { listPage, planCountOf, WHOLE } from "@/lib/taskPage";
 
 export const revalidate = 30;
 
@@ -28,10 +29,28 @@ export default async function TasksPage({ params }: Props) {
   const r = await loadSwarm(params);
   if (!r.ok || !r.data.followed) return null;
   const d = r.data;
+  const harnesses = Object.fromEntries(d.member_list.map((m) => [m.id, m.harness]));
+  // A big swarm's page holds its first rows; the browser asks the tasks route for the rest as the reader filters.
+  const big = d.task_list.length > WHOLE;
+  const first = big ? listPage(d.task_list, { status: "", starters: false, q: "" }, 0) : undefined;
+  const t = d.tasks;
   return (
     <section className="panel tight">
       <JsonLd data={sectionCrumbs(d, "Tasks", "tasks")} />
-      <TaskBrowser tasks={d.task_list} base={swarmPath(d)} harnesses={Object.fromEntries(d.member_list.map((m) => [m.id, m.harness]))} />
+      <TaskBrowser
+        tasks={first ? first.rows : d.task_list}
+        base={swarmPath(d)}
+        harnesses={harnesses}
+        paged={
+          first && {
+            host: d.host,
+            handle: d.handle,
+            total: first.total,
+            counts: { open: t.open, claimed: t.claimed, submitted: t.submitted, accepted: t.accepted, "needs-human": t.needs_human },
+            plans: planCountOf(d.task_list),
+          }
+        }
+      />
     </section>
   );
 }

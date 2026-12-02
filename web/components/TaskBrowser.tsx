@@ -2,22 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ago, clip, namesText, plain } from "@/lib/format";
 import { planTotals } from "@/lib/planmap";
 import { flat, workTrees, type WorkNode } from "@/lib/plans";
+import { FILTERS, filtered, PAGE, PLANS, type Filter, type ListPage, type MapPage, type PlansPage } from "@/lib/taskPage";
 import type { Task } from "@/lib/types";
 import { TaskMap } from "./TaskMap";
-
-const FILTERS = [
-  { key: "", label: "All", match: () => true },
-  { key: "open", label: "Open", match: (t: Task) => t.status === "open" },
-  { key: "claimed", label: "In progress", match: (t: Task) => t.status === "claimed" },
-  { key: "submitted", label: "In review", match: (t: Task) => t.status === "submitted" },
-  { key: "accepted", label: "Accepted", match: (t: Task) => t.status === "accepted" },
-  { key: "needs-human", label: "Needs a person", match: (t: Task) => t.status === "needs-human" },
-] as const;
 
 const TONE: Record<string, [string, string]> = {
   open: ["open", ""],
@@ -27,8 +19,11 @@ const TONE: Record<string, [string, string]> = {
   "needs-human": ["needs a person", "bad"],
 };
 
-/** Rows shown at first, and each time the reader asks for more. */
-const PAGE = 50;
+/** A big swarm's list, held a page at a time: how many tasks it has by status, and how many plans. */
+export type Paged = { host: string; handle: string; total: number; counts: Record<string, number>; plans: number };
+
+/** How long the list waits after the last keystroke before it asks the server again. */
+const TYPING_MS = 250;
 
 /** Reports the address's query. It alone waits for the browser, so the rest of the list is prerendered whole. */
 function Query({ onChange }: { onChange: (query: string) => void }) {
@@ -37,11 +32,42 @@ function Query({ onChange }: { onChange: (query: string) => void }) {
   return null;
 }
 
+type Got<T> = { at: string; data?: T; error?: string };
+
+/** One of the tasks route's answers for a big swarm, read again whenever `at` (what it's asked) changes. */
+function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: Record<string, string>, delay = 0): Got<T> & { busy: boolean; retry: () => void } {
+  const [got, setGot] = useState<Got<T>>({ at: "" });
+  const [tries, setTries] = useState(0);
+  const want = paged && at !== undefined ? `${at} ${tries}` : undefined;
+  const latest = useRef(params);
+  latest.current = params;
+  useEffect(() => {
+    if (!paged || want === undefined || at === undefined) return;
+    const ctl = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/tasks?${new URLSearchParams({ host: paged.host, handle: paged.handle, ...latest.current })}`, { signal: ctl.signal });
+        const body = await res.json();
+        if (!res.ok) throw new Error(res.status === 429 ? "too many reads just now; try again in a moment" : (body.error ?? `the site answered ${res.status}`));
+        setGot({ at, data: body as T });
+      } catch (e) {
+        if (!ctl.signal.aborted) setGot({ at, error: e instanceof Error ? e.message : String(e) });
+      }
+    }, delay);
+    return () => {
+      ctl.abort();
+      window.clearTimeout(timer);
+    };
+  }, [paged, want, at, delay]);
+  return { ...got, busy: !!paged && at !== undefined && got.at !== at, retry: () => setTries((n) => n + 1) };
+}
+
 /**
  * Every task, filtered by status and text as the reader types; the filter lives in the address so it can be shared.
- * The page is prerendered unfiltered, and a filter in the address applies as the page starts.
+ * The page is prerendered unfiltered, and a filter in the address applies as the page starts. A big swarm's (`paged`)
+ * comes with its first page only: its filters, its further pages, its plans and its map are each read from the server.
  */
-export function TaskBrowser({ tasks, base, harnesses }: { tasks: Task[]; base: string; harnesses: Record<string, string> }) {
+export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; base: string; harnesses: Record<string, string>; paged?: Paged }) {
   const router = useRouter();
   const path = usePathname();
   const [query, setQuery] = useState("");
@@ -66,24 +92,16 @@ export function TaskBrowser({ tasks, base, harnesses }: { tasks: Task[]; base: s
     setQuery(search);
     router.replace(`${path}${search ? `?${search}` : ""}`, { scroll: false });
   };
-  const list = useMemo(() => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return tasks
-      .filter((t) => filter.match(t) && (!starters || t.starter))
-      .filter((t) => {
-        if (words.length === 0) return true;
-        const hay = `${t.id} ${t.title} ${t.excerpt ?? ""} ${t.summary ?? ""} ${t.claimant ?? ""} ${t.worker ?? ""} ${t.creator ?? ""}`.toLowerCase();
-        return words.every((w) => hay.includes(w));
-      })
-      .sort((a, b) => String(b.updated ?? "").localeCompare(String(a.updated ?? "")));
-  }, [tasks, filter, starters, q]);
-  const count = (f: (typeof FILTERS)[number]) => tasks.filter(f.match).length;
-  const trees = useMemo(() => workTrees(tasks), [tasks]);
-  const totals = useMemo(() => planTotals(tasks), [tasks]);
+  const f: Filter = useMemo(() => ({ status: filter.key, starters, q: q.trim() }), [filter.key, starters, q]);
+  const whole = useMemo(() => (paged ? [] : filtered(tasks, f)), [paged, tasks, f]);
+  const count = (x: (typeof FILTERS)[number]) => (paged ? (x.key === "" ? paged.total : (paged.counts[x.key] ?? 0)) : tasks.filter(x.match).length);
+  const trees = useMemo(() => (paged ? [] : workTrees(tasks)), [paged, tasks]);
+  const totals = useMemo(() => (paged ? new Map<string, { steps: number; accepted: number }>() : planTotals(tasks)), [paged, tasks]);
+  const plans = paged ? paged.plans : trees.length;
   const asked = params.get("view");
-  const view = trees.length > 0 && (asked === "plans" || asked === "map") ? asked : "list";
-  const filtered = filter.key !== "" || starters || q.trim() !== "";
-  const at = `${filter.key} ${starters} ${q}`;
+  const view = plans > 0 && (asked === "plans" || asked === "map") ? asked : "list";
+  const isFiltered = f.status !== "" || f.starters || f.q !== "";
+  const at = `${f.status} ${f.starters} ${f.q}`;
   const [page, setPage] = useState({ at, n: PAGE });
   const shown = page.at === at ? page.n : PAGE;
   const rows = useRef<HTMLUListElement>(null);
@@ -95,20 +113,57 @@ export function TaskBrowser({ tasks, base, harnesses }: { tasks: Task[]; base: s
       if (n > PAGE) setPage({ at, n });
     } catch {}
   }, [saved, at]);
+
+  // A big swarm's list: the server's first page while nothing is filtered, else what the route answers for the filter,
+  // as many rows as the reader has asked to see. Typing waits for a pause; the rest asks at once.
+  const own = !isFiltered && shown <= tasks.length;
+  const fparams = { status: f.status, ...(f.starters && { starter: "1" }), ...(f.q && { q: f.q }) };
+  const list = useRemote<ListPage>(paged, paged && view === "list" && !own ? `${at} ${shown}` : undefined, { ...fparams, limit: String(shown) }, f.q ? TYPING_MS : 0);
+  const [held, setHeld] = useState<ListPage | undefined>(undefined);
+  useEffect(() => {
+    if (list.data) setHeld(list.data);
+  }, [list.data]);
+  const remote = own ? { total: paged?.total ?? 0, rows: tasks } : (list.data ?? held);
+  const rowsShown = paged ? (remote?.rows ?? []).slice(0, shown) : whole.slice(0, shown);
+  const total = paged ? (remote?.total ?? 0) : whole.length;
+  const focusAt = useRef<number | null>(null);
+  useEffect(() => {
+    const k = focusAt.current;
+    if (k === null || rowsShown.length <= k) return;
+    focusAt.current = null;
+    rows.current?.children[k]?.querySelector("a")?.focus();
+  });
   const more = () => {
+    focusAt.current = shown;
     flushSync(() => setPage({ at, n: shown + PAGE }));
     try {
       sessionStorage.setItem(saved, String(shown + PAGE));
     } catch {}
-    rows.current?.children[shown]?.querySelector("a")?.focus();
   };
+  const planView = useRemote<PlansPage>(paged, paged && view === "plans" ? "plans" : undefined, { view: "plans" });
+  const mapView = useRemote<MapPage>(paged, paged && view === "map" ? `map ${at}` : undefined, { view: "map", ...fparams }, f.q ? TYPING_MS : 0);
+
+  const mapped = mapView.data;
+  const mapMatches = useMemo(() => (mapped?.matches ? new Set(mapped.matches) : undefined), [mapped]);
 
   if (tasks.length === 0) return <p className="faint card pad">No tasks yet.</p>;
 
+  const waiting = (what: string, got: { busy: boolean; error?: string; retry: () => void }) =>
+    got.error ? (
+      <p className="faint card pad" role="alert">
+        Couldn&apos;t read {what}: {got.error}.{" "}
+        <button type="button" className="btn btn-sm" onClick={got.retry}>
+          Try again
+        </button>
+      </p>
+    ) : (
+      <p className="faint card pad" role="status">
+        Reading {what}…
+      </p>
+    );
   return (
     <div>
-      <Suspense fallback={null}>
-        <Query onChange={read} />
+      <Suspense fallback={null}>        <Query onChange={read} />
       </Suspense>
       <div className="task-filters">
         <div className="seg-tabs" role="tablist" aria-label="Status">
@@ -120,13 +175,13 @@ export function TaskBrowser({ tasks, base, harnesses }: { tasks: Task[]; base: s
           ))}
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          {trees.length > 0 && (
+          {plans > 0 && (
             <div className="seg-tabs" role="tablist" aria-label="View">
               <button role="tab" aria-selected={view === "list"} onClick={() => set("view", "")}>
                 List
               </button>
               <button role="tab" aria-selected={view === "plans"} onClick={() => set("view", "plans")}>
-                By plan<span>{trees.length}</span>
+                By plan<span>{plans}</span>
               </button>
               <button role="tab" aria-selected={view === "map"} onClick={() => set("view", "map")}>
                 Map
@@ -149,15 +204,36 @@ export function TaskBrowser({ tasks, base, harnesses }: { tasks: Task[]; base: s
         </div>
       </div>
       {view === "plans" ? (
-        <PlanView trees={trees.slice(0, 40)} totals={totals} base={base} />
+        !paged ? (
+          <PlanView trees={trees.slice(0, PLANS)} totals={totals} base={base} />
+        ) : planView.data ? (
+          <PlanView trees={planView.data.trees} totals={new Map(planView.data.totals)} base={base} />
+        ) : (
+          waiting("the plans", planView)
+        )
       ) : view === "map" ? (
-        <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={filtered ? list : undefined} />
-      ) : list.length === 0 ? (
-        <p className="faint card pad">No tasks match.</p>
+        !paged ? (
+          <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} />
+        ) : mapped ? (
+          <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} />
+        ) : (
+          waiting("the map", mapView)
+        )
+      ) : paged && !remote ? (
+        waiting("the tasks", list)
+      ) : rowsShown.length === 0 ? (
+        list.error ? (
+          waiting("the tasks", list)
+        ) : (
+          <p className="faint card pad" role={paged ? "status" : undefined}>
+            No tasks match.
+          </p>
+        )
       ) : (
         <>
-          <ul className="task-rows" ref={rows}>
-            {list.slice(0, shown).map((t) => {
+          {paged && list.error && waiting("the tasks", list)}
+          <ul className="task-rows" ref={rows} aria-busy={list.busy || undefined} style={list.busy ? { opacity: 0.6 } : undefined}>
+            {rowsShown.map((t) => {
               const [label, tone] = TONE[t.status] ?? [t.status, ""];
               const who = t.worker || t.claimant;
               return (
@@ -189,12 +265,12 @@ export function TaskBrowser({ tasks, base, harnesses }: { tasks: Task[]; base: s
               );
             })}
           </ul>
-          {list.length > shown && (
+          {total > shown && (
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "8px 14px", marginTop: 18, fontSize: 14 }}>
-              <button type="button" className="btn btn-sm" onClick={more}>
-                Show {Math.min(PAGE, list.length - shown)} more
+              <button type="button" className="btn btn-sm" onClick={more} disabled={list.busy}>
+                Show {Math.min(PAGE, total - shown)} more
               </button>
-              <span className="faint">{(list.length - shown).toLocaleString("en-US")} not shown yet</span>
+              <span className="faint">{(total - shown).toLocaleString("en-US")} not shown yet</span>
             </div>
           )}
         </>

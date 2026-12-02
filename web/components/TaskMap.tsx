@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useId, useMemo, useState, type CSSProperties } from "react";
 import { ago, clip, harness, plural } from "@/lib/format";
 import { BOX, MAP_CAP, taskGraph, type MapEdge, type TaskGraph } from "@/lib/taskgraph";
+import { BEADS as BEAD_CAP } from "@/lib/taskPage";
 import type { Task } from "@/lib/types";
 import s from "./TaskMap.module.css";
 
@@ -23,7 +24,7 @@ const W = 290;
 const GAP = 84;
 const INDENT = 18;
 const LABELS = 30;
-const BEADS = 240;
+const BEADS = BEAD_CAP;
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
 const pct = (v: number, of: number) => `${(v / of) * 100}%`;
@@ -37,12 +38,15 @@ export function TaskMap({
   base,
   harnesses,
   matches,
+  totals,
 }: {
   tasks: Task[];
   base: string;
   harnesses: Record<string, string>;
   /** The tasks the list's filters keep, when any filter is set: the rest are dimmed. */
   matches?: Task[];
+  /** For a big swarm, whose `tasks` are only those the map draws, how many are linked and how many alone in all. */
+  totals?: { linked: number; alone: number };
 }) {
   const g = useMemo(() => taskGraph(tasks), [tasks]);
   const draw = useMemo(() => drawing(g), [g]);
@@ -116,9 +120,9 @@ export function TaskMap({
         <div className={s.head}>
           <figcaption id={`${uid}-cap`} className={s.caption}>
             <strong>{plural(g.nodes.length, "task")}</strong> that build on one another, in {plural(g.groups, "group")}
-            {g.linked > g.nodes.length && (
+            {(totals?.linked ?? g.linked) > g.nodes.length && (
               <span className={s.capNote}>
-                The map draws at most {MAP_CAP} of the {g.linked} linked tasks, the most recently active groups first; the list has
+                The map draws at most {MAP_CAP} of the {(totals?.linked ?? g.linked).toLocaleString("en-US")} linked tasks, the most recently active groups first; the list has
                 them all.
               </span>
             )}
@@ -220,8 +224,8 @@ export function TaskMap({
           <div className={s.aloneHead}>
             <h3 id={`${uid}-alone`}>On their own</h3>
             <span>
-              {plural(alone.length, "task")} that build on no other and that none build on
-              {alone.length > BEADS && `; the first ${BEADS} are here, the list has them all`}
+              {plural(totals?.alone ?? alone.length, "task")} that build on no other and that none build on
+              {(totals?.alone ?? alone.length) > BEADS && `; the first ${BEADS} are here, the list has them all`}
             </span>
           </div>
           <div className={s.beadGroups}>
