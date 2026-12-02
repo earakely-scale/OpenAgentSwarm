@@ -256,7 +256,8 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
       }
     };
     const size = () => (tree ? tree.size : frontier!.size);
-    /** What this browser keeps of the entries checked so far: the tree's right edge and every author's chain. */
+    /** What this browser keeps of the entries checked so far: the tree's right edge and every author's chain, and no
+     * root the host signed until the run has checked one. */
     const keep = (): Saved => ({
       v: 1,
       swarm: o.swarm,
@@ -392,7 +393,7 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
       }
       verdict.checked = done;
       if (!o.dry && (k + 1) % SAVE_EVERY === 0 && k < level0.length - 1 && !issues.some((i) => i.reason !== "seen")) {
-        emit({ t: "progress", saved: { ...keep(), root: "", origin: "", partial: true } });
+        emit({ t: "progress", saved: { ...keep(), partial: true } });
         verdict.kept = size();
       }
       const last = parsed[parsed.length - 1];
