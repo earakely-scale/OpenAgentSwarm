@@ -3,9 +3,11 @@ package relay
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/smt"
 )
 
 // TestRelayKeepsAHandoffPastItsLimits has a standby whose key and swarm are both at the relay's limits announce the
@@ -73,26 +75,7 @@ func TestRelayFollowsATenureWithoutATick(t *testing.T) {
 	}
 	old := w.fork()
 	w.exitTo(sb, key)
-	under := func(author string) *Proof {
-		t.Helper()
-		size := w.tree.Size()
-		incl, err := w.tree.InclusionProof(size, last.Tick.Index)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cons, err := w.tree.ConsistencyProof(size, w.base)
-		if err != nil {
-			t.Fatal(err)
-		}
-		leaf := func(key string) Leaf {
-			v, found, p := at.Prove(key)
-			return Leaf{Key: key, Found: found, Value: v, Proof: p}
-		}
-		host := leaf("host_key")
-		return &Proof{Checkpoint: w.checkpoint(), Tick: TickProof{Index: last.Tick.Index, Message: last.Tick.Message,
-			Inclusion: incl}, Member: leaf("members/" + author), Policy: leaf("policy"),
-			Base: &BaseProof{Size: w.base, Consistency: cons}, Host: &host}
-	}
+	under := func(author string) *Proof { return w.under(last, at, author) }
 	if err := w.say(r, "alice", w.keys["alice"], under("alice")); err != nil {
 		t.Fatalf("alice's proof under the new host against the last tick before it: %v", err)
 	}
@@ -107,5 +90,70 @@ func TestRelayFollowsATenureWithoutATick(t *testing.T) {
 	}
 	if err := old.say(r, "founder", w.keys["founder"], old.tick(1002, "founder")); !errors.Is(err, ErrNeedProof) {
 		t.Fatalf("the founder's proof under the host the swarm left: %v", err)
+	}
+}
+
+// under is a proof for author under the world's checkpoint now, against last, a tick from before the tenure's base,
+// whose root commits to at: what a bridge sends while its tenure has no tick of its own.
+func (w *world) under(last *Proof, at *smt.Tree, author string) *Proof {
+	w.t.Helper()
+	size := w.tree.Size()
+	incl, err := w.tree.InclusionProof(size, last.Tick.Index)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	cons, err := w.tree.ConsistencyProof(size, w.base)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	leaf := func(key string) Leaf {
+		v, found, p := at.Prove(key)
+		return Leaf{Key: key, Found: found, Value: v, Proof: p}
+	}
+	host := leaf("host_key")
+	return &Proof{Checkpoint: w.checkpoint(), Tick: TickProof{Index: last.Tick.Index, Message: last.Tick.Message,
+		Inclusion: incl}, Member: leaf("members/" + author), Policy: leaf("policy"),
+		Base: &BaseProof{Size: w.base, Consistency: cons}, Host: &host}
+}
+
+// TestRelayFollowsAnExitWithoutATickOnlyWithItsCertificate is the same for an exit at a rules-5 base: the target logs
+// no tick, and a proof against the last tick before the base moves the relay only with the exit's certificate.
+func TestRelayFollowsAnExitWithoutATickOnlyWithItsCertificate(t *testing.T) {
+	r := newRig(t, func(*Relay) {}).open()
+	w := newWorldOn(t, r.VKey(), 5, true)
+	w.certified = true
+	sbA, keyA := w.addStandby("standby-a")
+	if err := w.say(r, "alice", w.keys["alice"], w.tick(1000, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	last := w.tick(1001, "bob")
+	at := w.state()
+	n := w.notice("host.failure", "bob", w.keys["bob"], sbA)
+	last.Moving, last.Electorate = w.prove("moving"), w.prove(exitcert.SummaryKey)
+	if _, err := r.Submit(context.Background(), w.swarm, Submission{Message: n, Genesis: &w.genesis,
+		Proof: last}); err != nil {
+		t.Fatal(err)
+	}
+	good := w.certify(sbA, []string{"founder", "alice"}, nil)
+	short := w.certify(sbA, []string{"alice"}, nil)
+	w.exitTo(sbA, keyA)
+	for name, c := range map[string]*exitcert.Certificate{"no certificate": nil, "one voter of three": short} {
+		p := w.under(last, at, "alice")
+		p.Exit = c
+		if err := w.say(r, "alice", w.keys["alice"], p); !errors.Is(err, ErrNeedProof) ||
+			!strings.Contains(err.Error(), "certificate") && !strings.Contains(err.Error(), "two-thirds") {
+			t.Fatalf("the new host's log with %s: %v", name, err)
+		}
+	}
+	p := w.under(last, at, "alice")
+	p.Exit = good
+	if err := w.say(r, "alice", w.keys["alice"], p); err != nil {
+		t.Fatalf("the new host's log with a certificate of two voters of three: %v", err)
+	}
+	r.mu.Lock()
+	tenure := r.trusts[w.swarm].Tenure
+	r.mu.Unlock()
+	if tenure != 1 {
+		t.Fatalf("the relay follows tenure %d", tenure)
 	}
 }
