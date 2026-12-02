@@ -138,7 +138,10 @@ verified lists), of one of the next two tenures, and the first from its key for 
 own byte limit and the key's rate, not to the key's or the swarm's entries or bytes. That is at most one a standby a
 tenure, four at most, and a tenure moves on only when one decides it. The mailbox still grows by one notice a turn,
 about 1.8 KB, for the swarm's life: 15 MB a year at hour epochs. Everything else a key or a swarm posts is held to the
-limits as before.
+limits as before. Every takeover still reads the whole mailbox for its forced messages: the incoming host now passes
+notices over before checking any signature, so at hour epochs that stays a few pages for decades, but at minute epochs
+the mailbox gains 1,440 notices a day, and within a year a takeover may not read it in the 30 s it allows. Reading from
+where the old host's last read stopped, or a longer minimum epoch, would bound it; neither is done.
 
 ## What held, and at what cost
 

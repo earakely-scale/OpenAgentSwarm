@@ -671,12 +671,15 @@ func (s *Swarm) drainForced(ctx context.Context) error {
 		}
 		for _, e := range entries {
 			var m proto.Message
+			// A committee's mailbox is mostly its handoffs' notices, one a turn for the swarm's life, and every takeover
+			// reads it whole: they are passed over before any signature is checked.
 			if json.Unmarshal(e.Message, &m) == nil {
-				meta, verr := proto.Verify(m)
-				a, _ := m.Action()
-				refused := faultRefuse != nil && faultRefuse(s, meta.Author)
-				if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !exitKind(a.Kind) && !refused {
-					s.appendLocked(m)
+				if a, _ := m.Action(); !exitKind(a.Kind) {
+					meta, verr := proto.Verify(m)
+					refused := faultRefuse != nil && faultRefuse(s, meta.Author)
+					if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !refused {
+						s.appendLocked(m)
+					}
 				}
 			}
 			from = max(from, e.Index+1)
