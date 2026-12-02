@@ -248,7 +248,11 @@ Above: one faulty member can make every handoff cost `handoff_rounds` and an exi
 false state root, with a member and a target colluding. Under a committee the old host is the outgoing leader, and its
 false root can show `moving` naming a colluding member, whose `host.move` the relay then decides with no certificate
 while bridges, which check the root, follow the scheduled member. It still takes two faulty committee members, beyond
-the one the committee's bound assumes.
+the one the committee's bound assumes. Without a colluding target the same root still costs liveness: a faulty member
+posts an exit notice whose base note is the false checkpoint, the relay decides by it and waits for a target that never
+takes over, bridges follow the next notice, and the relay, refusing every proof against the logs after, stops the
+swarm at the next term's end. That takes a faulty leader and a faulty member; a relay that also followed a later
+tenure's exit certificate would close it, at the cost of a second order beside the notices'.
 
 ## Consensus changes
 
