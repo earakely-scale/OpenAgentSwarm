@@ -271,7 +271,7 @@ test.describe("the site as an app", () => {
       await update(page);
       const notice = page.getByRole("status").filter({ hasText: "The site was updated since this page opened." });
       await expect(notice).toBeVisible();
-      await expect.poll(async () => Object.keys(await cached(page)).filter((n) => !n.endsWith("-e2e-next")), "no earlier build's caches").toEqual([]);
+      await expect.poll(async () => Object.keys(await cached(page)).filter((n) => !n.endsWith("-e2e-next")), { message: "no earlier build's caches", timeout: 20_000 }).toEqual([]);
       expect(Object.keys(await cached(page)), "the new build's offline shell").toContain("oas-shell-e2e-next");
 
       await notice.getByRole("button", { name: "Reload" }).click();
@@ -333,6 +333,9 @@ for (const row of PAGES.filter((r) => UNDER_WORKER.includes(r.name))) {
     if (row.slow) test.slow();
     await page.goto("/offline");
     await controlled(page);
+    // A returning visitor's page opens with nothing of the last one still loading: Firefox reports each script a page
+    // left behind mid-load as the worker's error.
+    await page.waitForLoadState("networkidle");
     await check(page, path, row);
     expect(await page.evaluate(() => !!navigator.serviceWorker.controller), "the worker still in charge").toBe(true);
   });

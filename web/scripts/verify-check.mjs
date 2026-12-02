@@ -28,7 +28,7 @@ for (const f of readdirSync(SRC).filter((f) => f.endsWith(".ts"))) {
 }
 // The log's pages read messages with the verifier's code: they go beside it, their imports of it pointed there.
 mkdirSync(join(OUT, "lib"));
-for (const f of ["format.ts", "logPaths.ts", "logEntry.ts", "logEffects.ts"]) {
+for (const f of ["format.ts", "utc.ts", "logPaths.ts", "logEntry.ts", "logEffects.ts"]) {
   const js = ts.transpileModule(readFileSync(join(WEB, "lib", f), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   writeFileSync(join(OUT, "lib", f.replace(/\.ts$/, ".mjs")), js.replace(/from "\.\/verify\/([^"]+)"/g, 'from "../$1.mjs"').replace(/from "(\.\/[^"]+)"/g, 'from "$1.mjs"'));
 }

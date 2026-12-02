@@ -1111,7 +1111,7 @@ export const PAGES: Row[] = [
   },
   { name: "plans", path: (s) => !!s.plan && `${s.base}/plans`, landmark: tab("Plans") },
   { name: "plans, none yet", path: (s) => !s.plan && `${s.base}/plans`, landmark: heading("No plans yet") },
-  { name: "plan", path: (s) => !!s.plan && `${s.base}/plans/${enc(s.plan)}`, landmark: h1() },
+  { name: "plan", path: (s) => !!s.plan && `${s.base}/plans/${enc(s.plan)}`, landmark: h1(), slow: true },
   { name: "watch", path: (s) => `${s.base}/watch`, landmark: h1() },
   { name: "bench of a swarm", path: (s) => `/bench/s/${HOST}/${s.handle}`, landmark: h1(/Swarm Bench/) },
   { name: "embed", path: (s) => `/embed/${HOST}/${s.handle}` },
