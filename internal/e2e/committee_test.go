@@ -37,12 +37,21 @@ const committeeEpoch = 80
 // startCommittee starts the rig, with a relay the policy names if withRelay.
 func startCommittee(t *testing.T, ctx context.Context, withRelay bool) *committeeRig {
 	t.Helper()
+	return startCommitteeWith(t, ctx, withRelay, nil)
+}
+
+// startCommitteeWith is startCommittee with tune, if not nil, setting the relay's limits before it serves.
+func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune func(*relay.Relay)) *committeeRig {
+	t.Helper()
 	c := &committeeRig{drandURL: fakeDrand(t)}
 	var named *state.Relay
 	if withRelay {
 		rl, err := relay.Open(t.TempDir(), "relay-1", c.drandURL)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if tune != nil {
+			tune(rl)
 		}
 		srv := httptest.NewServer(rl.Handler())
 		t.Cleanup(srv.Close)

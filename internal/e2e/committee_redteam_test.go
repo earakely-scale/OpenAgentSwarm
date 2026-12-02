@@ -213,3 +213,30 @@ func TestChaosCommitteeJunkAfterEpochEnd(t *testing.T) {
 	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "past the junk")
 	sendThrough(t, ctx, fb, map[string]any{"oas": "msg.post"}, "the founder too")
 }
+
+// TestChaosCommitteeOutlivesTheRelaysLimits runs a committee whose relay lets one key keep two entries in a swarm's
+// mailbox, as the default 2,000 do over a longer life: each member posts a host.move every turn it takes, which the
+// relay keeps for good. Once a member's key is at its limit its notice is refused, its turn's handoff can't be
+// announced, and every handoff after stalls the same way. The committee must keep rotating past every member's limit.
+func TestChaosCommitteeOutlivesTheRelaysLimits(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommitteeWith(t, ctx, true, func(r *relay.Relay) { r.MaxAuthorEntries, r.MaxSwarmEntries = 2, 8 })
+	start := func(b *bridge.Bridge) *bridge.Bridge {
+		b.RelayEvery, b.CheckpointEvery, b.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b
+	}
+	fb := start(c.founderMember(t))
+	for end := time.Now().Add(240 * time.Second); fb.State().Tenure < 12 && time.Now().Before(end); {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if st := fb.State(); st.Tenure < 12 {
+		es, _ := c.relay.Entries(c.id, 0, 1<<20)
+		t.Fatalf("the committee stopped at tenure %d (moving %v) with %d relay entries; alarms %v", st.Tenure,
+			st.Moving != nil, len(es), alarms(fb))
+	}
+}
