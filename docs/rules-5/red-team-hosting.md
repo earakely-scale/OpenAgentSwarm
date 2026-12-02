@@ -334,7 +334,9 @@ Both under rules 5 only; rules 1 to 4 replay as before, and the committee vector
 - a `policy.set` that sets `committee` or `standbys` while a committee hosts sets `term_round` to the clock
   (`setCommittee`).
 
-The rest are changes to what a relay takes and how bridges and standbys act, which no replica's state depends on.
+The Python checker (`conformance/python`) takes both, and the vectors are exported as
+`conformance/state5/vectors-hosting-attack.json`, whose logs replay to other roots without them. The rest are changes
+to what a relay takes and how bridges and standbys act, which no replica's state depends on.
 
 ## The models
 
