@@ -131,9 +131,10 @@ the next tenure one step at a time, as step 4 does, would wait on a host that wi
 5, when the target of the next tenure's decided notice doesn't serve the swarm, the replica asks any committee member,
 its host or its standby copy, for the entry at the base, and takes it only if it is the `host.exit` of exactly the
 statement the relay's first notice decided (and its certificate carries); the rules then check it as any entry. It
-goes back to the base, applies that one entry, and follows that tenure's host, fetching nothing from a host until one
-it follows serves the swarm. The rest of the tenure comes as it does for any notice past a replica: up to the next
-notice's base, from that notice's target, checked against the notice's witnessed base note. Then the next tenure goes
+goes back to the base, applies that one entry, and follows that tenure's host, fetching nothing from a host until the
+one it follows serves the carried `host.exit`. The rest of the tenure comes as it does for any notice past a replica:
+up to the next notice's base, from that notice's target or, under rules 5, any committee member's host or copy, checked
+against the notice's witnessed base note. Then the next tenure goes
 the same way, until the replica reaches a host that serves, where it repoints as step 4 does and sends again its own
 messages from after the bases it went back to. A relay pass takes up to eight such steps while each moves the replica
 on; the next pass goes on from there.
@@ -446,10 +447,13 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
   starts, changes or (`{}`) stops one.
 
 - A replica that missed tenures carries each from any committee member's host or copy, checked against the relay's
-  decided notice (`carryTenure`, `exitFor`, `carryCap`, `relayLoop`'s `maxCarrySteps`), and a restarted standby's host
+  decided notice (`carryTenure`, `exitFor`, `carryCap` lifted by `servesCarried`, `fetchCarried` asking every member,
+  `relayLoop`'s `maxCarrySteps`), and a restarted standby's host
   holds the swarms it loads until its copy has read the relay (`Config.HoldLoaded`, `Host.Held`, `Host.Release`,
-  `Standby.promote`). `TestCommitteeMemberRestartedTakesItsTurn` stops a leading member and starts it two tenures
-  later; it takes its next turn by a handoff. `TestCommitteeMemberCatchesUpAfterSleeping` stops a member's bridge
+  `Standby.promote`). `TestChaosCommitteeLeaderRestartedTakesItsTurn` stalls and stops the leading member and starts
+  it two tenures later; it stops serving its stale tenure and takes its next turn by a handoff.
+  [formal/committee/CatchUp.tla](../../formal/committee/CatchUp.tla) models one replica catching up past hosts that
+  stopped serving and a rival log. `TestCommitteeMemberCatchesUpAfterSleeping` stops a member's bridge
   through three tenures or more, an exit among them, and opens it again: it follows the current host and posts.
 
 Left to do:

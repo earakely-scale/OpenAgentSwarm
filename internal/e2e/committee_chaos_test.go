@@ -571,9 +571,34 @@ func TestChaosCommitteeLeaderRestartedTakesItsTurn(t *testing.T) {
 	c.members[stuck].Host.FaultSwarm(handle).Stall(true)
 	time.Sleep(time.Second)
 	c.stops[stuck]()
-	until("an exit past "+name+" and a tenure after it", 180*time.Second, func() bool {
+	// It comes back while neither it nor the target of the exit past it hosts, once that target has handed the swarm
+	// on and serves it no more: its copy can follow neither tenure from its own host.
+	exitTo := func() string {
+		for _, e := range fb.Entries(0, 1<<20) {
+			var m proto.Message
+			if json.Unmarshal(e.Raw, &m) != nil {
+				continue
+			}
+			var x struct {
+				Tenure int                  `json:"tenure"`
+				Target struct{ Key string } `json:"target"`
+			}
+			if a, ok := m.Action(); ok && a.Kind == "host.exit" && a.Decode(&x) == nil && x.Tenure == st.Tenure+1 {
+				return x.Target.Key
+			}
+		}
+		return ""
+	}
+	var since time.Time
+	seen := -1
+	until("an exit past "+name+" and a tenure after it on a third member", 180*time.Second, func() bool {
 		now := fb.State()
-		return now.Tenure >= st.Tenure+2 && now.Moving == nil && now.HostKey != key && alice.State().Tenure == now.Tenure
+		if now.Tenure != seen {
+			seen, since = now.Tenure, time.Now()
+		}
+		to := exitTo()
+		return to != "" && now.Tenure >= st.Tenure+2 && now.Moving == nil && now.HostKey != key && now.HostKey != to &&
+			alice.State().Tenure == now.Tenure && time.Since(since) > 2*time.Second
 	})
 	missed := fb.State().Tenure
 	c.restart(t, ctx, stuck)

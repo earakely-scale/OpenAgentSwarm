@@ -1759,9 +1759,9 @@ naming another member, the standby stops serving the tenure it held.
 handed the swarm on since) asks each committee member, its host at `/s/<handle>` and its copy at
 `/standby/v1/<swarm>`, for the entry at the base, and takes it only if it is the `host.exit` of exactly the decided
 statement. It goes back to the base, applies that entry, follows that tenure's host (its URL and keys from the
-statement) and fetches nothing more from a host until it follows one that serves the swarm; the tenure's other
-entries come up to the next decided notice's base from that notice's target, as for any notice past the replica, and
-the next tenure is followed the same way. A relay pass takes up to eight such steps while each moves the replica on.
+statement) and fetches nothing more from a host until that host serves the carried `host.exit`; the tenure's other
+entries come up to the next decided notice's base from that notice's target or any committee member's host or copy,
+checked against that notice's witnessed base note, and the next tenure is followed the same way. A relay pass takes up to eight such steps while each moves the replica on.
 Its own messages from after the bases it went back to are sent again once it follows a host that serves.
 
 **Forced inclusion.** Under rules 5, right after a takeover's `host.exit` the new host logs, in the relay's order and

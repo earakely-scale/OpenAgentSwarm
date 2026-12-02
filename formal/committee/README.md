@@ -321,11 +321,11 @@ moves on to 3, and steps as the bridge does:
   hosts paused until it repoints; but no later notice comes to repoint it, and c, which serves, is never read again.
 
 For the Go, `catchup` passes only with all four: the carry, the match, fetching from any member and an unpause.
-`carryTenure` and `exitFor` are the first two. The last two are findings: `fetchCarried` asks only the notice's target
-(its host, then its copy), which a member killed after its turn can't answer; and `carryCap` is cleared only by a
-repoint, which a replica that carried the current tenure never gets. A fetch that tries every committee member's copy,
-as `carryTenure` does, and a `catchUp` that lifts the pause once the host the config names serves the replica's last
-entry, close them.
+`carryTenure` and `exitFor` are the first two. The model found the last two missing from the first fix: `fetchCarried`
+asked only the notice's target (its host, then its copy), which a member killed after its turn can't answer, and
+`carryCap` was cleared only by a repoint, which a replica that carried the current tenure never gets. `fetchCarried`
+now tries every committee member's host and copy, as `carryTenure` does, and `catchUp` lifts the pause once the host
+the config names serves the carried `host.exit` (`servesCarried`).
 
 | Action | Go, under rules 5 |
 |---|---|
