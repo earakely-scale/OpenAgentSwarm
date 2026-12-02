@@ -32,6 +32,9 @@ again once those merged.
 | A relay that shows members different first notices | Residual (trusted for order) | Exits need two-thirds and can't both pass; a handoff needs no signatures, so one can split off a minority | analysis below |
 | A relay that drops or delays notices | Residual (trusted for liveness) | The swarm waits at `epoch.end` until a notice gets through | as designed |
 | A new relay voted in, or the relay lost for good | Residual: the swarm stops at the next term's end | A relay can't take a swarm up at a later tenure | analysis below |
+| A false state root at a handoff, with a faulty member | Residual (two faulty) | The relay decides by a notice bridges refuse and is left behind | analysis below |
+| An exit of more than about 2,500 voters | Residual | Its certificate doesn't fit a post, so the relay can't follow it | analysis below |
+| A committee with minute epochs, over a year | Residual | Its mailbox outgrows what a takeover reads in 30 s | analysis above |
 
 ## What broke
 
