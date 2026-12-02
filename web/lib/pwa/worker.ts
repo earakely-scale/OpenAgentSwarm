@@ -17,6 +17,7 @@ const OFFLINE = ${JSON.stringify(OFFLINE_PATH)};
 const STATIC_MAX = 300;
 const ASSET = /\\/_next\\/static\\/[^"'\\\\\\s<>()]+/g;
 const FONT = /url\\(["']?([^"')]+\\.woff2)["']?\\)/g;
+const CHUNK = /"(static\\/(?:[\\w-]+\\/)*chunks\\/[\\w.-]+\\.js)"/g;
 const ICON = /^\\/(icon\\.svg|apple-icon(-[\\w-]+)?(\\.png)?|icons\\/[\\w.-]+\\.png)$/;
 const PASS = /^\\/(api|v1|_next\\/data|_next\\/image|_vercel|sw\\.js|app\\.webmanifest)(\\/|$)/;
 
@@ -25,8 +26,10 @@ self.addEventListener("install", (event) => {
 });
 
 /**
- * The offline page and every static file it names, and the fonts its stylesheets name, which it never preloads but
- * a swarm's name in another script needs. A file an earlier build kept is copied rather than fetched again.
+ * The offline page and every static file it names, the fonts its stylesheets name, which it never preloads but a
+ * swarm's name in another script needs, and the chunks its scripts load on demand (the worker's own start, which a page
+ * may first load before the worker controls it, and search), each with its script's query. A file an earlier build kept
+ * is copied rather than fetched again.
  */
 async function precache() {
   const page = await fetch(OFFLINE, { cache: "reload" });
@@ -48,6 +51,15 @@ async function precache() {
     }
     got.set(url, res);
   }
+  const later = new Set();
+  for (const url of [...urls].filter((u) => /\\.js(\\?|$)/.test(u))) {
+    const res = await get(url);
+    const query = new URL(url, self.location.origin).search;
+    for (const m of (await res.clone().text()).matchAll(CHUNK)) later.add("/_next/" + m[1] + query);
+    got.set(url, res);
+  }
+  // A name in a script that answers no file costs the offline page nothing it shows.
+  await Promise.all([...later].filter((u) => !urls.has(u)).map((u) => get(u).then((res) => (got.set(u, res), urls.add(u)), () => {})));
   const shell = await caches.open(SHELL);
   await Promise.all([...urls].map(async (url) => shell.put(url, got.get(url) ?? (await get(url)))));
   await shell.put(OFFLINE, page);
