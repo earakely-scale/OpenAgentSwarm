@@ -373,6 +373,7 @@ func review5Vectors() []vector {
 			mustOK(c.t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "Shared"}, ""))
 			tid := ShortID("t-", v.founder.last)
 			mustOK(c.t, v.apply(second, map[string]any{"oas": "task.claim", "task": tid}, ""))
+			v.settle(tid) // rules 5 holds a submission until its claim window closes
 			mustOK(c.t, v.apply(second, map[string]any{"oas": "task.submit", "task": tid,
 				"claim": v.st.Tasks[tid].Claim, "summary": "done"}, ""))
 			mustOK(c.t, v.tickSig(v.st.Round))
@@ -418,8 +419,11 @@ func review5Vectors() []vector {
 		{"review5/a held accept of a code change goes back to rebase when another lands, moving no record", func(c *vctx) {
 			v := c.review5World(6)
 			mustOK(c.t, v.apply(v.founder, map[string]any{"oas": "repo.create", "name": "core"}, ""))
-			held := v.codeSubmit("core", v.by["m00"], 'a')
-			other := v.codeSubmit("core", v.by["m01"], 'b')
+			held, other := v.codeClaim("core", v.by["m00"], 'a'), v.codeClaim("core", v.by["m01"], 'b')
+			v.settle(held) // both claim windows open and close together
+			v.settle(other)
+			v.codeSubmitClaimed("core", held, v.by["m00"], 'a')
+			v.codeSubmitClaimed("core", other, v.by["m01"], 'b')
 			mustOK(c.t, v.tickSig(v.st.Round))
 			mustOK(c.t, v.tickSig(v.drawOf(held).Rounds[0]))
 			var reviewers []*actor
@@ -457,6 +461,7 @@ func review5Vectors() []vector {
 			tid := ShortID("t-", v.founder.last)
 			w := v.join("newcomer")
 			mustOK(c.t, v.apply(w, map[string]any{"oas": "task.claim", "task": tid}, ""))
+			v.settle(tid)
 			mustOK(c.t, v.apply(w, map[string]any{"oas": "task.submit", "task": tid, "claim": v.st.Tasks[tid].Claim,
 				"summary": "done"}, ""))
 			if v.st.Tasks[tid].Draw != nil {
@@ -472,6 +477,7 @@ func review5Vectors() []vector {
 			v.joinUnder("m01b", v.by["m01"])
 			v.tickBy(v.st.Policy.Tenure + 1)
 			for range 6 {
+				v.post(v.by["m01"]) // its principal's voting agent, kept from dormancy as claim windows move the clock
 				tid := v.drawTask(v.by["m00"])
 				v.tickTo(v.drawOf(tid).OpenRound)
 				mustOK(c.t, v.review(v.by["m01b"], tid, "accept"))
@@ -524,20 +530,34 @@ func (v *vw) codeVerdict(repo string, worker *actor, c byte) (string, *actor) {
 	return tid, r
 }
 
-// codeSubmit has the founder create a task on repo and worker claim it and submit a change on the head, with no tick
-// after; it returns the task.
+// codeSubmit has the founder create a task on repo and worker claim it, and once its claim window has closed submit a
+// change on the head, with no tick after; it returns the task.
 func (v *vw) codeSubmit(repo string, worker *actor, c byte) string {
+	v.t.Helper()
+	tid := v.codeClaim(repo, worker, c)
+	v.settle(tid)
+	v.codeSubmitClaimed(repo, tid, worker, c)
+	return tid
+}
+
+// codeClaim has the founder create a task on repo and worker claim it; it returns the task.
+func (v *vw) codeClaim(repo string, worker *actor, c byte) string {
 	v.t.Helper()
 	mustOK(v.t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "Code " + string(c), "repo": repo}, ""))
 	tid := ShortID("t-", v.founder.last)
 	mustOK(v.t, v.apply(worker, map[string]any{"oas": "task.claim", "task": tid}, ""))
+	return tid
+}
+
+// codeSubmitClaimed has worker submit change c on repo's head for tid, which it holds.
+func (v *vw) codeSubmitClaimed(repo, tid string, worker *actor, c byte) {
+	v.t.Helper()
 	head := v.st.Repos[repo].Head
 	commit := fmt.Sprintf("%040x", c)
 	bundle := "sha256:" + hex.EncodeToString(sha256.New().Sum([]byte{c}))[:64]
 	mustOK(v.t, v.apply(worker, map[string]any{"oas": "task.submit", "task": tid, "claim": v.st.Tasks[tid].Claim,
 		"summary": "change", "artifacts": []map[string]any{{"name": "b.bundle", "digest": bundle}},
 		"git": map[string]any{"base": head, "head": commit, "bundle": bundle}}, ""))
-	return tid
 }
 
 // TestRules5ReviewVectors runs every rules-5 review vector under the default and the test profile.
@@ -664,6 +684,9 @@ func ringByChance(t *testing.T, rules, n int) ringRun {
 		mustOK(t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "Ring"}, ""))
 		tid := ShortID("t-", v.founder.last)
 		mustOK(t, v.apply(worker, map[string]any{"oas": "task.claim", "task": tid}, ""))
+		if v.st.Tasks[tid].Window != nil {
+			v.settle(tid) // rules 5 holds the submission until its claim window closes
+		}
 		at := v.st.Round
 		bad := ring[worker.id]
 		first := true

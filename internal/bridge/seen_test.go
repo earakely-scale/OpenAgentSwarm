@@ -39,6 +39,7 @@ func lagAfterSubmit(t *testing.T, seen, tick, latest uint64) ([]string, uint64) 
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "log.jsonl")
 	g := newLoadLog(t, path, 11)
+	g.rules = 4
 	g.genesis(4)
 	g.tickAt(1000)
 	g.tickAt(1000 + state.DefaultTenure + 1)

@@ -135,12 +135,16 @@ func stageNote(t *state.Task, drawn bool) string {
 }
 
 // TaskView is a task as this member sees it: for a submission waiting for review, whether the member may review it,
-// why not, and under rules 4 whom the draw picked and when it opens to everyone.
+// why not, and under rules 4 whom the draw picked and when it opens to everyone; under rules 5 what it waits on and who
+// may still contest its claim.
 type TaskView struct {
 	*state.Task
 	CanReview     *bool     `json:"can_review,omitempty"`
 	ReviewRefusal string    `json:"review_refusal,omitempty"`
 	ReviewDraw    *DrawView `json:"review_draw,omitempty"`
+	// Under rules 5: the tasks it needs that aren't accepted yet, and its claim window as a member reads it.
+	WaitingOn []string `json:"waiting_on,omitempty"`
+	ClaimNote string   `json:"claim_note,omitempty"`
 }
 
 // DrawView is a rules-4 review draw as a member reads it.
@@ -154,7 +158,7 @@ type DrawView struct {
 
 // taskViewLocked shows t to this member. Call with b.mu held.
 func (b *Bridge) taskViewLocked(t *state.Task) TaskView {
-	v := TaskView{Task: deepCopy(t)}
+	v := TaskView{Task: deepCopy(t), WaitingOn: b.st.UnmetNeeds(t), ClaimNote: windowNote(b.st, t)}
 	if t.Status != "submitted" || t.Submission == nil {
 		return v
 	}

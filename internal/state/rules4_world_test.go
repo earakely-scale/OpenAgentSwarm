@@ -126,11 +126,19 @@ func (v *vw) tickBy(d uint64) {
 	v.tickTo(v.st.Round + d)
 }
 
-// tickTo moves the clock to round r, ticking on the way at each round a review is drawn at, as the host does.
+// tickTo moves the clock to round r, ticking on the way at each round a review is drawn at, or under rules 5 a claim
+// window closes or is drawn at, as the host does.
 func (v *vw) tickTo(r uint64) {
 	v.t.Helper()
-	for next, task := v.st.NextDraw(); task != "" && next < r; next, task = v.st.NextDraw() {
-		mustOK(v.t, v.tick(next))
+	next := func() (uint64, string) {
+		round, task := v.st.NextDraw()
+		if w, wt := v.st.NextWindowRound(); wt != "" && (task == "" || w < round) {
+			round, task = w, wt
+		}
+		return round, task
+	}
+	for round, task := next(); task != "" && round < r; round, task = next() {
+		mustOK(v.t, v.tick(round))
 	}
 	mustOK(v.t, v.tick(max(r, v.st.Round)))
 }

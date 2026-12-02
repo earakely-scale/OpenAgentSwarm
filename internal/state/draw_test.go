@@ -18,12 +18,16 @@ func (v *vw) drawTask(worker *actor) string {
 	return tid
 }
 
-// submitted has the founder create a task and worker claim and submit it, with no tick after, and returns its id.
+// submitted has the founder create a task and worker claim and submit it, with no tick after (under rules 5, none after
+// the tick at its claim window's close), and returns its id.
 func (v *vw) submitted(worker *actor) string {
 	v.t.Helper()
 	mustOK(v.t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "Drawn"}, ""))
 	tid := ShortID("t-", v.founder.last)
 	mustOK(v.t, v.apply(worker, map[string]any{"oas": "task.claim", "task": tid}, ""))
+	if v.st.Tasks[tid].Window != nil {
+		v.settle(tid) // rules 5 holds a submission until its claim window closes
+	}
 	mustOK(v.t, v.apply(worker, map[string]any{"oas": "task.submit", "task": tid, "claim": v.st.Tasks[tid].Claim,
 		"summary": "done"}, ""))
 	return tid

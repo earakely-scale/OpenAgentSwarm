@@ -647,9 +647,13 @@ func (g *gen) randomStep() {
 			}
 		}
 		_ = g.send(a, map[string]any{"oas": "task.create", "title": title, "body": g.randomText(),
-			"starter": g.chance(0.4), "needs": []string{"go"}, "repo": repo}, "")
+			"starter": g.chance(0.4), "needs": g.randomNeeds(), "repo": repo}, "")
 	case k == 8 || k == 9:
-		_ = g.send(a, map[string]any{"oas": "task.claim", "task": g.randomTask("open")}, "")
+		id := g.randomTask("open")
+		if g.cfg.rules >= 5 && g.chance(0.4) {
+			id = g.randomTask("claimed") // a contest, within the claim window or not
+		}
+		_ = g.send(a, map[string]any{"oas": "task.claim", "task": id}, "")
 	case k == 10:
 		kind := []string{"task.renew", "task.release"}[g.r.IntN(2)]
 		id := g.randomTask("claimed")
@@ -951,9 +955,35 @@ func (g *gen) randomPolicyChange() string {
 	return string(raw)
 }
 
+// randomNeeds is a new task's needs: a string the rules don't read before rules 5; in a log that starts on rules 5 none
+// half the time, else one or two tasks, and now and then a task that doesn't exist. A log that starts on earlier rules
+// keeps sending the string after moving to rules 5, so the golden digests, which pin the generator, stay put.
+func (g *gen) randomNeeds() []string {
+	if g.cfg.rules < 5 {
+		return []string{"go"}
+	}
+	ids := sortedKeys(g.st.Tasks)
+	if len(ids) == 0 || g.chance(0.5) {
+		return nil
+	}
+	needs := []string{pick(g, ids)}
+	if g.chance(0.4) {
+		needs = append(needs, pick(g, ids))
+	}
+	if g.chance(0.05) {
+		needs = append(needs, "t-nope")
+	}
+	return needs
+}
+
 func (g *gen) randomTick() {
-	// Under rules 4 a tick may not pass a review draw's round: mostly tick at it, sometimes try to pass it.
-	if next, _ := g.st.NextDraw(); next > 0 && g.chance(0.7) {
+	// Under rules 4 a tick may not pass a review draw's round, nor under rules 5 a claim window's: mostly tick at it,
+	// sometimes try to pass it.
+	next, _ := g.st.NextDraw()
+	if r, w := g.st.NextWindowRound(); g.cfg.rules >= 5 && w != "" && (next == 0 || r < next) {
+		next = r
+	}
+	if next > 0 && g.chance(0.7) {
 		_ = g.tick(next - g.st.Round)
 		return
 	}

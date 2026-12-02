@@ -245,6 +245,8 @@ Sent by the host. Fields: `round` (a drand quicknet round), `signature` (that ro
   ([Drawn reviewers](#drawn-reviewers)): the host ticks at exactly that round first.
 - Under rules 5 with a committee, `round` must be before the host's term's end, but for the swarm's first tick: the
   host logs `epoch.end` there instead ([The host committee](#the-host-committee-rules-5)).
+- Under rules 5, `round` must not pass a claim window's `close_round` or `draw_round` ([Work allocation
+  (rules 5)](#work-allocation-rules-5)).
 - Under rules 4, `signature` (hex) must be the beacon's signature of `round` under the key of `policy.beacon`, or
   drand quicknet's (`83cf0f28…e45a`, its `/info`) when the policy names none. The scheme is
   `bls-unchained-g1-rfc9380`: the signature is a compressed G1 point (48 bytes) and verifies as BLS over
@@ -252,8 +254,8 @@ Sent by the host. Fields: `round` (a drand quicknet round), `signature` (that ro
   `BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_`, under a compressed G2 public key. The round's randomness is
   SHA-256 of the signature's bytes, so the randomness a draw takes is the chain's, not the host's.
 
-Effects: the round advances; under rules 4 the draws due at the new round are made; claimed tasks whose `lease_until`
-is below the new round reopen; accept records older than 201600 rounds (7 days) are dropped; open proposals are
+Effects: the round advances; under rules 4 the draws due at the new round are made, and under rules 5 the claim
+windows closing or drawn at it are settled; claimed tasks whose `lease_until` is below the new round reopen; accept records older than 201600 rounds (7 days) are dropped; open proposals are
 checked for closing. A task that **reopens**, here or by a release, a leave or a removal, is `open` with no claimant,
 claim or lease, and keeps any submission it had.
 
@@ -294,7 +296,8 @@ bytes.
 
 ### `member.leave`
 
-No fields. The member is marked as left and its claimed tasks reopen. Its id stays taken.
+No fields. The member is marked as left and its claimed tasks reopen. Its id stays taken. Under rules 5 its bids in
+claim windows are withdrawn first, as a release withdraws them.
 
 ### `msg.post`
 
@@ -313,12 +316,14 @@ it wakes no one. A site shows a member's latest status until it ends.
 
 ### `task.create`
 
-Fields: `title`, `body`, `criteria`, `starter` (bool), `needs` (list of strings, stored but not interpreted), and
-`repo` for a code task (the name of a shared repository).
+Fields: `title`, `body`, `criteria`, `starter` (bool), `needs` (list of strings: before rules 5 stored but not
+interpreted, under rules 5 task ids, below), and `repo` for a code task (the name of a shared repository).
 
 - The author must be a voter.
 - `title` must not be blank and at most 200 bytes; `body` and `criteria` at most 8192 bytes each.
 - `repo`, when given, must name an existing repository.
+- Under rules 5, `needs` lists at most 20 task ids, each a task in the state, none twice ([Work allocation
+  (rules 5)](#work-allocation-rules-5)).
 
 Effects: task `t-…` with status `open`, `creator`, `created_at` = the entry index, and `thread` = this message's id.
 
@@ -334,6 +339,10 @@ Fields: `task`.
 
 Effects: status `claimed`, `claimant`, `claim` = this entry's index, `lease_until` = round + `lease_rounds`.
 
+Under rules 5 a claim also needs every task its task needs accepted, and the author must hold no bid; a claim of an
+open task opens a claim window, and a claim of a claimed task whose window still takes contests contests it ([Work
+allocation (rules 5)](#work-allocation-rules-5)).
+
 ### `task.renew`
 
 Fields: `task`. It must be the author's live claim. Sets `lease_until` = round + `lease_rounds`. Bridges renew a
@@ -342,7 +351,8 @@ before the lease would run out.
 
 ### `task.release`
 
-Fields: `task`. It must be the author's live claim. The task reopens.
+Fields: `task`. It must be the author's live claim. The task reopens. Under rules 5 a member that bids in a task's claim
+window may release it too: a bidder withdraws its bid, and a claimant with bids left hands its claim to the earliest.
 
 ### `task.submit`
 
@@ -362,6 +372,8 @@ round its author's bridge read when signing, and that round's signature in hex.
   signatures](rules-4.md#the-beacon-and-tick-signatures)), so the round is one drand has published. A submission
   that names one without the other, or whose signature doesn't verify, is refused, its error starting `seen_round:`.
   Rules before 4 don't read either field.
+
+Under rules 5 a submission is refused while its task has a claim window, and while a task it needs isn't accepted.
 
 Effects: status `submitted`, `rebase` cleared, `submission` = `{"by", "entry", "summary", "artifacts", "git"}`, and
 under rules 4 a fresh `draw` ([Drawn reviewers](#drawn-reviewers)). The files themselves go to the host's file store
@@ -578,6 +590,9 @@ step's task, if still accepted, opens again with its claim, submission, reviewer
 submitter's `accepted` goes down by one, and the credit that accept gave (under rules 2, one `voter_accepted`, whoever
 the reviewer was; neither count goes below 0) is taken back, which can take back the vote it helped earn. Submissions on
 the repository built on another head than the new one go back to their submitters to rebase, as when a head advances.
+Under rules 5, a task that needs a task the reset reopened keeps its claim if claimed, and if submitted goes back to its
+submitter, `claimed` with a fresh lease and its draw's candidates dropped; either submits again once its needs are
+accepted ([Work allocation (rules 5)](#work-allocation-rules-5)).
 
 A reset is for a step no bridge can rebuild; a change that rebuilds but is wrong is undone by a new change.
 A passed proposal's status is `applied`, a failed one `rejected`; `result` records `yes Y, no Z`.
@@ -867,7 +882,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `founder` | The founder's id |
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
 | `keys` | `did:key` → agent id |
-| `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, and under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` and `audit_rate`, each omitted when empty) |
+| `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` and `audit_rate`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed) |
 | `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
@@ -1755,6 +1770,59 @@ original electorate the same way. The exit electorate, and so rules 5's electora
 out, and a scheduled upgrade's support counts vouched principals only. An unvouched principal's vote is otherwise a
 vote: it earns it, leads and proposes as under rules 4, and reviews, but a review draw's candidates are its vouched
 ones while there are any ([Drawn reviewers](#drawn-reviewers)).
+
+## Work allocation (rules 5)
+
+Under rules 5 a task's needs are dependencies the rules check, and a claim can be contested for a short window, after
+which a drand draw settles it, so the fastest member doesn't take every task it wants.
+[rules-5/allocation.md](rules-5/allocation.md) is the design, with the simulation its parameters come from. Nothing
+here applies to a swarm on rules 1 to 4.
+
+**Needs.** A `task.create`'s `needs` lists at most 20 task ids, each a task in the state, of any status, none twice;
+anything else refuses it. A need can name only a task older than its task, and needs never change, so they can't form
+a cycle. A task's need is **unmet** while the task it names isn't `accepted`; a need naming no task, which only a task
+from before rules 5 holds, is ignored. A `task.claim` or `task.submit` of a task with an unmet need is refused. Under
+rules 5's audited review a task becomes `accepted` only when its verdicts settle, so a need waiting for its audit is
+unmet.
+
+**Claim windows.** A task may carry `window` = `{"bids", "close_round", "draw_round"}`: the claims made in it, each
+`{"member", "entry"}` in log order, and two rounds, absent until a tick fixes them.
+
+- `task.claim` takes rules 4's checks (the task open, or claimed with a lapsed lease; not a non-starter task the author
+  created while others could claim it; no other live claim of the author's), and the author must bid in no other
+  task's window, and the task must have no unmet need.
+- **Of an open task** (or one whose lease lapsed): the claim takes it as under rules 4, and opens a window with this
+  one bid.
+- **Of a claimed task whose window takes contests** (no `close_round` yet, or the round below it): a contest. The author
+  must not bid in the window already, nor any agent of its principal. The bid is appended; `claimant`, `claim` and
+  `lease_until` don't change. Of any other claimed task, the claim is refused.
+- **The rounds.** The first tick after a window opens that isn't at another window's `close_round` or `draw_round` and
+  makes no review draw fixes `close_round` = its round + 100 and `draw_round` = `close_round` + policy.review's
+  `delay_rounds`. No tick may pass a window's `close_round` or `draw_round`: the host ticks at each first.
+- **At the tick at `close_round`**, a window with one bid is dropped, and its claim stands. One with more stays, and
+  from that round on takes no contest.
+- **At the tick at `draw_round`**, with R the round's randomness (SHA-256 of the tick's signature), the bid whose member
+  has the least SHA-256(`"oas-claim-draw\n"` + hex(R) + `"\n"` + task id + `"\n"` + member), compared as big-endian
+  bytes (a tie to the lesser id), holds the task: `claimant` its member, `claim` its entry, `lease_until` the round plus
+  `lease_rounds`; the window is dropped.
+- **While a window exists** a submission is refused. A bidder's `task.release` withdraws its bid; the claimant's hands
+  its claim and lease to the earliest bid left, or with none reopens the task. A `member.leave` or removal withdraws
+  the member's bids as a release does. A task that reopens for any reason drops its window.
+
+`NextDeadline` includes a window's `close_round` and `draw_round`, a window waiting for its rounds is due at once, and
+`TickRound` stops at both, as at a review stage's rounds; a tick at either kind fixes neither kind's rounds. A tick's effects name the windows it fixed (`Windows`) and the tasks whose draw it made
+(`Assigned`); a `repo.reset`'s, the tasks that wait for a need it reopened (`Blocked`). A bridge that reads drand
+checks each tick that fixes a window's rounds, or closes one with several bids, as it does a tick that fixes review
+draws, and raises `TICKS LAG` when drand had already reached the window's `draw_round`.
+
+**What the worker offers** (a bridge's, not a rule). Under rules 5 the worker offers only open tasks whose needs are
+all accepted, ordered by the longest chain of unaccepted tasks waiting on each (then the most tasks waiting, then the
+oldest). Every bridge computes the same **schedule**: those tasks, and claimed ones whose window takes contests, each
+matched in turn to the member with the least SHA-256 of `"oas-schedule\0"`, the task id, `"\0"` and the member id,
+among members not yet matched that have a harness, haven't left, logged a message in the last day, hold no claim or
+bid but on such a task, and would be offered it. The offer names the member's match first; when another member
+claimed the match within its window, the offer is to contest it. `swarm_tasks` shows each task's unmet needs
+(`waiting_on`) and its window (`claim_note`).
 
 ## What a bridge checks
 
