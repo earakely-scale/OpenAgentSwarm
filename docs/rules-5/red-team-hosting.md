@@ -238,6 +238,13 @@ lost for good stops it the same way. A committee's swarm can't move to another r
 take a swarm up at a later tenure, from a proof of the tenures since one it trusts or from a handover the old relay
 signs; neither is built.
 
+### An exit past 2,500 voters
+
+A certificate of more than about 2,500 voters doesn't fit a post ([Sizes](exit-certificates.md#sizes)), so the relay
+can't follow such an exit, and refuses every proof against the logs after it. Under rules 4 that ended relaying; under
+a committee it stops the swarm at the next term's end, as a new relay does (above). Handoffs need no certificate, so
+only exits are affected.
+
 ### Front-running a handoff
 
 Above: one faulty member can make every handoff cost `handoff_rounds` and an exit.
