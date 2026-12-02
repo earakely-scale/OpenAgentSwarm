@@ -92,8 +92,8 @@ export function WorkLanes({ d, base }: { d: Detail; base: string }) {
                   const e = b.end ? x(b.end) : x(now);
                   const tip = `${b.t.title}: claimed ${label(b.start)}${b.submit ? `, submitted ${label(b.submit)}` : ""}${b.end ? `, accepted ${label(b.end)}` : ""} (UTC)`;
                   return (
-                    <a key={b.t.id} href={`${base}/tasks/${b.t.id}`}>
-                      <title>{tip}</title>
+                    <a key={b.t.id} href={`${base}/tasks/${b.t.id}`} aria-labelledby={`lane-${b.t.id}`}>
+                      <title id={`lane-${b.t.id}`}>{tip}</title>
                       <rect x={s} y={mid - 5} width={Math.max(3, (sub ?? e) - s)} height={10} rx={3} fill="var(--h-codex)" opacity={0.85} />
                       {sub !== undefined && <rect x={sub} y={mid - 5} width={Math.max(2, e - sub)} height={10} rx={3} fill="var(--h-hermes)" opacity={b.open ? 0.5 : 0.85} />}
                       {b.end !== undefined && <circle cx={e} cy={mid} r={4.5} fill="var(--amber)" />}
