@@ -298,7 +298,8 @@ What doesn't map one to one, and how the wrappers and the replay take it:
   bridge reads the relay and counts another member's waiting message too. So once one member found the failure every
   member does, which the model, where each `Detect` is a member's own, allows but doesn't force: in
   `ExitTakeoverTrace` only the first `Detect` is the replay's, and the rest are the Go code's (`Found`). In RelayCert
-  the honest members find it together.
+  the honest members find it together. A bridge finds a dead host failed only once some member's message waits: the
+  model's `Detect` stands for that, and its fairness for a member eventually sending one.
 - **Restarts fall between steps.** The replay can restart a process only where the Go code is at rest, so restarts
   come at quiet points, not between a bridge's record of its signature and its post, or a standby's import and
   `promoted`. Those crashes are the model's alone (and the crash tests', `scripts/crash.sh`). A member restarts only

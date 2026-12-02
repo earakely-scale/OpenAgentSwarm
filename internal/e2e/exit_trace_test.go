@@ -568,13 +568,15 @@ var (
 
 // takeoverRig is a rules-5 swarm of three voters on a host that ticks only when the replay appends, so the model's log
 // positions are the host's sizes: g[L] is the size of the model's log of length L. Each member's bridge reaches the host
-// through its own withholder, which serves entries only up to what the model's Fetch gave it; the standbys' copies
-// follow the host directly, as the model's copies fetch on their own.
+// through its own withholder, which serves entries only up to what the model's Fetch gave it. The standbys' copies
+// follow the host directly, as the model's copies fetch on their own, or with held copies each through a withholder
+// too, up to what CopyFetch gave it. chain is each member's place in its author chain, for the messages the replay
+// sends on its behalf.
 type takeoverRig struct {
 	*exitRig
 	sw     *host.Swarm
 	wh     map[string]*withholder
-	sbWh   []*withholder // with held copies, each standby's
+	sbWh   []*withholder
 	chain  map[string]state.Member
 	sbSrv  []*httptest.Server
 	sbLazy []*lazy
@@ -660,13 +662,11 @@ func newTakeoverRig(t *testing.T, ctx context.Context, standbys int, held bool) 
 	}
 	rig.chain = map[string]state.Member{}
 	for name := range takeoverAgentNames() {
-		rig.chain[name] = *fb(rig).State().Members[name]
+		rig.chain[name] = *rig.b("founder").State().Members[name]
 	}
 	rig.g = []int64{0, size}
 	return rig
 }
-
-func fb(rig *takeoverRig) *bridge.Bridge { return rig.b("founder") }
 
 // send logs a member's message at the host, signed with its key at its chain's next position, bypassing its bridge,
 // whose replica the withholder may keep short of it.
