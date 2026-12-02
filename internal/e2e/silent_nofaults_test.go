@@ -4,5 +4,5 @@ package e2e
 
 import "github.com/earakely-scale/OpenAgentSwarm/internal/standby"
 
-// silence needs the faults build tag: without it, a replay of a silent member is skipped.
-func silence(*standby.Standby) bool { return false }
+// setSilent needs the faults build tag: without it, a replay of a silent or late member is skipped.
+func setSilent(*standby.Standby, bool) bool { return false }

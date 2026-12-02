@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -149,14 +150,14 @@ func startTraceRig(t *testing.T, ctx context.Context, n int, down, silent []int)
 	}
 	want := traceObs{tenure: 0, host: 1, term: 0, follow: []follow{{1, 0}, {1, 0}}, serving: []int{1},
 		notices: map[int]traceNotice{0: {"move", 1}}}
-	if diff := r.await(want, 60*time.Second); diff != "" {
+	if diff := r.await(want, 60*time.Second, nil); diff != "" {
 		t.Fatalf("the swarm never reached the model's first state: %s", diff)
 	}
 	for _, k := range down {
 		r.stops[k-1]()
 	}
 	for _, k := range silent {
-		if !silence(r.members[k-1]) {
+		if !setSilent(r.members[k-1], true) {
 			t.Skip("a silent member needs the faults build tag")
 		}
 	}
@@ -318,9 +319,13 @@ func (r *traceRig) relayNotices() []relayNotice {
 }
 
 // await waits for the Go side to show want, then holds there a moment; it returns the difference it ends with, or "".
-func (r *traceRig) await(want traceObs, limit time.Duration) string {
+// It calls each, if not nil, before every look.
+func (r *traceRig) await(want traceObs, limit time.Duration, each func()) string {
 	var diff string
 	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if each != nil {
+			each()
+		}
 		if diff = want.diff(r.observe()); diff == "" {
 			break
 		}
@@ -393,10 +398,10 @@ func validNotice(n tlaRecord) bool {
 
 // replayCommittee drives the rig through one behavior: after each environment step, it waits for the Go side to show
 // the state the model is quiet in next.
-func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent []int) {
+func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent, late []int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	r := startTraceRig(t, ctx, n, down, silent)
+	r := startTraceRig(t, ctx, n, down, append(append([]int(nil), silent...), late...))
 	firsts := map[int]traceNotice{0: {"move", 1}}
 	msgs := map[string]int{}
 	quietAt := func(i int) int { // the last state before the next environment step, or the trace's end
@@ -427,7 +432,32 @@ func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent []int) {
 			expectObs(tr.states[j], firsts)
 		}
 		want := expectObs(tr.states[q], firsts)
-		if diff := r.await(want, 45*time.Second); diff != "" {
+		// A late winner (BadMode "late") takes its tenure over once the members posted the exit that skips it: the
+		// replay lets its standby do so once the relay holds that exit, if the model's member does on the way.
+		waker, won, woke := 0, 0, false
+		for j := i + 1; j <= q; j++ {
+			if st := tr.states[j].rec("step"); st.str("a") == "Import" && slices.Contains(late, st.int("h")) {
+				nr := tlaRecord(tr.states[j-1].list("notices")[st.int("i")-1].(map[string]any))
+				if nr.str("kind") == "move" {
+					waker, won = st.int("h"), nr.int("tenure")
+				}
+			}
+		}
+		wake := func() {
+			if waker == 0 || woke {
+				return
+			}
+			for _, n := range r.relayNotices() {
+				if n.kind == "exit" && n.tenure == won+1 {
+					woke = setSilent(r.members[waker-1], false)
+				}
+			}
+		}
+		diff := r.await(want, 45*time.Second, wake)
+		if woke {
+			setSilent(r.members[waker-1], true)
+		}
+		if diff != "" {
 			t.Fatalf("%s: after state %d (%s at epoch %d), at the model's quiet state %d:\n  %s\nwant %v\ngot  %v\n"+
 				"founder's alarms %v", tr.name, i+1, step.str("a"), s.int("now"), q+1, diff, want, r.observe(),
 				alarms(r.bridges[0]))
@@ -444,21 +474,23 @@ func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent []int) {
 }
 
 // committeeTraceConfigs are the trace configs under formal/committee/trace, each with its committee and the members
-// down or silent in it. A silent member needs the faults build tag.
+// down, silent or late in it. A silent or late member needs the faults build tag.
 var committeeTraceConfigs = []struct {
-	cfg          string
-	n            int
-	down, silent []int
+	cfg                string
+	n                  int
+	down, silent, late []int
 }{
-	{"honest2", 2, nil, nil},
-	{"down2", 2, []int{2}, nil},
-	{"honest3", 3, nil, nil},
-	{"down3", 3, []int{2}, nil},
-	{"down3c", 3, []int{3}, nil},
-	{"silent3", 3, nil, []int{2}},
-	{"honest4", 4, nil, nil},
-	{"down4", 4, []int{3}, nil},
-	{"silent4", 4, nil, []int{3}},
+	{"honest2", 2, nil, nil, nil},
+	{"down2", 2, []int{2}, nil, nil},
+	{"silent2", 2, nil, []int{2}, nil},
+	{"honest3", 3, nil, nil, nil},
+	{"down3", 3, []int{2}, nil, nil},
+	{"down3c", 3, []int{3}, nil, nil},
+	{"silent3", 3, nil, []int{2}, nil},
+	{"late3", 3, nil, nil, []int{2}},
+	{"honest4", 4, nil, nil, nil},
+	{"down4", 4, []int{3}, nil, nil},
+	{"silent4", 4, nil, []int{3}, nil},
 }
 
 // TestCommitteeTraces replays the committee behaviors kept in testdata/traces/committee, one per file named
@@ -482,7 +514,7 @@ func TestCommitteeTraces(t *testing.T) {
 			c := c
 			t.Run(tr.name, func(t *testing.T) {
 				t.Parallel()
-				replayCommittee(t, tr, c.n, c.down, c.silent)
+				replayCommittee(t, tr, c.n, c.down, c.silent, c.late)
 			})
 		}
 	}
@@ -527,7 +559,7 @@ func TestCommitteeTracesTLC(t *testing.T) {
 							os.WriteFile(filepath.Join(keep, c.cfg+"-"+tr.name+".trace"), []byte(formatTrace(tr)), 0o644)
 						}
 					}()
-					replayCommittee(t, tr, c.n, c.down, c.silent)
+					replayCommittee(t, tr, c.n, c.down, c.silent, c.late)
 				})
 			}
 		})
