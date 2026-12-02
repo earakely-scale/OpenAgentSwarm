@@ -106,7 +106,7 @@ export async function DiffView({ patch, truncated, review }: { patch: string; tr
     <div className="diff">
       {shown.map(({ f, open, drawn, at }, i) => (
         <details key={`${f.path}-${i}`} className="diff-file" open={open}>
-          <summary>
+          <summary className={s.head}>
             <span className="mono path">{f.path}</span>
             <span className="dstat">
               {f.binary ? (
