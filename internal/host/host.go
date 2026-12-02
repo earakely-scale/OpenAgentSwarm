@@ -60,6 +60,9 @@ type Config struct {
 	WitnessURL   string // optional: a witness that cosigns each checkpoint
 	WitnessVKey  string
 	DisableTicks bool
+	// HoldLoaded holds every swarm the host loads at start, logging nothing in it until Release: a standby restarted
+	// while it hosted a swarm first has its copy read the relay, which may show the members left that tenure.
+	HoldLoaded bool
 	// Rules, if set, is the newest rules version this host applies instead of state.RulesVersion, so a test can run
 	// a host of another release beside this build's bridges.
 	Rules int
@@ -108,6 +111,7 @@ type Swarm struct {
 	relayAt   string
 	relayDown time.Time
 	retired   atomic.Bool // the host handed the swarm on (Retire): its event streams end
+	held      atomic.Bool // loaded at start under Config.HoldLoaded and not yet released: nothing is logged
 }
 
 var handleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
@@ -139,10 +143,31 @@ func New(cfg Config) (*Host, error) {
 			return nil, fmt.Errorf("swarm %s: %w", e.Name(), err)
 		}
 		if s != nil {
+			s.held.Store(cfg.HoldLoaded)
 			h.swarms[s.Handle] = s
 		}
 	}
 	return h, nil
+}
+
+// errHeld is what a held swarm (Config.HoldLoaded) answers a member's message with until it is released.
+var errHeld = errors.New("this host restarted and is checking with the relay that the swarm didn't move on " +
+	"meanwhile: send again in a moment")
+
+// Held says whether the host holds the swarm it serves at handle (Config.HoldLoaded), logging nothing in it.
+func (h *Host) Held(handle string) bool {
+	s := h.swarm(handle)
+	return s != nil && s.held.Load()
+}
+
+// Release lets the host log in a swarm it held since it started.
+func (h *Host) Release(handle string) {
+	if s := h.swarm(handle); s != nil && s.held.Swap(false) {
+		select {
+		case h.poke <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // HostKey is the host's did:key, which signs clock ticks.
@@ -331,6 +356,9 @@ func (s *Swarm) Origin() string {
 
 // append validates m against the replica and appends it. It is the only way into the log.
 func (s *Swarm) append(m proto.Message) (int64, string, error) {
+	if s.held.Load() {
+		return 0, "", errHeld
+	}
 	s.freshen()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -516,7 +544,7 @@ func (s *Swarm) Tick(ctx context.Context, force bool) error { return s.tick(ctx,
 // doesn't have each wake log its last round again.
 func (s *Swarm) tick(ctx context.Context, force bool, by uint64) error {
 	s.mu.Lock()
-	if s.st.Moving != nil || (faultStall != nil && faultStall(s)) {
+	if s.st.Moving != nil || s.held.Load() || (faultStall != nil && faultStall(s)) {
 		s.mu.Unlock()
 		return nil // a passed host.move froze the log; the standby it names hosts from here
 	}
@@ -725,7 +753,8 @@ func (s *Swarm) Finalize() error {
 		}
 	}
 	vkeys, quorum := s.st.Policy.WitnessRule()
-	frozen := s.st.Moving != nil || (faultStall != nil && faultStall(s)) || s.st.RulesIn() > s.st.Supports()
+	frozen := s.st.Moving != nil || s.held.Load() || (faultStall != nil && faultStall(s)) ||
+		s.st.RulesIn() > s.st.Supports()
 	s.mu.Unlock()
 	if !wait || frozen || len(vkeys) == 0 {
 		return nil
