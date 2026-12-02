@@ -48,12 +48,13 @@ body {
   overflow-x: hidden;
 }
 
-/* Safari on a phone zooms into a field whose text is under 16px as it takes focus, and stays zoomed after. */
+/* Safari on a phone zooms into a field whose text is under 16px as it takes focus, and stays zoomed after. A field
+   designed at 16px or more names its size in --field-font, which this keeps; 1em is its parent's size, not its own. */
 @media (pointer: coarse) {
   input:not([type="checkbox"], [type="radio"], [type="range"]),
   select,
   textarea {
-    font-size: max(16px, 1em) !important;
+    font-size: max(16px, var(--field-font, 1em)) !important;
   }
 }
 
