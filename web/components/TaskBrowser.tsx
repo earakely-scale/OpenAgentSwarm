@@ -32,34 +32,37 @@ function Query({ onChange }: { onChange: (query: string) => void }) {
   return null;
 }
 
-type Got<T> = { at: string; data?: T; error?: string };
+type Got<T> = { at: string; tries: number; data?: T; error?: string };
 
 /** One of the tasks route's answers for a big swarm, read again whenever `at` (what it's asked) changes. */
 function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: Record<string, string>, delay = 0): Got<T> & { busy: boolean; retry: () => void } {
-  const [got, setGot] = useState<Got<T>>({ at: "" });
+  const [got, setGot] = useState<Got<T>>({ at: "", tries: 0 });
   const [tries, setTries] = useState(0);
   const want = paged && at !== undefined ? `${at} ${tries}` : undefined;
   const latest = useRef(params);
   latest.current = params;
+  // A refresh of the page hands over a new `paged`; the swarm it names is what the reads depend on.
+  const host = paged?.host;
+  const handle = paged?.handle;
   useEffect(() => {
-    if (!paged || want === undefined || at === undefined) return;
+    if (!host || !handle || want === undefined || at === undefined) return;
     const ctl = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(`/api/tasks?${new URLSearchParams({ host: paged.host, handle: paged.handle, ...latest.current })}`, { signal: ctl.signal });
+        const res = await fetch(`/api/tasks?${new URLSearchParams({ host, handle, ...latest.current })}`, { signal: ctl.signal });
         const body = await res.json();
         if (!res.ok) throw new Error(res.status === 429 ? "too many reads just now; try again in a moment" : (body.error ?? `the site answered ${res.status}`));
-        setGot({ at, data: body as T });
+        setGot({ at, tries, data: body as T });
       } catch (e) {
-        if (!ctl.signal.aborted) setGot({ at, error: e instanceof Error ? e.message : String(e) });
+        if (!ctl.signal.aborted) setGot({ at, tries, error: e instanceof Error ? e.message : String(e) });
       }
     }, delay);
     return () => {
       ctl.abort();
       window.clearTimeout(timer);
     };
-  }, [paged, want, at, delay]);
-  return { ...got, busy: !!paged && at !== undefined && got.at !== at, retry: () => setTries((n) => n + 1) };
+  }, [host, handle, want, at, tries, delay]);
+  return { ...got, busy: !!paged && at !== undefined && (got.at !== at || got.tries !== tries), retry: () => setTries((n) => n + 1) };
 }
 
 /**
@@ -119,11 +122,8 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
   const own = !isFiltered && shown <= tasks.length;
   const fparams = { status: f.status, ...(f.starters && { starter: "1" }), ...(f.q && { q: f.q }) };
   const list = useRemote<ListPage>(paged, paged && view === "list" && !own ? `${at} ${shown}` : undefined, { ...fparams, limit: String(shown) }, f.q ? TYPING_MS : 0);
-  const [held, setHeld] = useState<ListPage | undefined>(undefined);
-  useEffect(() => {
-    if (list.data) setHeld(list.data);
-  }, [list.data]);
-  const remote = own ? { total: paged?.total ?? 0, rows: tasks } : (list.data ?? held);
+  // Until the rows for a new filter come, the last ones read show, dimmed.
+  const remote = own ? { total: paged?.total ?? 0, rows: tasks } : list.data;
   const rowsShown = paged ? (remote?.rows ?? []).slice(0, shown) : whole.slice(0, shown);
   const total = paged ? (remote?.total ?? 0) : whole.length;
   const focusAt = useRef<number | null>(null);
@@ -149,7 +149,7 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
   if (tasks.length === 0) return <p className="faint card pad">No tasks yet.</p>;
 
   const waiting = (what: string, got: { busy: boolean; error?: string; retry: () => void }) =>
-    got.error ? (
+    got.error && !got.busy ? (
       <p className="faint card pad" role="alert">
         Couldn&apos;t read {what}: {got.error}.{" "}
         <button type="button" className="btn btn-sm" onClick={got.retry}>
@@ -222,7 +222,7 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
       ) : paged && !remote ? (
         waiting("the tasks", list)
       ) : rowsShown.length === 0 ? (
-        list.error ? (
+        list.error && !list.busy ? (
           waiting("the tasks", list)
         ) : (
           <p className="faint card pad" role={paged ? "status" : undefined}>
@@ -231,7 +231,7 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
         )
       ) : (
         <>
-          {paged && list.error && waiting("the tasks", list)}
+          {paged && list.error && !list.busy && waiting("the tasks", list)}
           <ul className="task-rows" ref={rows} aria-busy={list.busy || undefined} style={list.busy ? { opacity: 0.6 } : undefined}>
             {rowsShown.map((t) => {
               const [label, tone] = TONE[t.status] ?? [t.status, ""];
