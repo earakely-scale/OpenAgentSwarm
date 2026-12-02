@@ -21,8 +21,9 @@ var faults = struct {
 	refused          map[*Swarm]map[string]bool
 	hostRefused      map[*Host]map[string]bool
 	stalled, rewrite map[*Swarm]bool
+	noTick           map[*Host]bool
 }{refused: map[*Swarm]map[string]bool{}, hostRefused: map[*Host]map[string]bool{}, stalled: map[*Swarm]bool{},
-	rewrite: map[*Swarm]bool{}}
+	rewrite: map[*Swarm]bool{}, noTick: map[*Host]bool{}}
 
 func init() {
 	faultRefuse = func(s *Swarm, author string) bool {
@@ -47,6 +48,11 @@ func init() {
 		faults.Lock()
 		defer faults.Unlock()
 		return faults.stalled[s]
+	}
+	faultNoTick = func(s *Swarm) bool {
+		faults.Lock()
+		defer faults.Unlock()
+		return faults.noTick[s.h]
 	}
 	faultServe = func(s *Swarm, out []Entry) []Entry {
 		faults.Lock()
@@ -84,6 +90,14 @@ func (h *Host) RefuseEverywhere(author string, on bool) {
 		faults.hostRefused[h] = map[string]bool{}
 	}
 	faults.hostRefused[h][author] = on
+}
+
+// NoTicksEverywhere makes the host log no clock.tick in any swarm it serves or takes over, while it logs everything
+// else, epoch.end at its term's end included: a committee member whose tenures carry no state root of their own.
+func (h *Host) NoTicksEverywhere(on bool) {
+	faults.Lock()
+	defer faults.Unlock()
+	faults.noTick[h] = on
 }
 
 // FaultSwarm is a swarm this host serves, for setting its faults.

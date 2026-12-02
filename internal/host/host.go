@@ -39,11 +39,13 @@ import (
 var hexDigestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Fault hooks, set only in a build with the faults tag (faults.go), so the chaos suite can make the host misbehave:
-// refuse an author's messages with a rules error the rules don't make, stall a swarm, or alter the entries it serves.
+// refuse an author's messages with a rules error the rules don't make, stall a swarm, alter the entries it serves, or
+// log no clock.tick.
 var (
 	faultRefuse func(s *Swarm, author string) bool
 	faultStall  func(s *Swarm) bool
 	faultServe  func(s *Swarm, out []Entry) []Entry
+	faultNoTick func(s *Swarm) bool
 )
 
 // Config configures a host.
@@ -547,7 +549,7 @@ func (s *Swarm) tick(ctx context.Context, force bool, by uint64) error {
 	if ends {
 		return s.endTerm(ctx, b)
 	}
-	if !need {
+	if !need || (faultNoTick != nil && faultNoTick(s)) {
 		return nil
 	}
 	if at < b.Round {
