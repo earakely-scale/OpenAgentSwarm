@@ -24,7 +24,7 @@ export default defineConfig({
   },
   // The phones ask for less motion too, so the suite checks that pages honour it. Safari on an iPhone and Firefox on a
   // desktop are the other engines visitors bring: they open the pages and the app (run.mjs's webkit and firefox modes);
-  // what a crawler, a feed reader or the vitals endpoint is served doesn't depend on the browser.
+  // what a crawler, a feed reader, the vitals endpoint or the status record is served doesn't depend on the browser.
   projects: [
     { name: "desktop", use: { viewport: { width: 1280, height: 900 } } },
     { name: "phone", use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, reducedMotion: "reduce" } },
