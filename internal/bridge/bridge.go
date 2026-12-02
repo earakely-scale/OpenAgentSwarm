@@ -317,6 +317,7 @@ type Bridge struct {
 	moveClaimed  bool              // this standby posted the host.move announcing the move it takes
 	exitSigned   *state.ExitStatement
 	exitCert     *ExitCert
+	exitFor      int          // the tenure noticePosted, firstNotice, moveClaimed and exitCert are for: they move it on
 	exitState    *state.State // the state at an exit's base, cached
 	exitStateAt  int64
 	tenureCert   *exitcert.Certificate // the certificate of the exit that began the tenure, under rules 5

@@ -445,6 +445,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		return
 	}
 	b.mu.Lock()
+	b.exitForTenureLocked()
 	if b.exitSigned != nil && b.exitSigned.Tenure <= b.st.Tenure {
 		// The exit it records was taken: tryRepoint stopped between writing the config and removing the record.
 		b.exitSigned = nil
@@ -577,6 +578,19 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	if cert != nil {
 		b.tryRepoint(ctx, *cert)
 	}
+}
+
+// exitForTenureLocked drops what this bridge holds of an exit or move once the replica has taken a tenure over since:
+// the notice it posted, the relay's first notice, its host.move and the certificate, which were for the tenure it left.
+// tryRepoint drops them when it moves the membership to the new host; a committee's hand-back to the host the log froze
+// on serves the next tenure at the address the membership already follows, so the replica catches up with it on its
+// own, tryRepoint finds nothing to do, and a kept certificate would hold every later exit up. Call with b.mu held.
+func (b *Bridge) exitForTenureLocked() {
+	if b.exitFor == b.st.Tenure {
+		return
+	}
+	b.exitFor = b.st.Tenure
+	b.noticePosted, b.firstNotice, b.moveClaimed, b.exitCert = false, nil, false, nil
 }
 
 // MoveCertificate is the statement a passed host.move implies, once this replica holds the whole frozen log: its base

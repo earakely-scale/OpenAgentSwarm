@@ -432,3 +432,27 @@ func TestAnExitNoticeKeepsAStalledHandoffFound(t *testing.T) {
 		}
 	}
 }
+
+// TestATenureTakenOverEndsItsExit checks that a bridge drops the exit it worked on (the notice it posted, its host.move,
+// the certificate) once its replica has taken the next tenure over, even when it caught up with that tenure on its own
+// rather than moving to a new host (tryRepoint): a committee's hand-back serves the next tenure at the address the
+// membership follows, and a kept certificate held every later exit up, as trace validation of the committee model
+// found when a two-member committee's down member had its turn twice.
+func TestATenureTakenOverEndsItsExit(t *testing.T) {
+	st := state.New()
+	st.Tenure = 1
+	b := &Bridge{st: st}
+	b.exitForTenureLocked()
+	b.noticePosted, b.moveClaimed = true, true
+	b.exitCert = &ExitCert{Statement: state.ExitStatement{Tenure: 2}}
+	b.exitForTenureLocked()
+	if !b.noticePosted || !b.moveClaimed || b.exitCert == nil {
+		t.Fatal("the exit for the next tenure was dropped before the replica took it over")
+	}
+	st.Tenure = 2 // the replica applied the hand-back's host.exit, caught up from the host it follows
+	b.exitForTenureLocked()
+	if b.noticePosted || b.moveClaimed || b.exitCert != nil {
+		t.Fatalf("tenure 2 holds tenure 2's exit: notice posted %v, move claimed %v, certificate %v", b.noticePosted,
+			b.moveClaimed, b.exitCert)
+	}
+}
