@@ -33,6 +33,10 @@ import (
 
 var hexDigestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// faultSilent, set only in a build with the faults tag (faults.go), makes a standby that wins the relay for its turn
+// never take the swarm over: a committee's silent winner, for the chaos suite.
+var faultSilent func(s *Standby) bool
+
 // Standby keeps copies of the swarms in its folder.
 type Standby struct {
 	Dir    string
@@ -424,6 +428,21 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 	s.mu.Lock()
 	done := c.promoted
 	s.mu.Unlock()
+	back := c.b.ExitCertificate()
+	handedBack := back != nil && back.Statement.Target.Key == s.Key() && int64(back.Statement.Tenure) > max(tenure, done)
+	if serving && handedBack {
+		// Under a rules-5 committee the members may hand the log this host froze back to it, when no other member
+		// answers: it stops serving the frozen tenure and takes the next one over from the same log.
+		if err := s.Host.Retire(handle); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		c.hosting = false
+		s.mu.Unlock()
+		serving = false
+		s.log.Printf("handing %s's frozen tenure %d back to itself for tenure %d", cfg.SwarmID, tenure,
+			back.Statement.Tenure)
+	}
 	if serving && tenure <= done {
 		// Taken over earlier. Under a rules-5 committee this host hands the swarm on at its term's end; once the copy
 		// follows a later tenure, it stops serving its own, and may take the swarm over again at a later turn.
@@ -438,7 +457,7 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 		}
 		return nil
 	}
-	if !serving && done > 0 {
+	if !serving && done > 0 && !handedBack {
 		if now, rules, _, _, _ := c.b.Hosting(); rules < 5 || int64(now) <= done {
 			return nil // a takeover this standby made, before a later one moved the swarm away
 		}
@@ -451,6 +470,9 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 			held, note := c.size, c.cosigned // read from disk after a restart: the old host needn't answer
 			s.mu.Unlock()
 			if held >= move.Statement.BaseSize && c.b.ClaimMove(ctx, move.Statement, note) {
+				if faultSilent != nil && faultSilent(s) {
+					return nil
+				}
 				cert = move
 			}
 		}

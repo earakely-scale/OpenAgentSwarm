@@ -406,6 +406,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 		b.relayName, b.relayNext, b.relayed = rp.Name, 0, nil
 	}
 	from := b.relayNext
+	forced := b.forcedState
 	b.mu.Unlock()
 	if rp == nil {
 		return nil
@@ -466,6 +467,9 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 		b.relayed = append(b.relayed, r)
 		b.relayNext++
 	}
+	if forced != nil && forced == b.forcedState {
+		b.forcedRead = true // read after the takeover: it holds every message the new host owed
+	}
 	b.checkRelayedLocked(rp.Name)
 	return nil
 }
@@ -474,6 +478,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 // rounds past its receipt without it, omitted, which is a failure proof. A vote the relay held before its proposal
 // closed, missing from the log, makes the proposal disputed. Call with b.mu held.
 func (b *Bridge) checkRelayedLocked(relayName string) {
+	b.checkForcedLocked(relayName)
 	for _, r := range b.relayed {
 		if r.Status == "logged" || r.Status == "superseded" || r.Status == "exit" {
 			continue
@@ -515,18 +520,6 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			r.Status = "superseded" // the author's chain moved on, or the action no longer applies
 			continue
 		}
-		// Under rules 5 a host that took the swarm over owes, before its first clock entry, every message the relay
-		// held by the base's round: one missing there is omitted at once.
-		if b.forcedBelow > 0 && r.Round < b.forcedBelow && len(b.tickRounds) > 0 {
-			t := b.tickRounds[0]
-			r.Status = "omitted"
-			b.omissions = append(b.omissions, Omission{Relay: relayName, Entry: r.entry, Author: r.Author,
-				Kind: r.Kind, Round: r.Round, TickIndex: t.index, TickRound: t.round})
-			b.alarm(fmt.Sprintf("CENSORED: the host took the swarm over without logging %s's %s first, which relay "+
-				"%s has held since round %d (relay entry %d); its first clock entry is entry %d", r.Author, r.Kind,
-				relayName, r.Round, r.Index, t.index))
-			continue
-		}
 		// Count the grace from the receipt, or from the current host's first tick if the message reached the relay
 		// before that host took over: it could only have logged the message from then on.
 		from := r.Round
@@ -545,6 +538,68 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			}
 		}
 	}
+}
+
+// checkForcedLocked holds a rules-5 host that took the swarm over to forced inclusion: right after its host.exit it
+// logs the relay's messages in the relay's order, each the rules take at its turn, through the last one the relay
+// received by the base's round (forcedBelow). A message received later may be left out of that run, or logged in its
+// place in the order, as may one that names files; a forced one the rules take at its turn and the log doesn't hold
+// there is omitted at once, with no grace, and the entry in its place names where (TickIndex). It runs once the log has the run, or more, and this
+// bridge has read the relay since the takeover. Call with b.mu held.
+func (b *Bridge) checkForcedLocked(relayName string) {
+	if b.forcedState == nil || !b.forcedRead || b.frozen != nil {
+		return
+	}
+	var walk []*RelayedEntry
+	last := -1
+	for _, r := range b.relayed {
+		if meta, err := r.m.SwarmMeta(); err != nil || meta.N == 0 || r.Status == "exit" ||
+			(r.Status == "logged" && r.Logged < b.forcedFrom) {
+			continue
+		}
+		walk = append(walk, r)
+		if r.Round < b.forcedBelow {
+			last = len(walk) - 1
+		}
+	}
+	walk = walk[:last+1]
+	st, at := b.forcedState.Clone(), b.forcedFrom
+	rd := b.entries.reader(&b.tree)
+	defer rd.close()
+	for _, r := range walk {
+		next := st.Clone()
+		if _, err := next.ApplyTx(at, r.ID, r.m); err != nil {
+			if errors.Is(err, state.ErrNewerRules) {
+				b.forcedState = nil // newer rules than this build applies: it can't say what the host owed
+				return
+			}
+			continue // refused at its turn: its author's chain moved on, or the action no longer applies
+		}
+		if at >= b.entries.len() {
+			return // the log doesn't reach its turn yet
+		}
+		e, err := rd.entry(at)
+		if err != nil {
+			return
+		}
+		if e.ID == r.ID {
+			st, at = next, at+1
+			continue
+		}
+		if r.Round >= b.forcedBelow || len(state.NamedFiles(r.m)) > 0 {
+			// Received after the base's round, the new host owes it only within the grace; one naming files it may not
+			// hold, since the relay carries no files.
+			continue
+		}
+		r.Status = "omitted"
+		b.omissions = append(b.omissions, Omission{Relay: relayName, Entry: r.entry, Author: r.Author, Kind: r.Kind,
+			Round: r.Round, TickIndex: at, TickRound: st.Round})
+		b.alarm(fmt.Sprintf("CENSORED: the host took the swarm over without logging %s's %s in the relay's order "+
+			"right after its host.exit, which relay %s has held since round %d (relay entry %d); entry %d is another",
+			r.Author, r.Kind, relayName, r.Round, r.Index, at))
+		break
+	}
+	b.forcedState = nil
 }
 
 // Omissions are the failure proofs this bridge holds against the host.

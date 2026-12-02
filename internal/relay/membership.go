@@ -125,6 +125,8 @@ type trust struct {
 	Host      *standby        `json:"host,omitempty"`
 	Base      *logBase        `json:"base,omitempty"`
 	Decided   *decision       `json:"decided,omitempty"`
+	Skip      *decision       `json:"skip,omitempty"`
+	Prior     *prior          `json:"prior,omitempty"`
 
 	rules   int
 	hostKey string
@@ -150,6 +152,11 @@ type logBase struct {
 // target and base, and the notice's message id. The relay takes the target's log once a proof shows its checkpoint
 // extends the base, and the current host's until then. An exit's notice at a base on rules 5 sets Certify, with the
 // state root the base names: then the proof must also carry the exit's certificate, checked against that root.
+//
+// Under a rules-5 committee, Handoff marks a host.move from a handoff's frozen log, whose winner the members may skip
+// if it never serves: the trust's Skip is then the tenure after, decided by the first notice that skips the winner,
+// unless a notice before it showed the winner served (Served, that notice's id). The relay follows whichever target
+// serves first.
 type decision struct {
 	Tenure    int     `json:"tenure"`
 	Target    standby `json:"target"`
@@ -157,6 +164,20 @@ type decision struct {
 	Notice    string  `json:"notice"`
 	Certify   bool    `json:"certify,omitempty"`
 	StateRoot string  `json:"state_root,omitempty"`
+	Handoff   bool    `json:"handoff,omitempty"`
+	Served    string  `json:"served,omitempty"`
+}
+
+// prior is the host before a handoff's winner the relay followed, and its log's origin: an exit that skips the
+// winner's tenure starts from the frozen log that host signed.
+type prior struct {
+	Key    string `json:"key"`
+	Origin string `json:"origin"`
+}
+
+// same says whether d and e are one decision: the same notice deciding the same tenure.
+func (d *decision) same(e *decision) bool {
+	return d != nil && e != nil && d.Notice == e.Notice && d.Tenure == e.Tenure
 }
 
 // statement is the exit statement the decision stands for.
@@ -504,6 +525,8 @@ func (r *Relay) checkCheckpoint(t trust, swarm string, raw []byte) (*tlog.Checkp
 	key, whose, next := t.hostKey, "the swarm's host key", (*decision)(nil)
 	if d := t.Decided; d != nil && text == d.origin(swarm) {
 		key, whose, next = d.Target.Key, "the key of "+d.Target.Name+", which the next tenure moves to", d
+	} else if d := t.Skip; d != nil && text == d.origin(swarm) {
+		key, whose, next = d.Target.Key, "the key of "+d.Target.Name+", which the tenure after the next moves to", d
 	}
 	// A witness cosigns the first checkpoint of any log the host lists, under any note name for its key, so the host
 	// could have a log it makes up witnessed under another origin.
@@ -560,11 +583,14 @@ func (r *Relay) decide(t trust, swarm, id string, meta proto.Meta, m proto.Messa
 		return nil, fmt.Errorf("it doesn't parse: %v", err)
 	}
 	x := n.Statement
+	prior := t.skipsFromPrior(a.Kind, x.BaseSize, x.BaseRoot)
 	switch {
 	case x.Swarm != swarm || x.Tenure != t.Tenure+1:
 		return nil, fmt.Errorf("it is for tenure %d of %s, and the relay follows tenure %d of this swarm", x.Tenure,
 			x.Swarm, t.Tenure)
-	case t.Base != nil && x.BaseSize <= t.Base.Size || x.BaseSize < 1:
+	case prior && x.Target.Key == t.hostKey:
+		return nil, errors.New("an exit from the frozen log the host's tenure began at can't go to that host")
+	case !prior && (t.Base != nil && x.BaseSize <= t.Base.Size || x.BaseSize < 1):
 		return nil, fmt.Errorf("its base of %d entries isn't past the tenure's own", x.BaseSize)
 	case a.Kind == "host.move" && meta.Key != x.Target.Key:
 		return nil, errors.New("a host.move comes from the standby it names")
@@ -573,7 +599,7 @@ func (r *Relay) decide(t trust, swarm, id string, meta proto.Meta, m proto.Messa
 	case t.Origin == "":
 		return nil, errors.New("the relay has verified no checkpoint of the swarm's log yet")
 	}
-	cp, _, err := r.checkCheckpoint(t, swarm, []byte(n.BaseNote))
+	cp, err := r.baseCheckpoint(t, swarm, n.BaseNote, prior)
 	if err != nil {
 		return nil, fmt.Errorf("its base note: %v", err)
 	}
@@ -591,7 +617,110 @@ func (r *Relay) decide(t trust, swarm, id string, meta proto.Meta, m proto.Messa
 	if certified && a.Kind == "host.failure" {
 		d.Certify, d.StateRoot = true, mustStateRoot(cp)
 	}
+	d.Handoff = a.Kind == "host.move" && handoffAtBase(cp, p)
 	return d, nil
+}
+
+// skipsFromPrior says whether a notice of the next tenure may start from the base of the current one: under a rules-5
+// committee, the relay followed a handoff's winner, and an exit that skips the winner's tenure starts from the frozen
+// log the host before it signed, as bridges that skipped the winner take it.
+func (t *trust) skipsFromPrior(kind string, size int64, root string) bool {
+	return t.Prior != nil && kind == "host.failure" && t.Base != nil && size == t.Base.Size && root == t.Base.Root
+}
+
+// baseCheckpoint checks a notice's base note: a checkpoint of the log the relay follows (checkCheckpoint), or, for an
+// exit that skips the current host's tenure (skipsFromPrior), of the log of the host before it.
+func (r *Relay) baseCheckpoint(t trust, swarm, raw string, prior bool) (*tlog.Checkpoint, error) {
+	if !prior {
+		cp, _, err := r.checkCheckpoint(t, swarm, []byte(raw))
+		return cp, err
+	}
+	text, _, _ := strings.Cut(raw, "\n")
+	name, _, _ := strings.Cut(text, "/s/")
+	if text != t.Prior.Origin {
+		return nil, fmt.Errorf("it is of the log %s, and the tenure began at a checkpoint of %s", text, t.Prior.Origin)
+	}
+	pub, err := proto.ParseDIDKey(t.Prior.Key)
+	if err != nil {
+		return nil, fmt.Errorf("the previous host's key: %w", err)
+	}
+	vkey, err := note.NewEd25519VerifierKey(name, pub)
+	if err != nil {
+		return nil, err
+	}
+	cp, err := tlog.ParseCheckpoint([]byte(raw), vkey, t.Witnesses...)
+	if err != nil {
+		return nil, fmt.Errorf("it doesn't verify under the previous host's key: %w", err)
+	}
+	if n := tlog.Cosigners([]byte(raw), t.Witnesses); n < t.Quorum {
+		return nil, fmt.Errorf("it has %d of the %d witness cosignatures the swarm's policy needs", n, t.Quorum)
+	}
+	return cp, nil
+}
+
+// handoffAtBase says whether a notice's post proves the handoff leaf of the state at its base found: a rules-5
+// committee's handoff froze the log there.
+func handoffAtBase(cp *tlog.Checkpoint, p *Proof) bool {
+	root, err := smt.ParseRoot(mustStateRoot(cp))
+	if err != nil || p == nil || p.Handoff == nil {
+		return false
+	}
+	var h json.RawMessage
+	return verifyLeaf(root, "handoff", *p.Handoff, &h) == nil
+}
+
+// decideSkip reads a notice posted while a handoff's winner's host.move decides the next tenure and the relay hasn't
+// followed the winner, as bridges read it: a notice whose base note is a checkpoint of the winner's tenure (its key and
+// origin, the witness quorum) shows the winner served, and nothing after it skips the winner; else the first
+// host.failure of the tenure after, from the same frozen log, to a standby other than the winner and the host it
+// leaves, decides that tenure. It returns the skip, or whether the notice shows the winner served, or why neither.
+func (r *Relay) decideSkip(t trust, swarm, id string, meta proto.Meta, m proto.Message, p *Proof) (*decision, bool,
+	error) {
+	d := t.Decided
+	a, ok := m.Action()
+	if !ok || (a.Kind != "host.failure" && a.Kind != "host.move") {
+		return nil, false, nil
+	}
+	var n noticeWire
+	if err := a.Decode(&n); err != nil {
+		return nil, false, fmt.Errorf("it doesn't parse: %v", err)
+	}
+	if cp, next, err := r.checkCheckpoint(t, swarm, []byte(n.BaseNote)); err == nil && next == d &&
+		cp.Size > d.Base.Size && meta.Key != d.Target.Key {
+		return nil, true, nil
+	}
+	x := n.Statement
+	switch {
+	case a.Kind != "host.failure" || x.Swarm != swarm || x.Tenure != t.Tenure+2:
+		return nil, false, fmt.Errorf("tenure %d is decided, and only an exit of tenure %d may skip it", d.Tenure,
+			d.Tenure+1)
+	case x.BaseSize != d.Base.Size || x.BaseRoot != d.Base.Root:
+		return nil, false, errors.New("it doesn't start from the frozen log the winner's tenure would")
+	case x.Target == d.Target:
+		return nil, false, errors.New("it names the winner it would skip")
+	case !slices.Contains(t.Standbys, x.Target):
+		return nil, false, fmt.Errorf("the policy of the newest tick the relay verified names no standby %s",
+			x.Target.Name)
+	}
+	cp, _, err := r.checkCheckpoint(t, swarm, []byte(n.BaseNote))
+	if err != nil {
+		return nil, false, fmt.Errorf("its base note: %v", err)
+	}
+	if cp.Size != x.BaseSize || base64.StdEncoding.EncodeToString(cp.Root[:]) != x.BaseRoot {
+		return nil, false, errors.New("its base note isn't of the statement's base")
+	}
+	if err := movingAtBase(cp, p, false, x.Target); err != nil {
+		return nil, false, err
+	}
+	certified, err := electorateAtBase(cp, p)
+	if err != nil {
+		return nil, false, err
+	}
+	s := &decision{Tenure: x.Tenure, Target: x.Target, Base: d.Base, Notice: id}
+	if certified {
+		s.Certify, s.StateRoot = true, mustStateRoot(cp)
+	}
+	return s, false, nil
 }
 
 // provesBase refuses a notice of the next tenure whose base note names a state root while its post lacks the moving or
@@ -603,10 +732,19 @@ func (r *Relay) provesBase(t trust, swarm string, m proto.Message, p *Proof) err
 	a, ok := m.Action()
 	var n noticeWire
 	if !ok || (a.Kind != "host.failure" && a.Kind != "host.move") || !r.needsProof(&t) || a.Decode(&n) != nil ||
-		n.Statement.Swarm != swarm || n.Statement.Tenure != t.Tenure+1 {
+		n.Statement.Swarm != swarm {
 		return nil
 	}
-	cp, _, err := r.checkCheckpoint(t, swarm, []byte(n.BaseNote))
+	x := n.Statement
+	// Under a rules-5 committee an exit that skips a handoff's winner is a notice too: of the tenure after the winner's,
+	// or, once the relay followed the winner, of the next from the base the winner's tenure began at.
+	prior := t.skipsFromPrior(a.Kind, x.BaseSize, x.BaseRoot)
+	skip := t.Decided != nil && t.Decided.Handoff && x.Tenure == t.Tenure+2
+	if x.Tenure != t.Tenure+1 && !skip {
+		return nil
+	}
+	skip = skip && x.BaseSize == t.Decided.Base.Size
+	cp, err := r.baseCheckpoint(t, swarm, n.BaseNote, prior)
 	if err != nil {
 		return nil
 	}
@@ -616,10 +754,14 @@ func (r *Relay) provesBase(t trust, swarm string, m proto.Message, p *Proof) err
 		return nil
 	}
 	leaves := map[string]*Leaf{}
+	keys := []string{"moving", exitcert.SummaryKey}
 	if p != nil {
-		leaves["moving"], leaves[exitcert.SummaryKey] = p.Moving, p.Electorate
+		leaves["moving"], leaves[exitcert.SummaryKey], leaves["handoff"] = p.Moving, p.Electorate, p.Handoff
 	}
-	for _, key := range []string{"moving", exitcert.SummaryKey} {
+	if prior || skip {
+		keys = append(keys, "handoff")
+	}
+	for _, key := range keys {
 		l := leaves[key]
 		if l == nil {
 			return fmt.Errorf("%w: a notice of the next tenure proves the %s leaf of the state at its base, found or "+
@@ -663,7 +805,7 @@ func mustStateRoot(cp *tlog.Checkpoint) string {
 
 // movingAtBase checks the moving leaf of the state at a notice's base against the state root its base note names: a
 // move to the target that has taken effect for a host.move, and no move, one to the target, or a rules-5 committee's
-// handoff (its handoff leaf, the host it ends not the target) for a host.failure.
+// handoff (its handoff leaf found) for a host.failure.
 // Only the state after the base's entries shows a passed move, which takes effect after the last tick that could.
 func movingAtBase(cp *tlog.Checkpoint, p *Proof, move bool, target standby) error {
 	raw, err := cp.StateRoot()
@@ -688,16 +830,13 @@ func movingAtBase(cp *tlog.Checkpoint, p *Proof, move bool, target standby) erro
 	case err != nil:
 		return fmt.Errorf("its moving leaf: %v", err)
 	case moving != target && !move && p.Handoff != nil:
-		// A rules-5 committee's handoff: an exit may skip the member it froze the log for, to any member but the host
-		// it leaves.
+		// A rules-5 committee's handoff: an exit may skip the member it froze the log for, to any member, the host it
+		// leaves among them.
 		var h struct {
 			From string `json:"from"`
 		}
 		if err := verifyLeaf(root, "handoff", *p.Handoff, &h); err != nil {
 			return fmt.Errorf("its handoff leaf: %v", err)
-		}
-		if h.From == target.Key {
-			return errors.New("an exit from a handoff can't go back to the host it leaves")
 		}
 	case moving != target:
 		return fmt.Errorf("the state at its base moves to %s, not %s", moving.Name, target.Name)
@@ -736,9 +875,17 @@ func (t *trust) keep(v *verdict) bool {
 	if v == nil {
 		return false
 	}
-	if d := v.succeeds; d != nil && t.Decided != nil && *t.Decided == *d {
+	if d := v.succeeds; d != nil && (d.same(t.Decided) || d.same(t.Skip)) {
+		// Following a handoff's winner, a skip of its tenure decided meanwhile still decides the next one, from the
+		// frozen log the host before it signed.
+		var after *decision
+		var before *prior
+		if d.same(t.Decided) && d.Handoff {
+			after, before = t.Skip, &prior{Key: t.hostKey, Origin: t.Origin}
+		}
 		host, base, a := d.Target, d.Base, v.anchor
-		t.Tenure, t.Host, t.hostKey, t.Base, t.Decided = d.Tenure, &host, host.Key, &base, nil
+		t.Tenure, t.Host, t.hostKey, t.Base, t.Decided = d.Tenure, &host, host.Key, &base, after
+		t.Skip, t.Prior = nil, before
 		t.Mapped, t.Origin, t.Newest = true, v.origin, &a
 		t.Witnesses, t.Quorum, t.Standbys = v.witnesses, v.quorum, v.standbys
 		t.members = map[string]seenKey{v.key: v.seen}
@@ -789,18 +936,26 @@ func (r *Relay) trustLocked(swarm string) (*trust, error) {
 		saved.Quorum
 	t.Standbys, t.Tenure, t.Host, t.Base, t.Decided = saved.Standbys, saved.Tenure, saved.Host, saved.Base,
 		saved.Decided
+	t.Skip, t.Prior = saved.Skip, saved.Prior
 	if t.Host != nil {
 		t.hostKey = t.Host.Key
 	}
-	if t.Decided != nil {
+	if t.Decided != nil || t.Skip != nil {
 		// Saved just before the notice's entry is written: after a crash between the two the mailbox lacks the notice,
 		// which no bridge then saw, so it decides nothing.
 		b, err := r.box(swarm)
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := b.lookup(t.Decided.Notice); !ok {
+		held := func(id string) bool { _, ok := b.lookup(id); return ok }
+		if t.Decided != nil && !held(t.Decided.Notice) {
 			t.Decided = nil
+		}
+		if t.Decided != nil && t.Decided.Served != "" && !held(t.Decided.Served) {
+			t.Decided.Served = ""
+		}
+		if t.Skip != nil && (t.Decided == nil || !held(t.Skip.Notice)) {
+			t.Skip = nil
 		}
 	}
 	r.trusts[swarm] = t

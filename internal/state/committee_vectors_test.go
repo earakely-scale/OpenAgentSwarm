@@ -434,11 +434,24 @@ func handoffVectors() []vector {
 			mustOK(c.t, w.end(testEpoch))
 			mustFail(c.t, w.takeOver(2, w.stmt(2, 1), nil, at(testEpoch)), "sb-c taking sb-b's epoch")
 		}},
-		{"handoff/the outgoing host is refused", func(c *vctx) {
+		{"handoff/the outgoing host needs signatures", func(c *vctx) {
 			w := committeeWorld(c.t)
 			w.handTo(testEpoch)
 			mustOK(c.t, w.end(2*testEpoch))
-			mustFail(c.t, w.takeOver(1, w.stmt(1, 2), w.voters, at(2*testEpoch)), "the outgoing host taking over")
+			mustFail(c.t, w.takeOver(1, w.stmt(1, 2), nil, at(2*testEpoch)), "the outgoing host without signatures")
+		}},
+		{"handoff/the outgoing host takes the frozen log back with signatures", func(c *vctx) {
+			w := committeeWorld(c.t)
+			w.handTo(testEpoch)
+			mustOK(c.t, w.end(2*testEpoch))
+			mustOK(c.t, w.takeOver(1, w.stmt(1, 2), w.voters, at(2*testEpoch+30)))
+			st := w.st
+			if st.HostKey != w.sbs[1].Key || st.Tenure != 2 || st.Moving != nil || st.Handoff != nil ||
+				st.TermRound != 2*testEpoch+30 || len(st.Policy.Standbys) != 3 {
+				c.t.Fatalf("host %s tenure %d moving %v handoff %v term %d standbys %d", st.HostKey, st.Tenure,
+					st.Moving, st.Handoff, st.TermRound, len(st.Policy.Standbys))
+			}
+			mustOK(c.t, w.tickAt(2*testEpoch+31))
 		}},
 		{"handoff/rotates through every member and back", func(c *vctx) {
 			w := committeeWorld(c.t)

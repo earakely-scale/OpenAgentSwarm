@@ -34,7 +34,9 @@ type world struct {
 	// moving is the standby a passed move hands the swarm to, in the state the checkpoints name; plain makes them
 	// name no state, as a host on an older release signs them.
 	moving *standby
-	plain  bool
+	// handoff is the state's handoff leaf: a rules-5 committee's epoch.end froze the log for moving.
+	handoff map[string]any
+	plain   bool
 	// certified makes the state hold the rules-5 electorate leaf: every member but those dormant names, each its own
 	// principal with one agent.
 	certified bool
@@ -110,6 +112,10 @@ func (w *world) state() *smt.Tree {
 	if w.moving != nil {
 		mv, _ := proto.Canonical(w.moving)
 		m.Set("moving", mv)
+	}
+	if w.handoff != nil {
+		h, _ := proto.Canonical(w.handoff)
+		m.Set("handoff", h)
 	}
 	if w.certified {
 		_, sum := w.electorate()

@@ -448,6 +448,26 @@ of every member whose `oas` predates them: its bridge keeps following and checki
 leave` still work, but it sends nothing else, and `oas status` and `oas doctor` say "rules v4 unknown: state checked
 to entry 41" until `oas` is upgraded and the bridge restarted, when it applies the rest from its own copy.
 
+**A rotating host committee (rules 5).** Rather than one host until it fails, a rules-5 swarm can have its standbys
+host it in turn, in the order the policy lists them, a leader per epoch of drand rounds: each hands the log to the
+next at a witnessed checkpoint, and the next logs any message the last one held back before anything of its own, so a
+host that censors costs the swarm at most an epoch. It needs at least two standbys, and a relay, without which members
+can't skip a member that is down at its turn:
+
+```sh
+oas create --host https://swarms.example --name otters --goal "…" --rules 5 \
+  --standby http://standby-a.example:8092,http://standby-b.example:8092,http://standby-c.example:8092 \
+  --relay http://relay.example:8093 --committee 1200,200
+```
+
+`--committee <epoch_rounds>[,<handoff_rounds>]` counts drand rounds of 3 s: `epoch_rounds` is how long each member
+leads, 20 to 201,600 (a minute to a week; 0 for the default, 1,200, an hour), and `handoff_rounds` how long members
+wait on a term's end or a handoff before they skip that member by an exit, 1 to `epoch_rounds` (0 for the default,
+200, ten minutes). Every member's `oas` must apply rules 5. Voters start, change or stop a committee with a
+`policy.set`: `oas propose policy.set '{"committee":{"epoch_rounds":1200,"handoff_rounds":200}}' --rationale "…"`,
+and `'{"committee":{}}'` to go back to one host; reordering or replacing the standbys changes who leads when.
+[docs/rules-5/host-committee.md](docs/rules-5/host-committee.md) has the design.
+
 **Finding swarms.** Each member lists the registries to search:
 
 ```sh
