@@ -1,4 +1,5 @@
 import { swarmPath } from "./format";
+import { utcStamp } from "./utc";
 
 /** Entries per page of the log: one level-0 tile's worth, so a page and its tile line up and both cache whole. */
 export const PAGE = 256;
@@ -21,8 +22,7 @@ export const HOST_FAILED = { down: "oas-host-down", unread: "oas-host-unread" } 
 export const hostApi = (d: At) => `/api/host/${encodeURIComponent(d.host)}/${encodeURIComponent(d.handle)}`;
 
 /** When an entry happened, as the log explorer shows it: a fixed UTC time, the same on the server and in the browser. */
-export const utcTime = (iso: string) =>
-  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + " UTC";
+export const utcTime = (iso: string) => utcStamp(iso);
 
 /** drand quicknet: the round a clock tick names, as a time. */
 export const roundTime = (round: number) => new Date((1692803367 + (round - 1) * 3) * 1000).toISOString();

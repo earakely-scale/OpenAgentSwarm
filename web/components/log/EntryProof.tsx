@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { hostApi, logPath } from "@/lib/logPaths";
+import { utcStamp } from "@/lib/utc";
 import { hex } from "@/lib/verify/bytes";
 import type { EntryCheck } from "@/lib/verify/entry";
 import { standing, type Standing } from "@/lib/verify/standing";
@@ -22,8 +23,7 @@ type Props = {
 const fmt = (n: number) => n.toLocaleString("en-US");
 const cut = (h: string, n = 10) => `${h.slice(0, n)}…`;
 const range = (a: number, b: number) => (b - a === 1 ? `#${fmt(a)}` : `#${fmt(a)}–#${fmt(b - 1)}`);
-const when = (t: number) =>
-  new Date(t * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "UTC" }) + " UTC";
+const when = (t: number) => utcStamp(t * 1000, true);
 
 /** The headline for what the check found, and its tone. */
 function headline(st: Standing, c: EntryCheck, index: number): [string, "good" | "bad" | "neutral"] {
