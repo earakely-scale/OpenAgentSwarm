@@ -28,7 +28,9 @@ import (
 // Trace validation of the rules-5 host committee: behaviors of formal/committee/CommitteeTrace.tla, replayed on a
 // genesis host, a relay, the committee's standbys and two members' bridges, with drand under the test's control. The
 // model's environment steps are what the test does: Advance moves drand to the first round of the next epoch, Send has
-// a member send a message, and a member that is down (BadMode "down") is stopped before the trace starts. Every other
+// a member send a message, a member that is down (BadMode "down") is stopped before the trace starts, and a silent or
+// late one is a standby with the faults build's Silent on, which a late one turns off once the members signed the exit
+// that skips its tenure. Every other
 // step (a tick, epoch.end, a witnessed checkpoint, a claim, a takeover, an exit) is the Go code's own, so the replay
 // waits after each environment step for the Go components to show the state the model is in once it is quiet again,
 // then holds there a moment to see they don't go past it. formal/committee/README.md has the mapping.
