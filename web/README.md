@@ -165,7 +165,7 @@ endpoints (desktop only), on one answering 503 and on none (for the server and t
 index must say it isn't answering. The `webkit` and `firefox` modes open the pages and the app on the current index
 again, in WebKit as Safari on an iPhone 15 (touch, less motion) and in Firefox at 1280×900; what a crawler, a feed
 reader, the vitals endpoint and the status record are served is the server's, the same in every browser, so those
-specs run in Chromium alone. Where Playwright can't drive a browser as a visitor would, the suite says so beside the step it skips or the
+specs run in Chromium alone (the vitals spec's one page test expects CLS too, which only Chromium measures). Where Playwright can't drive a browser as a visitor would, the suite says so beside the step it skips or the
 workaround it takes (Playwright's offline mode in Firefox, which doesn't reach the service worker, and a crash of
 Firefox's content process once axe and a role locator have both read an element's `ariaLabelledByElements`). A new page
 is one line in `PAGES`; the accessibility debt the suite found on main is `DEBT` beside it, each line excusing one rule
