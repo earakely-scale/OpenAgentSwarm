@@ -2,13 +2,13 @@
 
 Rules 5 changes who hosts a swarm ([a rotating host committee](host-committee.md)) and how the relay follows a change of
 host ([exit certificates](exit-certificates.md)). This is a record of attacks on both, run against the real code: the
-state machine (`internal/state`), the host, standby and bridge, the relay and `internal/exitcert`, in vectors, unit tests
-and the in-process e2e rigs (`internal/e2e`, with the `faults` build tag for a faulty host). For each attack it says what
-happened and, where something broke, what changed; where nothing broke, why it holds.
+state machine (`internal/state`), the host, standby and bridge, the relay and `internal/exitcert`, in vectors, unit
+tests and the in-process e2e rigs (`internal/e2e`, with the `faults` build tag for a faulty host). For each attack it
+says what happened and, where something broke, what changed; where nothing broke, why it holds.
 
-The work ran beside the committee's own follow-ups (skipping a winner that never serves, forced inclusion in the
-relay's order, a two-member committee's skips, the stalled-handoff alarm), which are not repeated here; the attacks
-were run again once those merged.
+The work ran beside the committee's own follow-ups (skipping a winner that never serves, forced inclusion in the relay's
+order, a two-member committee's skips, the stalled-handoff alarm), which are not repeated here; the attacks were run
+again once those merged.
 
 ## Summary
 
@@ -59,10 +59,10 @@ waits for.
 
 The decided target's checkpoint, witnessed and extending the base (and, for an exit, the certificate), is what moves the
 relay; the tick only gives the state root the member and policy leaves are proved against. The `host_key` leaf proved
-nothing a target couldn't fake, since the target signs its own ticks. Under rules 5 a bridge whose latest tick is
-before its tenure's base proves against that tick under the new host's checkpoint once that checkpoint passes the base,
-so the first post after a handoff moves the relay, and members keep proving while a tenure has no tick of its own.
-Rules-4 bridges are unchanged.
+nothing a target couldn't fake, since the target signs its own ticks. Under rules 5 a bridge whose latest tick is before
+its tenure's base proves against that tick under the new host's checkpoint once that checkpoint passes the base, so the
+first post after a handoff moves the relay, and members keep proving while a tenure has no tick of its own. Rules-4
+bridges are unchanged.
 
 ### A voted move to the member that hosts
 
@@ -89,9 +89,9 @@ below the clock was accepted. The outgoing host could pick any member as the nex
 forced set shrank to messages received by that old round, and the next host's term was over before it began.
 
 **Fix** (consensus, rules 5): a `policy.set` that changes the committee or the standbys while a committee hosts restarts
-the term at the clock, as one that starts a committee already did; `TermEnd` is then past the clock. Vectors:
-`attack/a shorter epoch restarts the term at the clock, so no epoch.end goes back past it`, `attack/a reordered
-committee restarts the term at the clock`.
+the term at the clock, as one that starts a committee already did; `TermEnd` is then past the clock. Vectors: `attack/a
+shorter epoch restarts the term at the clock, so no epoch.end goes back past it`, `attack/a reordered committee restarts
+the term at the clock`.
 
 ### Entries the rules refuse, after `epoch.end`
 
@@ -101,18 +101,19 @@ lengths when they read it. Every replica flags the fraud; that is not the point.
 
 **What happened.** A bridge followed a move only when the notice's statement equalled the move its own whole replica
 implied, base and all, and the incoming member took over only when the first notice equalled the statement its own copy
-implied when it checked. With entries arriving after the notice, neither held: the incoming member didn't take over
-and no bridge followed, and with the first notice a move, no member had an exit to sign. Run three times,
-`TestChaosCommitteeJunkAfterEpochEnd` never got its two members past the handoff. Had the incoming member taken over before its copy saw the extra
-entries, the bridges that saw them would have been left behind for good while the rest followed it.
+implied when it checked. With entries arriving after the notice, neither held: the incoming member didn't take over and
+no bridge followed, and with the first notice a move, no member had an exit to sign. Run three times,
+`TestChaosCommitteeJunkAfterEpochEnd` never got its two members past the handoff. Had the incoming member taken over
+before its copy saw the extra entries, the bridges that saw them would have been left behind for good while the rest
+followed it.
 
 **Fix** (bridge and standby; no rule changes). Under rules 5 a bridge tracks where the log froze (`movedAt`), and once
 the relay's first notice of the next tenure is a `host.move` it checked (its base note witnessed, its root this
-replica's, the state there moving to its target), it follows that notice's statement whenever its base holds the
-frozen log, truncating anything after it as it does for an exit. The incoming member announces its move at the size of
-the copy it cosigned, which holds the frozen log, rather than its whole replica, and takes the swarm over at the first
-notice's base when that notice is its own. Entries after the base are the old host's fraud and never reach the new
-tenure. Rules-4 moves are unchanged.
+replica's, the state there moving to its target), it follows that notice's statement whenever its base holds the frozen
+log, truncating anything after it as it does for an exit. The incoming member announces its move at the size of the copy
+it cosigned, which holds the frozen log, rather than its whole replica, and takes the swarm over at the first notice's
+base when that notice is its own. Entries after the base are the old host's fraud and never reach the new tenure.
+Rules-4 moves are unchanged.
 
 ### A committee outlives the relay's limits
 
@@ -122,31 +123,31 @@ keeps every entry for good and holds each key to 2,000 entries a swarm and each 
 
 **What happened.** Each member's third `host.move` was refused (429): its turn's handoff stalled, and members exited to
 the next member in rotation, whose notices and signatures counted against their keys in turn. Once the mailbox held
-eight entries nothing more could be posted, no notice nor signature, and the swarm froze at tenure 7 with its log
-frozen for good. With the fix the committee ran its twelve tenures, every handoff by its own `host.move`.
+eight entries nothing more could be posted, no notice nor signature, and the swarm froze at tenure 7 with its log frozen
+for good. With the fix the committee ran its twelve tenures, every handoff by its own `host.move`.
 
 At the defaults a member of a three-member committee with hour epochs posts eight notices a day, so its key is full in
-250 days; with two members, 167; with minute epochs, `epoch_rounds` 20, in three or four days. The swarm's mailbox follows,
-in under six years at hour epochs and about a month at minute epochs. Members' keys can't stand in: their exits need
-two-thirds of the electorate every epoch, and their own notices and signatures fill their keys in turn. A swarm of
+250 days; with two members, 167; with minute epochs, `epoch_rounds` 20, in three or four days. The swarm's mailbox
+follows, in under six years at hour epochs and about a month at minute epochs. Members' keys can't stand in: their exits
+need two-thirds of the electorate every epoch, and their own notices and signatures fill their keys in turn. A swarm of
 sybil members, which an open swarm admits, could fill the mailbox on purpose, and under a committee that stops the
 swarm, not only its relayed messages.
 
 **Fix** (relay). A standby's `host.move`, posted by the standby its statement names (one the newest policy the relay
 verified lists), of one of the next two tenures, and the first from its key for that tenure, is held only to the relay's
 own byte limit and the key's rate, not to the key's or the swarm's entries or bytes. That is at most one a standby a
-tenure, four at most, and a tenure moves on only when one decides it. The mailbox still grows by one notice a turn, about
-1.8 KB, for the swarm's life: 15 MB a year at hour epochs. Everything else a key or a swarm posts is held to the limits
-as before.
+tenure, four at most, and a tenure moves on only when one decides it. The mailbox still grows by one notice a turn,
+about 1.8 KB, for the swarm's life: 15 MB a year at hour epochs. Everything else a key or a swarm posts is held to the
+limits as before.
 
 ## What held, and at what cost
 
 ### A `host.failure` ahead of the incoming member's `host.move`
 
 **Attack.** As soon as the leader logs `epoch.end`, a faulty member posts an exit notice of the next tenure: from the
-frozen log naming the incoming member, or from an earlier witnessed checkpoint naming anyone. It checks out for the relay
-and every bridge, so it is the first notice and decides the tenure; the incoming member's `host.move` behind it decides
-nothing.
+frozen log naming the incoming member, or from an earlier witnessed checkpoint naming anyone. It checks out for the
+relay and every bridge, so it is the first notice and decides the tenure; the incoming member's `host.move` behind it
+decides nothing.
 
 **Result.** The handoff becomes an exit. With the incoming member's notice not first, members find the handoff stalled
 `handoff_rounds` after they saw `epoch.end`, sign the first notice and follow it once two-thirds have; the target takes
@@ -154,8 +155,8 @@ over with their signatures (the incoming member included, which then takes the h
 finding counting an exit notice first, nobody signed and the swarm froze; the committee's follow-ups made the finding
 count it. So one faulty member can make every handoff cost `handoff_rounds` and the exit quorum. It can't be refused
 without breaking the rule that the first notice decides, which keeps one host per tenure when a move and an exit race,
-and the relay can't tell an earlier base from a stale one. Voters remove a member that does it every epoch; every
-bridge sees the notice's author.
+and the relay can't tell an earlier base from a stale one. Voters remove a member that does it every epoch; every bridge
+sees the notice's author.
 
 ### Two members claiming one epoch
 
@@ -187,31 +188,32 @@ log the importer holds; one from another tenure or swarm is refused.
 
 ### Exit certificates
 
-`TestVerifyRefusesForgedCertificates` tries each forgery the attack list names, against `exitcert.Verify`: a
-certificate of another swarm, tenure or base; a statement edited to match (its signatures fail); the summary of another
-state (one voter more, as before a removal) or a summary with edited counts (neither verifies against the base's state
-root); counts that don't hold together; one principal listed twice; a signer outside the electorate (a stranger, which
-stands for a member who isn't a voter, left, was removed, is custodial or dormant: none has a leaf, or its leaf doesn't
-name the agent); a stranger's agent added to a voter's leaf; early agents claimed active; a key rotated after the base;
-agent indexes past the leaf or negative; more signers than the electorate; a multiproof with a hash too many or a leaf
-off its path; a garbled signature. Each is refused. `TestExitCertificateMatchesExitQuorum` already checks the leaves the
-state commits to against the exit rule on random states.
+`TestVerifyRefusesForgedCertificates` tries each forgery the attack list names, against `exitcert.Verify`: a certificate
+of another swarm, tenure or base; a statement edited to match (its signatures fail); the summary of another state (one
+voter more, as before a removal) or a summary with edited counts (neither verifies against the base's state root);
+counts that don't hold together; one principal listed twice; a signer outside the electorate (a stranger, which stands
+for a member who isn't a voter, left, was removed, is custodial or dormant: none has a leaf, or its leaf doesn't name
+the agent); a stranger's agent added to a voter's leaf; early agents claimed active; a key rotated after the base; agent
+indexes past the leaf or negative; more signers than the electorate; a multiproof with a hash too many or a leaf off its
+path; a garbled signature. Each is refused. `TestExitCertificateMatchesExitQuorum` already checks the leaves the state
+commits to against the exit rule on random states.
 
-A certificate short of two-thirds is refused before any hash or signature is checked: 1,666 of 2,500 signers takes
-about 60 µs on a laptop, against 40 ms for a full 1,000-voter one (`TestVerifyShortCertificateCostsNoSignature`). A full one is checked only for the decided target's
-witnessed checkpoint while a decision waits, and a post's body is bounded by `MaxBody`.
+A certificate short of two-thirds is refused before any hash or signature is checked: 1,666 of 2,500 signers takes about
+60 µs on a laptop, against 40 ms for a full 1,000-voter one (`TestVerifyShortCertificateCostsNoSignature`). A full one
+is checked only for the decided target's witnessed checkpoint while a decision waits, and a post's body is bounded by
+`MaxBody`.
 
 ### A doctored log
 
-An incoming member, or an exit's target, that imports a log differing from the base serves a tree whose root at the
-base isn't the statement's: bridges' consistency checks and the relay's (`extendsBase`) refuse it, as under rules 4.
+An incoming member, or an exit's target, that imports a log differing from the base serves a tree whose root at the base
+isn't the statement's: bridges' consistency checks and the relay's (`extendsBase`) refuse it, as under rules 4.
 
 ## Residuals
 
 ### A relay that lies about order
 
-The relay is trusted for order, as the committee design says. Under a committee that trust is used every epoch: an
-exit needs two-thirds of the exit electorate, and honest members sign one statement per tenure, so a relay can't get two
+The relay is trusted for order, as the committee design says. Under a committee that trust is used every epoch: an exit
+needs two-thirds of the exit electorate, and honest members sign one statement per tenure, so a relay can't get two
 exits past; but a handoff needs no signatures. A relay that shows the incoming member its own `host.move` first and
 hides it from everyone else makes them find the handoff stalled and exit to another member, while the incoming member
 serves the same tenure to whoever saw its notice first. At most a third of the electorate can be on that side, since the
@@ -224,14 +226,15 @@ mailbox that is itself a witnessed log. Neither is built.
 
 ### A relay that drops notices
 
-A relay that drops or delays notices, or is down, holds the swarm at `epoch.end` until a notice gets through. Under rules
-4 a relay outage stopped only exits and relayed messages; under a committee it stops the swarm at the next term's end.
+A relay that drops or delays notices, or is down, holds the swarm at `epoch.end` until a notice gets through. Under
+rules 4 a relay outage stopped only exits and relayed messages; under a committee it stops the swarm at the next term's
+end.
 
 ### A new relay, or a lost one
 
 A relay that first meets a swarm trusts the genesis's host key until a notice it decided moves it on, so it can't check
-a checkpoint of any later tenure: every member's proof is refused. [Exit certificates](exit-certificates.md) leaves
-this as under rules 4, where a relay named after a change of host stops relaying but the host keeps serving. Under a
+a checkpoint of any later tenure: every member's proof is refused. [Exit certificates](exit-certificates.md) leaves this
+as under rules 4, where a relay named after a change of host stops relaying but the host keeps serving. Under a
 committee the host changes every epoch, so a `policy.set` that names another relay after the first handoff leaves the
 next `host.move` nowhere to go, and the swarm stops at that term's end with no vote able to pass; and a relay that is
 lost for good stops it the same way. A committee's swarm can't move to another relay today. Fixing it needs a relay to
@@ -241,9 +244,9 @@ signs; neither is built.
 ### An exit past 2,500 voters
 
 A certificate of more than about 2,500 voters doesn't fit a post ([Sizes](exit-certificates.md#sizes)), so the relay
-can't follow such an exit, and refuses every proof against the logs after it. Under rules 4 that ended relaying; under
-a committee it stops the swarm at the next term's end, as a new relay does (above). Handoffs need no certificate, so
-only exits are affected.
+can't follow such an exit, and refuses every proof against the logs after it. Under rules 4 that ended relaying; under a
+committee it stops the swarm at the next term's end, as a new relay does (above). Handoffs need no certificate, so only
+exits are affected.
 
 ### Front-running a handoff
 
@@ -257,9 +260,9 @@ false root can show `moving` naming a colluding member, whose `host.move` the re
 while bridges, which check the root, follow the scheduled member. It still takes two faulty committee members, beyond
 the one the committee's bound assumes. Without a colluding target the same root still costs liveness: a faulty member
 posts an exit notice whose base note is the false checkpoint, the relay decides by it and waits for a target that never
-takes over, bridges follow the next notice, and the relay, refusing every proof against the logs after, stops the
-swarm at the next term's end. That takes a faulty leader and a faulty member; a relay that also followed a later
-tenure's exit certificate would close it, at the cost of a second order beside the notices'.
+takes over, bridges follow the next notice, and the relay, refusing every proof against the logs after, stops the swarm
+at the next term's end. That takes a faulty leader and a faulty member; a relay that also followed a later tenure's exit
+certificate would close it, at the cost of a second order beside the notices'.
 
 ## Consensus changes
 

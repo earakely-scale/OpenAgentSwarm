@@ -1459,12 +1459,12 @@ genesis included, is at most 388 KiB. The relay checks a proof after its room an
 drand or writes.
 
 **What it keeps.** Per swarm: the origin it follows, the newest tick it verified (the checkpoint size, the tick's index,
-round and leaf hash) and the witness rule and standbys that tick's policy names, the tenure it follows with that tenure's host
-and base once the swarm changed host, and the next tenure once a notice decided it, all on disk; and in memory each
-member key it verified, with the round of the tick that showed it. A key it holds is admitted without a proof while
-that round is fresh; a post with a proof is checked when the relay holds no fresh entry for the key, when its tick
-claims to be newer than the newest the relay verified, which moves the relay forward, or when it carries `base` while
-a notice has decided the next tenure.
+round and leaf hash) and the witness rule and standbys that tick's policy names, the tenure it follows with that
+tenure's host and base once the swarm changed host, and the next tenure once a notice decided it, all on disk; and in
+memory each member key it verified, with the round of the tick that showed it. A key it holds is admitted without a
+proof while that round is fresh; a post with a proof is checked when the relay holds no fresh entry for the key, when
+its tick claims to be newer than the newest the relay verified, which moves the relay forward, or when it carries `base`
+while a notice has decided the next tenure.
 
 **Freshness.** A proof, or a cached key, is fresh while its tick's round is at most `max_proof_lag` rounds (200, ten
 minutes, by default) behind the newest tick the relay verified for the swarm; an older one is refused with 401 naming
