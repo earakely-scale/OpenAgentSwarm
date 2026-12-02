@@ -166,10 +166,11 @@ function dayTicks(st: Story): Tick[] {
     const d = new Date(t);
     out.push({ v: vOf(events, t), label: `${d.toUTCString().slice(0, 3)} ${d.getUTCDate()}` });
   }
-  // The scrubber's time cuts idle stretches short, so days can bunch: a label goes only where it has a ninth of the room.
+  // The scrubber's time cuts idle stretches short, so days can bunch: a label goes only where it has a ninth of the room,
+  // from the label before and from "now" at the end.
   const gap = st.total / 9;
   const shown: Tick[] = [];
-  for (const t of out) if (!shown.length || t.v - shown[shown.length - 1].v >= gap) shown.push(t);
+  for (const t of out) if ((!shown.length || t.v - shown[shown.length - 1].v >= gap) && st.total - t.v >= gap) shown.push(t);
   return shown;
 }
 
