@@ -115,7 +115,7 @@ func startTraceRig(t *testing.T, ctx context.Context, n int, down []int) *traceR
 	}
 	founder := proto.NewKey()
 	r.url, r.id = createSwarmRules(t, r.genesis, founder, state.Policy{Listed: true, Voting: "all", Standbys: sbs,
-		Relay: &state.Relay{Name: rl.Name(), URL: srv.URL, VKey: rl.VKey()},
+		Relay:     &state.Relay{Name: rl.Name(), URL: srv.URL, VKey: rl.VKey()},
 		Committee: &state.Committee{EpochRounds: traceEpoch, HandoffRounds: traceHandoff}}, 5)
 	for _, s := range r.members {
 		if _, err := standby.Add(ctx, s.Dir, r.url+"#"+r.id); err != nil {
