@@ -29,6 +29,8 @@ export type Saved = {
   /** The genesis's witness rule, for a later run that starts past the genesis. */
   witnesses: string[];
   quorum: number;
+  /** Saved by a run part way, at a whole tile: its entries checked, but not yet against a root the host signed. */
+  partial?: true;
 };
 
 export type Reason =
@@ -65,6 +67,7 @@ export type Event =
   | { t: "seal"; seal: SealResult }
   | { t: "consistency"; ok: boolean; from: number; at: number }
   | { t: "issue"; issue: Issue }
+  | { t: "progress"; saved: Saved }
   | { t: "done"; verdict: Verdict };
 
 export type Verdict = {
@@ -80,6 +83,12 @@ export type Verdict = {
   checked: number;
   from: number;
   priorAt?: number;
+  /** The size of the log this browser had verified whole before, which the host's consistency proof was checked from. */
+  priorSize?: number;
+  /** It went on from where an earlier run stopped, rather than from a log this browser had verified whole. */
+  resumed?: boolean;
+  /** The entries a run that couldn't finish kept, so the next one goes on from there. */
+  kept?: number;
   seals: SealResult[];
   quorum: number;
   /** The witnesses' keys came from the index (a vote may have changed them) or from the genesis. */
@@ -100,7 +109,10 @@ export type Options = {
   /** The swarm policy's witness keys and quorum as the index replayed them; the genesis's are used without them. */
   witnesses?: string[];
   quorum?: number;
+  /** What this browser last verified whole: the log must still extend it. */
   prior?: Saved;
+  /** Where a run that stopped part way got to, past the prior: the run goes on from there when the log still reaches it. */
+  resume?: Saved;
   /** Leave nothing to save: a tamper demo's run. */
   dry?: boolean;
   engine?: "noble";
@@ -111,6 +123,9 @@ export type Options = {
 
 /** Findings of one kind listed before the rest are only counted: one rewritten entry can break many after it. */
 const PER_REASON = 5;
+/** A run keeps what it has checked every this many tiles, so a closed tab or a host that stops answering costs at most
+ * that much of the next run. */
+const SAVE_EVERY = 16;
 
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 
@@ -207,7 +222,14 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
     }
     Object.assign(verdict, { size: cp.size, root: b64(cp.root), origin: cp.origin });
 
-    const prior = o.prior && o.prior.swarm === o.swarm && o.prior.v === 1 ? o.prior : undefined;
+    const ours = (x?: Saved) => (x && x.swarm === o.swarm && x.v === 1 ? x : undefined);
+    const prior = ours(o.prior)?.partial ? undefined : ours(o.prior);
+    // A run that stopped part way goes on from the tile it got to. It proved nothing against a root the host signed, so
+    // the log is still held to the prior: a rollback from it or a proof that the log doesn't extend it fails the run. A
+    // log now shorter than where the stopped run got goes on from the prior, or from its start.
+    const r = ours(o.resume);
+    const resume = r?.partial && r.size > (prior?.size ?? 0) && cp.size >= r.size ? r : undefined;
+    const start = resume ?? prior;
     if (prior && cp.size < prior.size) {
       issue({ reason: "rollback", detail: `the host's checkpoint went back from ${fmt(prior.size)} entries, which this browser verified, to ${fmt(cp.size)}` });
       return finish();
@@ -216,20 +238,22 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
       issue({ reason: "consistency", detail: `the host signed a different root for the ${fmt(cp.size)} entries this browser verified: it is showing another history` });
       return finish();
     }
-    const from = prior?.size ?? 0;
+    const from = start?.size ?? 0;
     verdict.from = from;
     verdict.priorAt = prior?.at;
-    const full = !prior;
-    // The tiles holding an entry past what a previous visit verified: none when the log hasn't grown since.
+    verdict.priorSize = prior?.size;
+    verdict.resumed = !!resume;
+    const full = !start;
+    // The tiles holding an entry past where this run starts: none when the log hasn't grown since.
     const level0 = tilesOf(cp.size).filter((t) => t.level === 0 && t.n * TILE + t.w > from);
     const upper = full ? tilesOf(cp.size).filter((t) => t.level > 0) : [];
     emit({ t: "checkpoint", size: cp.size, root: b64(cp.root), origin: cp.origin, from, tiles: [...level0, ...upper] });
 
-    const chains = prior ? Chains.load(prior.chains) : new Chains();
-    let genesisWitnesses: string[] | undefined = prior?.witnesses;
-    let genesisQuorum = prior?.quorum ?? 0;
+    const chains = start ? Chains.load(start.chains) : new Chains();
+    let genesisWitnesses: string[] | undefined = start?.witnesses;
+    let genesisQuorum = start?.quorum ?? 0;
     const tree = full ? new Tree() : undefined;
-    const frontier = prior ? new Frontier(prior.size, prior.frontier.map((h) => unb64(h)!)) : undefined;
+    const frontier = start ? new Frontier(start.size, start.frontier.map((h) => unb64(h)!)) : undefined;
     const roots = new Map<number, Uint8Array>();
     if (prior) roots.set(prior.size, unb64(prior.root)!);
     const rootAt = (n: number) => (tree ? tree.root(n) : roots.get(n));
@@ -241,6 +265,20 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
       }
     };
     const size = () => (tree ? tree.size : frontier!.size);
+    /** What this browser keeps of the entries checked so far: the tree's right edge and every author's chain, and no
+     * root the host signed until the run has checked one. */
+    const keep = (): Saved => ({
+      v: 1,
+      swarm: o.swarm,
+      size: size(),
+      root: "",
+      origin: "",
+      at: Date.now(),
+      frontier: (tree ? Frontier.of(tree) : frontier!).hashes().map(b64),
+      chains: chains.save(),
+      witnesses: genesisWitnesses ?? [],
+      quorum: genesisQuorum,
+    });
     /** Set once an entry's bytes differ from what the host's tree holds: members' seen after it can only echo that. */
     let diverged = false;
 
@@ -363,6 +401,10 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
         done++;
       }
       verdict.checked = done;
+      if (!o.dry && (k + 1) % SAVE_EVERY === 0 && k < level0.length - 1 && !issues.some((i) => i.reason !== "seen")) {
+        emit({ t: "progress", saved: { ...keep(), partial: true } });
+        verdict.kept = size();
+      }
       const last = parsed[parsed.length - 1];
       emit({
         t: "entries",
@@ -446,20 +488,7 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
     }
     verdict.final = witnesses.length > 0 && cosigned >= verdict.quorum;
 
-    if (!o.dry && !issues.some((i) => i.reason !== "seen")) {
-      verdict.saved = {
-        v: 1,
-        swarm: o.swarm,
-        size: cp.size,
-        root: b64(cp.root),
-        origin: cp.origin,
-        at: Date.now(),
-        frontier: (tree ? Frontier.of(tree) : frontier!).hashes().map(b64),
-        chains: chains.save(),
-        witnesses: genesisWitnesses ?? [],
-        quorum: genesisQuorum,
-      };
-    }
+    if (!o.dry && !issues.some((i) => i.reason !== "seen")) verdict.saved = { ...keep(), root: b64(cp.root), origin: cp.origin };
     return finish();
   } catch (e) {
     if (!(e instanceof Fail)) {

@@ -5,6 +5,8 @@ import { clip, plain, swarmPath } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import type { HistoryTimeline, HPost } from "@/lib/history";
+import { pack } from "@/lib/historyPack";
+import { liveHolds, liveTasks } from "@/lib/liveProps";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Task } from "@/lib/types";
 
@@ -18,6 +20,8 @@ type Props = { params: Promise<SwarmParams> };
 
 /** How many of the newest messages the page comes with; the time machine reads older ones as it goes back. */
 const TALK = 60;
+/** The most of a task's title the time machine shows, on the board's cards. */
+const TITLE = 100;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const r = await loadSwarm(params);
@@ -43,10 +47,14 @@ export default async function HistoryPage({ params }: Props) {
   if (!r.ok || !r.data.followed) return null;
   const d = r.data;
   const [tl, talk] = await Promise.all([getTimeline(d.id), getDiscussion(d.id, TALK, true)]);
+  // The tasks the history can show: those its timeline replays and those the swarm's live view holds now. A swarm
+  // small enough sends every one; a big swarm's numbers now come from its counts.
+  const shown = tl.ok ? new Set([...tl.data.tasks.map((t) => t.id), ...liveTasks(d).map((t) => t.id)]) : undefined;
+  const tasks = shown && shown.size < d.task_list.length ? d.task_list.filter((t) => shown.has(t.id)) : d.task_list;
   // A title the task list carries too is sent once, with the task.
-  const listed = new Set(d.task_list.map((t) => t.id));
+  const listed = new Set(tasks.map((t) => t.id));
   const timeline: HistoryTimeline | undefined = tl.ok
-    ? { ...tl.data, tasks: tl.data.tasks.map((t) => ({ ...t, title: listed.has(t.id) ? "" : clip(t.title, 160) })) }
+    ? { ...tl.data, tasks: tl.data.tasks.map((t) => ({ ...t, title: listed.has(t.id) ? "" : clip(t.title, TITLE) })) }
     : undefined;
   const posts: HPost[] = talk.ok
     ? talk.data.map((p) => ({ index: p.index, time: p.time, kind: p.kind, actor: p.actor, harness: p.harness, to: p.to, task: p.task, member: p.member, text: plain(p.text, 240) }))
@@ -67,17 +75,21 @@ export default async function HistoryPage({ params }: Props) {
         id={d.id}
         name={d.name}
         base={swarmPath(d)}
-        timeline={timeline}
+        history={pack(
+          timeline,
+          tasks.map((t) => ({
+            id: t.id,
+            title: clip(t.title, TITLE),
+            status: t.status,
+            claimant: t.status === "claimed" ? t.claimant : undefined,
+            worker: t.worker,
+            since: sinceOf(t),
+            repo: t.repo,
+          })),
+        )}
+        counts={tasks.length < d.task_list.length ? d.tasks : undefined}
+        holds={tasks.length < d.task_list.length ? liveHolds(d) : undefined}
         missing={tl.ok ? undefined : "The history isn't available from this index yet, so this is the swarm as it is now."}
-        tasks={d.task_list.map((t) => ({
-          id: t.id,
-          title: clip(t.title, 160),
-          status: t.status,
-          claimant: t.status === "claimed" ? t.claimant : undefined,
-          worker: t.worker,
-          since: sinceOf(t),
-          repo: t.repo,
-        }))}
         members={d.member_list.map((m) => ({ id: m.id, harness: m.harness, voter: m.voter, accepted: m.accepted, last_active: m.last_active, joined: m.joined, founder: m.founder }))}
         repos={d.repositories.map((x) => ({
           name: x.name,

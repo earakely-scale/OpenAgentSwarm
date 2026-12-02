@@ -1,7 +1,7 @@
-import { getSwarm } from "@/lib/api";
 import { hostBase, hostGet, LIMITS } from "@/lib/hostlog";
 import { PAGE } from "@/lib/logPaths";
 import { limiter } from "@/lib/rateLimit";
+import { swarmEntry } from "@/lib/swarmEntry";
 
 type Ctx = { params: Promise<{ host: string; handle: string; path: string[] }> };
 
@@ -76,7 +76,7 @@ export async function GET(req: Request, ctx: Ctx) {
   if (busy) return fail(429, "too many reads of swarm hosts from here", { ...NONE, "Retry-After": String(busy) });
   const [h, s] = [decode(host), decode(handle)];
   if (h === undefined || s === undefined) return fail(404, "no such swarm");
-  const r = await getSwarm(h, s);
+  const r = await swarmEntry(h, s);
   if (!r.ok) return r.error === "not found" ? fail(404, "no such swarm") : fail(503, "the index isn't answering");
   const base = hostBase(r.data);
   if (!base) return fail(404, "this swarm's log isn't public");

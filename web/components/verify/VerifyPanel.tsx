@@ -123,10 +123,13 @@ function reduce(st: State, a: Action): State {
   return next;
 }
 
-function loadSaved(swarm: string): Saved | undefined {
+/** Where a run that stopped part way keeps what it got through, beside what a finished one verified. */
+const partialKey = (swarm: string) => `${savedKey(swarm)}:partial`;
+
+function loadSaved(swarm: string, partial = false): Saved | undefined {
   try {
-    const v = JSON.parse(localStorage.getItem(savedKey(swarm)) ?? "null");
-    return v && v.v === 1 && v.swarm === swarm ? (v as Saved) : undefined;
+    const v = JSON.parse(localStorage.getItem(partial ? partialKey(swarm) : savedKey(swarm)) ?? "null");
+    return v && v.v === 1 && v.swarm === swarm && !!v.partial === partial ? (v as Saved) : undefined;
   } catch {
     return undefined;
   }
@@ -134,15 +137,18 @@ function loadSaved(swarm: string): Saved | undefined {
 
 function keep(saved: Saved) {
   try {
-    localStorage.setItem(savedKey(saved.swarm), JSON.stringify(saved));
+    localStorage.setItem(saved.partial ? partialKey(saved.swarm) : savedKey(saved.swarm), JSON.stringify(saved));
   } catch {}
 }
 
-function forget(swarm: string) {
+function forget(swarm: string, partial = false) {
   try {
-    localStorage.removeItem(savedKey(swarm));
+    localStorage.removeItem(partial ? partialKey(swarm) : savedKey(swarm));
   } catch {}
 }
+
+/** Where a stopped run got to, when that's past what a finished one verified: the next run goes on from there. */
+const goesOn = (saved?: Saved, partial?: Saved) => (partial && partial.size > (saved?.size ?? 0) ? partial : undefined);
 
 /**
  * "Verify this swarm": the browser checks the whole log itself, in a worker, from the swarm id alone, and draws the
@@ -153,15 +159,21 @@ function forget(swarm: string) {
 export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum, witnessNames, hostName, demoEntry, logLink }: Props) {
   const [st, dispatch] = useReducer(reduce, entries, initial);
   const [saved, setSaved] = useState<Saved | undefined>();
+  const [partial, setPartial] = useState<Saved | undefined>();
   const [demo, setDemo] = useState<"flip" | "witness">("flip");
   const queue = useRef<JobEvent[]>([]);
   const frame = useRef(0);
   const worker = useRef<Worker | null>(null);
   /** A check is under way: its buttons stay focusable, so a keyboard keeps its place, but start nothing more. */
   const busy = useRef(false);
+  /** The running check is the tamper demo's: it checked nothing real, so it leaves what this browser kept alone. */
+  const demoRun = useRef(false);
   const [said, setSaid] = useState("");
 
-  useEffect(() => setSaved(loadSaved(swarm)), [swarm]);
+  useEffect(() => {
+    setSaved(loadSaved(swarm));
+    setPartial(loadSaved(swarm, true));
+  }, [swarm]);
   useEffect(() => () => worker.current?.terminate(), []);
 
   const flush = useCallback(() => {
@@ -173,6 +185,10 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
 
   const onEvent = useCallback(
     (e: JobEvent) => {
+      if (e.t === "progress") {
+        keep(e.saved);
+        return;
+      }
       queue.current.push(e);
       if (e.t === "done" || e.t === "crash") busy.current = false;
       if (e.t === "done") {
@@ -180,24 +196,34 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
           keep(e.verdict.saved);
           setSaved(e.verdict.saved);
         }
+        // A finished run, or one that found the log wrong, leaves nothing to go on from; one that couldn't finish does.
+        if (!demoRun.current) {
+          if (!e.verdict.incomplete) forget(swarm, true);
+          setPartial(e.verdict.incomplete ? loadSaved(swarm, true) : undefined);
+        }
         flush();
       } else if (!frame.current) frame.current = requestAnimationFrame(flush);
     },
-    [flush],
+    [flush, swarm],
   );
 
   const start = useCallback(
     (tamper?: Tamper, fresh = false) => {
       if (busy.current) return;
       busy.current = true;
+      demoRun.current = !!tamper;
       loadVerdict();
       worker.current?.terminate();
       if (fresh) {
         forget(swarm);
+        forget(swarm, true);
         setSaved(undefined);
+        setPartial(undefined);
       }
-      const prior = fresh || tamper ? undefined : loadSaved(swarm);
-      const job: Job = { base: hostApi({ host, handle }), swarm, witnesses: witnessKeys, quorum, prior, tamper };
+      const kept = !fresh && !tamper;
+      const prior = kept ? loadSaved(swarm) : undefined;
+      const resume = kept ? goesOn(prior, loadSaved(swarm, true)) : undefined;
+      const job: Job = { base: hostApi({ host, handle }), swarm, witnesses: witnessKeys, quorum, prior, resume, tamper };
       dispatch({ type: "start", tamper });
       try {
         const w = new Worker(new URL("../../lib/verify/worker.ts", import.meta.url), { type: "module" });
@@ -211,6 +237,7 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
     },
     [host, handle, swarm, witnessKeys, quorum, onEvent],
   );
+  const goOn = goesOn(saved, partial);
 
   // Screen readers hear where the check is at most every couple of seconds, and then its verdict once, which the
   // progress gives way to so that no count is left behind contradicting it.
@@ -256,18 +283,27 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
               : each one&apos;s signed message, its author and its place in the tree.
             </p>
           )}
-          {saved && st.status === "idle" && (
+          {goOn && st.status === "idle" ? (
             <p className={s.prior}>
-              This browser verified {fmt(saved.size)} entries here on {when(saved.at)}. It checks only what&apos;s new, and the
-              host&apos;s proof that its log still extends what you verified.
+              This browser checked {fmt(goOn.size)} of this log&apos;s entries on {when(goOn.at)} before that check stopped. It
+              goes on from there, and checks every entry against the root the host signed once it has them all
+              {saved ? `, and the host's proof that its log still extends the ${fmt(saved.size)} this browser verified on ${when(saved.at)}` : ""}.
             </p>
+          ) : (
+            saved &&
+            st.status === "idle" && (
+              <p className={s.prior}>
+                This browser verified {fmt(saved.size)} entries here on {when(saved.at)}. It checks only what&apos;s new, and the
+                host&apos;s proof that its log still extends what you verified.
+              </p>
+            )
           )}
         </div>
         <div className={s.actions}>
           <button type="button" className={`btn btn-primary${running ? ` ${s.busy}` : ""}`} onClick={() => start()} aria-disabled={running}>
-            {running ? "Verifying…" : saved ? "Verify what's new" : "Verify this swarm"}
+            {running ? "Verifying…" : goOn ? "Go on verifying" : saved ? "Verify what's new" : "Verify this swarm"}
           </button>
-          {saved && !running && (
+          {(saved || goOn) && !running && (
             <button type="button" className={s.link} onClick={() => start(undefined, true)}>
               Verify from scratch
             </button>

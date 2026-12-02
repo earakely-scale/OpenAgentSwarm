@@ -1,9 +1,10 @@
 import { readInParts, TooLarge } from "./page";
 import type { Source } from "./run";
 
-/** How often a read the site's pass-through turned away while busy is asked again, and the longest it waits between. */
-const RETRIES = 4;
-const WAIT_MAX_S = 5;
+/** How many times a read the site turns away for coming too fast is tried again, each after the wait it names, up to
+ * WAIT_MAX_S: the site passes a host's reads on at a pace that spares it, so a long log's run waits its turn. */
+const RETRIES = 40;
+const WAIT_MAX_S = 30;
 
 async function get(url: string): Promise<Uint8Array> {
   for (let tries = 0; ; tries++) {
@@ -11,7 +12,7 @@ async function get(url: string): Promise<Uint8Array> {
     if (res.ok) return new Uint8Array(await res.arrayBuffer());
     if (res.status === 429 && tries < RETRIES) {
       const wait = Math.min(WAIT_MAX_S, Math.max(1, Number(res.headers.get("Retry-After")) || 1));
-      await new Promise((r) => setTimeout(r, wait * 1000));
+      await new Promise((r) => setTimeout(r, wait * 1000 * (1 + Math.random() / 4)));
       continue;
     }
     let why = `${res.status}`;

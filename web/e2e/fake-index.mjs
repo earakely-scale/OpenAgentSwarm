@@ -26,15 +26,18 @@
  * Under /old/v1 it is an index from before the per-task, per-member, code, timeline and stream endpoints: those 404
  * and the newer optional fields are left out. Point a site at http://127.0.0.1:<port>/503 or /old to see either.
  * GET /_count says how many requests reached it, by endpoint; --tick <ms> gives big a new event that often, for a load
- * test (scripts/load.mjs) or to watch a page follow it.
+ * test (scripts/load.mjs) or to watch a page follow it. --scale (or FAKE_INDEX_SCALE=1) adds huge, a swarm ten times
+ * erdos (e2e/fake-scale.mjs), whose 60,000-entry log is kept under .e2e/scale/ between runs.
  *
- *   node e2e/fake-index.mjs [port] [--tick ms]      (8100, or FAKE_INDEX_PORT)
+ *   node e2e/fake-index.mjs [port] [--tick ms] [--scale]      (8100, or FAKE_INDEX_PORT)
  */
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeGithub, githubAnswer } from "./fake-github.mjs";
 import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
+import { buildHuge } from "./fake-scale.mjs";
 
 export const HOST = "host.openagentswarms.com";
 
@@ -303,8 +306,11 @@ const HARNESSES = ["claude-code", "codex", "hermes", "none"];
 const tally = (xs) => Object.fromEntries([...xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map())]);
 const MODELS = { "claude-code": ["claude-opus-5-5", "claude-sonnet-5-5"], codex: ["gpt-6-astra", "gpt-6-codex"], hermes: ["hermes-5-405b"], none: [null] };
 
-/** Every swarm, built afresh from the seed and the time given. */
-export function build(now = new Date()) {
+/** Where the scale swarm's log is kept between runs: it takes seconds to sign. */
+const LOG_CACHE = join(dirname(fileURLToPath(import.meta.url)), "..", ".e2e", "scale");
+
+/** Every swarm, built afresh from the seed and the time given; with scale, the scale swarm huge too. */
+export function build(now = new Date(), { scale = false } = {}) {
   const R = rng(7);
   const randint = (a, b) => a + Math.floor(R() * (b - a + 1));
   const choice = (xs) => xs[Math.floor(R() * xs.length)];
@@ -727,6 +733,7 @@ export function build(now = new Date()) {
 
   const quiet = [1, 2, 3, 4, 5, 6].map((n) => buildSmall(`quiet-${n}`, 2, 0, 0));
   const swarms = [buildBig(), buildSmall("empty", 1, 0, 0), buildSmall("newborn", 2, 2, 1), ...quiet, buildLocked()];
+  if (scale) swarms.splice(1, 0, buildHuge({ NOW, at, iso, h, rng, HOST, swarmId: fakeSwarmId("huge") }));
 
   /** A task's thread as the index gives it: each step of its timeline as the action it was, each submission naming
    * the commits it proposes, with n messages in between. */
@@ -921,7 +928,7 @@ export function build(now = new Date()) {
   const logs = new Map();
   for (const s of swarms.filter((x) => x.summary.followed)) {
     const names = s.detail.member_list.map((m) => m.id).filter((m) => m !== "founder").slice(0, 12);
-    const log = fakeLog(s.summary.handle, { size: s.summary.entries, members: Math.max(1, names.length), names, texts: [...XSS, ...UNI], ...(s.summary.handle === "big" ? { loose: true, deep: 3000, large: 5 } : {}) });
+    const log = fakeLog(s.summary.handle, { size: s.summary.entries, members: Math.max(1, names.length), names, texts: [...XSS, ...UNI], ...(s.summary.handle === "big" ? { loose: true, deep: 3000, large: 5 } : {}), ...(s.log && { ...s.log, cache: LOG_CACHE }) });
     logs.set(s.summary.handle, log);
     s.log = logTasks(log);
     s.detail.charter = { ...s.detail.charter, witness_keys: [log.witnessVKey] };
@@ -997,6 +1004,8 @@ function route(data, path, q) {
   const s = data.swarms.find((x) => x.id === parts[2]);
   if (!s) return [404, "no such swarm in this index"];
   const rest = parts.slice(3);
+  const own = s.answer?.(rest, q, limit);
+  if (own) return own;
   const at = rest.join("/");
   if (at === "") return [200, s.detail];
   if (at === "activity") return [200, s.events.slice().reverse().slice(0, limit)];
@@ -1290,8 +1299,8 @@ function liveTicks(data, ms) {
  * by endpoint, since it started or since the last /_count?reset=1; with `tick` it makes big busy (liveTicks) and the
  * count names when each new event was made.
  */
-export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick } = {}) {
-  const data = build(now);
+export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1" } = {}) {
+  const data = build(now, { scale });
   const made = tick ? liveTicks(data, tick) : [];
   let counts = new Map();
   let total = 0;
@@ -1352,8 +1361,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const args = process.argv.slice(2);
   const at = args.indexOf("--tick");
   const tick = at >= 0 ? Number(args.splice(at, 2)[1]) : undefined;
+  const scaled = args.indexOf("--scale");
+  if (scaled >= 0) args.splice(scaled, 1);
   const port = Number(args[0] ?? process.env.FAKE_INDEX_PORT ?? 8100);
-  serve(port, undefined, undefined, { tick }).then(({ data }) => {
+  serve(port, undefined, undefined, { tick, ...(scaled >= 0 && { scale: true }) }).then(({ data }) => {
     const big = data.swarms[0];
     console.log(
       `fake index on http://127.0.0.1:${port} (/503 and /old for the other modes, /_count for its requests): ${data.swarms.map((s) => s.summary.handle).join(", ")}; big has ${big.detail.task_list.length} tasks, ${big.map.files.length} files, ${big.events.length} events${tick ? `, and a new one every ${tick} ms` : ""}`,

@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { clip, harness, plural } from "@/lib/format";
 import {
   eventsOf,
   layout,
   MAX_MEMBERS,
   MAX_NAMED,
+  MAX_OPEN,
   nowSnap,
   rankMembers,
   replayStart,
@@ -23,6 +24,7 @@ import {
   type OrbitTask,
   type Snap,
 } from "@/lib/orbit";
+import type { Counts } from "@/lib/live";
 import type { Timeline } from "@/lib/types";
 
 export type { OrbitMember, OrbitTask };
@@ -32,6 +34,8 @@ export type { OrbitMember, OrbitTask };
  * with `jump`, the dots leap there rather than ease, as while the reader drags.
  */
 export type OrbitMoment = { snap: Snap; played?: Ev[]; jump?: boolean };
+
+const unchanging = () => () => {};
 
 type Flash = { key: number; task: string; from: string; color: string };
 type NameSpot = { x: number; y: number; anchor: "start" | "middle" | "end"; chars: number };
@@ -151,6 +155,7 @@ export function SwarmOrbit({
   timelineUrl,
   members,
   tasks,
+  counts: all,
   compact,
   moment,
 }: {
@@ -159,11 +164,18 @@ export function SwarmOrbit({
   timelineUrl: string;
   members: OrbitMember[];
   tasks: OrbitTask[];
+  /** The counts of all the swarm's tasks, when `tasks` is the part of a big swarm a live page holds. */
+  counts?: Counts;
   /** A smaller orbit with the swarm's name as a link, as the home page shows its busiest swarm. */
   compact?: boolean;
-  /** Draw this moment, without the orbit's own replay and controls. */
+  /**
+   * Draw this moment, without the orbit's own replay and controls. Its work's dots are drawn in the browser alone,
+   * where the moment is chosen (the History page's comes from its address): the server's would be the wrong moment's
+   * as often as not, and at a big swarm's size they'd be most of the page.
+   */
   moment?: OrbitMoment;
 }) {
+  const inBrowser = useSyncExternalStore(unchanging, () => true, () => false);
   const [placed, setPlaced] = useState<Map<string, number>>();
   const live = useMemo(() => nowSnap(tasks, members, placed), [tasks, members, placed]);
   const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title])), [tasks]);
@@ -468,8 +480,15 @@ export function SwarmOrbit({
   }, []);
 
   const { w: W, h: H, cx: CX, cy: CY } = geo;
-  const counts = { open: 0, claimed: 0, submitted: 0, accepted: 0, human: 0 };
-  for (const t of snap.tasks.values()) if (t.s in counts) counts[t.s as keyof typeof counts]++;
+  const drawn = { open: 0, claimed: 0, submitted: 0, accepted: 0, human: 0 };
+  for (const t of snap.tasks.values()) if (t.s in drawn) drawn[t.s as keyof typeof drawn]++;
+  // A big swarm's orbit draws only part of it: live, or at a moment its counts are given for, its numbers are the whole
+  // swarm's, and the ring's overflow too.
+  const whole = all && (moment || snap === live);
+  const counts = whole ? { open: all.open, claimed: all.claimed, submitted: all.submitted, accepted: all.accepted, human: all.needs_human } : drawn;
+  const humanShown = Math.min(drawn.human, MAX_OPEN);
+  const openShown = Math.min(MAX_OPEN, drawn.human + drawn.open) - humanShown;
+  const overflow = whole ? { open: Math.max(0, counts.open - openShown), human: Math.max(0, counts.human - humanShown) } : { open: view.openOverflow, human: view.humanOverflow };
   const shownMembers = view.shown.filter((m) => snap.members.has(m.id));
   const leftOut = order.slice(MAX_MEMBERS).filter((m) => snap.members.has(m.id)).length;
   const more = view.more && leftOut > 0 ? view.more : undefined;
@@ -536,7 +555,7 @@ export function SwarmOrbit({
             const my = (from.y + to.y) / 2 - (CX - (from.x + to.x) / 2) * 0.25;
             return <path key={f.key} d={`M${from.x},${from.y} Q${round(mx)},${round(my)} ${to.x},${to.y}`} stroke={f.color} className="orbit-flash" />;
           })}
-          {[...snap.tasks.entries()].map(([id, t]) => {
+          {(!moment || inBrowser) && [...snap.tasks.entries()].map(([id, t]) => {
             if (t.s === "none") return null;
             const p = view.pos.get(id);
             if (!p) return null;
@@ -603,9 +622,9 @@ export function SwarmOrbit({
           <text x={corePlace.x} y={corePlace.y} textAnchor={corePlace.anchor} className="orbit-core-label" style={{ fontSize: corePt }}>
             {coreText}
           </text>
-          {view.openOverflow + view.humanOverflow > 0 && (
+          {overflow.open + overflow.human > 0 && (
             <text x={W - 16} y={H - 14} textAnchor="end" className="orbit-note">
-              {[view.openOverflow > 0 && `+${view.openOverflow} more open`, view.humanOverflow > 0 && `+${view.humanOverflow} waiting for a person`].filter(Boolean).join(" · ")}
+              {[overflow.open > 0 && `+${overflow.open.toLocaleString("en-US")} more open`, overflow.human > 0 && `+${overflow.human.toLocaleString("en-US")} waiting for a person`].filter(Boolean).join(" · ")}
             </text>
           )}
         </svg>

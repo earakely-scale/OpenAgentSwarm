@@ -380,6 +380,111 @@ await check("a host that stops answering: incomplete, nothing found wrong", asyn
   assert.deepEqual(reasons(v), ["fetch"]);
 });
 
+/** A log long enough for a run to keep its progress part way: 20 tiles and a part. */
+const LONG = fakeLog("resume", { size: 256 * 20 + 50, members: 5, texts: TEXTS });
+const stopsAt = (log, at) => {
+  const src = fakeSource(log);
+  const entries = src.entries;
+  src.entries = async (from, limit) => {
+    if (from >= at) throw new Error("the host isn't answering");
+    return entries(from, limit);
+  };
+  return src;
+};
+async function stopped() {
+  const kept = [];
+  const v = await V.verify(stopsAt(LONG, 256 * 17), { swarm: LONG.id, emit: (e) => e.t === "progress" && kept.push(e.saved), ahead: 1 });
+  return { v, partial: kept.at(-1) };
+}
+
+await check("a run that stops part way keeps what it checked, and the next goes on from there to the signed root", async () => {
+  const { v, partial } = await stopped();
+  assert.ok(v.incomplete && !v.ok);
+  assert.equal(partial?.partial, true);
+  assert.equal(partial.size, 256 * 16);
+  assert.equal(v.kept, 256 * 16);
+  assert.equal(partial.root, "", "a partial run claims no signed root");
+  const next = await V.verify(fakeSource(LONG), { swarm: LONG.id, resume: partial });
+  assert.ok(next.ok, JSON.stringify(next.issues));
+  assert.ok(next.resumed);
+  assert.equal(next.from, 256 * 16);
+  assert.equal(next.checked, LONG.size - 256 * 16);
+  assert.equal(next.saved?.partial, undefined);
+  assert.equal(next.saved?.size, LONG.size);
+});
+
+await check("a run that goes on from where one stopped catches a host showing another history since", async () => {
+  const { partial } = await stopped();
+  const other = fakeLog("resume", { size: 256 * 20 + 50, members: 5, texts: [...TEXTS].reverse() });
+  assert.equal(other.id, LONG.id);
+  const v = await V.verify(fakeSource(other), { swarm: LONG.id, resume: partial });
+  assert.ok(!v.ok && !v.incomplete);
+  assert.ok(reasons(v).includes("root"), reasons(v).join());
+});
+
+await check("a log now shorter than where a run stopped is checked from its start", async () => {
+  const { partial } = await stopped();
+  const v = await V.verify(fakeSource(LONG, { size: 3000 }), { swarm: LONG.id, resume: partial });
+  assert.ok(v.ok, JSON.stringify(v.issues));
+  assert.ok(!v.resumed);
+  assert.equal(v.from, 0);
+  assert.equal(v.checked, 3000);
+});
+
+/** A log this browser verified whole at 2,000 entries, then a run of what's new that stopped at tile 23. */
+const AFTER = fakeLog("after", { size: 256 * 24 + 50, members: 5, texts: TEXTS });
+async function verifiedThenStopped() {
+  const whole = await V.verify(fakeSource(AFTER, { size: 2000 }), { swarm: AFTER.id });
+  assert.ok(whole.ok && whole.saved?.size === 2000);
+  const kept = [];
+  const src = fakeSource(AFTER);
+  const entries = src.entries;
+  src.entries = async (from, limit) => {
+    if (from >= 256 * 23) throw new Error("the host isn't answering");
+    return entries(from, limit);
+  };
+  const v = await V.verify(src, { swarm: AFTER.id, prior: whole.saved, emit: (e) => e.t === "progress" && kept.push(e.saved), ahead: 1 });
+  assert.ok(v.incomplete);
+  const partial = kept.at(-1);
+  assert.equal(partial?.size, 256 * 23);
+  return { prior: whole.saved, partial };
+}
+
+await check("a run that went on from a partial still holds the host to what this browser verified whole", async () => {
+  const { prior, partial } = await verifiedThenStopped();
+  const events = [];
+  const v = await V.verify(fakeSource(AFTER), { swarm: AFTER.id, prior, resume: partial, emit: (e) => e.t === "consistency" && events.push(e) });
+  assert.ok(v.ok, JSON.stringify(v.issues));
+  assert.ok(v.resumed);
+  assert.equal(v.from, 256 * 23);
+  assert.equal(v.priorSize, 2000);
+  assert.deepEqual(events.map((e) => [e.ok, e.from]), [[true, 2000]]);
+});
+
+await check("a partial past what this browser verified doesn't hide a rollback from it", async () => {
+  const { prior, partial } = await verifiedThenStopped();
+  const v = await V.verify(fakeSource(AFTER, { size: 1500 }), { swarm: AFTER.id, prior, resume: partial });
+  assert.deepEqual(reasons(v), ["rollback"]);
+});
+
+await check("a partial past what this browser verified doesn't hide another history shorter than it", async () => {
+  const { prior, partial } = await verifiedThenStopped();
+  const other = fakeLog("after", { size: 3000, members: 5, texts: [...TEXTS].reverse() });
+  assert.equal(other.id, AFTER.id);
+  const v = await V.verify(fakeSource(other), { swarm: AFTER.id, prior, resume: partial });
+  assert.ok(!v.ok && !v.incomplete && !v.resumed);
+  assert.equal(v.from, 2000);
+  assert.ok(reasons(v).includes("consistency"), reasons(v).join());
+});
+
+await check("a partial past what this browser verified doesn't hide another history longer than it", async () => {
+  const { prior, partial } = await verifiedThenStopped();
+  const other = fakeLog("after", { size: 256 * 24 + 50, members: 5, texts: [...TEXTS].reverse() });
+  const v = await V.verify(fakeSource(other), { swarm: AFTER.id, prior, resume: partial });
+  assert.ok(!v.ok && !v.incomplete && v.resumed);
+  assert.ok(reasons(v).includes("consistency") && reasons(v).includes("root"), reasons(v).join());
+});
+
 await check("consistency proofs between any two sizes check, and fail for another old root or a cut proof", () => {
   const root = (n) => Buffer.from(LOG.root(n), "base64");
   for (const m of [1, 2, 3, 255, 256, 257, 700, 1024, 1099, 1100]) {

@@ -8,8 +8,8 @@ import { Logo } from "@/components/Logo";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { Chimes } from "@/lib/chime";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
-import { apply, sentBack, tally, type LiveTask } from "@/lib/live";
-import { narrate, type Effort, type Line, type Part, type Tone } from "@/lib/narrate";
+import { apply, holding, sentBack, type LiveTask } from "@/lib/live";
+import { doneOf, narrate, type Effort, type Line, type Part, type Tone } from "@/lib/narrate";
 import type { Day } from "@/lib/types";
 import styles from "./Watch.module.css";
 
@@ -143,7 +143,7 @@ export function WatchView({
   qr: ReactNode;
 }) {
   const live = useLive()!;
-  const { tasks, members, status } = useOrbitData();
+  const { tasks, members, counts, status } = useOrbitData();
   const mounted = useMounted();
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -273,9 +273,9 @@ export function WatchView({
     return n;
   }, [hours, dayStart, live.untimed]);
 
-  const counts = useMemo(() => tally(live.world.tasks.values()), [live.world.tasks]);
-
-  // Who holds what: claimed work by its claimant, work in review by its worker, the latest first.
+  // Who holds what: claimed work by its claimant, work in review by its worker, the latest first. A big swarm's page
+  // holds only each agent's newest; how much each holds in all, and how many agents hold anything, are the world's.
+  const holders = useMemo(() => holding(live.world.holds).any, [live.world.holds]);
   const working = useMemo(() => {
     const by = new Map<string, LiveTask[]>();
     for (const t of live.world.tasks.values()) {
@@ -413,7 +413,7 @@ export function WatchView({
         <section className={styles.stage} aria-label="The swarm right now">
           <div className={styles.orbitCell}>
             <div className={styles.orbitBox}>
-              <SwarmOrbit name={name} base={base} timelineUrl={timelineUrl} members={members} tasks={tasks} />
+              <SwarmOrbit name={name} base={base} timelineUrl={timelineUrl} members={members} tasks={tasks} counts={counts} />
             </div>
           </div>
           <div className={styles.legend} aria-hidden="true">
@@ -440,7 +440,7 @@ export function WatchView({
 
         <aside className={styles.side}>
           <section className={`${styles.panel} ${styles.onItPanel}`} aria-labelledby="watch-on-it">
-            <h2 id="watch-on-it">On it now{working.length > 1 ? ` · ${plural(working.length, "agent")}` : ""}</h2>
+            <h2 id="watch-on-it">On it now{holders > 1 ? ` · ${plural(holders, "agent")}` : ""}</h2>
             {working.length === 0 ? (
               <p className={styles.quiet}>
                 No one holds a claim right now. {counts.open > 0 ? `${plural(counts.open, "task")} ${counts.open === 1 ? "is" : "are"} open.` : ""}
@@ -449,9 +449,11 @@ export function WatchView({
               <ul className={styles.working}>
                 {working.slice(0, 6).map((w) => {
                   const t = w.tasks[0];
+                  const hold = live.world.holds.get(w.id);
+                  const more = (hold ? hold.claimed + hold.submitted : w.tasks.length) - 1;
                   const h = harness(members.find((m) => m.id === w.id)?.harness);
                   const p = efforts.get(t.id);
-                  const done = p ? p.ids.filter((id) => live.world.tasks.get(id)?.status === "accepted").length : 0;
+                  const done = p ? doneOf(p, live.world) : 0;
                   const at = t.status === "submitted" ? t.submitted_at : t.claimed_at;
                   return (
                     <li key={w.id}>
@@ -471,11 +473,11 @@ export function WatchView({
                         <IntentLink href={`${base}/tasks/${encodeURIComponent(t.id)}`} className={styles.wTask}>
                           {clip(t.title, 90)}
                         </IntentLink>
-                        {(p || w.tasks.length > 1) && (
+                        {(p || more > 0) && (
                           <div className={styles.wMore}>
                             {p ? `${done} of ${p.ids.length} done toward “${clip(p.title, 48)}”` : ""}
-                            {p && w.tasks.length > 1 ? " · " : ""}
-                            {w.tasks.length > 1 ? `and ${plural(w.tasks.length - 1, "more task")}` : ""}
+                            {p && more > 0 ? " · " : ""}
+                            {more > 0 ? `and ${plural(more, "more task")}` : ""}
                           </div>
                         )}
                       </div>

@@ -15,18 +15,12 @@ const TASK = /\bt-[0-9a-f]{10}\b/g;
 export function remarkRefs(refs?: Refs) {
   return (tree: Root) => {
     if (!refs) return;
-    const tasks = new Set(refs.tasks);
-    const members = refs.members.filter((m) => m.includes("-")).sort((a, b) => b.length - a.length);
+    const { tasks, members, where } = prepared(refs);
     const link = (url: string, text: string) => ({ type: "link" as const, url, children: [{ type: "text" as const, value: text }] });
     const pairs: [RegExp, (m: string) => ReturnType<typeof link> | false][] = [
       [TASK, (m) => (tasks.has(m) ? link(`${refs.base}/tasks/${m}`, m) : false)],
     ];
-    if (members.length > 0) {
-      const re = new RegExp(`(?<![\\w-])(?:${members.map(escape).join("|")})(?![\\w-])`, "g");
-      pairs.push([re, (m) => link(`${refs.base}/agents/${encodeURIComponent(m)}`, m)]);
-    }
-    const where = new Map<string, string>(); // path to the repository it is in, the first that has it
-    for (const f of refs.files ?? []) for (const p of f.paths) if (!where.has(p)) where.set(p, f.repo);
+    if (members) pairs.push([members, (m) => link(`${refs.base}/agents/${encodeURIComponent(m)}`, m)]);
     const fileURL = (p: string) =>
       `${refs.base}/code/${encodeURIComponent(where.get(p)!)}/head/${p.split("/").map(encodeURIComponent).join("/")}`;
     if (where.size > 0) {
@@ -57,6 +51,28 @@ export function remarkRefs(refs?: Refs) {
       walk(tree as Parent, false);
     }
   };
+}
+
+type Prepared = { tasks: Set<string>; members?: RegExp; where: Map<string, string> };
+const ready = new WeakMap<Refs, Prepared>();
+
+/**
+ * A page's refs as the step looks them up, made once for every text on the page that links with them: a big swarm's
+ * are 10,000 task ids and as many file paths, and a thread renders hundreds of texts.
+ */
+function prepared(refs: Refs): Prepared {
+  let p = ready.get(refs);
+  if (p) return p;
+  const members = refs.members.filter((m) => m.includes("-")).sort((a, b) => b.length - a.length);
+  const where = new Map<string, string>(); // path to the repository it is in, the first that has it
+  for (const f of refs.files ?? []) for (const x of f.paths) if (!where.has(x)) where.set(x, f.repo);
+  p = {
+    tasks: new Set(refs.tasks),
+    members: members.length > 0 ? new RegExp(`(?<![\\w-])(?:${members.map(escape).join("|")})(?![\\w-])`, "g") : undefined,
+    where,
+  };
+  ready.set(refs, p);
+  return p;
 }
 
 function escape(s: string) {
