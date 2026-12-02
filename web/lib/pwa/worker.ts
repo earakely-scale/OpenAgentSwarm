@@ -52,12 +52,16 @@ async function precache() {
     got.set(url, res);
   }
   const later = new Set();
-  for (const url of [...urls].filter((u) => /\\.js(\\?|$)/.test(u))) {
-    const res = await get(url);
-    const query = new URL(url, self.location.origin).search;
-    for (const m of (await res.clone().text()).matchAll(CHUNK)) later.add("/_next/" + m[1] + query);
-    got.set(url, res);
-  }
+  await Promise.all(
+    [...urls]
+      .filter((u) => /\\.js(\\?|$)/.test(u))
+      .map(async (url) => {
+        const res = await get(url);
+        const query = new URL(url, self.location.origin).search;
+        for (const m of (await res.clone().text()).matchAll(CHUNK)) later.add("/_next/" + m[1] + query);
+        got.set(url, res);
+      }),
+  );
   // A name in a script that answers no file costs the offline page nothing it shows.
   await Promise.all([...later].filter((u) => !urls.has(u)).map((u) => get(u).then((res) => (got.set(u, res), urls.add(u)), () => {})));
   const shell = await caches.open(SHELL);
