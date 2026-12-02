@@ -350,6 +350,15 @@ type Bridge struct {
 	// which the winner has handoff_rounds to serve, and whether a notice before any skip of its tenure shows it served.
 	winnerRound  uint64
 	winnerServed bool
+	winnerSaw    state.ExitStatement // the winner's notice this bridge first saw at drand round winnerSeen
+	winnerSeen   uint64
+	// Under rules 5, while this replica carries tenures whose hosts no longer serve the swarm (carryTenure): the size
+	// past which it fetches nothing from a host until it follows one that serves it, and its own messages from after
+	// the bases it went back to, to send again then.
+	carryCap    int64
+	carriedMine []proto.Message
+	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened.
+	relayChecked atomic.Bool
 	// Under a rules-5 committee: drand's round when this bridge first read it after a final checkpoint covered the
 	// frozen log, from which the incoming member can claim it; the outgoing host is an exit's target only handoff_rounds
 	// after that.
@@ -1247,6 +1256,23 @@ type unanswered struct{ err error }
 func (e *unanswered) Error() string { return e.err.Error() }
 func (e *unanswered) Unwrap() error { return e.err }
 
+// servesCarried says whether the host this membership follows serves the entry this replica holds at index i: the
+// host.exit it carried, so the host serves that tenure's log.
+func (b *Bridge) servesCarried(ctx context.Context, i int64) bool {
+	resp, err := b.get(ctx, fmt.Sprintf("/entries?from=%d&limit=1", i))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var page []host.Entry
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&page) != nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(page) == 1 && page[0].Index == i && b.holdsLocked(i, page[0].ID)
+}
+
 func (b *Bridge) catchUp(ctx context.Context) error {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
@@ -1258,7 +1284,21 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		if refill {
 			from = b.entries.stored() // the entries the file lost first
 		}
+		capped := b.carryCap
 		b.mu.Unlock()
+		if capped > 0 && from >= capped && !refill {
+			// Carrying tenures past hosts that left (carryTenure): nothing from a host until one serves this replica's
+			// carried host.exit, as the host it follows does once it is reachable again (catchup-pause-prefix).
+			if !b.servesCarried(ctx, capped-1) {
+				return nil
+			}
+			b.mu.Lock()
+			if b.carryCap == capped {
+				b.carryCap = 0
+			}
+			b.mu.Unlock()
+			capped = 0
+		}
 		resp, err := b.get(ctx, "/entries?from="+strconv.FormatInt(from, 10))
 		if err != nil {
 			return err
@@ -1297,6 +1337,9 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 			return nil
 		}
 		for _, e := range batch {
+			if capped > 0 && e.Index >= capped {
+				return nil
+			}
 			if err := b.applyEntry(e, 0); err != nil {
 				if !errors.Is(err, state.ErrNewerRules) && !errors.Is(err, errNotStored) {
 					b.mu.Lock()
