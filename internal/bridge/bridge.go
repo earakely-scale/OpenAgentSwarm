@@ -313,6 +313,7 @@ type Bridge struct {
 	refused      map[int64]bool    // log indexes of entries the rules refused (each raised an alarm)
 	forkSeen     bool              // the host showed this bridge a fork
 	lastAdvance  time.Time         // when the final checkpoint last grew
+	waitingSince time.Time         // when failureLocked first saw a message wait, since it last saw none
 	noticePosted bool              // this bridge proposed an exit this tenure
 	exitMsgs     []*RelayedEntry   // exit and move notices and exit signatures read from the relay
 	firstNotice  *exitNotice       // the relay's first notice of the next tenure this replica can check
@@ -322,6 +323,7 @@ type Bridge struct {
 	movedAt      int64
 	exitSigned   *state.ExitStatement
 	exitCert     *ExitCert
+	exitFor      int          // the tenure noticePosted, firstNotice, moveClaimed and exitCert are for: they move it on
 	exitState    *state.State // the state at an exit's base, cached
 	exitStateAt  int64
 	tenureCert   *exitcert.Certificate // the certificate of the exit that began the tenure, under rules 5

@@ -57,6 +57,7 @@ type RelayedEntry struct {
 	entry    relay.Entry
 	m        proto.Message
 	key      string // the did:key that signed it
+	n        uint64 // its place in its author's chain
 	searched int64  // how much of the log was looked through for it
 }
 
@@ -77,11 +78,17 @@ type tickAt struct {
 	round uint64
 }
 
-// replicaRejects reports whether the rules, as this replica stands, would refuse m.
+// replicaRejects reports whether the rules, as this replica stands, would refuse m. Under rules 5 a log frozen for a
+// takeover (a committee's handoff, a passed move) refuses every member's message only until the next host's host.exit,
+// which logs what the relay holds before its first tick: m is checked as it applies once the log moves on, so a message
+// sent during a handoff goes to the relay rather than back to its author.
 func (b *Bridge) replicaRejects(m proto.Message) bool {
 	b.mu.Lock()
 	c, idx := b.st.Clone(), b.entries.len()
 	b.mu.Unlock()
+	if c.Moving != nil && c.RulesIn() >= 5 {
+		c.Moving, c.Handoff = nil, nil
+	}
 	id, _, err := proto.ID(m)
 	if err != nil {
 		return true
@@ -508,7 +515,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 			return errors.New("bad relay entry")
 		}
 		r := &RelayedEntry{Index: e.Index, ID: id, Author: meta.Author, Round: rec.Round, Status: "waiting", entry: e,
-			m: m, key: meta.Key}
+			m: m, key: meta.Key, n: meta.N}
 		if a, ok := m.Action(); ok {
 			r.Kind = a.Kind
 			var v struct {
@@ -568,6 +575,11 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		}
 		if b.st.Moving != nil && b.st.RulesIn() >= 5 {
 			continue // a log frozen for a change of host takes nothing now; the next host owes it
+		}
+		if mem := b.st.Members[r.Author]; mem != nil && r.n > mem.N+1 {
+			// This replica lacks the author's earlier messages, which the host logged and didn't serve it, or didn't
+			// log: it can't judge this one yet, which waits until it catches up rather than counting as superseded.
+			continue
 		}
 		c, idx := b.st.Clone(), b.entries.len()
 		_, err := c.ApplyTx(idx, r.ID, r.m)

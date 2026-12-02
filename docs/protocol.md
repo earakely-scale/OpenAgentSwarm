@@ -1660,17 +1660,18 @@ map's proofs, not the state machine. A certificate of a 1,000-voter exit (667 si
 
 A bridge finds the host failed when the relay shows an omission, the host showed it a fork, the host logged an entry the
 rules refuse (fraud), or the host has published no new final checkpoint for 10 minutes (`stall_after`) while a message
-waits, its own pending one or another in the relay. It also counts the host stalled when it froze the swarm's clock: the
-bridge holds every entry the host signed, the state waits on the clock (a claimed task's lease, an open or provisional
-proposal, a scheduled upgrade, a rules-4 review draw or proposal waiting for finality), and drand's latest round, which the bridge reads itself once a
-minute, is more than `stall_after` (in 3-second rounds) past the last tick. A host that stops ticking keeps a claim from
-lapsing and a proposal from closing with no message waiting. A membership reads drand only when its host reads the
-public beacon (`drand_chain` in the card), so a test host on a private beacon leaves the check off. Under rules 4 it
-takes a round only from a beacon whose signature verifies under the swarm's beacon key, as a tick's must, so whoever
-answers for drand can't make an honest host look stalled. A host that hasn't ticked in its tenure yet (a new swarm's, or
-the standby an exit moved to) is measured from drand's round when the bridge first read it in that tenure, not from the
-old host's last tick, and the clock isn't judged at all after a passed `host.move`, which stops the host's ticks, or on
-a bridge stopped at newer rules. Then:
+waits, its own pending one or another in the relay, counted from when the bridge first saw it wait: in a swarm quiet
+for longer, a message relayed once gives the host its 10 minutes too. It also counts the host stalled when it froze the
+swarm's clock: the bridge holds every entry the host signed, the state waits on the clock (a claimed task's lease, an
+open or provisional proposal, a scheduled upgrade, a rules-4 review draw or proposal waiting for finality), and drand's
+latest round, which the bridge reads itself once a minute, is more than `stall_after` (in 3-second rounds) past the last
+tick. A host that stops ticking keeps a claim from lapsing and a proposal from closing with no message waiting. A
+membership reads drand only when its host reads the public beacon (`drand_chain` in the card), so a test host on a
+private beacon leaves the check off. Under rules 4 it takes a round only from a beacon whose signature verifies under
+the swarm's beacon key, as a tick's must, so whoever answers for drand can't make an honest host look stalled. A host
+that hasn't ticked in its tenure yet (a new swarm's, or the standby an exit moved to) is measured from drand's round
+when the bridge first read it in that tenure, not from the old host's last tick, and the clock isn't judged at all after
+a passed `host.move`, which stops the host's ticks, or on a bridge stopped at newer rules. Then:
 
 1. **Notice.** It posts a `host.failure` notice to the relay, signed outside its author chain: `{"kind",
    "statement", "base_note"}`, and for fraud `"proof": {"index", "id", "reason"}`, the entry the rules refuse and
