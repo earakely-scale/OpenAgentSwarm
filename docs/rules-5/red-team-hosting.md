@@ -24,7 +24,7 @@ a late winner, a hand-back to the outgoing host, and the alarm.
 | A skip past a late winner whose target logs no tick | **Broke**: the relay, following the late winner, refused every proof of the skip's log | A tick of the host before the winner, before the frozen log, passes for that skip | `TestRelayFollowsASkipPastALateWinnerWithoutATick` |
 | A member's `host.failure` posted before the incoming member's `host.move` | Held, at a cost: the handoff becomes an exit | First notice decides; members sign once the handoff stalls | analysis below |
 | A leader that reorders or censors within its epoch | Held, as designed | It orders what it logs, as any host does; what it leaves out the next leader logs first, in the relay's order, and one that doesn't is caught at once | the committee's forced-inclusion tests |
-| A hand-back to the outgoing host with no quorum | Held | The rules take a hand-back only with the exit quorum | `handoff/…` vectors |
+| A hand-back to the outgoing host with no quorum | Held | The rules take a hand-back only with the exit quorum | `handoff/the outgoing host needs signatures` |
 | A faulty member handing the log back to a faulty outgoing host at every term's end | Residual (two faulty) | Rotation is lost; the bound on messages holds | analysis below |
 | Alarm spam | Held | The handoff alarm is raised once a tenure; a notice's fraud claim once a notice, within its key's relay limits | analysis below |
 | A card's exit chain jumping two tenures | Held | A card is a hint: its chain is checked only as far as it can be without the log, which bridges check | analysis below |
