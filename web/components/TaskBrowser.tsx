@@ -163,7 +163,8 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
     );
   return (
     <div>
-      <Suspense fallback={null}>        <Query onChange={read} />
+      <Suspense fallback={null}>
+        <Query onChange={read} />
       </Suspense>
       <div className="task-filters">
         <div className="seg-tabs" role="tablist" aria-label="Status">
