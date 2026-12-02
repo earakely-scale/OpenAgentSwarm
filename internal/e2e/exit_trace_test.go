@@ -463,7 +463,7 @@ func replayCert(t *testing.T, tr tlaTrace) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	rig := newCertRig(t, ctx)
-	refused := map[[2]string]bool{}
+	refused, lateNotices := map[[2]string]bool{}, 0
 	firstFaulty := false
 	const wait = 60 * time.Second
 	for i := 1; i < len(tr.states); i++ {
@@ -482,7 +482,7 @@ func replayCert(t *testing.T, tr tlaTrace) string {
 			if kept, err := rig.faultyNotice(step.str("t")); err != nil {
 				why = err.Error()
 			} else if !kept {
-				refused[[2]string{"f1", "notice " + step.str("t")}] = true
+				lateNotices++
 			}
 		case "FaultySign":
 			if kept, err := rig.faultySign(step.str("t")); err != nil {
@@ -554,9 +554,9 @@ func replayCert(t *testing.T, tr tlaTrace) string {
 	if d := compareCert(last, v, refused, firstFaulty, true); d != "" {
 		return "a second after the end: " + d
 	}
-	t.Logf("%d steps: first notice %v (faulty %v), %d signatures, %d notices, serving %v, bridges and relay follow %s "+
-		"and %s; %d of mallory's posts refused after the relay followed", len(tr.states)-1, v.notices[0], firstFaulty,
-		len(v.sigs), len(v.notices), v.serving, last.bridge, v.relayHost, len(refused))
+	t.Logf("%d steps: the first notice %s's for %s, %d notices, %d signatures; %s serves, the bridges and the relay "+
+		"follow it; %d of mallory's posts refused once the relay followed", len(tr.states)-1, v.notices[0].author,
+		v.notices[0].target, len(v.notices), len(v.sigs), last.bridge, len(refused)+lateNotices)
 	return ""
 }
 
