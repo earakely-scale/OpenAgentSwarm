@@ -173,7 +173,9 @@ func TestVerifyShortCertificateCostsNoSignature(t *testing.T) {
 			t.Fatalf("1,666 of 2,500: %v", err)
 		}
 	}
-	if d := time.Since(start) / 100; d > 5*time.Millisecond {
+	d := time.Since(start) / 100
+	if d > 5*time.Millisecond {
 		t.Fatalf("a short certificate of 1,666 signers took %v to refuse", d)
 	}
+	t.Logf("a short certificate of 1,666 signers is refused in %v", d)
 }
