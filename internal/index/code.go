@@ -389,12 +389,29 @@ func (c *codeReader) blob(ctx context.Context, mirror, sha, path string) (Blob, 
 		return b, nil
 	}
 	if cut {
-		for len(out) > 0 && !utf8.Valid(out) {
-			out = out[:len(out)-1] // drop a character the limit cut in two
+		var ok bool
+		if out, ok = cutAtRune(out); !ok {
+			b.Binary = true
+			return b, nil
 		}
 	}
 	b.Text, b.Truncated = string(out), cut
 	return b, nil
+}
+
+// cutAtRune drops the bytes of a character a read's limit cut in two, at most three, and says whether what is left
+// is valid UTF-8; it reads the text a few times at most, however far in an invalid byte is.
+func cutAtRune(b []byte) ([]byte, bool) {
+	for k := 0; k < utf8.UTFMax; k++ {
+		if utf8.Valid(b) {
+			return b, true
+		}
+		if len(b) == 0 {
+			break
+		}
+		b = b[:len(b)-1]
+	}
+	return b, false
 }
 
 // emptyTree is the id of the empty tree in the mirror's object format, the base of a repository's first change.
@@ -457,8 +474,8 @@ func (c *codeReader) diff(ctx context.Context, dir, repo, fromSHA, toSHA string)
 		return Diff{}, err
 	}
 	if cut {
-		for len(out) > 0 && !utf8.Valid(out) {
-			out = out[:len(out)-1]
+		if trimmed, ok := cutAtRune(out); ok {
+			out = trimmed
 		}
 	}
 	d.Patch, d.Truncated = string(out), cut

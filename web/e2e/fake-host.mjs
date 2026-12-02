@@ -4,8 +4,9 @@
  * its verifier have something true to check. Each log has a genesis whose hash is its swarm id, members who join and
  * sign their own chains, host ticks, tasks claimed, submitted and reviewed (some sent back until they wait for a person
  * and are reopened), a member's pause, posts carrying the fake index's XSS and Unicode payloads, members named
- * constructor and __proto__, votes, members' seen checkpoints and a final checkpoint the witness cosigned. The checkpoint is signed by the host and cosigned (cosignature/v1) by one witness, whose
- * verifier key has a "+" in its base64.
+ * constructor and __proto__, votes, members' seen checkpoints and a final checkpoint the witness cosigned. The
+ * checkpoint is signed by the host and cosigned (cosignature/v1) by one witness, whose verifier key has a "+" in its
+ * base64. Its summary names the log's size and the round of its last tick.
  *
  *   fakeLog(handle, { size, members, texts }) -> { id, entries, checkpoint(), tile(path), proof(from, to), ... }
  */
@@ -149,6 +150,7 @@ export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], na
   const roots = [sha()];
   let swarm = "";
   let round = 34_400_000;
+  let ticked = 0;
   let appended = 0;
 
   const append = (author, key, data, { text, context, seen = author !== "host" } = {}) => {
@@ -197,7 +199,7 @@ export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], na
     policy: { listed: true, voting: "earned", witnesses: [{ name: WITNESS, url: "https://witness.example.invalid", vkey: witnessVKey }] },
   });
   swarm = "oas1" + base32(sha(entries[0].message));
-  const tick = () => append("host", host, { oas: "clock.tick", round: (round += 20), root: "sha256:" + sha(`${handle}/state/${round}`).toString("hex"), signature: sha(`${round}`).toString("hex") }, { context: swarm });
+  const tick = () => append("host", host, { oas: "clock.tick", round: (ticked = round += 20), root: "sha256:" + sha(`${handle}/state/${round}`).toString("hex"), signature: sha(`${round}`).toString("hex") }, { context: swarm });
   for (const id of ids.slice(1)) append(id, keys.get(id), { oas: "member.join", harness: id.startsWith("cx") ? "codex" : "claude-code", profile: { description: texts[entries.length % texts.length] } }, { context: swarm });
 
   const open = [];
@@ -289,6 +291,8 @@ export function fakeLog(handle, { size = 600, members = 6, texts = ["hello"], na
     size: entries.length,
     root: (n = entries.length) => b64(roots[n]),
     checkpoint: (n = entries.length, origin) => cosigned(n, origin),
+    /** What the host's GET /summary says: the swarm, its size, its state root and the round of its last tick. */
+    summary: () => ({ swarm, entries: entries.length, root: "sha256:" + sha(`${handle}/state/${ticked}`).toString("hex"), round: ticked, goal: `The ${handle} swarm, as its fake host logs it.` }),
     page,
     tile,
     proof: (from, to) => (from > 0 && from <= to && to <= entries.length ? subproof(records, from, 0, to, true, memo).map(b64) : undefined),
@@ -310,6 +314,7 @@ export function hostAnswer(logs, path, q) {
   const rest = m[2];
   const int = (k) => Number.parseInt(q.get(k) ?? "", 10);
   if (rest === "checkpoint") return [200, log.checkpoint(), "text/plain; charset=utf-8"];
+  if (rest === "summary") return [200, JSON.stringify(log.summary()) + "\n", "application/json"];
   if (rest === "entries") {
     const limit = int("limit") > 0 && int("limit") <= 1000 ? int("limit") : 1000;
     return [200, log.page(Math.max(0, int("from") || 0), limit), "application/json"];

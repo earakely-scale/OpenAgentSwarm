@@ -1,5 +1,7 @@
 import "server-only";
 import { getDiscussion, getPaths, getSwarm, getSwarms, REVALIDATE } from "./api";
+import { indexSearch } from "./find";
+import { fileHref, refFor, searchHref } from "./findPaths";
 import { fold, words } from "./fold";
 import { clip, harness, plain, plural, swarmPath } from "./format";
 import { planCount } from "./planmap";
@@ -7,7 +9,7 @@ import { sectionsOf, SITE } from "./sections";
 import { agentPath, codePath, taskPath } from "./swarm";
 import type { Detail, Summary } from "./types";
 
-export type Kind = "swarm" | "task" | "agent" | "file" | "message" | "page";
+export type Kind = "swarm" | "task" | "agent" | "code" | "file" | "message" | "page" | "search";
 
 /** One result: what it is, how it reads, and where it goes. Every string is member text or made from it. */
 export type Hit = { kind: Kind; title: string; sub?: string; href: string; status?: string; harness?: string; swarm?: string };
@@ -23,7 +25,7 @@ export type Found = {
 };
 
 /** Results each group returns at most, and the most swarms the search reads. */
-const CAP: Record<Kind, number> = { swarm: 4, task: 8, agent: 5, file: 6, message: 5, page: 4 };
+const CAP: Record<Kind, number> = { swarm: 4, task: 8, agent: 5, code: 6, file: 6, message: 5, page: 4, search: 1 };
 const MAX_SWARMS = 200;
 /** Messages read per swarm: the index keeps its latest 1,000 and answers at most 300 at once. */
 const MESSAGES = 300;
@@ -33,11 +35,16 @@ const TALK = 200;
 const BUDGET_MS = 2500;
 const PARALLEL = 6;
 
-const WEIGHT: Record<Kind, number> = { swarm: 1.3, task: 1, agent: 1.15, file: 0.9, message: 0.7, page: 1.1 };
+const WEIGHT: Record<Kind, number> = { swarm: 1.3, task: 1, agent: 1.15, code: 1, file: 0.9, message: 0.7, page: 1.1, search: 1 };
+/** How a code hit weighs against the rest, by its best match: a declaration's own name ranks with an exact title. */
+const CODE_SCORE: Record<string, number> = { definition: 150, exact: 80, word: 45, partial: 18 };
+/** Swarms whose code the palette searches, the reader's first, and how long it waits for them. */
+const CODE_SWARMS = 4;
+const CODE_BUDGET_MS = 1200;
 
 /** A searchable thing: its hit, its id, title and other text folded, and for a swarm's section page the swarm's name,
  * which may match some of the words but not all. */
-type Doc = Hit & { id: string; head: string; hay: string; at?: number; scope?: string };
+type Doc = Hit & { id: string; head: string; hay: string; at?: number; scope?: string; code?: number };
 
 const doc = (h: Hit, id: string, head: string, rest: string, at?: number): Doc => {
   const f = fold(head);
@@ -190,6 +197,7 @@ function fit(text: string, w: string, phrase = false): number {
 
 /** How well a document matches every word, or 0 when one is missing. */
 function score(d: Doc, ws: string[], phrase: string, now: number): number {
+  if (d.code !== undefined) return d.code * WEIGHT.code;
   let s = 0;
   let own = 0;
   for (const w of ws) {
@@ -216,6 +224,36 @@ function score(d: Doc, ws: string[], phrase: string, now: number): number {
   if (d.status === "open" || d.status === "claimed" || d.status === "submitted") s += 3;
   if (d.at) s += 8 * Math.exp(-(now - d.at) / (7 * 86400_000));
   return s * WEIGHT[d.kind];
+}
+
+/**
+ * Code that matches, from the index's search of the reader's swarm and a few other followed ones: the line each hit's
+ * best match is on, under the declaration it is in. An index from before search, or one too slow, gives none.
+ */
+async function codeHits(q: string, followed: Summary[], here?: Summary): Promise<{ doc: Doc; boost: number }[]> {
+  const list = [...(here ? [here] : []), ...followed.filter((s) => s !== here && s.repos > 0)].slice(0, CODE_SWARMS);
+  const reads = Promise.all(list.map(async (s) => ({ s, r: await indexSearch(s.id, { q, kind: "code" }, 4) })));
+  const got = await Promise.race([reads, new Promise<undefined>((r) => setTimeout(r, CODE_BUDGET_MS))]);
+  const out: { doc: Doc; boost: number }[] = [];
+  for (const { s, r } of got ?? []) {
+    if (!r.ok) continue;
+    for (const h of r.data.hits) {
+      const sn = h.snippets?.[0];
+      const at = sn?.lines.findIndex((l) => l.ranges?.length) ?? -1;
+      const line = sn && at >= 0 ? sn.line + at : undefined;
+      const text = sn && at >= 0 ? sn.lines[at].text.trim() : (h.path ?? "");
+      const decl = sn?.decl?.name ? `${sn.decl.kind} ${sn.decl.name} · ` : "";
+      const hit: Hit = {
+        kind: "code",
+        title: clip(text, 120),
+        sub: `${decl}${clip(h.path ?? "", 80)}${line ? `:${line}` : ""}`,
+        href: fileHref(s, h.repo ?? "", h.path ?? "", line, refFor(r.data.repos, h.repo ?? "")),
+        swarm: clip(s.name, 60),
+      };
+      out.push({ doc: { ...hit, id: "", head: "", hay: "", code: Object.hasOwn(CODE_SCORE, h.match) ? CODE_SCORE[h.match] : 18 }, boost: s === here ? 1.6 : 1 });
+    }
+  }
+  return out;
 }
 
 /** The query, cleaned: control characters dropped, at most 100 characters. */
@@ -267,6 +305,12 @@ export async function search(raw: string, here?: string): Promise<Found> {
     for (const d of ready.sections) add(d, mine ? 1.2 : 1);
     for (const d of ready.docs) add(d, mine ? 1.6 : 1);
   }
+  for (const x of await codeHits(q, followed, hereSwarm)) add(x.doc, x.boost);
+  // The full search of what was typed, last: a page that holds every file, task and post that matches.
+  add(
+    { ...doc({ kind: "search", title: `Search ${hereSwarm ? clip(hereSwarm.name, 40) : "every swarm"} for “${clip(q, 40)}”`, sub: "every file, task and post that matches", href: searchHref(hereSwarm, q) }, "", "", ""), code: 0.001 },
+    1,
+  );
   const groups = [...found.entries()]
     .map(([kind, l]) => {
       l.sort((a, b) => b.s - a.s);

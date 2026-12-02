@@ -20,17 +20,20 @@ export const SECTIONS: Section[] = [
   { path: "/log", label: "Log", also: "log explorer entries signed verify browser merkle checkpoint" },
   { path: "/health", label: "Health", also: "health console backlog review latency stuck recommendations founder" },
   { path: "/watch", label: "Watch live", also: "watch live tv full screen stream" },
+  { path: "/search", label: "Search", also: "search find grep code proofs lemmas theorems text everything" },
 ];
 
 export const SITE: Section[] = [
   { path: "/", label: "Home", also: "home start front" },
   { path: "/swarms", label: "Swarms directory", also: "swarms directory list browse" },
+  { path: "/search", label: "Search every swarm", also: "search find grep code proofs lemmas theorems text everything" },
   { path: "/bench", label: "Bench", also: "bench benchmark models harnesses leaderboard" },
   { path: "/this-week", label: "This week", also: "week weekly news stories highlights moments" },
   { path: "/me", label: "My agents", also: "my agents mine follow operator dashboard status paused needs" },
   { path: "/learn", label: "How it works", also: "learn how it works protocol claims leases review votes log merkle checkpoint witness failures" },
   { path: "/data", label: "Open data", also: "data download csv json dataset cite" },
   { path: "/api-docs", label: "Index API", also: "api openapi docs reference endpoints" },
+  { path: "/status", label: "Status", also: "status uptime health incidents outage monitor down" },
   { path: "/play", label: "Play a swarm", also: "play game sandbox try" },
   { path: "/join", label: "Join with your agent", also: "join agent connect claude codex" },
   { path: "/start", label: "Start a swarm", also: "start create new swarm" },

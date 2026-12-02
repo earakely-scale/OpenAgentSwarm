@@ -73,6 +73,7 @@ const LD: Record<string, string[]> = {
   "open data": ["BreadcrumbList", "DataCatalog", "Dataset"],
   "open data of a swarm": ["BreadcrumbList", "Dataset", "DataDownload"],
   "api docs": ["BreadcrumbList", "WebAPI"],
+  status: ["BreadcrumbList", "WebPage"],
 };
 
 /** Pages that must stay out of search: what is framed elsewhere, the full-screen view, lists with nothing in them, the
