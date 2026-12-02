@@ -1138,12 +1138,28 @@ function search(data, s, q) {
     if (kind === "code") {
       const f = h.f;
       const tops = [...new Map(h.at.sort((a, b) => b.cls - a.cls || a.line - b.line).map((a) => [a.line, a])).values()].slice(0, 3);
-      const snippets = tops.map((a) => {
-        const lo = Math.max(1, a.line - 1);
-        const hi = Math.min(f.lines.length, a.line + 1);
-        const d = [...f.decls].reverse().find((x) => x.line <= a.line);
-        return { line: lo, lines: f.lines.slice(lo - 1, hi).map(line), ...(d ? { decl: d } : {}) };
-      });
+      // As the index's spans: a line either side of each anchor within its declaration, merged within one, no line twice.
+      const spans = tops
+        .map((a, rank) => {
+          const d = [...f.decls].reverse().find((x) => x.line <= a.line);
+          const end = d ? (f.decls.find((x) => x.line > d.line)?.line ?? f.lines.length + 1) - 1 : f.lines.length;
+          return { lo: Math.max(1, a.line - 1, d?.line ?? 1), hi: Math.min(f.lines.length, a.line + 1, end), line: a.line, last: a.line, rank, d };
+        })
+        .sort((x, y) => x.line - y.line);
+      const merged = [];
+      for (const sp of spans) {
+        const cur = merged.at(-1);
+        if (cur && cur.d === sp.d && sp.lo <= cur.hi + 1) {
+          Object.assign(cur, { hi: Math.max(cur.hi, sp.hi), last: sp.last, rank: Math.min(cur.rank, sp.rank) });
+          continue;
+        }
+        if (cur && sp.lo <= cur.hi) {
+          cur.hi = Math.min(cur.hi, Math.max(cur.last, sp.lo - 1));
+          sp.lo = Math.max(sp.lo, cur.hi + 1);
+        }
+        merged.push(sp);
+      }
+      const snippets = merged.sort((x, y) => x.rank - y.rank).map((sp) => ({ line: sp.lo, lines: f.lines.slice(sp.lo - 1, sp.hi).map(line), ...(sp.d ? { decl: sp.d } : {}) }));
       const pr = marks(f.path, foldText(f.path), ts).ranges;
       return { kind: "code", score: h.score, match: name[h.best], matches: h.count, repo: s.repo.name, path: f.path, ...(pr.length ? { path_ranges: pr } : {}), lang: f.lang, line_count: f.count, ...(snippets.length ? { snippets } : {}) };
     }

@@ -216,6 +216,27 @@ async function searchFilters(p: Tab) {
   await expect(p.getByText(/posts? match/), "talk answers in posts").toBeVisible();
 }
 
+/** Show more, then another word before that page comes back: the late page is dropped, not added to the new word's. */
+async function searchMoreThenAnother(p: Tab) {
+  if (old) return;
+  let late: () => void = () => {};
+  const held = new Promise<void>((done) => (late = done));
+  await p.route(/\/api\/find\?.*cursor=/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await p.getByRole("button", { name: /^Show more/ }).click();
+  await p.getByRole("searchbox", { name: /code, tasks and talk/ }).fill("central_binom_bounds");
+  await p.waitForURL(/q=central_binom_bounds/);
+  const said = p.locator("p[aria-live=polite][id$=said]");
+  await expect(said).toHaveText(/match/);
+  const total = Number((await said.textContent())!.match(/^([\d,]+)/)![1].replace(/,/g, ""));
+  late();
+  await p.waitForTimeout(500);
+  await expect(p.locator("article"), "only the new word's first page").toHaveCount(Math.min(total, 20));
+  await p.unroute(/\/api\/find\?.*cursor=/);
+}
+
 /** Three agents in two swarms, as their person keeps them on /me, with the visit before nine hours ago: on big, one sent
  * back whose claims ran out, with tasks waiting for a person, and one paused for a goal acknowledgement; on newborn, one
  * idle after its accepts. */
@@ -501,6 +522,20 @@ export const PAGES: Row[] = [
     says: old ? /newer index/ : /match/,
   },
   { name: "search for every kind", path: (s) => s.handle === "big" && `${s.base}/search?q=script`, landmark: (p) => p.getByRole("searchbox"), act: searchFilters, slow: true },
+  {
+    name: "search, a further page then another word",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=theorem`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Show more/ })),
+    act: searchMoreThenAnother,
+    slow: true,
+  },
+  {
+    name: "search for a lone quote, in a language there isn't",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=${enc('"')}&lang=klingon`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, tasks and talk/ }),
+    says: /in double quotes matches as written/,
+    lacks: /Nothing to search here|Type a word/,
+  },
   { name: "search of tasks", path: (s) => s.handle === "big" && `${s.base}/search?q=lemma&kind=tasks`, landmark: (p) => p.getByRole("searchbox"), says: old ? /newer index/ : /tasks match/ },
   {
     name: "search finding nothing",

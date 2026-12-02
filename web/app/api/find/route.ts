@@ -12,17 +12,17 @@ const ADDRESS = /^([^/]{1,253})\/([^/]{1,64})$/;
  * The search pages' search, through the index's: ?q= the words and phrases (100 characters count), &in= the
  * host/handle of one swarm (else every followed swarm), &kind= code, tasks or talk, and for one swarm's code &repo=,
  * &path= (the start of a path), &lang= and &cursor= for the next page. Code snippets come with their colours. The CDN
- * keeps an answer half a minute; past either limit a request is turned away with 429 and when to try again. An index
- * that can't be read, or one from before search, is said in the answer, still a 200, so the browser logs no failed
- * request for it.
+ * keeps an answer half a minute, or two seconds while the index is still reading a head. Every answer is a 200 that
+ * says its state, so the browser logs no failed request: past either limit it is busy, with when to try again in
+ * Retry-After, and an index that can't be read, or one from before search, is said the same way.
  */
 export async function GET(req: Request) {
   const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
   const wait = perVisitor(visitor) || overall("");
-  if (wait) return Response.json({ state: "busy", retry: wait } satisfies FindAnswer, { status: 429, headers: { "Retry-After": String(wait), "Cache-Control": "no-store" } });
+  if (wait) return Response.json({ state: "busy", retry: wait } satisfies FindAnswer, { headers: { "Retry-After": String(wait), "Cache-Control": "no-store" } });
   const u = new URL(req.url);
   const f = readQuery(u);
-  if (!f) return Response.json({ error: "q needs a word to find" }, { status: 400, headers: { "Cache-Control": "no-store" } });
+  if (!f) return Response.json({ state: "bad" } satisfies FindAnswer, { headers: { "Cache-Control": "no-store" } });
   const at = ADDRESS.exec(u.searchParams.get("in") ?? "");
   const answer = at ? await findIn(at[1], at[2], f) : await findEverywhere({ q: f.q, kind: f.kind, lang: f.lang });
   const keep = answer.state === "down" || (answer.state === "ok" && (answer.partial || answer.results.repos.some((r) => r.building)));

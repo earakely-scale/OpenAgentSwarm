@@ -1,8 +1,8 @@
 import "server-only";
-import { getSwarm, getSwarms, REVALIDATE, SAMPLE } from "./api";
+import { getSwarm, getSwarms, SAMPLE } from "./api";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SwarmCount } from "./findTypes";
 import type { Detail } from "./types";
-import { KINDS } from "./findTypes";
+import { hasWord, KINDS, LANG_LABEL } from "./findTypes";
 import { langOfPath, tokenLines } from "./highlight";
 import { cleanQuery, search } from "./search";
 
@@ -22,13 +22,17 @@ export type FindQuery = { q: string; kind: SearchKind; repo?: string; path?: str
 
 type IndexRead = { ok: true; data: SearchResults } | { ok: false; error: "old" | "down" | "missing" | "bad" };
 
-/** The index's search of one swarm. An index from before it answers its mux's own not-found, which says so. */
+/**
+ * The index's search of one swarm. An index from before it answers its mux's own not-found, which says so. It isn't
+ * kept in Next's data cache, which would hold an answer the index gave while still reading a head: /api/find's own
+ * Cache-Control has the CDN keep each answer as long as it should.
+ */
 export async function indexSearch(id: string, f: FindQuery, limit: number): Promise<IndexRead> {
   if (SAMPLE) return { ok: false, error: "old" };
   const p = new URLSearchParams({ q: f.q, kind: f.kind, limit: String(limit) });
   for (const k of ["repo", "path", "lang", "cursor"] as const) if (f[k]) p.set(k, f[k]!);
   try {
-    const res = await fetch(`${INDEX}/v1/swarms/${encodeURIComponent(id)}/search?${p}`, { next: { revalidate: REVALIDATE }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetch(`${INDEX}/v1/swarms/${encodeURIComponent(id)}/search?${p}`, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (res.status === 404) return { ok: false, error: (await res.text()).startsWith("404 page not found") ? "old" : "missing" };
     if (res.status === 400) return { ok: false, error: "bad" };
     if (!res.ok) return { ok: false, error: "down" };
@@ -79,7 +83,7 @@ export async function findIn(host: string, handle: string, f: FindQuery, limit =
   const got = await indexSearch(r.data.id, f, limit);
   if (!got.ok) {
     if (got.error === "old") return fallback(f.q, `${host}/${handle}`);
-    return got.error === "down" ? { state: "down" } : { state: "missing" };
+    return { state: got.error };
   }
   await colour(got.data.hits);
   return { state: "ok", results: got.data };
@@ -112,6 +116,7 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
   if (reads.length && reads.every(({ r }) => r && failed(r, "old"))) return fallback(f.q);
   const ok = reads.filter((x): x is { s: (typeof followed)[number]; r: Extract<IndexRead, { ok: true }> } => !!x.r?.ok);
   if (!ok.length && reads.some(({ r }) => failed(r, "down"))) return { state: "down" };
+  if (!ok.length && reads.some(({ r }) => failed(r, "bad"))) return { state: "bad" };
   const swarms: SwarmCount[] = ok
     .map(({ s, r }) => ({ host: s.host, handle: s.handle, name: s.name, counts: r.data.counts }))
     .filter((s) => KINDS.some((k) => s.counts[k] > 0))
@@ -138,13 +143,14 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
     posts: ok.reduce((n, { r }) => n + r.data.posts, 0),
     took_us: Math.max(0, ...ok.map(({ r }) => r.data.took_us)),
   };
-  return { state: "ok", results, swarms, partial: late || reads.some(({ r }) => !r) };
+  return { state: "ok", results, swarms, searched: ok.length, partial: late || reads.some(({ r }) => !r) };
 }
 
-/** A query as /api/find takes it, or undefined for one with no words. */
+/** A query as /api/find takes it, or undefined for one with no words. A language the index doesn't name is left out. */
 export function readQuery(u: URL): FindQuery | undefined {
   const q = cleanQuery(u.searchParams.get("q") ?? "");
-  if (!q) return undefined;
+  if (!hasWord(q)) return undefined;
+  const lang = u.searchParams.get("lang") ?? "";
   const kind = u.searchParams.get("kind");
   const one = (k: string, n: number) => u.searchParams.get(k)?.slice(0, n) || undefined;
   return {
@@ -152,7 +158,7 @@ export function readQuery(u: URL): FindQuery | undefined {
     kind: kind === "tasks" || kind === "talk" ? kind : "code",
     repo: one("repo", 100),
     path: one("path", 300),
-    lang: one("lang", 20),
+    lang: Object.hasOwn(LANG_LABEL, lang) ? lang : undefined,
     cursor: /^\d{1,4}$/.test(u.searchParams.get("cursor") ?? "") ? u.searchParams.get("cursor")! : undefined,
   };
 }

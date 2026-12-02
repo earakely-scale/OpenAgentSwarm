@@ -506,6 +506,10 @@
   overflow-wrap: anywhere;
 }
 
+.titleText {
+  min-width: 0;
+}
+
 .dot {
   flex: none;
   width: 9px;

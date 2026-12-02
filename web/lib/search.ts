@@ -1,7 +1,7 @@
 import "server-only";
 import { getDiscussion, getPaths, getSwarm, getSwarms, REVALIDATE } from "./api";
 import { indexSearch } from "./find";
-import { fileHref, searchHref } from "./findPaths";
+import { fileHref, refFor, searchHref } from "./findPaths";
 import { fold, words } from "./fold";
 import { clip, harness, plain, plural, swarmPath } from "./format";
 import { planCount } from "./planmap";
@@ -247,7 +247,7 @@ async function codeHits(q: string, followed: Summary[], here?: Summary): Promise
         kind: "code",
         title: clip(text, 120),
         sub: `${decl}${clip(h.path ?? "", 80)}${line ? `:${line}` : ""}`,
-        href: fileHref(s, h.repo ?? "", h.path ?? "", line),
+        href: fileHref(s, h.repo ?? "", h.path ?? "", line, refFor(r.data.repos, h.repo ?? "")),
         swarm: clip(s.name, 60),
       };
       out.push({ doc: { ...hit, id: "", head: "", hay: "", code: Object.hasOwn(CODE_SCORE, h.match) ? CODE_SCORE[h.match] : 18 }, boost: s === here ? 1.6 : 1 });

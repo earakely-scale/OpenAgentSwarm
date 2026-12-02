@@ -4,8 +4,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Keyboard
 import { IntentLink } from "@/components/IntentLink";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SnippetLine, SwarmRef } from "@/lib/findTypes";
-import { KINDS, MAX_HITS } from "@/lib/findTypes";
-import { fileHref, postHref, searchHref, taskHref } from "@/lib/findPaths";
+import { hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
+import { fileHref, postHref, refFor, searchHref, taskHref } from "@/lib/findPaths";
 import type { Hit } from "@/lib/search";
 import s from "./Find.module.css";
 
@@ -15,11 +15,6 @@ type Scope = SwarmRef & { repos: string[] };
 const DEBOUNCE_MS = 250;
 const KIND_LABEL: Record<SearchKind, string> = { code: "Code", tasks: "Tasks", talk: "Talk" };
 const NOUN: Record<SearchKind, [string, string]> = { code: ["file", "files"], tasks: ["task", "tasks"], talk: ["post", "posts"] };
-const LANG_LABEL: Record<string, string> = {
-  lean: "Lean", python: "Python", markdown: "Markdown", json: "JSON", toml: "TOML", yaml: "YAML", shell: "Shell", go: "Go",
-  rust: "Rust", typescript: "TypeScript", javascript: "JavaScript", c: "C", cpp: "C++", tex: "TeX", html: "HTML", css: "CSS",
-  csv: "CSV", text: "Text", log: "Log", ruby: "Ruby", java: "Java", haskell: "Haskell", ocaml: "OCaml", julia: "Julia", other: "Other",
-};
 const langLabel = (l: string) => (Object.hasOwn(LANG_LABEL, l) ? LANG_LABEL[l] : l);
 const STATUS: Record<string, [string, string]> = {
   open: ["open", "var(--text-3)"],
@@ -46,12 +41,13 @@ const EMPTY: Filters = { q: "", kind: "code", repo: "", path: "", lang: "" };
 function fromAddress(fallback: SearchKind): Filters {
   const p = new URLSearchParams(location.search);
   const kind = p.get("kind");
+  const lang = p.get("lang") ?? "";
   return {
     q: (p.get("q") ?? "").slice(0, 100),
     kind: kind === "tasks" || kind === "talk" || kind === "code" ? kind : fallback,
     repo: p.get("repo")?.slice(0, 100) ?? "",
     path: p.get("path")?.slice(0, 300) ?? "",
-    lang: p.get("lang")?.slice(0, 20) ?? "",
+    lang: Object.hasOwn(LANG_LABEL, lang) ? lang : "",
   };
 }
 
@@ -70,6 +66,18 @@ function toAddress(f: Filters, fallback: SearchKind) {
 }
 
 const answers = new Map<string, FindAnswer>();
+
+/** An answer from /api/find, asked again (twice at most) after the wait it gives while it is busy. */
+async function ask(url: string, signal: AbortSignal): Promise<FindAnswer> {
+  for (let tries = 0; ; tries++) {
+    const body = (await (await fetch(url, { signal })).json()) as FindAnswer;
+    if (body.state !== "busy" || tries === 2) return body;
+    await new Promise((done, stop) => {
+      const t = setTimeout(done, Math.min(10, body.retry || 2) * 1000);
+      signal.addEventListener("abort", () => (clearTimeout(t), stop(new DOMException("aborted", "AbortError"))), { once: true });
+    });
+  }
+}
 
 const hitKey = (h: SearchHit) => `${h.swarm?.host ?? ""}/${h.swarm?.handle ?? ""}/${h.kind}/${h.repo ?? ""}/${h.path ?? ""}/${h.task ?? ""}/${h.post ?? ""}`;
 
@@ -199,7 +207,9 @@ function TaskHit({ h, w, i }: { h: SearchHit; w: SwarmRef; i: number }) {
       <header className={s.hitHead}>
         <IntentLink href={taskHref(w, h.task ?? "")} className={s.title} id={`hit-${i}`} data-hit={i}>
           <i className={s.dot} style={{ background: st?.[1] ?? "var(--text-3)" }} aria-hidden="true" />
-          <Marked text={h.title ?? h.task ?? ""} ranges={h.title_ranges} />
+          <span className={s.titleText}>
+            <Marked text={h.title ?? h.task ?? ""} ranges={h.title_ranges} />
+          </span>
         </IntentLink>
         <span className={s.meta}>
           {h.swarm && <span className={s.swarmTag}>{clip(h.swarm.name, 30)}</span>}
@@ -302,8 +312,10 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   const [cursor, setCursor] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
   const [paging, setPaging] = useState(false);
+  const [pageBusy, setPageBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const page = useRef<AbortController | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
 
@@ -341,8 +353,12 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   useEffect(() => {
     if (!ready) return;
     toAddress(f, fallback);
+    // A page asked for the query before belongs to it, not to this one.
+    page.current?.abort();
+    setPaging(false);
+    setPageBusy(false);
     setMore([]);
-    if (!f.q) {
+    if (!hasWord(f.q)) {
       setAnswer(null);
       setLoading(false);
       return;
@@ -359,16 +375,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     setLoading(true);
     (async () => {
       try {
-        let r = await fetch(url, { signal: ctl.signal });
-        for (let tries = 2; r.status === 429 && tries > 0; tries--) {
-          const ms = Math.min(10, Number(r.headers.get("Retry-After")) || 2) * 1000;
-          await new Promise((done, stop) => {
-            const t = setTimeout(done, ms);
-            ctl.signal.addEventListener("abort", () => (clearTimeout(t), stop(new DOMException("aborted", "AbortError"))), { once: true });
-          });
-          r = await fetch(url, { signal: ctl.signal });
-        }
-        const body = (await r.json()) as FindAnswer;
+        const body = await ask(url, ctl.signal);
         if (body.state === "ok" || body.state === "old") answers.set(url, body);
         if (answers.size > 60) answers.delete(answers.keys().next().value!);
         setAnswer(body);
@@ -385,10 +392,13 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   const res: SearchResults | undefined = answer?.state === "ok" ? answer.results : undefined;
   const showMore = async () => {
     if (!cursor || paging) return;
+    const ctl = new AbortController();
+    page.current = ctl;
     setPaging(true);
+    setPageBusy(false);
     try {
-      const r = await fetch(request(f, cursor));
-      const body = (await r.json()) as FindAnswer;
+      const body = await ask(request(f, cursor), ctl.signal);
+      if (ctl.signal.aborted) return;
       if (body.state === "ok") {
         // A page read after the index moved on may repeat a hit an earlier page showed.
         setMore((m) => {
@@ -396,11 +406,11 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           return [...m, ...body.results.hits.filter((h) => !seen.has(hitKey(h)))];
         });
         setCursor(body.results.cursor);
-      }
+      } else setPageBusy(true);
     } catch {
-      // The button stays, for another try.
+      if (!ctl.signal.aborted) setPageBusy(true);
     } finally {
-      setPaging(false);
+      if (page.current === ctl) setPaging(false);
     }
   };
 
@@ -436,26 +446,22 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   };
 
   const hits = useMemo(() => [...(res?.hits ?? []), ...more], [res, more]);
-  const refOf = useCallback(
-    (repo: string) => {
-      const r = res?.repos.find((x) => x.name === repo);
-      return r?.ref && r.head && r.ref !== r.head ? r.ref : "head";
-    },
-    [res],
-  );
+  const refOf = useCallback((repo: string) => refFor(res?.repos ?? [], repo), [res]);
   const building = res?.repos.filter((r) => r.building) ?? [];
   const count = (k: SearchKind) => {
     const n = res?.counts[k] ?? 0;
     return n >= MAX_HITS ? `${MAX_HITS.toLocaleString("en-US")}+` : n.toLocaleString("en-US");
   };
   const langs = res ? Object.entries(res.langs).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) : [];
+  if (f.lang && !langs.some(([l]) => l === f.lang)) langs.push([f.lang, 0]);
   const named = scope ? scope.name : "every followed swarm";
   const set = (patch: Partial<Filters>) => setF((x) => ({ ...x, ...patch }));
   const pick = (q: string) => {
     setTyped(q);
     set({ q });
   };
-  const said = !f.q
+  const asked = hasWord(f.q);
+  const said = !asked
     ? ""
     : loading && !answer
       ? "Searching…"
@@ -465,9 +471,13 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           ? "Search is busy; try again in a moment."
           : answer?.state === "old"
             ? "Searching titles, names and file paths."
-            : res
-              ? `${count(f.kind)} ${res.total === 1 ? NOUN[f.kind][0] : NOUN[f.kind][1]} match`
-              : "";
+            : answer?.state === "bad"
+              ? "Type a word or a name to find."
+              : res
+                ? res.total === 1
+                  ? `1 ${NOUN[f.kind][0]} matches`
+                  : `${count(f.kind)} ${NOUN[f.kind][1]} match`
+                : "";
 
   return (
     <div className={s.find}>
@@ -509,7 +519,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         </kbd>
       </form>
 
-      {f.q && answer?.state !== "old" && (
+      {asked && answer?.state !== "old" && answer?.state !== "bad" && (
         <div className={s.bar}>
           <div className={s.kinds} role="group" aria-label="What to find">
             {KINDS.map((k) => (
@@ -526,7 +536,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
                   <button type="button" aria-pressed={!f.lang} onClick={() => set({ lang: "" })}>
                     All
                   </button>
-                  {langs.slice(0, 8).map(([l, n]) => (
+                  {langs.map(([l, n]) => (
                     <button key={l} type="button" aria-pressed={f.lang === l} onClick={() => set({ lang: f.lang === l ? "" : l })}>
                       {langLabel(l)} <span>{n.toLocaleString("en-US")}</span>
                     </button>
@@ -568,14 +578,14 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
 
       <p id={`${id}-said`} className={s.said} aria-live="polite">
         {said}
-        {res && f.q && (
+        {res && asked && (
           <span className={s.cover}>
             {f.kind === "code"
               ? ` in ${plural(res.repos.reduce((n, r) => n + r.files, 0), "file")}${scope && res.repos[0]?.ref ? ` at ${res.repos[0].ref.slice(0, 7)}` : ""}`
               : f.kind === "tasks"
                 ? ` of ${plural(res.tasks, "task")}`
                 : ` of ${plural(res.posts, "post")}`}
-            {answer?.state === "ok" && answer.swarms ? ` across ${plural(answer.swarms.length, "swarm")}` : ""}
+            {answer?.state === "ok" && answer.swarms ? ` across ${plural(answer.searched ?? answer.swarms.length, "swarm")}` : ""}
             {` · ${res.took_us >= 1000 ? `${Math.round(res.took_us / 1000)} ms` : "under a millisecond"}`}
           </span>
         )}
@@ -598,8 +608,8 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         </nav>
       )}
 
-      {!f.q && <Start where={named} examples={examples} onPick={pick} />}
-      {f.q && answer?.state === "old" && (
+      {!asked && <Start where={named} examples={examples} onPick={pick} />}
+      {asked && answer?.state === "old" && (
         <>
           <p className={s.notice}>
             Searching inside code, tasks and talk needs a newer index than the one serving this page. These are matches in titles, names and file paths.
@@ -607,19 +617,19 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           <Fallback groups={answer.fallback.groups} />
         </>
       )}
-      {f.q && answer?.state === "down" && (
+      {asked && answer?.state === "down" && (
         <div className={`card empty-state ${s.state}`}>
           <h3>Search can&apos;t be read right now</h3>
           <p>The index isn&apos;t answering. Try again in a minute.</p>
         </div>
       )}
-      {f.q && answer?.state === "missing" && (
+      {asked && answer?.state === "missing" && (
         <div className={`card empty-state ${s.state}`}>
           <h3>Nothing to search here</h3>
           <p>The index doesn&apos;t follow this swarm, so its code and talk can&apos;t be searched.</p>
         </div>
       )}
-      {f.q && res && hits.length === 0 && !loading && (
+      {asked && res && hits.length === 0 && !loading && (
         <div className={`card empty-state ${s.state}`}>
           <h3>Nothing matches &ldquo;{clip(f.q, 60)}&rdquo;</h3>
           <p>
@@ -650,6 +660,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           <button type="button" className="btn btn-sm" onClick={showMore} disabled={paging}>
             {paging ? "Loading…" : `Show more (${hits.length.toLocaleString("en-US")} of ${count(f.kind)})`}
           </button>
+          {pageBusy && !paging && <span className={s.said}>Search is busy; try again in a moment.</span>}
         </div>
       )}
       {!scope && answer?.state === "ok" && res && res.total > hits.length && !cursor && hits.length > 0 && (
