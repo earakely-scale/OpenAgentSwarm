@@ -1,10 +1,14 @@
 import type { HistoryTimeline, HTask } from "./history";
 import type { Timeline } from "./types";
 
+/** A timeline task: its row in the task list, or its id, title and status where no row says the same. */
+type Ref = number | [string, string, number];
+
 /**
- * The time machine's history as the page sends it: the same timeline and tasks, every time a number of seconds from
- * the first and every name, kind and status an index into a table, so a swarm's 3,000 tasks and their steps cost the
- * page a fifth of what their JSON would. unpack gives back what pack was given, times to the second.
+ * The time machine's history as the page sends it: the same timeline and tasks with every time a number of seconds,
+ * every name, kind and status an index into a table, a timeline task the task list holds named by its row there, and
+ * a repository's commits and tasks each one string, so a swarm's 3,000 tasks and their steps cost the page a sixth of
+ * what their JSON would. unpack gives back what pack was given, times to the second.
  */
 export type Packed = {
   t0: number;
@@ -13,15 +17,18 @@ export type Packed = {
   founder?: string;
   capped?: boolean;
   members?: Timeline["members"];
-  /** id, title, status, then each step's time, kind and actor. */
-  steps?: [string, string, number, number[]][];
-  /** name, then each step's head, task, author, time and the time a reset dropped it (or -1). */
-  repos?: [string, (string | number)[]][];
+  /** Each timeline task, then each of its steps' time, kind and actor, the time in seconds since the step before (the
+   * first's since t0). */
+  steps?: [Ref, number[]][];
+  /** name, each step's head and its task (- for none) joined by spaces, then each step's author, time and the time a
+   * reset dropped it (or -1). */
+  repos?: [string, string, string, number[]][];
   /** id, title, status, claimant, worker, since and repository. */
   tasks: [string, string, number, number, number, number, number][];
 };
 
 const NONE = -1;
+const NO_TASK = "-";
 
 export function pack(tl: HistoryTimeline | undefined, tasks: HTask[]): Packed {
   let t0 = Infinity;
@@ -52,7 +59,14 @@ export function pack(tl: HistoryTimeline | undefined, tasks: HTask[]): Packed {
   };
   const names = table();
   const words = table();
-  const out: Packed = {
+  const rows = tasks.map((t): Packed["tasks"][number] => [t.id, t.title, words.of(t.status), names.of(t.claimant), names.of(t.worker), at(t.since), words.of(t.repo)]);
+  const rowOf = new Map(rows.map((r, i) => [r[0], i]));
+  const ref = (t: Timeline["tasks"][number]): Ref => {
+    const status = words.of(t.status);
+    const row = rowOf.get(t.id);
+    return row !== undefined && t.title === "" && rows[row][2] === status ? row : [t.id, t.title, status];
+  };
+  return {
     t0,
     names: names.list,
     words: words.list,
@@ -60,12 +74,27 @@ export function pack(tl: HistoryTimeline | undefined, tasks: HTask[]): Packed {
       founder: tl.founder,
       capped: tl.capped,
       members: tl.members,
-      steps: tl.tasks.map((t) => [t.id, t.title, words.of(t.status), t.steps.flatMap((s) => [at(s.at), words.of(s.kind), names.of(s.actor)])]),
-      ...(tl.repos && { repos: tl.repos.map((r) => [r.name, r.steps.flatMap((s) => [s.head, s.task ?? "", names.of(s.author), at(s.at), at(s.dropped)])]) }),
+      steps: tl.tasks.map((t): [Ref, number[]] => {
+        let prev = 0;
+        const flat = t.steps.flatMap((s) => {
+          const now = at(s.at);
+          const dt = now - prev;
+          prev = now;
+          return [dt, words.of(s.kind), names.of(s.actor)];
+        });
+        return [ref(t), flat];
+      }),
+      ...(tl.repos && {
+        repos: tl.repos.map((r): [string, string, string, number[]] => [
+          r.name,
+          r.steps.map((s) => s.head).join(" "),
+          r.steps.map((s) => s.task || NO_TASK).join(" "),
+          r.steps.flatMap((s) => [names.of(s.author), at(s.at), at(s.dropped)]),
+        ]),
+      }),
     }),
-    tasks: tasks.map((t) => [t.id, t.title, words.of(t.status), names.of(t.claimant), names.of(t.worker), at(t.since), words.of(t.repo)]),
+    tasks: rows,
   };
-  return out;
 }
 
 export function unpack(p: Packed): { timeline?: HistoryTimeline; tasks: HTask[] } {
@@ -78,17 +107,29 @@ export function unpack(p: Packed): { timeline?: HistoryTimeline; tasks: HTask[] 
     founder: p.founder,
     capped: p.capped,
     members: p.members ?? [],
-    tasks: p.steps.map(([id, title, status, flat]) => {
+    tasks: p.steps.map(([ref, flat]) => {
+      const [id, title, status] = typeof ref === "number" ? [p.tasks[ref][0], "", p.tasks[ref][2]] : ref;
       const steps = [];
-      for (let k = 0; k + 2 < flat.length; k += 3) steps.push({ at: iso(flat[k]) ?? "", kind: word(flat[k + 1]) ?? "", actor: name(flat[k + 2]) });
+      let t = 0;
+      for (let k = 0; k + 2 < flat.length; k += 3) {
+        t += flat[k];
+        steps.push({ at: iso(t) ?? "", kind: word(flat[k + 1]) ?? "", actor: name(flat[k + 2]) });
+      }
       return { id, title, status: word(status) ?? "", steps };
     }),
     ...(p.repos && {
-      repos: p.repos.map(([name0, flat]) => {
-        const steps = [];
-        for (let k = 0; k + 4 < flat.length; k += 5)
-          steps.push({ head: String(flat[k]), task: String(flat[k + 1]) || undefined, author: name(Number(flat[k + 2])), at: iso(Number(flat[k + 3])), dropped: iso(Number(flat[k + 4])) });
-        return { name: name0, steps };
+      repos: p.repos.map(([repo, heads, ids, flat]) => {
+        const task = ids.split(" ");
+        return {
+          name: repo,
+          steps: (heads ? heads.split(" ") : []).map((head, k) => ({
+            head,
+            task: task[k] === NO_TASK ? undefined : task[k],
+            author: name(flat[3 * k]),
+            at: iso(flat[3 * k + 1]),
+            dropped: iso(flat[3 * k + 2]),
+          })),
+        };
       }),
     }),
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { clip, harness, plural } from "@/lib/format";
 import {
   eventsOf,
@@ -34,6 +34,8 @@ export type { OrbitMember, OrbitTask };
  * with `jump`, the dots leap there rather than ease, as while the reader drags.
  */
 export type OrbitMoment = { snap: Snap; played?: Ev[]; jump?: boolean };
+
+const unchanging = () => () => {};
 
 type Flash = { key: number; task: string; from: string; color: string };
 type NameSpot = { x: number; y: number; anchor: "start" | "middle" | "end"; chars: number };
@@ -166,9 +168,14 @@ export function SwarmOrbit({
   counts?: Counts;
   /** A smaller orbit with the swarm's name as a link, as the home page shows its busiest swarm. */
   compact?: boolean;
-  /** Draw this moment, without the orbit's own replay and controls. */
+  /**
+   * Draw this moment, without the orbit's own replay and controls. Its work's dots are drawn in the browser alone,
+   * where the moment is chosen (the History page's comes from its address): the server's would be the wrong moment's
+   * as often as not, and at a big swarm's size they'd be most of the page.
+   */
   moment?: OrbitMoment;
 }) {
+  const inBrowser = useSyncExternalStore(unchanging, () => true, () => false);
   const [placed, setPlaced] = useState<Map<string, number>>();
   const live = useMemo(() => nowSnap(tasks, members, placed), [tasks, members, placed]);
   const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title])), [tasks]);
@@ -548,7 +555,7 @@ export function SwarmOrbit({
             const my = (from.y + to.y) / 2 - (CX - (from.x + to.x) / 2) * 0.25;
             return <path key={f.key} d={`M${from.x},${from.y} Q${round(mx)},${round(my)} ${to.x},${to.y}`} stroke={f.color} className="orbit-flash" />;
           })}
-          {[...snap.tasks.entries()].map(([id, t]) => {
+          {(!moment || inBrowser) && [...snap.tasks.entries()].map(([id, t]) => {
             if (t.s === "none") return null;
             const p = view.pos.get(id);
             if (!p) return null;
