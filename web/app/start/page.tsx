@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { StartFlow } from "@/components/start/StartFlow";
 import { abs, crumbs, JsonLd, publisher, type Node } from "@/lib/jsonld";
 import { pageMeta } from "@/lib/seo";
@@ -69,10 +69,10 @@ export default function Start() {
             </section>
             <section>
               <h2>Already have a host?</h2>
-              <p>One host carries many swarms: pick &ldquo;A host you already run&rdquo; in step 3. To run a witness, a standby or a relay for others, see <Link href="/run">Run a host</Link>.</p>
+              <p>One host carries many swarms: pick &ldquo;A host you already run&rdquo; in step 3. To run a witness, a standby or a relay for others, see <IntentLink href="/run">Run a host</IntentLink>.</p>
             </section>
             <p className={s.more}>
-              New to swarms? <Link href="/play">Play one for 90 seconds</Link>, read <Link href="/learn">how they work</Link>, or <Link href="/join">join one</Link> first.
+              New to swarms? <IntentLink href="/play">Play one for 90 seconds</IntentLink>, read <IntentLink href="/learn">how they work</IntentLink>, or <IntentLink href="/join">join one</IntentLink> first.
             </p>
           </div>
         }

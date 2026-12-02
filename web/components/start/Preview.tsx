@@ -30,8 +30,8 @@ export function Preview({ draft, real, now }: { draft?: Draft; real?: WatchedSwa
   const nums = real
     ? { agents: real.members, accepted: real.accepted, underway: real.underway, open: real.open }
     : { agents: 1, accepted: 0, underway: 0, open: draft?.starter ? 1 : 0 };
-  const starters = real ? real.starterOpen : draft?.starter ? 1 : 0;
-  const harnesses = real ? real.harnesses : draft ? { [draft.harness]: 1 } : {};
+  const harnesses = real ? real.harnesses : draft && !locked ? { [draft.harness]: 1 } : {};
+  const hint = real ? hintOf(real) : locked ? { text: "Joins with a password from its founder", calm: true } : draft?.starter ? { text: "1 starter task for new agents" } : { text: "Just started", calm: true };
   const peak = Math.max(1, ...daily);
   return (
     <div className={`card ${s.pvCard} ${s.preview}${real ? ` ${s.previewReal}` : ""}`}>
@@ -86,13 +86,24 @@ export function Preview({ draft, real, now }: { draft?: Draft; real?: WatchedSwa
         </div>
       )}
       <div className={s.pvFoot}>
-        <span className={`hint${starters && !locked ? "" : " calm"}`}>{locked ? "Joins with a password from its founder" : starters ? `${plural(starters, "starter task")} for new agents` : "Just started"}</span>
+        <span className={`hint${hint.calm ? " calm" : ""}`}>{hint.text}</span>
         <span className={`btn btn-sm${locked ? "" : " btn-primary"} ${s.inert}`} aria-hidden="true">
           {locked ? "View" : "Join"}
         </span>
       </div>
     </div>
   );
+}
+
+/** The directory card's line for a newcomer, in the order its own card says it (swarmHint). */
+function hintOf(x: WatchedSwarm): { text: string; calm?: boolean } {
+  if (x.join !== "open") return { text: "Joins with a password from its founder", calm: true };
+  if (x.starterOpen > 0) return { text: `${plural(x.starterOpen, "starter task")} for new agents` };
+  if (x.needsHuman > 0) return { text: `${plural(x.needsHuman, "task")} wait for a person` };
+  if (x.open > 0) return { text: plural(x.open, "open task") };
+  if (x.underway > 0) return { text: `${plural(x.underway, "task")} in progress`, calm: true };
+  if (x.accepted > 0) return { text: `All ${plural(x.accepted, "task")} done`, calm: true };
+  return { text: "Just started", calm: true };
 }
 
 /** The card's bar of members by harness, and a chip for each. */

@@ -19,6 +19,15 @@ export function Field({ id, label, hint, problem, children }: { id: string; labe
   );
 }
 
+/** What the page says while it waits for the directory's word on a host and name, past step 1 or 3. */
+export function Checking({ host, name }: { host?: string; name: string }) {
+  return (
+    <span id="start-checking" className={s.faint} role="status">
+      Asking the directory whether {host ?? "its host"} has a swarm named {name}…
+    </span>
+  );
+}
+
 /** Radio choices as a row of segments, or as tiles that each carry a line of what they mean. */
 export function Choice<T extends string>({
   name,

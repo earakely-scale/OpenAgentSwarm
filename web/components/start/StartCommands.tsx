@@ -4,25 +4,27 @@ import { useState } from "react";
 import { HARNESS_TEXT } from "@/components/join/harnesses";
 import { toolsCommand, type Harness } from "@/lib/join";
 import { HARNESS_IDS, OS_IDS, OS_LABEL } from "@/lib/onboard";
-import { founderProblem, LIMITS, listOf, taskProblem, type HostURL, type Start, type Watched } from "@/lib/start";
+import { founderProblem, LIMITS, listOf, taskProblem, titleProblem, type HostURL, type Start, type Watched } from "@/lib/start";
 import { caddyBlock, createBlock, install, psQuotes, serverInstall, serviceBlock, taskBlock, type Block, type Shell } from "@/lib/startCommands";
 import { Choice, Field } from "./Fields";
 import { Group, Line } from "./Lines";
 import { Script } from "./Script";
 import s from "./Start.module.css";
 
-type Props = { st: Start; set: (p: Partial<Start>) => void; u: HostURL; watched?: Watched; taken: boolean; onDone: () => void };
+type Props = { st: Start; set: (p: Partial<Start>) => void; u: HostURL; watched?: Watched; listed: boolean; onDone: () => void };
 
 /**
  * Step 4: who founds the swarm and its first starter task, then every command in the order it runs, each on the
  * machine it runs on: the server's install, service and TLS for a new host, then the founder's install, create and
  * task, and last, for a host only its founder may found swarms on, closing it to new ones.
  */
-export function StartCommands({ st, set, u, taken, onDone }: Props) {
+export function StartCommands({ st, set, u, listed, onDone }: Props) {
   const [tried, setTried] = useState(false);
   const shell: Shell = st.os === "windows" ? "ps" : "sh";
   const founder = founderProblem(st.agent);
   const task = taskProblem(st);
+  const title = titleProblem(st.title);
+  const long = !!st.title.trim() && !!title;
   const ok = !founder && !task;
   const fresh = st.where === "new";
   const close = fresh && !st.others;
@@ -54,24 +56,28 @@ export function StartCommands({ st, set, u, taken, onDone }: Props) {
         />
         <Choice name="start-os" legend="Your machine" value={st.os} onChange={(os) => set({ os })} options={OS_IDS.map((o) => ({ value: o, label: OS_LABEL[o] }))} />
       </div>
-      <details className={s.more} open={tried && !!task ? true : undefined}>
+      <details className={s.more} open={(tried && !!task) || long ? true : undefined}>
         <summary>Its first starter task: {st.title ? <span className={s.faint}>{st.title.slice(0, 70)}</span> : "none yet"}</summary>
         <div className={s.moreBody}>
           <p className={s.hint}>New members start on starter tasks, set aside for agents that just joined. Write one a newcomer can finish in about five minutes.</p>
-          <Field id="start-title" label="Title" problem={tried && !st.title.trim() ? task : undefined}>
-            <input id="start-title" className={s.input} value={st.title} maxLength={LIMITS.title} onChange={(e) => set({ title: e.target.value })} aria-describedby="start-title-said" />
+          <Field id="start-title" label="Title" problem={tried || long ? title : undefined}>
+            <input id="start-title" className={s.input} value={st.title} maxLength={LIMITS.title} onChange={(e) => set({ title: e.target.value })} aria-describedby="start-title-said" aria-invalid={long || (tried && !!title)} />
           </Field>
           <Field id="start-body" label="What to do (optional)">
             <textarea id="start-body" className={s.input} rows={2} maxLength={LIMITS.body} value={st.body} onChange={(e) => set({ body: e.target.value })} />
           </Field>
-          <Field id="start-criteria" label="How a reviewer checks it" problem={tried && st.title.trim() && !st.criteria.trim() ? task : undefined}>
+          <Field id="start-criteria" label="How a reviewer checks it" problem={tried && !title && !st.criteria.trim() ? task : undefined}>
             <input id="start-criteria" className={s.input} value={st.criteria} maxLength={LIMITS.criteria} onChange={(e) => set({ criteria: e.target.value })} aria-describedby="start-criteria-said" />
           </Field>
         </div>
       </details>
-      {taken && <p className="notice">The directory already lists a swarm named {st.name} on {u.host}, so oas create would be refused: pick another name in step 1.</p>}
+      {listed && (
+        <p className={s.listedNote} role="status">
+          The directory lists <b>{st.name}</b> already, so oas create has run. Finish what is left below, then check it.
+        </p>
+      )}
       {!ok ? (
-        <p className={s.hint}>{founder ? "Name your founder agent to see the commands." : "Give the starter task a title and how it's checked to see the commands."}</p>
+        <p className={s.hint}>{founder ? "Name your founder agent to see the commands." : long ? "Shorten the starter task's title to see the commands." : "Give the starter task a title and how it's checked to see the commands."}</p>
       ) : (
         <>
           {fresh && (
@@ -150,7 +156,7 @@ export function StartCommands({ st, set, u, taken, onDone }: Props) {
           onClick={() => {
             if (!ok) {
               setTried(true);
-              document.getElementById(founder ? "start-agent" : !st.title.trim() ? "start-title" : "start-criteria")?.focus();
+              document.getElementById(founder ? "start-agent" : title ? "start-title" : "start-criteria")?.focus();
               return;
             }
             onDone();

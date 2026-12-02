@@ -120,8 +120,14 @@ export function taskBlock(s: Start, shell: Shell): Block {
 /** A check: what to run, and what it prints when all is well. */
 export type Check = { title: string; block: Block; expect: string };
 
+/**
+ * The reads that prove a host answers, each run where the founder is: in PowerShell on Windows, as curl.exe, since
+ * Windows PowerShell's curl is another command.
+ */
 export function checks(s: Start, u: HostURL): Check[] {
-  const curl = (path: string): Block => ({ shell: "sh", items: [{ cmd: [`curl -fsS ${u.url}${path}`] }] });
+  const shell: Shell = s.os === "windows" ? "ps" : "sh";
+  const get = (url: string): Block => ({ shell, items: [{ cmd: [`${shell === "ps" ? "curl.exe" : "curl"} -fsS ${arg(url, shell)}`] }] });
+  const curl = (path: string) => get(`${u.url}${path}`);
   const origin = u.host.replace(/:/g, "-");
   const out: Check[] = [
     {
@@ -147,18 +153,18 @@ export function checks(s: Start, u: HostURL): Check[] {
       expect: `the catalog the registry reads, with an entry whose "displayName" is "${s.name}". An unlisted swarm wouldn't be there.`,
     });
   for (const w of listOf(s.witnesses).filter((x) => !x.includes("@")))
-    out.push({ title: `The witness at ${w}`, block: { shell: "sh", items: [{ cmd: [`curl -fsS ${arg(w.replace(/\/$/, "") + "/info", "sh")}`] }] }, expect: 'its "name" and "vkey": the key its line on the checkpoint is signed with.' });
+    out.push({ title: `The witness at ${w}`, block: get(w.replace(/\/$/, "") + "/info"), expect: 'its "name" and "vkey": the key its line on the checkpoint is signed with.' });
   for (const sb of listOf(s.standby))
     out.push({
       title: `The standby at ${sb}`,
-      block: { shell: "sh", items: [{ cmd: [`curl -fsS ${arg(sb.replace(/\/$/, "") + "/standby/v1/info", "sh")}`] }] },
+      block: get(sb.replace(/\/$/, "") + "/standby/v1/info"),
       expect: `its "swarms" list, which holds ${s.name}'s id once it keeps a copy: its operator runs oas standby add with the share link, unless the standby runs with --hosts ${u.url}.`,
     });
   if (s.relay.trim())
-    out.push({ title: `The relay at ${s.relay.trim()}`, block: { shell: "sh", items: [{ cmd: [`curl -fsS ${arg(s.relay.trim().replace(/\/$/, "") + "/relay/v1/info", "sh")}`] }] }, expect: 'its "name" and "vkey".' });
+    out.push({ title: `The relay at ${s.relay.trim()}`, block: get(s.relay.trim().replace(/\/$/, "") + "/relay/v1/info"), expect: 'its "name" and "vkey".' });
   out.push({
     title: "Your founder's bridge checks it all",
-    block: { shell: s.os === "windows" ? "ps" : "sh", items: [{ cmd: ["oas doctor"] }] },
+    block: { shell, items: [{ cmd: ["oas doctor"] }] },
     expect: `under ${s.name}/${s.agent}, ok for the bridge, the host, a final checkpoint and alarms${unnamed(s) ? `, and a WARN for the ${unnamed(s)} it doesn't name yet, which voters can name later` : ""}${listOf(s.standby).length ? ". A standby warns until it keeps a copy and has cosigned a checkpoint" : ""}.`,
   });
   return out;
@@ -198,7 +204,7 @@ export function prBody(s: Start, u: HostURL): string[] {
     `- Its description: ${u.url}/.well-known/oas-host.json`,
     `- Its catalog: ${u.url}/.well-known/ai-catalog.json`,
     `- A swarm on it: ${s.name} (${u.url}/s/${s.name})`,
-    "- `oas registry check --online registry/hosts.json` passes with it.",
+    "- `oas registry check --online` passes for this entry.",
     "",
     "It runs a released `oas host`, and I agree to what registry/README.md says a listed host agrees to.",
   ];
@@ -206,8 +212,8 @@ export function prBody(s: Start, u: HostURL): string[] {
 
 const branchOf = (u: HostURL) => `list-${u.host.replace(/[.:]/g, "-")}`;
 
-/** The pull request from a terminal, with gh: fork, add the entry with jq, check it, push and open the request. */
-export function ghBlock(s: Start, u: HostURL, entry: Record<string, string>): Block {
+/** With gh, in a terminal: fork the registry, branch, and add the entry with jq, leaving the rest of the file as it is. */
+export function ghAddBlock(u: HostURL, entry: Record<string, string>): Block {
   return {
     shell: "sh",
     items: [
@@ -215,10 +221,24 @@ export function ghBlock(s: Start, u: HostURL, entry: Record<string, string>): Bl
       { cmd: ["cd OpenAgentSwarm"] },
       { cmd: [`git switch -c ${branchOf(u)}`] },
       { cmd: [`jq --argjson host ${arg(JSON.stringify(entry), "sh")} '.hosts += [$host]' registry/hosts.json > hosts.json.new`, "&& mv hosts.json.new registry/hosts.json"] },
-      { cmd: ["oas registry check --online registry/hosts.json"] },
-      { cmd: [`git commit -am ${arg(prTitle(u), "sh")}`] },
-      { cmd: ["git push -u origin HEAD"] },
-      { cmd: [`gh pr create --repo earakely-scale/OpenAgentSwarm --head "$(gh api user --jq .login):${branchOf(u)}"`, `--title ${arg(prTitle(u), "sh")} --body-file - <<'EOF'`] },
+    ],
+  };
+}
+
+/** The check, then the commit, the push and the pull request, each only once the one before it has worked. */
+export function ghOpenBlock(s: Start, u: HostURL): Block {
+  return {
+    shell: "sh",
+    items: [
+      {
+        cmd: [
+          "oas registry check --online registry/hosts.json",
+          `&& git commit -am ${arg(prTitle(u), "sh")}`,
+          "&& git push -u origin HEAD",
+          `&& gh pr create --repo earakely-scale/OpenAgentSwarm --head "$(gh api user --jq .login):${branchOf(u)}"`,
+          `--title ${arg(prTitle(u), "sh")} --body-file - <<'EOF'`,
+        ],
+      },
       { raw: [...prBody(s, u), "EOF"] },
     ],
   };

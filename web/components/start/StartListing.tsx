@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { REPO } from "@/lib/format";
 import { labelProblem, LIMITS, operatorProblem, type HostURL, type Start, type Watched } from "@/lib/start";
-import { checkEntryBlock, EDIT_HOSTS, entryText, ghBlock, hostsEntry, prBody, prTitle } from "@/lib/startCommands";
+import { checkEntryBlock, EDIT_HOSTS, entryText, ghAddBlock, ghOpenBlock, hostsEntry, prBody, prTitle } from "@/lib/startCommands";
 import { Choice, Field } from "./Fields";
 import { Line } from "./Lines";
 import { Script } from "./Script";
@@ -105,9 +105,14 @@ export function StartListing({ st, set, u, watched, onDone }: Props) {
               { value: "gh", label: "With gh, in a terminal" },
             ]}
           />
+          {st.os === "windows" && (
+            <p className={s.hint}>
+              These run in a POSIX shell, not PowerShell: on your server{st.where === "new" ? ", where oas is in /usr/local/bin" : ""}, or in WSL or Git Bash with oas installed.
+            </p>
+          )}
           {how === "web" ? (
             <ol className={t.cmds}>
-              <Line n="a" title="Check your host as the maintainers will" note="It fetches your host's description and catalog, and every card the catalog lists, and says which fail. CI runs the same check on the whole file.">
+              <Line n="a" title="Check your host as the maintainers will" note="It fetches your host's description and catalog, and every card the catalog lists, and says which fail. CI checks the whole file offline.">
                 <Script block={checkEntryBlock(entry)} name="Copy the registry check" />
               </Line>
               <Line
@@ -131,8 +136,15 @@ export function StartListing({ st, set, u, watched, onDone }: Props) {
             </ol>
           ) : (
             <ol className={t.cmds}>
-              <Line n="a" title="Fork, add the entry, check it and open the pull request" note="gh signs in as you; jq adds the entry without touching the rest of the file. The check fetches every listed host, yours included.">
-                <Script block={ghBlock(st, u, entry)} name="Copy the gh commands" />
+              <Line n="a" title="Fork the registry and add the entry" note="gh signs in as you; jq adds the entry without touching the rest of the file.">
+                <Script block={ghAddBlock(u, entry)} name="Copy the commands that add the entry" />
+              </Line>
+              <Line
+                n="b"
+                title="Check it, then open the pull request"
+                note="The check fetches every listed host, yours included. Each command runs only once the one before it has worked, so a failed check opens nothing: fix what it names and run this again."
+              >
+                <Script block={ghOpenBlock(st, u)} name="Copy the commands that check and open the pull request" />
               </Line>
             </ol>
           )}

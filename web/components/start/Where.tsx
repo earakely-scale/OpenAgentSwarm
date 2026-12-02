@@ -4,11 +4,11 @@ import { useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { REPO } from "@/lib/format";
 import { hostURL, listOf, servicesProblem, urlProblem, witnessProblem, type Start } from "@/lib/start";
-import { Choice, Field } from "./Fields";
+import { Checking, Choice, Field } from "./Fields";
 import s from "./Start.module.css";
 
 /** Step 3: a new host or one the visitor runs, its address, and the witnesses, standbys and relay it may name. */
-export function StepThree({ st, set, tried, taken, down, onDone }: { st: Start; set: (p: Partial<Start>) => void; tried: boolean; taken: boolean; down: boolean; onDone: () => void }) {
+export function StepThree({ st, set, tried, taken, checking, down, onDone }: { st: Start; set: (p: Partial<Start>) => void; tried: boolean; taken: boolean; checking: boolean; down: boolean; onDone: () => void }) {
   const u = hostURL(st.url);
   const url = st.url || tried ? urlProblem(st.url, st.where) : undefined;
   const witnesses = witnessProblem(st.witnesses);
@@ -119,9 +119,10 @@ export function StepThree({ st, set, tried, taken, down, onDone }: { st: Start; 
         with what the swarm would build.
       </p>
       <div className={s.actions}>
-        <button type="submit" className="btn btn-primary btn-sm">
+        <button type="submit" className="btn btn-primary btn-sm" aria-describedby={checking ? "start-checking" : undefined}>
           Show the commands
         </button>
+        {checking && <Checking host={u?.host} name={st.name} />}
       </div>
     </form>
   );

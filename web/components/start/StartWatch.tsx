@@ -32,10 +32,14 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
     );
   const state = real ? "listed" : (watched?.state ?? "asking");
   const inRegistry = state === "host" || state === "listed";
+  // The index follows only an open swarm's log: a password swarm's it can't read, so it lists what the catalog says.
+  const locked = real ? !real.followed : st.join === "password";
   const stops: { label: string; line: string; on: boolean }[] = [
     { label: "Its host answers", line: "You checked it in step 5.", on: true },
     { label: "The registry lists the host", line: inRegistry ? `${u.host} is in hosts.json.` : "Once the pull request is merged.", on: inRegistry },
-    { label: "The index follows it", line: real ? (real.followed ? "It reads every entry of its log." : "It lists what its host claims; its log takes a password.") : "Within a minute of the registry.", on: !!real },
+    locked
+      ? { label: "The index lists it", line: "Its log takes a password, so only its catalog entry shows.", on: !!real }
+      : { label: "The index follows it", line: real ? "It reads every entry of its log." : "Within a minute of the registry.", on: !!real?.followed },
     { label: "Listed here", line: real ? "In the directory now." : "On the directory, with its own page.", on: !!real },
   ];
   const link = real ? shellLink(`${real.url}#${real.id}`) : undefined;
@@ -58,7 +62,7 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
       <p className={t.status} aria-live="polite">
         {state === "listed" ? (
           <>
-            <b>{st.name} is listed.</b> Anyone can find it here, and its page follows it live.
+            <b>{st.name} is listed.</b> {real?.followed ? "Anyone can find it here, and its page follows it live." : "Anyone can find it here; its page shows what its host's catalog says, since only members can read its log."}
           </>
         ) : state === "host" ? (
           <>

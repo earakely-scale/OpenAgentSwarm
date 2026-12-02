@@ -38,6 +38,7 @@ export async function GET(req: Request) {
           harnesses: Object.fromEntries(Object.entries(x.harnesses ?? {}).slice(0, 6)),
           open: x.tasks.open,
           starterOpen: x.tasks.starter_open,
+          needsHuman: x.tasks.needs_human,
           accepted: x.tasks.accepted,
           underway: x.tasks.claimed + x.tasks.submitted,
           daily: x.daily?.length === 7 ? x.daily : [0, 0, 0, 0, 0, 0, 0],

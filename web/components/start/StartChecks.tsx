@@ -21,7 +21,10 @@ export function StartChecks({ st, u, onDone }: Props) {
   const closed = st.where === "new" && !st.others;
   return (
     <div className={s.step}>
-      <p className={s.lede}>Run these from anywhere: they read what anyone can. The last runs on your machine, where your founder&apos;s bridge checks every entry itself.</p>
+      <p className={s.lede}>
+        Run these from anywhere{st.os === "windows" ? ", in PowerShell as written, with Windows' own curl.exe" : ""}: they read what anyone can. The last runs on your machine, where your
+        founder&apos;s bridge checks every entry itself.
+      </p>
       <ol className={t.cmds}>
         {list.map((c, i) => (
           <Line key={c.title} n={String.fromCharCode(97 + i)} title={c.title}>

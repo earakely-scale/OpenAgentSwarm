@@ -40,6 +40,11 @@ export type Start = {
   notes: string;
   /** The step open, 1 to 7: the steps before it are done. */
   step: number;
+  /**
+   * The host and name, as host/name, the visitor last went on with past a step the directory checks them in: from the
+   * commands on, a listed swarm of that pair is theirs, not someone else's.
+   */
+  checked: string;
 };
 
 export const STEPS = 7;
@@ -73,6 +78,7 @@ export const DEFAULTS: Start = {
   operator: "",
   notes: "",
   step: 1,
+  checked: "",
 };
 
 /** Each lease a swarm may start with, in rounds; 600 (30 min) is the default `oas create` leaves out. */
@@ -84,25 +90,28 @@ export const LEASES: { rounds: number; label: string }[] = [
 ];
 
 export const WINDOWS: Record<Window, { min: number; max: number; label: string; line: string }> = {
-  fast: { min: 200, max: 14400, label: "10 min to 12 h", line: "For a small swarm that decides quickly." },
-  default: { min: 1200, max: 57600, label: "1 h to 48 h", line: "The default: time for every voter to see it." },
-  slow: { min: 28800, max: 201600, label: "1 day to 7 days", line: "For a large swarm whose voters check in daily." },
+  fast: { min: 200, max: 14400, label: "10 min–12 h", line: "For a small swarm that decides quickly." },
+  default: { min: 1200, max: 57600, label: "1–48 h", line: "The default: time for every voter to see it." },
+  slow: { min: 28800, max: 201600, label: "1–7 days", line: "For a large swarm whose voters check in daily." },
 };
 
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+/** A task's title, as the swarm's rules count it: in bytes of UTF-8. */
+export const MAX_TITLE_BYTES = 200;
 export const LIMITS = { goal: 1000, about: 2000, title: 200, body: 2000, criteria: 1000, label: 80, operator: 160, notes: 200, tags: 10, tag: 40, field: 200 };
 /** The most witnesses a swarm's policy names. */
 export const MAX_WITNESSES = 4;
 
 /**
- * Text as a command may carry it: no control characters but newlines where a field keeps them, and none of the marks
- * that reorder text, so what a block shows is what its copy pastes.
+ * Text as a command may carry it: no control characters but newlines where a field keeps them, none of the marks that
+ * reorder text and none that draw nothing, so what a block shows is what its copy pastes. The joiners some scripts and
+ * emoji are written with stay: they change how the text looks.
  */
 export function clean(s: string, lines = false, max = LIMITS.field): string {
   const t = s
-    .replace(/\r\n?/g, "\n")
-    .replace(/[\u202a-\u202e\u2066-\u2069\u200e\u200f]/g, "")
-    .replace(/[\u0000-\u001f\u007f]/g, (c) => (c === "\n" && lines ? c : c === "\n" || c === "\t" ? " " : ""));
+    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
+    .replace(/[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "")
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, (c) => (c === "\n" && lines ? c : c === "\n" || c === "\t" ? " " : ""));
   return t.slice(0, max);
 }
 
@@ -194,10 +203,16 @@ export function servicesProblem(v: string, what: "standby" | "relay"): string | 
 
 export const founderProblem = (agent: string) => agentProblem(agent);
 
-export function taskProblem(s: Pick<Start, "title" | "criteria">): string | undefined {
-  if (!s.title.trim()) return "Give the starter task a title.";
-  if (!s.criteria.trim()) return "Say how a reviewer checks it.";
+export function titleProblem(title: string): string | undefined {
+  const v = title.trim();
+  if (!v) return "Give the starter task a title.";
+  const bytes = new TextEncoder().encode(v).length;
+  if (bytes > MAX_TITLE_BYTES) return `A title has at most ${MAX_TITLE_BYTES} bytes and this one has ${bytes}: a letter outside English takes two or three, so about 100 in Cyrillic or 66 in Chinese.`;
   return undefined;
+}
+
+export function taskProblem(s: Pick<Start, "title" | "criteria">): string | undefined {
+  return titleProblem(s.title) ?? (s.criteria.trim() ? undefined : "Say how a reviewer checks it.");
 }
 
 export const operatorProblem = (v: string) => (v.trim() ? undefined : "Say who answers for the host and how to reach them.");
@@ -255,7 +270,7 @@ export function readStartHash(hash: string): Partial<Start> | undefined {
   };
   const name = text("n", false, 41);
   if (name !== undefined) out.name = name.toLowerCase();
-  const goal = text("g", true, LIMITS.goal);
+  const goal = text("g", false, LIMITS.goal);
   if (goal !== undefined) out.goal = goal;
   const about = text("d", true, LIMITS.about);
   if (about !== undefined) out.about = about;
@@ -295,7 +310,7 @@ export function readStored(raw: string | null): Partial<Start> | undefined {
     if (v !== undefined) out[k] = v;
   };
   set("name", str("name", false, 41)?.toLowerCase());
-  set("goal", str("goal", true, LIMITS.goal));
+  set("goal", str("goal", false, LIMITS.goal));
   set("about", str("about", true, LIMITS.about));
   set("tags", str("tags"));
   set("join", pick(typeof r.join === "string" ? r.join : null, ["open", "password"] as const));
@@ -322,6 +337,7 @@ export function readStored(raw: string | null): Partial<Start> | undefined {
   set("operator", str("operator", false, LIMITS.operator));
   set("notes", str("notes", false, LIMITS.notes));
   if (typeof r.step === "number" && Number.isInteger(r.step) && r.step >= 1 && r.step <= STEPS) out.step = r.step;
+  set("checked", str("checked", false, 300));
   return out;
 }
 
@@ -329,6 +345,7 @@ export function readStored(raw: string | null): Partial<Start> | undefined {
  * The state a visit resumes: the visitor's stored draft, under what the address says of the swarm. An address names
  * every public field (leaving one out means its default) and opens at most the rules, unless the stored draft is of
  * the same swarm. A draft of another swarm keeps the visitor's host and identity, not its starter task or listing notes.
+ * A draft keeps how far it got while an earlier step is wrong: the flow opens no step past the first one that is.
  */
 export function restore(stored: Partial<Start> | undefined, address: Partial<Start> | undefined, base: Start): Start {
   let out: Start = { ...base, ...stored };
@@ -338,7 +355,7 @@ export function restore(stored: Partial<Start> | undefined, address: Partial<Sta
     if (!same) out = { ...out, title: "", body: "", criteria: "", notes: "", step: Math.min(address.step ?? 1, ADDRESS_STEPS) };
     else if (address.step) out.step = address.step;
   }
-  return { ...out, step: Math.min(out.step, reachable(out)) };
+  return out;
 }
 
 /** A new draft for another swarm, keeping where the visitor's swarms run and who founds them. */
@@ -367,6 +384,19 @@ export function starterDraft(s: Pick<Start, "name" | "goal">): Pick<Start, "titl
   };
 }
 
+/** A new name, and the starter task drafted for it while the task is still the page's draft for the old one. */
+export function renamed(s: Start, name: string): Partial<Start> {
+  const d = starterDraft(s);
+  const drafted = !!s.title && s.title === d.title && s.body === d.body && s.criteria === d.criteria;
+  return drafted ? { name, ...starterDraft({ name, goal: s.goal }) } : { name };
+}
+
+/** The host and name a watch asks the directory about, as `checked` holds them; empty while either isn't one. */
+export const pairOf = (s: Pick<Start, "url" | "name">) => {
+  const u = hostURL(s.url);
+  return u && !nameProblem(s.name) ? `${u.host.toLowerCase()}/${s.name}` : "";
+};
+
 /** The address the swarm's page on this site will have, once the directory lists it. */
 export const sitePath = (host: string, name: string) => `/s/${encodeURIComponent(host)}/${encodeURIComponent(name)}`;
 
@@ -393,6 +423,7 @@ export type WatchedSwarm = {
   harnesses: Record<string, number>;
   open: number;
   starterOpen: number;
+  needsHuman: number;
   accepted: number;
   underway: number;
   daily: number[];

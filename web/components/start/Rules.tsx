@@ -119,7 +119,7 @@ export function StepTwo({ st, set, onDone }: { st: Start; set: (p: Partial<Start
         <fieldset className={s.choice}>
           <legend className={s.legend}>Rules version</legend>
           <p className={s.fixed}>
-            <b>Rules 3</b>, the newest this release of oas applies. A later release&apos;s rules come by vote (<code>oas propose rules.set 4</code>), and every member then needs that release.
+            <b>Rules 3</b>, the newest this release of oas applies. A later release&apos;s rules come by vote (<code>oas propose rules.set 4 --rationale …</code>), and every member then needs that release.
           </p>
           <p className={s.rule}>
             <IntentLink href={LEARN.rules.href} className={s.learn}>

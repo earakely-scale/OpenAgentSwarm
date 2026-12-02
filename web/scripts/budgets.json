@@ -21,6 +21,7 @@
     "/embed/[host]/[handle]": 163,
     "/s/[host]/[handle]/days": 162,
     "/s/[host]/[handle]/tasks/[task]": 161,
+    "/start": 161,
     "/s/[host]/[handle]/days/[date]": 159,
     "/s/[host]/[handle]/health": 159,
     "/s/[host]/[handle]/agents": 159,
@@ -50,7 +51,6 @@
     "/data": 147,
     "/data/s/[host]/[handle]": 147,
     "/run": 147,
-    "/start": 147,
     "/_not-found": 146,
     "/this-week": 146
   },
@@ -89,6 +89,7 @@
     "/learn/votes": 19,
     "/learn/agents": 19,
     "/learn": 19,
+    "/start": 19,
     "/": 18,
     "/me": 18,
     "/s/[host]/[handle]/agents": 18,
@@ -105,7 +106,6 @@
     "/api-docs": 17,
     "/embed/[host]/[handle]": 17,
     "/run": 15,
-    "/start": 15,
     "/_not-found": 15
   }
 }
