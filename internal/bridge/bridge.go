@@ -1740,6 +1740,15 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	cp, err := tlog.ParseCheckpoint(raw, b.hostVKey(), sb.VKey)
 	if err != nil {
+		// Under a rules-5 committee a standby may hold no checkpoint of a host that took a handoff over and failed
+		// before one was cosigned, only the frozen log the host before it signed: the base of a skip of its tenure.
+		if k, base := b.frozenBaseKey(raw); k != "" {
+			if prior, perr := tlog.ParseCheckpoint(raw, k, sb.VKey); perr == nil && prior.Size == base {
+				cp, err = prior, nil
+			}
+		}
+	}
+	if err != nil {
 		return 0, nil, fmt.Errorf("its checkpoint doesn't verify: %w", err)
 	}
 	cosigned := false
@@ -1761,6 +1770,24 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 		}
 	}
 	return cp.Size, raw, nil
+}
+
+// frozenBaseKey is, under a rules-5 committee whose current tenure a handoff began, the note key a checkpoint raw of
+// that tenure's base would be signed with, by the host whose frozen log it is, and the base's size; "" otherwise.
+func (b *Bridge) frozenBaseKey(raw []byte) (string, int64) {
+	text, _, _ := strings.Cut(string(raw), "\n\n")
+	cp, err := tlog.ParseCheckpointText(text + "\n")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err != nil || b.st.CommitteeOn() == nil || b.tenureBase < 1 || b.tenureBase > b.entries.len() ||
+		cp.Size != b.tenureBase {
+		return "", 0
+	}
+	st, err := b.stateAtLocked(b.tenureBase)
+	if err != nil || st.Handoff == nil {
+		return "", 0
+	}
+	return noteKey(string(raw), b.cfg.SwarmID, st.Tenure, st.HostKey), b.tenureBase
 }
 
 // FetchStandbyInfo reads what a standby host says about itself, for naming it in a policy.
