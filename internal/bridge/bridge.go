@@ -311,6 +311,7 @@ type Bridge struct {
 	refused      map[int64]bool    // log indexes of entries the rules refused (each raised an alarm)
 	forkSeen     bool              // the host showed this bridge a fork
 	lastAdvance  time.Time         // when the final checkpoint last grew
+	waitingSince time.Time         // when failureLocked first saw a message wait, since it last saw none
 	noticePosted bool              // this bridge proposed an exit this tenure
 	exitMsgs     []*RelayedEntry   // exit and move notices and exit signatures read from the relay
 	firstNotice  *exitNotice       // the relay's first notice of the next tenure this replica can check

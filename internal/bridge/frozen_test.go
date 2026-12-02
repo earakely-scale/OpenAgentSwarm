@@ -462,3 +462,27 @@ func TestATenureTakenOverEndsItsExit(t *testing.T) {
 			b.moveClaimed, b.exitCert)
 	}
 }
+
+// TestAStallCountsFromTheWait checks that a bridge counts the host stalled only once a message has waited stall_after
+// with no new final checkpoint, not as soon as one waits in a swarm whose checkpoint is older than that: a quiet swarm's
+// host that a member couldn't reach for a moment would otherwise be exited before its next relay read, as a probe of
+// the committee model's mapping found (the model gives the host until the next epoch).
+func TestAStallCountsFromTheWait(t *testing.T) {
+	b := &Bridge{st: state.New(), cfg: Config{Agent: "alice", StallAfter: "300ms"}}
+	b.lastAdvance = time.Now().Add(-time.Minute)
+	if f := b.failureLocked(); f != "" {
+		t.Fatalf("nothing waits: finding %q", f)
+	}
+	b.relayed = []*RelayedEntry{{Status: "waiting"}}
+	if f := b.failureLocked(); f != "" {
+		t.Fatalf("a message that just began to wait, the last checkpoint a minute old: finding %q", f)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if f := b.failureLocked(); f != "stall" {
+		t.Fatalf("a message that waited past stall_after: finding %q", f)
+	}
+	b.relayed[0].Status = "logged"
+	if f := b.failureLocked(); f != "" || !b.waitingSince.IsZero() {
+		t.Fatalf("the message logged: finding %q, waiting since %v", f, b.waitingSince)
+	}
+}

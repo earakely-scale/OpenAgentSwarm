@@ -87,8 +87,20 @@ func (b *Bridge) failureLocked() string {
 	for _, r := range b.relayed {
 		waiting = waiting || r.Status == "waiting" || (b.st.RulesIn() >= 5 && r.Status == "logged" && r.Logged >= final)
 	}
-	if waiting && !b.lastAdvance.IsZero() && time.Since(b.lastAdvance) > stall {
-		return "stall"
+	// The host gets stall_after from when this bridge first saw a message wait, too: in a swarm quiet for longer, a
+	// message relayed once isn't a stall before the host could have logged it.
+	if !waiting {
+		b.waitingSince = time.Time{}
+	} else if b.waitingSince.IsZero() {
+		b.waitingSince = time.Now()
+	}
+	if since := b.lastAdvance; waiting && !since.IsZero() {
+		if b.waitingSince.After(since) {
+			since = b.waitingSince
+		}
+		if time.Since(since) > stall {
+			return "stall"
+		}
 	}
 	if b.frozenLocked(stall) {
 		return "stall"
