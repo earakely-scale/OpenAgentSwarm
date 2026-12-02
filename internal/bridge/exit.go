@@ -47,6 +47,7 @@ type exitNotice struct {
 	BaseNote  string              `json:"base_note"`
 	Proof     *FraudProof         `json:"proof,omitempty"`
 	Move      bool                `json:"-"` // a host.move: the move's standby announcing a passed move
+	Author    string              `json:"-"` // who posted it, as the relay holds it
 }
 
 // FraudProof names an entry the host logged that the rules refuse: a host that applied the rules would never have
@@ -147,6 +148,16 @@ func (b *Bridge) handoffAlarmLocked() {
 	}
 	who, size := b.st.Moving.Name, b.entries.len()
 	switch {
+	case b.handoffDrand > 0 && b.drandRound > satAdd(b.handoffDrand, c.Handoff()) && b.firstNotice != nil &&
+		!b.firstNotice.Move && b.firstNotice.Statement.Tenure == b.st.Tenure+1:
+		// An exit notice came first, so the incoming member's own notice, if it posted one, decides nothing: the stall
+		// is that notice's, not the member's, whom voters shouldn't drop for it.
+		x := b.firstNotice.Statement
+		b.alarmFor(key, fmt.Sprintf("HANDOFF: the relay's first notice of tenure %d is %s's exit to %s at entry %d, "+
+			"ahead of any host.move by %s, for whom the log froze at entry %d (round %d): the handoff waits on that "+
+			"exit, which members sign once they find it stalled. If %s posts such notices at handoffs, voters can "+
+			"remove it", x.Tenure, b.firstNotice.Author, x.Target.Name, x.BaseSize, who, size, b.st.Handoff.Round,
+			b.firstNotice.Author))
 	case b.silentWinnerLocked():
 		b.alarmFor(key, fmt.Sprintf("STANDBY %s won the relay for tenure %d at round %d and hasn't taken the swarm "+
 			"over %d rounds later (handoff_rounds %d): members skip its tenure. Voters can drop it with oas "+
@@ -576,7 +587,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 			if a.Decode(&n) != nil {
 				continue
 			}
-			n.Move = a.Kind == "host.move"
+			n.Move, n.Author = a.Kind == "host.move", r.Author
 			if n.Move {
 				if r.key != n.Statement.Target.Key {
 					continue // only the move's standby announces it
