@@ -308,11 +308,11 @@ Above: one faulty member can make every handoff cost `handoff_rounds` and an exi
 ### Handing the log back by front-running
 
 The first notice decides, and members sign it once the handoff stalls, whatever member it names. A faulty member that
-posts, at each term's end of a faulty committee member, an exit notice naming that member hands the log back to it every
-time, after `handoff_rounds`: the faulty member hosts every epoch, and the honest members never lead. Messages still
-meet the bound (each hand-back must log first what the relay held), but rotation is lost. Refusing to sign such a notice
-would freeze the swarm instead, since no other notice can decide the tenure; the alarm above names the notice's author,
-and voters remove the member or the standby.
+posts, at the end of each term of a faulty committee member, an exit notice naming that committee member hands the log
+back to it every time, after `handoff_rounds`: it hosts every epoch, and the honest committee members never lead.
+Messages still meet the bound (each hand-back logs first what the relay held), but rotation is lost. Refusing to sign
+such a notice would freeze the swarm instead, since no other notice can decide the tenure; the alarm above names the
+notice's author, and voters remove the member or the standby.
 
 ### A false state root at a handoff
 
