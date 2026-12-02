@@ -102,11 +102,11 @@ func TestARelayedMessageAheadOfTheReplicaWaits(t *testing.T) {
 		t.Fatalf("entry %d's message, its author's earlier ones not held: %s", at, s)
 	}
 	b.mu.Lock()
-	b.lastAdvance = time.Now().Add(-time.Hour)
+	b.lastAdvance, b.waitingSince = time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)
 	finding := b.failureLocked()
 	b.mu.Unlock()
 	if finding != "stall" {
-		t.Fatalf("a replica stuck behind a relayed message for an hour finds %q", finding)
+		t.Fatalf("a replica behind a relayed message that has waited an hour finds %q", finding)
 	}
 	for _, e := range log[300:at] {
 		if err := b.applyEntry(e, 0); err != nil {
