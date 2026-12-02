@@ -130,14 +130,14 @@ export function MerkleLab({ events }: { events: Pick<LogEvent, "kind" | "actor">
       </div>
       <div className={s.grid2}>
         <div className={s.panel}>
-          <h4>The checkpoint the host signs</h4>
+          <h3>The checkpoint the host signs</h3>
           <pre className="mono" style={{ margin: "8px 0 0", fontSize: 12, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-2)" }}>
             {`toy-host/s/a-toy-log/0\n${n}\n${root}\n\n— toy-host (the host's signature)`}
             {final ? "\n— toy-witness (its cosignature)" : ""}
           </pre>
         </div>
         <div className={s.panel}>
-          <h4>What a member&apos;s bridge sees</h4>
+          <h3>What a member&apos;s bridge sees</h3>
           <p style={{ marginTop: 8, fontSize: 14 }}>
             {fork ? (
               <span className={`${s.verdict} ${s.bad}`}>FORK: the signed root doesn&apos;t match its own entries</span>

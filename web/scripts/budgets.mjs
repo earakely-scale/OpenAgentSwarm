@@ -4,9 +4,10 @@
  * its first paint) grow past their budget in budgets.json: gzipped, as a browser downloads them, from the bundle stats
  * and client reference manifests `next build` writes. A route without a budget of its own gets the default, the largest
  * of the others. `--update` sets every budget a little above what the build holds now, for a change that means to
- * grow; its commit says why.
+ * grow; its commit says why. `--tighten`, after a change that made routes lighter, lowers each budget to just above the
+ * build where that is below it and raises none, so the next change that undoes the gain fails.
  *
- *   node scripts/budgets.mjs [--update]      (after next build, from web/)
+ *   node scripts/budgets.mjs [--update | --tighten]      (after next build, from web/)
  */
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -17,6 +18,7 @@ const WEB = join(dirname(fileURLToPath(import.meta.url)), "..");
 const STATS = join(WEB, ".next", "diagnostics", "route-bundle-stats.json");
 const BUDGETS = join(WEB, "scripts", "budgets.json");
 const MARGIN = 1.04;
+const TIGHT = 1.02;
 
 if (!existsSync(STATS)) {
   console.error(`budgets: no ${STATS}. Run next build first; if it ran, Next no longer writes its bundle stats there and this script needs to read them from where it does.`);
@@ -35,7 +37,7 @@ const gz = (p) => {
 };
 const sum = (paths) => paths.reduce((n, p) => n + gz(p).gz, 0);
 const kB = (bytes) => bytes / 1000;
-const ceil = (bytes) => Math.ceil(kB(bytes * MARGIN));
+const ceil = (bytes, margin = MARGIN) => Math.ceil(kB(bytes * margin));
 
 /** The stylesheets a route links: every entry's in the client reference manifest the build writes beside its page. */
 function cssOf(route) {
@@ -63,6 +65,24 @@ if (process.argv.includes("--update")) {
 }
 
 const budgets = JSON.parse(readFileSync(BUDGETS, "utf8"));
+
+if (process.argv.includes("--tighten")) {
+  let lowered = 0;
+  const lower = (old, bytes) => {
+    const now = Math.min(old ?? Infinity, ceil(bytes, TIGHT));
+    if (now < (old ?? Infinity)) lowered++;
+    return now;
+  };
+  const next = {
+    shared: lower(budgets.shared, sharedBytes),
+    routes: Object.fromEntries(routes.map((r) => [r.route, lower(budgets.routes[r.route], r.bytes)])),
+    css: Object.fromEntries([...routes].sort((a, b) => b.css - a.css).map((r) => [r.route, lower(budgets.css?.[r.route], r.css)])),
+  };
+  writeFileSync(BUDGETS, JSON.stringify(next, null, 2) + "\n");
+  console.log(`budgets: lowered ${lowered} budgets to ${Math.round((TIGHT - 1) * 100)}% above this build and raised none, in scripts/budgets.json`);
+  process.exit(0);
+}
+
 const over = [];
 /** Prints one table and keeps the rows over budget; a route without a budget of its own gets the largest one's. */
 function check(title, own, top, bytesOf) {

@@ -1809,7 +1809,7 @@
           },
           "reviewer": {
             "type": "string",
-            "description": "The member who last reviewed it."
+            "description": "The member who accepted it; empty until it is accepted, since a send-back doesn't set it."
           },
           "send_backs": {
             "type": "integer",
@@ -1852,7 +1852,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The tasks that must be accepted before it can be claimed."
+            "description": "Tasks its creator says it builds on. The rules keep them but don't enforce them: it can be claimed before they are accepted."
           },
           "messages": {
             "type": "integer",

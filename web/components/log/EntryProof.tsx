@@ -33,6 +33,8 @@ function headline(st: Standing, c: EntryCheck, index: number): [string, "good" |
   switch (st) {
     case "error":
       return [`The check couldn't finish: ${c.error}`, "neutral"];
+    case "origin":
+      return [`The host's checkpoint is for another log, ${cp && cp.origin.length > 72 ? cut(cp.origin, 72) : cp?.origin}, not this swarm's.`, "bad"];
     case "ahead":
       return [`Logged after the host's latest checkpoint, at ${n} entries: the next one will cover it. Checking again shortly.`, "neutral"];
     case "entry":
@@ -112,7 +114,13 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
           <Mark ok={c?.signature} pending={!c} />
           <span>{c?.problem ? `Its message ${c.problem}` : "Its author's Ed25519 signature verifies"}</span>
         </li>
-        {c && !c.ahead && !c.error && (
+        {c && c.checkpoint && !c.originOk && (
+          <li>
+            <Mark ok={false} />
+            <span>The host&apos;s checkpoint names another log than this swarm&apos;s</span>
+          </li>
+        )}
+        {c && c.originOk && !c.ahead && !c.error && (
           <li>
             <Mark ok={c.rootOk} />
             <span>
@@ -144,7 +152,7 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
             <span>The swarm&apos;s first entry doesn&apos;t hash to its id</span>
           </li>
         )}
-        {c && cp && cp.tenure > 0 && (
+        {c && cp && c.originOk && cp.tenure > 0 && (
           <li>
             <Mark pending />
             <span>
@@ -154,7 +162,7 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
         )}
       </ul>
 
-      {c && cp && !c.ahead && !c.error && (
+      {c && cp && c.originOk && !c.ahead && !c.error && (
         <ol className={`${s.ladder}${c.rootOk ? ` ${s.lit}` : ` ${s.broke}`}`} aria-label={`The audit path from entry ${index} up to the root`}>
           <li className={s.end} style={{ "--k": steps.length + 1 } as React.CSSProperties}>
             <span className={s.knot} />

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Checks the in-browser verifier (lib/verify) in Node: SHA-256 against node:crypto, a fake host's whole log verifying
- * with both Ed25519 engines, a later run checking only what's new, and every tamper a host could try failing with the
- * reason it should. Given a host's swarm (`--host https://host/s/<handle> --swarm oas1…`), it also verifies that live
+ * with both Ed25519 engines, a later run checking only what's new, every tamper a host could try failing with the
+ * reason it should, messages as deep and as large as a member may log them, the pass-through read as the browser
+ * reads it, and the log's pages reading an action as the rules do. Given a host's swarm (`--host https://host/s/<handle> --swarm oas1…`), it also verifies that live
  * log; given a folder of a host's saved answers (`--dir`), that copy: checkpoint, entries-<from>.json pages, tiles/.
  *
  *   node scripts/verify-check.mjs [--host URL --swarm ID] [--dir DIR --swarm ID]      (from web/)
@@ -24,6 +25,12 @@ mkdirSync(OUT, { recursive: true });
 for (const f of readdirSync(SRC).filter((f) => f.endsWith(".ts"))) {
   const js = ts.transpileModule(readFileSync(join(SRC, f), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   writeFileSync(join(OUT, f.replace(/\.ts$/, ".mjs")), js.replace(/from "(\.\/[^"]+)"/g, 'from "$1.mjs"'));
+}
+// The log's pages read messages with the verifier's code: they go beside it, their imports of it pointed there.
+mkdirSync(join(OUT, "lib"));
+for (const f of ["format.ts", "logPaths.ts", "logEntry.ts", "logEffects.ts"]) {
+  const js = ts.transpileModule(readFileSync(join(WEB, "lib", f), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  writeFileSync(join(OUT, "lib", f.replace(/\.ts$/, ".mjs")), js.replace(/from "\.\/verify\/([^"]+)"/g, 'from "../$1.mjs"').replace(/from "(\.\/[^"]+)"/g, 'from "$1.mjs"'));
 }
 const V = await import(pathToFileURL(join(OUT, "run.mjs")).href);
 const { sha256 } = await import(pathToFileURL(join(OUT, "sha256.mjs")).href);
@@ -89,9 +96,11 @@ const rewritePage = (list) =>
     Buffer.from("]\n"),
   ]);
 const firstPost = LOG.entries.find((e) => e.kind === "msg.post" && e.index > 300).index;
+/** The text's first letter in the other case: the message changes and stays JSON. */
 const flipText = (msg) => {
-  const at = msg.indexOf('"text":"') + 8;
   const out = Buffer.from(msg);
+  let at = out.indexOf('"text":"') + 8;
+  while (!/[A-Za-z]/.test(String.fromCharCode(out[at]))) at++;
   out[at] ^= 0x20;
   return out;
 };
@@ -143,8 +152,11 @@ await check("a later visit checks only what's new and proves consistency", async
   assert.equal(v.checked, LOG.size - 700);
   assert.equal(v.from, 700);
   assert.ok(events.some((e) => e.t === "consistency" && e.ok));
-  const again = await V.verify(fakeSource(LOG), { ...opts, prior: v.saved });
+  const reads = [];
+  const counted = { ...fakeSource(LOG), entries: (from, limit) => (reads.push(from), fakeSource(LOG).entries(from, limit)) };
+  const again = await V.verify(counted, { ...opts, prior: v.saved });
   assert.ok(again.ok && again.checked === 0);
+  assert.deepEqual(reads, [], "a log that hasn't grown has none of its entries read again, its newest page included");
   const fromTileEdge = await V.verify(fakeSource(LOG, { size: 768 }), opts);
   const next = await V.verify(fakeSource(LOG), { ...opts, prior: fromTileEdge.saved });
   assert.deepEqual(next.issues, []);
@@ -449,6 +461,163 @@ await check("the tamper demo's changes are caught", async () => {
   const nothing = await run(fakeSource(LOG, { edit: { checkpoint: unwitnessed } }), { kind: "witness" });
   assert.deepEqual(nothing.changed, [], "no seal to forge");
   assert.ok(nothing.v.ok);
+});
+
+const M = await import(pathToFileURL(join(OUT, "message.mjs")).href);
+const { ed25519 } = await import(pathToFileURL(join(OUT, "ed25519.mjs")).href);
+const P = await import(pathToFileURL(join(OUT, "page.mjs")).href);
+const JWS = Buffer.from('{"alg":"Ed25519"}').toString("base64url");
+/**
+ * A message bob signs as proto.Sign does, its action `data`, with `"__RAW__"` in it replaced by `raw`: JSON nested
+ * deeper than this script's own canonical form recurses, written as the canonical text it is.
+ */
+function signed(data, raw = "") {
+  const bob = keyOf("variants/bob");
+  const meta = { swarm: "oas1x", author: "bob", key: bob.did, n: 1 };
+  const msg = { messageId: "00112233445566778899aabbccddeeff", role: "ROLE_USER", parts: [{ text: "hi" }, { data }], extensions: [EXT], metadata: { [EXT]: meta } };
+  const payload = canonical(msg).replace('"__RAW__"', raw);
+  meta.sig = `${JWS}..${sign(null, Buffer.from(`${JWS}.${Buffer.from(payload).toString("base64url")}`), bob.priv).toString("base64url")}`;
+  return Buffer.from(canonical(msg).replace('"__RAW__"', raw));
+}
+/** A message nested `depth` levels in all: its object, parts, a part and its data are four of them. */
+const nested = (depth) => signed({ oas: "msg.post", nest: "__RAW__" }, "[".repeat(depth - 4) + "]".repeat(depth - 4));
+const depthOf = (b) => {
+  let d = 0;
+  let max = 0;
+  for (const c of b.toString()) if (c === "[" || c === "{") max = Math.max(max, ++d);
+  else if (c === "]" || c === "}") d--;
+  return max;
+};
+
+await check("a message nested as deep as a bridge decodes verifies; one deeper fails as Go fails it", async () => {
+  const ed = await ed25519();
+  for (const depth of [1500, 3000, 9998]) {
+    const b = nested(depth);
+    assert.equal(depthOf(b), depth);
+    const p = M.parseMessage(b);
+    assert.ok(!("reason" in p), `depth ${depth}: ${p.detail}`);
+    assert.ok(await ed.verify(p.publicKey, p.signingInput, p.signature), `depth ${depth} is signed`);
+  }
+  const deeper = M.parseMessage(nested(9999));
+  assert.equal(deeper.reason, "decode");
+  assert.match(deeper.detail, /nests deeper than the 9,998 levels a bridge decodes/);
+  const deepLog = fakeLog("deep", { size: 300, members: 3, texts: TEXTS, deep: 9998 });
+  assert.ok(deepLog.entries.some((e) => depthOf(e.message) === 9998));
+  const v = await V.verify(fakeSource(deepLog), { swarm: deepLog.id });
+  assert.deepEqual(v.issues, []);
+  assert.ok(v.ok);
+});
+
+await check("a number past float64 is refused as Go's canonical form refuses it, not as a crash", () => {
+  const p = M.parseMessage(signed({ oas: "msg.post", x: "__RAW__" }, "1e999"));
+  assert.equal(p.reason, "decode");
+  assert.match(p.detail, /float64/);
+});
+
+await check("an entry's checkpoint of another log, though its host signed it and its witness cosigned it, isn't this swarm's", async () => {
+  const { checkEntry } = await import(pathToFileURL(join(OUT, "entry.mjs")).href);
+  const { standing } = await import(pathToFileURL(join(OUT, "standing.mjs")).href);
+  const e = LOG.entries[777];
+  const at = (origin) =>
+    checkEntry(fakeSource(LOG, { edit: { checkpoint: () => LOG.checkpoint(LOG.size, origin) } }), { swarm: LOG.id, index: e.index, id: e.id, message: e.message, genesis: LOG.entries[0].message });
+  const name = "host.openagentswarms.com";
+  const ok = await at(`${name}/s/${LOG.id}/0`);
+  assert.equal(standing(ok), "signed");
+  for (const origin of [`${name}/s/oas1${"b".repeat(52)}/0`, `${name}/s/${LOG.id}/00`, `${name}/s/${LOG.id}/NaN`, `${name}/s/${LOG.id}/-1`, `x/s/y/s/${LOG.id}/0`, `${name}/s/${LOG.id}/0/`]) {
+    const c = await at(origin);
+    assert.equal(c.originOk, false, origin);
+    assert.equal(standing(c), "origin", origin);
+    assert.deepEqual(c.seals, [], `${origin}: no seal is claimed for it`);
+  }
+  const v = await V.verify(fakeSource(LOG, { edit: { checkpoint: () => LOG.checkpoint(LOG.size, `${name}/s/oas1${"b".repeat(52)}/0`) } }), opts);
+  assert.deepEqual(reasons(v), ["checkpoint"]);
+  assert.match(v.issues[0].detail, /not this swarm's log/);
+});
+
+/** A source whose host answers no more than `cap` bytes at once, as the pass-through does, read in halves past it. */
+const capped = (log, cap) => ({
+  ...fakeSource(log),
+  entries: (from, limit) =>
+    P.readInParts(
+      async (f, l) => {
+        const b = log.page(f, Math.min(l, log.size - f));
+        if (b.length > cap) throw new P.TooLarge("the host's answer is too large");
+        return b;
+      },
+      from,
+      limit,
+    ),
+});
+
+await check("entries too large to pass on at once are read in halves, joined byte for byte", async () => {
+  const heavy = fakeLog("heavy", { size: 600, members: 4, texts: TEXTS, large: 5 });
+  const page = heavy.page(512, 88);
+  assert.ok(page.length > 4 << 20, `${page.length} bytes`);
+  const joined = await capped(heavy, 1 << 20).entries(512, 88);
+  assert.ok(Buffer.from(joined).equals(page), "the parts join into the page the host would serve whole");
+  const v = await V.verify(capped(heavy, 1 << 20), { swarm: heavy.id });
+  assert.deepEqual(v.issues, []);
+  assert.ok(v.ok);
+  const biggest = Math.max(...heavy.entries.map((e) => e.message.length));
+  const lone = await V.verify(capped(heavy, biggest), { swarm: heavy.id });
+  assert.ok(lone.incomplete && !lone.ok, "an entry alone past the cap: the check can't finish, and finds nothing wrong");
+  assert.deepEqual(reasons(lone), ["fetch"]);
+  assert.match(lone.issues[0].detail, /entry #[\d,]+ alone is more than this site passes on at once/);
+});
+
+await check("the pass-through read as the browser reads it: a 429 waited out, a 413 read in halves", async () => {
+  const { proxySource } = await import(pathToFileURL(join(OUT, "source.mjs")).href);
+  const real = globalThis.fetch;
+  const asked = [];
+  let busy = 2;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    const q = (k) => Number(u.searchParams.get(k));
+    asked.push(u.pathname.split("/").at(-1) + u.search);
+    if (busy-- > 0) return Response.json({ error: "too many reads of this host" }, { status: 429, headers: { "Retry-After": "1" } });
+    if (u.pathname.endsWith("/checkpoint")) return new Response(LOG.checkpoint());
+    if (u.pathname.endsWith("/entries"))
+      return q("limit") > 64 ? Response.json({ error: "the host's answer is too large" }, { status: 413 }) : new Response(LOG.page(q("from"), Math.min(q("limit"), LOG.size - q("from"))));
+    if (u.pathname.includes("/tile/")) return new Response(LOG.tile(u.pathname.split("/tile/")[1]));
+    return Response.json({ error: "not a host read this site passes on" }, { status: 404 });
+  };
+  try {
+    const src = proxySource("http://site.invalid/api/host/h/check");
+    const t = Date.now();
+    assert.ok(Buffer.from(await src.checkpoint()).equals(LOG.checkpoint()));
+    assert.ok(Date.now() - t >= 2000, "it waited the Retry-After each time");
+    assert.ok(Buffer.from(await src.entries(256, 256)).equals(LOG.page(256, 256)));
+    assert.deepEqual(asked.filter((a) => a.startsWith("entries")).slice(0, 3), ["entries?from=256&limit=256", "entries?from=256&limit=128", "entries?from=384&limit=128"]);
+    const v = await V.verify(src, opts);
+    assert.deepEqual(v.issues, []);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+await check("the log's pages read an action's fields as the rules decode them: a name folded, the last one winning", async () => {
+  const { describeEntry } = await import(pathToFileURL(join(OUT, "lib", "logEntry.mjs")).href);
+  const { entryEffects } = await import(pathToFileURL(join(OUT, "lib", "logEffects.mjs")).href);
+  const view = (data) => {
+    const message = signed(data);
+    return { v: describeEntry({ index: 9, id: "sha256:" + createHash("sha256").update(message).digest("hex"), message }), p: M.parseMessage(message) };
+  };
+  const review = view({ oas: "task.review", decision: "accept", "deci\u017fion": "send_back", task: "t-aaaa", "ta\u017fk": "t-bbbb" });
+  assert.ok(!("reason" in review.p), "a message the host logs");
+  assert.equal(review.v.decision, "send_back");
+  assert.equal(review.v.task, "t-bbbb");
+  assert.equal(review.v.decision, M.goField(review.p.action, "decision"));
+  const kelvin = view({ oas: "task.claim", task: "t-aaaa", "tas\u212a": "t-cccc" });
+  assert.equal(kelvin.v.task, "t-cccc");
+  const vote = view({ oas: "vote.cast", proposal: "p-1", PROPOSAL: "p-2", choice: "yes", Choice: "no" });
+  assert.deepEqual([vote.v.proposal, vote.v.choice], ["p-1", "yes"], "canonical order puts PROPOSAL first, so proposal wins");
+  const genesis = view({ oas: "swarm.genesis", Host_Key: "did:key:zMallory", host_key: "did:key:zHost", policy: { witnesses: [1], "witne\u017f\u017fes": [1, 2] } });
+  const sentence = (f) => f.map((x) => (typeof x === "string" ? x : x.label)).join("");
+  const said = entryEffects({ ...genesis.v, kind: "swarm.genesis" }, genesis.p.action, { host: "h", handle: "s" }).map(sentence).join(" ");
+  assert.match(said, /did:key:zHost/);
+  assert.match(said, /2 witnesses are named/);
+  const change = view({ oas: "proposal.create", CHANGE: { Type: "host" } });
+  assert.match(sentence(entryEffects(change.v, change.p.action, { host: "h", handle: "s" })[0]), /\(host\)/);
 });
 
 /** A source reading a host's public GETs over HTTP. */

@@ -208,6 +208,7 @@
   border-radius: 10px;
   border: 1px solid var(--line-2);
   margin-bottom: 12px;
+  overflow-wrap: anywhere;
 }
 
 .good {
@@ -449,4 +450,16 @@
   .ladder > li {
     animation: none;
   }
+}
+
+.missingTitle {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+
+.missingLinks {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
 }

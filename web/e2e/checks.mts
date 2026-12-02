@@ -189,10 +189,17 @@ export async function check(page: Page, path: string, row: Expect) {
   expect(problems, "the console stays quiet").toEqual([]);
 }
 
-const TYPES = { png: /^image\/png/, svg: /^image\/svg\+xml/, json: /^application\/([\w.]+\+)?json/, xml: /^application\/([\w+]+\+)?xml/, csv: /^text\/csv/ };
+const TYPES = {
+  png: /^image\/png/,
+  svg: /^image\/svg\+xml/,
+  json: /^application\/([\w.]+\+)?json/,
+  xml: /^application\/([\w+]+\+)?xml/,
+  csv: /^text\/csv/,
+  bin: /^application\/octet-stream/,
+};
 
-/** What a fetched row holds: a PNG of some size, an SVG, JSON, or XML in which members' text is escaped. With another
- * status than 200, only the status. */
+/** What a fetched row holds: a PNG of some size, an SVG, JSON, XML in which members' text is escaped, or bytes. With
+ * another status than 200, only the status. */
 export async function resource(request: APIRequestContext, path: string, kind: keyof typeof TYPES, status = 200) {
   const res = await request.get(path);
   expect(res.status(), `${path} answers ${status}`).toBe(status);
@@ -209,6 +216,8 @@ export async function resource(request: APIRequestContext, path: string, kind: k
     expect(text, `${path} holds an XML document`).toMatch(/^<\?xml /);
     expect(text, `${path} holds no element a member wrote`).not.toMatch(/<(script|img|iframe|svg|a)[\s>]/i);
     expect(text.match(/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)[^\s]{0,20}/gi) ?? [], `${path} escapes every &`).toEqual([]);
+  } else if (kind === "bin") {
+    expect(body.length, `${path} holds bytes`).toBeGreaterThan(0);
   } else if (kind === "csv") {
     expect(body.toString("utf8"), `${path} holds a CSV that starts with its header`).toMatch(/^[a-z_]+(,[a-z_]+)*\r\n/);
   } else {

@@ -220,7 +220,8 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
     verdict.from = from;
     verdict.priorAt = prior?.at;
     const full = !prior;
-    const level0 = tilesOf(cp.size).filter((t) => t.level === 0 && (t.n + 1) * TILE > from);
+    // The tiles holding an entry past what a previous visit verified: none when the log hasn't grown since.
+    const level0 = tilesOf(cp.size).filter((t) => t.level === 0 && t.n * TILE + t.w > from);
     const upper = full ? tilesOf(cp.size).filter((t) => t.level > 0) : [];
     emit({ t: "checkpoint", size: cp.size, root: b64(cp.root), origin: cp.origin, from, tiles: [...level0, ...upper] });
 

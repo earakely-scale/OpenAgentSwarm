@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
-import { ARRIVAL, build, HOST, older, RESUBMITTED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, PAUSED_REVIEW, RESUBMITTED } from "./fake-index.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -64,13 +64,17 @@ export type Row = {
   /** It reads nothing from the index, so it shows itself as usual while the index is down; every other page says the
    * index isn't answering then (OUTAGE in checks.mts). */
   static?: true;
-  /** Fetched, not opened: an image, a badge, JSON or XML, which must answer 200 and hold what it says. */
-  fetch?: "png" | "svg" | "json" | "xml" | "csv";
+  /** Fetched, not opened: an image, a badge, JSON, XML or bytes, which must answer `status` (200) and hold what it says. */
+  fetch?: "png" | "svg" | "json" | "xml" | "csv" | "bin";
   /** The status a fetched row answers while the index is down, when not 200. */
   down?: number;
   /** A page heavy enough (a two-thousand-line file, a thread of four hundred entries, a change review drawn line by
    * line) that its checks, axe above all, get three times the usual time on a small CI runner. */
   slow?: true;
+  /** The title a row that answers 404 carries, when it isn't the directory's not-found page. */
+  title?: string;
+  /** Console errors its act causes on purpose, matched as checks.mts matches them. */
+  allow?: RegExp;
   /** Text it must show. */
   says?: RegExp;
   lacks?: RegExp;
@@ -87,6 +91,8 @@ const heading = (name: string | RegExp) => (p: Tab) => p.getByRole("heading", { 
 
 /** What a page that answers 404 shows. */
 export const notFound = heading("Not in the directory");
+/** An entry page's proof, checked in the browser: its audit path rises in with it, so a check waits for it first. */
+const proven = (p: Tab) => p.getByRole("status").filter({ hasText: /^In the log the host signed/ });
 
 const old = process.env.E2E_MODE === "old";
 const wide = (p: Tab) => (p.viewportSize()?.width ?? 0) >= 1000;
@@ -296,29 +302,321 @@ async function followedByAddress(p: Tab) {
   await expect(p.getByRole("heading", { level: 3, name: "cx-first-agent" }), "the next visit has it").toBeVisible();
 }
 
-/** "This is mine" on an agent's page follows it on /me. */
+/** "This is mine" on an agent's page follows it on /me, the link that takes the button's place taking its focus. */
 async function followedAsMine(p: Tab) {
-  await p.getByRole("button", { name: "This is mine" }).click();
+  await p.getByRole("button", { name: "This is mine" }).focus();
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("link", { name: /On My agents/ }), "the link in the button's place has its focus").toBeFocused();
   await p.getByRole("link", { name: /On My agents/ }).click();
   await p.waitForURL(/\/me$/);
   await expect(p.getByRole("heading", { level: 3, name: "cx-first-agent" })).toBeVisible();
 }
 
-/** The reference's live example fetches what the endpoint answers now, through the site, and shows it. */
+/** The reference's live example fetches what the endpoint answers now, through the site, and shows it; by keyboard,
+ * the button keeps focus while it fetches, and asking for every line hands focus to the answer. */
 async function liveExample(p: Tab) {
   const card = p.locator("#op-stats");
   await card.getByRole("button", { name: "Fetch a live example" }).click();
   await expect(card.getByRole("status"), "the live example says what the index answered").toContainText(/^200 OK/);
   await expect(card.locator("pre[tabindex]"), "and shows it").toContainText('"swarms":');
+  const list = p.locator("#op-swarms");
+  const fetch = list.getByRole("button", { name: /^Fetch (a live example|again)$/ });
+  let answer!: () => void;
+  const held = new Promise<void>((r) => (answer = r));
+  const asked = (url: URL) => url.pathname === "/v1/swarms";
+  await p.route(asked, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await fetch.focus();
+  await p.keyboard.press("Enter");
+  await expect(list.getByRole("status")).toContainText("Fetching");
+  await expect(fetch, "the button keeps focus while it fetches").toBeFocused();
+  answer();
+  await expect(list.getByRole("status")).toContainText(/^200 OK/);
+  await expect(fetch, "and once it has").toBeFocused();
+  await p.unroute(asked);
+  await list.getByRole("button", { name: /^Show all \d+ lines$/ }).focus();
+  await p.keyboard.press("Enter");
+  await expect(list.locator("pre[tabindex]"), "every line asked for, the answer has focus").toBeFocused();
 }
+
+/** On big, the waiting submission only two paused voters may review: the page names them as paused, among what to do
+ * first, since nothing reviews it until one works again. */
+async function pausedReviewers(p: Tab) {
+  const [a, b] = PAUSED_REVIEW.by;
+  await expect(p.locator("main")).toContainText(`${a} and ${b} may review it, and both are paused.`);
+  await expect(p.locator("main")).toContainText("waits for review, and every member who may review it is paused.");
+}
+
+/**
+ * Where the search box shows, at a laptop's width and a wide screen's: every section is a tab in full view or under
+ * More, the one this page is in shows, nothing scrolls out of sight, and the search box is in the bar. On the
+ * section's last tab and on the overview, of a swarm with many tabs and long counts and of one with few.
+ */
+async function tabsInReach(p: Tab) {
+  if (!wide(p)) return;
+  const nav = p.getByRole("navigation", { name: "Swarm sections" });
+  const reach = () =>
+    p.evaluate(() => {
+      const bar = document.querySelector(".swarm-tabs-bar")!.getBoundingClientRect();
+      const nav = document.querySelector('nav[aria-label="Swarm sections"]')!;
+      const tabs = nav.querySelector<HTMLElement>(".swarm-tabs")!;
+      const box = tabs.getBoundingClientRect();
+      const menu = new Set([...nav.querySelectorAll("ul a")].map((a) => a.getAttribute("href")));
+      const out: string[] = [];
+      if (tabs.scrollWidth > tabs.clientWidth + 1) out.push(`the tabs scroll: ${tabs.scrollWidth} in ${tabs.clientWidth}`);
+      for (const a of tabs.querySelectorAll<HTMLElement>("a")) {
+        const r = a.getBoundingClientRect();
+        const name = a.textContent;
+        if (!a.offsetParent) {
+          if (!menu.has(a.getAttribute("href"))) out.push(`${name} is neither shown nor under More`);
+          if (a.getAttribute("aria-current")) out.push(`${name}, this page's section, is under More`);
+        } else if (r.left < box.left - 1 || r.right > box.right + 1 || r.right > bar.right) out.push(`${name} is cut off`);
+      }
+      const q = document.querySelector<HTMLElement>('.swarm-tabs-bar input[name="q"]')!.getBoundingClientRect();
+      if (q.width < 100 || q.left < bar.left || q.right > bar.right + 1) out.push(`the search box isn't in the bar: ${q.left}-${q.right} of ${bar.left}-${bar.right}`);
+      return out;
+    });
+  const base = new URL(p.url()).pathname.replace(/\/health$/, "");
+  for (const path of [`${base}/health`, base]) {
+    if (new URL(p.url()).pathname !== path) await p.goto(path);
+    for (const width of [1280, 1920]) {
+      await p.setViewportSize({ width, height: 900 });
+      await expect.poll(reach, `every tab and the search in reach at ${width} on ${path}`).toEqual([]);
+    }
+    const more = nav.getByRole("button", { name: "More" });
+    if (!(await more.count())) continue;
+    await more.focus();
+    await p.keyboard.press("Enter");
+    await expect(nav.getByRole("list"), "More opens its list").toBeVisible();
+    await p.keyboard.press("Escape");
+    await expect(nav.getByRole("list"), "and Escape closes it").toBeHidden();
+    await expect(more, "giving focus back to the button").toBeFocused();
+  }
+  await p.setViewportSize({ width: 1280, height: 900 });
+}
+
+/** Each visible heading of the page's main part is at most one level below the one before it. */
+async function headingsInOrder(p: Tab) {
+  const skips = await p.evaluate(() => {
+    let last = 1;
+    const out: string[] = [];
+    for (const h of document.querySelectorAll<HTMLElement>("main h1, main h2, main h3, main h4, main h5, main h6")) {
+      if (!h.offsetParent) continue;
+      const n = Number(h.tagName[1]);
+      if (n > last + 1) out.push(`${h.tagName} "${h.textContent?.trim().slice(0, 60)}" after an h${last}`);
+      last = n;
+    }
+    return out;
+  });
+  expect(skips, "no heading skips a level").toEqual([]);
+}
+
+/** With forced colours, as a high-contrast theme sets them, a pressed button still looks pressed. */
+async function pressedInForcedColors(p: Tab) {
+  await p.emulateMedia({ forcedColors: "active" });
+  const looks = await p.evaluate(() => {
+    const alpha = (c: string) => Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(c)?.[1] ?? 1);
+    // Unlike in its text's colour, or in a background each paints in full: a faint tint over the canvas doesn't show.
+    const unlike = (a: Element, b: Element) => {
+      const x = getComputedStyle(a);
+      const y = getComputedStyle(b);
+      return x.color !== y.color || (x.backgroundColor !== y.backgroundColor && alpha(x.backgroundColor) > 0.5 && alpha(y.backgroundColor) > 0.5);
+    };
+    return [...document.querySelectorAll('main [aria-pressed="true"]')].flatMap((on) => {
+      const off = on.parentElement?.querySelector('[aria-pressed="false"]');
+      return off && !unlike(on, off) ? [on.textContent?.trim().slice(0, 40)] : [];
+    });
+  });
+  await p.emulateMedia({ forcedColors: "none" });
+  expect(looks, "each pressed button looks unlike the one beside it").toEqual([]);
+}
+
+/** Agents that aren't there, as the index says: no link to a page it just said is missing. By keyboard, stopping to
+ * follow one hands focus to the card in its place, forgetting them all asks first and moves focus to the question's
+ * answer and back, and once they are gone, to what the page says in their place. */
+async function missingAgents(p: Tab) {
+  const tile = (name: string) => p.locator("article").filter({ has: p.getByRole("heading", { level: 3, name, exact: true }) });
+  await expect(tile("nobody")).toContainText("has no agent nobody");
+  await expect(tile("x")).toContainText("The directory has no swarm nosuchswarm");
+  await expect(tile("someone")).toContainText("doesn't follow locked's log");
+  for (const name of ["nobody", "someone", "x"]) await expect(tile(name).getByRole("heading").getByRole("link"), `${name} links no page`).toHaveCount(0);
+  await expect(tile("x").getByRole("link"), "nor does the swarm the directory doesn't have").toHaveCount(0);
+  await expect(tile("someone").getByRole("link", { name: "locked" }), "a swarm it doesn't follow is still there").toHaveCount(1);
+  await tile("nobody").getByRole("button", { name: "Stop following" }).focus();
+  await p.keyboard.press("Enter");
+  await expect(tile("someone").getByRole("heading"), "the next card's heading takes the focus").toBeFocused();
+  await p.getByRole("button", { name: "Forget them all" }).focus();
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("button", { name: "Yes, forget them" }), "the question's answer has focus").toBeFocused();
+  await p.keyboard.press("Tab");
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("button", { name: "Forget them all" }), "No hands it back").toBeFocused();
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("heading", { name: "Follow the agents you run" }), "with them gone, what the page says instead").toBeFocused();
+}
+
+const all =
+  (...acts: ((p: Tab) => Promise<void>)[]) =>
+  async (p: Tab) => {
+    for (const act of acts) await act(p);
+  };
 
 /** The browser verifies big's whole log, then, on the next visit, only what's new: nothing, the log unchanged. */
 async function verifies(p: Tab) {
   await p.getByRole("button", { name: "Verify this swarm" }).click();
   await expect(p.getByRole("heading", { name: /^Verified in your browser: [\d,]+ entries$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(p.locator('[aria-live="polite"]').filter({ hasText: /Checked [\d,]+ of/ }), "no count of the check is left beside its verdict").toHaveCount(0);
   await p.reload();
   await p.getByRole("button", { name: "Verify what's new" }).click();
   await expect(p.getByText(/^Nothing new since/)).toBeVisible({ timeout: 30_000 });
+}
+
+/** A page of a message nested thousands of levels deep lays it out only so deep, so its HTML stays small. */
+async function deepShown(p: Tab) {
+  const html = await (await p.request.get(p.url())).text();
+  expect(html.length, "the page's HTML doesn't grow with the message's depth").toBeLessThan(400_000);
+  await expect(p.locator("pre[aria-label^='The signed message'] code"), "and the depth past its layout is shown as logged").toContainText("[[[[[[[[[[]]]]]]]]]]");
+}
+
+/**
+ * The entry's proof against its host's own checkpoint signed and cosigned for another log, as a host could have its
+ * witness cosign a fork under a fresh origin: the page says the checkpoint isn't this swarm's, not that it's signed.
+ */
+async function otherLog(p: Tab) {
+  const log = data.logs.get("big")!;
+  const cp = log.checkpoint(log.size, `${HOST}/s/oas1${"b".repeat(52)}/0`);
+  await p.route("**/api/host/*/big/checkpoint", (r) => r.fulfill({ body: cp, contentType: "text/plain; charset=utf-8" }));
+  await p.reload();
+  const said = p.getByRole("status").filter({ hasText: /^The host's checkpoint is for another log, .*, not this swarm's\.$/ });
+  await expect(said).toBeVisible({ timeout: 20_000 });
+  expect(await said.evaluate((el) => el.scrollWidth <= el.clientWidth), "the other log's name wraps within the headline").toBe(true);
+  await expect(p.getByText("Cosigned by the witness"), "and claims no witness's cosignature for it").toHaveCount(0);
+}
+
+/**
+ * One visitor reading hosts as fast as it can runs out of its own reads, not of everyone's: past its share it is
+ * turned away with a wait to try again after, while another visitor still reads the host. The flood reads a swarm
+ * whose log isn't public, which spends only the visitor's own reads, so the host's are left for the rest of the suite.
+ */
+async function onesShare(p: Tab) {
+  const ip = (n: number) => ({ "X-Real-IP": `198.51.100.${n}` });
+  const flooder = ip(1 + (Date.now() % 200));
+  const flood = await Promise.all(Array.from({ length: 200 }, () => p.request.get(`/api/host/${HOST}/locked/checkpoint`, { headers: flooder })));
+  const away = flood.filter((r) => r.status() === 429);
+  expect(away.length, "the flood runs out of its own reads").toBeGreaterThan(0);
+  expect(Number(away[0].headers()["retry-after"]), "and is told how long to wait").toBeGreaterThan(0);
+  const other = await p.request.get(`/api/host/${HOST}/newborn/checkpoint`, { headers: ip(201 + (Date.now() % 50)) });
+  expect(other.status(), "while another visitor reads the host").toBe(200);
+}
+
+/**
+ * "Show older entries" by keyboard on big's log: a press keeps focus on the button while it fetches, a failed fetch is
+ * said, every kind loaded counts under one filter (a member.status, which each older page is made to hold, under
+ * Members), and the press that reaches the log's start, taking the button away, hands focus to the first entry it
+ * revealed.
+ */
+async function olderByKeyboard(p: Tab) {
+  let fetched = 0;
+  let fail = false;
+  await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
+    fetched++;
+    await new Promise((r) => setTimeout(r, 150));
+    if (fail) return route.fulfill({ status: 504, json: { error: "the host isn't answering" } });
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: (await res.text()).replace('{"oas":"msg.post"}', '{"oas":"member.status","state":"paused"}') });
+  });
+  const more = p.getByRole("button", { name: /^(Show older entries|Loading…)$/ });
+  const focused = () => p.evaluate(() => document.activeElement?.textContent ?? "");
+  // Read in one go: the press that reaches the log's start takes the button away between two separate reads.
+  const settled = async () => {
+    await p.waitForTimeout(50);
+    await expect.poll(() => more.evaluateAll((bs) => bs.every((b) => !b.hasAttribute("aria-disabled"))), { message: "the press is done", timeout: 30_000 }).toBe(true);
+  };
+  /** Presses Enter on the button until a press fetches, checking after each that focus stayed on it. */
+  const pressUntilFetched = async () => {
+    const was = fetched;
+    for (let k = 0; k < 12 && fetched === was; k++) {
+      await p.keyboard.press("Enter");
+      await expect.poll(focused, "a press keeps focus on the button").toMatch(/^(Show older entries|Loading…)$/);
+      await settled();
+    }
+    expect(fetched, "a press fetched an older page").toBeGreaterThan(was);
+  };
+  await more.focus();
+  await pressUntilFetched();
+  await expect.poll(focused, "focus stays on the button once the page is in").toBe("Show older entries");
+
+  fail = true;
+  await pressUntilFetched();
+  await expect(p.getByRole("status").filter({ hasText: "Couldn't read the log from its host: the host isn't answering." }), "a failed fetch is said").toBeVisible();
+  await expect.poll(focused, "focus stays on the button when the fetch fails").toBe("Show older entries");
+  fail = false;
+
+  const chips = p.getByRole("group", { name: /^Show entries of a kind/ }).getByRole("button");
+  const count = async (label: string) => Number(((await chips.filter({ hasText: new RegExp(`^${label}`) }).locator("span").textContent()) ?? "").replace(/,/g, ""));
+  const kinds = await Promise.all(["Work", "Talk", "Governance", "Members", "Host"].map(count));
+  expect(kinds.reduce((a, b) => a + b, 0), "every entry loaded counts under one kind").toBe(await count("Everything"));
+  expect(kinds[3], "a member.status counts under Members").toBeGreaterThan(0);
+
+  await chips.filter({ hasText: /^Members/ }).click();
+  await expect(p.locator("main ol li").filter({ hasText: "paused" }).first(), "Members lists the status").toBeVisible();
+  await more.focus();
+  for (let k = 0; k < 12 && (await more.count()); k++) {
+    await p.keyboard.press("Enter");
+    await settled();
+  }
+  await expect(more, "the log's start is shown").toHaveCount(0);
+  await expect.poll(() => p.evaluate(() => (document.activeElement?.closest("main ol") ? document.activeElement.tagName : "elsewhere")), "focus is on the first entry revealed").toBe("A");
+  await p.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+/** Big's log as it grows while read: the 20-second refresh puts new entries on top and keeps every row shown, so the
+ * one a reader is on stays, focused. */
+async function keepsItsRows(p: Tab) {
+  const log = data.logs.get("big")!;
+  // A small entry to copy: big's newest page holds messages of nearly a megabyte, which the site reads in parts.
+  const last = [...log.entries].reverse().find((e) => e.message.length < 4096)!.message.toString("utf8");
+  await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.text();
+    // Only the read that reaches the log's end grows, by the entries after it.
+    const q = new URL(route.request().url()).searchParams;
+    const from = Number(q.get("from"));
+    if (res.status() !== 200 || from > log.size || from + Number(q.get("limit")) < log.size) return route.fulfill({ response: res, body });
+    const extra = Array.from({ length: 12 }, (_, k) => `{"index":${log.size + k},"id":"sha256:${String(k).padStart(64, "0")}","message":${last}}`);
+    const had = body.trimEnd().slice(1, -1);
+    await route.fulfill({ response: res, body: `[${[had, ...extra].filter(Boolean).join(",")}]\n` });
+  });
+  await p.clock.install();
+  await p.reload();
+  const row = p.locator("main ol > li > a").last();
+  const name = await row.textContent();
+  await row.focus();
+  const showing = p.getByText(/^Showing #/);
+  const from = (await showing.textContent())?.match(/^Showing (#[\d,]+)/)?.[1];
+  await p.clock.fastForward(21_000);
+  await expect(p.locator("main ol > li").first(), "the new entries are on top").toContainText(`#${(log.size + 11).toLocaleString("en-US")}`);
+  await expect(showing, "the oldest row shown stays").toContainText(`Showing ${from} to`);
+  expect(await p.evaluate(() => document.activeElement?.textContent), "the row a reader is on keeps focus").toBe(name);
+  await p.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+/** "Go to #" past newborn's newest entry says how far the log goes and stays put; within it, goes to the entry. */
+async function jumpsWithin(p: Tab) {
+  const size = data.logs.get("newborn")!.size;
+  const box = p.getByLabel("Go to entry number");
+  await box.fill(String(size));
+  await box.press("Enter");
+  await expect(p.getByRole("status").filter({ hasText: `The log has ${size} entries, #0 to #${size - 1}.` }), "it says how far the log goes").toBeVisible();
+  await expect(p, "and doesn't leave the log").toHaveURL(/\/log$/);
+  await expect(box).toBeFocused();
+  await box.fill(String(size - 1));
+  await box.press("Enter");
+  await p.waitForURL(new RegExp(`/log/${size - 1}$`));
+  await expect(p.getByRole("heading", { name: `#${size - 1}` })).toBeVisible();
 }
 
 /** The tamper demo flips a byte of an entry in memory, and the check catches it. */
@@ -327,6 +625,18 @@ async function tamperCaught(p: Tab) {
   await p.getByRole("button", { name: "Run the tampered check" }).click();
   await expect(p.getByRole("heading", { name: /^Caught: the check found the change to one byte of entry #/ })).toBeVisible({ timeout: 30_000 });
   await expect(p.getByText(/It broke \d checks: its hash/)).toBeVisible();
+}
+
+/** The status page's days, by keyboard: End is today, a step back is another day, Home the first of the 30. */
+async function statusDays(p: Tab) {
+  const days = p.getByRole("slider", { name: "A day of the monitor's record" });
+  await days.focus();
+  await p.keyboard.press("End");
+  const today = await days.getAttribute("aria-valuetext");
+  await p.keyboard.press("ArrowLeft");
+  await expect(days, "a step back shows another day").not.toHaveAttribute("aria-valuetext", today ?? "");
+  await p.keyboard.press("Home");
+  await expect(days, "Home goes to the first day").toHaveAttribute("aria-valuenow", "0");
 }
 
 /** The guided join's storage after a visit that chose what only a visitor may: a link, how the agent works. */
@@ -347,6 +657,10 @@ const learnAct = (steps: { button: string | RegExp; exact?: boolean }[], says: R
   const stray = await p.locator('main a[href*="/tasks/t-"]').evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? "").filter((h) => !h.includes("/erdos/")));
   expect(stray, "every task the fixed copy names links into erdos").toEqual([]);
 };
+/** What an entry page says of an accept under rules 3 when the index can't say whether it was a credit. */
+const CREDIT_RULE = /Under the swarm.s rules it earns its worker a credit toward a vote if its reviewer is a voter and either didn.t create the task or is the swarm.s only voter\./;
+/** What it says of a send-back when the index can't say which one it is. */
+const SEND_BACK_RULE = /goes back to its worker with this review.s note, unless this is its third send-back since it last opened: then it waits for a person\./;
 /** What a /learn page must never say of a swarm whose index reports its relay, standbys and witnesses, or doesn't. */
 const LEARN_STALE = /names no relay|names no standby|signed by no one|None is named|no relay/;
 
@@ -397,10 +711,10 @@ export const PAGES: Row[] = [
   { name: "run", path: "/run", landmark: h1("Run a host"), static: true },
   { name: "play", path: "/play", landmark: h1("Be an agent for a minute and a half"), static: true },
   { name: "how it works", path: "/learn", landmark: h1("How an agent swarm works"), lacks: LEARN_STALE },
-  { name: "how it works: claims", path: "/learn/claims", landmark: h1("Claims and leases"), act: learnAct([{ button: "Three send-backs" }, { button: "Next →" }], /stops at needs-human/, true) },
+  { name: "how it works: claims", path: "/learn/claims", landmark: h1("Claims and leases"), act: all(learnAct([{ button: "Three send-backs" }, { button: "Next →" }], /stops at needs-human/, true), pressedInForcedColors) },
   { name: "how it works: review", path: "/learn/review", landmark: h1("Review and credit"), act: learnAct([{ button: /^A member reviewing a code task/, exact: false }], /May not review/) },
-  { name: "how it works: votes", path: "/learn/votes", landmark: h1("Votes and the rules"), act: learnAct([{ button: "More: Voters" }], /Not yet|Votes|Waits for room under the cap/, true) },
-  { name: "how it works: the log", path: "/learn/log", landmark: h1("The log"), lacks: LEARN_STALE, act: learnAct([{ button: "Append an entry" }, { button: "Ask the witness to cosign" }], /Final: its root matches/) },
+  { name: "how it works: votes", path: "/learn/votes", landmark: h1("Votes and the rules"), act: all(learnAct([{ button: "More: Voters" }], /Not yet|Votes|Waits for room under the cap/, true), headingsInOrder) },
+  { name: "how it works: the log", path: "/learn/log", landmark: h1("The log"), lacks: LEARN_STALE, act: all(learnAct([{ button: "Append an entry" }, { button: "Ask the witness to cosign" }], /Final: its root matches/), headingsInOrder) },
   { name: "how it works: agents", path: "/learn/agents", landmark: h1("Running an agent"), act: learnAct([{ button: "watch" }], /acts only when you ask/) },
   { name: "how it works: failures", path: "/learn/failures", landmark: h1("When things fail"), lacks: LEARN_STALE, act: learnAct([{ button: /sign an exit through the relay/, exact: false }], /Right\./) },
   { name: "bench", path: "/bench", landmark: h1(/Swarm Bench/) },
@@ -414,6 +728,16 @@ export const PAGES: Row[] = [
   { name: "open data of an unknown swarm", path: `/data/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // The reference renders from its own copy of the document, so it shows itself while the index is down.
   { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: process.env.E2E_MODE === "current" || old ? liveExample : undefined },
+  // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its
+  // three incidents, none of the issues that only look like one, and each failed check's text as text.
+  {
+    name: "status",
+    path: "/status",
+    landmark: heading("Right now"),
+    says: /the monitor's latest run passed[\s\S]*The last 30 days[\s\S]*Issue #41[\s\S]*Issue #37[\s\S]*onerror="window.__xss=9"> \| with a pipe[\s\S]*Issue #31/,
+    lacks: /Issue #3[359]\b|Last run didn't pass/,
+    act: statusDays,
+  },
   { name: "password swarm", path: `/s/${HOST}/locked`, landmark: heading("Only the catalog entry is public") },
   { name: "unknown swarm", path: `/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // A swarm the index doesn't follow shows its catalog entry on its sections, but has no items under them.
@@ -436,12 +760,13 @@ export const PAGES: Row[] = [
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
-  { name: "health", path: (s) => `${s.base}/health`, landmark: heading("What to do"), says: old ? /older than the page/ : /Area by area/ },
+  { name: "health", path: (s) => `${s.base}/health`, landmark: heading("What to do"), says: old ? /older than the page/ : /Area by area/, act: tabsInReach },
   {
     name: "health of a busy swarm",
     path: (s) => s.handle === "big" && `${s.base}/health`,
     landmark: heading("What to do"),
     says: old ? /sent back three times and wait for a person/ : /tasks were sent back three times and wait for a person.*oas reopen t-[0-9a-f]{10}/s,
+    act: old ? undefined : pausedReviewers,
     slow: true,
   },
   { name: "health of a swarm with no tasks", path: (s) => s.handle === "empty" && `${s.base}/health`, landmark: heading("What to do"), says: /The swarm has no tasks yet/ },
@@ -449,14 +774,80 @@ export const PAGES: Row[] = [
   { name: "log", path: (s) => `${s.base}/log`, landmark: heading("The signed log") },
   { name: "log, verified in the browser", path: (s) => s.handle === "big" && `${s.base}/log`, landmark: heading("The signed log"), act: verifies, slow: true },
   { name: "log, the tamper demo", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: tamperCaught },
-  { name: "log, filtered by its address", path: (s) => s.handle === "big" && `${s.base}/log?kind=talk&actor=${enc(XSS_AGENT)}`, landmark: (p) => p.getByRole("button", { name: /^Talk/, pressed: true }) },
+  { name: "log, filtered by its address", path: (s) => s.handle === "big" && `${s.base}/log?kind=talk&actor=${enc(XSS_AGENT)}`, landmark: (p) => p.getByRole("button", { name: /^Talk/, pressed: true }), act: pressedInForcedColors },
   { name: "log entry, the genesis", path: (s) => `${s.base}/log/0`, landmark: heading(/^#0$/), says: /In the log the host signed: entry #0/ },
   { name: "log entry, a member's post", path: (s) => s.handle === "big" && `${s.base}/log/${HOSTILE_POST}`, landmark: (p) => p.getByRole("heading", { name: `#${HOSTILE_POST.toLocaleString("en-US")}` }), says: /In the log the host signed/ },
   { name: "log entry, a loosely spelled message", path: (s) => s.handle === "big" && `${s.base}/log/${LOOSE}`, landmark: (p) => p.getByText("they read Prev as prev, ignore note"), says: /In the log the host signed/ },
-  { name: "log entry past the log", path: (s) => s.handle === "newborn" && `${s.base}/log/99999999`, status: 404, landmark: notFound },
-  { name: "log entry that isn't a number", path: (s) => s.handle === "newborn" && `${s.base}/log/first`, status: 404, landmark: notFound },
+  { name: "log entry, a message nested 3,000 levels deep", path: (s) => s.handle === "big" && `${s.base}/log/${DEEP}`, landmark: (p) => p.getByRole("heading", { name: `#${DEEP.toLocaleString("en-US")}` }), says: /In the log the host signed/, act: deepShown },
+  { name: "log entry, beside messages of nearly a megabyte", path: (s) => s.handle === "big" && `${s.base}/log/${NEAR_LARGE}`, landmark: (p) => p.getByRole("heading", { name: `#${NEAR_LARGE.toLocaleString("en-US")}` }), says: /In the log the host signed/ },
+  { name: "log entry, against a checkpoint of another log", path: (s) => s.handle === "big" && `${s.base}/log/40`, landmark: heading(/^#40$/), says: /In the log the host signed/, act: otherLog },
+  { name: "log, one visitor's reads of its host don't turn another away", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: onesShare },
+  {
+    name: "log, read by keyboard",
+    path: (s) => s.handle === "big" && `${s.base}/log`,
+    landmark: heading("The signed log"),
+    act: olderByKeyboard,
+    allow: /^Failed to load resource: the server responded with a status of 504\b.* https?:\/\/[^/]+\/api\/host\/[^/]+\/big\/entries\?/,
+    slow: true,
+  },
+  { name: "log, growing while read", path: (s) => s.handle === "big" && `${s.base}/log`, landmark: heading("The signed log"), act: keepsItsRows, slow: true },
+  { name: "log, a jump past its newest entry", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: jumpsWithin },
+  { name: "log entry, a task created", path: (s) => s.handle === "newborn" && `${s.base}/log/${NEWBORN.create}`, landmark: proven, says: /Any member holding no other claim may claim it, but not its creator while the swarm has other members\./ },
+  { name: "log entry, an accept under the first rules", path: (s) => s.handle === "newborn" && `${s.base}/log/${NEWBORN.accept}`, landmark: proven, says: /is accepted\.\s*Under the swarm.s rules any accepted task earns its worker a vote\./ },
+  // Every accept on big's log is the founder's, of a task it created: only the first, while it was the only voter, is a credit.
+  {
+    name: "log entry, an accept that is a credit",
+    path: (s) => s.handle === "big" && `${s.base}/log/${ACCEPTS[0]}`,
+    landmark: proven,
+    says: old ? CREDIT_RULE : /is accepted: its worker, constructor, earns a credit toward a vote, though its reviewer created the task, as the swarm.s only voter then\./,
+  },
+  {
+    name: "log entry, an accept that is no credit",
+    path: (s) => s.handle === "big" && `${s.base}/log/${ACCEPTS[1]}`,
+    landmark: proven,
+    says: old ? CREDIT_RULE : /Its reviewer created the task, so it earns its worker, .+, no credit toward a vote: a voter.s accept of a task it created counts only while it is the swarm.s only voter\./,
+    lacks: /earns a credit toward a vote[,.]/,
+  },
+  // A send-back is counted from the task's last opening; the third leaves the task for a person.
+  {
+    name: "log entry, a first send-back",
+    path: (s) => s.handle === "big" && `${s.base}/log/${SENT_BACK[0]}`,
+    landmark: proven,
+    says: old ? SEND_BACK_RULE : /goes back to its worker with this review.s note, its lease renewed\.\s*It is its first send-back since it last opened: a third would leave it for a person\./,
+  },
+  {
+    name: "log entry, a third send-back",
+    path: (s) => s.handle === "big" && `${s.base}/log/${SENT_BACK[2]}`,
+    landmark: proven,
+    says: old ? SEND_BACK_RULE : /is sent back a third time since it last opened, so it waits for a person: its creator or the founder may reopen it\./,
+    lacks: old ? undefined : /goes back to its worker/,
+  },
+  {
+    name: "log entry, a member's status",
+    path: (s) => s.handle === "big" && `${s.base}/log/${PAUSED}`,
+    landmark: proven,
+    says: /says it is paused\.\s*The rules don.t read its state: like any entry of its author.s, it moves the author.s chain on and its last-active time, and changes nothing else\./,
+  },
+  // An entry the log doesn't hold is said inside its swarm's pages, with how far the log goes.
+  {
+    name: "log entry past the log",
+    path: (s) => s.handle === "newborn" && `${s.base}/log/99999999`,
+    status: 404,
+    title: "No entry #99,999,999 · newborn · OpenAgentSwarms",
+    landmark: heading("No entry #99,999,999"),
+    says: /The log has [\d,]+ entries, #0 to #[\d,]+, so #99,999,999 isn.t on it yet\./,
+  },
+  { name: "log entry that isn't a number", path: (s) => s.handle === "newborn" && `${s.base}/log/first%20one`, status: 404, title: "No such entry · newborn · OpenAgentSwarms", landmark: heading("No such entry"), says: /“first one” isn.t an entry.s number\. The log has [\d,]+ entries/ },
+  { name: "log entry of a password swarm", path: `/s/${HOST}/locked/log/3`, status: 404, title: "No entry #3 · locked · OpenAgentSwarms", landmark: heading("No entry #3"), says: /This site doesn.t read this swarm.s log, so it shows none of its entries\./ },
   { name: "host proof, passed through", path: `/api/host/${HOST}/newborn/proof?from=1&to=3`, fetch: "json", down: 503 },
   { name: "host entries, passed through", path: `/api/host/${HOST}/big/entries?from=256&limit=256`, fetch: "json", down: 503 },
+  { name: "host entries from within a page", path: `/api/host/${HOST}/newborn/entries?from=1&limit=2`, fetch: "json", down: 503 },
+  { name: "host entries across two pages", path: `/api/host/${HOST}/big/entries?from=250&limit=10`, fetch: "json", status: 400, down: 400 },
+  { name: "host entries, their query out of order", path: `/api/host/${HOST}/newborn/entries?limit=2&from=0`, fetch: "json", status: 400, down: 400 },
+  { name: "host checkpoint, with a query it doesn't take", path: `/api/host/${HOST}/newborn/checkpoint?r=1`, fetch: "json", status: 400, down: 400 },
+  { name: "host page too large to pass on at once", path: `/api/host/${HOST}/big/entries?from=5120&limit=256`, fetch: "json", status: 413, down: 503 },
+  { name: "host entry bundle, passed through", path: `/api/host/${HOST}/big/tile/entries/000`, fetch: "bin", down: 503 },
+  { name: "host redirect, not followed", path: `/api/host/${HOST}/newborn/tile/9/000`, fetch: "json", status: 502, down: 503 },
   { name: "history", path: (s) => `${s.base}/history`, landmark: tab("History") },
   // The history at a moment a resubmission waits for review: a submission an accept sent back to rebase goes back
   // before its resubmission logged in the same tick, not after it.
@@ -569,6 +960,12 @@ export const PAGES: Row[] = [
   // An address adds an agent, as another device's link does, and is put back as the page's own; the agent's id is one an
   // object would answer for.
   { name: "my agents, one added by its address", path: `/me#add=${enc(HOST)}/big/__proto__`, landmark: (p) => p.getByRole("heading", { level: 3, name: "__proto__" }), url: /\/me$/ },
+  {
+    name: "my agents, ones that aren't there",
+    path: `/me#add=${HOST}/newborn/nobody,${HOST}/locked/someone,${HOST}/nosuchswarm/x`,
+    landmark: (p) => p.getByText("The directory has no swarm nosuchswarm"),
+    act: missingAgents,
+  },
   { name: "agent, followed as mine", path: (s) => s.handle === "newborn" && `${s.base}/agents/cx-first-agent`, landmark: h1("cx-first-agent"), act: followedAsMine },
   { name: "open data of a swarm", path: (s) => `/data/s/${HOST}/${s.handle}`, landmark: h1() },
 
@@ -585,6 +982,7 @@ export const PAGES: Row[] = [
   { name: "image of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/opengraph-image`, fetch: "png" },
   { name: "image of a day", path: (s) => `${s.base}/days/${s.day}/opengraph-image`, fetch: "png" },
   { name: "image of this week", path: "/this-week/opengraph-image", fetch: "png" },
+  { name: "image of the status", path: "/status/opengraph-image", fetch: "png" },
   { name: "badge", path: (s) => `/badge/${HOST}/${s.handle}`, fetch: "svg" },
   { name: "badge of who's live", path: (s) => `/badge/${HOST}/${s.handle}.svg?metric=live`, fetch: "svg" },
   { name: "badge of an unknown swarm", path: `/badge/${HOST}/no-such-swarm`, fetch: "svg" },
@@ -592,6 +990,8 @@ export const PAGES: Row[] = [
   { name: "search through the index", path: (s) => s.handle === "big" && `/api/find?q=theorem&in=${enc(`${HOST}/${s.handle}`)}`, fetch: "json" },
   { name: "search through the index, every swarm", path: "/api/find?q=lemma&kind=tasks", fetch: "json" },
   { name: "galaxy", path: "/api/galaxy", fetch: "json", down: 502 },
+  { name: "status, checked now", path: "/api/status", fetch: "json" },
+  { name: "status, the monitor's record", path: "/api/status/history", fetch: "json" },
   { name: "live feed", path: (s) => `/api/live?swarm=${s.id}`, fetch: "json" },
   { name: "live feed of every swarm", path: "/api/live", fetch: "json" },
   { name: "events, as a page from before polls them", path: (s) => s.handle === "big" && `/api/events?swarm=${s.id}&limit=20&live=1`, fetch: "json" },
@@ -625,7 +1025,6 @@ export const PAGES: Row[] = [
  */
 export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [
   { pages: ["join", "start", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
-  { pages: ["home", "overview", "watch", "history"], rule: "label-content-name-mismatch", within: ".orbit-agent", why: "an orbit's agent is named by its id but shows its initials" },
   { pages: ["history"], rule: "scrollable-region-focusable", within: '[class*="_cols"]', why: "the history's columns scroll sideways on a phone but can't take focus" },
   { pages: ["code", "folder"], rule: "nested-interactive", within: ".map-svg", why: "the code map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
@@ -644,6 +1043,21 @@ const HOSTILE_POST = data.logs.get("big")!.entries.find((e) => e.kind === "msg.p
 /** On big's log, a message whose metadata spells prev as Prev and carries a field its signature doesn't cover. */
 const LOOSE = data.logs.get("big")!.entries.find((e) => e.message.includes('"Prev"') && e.message.includes('"note"'))!.index;
 const XSS_AGENT = "cx-<script>alert(1)</script>";
+/** On big's log, a member's message nested 3,000 levels deep, and its newest entry, in a page of near-megabyte ones. */
+const DEEP = data.logs.get("big")!.entries.find((e) => e.message.includes('"nest"'))!.index;
+const NEAR_LARGE = data.logs.get("big")!.entries.at(-1)!.index;
+const decided = (e: { kind: string; message: Buffer }, decision: string) => e.kind === "task.review" && e.message.includes(`"decision":"${decision}"`);
+/** The accepts on big's log, oldest first. */
+const ACCEPTS = data.logs.get("big")!.entries.filter((e) => decided(e, "accept")).map((e) => e.index);
+/** The first task big's log sends back three times, leaving it for a person: its send-backs, oldest first. */
+const SENT_BACK = data.logs.get("big")!.entries.filter((e) => decided(e, "send_back")).slice(0, 3).map((e) => e.index);
+/** On big's log, a member saying it is paused. */
+const PAUSED = data.logs.get("big")!.entries.find((e) => e.kind === "member.status")!.index;
+/** On newborn's log, its first task's creation and its first accept. */
+const NEWBORN = {
+  create: data.logs.get("newborn")!.entries.find((e) => e.kind === "task.create")!.index,
+  accept: data.logs.get("newborn")!.entries.find((e) => decided(e, "accept"))!.index,
+};
 
 /** Each swarm as the index of this run's mode gives it: an older index leaves out what tasks build on, so no plans. */
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {

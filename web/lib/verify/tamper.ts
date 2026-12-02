@@ -1,25 +1,11 @@
 import { parseCheckpoint, parseNote } from "./note";
-import { parseEntries, type RawEntry } from "./page";
+import { parseEntries, writeEntries } from "./page";
 import type { Source } from "./run";
 
 /** The tamper demo: what it changes, in this browser's memory only, before the verifier reads it. */
 export type Tamper = { kind: "flip"; entry: number } | { kind: "witness" };
 
 const enc = new TextEncoder();
-
-/** A page of entries in the host's layout, each message's bytes as given. */
-export function writeEntries(list: RawEntry[]): Uint8Array {
-  const parts: Uint8Array[] = [enc.encode("[")];
-  list.forEach((e, i) => parts.push(enc.encode(`${i ? "," : ""}{"index":${e.index},"id":"${e.id}","message":`), e.message, enc.encode("}")));
-  parts.push(enc.encode("]\n"));
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
-}
 
 /**
  * One byte of a message flipped where it stays valid JSON: the case of the first letter of its text, or else of the

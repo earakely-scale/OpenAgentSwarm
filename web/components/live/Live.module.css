@@ -24,9 +24,19 @@
   background: var(--text-3);
 }
 
+/* The beat is a disc that grows and fades behind the dot: a transform and an opacity, which the compositor animates
+   without repainting the badge's blurred backdrop every frame, as a growing shadow would. */
 .live i {
+  position: relative;
   background: var(--ok);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent);
+}
+
+.live i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ok) 55%, transparent);
   animation: live-beat 2.4s ease-out infinite;
 }
 
@@ -43,11 +53,14 @@
 }
 
 @keyframes live-beat {
-  70% {
-    box-shadow: 0 0 0 7px transparent;
+  0% {
+    transform: scale(1);
+    opacity: 1;
   }
+  70%,
   100% {
-    box-shadow: 0 0 0 0 transparent;
+    transform: scale(3);
+    opacity: 0;
   }
 }
 
@@ -124,7 +137,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .live i,
+  .live i::after,
   .connecting i,
   .bump {
     animation: none;

@@ -421,6 +421,11 @@
   align-items: center;
 }
 
+.tryBar [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .tryStatus {
   font-size: 13px;
   color: var(--text-2);

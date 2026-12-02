@@ -1,5 +1,5 @@
 import { roundTime } from "./logPaths";
-import { actionKind, EXT, swarmMeta } from "./verify/message";
+import { actionKind, EXT, goField, swarmMeta } from "./verify/message";
 import type { RawEntry } from "./verify/page";
 
 /** What a page shows of one log entry, read from its message. Every string in it is member-written but the kind's label. */
@@ -31,6 +31,8 @@ export type EntryView = {
   seen?: number;
   finalSize?: number;
   files?: number;
+  /** A member.status's state: paused, or active again. */
+  state?: string;
   /** The message doesn't decode as one. */
   broken?: boolean;
 };
@@ -55,7 +57,8 @@ export function describeEntry(e: { index: number; id: string; message: Uint8Arra
   }
   if (!isObj(m)) return { ...base, broken: true };
   const md = own(m, "metadata");
-  // The author, chain and kind as the rules read them (encoding/json's matching), so the page names whom they name.
+  // The author, chain, kind and every field of the action as the rules read them (encoding/json's matching, a name
+  // exact or folded, the last one winning), so the page says what they do with it.
   const meta = (isObj(md) && isObj(own(md, EXT)) && swarmMeta(own(md, EXT) as Record<string, unknown>)) || { swarm: "", author: "", key: "", n: 0 };
   const parts = Array.isArray(own(m, "parts")) ? (own(m, "parts") as unknown[]).filter(isObj) : [];
   const data = parts.map((p) => own(p, "data")).find((d): d is Record<string, unknown> => !!actionKind(d)) ?? {};
@@ -65,6 +68,7 @@ export function describeEntry(e: { index: number; id: string; message: Uint8Arra
     .join("\n");
   const kind = str(actionKind(data), 60) ?? "";
   const seen = /^(\d+) /.exec(meta.seen ?? "");
+  const artifacts = goField(data, "artifacts");
   const to = meta.to;
   const v: EntryView = {
     ...base,
@@ -74,24 +78,25 @@ export function describeEntry(e: { index: number; id: string; message: Uint8Arra
     n: meta.n,
     prev: str(meta.prev, 80),
     to: to?.slice(0, 20).map((x) => x.slice(0, 80)),
-    thread: str(own(m, "contextId"), 80),
+    thread: str(goField(m, "contextId"), 80),
     text: str(text, TEXT_MAX),
-    task: str(own(data, "task"), 80),
-    title: str(own(data, "title"), 200),
-    proposal: str(own(data, "proposal"), 80),
-    member: str(own(data, "member"), 80),
-    decision: str(own(data, "decision"), 40),
-    choice: str(own(data, "choice"), 40),
-    summary: str(own(data, "summary"), TEXT_MAX),
-    repo: str(kind === "repo.create" ? own(data, "name") : own(data, "repo"), 80),
-    round: num(own(data, "round")),
-    root: str(own(data, "root"), 80),
+    task: str(goField(data, "task"), 80),
+    title: str(goField(data, "title"), 200),
+    proposal: str(goField(data, "proposal"), 80),
+    member: str(goField(data, "member"), 80),
+    decision: str(goField(data, "decision"), 40),
+    choice: str(goField(data, "choice"), 40),
+    summary: str(goField(data, "summary"), TEXT_MAX),
+    repo: str(kind === "repo.create" ? goField(data, "name") : goField(data, "repo"), 80),
+    round: num(goField(data, "round")),
+    root: str(goField(data, "root"), 80),
     seen: seen ? Number(seen[1]) : undefined,
-    files: Array.isArray(own(data, "artifacts")) ? (own(data, "artifacts") as unknown[]).length : undefined,
+    files: Array.isArray(artifacts) ? artifacts.length : undefined,
+    state: kind === "member.status" ? str(goField(data, "state"), 20) : undefined,
   };
   if (kind === "task.create") v.task = "t-" + hex10(e.id);
   if (kind === "proposal.create") v.proposal = "p-" + hex10(e.id);
-  if (kind === "checkpoint.final") v.finalSize = num(Number(/\n(\d+)\n/.exec(String(own(data, "note") ?? ""))?.[1]));
+  if (kind === "checkpoint.final") v.finalSize = num(Number(/\n(\d+)\n/.exec(String(goField(data, "note") ?? ""))?.[1]));
   if (kind === "clock.tick" && v.round) v.time = roundTime(v.round);
   return v;
 }
@@ -124,6 +129,8 @@ export function kindLabel(kind: string): { label: string; tone: string } {
       return { label: "leave", tone: "muted" };
     case "member.update":
       return { label: "profile", tone: "muted" };
+    case "member.status":
+      return { label: "status", tone: "muted" };
     case "member.sponsor":
       return { label: "sponsor", tone: "ok" };
     case "clock.tick":
@@ -176,6 +183,8 @@ export function entryLine(e: EntryView): string {
       return "left the swarm";
     case "member.update":
       return "updated its profile";
+    case "member.status":
+      return e.state === "paused" ? "paused" : e.state === "active" ? "is working again" : "said how it is doing";
     case "member.sponsor":
       return `sponsored ${e.member ?? "a member"} toward a vote`;
     case "clock.tick":

@@ -53,6 +53,17 @@
   color: var(--amber-2);
 }
 
+/* Forced colours drop the tint that marks the chip pressed: mark it with the system's highlight. */
+@media (forced-colors: active) {
+  .chip.on,
+  .chip.on span {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+}
+
 .filters {
   display: flex;
   align-items: center;
@@ -91,10 +102,23 @@
   font-family: var(--font-mono);
 }
 
-.problem {
-  color: var(--warn);
+.problem,
+.note {
   font-size: 14px;
   margin: 8px 0;
+}
+
+.problem {
+  color: var(--warn);
+}
+
+.note {
+  color: var(--text-2);
+}
+
+.busy {
+  cursor: progress;
+  opacity: 0.75;
 }
 
 .empty {

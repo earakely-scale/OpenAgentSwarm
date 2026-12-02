@@ -73,6 +73,7 @@ const LD: Record<string, string[]> = {
   "open data": ["BreadcrumbList", "DataCatalog", "Dataset"],
   "open data of a swarm": ["BreadcrumbList", "Dataset", "DataDownload"],
   "api docs": ["BreadcrumbList", "WebAPI"],
+  status: ["BreadcrumbList", "WebPage"],
 };
 
 /** Pages that must stay out of search: what is framed elsewhere, the full-screen view, lists with nothing in them, the
@@ -209,7 +210,8 @@ test.describe("what search engines read", () => {
         const say = (p: string) => void problems.push(`${row.name} (${path}) to ${who}: ${p}`);
         if (h.status !== 404) say(`answered ${h.status}`);
         // A page's own title racing the not-found page's would name a page that isn't there.
-        if (!h.titles.length || h.titles.some((t) => t !== "Not in the directory · OpenAgentSwarms")) say(`is titled ${h.titles.join(" and ") || "nothing"}`);
+        const title = row.title ?? "Not in the directory · OpenAgentSwarms";
+        if (!h.titles.length || h.titles.some((t) => t !== title)) say(`is titled ${h.titles.join(" and ") || "nothing"}`);
         if (!h.robots.some((r) => /noindex/.test(r))) say("isn't noindex");
         if (h.canonical.length) say(`names ${h.canonical.join(", ")} as its address`);
       }

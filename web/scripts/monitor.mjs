@@ -93,6 +93,8 @@ const pages = [
   ["/sw.js", (b) => (b.includes("service worker") ? "" : "isn't the service worker")],
   ["/app.webmanifest", json],
   ["/watch-last", html],
+  ["/status", html],
+  ["/api/status", json],
   ["/api/galaxy", json],
   ["/api/live", json],
   ["/opengraph-image", image],

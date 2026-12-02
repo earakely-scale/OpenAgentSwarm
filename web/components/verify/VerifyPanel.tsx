@@ -212,10 +212,14 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
     [host, handle, swarm, witnessKeys, quorum, onEvent],
   );
 
-  // Screen readers hear where the check is at most every couple of seconds, and its verdict once.
+  // Screen readers hear where the check is at most every couple of seconds, and then its verdict once, which the
+  // progress gives way to so that no count is left behind contradicting it.
   const lastSaid = useRef(0);
   useEffect(() => {
-    if (st.status === "running" && st.total > 0 && Date.now() - lastSaid.current > 2500) {
+    if (st.status !== "running") {
+      lastSaid.current = 0;
+      setSaid("");
+    } else if (st.total > 0 && Date.now() - lastSaid.current > 2500) {
       lastSaid.current = Date.now();
       setSaid(`Checked ${fmt(st.done)} of ${fmt(st.total)} entries`);
     }

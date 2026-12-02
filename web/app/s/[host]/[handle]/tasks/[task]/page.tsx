@@ -242,7 +242,7 @@ export default async function TaskPage({ params }: Props) {
           {diff?.ok && (
             <section id="change" className={`card pad${ch?.pending ? " pending-diff" : ""}`}>
               <h2 className="card-title">{ch?.pending ? "The proposed change, line by line" : "The change, line by line"}</h2>
-              <DiffView patch={diff.data.patch} truncated={diff.data.truncated} />
+              <DiffView patch={diff.data.patch} truncated={diff.data.truncated} review={{ href: `${taskPath(d, task.id)}/changes`, files: diff.data.files }} />
             </section>
           )}
 

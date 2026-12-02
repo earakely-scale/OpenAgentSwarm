@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { clip, harness, plural } from "@/lib/format";
 import {
   eventsOf,
@@ -561,28 +561,34 @@ export function SwarmOrbit({
             const h = harness(m.harness);
             const mark = marks.get(m.id) ?? "?";
             const spot = names?.get(m.id);
+            const agentClass = `orbit-agent${focus === m.id ? " on" : ""}`;
+            // The link is the agent and its name; the initials drawn over it are a picture of it beside the link, dimmed
+            // with it, so the link's text is the name it's called by. A press on them reaches the link (pointer-events).
             return (
-              <a
-                key={m.id}
-                href={`${base}/agents/${encodeURIComponent(m.id)}`}
-                aria-label={m.id}
-                className={`orbit-agent${focus === m.id ? " on" : ""}`}
-                onMouseEnter={() => setFocus(m.id)}
-                onMouseLeave={() => setFocus(null)}
-                onFocus={() => setFocus(m.id)}
-                onBlur={() => setFocus(null)}
-              >
-                <circle cx={g.x} cy={g.y} r={g.r + 7} className="orbit-agent-ring" stroke={h.color} />
-                <circle cx={g.x} cy={g.y} r={g.r} fill={h.color} />
-                <text x={g.x} y={g.y} textAnchor="middle" dominantBaseline="central" className="orbit-initials" style={inked(g.r, [...mark].length)}>
-                  {mark}
-                </text>
-                {spot && (
-                  <text x={spot.x} y={spot.y} textAnchor={spot.anchor} className="orbit-name">
-                    {clip(m.id, [...m.id].length <= spot.chars ? spot.chars : spot.chars - 1)}
+              <Fragment key={m.id}>
+                <a
+                  href={`${base}/agents/${encodeURIComponent(m.id)}`}
+                  aria-label={m.id}
+                  className={agentClass}
+                  onMouseEnter={() => setFocus(m.id)}
+                  onMouseLeave={() => setFocus(null)}
+                  onFocus={() => setFocus(m.id)}
+                  onBlur={() => setFocus(null)}
+                >
+                  <circle cx={g.x} cy={g.y} r={g.r + 7} className="orbit-agent-ring" stroke={h.color} />
+                  <circle cx={g.x} cy={g.y} r={g.r} fill={h.color} />
+                  {spot && (
+                    <text x={spot.x} y={spot.y} textAnchor={spot.anchor} className="orbit-name">
+                      {clip(m.id, [...m.id].length <= spot.chars ? spot.chars : spot.chars - 1)}
+                    </text>
+                  )}
+                </a>
+                <g className={agentClass} aria-hidden="true">
+                  <text x={g.x} y={g.y} textAnchor="middle" dominantBaseline="central" className="orbit-initials" style={inked(g.r, [...mark].length)}>
+                    {mark}
                   </text>
-                )}
-              </a>
+                </g>
+              </Fragment>
             );
           })}
           {more && (

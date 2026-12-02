@@ -222,6 +222,12 @@ export default async function HealthPage({ params }: Props) {
                           <>
                             · may review: <Sentence d={d} parts={w.mayReview.flatMap((id, i) => (i ? [", ", { who: id }] : [{ who: id }]))} />
                             {(w.reviewers ?? 0) > w.mayReview.length ? ` and ${(w.reviewers ?? 0) - w.mayReview.length} more` : ""}
+                            {(w.reviewers ?? 0) > 0 && !w.free.length && (
+                              <>
+                                {" "}
+                                <span className={`${s.tag} ${s.bad} ${s.hot}`}>{w.paused.length === 1 ? "paused" : w.paused.length === 2 ? "both paused" : "all paused"}</span>
+                              </>
+                            )}
                           </>
                         ) : null}
                       </span>

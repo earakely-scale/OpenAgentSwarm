@@ -1,0 +1,82 @@
+.bar {
+  display: flex;
+}
+
+.nav {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 4px;
+}
+
+.tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.over {
+  display: none;
+}
+
+.more {
+  position: relative;
+  flex: none;
+  display: flex;
+}
+
+.moreBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.moreBtn:hover,
+.moreBtn[aria-expanded="true"] {
+  color: var(--text);
+  border-bottom-color: var(--line-2);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 1px);
+  right: 0;
+  z-index: 20;
+  min-width: 200px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--ink-1);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.menu a {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.menu a:hover {
+  background: var(--ink-2);
+  color: var(--text);
+}
+
+.menu a span {
+  color: var(--text-3);
+  font-size: 13px;
+}

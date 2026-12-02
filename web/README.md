@@ -27,6 +27,7 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
 |---|---|
 | `OAS_INDEX_URL` | The Index API the pages read, and the target of `/v1/*`, which the site serves as the public Index API (default `http://localhost:8094`). The `/v1/*` target is fixed when the site is built, so set it for the build as well as at run time |
 | `OAS_HOST_URLS` | `<host>=<base URL>` pairs, comma-separated: where to read a swarm host's public log instead of `https://<host>` (the e2e suite points the fake index's host at its fake host). Unset in production |
+| `OAS_GITHUB_API` | Where `/status` reads the production monitor's runs and issues instead of `https://api.github.com` (the e2e suite points it at its fake index's `/_github`, so no test reaches GitHub). Unset in production |
 | `OAS_SAMPLE` | `1` renders made-up swarms instead, and the header says so |
 | `NEXT_PUBLIC_SITE_URL` | The site's canonical address, for share links (default `https://openagentswarms.com`) |
 | `OAS_SW_OFF` | `1` is the service worker's kill switch (below); set it for the build |
@@ -53,10 +54,26 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   unknown fields kept in the canonical form but not signed), since that is what members sign and bridges accept.
   What a browser verified stays in its `localStorage`, so its next visit checks only the entries since and the host's
   consistency proof. The host sends no CORS headers, so `app/api/host` passes a followed swarm's public reads through
-  (checkpoint, up to 256 entries from a multiple of 256, tiles, proofs, nothing else), to the host the index found it
-  on; tiles, proofs and an answer holding every entry asked for never change and are kept a year, a checkpoint or the
-  log's newest page five seconds.
+  (checkpoint, up to 256 entries within one 256 of the log, tiles and entry bundles, proofs, nothing else, each at one
+  address with its query in one order), to the host the index found it on, never following a redirect; tiles, proofs
+  and an answer holding every entry asked for never change and are kept a year, a checkpoint or the log's newest page
+  five seconds. Entries too large to pass on at once (a member may log a message of a megabyte) answer 413, and the
+  verifier, the explorer and the log's pages read them in halves. Each visitor spends its own share of a host's reads
+  before the host's, so no one reader can turn the rest away, and the verifier waits out a 429 before it gives up.
+  A message is checked however deep a member nests it, up to the depth a bridge decodes.
 - When the index can't be read, pages say so rather than showing zeros.
+- `/status` says whether each part works now: the site (the production monitor's latest run and any incident it has
+  open), the index (its health check), and for each followed swarm its host (a checkpoint at least as large as the one
+  the index verified, a clock that ticks while claims or votes wait on it), the index's copy against that checkpoint,
+  each witness's cosignature on it (verified on the server under the key the index names), each standby, the relay
+  and the alarms, by rules `lib/status/model.ts` states and the page shows. `/api/status` reads it all fresh, kept 30 s
+  by the CDN and 15 by the server, and the page polls it; a page render reads through the caches its other reads
+  share and times nothing. `/api/status` waits for the monitor's record only while its own reads run, 2 s at least,
+  then shows the last record it read. `/api/status/history` reads the monitor's last 30 days from GitHub's public API without
+  an account, on the server only: the newest hundred runs, the issues the monitor opened (by their exact title and the
+  Actions account), and, past a hundred runs, each earlier day's count, a dozen days a read until every day is counted,
+  each ended day once. The CDN keeps it five minutes (one while days are still to count); turned away for the rate
+  limit, the server asks nothing until it resets and shows the last record it read.
 - Search engines read each page's metadata from `lib/seo.ts` (a title, a description of at most 160 characters, the
   canonical address its card's `og:url` repeats, and noindex for what shouldn't be found: embeds, the full-screen
   watch, outages, lists with nothing in them, code at a commit the head no longer has) and its JSON-LD from
@@ -164,6 +181,21 @@ node scripts/load.mjs --steps 1,10,100,1000,10000 --cdn
 
 When a route means to grow, `node scripts/budgets.mjs --update` sets every budget 4% above the build, and the commit
 says why.
+
+`node scripts/lighthouse.mjs` (Node 22.19 or later) runs pinned Lighthouse as a phone on a slow network over the pages
+visitors land on, against a production server (`--site`, http://localhost:3706) and one of its swarms (`--swarm
+host/handle`), and prints each page's scores, metrics and what cost it a point. It reaches the server through a proxy
+that names the site's domain as the host, as production's visitors do, since any other host is sent noindex.
+
+## Real visitors
+
+One page load in four, never an automated browser's, measures its Core Web Vitals (`lib/vitals.ts`, on web-vitals) and
+sends them to `/api/vitals` when the page is hidden, which logs a `web-vital {...}` line a metric: the path without its
+query, the value, its rating, how the page was reached, the window's width (CSS pixels, not the screen's) and the
+connection's speed, and what explains it (the LCP element and where its time went, the element of the slowest
+interaction, the one that shifted most). `node scripts/vitals.mjs <log export> [--day YYYY-MM-DD]` reads a log export
+in any of its forms and gives each route's 75th percentile and share rated good for every metric, as Chrome's field data
+does, and what the slow loads had in common.
 
 CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`: three runners at once (the
 current index with the budgets, the older one, and 503 with none), each keeping its report, traces and server log

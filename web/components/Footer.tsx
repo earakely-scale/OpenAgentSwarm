@@ -59,6 +59,9 @@ export function Footer() {
             <li>
               <Link href="/api-docs">Index API</Link>
             </li>
+            <li>
+              <Link href="/status">Status</Link>
+            </li>
           </ul>
         </div>
         <div>

@@ -19,6 +19,9 @@ export type EntryCheck = {
   /** The genesis given hashes to the swarm id, so the host key it names is the swarm's own. */
   genesisOk: boolean;
   checkpoint?: { size: number; root: string; origin: string; tenure: number };
+  /** The checkpoint names this swarm's log, <host>/s/<swarm>/<tenure>: a host's checkpoint of another log, a fork it
+   * had cosigned under a fresh origin say, says nothing of this one. */
+  originOk?: boolean;
   /** The entry is past the checkpoint: the next one will cover it. */
   ahead?: boolean;
   /** Each step up from the entry: the sibling hash and the node the two make. */
@@ -31,8 +34,9 @@ export type EntryCheck = {
 
 /**
  * One entry checked on its own, as its page does: its bytes against its id, its author's signature, its audit path
- * from the host's tiles up to the root of the host's latest checkpoint, and that checkpoint's signatures, by the host
- * key the swarm's genesis names (the swarm's first tenure) and the witnesses the genesis, or the index, names.
+ * from the host's tiles up to the root of the host's latest checkpoint, which must name this swarm's log, and that
+ * checkpoint's signatures, by the host key the swarm's genesis names (the swarm's first tenure) and the witnesses the
+ * genesis, or the index, names.
  */
 export async function checkEntry(
   src: Source,
@@ -70,6 +74,8 @@ export async function checkEntry(
     const name = cp.origin.split("/s/")[0];
     const tenure = Number(cp.origin.split("/").at(-1));
     out.checkpoint = { size: cp.size, root: b64(cp.root), origin: cp.origin, tenure };
+    out.originOk = Number.isSafeInteger(tenure) && tenure >= 0 && cp.origin === `${name}/s/${o.swarm}/${tenure}`;
+    if (!out.originOk) return out;
     if (o.index >= cp.size) {
       out.ahead = true;
       return out;

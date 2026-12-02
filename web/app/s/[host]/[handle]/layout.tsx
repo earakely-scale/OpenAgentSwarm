@@ -1,4 +1,3 @@
-import "katex/dist/katex.min.css";
 import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AutoRefresh, Freshen } from "@/components/AutoRefresh";

@@ -62,17 +62,20 @@ export function AgentTile({
   const { f, card } = slot;
   const head = `me-agent-${idx}`;
   const where = { host: f.host, handle: f.handle };
-  if (!card)
+  if (!card) {
+    // Only a page that may be there is linked, not one the index has just said it doesn't have.
+    const name = <bdi>{clip(f.agent, 60)}</bdi>;
+    const swarm = <bdi>{clip(f.handle, 40)}</bdi>;
     return (
       <article className={s.agent} aria-labelledby={head} aria-busy={slot.loading}>
         <header className={s.agentHead}>
           <Avatar id={f.agent} />
           <div className={s.who}>
-            <h3 id={head}>
-              <IntentLink href={agentHref(where, f.agent)}>{clip(f.agent, 60)}</IntentLink>
+            <h3 id={head} data-tile-head tabIndex={-1}>
+              {!slot.error || slot.error === "down" ? <IntentLink href={agentHref(where, f.agent)}>{name}</IntentLink> : name}
             </h3>
             <div className={s.where}>
-              <IntentLink href={swarmPath(where)}>{clip(f.handle, 40)}</IntentLink>
+              {slot.what === "swarm" ? swarm : <IntentLink href={swarmPath(where)}>{swarm}</IntentLink>}
               <span>on {clip(f.host, 60)}</span>
             </div>
           </div>
@@ -100,6 +103,7 @@ export function AgentTile({
         )}
       </article>
     );
+  }
   const a = card.agent;
   const state = nowState(card);
   const fresh = since(card, looked);
@@ -110,7 +114,7 @@ export function AgentTile({
       <header className={s.agentHead}>
         <Avatar id={a.id} h={a.harness} />
         <div className={s.who}>
-          <h3 id={head}>
+          <h3 id={head} data-tile-head tabIndex={-1}>
             <IntentLink href={page}>
               <bdi>{clip(a.id, 60)}</bdi>
             </IntentLink>

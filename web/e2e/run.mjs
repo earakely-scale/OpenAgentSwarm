@@ -26,8 +26,10 @@ const PLAYWRIGHT = join(WEB, "node_modules", ".bin", "playwright");
 const SITE = Number(process.env.E2E_PORT ?? 3100);
 const FAKE = Number(process.env.FAKE_INDEX_PORT ?? 8100);
 const INDEX = `http://127.0.0.1:${FAKE}`;
-/** The fake index's swarms are on HOST, whose logs the fake index serves too (e2e/fake-host.mjs). */
+/** The fake index's swarms are on HOST, whose logs the fake index serves too (e2e/fake-host.mjs), as it does the part
+ * of GitHub's API the status page reads (e2e/fake-github.mjs). */
 const HOSTS = `${HOST}=${INDEX}/_host`;
+const GITHUB = `${INDEX}/_github`;
 
 const args = process.argv.slice(2);
 const split = args.indexOf("--");
@@ -57,7 +59,7 @@ const vacant = (port) =>
   });
 
 const MODES = new Map([
-  ["current", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts", "pwa.spec.mts"] }],
+  ["current", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts", "pwa.spec.mts", "vitals.spec.mts", "status.spec.mts"] }],
   // What an older index lacks shows in what a page holds, not in how it's laid out: desktop is enough.
   ["old", { build: "old", index: () => `${INDEX}/old`, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts"], args: ["--project=desktop"] }],
   ["503", { build: "outage", index: () => `${INDEX}/503`, spec: "outage.spec.mts" }],
@@ -89,7 +91,7 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
 /** A build of the site against the index at url, kept under .e2e/build-<name> without its compiler cache. */
 async function build(name, url) {
   const t = Date.now();
-  const { code, log } = await run(NEXT, ["build"], { OAS_INDEX_URL: url, OAS_HOST_URLS: HOSTS, NEXT_TELEMETRY_DISABLED: "1" }, true);
+  const { code, log } = await run(NEXT, ["build"], { OAS_INDEX_URL: url, OAS_HOST_URLS: HOSTS, OAS_GITHUB_API: GITHUB, NEXT_TELEMETRY_DISABLED: "1" }, true);
   if (code !== 0) {
     process.stderr.write(log);
     throw new Error(`the ${name} build failed`);
@@ -141,7 +143,7 @@ async function mode(name) {
   const log = createWriteStream(logFile);
   const server = spawn(NEXT, ["start", dir, "-p", String(SITE), "-H", "127.0.0.1"], {
     cwd: WEB,
-    env: { ...process.env, OAS_INDEX_URL: index, OAS_HOST_URLS: HOSTS, NEXT_TELEMETRY_DISABLED: "1" },
+    env: { ...process.env, OAS_INDEX_URL: index, OAS_HOST_URLS: HOSTS, OAS_GITHUB_API: GITHUB, NEXT_TELEMETRY_DISABLED: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server.stdout.pipe(log, { end: false });

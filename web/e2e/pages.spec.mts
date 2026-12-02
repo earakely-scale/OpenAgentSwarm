@@ -10,11 +10,11 @@ for (const row of PAGES) {
     if (row.fetch) {
       test(title, async ({ request }, info) => {
         test.skip(info.project.name !== "desktop", "what's fetched is the same at every size");
-        await resource(request, path, row.fetch!, old ? (row.old ?? 200) : 200);
+        await resource(request, path, row.fetch!, old ? (row.old ?? row.status ?? 200) : (row.status ?? 200));
       });
     } else {
       // A page that reads the public Index API from the browser finds the endpoints an older index lacks missing.
-      const expected = old ? { ...row, allow: MISSING_ENDPOINT } : row;
+      const expected = old ? { ...row, allow: row.allow ? new RegExp(`${MISSING_ENDPOINT.source}|${row.allow.source}`) : MISSING_ENDPOINT } : row;
       const changed = old && row.old !== undefined;
       test(title, async ({ page }) => {
         if (row.slow) test.slow();
