@@ -1,6 +1,8 @@
 package index
 
 import (
+	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -32,60 +34,61 @@ func foldRune(dst []byte, r rune) []byte {
 	return utf8.AppendRune(dst, unicode.ToLower(r))
 }
 
-// folded is a text as matching reads it, with where each of its bytes came from in the original when the two differ
-// in length; at is nil for ASCII text, which folds byte for byte.
+// folded is a text as matching reads it, with where its offsets part from the original's: after each character whose
+// folded form is longer or shorter than it (ő folds to o), the offset in each. Between two such points the texts run
+// byte for byte, so most text, Lean's symbols included, needs none.
 type folded struct {
-	b  []byte
-	at []int32
+	b     []byte
+	marks []shift
 }
 
-// fold folds s into f's buffers, which it reuses. Invalid UTF-8 folds to U+FFFD, mapped to the byte it replaced.
+type shift struct{ at, orig int }
+
+// fold folds s into f's buffers, which it reuses. Invalid UTF-8 folds to U+FFFD.
 func (f *folded) fold(s string) {
-	f.b, f.at = f.b[:0], f.at[:0]
-	ascii := true
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			ascii = false
-			break
-		}
-	}
-	if ascii {
-		for i := 0; i < len(s); i++ {
-			c := s[i]
-			if 'A' <= c && c <= 'Z' {
-				c += 'a' - 'A'
-			}
-			f.b = append(f.b, c)
-		}
-		f.at = nil
-		return
-	}
+	f.b, f.marks = slices.Grow(f.b[:0], len(s)), f.marks[:0]
 	for i := 0; i < len(s); {
+		if j := asciiRun(s, i); j > i {
+			at := len(f.b)
+			f.b = append(f.b, s[i:j]...)
+			for k, c := range f.b[at:] {
+				if 'A' <= c && c <= 'Z' {
+					f.b[at+k] = c + 'a' - 'A'
+				}
+			}
+			i = j
+			continue
+		}
 		r, n := utf8.DecodeRuneInString(s[i:])
 		before := len(f.b)
 		f.b = foldRune(f.b, r)
-		for k := before; k < len(f.b); k++ {
-			f.at = append(f.at, int32(i))
-		}
 		i += n
+		if len(f.b)-before != n {
+			f.marks = append(f.marks, shift{len(f.b), i})
+		}
 	}
-	if f.at == nil {
-		f.at = []int32{}
+}
+
+// asciiRun is where the run of ASCII bytes from i ends.
+func asciiRun(s string, i int) int {
+	for i < len(s) && s[i] < utf8.RuneSelf {
+		i++
 	}
+	return i
+}
+
+// at is where offset i of the folded text falls in the original.
+func (f *folded) at(i int) int {
+	k := sort.Search(len(f.marks), func(k int) bool { return f.marks[k].at > i }) - 1
+	if k < 0 {
+		return i
+	}
+	return f.marks[k].orig + i - f.marks[k].at
 }
 
 // orig maps a range of the folded text back to the original's bytes.
 func (f *folded) orig(s string, i, j int) (int, int) {
-	if f.at == nil {
-		return i, j
-	}
-	start := int(f.at[i])
-	if j >= len(f.at) {
-		return start, len(s)
-	}
-	last := int(f.at[j-1])
-	_, n := utf8.DecodeRuneInString(s[last:])
-	return start, max(int(f.at[j]), last+n)
+	return f.at(i), min(f.at(j), len(s))
 }
 
 // foldString is s folded, for a query.

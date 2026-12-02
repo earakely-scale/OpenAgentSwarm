@@ -241,7 +241,8 @@ func (d *sdoc) declNamed(line, i, j int) *decl {
 	return nil
 }
 
-// docMatch is a document that matches every term: how well, and the places to show.
+// docMatch is a document that matches every term: how well, the places to show, and the names of declarations that
+// matched a term by their full name, which the text doesn't spell as the term does.
 type docMatch struct {
 	rs    *repoSearch
 	doc   *sdoc
@@ -249,6 +250,7 @@ type docMatch struct {
 	best  int
 	count int
 	top   []anchor
+	names [][2]int
 }
 
 // scan finds every term in a document: each term's best match class (0 where the text has none), how many matches
@@ -347,10 +349,14 @@ func rankCode(ctx context.Context, rs *repoSearch, terms []term, prefix string, 
 		best, count, top := d.scan(terms, &f)
 		base := path.Base(d.fpath)
 		inBase, inPath := 0, 0
+		var names [][2]int
 		for ti, t := range terms {
 			for _, k := range defs[ti][d] {
+				dc := d.decls[k]
 				best[ti] = matchDefinition
-				top = addAnchor(top, anchor{d.decls[k].head, matchDefinition, d.decls[k].nameAt})
+				top = addAnchor(top, anchor{dc.head, matchDefinition, dc.nameAt})
+				names = append(names, [2]int{dc.nameAt, dc.nameAt + len(dc.name)})
+				count++
 			}
 			if strings.Contains(base, t.text) {
 				inBase++
@@ -366,7 +372,7 @@ func rankCode(ctx context.Context, rs *repoSearch, terms []term, prefix string, 
 				}
 			}
 		}
-		m := docMatch{rs: rs, doc: d, count: count, top: top}
+		m := docMatch{rs: rs, doc: d, count: count, top: top, names: names}
 		primary := 0
 		for _, b := range best {
 			if b == 0 {
@@ -652,7 +658,7 @@ func (m docMatch) hit(kind string, terms []term, st *state.State, tk ticks, f *f
 	switch kind {
 	case "code":
 		h.Repo, h.Lang, h.LineCount = d.repo, d.lang, d.lineCount()
-		h.Path, h.PathRanges = shownLine(d.path, terms, f, len(d.path))
+		h.Path, h.PathRanges = shownLine(d.path, terms, f, len(d.path), nil)
 		for _, a := range m.top {
 			from, to := max(a.line-1, 1), min(a.line+1, d.lineCount())
 			merged := false
@@ -660,7 +666,7 @@ func (m docMatch) hit(kind string, terms []term, st *state.State, tk ticks, f *f
 				sn := &h.Snippets[i]
 				end := sn.Line + len(sn.Lines) - 1
 				if from <= end+1 && to >= sn.Line-1 {
-					*sn = d.snippet(min(sn.Line, from), max(end, to), terms, f, sn.Decl)
+					*sn = d.snippet(min(sn.Line, from), max(end, to), terms, f, sn.Decl, m.names)
 					merged = true
 					break
 				}
@@ -672,12 +678,12 @@ func (m docMatch) hit(kind string, terms []term, st *state.State, tk ticks, f *f
 			if e := enclosing(d.decls, a.line); e != nil {
 				dc = &Declaration{Kind: e.kind, Name: e.name, Full: e.full, Line: e.head}
 			}
-			h.Snippets = append(h.Snippets, d.snippet(from, to, terms, f, dc))
+			h.Snippets = append(h.Snippets, d.snippet(from, to, terms, f, dc, m.names))
 		}
 	case "tasks":
 		tk := st.Tasks[d.task]
 		h.Task, h.Status = d.task, tk.Status
-		h.Title, h.TitleRanges = shownLine(d.text[:d.fields[0]-1], terms, f, maxLineShown)
+		h.Title, h.TitleRanges = shownLine(d.text[:d.fields[0]-1], terms, f, maxLineShown, nil)
 		for _, a := range m.top {
 			if a.at < d.fields[0] {
 				continue
@@ -688,7 +694,7 @@ func (m docMatch) hit(kind string, terms []term, st *state.State, tk ticks, f *f
 			} else if a.at >= d.fields[1] {
 				field, start = "criteria", d.fields[1]
 			}
-			sn := d.snippet(a.line, a.line, terms, f, nil)
+			sn := d.snippet(a.line, a.line, terms, f, nil, nil)
 			sn.Field, sn.Line = field, a.line-d.lineOf(start)+1
 			h.Snippets = append(h.Snippets, sn)
 			if len(h.Snippets) == 2 {
@@ -706,7 +712,7 @@ func (m docMatch) hit(kind string, terms []term, st *state.State, tk ticks, f *f
 			h.Title, h.Status = clip(t.Title, 200), t.Status
 		}
 		for _, a := range m.top {
-			h.Snippets = append(h.Snippets, d.snippet(a.line, a.line, terms, f, nil))
+			h.Snippets = append(h.Snippets, d.snippet(a.line, a.line, terms, f, nil, nil))
 			if len(h.Snippets) == 2 {
 				break
 			}
@@ -716,23 +722,33 @@ func (m docMatch) hit(kind string, terms []term, st *state.State, tk ticks, f *f
 	return h
 }
 
-// snippet is lines from to to of a document, each with where the terms match in it.
-func (d *sdoc) snippet(from, to int, terms []term, f *folded, dc *Declaration) Snippet {
+// snippet is lines from to to of a document, each with where the terms match in it and where names, spans of the
+// document's bytes, fall in it.
+func (d *sdoc) snippet(from, to int, terms []term, f *folded, dc *Declaration, names [][2]int) Snippet {
 	sn := Snippet{Line: from, Decl: dc}
 	for n := from; n <= to; n++ {
-		text, _ := d.line(n)
-		shown, ranges := shownLine(text, terms, f, maxLineShown)
+		text, at := d.line(n)
+		var extra [][2]int
+		for _, nm := range names {
+			if nm[0] >= at && nm[1] <= at+len(text) {
+				extra = append(extra, [2]int{nm[0] - at, nm[1] - at})
+			}
+		}
+		shown, ranges := shownLine(text, terms, f, maxLineShown, extra)
 		sn.Lines = append(sn.Lines, SnippetLine{Text: shown, Ranges: ranges})
 	}
 	return sn
 }
 
-// shownLine is a line as a hit shows it, cut to about room bytes around its first match, and where each term matches
-// in it, in UTF-16 code units as JavaScript counts them.
-func shownLine(text string, terms []term, f *folded, room int) (string, [][]int) {
+// shownLine is a line as a hit shows it, cut to about room bytes around its first match at words where it can be, and
+// where each term matches in it, and the extra spans, in UTF-16 code units as JavaScript counts them.
+func shownLine(text string, terms []term, f *folded, room int, extra [][2]int) (string, [][]int) {
 	f.fold(text)
 	type span struct{ i, j int }
 	var spans []span
+	for _, e := range extra {
+		spans = append(spans, span{e[0], e[1]})
+	}
 	for _, t := range terms {
 		needle := []byte(t.text)
 		for i, n := 0, 0; n < 64 && i <= len(f.b); n++ {
@@ -766,6 +782,14 @@ func shownLine(text string, terms []term, f *folded, room int) (string, [][]int)
 		}
 		for to < len(text) && !utf8.RuneStart(text[to]) {
 			to++
+		}
+		// At a word where one ends near the cut, and never past the first match.
+		if sp := strings.IndexByte(text[from:min(from+16, len(text))], ' '); from > 0 && sp >= 0 &&
+			(len(merged) == 0 || from+sp+1 <= merged[0].i) {
+			from += sp + 1
+		}
+		if sp := strings.LastIndexByte(text[max(to-16, from):to], ' '); to < len(text) && sp >= 0 {
+			to = max(to-16, from) + sp
 		}
 	}
 	shown := text[from:to]

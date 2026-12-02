@@ -82,9 +82,15 @@ func TestFoldMapsBackToTheOriginal(t *testing.T) {
 	if i, j := f.orig(s, at, at+2); s[i:j] != "ß" {
 		t.Errorf("ss maps back to %q", s[i:j])
 	}
-	f.fold("Plain ASCII")
-	if string(f.b) != "plain ascii" || f.at != nil {
-		t.Errorf("ASCII folds byte for byte with no map: %q %v", f.b, f.at)
+	f.fold("Plain ASCII and ℕ → ⟨x⟩")
+	if string(f.b) != "plain ascii and ℕ → ⟨x⟩" || len(f.marks) != 0 {
+		t.Errorf("text whose characters fold to as many bytes needs no marks: %q %v", f.b, f.marks)
+	}
+	s = "ⱥⱥ Ⱥ x" // Ⱥ folds to ⱥ, a byte longer
+	f.fold(s)
+	at = strings.LastIndex(string(f.b), "x")
+	if i, j := f.orig(s, at, at+1); s[i:j] != "x" {
+		t.Errorf("past a character that folds longer: %q", s[i:j])
 	}
 }
 
@@ -242,9 +248,14 @@ func TestDefinitionFirstThenExactWordPartial(t *testing.T) {
 		!reflect.DeepEqual(h.Snippets[0].Lines[1].Ranges, [][]int{{8, 19}}) {
 		t.Fatalf("the definition's snippet: %+v", h.Snippets)
 	}
-	// Qualified with its namespace, where the file spells it unqualified.
-	if got := codeHits(rs, "Erdos30.sidon_bound", ""); len(got) != 2 || got[0].doc.path != "Erdos/Bound.lean" {
-		t.Errorf("a full name finds where it's declared, then where it's written: %v", paths(got))
+	// Qualified with its namespace, where the file spells it unqualified: the name it declares is marked.
+	got = codeHits(rs, "Erdos30.sidon_bound", "")
+	if len(got) != 2 || got[0].doc.path != "Erdos/Bound.lean" {
+		t.Fatalf("a full name finds where it's declared, then where it's written: %v", paths(got))
+	}
+	h = got[0].hit("code", parseQuery("Erdos30.sidon_bound"), &state.State{}, nil, &folded{})
+	if h.Matches != 1 || len(h.Snippets) == 0 || !reflect.DeepEqual(h.Snippets[0].Lines[1].Ranges, [][]int{{8, 19}}) {
+		t.Errorf("the declared name is marked where its full name matched: %+v", h.Snippets)
 	}
 	if got := paths(codeHits(rs, "sidon", "a/")); !reflect.DeepEqual(got, []string{"a/exact.lean", "a/word.lean", "a/partial.lean"}) {
 		t.Errorf("exact, then word, then partial: %v", got)
@@ -497,14 +508,20 @@ func TestTalkHidesAVoteWhileItsTallyIs(t *testing.T) {
 
 func TestShownLineCutsAroundItsMatch(t *testing.T) {
 	text := "😀😀 " + strings.Repeat("x", 400) + " Sidon " + strings.Repeat("y", 400)
-	shown, ranges := shownLine(text, parseQuery("sidon"), &folded{}, maxLineShown)
+	shown, ranges := shownLine(text, parseQuery("sidon"), &folded{}, maxLineShown, nil)
 	if !strings.HasPrefix(shown, "…") || !strings.HasSuffix(shown, "…") || len(ranges) != 1 ||
 		utf16Slice(shown, ranges[0][0], ranges[0][1]) != "Sidon" {
 		t.Errorf("shown %q ranges %v", shown, ranges)
 	}
-	shown, ranges = shownLine("😀 sidon", parseQuery("sidon"), &folded{}, maxLineShown)
+	shown, ranges = shownLine("😀 sidon", parseQuery("sidon"), &folded{}, maxLineShown, nil)
 	if shown != "😀 sidon" || !reflect.DeepEqual(ranges, [][]int{{3, 8}}) {
 		t.Errorf("an emoji before the match counts two units: %v", ranges)
+	}
+	prose := strings.Repeat("word ", 60) + "the Sidon set " + strings.Repeat("more ", 60)
+	shown, ranges = shownLine(prose, parseQuery("sidon"), &folded{}, maxLineShown, nil)
+	if !strings.HasPrefix(shown, "…word") || !strings.HasSuffix(shown, "more…") || len(ranges) != 1 ||
+		utf16Slice(shown, ranges[0][0], ranges[0][1]) != "Sidon" {
+		t.Errorf("a cut falls between words: %q %v", shown, ranges)
 	}
 }
 
