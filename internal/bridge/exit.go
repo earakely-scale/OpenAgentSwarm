@@ -497,7 +497,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	}
 	if notice != nil && notice.Move {
 		b.mu.Unlock()
-		if cert := b.MoveCertificate(); cert != nil && cert.Statement == notice.Statement {
+		if cert := b.followMove(notice.Statement); cert != nil {
 			b.tryRepoint(ctx, *cert)
 		}
 		return
@@ -591,6 +591,24 @@ func (b *Bridge) MoveCertificate() *ExitCert {
 		BaseSize: b.tree.Size(), BaseRoot: base64.StdEncoding.EncodeToString(root[:]), Target: *b.st.Moving}}
 }
 
+// followMove is the move this bridge follows once the relay's first notice of the next tenure is x, a host.move it
+// checked: under rules 5 the notice's own statement, whose base holds the frozen log and may stop short of this
+// replica's, when the old host logged entries the rules refuse after the freeze (each replica holds a different number
+// of them, and every one must follow the one notice); before, the move this replica's whole frozen log implies, if
+// that is x.
+func (b *Bridge) followMove(x state.ExitStatement) *ExitCert {
+	b.mu.Lock()
+	five := b.st.RulesIn() >= 5 && b.movedAt > 0 && x.BaseSize >= b.movedAt
+	b.mu.Unlock()
+	if five {
+		return &ExitCert{Statement: x}
+	}
+	if cert := b.MoveCertificate(); cert != nil && cert.Statement == x {
+		return cert
+	}
+	return nil
+}
+
 // ExitCertificate is the complete exit certificate this bridge holds, if any.
 func (b *Bridge) ExitCertificate() *ExitCert {
 	b.mu.Lock()
@@ -649,25 +667,39 @@ func (b *Bridge) carried(ctx context.Context, url string) []host.Entry {
 	return batch
 }
 
-// ClaimMove is for the standby a passed move names, once its cosigned copy holds the frozen log: it says whether the
-// move may take the swarm over. With a relay, that is when the relay's first notice of the next tenure is this
-// standby's host.move; until any notice of that tenure is there, it posts one (note is the checkpoint it cosigned).
-// An exit notice first means the move lost, and the swarm follows the exit. Without a relay no exit can start.
-func (b *Bridge) ClaimMove(ctx context.Context, x state.ExitStatement, note []byte) bool {
+// ClaimMove is for the standby a passed move names, x (MoveCertificate's statement), once its cosigned copy of held
+// entries holds the frozen log: it returns the statement of the move this standby may take the swarm over by, and
+// whether it may. With a relay, that is when the relay's first notice of the next tenure is this standby's host.move;
+// until any notice of that tenure is there, it posts one (note is the checkpoint it cosigned). An exit notice first
+// means the move lost, and the swarm follows the exit. Without a relay no exit can start. Under rules 5 the move's base
+// is the cosigned copy, not the whole replica, which may hold entries the old host logged after the freeze that the
+// rules refuse: the note is of that size, and every replica follows the notice's base.
+func (b *Bridge) ClaimMove(ctx context.Context, x state.ExitStatement, held int64, note []byte) (state.ExitStatement,
+	bool) {
 	b.mu.Lock()
 	relayed, first, claimed := b.st.Policy.Relay != nil, b.firstNotice, b.moveClaimed
+	five := b.st.RulesIn() >= 5 && b.movedAt > 0
+	if five && held >= b.movedAt && held < x.BaseSize {
+		if root, err := b.tree.Root(held); err == nil {
+			x.BaseSize, x.BaseRoot = held, base64.StdEncoding.EncodeToString(root[:])
+		}
+	}
 	b.mu.Unlock()
 	switch {
 	case !relayed:
-		return true
+		return x, held >= x.BaseSize
 	case first != nil:
-		return first.Move && first.Statement == x
+		won := first.Move && first.Statement.Tenure == x.Tenure && first.Statement.Target == x.Target &&
+			(first.Statement == x || five) && held >= first.Statement.BaseSize
+		return first.Statement, won
 	case claimed:
-		return false // posted; it decides once this bridge reads it back
+		return x, false // posted; it decides once this bridge reads it back
+	case held < x.BaseSize:
+		return x, false // the cosigned copy doesn't hold the frozen log yet
 	}
 	m, err := b.signedOutOfChain(map[string]any{"oas": "host.move", "statement": x, "base_note": string(note)})
 	if err != nil {
-		return false
+		return x, false
 	}
 	if _, err := b.postToRelay(ctx, m); err == nil {
 		b.mu.Lock()
@@ -675,7 +707,7 @@ func (b *Bridge) ClaimMove(ctx context.Context, x state.ExitStatement, note []by
 		b.mu.Unlock()
 		b.log.Printf("move: announced taking the swarm over at base %d", x.BaseSize)
 	}
-	return false
+	return x, false
 }
 
 // postNotice posts a failure notice naming the first standby that answers as the target and the checkpoint that
@@ -923,7 +955,7 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 	}
 	b.st, b.entries, b.tree, b.tenureBase = b.newState(), entryFile{path: b.entries.path}, tlog.Tree{}, 0
 	b.refused, b.frozen, b.upgrade = nil, nil, ""
-	b.closedAt, b.tickRounds, b.exitState, b.sizeMaps = nil, nil, nil, nil
+	b.closedAt, b.tickRounds, b.exitState, b.sizeMaps, b.movedAt = nil, nil, nil, nil, 0
 	b.submittedAt, b.reviewTook, b.records = nil, nil, nil
 	if b.fast != nil {
 		b.fast = nil // the rebuild replays the whole log kept

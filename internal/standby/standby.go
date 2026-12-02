@@ -450,8 +450,8 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 			s.mu.Lock()
 			held, note := c.size, c.cosigned // read from disk after a restart: the old host needn't answer
 			s.mu.Unlock()
-			if held >= move.Statement.BaseSize && c.b.ClaimMove(ctx, move.Statement, note) {
-				cert = move
+			if x, ok := c.b.ClaimMove(ctx, move.Statement, held, note); ok {
+				cert = &bridge.ExitCert{Statement: x}
 			}
 		}
 		if cert == nil || cert.Statement.Target.Key != s.Key() {
