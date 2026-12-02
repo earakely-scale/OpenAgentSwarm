@@ -341,6 +341,14 @@ What doesn't map one to one:
   tenure, and a censor is found by `stall_after` here and by the epoch in the model.
 - **The members as one.** Both bridges detect, post and sign; the model's one notice per exit is the relay's first of
   the tenure, and a second bridge's later notice isn't compared.
+- **An exit's signatures.** `PostExit` posts an exit and has it signed in one step; in the code each bridge signs a
+  poll after the post, on its own finding. A late winner that takes its tenure over in between leaves the members
+  nothing to sign for: the skip stays the first notice of the tenure after, unsigned, so the next handoff's
+  `host.move` can't win it, and the members sign it at that handoff's deadline, an epoch later, when the skip's target
+  takes the tenure over from the frozen log, passing the late tenure over (in 2 of 6 `late3` behaviors when the replay
+  woke the winner as soon as the skip was posted). The model has the same outcome at once. The replay wakes a late
+  winner once the members signed the skip, as the model's step has it; `LateWinner.tla` covers the outcome with the
+  members apart.
 
 **Results.** On a 16-core Linux VM, eight replays at a time:
 
