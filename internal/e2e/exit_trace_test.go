@@ -1008,8 +1008,8 @@ func replayTakeover(t *testing.T, tr tlaTrace, standbys int, held bool) string {
 		st, prev := tr.states[i], tr.states[i-1]
 		step := st.rec("step")
 		a := step.str("a")
-		env := map[string]bool{"HostAppend": true, "HostMove": true, "HostDown": true, "Fetch": true, "Detect": true,
-			"RestartMember": true, "RestartStandby": true, "CopyFetch": held}
+		env := map[string]bool{"HostAppend": true, "HostMove": true, "HostFault": true, "HostDown": true,
+			"Fetch": true, "Detect": true, "RestartMember": true, "RestartStandby": true, "CopyFetch": held}
 		if !env[a] {
 			continue
 		}
@@ -1030,6 +1030,11 @@ func replayTakeover(t *testing.T, tr tlaTrace, standbys int, held bool) string {
 			rig.g = append(rig.g, rig.size())
 		case "CopyFetch":
 			rig.sbWh[takeoverStandby[step.str("s")]].set(rig.g[st.int("oldLen")], "")
+		case "HostFault":
+			if censorHost == nil {
+				return fmt.Sprintf("step %d: a host that answers while faulty needs a test-bed build (-tags faults)", i)
+			}
+			censorHost(rig)
 		case "HostDown":
 			rig.kill()
 			for _, w := range rig.wh {
@@ -1055,12 +1060,18 @@ func replayTakeover(t *testing.T, tr tlaTrace, standbys int, held bool) string {
 	return ""
 }
 
-// exitTraceConfigs are formal/exit's trace configs: RelayCert's (cert) and ExitTakeover's with one standby and with
-// two (takeover1, takeover2), each with its replay.
-var exitTraceConfigs = []struct {
+type exitTraceConfig struct {
 	cfg, spec string
 	replay    func(*testing.T, tlaTrace) string
-}{
+}
+
+// censorHost makes the rig's host refuse every member's messages while it keeps answering: ExitTakeover's HostFault.
+// Only a test-bed build (-tags faults) has the fault mode it needs, and sets it.
+var censorHost func(*takeoverRig)
+
+// exitTraceConfigs are formal/exit's trace configs: RelayCert's (cert) and ExitTakeover's with one standby and with
+// two (takeover1, takeover2), each with its replay.
+var exitTraceConfigs = []exitTraceConfig{
 	{"cert", "RelayCertTrace.tla", replayCert},
 	{"takeover1", "ExitTakeoverTrace.tla", func(t *testing.T, tr tlaTrace) string {
 		return replayTakeover(t, tr, 1, false)

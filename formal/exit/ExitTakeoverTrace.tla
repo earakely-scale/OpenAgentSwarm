@@ -23,14 +23,16 @@
 (*    keeps the message the host didn't log across a restart (pending.json)*)
 (*    and finds the failure again from it, which the model's restart, that *)
 (*    loses the finding, doesn't show;                                     *)
-(*  - the host fails by going down (HostFault, a host that answers while   *)
-(*    faulty, needs the test bed's fault modes).                           *)
+(*  - with Censor, the host may also turn faulty and keep answering        *)
+(*    (HostFault), which the replay does with the test bed's fault modes   *)
+(*    (go test -tags faults): it refuses every member's messages.          *)
 (***************************************************************************)
 EXTENDS ExitTakeover
 
 CONSTANTS
     SBOrder,    \* the standbys in the policy's order
-    CopiesHeld  \* the copies fetch at the replay's pace
+    CopiesHeld, \* the copies fetch at the replay's pace
+    Censor      \* the host may turn faulty and keep answering
 
 VARIABLE step
 
@@ -77,6 +79,7 @@ TNext ==
     \/ HostAppend /\ Quiet /\ step' = [a |-> "HostAppend"]
     \/ \E s \in Standbys : HostMove(s) /\ Quiet /\ step' = [a |-> "HostMove", s |-> s]
     \/ \E s \in Standbys : CopiesHeld /\ CopyFetch(s) /\ Quiet /\ step' = [a |-> "CopyFetch", s |-> s]
+    \/ Censor /\ HostFault /\ Quiet /\ step' = [a |-> "HostFault"]
     \/ HostDown /\ Quiet /\ step' = [a |-> "HostDown"]
     \/ \E m \in Members : Fetch(m) /\ Quiet /\ step' = [a |-> "Fetch", m |-> m]
     \/ \E m \in Members : Detect(m) /\ ~Found /\ Quiet /\ step' = [a |-> "Detect", m |-> m]

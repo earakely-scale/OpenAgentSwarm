@@ -266,7 +266,8 @@ notice's target. At the end it must equal the model's state.
 
 **ExitTakeover** (`trace/takeover1.cfg`, `trace/takeover2.cfg`: three voters, one standby or two, a log of up to
 three entries, one notice, two restarts, no move; `trace/race.cfg`: two standbys whose copies fetch at the replay's
-pace, a move by vote and an exit racing, two notices, one restart). A behavior starts once every copy and replica has
+pace, a move by vote and an exit racing, two notices, one restart; `trace/censor.cfg`: the same copies, no move, and a
+host that turns faulty and keeps answering, which only a test-bed build replays). A behavior starts once every copy and replica has
 fetched the genesis, a state `Init` reaches. The host ticks only when the replay appends, so the model's log positions
 are host sizes. Each member's bridge reaches the host through its own withholder, which serves entries only up to what
 the model's `Fetch` gave it; in `race` each standby's copy does too, and otherwise reaches it directly. The bridges,
@@ -279,6 +280,7 @@ before it takes each one.
 | `HostAppend` | the host ticks (`Swarm.Tick`), one entry |
 | `HostMove(s)` | the founder proposes `host.move` to `s` and every member votes for it, each signed at its chain's next position and sent to the host past the bridges, whose replicas the withholders keep; the host ticks until a tick closes the vote and the log freezes. The model's one entry is the last of these, and its length the host's size then |
 | `CopyFetch(s)`, in `race` | `s`'s withholder serves up to the host's size |
+| `HostFault`, in `censor` | the host refuses every member's messages and keeps serving (`Swarm.Refuse`, `-tags faults`) |
 | `HostDown` | stops the host and drops every connection to it, the withholders' too |
 | `Fetch(m)` | `m`'s withholder serves up to the host's size |
 | `Detect(m)`, the first | `m` sends a message the dead host can't take |
@@ -314,8 +316,9 @@ What doesn't map one to one, and how the wrappers and the replay take it:
   replay counts such a refusal as the post the model keeps.
 - **Not mapped.** A faulty standby (`FaultyServe`), a false state root (`FalseRoot`) and `LeafMode`s other than
   `refuse` need a standby or host that breaks the rules, which the Go code has no way to do outside the test bed's fault
-  modes; the trace configs leave them out, and `cert-*` keep checking them in the model. So are a host that answers
-  while faulty (`HostFault`) and the counterexample configs, whose flags turn off fixes the Go code has. A move's
+  modes; the trace configs leave them out, and `cert-*` keep checking them in the model. So are the counterexample
+  configs, whose flags turn off fixes the Go code has. A host that answers while faulty (`HostFault`) refuses every
+  member's messages, the one fault of the model's the replay injects, and only in `censor`. A move's
   proposal, votes and closing tick are several entries where the model has one; the replay never lets a replica or
   copy stop between them.
 
