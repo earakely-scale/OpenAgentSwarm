@@ -89,8 +89,9 @@ func (r *traceRig) memberOf(keyOrURL string) int {
 }
 
 // startTraceRig runs the swarm to the state the model starts in: member 1 serving tenure 0 (the Go tenure 1, from
-// the genesis host's epoch.end at epoch e0), witnessed, followed by both bridges, and the members listed down stopped.
-func startTraceRig(t *testing.T, ctx context.Context, n int, down []int) *traceRig {
+// the genesis host's epoch.end at epoch e0), witnessed, followed by both bridges, the members listed down stopped and
+// those listed silent made silent winners.
+func startTraceRig(t *testing.T, ctx context.Context, n int, down, silent []int) *traceRig {
 	t.Helper()
 	r := &traceRig{n: n, e0: 10 * n, down: map[int]bool{}, sending: map[string]bool{}}
 	r.drand = startControlledDrand(t, r.roundOf(0)-traceHandoff)
@@ -153,6 +154,11 @@ func startTraceRig(t *testing.T, ctx context.Context, n int, down []int) *traceR
 	}
 	for _, k := range down {
 		r.stops[k-1]()
+	}
+	for _, k := range silent {
+		if !silence(r.members[k-1]) {
+			t.Skip("a silent member needs the faults build tag")
+		}
 	}
 	return r
 }
@@ -373,13 +379,13 @@ func expectObs(s tlaState, firsts map[int]traceNotice) traceObs {
 	return o
 }
 
-// validNotice is the model's Valid with every flag on.
+// validNotice is the model's Valid with every flag on and WrapHost "on".
 func validNotice(n tlaRecord) bool {
 	b := n.rec("base")
 	if n.str("kind") == "move" {
 		return b.int("frozen") == n.int("target") && n.int("tenure") == b.int("tenure")+1
 	}
-	if n.int("target") == b.int("host") {
+	if n.int("target") == b.int("host") && b.int("frozen") == 0 { // WrapHost hands a stalled handoff back
 		return false
 	}
 	return n.int("tenure") == b.int("tenure")+1 || n.int("tenure") == b.int("tenure")+2 && n.int("target") != n.int("skips")
@@ -387,10 +393,10 @@ func validNotice(n tlaRecord) bool {
 
 // replayCommittee drives the rig through one behavior: after each environment step, it waits for the Go side to show
 // the state the model is quiet in next.
-func replayCommittee(t *testing.T, tr tlaTrace, n int, down []int) {
+func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent []int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	r := startTraceRig(t, ctx, n, down)
+	r := startTraceRig(t, ctx, n, down, silent)
 	firsts := map[int]traceNotice{0: {"move", 1}}
 	msgs := map[string]int{}
 	quietAt := func(i int) int { // the last state before the next environment step, or the trace's end
@@ -438,18 +444,21 @@ func replayCommittee(t *testing.T, tr tlaTrace, n int, down []int) {
 }
 
 // committeeTraceConfigs are the trace configs under formal/committee/trace, each with its committee and the members
-// down in it.
+// down or silent in it. A silent member needs the faults build tag.
 var committeeTraceConfigs = []struct {
-	cfg  string
-	n    int
-	down []int
+	cfg          string
+	n            int
+	down, silent []int
 }{
-	{"honest2", 2, nil},
-	{"honest3", 3, nil},
-	{"down3", 3, []int{2}},
-	{"down3c", 3, []int{3}},
-	{"honest4", 4, nil},
-	{"down4", 4, []int{3}},
+	{"honest2", 2, nil, nil},
+	{"down2", 2, []int{2}, nil},
+	{"honest3", 3, nil, nil},
+	{"down3", 3, []int{2}, nil},
+	{"down3c", 3, []int{3}, nil},
+	{"silent3", 3, nil, []int{2}},
+	{"honest4", 4, nil, nil},
+	{"down4", 4, []int{3}, nil},
+	{"silent4", 4, nil, []int{3}},
 }
 
 // TestCommitteeTraces replays the committee behaviors kept in testdata/traces/committee, one per file named
@@ -473,7 +482,7 @@ func TestCommitteeTraces(t *testing.T) {
 			c := c
 			t.Run(tr.name, func(t *testing.T) {
 				t.Parallel()
-				replayCommittee(t, tr, c.n, c.down)
+				replayCommittee(t, tr, c.n, c.down, c.silent)
 			})
 		}
 	}
@@ -518,7 +527,7 @@ func TestCommitteeTracesTLC(t *testing.T) {
 							os.WriteFile(filepath.Join(keep, c.cfg+"-"+tr.name+".trace"), []byte(formatTrace(tr)), 0o644)
 						}
 					}()
-					replayCommittee(t, tr, c.n, c.down)
+					replayCommittee(t, tr, c.n, c.down, c.silent)
 				})
 			}
 		})
