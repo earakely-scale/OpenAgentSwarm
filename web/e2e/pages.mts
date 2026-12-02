@@ -250,6 +250,26 @@ async function followedAsMine(p: Tab) {
   await expect(p.getByRole("heading", { level: 3, name: "cx-first-agent" })).toBeVisible();
 }
 
+/**
+ * A big swarm's tasks page holds its first rows and reads the rest from the server: the filter in the address applies
+ * as the page starts, a word typed reads the rows it keeps, and Show more reads the next page with focus on its first.
+ */
+async function pagedTasks(p: Tab) {
+  const rows = p.locator("ul.task-rows > li");
+  await expect(rows.first(), "the filtered rows show").toBeVisible();
+  await expect(rows.first().locator(".pill"), "and are the status the address names").toHaveText(/in review/);
+  const read = p.waitForResponse((r) => r.url().includes("/api/tasks?") && r.url().includes("q=lemma+4"));
+  await p.getByLabel("Filter tasks").fill("lemma 4");
+  expect((await read).status(), "the typed words are read from the server").toBe(200);
+  await expect(p.locator("ul.task-rows").first(), "the list settles on what it read").not.toHaveAttribute("aria-busy", "true");
+  const more = p.getByRole("button", { name: /^Show \d+ more$/ });
+  if (!(await more.count())) return;
+  const before = await rows.count();
+  await more.click();
+  await expect.poll(() => rows.count(), "Show more reads the next page").toBeGreaterThan(before);
+  await expect.poll(() => p.evaluate(() => document.activeElement?.closest("ul.task-rows > li") !== null), "focus moves to the first row it read").toBe(true);
+}
+
 /** The reference's live example fetches what the endpoint answers now, through the site, and shows it. */
 async function liveExample(p: Tab) {
   const card = p.locator("#op-stats");
@@ -374,6 +394,10 @@ export const PAGES: Row[] = [
 
   { name: "overview", path: (s) => s.base, landmark: tab("Overview") },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
+  // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
+  { name: "tasks of a big swarm, filtered by the address", path: (s) => s.handle === "big" && `${s.base}/tasks?status=submitted`, landmark: tab("Tasks"), act: pagedTasks },
+  { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first() },
+  { name: "tasks of a big swarm on the map", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=map&q=lemma`, landmark: (p) => p.getByText(/here match the filter/) },
   { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress") },
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together") },
@@ -499,6 +523,10 @@ export const PAGES: Row[] = [
   { name: "live feed of every swarm", path: "/api/live", fetch: "json" },
   { name: "events, as a page from before polls them", path: (s) => s.handle === "big" && `/api/events?swarm=${s.id}&limit=20&live=1`, fetch: "json" },
   { name: "search", path: "/api/search?q=constructor", fetch: "json" },
+  { name: "a big swarm's tasks, a page", path: `/api/tasks?host=${HOST}&handle=big&status=open&q=lemma&offset=50`, fetch: "json", down: 503 },
+  { name: "a big swarm's tasks by plan", path: `/api/tasks?host=${HOST}&handle=big&view=plans`, fetch: "json", down: 503 },
+  { name: "a big swarm's tasks on the map", path: `/api/tasks?host=${HOST}&handle=big&view=map&q=${enc("<script>")}`, fetch: "json", down: 503 },
+  { name: "an embed's refresh", path: (s) => `/api/embed?host=${HOST}&handle=${s.handle}`, fetch: "json", down: 503 },
   { name: "a change for the review", path: (s) => !!s.repo && `/api/diff?${new URLSearchParams({ swarm: s.id, repo: s.repo, to: s.commit! })}`, fetch: "json" },
   { name: "a file's lines for the review", path: (s) => !!s.repo && `/api/blob?${new URLSearchParams({ swarm: s.id, repo: s.repo, ref: s.commit!, path: "README.md" })}`, fetch: "json" },
   { name: "search in Arabic", path: `/api/search?q=${enc("إثبات")}&in=${enc(`${HOST}/big`)}`, fetch: "json" },
