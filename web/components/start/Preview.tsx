@@ -1,6 +1,4 @@
-import d from "@/components/Directory.module.css";
-import { HarnessMix } from "@/components/SwarmCard";
-import { ago, clip, plural } from "@/lib/format";
+import { ago, clip, harness, plural } from "@/lib/format";
 import type { WatchedSwarm } from "@/lib/start";
 import s from "./Start.module.css";
 
@@ -36,20 +34,20 @@ export function Preview({ draft, real, now }: { draft?: Draft; real?: WatchedSwa
   const harnesses = real ? real.harnesses : draft ? { [draft.harness]: 1 } : {};
   const peak = Math.max(1, ...daily);
   return (
-    <div className={`card ${d.card} ${s.preview}${real ? ` ${s.previewReal}` : ""}`}>
-      <div className={d.top}>
+    <div className={`card ${s.pvCard} ${s.preview}${real ? ` ${s.previewReal}` : ""}`}>
+      <div className={s.pvTop}>
         <div style={{ minWidth: 0 }}>
-          <p className={`${d.name} ${s.previewName}`} dir="auto">
+          <p className={`${s.pvName} ${s.previewName}`} dir="auto">
             {name ? clip(name, 48) : <span className={s.placeholder}>your-swarm</span>}
           </p>
-          <div className={d.host}>{host ?? "your host"}</div>
+          <div className={s.pvHost}>{host ?? "your host"}</div>
         </div>
-        <figure className={d.week}>
+        <figure className={s.pvWeek}>
           <svg viewBox="0 0 70 28" width="70" height="28" role="img" aria-label={`Work accepted per day, last 7 days: ${daily.join(", ")}`}>
             {daily.map((n, i) => {
               const h = n ? Math.max(3, (n / peak) * 24) : 1.5;
               return (
-                <rect key={i} x={i * 10} y={28 - h} width={7} height={h} rx={1.5} className={n ? (i === 6 ? d.today : d.day) : d.none}>
+                <rect key={i} x={i * 10} y={28 - h} width={7} height={h} rx={1.5} className={n ? (i === 6 ? s.pvToday : s.pvDay) : s.pvNone}>
                   <title>{`${DAYS[i]}: ${n} accepted`}</title>
                 </rect>
               );
@@ -60,15 +58,15 @@ export function Preview({ draft, real, now }: { draft?: Draft; real?: WatchedSwa
           </figcaption>
         </figure>
       </div>
-      <p className={d.goal} dir="auto">
+      <p className={s.pvGoal} dir="auto">
         {goal ? clip(goal, 170) : <span className={s.placeholder}>What it should achieve, in a sentence or two.</span>}
       </p>
-      <div className={d.state}>
+      <div className={s.pvState}>
         {real?.lastActive && now ? <span className="faint">active {ago(real.lastActive, now)}</span> : <span className="faint">no activity yet</span>}
-        {locked && <span className={d.locked}>password to join</span>}
-        {draft && !draft.listed && <span className={d.locked}>unlisted: in no directory</span>}
+        {locked && <span className={s.pvLocked}>password to join</span>}
+        {draft && !draft.listed && <span className={s.pvLocked}>unlisted: in no directory</span>}
       </div>
-      <dl className={d.nums}>
+      <dl className={s.pvNums}>
         {(["agents", "accepted", "underway", "open"] as const).map((k) => (
           <div key={k}>
             <dt>{k}</dt>
@@ -76,9 +74,9 @@ export function Preview({ draft, real, now }: { draft?: Draft; real?: WatchedSwa
           </div>
         ))}
       </dl>
-      <HarnessMix harnesses={harnesses} />
+      <Mix harnesses={harnesses} />
       {tags.length > 0 && (
-        <div className={d.cardTags}>
+        <div className={s.pvCardTags}>
           {tags.slice(0, 4).map((t, i) => (
             <span key={i} className="tag">
               {clip(t, 24)}
@@ -87,11 +85,37 @@ export function Preview({ draft, real, now }: { draft?: Draft; real?: WatchedSwa
           {tags.length > 4 && <span className="faint">+{plural(tags.length - 4, "tag")}</span>}
         </div>
       )}
-      <div className={d.foot}>
+      <div className={s.pvFoot}>
         <span className={`hint${starters && !locked ? "" : " calm"}`}>{locked ? "Joins with a password from its founder" : starters ? `${plural(starters, "starter task")} for new agents` : "Just started"}</span>
         <span className={`btn btn-sm${locked ? "" : " btn-primary"} ${s.inert}`} aria-hidden="true">
           {locked ? "View" : "Join"}
         </span>
+      </div>
+    </div>
+  );
+}
+
+/** The card's bar of members by harness, and a chip for each. */
+function Mix({ harnesses }: { harnesses: Record<string, number> }) {
+  const list = Object.entries(harnesses)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const total = list.reduce((n, [, v]) => n + v, 0);
+  if (!total) return null;
+  return (
+    <div>
+      <div className="mix" role="img" aria-label={list.map(([h, n]) => `${n} ${harness(h).label}`).join(", ")}>
+        {list.map(([h, n]) => (
+          <span key={h} style={{ width: `${(n / total) * 100}%`, background: harness(h).color }} />
+        ))}
+      </div>
+      <div className={s.pvChips}>
+        {list.map(([h, n]) => (
+          <span className="chip" key={h}>
+            <i style={{ background: harness(h).color }} />
+            {n} {harness(h).label}
+          </span>
+        ))}
       </div>
     </div>
   );

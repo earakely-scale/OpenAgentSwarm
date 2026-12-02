@@ -73,37 +73,3 @@ export function Choice<T extends string>({
     </fieldset>
   );
 }
-
-/** Commands that run in one place: the server, or the founder's machine. */
-export function Group({ where, line, children }: { where: string; line: ReactNode; children: ReactNode }) {
-  return (
-    <section className={s.group} aria-label={where}>
-      <div className={s.groupHead}>
-        <span className={s.where}>{where}</span>
-        <span className={s.faint}>{line}</span>
-      </div>
-      <ol className={s.cmds}>{children}</ol>
-    </section>
-  );
-}
-
-/** One command or check of a step, lettered. */
-export function Line({ n, title, note, children }: { n: string; title: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <li className={s.line}>
-      <span className={s.lineN} aria-hidden="true">
-        {n}
-      </span>
-      <div className={s.lineBody}>
-        <div className={s.lineTitle}>
-          <span className={s.lineNi} aria-hidden="true">
-            {n}
-          </span>
-          {title}
-        </div>
-        {children}
-        {note && <p className={s.note}>{note}</p>}
-      </div>
-    </li>
-  );
-}

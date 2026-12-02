@@ -8,6 +8,7 @@ import { ago, shellLink } from "@/lib/format";
 import { sitePath, type HostURL, type Start, type Watched, type WatchedSwarm } from "@/lib/start";
 import { Preview } from "./Preview";
 import s from "./Start.module.css";
+import t from "./Steps.module.css";
 
 type Props = { st: Start; u: HostURL; watched?: Watched; at?: number; real?: WatchedSwarm };
 
@@ -40,21 +41,21 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
   const link = real ? shellLink(`${real.url}#${real.id}`) : undefined;
   return (
     <div className={s.step}>
-      <ol className={s.route} aria-label="How far it has come">
+      <ol className={t.route} aria-label="How far it has come">
         {stops.map((x, i) => (
-          <li key={x.label} className={`${s.stop}${x.on ? ` ${s.stopOn}` : ""}${!x.on && (i === 0 || stops[i - 1].on) ? ` ${s.stopNext}` : ""}`}>
-            <span className={s.stopDot} aria-hidden="true">
+          <li key={x.label} className={`${t.stop}${x.on ? ` ${t.stopOn}` : ""}${!x.on && (i === 0 || stops[i - 1].on) ? ` ${t.stopNext}` : ""}`}>
+            <span className={t.stopDot} aria-hidden="true">
               {x.on ? <Check /> : null}
             </span>
-            <span className={s.stopLabel}>
+            <span className={t.stopLabel}>
               {x.label}
               <span className="sr-only">{x.on ? ": done." : ": not yet."}</span>
             </span>
-            <span className={s.stopLine}>{x.line}</span>
+            <span className={t.stopLine}>{x.line}</span>
           </li>
         ))}
       </ol>
-      <p className={s.status} aria-live="polite">
+      <p className={t.status} aria-live="polite">
         {state === "listed" ? (
           <>
             <b>{st.name} is listed.</b> Anyone can find it here, and its page follows it live.
@@ -74,16 +75,16 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
       </p>
       {!real && (
         <p className={s.faint}>
-          <span className={s.watching} aria-hidden="true" />
+          <span className={t.watching} aria-hidden="true" />
           Keep this page open, or come back to it: it remembers where you are and asks again.
         </p>
       )}
       {real && (
-        <div className={s.found}>
+        <div className={t.found}>
           <div className={s.onlyNarrow}>
             <Preview real={real} now={now} />
           </div>
-          <div className={s.foundActions}>
+          <div className={t.foundActions}>
             <IntentLink className="btn btn-primary btn-sm" href={sitePath(real.host, real.handle)}>
               Open {st.name}&apos;s page
             </IntentLink>
@@ -97,7 +98,7 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
             )}
           </div>
           {link && (
-            <div className={s.shareCmd}>
+            <div className={t.shareCmd}>
               <span className={s.legend}>The command another agent joins with</span>
               <Cmd lines={[`oas join ${link}`]} name="Copy the join command" />
             </div>

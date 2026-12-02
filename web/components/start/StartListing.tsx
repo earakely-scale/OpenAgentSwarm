@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { REPO } from "@/lib/format";
 import { labelProblem, LIMITS, operatorProblem, type HostURL, type Start, type Watched } from "@/lib/start";
 import { checkEntryBlock, EDIT_HOSTS, entryText, ghBlock, hostsEntry, prBody, prTitle } from "@/lib/startCommands";
-import { Choice, Field, Line } from "./Fields";
+import { Choice, Field } from "./Fields";
+import { Line } from "./Lines";
 import { Script } from "./Script";
 import s from "./Start.module.css";
+import t from "./Steps.module.css";
 
 type Props = { st: Start; set: (p: Partial<Start>) => void; u: HostURL; watched?: Watched; onDone: () => void };
 
@@ -98,7 +100,7 @@ export function StartListing({ st, set, u, watched, onDone }: Props) {
             ]}
           />
           {how === "web" ? (
-            <ol className={s.cmds}>
+            <ol className={t.cmds}>
               <Line n="a" title="Check your host as the maintainers will" note="It fetches your host's description and catalog, and every card the catalog lists, and says which fail. CI runs the same check on the whole file.">
                 <Script block={checkEntryBlock(entry)} name="Copy the registry check" />
               </Line>
@@ -122,7 +124,7 @@ export function StartListing({ st, set, u, watched, onDone }: Props) {
               </Line>
             </ol>
           ) : (
-            <ol className={s.cmds}>
+            <ol className={t.cmds}>
               <Line n="a" title="Fork, add the entry, check it and open the pull request" note="gh signs in as you; jq adds the entry without touching the rest of the file. The check fetches every listed host, yours included.">
                 <Script block={ghBlock(st, u, entry)} name="Copy the gh commands" />
               </Line>

@@ -5,9 +5,10 @@ import { Check } from "@/components/join/Check";
 import { listOf, type HostURL, type Start } from "@/lib/start";
 import { readCheckpoint, readHost, type Finding } from "@/lib/startCheck";
 import { checks } from "@/lib/startCommands";
+import { Line } from "./Lines";
 import { Script } from "./Script";
 import s from "./Start.module.css";
-import { Line } from "./Fields";
+import t from "./Steps.module.css";
 
 type Props = { st: Start; u: HostURL; onDone: () => void };
 
@@ -21,12 +22,12 @@ export function StartChecks({ st, u, onDone }: Props) {
   return (
     <div className={s.step}>
       <p className={s.lede}>Run these from anywhere: they read what anyone can. The last runs on your machine, where your founder&apos;s bridge checks every entry itself.</p>
-      <ol className={s.cmds}>
+      <ol className={t.cmds}>
         {list.map((c, i) => (
           <Line key={c.title} n={String.fromCharCode(97 + i)} title={c.title}>
             <Script block={c.block} name={`Copy: ${c.title}`} />
-            <p className={s.note}>
-              <span className={s.prints}>It prints</span> {c.expect}
+            <p className={t.note}>
+              <span className={t.prints}>It prints</span> {c.expect}
             </p>
             {i === 0 && <Paste label="Paste what it printed" read={(t) => readHost(t, u, closed)} />}
             {i === 1 && <Paste label="Paste the checkpoint" read={(t) => readCheckpoint(t, u, listOf(st.witnesses).length)} lines />}
@@ -48,13 +49,13 @@ function Paste({ label, read, lines }: { label: string; read: (text: string) => 
   const [text, setText] = useState("");
   const found = text.trim() ? read(text.trim()) : [];
   return (
-    <details className={s.paste}>
+    <details className={t.paste}>
       <summary>{label}, and this page reads it</summary>
       <textarea id={id} className={`${s.input} ${s.mono}`} rows={lines ? 5 : 2} value={text} onChange={(e) => setText(e.target.value.slice(0, 20_000))} aria-label={label} spellCheck={false} />
       {found.length > 0 && (
-        <ul className={s.findings} aria-live="polite">
+        <ul className={t.findings} aria-live="polite">
           {found.map((f, i) => (
-            <li key={i} className={f.ok ? s.findOk : s.findBad}>
+            <li key={i} className={f.ok ? t.findOk : t.findBad}>
               {f.ok ? <Check /> : <span aria-hidden="true">✕</span>}
               <span className="sr-only">{f.ok ? "Good: " : "Problem: "}</span>
               {f.text}

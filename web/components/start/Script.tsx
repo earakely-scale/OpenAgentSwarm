@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { blockText, type Block } from "@/lib/startCommands";
-import s from "./Start.module.css";
+import t from "./Steps.module.css";
 
 const PROMPT = { sh: "$", ps: "PS>" } as const;
 
@@ -14,12 +14,12 @@ export function Script({ block, name, onCopy }: { block: Block; name: string; on
   const [copied, setCopied] = useState(false);
   const cont = block.shell === "sh" ? " \\" : " `";
   return (
-    <div className={`cmd ${s.script}`}>
+    <div className={`cmd ${t.script}`}>
       <pre tabIndex={0}>
         {block.items.map((it, i) =>
           "cmd" in it ? (
             it.cmd.map((p, j) => (
-              <div key={`${i}.${j}`} className={s.cmdLine}>
+              <div key={`${i}.${j}`} className={t.cmdLine}>
                 {j === 0 ? <span className="p">{PROMPT[block.shell]} </span> : "  "}
                 {p}
                 {j < it.cmd.length - 1 ? cont : ""}
@@ -27,7 +27,7 @@ export function Script({ block, name, onCopy }: { block: Block; name: string; on
             ))
           ) : "raw" in it ? (
             it.raw.map((l, j) => (
-              <div key={`${i}.${j}`} className={s.rawLine}>
+              <div key={`${i}.${j}`} className={t.rawLine}>
                 {l || "\u00a0"}
               </div>
             ))

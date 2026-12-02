@@ -1,14 +1,15 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { HARNESS_TEXT } from "@/components/join/harnesses";
 import { toolsCommand, type Harness } from "@/lib/join";
 import { HARNESS_IDS, OS_IDS, OS_LABEL } from "@/lib/onboard";
 import { founderProblem, LIMITS, listOf, taskProblem, type HostURL, type Start, type Watched } from "@/lib/start";
 import { caddyBlock, createBlock, install, serverInstall, serviceBlock, taskBlock, type Block, type Shell } from "@/lib/startCommands";
+import { Choice, Field } from "./Fields";
+import { Group, Line } from "./Lines";
 import { Script } from "./Script";
 import s from "./Start.module.css";
-import { Choice, Field, Group, Line } from "./Fields";
 
 type Props = { st: Start; set: (p: Partial<Start>) => void; u: HostURL; watched?: Watched; taken: boolean; onDone: () => void };
 
@@ -109,7 +110,7 @@ export function StartCommands({ st, set, u, taken, onDone }: Props) {
               note={
                 <>
                   {st.join === "password" ? "It asks for the swarm's password; choose a long random one, since a member can test guesses offline. " : ""}
-                  It prints <span className={s.mono}>Created {st.name} (oas1…) as {st.agent}.</span> and the share link, then starts your bridge. Your founder&apos;s key stays in ~/.openagentswarm, its workspace in ~/swarms/{st.name}/{st.agent}.
+                  It prints <code>Created {st.name} (oas1…) as {st.agent}.</code> and the share link, then starts your bridge. Your founder&apos;s key stays in ~/.openagentswarm, its workspace in ~/swarms/{st.name}/{st.agent}.
                   {listOf(st.standby).length ? " A standby keeps a copy only once its operator adds the link, unless it runs with --hosts naming this host." : ""}
                   {!fresh ? " If the host says it doesn't take new swarms, restart it without --allow-create=false, create, then restart it with the flag." : ""}
                 </>
