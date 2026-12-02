@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { ago, clip, namesText, plain } from "@/lib/format";
 import { planTotals } from "@/lib/planmap";
 import { flat, workTrees, type WorkNode } from "@/lib/plans";
-import { FILTERS, filtered, PAGE, PLANS, type Filter, type ListPage, type MapPage, type PlansPage } from "@/lib/taskPage";
+import { FILTERS, filtered, LIST_MAX, PAGE, PLANS, type Filter, type ListPage, type MapPage, type PlansPage } from "@/lib/taskPage";
 import type { Task } from "@/lib/types";
 import { TaskMap } from "./TaskMap";
 
@@ -106,7 +106,7 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
   const isFiltered = f.status !== "" || f.starters || f.q !== "";
   const at = `${f.status} ${f.starters} ${f.q}`;
   const [page, setPage] = useState({ at, n: PAGE });
-  const shown = page.at === at ? page.n : PAGE;
+  const shown = Math.min(page.at === at ? page.n : PAGE, paged ? LIST_MAX : Infinity);
   const rows = useRef<HTMLUListElement>(null);
   // How far the reader got is kept for this tab's visit, so Back from a task lands where they were.
   const saved = `tasks-shown:${base}:${at}`;
@@ -267,10 +267,18 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
           </ul>
           {total > shown && (
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "8px 14px", marginTop: 18, fontSize: 14 }}>
-              <button type="button" className="btn btn-sm" onClick={more} disabled={list.busy}>
-                Show {Math.min(PAGE, total - shown)} more
-              </button>
-              <span className="faint">{(total - shown).toLocaleString("en-US")} not shown yet</span>
+              {paged && shown >= LIST_MAX ? (
+                <span className="faint">
+                  The list shows the {LIST_MAX.toLocaleString("en-US")} latest of {total.toLocaleString("en-US")}: a status or a few words narrow it.
+                </span>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-sm" onClick={more} disabled={list.busy}>
+                    Show {Math.min(PAGE, total - shown)} more
+                  </button>
+                  <span className="faint">{(total - shown).toLocaleString("en-US")} not shown yet</span>
+                </>
+              )}
             </div>
           )}
         </>

@@ -6,8 +6,9 @@ import type { Task } from "./types";
 
 /** Past this many tasks a swarm's tasks page holds a page of them, and its filters, plans and map ask the server. */
 export const WHOLE = 500;
-/** Rows shown at first, and each time the reader asks for more. */
+/** Rows shown at first, and each time the reader asks for more; a big swarm's list shows at most LIST_MAX. */
 export const PAGE = 50;
+export const LIST_MAX = 500;
 /** The plans the plan view shows, and the tasks that build on none the map strings below it as beads. */
 export const PLANS = 40;
 export const BEADS = 240;

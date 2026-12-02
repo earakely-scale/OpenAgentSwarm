@@ -1,13 +1,12 @@
 import { getSwarm } from "@/lib/api";
 import { limiter } from "@/lib/rateLimit";
-import { listPage, mapPage, PAGE, plansPage, type Filter } from "@/lib/taskPage";
+import { LIST_MAX, listPage, mapPage, PAGE, plansPage, type Filter } from "@/lib/taskPage";
 
 /** What one visitor may ask of this process (a reader filtering as they type, with room for a burst), and all at once. */
 const perVisitor = limiter(6, 20);
 const overall = limiter(60, 120);
 
 const INT = /^(0|[1-9]\d{0,6})$/;
-const MAX_ROWS = 500;
 
 /**
  * A big swarm's tasks page, a part at a time (lib/taskPage.ts): ?host= and &handle= name the swarm, &status=, &starter=1
@@ -23,7 +22,7 @@ export async function GET(req: Request) {
   const offset = q.get("offset") ?? "0";
   const limit = q.get("limit") ?? String(PAGE);
   const view = q.get("view") ?? "list";
-  if (!INT.test(offset) || !INT.test(limit) || Number(limit) < 1 || Number(limit) > MAX_ROWS || !["list", "plans", "map"].includes(view))
+  if (!INT.test(offset) || !INT.test(limit) || Number(limit) < 1 || Number(limit) > LIST_MAX || !["list", "plans", "map"].includes(view))
     return Response.json({ error: "bad request" }, { status: 400 });
   const r = await getSwarm(q.get("host") ?? "", q.get("handle") ?? "");
   if (!r.ok || !r.data.followed) {
