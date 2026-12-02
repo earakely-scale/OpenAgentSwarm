@@ -13,7 +13,8 @@ import (
 )
 
 // TestVouchThroughTheBridge vouches through a bridge's socket API, as oas vouch and swarm_vouch do, in a rules-5 swarm
-// whose genesis sets vouching. The founder is its only established principal, so its vouch alone vouches bob: bob's
+// whose genesis sets vouching. Once the swarm has ticked, which gives a vouch a round, the founder is its only
+// established principal, so its vouch alone vouches bob: bob's
 // own replica shows it, and the founder's /members lists it. Vouching for bob again, for the founder itself or for no
 // member is refused with the rule's reason, and nothing reaches the log.
 func TestVouchThroughTheBridge(t *testing.T) {
@@ -37,6 +38,9 @@ func TestVouchThroughTheBridge(t *testing.T) {
 	}
 	if m := fb.State().Members["founder"]; m == nil || !m.Vouched {
 		t.Fatalf("the founder of a vouching swarm isn't vouched: %+v", m)
+	}
+	for i := 0; i < 200 && fb.State().Round == 0; i++ { // a vouch waits for the swarm's first tick
+		time.Sleep(25 * time.Millisecond)
 	}
 
 	if err := client.Call(ctx, "/vouch", map[string]any{"member": "bob"}, nil); err != nil {

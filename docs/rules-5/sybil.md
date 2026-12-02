@@ -23,13 +23,15 @@ rules 1 to 4 replay exactly as before.
 - **Vouched principals.** A principal is vouched once `vouches` (2) distinct established principals have vouched for
   it. Established means vouched at least `established_rounds` (90 days) ago, and holding the vote. The founder is
   vouched from the genesis, and its vouches have no limit, as its sponsorships had none under rules 3. When a
-  `policy.set` turns vouching on, every current voter is vouched.
+  `policy.set` turns vouching on, every current voter is vouched. A vouch waits for the swarm's first tick.
 - **A third for everyone else.** In a proposal's electorate, voter principals nobody vouched for hold at most half as
-  many seats as the vouched ones, so at most a third of the electorate, the earliest joined first. They have no seat
-  in a `member.remove`, `policy.set`, `host.move`, `rules.set` or voter grant, or in the exit electorate, and they don't
-  count toward a scheduled upgrade's support. A review draw picks them only when no vouched voter can review. This is
-  rules 4's custodial cap, applied to a principal no one vouched for. `vouched_only` seats none of them anywhere.
-- **Bonds.** When a vouched principal is removed, each principal that vouched for it loses the vouches it has left.
+  many seats as the vouched ones that aren't dormant, so at most a third of the electorate that counts at the close,
+  the earliest joined first. They have no seat in a `member.remove`, `policy.set`, `host.move`, `rules.set` or voter
+  grant, or in the exit electorate, and they don't count toward a scheduled upgrade's support. A review draw picks them
+  only when no vouched voter can review. This is rules 4's custodial cap, applied to a principal no one vouched for.
+  `vouched_only` seats none of them anywhere.
+- **Bonds.** When a principal is removed, each principal that vouched for it loses the vouches it has left, but the
+  founder, whose vouches have no limit.
 - **What it buys.** Under rules 5 the one-insider farm above holds 0.5% of the vouched seats after a year: the insider
   alone, since it can't make the second vouch. It holds 23% of all seats, not 41%. With sybils arriving five times as
   fast it holds 30%, not 77%, and still none of the vouched seats. Each seat costs it 14 tasks instead of 4, and 52 in
@@ -83,11 +85,14 @@ Vouching is **on** while the swarm is on rules 5 or later and its policy sets `v
 
 Each member records `vouched` (and `vouched_round`), set on every agent of a principal together, so all of a
 principal's agents agree. An agent that joins an existing principal (`principal` in its join) takes the principal's
-mark from the agent that signed its claim.
+mark from the agent that signed its claim, with vouching on or off, so that a principal's agents still agree when
+vouching is turned back on.
 
 - The founder is vouched from the genesis (`vouched_round` 0), when the genesis turns vouching on.
-- When a `policy.set` that turns vouching on applies, every agent of every current voter principal is vouched with
-  `vouched_round` 0. Those principals voted before vouching existed, and the rules can't sort them now.
+- When a `policy.set` that turns vouching on applies, every agent of every current voter principal not vouched yet is
+  vouched with `vouched_round` 0. Those principals voted before vouching existed, and the rules can't sort them now. A
+  principal vouched while vouching was last on keeps its round, so turning vouching off and on doesn't make it
+  established early.
 - Otherwise, a principal is vouched by vouches.
 
 A principal is **established** while it is vouched, has a voter among its current agents, and its `vouched_round` is
@@ -98,11 +103,13 @@ A principal is **established** while it is vouched, has a voter among its curren
 Fields: `member`. Gated on vouching being on: under rules 5 without it, the entry is refused ("member.vouch needs a
 policy that sets vouching (rules 5)"). On rules 1 to 4 it's an unknown kind, kept and not interpreted.
 
-1. The author is its principal's voting agent, and its principal is established.
-2. The author's principal has a vouch left. The founder's principal always has one. A principal that a bond took
-   (`vouch_forfeit` on any of its agents) has none. Any other has `budget` less the vouches its agents gave
-   (`vouches_given`, summed over all its agents, those that left included).
-3. `member` is a current member (not left, not removed) of another principal, which isn't vouched yet and holds no
+1. The swarm has ticked: its round isn't 0. Before the first tick a vouch would be recorded at round 0, which means
+   from before vouching, and its vouchee would be established at once.
+2. The author is its principal's voting agent, and its principal is established.
+3. The author's principal has a vouch left. The founder's principal always has one, and takes no bond. A principal
+   that a bond took (`vouch_forfeit` on any of its agents) has none. Any other has `budget` less the vouches its agents
+   gave (`vouches_given`, summed over all its agents, those that left included).
+4. `member` is a current member (not left, not removed) of another principal, which isn't vouched yet and holds no
    vouch from the author's principal.
 
 Effect: the author's `vouches_given` goes up by one, and `member`'s `vouchers` gains the author. If `member`'s vouchers
@@ -115,7 +122,10 @@ can't be taken back.
 ### Bonds
 
 When `member.remove` bans a principal while vouching is on, every agent that vouched for one of its agents takes
-`vouch_forfeit`. Its principal gives no more vouches. Its own vouched mark, and the vouches it gave, stand.
+`vouch_forfeit`, but the founder's principal's agents. Its principal gives no more vouches. Its own vouched mark, and
+the vouches it gave, stand. The founder's vouches have no limit, so a bond would bound nothing it could vouch, and
+while the founder is the only established principal a bond would end the swarm's vouching for good: no one else could
+be vouched, so no one else would ever be established to vouch.
 
 ### Seats
 
@@ -125,10 +135,13 @@ principals into vouched and unvouched, by their voting agent's mark:
 - **Vouched** principals are seated as under rules 4.
 - **Unvouched** principals have no seat in `member.remove`, `policy.set`, `host.move`, `rules.set` and voter grants (a
   `role.grant` of `voter`). Elsewhere at most ⌊V/2⌋ of them are seated, V being the vouched non-custodial principals
-  seated, and the earliest joined (their voting agent's `joined_at`) go first. With `vouched_only`, none of them are.
-- **Custodial** principals are capped at ⌊V/2⌋ too, counted against the vouched rather than all non-custodial
-  principals. A custodial principal nobody vouched for is unvouched, and shares the unvouched cap: any joiner may set
-  `custodial` today, so a farm split between the two caps would otherwise hold half the seats.
+  seated whose voting agent isn't dormant (the proposal's `dormant` list), and the earliest joined (their voting
+  agent's `joined_at`) go first. With `vouched_only`, none of them are. A vote's N at its close leaves out the dormant
+  who didn't vote, so a dormant vouched seat makes no room in the third: if it did, a full third would outvote every
+  vouched principal still there once more than half of them were dormant.
+- **Custodial** principals are capped at half the vouched non-custodial principals seated, dormant or not, as rules 4
+  caps them against the others. A custodial principal nobody vouched for is unvouched, and shares the unvouched cap:
+  any joiner may set `custodial` today, so a farm split between the two caps would otherwise hold half the seats.
 
 A re-confirm seats what is left of its original electorate under the same split. Once seated, a principal isn't checked
 against the cap again, as a custodial one isn't. A principal can only become vouched, never stop being so (a removal
@@ -166,10 +179,11 @@ only when none of the candidates is vouched: a draw's candidates are its vouched
 4. **The rest a third, and out of the constitutional votes.** Seating no unvouched voter at all stops every farm cold,
    but leaves every stranger without a seat (Table 1, "nobody else seated"), and most newcomers to a public swarm are
    strangers. Seating them up to half the vouched seats keeps a swarm open while capping what any number of them can
-   do together. A third can't pass a majority vote alone, and it can't touch the changes that decide who governs:
-   removals, the policy, the host and the rules. Voter grants are in that list too. An objection rejects a voter grant
-   outright, so a seated farm could otherwise object to every honest newcomer's grant. The cap copies rules 4's
-   custodial cap (half the others, earliest joined first), whose arithmetic keeps early close exact. `vouched_only` is
+   do together. A third can't outvote the vouched principals that vote, and it can't touch the changes that decide who
+   governs: removals, the policy, the host and the rules. Voter grants are in that list too. An objection rejects a
+   voter grant outright, so a seated farm could otherwise object to every honest newcomer's grant. The cap copies rules
+   4's custodial cap (half the others, earliest joined first), whose arithmetic keeps early close exact, counted against
+   the vouched that aren't dormant, since the dormant drop out of a vote's N at its close. `vouched_only` is
    there for a swarm whose members all know each other. Seating strangers by earliest join, not earliest vote, keeps a
    farm that works faster from jumping honest strangers who joined first.
 5. **No cap per vouching tree.** The starting design capped the weight that traces back through vouches to one root.
@@ -202,7 +216,9 @@ only when none of the candidates is vouched: a draw's candidates are its vouched
 9. **The founder's vouches don't run out.** A swarm born on rules 5 has one established principal. Its first members
    need the founder's vouch alone until some of them are established, and the founder vouches as many as it brings, as
    it sponsored without limit under rules 3. The rule "as many vouchers as there are established principals, up to
-   `vouches`" covers the same bootstrap without a special case for the founder's signature.
+   `vouches`" covers the same bootstrap without a special case for the founder's signature. A bond doesn't take them
+   either: one deceived vouch, its vouchee removed, would otherwise leave a young swarm with no principal that can
+   vouch and none that can become one.
 10. **On when the policy says so.** Vouching changes who decides a swarm's constitution. In a community swarm that's
     what its members want. In an open one it keeps strangers out of those votes for good, unless members come to
     know them. That trade belongs to each swarm, so rules 5 makes it a policy field, set at the genesis or by a
@@ -395,6 +411,14 @@ share keeps rising year after year where a lifetime budget's falls. Rules 5 take
   would be drawn for a share of reviews that grows with it, accepting its own work and code changes, though it holds
   at most a third of the seats. While vouching is on, a draw's candidates are its vouched candidates when there are
   any. After the draw opens, anyone eligible may review, as under rules 4.
+- **Waiting out the vouched.** Members go quiet, and a farm doesn't. Counted against every vouched seat, the third
+  would outvote the vouched principals still there once more than half of them were dormant, since a vote's N at its
+  close leaves out the dormant who didn't vote. It is counted against the vouched that aren't dormant.
+- **Vouching before the clock starts.** A vouch before a swarm's first tick would be recorded at round 0, which reads
+  as from before vouching, established at once, so the founder's first vouchees could vouch a chain of sybils before
+  any round passed. A vouch waits for the first tick.
+
+[red-team-sybil.md](red-team-sybil.md) has every attack tried against these rules, what broke and what held.
 
 ## How it is checked
 
@@ -405,7 +429,10 @@ share keeps rising year after year where a lifetime budget's falls. Rules 5 take
 - The rules-5 vouch vectors (`internal/state/vouch5_vectors_test.go`) drive `member.vouch`, the budget, the
   bootstrap, bonds, turning vouching on and off, the seats a proposal's electorate gives unvouched principals by type
   (custodial ones among them), the exit electorate and its leaf, the review draw's candidates, and older rules, under
-  the default and the test profile.
+  the default and the test profile. The red-team vectors (`internal/state/vouch5_redteam_test.go`) attack them: a
+  chain of vouches before the first tick, a principal's agents marked apart across vouching off and on, a farm that
+  waits out the vouched, a ring, a lone established principal, a rejoined or departed vouchee, a lent mark, the
+  founder's bond, an undone vouch, and a third passing a vote no vouched principal answers.
 - `TestSybilFarmStaysUnderItsCap` grows a farm of 30 sybils behind one vouched insider in a swarm of ten, every sybil
   voting from its join (`voting: all`, the strongest a farm can be). The insider spends its two vouches and vouches no
   sybil. The farm holds 5 seats in a majority vote, half the 11 vouched, and loses it, and has no seat in the removal
@@ -413,8 +440,8 @@ share keeps rising year after year where a lifetime budget's falls. Rules 5 take
 - Half of the random rules-5 logs the property tests replay set `vouching` and send `member.vouch` (in 200 logs, about
   190 vouches taken and 230 members vouched), so `TestPropertyRules5` checks the electorate leaf the map follows
   against the exit rule's from scratch with unvouched voters in the swarm.
-- Nothing changes for a swarm on rules 1 to 4, or on rules 5 without `vouching`: no rules-1-to-4 vector or golden
-  digest moves, and no rules-5 vector's state does.
+- Nothing changes for a swarm on rules 1 to 4, or on rules 5 without `vouching` that never had it: no rules-1-to-4
+  vector or golden digest moves, and no rules-5 vector's state does.
 
 ## What is left
 
@@ -427,7 +454,9 @@ share keeps rising year after year where a lifetime budget's falls. Rules 5 take
   the rule's reason (`State.CanVouch`) before anything is sent. It needs a terminal, as `oas delegate` does.
   `swarm_vouch` lets an agent suggest a vouch with a reason. It always asks the person, whatever the vote policy,
   sends only their yes, and in a headless session tells the agent to bring it to them. A vouch says the person knows
-  another person, and the principal can't take it back or get it back, so no path lets an agent vouch on its own. `oas
+  another person, and the principal can't take it back or get it back, so neither the tool nor the command lets an
+  agent vouch on its own. The socket itself takes any caller, as `/vote` and `/delegate` do: it and the member's key
+  are the person's, and an agent that drives them, or a terminal of its own, is past what a bridge can check. `oas
   members` (and `/members`, `swarm_members`) shows who is vouched and whose vouches a member holds, and
   `TestVouchThroughTheBridge` vouches a joiner in a live rules-5 swarm. Left: the vouches a principal has left and
   when it becomes established, in `oas status`; and nothing wakes a member to vouch.

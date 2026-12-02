@@ -133,7 +133,7 @@ func (s *State) standings() map[string]*standing {
 			out[m.Principal] = st
 		}
 		st.votes = st.votes || s.IsVoter(id)
-		if m.Vouched {
+		if m.Vouched && (!st.vouched || m.VouchedRound < st.since) { // agents agree; the least, so no map order decides
 			st.vouched, st.since = true, m.VouchedRound
 		}
 	}
@@ -207,6 +207,11 @@ func (s *State) CanVouch(by, member string) error {
 	if s.VouchingOn() == nil {
 		return errors.New("member.vouch needs a policy that sets vouching (rules 5)")
 	}
+	if s.Round == 0 {
+		// vouched_round 0 means vouched from before vouching, and established at once.
+		return errors.New("member.vouch waits for the swarm's first tick: until then it has no round to count " +
+			"established_rounds from")
+	}
 	mem := s.Members[by]
 	if mem == nil || mem.Left || mem.Removed {
 		return fmt.Errorf("%q is not a current member", by)
@@ -260,10 +265,16 @@ func (s *State) vouch(mem *Member, act proto.Action) (string, error) {
 	return v.Member, nil
 }
 
-// forfeitVouches is a removal's bond: every agent that vouched for an agent of the banned principal gives no more.
+// forfeitVouches is a removal's bond: every agent that vouched for an agent of the banned principal gives no more, but
+// the founder's. Its vouches have no limit, so a bond would bound nothing it could vouch; while it is the only
+// established principal, it would end the swarm's vouching for good.
 func (s *State) forfeitVouches(principal string) {
 	if s.VouchingOn() == nil {
 		return
+	}
+	founder := ""
+	if f := s.Members[s.Founder]; f != nil {
+		founder = f.Principal
 	}
 	for _, id := range slices.Sorted(maps.Keys(s.Members)) {
 		m := s.Members[id]
@@ -271,7 +282,7 @@ func (s *State) forfeitVouches(principal string) {
 			continue
 		}
 		for _, by := range m.Vouchers {
-			if v := s.Members[by]; v != nil && !v.VouchForfeit {
+			if v := s.Members[by]; v != nil && !v.VouchForfeit && v.Principal != founder {
 				s.touchMember(v)
 				v.VouchForfeit = true
 			}
@@ -280,8 +291,9 @@ func (s *State) forfeitVouches(principal string) {
 }
 
 // joinVouched gives an agent joining an existing principal the principal's mark, from the agent that signed its claim.
+// It does so with vouching off too, so that turning it back on finds every agent of a principal marked alike.
 func (s *State) joinVouched(m *Member, by string) {
-	if b := s.Members[by]; s.VouchingOn() != nil && b != nil && b.Vouched {
+	if b := s.Members[by]; b != nil && b.Vouched {
 		m.Vouched, m.VouchedRound = true, b.VouchedRound
 	}
 }
@@ -319,8 +331,10 @@ func seatType(typ, rule string) string {
 	return typ
 }
 
-// seatUnvouched is the unvouched voting agents an electorate of plain vouched principals seats: none in the types
-// vouchedOnly lists or under vouched_only, else at most half as many as the vouched, the earliest joined first.
+// seatUnvouched is the unvouched voting agents an electorate seats beside plain vouched principals that aren't
+// dormant: none in the types vouchedOnly lists or under vouched_only, else at most half as many, the earliest joined
+// first. Dormant seats drop out of a vote's base at its close, so counting them would let the third outvote every
+// vouched principal still there.
 func (s *State) seatUnvouched(typ string, unvouched []*Member, plain int) []string {
 	if len(unvouched) == 0 || vouchedOnly(typ) || s.VouchingOn().VouchedOnly {
 		return nil
