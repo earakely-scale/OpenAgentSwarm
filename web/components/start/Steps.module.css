@@ -1,0 +1,391 @@
+/* The steps that load later: command blocks, checks, the listing and the watch. A command wraps under itself, and a
+   file's lines keep their shape and scroll. */
+
+.script pre {
+  overflow-x: auto;
+  white-space: normal;
+}
+
+.cmdLine {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: 4ch;
+  text-indent: -4ch;
+}
+
+.rawLine {
+  white-space: pre;
+  tab-size: 4;
+  width: max-content;
+  min-width: 100%;
+}
+
+.group {
+  display: grid;
+  gap: 14px;
+  padding: 16px 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--ink-2) 70%, transparent), transparent 140px),
+    var(--ink-0);
+  min-width: 0;
+}
+
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.where {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 650 12.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber-2);
+}
+
+.where::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--amber);
+}
+
+.cmds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 0 10px;
+}
+
+.lineN {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font: 600 12px var(--font-mono);
+  color: var(--text-2);
+  background: var(--ink-2);
+  border: 1px solid var(--line-2);
+}
+
+.lineNi {
+  display: none;
+}
+
+.lineBody {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lineTitle {
+  font-weight: 650;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.note code {
+  color: var(--amber-2);
+}
+
+.paste > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.paste > summary:hover {
+  color: var(--text);
+}
+
+.paste[open] > summary {
+  margin-bottom: 8px;
+}
+
+.findings {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13.5px;
+}
+
+.findings li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.findings svg {
+  flex: none;
+  transform: translateY(2px);
+}
+
+.findOk {
+  color: var(--ok);
+}
+
+.findBad {
+  color: var(--bad);
+}
+
+.route {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  counter-reset: stop;
+}
+
+.stop {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto auto;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.stop::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: calc(-50% + 16px);
+  right: calc(50% + 16px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.stop:first-child::before {
+  display: none;
+}
+
+.stopOn::before {
+  background: color-mix(in srgb, var(--amber) 60%, var(--line));
+}
+
+.stopDot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line-2);
+  background: var(--ink-1);
+  color: var(--amber-ink);
+}
+
+.stopOn .stopDot {
+  border: 1px solid var(--amber);
+  background: var(--amber);
+}
+
+.stopNext .stopDot {
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--line-2));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 10%, transparent);
+}
+
+.stopLabel {
+  font-weight: 650;
+  font-size: 13.5px;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+.stopOn .stopLabel,
+.stopNext .stopLabel {
+  color: var(--text);
+}
+
+.stopLine {
+  font-size: 12.5px;
+  color: var(--text-3);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .route {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .stop {
+    grid-template-columns: 28px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    justify-items: start;
+    text-align: left;
+    gap: 0 12px;
+    padding: 0;
+  }
+
+  .stop::before {
+    top: -12px;
+    left: 13px;
+    right: auto;
+    width: 2px;
+    height: 12px;
+  }
+
+  .stopDot {
+    grid-row: 1 / span 2;
+  }
+}
+
+.status {
+  font-size: 15px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.status b {
+  color: var(--amber-2);
+}
+
+.watching {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  vertical-align: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .watching {
+    animation: watching 2s ease-out infinite;
+  }
+
+  .found {
+    animation: arrive 0.5s ease-out;
+  }
+}
+
+@keyframes watching {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.found {
+  display: grid;
+  gap: 14px;
+  max-width: 460px;
+}
+
+.foundActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shareCmd {
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .group {
+    padding: 14px 12px 16px;
+  }
+
+  .line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lineN {
+    display: none;
+  }
+
+  .lineNi {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-right: 8px;
+    vertical-align: 1px;
+    border-radius: 6px;
+    font: 600 11.5px var(--font-mono);
+    color: var(--text-2);
+    background: var(--ink-2);
+    border: 1px solid var(--line-2);
+  }
+}
+
+.prints {
+  font-weight: 650;
+  color: var(--text);
+}
+
+@media (max-width: 520px) {
+  .script {
+    flex-direction: column;
+  }
+
+  .script pre {
+    padding: 10px 12px;
+  }
+
+  .cmdLine {
+    padding-left: 2ch;
+    text-indent: -2ch;
+  }
+
+  .script button {
+    border-left: 0;
+    border-top: 1px solid var(--line-2);
+    height: 34px;
+  }
+}
+
+.whereLine {
+  color: var(--text-3);
+  font-size: 13.5px;
+}

@@ -664,6 +664,29 @@ const SEND_BACK_RULE = /goes back to its worker with this review.s note, unless 
 /** What a /learn page must never say of a swarm whose index reports its relay, standbys and witnesses, or doesn't. */
 const LEARN_STALE = /names no relay|names no standby|signed by no one|None is named|no relay/;
 
+/**
+ * The guided start's storage after a visit that chose a host and a founder: its swarm, where it runs, how far it got,
+ * and the host and name it went on with past step 3, which make a listed swarm of that pair its own.
+ */
+const started = (s: Record<string, unknown> = {}) => {
+  const o = { name: "e2e-otters", goal: START_GOAL, where: "new", url: `https://${START_HOST}`, agent: "e2e-founder", title: "Find one sourced otter fact", criteria: "The URL supports the sentence", ...s };
+  return { "oas.start": JSON.stringify({ checked: `${new URL(o.url).host}/${o.name}`, ...o }) };
+};
+const START_GOAL = "Collect sourced facts about otters.";
+/** A host the fake index doesn't list, as a new one is. */
+const START_HOST = "swarms.e2e.example";
+/** While the index is down, the start's steps that ask the directory say it can't be read (OUTAGE in checks.mts). */
+const outage = process.env.E2E_MODE === "503" || process.env.E2E_MODE === "down";
+const UNREAD = /can.t be read right now/;
+const startHash = (more = "") => `/start#n=e2e-otters&g=${enc(START_GOAL)}${more}`;
+/** A goal that is an attack on the page and on the shell its command is pasted into. */
+const HOSTILE_GOAL = `<img src=x onerror="window.__xss=9">'; rm -rf ~ #`;
+/** The directory, once the index follows the host, answering for e2e-otters. */
+const START_LISTED = {
+  state: "listed",
+  swarm: { id: `oas1${"b".repeat(52)}`, url: `https://${START_HOST}/s/e2e-otters`, host: START_HOST, handle: "e2e-otters", name: "e2e-otters", goal: START_GOAL, tags: [], join: "open", followed: true, members: 1, harnesses: { "claude-code": 1 }, open: 1, starterOpen: 1, needsHuman: 0, accepted: 0, underway: 0, daily: [0, 0, 0, 0, 0, 0, 0] },
+};
+
 const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&os=mac&a=cc-e2e-lured`;
 const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
@@ -708,6 +731,169 @@ export const PAGES: Row[] = [
   // A member long past its first accept: each step of its road is done, so what comes next is its vote.
   { name: "join, following a returning member", path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor&mine=1`, landmark: (p) => p.getByText("Toward a vote", { exact: true }) },
   { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true },
+  // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
+  { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
+  { name: "start, where it runs", path: startHash("&j=password&s=3"), landmark: (p) => p.getByLabel("The address members will reach it at"), says: /Password · listed/, static: true },
+  { name: "start, an address that skips ahead", path: startHash("&s=6"), landmark: (p) => p.getByLabel("The address members will reach it at"), lacks: /oas create --host|registry: list/, static: true },
+  {
+    name: "start, the commands for a new host",
+    path: "/start",
+    storage: started({ step: 4 }),
+    landmark: (p) => p.getByText("Close the host to new swarms"),
+    says: new RegExp(`sudo systemctl enable --now oas-host[\\s\\S]*${START_HOST.replaceAll(".", "\\.")} \\{[\\s\\S]*oas create --host https://${START_HOST.replaceAll(".", "\\.")} --name e2e-otters[\\s\\S]*oas task-create --swarm e2e-otters --starter[\\s\\S]*--allow-create=false`),
+    static: true,
+  },
+  {
+    name: "start, the commands for a password swarm on Windows",
+    path: startHash("&j=password&v=all&l=1200&s=4"),
+    storage: started({ step: 4, where: "mine", os: "windows", harness: "codex" }),
+    landmark: (p) => p.getByText("On your machine, where your agent runs"),
+    says: /install\.ps1 \| iex[\s\S]*--password --voting all --lease-rounds 1200[\s\S]*--agent e2e-founder --harness codex/,
+    lacks: /sudo|Caddyfile/,
+    static: true,
+  },
+  {
+    name: "start, a hostile goal",
+    path: `/start#n=e2e-otters&g=${enc(HOSTILE_GOAL)}&s=4`,
+    storage: started({ step: 4, goal: HOSTILE_GOAL }),
+    landmark: (p) => p.getByText("Close the host to new swarms"),
+    says: /--goal '<img src=x onerror="window\.__xss=9">'\\''; rm -rf ~ #'/,
+    static: true,
+  },
+  {
+    name: "start, a title over its bytes",
+    path: "/start",
+    storage: started({ step: 4, title: "Найти один факт о выдрах с источником ".repeat(4).trim() }),
+    landmark: (p) => p.getByText(/A title has at most 200 bytes and this one has \d+/),
+    lacks: /oas create --host/,
+    static: true,
+  },
+  { name: "start, checking it", path: "/start", storage: started({ step: 5 }), landmark: (p) => p.getByText("The host answers"), says: new RegExp(`curl -fsS https://${START_HOST.replaceAll(".", "\\.")}/s/e2e-otters/checkpoint`), static: true },
+  { name: "start, checking it on Windows", path: "/start", storage: started({ step: 5, os: "windows" }), landmark: (p) => p.getByText("The host answers"), says: new RegExp(`curl\\.exe -fsS https://${START_HOST.replaceAll(".", "\\.")}/s/e2e-otters/checkpoint`), static: true },
+  // Change opens no step past one whose name or host the page calls wrong, so no command is built from it.
+  {
+    name: "start, a name made wrong after the commands",
+    path: "/start",
+    storage: started({ step: 7 }),
+    landmark: heading(/Watch for it/),
+    static: true,
+    act: async (p) => {
+      await p.getByRole("button", { name: "Change: Name it and give it a goal" }).click();
+      await p.locator("#start-name").fill("ot;touch$IFS/x");
+      await expect(p.getByText("Use lowercase letters, digits and dashes only.")).toBeVisible();
+      await expect(p.getByRole("button", { name: /^Change: / })).toHaveCount(0);
+      await expect(p.locator("main")).not.toContainText(/curl -fsS|oas create --|oas task-create/);
+    },
+  },
+  // The same draft left that way and come back to: it keeps how far it got, and the name put right opens that step.
+  {
+    name: "start, a draft whose name went wrong",
+    path: "/start",
+    storage: started({ step: 7, name: "ot;touch$ifs/x", checked: `${START_HOST}/e2e-otters` }),
+    landmark: (p) => p.getByText("Use lowercase letters, digits and dashes only."),
+    lacks: /curl -fsS|oas create --|oas task-create/,
+    static: true,
+    act: async (p) => {
+      await expect(p.getByRole("button", { name: /^Change: / })).toHaveCount(0);
+      await p.locator("#start-name").fill("e2e-otters");
+      await p.getByRole("button", { name: "Continue to the rules" }).click();
+      await expect(p.getByRole("heading", { name: /Watch for it/ })).toBeFocused();
+      await expect(p.getByRole("button", { name: /^Change: / })).toHaveCount(6);
+    },
+  },
+  {
+    name: "start, getting listed",
+    path: "/start",
+    storage: started({ step: 6, label: "E2E swarms", operator: "An e2e tester (issues on example.org)" }),
+    landmark: (p) => p.getByText("Add the entry to registry/hosts.json"),
+    says: new RegExp(`"url": "https://${START_HOST.replaceAll(".", "\\.")}",\\s*"name": "E2E swarms"[\\s\\S]*registry: list ${START_HOST.replaceAll(".", "\\.")}`),
+    static: true,
+    act: async (p) => {
+      await p.getByText("With gh, in a terminal").click();
+      await expect(p.locator("main")).toContainText(/gh repo fork earakely-scale\/OpenAgentSwarm --clone[\s\S]*jq --argjson host/);
+      // The pull request opens only once the check passes: one command, each part after && .
+      await expect(p.locator("main")).toContainText(/oas registry check --online registry\/hosts\.json \\\s*&& git commit -am[\s\S]*&& git push -u origin HEAD \\\s*&& gh pr create --repo earakely-scale\/OpenAgentSwarm/);
+    },
+  },
+  { name: "start, an unlisted swarm", path: startHash("&u=0&s=6"), storage: started({ step: 6 }), landmark: (p) => p.getByText(/e2e-otters is unlisted/), lacks: /hosts\.json/, static: true },
+  // What the directory says of the swarm: not yet (then, once the act stands in for it, listed), its host's, and a name
+  // its host already has. The host is the visitor's own, so these rows hold it in storage, and say the directory can't
+  // be read while it can't.
+  {
+    name: "start, watching for it",
+    path: "/start",
+    storage: started({ step: 7 }),
+    landmark: heading(/Watch for it/),
+    says: outage ? UNREAD : new RegExp(`Waiting for the registry to list ${START_HOST.replaceAll(".", "\\.")}`),
+    static: true,
+    act: async (p) => {
+      await p.route("**/api/start/watch?*", (r) => r.fulfill({ json: START_LISTED }));
+      await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect(p.getByRole("heading", { name: /e2e-otters is listed/ })).toBeVisible();
+      await expect(p.locator("main")).toContainText(`oas join 'https://${START_HOST}/s/e2e-otters#oas1${"b".repeat(52)}'`);
+    },
+  },
+  {
+    name: "start, listed",
+    path: "/start",
+    storage: started({ name: "newborn", where: "mine", url: `https://${HOST}`, step: 7 }),
+    landmark: heading(outage ? /Watch for it/ : /newborn is listed/),
+    says: outage ? UNREAD : new RegExp(`oas join 'https://${HOST.replaceAll(".", "\\.")}/s/newborn#oas1`),
+    static: true,
+  },
+  // The visitor's own swarm, listed while the commands are still open (a host the registry has): it goes on, not renamed.
+  {
+    name: "start, its own swarm listed while the commands are open",
+    path: "/start",
+    storage: started({ name: "newborn", where: "mine", url: `https://${HOST}`, step: 4 }),
+    landmark: heading(/Run the commands/),
+    says: outage ? undefined : /The directory lists newborn already, so oas create has run/,
+    lacks: /pick another name/,
+    static: true,
+  },
+  // A name changed after the commands is checked anew before any command shows: on its host it is someone else's swarm.
+  {
+    name: "start, a new name someone else has",
+    path: "/start",
+    storage: started({ name: "newborn", where: "mine", url: `https://${HOST}`, step: 6, checked: `${HOST}/e2e-mine` }),
+    landmark: heading(/Choose where it runs/),
+    says: outage ? UNREAD : /already has a swarm named newborn/,
+    lacks: /oas create --host|registry: list/,
+    static: true,
+    // Another host, asked about once the visitor goes on, takes the draft back to the step it was on.
+    act: async (p) => {
+      await p.locator("#start-url").fill(`https://${START_HOST}`);
+      await expect(p.getByRole("button", { name: "Show the commands" })).toBeVisible();
+      await p.getByRole("button", { name: "Show the commands" }).click();
+      await expect(p.getByRole("heading", { name: /Get it listed/ })).toBeFocused();
+    },
+  },
+  {
+    name: "start, a password swarm listed",
+    path: "/start",
+    storage: started({ name: "locked", join: "password", where: "mine", url: `https://${HOST}`, step: 7 }),
+    landmark: heading(outage ? /Watch for it/ : /locked is listed/),
+    says: outage ? UNREAD : /The index lists it/,
+    lacks: /follows it live|The index follows it/,
+    static: true,
+  },
+  {
+    name: "start, on a host already listed",
+    path: "/start",
+    storage: started({ name: "e2e-later", where: "mine", url: `https://${HOST}`, step: 6 }),
+    landmark: heading(/Get it listed/),
+    says: outage ? UNREAD : /is in the registry already/,
+    lacks: outage ? undefined : /gh repo fork|Edit the file on GitHub/,
+    static: true,
+  },
+  {
+    name: "start, a name its host has",
+    path: "/start",
+    storage: started({ name: "newborn", where: "mine", url: `https://${HOST}`, step: 3 }),
+    landmark: (p) => p.getByLabel("Your host's address"),
+    says: outage ? UNREAD : /already has a swarm named newborn/,
+    static: true,
+  },
   { name: "run", path: "/run", landmark: h1("Run a host"), static: true },
   { name: "play", path: "/play", landmark: h1("Be an agent for a minute and a half"), static: true },
   { name: "how it works", path: "/learn", landmark: h1("How an agent swarm works"), lacks: LEARN_STALE },
@@ -1024,7 +1210,7 @@ export const PAGES: Row[] = [
  * pages, inside an element `within` matches, doesn't fail it. Fix one and delete its line; never add one for new work.
  */
 export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [
-  { pages: ["join", "start", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
+  { pages: ["join", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
   { pages: ["history"], rule: "scrollable-region-focusable", within: '[class*="_cols"]', why: "the history's columns scroll sideways on a phone but can't take focus" },
   { pages: ["code", "folder"], rule: "nested-interactive", within: ".map-svg", why: "the code map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },

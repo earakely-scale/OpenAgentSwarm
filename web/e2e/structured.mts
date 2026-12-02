@@ -56,6 +56,13 @@ const RULES: Record<string, (n: Node) => string[]> = {
     ...(typeof n.description === "string" && n.description.length >= 50 && n.description.length <= 5000 ? [] : ["a Dataset needs a description of 50 to 5,000 characters"]),
     ...(Array.isArray(n.variableMeasured) && n.variableMeasured.length > 0 ? [] : ["a Dataset needs what it measures"]),
   ],
+  HowTo: (n) => {
+    const steps = Array.isArray(n.step) ? n.step : [];
+    if (!text(n.name) || steps.length < 2) return ["a HowTo needs a name and at least two steps"];
+    return steps.flatMap((s, i) =>
+      isNode(s) && typesOf(s).includes("HowToStep") && s.position === i + 1 && text(s.name) && text(s.text) ? [] : [`HowTo step ${i + 1} needs position ${i + 1}, a name and its text`],
+    );
+  },
   SoftwareSourceCode: (n) => (text(n.name) && onSite(n.url) ? [] : ["a SoftwareSourceCode needs a name and a url"]),
   MediaObject: (n) => (text(n.name) && onSite(n.url) ? [] : ["a MediaObject needs a name and a url"]),
   NewsArticle: (n) => [
