@@ -416,11 +416,27 @@ const all =
     for (const act of acts) await act(p);
   };
 
-/** The browser verifies big's whole log, then, on the next visit, only what's new: nothing, the log unchanged. */
+/** Whether this browser's WebCrypto checks Ed25519, asked with RFC 8032's third test vector. */
+const nativeEd25519 = (p: Tab) =>
+  p.evaluate(async () => {
+    const bytes = (h: string) => new Uint8Array(h.match(/../g)!.map((b) => parseInt(b, 16)));
+    try {
+      const key = await crypto.subtle.importKey("raw", bytes("fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025"), { name: "Ed25519" }, false, ["verify"]);
+      const sig = bytes("6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a");
+      return (await crypto.subtle.verify({ name: "Ed25519" }, key, sig, bytes("af82"))) && !(await crypto.subtle.verify({ name: "Ed25519" }, key, sig, bytes("af83")));
+    } catch {
+      return false;
+    }
+  });
+
+/** The browser verifies big's whole log, with its own Ed25519 where it has one, then, on the next visit, only what's
+ * new: nothing, the log unchanged. */
 async function verifies(p: Tab) {
   await p.getByRole("button", { name: "Verify this swarm" }).click();
   await expect(p.getByRole("heading", { name: /^Verified in your browser: [\d,]+ entries$/ })).toBeVisible({ timeout: 30_000 });
   await expect(p.locator('[aria-live="polite"]').filter({ hasText: /Checked [\d,]+ of/ }), "no count of the check is left beside its verdict").toHaveCount(0);
+  const engine = (await nativeEd25519(p)) ? /^WebCrypto · / : /^pure-JS Ed25519 · /;
+  await expect(p.getByText(engine), "the browser's own Ed25519 checks the log where it has one").toBeVisible();
   await p.reload();
   await p.getByRole("button", { name: "Verify what's new" }).click();
   await expect(p.getByText(/^Nothing new since/)).toBeVisible({ timeout: 30_000 });
