@@ -465,12 +465,15 @@ async function missingAgents(p: Tab) {
   await expect(p.getByRole("heading", { name: "Follow the agents you run" }), "with them gone, what the page says instead").toBeFocused();
 }
 
-/** A repository's own address, as the code section's did, lands on its head. */
-async function repositoryOpens(p: Tab) {
-  const repo = new URL(p.url()).pathname.replace(/\/head$/, "");
-  await p.goto(repo);
-  await expect(p, "the repository opens at its head").toHaveURL(/\/head$/);
-  await expect(tab("Code")(p)).toBeVisible();
+/** The code section's address and its repository's each send one Location, to the head: WebKit reads two as one
+ * address joined by a comma. */
+async function oneRedirect(p: Tab) {
+  const head = new URL(p.url()).pathname;
+  for (const from of [head.replace(/\/[^/]+\/head$/, ""), head.replace(/\/head$/, "")]) {
+    const res = await p.request.get(from, { maxRedirects: 0 });
+    const to = res.headersArray().filter((h) => h.name.toLowerCase() === "location");
+    expect(to.map((h) => h.value), `${from} sends one Location, to the head`).toEqual([head]);
+  }
 }
 
 const all =
@@ -787,7 +790,7 @@ export const PAGES: Row[] = [
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together") },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
-  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: repositoryOpens },
+  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: oneRedirect },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
