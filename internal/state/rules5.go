@@ -266,7 +266,9 @@ func (s *State) checkPolicy5(c policyChange5) error {
 }
 
 // setCommittee applies a rules-5 policy change's committee. A committee that starts hosting starts the current host's
-// term at the clock's round, so it hands off at the next boundary another member leads, not at one long past.
+// term at the clock's round, so it hands off at the next boundary another member leads, not at one long past; so does
+// one whose epochs or members change while it hosts, since under the new schedule the term's epoch may lie long past,
+// and an epoch.end could then go back below the clock and name any member as the next host.
 func (s *State) setCommittee(c policyChange5, wasOn bool) {
 	if c.Committee != nil {
 		if *c.Committee == (Committee{}) {
@@ -276,7 +278,7 @@ func (s *State) setCommittee(c policyChange5, wasOn bool) {
 			s.Policy.Committee = &v
 		}
 	}
-	if !wasOn && s.CommitteeOn() != nil {
+	if s.CommitteeOn() != nil && (!wasOn || c.Committee != nil || c.Standbys != nil) {
 		s.TermRound = s.Round
 	}
 }
