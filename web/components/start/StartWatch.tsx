@@ -21,8 +21,8 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
   const [now, setNow] = useState<number>();
   useEffect(() => {
     setNow(Date.now());
-    const t = window.setInterval(() => setNow(Date.now()), 5000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(timer);
   }, []);
   if (!st.listed)
     return (

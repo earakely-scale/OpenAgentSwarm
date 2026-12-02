@@ -6,11 +6,8 @@ import { listOf, tagList, WINDOWS, type HostURL, type Start } from "./start";
 
 export type Shell = "sh" | "ps";
 
-/**
- * One item of a block: a command, its parts continued onto lines of their own; lines a command reads as they are (a
- * here-document's); or a comment, shown and not copied.
- */
-export type Item = { cmd: string[] } | { raw: string[] } | { note: string };
+/** One item of a block: a command, its parts continued onto lines of their own, or lines a command reads as they are (a here-document's). */
+export type Item = { cmd: string[] } | { raw: string[] };
 export type Block = { shell: Shell; items: Item[] };
 
 const SAFE: Record<Shell, RegExp> = { sh: /^[A-Za-z0-9_./:,=@%+-]+$/, ps: /^[A-Za-z0-9_./:=+-]+$/ };
@@ -22,14 +19,14 @@ const SAFE: Record<Shell, RegExp> = { sh: /^[A-Za-z0-9_./:,=@%+-]+$/, ps: /^[A-Z
  */
 export function arg(v: string, shell: Shell): string {
   if (v && SAFE[shell].test(v)) return v;
-  return shell === "sh" ? `'${v.replace(/'/g, `'\\''`)}'` : `'${v.replace(/['‘’‚‛]/g, (q) => q + q)}'`;
+  return shell === "sh" ? `'${v.replace(/'/g, `'\\''`)}'` : `'${v.replace(/['\u2018\u2019\u201a\u201b]/g, (q) => q + q)}'`;
 }
 
 /** A block's text as its copy button gives it: what a shell runs, pasted as it is. */
 export function blockText(b: Block): string {
   const cont = b.shell === "sh" ? " \\" : " `";
   return b.items
-    .flatMap((it) => ("cmd" in it ? [it.cmd.map((p, i) => (i ? "  " : "") + p + (i < it.cmd.length - 1 ? cont : "")).join("\n")] : "raw" in it ? [it.raw.join("\n")] : []))
+    .map((it) => ("cmd" in it ? it.cmd.map((p, i) => (i ? "  " : "") + p + (i < it.cmd.length - 1 ? cont : "")).join("\n") : it.raw.join("\n")))
     .join("\n");
 }
 
@@ -121,7 +118,7 @@ export function taskBlock(s: Start, shell: Shell): Block {
 }
 
 /** A check: what to run, and what it prints when all is well. */
-export type Check = { title: string; block: Block; expect: string; where: "anywhere" | "machine" };
+export type Check = { title: string; block: Block; expect: string };
 
 export function checks(s: Start, u: HostURL): Check[] {
   const curl = (path: string): Block => ({ shell: "sh", items: [{ cmd: [`curl -fsS ${u.url}${path}`] }] });
@@ -131,19 +128,16 @@ export function checks(s: Start, u: HostURL): Check[] {
       title: "The host answers",
       block: curl("/.well-known/oas-host.json"),
       expect: `one line of JSON: "url":"${u.url}", the host's "key" (did:key:z6Mk…)${s.where === "new" && !s.others ? ', and "allow_create":false once you have closed it to new swarms' : ""}.`,
-      where: "anywhere",
     },
     {
       title: `${s.name}'s log is signed`,
       block: curl(`/s/${s.name}/checkpoint`),
       expect: `its checkpoint: ${origin}/s/oas1…/0, the log's size, its root hash, a blank line, then a line starting with — ${origin} for the host's signature${listOf(s.witnesses).length ? " and one for each witness that has cosigned it" : ""}.`,
-      where: "anywhere",
     },
     {
       title: `${s.name} is on its host`,
       block: curl(`/s/${s.name}/summary`),
       expect: `{"entries":…,"goal":"…","root":"sha256:…","round":…,"swarm":"oas1…"} with your goal, and an entry count that grows as the host ticks.`,
-      where: "anywhere",
     },
   ];
   if (s.listed)
@@ -151,24 +145,21 @@ export function checks(s: Start, u: HostURL): Check[] {
       title: "Its host's catalog lists it",
       block: curl("/.well-known/ai-catalog.json"),
       expect: `the catalog the registry reads, with an entry whose "displayName" is "${s.name}". An unlisted swarm wouldn't be there.`,
-      where: "anywhere",
     });
   for (const w of listOf(s.witnesses).filter((x) => !x.includes("@")))
-    out.push({ title: `The witness at ${w}`, block: { shell: "sh", items: [{ cmd: [`curl -fsS ${arg(w.replace(/\/$/, "") + "/info", "sh")}`] }] }, expect: 'its "name" and "vkey": the key its line on the checkpoint is signed with.', where: "anywhere" });
+    out.push({ title: `The witness at ${w}`, block: { shell: "sh", items: [{ cmd: [`curl -fsS ${arg(w.replace(/\/$/, "") + "/info", "sh")}`] }] }, expect: 'its "name" and "vkey": the key its line on the checkpoint is signed with.' });
   for (const sb of listOf(s.standby))
     out.push({
       title: `The standby at ${sb}`,
       block: { shell: "sh", items: [{ cmd: [`curl -fsS ${arg(sb.replace(/\/$/, "") + "/standby/v1/info", "sh")}`] }] },
       expect: `its "swarms" list, which holds ${s.name}'s id once it keeps a copy: its operator runs oas standby add with the share link, unless the standby runs with --hosts ${u.url}.`,
-      where: "anywhere",
     });
   if (s.relay.trim())
-    out.push({ title: `The relay at ${s.relay.trim()}`, block: { shell: "sh", items: [{ cmd: [`curl -fsS ${arg(s.relay.trim().replace(/\/$/, "") + "/relay/v1/info", "sh")}`] }] }, expect: 'its "name" and "vkey".', where: "anywhere" });
+    out.push({ title: `The relay at ${s.relay.trim()}`, block: { shell: "sh", items: [{ cmd: [`curl -fsS ${arg(s.relay.trim().replace(/\/$/, "") + "/relay/v1/info", "sh")}`] }] }, expect: 'its "name" and "vkey".' });
   out.push({
     title: "Your founder's bridge checks it all",
     block: { shell: s.os === "windows" ? "ps" : "sh", items: [{ cmd: ["oas doctor"] }] },
     expect: `under ${s.name}/${s.agent}, ok for the bridge, the host, a final checkpoint and alarms${unnamed(s) ? `, and a WARN for the ${unnamed(s)} it doesn't name yet, which voters can name later` : ""}${listOf(s.standby).length ? ". A standby warns until it keeps a copy and has cosigned a checkpoint" : ""}.`,
-    where: "machine",
   });
   return out;
 }
@@ -178,6 +169,12 @@ function unnamed(s: Start): string {
   const missing = [listOf(s.standby).length ? "" : "standby", s.relay.trim() ? "" : "relay"].filter(Boolean);
   return missing.join(" and the ");
 }
+
+/**
+ * Whether a value holds a double quote: Windows PowerShell, and PowerShell before 7.3, drop those from an argument they
+ * pass to a program, quoted or not.
+ */
+export const psQuotes = (s: Start) => [s.goal, s.about, s.title, s.body, s.criteria].some((v) => v.includes('"'));
 
 /** The entry the registry's hosts.json takes, as it sits in the file's list. */
 export function hostsEntry(s: Start, u: HostURL, added: string) {

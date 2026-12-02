@@ -126,11 +126,11 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
   // The next two steps load once the page is up, so Continue never waits for them.
   useEffect(() => {
     if (!ready) return;
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       void loadRules();
       void loadWhere();
     }, 1200);
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timer);
   }, [ready]);
 
   const nearCommands = st.step >= 3;
@@ -155,7 +155,7 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
   const real = created && watched?.w.state === "listed" ? watched.w.swarm : undefined;
   const done = (n: number) => st.step > n && open !== n;
   const state = (n: number) => (done(n) ? "done" : open === n ? "current" : "todo");
-  const props = { st, set, u: u!, watched: watched?.w, at: watched?.at, H: "h3" as const };
+  const props = { st, set, u: u!, watched: watched?.w, at: watched?.at };
 
   return (
     <div className={s.layout}>
@@ -178,7 +178,7 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
             {open === 3 && <StepThree st={st} set={set} tried={tried === 3} taken={taken} down={watched?.w.state === "down"} onDone={() => finish(3, st.title || st.body || st.criteria ? {} : starterDraft(st))} />}
           </Section>
           <Section id={`${ids}-4`} n={4} state={state(4)} summary={<span className={s.mono}>{`${st.name} as ${st.agent}`}</span>} onChange={() => go(4)}>
-            {open === 4 && u && <Commands {...props} taken={taken} onDone={() => finish(4, labels(st, u.host))} />}
+            {open === 4 && u && <Commands {...props} taken={taken} onDone={() => finish(4)} />}
           </Section>
           <Section id={`${ids}-5`} n={5} state={state(5)} summary={<span>{st.join === "password" ? "Its host answers and signs its log" : "Its host answers, signs its log and lists it"}</span>} onChange={() => go(5)}>
             {open === 5 && u && <Checks {...props} onDone={() => finish(5)} />}
@@ -204,9 +204,6 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
     </div>
   );
 }
-
-/** What step 6 starts from: the host named for its address, and a note naming the swarm. */
-const labels = (st: Start, host: string) => ({ label: st.label || host, notes: st.notes || `Runs the ${st.name} swarm.` });
 
 function Section({
   id,

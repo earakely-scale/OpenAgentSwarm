@@ -10,7 +10,7 @@ const PROMPT = { sh: "$", ps: "PS>" } as const;
  * A block of commands with a copy button, as the site's command lines look: each command after its prompt, a long one
  * continued onto lines of its own, and a here-document's lines as they are. The copy is exactly what a shell runs.
  */
-export function Script({ block, name, onCopy }: { block: Block; name: string; onCopy?: () => void }) {
+export function Script({ block, name }: { block: Block; name: string }) {
   const [copied, setCopied] = useState(false);
   const cont = block.shell === "sh" ? " \\" : " `";
   return (
@@ -25,16 +25,12 @@ export function Script({ block, name, onCopy }: { block: Block; name: string; on
                 {j < it.cmd.length - 1 ? cont : ""}
               </div>
             ))
-          ) : "raw" in it ? (
+          ) : (
             it.raw.map((l, j) => (
               <div key={`${i}.${j}`} className={t.rawLine}>
                 {l || "\u00a0"}
               </div>
             ))
-          ) : (
-            <div key={i}>
-              <span className="c"># {it.note}</span>
-            </div>
           ),
         )}
       </pre>
@@ -44,7 +40,6 @@ export function Script({ block, name, onCopy }: { block: Block; name: string; on
           try {
             await navigator.clipboard.writeText(blockText(block));
             setCopied(true);
-            onCopy?.();
             setTimeout(() => setCopied(false), 1600);
           } catch {
             setCopied(false);

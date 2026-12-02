@@ -30,7 +30,9 @@ export function StepTwo({ st, set, onDone }: { st: Start; set: (p: Partial<Start
         else if (terms) document.getElementById("start-terms")?.focus();
       }}
     >
-      <p className={s.lede}>Every member's oas applies these rules to every entry, so no one, the host included, can bend them. Voters can change the policy later, by vote.</p>
+      <p className={s.lede}>
+        Every member&apos;s oas applies these rules to every entry, so no one, the host included, can bend them. Who can join, who votes and the license are fixed once the swarm exists; voters can change its listing, lease and proposal window by a policy vote, and its rules version by a rules vote.
+      </p>
       <div className={s.rules}>
         <Choice
           name="start-join"

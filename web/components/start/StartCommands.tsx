@@ -5,7 +5,7 @@ import { HARNESS_TEXT } from "@/components/join/harnesses";
 import { toolsCommand, type Harness } from "@/lib/join";
 import { HARNESS_IDS, OS_IDS, OS_LABEL } from "@/lib/onboard";
 import { founderProblem, LIMITS, listOf, taskProblem, type HostURL, type Start, type Watched } from "@/lib/start";
-import { caddyBlock, createBlock, install, serverInstall, serviceBlock, taskBlock, type Block, type Shell } from "@/lib/startCommands";
+import { caddyBlock, createBlock, install, psQuotes, serverInstall, serviceBlock, taskBlock, type Block, type Shell } from "@/lib/startCommands";
 import { Choice, Field } from "./Fields";
 import { Group, Line } from "./Lines";
 import { Script } from "./Script";
@@ -117,6 +117,11 @@ export function StartCommands({ st, set, u, taken, onDone }: Props) {
               }
             >
               <Script block={createBlock(st, u, shell)} name="Copy the create command" />
+              {shell === "ps" && psQuotes(st) && (
+                <p className="notice">
+                  Windows PowerShell, and PowerShell before 7.3, drop the double quotes in the goal, description or starter task as they pass them to oas: run these in PowerShell 7.3 or later, or use other quotes.
+                </p>
+              )}
             </Line>
             <Line n={next()} title="Give newcomers somewhere to begin" note="It prints the starter task's id. Only voters create tasks; you are the first.">
               <Script block={taskBlock(st, shell)} name="Copy the starter task command" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { REPO } from "@/lib/format";
 import { labelProblem, LIMITS, operatorProblem, type HostURL, type Start, type Watched } from "@/lib/start";
 import { checkEntryBlock, EDIT_HOSTS, entryText, ghBlock, hostsEntry, prBody, prTitle } from "@/lib/startCommands";
@@ -21,6 +21,12 @@ export function StartListing({ st, set, u, watched, onDone }: Props) {
   const [added, setAdded] = useState("");
   const [how, setHow] = useState<"web" | "gh">("web");
   useEffect(() => setAdded(new Date().toISOString().slice(0, 10)), []);
+  // The registry's entry starts from the host's address as its name, and a note naming the swarm, when the step opens.
+  const first = useRef({ label: st.label, notes: st.notes, host: u.host, name: st.name });
+  useEffect(() => {
+    const f = first.current;
+    if (!f.label && !f.notes) set({ label: f.host, notes: `Runs the ${f.name} swarm.` });
+  }, [set]);
   const label = labelProblem(st.label);
   const operator = operatorProblem(st.operator);
   const known = watched?.state === "host" || watched?.state === "listed";

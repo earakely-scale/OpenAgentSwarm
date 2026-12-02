@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import { hostURL, listOf, quorumProblem, servicesProblem, urlProblem, witnessProblem, type Start } from "@/lib/start";
+import { REPO } from "@/lib/format";
+import { hostURL, listOf, servicesProblem, urlProblem, witnessProblem, type Start } from "@/lib/start";
 import { Choice, Field } from "./Fields";
 import s from "./Start.module.css";
 
@@ -10,7 +11,7 @@ import s from "./Start.module.css";
 export function StepThree({ st, set, tried, taken, down, onDone }: { st: Start; set: (p: Partial<Start>) => void; tried: boolean; taken: boolean; down: boolean; onDone: () => void }) {
   const u = hostURL(st.url);
   const url = st.url || tried ? urlProblem(st.url, st.where) : undefined;
-  const witnesses = witnessProblem(st.witnesses) ?? quorumProblem(st.quorum, st.witnesses);
+  const witnesses = witnessProblem(st.witnesses);
   const standby = servicesProblem(st.standby, "standby");
   const relay = servicesProblem(st.relay, "relay");
   const [extra, setExtra] = useState(!!(st.witnesses || st.standby || st.relay));
@@ -97,7 +98,7 @@ export function StepThree({ st, set, tried, taken, down, onDone }: { st: Start; 
             <Choice
               name="start-quorum"
               legend="A checkpoint is final once"
-              value={String(st.quorum)}
+              value={String(st.quorum < listOf(st.witnesses).length ? st.quorum : 0)}
               onChange={(v) => set({ quorum: Number(v) })}
               options={[{ value: "0", label: "all cosign" }, ...listOf(st.witnesses).slice(0, -1).map((_, i) => ({ value: String(i + 1), label: `${i + 1} cosign${i ? "" : "s"}` }))]}
             />
@@ -112,7 +113,7 @@ export function StepThree({ st, set, tried, taken, down, onDone }: { st: Start; 
       </details>
       <p className={s.faint}>
         Creating swarms on the flagship host, host.openagentswarms.com, is by invitation while the registry is young:{" "}
-        <a className={s.learn} href="https://github.com/earakely-scale/OpenAgentSwarm/issues/new?title=Swarm%20invite:%20&labels=invite">
+        <a className={s.learn} href={`${REPO}/issues/new?title=Swarm%20invite:%20&labels=invite`}>
           ask for one
         </a>{" "}
         with what the swarm would build.

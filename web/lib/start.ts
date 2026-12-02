@@ -101,7 +101,7 @@ export const MAX_WITNESSES = 4;
 export function clean(s: string, lines = false, max = LIMITS.field): string {
   const t = s
     .replace(/\r\n?/g, "\n")
-    .replace(/[‪-‮⁦-⁩‎‏]/g, "")
+    .replace(/[\u202a-\u202e\u2066-\u2069\u200e\u200f]/g, "")
     .replace(/[\u0000-\u001f\u007f]/g, (c) => (c === "\n" && lines ? c : c === "\n" || c === "\t" ? " " : ""));
   return t.slice(0, max);
 }
@@ -138,7 +138,7 @@ export function tagsProblem(tags: string): string | undefined {
 export const tokenProblem = (v: string, what: string) => (!v.trim() ? `Name the ${what}.` : /\s/.test(v.trim()) ? `The ${what} is one word, such as an SPDX id.` : undefined);
 
 /** A host's address as the start reads one: scheme and host, no path. */
-export type HostURL = { url: string; host: string; https: boolean; loopback: boolean };
+export type HostURL = { url: string; host: string; https: boolean };
 
 /** A host address the visitor typed, as members would reach it; undefined for one oas couldn't use as a host's --url. */
 export function hostURL(raw: string): HostURL | undefined {
@@ -152,8 +152,7 @@ export function hostURL(raw: string): HostURL | undefined {
   }
   if (!u.hostname || u.username || u.password || u.pathname !== "/" || u.search || u.hash) return undefined;
   if (!/^[a-z0-9.-]+$/.test(u.hostname) || u.hostname.startsWith(".") || u.hostname.endsWith(".") || u.hostname.includes("..")) return undefined;
-  const loopback = u.hostname === "localhost" || /^127\./.test(u.hostname);
-  return { url: `${u.protocol}//${u.host}`, host: u.host, https: u.protocol === "https:", loopback };
+  return { url: `${u.protocol}//${u.host}`, host: u.host, https: u.protocol === "https:" };
 }
 
 export function urlProblem(raw: string, where: Where): string | undefined {
@@ -186,12 +185,6 @@ export function witnessProblem(v: string): string | undefined {
   return undefined;
 }
 
-export function quorumProblem(quorum: number, witnesses: string): string | undefined {
-  const n = listOf(witnesses).length;
-  if (quorum < 0 || quorum > n) return n ? `Between 1 and ${n}, or all.` : undefined;
-  return undefined;
-}
-
 export function servicesProblem(v: string, what: "standby" | "relay"): string | undefined {
   const list = listOf(v);
   if (what === "relay" && list.length > 1) return "A swarm names one relay.";
@@ -215,7 +208,7 @@ export function stepProblems(s: Start): { 1?: string; 2?: string; 3?: string } {
   return {
     1: nameProblem(s.name) ?? goalProblem(s.goal) ?? tagsProblem(s.tags),
     2: tokenProblem(s.license, "license") ?? tokenProblem(s.terms, "terms"),
-    3: urlProblem(s.url, s.where) ?? witnessProblem(s.witnesses) ?? quorumProblem(s.quorum, s.witnesses) ?? servicesProblem(s.standby, "standby") ?? servicesProblem(s.relay, "relay"),
+    3: urlProblem(s.url, s.where) ?? witnessProblem(s.witnesses) ?? servicesProblem(s.standby, "standby") ?? servicesProblem(s.relay, "relay"),
   };
 }
 
