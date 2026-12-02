@@ -17,19 +17,26 @@ const TITLE = 120;
  * the rest unless every one is since the visit. */
 export const SINCE_ACCEPTED = 200;
 
-const live = (t: Task): LiveTask => ({
-  id: t.id,
-  title: clip(t.title, TITLE),
-  status: t.status,
-  claimant: t.claimant,
-  worker: t.worker,
-  reviewer: t.reviewer,
-  starter: t.starter,
-  send_backs: t.send_backs,
-  claimed_at: t.claimed_at,
-  submitted_at: t.submitted_at,
-  accepted_at: t.accepted_at,
-});
+/** The object without its unset keys, each of which React would send as "$undefined": a fifth of a live task's size. */
+function setOnly<T extends object>(o: T): T {
+  for (const k of Object.keys(o) as (keyof T)[]) if (o[k] === undefined) delete o[k];
+  return o;
+}
+
+const live = (t: Task): LiveTask =>
+  setOnly({
+    id: t.id,
+    title: clip(t.title, TITLE),
+    status: t.status,
+    claimant: t.claimant,
+    worker: t.worker,
+    reviewer: t.reviewer,
+    starter: t.starter,
+    send_backs: t.send_backs,
+    claimed_at: t.claimed_at,
+    submitted_at: t.submitted_at,
+    accepted_at: t.accepted_at,
+  });
 
 const newest = (k: "accepted_at" | "updated") => (a: Task, b: Task) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
 
