@@ -50,3 +50,62 @@ func TestRelayKeepsAHandoffPastItsLimits(t *testing.T) {
 		t.Fatalf("a member's post past the limits: %v", err)
 	}
 }
+
+// TestRelayFollowsATenureWithoutATick moves a swarm by a passed move to a standby that logs no tick of its own: the
+// relay follows it on a member's proof against the last tick before the move under the new host's checkpoint, refuses
+// proofs under the host the swarm left from then on, and keeps taking members' proofs against that tick
+// (docs/rules-5/red-team-hosting.md). Before, it waited for a tick of the new tenure that never came.
+func TestRelayFollowsATenureWithoutATick(t *testing.T) {
+	r := newRig(t, func(*Relay) {}).open()
+	w := newWorld(t, r.VKey())
+	sb, key := w.addStandby("standby-a")
+	if err := w.say(r, "alice", w.keys["alice"], w.tick(1000, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	w.moving = &sb
+	last := w.tick(1001, sb.Key)
+	at := w.state() // the map the last tick's root commits to
+	n := w.notice("host.move", sb.Key, key, sb)
+	last.Moving, last.Electorate = w.prove("moving"), w.prove(exitcert.SummaryKey)
+	if _, err := r.Submit(context.Background(), w.swarm, Submission{Message: n, Genesis: &w.genesis,
+		Proof: last}); err != nil {
+		t.Fatal(err)
+	}
+	old := w.fork()
+	w.exitTo(sb, key)
+	under := func(author string) *Proof {
+		t.Helper()
+		size := w.tree.Size()
+		incl, err := w.tree.InclusionProof(size, last.Tick.Index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cons, err := w.tree.ConsistencyProof(size, w.base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leaf := func(key string) Leaf {
+			v, found, p := at.Prove(key)
+			return Leaf{Key: key, Found: found, Value: v, Proof: p}
+		}
+		host := leaf("host_key")
+		return &Proof{Checkpoint: w.checkpoint(), Tick: TickProof{Index: last.Tick.Index, Message: last.Tick.Message,
+			Inclusion: incl}, Member: leaf("members/" + author), Policy: leaf("policy"),
+			Base: &BaseProof{Size: w.base, Consistency: cons}, Host: &host}
+	}
+	if err := w.say(r, "alice", w.keys["alice"], under("alice")); err != nil {
+		t.Fatalf("alice's proof under the new host against the last tick before it: %v", err)
+	}
+	r.mu.Lock()
+	tenure := r.trusts[w.swarm].Tenure
+	r.mu.Unlock()
+	if tenure != 1 {
+		t.Fatalf("the relay follows tenure %d", tenure)
+	}
+	if err := w.say(r, "bob", w.keys["bob"], under("bob")); err != nil {
+		t.Fatalf("bob's proof against the same tick: %v", err)
+	}
+	if err := old.say(r, "founder", w.keys["founder"], old.tick(1002, "founder")); !errors.Is(err, ErrNeedProof) {
+		t.Fatalf("the founder's proof under the host the swarm left: %v", err)
+	}
+}
