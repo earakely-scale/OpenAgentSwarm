@@ -74,6 +74,10 @@ type traceRig struct {
 
 	sendMu  sync.Mutex
 	sending map[string]bool // messages the replay has sent, or is sending
+
+	// With OAS_TRACE_LAG set, bob is a member whose bridge is stopped through the behavior and started again after it:
+	// it must catch up with the tenures it missed, which the model's members, acting as one, never do.
+	lagDir string
 }
 
 func (r *traceRig) roundOf(epoch int) uint64 { return uint64((r.e0 + epoch) * traceEpoch) }
@@ -146,6 +150,28 @@ func startTraceRig(t *testing.T, ctx context.Context, n int, down, silent []int)
 	waitFor(t, "alice in both replicas", func() bool {
 		return fb.State().Members["alice"] != nil && r.bridges[1].State().Members["alice"] != nil
 	})
+	var stopLag func()
+	var lag *bridge.Bridge
+	if os.Getenv("OAS_TRACE_LAG") != "" {
+		lag = joinThrough(t, ctx, fb, r.id, "bob")
+		lctx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		lag.RelayEvery, lag.CheckpointEvery, lag.DrandEvery = 200*time.Millisecond, 200*time.Millisecond,
+			200*time.Millisecond
+		go func() { defer close(done); lag.Follow(lctx) }()
+		r.lagDir = lag.Dir
+		stopLag = func() {
+			cancel()
+			<-done
+			lag.Close()
+		}
+		t.Cleanup(func() {
+			if stopLag != nil {
+				stopLag()
+			}
+		})
+		waitFor(t, "bob in the founder's replica", func() bool { return fb.State().Members["bob"] != nil })
+	}
 	r.drand.round.Store(r.roundOf(0))
 	for _, k := range down {
 		r.down[k] = true
@@ -154,6 +180,11 @@ func startTraceRig(t *testing.T, ctx context.Context, n int, down, silent []int)
 		notices: map[int]traceNotice{0: {"move", 1}}}
 	if diff := r.await(want, 60*time.Second, nil); diff != "" {
 		t.Fatalf("the swarm never reached the model's first state: %s", diff)
+	}
+	if stopLag != nil {
+		waitFor(t, "bob following member 1", func() bool { return r.memberOf(hostOf(lag)) == 1 })
+		stopLag()
+		stopLag = nil
 	}
 	for _, k := range down {
 		r.stops[k-1]()
@@ -472,6 +503,33 @@ func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent, late []int)
 			}
 		}
 	}
+	if r.lagDir != "" {
+		r.catchUpLag(t, ctx)
+	}
+}
+
+// catchUpLag starts bob's bridge again, stopped since the behavior began, and waits for it to follow the host the
+// founder follows, at the founder's tenure.
+func (r *traceRig) catchUpLag(t *testing.T, ctx context.Context) {
+	t.Helper()
+	lag, err := bridge.Open(r.lagDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := lag.State().Tenure
+	lag.RelayEvery, lag.CheckpointEvery, lag.DrandEvery = 200*time.Millisecond, 200*time.Millisecond,
+		200*time.Millisecond
+	t.Cleanup(func() { lag.Close() }) // after Follow returns: cleanups run last first
+	goWait(t, ctx, func(ctx context.Context) { lag.Follow(ctx) })
+	fb := r.bridges[0]
+	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if hostOf(lag) == hostOf(fb) && lag.State().Tenure == fb.State().Tenure && lag.EntryCount() >= fb.EntryCount() {
+			return
+		}
+	}
+	t.Errorf("bob, stopped at tenure %d through the behavior, is at tenure %d on %s (member %d) a minute after starting "+
+		"again; the founder is at tenure %d on member %d; bob's alarms %v", from-1, lag.State().Tenure-1, hostOf(lag),
+		r.memberOf(hostOf(lag)), fb.State().Tenure-1, r.memberOf(hostOf(fb)), alarms(lag))
 }
 
 // committeeTraceConfigs are the trace configs under formal/committee/trace, each with its committee and the members
