@@ -57,6 +57,7 @@ type RelayedEntry struct {
 	entry    relay.Entry
 	m        proto.Message
 	key      string // the did:key that signed it
+	n        uint64 // its place in its author's chain
 	searched int64  // how much of the log was looked through for it
 }
 
@@ -449,7 +450,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 			return errors.New("bad relay entry")
 		}
 		r := &RelayedEntry{Index: e.Index, ID: id, Author: meta.Author, Round: rec.Round, Status: "waiting", entry: e,
-			m: m, key: meta.Key}
+			m: m, key: meta.Key, n: meta.N}
 		if a, ok := m.Action(); ok {
 			r.Kind = a.Kind
 			var v struct {
@@ -505,6 +506,11 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		}
 		if b.st.Moving != nil && b.st.RulesIn() >= 5 {
 			continue // a log frozen for a change of host takes nothing now; the next host owes it
+		}
+		if mem := b.st.Members[r.Author]; mem != nil && r.n > mem.N+1 {
+			// This replica lacks the author's earlier messages, which the host logged and didn't serve it, or didn't
+			// log: it can't judge this one yet, which waits until it catches up rather than counting as superseded.
+			continue
 		}
 		c, idx := b.st.Clone(), b.entries.len()
 		_, err := c.ApplyTx(idx, r.ID, r.m)
