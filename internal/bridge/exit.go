@@ -1317,8 +1317,8 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 	for _, r := range b.relayed {
 		r.searched = min(r.searched, b.entries.len())
 	}
-	if b.pending != nil {
-		b.pending.searched = min(b.pending.searched, b.entries.len())
+	for _, p := range b.pendingChainLocked() {
+		p.searched = min(p.searched, b.entries.len())
 	}
 	var keep []note
 	for _, it := range inbox {

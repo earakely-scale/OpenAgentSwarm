@@ -303,6 +303,7 @@ type Bridge struct {
 	// DrandEvery, if set, is how often the bridge reads drand, in place of drandEvery's.
 	DrandEvery   time.Duration
 	pending      *pendingMsg       // a message the host hasn't logged, held by the relay
+	later        []*pendingMsg     // this member's messages sent after it while the log was frozen for a change of host
 	relayName    string            // the relay the entries below came from
 	relayNext    int64             // the next relay entry to read
 	relayed      []*RelayedEntry   // relay entries read so far
@@ -1861,6 +1862,10 @@ type Result struct {
 	ID       string `json:"id"`
 	Task     string `json:"task,omitempty"`
 	Proposal string `json:"proposal,omitempty"`
+	// RelayEntry is the relay entry a message sent while the log is frozen for a change of host went to (Index is -1
+	// then), and Relayed says what happens to it.
+	RelayEntry *int64 `json:"relay_entry,omitempty"`
+	Relayed    string `json:"relayed,omitempty"`
 }
 
 // Send signs and sends one action and waits until the replica has replayed it.
@@ -1883,7 +1888,14 @@ func (b *Bridge) send(ctx context.Context, action map[string]any, text string, t
 		return Result{}, refused
 	}
 	if err := b.flushPending(ctx); err != nil {
-		return Result{}, err
+		// While the log is frozen for a change of host, a message goes to the relay after this member's pending ones,
+		// and the next host logs them all, in the relay's order.
+		b.mu.Lock()
+		handing := b.handingOnLocked()
+		b.mu.Unlock()
+		if !handing {
+			return Result{}, err
+		}
 	}
 	// The author chain continues from the latest entry, so the replica must be current before we sign. A host that
 	// can't be reached, or doesn't answer the catch-up with entries, is the case to sign from the replica as it
@@ -1909,6 +1921,12 @@ func (b *Bridge) send(ctx context.Context, action map[string]any, text string, t
 		n, prev = c.chains[b.cfg.Agent].n+1, c.chains[b.cfg.Agent].last
 	} else if mem != nil {
 		n, prev = mem.N+1, mem.Last
+	}
+	if chain := b.pendingChainLocked(); len(chain) > 0 && b.handingOnLocked() {
+		last := chain[len(chain)-1]
+		if meta, err := last.m.SwarmMeta(); err == nil && meta.Author == b.cfg.Agent && meta.N >= n {
+			n, prev = meta.N+1, last.id // after the messages the relay holds for the next host
+		}
 	}
 	seen := ""
 	if b.cp != nil {

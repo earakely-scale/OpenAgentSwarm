@@ -192,6 +192,12 @@ entry with no grace (`CENSORED`, the receipt and that entry's index its proof), 
 any omission. A message received after R may sit in that run in its relay order, or be left out of it, and keeps
 today's grace, counted from the new host's first tick.
 
+*Sending while the log is frozen.* A frozen log refuses every member's message until the next host's `host.exit`, so a
+member's bridge sends each message it checks against the state as it will be once the log moves on to the relay,
+chained after this member's messages the relay already holds, and answers with the relay entry and that the next host
+logs it (`relay_entry`, `relayed`): the CLI and the MCP tools report it as sent, not as a failure. A message the rules
+refuse is still refused. The next host logs them, in the relay's order, right after its `host.exit`.
+
 *Why before its first clock entry.* So the censored messages land at the clock the old term ended at, and a deadline
 that passed only because the term changed (a vote whose proposal the new leader's first tick would close, a claim its
 first tick would lapse) doesn't cost them. Rules 4's host ticks a stale clock before a member's entry; after a takeover
