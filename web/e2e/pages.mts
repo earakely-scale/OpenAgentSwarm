@@ -102,9 +102,11 @@ const old = process.env.E2E_MODE === "old";
 /** The index isn't answering (outage.spec's modes): a page's live example has nothing to fetch. */
 const outage = process.env.E2E_MODE === "503" || process.env.E2E_MODE === "down";
 const wide = (p: Tab) => (p.viewportSize()?.width ?? 0) >= 1000;
-/** The key that moves focus to the next control: Option-Tab in Safari, whose Tab reaches only fields unless its settings
- * say otherwise. */
-const nextKey = (p: Tab) => (p.context().browser()?.browserType().name() === "webkit" ? "Alt+Tab" : "Tab");
+/** The key that moves focus to the next control: Option-Tab in WebKit on a Mac, whose Tab reaches only fields unless the
+ * system's keyboard setting says otherwise. WebKit elsewhere, as on CI's Linux, tabs to every control and ignores
+ * Option-Tab. */
+const nextKey = (p: Tab) =>
+  p.context().browser()?.browserType().name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 
 /** Whether the focused element shows, not under a sticky bar or the dock; `within` names where it must be. */
 const focusShows = (p: Tab, within: string) =>
