@@ -30,6 +30,17 @@ type committeeRig struct {
 	urls     []string
 	stops    []context.CancelFunc
 	drandURL string
+	dirs     []string
+	srvs     []*httptest.Server
+	lazies   []*lazy
+}
+
+// restart starts member i again, in its folder at its address, as an operator restarts a standby that stopped.
+func (c *committeeRig) restart(t *testing.T, ctx context.Context, i int) {
+	t.Helper()
+	s, stop := startStandbyAt(t, ctx, c.srvs[i], c.lazies[i], c.dirs[i], c.members[i].Info().Name, c.drandURL, "", "")
+	c.members[i], c.stops[i] = s, stop
+	t.Cleanup(stop)
 }
 
 const committeeEpoch = 80
@@ -69,7 +80,13 @@ func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune 
 	goWait(t, ctx, func(ctx context.Context) { c.genesis.h.Run(ctx) })
 	var sbs []state.Standby
 	for _, name := range names {
-		s, url, stop := startStandby(t, ctx, name, c.drandURL)
+		l := &lazy{h: http.NotFoundHandler()}
+		srv := httptest.NewServer(l)
+		t.Cleanup(srv.Close)
+		dir := t.TempDir()
+		s, stop := startStandbyAt(t, ctx, srv, l, dir, name, c.drandURL, "", "")
+		url := srv.URL
+		c.dirs, c.srvs, c.lazies = append(c.dirs, dir), append(c.srvs, srv), append(c.lazies, l)
 		t.Cleanup(stop)
 		info := s.Info()
 		sbs = append(sbs, state.Standby{Name: info.Name, URL: info.URL, Key: info.Key, VKey: info.VKey})
@@ -464,4 +481,122 @@ func TestCommitteeOfTwoHandsTheLogBack(t *testing.T) {
 	}
 	t.Logf("%s was down at its turn; %s took tenure %d back %v after the log froze, with %d signatures", next.Name,
 		exit.Target.Name, frozen+1, took.Round(100*time.Millisecond), len(exit.Signatures))
+}
+
+// committeeHost is the index of the committee member hosting the swarm b follows, or -1.
+func (c *committeeRig) committeeHost(b *bridge.Bridge) int {
+	key := b.State().HostKey
+	for i, s := range c.members {
+		if s.Info().Key == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// TestCommitteeMemberCatchesUpAfterSleeping stops a member's bridge, as a laptop sleeps, while the committee goes
+// through three tenures or more, handoffs and an exit past a member that is down at its turn, so that the hosts it
+// last followed have handed the swarm on and no longer serve it. Opened again in its folder, the bridge carries the
+// tenures it missed, each checked against the relay's notices, follows the current host, and can post.
+func TestCommitteeMemberCatchesUpAfterSleeping(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommittee(t, ctx, true)
+	start := func(ctx context.Context, b *bridge.Bridge) *bridge.Bridge {
+		b.RelayEvery, b.CheckpointEvery, b.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b
+	}
+	fb := start(ctx, c.founderMember(t))
+	until := func(what string, d time.Duration, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s; founder's alarms %v", what, alarms(fb))
+	}
+	until("the first leader", 60*time.Second, func() bool { st := fb.State(); return st.Tenure >= 1 && st.Moving == nil })
+	bob := start(ctx, joinThrough(t, ctx, fb, c.id, "bob"))
+	actx, sleep := context.WithCancel(ctx)
+	alice := joinThrough(t, ctx, fb, c.id, "alice")
+	alice.RelayEvery, alice.CheckpointEvery, alice.DrandEvery = 300*time.Millisecond, 300*time.Millisecond,
+		500*time.Millisecond
+	asleep := make(chan struct{})
+	go func() { alice.Follow(actx); close(asleep) }()
+	for _, b := range []*bridge.Bridge{alice, bob} {
+		sendThrough(t, ctx, b, map[string]any{"oas": "msg.post"}, b.Config().Agent+" is here")
+	}
+	until("ticks bob and alice can prove membership with", 60*time.Second, func() bool {
+		return provable(fb, bob) && provable(fb, alice) && fb.State().Moving == nil
+	})
+	slept := fb.State()
+	sleep()
+	<-asleep
+	alice.Close()
+	// The member whose epoch comes after the next is down at its turn, so one of the tenures alice misses begins
+	// with an exit the founder and bob sign.
+	end, _ := slept.TermEnd()
+	down := -1
+	for i, s := range c.members {
+		if s.Info().Key == slept.LeaderOf(slept.EpochOf(end)+1).Key {
+			down = i
+		}
+	}
+	until("the next handoff", 60*time.Second, func() bool { return fb.State().Tenure > slept.Tenure })
+	c.stops[down]()
+	signed := false
+	until("three tenures past alice, one of them begun by an exit", 180*time.Second, func() bool {
+		for _, e := range fb.Entries(0, 1<<20) {
+			var m proto.Message
+			if json.Unmarshal(e.Raw, &m) != nil {
+				continue
+			}
+			var x struct {
+				Tenure     int               `json:"tenure"`
+				Signatures []json.RawMessage `json:"signatures"`
+			}
+			if a, ok := m.Action(); ok && a.Kind == "host.exit" && a.Decode(&x) == nil && x.Tenure > slept.Tenure &&
+				len(x.Signatures) > 0 {
+				signed = true
+			}
+		}
+		st := fb.State()
+		return signed && st.Tenure >= slept.Tenure+3 && st.Moving == nil && bob.State().Tenure == st.Tenure
+	})
+	woke, err := bridge.Open(alice.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice = start(ctx, woke)
+	until("alice following the current host", 120*time.Second, func() bool {
+		st, at := fb.State(), alice.State()
+		return at.Tenure == st.Tenure && at.HostKey == st.HostKey && at.Moving == nil &&
+			strings.HasPrefix(alice.Config().SwarmURL, hostOf(fb))
+	})
+	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "alice is awake")
+	until("alice's post on every replica", 60*time.Second, func() bool {
+		for _, b := range []*bridge.Bridge{fb, bob, alice} {
+			found := false
+			for _, l := range loggedEntries(b) {
+				found = found || l.text == "alice is awake"
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
+	})
+	for _, b := range []*bridge.Bridge{fb, bob, alice} {
+		for _, a := range alarms(b) {
+			if strings.Contains(a, "FORK") || strings.Contains(a, "CENSORED") || strings.Contains(a, "breaks the rules") {
+				t.Fatalf("%s raised %q", b.Config().Agent, a)
+			}
+		}
+	}
+	t.Logf("alice slept from tenure %d to %d and caught up", slept.Tenure, fb.State().Tenure)
 }

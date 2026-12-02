@@ -388,6 +388,35 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 		p.relayIndex)
 }
 
+// maxCarrySteps bounds how many exit steps (following, carrying or fetching a tenure) a relay pass takes while each
+// moves the replica on; the next pass goes on from there.
+const maxCarrySteps = 8
+
+// resendCarried sends again this member's own messages from after the bases a carry went back to, once the replica
+// follows a host that serves the swarm by a lifted pause rather than a repoint, which sends them itself.
+func (b *Bridge) resendCarried(ctx context.Context) {
+	if !b.sendMu.TryLock() {
+		return
+	}
+	defer b.sendMu.Unlock()
+	b.mu.Lock()
+	var mine []proto.Message
+	if b.carryCap == 0 {
+		mine, b.carriedMine = b.carriedMine, nil
+	}
+	b.mu.Unlock()
+	for _, m := range mine {
+		if _, err := b.deliver(ctx, m); err != nil {
+			b.log.Printf("exit: resending a message from after a carried base: %v", err)
+			return
+		}
+	}
+}
+
+// RelayChecked says whether this bridge has read the relay and taken the exits and moves it holds into account since
+// it opened.
+func (b *Bridge) RelayChecked() bool { return b.relayChecked.Load() }
+
 // relayLoop reads the policy's relay and checks its entries against the log, and resends a pending message.
 func (b *Bridge) relayLoop(ctx context.Context) {
 	every := b.RelayEvery
@@ -399,11 +428,29 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 			b.flushPending(ctx)
 			b.sendMu.Unlock()
 		}
-		if err := b.ReadRelay(ctx); err != nil {
-			b.log.Printf("relay: %v", err)
+		read := b.ReadRelay(ctx)
+		if read != nil {
+			b.log.Printf("relay: %v", read)
 		}
 		b.pollDrand(ctx)
-		b.progressExit(ctx)
+		// A replica that missed tenures follows them one step a pass (carryTenure, then the next notice's entries):
+		// up to maxCarrySteps at once while each moves it on.
+		for i := 0; i < maxCarrySteps; i++ {
+			b.mu.Lock()
+			tenure, size := b.st.Tenure, b.entries.len()
+			b.mu.Unlock()
+			b.progressExit(ctx)
+			b.mu.Lock()
+			moved := b.st.Tenure != tenure || b.entries.len() != size
+			b.mu.Unlock()
+			if !moved || ctx.Err() != nil {
+				break
+			}
+		}
+		if read == nil {
+			b.relayChecked.Store(true)
+		}
+		b.resendCarried(ctx)
 		b.waitOn(ctx, nil, every)
 	}
 }

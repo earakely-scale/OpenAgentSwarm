@@ -531,3 +531,89 @@ func TestChaosCommitteeFollowsASkipPastALateWinner(t *testing.T) {
 	t.Logf("%s served tenure %d late; %s took tenure %d over at the frozen log (entry %d) with %d signatures; "+
 		"tenure %d now", win.Name, frozen+1, skip.Target.Name, frozen+2, base, len(skip.Signatures), final.Tenure)
 }
+
+// TestChaosCommitteeLeaderRestartedTakesItsTurn has the committee's leader stall, so the members exit past it, and
+// stops it; two tenures later, when the hosts of the tenures it missed have handed the swarm on and serve it no more,
+// it starts again in its folder. Its host holds the tenure it served until its copy has read the relay, which shows the
+// members left it, so it logs nothing more there and stops serving it; its copy carries the missed tenures from the
+// swarm's log and follows the current host; and at its next turn it takes the swarm over by a handoff.
+func TestChaosCommitteeLeaderRestartedTakesItsTurn(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommittee(t, ctx, true)
+	start := func(b *bridge.Bridge) *bridge.Bridge {
+		b.RelayEvery, b.CheckpointEvery, b.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b
+	}
+	fb := start(c.founderMember(t))
+	until := func(what string, d time.Duration, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s; founder's alarms %v", what, alarms(fb))
+	}
+	until("the first leader", 60*time.Second, func() bool { st := fb.State(); return st.Tenure >= 1 && st.Moving == nil })
+	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
+	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "alice is here")
+	until("a tick alice can prove her membership with, to sign the exit", 60*time.Second, func() bool {
+		return provable(fb, alice) && c.committeeHost(fb) >= 0
+	})
+	st := fb.State()
+	stuck := c.committeeHost(fb)
+	name, key := c.members[stuck].Info().Name, c.members[stuck].Info().Key
+	handle := c.url[strings.LastIndex(c.url, "/s/")+3:]
+	// Stalled, then stopped, as a leader killed mid-term: its host keeps the tenure in its folder, and it never sees the
+	// members leave it.
+	c.members[stuck].Host.FaultSwarm(handle).Stall(true)
+	time.Sleep(time.Second)
+	c.stops[stuck]()
+	// It comes back while neither it nor the target of the exit past it hosts, once that target has handed the swarm
+	// on and serves it no more: its copy can follow neither tenure from its own host.
+	exitTo := func() string {
+		for _, e := range fb.Entries(0, 1<<20) {
+			var m proto.Message
+			if json.Unmarshal(e.Raw, &m) != nil {
+				continue
+			}
+			var x struct {
+				Tenure int                  `json:"tenure"`
+				Target struct{ Key string } `json:"target"`
+			}
+			if a, ok := m.Action(); ok && a.Kind == "host.exit" && a.Decode(&x) == nil && x.Tenure == st.Tenure+1 {
+				return x.Target.Key
+			}
+		}
+		return ""
+	}
+	var since time.Time
+	seen := -1
+	until("an exit past "+name+" and a tenure after it on a third member", 180*time.Second, func() bool {
+		now := fb.State()
+		if now.Tenure != seen {
+			seen, since = now.Tenure, time.Now()
+		}
+		to := exitTo()
+		return to != "" && now.Tenure >= st.Tenure+2 && now.Moving == nil && now.HostKey != key && now.HostKey != to &&
+			alice.State().Tenure == now.Tenure && time.Since(since) > 2*time.Second
+	})
+	missed := fb.State().Tenure
+	c.restart(t, ctx, stuck)
+	until(name+" leading again by a handoff", 120*time.Second, func() bool {
+		now := fb.State()
+		return now.Tenure > missed && now.HostKey == key && now.Moving == nil
+	})
+	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "welcome back")
+	for _, b := range []*bridge.Bridge{fb, alice} {
+		for _, a := range alarms(b) {
+			if strings.Contains(a, "FORK") || strings.Contains(a, "CENSORED") || strings.Contains(a, "breaks the rules") {
+				t.Fatalf("%s raised %q", b.Config().Agent, a)
+			}
+		}
+	}
+	t.Logf("%s stalled in tenure %d, came back at tenure %d and led tenure %d", name, st.Tenure, missed,
+		fb.State().Tenure)
+}

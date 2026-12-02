@@ -70,8 +70,9 @@ type copyOf struct {
 	caughtUp time.Time // when the copy last held every entry of the host's latest checkpoint
 	failed   string    // why the last file fetch failed
 	running  bool
-	promoted int64 // the tenure this standby last took the swarm over for, 0 for none
-	hosting  bool  // its host serves the swarm
+	promoted int64     // the tenure this standby last took the swarm over for, 0 for none
+	hosting  bool      // its host serves the swarm
+	opened   time.Time // when the copy was opened: its host holds a swarm it serves (holdFor) until the relay is read
 }
 
 // Info is what a standby tells a founder or voter who wants to name it in a swarm's policy.
@@ -125,7 +126,7 @@ func OpenWitnessed(dir, name, url, drandURL string, tickEvery time.Duration, wit
 	}
 	h, err := host.New(host.Config{Dir: filepath.Join(dir, "host"), Name: name, URL: strings.TrimSuffix(url, "/"),
 		Key: key, DrandURL: drandURL, AllowCreate: false, TickEvery: tickEvery, WitnessURL: witnessURL,
-		WitnessVKey: witnessVKey})
+		WitnessVKey: witnessVKey, HoldLoaded: true})
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +195,7 @@ func (s *Standby) open(dir string) error {
 	b.KeepTicks(state.KeptTicks)    // and serves snapshots of its copy, as a host does
 	b.RelayEvery = time.Second      // and takes a swarm over as soon as an exit names it
 	os.MkdirAll(filepath.Join(dir, "files"), 0o700)
-	c := &copyOf{b: b, dir: dir, need: map[string]bool{}}
+	c := &copyOf{b: b, dir: dir, need: map[string]bool{}, opened: time.Now()}
 	if raw, err := os.ReadFile(filepath.Join(dir, "promoted")); err == nil {
 		c.promoted, c.hosting = 1, true
 		if t, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil && t > 0 {
@@ -417,6 +418,9 @@ func (s *Standby) step(ctx context.Context, c *copyOf) {
 	s.mu.Unlock()
 }
 
+// holdFor is the longest a restarted standby's host holds a swarm it serves while its copy can't read the relay.
+const holdFor = time.Minute
+
 // promote takes a swarm over once an exit certificate names this standby, or a passed move does, its cosigned copy
 // holds the whole frozen log and the relay's first notice of the next tenure is its own (ClaimMove), and hands its host
 // the copy's files. A takeover stopped after the import finishes from the disk alone: the host's log holds the
@@ -442,6 +446,25 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 		serving = false
 		s.log.Printf("handing %s's frozen tenure %d back to itself for tenure %d", cfg.SwarmID, tenure,
 			back.Statement.Tenure)
+	}
+	if now, _, _, _, _ := c.b.Hosting(); serving && s.Host.Held(handle) && int64(now) <= tenure {
+		// Restarted while it hosted the swarm: it logs nothing there until its copy has read the relay, which may show
+		// the members left that tenure for another member while it was down.
+		switch {
+		case back != nil && int64(back.Statement.Tenure) > tenure && back.Statement.Target.Key != s.Key():
+			if err := s.Host.Retire(handle); err != nil {
+				return err
+			}
+			s.mu.Lock()
+			c.hosting = false
+			s.mu.Unlock()
+			s.log.Printf("stopped serving %s's tenure %d, which the members left for tenure %d while this standby was "+
+				"down", cfg.SwarmID, tenure, back.Statement.Tenure)
+			return nil
+		case !c.b.RelayChecked() && time.Since(c.opened) < holdFor:
+			return nil
+		}
+		s.Host.Release(handle)
 	}
 	if serving && tenure <= done {
 		// Taken over earlier. Under a rules-5 committee this host hands the swarm on at its term's end; once the copy

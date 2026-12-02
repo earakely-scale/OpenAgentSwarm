@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Model-checks Committee.tla and LateWinner.tla with TLC. Each config either passes or fails as recorded below; anything
-# else fails this script. Needs Java (checked with 21) and curl. TLA2TOOLS names the jar (downloaded there and checked
-# if missing); TLC_OUT keeps the logs; TLC_WORKERS sets TLC's workers (default auto). Name configs to run only those;
-# the configs in deep run only when named. The jar is TLA+ v1.7.4's, the last full release: v1.8.0 is a pre-release
-# whose jar GitHub replaces with each build, so no digest of it stays pinned.
+# Model-checks Committee.tla, LateWinner.tla and CatchUp.tla with TLC. Each config either passes or fails as recorded
+# below; anything else fails this script. Needs Java (checked with 21) and curl. TLA2TOOLS names the jar (downloaded
+# there and checked if missing); TLC_OUT keeps the logs; TLC_WORKERS sets TLC's workers (default auto). Name configs to
+# run only those; the configs in deep run only when named. The jar is TLA+ v1.7.4's, the last full release: v1.8.0 is
+# a pre-release whose jar GitHub replaces with each build, so no digest of it stays pinned.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -46,6 +46,11 @@ expect=(
   "split-any-prefix Temporal property Settles was violated"
   "split-fetch-prefix Temporal property Settles was violated"
   "split-fallback-prefix Temporal property Settles was violated"
+  "catchup pass"
+  "catchup-old-prefix Temporal property Caught was violated"
+  "catchup-match-prefix Invariant Agree is violated"
+  "catchup-fetch-prefix Temporal property Caught was violated"
+  "catchup-pause-prefix Temporal property Caught was violated"
   "two-msgs pass"
   "committee-deep pass"
   "four pass"
@@ -57,8 +62,15 @@ expect=(
 )
 
 deep=" two-msgs committee-deep four "
-# The split configs check LateWinner.tla, one handoff with the members apart; the rest check Committee.tla.
-spec() { if [[ $1 == split* ]]; then echo LateWinner.tla; else echo Committee.tla; fi; }
+# The split configs check LateWinner.tla, one handoff with the members apart; the catchup configs CatchUp.tla, a
+# replica lagging several tenures; the rest check Committee.tla.
+spec() {
+  case $1 in
+    split*) echo LateWinner.tla ;;
+    catchup*) echo CatchUp.tla ;;
+    *) echo Committee.tla ;;
+  esac
+}
 # TLC 1.7 reports a broken temporal property without naming it. A config that expects one checks it alone, so its
 # generic report is that property's.
 liveness_violated() {

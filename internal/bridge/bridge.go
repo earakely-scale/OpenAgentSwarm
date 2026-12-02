@@ -354,6 +354,15 @@ type Bridge struct {
 	// which the winner has handoff_rounds to serve, and whether a notice before any skip of its tenure shows it served.
 	winnerRound  uint64
 	winnerServed bool
+	winnerSaw    state.ExitStatement // the winner's notice this bridge first saw at drand round winnerSeen
+	winnerSeen   uint64
+	// Under rules 5, while this replica carries tenures whose hosts no longer serve the swarm (carryTenure): the size
+	// past which it fetches nothing from a host until it follows one that serves it, and its own messages from after
+	// the bases it went back to, to send again then.
+	carryCap    int64
+	carriedMine []proto.Message
+	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened.
+	relayChecked atomic.Bool
 	// Under a rules-5 committee: drand's round when this bridge first read it after a final checkpoint covered the
 	// frozen log, from which the incoming member can claim it; the outgoing host is an exit's target only handoff_rounds
 	// after that.
@@ -1256,6 +1265,23 @@ type unanswered struct{ err error }
 func (e *unanswered) Error() string { return e.err.Error() }
 func (e *unanswered) Unwrap() error { return e.err }
 
+// servesCarried says whether the host this membership follows serves the entry this replica holds at index i: the
+// host.exit it carried, so the host serves that tenure's log.
+func (b *Bridge) servesCarried(ctx context.Context, i int64) bool {
+	resp, err := b.get(ctx, fmt.Sprintf("/entries?from=%d&limit=1", i))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var page []host.Entry
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&page) != nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(page) == 1 && page[0].Index == i && b.holdsLocked(i, page[0].ID)
+}
+
 func (b *Bridge) catchUp(ctx context.Context) error {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
@@ -1267,7 +1293,21 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		if refill {
 			from = b.entries.stored() // the entries the file lost first
 		}
+		capped := b.carryCap
 		b.mu.Unlock()
+		if capped > 0 && from >= capped && !refill {
+			// Carrying tenures past hosts that left (carryTenure): nothing from a host until one serves this replica's
+			// carried host.exit, as the host it follows does once it is reachable again (catchup-pause-prefix).
+			if !b.servesCarried(ctx, capped-1) {
+				return nil
+			}
+			b.mu.Lock()
+			if b.carryCap == capped {
+				b.carryCap = 0
+			}
+			b.mu.Unlock()
+			capped = 0
+		}
 		resp, err := b.get(ctx, "/entries?from="+strconv.FormatInt(from, 10))
 		if err != nil {
 			return err
@@ -1306,6 +1346,9 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 			return nil
 		}
 		for _, e := range batch {
+			if capped > 0 && e.Index >= capped {
+				return nil
+			}
 			if err := b.applyEntry(e, 0); err != nil {
 				if !errors.Is(err, state.ErrNewerRules) && !errors.Is(err, errNotStored) {
 					b.mu.Lock()
@@ -1706,6 +1749,15 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	cp, err := tlog.ParseCheckpoint(raw, b.hostVKey(), sb.VKey)
 	if err != nil {
+		// Under a rules-5 committee a standby may hold no checkpoint of a host that took a handoff over and failed
+		// before one was cosigned, only the frozen log the host before it signed: the base of a skip of its tenure.
+		if k, base := b.frozenBaseKey(raw); k != "" {
+			if prior, perr := tlog.ParseCheckpoint(raw, k, sb.VKey); perr == nil && prior.Size == base {
+				cp, err = prior, nil
+			}
+		}
+	}
+	if err != nil {
 		return 0, nil, fmt.Errorf("its checkpoint doesn't verify: %w", err)
 	}
 	cosigned := false
@@ -1727,6 +1779,24 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 		}
 	}
 	return cp.Size, raw, nil
+}
+
+// frozenBaseKey is, under a rules-5 committee whose current tenure a handoff began, the note key a checkpoint raw of
+// that tenure's base would be signed with, by the host whose frozen log it is, and the base's size; "" otherwise.
+func (b *Bridge) frozenBaseKey(raw []byte) (string, int64) {
+	text, _, _ := strings.Cut(string(raw), "\n\n")
+	cp, err := tlog.ParseCheckpointText(text + "\n")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err != nil || b.st.CommitteeOn() == nil || b.tenureBase < 1 || b.tenureBase > b.entries.len() ||
+		cp.Size != b.tenureBase {
+		return "", 0
+	}
+	st, err := b.stateAtLocked(b.tenureBase)
+	if err != nil || st.Handoff == nil {
+		return "", 0
+	}
+	return noteKey(string(raw), b.cfg.SwarmID, st.Tenure, st.HostKey), b.tenureBase
 }
 
 // FetchStandbyInfo reads what a standby host says about itself, for naming it in a policy.

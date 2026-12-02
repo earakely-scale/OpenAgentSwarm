@@ -638,7 +638,12 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	}
 	b.winnerRound, b.winnerServed = 0, served != nil
 	if frozen && notice != nil && notice.Move {
-		b.winnerRound = won
+		// Counted from the later of the notice's receipt and this bridge's first sight of it, so a bridge that wakes
+		// after missing tenures has handoff_rounds to follow the winner before it calls it silent.
+		if b.winnerSaw != notice.Statement {
+			b.winnerSaw, b.winnerSeen = notice.Statement, b.drandRound
+		}
+		b.winnerRound = max(won, b.winnerSeen)
 	}
 	if served != nil && served.Statement.BaseSize > b.tree.Size() {
 		// The winner served others: fetch its log up to that notice's base from the notice's target, so this replica
@@ -801,16 +806,36 @@ func (b *Bridge) ExitCertificate() *ExitCert {
 
 // fetchCarried fills this replica up to a notice's base from its target: from the swarm the target serves once it has
 // taken it over, and before that from the target's cosigned copy, so a replica short of the base can check the notice
-// and sign it. Every entry is checked as any entry is; the base's checkpoint then decides.
+// and sign it. Under rules 5 it then asks every committee member's host and copy, since a member that handed the
+// swarm on may serve neither now (the committee model's catchup-fetch-prefix). Every entry is checked as any entry is;
+// the base's checkpoint then decides.
 func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 	u := b.swarmURL()
 	handle := u[strings.LastIndex(u, "/s/")+3:]
 	from := b.EntryCount()
-	target := strings.TrimSuffix(x.Target.URL, "/")
-	batch := b.carried(ctx, fmt.Sprintf("%s/s/%s/entries?from=%d&limit=%d", target, handle, from, x.BaseSize-from))
-	if len(batch) == 0 {
-		batch = b.carried(ctx, fmt.Sprintf("%s/standby/v1/%s/entries?from=%d&limit=%d", target, b.cfg.SwarmID, from,
-			x.BaseSize-from))
+	b.mu.Lock()
+	sources := []state.Standby{x.Target}
+	if b.st.RulesIn() >= 5 {
+		sources = append(sources, b.st.Policy.Standbys...)
+	}
+	b.mu.Unlock()
+	var batch []host.Entry
+	tried := map[string]bool{}
+	for _, sb := range sources {
+		target := strings.TrimSuffix(sb.URL, "/")
+		if tried[target] || len(tried) >= maxCarrySources {
+			continue
+		}
+		tried[target] = true
+		if batch = b.carried(ctx, fmt.Sprintf("%s/s/%s/entries?from=%d&limit=%d", target, handle, from,
+			x.BaseSize-from)); len(batch) > 0 && batch[0].Index == from {
+			break
+		}
+		if batch = b.carried(ctx, fmt.Sprintf("%s/standby/v1/%s/entries?from=%d&limit=%d", target, b.cfg.SwarmID,
+			from, x.BaseSize-from)); len(batch) > 0 && batch[0].Index == from {
+			break
+		}
+		batch = nil
 	}
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
@@ -1057,7 +1082,10 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 	json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&first)
 	resp.Body.Close()
 	if len(first) != 1 || first[0].Index != cert.Statement.BaseSize {
-		return // the new host isn't serving the swarm yet
+		// The new host isn't serving the swarm yet, or, under a rules-5 committee, has handed it on since: a replica
+		// that missed tenures carries this one's host.exit from wherever the swarm's log is.
+		b.carryTenure(ctx, cert, handle)
+		return
 	}
 	var exit proto.Message
 	if json.Unmarshal(first[0].Message, &exit) != nil {
@@ -1082,14 +1110,8 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 	defer b.sendMu.Unlock()
 	mine := b.truncate(cert.Statement.BaseSize)
 	b.mu.Lock()
-	b.cfg.SwarmURL, b.cfg.HostKey, b.cfg.HostVKey, b.cfg.WitnessVKey = newURL, str("host_key"), str("host_vkey"),
-		str("witness_vkey")
-	b.cp, b.cpRaw, b.hostSize, b.followFrom, b.cpSeen, b.lastAdvance = nil, "", 0, 0, nil, time.Now()
-	b.omissions, b.forkSeen, b.noticePosted, b.exitCert, b.exitSigned = nil, false, false, nil, nil
-	b.firstNotice, b.moveClaimed = nil, false
-	b.fraud, b.tenureBase = nil, cert.Statement.BaseSize // the new host answers only for what it logs
-	b.standbys, b.unwitSince, b.unwitWarned = nil, time.Time{}, false
-	WriteConfig(b.Dir, b.cfg) // under b.mu, so a person's vote or acknowledgement written meanwhile isn't lost
+	b.followHostLocked(cert, newURL, str("host_key"), str("host_vkey"), str("witness_vkey"))
+	mine, b.carriedMine, b.carryCap = append(b.carriedMine, mine...), nil, 0
 	b.mu.Unlock()
 	os.Remove(filepath.Join(b.Dir, "exit-signed.json"))
 	if err := b.catchUp(ctx); err != nil {
@@ -1115,6 +1137,97 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 			break
 		}
 	}
+}
+
+// followHostLocked points this membership at the host an exit or move moved to, forgetting what it held against the
+// host before. Call with b.mu held.
+func (b *Bridge) followHostLocked(cert ExitCert, url, key, vkey, witnessVKey string) {
+	b.cfg.SwarmURL, b.cfg.HostKey, b.cfg.HostVKey, b.cfg.WitnessVKey = url, key, vkey, witnessVKey
+	b.cp, b.cpRaw, b.hostSize, b.followFrom, b.cpSeen, b.lastAdvance = nil, "", 0, 0, nil, time.Now()
+	b.omissions, b.forkSeen, b.noticePosted, b.exitCert, b.exitSigned = nil, false, false, nil, nil
+	b.firstNotice, b.moveClaimed = nil, false
+	b.fraud, b.tenureBase = nil, cert.Statement.BaseSize // the new host answers only for what it logs
+	b.standbys, b.unwitSince, b.unwitWarned = nil, time.Time{}, false
+	WriteConfig(b.Dir, b.cfg) // under b.mu, so a person's vote or acknowledgement written meanwhile isn't lost
+}
+
+// maxCarrySources bounds how many places carryTenure asks for a tenure's host.exit.
+const maxCarrySources = 16
+
+// carryTenure follows, under rules 5, a tenure whose host doesn't serve the swarm, as a committee member's doesn't
+// once it handed the swarm on: a replica that missed two tenures or more, a member's asleep or a restarted standby's
+// copy, would otherwise wait on that host for good. It fetches the entry at the exit's base from any committee
+// member, its host or its copy, and takes it only if it is the host.exit of exactly the statement the relay's first
+// notice decided (and its certificate carries); the rules then check it as any entry. The replica goes back to the
+// base, takes that one entry, and follows the tenure's host as tryRepoint does; it fetches nothing more from a host
+// (carryCap) until it follows one that serves the swarm. The rest of the tenure comes as it does for any notice past
+// the replica: up to the next notice's base, from its target, checked against that notice's witnessed base note.
+func (b *Bridge) carryTenure(ctx context.Context, cert ExitCert, handle string) {
+	x := cert.Statement
+	b.mu.Lock()
+	if b.st.RulesIn() < 5 || b.frozen != nil || x.BaseSize > b.entries.len() {
+		b.mu.Unlock()
+		return
+	}
+	var urls []string
+	seen := map[string]bool{}
+	add := func(sb state.Standby) {
+		if u := strings.TrimSuffix(sb.URL, "/"); u != "" && !seen[u] && len(urls) < 2*maxCarrySources {
+			seen[u] = true
+			urls = append(urls, u+"/s/"+handle, u+"/standby/v1/"+b.cfg.SwarmID)
+		}
+	}
+	add(x.Target)
+	for _, sb := range b.st.Policy.Standbys {
+		add(sb)
+	}
+	for _, r := range b.exitMsgs {
+		var n exitNotice
+		if a, _ := r.m.Action(); a.Decode(&n) == nil {
+			add(n.Statement.Target)
+		}
+	}
+	b.mu.Unlock()
+	var exit *host.Entry
+	for _, u := range urls {
+		page := b.carried(ctx, fmt.Sprintf("%s/entries?from=%d&limit=1", u, x.BaseSize))
+		if len(page) == 1 && page[0].Index == x.BaseSize && exitFor(page[0], x) {
+			exit = &page[0]
+			break
+		}
+	}
+	if exit == nil {
+		return
+	}
+	b.sendMu.Lock()
+	defer b.sendMu.Unlock()
+	mine := b.truncate(x.BaseSize)
+	if err := b.applyEntry(*exit, 0); err != nil {
+		b.log.Printf("exit: the host.exit of tenure %d, carried: %v", x.Tenure, err)
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.st.Tenure != x.Tenure {
+		return
+	}
+	b.followHostLocked(cert, strings.TrimSuffix(x.Target.URL, "/")+"/s/"+handle, x.Target.Key, x.Target.VKey,
+		b.cfg.WitnessVKey)
+	b.carriedMine, b.carryCap = append(b.carriedMine, mine...), b.entries.len()
+	os.Remove(filepath.Join(b.Dir, "exit-signed.json"))
+	b.log.Printf("exit: %s no longer serves tenure %d; carried its host.exit at entry %d from the swarm's log, and "+
+		"follows on to the tenure that serves it", x.Target.Name, x.Tenure, x.BaseSize)
+}
+
+// exitFor says whether e is the host.exit of exactly statement x.
+func exitFor(e host.Entry, x state.ExitStatement) bool {
+	var m proto.Message
+	if json.Unmarshal(e.Message, &m) != nil {
+		return false
+	}
+	a, ok := m.Action()
+	var got state.ExitStatement
+	return ok && a.Kind == "host.exit" && a.Decode(&got) == nil && got == x
 }
 
 // truncate rebuilds the replica from its first n entries and returns this member's own messages from after them,
