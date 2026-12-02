@@ -703,8 +703,8 @@ func (x *Index) codeIndex(ctx context.Context, id, name string, wait time.Durati
 		}
 		ch = make(chan struct{})
 		ss.building[name] = ch
-		go func() {
-			rs, err := x.readSearched(ss, id, name, cur)
+		go func(prev *repoSearch) {
+			rs, err := x.readSearched(ss, id, name, prev)
 			ss.mu.Lock()
 			if err == nil {
 				ss.repos[name] = rs
@@ -718,7 +718,7 @@ func (x *Index) codeIndex(ctx context.Context, id, name string, wait time.Durati
 			delete(ss.building, name)
 			ss.mu.Unlock()
 			close(ch)
-		}()
+		}(cur)
 	}
 	ss.mu.Unlock()
 	if wait > 0 {
