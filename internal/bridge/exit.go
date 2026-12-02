@@ -48,6 +48,7 @@ type exitNotice struct {
 	Proof     *FraudProof         `json:"proof,omitempty"`
 	Move      bool                `json:"-"` // a host.move: the move's standby announcing a passed move
 	Author    string              `json:"-"` // who posted it, as the relay holds it
+	Round     uint64              `json:"-"` // the relay's receipt round
 }
 
 // FraudProof names an entry the host logged that the rules refuse: a host that applied the rules would never have
@@ -149,9 +150,11 @@ func (b *Bridge) handoffAlarmLocked() {
 	who, size := b.st.Moving.Name, b.entries.len()
 	switch {
 	case b.handoffDrand > 0 && b.drandRound > satAdd(b.handoffDrand, c.Handoff()) && b.firstNotice != nil &&
-		!b.firstNotice.Move && b.firstNotice.Statement.Tenure == b.st.Tenure+1:
-		// An exit notice came first, so the incoming member's own notice, if it posted one, decides nothing: the stall
-		// is that notice's, not the member's, whom voters shouldn't drop for it.
+		!b.firstNotice.Move && b.firstNotice.Statement.Tenure == b.st.Tenure+1 &&
+		b.firstNotice.Round < satAdd(b.st.Handoff.Round, c.Handoff()):
+		// An exit notice came first, posted before any member could find the handoff stalled, so the incoming member's
+		// own notice, if it posted one, decides nothing: the stall is that notice's, not the member's, whom voters
+		// shouldn't drop for it.
 		x := b.firstNotice.Statement
 		b.alarmFor(key, fmt.Sprintf("HANDOFF: the relay's first notice of tenure %d is %s's exit to %s at entry %d, "+
 			"ahead of any host.move by %s, for whom the log froze at entry %d (round %d): the handoff waits on that "+
@@ -587,7 +590,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 			if a.Decode(&n) != nil {
 				continue
 			}
-			n.Move, n.Author = a.Kind == "host.move", r.Author
+			n.Move, n.Author, n.Round = a.Kind == "host.move", r.Author, r.Round
 			if n.Move {
 				if r.key != n.Statement.Target.Key {
 					continue // only the move's standby announces it

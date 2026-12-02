@@ -7,8 +7,9 @@ tests and the in-process e2e rigs (`internal/e2e`, with the `faults` build tag f
 says what happened and, where something broke, what changed; where nothing broke, why it holds.
 
 The work ran beside the committee's own follow-ups (skipping a winner that never serves, forced inclusion in the relay's
-order, a two-member committee's skips, the stalled-handoff alarm), which are not repeated here; the attacks were run
-again once those merged.
+order, a two-member committee handing the log back to the outgoing host, the stalled-handoff alarm), which are not
+repeated here. Once they merged the attacks were run again against them, and their new paths attacked too: a skip racing
+a late winner, a hand-back to the outgoing host, and the alarm.
 
 ## Summary
 
@@ -19,8 +20,14 @@ again once those merged.
 | An `epoch.end` below the clock after a schedule change | **Broke**: the outgoing host could name any round since its old term's end, choosing the next host and handing it a term already over | A change of epochs or members restarts the term at the clock (consensus) | `attack/a shorter epoch …` vectors |
 | Entries the rules refuse, logged after `epoch.end` while the incoming member claims | **Broke**: replicas held frozen logs of different lengths, none matched the notice's base, and nobody followed the incoming member | Every replica follows the first `host.move` notice's base; the incoming member announces at its cosigned copy | `TestChaosCommitteeJunkAfterEpochEnd` |
 | A committee's routine `host.move` notices against the relay's limits | **Broke**: each member's key, then the swarm's mailbox, fills with one notice a turn; then no handoff can be announced and the swarm freezes | A standby's announcement of the next tenure is kept past the per-key and per-swarm limits, one a standby a tenure | `TestChaosCommitteeOutlivesTheRelaysLimits`, `TestRelayKeepsAHandoffPastItsLimits` |
+| A member's exit notice ahead of a handoff, and the alarm it raises | **Broke**: the stalled-handoff alarm blamed the incoming member and told voters to drop it, for another member's notice | The alarm names the notice's author when an exit notice came first | `TestAnExitAheadOfAHandoffIsNotTheIncomingMembers` |
+| A skip past a late winner whose target logs no tick | **Broke**: the relay, following the late winner, refused every proof of the skip's log | A tick of the host before the winner, before the frozen log, passes for that skip | `TestRelayFollowsASkipPastALateWinnerWithoutATick` |
 | A member's `host.failure` posted before the incoming member's `host.move` | Held, at a cost: the handoff becomes an exit | First notice decides; members sign once the handoff stalls | analysis below |
 | A leader that reorders or censors within its epoch | Held, as designed | It orders what it logs, as any host does; what it leaves out the next leader logs first, in the relay's order, and one that doesn't is caught at once | the committee's forced-inclusion tests |
+| A hand-back to the outgoing host with no quorum | Held | The rules take a hand-back only with the exit quorum | `handoff/…` vectors |
+| A faulty member handing the log back to a faulty outgoing host at every term's end | Residual (two faulty) | Rotation is lost; the bound on messages holds | analysis below |
+| Alarm spam | Held | The handoff alarm is raised once a tenure; a notice's fraud claim once a notice, within its key's relay limits | analysis below |
+| A card's exit chain jumping two tenures | Held | A card is a hint: its chain is checked only as far as it can be without the log, which bridges check | analysis below |
 | Two members claiming one epoch | Held | Only `moving` takes over unsigned; a skip needs the exit quorum | `handoff/another member without signatures is refused` |
 | A forged or replayed `epoch.end` or `host.exit` | Held | Host key and chain, drand signature, tenure and swarm in the statement | `epoch.end/needs …`, `handoff/…` vectors |
 | A leader that ends its term early, late, or never | Held | Refused before `TermEnd`; `epoch.end` doesn't tick; overstay finding | existing vectors and `TestChaosCommitteeLeaderThatWontHandOff` |
@@ -148,6 +155,35 @@ notices over before checking any signature, so at hour epochs that stays a few p
 the mailbox gains 1,440 notices a day, and within a year a takeover may not read it in the 30 s it allows. Reading from
 where the old host's last read stopped, or a longer minimum epoch, would bound it; neither is done.
 
+### An exit notice ahead of a handoff, and the alarm it raises
+
+**Attack.** A member posts an exit notice of the next tenure as soon as the leader logs `epoch.end` (below). The
+incoming member's `host.move` behind it decides nothing, and the handoff waits until members find it stalled and sign
+the exit.
+
+**What happened.** Every bridge raised the stalled-handoff alarm: "STANDBY <incoming member> hasn't taken the swarm over
+... voters can drop it". The incoming member did nothing wrong; the alarm would send an honest member away for another's
+notice.
+
+**Fix** (bridge). When the relay's first notice of the next tenure is an exit's, received before `handoff_rounds` after
+the `epoch.end`'s round, so before any member could have found the handoff stalled, the alarm says so, naming the
+notice's author, its target and base, and that voters can remove the author if it posts such notices at handoffs. The
+incoming member is named when no notice came first, or its own, or an exit posted once the handoff stalled
+(`TestAnExitAheadOfAHandoffIsNotTheIncomingMembers`).
+
+### A skip past a late winner, to a target that logs no tick
+
+**Attack.** The committee's follow-ups let members skip a winner that won the relay and didn't serve, by an exit of the
+tenure after from the frozen log, and let the relay follow the winner if it served late and the skip after it. Here the
+skip's target logs no tick of its own.
+
+**What happened.** Following the late winner, the relay's base is the frozen log, and the skip starts from the same
+base. The only tick a proof of the skip's log could name is the host's before the winner, from before that base, which
+the relay refused (`TestRelayFollowsASkipPastALateWinnerWithoutATick`): it would have waited for the skip for good.
+
+**Fix** (relay). For a decision whose base is the one the followed tenure began at, which only such a skip has, a tick
+before it signed by the host before the winner (the relay's `Prior`) passes.
+
 ## What held, and at what cost
 
 ### A `host.failure` ahead of the incoming member's `host.move`
@@ -216,6 +252,15 @@ is checked only for the decided target's witnessed checkpoint while a decision w
 An incoming member, or an exit's target, that imports a log differing from the base serves a tree whose root at the base
 isn't the statement's: bridges' consistency checks and the relay's (`extendsBase`) refuse it, as under rules 4.
 
+### A hand-back, a card's chain, and alarms
+
+A hand-back to the outgoing host (with two members, the only one up) is an exit like any other: `committeeExit` takes
+one during a handoff only with the exit quorum's signatures, and the relay only with its certificate. A card's chain of
+exits may now step two tenures where a skip did, but a card is a hint: its chain is checked only as far as it can be
+without the log, any key could make one before, and bridges follow the log. The stalled-handoff alarm is raised once a
+tenure and resolved when a later tenure is served; a notice's fraud claim raises one alarm a notice, so one key can
+raise at most as many as the relay keeps for it.
+
 ## Residuals
 
 ### A relay that lies about order
@@ -259,6 +304,15 @@ exits are affected.
 ### Front-running a handoff
 
 Above: one faulty member can make every handoff cost `handoff_rounds` and an exit.
+
+### Handing the log back by front-running
+
+The first notice decides, and members sign it once the handoff stalls, whatever member it names. A faulty member that
+posts, at each term's end of a faulty committee member, an exit notice naming that member hands the log back to it every
+time, after `handoff_rounds`: the faulty member hosts every epoch, and the honest members never lead. Messages still
+meet the bound (each hand-back must log first what the relay held), but rotation is lost. Refusing to sign such a notice
+would freeze the swarm instead, since no other notice can decide the tenure; the alarm above names the notice's author,
+and voters remove the member or the standby.
 
 ### A false state root at a handoff
 
