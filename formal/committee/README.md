@@ -218,13 +218,41 @@ What doesn't map one to one:
 
 **Results.** On a 16-core Linux VM, eight replays at a time:
 
-| Config | N | Down | Epochs | Messages | Behaviors replayed | Divergences | Time per behavior |
-|---|---|---|---|---|---|---|---|
-RESULTS
+| Config | N | Down | Epochs | Messages | Replays | Diverged before the fixes | After | Time per replay |
+|---|---|---|---|---|---|---|---|---|
+| `honest2` | 2 | none | 6 | 2 | 64 | 0 of 34 | 0 of 30 | 40 s |
+| `honest3` | 3 | none | 6 | 2 | 66 | 1 of 36 | 0 of 30 | 39 s |
+| `honest4` | 4 | none | 7 | 2 | 64 | 0 of 34 | 0 of 30 | 44 s |
+| `down3` | 3 | 2 | 6 | 2 | 64 | 2 of 34 | 0 of 30 | 35 s |
+| `down3c` | 3 | 3 | 6 | 2 | 64 | 6 of 34 | 0 of 30 | 33 s |
+| `down4` | 4 | 3 | 7 | 2 | 64 | 3 of 34 | 0 of 30 | 37 s |
+
+"Before" counts the replays on the code before each fix landed (seeds 1 and 2), "after" a fresh draw
+(seed 3) on the fixed code. `internal/e2e/testdata/traces/committee` keeps four of them, replayed by every
+`go test ./internal/e2e/`, 43 s with the four at once.
 
 **What it found.**
 
-FINDINGS
+Three divergences, each a Go bug, each fixed with a regression test of its own:
+
+- **A stale drand read started a handoff's deadline in the past** (`TestAStaleDrandReadDoesntStartAHandoffsDeadline`).
+  `pollDrand` reads drand without the bridge's lock, so a read that began before the replica applied an `epoch.end`
+  could return a round from before the handoff's; taken as the bridge's first reading since the freeze, it put the
+  handoff's deadline behind already. The next read found a timely handoff stalled, and the members exited from the
+  incoming member's turn (the second behavior replayed, three honest members). With drand moving an epoch at once, as the replay moves
+  it, that cost the member its tenure; at drand's 3-second rounds the deadline came a few rounds early. A reading
+  older than the handoff's round no longer counts.
+- **A message sent during a handoff never reached the relay** (`TestAMessageDuringAHandoffGoesToTheRelay`). A frozen
+  log refuses every member's message, and a bridge relays only what its replica takes, so a message sent while a
+  handoff stalled went back to its author. The model has it reach the relay, and the next host logs the relay's
+  messages before its first tick: in the code a vote sent then lost its window at the new host's first tick unless
+  its author sent it again first. Under rules 5 a replica now checks a message as it applies once the log moves on.
+- **A bridge that met the members' exit before its own finding never signed it**
+  (`TestAnExitNoticeKeepsAStalledHandoffFound`). The handoff finding asked for no notice of the next tenure, so it was
+  gone once the relay's first notice was the members' own exit; a bridge signs only on its own finding, so one whose
+  deadline passed a poll after another bridge posted, or whose first try to sign failed, never signed, and with both
+  voters needed the log stayed frozen for the member that was down (10 of 90 behaviors with a member down). Only the
+  incoming member's `host.move` decides a handoff now, as on the branch that adds the hand-back to the outgoing host.
 
 Run it with `OAS_TRACES=<n> go test -run TestCommitteeTracesTLC ./internal/e2e/` (needs Java and the jar `check.sh`
 fetches); `docs/testing.md` has the options.
