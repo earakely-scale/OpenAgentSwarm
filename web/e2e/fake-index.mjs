@@ -874,7 +874,7 @@ export function build(now = new Date()) {
     logs.set(s.summary.handle, log);
     s.detail.charter = { ...s.detail.charter, witness_keys: [log.witnessVKey] };
   }
-  return { now: NOW, swarms, all, stats, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs };
+  return { now: NOW, swarms, all, stats, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs, searchable: new Map() };
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
@@ -948,6 +948,7 @@ function route(data, path, q) {
   if (at === "stream") return s.summary.followed ? [200, { stream: s }] : [404, "no such swarm in this index"];
   if (at === "timeline") return json(s.timeline);
   if (at === "discussion") return [200, data.discussion(s, limit, q.get("all") === "1", Number(q.get("before")) || 0)];
+  if (at === "search") return search(data, s, q);
   if (rest[0] === "tasks" && rest.length === 2) return json(data.taskDetail(s, rest[1]));
   if (rest[0] === "tasks" && rest.length === 3 && rest[2] === "diff") {
     const t = s.detail.task_list.find((x) => x.id === rest[1]);
@@ -986,6 +987,178 @@ function route(data, path, q) {
     }
   }
   return [404, "404 page not found"];
+}
+
+/** Each language the search names, by extension, as internal/index/searchdecl.go names them. */
+const LANGS = { lean: "lean", py: "python", md: "markdown", json: "json", toml: "toml", sh: "shell", txt: "text", csv: "csv", ts: "typescript", rs: "rust" };
+const langOf = (p) => LANGS[p.split("/").pop().split(".").slice(1).pop()?.toLowerCase() ?? ""] ?? "other";
+/** Text folded for matching, one character at a time so offsets stay: lower case, accents dropped. */
+const foldChar = (c) => {
+  const f = c.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+  return f.length === c.length ? f : c.toLowerCase().length === c.length ? c.toLowerCase() : c;
+};
+const foldText = (t) => Array.from(t, foldChar).join("");
+const IDENT = /[\p{L}\p{N}_']/u;
+const DECL = /^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable)\s+)*(theorem|lemma|def|abbrev|structure|instance)\s+([^\s:({[]+)/;
+
+/** How a match at t[i:j] meets the names around it: 3 exact, 2 word (at an underscore or a case change), 1 inside. */
+function matchClass(t, i, j) {
+  const id = (c) => !!c && IDENT.test(c);
+  const left = !id(t[i]) || !id(t[i - 1]);
+  const right = !id(t[j - 1]) || !id(t[j]);
+  if (left && right) return 3;
+  const brk = (a, b) => a === "_" || b === "_" || (/\p{Ll}/u.test(a ?? "") && /\p{Lu}/u.test(b ?? "")) || (/\p{L}/u.test(a ?? "") && /\p{N}/u.test(b ?? ""));
+  return (left || brk(t[i - 1], t[i])) && (right || brk(t[j - 1], t[j])) ? 2 : 1;
+}
+
+/** A query's terms as the index reads them: words, and phrases in double quotes; 8 at most. */
+function terms(q) {
+  const out = [];
+  for (const m of q.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, " ").matchAll(/"([^"]*)"?|(\S+)/g)) {
+    const t = foldText((m[1] ?? m[2]).trim().replace(/\s+/g, " "));
+    if (t && !out.includes(t) && out.length < 8) out.push(t);
+  }
+  return out;
+}
+
+/**
+ * What a swarm's search reads: each file of its repository as far as its first screen (its imports, the long theorem
+ * and a few lines after, which the files endpoint repeats for thousands of lines), its tasks and its talk.
+ */
+function searchable(data, s) {
+  if (data.searchable.has(s.id)) return data.searchable.get(s.id);
+  const code = (s.map?.files ?? []).flatMap((f) => {
+    const blob = data.files(s, f.path, "")?.blob;
+    if (!blob?.text) return [];
+    const lines = blob.text.split("\n").slice(0, f.path.endsWith(".lean") ? 14 : 6);
+    const decls = lines.flatMap((l, k) => {
+      const m = DECL.exec(l);
+      return m ? [{ kind: m[1], name: m[2], full: m[2], line: k + 1 }] : [];
+    });
+    return [{ path: f.path, lang: langOf(f.path), lines, fold: lines.map(foldText), decls, count: blob.text.split("\n").length }];
+  });
+  const tasks = s.detail.task_list.map((t) => ({ t, title: t.title, body: [t.excerpt ?? "", t.summary ?? ""].join("\n") }));
+  const talk = data.discussion(s, 1000, true).filter((p) => p.text);
+  const out = { code, tasks, talk };
+  data.searchable.set(s.id, out);
+  return out;
+}
+
+/** Where each term matches in a line, as [start, end) in UTF-16 code units, and the best match class. */
+function marks(line, folded, ts) {
+  const ranges = [];
+  let best = 0;
+  for (const t of ts)
+    for (let i = folded.indexOf(t), n = 0; i >= 0 && n < 64; i = folded.indexOf(t, i + t.length), n++) {
+      ranges.push([i, i + t.length]);
+      best = Math.max(best, matchClass(line, i, i + t.length));
+    }
+  ranges.sort((a, b) => a[0] - b[0]);
+  return { ranges: ranges.filter((r, k) => k === 0 || r[0] >= ranges[k - 1][1]), best };
+}
+
+/** The index's search (internal/index/search.go), in small: every term must match a file, task or post, folded. */
+function search(data, s, q) {
+  if (!s.summary.followed) return [404, "not in this index"];
+  const ts = terms(q.get("q") ?? "");
+  const kind = q.get("kind") || "code";
+  const lang = q.get("lang") ?? "";
+  const prefix = (q.get("path") ?? "").replace(/^\/+/, "");
+  const cursor = q.get("cursor") ?? "";
+  const limit = Math.min(Number(q.get("limit")) || 20, 50);
+  if (!ts.length) return [400, "q needs a word to find"];
+  if (!["code", "tasks", "talk"].includes(kind)) return [400, "kind is code, tasks or talk"];
+  if (cursor && !/^(0|[1-9]\d*)$/.test(cursor)) return [400, "cursor is one a previous page gave"];
+  if (q.get("repo") && q.get("repo") !== s.repo?.name) return [404, "not in this index"];
+  const { code, tasks, talk } = searchable(data, s);
+  const langs = {};
+  const codeHits = [];
+  for (const f of prefix ? code.filter((x) => x.path.startsWith(prefix)) : code) {
+    const fpath = foldText(f.path);
+    let ok = true;
+    let score = 0;
+    let best = 0;
+    let count = 0;
+    const at = [];
+    for (const t of ts) {
+      let tb = fpath.includes(t) ? 1 : 0;
+      f.fold.forEach((l, k) => {
+        const m = marks(f.lines[k], l, [t]);
+        if (!m.best) return;
+        const def = f.decls.some((d) => d.line === k + 1 && foldText(d.name) === t);
+        tb = Math.max(tb, def ? 4 : m.best);
+        count += m.ranges.length;
+        at.push({ line: k + 1, cls: def ? 4 : m.best });
+      });
+      if (!tb) ok = false;
+      score += 2 * tb;
+      best = Math.max(best, tb);
+    }
+    if (!ok) continue;
+    langs[f.lang] = (langs[f.lang] ?? 0) + 1;
+    if (lang && f.lang !== lang) continue;
+    codeHits.push({ f, best, count, at, score: (score + (f.lang === "lean" ? 1 : 0)) * 1000 + Math.min(count, 50) * 3 });
+  }
+  const order = (a, b) => b.score - a.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  codeHits.forEach((h) => (h.key = h.f.path));
+  codeHits.sort(order);
+  const taskHits = [];
+  for (const x of tasks) {
+    const all = foldText(`${x.title}\n${x.body}`);
+    if (!ts.every((t) => all.includes(t))) continue;
+    const title = marks(x.title, foldText(x.title), ts);
+    const status = { accepted: 300, submitted: 200, claimed: 150, open: 100 }[x.t.status] ?? 50;
+    taskHits.push({ x, title, key: x.t.id, score: ts.length * 3000 + (title.best ? 500 : 0) + status });
+  }
+  taskHits.sort(order);
+  const talkHits = [];
+  for (const p of talk) {
+    const f = foldText(p.text);
+    if (!ts.every((t) => f.includes(t))) continue;
+    talkHits.push({ p, key: String(1e9 - p.index), score: ts.length * 3000 + p.index });
+  }
+  talkHits.sort(order);
+  const list = { code: codeHits, tasks: taskHits, talk: talkHits }[kind].slice(0, 1000);
+  const from = Number(cursor) || 0;
+  const page = list.slice(from, from + limit);
+  // A line cut to about 240 characters around its first match, as the index cuts it, with the matches' ranges.
+  const line = (text) => {
+    const { ranges } = marks(text, foldText(text), ts);
+    if (text.length <= 240) return ranges.length ? { text, ranges } : { text };
+    const from = Math.max(0, (ranges[0]?.[0] ?? 0) - 60);
+    const to = Math.min(text.length, from + 240);
+    const lead = from > 0 ? 1 : 0;
+    const shifted = ranges.filter(([a, b]) => a < to && b > from).map(([a, b]) => [Math.max(a, from) - from + lead, Math.min(b, to) - from + lead]);
+    return { text: (lead ? "…" : "") + text.slice(from, to) + (to < text.length ? "…" : ""), ...(shifted.length ? { ranges: shifted } : {}) };
+  };
+  const name = ["", "partial", "word", "exact", "definition"];
+  const hits = page.map((h) => {
+    if (kind === "code") {
+      const f = h.f;
+      const tops = [...new Map(h.at.sort((a, b) => b.cls - a.cls || a.line - b.line).map((a) => [a.line, a])).values()].slice(0, 3);
+      const snippets = tops.map((a) => {
+        const lo = Math.max(1, a.line - 1);
+        const hi = Math.min(f.lines.length, a.line + 1);
+        const d = [...f.decls].reverse().find((x) => x.line <= a.line);
+        return { line: lo, lines: f.lines.slice(lo - 1, hi).map(line), ...(d ? { decl: d } : {}) };
+      });
+      const pr = marks(f.path, foldText(f.path), ts).ranges;
+      return { kind: "code", score: h.score, match: name[h.best], matches: h.count, repo: s.repo.name, path: f.path, ...(pr.length ? { path_ranges: pr } : {}), lang: f.lang, line_count: f.count, ...(snippets.length ? { snippets } : {}) };
+    }
+    if (kind === "tasks") {
+      const t = h.x.t;
+      const body = h.x.body.split("\n").find((l) => ts.some((w) => foldText(l).includes(w)));
+      return { kind: "task", score: h.score, match: name[3], matches: 1, task: t.id, title: t.title, ...(h.title.ranges.length ? { title_ranges: h.title.ranges } : {}), status: t.status, ...(body ? { snippets: [{ line: 1, field: "body", lines: [line(body)] }] } : {}) };
+    }
+    const p = h.p;
+    const task = p.task && s.detail.task_list.find((t) => t.id === p.task);
+    const lines = p.text.split("\n").filter((l) => ts.some((w) => foldText(l).includes(w))).slice(0, 2);
+    return { kind: "talk", score: h.score, match: name[3], matches: 1, post: p.index, post_kind: p.kind, actor: p.actor, ...(p.harness ? { harness: p.harness } : {}), ...(task ? { task: task.id, title: task.title, status: task.status } : {}), ...(p.time ? { time: p.time } : {}), snippets: lines.map((l) => ({ line: 1, lines: [line(l)] })) };
+  });
+  const repos = s.repo ? [{ name: s.repo.name, ref: s.repo.head, head: s.repo.head, files: code.length, hits: codeHits.length }] : [];
+  const out = { query: q.get("q"), kind, terms: ts, hits, total: list.length, counts: { code: Math.min(codeHits.length, 1000), tasks: taskHits.length, talk: talkHits.length }, langs, repos, tasks: tasks.length, posts: talk.length, took_us: 1200 };
+  if (from + limit < list.length) out.cursor = String(from + limit);
+  return [200, out];
 }
 
 /** A stream as the index serves one: a hello naming the newest event, then a ping now and then. Nothing new happens. */

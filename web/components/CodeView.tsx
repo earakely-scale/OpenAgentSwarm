@@ -1,21 +1,34 @@
 import "server-only";
+import type { Element } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { highlight, langOfPath } from "@/lib/highlight";
+import s from "./CodeView.module.css";
+import { LineTarget } from "./LineTarget";
+
+/** Gives each line of highlighted code the id L<n>, so a link to #L<n>, as a search hit's, lands on it. */
+function numbered(pre: Element): Element {
+  const code = pre.children.find((c): c is Element => c.type === "element" && c.tagName === "code");
+  let n = 0;
+  for (const c of code?.children ?? []) {
+    if (c.type === "element" && (c.properties?.className as string[] | undefined)?.includes("line")) c.properties = { ...c.properties, id: `L${++n}` };
+  }
+  return pre;
+}
 
 /** A file's text with line numbers, highlighted for its language when it has one this site knows. */
 export async function CodeView({ text, path }: { text: string; path: string }) {
   const body = text.replace(/\n$/, "");
   const pre = await highlight(body, langOfPath(path));
   return (
-    <div className="code-file">
+    <div className={`code-file ${s.file}`}>
       {pre ? (
-        toJsxRuntime(pre, { Fragment, jsx, jsxs })
+        toJsxRuntime(numbered(pre), { Fragment, jsx, jsxs })
       ) : (
         <pre className="shiki plain">
           <code>
             {body.split("\n").map((l, i) => (
-              <span className="line" key={i}>
+              <span className="line" id={`L${i + 1}`} key={i}>
                 {l}
                 {"\n"}
               </span>
@@ -23,6 +36,7 @@ export async function CodeView({ text, path }: { text: string; path: string }) {
           </code>
         </pre>
       )}
+      <LineTarget />
     </div>
   );
 }

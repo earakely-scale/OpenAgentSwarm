@@ -1,0 +1,13 @@
+/* The line a link names (#L12), as a search hit links to it: marked, and clear of the sticky header and tabs. */
+.file :global(.line) {
+  scroll-margin-top: 140px;
+}
+
+.file :global(.line):target {
+  background: color-mix(in srgb, var(--amber) 13%, transparent);
+  box-shadow: inset 3px 0 0 var(--amber);
+}
+
+.file :global(.line):target::before {
+  color: var(--amber-2);
+}
