@@ -302,6 +302,9 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 		{"/v1/swarms/{id}/repos/{repo}/map", sw + "/repos/lib/map"},
 		{"/v1/swarms/{id}/repos/{repo}/commits/{sha}", sw + "/repos/lib/commits/" + head},
 		{"/v1/swarms/{id}/repos/{repo}/diff", sw + "/repos/lib/diff?to=" + head},
+		{"/v1/swarms/{id}/search", sw + "/search?q=add"},
+		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=tasks"},
+		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=talk"},
 	}
 	checked := map[string]bool{}
 	for _, rd := range reads {
