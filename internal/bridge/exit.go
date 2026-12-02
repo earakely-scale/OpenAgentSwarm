@@ -112,7 +112,8 @@ func (b *Bridge) committeeFailureLocked() string {
 		if b.drandRound > satAdd(end, c.Handoff()) {
 			return "handoff"
 		}
-	case b.st.Handoff != nil && b.firstNotice == nil && b.handoffDrand > 0:
+	case b.st.Handoff != nil && (b.firstNotice == nil || !b.firstNotice.Move) && b.handoffDrand > 0:
+		// An exit notice first decides the tenure, and members sign it once they find the handoff stalled themselves.
 		if b.drandRound > satAdd(b.handoffDrand, c.Handoff()) {
 			return "handoff"
 		}

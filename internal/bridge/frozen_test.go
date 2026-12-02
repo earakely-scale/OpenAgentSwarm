@@ -407,3 +407,28 @@ func TestAMessageDuringAHandoffGoesToTheRelay(t *testing.T) {
 		t.Fatal("the replica takes a post that skips a chain position")
 	}
 }
+
+// TestAnExitNoticeKeepsAStalledHandoffFound checks that a bridge that finds a committee's handoff stalled still finds it
+// once the relay's first notice of the next tenure is the members' exit: it signs only on its own finding, so a bridge
+// whose first try to sign failed (its replica short of the base, the relay unreachable) would never sign again, and
+// with every voter needed the exit would never complete, as trace validation of the committee model found. A host.move
+// first decides the handoff.
+func TestAnExitNoticeKeepsAStalledHandoffFound(t *testing.T) {
+	a := state.Standby{Name: "member-a", Key: "did:key:a"}
+	c := state.Standby{Name: "member-b", Key: "did:key:b"}
+	st := state.New()
+	st.Rules, st.HostKey, st.Round, st.TermRound = 5, a.Key, 330, 320
+	st.Policy = state.Policy{Voting: "all", Standbys: []state.Standby{a, c},
+		Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40}}
+	st.Moving, st.Handoff = &c, &state.Handoff{Round: 400, From: a.Key}
+	b := &Bridge{st: st, frozenAt: 400, handoffDrand: 400, drandRound: 441}
+	for _, n := range []struct {
+		first *exitNotice
+		want  string
+	}{{nil, "handoff"}, {&exitNotice{Kind: "handoff"}, "handoff"}, {&exitNotice{Move: true}, ""}} {
+		b.firstNotice = n.first
+		if got := b.committeeFailureLocked(); got != n.want {
+			t.Fatalf("first notice %+v: finding %q, want %q", n.first, got, n.want)
+		}
+	}
+}
