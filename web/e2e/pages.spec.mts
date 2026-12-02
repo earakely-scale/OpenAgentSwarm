@@ -16,9 +16,8 @@ for (const row of PAGES) {
       // A page that reads the public Index API from the browser finds the endpoints an older index lacks missing.
       const expected = old ? { ...row, allow: row.allow ? new RegExp(`${MISSING_ENDPOINT.source}|${row.allow.source}`) : MISSING_ENDPOINT } : row;
       const changed = old && row.old !== undefined;
-      test(title, async ({ page, browserName }) => {
+      test(title, async ({ page }) => {
         if (row.slow) test.slow();
-        if (row.redirects && browserName === "webkit") await page.request.get(path, { maxRedirects: 0 });
         await check(page, path, changed ? { ...expected, status: row.old, landmark: row.old === 404 ? notFound : row.landmark } : expected);
       });
     }

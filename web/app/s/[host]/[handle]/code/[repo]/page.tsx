@@ -3,11 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { unloaded } from "@/lib/missing";
 import { codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
 
-export const revalidate = 30;
-
-export async function generateStaticParams() {
-  return [];
-}
+/** Rendered for each request: a redirect Next 16.4 renders afresh under ISR goes out with its Location twice, which
+ * Safari reads as one address joined by a comma. The swarm's read keeps its own cache. */
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<SwarmParams & { repo: string }> };
 

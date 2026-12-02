@@ -68,10 +68,6 @@ export type Row = {
   fetch?: "png" | "svg" | "json" | "xml" | "csv" | "bin";
   /** The status a fetched row answers while the index is down, when not 200. */
   down?: number;
-  /** It answers with a redirect: `next start` sends one it renders afresh with its Location twice (Next 16.4 appends
-   * the render's headers to a response that already holds them; Vercel, which serves the site, sends one), which WebKit,
-   * unlike Chromium and Firefox, reads as one address joined by a comma. In WebKit the suite asks for it once first. */
-  redirects?: true;
   /** A page heavy enough (a two-thousand-line file, a thread of four hundred entries, a change review drawn line by
    * line) that its checks, axe above all, get three times the usual time on a small CI runner. */
   slow?: true;
@@ -783,7 +779,8 @@ export const PAGES: Row[] = [
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together") },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
-  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), redirects: true },
+  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/ },
+  { name: "repository", path: (s) => !!s.repo && `${s.base}/code/${enc(s.repo!)}`, landmark: tab("Code"), url: /\/head$/ },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
