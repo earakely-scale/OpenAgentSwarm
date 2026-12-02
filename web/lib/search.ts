@@ -250,7 +250,7 @@ async function codeHits(q: string, followed: Summary[], here?: Summary): Promise
         href: fileHref(s, h.repo ?? "", h.path ?? "", line),
         swarm: clip(s.name, 60),
       };
-      out.push({ doc: { ...hit, id: "", head: "", hay: "", code: CODE_SCORE[h.match] ?? 18 }, boost: s === here ? 1.6 : 1 });
+      out.push({ doc: { ...hit, id: "", head: "", hay: "", code: Object.hasOwn(CODE_SCORE, h.match) ? CODE_SCORE[h.match] : 18 }, boost: s === here ? 1.6 : 1 });
     }
   }
   return out;

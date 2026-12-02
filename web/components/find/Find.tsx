@@ -163,7 +163,7 @@ function CodeHit({ h, w, refOf, i }: { h: SearchHit; w: SwarmRef; refOf: (repo: 
         <div key={sn.line} className={s.snippet}>
           {sn.decl && (
             <IntentLink href={at(sn.decl.line)} className={s.decl} tabIndex={-1}>
-              <span className={`${s.declKind} ${KIND_TONE[sn.decl.kind] ?? ""}`}>{sn.decl.kind === "heading" ? "§" : sn.decl.kind}</span>
+              <span className={`${s.declKind} ${Object.hasOwn(KIND_TONE, sn.decl.kind) ? KIND_TONE[sn.decl.kind] : ""}`}>{sn.decl.kind === "heading" ? "§" : sn.decl.kind}</span>
               <span className={s.declName}>
                 {sn.decl.full && sn.decl.name && sn.decl.full.endsWith(sn.decl.name) && sn.decl.full !== sn.decl.name && (
                   <span className={s.ns}>{namespace(sn.decl.full.slice(0, sn.decl.full.length - sn.decl.name.length))}</span>
