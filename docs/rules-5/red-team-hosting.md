@@ -136,7 +136,7 @@ swarm, not only its relayed messages.
 verified lists), of one of the next two tenures, and the first from its key for that tenure, is held only to the relay's
 own byte limit and the key's rate, not to the key's or the swarm's entries or bytes. That is at most one a standby a
 tenure, four at most, and a tenure moves on only when one decides it. The mailbox still grows by one notice a turn, about
-1.5 KB, for the swarm's life: 13 MB a year at hour epochs. Everything else a key or a swarm posts is held to the limits
+1.8 KB, for the swarm's life: 15 MB a year at hour epochs. Everything else a key or a swarm posts is held to the limits
 as before.
 
 ## What held, and at what cost
