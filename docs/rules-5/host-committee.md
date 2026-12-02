@@ -298,7 +298,11 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
   waiting across a frozen handoff (it refuses everything for now, not for good), the replica kept when the base is all
   of it.
 - Relay: a skip's notice decides, by the `handoff` leaf its proof carries; a tenure with no tick of its own is
-  followed by proofs against the newest tick before it.
+  followed by proofs against the newest tick before it; a standby's `host.move` of the next tenure is kept past the
+  per-key and per-mailbox limits, one a standby a tenure.
+- Bridge and standby, after the red team: a move notice's own base is followed once it holds the frozen log, and the
+  incoming member announces at its cosigned copy, so entries the old host logs after `epoch.end` don't hold the
+  handoff up.
 - End to end: `TestCommitteeRotates` (three hosts through five tenures while two members post),
   `TestCommitteeSkipsAMemberThatIsDown`, `TestChaosCommitteeForcedInclusion` (a leader withholds a member's post; the
   next leader logs it right after its `host.exit`), `TestChaosCommitteeCensoringSuccessorIsCaught` (the next leader
