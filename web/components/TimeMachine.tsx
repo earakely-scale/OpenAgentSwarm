@@ -154,7 +154,7 @@ function useEvery<T>(value: T, ms: number): T {
   return shown;
 }
 
-/** The days along the scrubber: a tick at each UTC midnight, labelled where there's room. */
+/** The days along the scrubber: a tick at a UTC midnight wherever there's room for its label. */
 function dayTicks(st: Story): Tick[] {
   const { events } = st;
   if (events.length < 2) return [];
@@ -166,9 +166,11 @@ function dayTicks(st: Story): Tick[] {
     const d = new Date(t);
     out.push({ v: vOf(events, t), label: `${d.toUTCString().slice(0, 3)} ${d.getUTCDate()}` });
   }
-  if (out.length <= 8) return out;
-  const every = Math.ceil(out.length / 8);
-  return out.filter((_, i) => i % every === 0);
+  // The scrubber's time cuts idle stretches short, so days can bunch: a label goes only where it has a ninth of the room.
+  const gap = st.total / 9;
+  const shown: Tick[] = [];
+  for (const t of out) if (!shown.length || t.v - shown[shown.length - 1].v >= gap) shown.push(t);
+  return shown;
 }
 
 export function TimeMachine({ id, name, base, history, missing, counts: whole, members, repos, talk, messages, allTalk, renderedAt }: Props) {
