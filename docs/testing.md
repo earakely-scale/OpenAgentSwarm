@@ -281,8 +281,8 @@ down, one a silent winner or one a late winner. The exit models' (`formal/exit/t
 a faulty voter's notices and signatures racing the honest bridges', and the relay following by the exit's
 certificate), `takeover1` and `takeover2` (`ExitTakeover.tla` with one or two standbys: appends some replicas don't
 fetch, a dead host, members finding it failed, restarts), `race` (copies fetching at the replay's pace, a move by vote
-racing an exit) and `censor` (a host that refuses every member's messages while it keeps serving). Between them the
-replays found seven bugs in the bridge, each fixed with a test of its own: a stale drand read that started a
+racing an exit) and `censor` (a host that refuses every member's messages while it keeps serving). The replays, and
+mapping the models onto the code, found seven bugs in the bridge, each fixed with a test of its own: a stale drand read that started a
 handoff's deadline in the past, the same read dating a frozen log's finality, a message sent during a handoff that
 never reached the relay, a bridge that met the members' exit before its own finding and never signed it, a hand-back
 that kept the exit that made it, a quiet swarm's host found stalled at once, and a relayed message ahead of a replica
