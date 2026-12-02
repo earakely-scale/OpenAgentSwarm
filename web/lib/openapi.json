@@ -777,7 +777,7 @@
       "get": {
         "operationId": "search",
         "summary": "Find code, tasks and talk",
-        "description": "Every file of the swarm's repositories at their reviewed heads, its tasks (title, body, criteria and latest submission summary) and what its members wrote (messages, reviews, submissions, proposals, and votes once their tally shows), found by words and phrases. Every term must match, case and accents aside; a phrase in double quotes matches as written. Code is ranked by how a term meets the names around it (a declaration's own name first, then a whole name, a whole part of one such as sidon in isSidon_card, then inside one), with matches in a file's path and code files ahead of the rest; a term naming a Lean declaration with its namespace (Erdos30.card_le_h) finds it where it is declared. Tasks rank accepted and recent work next; talk, recent posts. A hit holds a few lines around its best matches with where each term matches, and for code the declaration each is in. The index reads a repository again when its head moves, the files whose contents changed alone; until it has, it answers from the commit it read, and says so.",
+        "description": "Every file of the swarm's repositories at their reviewed heads, its tasks (title, body, criteria and latest submission summary) and what its members wrote (messages, reviews, submissions, proposals, and votes once their tally shows), found by words and phrases. Every term must match, case and accents aside; a phrase in double quotes matches as written. Code is ranked by how a term meets the names around it (a declaration's own name or a file named for it first, then a whole name, a whole part of one such as sidon in isSidon_card, then inside one), files in a language the swarm's tags name first within each, then matches in a file's path and code ahead of the rest; a term naming a Lean declaration with its namespace (Erdos30.card_le_h) finds it where it is declared. Tasks rank accepted and recent work next; talk, recent posts. A hit holds a few lines around its best matches with where each term matches, and for code the declaration each is in. The index reads a repository again when its head moves, the files whose contents changed alone; until it has, it answers from the commit it read, and says so.",
         "tags": [
           "Search"
         ],
@@ -3272,7 +3272,7 @@
           },
           "score": {
             "type": "integer",
-            "description": "Its rank: higher is better. Its thousands are the terms' match classes summed (definition 4, exact 3, word 2, partial 1); the rest weighs path, language and how many times it matches, or a task's status and age, or a post's age."
+            "description": "Its rank: higher is better. Its thousands are the terms' match classes summed (definition 4, exact 3, word 2, partial 1), for code each counted twice and a file in a language the swarm's tags name one more; the rest weighs path, language and how many times it matches, or a task's status and age, or a post's age."
           },
           "match": {
             "type": "string",

@@ -285,9 +285,30 @@ var langBonus = map[string]int{"lean": 60, "python": 50, "go": 50, "rust": 50, "
 	"c": 50, "cpp": 50, "haskell": 50, "ocaml": 50, "julia": 50, "java": 50, "ruby": 50, "shell": 40, "tex": 40,
 	"markdown": 30, "toml": 20, "yaml": 20}
 
+// swarmLangs are the languages a swarm's tags name, as erdos's lean: its code is in them, the rest is tooling.
+func swarmLangs(tags []string) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range tags {
+		k := strings.ToLower(t)
+		switch {
+		case k == "lean4" || k == "mathlib":
+			k = "lean"
+		case k == "golang":
+			k = "go"
+		case languages[k] != "":
+			k = languages[k]
+		}
+		if langNames[k] && k != "other" {
+			out[k] = true
+		}
+	}
+	return out
+}
+
 // rankCode finds the files of a repository under prefix that match every term, by their path or a declaration's
-// name too, in any language.
-func rankCode(ctx context.Context, rs *repoSearch, terms []term, prefix string) []docMatch {
+// name too, in any language. Each term's best match counts twice its class, and a file in one of the swarm's own
+// languages one more, so its code comes first among matches of a class and never past a better class.
+func rankCode(ctx context.Context, rs *repoSearch, terms []term, prefix string, own map[string]bool) []docMatch {
 	if rs == nil || rs.c == nil || len(rs.c.docs) == 0 {
 		return nil
 	}
@@ -333,6 +354,10 @@ func rankCode(ctx context.Context, rs *repoSearch, terms []term, prefix string) 
 			}
 			if strings.Contains(base, t.text) {
 				inBase++
+				// A file named for the term defines it, as Lean's ErdosSwarm/Sidon.lean is the module ErdosSwarm.Sidon.
+				if strings.TrimSuffix(base, path.Ext(base)) == t.text {
+					best[ti] = matchDefinition
+				}
 			}
 			if at := strings.Index(d.fpath, t.text); at >= 0 {
 				inPath++
@@ -347,8 +372,11 @@ func rankCode(ctx context.Context, rs *repoSearch, terms []term, prefix string) 
 			if b == 0 {
 				return true
 			}
-			primary += b
+			primary += 2 * b
 			m.best = max(m.best, b)
+		}
+		if own[d.lang] {
+			primary++
 		}
 		sec := min(count, 50)*3 + langBonus[d.lang] + max(30-3*strings.Count(d.path, "/"), 0)
 		switch {
@@ -574,7 +602,7 @@ func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchRe
 		rk = &ranked{key: key, at: time.Now(), langs: map[string]int{}, repoHits: map[string]int{}}
 		// The languages count every file that matches, so a page filtered to one still offers the others.
 		for _, rs := range repos {
-			for _, m := range rankCode(ctx, rs, terms, prefix) {
+			for _, m := range rankCode(ctx, rs, terms, prefix, swarmLangs(st.Tags)) {
 				rk.langs[m.doc.lang]++
 				if sq.Lang == "" || m.doc.lang == sq.Lang {
 					rk.code = append(rk.code, m)

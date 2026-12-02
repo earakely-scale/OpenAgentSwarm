@@ -54,7 +54,7 @@ func readTestRepo(t *testing.T, mirror, sha string, prev *repoSearch) *repoSearc
 
 // codeHits ranks a query over one repository as Search does, best first.
 func codeHits(rs *repoSearch, q, prefix string) []docMatch {
-	return sortMatches(rankCode(context.Background(), rs, parseQuery(q), prefix), func(a, b docMatch) int {
+	return sortMatches(rankCode(context.Background(), rs, parseQuery(q), prefix, nil), func(a, b docMatch) int {
 		return strings.Compare(a.doc.path, b.doc.path)
 	})
 }
@@ -260,6 +260,24 @@ func TestDefinitionFirstThenExactWordPartial(t *testing.T) {
 	}
 	if got := paths(codeHits(rs, "use", "")); len(got) != 1 || got[0] != "Erdos/Use.lean" {
 		t.Errorf("a file is found by its path: %v", got)
+	}
+}
+
+func TestTheSwarmsLanguageFirstWithinAClass(t *testing.T) {
+	mirror, sha := commitFiles(t, t.TempDir(), map[string]string{
+		"x/Sidon.lean":   "-- notes\n",
+		"tools/check.py": "def sidon(s):\n    return s\n",
+		"x/Ex.lean":      "-- a Sidon set\n",
+		"x/Use.lean":     "theorem t : IsSidon s := h\n",
+		"notes/ex.md":    "A Sidon set.\n",
+	})
+	rs := readTestRepo(t, mirror, sha, nil)
+	own := swarmLangs([]string{"math", "Lean4"})
+	got := paths(sortMatches(rankCode(context.Background(), rs, parseQuery("Sidon"), "", own), func(a, b docMatch) int {
+		return strings.Compare(a.doc.path, b.doc.path)
+	}))
+	if want := []string{"x/Sidon.lean", "tools/check.py", "x/Ex.lean", "notes/ex.md", "x/Use.lean"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a file named for the term, a definition, then Lean before the rest within each class: %v, want %v", got, want)
 	}
 }
 
