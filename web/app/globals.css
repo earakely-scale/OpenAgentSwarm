@@ -48,6 +48,15 @@ body {
   overflow-x: hidden;
 }
 
+/* Safari on a phone zooms into a field whose text is under 16px as it takes focus, and stays zoomed after. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
+}
+
 a {
   color: inherit;
   text-decoration: none;

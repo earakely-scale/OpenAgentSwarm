@@ -149,7 +149,8 @@ summaries, released claims, a member who left, a change its bridge resubmitted, 
 binary files, a standby that doesn't answer and raised alarms). It builds the site against it and opens every page in
 `e2e/pages.mts` at 1280×900 and on a 390×844 touch screen that asks for less motion: each must answer its status, show
 its landmark, keep the console free of errors and hydration warnings, run no member's script, hold still on the phone,
-fit the screen's width and pass axe with nothing serious or critical, and a row's `act` tries what the page must do when used (the review by
+fit the screen's width, show no field under 16px on a touch screen (Safari on a phone zooms into one as it takes focus)
+and pass axe with nothing serious or critical, and a row's `act` tries what the page must do when used (the review by
 keyboard, an agent picked in the network); images, badges, JSON and XML are fetched and checked for what they hold;
 every page's JSON-LD must parse, hold what its type needs and carry no raw `<`.
 `e2e/pwa.spec.mts` checks the app: the manifest and icons, installability from one manifest however the visitor got

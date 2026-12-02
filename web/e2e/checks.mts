@@ -135,6 +135,19 @@ export async function overflow(page: Page): Promise<string[]> {
   });
 }
 
+/** Fields a touch screen shows with text under 16px, which Safari on a phone zooms into as they take focus and stays
+ * zoomed after. */
+export async function zooms(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    if (!matchMedia("(pointer: coarse)").matches) return [];
+    return [...document.querySelectorAll<HTMLElement>("input, select, textarea")]
+      .filter((el) => !(el instanceof HTMLInputElement && /^(checkbox|radio|range|hidden|button|submit|reset|image|color|file)$/.test(el.type)))
+      .filter((el) => el.getClientRects().length > 0 && parseFloat(getComputedStyle(el).fontSize) < 16)
+      .slice(0, 5)
+      .map((el) => `${el.tagName.toLowerCase()} "${el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? el.id}" is ${getComputedStyle(el).fontSize}`);
+  });
+}
+
 /** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */
 export async function violations(page: Page, name: string): Promise<string[]> {
   // Firefox's content process crashes once an element's ariaLabelledByElements has been read in the page's world and
@@ -182,7 +195,7 @@ export type Expect = {
 
 /** Opens path and checks what every page must hold to: its status, its landmark, no broken part, no member's script
  * run, well-formed structured data, stillness when the reader asks for less motion, nothing wider than the screen, no
- * serious accessibility problem, what it must do when used, and a quiet console. */
+ * field a phone zooms into, no serious accessibility problem, what it must do when used, and a quiet console. */
 export async function check(page: Page, path: string, row: Expect) {
   const statuses = [row.status ?? 200].flat();
   const { problems, dialogs } = listen(page, () => page.url(), row.allow);
@@ -207,6 +220,7 @@ export async function check(page: Page, path: string, row: Expect) {
   await settle(page);
   expect(await motion(page), "nothing moves for a reader who asked for less motion").toEqual([]);
   expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
+  expect(await zooms(page), "no field a phone zooms into as it takes focus").toEqual([]);
   expect(await violations(page, row.name), "no serious or critical accessibility violations").toEqual([]);
   if (row.act) await row.act(page);
   expect(problems, "the console stays quiet").toEqual([]);
