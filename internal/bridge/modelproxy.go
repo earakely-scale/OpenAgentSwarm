@@ -43,6 +43,9 @@ func startModelProxy(base, key string) (*modelProxy, error) {
 			r.Out.Header.Set("Authorization", "Bearer "+key)
 		},
 		FlushInterval: -1, // stream each event as it comes
+		// Connections of its own: closing the default transport's idle connections, which an httptest server does
+		// whenever it closes, mustn't reach a stream in flight.
+		Transport: http.DefaultTransport.(*http.Transport).Clone(),
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
