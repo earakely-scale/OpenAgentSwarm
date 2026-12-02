@@ -1,5 +1,6 @@
 import "server-only";
 import { get, getSwarm, getSwarms, getTimeline, SAMPLE } from "./api";
+import { keptRead } from "./indexCache";
 import { median, poisson, wilson, type Row, type Stats } from "./benchMath";
 import { harness, HARNESSES, plural } from "./format";
 import { agentPath } from "./swarm";
@@ -109,10 +110,10 @@ function groupColor(by: By, key: string, agents: Agent[]): string {
 const followed = (): Promise<Read<Summary[]>> => (SAMPLE ? getSwarms() : get<Summary[]>("/v1/swarms", BENCH_REVALIDATE));
 
 const detail = (s: Summary): Promise<Read<Detail>> =>
-  SAMPLE ? getSwarm(s.host, s.handle) : get<Detail>(`/v1/lookup?host=${encodeURIComponent(s.host)}&handle=${encodeURIComponent(s.handle)}`, BENCH_REVALIDATE);
+  SAMPLE ? getSwarm(s.host, s.handle) : keptRead<Detail>(`/v1/lookup?host=${encodeURIComponent(s.host)}&handle=${encodeURIComponent(s.handle)}`, BENCH_REVALIDATE);
 
 const timeline = (id: string): Promise<Read<Timeline>> =>
-  SAMPLE ? getTimeline(id) : get<Timeline>(`/v1/swarms/${encodeURIComponent(id)}/timeline`, BENCH_REVALIDATE);
+  SAMPLE ? getTimeline(id) : keptRead<Timeline>(`/v1/swarms/${encodeURIComponent(id)}/timeline`, BENCH_REVALIDATE);
 
 const ref = (s: Summary): SwarmRef => ({ id: s.id, host: s.host, handle: s.handle, name: tidy(s.name) || s.handle });
 

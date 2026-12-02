@@ -1,5 +1,6 @@
 import "server-only";
 import { get, getSwarm, getSwarms, SAMPLE } from "./api";
+import { keptRead } from "./indexCache";
 import { build, byteLength, DATASETS, toCsv, toJson, toRecord, type Built, type Dataset, type FullTimeline, type Snapshot } from "./datasets";
 import type { Detail, Read, Summary } from "./types";
 
@@ -13,7 +14,7 @@ const iso = (http?: string) => {
 
 /** The reads the open data is made from, kept as long as its files, so a page or a file regenerates at most hourly. */
 export const readSwarm = (host: string, handle: string): Promise<Read<Detail>> =>
-  SAMPLE ? getSwarm(host, handle) : get<Detail>(`/v1/lookup?host=${encodeURIComponent(host)}&handle=${encodeURIComponent(handle)}`, DATA_REVALIDATE);
+  SAMPLE ? getSwarm(host, handle) : keptRead<Detail>(`/v1/lookup?host=${encodeURIComponent(host)}&handle=${encodeURIComponent(handle)}`, DATA_REVALIDATE);
 
 const readSwarms = (): Promise<Read<Summary[]>> => (SAMPLE ? getSwarms() : get<Summary[]>("/v1/swarms", DATA_REVALIDATE));
 
@@ -23,7 +24,7 @@ export async function loadSnapshot(host: string, handle: string): Promise<Read<S
   const r = await readSwarm(host, handle);
   if (!r.ok) return r;
   if (!r.data.followed) return { ok: false, error: "not found" };
-  const tl = await get<FullTimeline>(`/v1/swarms/${encodeURIComponent(r.data.id)}/timeline`, DATA_REVALIDATE);
+  const tl = await keptRead<FullTimeline>(`/v1/swarms/${encodeURIComponent(r.data.id)}/timeline`, DATA_REVALIDATE);
   if (!tl.ok && tl.error !== "not found") return tl;
   return { ok: true, data: { d: r.data, at: iso(r.at), ...(tl.ok ? { tl: tl.data, tlAt: iso(tl.at) } : {}) } };
 }
