@@ -229,15 +229,16 @@ func (b *Bridge) noteDrandLocked(latest drand.Beacon, key string) bool {
 	return true
 }
 
-// seenRound adds to a rules-4 task.submit the drand round this bridge read last, with its signature (seen_round and
-// seen_signature), reading drand first: the submission's draws then count from no earlier than that round, whatever
-// the round of the tick that schedules them. A bridge with no reading verified under the swarm's beacon adds nothing.
-func (b *Bridge) seenRound(ctx context.Context, action map[string]any) map[string]any {
+// seenRound adds to a rules-4 task.submit, or a rules-5 task.review, the drand round this bridge read last, with its
+// signature (seen_round and seen_signature), reading drand first: the submission's draws, or the review's audit
+// draw, then count from no earlier than that round, whatever the round of the tick that schedules them. A bridge with
+// no reading verified under the swarm's beacon adds nothing.
+func (b *Bridge) seenRound(ctx context.Context, kind string, action map[string]any) map[string]any {
 	if _, named := action["seen_round"]; named {
 		return action
 	}
 	b.mu.Lock()
-	if b.st.RulesIn() < 4 {
+	if b.st.RulesIn() < 4 || (kind == "task.review" && b.st.RulesIn() < 5) {
 		b.mu.Unlock()
 		return action
 	}

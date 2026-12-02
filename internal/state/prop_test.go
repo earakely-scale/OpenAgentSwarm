@@ -412,9 +412,50 @@ func TestRootOfHandMadeStates(t *testing.T) {
 // 100, which also replays the slow way, on a fresh copy of the state per entry (TestPropertyInPlaceMatchesCopies's
 // four ways). OAS_PROPERTY_LOGS4 sets how many logs (default 300, 8 with the race detector; CI runs 10,000 on
 // Linux) and OAS_PROPERTY_ENTRIES4 their length (default 120).
-func TestPropertyRules4(t *testing.T) {
-	logs, entries := envInt("OAS_PROPERTY_LOGS4", 300), envInt("OAS_PROPERTY_ENTRIES4", 120)
-	if raceEnabled && os.Getenv("OAS_PROPERTY_LOGS4") == "" {
+func TestPropertyRules4(t *testing.T) { propertyLogs(t, 4, "4", randomLog4, reached4) }
+
+// TestPropertyRules5Review is TestPropertyRules4 over logs of swarms born on rules 5 (randomLog5), whose reviews wait
+// for audit draws, are audited, decided by a third reviewer or lapse, and move records, with the slow replay of one
+// log in 100 and a coverage line of rules 5's review stages; TestPropertyRules5 replays the same logs for the
+// electorate. OAS_PROPERTY_LOGS5R and OAS_PROPERTY_ENTRIES5R set how many logs and how long.
+func TestPropertyRules5Review(t *testing.T) { propertyLogs(t, 5, "5R", randomLog5, reached5) }
+
+// reached5 is reached4 with rules 5's review stages.
+func reached5(g *gen) map[string]bool {
+	found := reached4(g)
+	for _, t := range g.st.Tasks {
+		d := t.Draw
+		if d == nil {
+			continue
+		}
+		switch {
+		case len(d.Verdicts) == 1 && t.Status != "submitted":
+			found["verdict settled unaudited or lapsed"] = true
+		case len(d.Verdicts) == 2 && t.Status != "submitted":
+			found["audit agreed"] = true
+		case len(d.Verdicts) == 3:
+			found["third reviewer decided"] = true
+		}
+		if d.Stage == 2 && t.Status != "submitted" && len(d.Verdicts) == 2 {
+			found["third review lapsed"] = true
+		}
+	}
+	for _, r := range g.st.Records {
+		if r.Score < 0 {
+			found["score below zero"] = true
+		}
+		if r.Score > 0 {
+			found["score above zero"] = true
+		}
+	}
+	return found
+}
+
+func propertyLogs(t *testing.T, rules int, env string, randomLog func(seed uint64, n int) *gen,
+	reached func(*gen) map[string]bool) {
+	logsVar, entriesVar := "OAS_PROPERTY_LOGS"+env, "OAS_PROPERTY_ENTRIES"+env
+	logs, entries := envInt(logsVar, 300), envInt(entriesVar, 120)
+	if raceEnabled && os.Getenv(logsVar) == "" {
 		logs = 8
 	}
 	var next, total, rejected, slow atomic.Int64
@@ -438,7 +479,7 @@ func TestPropertyRules4(t *testing.T) {
 				if seed > uint64(logs) {
 					return
 				}
-				g := randomLog4(seed, entries)
+				g := randomLog(seed, entries)
 				plain, _ := replayFast(g.log, false, seed)
 				shuffled, problem := replayFast(g.log, true, seed)
 				if problem != "" {
@@ -464,7 +505,7 @@ func TestPropertyRules4(t *testing.T) {
 						}
 					}
 				}
-				found := reached4(g)
+				found := reached(g)
 				mu.Lock()
 				for k := range found {
 					seen[k]++
@@ -487,8 +528,8 @@ func TestPropertyRules4(t *testing.T) {
 	for _, k := range sortedKeys(seen) {
 		kinds = append(kinds, fmt.Sprintf("%s %d", k, seen[k]))
 	}
-	t.Logf("%d rules-4 logs, %d entries (%d rejected), each replayed twice, %d of them also the slow way; logs "+
-		"reaching: %s", logs, total.Load(), rejected.Load(), slow.Load(), strings.Join(kinds, ", "))
+	t.Logf("%d rules-%d logs, %d entries (%d rejected), each replayed twice, %d of them also the slow way; logs "+
+		"reaching: %s", logs, rules, total.Load(), rejected.Load(), slow.Load(), strings.Join(kinds, ", "))
 }
 
 // replayFast replays a log in place with ApplyTx, and with shuffle first applies and undoes each entry the rules

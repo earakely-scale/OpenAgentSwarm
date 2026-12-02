@@ -1355,6 +1355,14 @@ func (s *State) applyProposal4(p *Proposal) {
 		s.setGov(c.GovChange)
 		s.setCommittee(c, wasOn)
 		s.setVouching(c)
+		if c.Audit != nil {
+			if *c.Audit == (AuditPolicy{}) {
+				s.Policy.Audit = nil
+			} else {
+				a := *c.Audit
+				s.Policy.Audit = &a
+			}
+		}
 	case "host.move":
 		sb := s.standbyNamed(p.Value)
 		if sb == nil {
