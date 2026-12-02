@@ -195,7 +195,8 @@ function bytes(n: number) {
 /** Lighter steps of the agent's colour for its folders: never darker, so the dark labels on them stay legible. */
 const SHADES = [0, 24, 44, 12, 34, 56];
 
-/** Files the treemap draws at most, the largest; the folder bars below still count them all. */
+/** Files the treemaps draw at most, the largest, across the member's repositories, each its share and at least a tenth:
+ * about a kilobyte of page each. The folder bars below still count them all. */
 const MAX_TILES = 400;
 
 /** The code the member last changed, by repository: a treemap of its files in their folders, and its share of each folder. */
@@ -203,6 +204,7 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
   const all = (await maps(d)).map((x) => ({ ...x, own: ownership(x.map, m.id) })).filter((x) => x.own.files > 0);
   if (!all.length) return null;
   const color = harness(m.harness).color;
+  const owned = all.reduce((n, x) => n + x.own.own.length, 0);
   return (
     <section className="panel tight">
       <div className="section-title">
@@ -214,7 +216,8 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
       {all.map(({ repo, map, own }) => {
         const W = 560;
         const H = 224;
-        const drawn = own.own.length > MAX_TILES ? [...own.own].sort((a, b) => b.size - a.size).slice(0, MAX_TILES) : own.own;
+        const cap = Math.max(MAX_TILES / 10, Math.round((MAX_TILES * own.own.length) / owned));
+        const drawn = own.own.length > cap ? [...own.own].sort((a, b) => b.size - a.size).slice(0, cap) : own.own;
         const tiles = treemap(tree(drawn), { x: 0, y: 0, w: W, h: H }, 2);
         const order = new Map(own.folders.map((f, i) => [f.path, i]));
         const shade = (folder: string) => {
