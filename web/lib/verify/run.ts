@@ -29,6 +29,8 @@ export type Saved = {
   /** The genesis's witness rule, for a later run that starts past the genesis. */
   witnesses: string[];
   quorum: number;
+  /** Saved by a run part way, at a whole tile: its entries checked, but not yet against a root the host signed. */
+  partial?: true;
 };
 
 export type Reason =
@@ -65,6 +67,7 @@ export type Event =
   | { t: "seal"; seal: SealResult }
   | { t: "consistency"; ok: boolean; from: number; at: number }
   | { t: "issue"; issue: Issue }
+  | { t: "progress"; saved: Saved }
   | { t: "done"; verdict: Verdict };
 
 export type Verdict = {
@@ -80,6 +83,10 @@ export type Verdict = {
   checked: number;
   from: number;
   priorAt?: number;
+  /** It went on from where an earlier run stopped, rather than from a log this browser had verified whole. */
+  resumed?: boolean;
+  /** The entries a run that couldn't finish kept, so the next one goes on from there. */
+  kept?: number;
   seals: SealResult[];
   quorum: number;
   /** The witnesses' keys came from the index (a vote may have changed them) or from the genesis. */
@@ -111,6 +118,9 @@ export type Options = {
 
 /** Findings of one kind listed before the rest are only counted: one rewritten entry can break many after it. */
 const PER_REASON = 5;
+/** A run keeps what it has checked every this many tiles, so a closed tab or a host that stops answering costs at most
+ * that much of the next run. */
+const SAVE_EVERY = 16;
 
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 
@@ -207,7 +217,12 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
     }
     Object.assign(verdict, { size: cp.size, root: b64(cp.root), origin: cp.origin });
 
-    const prior = o.prior && o.prior.swarm === o.swarm && o.prior.v === 1 ? o.prior : undefined;
+    const kept = o.prior && o.prior.swarm === o.swarm && o.prior.v === 1 ? o.prior : undefined;
+    // A run that stopped part way goes on from the tile it got to. It proved nothing against a root the host signed, so
+    // there is nothing to roll back from or prove consistent with; a log now shorter than it got starts over.
+    const resume = kept?.partial && cp.size >= kept.size ? kept : undefined;
+    const prior = kept && !kept.partial ? kept : undefined;
+    const start = resume ?? prior;
     if (prior && cp.size < prior.size) {
       issue({ reason: "rollback", detail: `the host's checkpoint went back from ${fmt(prior.size)} entries, which this browser verified, to ${fmt(cp.size)}` });
       return finish();
@@ -216,19 +231,20 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
       issue({ reason: "consistency", detail: `the host signed a different root for the ${fmt(cp.size)} entries this browser verified: it is showing another history` });
       return finish();
     }
-    const from = prior?.size ?? 0;
+    const from = start?.size ?? 0;
     verdict.from = from;
     verdict.priorAt = prior?.at;
-    const full = !prior;
+    verdict.resumed = !!resume;
+    const full = !start;
     const level0 = tilesOf(cp.size).filter((t) => t.level === 0 && (t.n + 1) * TILE > from);
     const upper = full ? tilesOf(cp.size).filter((t) => t.level > 0) : [];
     emit({ t: "checkpoint", size: cp.size, root: b64(cp.root), origin: cp.origin, from, tiles: [...level0, ...upper] });
 
-    const chains = prior ? Chains.load(prior.chains) : new Chains();
-    let genesisWitnesses: string[] | undefined = prior?.witnesses;
-    let genesisQuorum = prior?.quorum ?? 0;
+    const chains = start ? Chains.load(start.chains) : new Chains();
+    let genesisWitnesses: string[] | undefined = start?.witnesses;
+    let genesisQuorum = start?.quorum ?? 0;
     const tree = full ? new Tree() : undefined;
-    const frontier = prior ? new Frontier(prior.size, prior.frontier.map((h) => unb64(h)!)) : undefined;
+    const frontier = start ? new Frontier(start.size, start.frontier.map((h) => unb64(h)!)) : undefined;
     const roots = new Map<number, Uint8Array>();
     if (prior) roots.set(prior.size, unb64(prior.root)!);
     const rootAt = (n: number) => (tree ? tree.root(n) : roots.get(n));
@@ -240,6 +256,19 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
       }
     };
     const size = () => (tree ? tree.size : frontier!.size);
+    /** What this browser keeps of the entries checked so far: the tree's right edge and every author's chain. */
+    const keep = (): Saved => ({
+      v: 1,
+      swarm: o.swarm,
+      size: size(),
+      root: "",
+      origin: "",
+      at: Date.now(),
+      frontier: (tree ? Frontier.of(tree) : frontier!).hashes().map(b64),
+      chains: chains.save(),
+      witnesses: genesisWitnesses ?? [],
+      quorum: genesisQuorum,
+    });
     /** Set once an entry's bytes differ from what the host's tree holds: members' seen after it can only echo that. */
     let diverged = false;
 
@@ -362,6 +391,10 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
         done++;
       }
       verdict.checked = done;
+      if (!o.dry && (k + 1) % SAVE_EVERY === 0 && k < level0.length - 1 && !issues.some((i) => i.reason !== "seen")) {
+        emit({ t: "progress", saved: { ...keep(), root: "", origin: "", partial: true } });
+        verdict.kept = size();
+      }
       const last = parsed[parsed.length - 1];
       emit({
         t: "entries",
@@ -445,20 +478,7 @@ export async function verify(src: Source, o: Options): Promise<Verdict> {
     }
     verdict.final = witnesses.length > 0 && cosigned >= verdict.quorum;
 
-    if (!o.dry && !issues.some((i) => i.reason !== "seen")) {
-      verdict.saved = {
-        v: 1,
-        swarm: o.swarm,
-        size: cp.size,
-        root: b64(cp.root),
-        origin: cp.origin,
-        at: Date.now(),
-        frontier: (tree ? Frontier.of(tree) : frontier!).hashes().map(b64),
-        chains: chains.save(),
-        witnesses: genesisWitnesses ?? [],
-        quorum: genesisQuorum,
-      };
-    }
+    if (!o.dry && !issues.some((i) => i.reason !== "seen")) verdict.saved = { ...keep(), root: b64(cp.root), origin: cp.origin };
     return finish();
   } catch (e) {
     if (!(e instanceof Fail)) {

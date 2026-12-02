@@ -1,7 +1,16 @@
 import type { Source } from "./run";
 
+/** How many times a read the site turns away for coming too fast is tried again, each after the wait it names. */
+const RETRIES = 40;
+
 async function get(url: string): Promise<Uint8Array> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  let res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  // The site passes a host's reads on at a pace that spares it: a long log's run waits its turn rather than stopping.
+  for (let k = 0; res.status === 429 && k < RETRIES; k++) {
+    const wait = Math.min(30, Math.max(1, Number(res.headers.get("Retry-After")) || 1));
+    await new Promise((r) => setTimeout(r, wait * 1000 * (1 + Math.random() / 4)));
+    res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  }
   if (!res.ok) {
     let why = `${res.status}`;
     try {
