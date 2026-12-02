@@ -170,9 +170,11 @@ type follow struct{ member, tenure int }
 
 // traceObs is what the replay compares: the model's st (tenure, host, term, frozen and ho), the host each bridge
 // follows, the messages the log holds, the members serving the swarm, and the relay's first notice of each tenure. The
-// clock isn't compared: a Go host ticks only with something to tick for, and the model's ticks are optional.
+// clock isn't compared: a Go host ticks only with something to tick for, and the model's ticks are optional; but it
+// must be before the term's end (the model's InTerm), as it always is in the model.
 type traceObs struct {
 	tenure, host, term, frozen, ho int
+	pastTerm                       string // the clock's round and the term's end, if the clock is past it
 	follow                         []follow
 	logged                         []string
 	serving                        []int
@@ -195,6 +197,9 @@ func (want traceObs) diff(got traceObs) string {
 	if got.tenure != want.tenure || got.host != want.host || got.term != want.term {
 		d = append(d, fmt.Sprintf("tenure/host/term %d/%d/%d, want %d/%d/%d", got.tenure, got.host, got.term,
 			want.tenure, want.host, want.term))
+	}
+	if got.pastTerm != "" {
+		d = append(d, "the clock is past the term's end: "+got.pastTerm)
 	}
 	if got.frozen != want.frozen || (want.frozen != 0 && got.ho != want.ho) {
 		d = append(d, fmt.Sprintf("frozen for %d at epoch %d, want %d at %d", got.frozen, got.ho, want.frozen, want.ho))
@@ -228,6 +233,9 @@ func (r *traceRig) observe() traceObs {
 	st := fb.State()
 	o := traceObs{tenure: st.Tenure - 1, host: r.memberOf(st.HostKey), term: r.epochOf(st.TermRound),
 		notices: map[int]traceNotice{}}
+	if end, ok := st.TermEnd(); ok && st.Round >= end {
+		o.pastTerm = fmt.Sprintf("round %d, term ends at %d", st.Round, end)
+	}
 	if st.Moving != nil {
 		o.frozen = r.memberOf(st.Moving.Key)
 		if st.Handoff != nil {
