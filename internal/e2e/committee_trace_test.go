@@ -433,7 +433,8 @@ func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent, late []int)
 		}
 		want := expectObs(tr.states[q], firsts)
 		// A late winner (BadMode "late") takes its tenure over once the members posted the exit that skips it: the
-		// replay lets its standby do so once the relay holds that exit, if the model's member does on the way.
+		// replay lets its standby do so once the members signed that exit, if the model's member does on the way. The
+		// model's exit carries its signatures from its post, so the replay waits for them (formal/committee/README.md).
 		waker, won, woke := 0, 0, false
 		for j := i + 1; j <= q; j++ {
 			if st := tr.states[j].rec("step"); st.str("a") == "Import" && slices.Contains(late, st.int("h")) {
@@ -447,10 +448,8 @@ func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent, late []int)
 			if waker == 0 || woke {
 				return
 			}
-			for _, n := range r.relayNotices() {
-				if n.kind == "exit" && n.tenure == won+1 {
-					woke = setSilent(r.members[waker-1], false)
-				}
+			if c := r.bridges[0].ExitCertificate(); c != nil && c.Statement.Tenure-1 == won+1 {
+				woke = setSilent(r.members[waker-1], false)
 			}
 		}
 		diff := r.await(want, 45*time.Second, wake)
