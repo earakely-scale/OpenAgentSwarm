@@ -75,9 +75,12 @@ type traceRig struct {
 	sendMu  sync.Mutex
 	sending map[string]bool // messages the replay has sent, or is sending
 
-	// With OAS_TRACE_LAG set, bob is a member whose bridge is stopped through the behavior and started again after it:
-	// it must catch up with the tenures it missed, which the model's members, acting as one, never do.
-	lagDir string
+	// With OAS_TRACE_LAG set, bob is a member whose bridge stops once it follows the second tenure's host and starts
+	// again after the behavior: it must catch up with the tenures it missed, which the model's members, acting as one,
+	// never do.
+	lag     *bridge.Bridge
+	stopLag func()
+	lagDir  string
 }
 
 func (r *traceRig) roundOf(epoch int) uint64 { return uint64((r.e0 + epoch) * traceEpoch) }
@@ -150,24 +153,22 @@ func startTraceRig(t *testing.T, ctx context.Context, n int, down, silent []int)
 	waitFor(t, "alice in both replicas", func() bool {
 		return fb.State().Members["alice"] != nil && r.bridges[1].State().Members["alice"] != nil
 	})
-	var stopLag func()
-	var lag *bridge.Bridge
 	if os.Getenv("OAS_TRACE_LAG") != "" {
-		lag = joinThrough(t, ctx, fb, r.id, "bob")
+		lag := joinThrough(t, ctx, fb, r.id, "bob")
 		lctx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		lag.RelayEvery, lag.CheckpointEvery, lag.DrandEvery = 200*time.Millisecond, 200*time.Millisecond,
 			200*time.Millisecond
 		go func() { defer close(done); lag.Follow(lctx) }()
-		r.lagDir = lag.Dir
-		stopLag = func() {
+		r.lag, r.lagDir = lag, lag.Dir
+		r.stopLag = func() {
 			cancel()
 			<-done
 			lag.Close()
 		}
 		t.Cleanup(func() {
-			if stopLag != nil {
-				stopLag()
+			if r.stopLag != nil {
+				r.stopLag()
 			}
 		})
 		waitFor(t, "bob in the founder's replica", func() bool { return fb.State().Members["bob"] != nil })
@@ -180,11 +181,6 @@ func startTraceRig(t *testing.T, ctx context.Context, n int, down, silent []int)
 		notices: map[int]traceNotice{0: {"move", 1}}}
 	if diff := r.await(want, 60*time.Second, nil); diff != "" {
 		t.Fatalf("the swarm never reached the model's first state: %s", diff)
-	}
-	if stopLag != nil {
-		waitFor(t, "bob following member 1", func() bool { return r.memberOf(hostOf(lag)) == 1 })
-		stopLag()
-		stopLag = nil
 	}
 	for _, k := range down {
 		r.stops[k-1]()
@@ -488,6 +484,14 @@ func replayCommittee(t *testing.T, tr tlaTrace, n int, down, silent, late []int)
 		diff := r.await(want, 45*time.Second, wake)
 		if woke {
 			setSilent(r.members[waker-1], true)
+		}
+		if diff == "" && r.stopLag != nil && want.tenure >= 1 {
+			fb := r.bridges[0]
+			waitFor(t, "bob following the founder's host", func() bool {
+				return hostOf(r.lag) == hostOf(fb) && r.lag.State().Tenure == fb.State().Tenure
+			})
+			r.stopLag()
+			r.stopLag = nil
 		}
 		if diff != "" {
 			t.Fatalf("%s: after state %d (%s at epoch %d), at the model's quiet state %d:\n  %s\nwant %v\ngot  %v\n"+
