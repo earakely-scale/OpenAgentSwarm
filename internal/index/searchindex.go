@@ -6,10 +6,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"math/bits"
 	"os"
 	"os/exec"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -23,9 +26,11 @@ import (
 
 // Bounds on what the search keeps of a swarm.
 const (
-	// MaxSearchText is how many bytes of file text the search holds for one swarm, across its repositories: past it,
-	// files are left out, and the answer counts them as skipped. Ten times erdos's 2.2 MB fits in it.
-	MaxSearchText = 32 << 20
+	// MaxSearchBytes is how many bytes of files the search holds for one swarm, across its repositories: their text,
+	// line tables, declarations and tokens, as held and the corpus count them, which a build's heap stays within.
+	// Past it, files are left out, and the answer counts them as skipped. Erdos holds 4.6 MB (2.5 MB of text), so ten
+	// times it fits.
+	MaxSearchBytes = 64 << 20
 	// MaxSearchFiles is how many files of one repository the search reads.
 	MaxSearchFiles = 20000
 	// maxSearchFile is the largest file the search reads; a file is searched as far as the files view shows it,
@@ -100,7 +105,7 @@ func (d *sdoc) lineCount() int {
 // lineStarts is where each line after the first begins; a newline that ends the text starts no line, as the files
 // view shows it.
 func lineStarts(text string) []uint32 {
-	out := []uint32{}
+	out := make([]uint32, 0, strings.Count(strings.TrimSuffix(text, "\n"), "\n"))
 	for i := 0; i < len(text); i++ {
 		if text[i] == '\n' && i+1 < len(text) {
 			out = append(out, uint32(i+1))
@@ -122,42 +127,79 @@ type corpus struct {
 }
 
 func buildCorpus(docs []*sdoc) *corpus {
-	post := map[string][]uint32{}
-	var f folded
-	var size int64
-	for i, d := range docs {
-		size += int64(len(d.text))
-		f.fold(d.text)
-		id := uint32(i)
-		tokens(f.b, func(tok []byte) {
-			l, ok := post[string(tok)]
-			if !ok {
-				post[string(tok)] = []uint32{id}
-			} else if l[len(l)-1] != id {
-				post[string(tok)] = append(l, id)
-			}
-		})
+	var b corpusBuilder
+	for _, d := range docs {
+		b.add(d, math.MaxInt64)
 	}
-	keys := make([]string, 0, len(post))
-	n := 0
-	for k, l := range post {
-		keys = append(keys, k)
-		n += len(l)
+	return b.build()
+}
+
+// corpusBuilder gathers documents for a corpus: each document's distinct tokens, copied back to back into one
+// arena, with a record of each, so a build holds about a few bytes for each token of each document, and no map.
+type corpusBuilder struct {
+	docs  []*sdoc
+	arena []byte
+	recs  []tokenRec
+	used  int64 // what the documents cost to hold, as add counts it
+	f     folded
+	toks  [][]byte
+}
+
+// tokenRec is one token of one document: where it is in the arena, its length, and the document.
+type tokenRec struct{ at, n, doc uint32 }
+
+// add adds a document unless what it costs to hold would take the builder past budget: what held counts, and for
+// each of its distinct tokens a posting and, at most, its own entry in the dictionary.
+func (b *corpusBuilder) add(d *sdoc, budget int64) bool {
+	b.f.fold(d.text)
+	b.toks = b.toks[:0]
+	tokens(b.f.b, func(tok []byte) { b.toks = append(b.toks, tok) })
+	slices.SortFunc(b.toks, bytes.Compare)
+	b.toks = slices.CompactFunc(b.toks, bytes.Equal)
+	cost := d.held()
+	for _, tok := range b.toks {
+		cost += int64(len(tok)) + 13
 	}
-	sort.Strings(keys)
-	c := &corpus{docs: docs, starts: make([]uint32, len(keys)), offs: make([]uint32, len(keys)+1), ids: make([]uint32, 0, n),
-		bytes: size}
+	if b.used+cost > budget {
+		return false
+	}
+	b.used += cost
+	id := uint32(len(b.docs))
+	for _, tok := range b.toks {
+		b.recs = append(b.recs, tokenRec{uint32(len(b.arena)), uint32(len(tok)), id})
+		b.arena = append(b.arena, tok...)
+	}
+	b.docs = append(b.docs, d)
+	return true
+}
+
+func (b *corpusBuilder) build() *corpus {
+	tok := func(r tokenRec) []byte { return b.arena[r.at : r.at+r.n] }
+	slices.SortFunc(b.recs, func(x, y tokenRec) int { return cmp.Or(bytes.Compare(tok(x), tok(y)), cmp.Compare(x.doc, y.doc)) })
+	n, size := 0, 0
+	for i, r := range b.recs {
+		if i == 0 || !bytes.Equal(tok(r), tok(b.recs[i-1])) {
+			n, size = n+1, size+int(r.n)+1
+		}
+	}
+	c := &corpus{docs: b.docs, starts: make([]uint32, 0, n), offs: make([]uint32, 0, n+1), ids: make([]uint32, 0, len(b.recs))}
 	var dict strings.Builder
-	for k, key := range keys {
-		dict.WriteByte(0)
-		c.starts[k] = uint32(dict.Len())
-		dict.WriteString(key)
-		c.offs[k] = uint32(len(c.ids))
-		c.ids = append(c.ids, post[key]...)
+	dict.Grow(size + 1)
+	for i, r := range b.recs {
+		if i == 0 || !bytes.Equal(tok(r), tok(b.recs[i-1])) {
+			dict.WriteByte(0)
+			c.starts = append(c.starts, uint32(dict.Len()))
+			dict.Write(tok(r))
+			c.offs = append(c.offs, uint32(len(c.ids)))
+		}
+		c.ids = append(c.ids, r.doc)
 	}
 	dict.WriteByte(0)
-	c.offs[len(keys)] = uint32(len(c.ids))
+	c.offs = append(c.offs, uint32(len(c.ids)))
 	c.dict = dict.String()
+	for _, d := range b.docs {
+		c.bytes += int64(len(d.text))
+	}
 	return c
 }
 
@@ -249,28 +291,46 @@ type repoSearch struct {
 	name, head string
 	c          *corpus
 	blobs      map[string]*sdoc // by blob id, for the next build to keep
-	defs       map[string][]defRef
+	defs       []defEntry
 	files      int
 	skipped    int
+	held       int64 // of the swarm's MaxSearchBytes
 }
 
 // defRef is a declaration in a corpus.
 type defRef struct{ doc, decl int }
 
-// defsOf maps each declaration's full name, folded, and every dotted end of it to the declaration, so a query for
-// Erdos30.card_le_h finds card_le_h declared in namespace ErdosSwarm.Erdos30.
-func defsOf(docs []*sdoc) map[string][]defRef {
-	out := map[string][]defRef{}
+// defEntry is a declaration under one of the names it is found by.
+type defEntry struct {
+	name string
+	ref  defRef
+}
+
+// maxSameName is how many declarations one name finds.
+const maxSameName = 20
+
+// defsOf lists each declaration under its full name, folded, and every dotted end of it, sorted by name, so a query
+// for Erdos30.card_le_h finds card_le_h declared in namespace ErdosSwarm.Erdos30.
+func defsOf(docs []*sdoc) []defEntry {
+	n := 0
+	for _, d := range docs {
+		for _, dc := range d.decls {
+			if dc.full != "" && d.lang != "markdown" {
+				n += 1 + strings.Count(dc.full, ".")
+			}
+		}
+	}
+	out := make([]defEntry, 0, n)
 	for i, d := range docs {
+		if d.lang == "markdown" {
+			continue
+		}
 		for k, dc := range d.decls {
-			if dc.full == "" || d.lang == "markdown" {
+			if dc.full == "" {
 				continue
 			}
-			full := foldString(dc.full)
-			for {
-				if len(out[full]) < 20 {
-					out[full] = append(out[full], defRef{i, k})
-				}
+			for full := foldString(dc.full); ; {
+				out = append(out, defEntry{full, defRef{i, k}})
 				dot := strings.IndexByte(full, '.')
 				if dot < 0 {
 					break
@@ -279,7 +339,29 @@ func defsOf(docs []*sdoc) map[string][]defRef {
 			}
 		}
 	}
-	return out
+	slices.SortStableFunc(out, func(a, b defEntry) int { return strings.Compare(a.name, b.name) })
+	kept, run := out[:0], 0
+	for i, e := range out {
+		if i > 0 && e.name == kept[len(kept)-1].name {
+			if run++; run >= maxSameName {
+				continue
+			}
+		} else {
+			run = 0
+		}
+		kept = append(kept, e)
+	}
+	return kept
+}
+
+// declsNamed are the declarations a name, folded, finds.
+func (rs *repoSearch) declsNamed(name string) []defEntry {
+	i, _ := slices.BinarySearchFunc(rs.defs, name, func(e defEntry, n string) int { return strings.Compare(e.name, n) })
+	j := i
+	for j < len(rs.defs) && rs.defs[j].name == name {
+		j++
+	}
+	return rs.defs[i:j]
 }
 
 // treeEntry is one file of a commit's tree.
@@ -309,8 +391,9 @@ func textDoc(data []byte, cut bool) *sdoc {
 		return nil
 	}
 	if cut {
-		for len(data) > 0 && !utf8.Valid(data) {
-			data = data[:len(data)-1]
+		var ok bool
+		if data, ok = cutAtRune(data); !ok {
+			return nil
 		}
 	}
 	text := string(data)
@@ -391,7 +474,19 @@ func (x *Index) buildRepo(ctx context.Context, id, name string, prev *repoSearch
 	return c.readRepo(ctx, r.mirror, name, sha, prev, budget)
 }
 
-// readRepo reads a mirror's tree at sha, a commit already checked, into a repoSearch.
+// held is about how many bytes the search keeps for a file: its text, where its lines start, and its declarations
+// with their names, folded, in the table of names. corpusBuilder.add adds what its tokens cost.
+func (d *sdoc) held() int64 {
+	n := int64(len(d.text)) + 4*int64(len(d.starts))
+	for _, dc := range d.decls {
+		n += 80 + 2*int64(len(dc.full)) + 32*int64(1+strings.Count(dc.full, "."))
+	}
+	return n
+}
+
+// readRepo reads a mirror's tree at sha, a commit already checked, into a repoSearch that holds at most budget bytes
+// (as held counts them) and MaxSearchFiles files. A round reads the files that fit in what is left, by their size, and
+// a file that turns out binary gives its room back to the next round; the rest are counted as skipped.
 func (c *codeReader) readRepo(ctx context.Context, mirror, name, sha string, prev *repoSearch, budget int64) (*repoSearch, error) {
 	rs := &repoSearch{name: name, head: sha, blobs: map[string]*sdoc{}}
 	if sha == "" {
@@ -403,57 +498,127 @@ func (c *codeReader) readRepo(ctx context.Context, mirror, name, sha string, pre
 		return nil, err
 	}
 	entries := lsTree(raw)
-	var need []string
-	wanted := map[string]bool{}
-	for _, e := range entries {
-		if e.size > maxSearchFile || wanted[e.blob] {
-			continue
+	read := map[string]*sdoc{} // what this build read, nil for a binary file
+	known := func(blob string) (*sdoc, bool) {
+		if d, ok := rs.blobs[blob]; ok {
+			return d, true
+		}
+		if d, ok := read[blob]; ok {
+			return d, true
 		}
 		if prev != nil {
-			if d, ok := prev.blobs[e.blob]; ok {
-				rs.blobs[e.blob] = d // nil for a binary file
+			d, ok := prev.blobs[blob]
+			return d, ok
+		}
+		return nil, false
+	}
+	decided := make([]bool, len(entries))
+	refused := map[string]bool{} // blobs this build read that didn't fit
+	var cb corpusBuilder
+	// take decides an entry a round planned: searched, binary, not in the mirror, or left out for the budget, which a
+	// file's text and line table are checked against before its declarations are read.
+	take := func(i int) {
+		e := entries[i]
+		decided[i] = true
+		b, ok := known(e.blob)
+		switch {
+		case refused[e.blob]:
+			rs.skipped++
+			return
+		case !ok:
+			return
+		case b == nil:
+			rs.blobs[e.blob] = nil // binary
+			return
+		}
+		fits := len(cb.docs) < MaxSearchFiles && cb.used+int64(len(b.text))+4*int64(len(b.starts)) <= budget
+		if fits {
+			if lang := langOf(e.path); b.lang != lang {
+				// The same blob under another name is read as that name's language.
+				b = &sdoc{text: b.text, starts: b.starts, lang: lang, decls: declarations(lang, b.text, b.starts)}
+			}
+			d := *b
+			d.repo, d.path, d.fpath = name, e.path, foldString(e.path)
+			fits = cb.add(&d, budget)
+		}
+		switch _, held := rs.blobs[e.blob]; {
+		case fits && !held:
+			rs.blobs[e.blob] = b
+		case !fits:
+			rs.skipped++
+			if _, ok := read[e.blob]; ok && !held {
+				delete(read, e.blob)
+				refused[e.blob] = true
+			}
+		}
+	}
+	for round := 0; round < 4; round++ {
+		var plan, firstAt []int
+		var need []string
+		pos := map[string]int{}
+		room, slots := budget-cb.used, MaxSearchFiles-len(cb.docs)
+		for i, e := range entries {
+			if decided[i] {
 				continue
 			}
-		}
-		wanted[e.blob] = true
-		need = append(need, e.blob)
-	}
-	err = c.catBlobs(ctx, mirror, need, MaxBlob, func(oid string, data []byte, cut bool) {
-		rs.blobs[oid] = textDoc(data, cut)
-	})
-	if err != nil {
-		return nil, err
-	}
-	var docs []*sdoc
-	var used int64
-	for _, e := range entries {
-		b, ok := rs.blobs[e.blob]
-		switch {
-		case e.size > maxSearchFile:
-			rs.skipped++
-			continue
-		case !ok || b == nil:
-			continue // binary
-		case len(docs) >= MaxSearchFiles || used+int64(len(b.text)) > budget:
-			rs.skipped++
-			continue
-		}
-		used += int64(len(b.text))
-		lang := langOf(e.path)
-		if b.lang != lang {
-			// The same blob under another name is read as that name's language.
-			b = &sdoc{text: b.text, starts: b.starts, lang: lang, decls: declarations(lang, b.text, b.starts)}
-			if rs.blobs[e.blob].lang == "" {
-				rs.blobs[e.blob] = b
+			d, ok := known(e.blob)
+			switch {
+			case e.size > maxSearchFile:
+				decided[i] = true
+				rs.skipped++
+				continue
+			case ok && d == nil:
+				decided[i] = true
+				rs.blobs[e.blob] = nil // binary
+				continue
+			}
+			est := min(e.size, MaxBlob)
+			if ok {
+				est = d.held()
+			}
+			if est > room || slots == 0 {
+				continue
+			}
+			room, slots = room-est, slots-1
+			plan = append(plan, i)
+			if _, asked := pos[e.blob]; !ok && !asked {
+				pos[e.blob] = len(need)
+				need = append(need, e.blob)
+				firstAt = append(firstAt, len(plan)-1)
 			}
 		}
-		d := *b
-		d.repo, d.path, d.fpath = name, e.path, foldString(e.path)
-		docs = append(docs, &d)
+		if len(plan) == 0 {
+			break
+		}
+		// Each file is decided as soon as it is read, so one that doesn't fit is let go at once.
+		next := 0
+		settle := func(upto int) {
+			for ; next < upto && (next%64 != 63 || ctx.Err() == nil); next++ {
+				take(plan[next])
+			}
+		}
+		err := c.catBlobs(ctx, mirror, need, MaxBlob, func(oid string, data []byte, cut bool) {
+			read[oid] = textDoc(data, cut)
+			if j := pos[oid] + 1; j < len(need) {
+				settle(firstAt[j])
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+		settle(len(plan))
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
-	rs.files = len(docs)
-	rs.c = buildCorpus(docs)
-	rs.defs = defsOf(docs)
+	for i := range entries {
+		if !decided[i] {
+			rs.skipped++
+		}
+	}
+	rs.files, rs.held = len(cb.docs), cb.used
+	rs.c = cb.build()
+	rs.defs = defsOf(rs.c.docs)
 	return rs, nil
 }
 
@@ -463,6 +628,8 @@ type swarmSearch struct {
 	repos    map[string]*repoSearch
 	building map[string]chan struct{}
 	failed   map[string]time.Time
+	// readMu is held while one of the swarm's repositories is read, so each read's budget is what the others hold.
+	readMu sync.Mutex
 
 	textMu  sync.Mutex // held while tasks and talk are rebuilt
 	text    *textIndex
@@ -482,14 +649,20 @@ type searcher struct {
 	mu     sync.Mutex
 	swarms map[string]*swarmSearch
 	sem    chan struct{}
+	reads  chan struct{}
 }
 
-// MaxSearches is how many searches the index runs at once; more wait.
-const MaxSearches = 8
+// MaxSearches is how many searches the index runs at once; more wait. MaxSearchReads is how many repositories it
+// reads into its search at once, across swarms.
+const (
+	MaxSearches    = 8
+	MaxSearchReads = 2
+)
 
 func (x *Index) searcher() *searcher {
 	x.searchOnce.Do(func() {
-		x.searchR = &searcher{swarms: map[string]*swarmSearch{}, sem: make(chan struct{}, MaxSearches)}
+		x.searchR = &searcher{swarms: map[string]*swarmSearch{}, sem: make(chan struct{}, MaxSearches),
+			reads: make(chan struct{}, MaxSearchReads)}
 	})
 	return x.searchR
 }
@@ -530,16 +703,8 @@ func (x *Index) codeIndex(ctx context.Context, id, name string, wait time.Durati
 		}
 		ch = make(chan struct{})
 		ss.building[name] = ch
-		var others int64
-		for n, o := range ss.repos {
-			if n != name && o.c != nil {
-				others += o.c.bytes
-			}
-		}
 		go func() {
-			bctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			rs, err := x.buildRepo(bctx, id, name, cur, max(MaxSearchText-others, 0))
+			rs, err := x.readSearched(ss, id, name, cur)
 			ss.mu.Lock()
 			if err == nil {
 				ss.repos[name] = rs
@@ -569,6 +734,33 @@ func (x *Index) codeIndex(ctx context.Context, id, name string, wait time.Durati
 	defer ss.mu.Unlock()
 	cur = ss.repos[name]
 	return cur, cur == nil || cur.head != r.head
+}
+
+// readSearched reads a repository into a swarm's search, one of the swarm's repositories at a time and a few across
+// swarms, with what the swarm's other repositories leave of MaxSearchBytes. A file that breaks the reading fails this
+// read alone, which is tried again after searchRetry, rather than the index.
+func (x *Index) readSearched(ss *swarmSearch, id, name string, prev *repoSearch) (rs *repoSearch, err error) {
+	ss.readMu.Lock()
+	defer ss.readMu.Unlock()
+	s := x.searcher()
+	s.reads <- struct{}{}
+	defer func() { <-s.reads }()
+	defer func() {
+		if p := recover(); p != nil {
+			rs, err = nil, fmt.Errorf("reading it broke: %v\n%s", p, debug.Stack())
+		}
+	}()
+	ss.mu.Lock()
+	var others int64
+	for n, o := range ss.repos {
+		if n != name {
+			others += o.held
+		}
+	}
+	ss.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return x.buildRepo(ctx, id, name, prev, max(MaxSearchBytes-others, 0))
 }
 
 // textEvery is how often a swarm's tasks and talk are read again while its log grows.
@@ -652,8 +844,8 @@ func summaryOf(t *state.Task) string {
 	return t.Submission.Summary
 }
 
-// refreshSearch reads each followed swarm's repositories whose heads moved into its search index, and drops the
-// indexes of swarms the index no longer follows.
+// refreshSearch starts reading each followed swarm's repositories whose heads moved into its search index, without
+// waiting for them, and drops the indexes of swarms the index no longer follows.
 func (x *Index) refreshSearch(ctx context.Context) {
 	s := x.searcher()
 	x.mu.Lock()
@@ -681,6 +873,6 @@ func (x *Index) refreshSearch(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		x.codeIndex(ctx, w.id, w.repo, 2*time.Minute)
+		x.codeIndex(ctx, w.id, w.repo, 0)
 	}
 }

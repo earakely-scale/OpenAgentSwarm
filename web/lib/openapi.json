@@ -3349,7 +3349,7 @@
           },
           "post_kind": {
             "type": "string",
-            "description": "Talk: the entry's kind: msg.post, task.review, task.submit, proposal.create or vote.cast."
+            "description": "Talk: the thread entry's kind, as Post.kind names it: msg.post, task.review, task.submit, proposal.create and vote.cast, and any other entry that carries text, such as member.sponsor or task.release."
           },
           "actor": {
             "type": "string",
@@ -3519,7 +3519,7 @@
           },
           "skipped": {
             "type": "integer",
-            "description": "Files left out: over 2 MiB, or past the 32 MiB of text the search holds for a swarm. Binary files aren't counted."
+            "description": "Files left out: over 2 MiB, past a repository's first 20,000, or past the 64 MiB the search holds for a swarm (its files' text with their lines, declarations and words indexed). Binary files aren't counted."
           },
           "building": {
             "type": "boolean",

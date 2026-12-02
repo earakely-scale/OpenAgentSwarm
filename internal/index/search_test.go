@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,7 @@ func commitFiles(t *testing.T, dir string, files map[string]string) (string, str
 func readTestRepo(t *testing.T, mirror, sha string, prev *repoSearch) *repoSearch {
 	t.Helper()
 	c := &codeReader{sem: make(chan struct{}, 4), cache: map[string][]byte{}}
-	rs, err := c.readRepo(context.Background(), mirror, "lib", sha, prev, MaxSearchText)
+	rs, err := c.readRepo(context.Background(), mirror, "lib", sha, prev, MaxSearchBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +226,130 @@ func TestPythonAndMarkdownDeclarations(t *testing.T) {
 	want = []string{"Title 1-12", "Part one 5-10", "Part two 11-12", "Next 13-13"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("markdown: %q, want %q", got, want)
+	}
+}
+
+func TestALineOfAnySpaceGoesOnTheDeclarationAboveIt(t *testing.T) {
+	for _, sp := range []string{"\u00a0", "\f", "\v", "\u3000", "\u0085", "\u2028", "\u00a0namespace X"} {
+		text := "theorem a : True := trivial\n" + sp + "\ntheorem b : True := trivial\n"
+		var got []string
+		for _, d := range declarations("lean", text, lineStarts(text)) {
+			got = append(got, fmt.Sprintf("%s %d-%d", d.name, d.line, d.end))
+		}
+		if want := []string{"a 1-2", "b 3-3"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %q, want %q", sp, got, want)
+		}
+	}
+}
+
+func TestDeclarationsStopAtTheirCap(t *testing.T) {
+	for lang, line := range map[string]string{"lean": "def a%d := 1\n", "python": "def a%d(): pass\n", "markdown": "# a%d\n"} {
+		var b strings.Builder
+		for i := 0; i < 3*maxDecls; i++ {
+			fmt.Fprintf(&b, line, i)
+		}
+		text := b.String()
+		ds := declarations(lang, text, lineStarts(text))
+		if len(ds) != maxDecls || ds[len(ds)-1].end != maxDecls {
+			t.Errorf("%s: %d declarations, the last ending on %d", lang, len(ds), ds[len(ds)-1].end)
+		}
+	}
+	md := "# A\n## B\n### C\n## D\ntext\n# E\n"
+	var got []string
+	for _, d := range declarations("markdown", md, lineStarts(md)) {
+		got = append(got, fmt.Sprintf("%s %d-%d", d.name, d.line, d.end))
+	}
+	if want := []string{"A 1-5", "B 2-3", "C 3-3", "D 4-5", "E 6-6"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("markdown sections: %q, want %q", got, want)
+	}
+}
+
+func TestACutFileIsTextOnlyIfItsCutAlonePartsACharacter(t *testing.T) {
+	split := []byte(strings.Repeat("a", 100) + "é")
+	if d := textDoc(split[:len(split)-1], true); d == nil || d.text != strings.Repeat("a", 100) {
+		t.Error("a character the cut parts is dropped")
+	}
+	bad := []byte(strings.Repeat("a", 600<<10))
+	bad[300<<10] = 0xff
+	began := time.Now()
+	if textDoc(bad[:MaxBlob], true) != nil {
+		t.Error("a cut file with a bad byte inside is binary, as an uncut one is")
+	}
+	if took := time.Since(began); took > 100*time.Millisecond {
+		t.Errorf("reading it took %v", took)
+	}
+}
+
+func TestTheBudgetBoundsWhatTheSearchHolds(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 5; i++ {
+		files[fmt.Sprintf("a/%d.bin", i)] = fmt.Sprintf("\x00%d", i) + strings.Repeat("b", 100_000)
+	}
+	for i := 0; i < 20; i++ {
+		files[fmt.Sprintf("b/%02d.md", i)] = fmt.Sprintf("%02d", i) + strings.Repeat("sidon words\n", 4_000)
+	}
+	mirror, sha := commitFiles(t, t.TempDir(), files)
+	const budget = 400_000
+	c := &codeReader{sem: make(chan struct{}, 4), cache: map[string][]byte{}}
+	rs, err := c.readRepo(context.Background(), mirror, "lib", sha, nil, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text, binary int
+	for _, d := range rs.blobs {
+		if d == nil {
+			binary++
+		} else {
+			text++
+		}
+	}
+	// Each file holds 48,000 bytes of text and 16,000 of line starts: six fit, read in rounds as the binary files
+	// ahead of them give their room back.
+	if rs.held > budget || rs.files != 6 || rs.skipped != 14 || text != 6 || binary != 5 {
+		t.Errorf("held %d of %d, %d files, %d skipped; kept %d texts and %d binary marks", rs.held, budget, rs.files,
+			rs.skipped, text, binary)
+	}
+	again, err := c.readRepo(context.Background(), mirror, "lib", sha, rs, budget)
+	if err != nil || again.files != 6 || again.held != rs.held {
+		t.Errorf("read again from the last: %v, %d files, %d held", err, again.files, again.held)
+	}
+}
+
+func TestSnippetsShowEachLineOnceUnderItsOwnDeclaration(t *testing.T) {
+	py := "import x\n\ndef sidon(a):\n    return sidon2(a)\n\n\ndef sidon2(b):\n    pass\n"
+	d := &sdoc{text: py, starts: lineStarts(py), lang: "python"}
+	d.decls = declarations("python", d.text, d.starts)
+	type shown struct {
+		Decl     string
+		From, To int
+	}
+	read := func(d *sdoc, q string) []shown {
+		best, _, top := d.scan(parseQuery(q), &folded{})
+		h := docMatch{doc: d, top: top, best: slices.Max(best)}.hit("code", parseQuery(q), nil, nil, &folded{})
+		var out []shown
+		for _, sn := range h.Snippets {
+			name := ""
+			if sn.Decl != nil {
+				name = sn.Decl.Name
+			}
+			out = append(out, shown{name, sn.Line, sn.Line + len(sn.Lines) - 1})
+		}
+		return out
+	}
+	if got, want := read(d, "sidon2"), []shown{{"sidon2", 7, 8}, {"sidon", 3, 5}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a definition first, each under its own: %+v, want %+v", got, want)
+	}
+	var b strings.Builder
+	for i := 1; i <= 20; i++ {
+		if i == 10 || i == 12 || i == 14 {
+			fmt.Fprintf(&b, "foo %d\n", i)
+		} else {
+			fmt.Fprintf(&b, "line %d\n", i)
+		}
+	}
+	plain := &sdoc{text: b.String(), starts: lineStarts(b.String()), lang: "text"}
+	if got, want := read(plain, "foo"), []shown{{"", 9, 15}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("matches whose lines meet show once: %+v, want %+v", got, want)
 	}
 }
 
@@ -548,8 +673,8 @@ func TestSearchHoldsUpAtScale(t *testing.T) {
 	began := time.Now()
 	rs := readTestRepo(t, mirror, sha, nil)
 	built := time.Since(began)
-	if rs.files != 3001 || rs.c.bytes > MaxSearchText {
-		t.Fatalf("%d files, %d bytes", rs.files, rs.c.bytes)
+	if rs.files != 3001 || rs.held > MaxSearchBytes {
+		t.Fatalf("%d files, %d bytes held", rs.files, rs.held)
 	}
 	for _, q := range []string{"sidon", "theorem", "case_1500_7", "Swarm.Level6.case_1500_7", "n"} {
 		began = time.Now()

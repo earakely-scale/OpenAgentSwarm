@@ -320,12 +320,12 @@ func rankCode(ctx context.Context, rs *repoSearch, terms []term, prefix string, 
 		if !t.ident {
 			continue
 		}
-		for _, ref := range rs.defs[t.text] {
+		for _, e := range rs.declsNamed(t.text) {
 			if defs[ti] == nil {
 				defs[ti] = map[*sdoc][]int{}
 			}
-			d := rs.c.docs[ref.doc]
-			defs[ti][d] = append(defs[ti][d], ref.decl)
+			d := rs.c.docs[e.ref.doc]
+			defs[ti][d] = append(defs[ti][d], e.ref.decl)
 		}
 	}
 	cand := rs.c.candidates(terms, func(ti int, into bitset) {
@@ -659,26 +659,12 @@ func (m docMatch) hit(kind string, terms []term, st *state.State, tk ticks, f *f
 	case "code":
 		h.Repo, h.Lang, h.LineCount = d.repo, d.lang, d.lineCount()
 		h.Path, h.PathRanges = shownLine(d.path, terms, f, len(d.path), nil)
-		for _, a := range m.top {
-			from, to := max(a.line-1, 1), min(a.line+1, d.lineCount())
-			merged := false
-			for i := range h.Snippets {
-				sn := &h.Snippets[i]
-				end := sn.Line + len(sn.Lines) - 1
-				if from <= end+1 && to >= sn.Line-1 {
-					*sn = d.snippet(min(sn.Line, from), max(end, to), terms, f, sn.Decl, m.names)
-					merged = true
-					break
-				}
-			}
-			if merged {
-				continue
-			}
+		for _, sp := range d.spans(m.top) {
 			var dc *Declaration
-			if e := enclosing(d.decls, a.line); e != nil {
+			if e := sp.decl; e != nil {
 				dc = &Declaration{Kind: e.kind, Name: e.name, Full: e.full, Line: e.head}
 			}
-			h.Snippets = append(h.Snippets, d.snippet(from, to, terms, f, dc, m.names))
+			h.Snippets = append(h.Snippets, d.snippet(sp.from, sp.to, terms, f, dc, m.names))
 		}
 	case "tasks":
 		tk := st.Tasks[d.task]
@@ -720,6 +706,46 @@ func (m docMatch) hit(kind string, terms []term, st *state.State, tk ticks, f *f
 		slices.SortFunc(h.Snippets, func(a, b Snippet) int { return a.Line - b.Line })
 	}
 	return h
+}
+
+// span is lines from to to of a file that a hit shows, all in one declaration or none, around anchors on lines line to
+// last; rank is its best anchor's place among the hit's.
+type span struct {
+	from, to, line, last, rank int
+	decl                       *decl
+}
+
+// spans are the lines a hit shows around its anchors, a line either side of each kept within the declaration the
+// anchor is in: anchors in one declaration whose lines meet show as one span, and no line shows twice. They come in
+// the order of their best anchors.
+func (d *sdoc) spans(top []anchor) []span {
+	var out []span
+	for rank, a := range top {
+		sp := span{from: max(a.line-1, 1), to: min(a.line+1, d.lineCount()), line: a.line, last: a.line, rank: rank,
+			decl: enclosing(d.decls, a.line)}
+		if e := sp.decl; e != nil {
+			sp.from, sp.to = max(sp.from, e.line), min(sp.to, e.end)
+		}
+		out = append(out, sp)
+	}
+	slices.SortFunc(out, func(a, b span) int { return a.line - b.line })
+	var merged []span
+	for _, sp := range out {
+		n := len(merged)
+		if n > 0 && sp.decl == merged[n-1].decl && sp.from <= merged[n-1].to+1 {
+			cur := &merged[n-1]
+			cur.to, cur.last, cur.rank = max(cur.to, sp.to), sp.last, min(cur.rank, sp.rank)
+			continue
+		}
+		if n > 0 && sp.from <= merged[n-1].to {
+			cur := &merged[n-1]
+			cur.to = min(cur.to, max(cur.last, sp.from-1))
+			sp.from = max(sp.from, cur.to+1)
+		}
+		merged = append(merged, sp)
+	}
+	slices.SortFunc(merged, func(a, b span) int { return a.rank - b.rank })
+	return merged
 }
 
 // snippet is lines from to to of a document, each with where the terms match in it and where names, spans of the

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // decl is one declaration of a file: what it is, its name as written and with its namespaces, the lines it spans
@@ -52,8 +54,12 @@ var (
 	mdHeading = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*#*\s*$`)
 )
 
-// declarations reads a file's declarations: Lean's theorems, definitions and the like with their namespaces,
-// Python's functions and classes, and Markdown's headings. starts holds where each line after the first begins.
+// maxDecls is how many declarations of one file the search reads: past it, the file is searched as text alone.
+const maxDecls = 5000
+
+// declarations reads a file's first maxDecls declarations: Lean's theorems, definitions and the like with their
+// namespaces, Python's functions and classes, and Markdown's headings. starts holds where each line after the first
+// begins.
 func declarations(lang, text string, starts []uint32) []decl {
 	line := func(k int) (string, int) {
 		from := 0
@@ -80,7 +86,7 @@ func declarations(lang, text string, starts []uint32) []decl {
 
 // leanDecls reads Lean's top-level commands, which start at the line's first column: a declaration runs until the
 // next command, a doc comment or attribute line above it belongs to it, and namespace and end keep the names it is
-// declared in.
+// declared in. A line that starts with any space, a non-breaking one or a form feed too, goes on what is above it.
 func leanDecls(n int, line func(int) (string, int)) []decl {
 	var out []decl
 	var spaces []string // the namespaces open, "" for a section
@@ -97,7 +103,7 @@ func leanDecls(n int, line func(int) (string, int)) []decl {
 			depth = max(depth+strings.Count(l, "/-")-strings.Count(l, "-/"), 0)
 			continue
 		}
-		if l == "" || l[0] == ' ' || l[0] == '\t' || strings.HasPrefix(l, "--") || leanCont.MatchString(l) {
+		if r, _ := utf8.DecodeRuneInString(l); l == "" || unicode.IsSpace(r) || strings.HasPrefix(l, "--") || leanCont.MatchString(l) {
 			continue
 		}
 		closeLast(k)
@@ -125,6 +131,9 @@ func leanDecls(n int, line func(int) (string, int)) []decl {
 				spaces = spaces[:len(spaces)-1]
 			}
 			continue
+		}
+		if len(out) == maxDecls {
+			return out
 		}
 		d := decl{kind: l[m[2]:m[3]], line: cmp.Or(lead, k+1), head: k + 1, nameAt: -1}
 		lead = 0
@@ -183,6 +192,10 @@ func pyDecls(n int, line func(int) (string, int)) []decl {
 		if m == nil {
 			continue
 		}
+		if len(out) == maxDecls {
+			n = k
+			break
+		}
 		name := l[m[6]:m[7]]
 		var parts []string
 		for _, o := range stack {
@@ -202,7 +215,8 @@ func pyDecls(n int, line func(int) (string, int)) []decl {
 // skipped.
 func mdDecls(n int, line func(int) (string, int)) []decl {
 	var out []decl
-	var levels []int
+	type open struct{ level, at int }
+	var stack []open // the sections still open, each higher than the one after
 	fenced := false
 	for k := 0; k < n; k++ {
 		l, from := line(k)
@@ -214,15 +228,18 @@ func mdDecls(n int, line func(int) (string, int)) []decl {
 		if fenced || m == nil {
 			continue
 		}
+		if len(out) == maxDecls {
+			n = k
+			break
+		}
 		level := m[3] - m[2]
-		for i := range out {
-			if out[i].end == 0 && levels[i] >= level {
-				out[i].end = k
-			}
+		for len(stack) > 0 && stack[len(stack)-1].level >= level {
+			out[stack[len(stack)-1].at].end = k
+			stack = stack[:len(stack)-1]
 		}
 		title := clip(l[m[4]:m[5]], 200)
+		stack = append(stack, open{level, len(out)})
 		out = append(out, decl{kind: "heading", name: title, full: title, line: k + 1, head: k + 1, nameAt: from + m[4]})
-		levels = append(levels, level)
 	}
 	for i := range out {
 		if out[i].end == 0 {

@@ -879,7 +879,7 @@ var fieldDocs = map[string]string{
 	"SearchedRepo.ref":      "The commit searched; left out until the index has read the repository.",
 	"SearchedRepo.head":     "The repository's reviewed head now; empty before its first accepted change.",
 	"SearchedRepo.files":    "Text files searched.",
-	"SearchedRepo.skipped":  "Files left out: over 2 MiB, or past the 32 MiB of text the search holds for a swarm. Binary files aren't counted.",
+	"SearchedRepo.skipped":  "Files left out: over 2 MiB, past a repository's first 20,000, or past the 64 MiB the search holds for a swarm (its files' text with their lines, declarations and words indexed). Binary files aren't counted.",
 	"SearchedRepo.building": "The index is still reading a newer head: until it has, the search is of ref.",
 	"SearchedRepo.hits":     "Code hits in it.",
 
@@ -897,7 +897,7 @@ var fieldDocs = map[string]string{
 	"SearchHit.title_ranges": "A task: where the terms match in title, as [start, end) in UTF-16 code units.",
 	"SearchHit.status":       "That task's status now.",
 	"SearchHit.post":         "Talk: the post's log index, as the task's or proposal's thread, or the swarm's discussion, numbers it.",
-	"SearchHit.post_kind":    "Talk: the entry's kind: msg.post, task.review, task.submit, proposal.create or vote.cast.",
+	"SearchHit.post_kind":    "Talk: the thread entry's kind, as Post.kind names it: msg.post, task.review, task.submit, proposal.create and vote.cast, and any other entry that carries text, such as member.sponsor or task.release.",
 	"SearchHit.actor":        "Talk: who wrote it.",
 	"SearchHit.harness":      "Talk: the author's harness.",
 	"SearchHit.decision":     "Talk: a review's decision.",
