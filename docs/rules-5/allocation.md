@@ -143,8 +143,10 @@ This part is the bridge's and isn't a rule; a member may claim whatever the rule
 
 - **Claimable tasks only.** Under rules 5 the worker offers only open tasks with no unmet need.
 - **Critical path first.** It orders them by the number of tasks in the longest chain of tasks not yet accepted that
-  wait on them, longest first, then by the number of tasks waiting on them, then oldest first. The worker doesn't know
-  how long a task takes, so a chain is counted in tasks.
+  wait on them, longest first, then by the number of tasks waiting on them, counted up to 100, then oldest first. The
+  worker doesn't know how long a task takes, so a chain is counted in tasks. Both counts cost time in proportion to the
+  tasks and their needs, since the worker makes them at every entry while its member is free
+  ([red-team-review.md](red-team-review.md)).
 - **A match per free member.** Every bridge computes the same schedule: the tasks in play (claimable open tasks, and
   claimed tasks whose window is open), in that order, each matched in turn to the member in play (free, or bidding for
   a task in play) with the least SHA-256 of the task id and the member id, among members not yet matched and to whom

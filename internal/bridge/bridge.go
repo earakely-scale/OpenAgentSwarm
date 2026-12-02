@@ -2122,6 +2122,7 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 		}
 		in = append([]byte(`"contextId":`), c...)
 	}
+	waiting := b.waitingVerdictsLocked()
 	for i := b.entries.len() - 1; i >= 0 && len(out) < limit; i-- {
 		if in != nil {
 			if line, err := r.line(i); err != nil || !bytes.Contains(line, in) {
@@ -2136,6 +2137,10 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 			continue
 		}
 		text := clip(m.Text, 2000)
+		if since, ok := waiting[m.Thread]; ok && m.Kind == "task.review" && i > since && m.Author != b.cfg.Agent {
+			text = "(a verdict waiting for its audit or a third review: its note shows once the submission settles, " +
+				"so it doesn't anchor whoever is drawn to check it)"
+		}
 		if m.Kind == "vote.cast" {
 			vote, err := r.decoded(i)
 			if err != nil {
@@ -2148,6 +2153,19 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 		out = append(out, Item{Index: i, Kind: m.Kind, From: m.Author, To: m.To, Thread: m.Thread, Text: text})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
+	return out
+}
+
+// waitingVerdictsLocked maps the thread of each rules-5 submission whose verdicts wait for an audit or a third review
+// to the submission's entry: the reviews logged in that thread after it are those verdicts, whose notes no member but
+// their author reads until the submission settles, since any member may be drawn to check them. Call with b.mu held.
+func (b *Bridge) waitingVerdictsLocked() map[string]int64 {
+	out := map[string]int64{}
+	for _, t := range b.st.Tasks {
+		if t.VerdictsWait() {
+			out[t.Thread] = t.Submission.Entry
+		}
+	}
 	return out
 }
 

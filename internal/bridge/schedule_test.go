@@ -1,9 +1,11 @@
 package bridge
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -32,9 +34,12 @@ func graphSwarm(n int) *state.State {
 func TestCriticalPathOrdersTheGraph(t *testing.T) {
 	st := graphSwarm(3)
 	chain, waiting := CriticalPath(st)
-	for id, want := range map[string][2]int{"t-a": {3, 3}, "t-b": {2, 1}, "t-c": {2, 1}, "t-d": {1, 0}, "t-e": {1, 0}} {
-		if chain[id] != want[0] || waiting[id] != want[1] {
-			t.Errorf("%s: chain %d, waiting %d; want %v", id, chain[id], waiting[id], want)
+	for id, want := range map[string][2]int{"t-a": {3, 3}, "t-b": {2, -1}, "t-c": {2, -1}, "t-d": {1, -1},
+		"t-e": {1, 0}} {
+		w, ok := waiting[id]
+		if chain[id] != want[0] || (want[1] < 0 && ok) || (want[1] >= 0 && w != want[1]) {
+			t.Errorf("%s: chain %d, waiting %d (%v); want %v (waiting counted for tasks in play only)", id, chain[id],
+				w, ok, want)
 		}
 	}
 	if _, ok := chain["t-x"]; ok {
@@ -162,8 +167,8 @@ func TestOffersWaitForAnAuditToSettle(t *testing.T) {
 	if OffersTask(st, st.Tasks["t-a"], "a2") {
 		t.Fatal("t-a is offered while the accept of t-x, which it needs, waits for its audit")
 	}
-	if chain, waiting := CriticalPath(st); chain["t-x"] != 4 || waiting["t-x"] != 4 {
-		t.Fatalf("t-x, its accept waiting: chain %d, waiting %d", chain["t-x"], waiting["t-x"])
+	if chain, _ := CriticalPath(st); chain["t-x"] != 4 {
+		t.Fatalf("t-x, its accept waiting: chain %d", chain["t-x"])
 	}
 	for m, id := range Schedule(st) {
 		if id != "t-e" {
@@ -217,5 +222,44 @@ func TestAHeldClaimWaitsWithoutWakes(t *testing.T) {
 	a.Window = nil
 	if _, why, _ := b.actionable(); why != "finish claimed task t-a" {
 		t.Fatalf("a settled claim: %q", why)
+	}
+}
+
+// TestCriticalPathCostsLinearTime checks that a creator of tasks can't make every free member's bridge spend time in
+// the square of the tasks at each entry: a chain of 20,000 tasks, each needing the one before, beside 2,000 open tasks
+// that the first hundred links need, is ordered and scheduled in well under two seconds. Counting every task waiting
+// on every task took 91 seconds for it, and the worker's offer counts three times.
+func TestCriticalPathCostsLinearTime(t *testing.T) {
+	bound := 2 * time.Second
+	if raceEnabled {
+		bound = 20 * time.Second // the race detector slows it tenfold; the square of the tasks took over a minute
+	}
+	st := graphSwarm(4)
+	prev := ""
+	for i := range 20000 {
+		id := fmt.Sprintf("t-chain%05d", i)
+		tk := &state.Task{ID: id, Status: "open", Creator: "founder", CreatedAt: int64(100 + i)}
+		if prev != "" {
+			tk.Needs = []string{prev}
+		}
+		if i < 100 {
+			for j := range 19 {
+				tk.Needs = append(tk.Needs, fmt.Sprintf("t-root%05d", i*19+j))
+			}
+		}
+		st.Tasks[id], prev = tk, id
+	}
+	for i := range 2000 {
+		id := fmt.Sprintf("t-root%05d", i)
+		st.Tasks[id] = &state.Task{ID: id, Status: "open", Creator: "founder", CreatedAt: int64(30000 + i)}
+	}
+	start := time.Now()
+	chain, waiting := CriticalPath(st)
+	Schedule(st)
+	if took := time.Since(start); took > bound {
+		t.Fatalf("ordering and scheduling 22,000 tasks took %v", took)
+	}
+	if chain["t-root00000"] != 20001 || waiting["t-root00000"] != maxWaiting {
+		t.Fatalf("t-root00000: chain %d, waiting %d", chain["t-root00000"], waiting["t-root00000"])
 	}
 }

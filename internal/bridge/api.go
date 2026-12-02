@@ -107,8 +107,8 @@ func (b *Bridge) drawNoteLocked(t *state.Task) string {
 }
 
 // stageNote says where a rules-5 submission's verdicts stand: waiting for the round that decides whether they are
-// audited, audited, or waiting for a third reviewer to decide between two. For a member drawn to audit or decide it
-// leaves the verdicts out, so they don't anchor its own.
+// audited, audited, or waiting for a third reviewer to decide between two. It never says what they are, since any
+// member may be drawn to audit or decide, and a verdict it had read would anchor its own.
 func stageNote(t *state.Task, drawn bool) string {
 	d := t.Draw
 	first := d.Verdicts[0]
@@ -122,11 +122,11 @@ func stageNote(t *state.Task, drawn bool) string {
 	}
 	switch {
 	case d.Stage == 1 && len(d.Drawn) == 0:
-		return fmt.Sprintf("%s: %s gave its verdict (%s), and whether a second drawn reviewer audits it is decided "+
-			"at %s", t.ID, first.By, first.Decision, at)
+		return fmt.Sprintf("%s: %s gave its verdict, and whether a second drawn reviewer audits it is decided at %s",
+			t.ID, first.By, at)
 	case d.Stage == 1:
-		return fmt.Sprintf("%s: %s's verdict (%s) is audited by %s; if no one drawn has reviewed it by round %d, the "+
-			"verdict stands", t.ID, first.By, first.Decision, strings.Join(d.Drawn, " or "), d.OpenRound)
+		return fmt.Sprintf("%s: %s's verdict is audited by %s; if no one drawn has reviewed it by round %d, the "+
+			"verdict stands", t.ID, first.By, strings.Join(d.Drawn, " or "), d.OpenRound)
 	case len(d.Drawn) == 0:
 		return fmt.Sprintf("%s: its two verdicts disagree, and a third reviewer, who decides, is drawn at %s", t.ID, at)
 	}
@@ -162,9 +162,11 @@ func (b *Bridge) taskViewLocked(t *state.Task) TaskView {
 	if t.Status != "submitted" || t.Submission == nil {
 		return v
 	}
-	if d := v.Task.Draw; d != nil && d.Stage > 0 && slices.Contains(d.Drawn, b.cfg.Agent) {
-		for i := range d.Verdicts { // an auditor or a third reviewer reviews on its own (rules 5)
-			d.Verdicts[i].Decision = ""
+	if d := v.Task.Draw; t.VerdictsWait() {
+		for i := range d.Verdicts { // any member may be drawn to audit or decide, and reviews on its own (rules 5)
+			if d.Verdicts[i].By != b.cfg.Agent {
+				d.Verdicts[i].Decision = ""
+			}
 		}
 	}
 	err := b.st.CanReview(t, b.cfg.Agent)

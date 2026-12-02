@@ -1647,15 +1647,30 @@ class State:
         m["reviews"] += 1
 
     def requeue_stale(self, repo):
-        """Submissions on repo built on another head than its current one go back to their submitters to rebase."""
+        """Submissions on repo built on another head than its current one go back to their submitters to rebase, but
+        under rules 5 one whose verdicts wait, which settles first."""
         for tid in sorted(self.tasks):
             o = self.tasks[tid]
             s = o["submission"]
             if o["repo"] == repo["name"] and o["status"] == "submitted" and s is not None and s["git"] is not None \
-                    and s["git"]["base"] != repo["head"]:
-                o["status"], o["rebase"], o["claimant"] = "claimed", True, s["by"]
-                o["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
-                self.end_draw(o)
+                    and s["git"]["base"] != repo["head"] and not self.verdicts_wait(o):
+                self.to_rebase(o)
+
+    def to_rebase(self, t):
+        """t's submission goes back to its submitter to rebase, which isn't a send back."""
+        t["status"], t["rebase"], t["claimant"] = "claimed", True, t["submission"]["by"]
+        t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
+        self.end_draw(t)
+
+    def verdicts_wait(self, t):
+        """Rules 5: t's submission has a verdict waiting for its audit or a third review."""
+        return self.rules_in() >= 5 and t["status"] == "submitted" and t["draw"] is not None and \
+            bool(t["draw"]["verdicts"])
+
+    def stale_base(self, t):
+        repo = self.repos.get(t["repo"])
+        g = t["submission"]["git"]
+        return g is None or repo is None or g["base"] != repo["head"]
 
     def task_reopen(self, index, eid, m, r, msg):
         t = self.task_of(r["task"])
@@ -1863,10 +1878,9 @@ class State:
         d, sub = t["draw"], t["submission"]
         if any(v["by"] == m["id"] for v in d["verdicts"] or []):
             raise rule("you gave your verdict on this submission")
-        if r["decision"] == "accept" and t["repo"]:
-            repo = self.repos.get(t["repo"])
-            if sub["git"] is None or repo is None or sub["git"]["base"] != repo["head"]:
-                raise rule("the submission builds on an old head of %s; send it back to rebase" % t["repo"])
+        # An audit or a third review judges the change on the head it built on, even if another change landed since.
+        if r["decision"] == "accept" and t["repo"] and not d["verdicts"] and self.stale_base(t):
+            raise rule("the submission builds on an old head of %s; send it back to rebase" % t["repo"])
         late = not (d["drawn"] and d["drawn"][0] == m["id"])
         d["verdicts"] = (d["verdicts"] or []) + [{"by": m["id"], "decision": r["decision"],
                                                   "seen_round": r["seen_round"], "late": late}]
@@ -1892,7 +1906,13 @@ class State:
         verdicts = d["verdicts"] or []
         by = next(v["by"] for v in verdicts if v["decision"] == outcome)
         worker = self.members.get(sub["by"])
-        if outcome == "accept":
+        rebase = outcome == "accept" and bool(t["repo"]) and self.stale_base(t)
+        if rebase:
+            # An accept on a head that moved while its verdicts waited goes back to rebase; nothing landed, so the
+            # worker's record doesn't move, but the verdicts are scored.
+            self.to_rebase(t)
+            worker = None
+        elif outcome == "accept":
             t["status"], t["reviewer"] = "accepted", by
             if t["repo"]:
                 repo = self.repos[t["repo"]]
@@ -1941,6 +1961,15 @@ class State:
                 return c
         return ""
 
+    def third_left(self, t):
+        """Whether a third reviewer could still be drawn after an auditor: two candidates or more of principals that
+        gave no verdict. With fewer, the verdict isn't audited."""
+        d = t["draw"]
+        gave = {self.members[v["by"]]["principal"] for v in d["verdicts"] or [] if v["by"] in self.members}
+        left = [c for c in d["candidates"] or []
+                if c not in (d["drawn"] or []) and not (c in self.members and self.members[c]["principal"] in gave)]
+        return len(left) >= 2
+
     def make_draws5(self, sig):
         made = False
         for tid in sorted(self.tasks):
@@ -1955,7 +1984,7 @@ class State:
                     if d["stage"] == 1 and d["made"] == 0:
                         coin = int(hashlib.sha256(("oas-review-audit\n%s\n%s\n%d" % (
                             rnd, tid, t["submission"]["entry"])).encode()).hexdigest(), 16) % 1000
-                        if coin >= d["audit_rate"]:
+                        if coin >= d["audit_rate"] or not self.third_left(t):
                             self.settle(t, d["verdicts"][0]["decision"], False)
                             break
                     d["made"] += 1
