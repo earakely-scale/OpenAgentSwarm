@@ -77,11 +77,17 @@ type tickAt struct {
 	round uint64
 }
 
-// replicaRejects reports whether the rules, as this replica stands, would refuse m.
+// replicaRejects reports whether the rules, as this replica stands, would refuse m. Under rules 5 a log frozen for a
+// takeover (a committee's handoff, a passed move) refuses every member's message only until the next host's host.exit,
+// which logs what the relay holds before its first tick: m is checked as it applies once the log moves on, so a message
+// sent during a handoff goes to the relay rather than back to its author.
 func (b *Bridge) replicaRejects(m proto.Message) bool {
 	b.mu.Lock()
 	c, idx := b.st.Clone(), b.entries.len()
 	b.mu.Unlock()
+	if c.Moving != nil && c.RulesIn() >= 5 {
+		c.Moving, c.Handoff = nil, nil
+	}
 	id, _, err := proto.ID(m)
 	if err != nil {
 		return true
