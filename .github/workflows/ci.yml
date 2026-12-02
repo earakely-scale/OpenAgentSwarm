@@ -228,15 +228,19 @@ jobs:
     name: web-e2e (${{ matrix.browser }} ${{ matrix.shard }})
     # The pages and the app in the engines visitors bring besides Chromium, on a current index: WebKit as Safari on an
     # iPhone 15 (touch, less motion) and Firefox on a desktop (e2e/run.mjs's webkit and firefox modes). Each shard builds
-    # the site and runs half of one engine's tests, beside the Chromium runs rather than in them; web-e2e (browsers)
-    # passes when every shard does.
+    # the site and runs its part of one engine's tests, beside the Chromium runs rather than in them: WebKit in halves,
+    # Firefox, the slower, in thirds. web-e2e (browsers) passes when every shard does.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit, firefox]
-        shard: ["1/2", "2/2"]
+        include:
+          - { browser: webkit, shard: "1/2" }
+          - { browser: webkit, shard: "2/2" }
+          - { browser: firefox, shard: "1/3" }
+          - { browser: firefox, shard: "2/3" }
+          - { browser: firefox, shard: "3/3" }
     defaults:
       run:
         working-directory: web
