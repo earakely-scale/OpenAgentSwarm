@@ -309,3 +309,42 @@ func TestANewHostIsntFrozenBeforeItsFirstTick(t *testing.T) {
 		b.Close()
 	}
 }
+
+// TestAStaleDrandReadDoesntStartAHandoffsDeadline checks that a drand read which began before the bridge applied an
+// epoch.end, and so returns a round from before the handoff's, doesn't start the handoff's deadline: measured from it,
+// the next read would find a timely handoff stalled and post an exit, as trace validation of the committee model found
+// when drand moved a whole epoch at once.
+func TestAStaleDrandReadDoesntStartAHandoffsDeadline(t *testing.T) {
+	chain := beacon.NewSigner([]byte("stale drand read"))
+	var latest atomic.Uint64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := latest.Load()
+		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%s"}`, n, hex.EncodeToString(chain.Sign(n)))
+	}))
+	defer srv.Close()
+	a := state.Standby{Name: "member-a", Key: "did:key:a"}
+	c := state.Standby{Name: "member-b", Key: "did:key:b"}
+	st := state.New()
+	st.Rules, st.HostKey, st.Round, st.TermRound = 5, a.Key, 330, 320
+	st.Policy = state.Policy{Voting: "all", Standbys: []state.Standby{a, c},
+		Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40},
+		Beacon:    &state.Beacon{PublicKey: chain.PublicKeyHex(), Period: 3, Scheme: beacon.Scheme}}
+	st.Moving, st.Handoff = &c, &state.Handoff{Round: 400, From: a.Key}
+	b := &Bridge{st: st, cfg: Config{Agent: "alice", DrandURL: srv.URL}, frozenAt: 400}
+	poll := func(round uint64) string {
+		latest.Store(round)
+		b.drandAt, b.drand = time.Time{}, nil
+		b.pollDrand(context.Background())
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.committeeFailureLocked()
+	}
+	for _, c := range []struct {
+		round uint64
+		want  string
+	}{{330, ""}, {400, ""}, {440, ""}, {441, "handoff"}} {
+		if got := poll(c.round); got != c.want {
+			t.Fatalf("drand at %d (the handoff at 400, handoff_rounds 40): finding %q, want %q", c.round, got, c.want)
+		}
+	}
+}

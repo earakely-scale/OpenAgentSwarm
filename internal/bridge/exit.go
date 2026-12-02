@@ -295,7 +295,9 @@ func (b *Bridge) pollDrand(ctx context.Context) {
 	if b.untickedTenure && b.tenureDrand == 0 {
 		b.tenureDrand = latest.Round
 	}
-	if b.frozenAt > 0 && b.handoffDrand == 0 {
+	// A read that began before this replica applied the epoch.end can return a round from before the handoff's: the
+	// handoff's deadline counts from a read no older than the handoff, or the next read would find it stalled at once.
+	if b.frozenAt > 0 && b.handoffDrand == 0 && latest.Round >= b.frozenAt {
 		b.handoffDrand = latest.Round
 	}
 	b.checkLagLocked(latest.Round, time.Now())
