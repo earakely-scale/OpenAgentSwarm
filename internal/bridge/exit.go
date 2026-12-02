@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	sumdbnote "golang.org/x/mod/sumdb/note"
+
 	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
@@ -96,8 +98,9 @@ func (b *Bridge) failureLocked() string {
 
 // committeeFailureLocked is a rules-5 committee's own finding against the host, as drand (read by this bridge) has
 // it: the host is handoff_rounds past the later of its term's end and the round this bridge first read in its tenure
-// without an epoch.end, or the log is frozen by an epoch.end and no notice of the next tenure decided it
-// handoff_rounds after this bridge first read drand since. Call with b.mu held.
+// without an epoch.end; or the log is frozen by an epoch.end and no member took the next tenure over handoff_rounds
+// after this bridge first read drand since, with no notice of that tenure or an exit's first; or the relay's first
+// notice of it is the incoming member's host.move and that member is silent (silentWinnerLocked). Call with b.mu held.
 func (b *Bridge) committeeFailureLocked() string {
 	c := b.st.CommitteeOn()
 	if c == nil || b.drandRound == 0 || b.upgrade != "" || b.hostSize > b.entries.len() {
@@ -112,12 +115,59 @@ func (b *Bridge) committeeFailureLocked() string {
 		if b.drandRound > satAdd(end, c.Handoff()) {
 			return "handoff"
 		}
-	case b.st.Handoff != nil && b.firstNotice == nil && b.handoffDrand > 0:
+	case b.st.Handoff != nil && (b.firstNotice == nil || !b.firstNotice.Move) && b.handoffDrand > 0:
+		// An exit notice first decides the tenure, and members sign it once they find the handoff stalled themselves.
 		if b.drandRound > satAdd(b.handoffDrand, c.Handoff()) {
 			return "handoff"
 		}
+	case b.silentWinnerLocked():
+		return "handoff"
 	}
 	return ""
+}
+
+// handoffAlarmLocked raises, once a rules-5 handoff has stalled past handoff_rounds (no member took the frozen log over
+// handoff_rounds after this bridge first read drand since, or the winner is silent), a STANDBY alarm naming the member
+// that didn't take over, whether or not an exit can skip it, and resolves it once a host serves a later tenure. Call
+// with b.mu held.
+func (b *Bridge) handoffAlarmLocked() {
+	key := "handoff\x00" + strconv.Itoa(b.st.Tenure)
+	for k := range b.alarmKeys {
+		if strings.HasPrefix(k, "handoff\x00") && k != key {
+			b.resolve(k)
+		}
+	}
+	c := b.st.CommitteeOn()
+	if c == nil || b.st.Handoff == nil || b.st.Moving == nil || b.upgrade != "" {
+		b.resolve(key)
+		return
+	}
+	if _, raised := b.alarmKeys[key]; raised || b.drandRound == 0 {
+		return
+	}
+	who, size := b.st.Moving.Name, b.entries.len()
+	switch {
+	case b.silentWinnerLocked():
+		b.alarmFor(key, fmt.Sprintf("STANDBY %s won the relay for tenure %d at round %d and hasn't taken the swarm "+
+			"over %d rounds later (handoff_rounds %d): members skip its tenure. Voters can drop it with oas "+
+			"propose-standby --remove %s", who, b.st.Tenure+1, b.winnerRound, b.drandRound-b.winnerRound, c.Handoff(),
+			who))
+	case b.handoffDrand > 0 && b.drandRound > satAdd(b.handoffDrand, c.Handoff()):
+		b.alarmFor(key, fmt.Sprintf("STANDBY %s hasn't taken the swarm over: the log froze for it at entry %d (round "+
+			"%d), and drand is %d rounds past this bridge's first reading since (handoff_rounds %d). Members exit to "+
+			"another member, or back to the host it leaves when none answers; voters can drop it with oas "+
+			"propose-standby --remove %s", who, size, b.st.Handoff.Round, b.drandRound-b.handoffDrand, c.Handoff(), who))
+	}
+}
+
+// silentWinnerLocked says whether the member that won the relay for a handoff (its host.move is the relay's first
+// notice of the next tenure) is silent: drand is handoff_rounds past the notice's receipt round, this replica still
+// holds the frozen log, and no notice before any skip of the winner's tenure carries a checkpoint the winner signed.
+// Members then skip its tenure (tenure + 2). Call with b.mu held.
+func (b *Bridge) silentWinnerLocked() bool {
+	c := b.st.CommitteeOn()
+	return c != nil && b.st.Handoff != nil && b.firstNotice != nil && b.firstNotice.Move && b.winnerRound > 0 &&
+		!b.winnerServed && b.drandRound > satAdd(b.winnerRound, c.Handoff())
 }
 
 func satAdd(a, b uint64) uint64 {
@@ -299,6 +349,9 @@ func (b *Bridge) pollDrand(ctx context.Context) {
 	if b.frozenAt > 0 && b.handoffDrand == 0 {
 		b.handoffDrand = latest.Round
 	}
+	if b.frozenAt > 0 && b.finalDrand == 0 && sizeOf(b.cp) >= b.entries.len() {
+		b.finalDrand = latest.Round
+	}
 	b.checkLagLocked(latest.Round, time.Now())
 	frozen := b.frozenLocked(b.stallAfter())
 	at := b.st.Round
@@ -371,13 +424,36 @@ func (b *Bridge) checkProofLocked(author string, p *FraudProof) {
 // baseNoteLocked checks a notice's base note on its own, without entries: a final checkpoint the host signed (and its
 // witnesses cosigned, as the policy asks) of the base's size and root, naming the next tenure of this swarm. Call with
 // b.mu held.
+//
+// Under a rules-5 committee an exit may skip the tenure of a handoff's winner that never served: from the frozen log
+// this replica holds, a notice of tenure + 2; on a replica that followed the winner once it served late, a notice of
+// the next tenure whose base is the frozen log the winner's tenure began at, which the host before it signed.
 func (b *Bridge) baseNoteLocked(n exitNotice) (*tlog.Checkpoint, bool) {
 	x := n.Statement
-	if x.Swarm != b.cfg.SwarmID || x.Tenure != b.st.Tenure+1 || x.BaseSize < 1 {
+	committee := b.st.CommitteeOn() != nil
+	skip := x.Tenure == b.st.Tenure+2 && !n.Move && committee && b.st.Handoff != nil
+	if x.Swarm != b.cfg.SwarmID || (x.Tenure != b.st.Tenure+1 && !skip) || x.BaseSize < 1 {
 		return nil, false
 	}
+	vkey := b.cfg.HostVKey
+	if !n.Move && committee && x.Tenure == b.st.Tenure+1 && x.BaseSize == b.tenureBase {
+		st, err := b.stateAtLocked(x.BaseSize)
+		if err != nil || st.Handoff == nil {
+			return nil, false
+		}
+		if vkey = noteKey(n.BaseNote, b.cfg.SwarmID, st.Tenure, st.HostKey); vkey == "" {
+			return nil, false
+		}
+	}
 	witnesses, quorum := b.witnessRuleLocked()
-	cp, err := tlog.ParseCheckpoint([]byte(n.BaseNote), b.cfg.HostVKey, witnesses...)
+	cp, err := tlog.ParseCheckpoint([]byte(n.BaseNote), vkey, witnesses...)
+	if err != nil && committee && vkey == b.cfg.HostVKey {
+		// A replica carried past the host this membership follows, up to a winner's log it fetched, checks the winner's
+		// notes under the key its state names for the tenure.
+		if k := noteKey(n.BaseNote, b.cfg.SwarmID, b.st.Tenure, b.st.HostKey); k != "" {
+			cp, err = tlog.ParseCheckpoint([]byte(n.BaseNote), k, witnesses...)
+		}
+	}
 	if err != nil || cp.Size != x.BaseSize || base64.StdEncoding.EncodeToString(cp.Root[:]) != x.BaseRoot {
 		return nil, false
 	}
@@ -406,7 +482,7 @@ func (b *Bridge) checkNoticeLocked(n exitNotice) bool {
 	if !named || !b.baseStateLocked(cp) {
 		return false
 	}
-	if !n.Move && (b.st.Moving == nil || *b.st.Moving == x.Target) {
+	if !n.Move && x.Tenure == b.st.Tenure+1 && (b.st.Moving == nil || *b.st.Moving == x.Target) {
 		return true
 	}
 	st, err := b.stateAtLocked(x.BaseSize)
@@ -418,12 +494,50 @@ func (b *Bridge) checkNoticeLocked(n exitNotice) bool {
 	}
 	// An exit whose base includes a passed move goes only to the move's standby, as State.hostExit checks: one to
 	// another standby could never be logged, and as the first notice it would hold the move up for good. Under a
-	// rules-5 committee an exit from a handoff's frozen log may skip the incoming member, to any other but the host it
-	// leaves.
+	// rules-5 committee an exit from a handoff's frozen log may skip the incoming member, to any other, the host it
+	// leaves among them, and one that skips the tenure of a winner that never served goes to any but the winner.
 	if st.Handoff != nil && st.CommitteeOn() != nil {
-		return x.Target.Key != st.HostKey
+		return x.Tenure != st.Tenure+2 || x.Target != *st.Moving
 	}
 	return st.Moving == nil
+}
+
+// keepHostNoteLocked keeps a notice's base note as the host's latest checkpoint when the host this membership follows
+// signed it: under a rules-5 committee a base note may be the host's before it, or a winner's this replica was carried
+// to. Call with b.mu held.
+func (b *Bridge) keepHostNoteLocked(raw string, cp *tlog.Checkpoint) {
+	witnesses, _ := b.witnessRuleLocked()
+	if _, err := tlog.ParseCheckpoint([]byte(raw), b.cfg.HostVKey, witnesses...); err == nil {
+		b.keepCheckpointLocked(raw, cp)
+	}
+}
+
+// noteKey is the note key a checkpoint of tenure is signed with by the host holding key: under the name its origin
+// gives, which must be that tenure's of this swarm. It is "" for a note of any other log.
+func noteKey(raw, swarm string, tenure int, key string) string {
+	origin, _, _ := strings.Cut(raw, "\n")
+	name, rest, ok := strings.Cut(origin, "/s/")
+	pub, err := proto.ParseDIDKey(key)
+	if !ok || err != nil || rest != swarm+"/"+strconv.Itoa(tenure) {
+		return ""
+	}
+	vkey, err := sumdbnote.NewEd25519VerifierKey(name, pub)
+	if err != nil {
+		return ""
+	}
+	return vkey
+}
+
+// servedNoteLocked says whether a notice's base note is a final checkpoint of the winner's tenure, which the winner
+// signed and the witnesses cosigned as the policy asks: the winner a host.move names served. Call with b.mu held.
+func (b *Bridge) servedNoteLocked(n exitNotice, won state.ExitStatement) bool {
+	vkey := noteKey(n.BaseNote, b.cfg.SwarmID, won.Tenure, won.Target.Key)
+	if vkey == "" {
+		return false
+	}
+	witnesses, quorum := b.witnessRuleLocked()
+	cp, err := tlog.ParseCheckpoint([]byte(n.BaseNote), vkey, witnesses...)
+	return err == nil && cp.Size > won.BaseSize && tlog.Cosigners([]byte(n.BaseNote), witnesses) >= quorum
 }
 
 // progressExit moves an exit or a move along. The relay's first notice of the next tenure decides between them for
@@ -434,6 +548,7 @@ func (b *Bridge) checkNoticeLocked(n exitNotice) bool {
 func (b *Bridge) progressExit(ctx context.Context) {
 	b.mu.Lock()
 	relayed := b.st.Policy.Relay != nil
+	b.handoffAlarmLocked()
 	b.mu.Unlock()
 	if !relayed {
 		if cert := b.MoveCertificate(); cert != nil {
@@ -448,7 +563,10 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		os.Remove(filepath.Join(b.Dir, "exit-signed.json"))
 	}
 	finding := b.failureLocked()
-	var notice, behind *exitNotice
+	silent := b.silentWinnerLocked()
+	frozen := b.st.Handoff != nil && b.st.CommitteeOn() != nil
+	var notice, behind, skip, served *exitNotice
+	var won uint64
 	var sigs []proto.Message
 	for _, r := range b.exitMsgs {
 		a, _ := r.m.Action()
@@ -468,11 +586,24 @@ func (b *Bridge) progressExit(ctx context.Context) {
 			} else {
 				b.checkProofLocked(r.Author, n.Proof)
 			}
-			if notice != nil || behind != nil {
+			if frozen && notice != nil && notice.Move {
+				// After a handoff's winner's host.move, the first notice that skips its tenure decides the one after,
+				// unless a notice before it, not the winner's own, carries a checkpoint the winner signed: then the
+				// winner served.
+				switch {
+				case skip != nil || served != nil:
+				case r.key != notice.Statement.Target.Key && b.servedNoteLocked(n, notice.Statement):
+					served = &n
+				case n.Statement.Tenure == b.st.Tenure+2 && b.checkNoticeLocked(n):
+					skip = &n
+				}
+				continue
+			}
+			if notice != nil || behind != nil || n.Statement.Tenure != b.st.Tenure+1 {
 				continue
 			}
 			if b.checkNoticeLocked(n) {
-				notice = &n
+				notice, won = &n, r.Round
 			} else if _, ok := b.baseNoteLocked(n); ok && n.Statement.BaseSize > b.tree.Size() {
 				behind = &n // the first notice names a base past this replica: fetch up to it, then check it
 			}
@@ -484,6 +615,17 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	if behind != nil {
 		b.firstNotice = behind
 	}
+	b.winnerRound, b.winnerServed = 0, served != nil
+	if frozen && notice != nil && notice.Move {
+		b.winnerRound = won
+	}
+	if served != nil && served.Statement.BaseSize > b.tree.Size() {
+		// The winner served others: fetch its log up to that notice's base from the notice's target, so this replica
+		// can check the next tenure's notices as the winner's followers do.
+		b.mu.Unlock()
+		b.fetchCarried(ctx, served.Statement)
+		return
+	}
 	if behind != nil {
 		b.mu.Unlock()
 		b.fetchCarried(ctx, behind.Statement)
@@ -493,17 +635,30 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		// The base note is a final checkpoint of this host, checked against these entries: one the host may no longer
 		// serve, which keeps this member's proof of membership to a rules-4 relay as fresh as the base.
 		if cp, ok := b.baseNoteLocked(*notice); ok {
-			b.keepCheckpointLocked(notice.BaseNote, cp)
+			b.keepHostNoteLocked(notice.BaseNote, cp)
 		}
 	}
+	tenure := b.st.Tenure
 	if notice != nil && notice.Move {
 		b.mu.Unlock()
 		if cert := b.followMove(notice.Statement); cert != nil {
 			b.tryRepoint(ctx, *cert)
 		}
-		return
+		if !frozen || (!silent && skip == nil) {
+			return
+		}
+		// A skip of the winner's tenure goes on as an exit: posted and signed by a bridge that finds the winner silent,
+		// and followed by any once two-thirds signed it, a standby's copy among them.
+		b.mu.Lock()
+		if b.st.Tenure != tenure {
+			b.mu.Unlock()
+			return
+		}
+		notice, tenure, finding = skip, tenure+1, ""
+		if silent {
+			finding = "handoff"
+		}
 	}
-	tenure := b.st.Tenure
 	cert := b.exitCert
 	b.mu.Unlock()
 	if cert != nil {
@@ -535,7 +690,9 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	unposted := b.exitSigned != nil && *b.exitSigned == notice.Statement && !posted
 	signing := finding != "" && (b.exitSigned == nil || unposted) && me != nil
 	if signing {
-		signing = base.ExitVoter(me.ID)
+		// An exit handing the frozen log back to the host it leaves is signed only once this bridge would name it.
+		back := b.st.Handoff != nil && notice.Statement.Target.Key == b.st.HostKey && !b.backToHostLocked()
+		signing = base.ExitVoter(me.ID) && !back
 	}
 	b.mu.Unlock()
 	if signing && b.targetHolds(ctx, notice.Statement) {
@@ -724,7 +881,10 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 		if err != nil || size == 0 {
 			continue
 		}
-		cp, err := tlog.ParseCheckpoint(note, b.hostVKey())
+		// The note is checked below (checkNoticeLocked), under the key of the host that signed it: this host's, or under
+		// a rules-5 committee the one before a late winner's, for a skip from the frozen log.
+		text, _, _ := strings.Cut(string(note), "\n\n")
+		cp, err := tlog.ParseCheckpointText(text + "\n")
 		if err != nil {
 			continue
 		}
@@ -749,7 +909,7 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 		b.mu.Lock()
 		ok := b.checkNoticeLocked(n)
 		if ok {
-			b.keepCheckpointLocked(cpRaw, cp)
+			b.keepHostNoteLocked(cpRaw, cp)
 		}
 		b.mu.Unlock()
 		if !ok {
@@ -777,7 +937,10 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 
 // exitTargetsLocked is the standbys an exit notice may name, in the order it tries them: the policy's, or under a
 // rules-5 committee the rotation from the leader of drand's current epoch, without the host being left or the
-// incoming member of a stalled handoff. Call with b.mu held.
+// incoming member of a stalled handoff; from a handoff's frozen log, the host being left comes last, for when no other
+// member answers, once the incoming member has had handoff_rounds since a final checkpoint covered the frozen log (at
+// once to skip a silent winner, whose notice shows it could claim). Sooner, a host that has its epoch.end witnessed
+// late could have the incoming member found stalled and the log handed back to it. Call with b.mu held.
 func (b *Bridge) exitTargetsLocked() []state.Standby {
 	list := b.st.Policy.Standbys
 	if b.st.CommitteeOn() == nil {
@@ -785,15 +948,29 @@ func (b *Bridge) exitTargetsLocked() []state.Standby {
 	}
 	n := uint64(len(list))
 	start := b.st.EpochOf(max(b.drandRound, b.st.Round)) % n
-	var out []state.Standby
+	var out, host []state.Standby
 	for i := uint64(0); i < n; i++ {
 		sb := list[(start+i)%n]
-		if sb.Key == b.st.HostKey || (b.st.Handoff != nil && b.st.Moving != nil && sb == *b.st.Moving) {
-			continue
+		switch {
+		case b.st.Handoff != nil && b.st.Moving != nil && sb == *b.st.Moving:
+		case sb.Key == b.st.HostKey && b.st.Handoff != nil:
+			if b.backToHostLocked() {
+				host = append(host, sb)
+			}
+		case sb.Key != b.st.HostKey:
+			out = append(out, sb)
 		}
-		out = append(out, sb)
 	}
-	return out
+	return append(out, host...)
+}
+
+// backToHostLocked says whether an exit from a handoff's frozen log may name the host it leaves: once the incoming
+// member has had handoff_rounds since a final checkpoint covered the frozen log, the earliest it could claim it, or at
+// once to skip a silent winner. Call with b.mu held.
+func (b *Bridge) backToHostLocked() bool {
+	c := b.st.CommitteeOn()
+	return c != nil && b.st.Handoff != nil &&
+		((b.finalDrand > 0 && b.drandRound > satAdd(b.finalDrand, c.Handoff())) || b.silentWinnerLocked())
 }
 
 // targetHolds asks the standby whether its cosigned copy reaches the base.

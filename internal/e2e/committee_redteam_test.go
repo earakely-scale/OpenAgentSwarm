@@ -227,7 +227,8 @@ func TestChaosCommitteeOutlivesTheRelaysLimits(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := startCommitteeWith(t, ctx, true, func(r *relay.Relay) { r.MaxAuthorEntries, r.MaxSwarmEntries = 2, 8 })
+	c := startCommitteeWith(t, ctx, true, func(r *relay.Relay) { r.MaxAuthorEntries, r.MaxSwarmEntries = 2, 8 },
+		"member-a", "member-b", "member-c")
 	start := func(b *bridge.Bridge) *bridge.Bridge {
 		b.RelayEvery, b.CheckpointEvery, b.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
 		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })

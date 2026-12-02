@@ -390,7 +390,8 @@ func VerifyCard(card []byte) (name string, params json.RawMessage, signed bool, 
 }
 
 // boundHostKey is the host key a swarm's genesis names, or the last exit's after the host changed. Each exit is
-// checked as far as it can be without the log: signed by the host it moves to, for this swarm, in tenure order.
+// checked as far as it can be without the log: signed by the host it moves to, for this swarm, in tenure order, each
+// the tenure after the last or, where a rules-5 committee skipped a silent winner's, the one after that.
 func boundHostKey(swarm string, genesis *proto.Message, exits []proto.Message) (string, error) {
 	if genesis == nil {
 		return "", errors.New("it carries no genesis")
@@ -410,7 +411,7 @@ func boundHostKey(swarm string, genesis *proto.Message, exits []proto.Message) (
 	if got := proto.SwarmIDFromGenesis(id); got != swarm {
 		return "", fmt.Errorf("its genesis starts swarm %s, not %s", got, swarm)
 	}
-	key := g.HostKey
+	key, tenure := g.HostKey, 0
 	for i, m := range exits {
 		meta, err := proto.Verify(m)
 		if err != nil {
@@ -421,13 +422,13 @@ func boundHostKey(swarm string, genesis *proto.Message, exits []proto.Message) (
 		if !ok || a.Kind != "host.exit" || a.Decode(&x) != nil {
 			return "", fmt.Errorf("exit %d isn't a host.exit", i+1)
 		}
-		if meta.Swarm != swarm || x.Swarm != swarm || x.Tenure != i+1 {
+		if meta.Swarm != swarm || x.Swarm != swarm || x.Tenure <= tenure || x.Tenure > tenure+2 {
 			return "", fmt.Errorf("exit %d is for swarm %s, tenure %d", i+1, x.Swarm, x.Tenure)
 		}
 		if meta.Key != x.Target.Key || meta.N != 1 || meta.Prev != "" {
 			return "", fmt.Errorf("exit %d isn't signed by the host it moves to", i+1)
 		}
-		key = x.Target.Key
+		key, tenure = x.Target.Key, x.Tenure
 	}
 	return key, nil
 }

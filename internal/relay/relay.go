@@ -416,24 +416,39 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		held.members = map[string]seenKey{}
 	}
 	changed := held.keep(v)
-	decided := false
+	decided, undo := false, func() {}
 	if r.needsProof(held) && held.Decided == nil {
 		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.
 		d, why := r.decide(*held, swarm, id, meta, m, sub.Proof)
 		switch {
 		case d != nil:
-			held.Decided, decided = d, true
+			held.Decided, decided, undo = d, true, func() { held.Decided = nil }
 			r.log.Printf("%s: tenure %d moves to %s at entry %d, by notice %s", swarm, d.Tenure, d.Target.Name,
 				d.Base.Size, id)
 		case why != nil:
 			r.log.Printf("%s: notice %s decides no tenure: %v", swarm, id, why)
 		}
+	} else if d := held.Decided; r.needsProof(held) && d.Handoff && d.Served == "" && held.Skip == nil {
+		// A handoff's winner's host.move decided the next tenure: a notice that skips the winner decides the one after,
+		// unless one before it showed the winner served.
+		skip, served, why := r.decideSkip(*held, swarm, id, meta, m, sub.Proof)
+		switch {
+		case served:
+			was := held.Decided
+			then := *was
+			then.Served = id
+			held.Decided, decided, undo = &then, true, func() { held.Decided = was }
+		case skip != nil:
+			held.Skip, decided, undo = skip, true, func() { held.Skip = nil }
+			r.log.Printf("%s: tenure %d skips %s for %s at entry %d, by notice %s", swarm, skip.Tenure, d.Target.Name,
+				skip.Target.Name, skip.Base.Size, id)
+		case why != nil:
+			r.log.Printf("%s: notice %s skips no tenure: %v", swarm, id, why)
+		}
 	}
 	if changed || decided || r.trusts[swarm] == nil {
 		if err := r.saveTrustLocked(swarm, held); err != nil {
-			if decided {
-				held.Decided = nil
-			}
+			undo()
 			return Entry{}, err
 		}
 		r.trusts[swarm] = held
@@ -447,9 +462,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		a.handoff = max(a.handoff, tenure)
 	}
 	if err := b.append(filepath.Join(r.dir, "swarms", swarm+".jsonl"), line); err != nil {
-		if decided {
-			held.Decided = nil // the trust file still names it, and a restart drops it with the notice missing
-		}
+		undo() // the trust file still names it, and a restart drops it with the notice missing
 		return Entry{}, err
 	}
 	r.boxes[swarm] = b

@@ -38,7 +38,7 @@ jobs:
         # under -race for its 300 s.
         # Linux only: with them, the macOS job outlasts the 15 minutes its runners get.
         if: runner.os == 'Linux'
-        run: go test -count=1 -timeout 600s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown' ./internal/e2e/
+        run: go test -count=1 -timeout 600s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown|TestCommitteeOfTwoHandsTheLogBack' ./internal/e2e/
       - name: committee red team
         # Attacks on a rules-5 committee's hosting with the host's fault modes (docs/rules-5/red-team-hosting.md): too
         # slow under -race for the chaos job's 600 s. Linux only, as above.

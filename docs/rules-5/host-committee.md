@@ -24,7 +24,7 @@ model is [formal/committee](../../formal/committee/README.md), which changed thi
 | Takeover | `host.exit`; the new host leaves the standby list | The same entry; a handoff's needs no signatures; the committee keeps every member; an exit's carries the drand round it takes over at |
 | Messages the old host left out | Omitted once a tick 20 rounds past their receipt, counted from the new host's first tick | The new host logs every one the relay received by the base's round before any other entry; one it leaves out is omitted at once |
 | Failure findings | Omission, fork, fraud, stall | Also a host `handoff_rounds` past its term's end, a handoff that stalls, and a member that won the relay and never served |
-| Skipping a member | n/a | An exit during a handoff may name another member; one may skip a silent winner's tenure |
+| Skipping a member | n/a | An exit during a handoff may name another member, or back to the outgoing host when none answers; one may skip a silent winner's tenure |
 
 ## Policy
 
@@ -127,9 +127,9 @@ of an epoch long gone.
 5. The outgoing host stops serving the frozen tenure once its own standby copy follows the new leader, and keeps a copy
    as a standby until its next turn, when it imports again under that tenure's origin.
 
-`host.exit` under rules 5 with a committee: its target must not be the current host and stays in `standbys` (rules 4
-drops it). During a handoff the target `moving` names needs no signatures; any other member needs the exit quorum (a
-skip). An exit's (not a handoff's) `host.exit` carries `round` and `signature`, a drand round from the state's round
+`host.exit` under rules 5 with a committee: its target stays in `standbys` (rules 4 drops it), and must not be the
+current host but during a handoff. During a handoff the target `moving` names needs no signatures; any other member,
+the outgoing host among them, needs the exit quorum (a skip). An exit's (not a handoff's) `host.exit` carries `round` and `signature`, a drand round from the state's round
 on, verified under the beacon, whose epoch is the new term. `moving` and `handoff` clear.
 
 *Why reuse the move.* A passed move already freezes the log at an entry every replica agrees on, needs no signatures
@@ -156,9 +156,12 @@ log doesn't hold through the base. The new host logs those the rules take, in th
 `checkpoint.final`); one the rules refuse by then (its author's chain moved on, a decisive vote closed its proposal) is
 skipped. An honest host logs everything else the relay holds right after, before its first tick.
 
-A bridge checks this as it reads the relay: a forced message the rules would still take, missing when the new host
-logs its first entry outside the forced set, is **omitted** at that entry with no grace (`CENSORED`, the receipt and
-that entry's index its proof), and the host counts as failed, as for any omission. A message received after R keeps
+A bridge checks this as it reads the relay, once it has read the relay since the takeover. From the state right after
+the `host.exit` it walks the relay's messages in the relay's order, through the last one received by R: each the rules
+take at its turn must be the log's next entry, and is applied; one they refuse there is passed over. A forced message
+the rules take at its turn that the log doesn't hold there, left out or logged out of order, is **omitted** at that
+entry with no grace (`CENSORED`, the receipt and that entry's index its proof), and the host counts as failed, as for
+any omission. A message received after R may sit in that run in its relay order, or be left out of it, and keeps
 today's grace, counted from the new host's first tick.
 
 *Why before its first clock entry.* So the censored messages land at the clock the old term ended at, and a deadline
@@ -168,6 +171,16 @@ that tick would close those windows over the forced messages.
 
 *Why the relay's order.* Two forced messages can compete (two claims of one task); the relay's order is the one order
 every bridge sees, so the new leader can't pick the winner.
+
+*Why bridges check the order, at the run's first wrong entry.* A check that only asked, at the new host's first clock
+entry, whether each forced message the rules still take is in the log can't see a choice: a new leader that logs the
+second of two competing claims first leaves the first one refused by the rules, so superseded, not omitted, and the
+leader picked the winner after all. Nor can it see a forced message the leader made the rules refuse by logging a later
+message first (the same author's next entry, a vote that closes the proposal). Walking the relay's order from the state
+after the `host.exit` finds both at the entry where the run goes wrong, and an honest leader, which logs everything the
+relay holds in its order (`drainForced`), always passes. Messages received after R are allowed in the run, in their
+order, because the relay's receipt rounds follow its order only loosely (two posts may read drand before taking the
+relay's lock in either order), so a later message can sit between two forced ones.
 
 *Why the receipt round, not the relay's size.* The relay doesn't sign its mailbox's size, so "everything the relay
 held at the handoff" can't be proved; its signed receipt round can. A message the relay received by R was there before
@@ -188,10 +201,12 @@ failed:
   the tenure, and the log holds no `epoch.end`. The later of the two keeps an incoming leader that took over late from
   being failed the moment it serves.
 - **`handoff` (stalled)**: the log is frozen by `epoch.end`, drand is `handoff_rounds` past the round the bridge first
-  saw it, and the relay holds no notice of the next tenure that checks out.
-- **`handoff` (silent winner)**: the relay's first notice of the next tenure checks out, and the member it names hasn't
-  served that tenure with a witnessed checkpoint `handoff_rounds` after the notice's receipt round. (Designed and
-  modelled; the bridges don't find it yet: see Implementation.)
+  saw it, and no member took the next tenure over: the relay holds no notice of it that checks out, or its first is an
+  exit's, which the bridge then signs.
+- **`handoff` (silent winner)**: the relay's first notice of the next tenure is the incoming member's `host.move` and
+  checks out, drand is `handoff_rounds` past that notice's receipt round, the bridge still holds the frozen log (it
+  hasn't followed the winner), and no notice before any skip of the winner's tenure carries a checkpoint of that
+  tenure the winner signed and the witnesses cosigned.
 - **Stall**: as today, but a relayed message counts as waiting until a witnessed checkpoint covers it, not merely once
   the host logs it, so a host that logs messages and never has them witnessed stalls.
 
@@ -209,9 +224,31 @@ finalizes as failed (only `UNWITNESSED`, an alarm).
 ## Skipping a member that is down or silent
 
 **Down at its turn.** The handoff stalls; members exit from the frozen log (the `epoch.end` included) to the next
-member in rotation that answers. The rules accept it: during a handoff an exit with the quorum's signatures may name
-any committee member but the outgoing host. The relay orders it against the incoming member's own notice should that
-come late: whichever is first decides, as a move races an exit today.
+member in rotation that answers, and, when none does, back to the outgoing host. The rules accept it: during a handoff
+an exit with the quorum's signatures may name any committee member, the outgoing host among them. The relay orders it
+against the incoming member's own notice should that come late: whichever is first decides, as a move races an exit
+today. The outgoing host, named by such an exit, stops serving the frozen tenure and takes the next one over from the
+same log, its term starting at the exit's drand round.
+
+*Why the outgoing host may take the log back.* A committee of two whose other member is down had no member an exit
+could name: the live run that found it froze for good at the up member's `epoch.end`, with members and a quorum up. Its
+term over, the outgoing host is still a member the electorate trusts with the log: two-thirds of it sign the exit, as
+for any target, and the exit's round starts a fresh term, so the host gains no clock it didn't have (the tick rule
+holds it to that term, and its next `epoch.end` hands the log on again). Bridges name it last, only when no other
+member answers, so a committee with a third member up still rotates. A host that withheld messages in the term it
+ended owes them again as the new tenure's forced entries, and is caught at once if it skips them.
+
+*Why the hand-back waits on finality.* The incoming member can claim the frozen log only once a final checkpoint covers
+it. A faulty host that has its `epoch.end` witnessed late would have an honest incoming member found stalled, counted
+from the `epoch.end`, and with two members get the log straight back, then tick past a message it withheld: the
+model's `two-early-prefix`. So bridges name the outgoing host, and sign an exit naming it, only `handoff_rounds` after
+they first read drand once a final checkpoint covered the frozen log; a silent winner's skip may go back at once, since
+the winner's notice shows it could claim.
+
+**Every bridge says who didn't take over.** Once a handoff has stalled past `handoff_rounds` (or its winner is silent),
+every bridge raises a `STANDBY` alarm naming the member that didn't take the swarm over, whether or not an exit can
+skip it, and resolves it once a host serves a later tenure. Voters drop a member that stays down with `policy.set`
+(`oas propose-standby --remove`).
 
 **Silent after winning.** An incoming member that posts its notice, is the relay's first, and never serves would hold
 the swarm for good: no notice behind it can decide that tenure, and a move's standby has this property today. So an
@@ -226,6 +263,60 @@ So, precisely: **member M is skipped for the epoch it was handed when, `handoff_
 handoff (or M's own notice), it hasn't served with a witnessed checkpoint, and an exit notice naming another member is
 the relay's first of the tenure it would start and gathers the exit quorum.** It keeps its place and is tried again at
 its next turn. Voters drop a member that stays down with `policy.set`; every bridge's `STANDBY` alarm names it first.
+
+**How bridges and the relay skip a silent winner.**
+
+1. A bridge that holds the frozen log and finds the winner silent (above) looks, after the winner's `host.move` in the
+   relay's order, for the first `host.failure` of tenure `t`+2 that checks out against its replica: its base the frozen
+   log, its base note the checkpoint the host before the winner signed, its target neither that host nor the winner.
+   With none, it posts one: target the first member in rotation from the leader of drand's epoch that is neither and
+   whose cosigned copy holds the base, base note that copy's checkpoint, kind `handoff`. It signs the first one, and
+   once two-thirds signed it holds the certificate and follows the target as it follows any exit. It still follows the
+   winner first should the winner serve meanwhile.
+2. The target's standby takes the frozen log over with a `host.exit` of tenure `t`+2, the signatures and a drand round,
+   and logs the relay's held messages first, as any takeover.
+3. The relay keeps, beside the winner's decision, the first notice that skips it (`Skip`): a `host.failure` of tenure
+   `t`+2 from the decided base, to a standby other than the winner, whose post proves the `moving`, `electorate` and
+   `handoff` leaves at the base (the post is refused without them, as any notice that can't be checked). It follows
+   whichever of the two serves first: the winner's log as a move's, or the skip's target's with its certificate.
+4. **A winner that serves late.** Bridges that followed it, and a relay that did, take as the next tenure's notice an
+   exit whose base is the frozen log their tenure began at and whose base note the host before the winner signed:
+   bridges check it under that host's key from their replica's state at the base, the relay under the key and origin
+   it followed before (`Prior`). The first such notice in the relay's order decides, as any notice does; once its
+   certificate exists, they rewind to the frozen log, follow the skip's target and resend their own entries from after
+   the base. The winner's standby copy follows too, and its host retires the tenure.
+5. **Evidence that the winner served.** A notice before any skip, posted by anyone but the winner, whose base note is a
+   witnessed checkpoint of the winner's tenure signed by the winner, shows the winner served: bridges that still hold
+   the frozen log then sign no skip and fetch the winner's log up to that notice's base from its target's copy, as
+   they fetch up to a base past their replica, and check the next tenure's notices under the key their state names for
+   the winner's tenure; the relay decides no skip after it (`Served`).
+6. **A follower's fallback.** A bridge that followed the winner and finds it failed, or its handoff stalled, posts an
+   exit from the winner's log when a standby's copy holds a base there, and otherwise the skip from the frozen log: the
+   copies' checkpoint of it, which the host before the winner signed, is a base note it checks as in 4.
+
+*Why each of 4 to 6.* `formal/committee/LateWinner.tla` models one handoff with the members apart: a faulty winner that
+serves any members and copies it likes. Without the evidence rule, members cut off from a winner that served others,
+whose term ended and whose successor's notice came first, take a skip that the winner's followers and the relay never
+take, and two members take one tenure over (`split-none-prefix`). Counting the winner's own notice as evidence lets a
+winner that serves no member hold every skip off with one post (`split-any-prefix`). A bridge that stops at the
+evidence without fetching the winner's log waits on a winner that never serves it (`split-fetch-prefix`). And a
+follower with no standby copy past the frozen log, as when the winner serves every member but no standby, would post
+nothing (`split-fallback-prefix`). With all three, the parties agree on the tenure after the winner's whatever subset
+it serves and whatever order the notices take.
+
+*Why the deadline counts from the notice's receipt round.* The relay's signed receipt round is the one time every
+bridge reads alike; when a bridge first sees the notice depends on when it polls. An honest winner takes over within
+seconds of reading its notice back as the first, so `handoff_rounds` (ten minutes by default) leaves it ample room.
+
+*Why only a winner's `host.move`.* The rules take tenure + 2 only from a handoff's frozen log, and a skip is what keeps
+a handoff from holding the swarm. An exit's target that never imports holds the swarm under rules 4 as well; that is
+left as it is (below).
+
+*Why a stalled handoff with an exit notice first is still a finding.* The stalled finding used to need the relay to hold
+no notice of the next tenure. A member that read the first member's exit notice before its own deadline passed then
+never found the stall, so never signed: an exit gathered its signatures only when the members' deadlines happened to
+pass before they read the notice. Now the finding holds until a member takes the tenure over, and every member signs
+the first notice once its own deadline passes.
 
 *Why signatures for a skip, when a handoff needs none.* Without them the rules would take a `host.exit` from any
 member during a handoff, and only the relay's order would say which one serves: a member that posted at once rather
@@ -245,6 +336,7 @@ left as a refinement.
 | **A leader that hands off early** | The rules refuse `epoch.end` before `TermEnd`. |
 | **Two members claiming one epoch** | Without signatures only the member `moving` names may log the `host.exit`, and only it can post a `host.move` notice the relay and bridges accept (the `moving` leaf at the base names it). A skip needs the exit quorum. A move notice racing a skip is ordered by the relay, first decides. A member that imports anyway serves a log no bridge follows. The model's `order-prefix` shows two members on one tenure when the relay doesn't order them. |
 | **An incoming member down, partitioned or silent** | Skipped after `handoff_rounds` by an exit (above); the frozen log loses nothing. The model's `skip-prefix` and `silent-prefix` show the swarm stuck without each skip. |
+| **A winner that serves some members and not others** | The rest skip it; its followers take the skip from the frozen log once two-thirds signed it, and a notice others posted from its log stops the skip and has the rest fetch that log. `LateWinner.tla` checks one tenure taken over once; a winner colluding with a member that posts from a log no copy serves still stops the members it didn't serve. |
 | **Network splits** | Outgoing leader cut off from its witnesses: `epoch.end` never becomes final, the incoming member can't take over, and members exit at the last witnessed checkpoint before it (no handoff there, so any member). Incoming member cut off from the relay: skipped. A minority of members cut off: they can't reach two-thirds and follow once they reconnect, as today. Relay unreachable by everyone: no handoff or exit can be decided, and the swarm stays frozen at `epoch.end` until it returns, as a voted move waits today. |
 | **Consecutive faulty members** | Censorship lasts at most as many epochs as the longest run of faulty members in the list, plus one; voters reorder or replace standbys. |
 | **A relay that lies** | Trusted for order, as today: one that shows bridges different first notices could split a tenure. An exit needs two-thirds, so two can't both pass, but a handoff needs no signatures: a relay can split off up to a third of the electorate behind the incoming member while the rest exit ([red-team-hosting.md](red-team-hosting.md)). Its receipts are signed, so it can't forge a message or the round a bridge holds against an honest leader. |
@@ -270,6 +362,13 @@ serves held the swarm, as `silent-prefix` shows). TLC then found, in order:
 3. the same for a stalled handoff whose `epoch.end` came late: it is measured from when the bridges saw `epoch.end`;
 4. a faulty leader that logged a message and never had it witnessed held the swarm for good: a relayed message now
    counts as waiting until a witnessed checkpoint covers it.
+
+Covering two members, `two-early-prefix` then found that the hand-back to the outgoing host must wait for the incoming
+member's claim window counted from finality, not from the `epoch.end` (above).
+
+`LateWinner.tla` found the three rules a skip needs when a winner serves some members and not others (under "How
+bridges and the relay skip a silent winner"): stop at evidence posted by others, fetch the winner's log on it, and let a
+follower fall back to the skip from the frozen log.
 
 ## Cost
 
@@ -306,20 +405,44 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
 - End to end: `TestCommitteeRotates` (three hosts through five tenures while two members post),
   `TestCommitteeSkipsAMemberThatIsDown`, `TestChaosCommitteeForcedInclusion` (a leader withholds a member's post; the
   next leader logs it right after its `host.exit`), `TestChaosCommitteeCensoringSuccessorIsCaught` (the next leader
-  leaves it out too; every bridge raises the omission at its first clock entry and the members exit past it) and
+  leaves it out too; every bridge raises the omission at the run's first entry and the members exit past it) and
   `TestChaosCommitteeLeaderThatWontHandOff` (a stalled leader is left by an exit to the next member in rotation).
+- The silent-winner skip: bridges find the winner silent (`silentWinnerLocked`), post and sign a notice of tenure + 2
+  from the frozen log (`progressExit`, `postNotice`), take one whose base note the host before a late winner signed
+  (`baseNoteLocked`, `noteKey`), and sign no skip once a notice not the winner's shows it served
+  (`servedNoteLocked`), fetching the winner's log from that notice's target; the
+  relay keeps the skip beside the winner's decision (`Skip`, `decideSkip`), refuses a skip whose post doesn't prove
+  the `handoff` leaf, follows whichever target serves first, and after following a late winner takes a skip from its
+  base under the previous host's key (`Prior`). `TestChaosCommitteeSkipsASilentWinner` runs it end to end (a standby
+  that wins the relay for its turn and never imports, with the `faults` build's `Standby.Silent`), and
+  `TestChaosCommitteeFollowsASkipPastALateWinner` has the winner serve once two of four voters signed the skip: every
+  member follows it, its own handoff stalls behind the skip, and the members sign the skip from the frozen log and end
+  on its target; five relay tests cover the skip, the late winner both ways round, and the evidence rule.
+- Forced inclusion in the relay's order (`checkForcedLocked`), at the run's first wrong entry rather than the new
+  host's first clock entry; `TestForcedInclusionFollowsTheRelaysOrder` has a log that holds two forced messages in and
+  out of the relay's order.
+- A handoff that no other member answers goes back to the outgoing host: the rules take a quorum-signed exit to it
+  during a handoff (vectors `handoff/the outgoing host …`), bridges name it last (`exitTargetsLocked`), the relay
+  takes it (`movingAtBase`), and its standby retires the frozen tenure and imports the next (`promote`); bridges name
+  and sign it only once the claim window counted from finality passed (`backToHostLocked`). Every bridge
+  raises a `STANDBY` alarm naming the member that didn't take over once a handoff stalls, resolved once a host serves
+  (`handoffAlarmLocked`). `TestCommitteeOfTwoHandsTheLogBack` stops the incoming member of a two-member committee: the
+  alarm is raised, the log goes back to the host in about six seconds (`handoff_rounds` is four), and the alarm is
+  resolved; `TestRelayFollowsAHandoffBackToTheHostItLeaves` checks the relay.
+- `oas create --committee <epoch_rounds>[,<handoff_rounds>]` (with `--rules 5` and two or more `--standby`); a
+  `committee` in `--policy` below rules 5 is refused rather than ignored. `oas propose policy.set '{"committee":…}'`
+  starts, changes or (`{}`) stops one.
 
 Left to do:
 
-- The **silent-winner skip** beyond the rules: the rules take a tenure + 2 exit from a handoff's frozen log (with
-  vectors), but bridges don't yet find a winner silent, post or check a notice of tenure + 2, nor does the relay decide
-  one. Until then a member that wins the relay for its turn and never serves holds the swarm until it returns, as a
-  voted move's standby does today. The part that needs care: a bridge that followed a winner that served late must
-  follow a tenure + 2 exit whose base note the host before the winner signed, not its current host, or members that
-  followed the winner and members that skipped it would part.
-- The forced-inclusion check is made at the new host's first clock entry, not at its first member entry outside the
-  forced set, and doesn't check the relay's order.
-- `oas create` and `oas propose` don't offer a committee yet; a policy names one in JSON.
+- A silent **exit** target: a member that an exit's certificate names and that never imports holds the swarm, as
+  under rules 4; only a handoff's winner can be skipped (the rules take tenure + 2 only from a handoff's frozen log).
+- A winner colluding with a faulty member: a `host.failure` at a base in the winner's log, posted by the member, whose
+  target's copy never serves that log, stops the members the winner didn't serve as the winner's own notice would
+  (`LateWinner.tla`'s README). Refusing to stop at a notice whose target can't serve the log would need a fact every
+  bridge sees alike, which whether a copy answers isn't.
+- A signature-free skip by rank (above) and an `oas` command that shows the schedule (who leads when, the current
+  term's end) are refinements.
 
 ## The model
 
@@ -327,5 +450,7 @@ Left to do:
 one of which may do anything a member can (withhold, overstay, end late, claim and stall, forge notices, import with a
 term of its choosing) or be down; the relay ordering notices; witnesses cosigning one history; exits and both skips.
 TLC checks one host per tenure, handoffs to the scheduled leader, witnessed handoff bases, no clock past a term, the
-two-epoch bound, and that the swarm settles with every message logged under one faulty member. Its README has the
-results and the counterexamples each `*-prefix` config keeps.
+two-epoch bound, and that the swarm settles with every message logged under one faulty member; the `silent` and
+`late` modes take the faulty member to be a winner that never serves, or serves once the skip is posted, and the
+swarm still settles. [LateWinner.tla](../../formal/committee/LateWinner.tla) takes one handoff with the members apart.
+Its README has the results and the counterexamples each `*-prefix` config keeps.

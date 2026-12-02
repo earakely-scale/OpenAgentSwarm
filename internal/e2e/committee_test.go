@@ -37,11 +37,18 @@ const committeeEpoch = 80
 // startCommittee starts the rig, with a relay the policy names if withRelay.
 func startCommittee(t *testing.T, ctx context.Context, withRelay bool) *committeeRig {
 	t.Helper()
-	return startCommitteeWith(t, ctx, withRelay, nil)
+	return startCommitteeOf(t, ctx, withRelay, "member-a", "member-b", "member-c")
 }
 
-// startCommitteeWith is startCommittee with tune, if not nil, setting the relay's limits before it serves.
-func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune func(*relay.Relay)) *committeeRig {
+// startCommitteeOf starts the rig with a committee of the members named, in that order.
+func startCommitteeOf(t *testing.T, ctx context.Context, withRelay bool, names ...string) *committeeRig {
+	t.Helper()
+	return startCommitteeWith(t, ctx, withRelay, nil, names...)
+}
+
+// startCommitteeWith is startCommitteeOf with tune, if not nil, setting the relay's limits before it serves.
+func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune func(*relay.Relay),
+	names ...string) *committeeRig {
 	t.Helper()
 	c := &committeeRig{drandURL: fakeDrand(t)}
 	var named *state.Relay
@@ -61,7 +68,7 @@ func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune 
 		DrandURL: c.drandURL, AllowCreate: true, TickEvery: 200 * time.Millisecond})
 	goWait(t, ctx, func(ctx context.Context) { c.genesis.h.Run(ctx) })
 	var sbs []state.Standby
-	for _, name := range []string{"member-a", "member-b", "member-c"} {
+	for _, name := range names {
 		s, url, stop := startStandby(t, ctx, name, c.drandURL)
 		t.Cleanup(stop)
 		info := s.Info()
@@ -150,6 +157,57 @@ func joinThrough(t *testing.T, ctx context.Context, b *bridge.Bridge, id, agent 
 		t.Fatal(err)
 	}
 	return nb
+}
+
+// logged is an entry of a bridge's log: its index, kind, author and text.
+type logged struct {
+	index        int64
+	kind, author string
+	text         string
+	target       string // a host.exit's
+}
+
+func loggedEntries(b *bridge.Bridge) []logged {
+	var out []logged
+	for i, e := range b.Entries(0, 1<<20) {
+		var m proto.Message
+		if json.Unmarshal(e.Raw, &m) != nil {
+			continue
+		}
+		a, _ := m.Action()
+		meta, _ := m.SwarmMeta()
+		l := logged{index: int64(i), kind: a.Kind, author: meta.Author, text: m.Text()}
+		if a.Kind == "host.exit" {
+			var x struct {
+				Target struct{ Name string } `json:"target"`
+			}
+			a.Decode(&x)
+			l.target = x.Target.Name
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// provable says whether b's member can prove its membership to the relay now: the swarm isn't frozen, b follows the
+// host fb does, and a final checkpoint covers a tick of this tenure after b's join.
+func provable(fb, b *bridge.Bridge) bool {
+	if fb.State().Moving != nil || !strings.HasPrefix(b.Config().SwarmURL, hostOf(fb)) {
+		return false
+	}
+	_, final := b.FinalCheckpoint()
+	joined, exit := int64(-1), int64(-1)
+	for _, l := range loggedEntries(b) {
+		switch {
+		case l.kind == "member.join" && l.author == b.Config().Agent:
+			joined = l.index
+		case l.kind == "host.exit":
+			exit = l.index
+		case l.kind == "clock.tick" && joined >= 0 && l.index > exit && l.index > joined && final > l.index:
+			return true
+		}
+	}
+	return false
 }
 
 // TestCommitteeRotates runs a swarm on a committee of three hosts through several epochs while two members work: each
@@ -310,4 +368,100 @@ func TestCommitteeSkipsAMemberThatIsDown(t *testing.T) {
 	}
 	t.Logf("%s was down at its turn; %s took tenure %d over with %d signatures at round %d", next.Name,
 		exit.Target.Name, frozen+1, len(exit.Signatures), exit.Round)
+}
+
+// TestCommitteeOfTwoHandsTheLogBack has a committee of two members, and stops the one whose epoch comes next. The
+// leader ends its term and the log freezes for a member that never answers, and no third member could take it: every
+// bridge raises a STANDBY alarm naming the member that didn't take over, posts an exit from the frozen log back to the
+// host it leaves, the one member that answers, and signs it. That host retires the frozen tenure and takes the next
+// one over within handoff_rounds and the exit's round trip, and the alarm is resolved.
+func TestCommitteeOfTwoHandsTheLogBack(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommitteeOf(t, ctx, true, "member-a", "member-b")
+	start := func(b *bridge.Bridge) *bridge.Bridge {
+		b.RelayEvery, b.CheckpointEvery, b.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b
+	}
+	fb := start(c.founderMember(t))
+	until := func(what string, d time.Duration, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s; founder's alarms %v", what, alarms(fb))
+	}
+	until("the first leader", 60*time.Second, func() bool { st := fb.State(); return st.Tenure >= 1 && st.Moving == nil })
+	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
+	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "alice is here")
+	until("a tick alice can prove her membership with, to sign the exit", 60*time.Second, func() bool {
+		return provable(fb, alice)
+	})
+	st := fb.State()
+	end, _ := st.TermEnd()
+	next := st.LeaderOf(st.EpochOf(end))
+	for i, s := range c.members {
+		if s.Info().Key == next.Key {
+			c.stops[i]()
+		}
+	}
+	host, frozen := st.HostKey, st.Tenure
+	until("the term to end", 60*time.Second, func() bool { return fb.State().Moving != nil })
+	froze := time.Now()
+	// handoff_rounds is 40 rounds of the fake drand's tenth of a second: 4 s, then the exit's notice, signatures and
+	// import, each a few of the bridges' 300 ms polls.
+	until("the log handed back to the host it froze", 4*time.Second+30*time.Second, func() bool {
+		now := fb.State()
+		return now.Tenure > frozen && now.Moving == nil && now.HostKey == host && alice.State().Tenure == now.Tenure
+	})
+	took := time.Since(froze)
+	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "after the hand-back")
+	for _, b := range []*bridge.Bridge{fb, alice} {
+		raised := false
+		for _, a := range alarms(b) {
+			raised = raised || strings.Contains(a, "STANDBY "+next.Name+" hasn't taken the swarm over")
+		}
+		if !raised {
+			t.Fatalf("%s raised no STANDBY alarm naming %s: %v", b.Config().Agent, next.Name, alarms(b))
+		}
+		until(b.Config().Agent+"'s alarm resolved once a host serves", 10*time.Second, func() bool {
+			open, _ := b.Status()["open_alarms"].([]string)
+			for _, a := range open {
+				if strings.Contains(a, "hasn't taken the swarm over") {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	var exit struct {
+		Tenure     int               `json:"tenure"`
+		Target     state.Standby     `json:"target"`
+		Signatures []json.RawMessage `json:"signatures"`
+		Round      uint64            `json:"round"`
+	}
+	for _, e := range fb.Entries(0, 1<<20) {
+		var m proto.Message
+		if json.Unmarshal(e.Raw, &m) != nil {
+			continue
+		}
+		if a, ok := m.Action(); ok && a.Kind == "host.exit" {
+			x := exit
+			if a.Decode(&x) == nil && x.Tenure == frozen+1 {
+				exit = x
+			}
+		}
+	}
+	if exit.Target.Key != host || len(exit.Signatures) < 2 || exit.Round == 0 {
+		t.Fatalf("tenure %d's host.exit: to %s with %d signatures at round %d", frozen+1, exit.Target.Name,
+			len(exit.Signatures), exit.Round)
+	}
+	t.Logf("%s was down at its turn; %s took tenure %d back %v after the log froze, with %d signatures", next.Name,
+		exit.Target.Name, frozen+1, took.Round(100*time.Millisecond), len(exit.Signatures))
 }
