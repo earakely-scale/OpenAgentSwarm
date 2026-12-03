@@ -649,7 +649,8 @@ principal must earn a vote before it is a candidate, then starts at a new member
 - **End to end** (`internal/e2e`): what five bridges show while a verdict is sealed and after it settles
   (`TestReview5VerdictHiddenUntilSettled`), and an auditor that tries to copy the first verdict through the host's raw
   entries, the bridge's views, the MCP tools and the `oas` CLI and finds only a commitment, with bridges revealing on
-  their own, one of them after a restart.
+  their own, one of them after a restart (`TestReview5AuditorFindsNothingToCopy`); the bridge's sealing, its store and
+  its reveals (`internal/bridge/sealed_test.go`).
 - **A ring through the state machine** (`TestRules5CollusionRingByChance`) and **through a host and nine bridges**
   (`TestDrawCollusionRing5`): [testing.md](../testing.md) has the numbers.
 - **The schedule** in TLA+ (`formal/clock/ClockDraw.tla` with `Audit`; its README has the table): every stage's coin

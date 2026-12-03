@@ -9,7 +9,8 @@ the simulation the defaults came from (`internal/sim/review`). For each attack i
 something broke, what changed; where nothing broke, why it holds.
 
 The vectors are `internal/state/review5_redteam_test.go` (`TestRules5RedTeamVectors`, both profiles), beside the
-review's own vectors. The e2e tests are `TestReview5VerdictHiddenUntilSettled` and `TestReview5AuditOutlivesAMovedHead`.
+review's own vectors. The e2e tests are `TestReview5VerdictHiddenUntilSettled`, `TestReview5AuditOutlivesAMovedHead` and
+`TestReview5AuditorFindsNothingToCopy`.
 The tables are
 `OAS_SIM_TABLES=40 go test -run TestRedTeamTables -v ./internal/sim/review/`, each row pooling 40 runs of 4,000
 submissions on the review's base swarm unless it says otherwise.
@@ -21,7 +22,7 @@ submissions on the review's base swarm unless it says otherwise.
 | Escaping an audit by landing another change in the repository | **Broke**: the audited submission went back to rebase, its draw dropped and no record moved, so an overturned accept cost nothing and the bad change got a fresh draw | A submission whose verdicts wait settles first; an accept on a moved head goes back to rebase, its verdicts scored (consensus) | `red team: another change landing …`, `… upheld on a head that moved …`, `TestReview5AuditOutlivesAMovedHead` |
 | Reading the first verdict before auditing it | **Broke** on every view but one: the task's thread carried the first reviewer's note to everyone, the drawn auditor included, and the task list, the draw's note and the rules' refusal named the decision to every member before the audit was drawn | Bridges show a waiting verdict to its author alone until it settles; the refusal names no decision (bridge, and refusal text only) | `TestReview5VerdictHiddenUntilSettled`, `red team: a refusal shows no verdict …` |
 | A veto where no third reviewer can be drawn | **Broke** the claim that audits check a griefer: with two candidates, the auditor's objection sent honest work back unscored, 41.4% of good honest work against rules 4's 26.6% | A verdict is audited only if a third reviewer could be drawn after the auditor (consensus) | `red team: a verdict is audited only if …`, Tables R2, R3 |
-| Copying the verdict from the raw log | **Broke**, then closed | Verdicts are sealed until no later reviewer of the submission can be drawn: the log, the state and every view carry a commitment; an audit draws a panel of two, so no reviewer is drawn after a verdict is revealed (consensus) | Tables R1, R1b, `red team: an auditor finds no verdict to copy …`, the e2e copying test |
+| Copying the verdict from the raw log | **Broke**, then closed | Verdicts are sealed until no later reviewer of the submission can be drawn: the log, the state and every view carry a commitment; an audit draws a panel of two, so no reviewer is drawn after a verdict is revealed (consensus) | Tables R1, R1b, `red team: an auditor finds no verdict to copy …`, `TestReview5AuditorFindsNothingToCopy` |
 | Copying another's commitment, or revealing its salt | Held | The commitment binds its reviewer: a copy can't be revealed, and counts as withheld | `red team: an auditor finds no verdict to copy …` |
 | Revealing early so the panel can copy | Held | A reveal before the reveal stage strikes the verdict and costs `score_down` | `red team: a verdict revealed early …` |
 | Withholding a reveal after reading the others' | Held | A withheld verdict costs `score_down`, the most a revealed one can, and counts for nothing; with none revealed the submission is drawn afresh without the withholder | `red team: withholding after the others reveal …`, `… drawn afresh …` |
@@ -158,7 +159,7 @@ ring member's accept as a copy did, and agrees with nothing a careful first revi
 back. Sealing stops an auditor from reading the verdict; it can't make a member review, and a member that doesn't
 pays for it in weight.
 
-The e2e test (`internal/e2e`) has a drawn auditor try every read path before giving its own verdict: the host's raw
+The e2e test `TestReview5AuditorFindsNothingToCopy` has a drawn auditor try every read path before giving its own verdict: the host's raw
 entries, the bridge's views, the MCP tools and the `oas` CLI. It finds the commitment and nothing it could copy, and
 the bridges reveal on their own once the panel has given its verdicts, one of them after a restart.
 
