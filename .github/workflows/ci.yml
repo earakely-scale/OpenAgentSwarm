@@ -156,15 +156,10 @@ jobs:
       - run: npm ci
       - name: typecheck the suite
         run: npx tsc --noEmit -p e2e
-      - name: Playwright's version
-        id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - name: Playwright's Chromium
-        run: npx playwright install --with-deps --only-shell chromium
+          browsers: --only-shell chromium
+          key: chromium
       - name: pages
         timeout-minutes: 18
         run: node e2e/run.mjs ${{ matrix.modes }}
@@ -199,15 +194,10 @@ jobs:
       - run: npm ci
       - name: typecheck the suite
         run: npx tsc --noEmit -p e2e
-      - name: Playwright's version
-        id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - name: Playwright's Chromium
-        run: npx playwright install --with-deps --only-shell chromium
+          browsers: --only-shell chromium
+          key: chromium
       - name: pages
         timeout-minutes: 18
         run: node e2e/run.mjs current -- --shard=${{ matrix.shard }}
@@ -261,15 +251,10 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - name: Playwright's version
-        id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.browser }}
-      - name: Playwright's ${{ matrix.browser }}
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+          browsers: ${{ matrix.browser }}
+          key: ${{ matrix.browser }}
       - name: pages
         timeout-minutes: 15
         run: node e2e/run.mjs ${{ matrix.browser }} -- --shard=${{ matrix.shard }}
@@ -321,16 +306,10 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - name: Playwright's version
-        id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          # Its own key: a browser cached on ubuntu-latest may be built for another release than this pinned image.
-          key: playwright-ubuntu-24.04-${{ steps.playwright.outputs.version }}-${{ matrix.engine }}-visual
-      - name: Playwright's ${{ matrix.engine }}
-        run: npx playwright install --with-deps ${{ matrix.engine == 'chromium' && '--only-shell' || '' }} ${{ matrix.engine }}
+          browsers: ${{ matrix.engine == 'chromium' && '--only-shell' || '' }} ${{ matrix.engine }}
+          key: ${{ matrix.engine }}-visual
       - name: the baselines main last passed with
         env:
           GH_TOKEN: ${{ github.token }}
