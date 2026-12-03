@@ -6,7 +6,7 @@ import { dateLabel, keyOf } from "@/lib/days";
 import { clip, plural } from "@/lib/format";
 import { abs, JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { ageOf, markText, onThisDay, summaryLine } from "@/lib/marks";
-import { loadStory } from "@/lib/marksRead";
+import { storyOf } from "@/lib/marksRead";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
@@ -37,7 +37,7 @@ export default async function MilestonesPage({ params }: Props) {
   if (!r.ok || !r.data.followed) return null;
   const d = r.data;
   const now = Date.now();
-  const { story, days } = await loadStory(d, now);
+  const { story, days } = await storyOf(d);
   const echoes = onThisDay(story, now);
   const moments = story.marks.filter((m) => !m.minor);
   const firsts = moments.filter((m) => m.tone !== "record");

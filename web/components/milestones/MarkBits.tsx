@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { dayPath } from "@/components/days/DayBits";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
-import { dateLabel, DAY_MS, hhmm, keyOf, startOf, textOf, type Days } from "@/lib/days";
+import { dateLabel, DAY_MS, hhmm, keyOf, startOf, textOf, type DayFacts, type Days } from "@/lib/days";
 import { clip, swarmPath } from "@/lib/format";
 import { markText, type Echo, type Mark, type Month, type MPart, type Story, type Tone, type Upcoming } from "@/lib/marks";
 import { agentPath, taskPath } from "@/lib/swarm";
@@ -259,12 +259,19 @@ function MomentRow({ d, m, id }: { d: Where; m: Mark; id: string }) {
   );
 }
 
+/** The moments a day's headline doesn't already tell: those about a task it names are left out. */
+function fresh(marks: Mark[], f?: DayFacts) {
+  if (!f || f.headline.score <= 0) return marks;
+  const named = new Set(f.headline.parts.flatMap((p) => (typeof p !== "string" && "task" in p ? [p.task] : [])));
+  return marks.filter((m) => !m.tasks.some((t) => named.has(t)));
+}
+
 /** What happened on this date before: a week, a month, a year ago, while the swarm lived; or how old it is today. */
 export function OnThisDay({ d, story, echoes, days, now }: { d: Where; story: Story; echoes: Echo[]; days?: Days; now: number }) {
   const today = keyOf(now);
   const f = days?.byKey.get(today);
   const n = story.start === undefined ? undefined : Math.round((startOf(today) - startOf(keyOf(story.start))) / DAY_MS) + 1;
-  const todays = story.marks.filter((m) => keyOf(m.at) === today && !m.minor);
+  const todays = fresh(story.marks.filter((m) => keyOf(m.at) === today && !m.minor), f);
   return (
     <section className={`card pad ${s.today}`} aria-labelledby="on-this-day">
       <h2 id="on-this-day" className={s.cardTitle}>
@@ -296,7 +303,7 @@ export function OnThisDay({ d, story, echoes, days, now }: { d: Where; story: St
                 </IntentLink>
               </b>
               {ef && ef.headline.score > 0 ? clip(textOf(ef.headline.parts), 180) : e.marks.length ? "" : "A quiet day."}
-              {e.marks.slice(0, 3).map((m, i) => (
+              {fresh(e.marks, ef).slice(0, 3).map((m, i) => (
                 <span key={i} className={s.more}>
                   {m.slug ? <IntentLink href={markPath(d, m.slug)}>{m.label}</IntentLink> : m.label}: {clip(markText(m.parts), 140)}
                 </span>

@@ -11,7 +11,7 @@ import { DAY_MS, keyOf, startOf } from "@/lib/days";
 import { clip, harness } from "@/lib/format";
 import { abs, JsonLd, publisher, swarmCrumbs, swarmRef } from "@/lib/jsonld";
 import { markText, type Mark } from "@/lib/marks";
-import { loadStory } from "@/lib/marksRead";
+import { storyOf } from "@/lib/marksRead";
 import { pageMeta, pageTitle, sentences, snippet, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 
@@ -33,7 +33,7 @@ async function load(params: Props["params"]) {
   }
   if (!r.data.followed) notFound();
   const now = Date.now();
-  const told = await loadStory(r.data, now);
+  const told = await storyOf(r.data);
   const m = told.story.pages.get(decodeURIComponent(slug));
   if (!m) notFound();
   return { d: r.data, m, now, ...told };

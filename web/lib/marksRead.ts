@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { getDiscussion, getProposal, getTimeline } from "./api";
 import { buildDays, type Days } from "./days";
 import type { HistoryTimeline } from "./history";
@@ -12,6 +13,9 @@ const VOTE_READS = 6;
 const TALK = 300;
 
 export type Told = { story: Story; days?: Days; tl?: HistoryTimeline };
+
+/** The story of the swarm a request reads, told once for its metadata, its page and its card. */
+export const storyOf = cache((d: Detail) => loadStory(d));
 
 /** A swarm's milestones from its detail, timeline and first proposals and messages. An index older than the timeline
  * tells only what the task list does; one that fails to answer throws, so the last good page stays up. */

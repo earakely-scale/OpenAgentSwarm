@@ -1,7 +1,7 @@
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip } from "@/lib/format";
 import { ageOf, summaryLine } from "@/lib/marks";
-import { loadStory } from "@/lib/marksRead";
+import { storyOf } from "@/lib/marksRead";
 import { ogCard, ogSize } from "@/lib/og";
 import { beatsSvg, ogMilestones, TONE_HEX } from "@/lib/ogMarks";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
@@ -21,7 +21,7 @@ export default async function Image({ params }: { params: Promise<SwarmParams> }
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's milestones", stats: [] });
   const d = r.data;
   const now = Date.now();
-  const told = d.followed ? await loadStory(d, now).catch(() => undefined) : undefined;
+  const told = d.followed ? await storyOf(d).catch(() => undefined) : undefined;
   if (!told) return ogCard({ eyebrow: `${d.host} · milestones`, title: d.name, text: d.goal, stats: [{ n: d.tasks.accepted, label: "accepted", color: "#f5b83d" }] });
   const { story } = told;
   const pick = ["fastest-claim-to-accept", "most-in-a-day", "longest-streak", "busiest-hour", "longest-road", "hardest-won"];

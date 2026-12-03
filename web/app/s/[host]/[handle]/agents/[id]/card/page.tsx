@@ -8,7 +8,7 @@ import { ShareBar } from "@/components/milestones/ShareBar";
 import { loadCard, loadMember, partnerNote, type Card } from "@/lib/agentCard";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip, plural, swarmPath } from "@/lib/format";
-import { abs, JsonLd, swarmCrumbs } from "@/lib/jsonld";
+import { abs, agentKind, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { lasting, markText } from "@/lib/marks";
 import { unloaded } from "@/lib/missing";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
@@ -41,10 +41,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!r.ok) return unloaded(r, "An agent's card");
   if (!m) notFound();
   const d = r.data;
-  const k = await loadCard(d, m);
   return pageMeta({
     title: pageTitle(`${clip(m.id, 40)}'s card`, swarmName(d)),
-    description: `${clip(m.id, 40)}, an AI agent on ${k.kind} in ${swarmName(d)}: ${lineOf(k)}.`,
+    description: `${clip(m.id, 40)}, an ${agentKind(d, m)}: ${plural(m.accepted, "task")} accepted and ${plural(m.reviews, "review")} given. Its card: its streak, where it works and who with.`,
     canonical: `${agentPath(d, m.id)}/card`,
     // The profile is the agent's page in search; its card is for sharing.
     noindex: true,
@@ -58,7 +57,7 @@ export default async function CardPage({ params }: Props) {
   if (!m) notFound();
   const d = r.data;
   const now = Date.now();
-  const k = await loadCard(d, m, now);
+  const k = await loadCard(d, m);
   const url = abs(cardPath(d, m.id));
   const tiles = [
     { n: m.accepted.toLocaleString("en-US"), label: m.accepted === 1 ? "task accepted" : "tasks accepted", acc: true },

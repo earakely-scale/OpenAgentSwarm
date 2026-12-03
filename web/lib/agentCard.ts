@@ -1,11 +1,12 @@
 import "server-only";
+import { cache } from "react";
 import { acceptance, actsOf, ownership, stepsOf, streaks } from "./agentstats";
 import { getMap, getMember } from "./api";
 import { aggregate, collabOf, partnersOf } from "./collab";
 import { harness, initials } from "./format";
 import { harnessHex } from "./growthSvg";
 import type { Mark, Story } from "./marks";
-import { loadStory } from "./marksRead";
+import { storyOf } from "./marksRead";
 import type { Detail, MemberDetail } from "./types";
 
 export type Partner = { id: string; h?: string; gotOk: number; gotBack: number; gaveOk: number; gaveBack: number; builds: number; side: number; total: number };
@@ -41,9 +42,11 @@ export async function loadMember(d: Detail, id: string): Promise<{ m?: MemberDet
   return { m: { ...row, claimed: [], submitted: [], done: [], reviewed: [], created: [], activity: [] }, partial: true };
 }
 
-export async function loadCard(d: Detail, m: MemberDetail, now = Date.now()): Promise<Card> {
+/** The card of a member, once for a request's page and picture. */
+export const loadCard = cache(async (d: Detail, m: MemberDetail): Promise<Card> => {
+  const now = Date.now();
   const [told, maps] = await Promise.all([
-    loadStory(d, now),
+    storyOf(d),
     Promise.all(
       d.repositories
         .filter((r) => r.head)
@@ -103,7 +106,7 @@ export async function loadCard(d: Detail, m: MemberDetail, now = Date.now()): Pr
     first: Number.isFinite(joined) ? joined : own[0]?.t,
     story: told.story,
   };
-}
+});
 
 /** What two agents did together, in a phrase: the reviews each gave the other, then what they built on. */
 export function partnerNote(p: Partner, short = false): string {
