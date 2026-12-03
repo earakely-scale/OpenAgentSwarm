@@ -73,6 +73,7 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
     "progress",
     "history",
     "days",
+    ...(d.task_list.length ? ["milestones"] : []),
     "agents",
     "network",
     ...(d.messages === 0 ? [] : ["talk"]),
