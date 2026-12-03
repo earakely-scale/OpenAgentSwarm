@@ -226,13 +226,15 @@ func checkCommittee(c *Committee, standbys []Standby) error {
 }
 
 // policyChange5 is a rules-5 policy.set's value: rules 4's fields, the committee and vouching ({} removes either),
-// and the audit policy (review5.go), which replaces the swarm's whole ({} goes back to its defaults).
+// and the audit policy (review5.go) and claims policy (alloc.go), each of which replaces the swarm's whole ({} goes
+// back to its defaults).
 type policyChange5 struct {
 	policyChange4
-	Committee   *Committee   `json:"committee,omitempty"`
-	Vouching    *Vouching    `json:"vouching,omitempty"`
-	Audit       *AuditPolicy `json:"audit,omitempty"`
-	BackupRelay *Relay       `json:"backup_relay,omitempty"`
+	Committee   *Committee    `json:"committee,omitempty"`
+	Vouching    *Vouching     `json:"vouching,omitempty"`
+	Audit       *AuditPolicy  `json:"audit,omitempty"`
+	Claims      *ClaimsPolicy `json:"claims,omitempty"`
+	BackupRelay *Relay        `json:"backup_relay,omitempty"`
 }
 
 // parsePolicy reads a rules-4 or later policy.set value, with rules 5's committee and audit policy from rules 5 on.
@@ -258,12 +260,15 @@ func (s *State) parsePolicy(v string) (policyChange5, error) {
 			return c, err
 		}
 	}
+	if err := checkClaimsPolicy(c.Claims); err != nil {
+		return c, err
+	}
 	if c.BackupRelay != nil && *c.BackupRelay != (Relay{}) {
 		if err := checkRelay(c.BackupRelay); err != nil {
 			return c, err
 		}
 	}
-	return c, c.policyChange4.check(c.Committee != nil || c.Vouching != nil || c.Audit != nil ||
+	return c, c.policyChange4.check(c.Committee != nil || c.Vouching != nil || c.Audit != nil || c.Claims != nil ||
 		c.BackupRelay != nil)
 }
 

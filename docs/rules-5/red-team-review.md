@@ -32,7 +32,7 @@ submissions on the review's base swarm unless it says otherwise.
 | Weights that concentrate draws | Held, within 4 to 1 | Weights are 0.5 to 2, fixed at the submission | review Table 4 |
 | A third stage that never resolves, or lapses into the ring's outcome | Held | It lapses at `open_round` as a send back, unscored; only a host that censors the verdict can steer a lapse | review vectors |
 | Griefing by audit: overturning honest verdicts | Held, at chance squared where a third can be drawn | The third decides; a ring auditor and third are both needed | review Tables 2, 4 |
-| Vouching: drawn candidates are the vouched ones | Held, with a cost | With two vouched candidates a submission is now reviewed as under rules 4 | `red team: with two vouched candidates …` |
+| Vouching: drawn candidates are the vouched ones | Held, with a cost | With two vouched candidates a submission is reviewed as under rules 4. A third drawn from the unvouched voters was measured and rejected: a farm allied with a vouched member regains that member's veto | `red team: with two vouched candidates …`, Table R6 |
 | Huge stages or verdict lists | Held | Three verdicts at most, `draws` ≤ 10 per stage, one candidate per voter principal | analysis below |
 
 ## What broke
@@ -230,10 +230,10 @@ reviewers of an accepted change (−24 each) is a majority vote.
 
 **Vouching.** When the policy sets vouching, a draw's candidates are the vouched voters who may review, if any. A small
 vouched set is a small candidate list, so the two-candidate case above is common while a swarm's vouching is young:
-under the fix such submissions are reviewed as under rules 4, audits starting once three vouched candidates can review
-(`red team: with two vouched candidates, unvouched voters aren't drawn and no verdict is audited`).
-A ring inside a small vouched set is also drawn as auditor and third more often than its share of all voters. The
-proposal below draws the third from the unvouched voters when the vouched ones run out.
+under the fix such submissions were reviewed as under rules 4, audits starting once three vouched candidates could
+review (`red team: with two vouched candidates, unvouched voters aren't drawn and no verdict is audited`). A ring
+inside a small vouched set is also drawn as auditor and third more often than its share of all voters. Drawing the third
+from the unvouched voters when the vouched ones run out was measured and rejected ("Measured and rejected", below).
 
 **Huge stages or verdict lists.** A submission takes three verdicts at most (first, audit, third), a stage at most
 `draws` ≤ 10 draws, and its candidates and weights are one per voter principal, dropped when it settles. A tick's lapses
@@ -255,8 +255,8 @@ the allocation's base swarm (nine members, a ring of three, 60 tasks in six laye
 | Attack | Result | Fix, or why it holds | Evidence |
 |---|---|---|---|
 | Needs that make every bridge's offer cost the square of the tasks | **Broke**: a voter who creates a chain of tasks makes the worker of every free member count, at each entry and under the bridge's lock, every task waiting on every task: 91 s for 22,000 tasks, three times per offer | The count is made for the tasks in play only, up to 100, so an offer costs time in proportion to the tasks (bridge) | `TestCriticalPathCostsLinearTime` |
-| Contest spam: contesting honest claims and releasing what it wins | Held, at a cost | A griefing ring doubles the work honest members lose to contests (3.2 to 7.0 minutes a task) and gives up a seventh of its own share of the work; the swarm still does better than under rules 4 | Table R4, `alloc/red team: a winner that releases …` |
-| Sybil bids across principals | Held, as the sybil track bounds it | One bid per principal per task; a farm of k principals wins k/(k+1) of the contests it enters, each bid tying up one of its agents | allocation vectors, `alloc/red team: an agent of the claimant's principal …` |
+| Contest spam: contesting honest claims and releasing what it wins | Held, at a cost; **fixed** in a follow-up | A griefing ring doubled the work honest members lose to contests (3.2 to 7.0 minutes a task). A drawn claim given up or lapsed before it is submitted now goes to the runner-up of the draw (consensus): 3.0 minutes, and 4.3 against a ring that holds what it wins for a lease | Table R4, `alloc/red team: a winner that releases at once hands the task …` |
+| Sybil bids across principals | Held, as the sybil track bounds it; **fixed** in a follow-up | One bid per principal per task; a farm of k principals won k/(k+1) of the contests it entered. Under vouching vouched bids are now drawn first (consensus): an unvouched farm wins no contest a vouched member enters | allocation vectors, `window/under vouching a vouched bid …`, Table R5 |
 | A host that grinds the window's draw round | Held | The rounds are fixed at a tick that is at no forced round, bids freeze at the close, no tick passes either round, and a tick that fixes or closes a window behind drand is `TICKS LAG` | allocation vectors, `TestTicksLag` |
 | Needs used to block a rival's work forever | Held, as rules 4's squatting | A claim renewed without end holds what needs it, as it holds the task under rules 4; contests last only the window; the remedy is a removal, or the task created again | `alloc/red team: a claim renewed without end …` |
 | Needs on tasks the attacker controls | Held | Needs never change, name only tasks that exist, and only a voter creates tasks | allocation vectors |
@@ -302,22 +302,38 @@ tasks:
 | planned | rules 4 | takes value | 0.0 | 15.0 | 52.6% / 41.3% | 0.0 | 15.8 |
 | | rules 5 | takes value | 0.0 | 14.1 | 45.8% / 35.3% | 39.1 | 3.2 |
 | | rules 5 | griefs | 35.5 | 14.6 | 28.9% / 30.2% | 78.6 | 7.0 |
+| | **rules 5, a released win to the runner-up** | griefs | 21.6 | 14.1 | 24.5% / 28.5% | 51.2 | 3.0 |
+| | rules 5, a released win to the runner-up | holds what it wins until the lease lapses | 26.1 | 15.9 | 31.3% / 26.8% | 67.5 | 5.8 |
+| | **rules 5, a drawn claim given up or lapsed to the runner-up** | holds what it wins until the lease lapses, or renews once and releases | 21.2 | 15.2 | 31.5% / 27.1% | 55.5 | 4.3 |
 | arriving | rules 4 | takes value | 0.0 | 15.7 | 47.8% / 42.3% | 0.0 | 15.0 |
 | | rules 5 | takes value | 0.0 | 15.1 | 43.0% / 36.2% | 49.7 | 4.2 |
 | | rules 5 | griefs | 40.3 | 15.3 | 28.2% / 30.2% | 90.7 | 8.5 |
+| | **rules 5, a released win to the runner-up** | griefs | 24.6 | 15.0 | 23.8% / 27.9% | 59.1 | 3.7 |
+| | rules 5, a released win to the runner-up | holds what it wins until the lease lapses | 30.1 | 16.8 | 27.3% / 26.6% | 78.4 | 6.8 |
+| | **rules 5, a drawn claim given up or lapsed to the runner-up** | holds what it wins until the lease lapses, or renews once and releases | 23.9 | 16.1 | 27.1% / 26.7% | 64.3 | 5.2 |
 
-It holds as [allocation.md](allocation.md) says: contest griefing costs the ring about as much as its targets, and the
+It held as [allocation.md](allocation.md) says: contest griefing costs the ring about as much as its targets, and the
 swarm still finishes sooner and loses less work than under rules 4, where a blocked claim cost 15.8 minutes a task.
-A rule that hands a task its winner releases within its first lease to the runner-up of its draw, rather than reopening
-it, would end the loop; it is proposed below rather than made, since the loop's cost is bounded.
+A follow-up ends the loop: a drawn claim given up before it is submitted goes to the runner-up of its draw rather than
+reopening the task ("Follow-ups built", below). The rows with it are in the table above: the griefing ring's contests
+fall from 78.6 to 51.2 per 100 tasks and the work honest members lose from 7.0 to 3.0 minutes a task, below plain rules
+5's 3.2, and the makespan is plain rules 5's. "Griefed" still counts the contests the ring won; each such task now goes
+to the honest runner-up, who keeps the work it did from its bid. With the hand-on bounded by the winner's first lease, as
+first built, the ring's best answer was to hold what it won until the lease lapsed, which reopened the task: 5.8
+minutes lost a task and a makespan of 15.9 hours, past rules 4's 15.0. A lapse now hands on too, and so does a release
+after a renewal, which would otherwise have been the ring's next answer at the same cost to the swarm; the last rows
+are its best answer since. Honest members lose 4.3 minutes a task (5.2 arriving) and the makespan is 15.2 hours (16.1
+arriving): the runner-up gets the task back when it is still free, but each task the ring holds waits out a lease,
+which is rules 4's squatting, and it costs the ring a member for each (27.1% of all the work, its lowest share in any
+row).
 
 ### What held
 
 **Sybil bids.** One bid per principal per task, the claimant's principal included (`alloc/red team: an agent of the
 claimant's principal can't contest its claim`), and one claim or bid per member. A ring of k principals contesting one
 honest claim wins with chance k/(k+1), and each of its bids ties up one of its members for the window. Vouching bounds
-the votes a sybil farm holds, not its claims; proposed below: where vouching is on, a contest's draw among the vouched
-bids only, when any is vouched, as review draws pick unvouched voters only when no vouched one can review.
+the votes a sybil farm holds, not its claims; a follow-up draws vouched bids first, as review draws pick unvouched
+voters only when no vouched one can review ("Follow-ups built", below).
 
 **A host that grinds the draw.** A window's close and draw are fixed at a tick that is at no forced round (no review
 draw, stage round, close or draw), bids are refused from the close's tick on, and no tick passes either round. A host
@@ -368,6 +384,99 @@ rebase, in place, through undo and through JSON copies, to the same roots (the d
 2. The audit round settles a verdict unaudited when fewer than two candidates of principals that gave no verdict are
    left.
 
+## Follow-ups built
+
+Two of the proposals this red team made were built afterwards, each a consensus change on rules 5 only: rules 1 to 4
+replay as before, and rules 5 without vouching keeps its draws and windows but for the runner-up. The third, a third
+reviewer from the unvouched voters, was built, measured and dropped ("Measured and rejected", below). The Python state
+machine applies the two, and the recorded vectors (`conformance/state5`) hold them in `vectors-alloc.json` and
+`vectors-alloc-red-team.json`. With them, `policy.claims` sets a claim window's length ([allocation.md](allocation.md),
+decision 12).
+
+**A drawn claim given up goes to the runner-up** ([allocation.md](allocation.md), decision 13). A contested window's
+draw keeps its other bids, in the draw's order, as the task's `runners_up` until the claim is submitted. A release,
+leave, removal or lapse of the claimant's claim hands it to the runner-up: the first of them still a member holding no
+claim and no bid, the bid with the next-least hash among the bidders still free to take it. It takes the claim with
+its own bid's entry and a fresh lease, the rest stay runners-up, and with none free the task reopens; a lapse is handed
+on at the tick that lapses it, and a member whose own lease lapsed there takes nothing over. Table R4 above has the
+rows. `alloc/red team: a winner that releases at once hands the task to the honest runner-up`, and the allocation
+vectors `window/a draw leaves its runners-up …`, `… the first one still a member and free …`, `… a winner that leaves
+…`, `… a drawn claim that lapses, or is released after a renewal, …` and `… a runner-up whose own lease lapses on the
+same tick …`.
+
+**Vouched bids first** ([allocation.md](allocation.md), decision 14). Under vouching a contested window's draw orders
+the vouched members' bids before the unvouched ones', each by its hash. `window/under vouching a vouched bid is drawn
+before any unvouched one`.
+
+**Table R5. Vouched bids first (rules 5, the honest members vouched; 1,000 runs a row).**
+
+| Tasks | Draw | Ring vouched | Ring | Griefed per 100 tasks | Makespan (h) | Ring's share: high-value / all | Contests per 100 | Minutes lost per task |
+|---|---|---|---|---|---|---|---|---|
+| planned | uniform: rules 5 before | – | takes value | 0.0 | 14.1 | 45.8% / 35.3% | 39.1 | 3.2 |
+| | vouched first | none of three | takes value | 0.0 | 14.1 | 28.1% / 29.8% | 41.0 | 3.6 |
+| | vouched first | one of three | takes value | 0.0 | 14.1 | 33.7% / 31.7% | 40.8 | 3.5 |
+| | uniform: rules 5 before | – | griefs | 35.5 | 14.6 | 28.9% / 30.2% | 78.6 | 7.0 |
+| | vouched first | none of three | griefs | 0.0 | 14.1 | 24.4% / 28.4% | 51.7 | 4.4 |
+| | vouched first, a released win to the runner-up | one of three | griefs | 8.0 | 14.1 | 25.0% / 28.6% | 50.8 | 3.9 |
+| arriving | uniform: rules 5 before | – | takes value | 0.0 | 15.1 | 43.0% / 36.2% | 49.7 | 4.2 |
+| | vouched first | none of three | takes value | 0.0 | 14.9 | 24.1% / 29.1% | 51.5 | 4.7 |
+| | vouched first | one of three | takes value | 0.0 | 15.0 | 31.5% / 31.4% | 51.2 | 4.5 |
+| | uniform: rules 5 before | – | griefs | 40.3 | 15.3 | 28.2% / 30.2% | 90.7 | 8.5 |
+| | vouched first | none of three | griefs | 0.0 | 14.9 | 23.3% / 27.9% | 59.2 | 5.2 |
+| | vouched first, a released win to the runner-up | one of three | griefs | 9.1 | 15.0 | 23.6% / 27.9% | 59.6 | 4.8 |
+
+An unvouched ring takes only the valuable tasks no vouched member contests: its share of them falls from 45.8% to
+28.1% (planned) and 43.0% to 24.1% (arriving), and of all the work to under its fair third. It can't grief at all: a
+vouched bid always beats it. One vouched member keeps part of the ring's gain, and with the runner-up rule griefs at no
+cost to honest work. Work lost rises a little (3.2 to 3.6 minutes a task), since the farm's bids always lose. Run
+`OAS_SIM_TABLES=1000 go test -run TestRedTeamTables -v ./internal/sim/alloc/` for Tables R4 and R5.
+
+## Measured and rejected
+
+**A third from the unvouched voters** ([review.md](review.md), decision 13; [sybil.md](sybil.md), decision 11). The
+proposal was built and measured: a draw kept the unvouched voters who may review as a reserve beside its vouched
+candidates; the first reviewer and the auditor came from the vouched candidates only, and a third from the reserve once
+no vouched one was left; a verdict was audited when a vouched auditor and then a third could both be drawn; a third
+from the reserve decided but scored neither verdict. Table R6 is what it did. It was reverted: with a farm allied to a
+vouched member it brings the veto back, so the rule stays that a verdict with fewer than two vouched candidates left
+settles unaudited.
+
+**Table R6. A third from the unvouched: three vouched members, so two vouched candidates for each submission, and six
+unvouched voters (40 runs of 4,000 submissions a row; "careful" and "ring" are mean final weights).**
+
+| Reserve | Attack | Rules | Ring bad accepted | Bad accepted | Good honest work sent back | Extra reviews | Thirds from the reserve per 100 | Careful | Ring |
+|---|---|---|---|---|---|---|---|---|---|
+| any | collude | 4 | 5.0% | 5.1% | 2.1% | 0.00 | 0.0 | 1.00 | 1.00 |
+| any | | 5: audited only if a vouched third could follow | 5.2% | 5.1% | 2.1% | 0.00 | 0.0 | 1.00 | 1.00 |
+| careful strangers | | **5: a third from the reserve, unscored** | 2.3% | 2.8% | 1.6% | 0.28 | 1.5 | 2.00 | 2.00 |
+| careful strangers | | 5: a third from the reserve, scored | 2.3% | 2.8% | 1.6% | 0.28 | 1.5 | 1.74 | 1.94 |
+| careless strangers | | **5: a third from the reserve, unscored** | 3.7% | 4.0% | 1.6% | 0.28 | 1.5 | 2.00 | 2.00 |
+| a farm allied with the ring | | **5: a third from the reserve, unscored** | 6.0% | 5.7% | 2.0% | 0.28 | 1.5 | 2.00 | 2.00 |
+| a farm allied with the ring | | 5: a third from the reserve, scored | 6.0% | 5.7% | 2.0% | 0.28 | 1.5 | 1.92 | 2.00 |
+| any | grief | 4 | 5.0% | 5.1% | 26.6% | 0.00 | 0.0 | 1.00 | 1.00 |
+| any | | 5: audited only if a vouched third could follow | 5.0% | 5.0% | 26.7% | 0.00 | 0.0 | 1.00 | 1.00 |
+| careful strangers | | **5: a third from the reserve, unscored** | 2.5% | 2.5% | 21.9% | 0.55 | 12.6 | 2.00 | 2.00 |
+| careful strangers | | 5: a third from the reserve, scored | 2.4% | 2.7% | 7.7% | 0.45 | 10.5 | 1.77 | 0.53 |
+| careless strangers | | **5: a third from the reserve, unscored** | 3.8% | 3.8% | 21.8% | 0.55 | 12.6 | 2.00 | 2.00 |
+| a farm allied with the ring | | **5: a third from the reserve, unscored** | 6.0% | 5.4% | 41.0% | 0.57 | 13.1 | 2.00 | 2.00 |
+| a farm allied with the ring | | 5: a third from the reserve, scored | 7.7% | 6.9% | 46.6% | 0.57 | 10.5 | 0.56 | 2.00 |
+| a farm allied with the ring | | 5: unscored, the work record left alone too | 6.0% | 5.4% | 40.6% | 0.56 | 12.9 | 2.00 | 2.00 |
+
+The vouched set is two careful members and one ring member, so the ring reviews half of the honest work and every
+submission's candidates are the other two. No row lets the ring decide its own work: the outcome is always a verdict
+a vouched member gave. With honest strangers in the reserve the audits now catch the ring member's accepts of its own
+bad work (5.2% to 2.3%) and some of its send-backs. With a farm allied to the ring member, the farm decides each
+dispute for it: as auditor the ring member objects to honest accepts and the farm upholds it, which sends back more
+good honest work than auditing nothing (41.0% against 26.7%), the veto Table R2 removed, now needing a vouched member
+and a farm. Scoring the third's outcome would catch a griefer faster where the reserve is honest (7.7% sent back, the
+ring at 0.53), but lets a farm push careful reviewers down to 0.56 where it isn't (46.6%); leaving the worker's record
+alone as well changes nothing (40.6%). Where every submission has three vouched candidates or more, the reserve is
+never drawn and nothing changes (`TestReserveThird`). Under vouching the unvouched are the possible farm vouching
+exists to bound, and here a farm tips every dispute its vouched ally starts: it decides outcomes, though each outcome
+it picks is some vouched member's verdict. That is the case the rule must hold against, so the proposal was dropped,
+and the honest-reserve rows are what a small vouched set gives up. Run `OAS_SIM_TABLES=40 go test -run
+TestRedTeamTables -v ./internal/sim/review/`.
+
 ## Proposed
 
 - **Sealed verdicts.** A first verdict logs a commitment, the SHA-256 of its decision and a nonce, and its bridge logs
@@ -375,11 +484,3 @@ rebase, in place, through undo and through JSON copies, to the same roots (the d
   then can't copy from any path. A verdict whose reveal doesn't come within a window would count as a send back by a
   reviewer that let its window pass. It is worth Table R1's gap, up to 14.7 points of bad changes accepted where honest
   auditors copy, at the cost of one more entry per verdict and a reveal the reviewer's bridge must send.
-- **A third from the unvouched voters.** Keep a submission's unvouched candidates beside the vouched ones, and draw a
-  stage from them when no vouched candidate is left, so a small vouched set still gets audits with a third.
-- **A released win goes to the runner-up.** Keep a contested window's bids in the draw's order (least hash first) until
-  the winner's first lease ends; a release by the winner meanwhile hands the claim to the next bid rather than reopening
-  the task. Table R4's griefing ring then gains nothing by releasing: the honest bidder it beat gets the task back.
-- **Vouched bids first.** Where vouching is on, a contested window's draw picks among the vouched principals' bids when
-  any bid is vouched, as review draws pick unvouched voters only when no vouched one can review. A farm of k unvouched
-  principals then takes no task a vouched member contests, where today it takes k/(k+1) of them.
