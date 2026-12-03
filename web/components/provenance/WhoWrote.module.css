@@ -136,6 +136,25 @@
   width: 5px;
 }
 
+/* A run's sheet on a phone: the site's sheet, its look given here, so this chunk loads no stylesheet of the share
+   menu's. */
+.sheet {
+  max-width: 760px;
+}
+
+.sheetHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: start;
+}
+
+.sheetLine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* The sheet's way to the runs above and below. */
 .step {
   display: grid;

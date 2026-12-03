@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Sheet } from "@/components/Sheet";
+import { SheetFrame } from "@/components/SheetFrame";
 import { clockText, dayText } from "@/lib/benchMath";
 import { clip, harness, plural } from "@/lib/format";
 import { landed, linesLabel, newness, runLabel, shortAge, summarize, toRuns, type Run } from "@/lib/provenanceRuns";
@@ -22,6 +22,7 @@ const NARROW = 640;
 /** Where a card may start: below the site's header and the swarm's tabs, which stay at the top as the page scrolls. */
 const BELOW_TABS = 120;
 const KEY = "oas:who-wrote";
+const sheetLook = { sheet: s.sheet, head: s.sheetHead, line: s.sheetLine };
 
 /** Each run's top in the code, from the line it starts on, and the last's bottom: as many as the page shows lines for. */
 function measure(code: HTMLElement, runs: Run[]): number[] {
@@ -413,7 +414,12 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
       {gutter}
       {cardView}
       {sheet !== undefined && runs[sheet] && (
-        <Sheet eyebrow={`Who wrote ${linesLabel(runs[sheet].start, runs[sheet].count).toLowerCase()}`} title={sheetTitle(blame, runs[sheet])} onClose={closeSheet}>
+        <SheetFrame
+          eyebrow={`Who wrote ${linesLabel(runs[sheet].start, runs[sheet].count).toLowerCase()}`}
+          title={sheetTitle(blame, runs[sheet])}
+          onClose={closeSheet}
+          classes={sheetLook}
+        >
           <BlameCard blame={blame} run={runs[sheet]} where={where} inSheet />
           {runs.length > 1 && (
             <nav className={s.step} aria-label="The runs beside it">
@@ -430,7 +436,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
               })}
             </nav>
           )}
-        </Sheet>
+        </SheetFrame>
       )}
     </>
   );
