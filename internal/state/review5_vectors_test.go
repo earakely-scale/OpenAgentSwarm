@@ -736,6 +736,34 @@ func TestRules4ReadsNoAuditPolicy(t *testing.T) {
 	}
 }
 
+// TestRules4ReadsNoSealedReview checks that sealing is rules 5's alone: under rules 4 a review that carries only a
+// commitment is refused for its missing decision, a review's commitment is ignored beside its decision, and a
+// task.reveal is an unknown kind, kept and not interpreted.
+func TestRules4ReadsNoSealedReview(t *testing.T) {
+	defer capRules(4)()
+	for _, p := range profiles() {
+		c := &vctx{t: t, p: p}
+		v := c.world("all", 4)
+		tid := v.drawTask(v.by["m00"])
+		mustOK(t, v.tickSig(v.drawOf(tid).Rounds[0]))
+		r := v.by[v.drawOf(tid).Drawn[0]]
+		commitment := strings.Repeat("ab", 32)
+		mustFailWith(t, v.apply(r, map[string]any{"oas": "task.review", "task": tid, "commitment": commitment}, ""),
+			"decision must be accept or send_back")
+		before := v.st.Root()
+		mustOK(t, v.apply(r, map[string]any{"oas": "task.reveal", "task": tid, "decision": "accept",
+			"salt": commitment}, ""))
+		if tk := v.st.Tasks[tid]; tk.Status != "submitted" || v.st.Root() == before {
+			t.Fatalf("a rules-4 task.reveal: %+v", tk)
+		}
+		mustOK(t, v.apply(r, map[string]any{"oas": "task.review", "task": tid, "decision": "accept",
+			"commitment": commitment}, ""))
+		if tk := v.st.Tasks[tid]; tk.Status != "accepted" || len(tk.Draw.Verdicts) != 0 {
+			t.Fatalf("a rules-4 review with a commitment: %+v %+v", tk, tk.Draw)
+		}
+	}
+}
+
 // TestDrawReviewer5Pinned pins rules 5's weighted draw and audit decision to answers computed apart from this code,
 // by a few lines of Python over hashlib.
 func TestDrawReviewer5Pinned(t *testing.T) {
