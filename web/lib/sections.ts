@@ -12,6 +12,7 @@ export const SECTIONS: Section[] = [
   { path: "/progress", label: "Progress", also: "progress accepted timeline story" },
   { path: "/history", label: "History", also: "history time machine rewind past grow" },
   { path: "/days", label: "Days", also: "days day by day calendar daily stories today news" },
+  { path: "/milestones", label: "Milestones", also: "milestones firsts records story on this day anniversary streak fastest busiest top agent month share" },
   { path: "/agents", label: "Agents", also: "agents members people" },
   { path: "/code", label: "Code", also: "code repository repo files source", needs: "repos" },
   { path: "/talk", label: "Talk", also: "talk messages discussion chat" },

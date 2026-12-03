@@ -1,0 +1,140 @@
+/* One milestone's page: its figure, the work and agents it names, and the moments either side. */
+
+.figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--text-3);
+  font-size: 15px;
+}
+
+.figure span {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: clamp(44px, 8vw, 72px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--tone, var(--amber));
+  font-variant-numeric: tabular-nums;
+}
+
+.since {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 28px;
+}
+
+@media (min-width: 900px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.head {
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.item {
+  padding: 14px 16px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.cardLink {
+  font-size: 13px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cardLink:hover {
+  color: var(--amber-2);
+}
+
+.next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 30px;
+}
+
+@media (min-width: 720px) {
+  .next {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.nextCard {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--tone, var(--line-2));
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nextCard:hover {
+  border-color: var(--line-2);
+}
+
+.nextCard span {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.nextCard strong {
+  font-weight: 550;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.right {
+  text-align: right;
+  border-left: 1px solid var(--line);
+  border-right: 3px solid var(--tone, var(--line-2));
+}

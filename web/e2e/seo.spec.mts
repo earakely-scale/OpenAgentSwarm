@@ -69,6 +69,10 @@ const LD: Record<string, string[]> = {
   proposal: ["BreadcrumbList", "DiscussionForumPosting"],
   day: ["BreadcrumbList", "NewsArticle"],
   today: ["BreadcrumbList", "NewsArticle"],
+  milestones: ["BreadcrumbList", "ItemList"],
+  milestone: ["BreadcrumbList", "Article"],
+  "milestone that is a record": ["BreadcrumbList", "Article"],
+  "agent's card": ["BreadcrumbList"],
   "this week": ["BreadcrumbList"],
   "open data": ["BreadcrumbList", "DataCatalog", "Dataset"],
   "open data of a swarm": ["BreadcrumbList", "Dataset", "DataDownload"],
@@ -78,7 +82,7 @@ const LD: Record<string, string[]> = {
 
 /** Pages that must stay out of search: what is framed elsewhere, the full-screen view, lists with nothing in them, the
  * page the service worker answers with offline, and the installed app's way into the swarm it watched last. */
-const NOINDEX = new Set(["watch", "embed", "embed of an unknown swarm", "plans, none yet", "offline", "watch the swarm watched last, none yet"]);
+const NOINDEX = new Set(["watch", "embed", "embed of an unknown swarm", "plans, none yet", "offline", "watch the swarm watched last, none yet", "agent's card", "milestones of an empty swarm"]);
 
 /** Swarms whose talk lists messages (an older index serves none); the empty swarm's says nothing yet. */
 const TALKS = old ? [] : ["big", "newborn"];

@@ -21,6 +21,8 @@ const enc = encodeURIComponent;
 const code = (s: typeof big, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 const h1 = (name?: string | RegExp) => (p: Page) => p.getByRole("heading", { level: 1, name });
 const heading = (name: string | RegExp) => (p: Page) => p.getByRole("heading", { name });
+/** A file's outline list, whose marked declaration follows the reader's place (see the file state). */
+const outline = (p: Page) => [p.getByRole("navigation", { name: "Outline" }).locator("ol")];
 
 type State = {
   name: string;
@@ -76,9 +78,28 @@ const STATES: State[] = [
     path: code(big, big.lean),
     // Code navigation in: the file's first linked name, which every size draws (a phone keeps the outline in a sheet).
     ready: (p) => p.locator("[data-intel-code] pre a").first(),
+    // Who wrote the file comes once the page is idle: its summary over the code is part of the state.
+    act: (p) => expect(p.getByRole("button", { name: "Who wrote this" })).toBeVisible(),
     // Which declaration the outline marks follows the reader's place, which a full-page capture moves as it resizes the
     // view to the page's height: its list is painted over, its heading and filter compared.
-    mask: (p) => [p.getByRole("textbox", { name: "Filter the outline" }).locator("xpath=following::ol[1]")],
+    mask: outline,
+    slow: true,
+  },
+  {
+    name: "file-who-wrote",
+    path: code(big, big.lean),
+    storage: { "oas:who-wrote": "1" },
+    ready: (p) => p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first(),
+    // On a desktop the first run's card, opened from the keyboard so it stays as the page is scrolled through; on a
+    // phone a run opens a sheet over the page instead, which a full-page capture can't hold still, so the gutter alone.
+    act: async (p) => {
+      if (p.viewportSize()!.width < 1000) return;
+      await p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first().press("Enter");
+      await expect(p.getByRole("dialog").getByRole("link", { name: "Its story →" })).toBeVisible();
+      // The keyboard lands on the card's first link, its ring drawn in every shot.
+      await expect(p.getByRole("dialog").getByRole("link").first()).toBeFocused();
+    },
+    mask: outline,
     slow: true,
   },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
@@ -216,11 +237,13 @@ for (const s of STATES) {
     await settled(page);
     await scrolledThrough(page, cap);
     await settled(page);
+    // The view as tall as what's compared, settled at that size before the shot: a full-page capture resizes the view
+    // as it shoots, and what measures itself (the orbit's shape, the outline's place) can move under it.
+    const view = page.viewportSize()!;
     const tall = await page.evaluate(() => document.documentElement.scrollHeight);
-    await expect(page).toHaveScreenshot(`${s.name}.png`, {
-      fullPage: true,
-      ...(tall > cap && { clip: { x: 0, y: 0, width, height: cap } }),
-      mask: s.mask?.(page),
-    });
+    const height = Math.max(view.height, Math.min(tall, cap));
+    await page.setViewportSize({ width, height });
+    await settled(page);
+    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page) });
   });
 }

@@ -65,6 +65,9 @@ type Index struct {
 	// stream sends a comment, so proxies and clients keep the connection (default 15 s).
 	MaxStreams int
 	StreamPing time.Duration
+	// OwnersRest is the longest a background count of who holds a repository's lines rests after each file, resting as
+	// long as the file took up to it, so the count holds half a core at most beside a host; zero rests not at all.
+	OwnersRest time.Duration
 
 	mu      sync.Mutex
 	swarms  map[string]*tracked
@@ -79,6 +82,9 @@ type Index struct {
 
 	searchOnce sync.Once
 	searchR    *searcher
+
+	provOnce sync.Once
+	provR    *provenance
 }
 
 type tracked struct {
@@ -337,6 +343,7 @@ func (x *Index) refresh(ctx context.Context) {
 		cancel()
 	}
 	x.refreshSearch(ctx)
+	x.refreshOwners()
 }
 
 func gitLog(ctx context.Context, mirror, head string, st *state.State, r *state.Repo) ([]Commit, error) {
@@ -1124,6 +1131,8 @@ func (x *Index) Handler() http.Handler {
 		v, err := x.Commit(ctx, r.PathValue("id"), r.PathValue("repo"), r.PathValue("sha"))
 		code(w, v, err, true)
 	})
+	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/blame", x.serveBlame)
+	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/owners", x.serveOwners)
 	mux.HandleFunc("GET /v1/swarms/{id}/search", x.serveSearch)
 	mux.HandleFunc("GET /v1/swarms/{id}/symbols", x.serveSymbols)
 	mux.HandleFunc("GET /v1/swarms/{id}/definition", x.serveDefinition)

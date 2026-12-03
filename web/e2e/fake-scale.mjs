@@ -11,6 +11,8 @@
  * The fake index serves it only with FAKE_INDEX_SCALE=1 (or --scale), so the suite's own swarms stay as fast as ever.
  */
 
+import { blameOf, ownersOf } from "./fake-provenance.mjs";
+
 export const SCALE = { handle: "huge", tasks: 10_000, members: 60, files: 10_000, changes: 3_000, messages: 20_000, entries: 60_000, days: 90, proposals: 80 };
 
 /** The index's own bounds (internal/index), which an answer about a swarm this big runs into. */
@@ -522,6 +524,20 @@ export function buildHuge(ctx) {
           const t = byTask.get(r.steps.find((x) => x.head === (q.get("to") ?? r.head))?.task ?? "");
           return [200, { repo: r.name, from: q.get("from") ?? undefined, to: q.get("to") ?? r.head, files: t ? taskFiles(t) : [], patch: t ? patchOf(taskFiles(t)) : "" }];
         }
+        case "blame": {
+          const path = q.get("path") ?? "";
+          if (!path || path.split("/").some((x) => x === "" || x === "." || x === "..")) return [400, "a ref is a commit id in hex, and a path is a file's, with no empty, . or .. parts"];
+          const f = r.byPath.has(path) ? files(r, path, ref) : undefined;
+          if (!f) return [404, "not in this index"];
+          if (f.blob.binary) return [200, { repo: r.name, path, ref: f.ref, head: f.head, lines: 0, blamed: 0, skipped: "binary", ranges: [], commits: [], changes: [] }];
+          r.provSteps ??= r.steps.map((x, j) => {
+            const t = byTask.get(x.task);
+            return { sha: x.head, subject: clip(t.title, 200), assisted_by: `${byId.get(x.author).harness}:unknown`, task: x.task, title: t.title, author: x.author, harness: byId.get(x.author)?.harness, reviewer: t.reviewer, reviewer_harness: byId.get(t.reviewer)?.harness, submitted: t.submitted_at, accepted: x.at, base: r.steps[j - 1]?.head };
+          });
+          return [200, blameOf({ repo: r.name, path, ref: f.ref, head: f.head, text: f.blob.text, size: f.blob.size, steps: r.provSteps, seed: h(`huge/${r.name}/seed`, 40) })];
+        }
+        case "owners":
+          return [200, ownersOf({ repo: r.name, head: r.head, files: r.files, harnessOf: (id) => byId.get(id)?.harness })];
         case "commits": {
           const j = rest.length === 4 ? r.steps.findIndex((x) => x.head.startsWith(rest[3])) : -1;
           if (j < 0) return [404, "not in this index"];
