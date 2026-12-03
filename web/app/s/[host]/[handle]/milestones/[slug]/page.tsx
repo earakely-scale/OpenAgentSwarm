@@ -7,7 +7,7 @@ import { anchorOf, cardPath, MarkSentence, marksPath, markPath, Ribbon, toneClas
 import s from "@/components/milestones/Marks.module.css";
 import p from "@/components/milestones/Mark.module.css";
 import { ShareBar } from "@/components/milestones/ShareBar";
-import { DAY_MS, keyOf, startOf } from "@/lib/days";
+import { dateLabel, DAY_MS, keyOf, startOf } from "@/lib/days";
 import { clip, harness } from "@/lib/format";
 import { abs, JsonLd, publisher, swarmCrumbs, swarmRef } from "@/lib/jsonld";
 import { markText, type Mark } from "@/lib/marks";
@@ -46,7 +46,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const text = markText(m.parts);
   return pageMeta({
     title: pageTitle(`${m.label}${m.value ? `: ${m.value}` : ""}`, swarmName(d)),
-    description: sentences(text, m.more ? markText(m.more) : `${swarmName(d)}, ${whenText(m.at, x.now)}.`),
+    description: sentences(`In ${swarmName(d)}, ${dateLabel(keyOf(m.at))}: ${text}`, m.more ? markText(m.more) : ""),
     canonical: markPath(d, m.slug!),
     article: { published: new Date(m.at).toISOString() },
   });

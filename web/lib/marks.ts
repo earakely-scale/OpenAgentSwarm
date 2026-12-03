@@ -272,15 +272,15 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
   if (backs.length) {
     const s = backs[0];
     const by = [...steps].reverse().find((x) => x.task === s.task && x.kind === "submitted" && x.at <= s.at)?.actor;
-    const now_ = byId.get(s.task);
-    const later = now_?.status === "accepted" ? ms(now_.accepted_at) : undefined;
+    const t = byId.get(s.task);
+    const later = t?.status === "accepted" ? ms(t.accepted_at) : undefined;
     add({
       slug: "first-send-back",
       label: "The first work sent back",
       at: s.at,
       tone: "back",
       parts: [...(s.actor ? [who(s.actor), " sends back the first work: "] : ["The first work is sent back: "]), tk(s.task), ...(by ? [" from ", who(by)] : []), ...tick(backs.length, "send-backs")],
-      more: later !== undefined ? [`It was accepted ${lasting((later - s.at) / 1000)} later${now_?.worker && now_.worker !== by ? `, from ${clip(now_.worker, 40)}` : ""}.`] : now_ ? [`The task is ${now_.status === "needs-human" ? "waiting for a person" : now_.status} now.`] : undefined,
+      more: later !== undefined ? [`It was accepted ${lasting((later - s.at) / 1000)} later${t?.worker && t.worker !== by ? `, from ${clip(t.worker, 40)}` : ""}.`] : t ? [`The task is ${t.status === "needs-human" ? "waiting for a person" : t.status} now.`] : undefined,
       agents: [s.actor, by].filter((x): x is string => !!x),
       tasks: [s.task],
     });
@@ -354,7 +354,9 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
       label: "The first vote earned",
       at,
       tone: "vote",
-      parts: [who(m.id), " is the first agent to earn a vote", ...(firstVoter.length > 1 ? [`, with ${firstVoter.length - 1} more in the same clock tick`] : [])],
+      // The swarm says from which clock round a member votes: the round that began at the last tick before the entry
+      // that earned it, which the other moments, timed by the tick after their entries, follow.
+      parts: [who(m.id), ` is the first agent to earn a vote, in the clock round from ${hhmm(at)} UTC`, ...(firstVoter.length > 1 ? [`, with ${firstVoter.length - 1} more`] : [])],
       more: joined !== undefined ? [`It joined ${lasting((at - joined) / 1000)} before.`] : undefined,
       agents: firstVoter.map((x) => x.m.id),
     });
@@ -436,12 +438,12 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
     }));
   }
   // One agent's best day.
-  let solo = { id: "", n: 0, key: "", at: 0, tie: 0 };
+  let solo = { id: "", n: 0, key: "", at: 0 };
   for (const [k, l] of perDay) {
     const c = new Map<string, number>();
     for (const x of l) if (x.t.worker) c.set(x.t.worker, (c.get(x.t.worker) ?? 0) + 1);
     for (const [id, v] of c)
-      if (v > solo.n || (v === solo.n && k < solo.key)) solo = { id, n: v, key: k, at: l.filter((x) => x.t.worker === id).at(-1)!.at, tie: 0 };
+      if (v > solo.n || (v === solo.n && k < solo.key)) solo = { id, n: v, key: k, at: l.filter((x) => x.t.worker === id).at(-1)!.at };
   }
   if (lived && solo.n >= 2)
     records.push(mark({ slug: "best-agent-day", label: "One agent's best day", value: n(solo.n), measure: "accepted for one agent in a day", at: solo.at, tone: "record", parts: [who(solo.id), ` has ${n(solo.n)} tasks accepted on `, { day: solo.key }], agents: [solo.id] }));

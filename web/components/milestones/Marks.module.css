@@ -583,6 +583,15 @@
     left: 51px;
   }
 
+  .record {
+    padding: 13px 15px 12px;
+    gap: 4px;
+  }
+
+  .value {
+    font-size: 29px;
+  }
+
   .moment {
     grid-template-columns: 42px 20px minmax(0, 1fr);
   }
