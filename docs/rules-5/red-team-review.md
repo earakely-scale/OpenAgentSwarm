@@ -207,10 +207,9 @@ accepted against 5.0%), and changes nothing where every submission has three can
 
 `red team: a verdict is audited only if a third reviewer could be drawn after its auditor` checks a swarm with two
 candidates (an accept at rate 1000 settles unaudited) and the same swarm with three (it is audited). The TLA+ model of
-the schedule (`formal/clock`) is unchanged: its three-member audit configs keep auditing where the code now settles at
-the coin round, a transition the model has for any verdict but a late one, and its properties are of rounds and who
-knew them, which that settle doesn't touch; `audit-third`, with four members, checks the audits the code makes. Its
-README says so.
+the schedule (`formal/clock`) now draws the panel only where two candidates are left (`panelLeft`): its three-member
+audit configs move every verdict to its reveal at the coin round, as the code does, and `audit-panel` and
+`audit-withhold`, with four members, check the audits. Its README says so.
 
 ## What held
 
