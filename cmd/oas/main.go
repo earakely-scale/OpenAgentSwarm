@@ -81,7 +81,8 @@ Find and join swarms:
   oas join <swarm-url> [flags]           join a swarm (one consent screen), start your bridge
   oas create --host <url> --name <n> --goal <text> [flags]   (--rules 4 --policy <json> for a rules-4 swarm;
                                         --rules 5 --standby a,b --committee <epoch>[,<handoff>] for standbys
-                                        that host in turn)
+                                        that host in turn, --relay r --backup-relay b for a relay that replaces
+                                        r if it is lost)
   oas list                               your memberships, with each swarm's share link
   oas doctor [--agent id]                check each membership: bridge, host, witnesses, alarms, standby, relay
   oas share                              print the current membership's share link
@@ -886,6 +887,22 @@ func checkCommittee(c *state.Committee, from string, rules, standbys int) error 
 	return nil
 }
 
+// checkBackupRelay refuses, before anything is sent, a backup relay the genesis would ignore (rules 1 to 4), or one
+// named with no relay to replace or as the relay itself.
+func checkBackupRelay(backup, relay string, rules int) error {
+	switch {
+	case backup == "":
+		return nil
+	case rules < 5:
+		return fmt.Errorf("--backup-relay: rules %d has no backup relay; add --rules 5", rules)
+	case relay == "":
+		return errors.New("--backup-relay: name the relay it replaces with --relay")
+	case strings.TrimSuffix(backup, "/") == strings.TrimSuffix(relay, "/"):
+		return errors.New("--backup-relay: the backup is the relay itself")
+	}
+	return nil
+}
+
 func runCreate(args []string) error {
 	fs := flag.NewFlagSet("create", flag.ExitOnError)
 	hostURL := fs.String("host", "", "host URL")
@@ -903,6 +920,8 @@ func runCreate(args []string) error {
 	maxOpen := fs.Uint64("max-open-rounds", 0, "longest a proposal stays open (default 48 h)")
 	standbyURLs := fs.String("standby", "", "standby host URLs, comma-separated, to name in the policy from the start")
 	relayURL := fs.String("relay", "", "the fallback relay's URL, to name in the policy from the start")
+	backupURL := fs.String("backup-relay", "", "rules 5: a relay's URL the members replace the relay with if it is "+
+		"lost while a committee hosts")
 	witnessURLs := fs.String("witness", "", "witnesses whose cosignatures make a checkpoint final, comma-separated, "+
 		"each <vkey>@<url> or an OAS witness's URL (default: the host's witness)")
 	witnessQuorum := fs.Int("witness-quorum", 0, "how many of the witnesses a final checkpoint needs (default: all)")
@@ -956,6 +975,9 @@ func runCreate(args []string) error {
 		}
 	}
 	if err := checkCommittee(committee, committeeFrom, *rules, standbyCount); err != nil {
+		return err
+	}
+	if err := checkBackupRelay(*backupURL, *relayURL, *rules); err != nil {
 		return err
 	}
 	if err := m.check(); err != nil {
@@ -1013,6 +1035,17 @@ func runCreate(args []string) error {
 		}
 		rp = &r
 	}
+	var backup *state.Relay
+	if *backupURL != "" {
+		r, err := bridge.FetchRelayInfo(context.Background(), *backupURL)
+		if err != nil {
+			return fmt.Errorf("backup relay %s: %w", *backupURL, err)
+		}
+		if rp != nil && r.VKey == rp.VKey {
+			return fmt.Errorf("--backup-relay %s is the relay itself", *backupURL)
+		}
+		backup = &r
+	}
 	var witnesses []state.Witness
 	for _, spec := range splitList(*witnessURLs) {
 		w, err := bridge.WitnessFromSpec(context.Background(), spec)
@@ -1034,7 +1067,8 @@ func runCreate(args []string) error {
 	g := state.Genesis{Kind: "swarm.genesis", Name: *name, Goal: *goal, Description: *desc, Tags: splitList(*tags),
 		License: *license, Terms: *terms, Rules: *rules, Join: join, HostKey: hi.Key, Harness: m.harness,
 		Policy: state.Policy{Listed: !*unlisted, Voting: *voting, MinOpen: *minOpen, MaxOpen: *maxOpen, Lease: *lease,
-			Standbys: standbys, Relay: rp, Witnesses: witnesses, WitnessQuorum: *witnessQuorum, Committee: flagCommittee},
+			Standbys: standbys, Relay: rp, Witnesses: witnesses, WitnessQuorum: *witnessQuorum, Committee: flagCommittee,
+			BackupRelay: backup},
 		Profile: state.Profile{Description: "Founder of " + *name}}
 	if *policyJSON != "" {
 		if err := decodePolicy(*policyJSON, &g.Policy); err != nil {

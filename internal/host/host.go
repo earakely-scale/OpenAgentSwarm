@@ -322,6 +322,13 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 	if err == nil && s.st.RulesIn() >= 5 {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		err = s.drainForced(ctx, ordered)
+		if r := s.st.ReplacementRelay(); err != nil && r != nil && (ordered == nil || *r != *ordered) {
+			// The relay that ordered the takeover is gone, as when the members carried an exit's signatures past a lost
+			// relay to its replacement: the messages sent since they found it lost are there, and those it held reach
+			// the log again from their authors' bridges, which resend what the new host hasn't logged.
+			log.Printf("swarm %s: %v; reading the replacement relay %s instead", handle, err, r.Name)
+			err = s.drainForced(ctx, r)
+		}
 		cancel()
 	}
 	s.mu.Unlock()

@@ -343,7 +343,9 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 - With a relay, the relay's first notice of the next tenure decides between an exit and a move for every bridge and
   standby (`progressExit`, `firstNotice`): the move's standby posts a `host.move` and takes over only if it is first
   (`ClaimMove`), and no bridge follows a move on its own replica alone. Any new way into the next tenure goes through
-  that first notice, or two hosts can serve one tenure.
+  that first notice, or two hosts can serve one tenure; the one exception is an exit that carries the exit quorum
+  (signatures carried past a lost relay, `quorumExitLocked`), since honest members sign one exit a tenure and two
+  can't both reach it.
 - A standby serves its cosigned copy's entries (`/standby/v1/{swarm}/entries`) before a takeover, so `fetchCarried`
   can bring a replica short of a notice's base up to it; posting a notice needs no checkpoint from the host, and an
   `exit-signed.json` of a tenure the replica has reached is stale and dropped.

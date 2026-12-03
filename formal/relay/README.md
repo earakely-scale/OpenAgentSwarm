@@ -24,7 +24,8 @@ the same log. Every party decides tenure t+1 by the relay its replica's state na
 | Next relay Rp | The policy's `backup_relay` (`Vote` "backup"), a voted change staged as `next_relay` until the takeover ("staged"), or a voted change applied at once at a log position between E and F ("midtenure"). As a replacement it decides by its first replacement notice that checks; it takes the swarm up from R's follow note (`rpBoot`). |
 | Members' bridges | Read the first notice of their relay (`Decide`). Find R lost (`Lost`: at the frozen log, R out of reach, no host followed, and with `LostRule` "unsigned" nothing signed for t+1), then read Rp, post a replacement when it holds none (`PostRepl`, carrying R's note), read its first (`DecideRp`), and sign once a tenure (`Sign`): the exit they decided, or the replacement they read. With `Carry`, a bridge that signed on R and finds R lost posts the same signature to Rp (`RePost`). Follow a takeover their decision names (`Follow`); with `FollowAny`, In's host.exit at F of either kind; with `Carry`, any takeover that carries the exit quorum. |
 | In | Posts its host.move to its relay (`PostMove`); takes over by it when it is the first notice it read (`InMove`), or by Rp's first replacement naming it once two-thirds signed it (`TakeRepl`; without `Quorum`, on Rp's decision alone). Down with `InUp` off. |
-| C | Another committee member: takes over by an exit to it with the quorum (`TakeExit`), collected from the relay it decided by, or with `Carry` from either relay; with `AnyTarget`, by a replacement naming it. |
+| C | Another committee member: takes over by an exit to it with the quorum (`TakeExit`), collected from the relay it decided by, or with `Carry` from either relay; with `AnyTarget`, by a replacement naming it; with `SkipRepl`, t+2 by the skip's quorum (`TakeSkip`). |
+| The skip (`SkipRepl`) | A bridge that found R lost, holds the replacement's certificate (two-thirds signed Rp's replacement to In) and follows no host yet posts to Rp the skip of t+2 from F to C (`PostSkip`; a faulty member may post it once Rp decided the replacement, `FaultySkip`) and signs it once (`SignSkip`), though it signed the replacement of t+1. C takes t+2 over once two-thirds signed (`TakeSkip`); every bridge follows it, one that followed In late among them (`Follow2`, the late-winner rule of `formal/committee/LateWinner.tla`), and Rp follows it (`RpFollow2`). In may still take t+1 over at any time; how long a bridge waits before it posts the skip (`handoff_rounds`) is abstracted. |
 | Faulty members | Fewer than a third. Post any notice a relay keeps (`FaultyPost`): exits to C from E or F, an exit to In from E, replacements naming any member; sign everything. Without `Anchored`, take Rp up from a note they made, onto a tenure t+1 hosted by X, a log no bridge holds (`FakeBoot`). |
 
 A takeover's `RelayAfter` is the relay the state names once its host.exit is applied: Rp after a replacement or a staged
@@ -43,19 +44,28 @@ or, under "midtenure", its own first notice (`RpFollow`).
 | `FollowAny` | A bridge whose decision names In at F follows In's host.exit at F of either kind | off: only the exact statement it decided (`followexact-prefix`) |
 | `LostRule` "unsigned" | A bridge finds R lost unless it signed for t+1 or follows a host | "unread": only if it read no first notice from R (`lostunread-prefix`) |
 | `Carry` | Signatures made on R are posted to Rp too; a target collects from either; any quorum takeover is followed | off (`lostexit-prefix`) |
+| `SkipRepl` | Bridges holding the replacement's certificate skip an In that never serves, by an exit of t+2 to C through Rp | off (`indown-prefix`) |
 
 ### Properties
 
 - `OneHostPerTenure`: at most one committee member takes t+1 over, and every bridge that follows a host follows that one.
 - `RelaysAgree`: no relay follows a host for t+1 that a bridge doesn't.
 - `OneExitApplied`: every bridge at t+1 applied the same host.exit, so the state names one relay for t+1.
+- `SkipsTheWinner`: a skip of t+2 is taken over only beside In's takeover of t+1 by its move or the replacement, never
+  beside another quorum takeover of t+1, so the tenures form one chain.
+- `RelaysAgree2`: Rp follows no host for t+2 that a bridge doesn't.
 - `Settles` (liveness; weak fairness on every honest step, none on R's death or faulty steps): every bridge follows one
-  takeover of t+1, and the relay that takeover leaves the swarm on follows it too (R only while it is up).
+  takeover of t+1, and the relay that takeover leaves the swarm on follows it too (R only while it is up); or, with
+  `SkipRepl`, every bridge and Rp follow the skip of t+2.
+- `SettlesChain`: `Settles`, and the swarm stays settled (`<>[]`): on t+2 once the skip is taken over, or on t+1 with no
+  skip taken over.
 
 ### Results
 
 Four members, one faulty, unless the config says honest (three members); `Minority` = {h1}; at most two notices per
-relay. TLC v1.7.4 on a 16-core Linux VM, auto workers.
+relay. Every design config sets `Carry`; the skip configs set `SkipRepl`. TLC v1.7.4 on a 16-core Linux VM, auto
+workers for the configs before the skip's and six for those; `replace-slowin` runs only when named, and `check.sh`'s
+default set takes about four and a half minutes with six workers.
 
 | Config | R | Vote | Faults | Checks | Result | Distinct states (generated) | Depth | Time |
 |---|---|---|---|---|---|---|---|---|
@@ -70,13 +80,18 @@ relay. TLC v1.7.4 on a 16-core Linux VM, auto workers.
 | `replace-live-staged` | lost | staged, replicas lagging | honest | `Safety`, `Settles` | pass | 68,896 (435,264) | 23 | 5 s |
 | `replace-live-faulty` | lost | backup | f1 | `Safety`, `Settles` | pass | 993,525 (4,800,645) | 25 | 37 s |
 | `replace-live-faulty-partial` | partial | backup | f1 | `Safety`, `Settles` | pass | 12,040 (63,936) | 19 | 2 s |
+| `replace-live-indown` | partial | backup, In down, skip | honest | `Safety`, `Settles`, `SettlesChain` | pass | 39 (70) | 16 | 1 s |
+| `replace-indown` | partial | backup, In down, skip | f1 | `Safety` | pass | 8,855 (37,763) | 22 | 2 s |
+| `replace-slowin-partial` | partial | backup, In slow, skip | f1 | `Safety` | pass | 114,889 (898,718) | 27 | 4 s |
+| `replace-slowin` (deep) | lost | backup, In slow, skip | f1 | `Safety` | pass | 18,961,974 (148,514,716) | 34 | 307 s |
+| `replace-live-slowin` | lost | backup, In slow, skip | honest | `Safety`, `Settles`, `SettlesChain` | pass | 462,620 (3,552,259) | 32 | 75 s |
 | `midtenure-prefix` | up | midtenure | f1 | `OneHostPerTenure` | violated | 48,795 when found |  | 2 s |
 | `anytarget-prefix` | partial | backup, any target | f1 | `OneHostPerTenure` | violated | 7,235 when found |  | 2 s |
 | `noanchor-prefix` | up | backup, unanchored | f1 | `RelaysAgree` | violated | 853 when found |  | 1 s |
 | `followexact-prefix` | partial | backup, exact follow | honest | `Settles` | violated | 289 when found |  | 1 s |
 | `lostunread-prefix` | lost | backup, "unread" | honest | `Settles` | violated | 3,976 when found |  | 1 s |
 | `lostexit-prefix` | lost | backup, no carry | f1 | `Settles` | violated | 101,257 when found |  | 4 s |
-| `indown-prefix` | partial | backup, In down | honest | `Settles` | violated (residual) | 19 when found |  | 1 s |
+| `indown-prefix` | partial | backup, In down, no skip | honest | `Settles` | violated | 19 when found |  | 1 s |
 
 ### What TLC found
 
@@ -109,10 +124,15 @@ and no member may sign again for t+1. With `Carry`, the members post the same si
 and a member that took Rp's replacement instead follows whichever takeover gathered the quorum, since two statements
 of one tenure can't both gather it (`replace-live-faulty`, `replace-live-faulty-partial`).
 
-**A replacement can't skip the incoming member** (`indown-prefix`, a residual). In is down and R reaches only h1: the
-other members find R lost and sign the replacement to In, which never serves. Naming another member would allow the
-split `anytarget-prefix` shows. The committee's own skip (an exit of t+2 from the frozen log, ordered by the relay that
-decided t+1) can run on Rp once Rp holds the replacement's decision, which this model doesn't include.
+**A replacement can't name another member, so an incoming member that is down needs the skip** (`indown-prefix`; fixed
+by `SkipRepl`). In is down and R reaches only h1: the other members find R lost and sign the replacement to In, which
+never serves. Naming another member would allow the split `anytarget-prefix` shows. With `SkipRepl` the members that
+hold the replacement's certificate post and sign the committee's own skip, an exit of t+2 from the frozen log to C,
+ordered by Rp after its replacement; C takes it over and every party follows (`replace-live-indown`). One host per
+tenure holds with a faulty member (`replace-indown`), and with In up but slow, taking t+1 over by its move or the
+replacement before, while or after the skip is signed and served (`replace-slowin-partial`, `replace-slowin`): no
+other takeover of t+1 has the quorum beside the skip, since the skip is signed only by holders of the replacement's
+certificate, and the members that followed In late move to the skip (`replace-live-slowin`).
 
 ### What is not modelled
 
@@ -123,8 +143,15 @@ decided t+1) can run on Rp once Rp holds the replacement's decision, which this 
 - Faulty members sign everything. A faulty member that withholds its signature can, with `Carry`, still leave the
   honest members split between the exit decided on R and the replacement, each short of two-thirds; with the faulty
   members' signatures counted, one side always reaches it.
-- Restarts, witnesses (a checkpoint is final when signed), skips of t+2, the hand-back to the outgoing host, file
-  transfer and forced inclusion.
+- How a bridge that reads R learns of a takeover Rp ordered: `Follow` (with `Carry`) and `Follow2` let any bridge follow
+  a quorum takeover, including one that never found R lost (with R "partial", the minority). The code has to give such a
+  bridge a way to see the quorum (for instance by reading Rp's exit signatures while the log is frozen, as a standby's
+  copy does).
+- The skip's late winner in full: `Follow2` takes every bridge to the skip once C serves it, as `LateWinner.tla`'s rules
+  do; the evidence rule (no skip signed once a notice shows the winner served) is abstracted to "a bridge that follows In
+  signs no skip". `LateWinner.tla` checks those rules for one handoff.
+- Restarts, witnesses (a checkpoint is final when signed), the hand-back to the outgoing host, file transfer and forced
+  inclusion.
 
 ## Equivocate.tla
 

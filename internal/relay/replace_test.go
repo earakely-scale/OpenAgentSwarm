@@ -279,3 +279,121 @@ func TestRelayTakesASwarmUpFromADecisionsBase(t *testing.T) {
 		t.Fatalf("the new relay from a note whose decision's base names it next: %v", err)
 	}
 }
+
+// A relay that replaces a lost one follows a takeover its own mailbox never ordered, an exit the lost relay ordered
+// and the members carried here, by its certificate alone: checked against the state root of the base's checkpoint,
+// which the proof carries beside it. Without that checkpoint, or with a certificate short of the quorum, it doesn't.
+func TestRelayFollowsACarriedExitByItsCertificate(t *testing.T) {
+	r1, backup := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
+	w := newWorldOn(t, r1.VKey(), 5, true)
+	w.certified = true
+	win, _ := w.addStandby("member-b")
+	next, nextKey := w.addStandby("member-c")
+	w.policy["backup_relay"] = relayEntry(backup)
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1000, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	w.moving, w.handoff = &win, map[string]any{"round": 1001, "from": w.hostKey()}
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1001, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	note, _, _ := r1.Follow(w.swarm)
+	// The members carry their signatures to the backup, which takes the swarm up from the lost relay's note.
+	sign, err := exitcert.Sign(exitcert.Statement{Swarm: w.swarm, Tenure: 1, BaseSize: w.tree.Size(),
+		BaseRoot: "x", Target: exitcert.Standby(next)}, "alice", w.keys["alice"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.Submit(context.Background(), w.swarm, Submission{Message: sign, Genesis: &w.genesis,
+		Proof: w.fork().tick(1002, "alice"), Bootstrap: note.Bootstrap()}); err != nil {
+		t.Fatalf("a carried signature at the backup: %v", err)
+	}
+	good := w.certify(next, []string{"founder", "alice"}, nil)
+	short := w.certify(next, []string{"alice"}, nil)
+	base := w.checkpoint()
+	c := w.takeOver(next, nextKey, "", nil)
+	post := func(round uint64, cert *exitcert.Certificate, baseNote string) error {
+		p := c.tick(round, "alice")
+		p.Exit, p.BaseNote = cert, baseNote
+		return c.say(backup, "alice", w.keys["alice"], p)
+	}
+	if err := post(1010, good, ""); err == nil {
+		t.Fatal("the backup followed a carried exit without the base's checkpoint")
+	}
+	if err := post(1011, short, base); err == nil {
+		t.Fatal("the backup followed a carried exit short of the quorum")
+	}
+	if err := post(1012, good, base); err != nil {
+		t.Fatalf("the carried exit with its certificate and the base's checkpoint: %v", err)
+	}
+	backup.mu.Lock()
+	held := *backup.trusts[w.swarm]
+	backup.mu.Unlock()
+	if held.Tenure != 1 || held.Host == nil || *held.Host != next || !held.Replacing {
+		t.Fatalf("the backup follows tenure %d of %v, replacing %v", held.Tenure, held.Host, held.Replacing)
+	}
+}
+
+// A relay that replaces a lost one decides, after the replacement that takes a handoff's frozen log to its incoming
+// member, a replacement that skips that member's tenure (tenure + 2) from the same frozen log, which the members sign
+// once that member never serves; one whose post proves no leaf of the state at its base is refused.
+func TestRelayDecidesASkipPastADownMember(t *testing.T) {
+	r1, backup := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
+	w := newWorldOn(t, r1.VKey(), 5, true)
+	w.certified = true
+	win, _ := w.addStandby("member-b")
+	next, _ := w.addStandby("member-c")
+	w.policy["backup_relay"] = relayEntry(backup)
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1000, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	w.moving, w.handoff = &win, map[string]any{"round": 1001, "from": w.hostKey()}
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1001, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	note, _, _ := r1.Follow(w.swarm)
+	notice := func(tenure int, target standby) proto.Message {
+		size := w.tree.Size()
+		root, _ := w.tree.Root(size)
+		m, _ := proto.NewMessage(w.swarm, map[string]any{"oas": "host.failure", "kind": "relay",
+			"statement": map[string]any{"swarm": w.swarm, "tenure": tenure, "base_size": size,
+				"base_root": base64.StdEncoding.EncodeToString(root[:]), "target": target, "relay": backup.VKey()},
+			"base_note": w.checkpoint()}, "")
+		if err := proto.Sign(&m, proto.Meta{Swarm: w.swarm, Author: "alice"}, w.keys["alice"]); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	submit := func(m proto.Message, p *Proof) error {
+		_, err := backup.Submit(context.Background(), w.swarm, Submission{Message: m, Genesis: &w.genesis, Proof: p,
+			Bootstrap: note.Bootstrap()})
+		return err
+	}
+	if err := submit(notice(2, next), w.withLeaves(w.fork().tick(1002, "alice"))); err != nil {
+		t.Fatalf("a skip before any replacement: %v", err)
+	}
+	backup.mu.Lock()
+	d := backup.trusts[w.swarm].Decided
+	backup.mu.Unlock()
+	if d != nil {
+		t.Fatalf("the backup decided a skip with no replacement before it: %+v", d)
+	}
+	if err := submit(notice(1, win), w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
+		t.Fatalf("the replacement: %v", err)
+	}
+	if err := submit(notice(2, next), w.fork().tick(1004, "alice")); err == nil {
+		t.Fatal("the backup kept a skip whose post proves no leaf of the state at its base")
+	}
+	if err := submit(notice(2, next), w.withLeaves(w.fork().tick(1005, "alice"))); err != nil {
+		t.Fatalf("the skip: %v", err)
+	}
+	backup.mu.Lock()
+	held := *backup.trusts[w.swarm]
+	backup.mu.Unlock()
+	if d := held.Decided; d == nil || d.Tenure != 1 || d.Target != win || !d.Handoff {
+		t.Fatalf("the backup's replacement: %+v", d)
+	}
+	if s := held.Skip; s == nil || s.Tenure != 2 || s.Target != next || s.Relay != backup.VKey() || !s.Certify {
+		t.Fatalf("the backup's skip: %+v", s)
+	}
+}
