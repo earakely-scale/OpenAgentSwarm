@@ -717,9 +717,8 @@ class State:
             w = t["window"]
             out["window"] = dict(omit_empty({"close_round": w["close_round"], "draw_round": w["draw_round"]}),
                                  bids=w["bids"])
-        if t.get("claim_draw") is not None:
-            out["claim_draw"] = {"runners_up": t["claim_draw"]["runners_up"],
-                                 "until_round": t["claim_draw"]["until_round"]}
+        if t.get("runners_up"):
+            out["runners_up"] = t["runners_up"]
         d = t["draw"]
         if d is not None:
             out["draw"] = dict(omit_empty({k: d[k] for k in ("candidates", "seen_round", "made", "drawn", "weights",
@@ -1138,9 +1137,15 @@ class State:
                 self.schedule_windows()
         if self.rules_in() >= 5:
             self.lapse_stages()
-        for task in self.tasks.values():
+        lapsed = {t["claimant"] for t in self.tasks.values()
+                  if t["status"] == "claimed" and t["lease_until"] < self.round}
+        for tid in sorted(self.tasks):
+            task = self.tasks[tid]
             if task["status"] == "claimed" and task["lease_until"] < self.round:
-                self.reopen(task)
+                if task.get("runners_up") and self.rules_in() >= 5:
+                    self.hand_on(task, lapsed)
+                else:
+                    self.reopen(task)
         if self.accepted_log is not None and self.round >= WEEK:
             self.accepted_log = [a for a in self.accepted_log if a["round"] >= self.round - WEEK]
         self.close_proposals(self.entries)
@@ -1414,7 +1419,7 @@ class State:
                            "starter": c["starter"], "needs": c["needs"], "creator": m["id"], "status": "open",
                            "claimant": "", "claim": 0, "lease_until": 0, "submission": None, "reviewer": "",
                            "send_backs": 0, "created_at": index, "thread": eid, "repo": c["repo"], "rebase": False,
-                           "draw": None, "window": None, "claim_draw": None}
+                           "draw": None, "window": None, "runners_up": None}
 
     def task_of(self, tid):
         t = self.tasks.get(tid)
@@ -1426,30 +1431,27 @@ class State:
         return t["status"] == "claimed" and t["claimant"] == m["id"]
 
     def reopen(self, t):
-        """The claim lapses: the task is open again, its submission, if any, kept, its claim window and draw dropped."""
+        """The claim lapses: the task is open again, its submission, if any, kept, its claim window and runners-up
+        dropped."""
         t["status"], t["claimant"], t["claim"], t["lease_until"] = "open", "", 0, 0
-        t["window"], t["claim_draw"] = None, None
+        t["window"], t["runners_up"] = None, None
 
-    def hand_on(self, t):
-        """A claimant gives up its claim (rules 5): within the first lease of a claim a draw gave, it passes to the
-        first runner-up still a member holding no claim and no bid, with a fresh lease; otherwise the task reopens."""
-        cd = t.get("claim_draw")
-        t["claim_draw"] = None
-        if cd is not None and self.round <= cd["until_round"]:
-            for i, b in enumerate(cd["runners_up"]):
-                o = self.members.get(b["member"])
-                if o is None or o["left"] or o["removed"] or any(self.holds(x, o) for x in self.tasks.values()) or \
-                        self.bids_elsewhere(None, o):
-                    continue
-                t["claimant"], t["claim"] = b["member"], b["entry"]
-                t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
-                rest = cd["runners_up"][i + 1:]
-                if rest:
-                    t["claim_draw"] = {"runners_up": rest, "until_round": t["lease_until"]}
-                return
+    def hand_on(self, t, lapsed=()):
+        """A claimant gives up its claim, or lets it lapse (rules 5): one with runners-up passes to the first still a
+        member holding no claim and no bid, and not among lapsed, with a fresh lease, the rest staying; otherwise the
+        task reopens."""
+        runners = t.get("runners_up")
+        t["runners_up"] = None
+        for i, b in enumerate(runners or []):
+            o = self.members.get(b["member"])
+            if b["member"] in lapsed or o is None or o["left"] or o["removed"] or \
+                    any(self.holds(x, o) for x in self.tasks.values()) or self.bids_elsewhere(None, o):
+                continue
+            t["claimant"], t["claim"] = b["member"], b["entry"]
+            t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
+            t["runners_up"] = runners[i + 1:] or None
+            return
         self.reopen(t)
-
-    # Rules 5's work allocation (docs/protocol.md, "Work allocation").
 
     def unmet(self, t):
         return self.rules_in() >= 5 and any(n in self.tasks and self.tasks[n]["status"] != "accepted"
@@ -1503,7 +1505,7 @@ class State:
                 t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
                 t["window"] = None
                 if len(order) > 1:
-                    t["claim_draw"] = {"runners_up": order[1:], "until_round": t["lease_until"]}
+                    t["runners_up"] = order[1:]
         return at
 
     def schedule_windows(self):
@@ -1547,7 +1549,7 @@ class State:
         t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
         if self.rules_in() >= 5:
             t["window"] = {"bids": [{"member": m["id"], "entry": index}], "close_round": 0, "draw_round": 0}
-            t["claim_draw"] = None
+            t["runners_up"] = None
 
     def task_renew(self, index, eid, m, r, msg):
         t = self.task_of(r["task"])
@@ -1601,7 +1603,7 @@ class State:
                 raise rule("seen_round: a submission names its round with its seen_signature, or neither")
             if seen and not self.verify_beacon(seen, ssig):
                 raise rule("seen_round: seen_signature isn't drand round %d's under the swarm's beacon" % seen)
-        t["status"], t["rebase"], t["claim_draw"] = "submitted", False, None
+        t["status"], t["rebase"], t["runners_up"] = "submitted", False, None
         t["submission"] = {"by": m["id"], "entry": index, "summary": summary, "artifacts": arts, "git": git}
         if self.rules_in() >= 4:
             cands = self.draw_candidates(t)

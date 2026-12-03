@@ -264,19 +264,20 @@ func TestCriticalPathCostsLinearTime(t *testing.T) {
 	}
 }
 
-// TestHandedClaimIsNoted checks that a claim a release hands to a runner-up of its draw is filed for that member, and
-// that the task's claim note names the runners-up while the claimant holds its first lease.
+// TestHandedClaimIsNoted checks that a claim handed to a runner-up of its draw is filed for that member, and that the
+// task's claim note names the runners-up until the claim is submitted.
 func TestHandedClaimIsNoted(t *testing.T) {
 	st := graphSwarm(3)
 	st.Tasks["t-a"].Status, st.Tasks["t-a"].Claimant = "claimed", "a1"
-	st.Tasks["t-a"].ClaimDraw = &state.ClaimDraw{RunnersUp: []state.Bid{{Member: "a2", Entry: 9}}, Until: st.Round + 10}
-	if note := windowNote(st, st.Tasks["t-a"]); !strings.Contains(note, "round 5010") || !strings.Contains(note, "a2") {
-		t.Fatalf("claim note %q: want the runner-up and the round the first lease ends", note)
+	st.Tasks["t-a"].RunnersUp = []state.Bid{{Member: "a2", Entry: 9}}
+	if note := windowNote(st, st.Tasks["t-a"]); !strings.Contains(note, "lapse") || !strings.Contains(note, "a2") {
+		t.Fatalf("claim note %q: want the runner-up", note)
 	}
-	st.Round += 11
+	st.Tasks["t-a"].Status = "submitted"
 	if note := windowNote(st, st.Tasks["t-a"]); note != "" {
-		t.Fatalf("claim note %q past the first lease", note)
+		t.Fatalf("claim note %q once submitted", note)
 	}
+	st.Tasks["t-a"].Status = "claimed"
 	for _, me := range []string{"a1", "a2"} {
 		b := &Bridge{st: st}
 		b.cfg.Agent = me

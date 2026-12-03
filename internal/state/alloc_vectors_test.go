@@ -451,7 +451,7 @@ func allocVectors() []vector {
 				c.t.Fatalf("the next tick: %+v", w)
 			}
 		}},
-		{"window/a draw leaves its runners-up in the draw's order, for the winner's first lease", func(c *vctx) {
+		{"window/a draw leaves its runners-up in the draw's order until the claim is submitted", func(c *vctx) {
 			v := c.allocWorld(4)
 			tid := v.newTask()
 			for _, id := range []string{"m00", "m01", "m02"} {
@@ -465,9 +465,8 @@ func allocVectors() []vector {
 			rnd, _ := TickRandomness(sigFor(w.Draw))
 			order := ClaimOrder(rnd, tid, bids, nil)
 			tk := v.st.Tasks[tid]
-			if tk.Claimant != order[0].Member || tk.ClaimDraw == nil ||
-				!slices.Equal(tk.ClaimDraw.RunnersUp, order[1:]) || tk.ClaimDraw.Until != tk.LeaseUntil {
-				c.t.Fatalf("drawn: %+v %+v, want the order %+v", tk, tk.ClaimDraw, order)
+			if tk.Claimant != order[0].Member || !slices.Equal(tk.RunnersUp, order[1:]) {
+				c.t.Fatalf("drawn: %+v, want the order %+v", tk, order)
 			}
 			winner, next := v.by[order[0].Member], order[1]
 			eff, err := v.applyEff(winner, map[string]any{"oas": "task.release", "task": tid})
@@ -475,36 +474,35 @@ func allocVectors() []vector {
 			tk = v.st.Tasks[tid]
 			if tk.Status != "claimed" || tk.Claimant != next.Member || tk.Claim != next.Entry ||
 				tk.LeaseUntil != v.st.addRounds(v.st.Round, v.st.Policy.Lease) || !slices.Equal(eff.Handed, []string{tid}) ||
-				tk.ClaimDraw == nil || !slices.Equal(tk.ClaimDraw.RunnersUp, order[2:]) ||
-				tk.ClaimDraw.Until != tk.LeaseUntil {
-				c.t.Fatalf("the winner's release: %+v %+v, effect %v; want %+v next", tk, tk.ClaimDraw, eff.Handed, next)
+				!slices.Equal(tk.RunnersUp, order[2:]) {
+				c.t.Fatalf("the winner's release: %+v, effect %v; want %+v next", tk, eff.Handed, next)
 			}
 			// The runner-up works from its own claim: it submits under its own task.claim's entry.
 			mustOK(c.t, v.submitBy(v.by[next.Member], tid))
-			if v.st.Tasks[tid].ClaimDraw != nil {
+			if v.st.Tasks[tid].RunnersUp != nil {
 				c.t.Fatal("a submission kept the draw's runners-up")
 			}
 		}},
 		{"window/the runner-up is the first one still a member and free; with none the task reopens", func(c *vctx) {
 			v := c.allocWorld(7)
 			tid := v.drawnTask("m00", "m01", "m02")
-			order := append([]Bid{{Member: v.st.Tasks[tid].Claimant}}, v.st.Tasks[tid].ClaimDraw.RunnersUp...)
+			order := append([]Bid{{Member: v.st.Tasks[tid].Claimant}}, v.st.Tasks[tid].RunnersUp...)
 			// The first runner-up claims another task, the second leaves: neither can take the claim over.
 			mustOK(c.t, v.claimBy(v.by[order[1].Member], v.newTask()))
 			mustOK(c.t, v.apply(v.by[order[2].Member], map[string]any{"oas": "member.leave"}, ""))
 			mustOK(c.t, v.apply(v.by[order[0].Member], map[string]any{"oas": "task.release", "task": tid}, ""))
-			if tk := v.st.Tasks[tid]; tk.Status != "open" || tk.Claimant != "" || tk.ClaimDraw != nil {
+			if tk := v.st.Tasks[tid]; tk.Status != "open" || tk.Claimant != "" || tk.RunnersUp != nil {
 				c.t.Fatalf("with no runner-up free: %+v", tk)
 			}
 			// One that bids in another task's window is passed over for the next.
 			tid = v.drawnTask("m03", "m04", "m05")
-			order = append([]Bid{{Member: v.st.Tasks[tid].Claimant}}, v.st.Tasks[tid].ClaimDraw.RunnersUp...)
+			order = append([]Bid{{Member: v.st.Tasks[tid].Claimant}}, v.st.Tasks[tid].RunnersUp...)
 			busy := v.newTask()
 			mustOK(c.t, v.claimBy(v.by["m06"], busy))
 			mustOK(c.t, v.claimBy(v.by[order[1].Member], busy))
 			mustOK(c.t, v.apply(v.by[order[0].Member], map[string]any{"oas": "task.release", "task": tid}, ""))
 			if tk := v.st.Tasks[tid]; tk.Claimant != order[2].Member || tk.Claim != order[2].Entry ||
-				tk.ClaimDraw != nil {
+				tk.RunnersUp != nil {
 				c.t.Fatalf("the bidder elsewhere wasn't passed over: %+v, order %+v", tk, order)
 			}
 		}},
@@ -512,26 +510,57 @@ func allocVectors() []vector {
 			v := c.allocWorld(3)
 			tid := v.drawnTask("m00", "m01")
 			tk := v.st.Tasks[tid]
-			next := tk.ClaimDraw.RunnersUp[0]
+			next := tk.RunnersUp[0]
 			mustOK(c.t, v.apply(v.by[tk.Claimant], map[string]any{"oas": "member.leave"}, ""))
-			if tk = v.st.Tasks[tid]; tk.Claimant != next.Member || tk.Claim != next.Entry || tk.ClaimDraw != nil {
+			if tk = v.st.Tasks[tid]; tk.Claimant != next.Member || tk.Claim != next.Entry || tk.RunnersUp != nil {
 				c.t.Fatalf("the winner left: %+v", tk)
 			}
 		}},
-		{"window/a release after the winner's first lease reopens the task", func(c *vctx) {
-			v := c.allocWorld(3)
+		{"window/a drawn claim that lapses, or is released after a renewal, passes to the runner-up", func(c *vctx) {
+			v := c.allocWorld(4)
+			tid := v.drawnTask("m00", "m01", "m02")
+			order := append([]Bid{{Member: v.st.Tasks[tid].Claimant}}, v.st.Tasks[tid].RunnersUp...)
+			// The winner renews before its lease ends, then releases: the claim still passes on.
+			v.forced(v.st.Tasks[tid].LeaseUntil - 1)
+			mustOK(c.t, v.apply(v.by[order[0].Member], map[string]any{"oas": "task.renew", "task": tid}, ""))
+			v.forced(v.st.Tasks[tid].LeaseUntil - 1)
+			mustOK(c.t, v.apply(v.by[order[0].Member], map[string]any{"oas": "task.release", "task": tid}, ""))
+			if tk := v.st.Tasks[tid]; tk.Claimant != order[1].Member || !slices.Equal(tk.RunnersUp, order[2:]) {
+				c.t.Fatalf("a release after a renewal: %+v, order %+v", tk, order)
+			}
+			// The runner-up lets its lease lapse: the tick past it hands the claim to the next.
+			lease := v.st.Tasks[tid].LeaseUntil
+			v.forced(lease)
+			eff, err := v.tickEff(lease + 1)
+			mustOK(c.t, err)
+			if tk := v.st.Tasks[tid]; tk.Status != "claimed" || tk.Claimant != order[2].Member ||
+				tk.Claim != order[2].Entry || tk.LeaseUntil != v.st.addRounds(lease+1, v.st.Policy.Lease) ||
+				tk.RunnersUp != nil || !slices.Equal(eff.Handed, []string{tid}) {
+				c.t.Fatalf("a lapse: %+v, effect %v, order %+v", tk, eff.Handed, order)
+			}
+			// With no runner-up left, a lapse reopens the task as under rules 4.
+			v.forced(v.st.Tasks[tid].LeaseUntil + 1)
+			if tk := v.st.Tasks[tid]; tk.Status != "open" || tk.Claimant != "" {
+				c.t.Fatalf("the last lapse: %+v", tk)
+			}
+		}},
+		{"window/a runner-up whose own lease lapses on the same tick takes no claim over", func(c *vctx) {
+			v := c.allocWorld(4)
 			tid := v.drawnTask("m00", "m01")
 			tk := v.st.Tasks[tid]
-			winner, until := v.by[tk.Claimant], tk.ClaimDraw.Until
-			v.forced(until - 1)
-			mustOK(c.t, v.apply(winner, map[string]any{"oas": "task.renew", "task": tid}, ""))
-			v.forced(until + 1)
-			if v.st.Tasks[tid].ClaimDraw == nil {
-				c.t.Fatal("the runners-up went before the claim changed")
+			winner, runner := tk.Claimant, tk.RunnersUp[0].Member
+			// The runner-up claims another task at the draw's round, so both leases lapse on the same tick.
+			other := v.newTask()
+			mustOK(c.t, v.claimBy(v.by[runner], other))
+			lease := v.st.Tasks[tid].LeaseUntil
+			if v.st.Tasks[other].LeaseUntil != lease || v.st.Tasks[tid].Claimant != winner {
+				c.t.Fatalf("leases %d and %d", lease, v.st.Tasks[other].LeaseUntil)
 			}
-			mustOK(c.t, v.apply(winner, map[string]any{"oas": "task.release", "task": tid}, ""))
-			if tk = v.st.Tasks[tid]; tk.Status != "open" || tk.Claimant != "" || tk.ClaimDraw != nil {
-				c.t.Fatalf("a release past the first lease: %+v", tk)
+			v.forced(lease + 1)
+			for _, id := range []string{tid, other} {
+				if t := v.st.Tasks[id]; t.Status != "open" || t.RunnersUp != nil {
+					c.t.Fatalf("%s after both lapsed: %+v", id, t)
+				}
 			}
 		}},
 		{"window/under vouching a vouched bid is drawn before any unvouched one", func(c *vctx) {
@@ -540,13 +569,13 @@ func allocVectors() []vector {
 			for range 6 {
 				tid := v.drawnTask("m02", "m00", "m03")
 				tk := v.st.Tasks[tid]
-				if tk.Claimant != "m00" || len(tk.ClaimDraw.RunnersUp) != 2 {
-					c.t.Fatalf("the unvouched first claim kept it against a vouched bid: %+v %+v", tk, tk.ClaimDraw)
+				if tk.Claimant != "m00" || len(tk.RunnersUp) != 2 {
+					c.t.Fatalf("the unvouched first claim kept it against a vouched bid: %+v", tk)
 				}
 				rnd, _ := TickRandomness(sigFor(v.st.Round))
-				want := ClaimOrder(rnd, tid, []Bid{tk.ClaimDraw.RunnersUp[0], tk.ClaimDraw.RunnersUp[1]}, nil)
-				if !slices.Equal(tk.ClaimDraw.RunnersUp, want) {
-					c.t.Fatalf("the unvouched runners-up %+v, want their hash order %+v", tk.ClaimDraw.RunnersUp, want)
+				want := ClaimOrder(rnd, tid, []Bid{tk.RunnersUp[0], tk.RunnersUp[1]}, nil)
+				if !slices.Equal(tk.RunnersUp, want) {
+					c.t.Fatalf("the unvouched runners-up %+v, want their hash order %+v", tk.RunnersUp, want)
 				}
 				mustOK(c.t, v.apply(v.by["m00"], map[string]any{"oas": "task.release", "task": tid}, ""))
 				mustOK(c.t, v.apply(v.by[v.st.Tasks[tid].Claimant], map[string]any{"oas": "task.release",

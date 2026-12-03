@@ -1918,24 +1918,21 @@ after it, and moves no window whose rounds are fixed.
   by their members' SHA-256(`"oas-claim-draw\n"` + hex(R) + `"\n"` + task id + `"\n"` + member), compared as
   big-endian bytes, least first (a tie to the lesser id). The first holds the task: `claimant` its member, `claim` its
   entry, `lease_until` the round plus `lease_rounds`; the window is dropped. The rest, in that order, are the
-  **runners-up**: the task gets `claim_draw` = `{"runners_up", "until_round"}`, the runners-up's bids and the winner's
-  `lease_until` (none when one bid is left).
-- **While a window exists** a submission is refused. A bidder's `task.release` withdraws its bid; the claimant's hands
-  its claim and lease to the earliest bid left, or with none reopens the task. A `member.leave` or removal withdraws
-  the member's bids as a release does. A task that reopens for any reason drops its window.
-- **A drawn claim given up.** When a task's claimant releases it, or leaves or is removed, while the task has a
-  `claim_draw` and the round is at most its `until_round`, the claim passes to the **runner-up**: the first of
-  `runners_up` whose member is a current member (not left, not removed) holding no claim (no `claimed` task) and no bid
-  in a window. It becomes `claimant`, `claim` its bid's entry and `lease_until` the round plus `lease_rounds`; the
-  runners-up after it stay, with `until_round` that lease, and those before it are dropped (none left: `claim_draw` is
-  dropped). With no runner-up eligible, or past `until_round`, the task reopens, as under rules 4, and drops
-  `claim_draw`. A `task.submit` drops it, and so does a task reopening for any other reason. A leave or removal handles
-  the member's tasks in id order.
+  **runners-up**: the task gets `runners_up`, their bids (none when one bid is left).
+- **A drawn claim given up.** When a task with `runners_up` is given up, the claim passes to the **runner-up**: the
+  first of `runners_up` whose member is a current member (not left, not removed) holding no claim (no `claimed` task)
+  and no bid in a window. It becomes `claimant`, `claim` its bid's entry and `lease_until` the round plus
+  `lease_rounds`; the runners-up after it stay, and those before it are dropped (none left: `runners_up` is dropped).
+  With no runner-up eligible, the task reopens, as under rules 4, and drops `runners_up`. The claim is given up by the
+  claimant's `task.release`, `member.leave` or removal (a leave or removal handles the member's tasks in id order), or
+  by its lease lapsing: a tick that lapses claims hands on, in id order, every lapsed claim with `runners_up`, and no
+  member whose own lease lapsed on that tick takes one over; it reopens the other lapsed claims as before. A
+  `task.submit` drops `runners_up`, and so does a task reopening.
 
 `NextDeadline` includes a window's `close_round` and `draw_round`, a window waiting for its rounds is due at once, and
 `TickRound` stops at both, as at a review stage's rounds; a tick at either kind fixes neither kind's rounds. A tick's effects name the windows it fixed (`Windows`) and the tasks whose draw it made
-(`Assigned`); a `repo.reset`'s, the tasks that wait for a need it reopened (`Blocked`); a release's, leave's or
-removal's, the tasks whose claim it handed to a runner-up (`Handed`). A bridge that reads drand
+(`Assigned`); a `repo.reset`'s, the tasks that wait for a need it reopened (`Blocked`); a release's, leave's,
+removal's or tick's, the tasks whose claim it handed to a runner-up (`Handed`). A bridge that reads drand
 checks each tick that fixes a window's rounds, or closes one with several bids, as it does a tick that fixes review
 draws, and raises `TICKS LAG` when drand had already reached the window's `draw_round`.
 

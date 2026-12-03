@@ -255,7 +255,7 @@ the allocation's base swarm (nine members, a ring of three, 60 tasks in six laye
 | Attack | Result | Fix, or why it holds | Evidence |
 |---|---|---|---|
 | Needs that make every bridge's offer cost the square of the tasks | **Broke**: a voter who creates a chain of tasks makes the worker of every free member count, at each entry and under the bridge's lock, every task waiting on every task: 91 s for 22,000 tasks, three times per offer | The count is made for the tasks in play only, up to 100, so an offer costs time in proportion to the tasks (bridge) | `TestCriticalPathCostsLinearTime` |
-| Contest spam: contesting honest claims and releasing what it wins | Held, at a cost; **fixed** in a follow-up | A griefing ring doubled the work honest members lose to contests (3.2 to 7.0 minutes a task). A win released within its first lease now goes to the runner-up of the draw (consensus): 3.0 minutes | Table R4, `alloc/red team: a winner that releases at once hands the task …` |
+| Contest spam: contesting honest claims and releasing what it wins | Held, at a cost; **fixed** in a follow-up | A griefing ring doubled the work honest members lose to contests (3.2 to 7.0 minutes a task). A drawn claim given up or lapsed before it is submitted now goes to the runner-up of the draw (consensus): 3.0 minutes, and 4.3 against a ring that holds what it wins for a lease | Table R4, `alloc/red team: a winner that releases at once hands the task …` |
 | Sybil bids across principals | Held, as the sybil track bounds it; **fixed** in a follow-up | One bid per principal per task; a farm of k principals won k/(k+1) of the contests it entered. Under vouching vouched bids are now drawn first (consensus): an unvouched farm wins no contest a vouched member enters | allocation vectors, `window/under vouching a vouched bid …`, Table R5 |
 | A host that grinds the window's draw round | Held | The rounds are fixed at a tick that is at no forced round, bids freeze at the close, no tick passes either round, and a tick that fixes or closes a window behind drand is `TICKS LAG` | allocation vectors, `TestTicksLag` |
 | Needs used to block a rival's work forever | Held, as rules 4's squatting | A claim renewed without end holds what needs it, as it holds the task under rules 4; contests last only the window; the remedy is a removal, or the task created again | `alloc/red team: a claim renewed without end …` |
@@ -304,23 +304,28 @@ tasks:
 | | rules 5 | griefs | 35.5 | 14.6 | 28.9% / 30.2% | 78.6 | 7.0 |
 | | **rules 5, a released win to the runner-up** | griefs | 21.6 | 14.1 | 24.5% / 28.5% | 51.2 | 3.0 |
 | | rules 5, a released win to the runner-up | holds what it wins until the lease lapses | 26.1 | 15.9 | 31.3% / 26.8% | 67.5 | 5.8 |
+| | **rules 5, a drawn claim given up or lapsed to the runner-up** | holds what it wins until the lease lapses, or renews once and releases | 21.2 | 15.2 | 31.5% / 27.1% | 55.5 | 4.3 |
 | arriving | rules 4 | takes value | 0.0 | 15.7 | 47.8% / 42.3% | 0.0 | 15.0 |
 | | rules 5 | takes value | 0.0 | 15.1 | 43.0% / 36.2% | 49.7 | 4.2 |
 | | rules 5 | griefs | 40.3 | 15.3 | 28.2% / 30.2% | 90.7 | 8.5 |
 | | **rules 5, a released win to the runner-up** | griefs | 24.6 | 15.0 | 23.8% / 27.9% | 59.1 | 3.7 |
 | | rules 5, a released win to the runner-up | holds what it wins until the lease lapses | 30.1 | 16.8 | 27.3% / 26.6% | 78.4 | 6.8 |
+| | **rules 5, a drawn claim given up or lapsed to the runner-up** | holds what it wins until the lease lapses, or renews once and releases | 23.9 | 16.1 | 27.1% / 26.7% | 64.3 | 5.2 |
 
 It held as [allocation.md](allocation.md) says: contest griefing costs the ring about as much as its targets, and the
 swarm still finishes sooner and loses less work than under rules 4, where a blocked claim cost 15.8 minutes a task.
-A follow-up ends the loop: a win released within its first lease goes to the runner-up of its draw rather than
+A follow-up ends the loop: a drawn claim given up before it is submitted goes to the runner-up of its draw rather than
 reopening the task ("Follow-ups built", below). The rows with it are in the table above: the griefing ring's contests
 fall from 78.6 to 51.2 per 100 tasks and the work honest members lose from 7.0 to 3.0 minutes a task, below plain rules
 5's 3.2, and the makespan is plain rules 5's. "Griefed" still counts the contests the ring won; each such task now goes
-to the honest runner-up, who keeps the work it did from its bid. The ring's best answer is to hold what it wins until
-the lease lapses, which reopens the task: squatting, as under rules 4, open to the ring before the follow-up too. It
-costs the ring a member for each whole lease and its lowest share of the work, and the honest members 5.8 minutes a
-task, but it lengthens the makespan to 15.9 hours, past rules 4's 15.0. A lapse of a drawn claim's first lease handing
-the task on as a release does would close it, and is left to do.
+to the honest runner-up, who keeps the work it did from its bid. With the hand-on bounded by the winner's first lease, as
+first built, the ring's best answer was to hold what it won until the lease lapsed, which reopened the task: 5.8
+minutes lost a task and a makespan of 15.9 hours, past rules 4's 15.0. A lapse now hands on too, and so does a release
+after a renewal, which would otherwise have been the ring's next answer at the same cost to the swarm; the last rows
+are its best answer since. Honest members lose 4.3 minutes a task (5.2 arriving) and the makespan is 15.2 hours (16.1
+arriving): the runner-up gets the task back when it is still free, but each task the ring holds waits out a lease,
+which is rules 4's squatting, and it costs the ring a member for each (27.1% of all the work, its lowest share in any
+row).
 
 ### What held
 
@@ -381,21 +386,23 @@ rebase, in place, through undo and through JSON copies, to the same roots (the d
 
 ## Follow-ups built
 
-Three of the proposals this red team made were built afterwards, each a consensus change on rules 5 only: rules 1 to 4
-replay as before, and rules 5 without vouching keeps its draws and windows but for the runner-up. The Python state
-machine applies all three, and the recorded vectors (`conformance/state5`) hold them in `vectors-alloc.json`,
-`vectors-alloc-red-team.json`, `vectors-review-red-team.json`, `vectors-vouch-red-team.json` and
-`vectors-vouch-seat.json`. With them, `policy.claims` sets a claim window's length ([allocation.md](allocation.md),
+Two of the proposals this red team made were built afterwards, each a consensus change on rules 5 only: rules 1 to 4
+replay as before, and rules 5 without vouching keeps its draws and windows but for the runner-up. The third, a third
+reviewer from the unvouched voters, was built, measured and dropped ("Measured and rejected", below). The Python state
+machine applies the two, and the recorded vectors (`conformance/state5`) hold them in `vectors-alloc.json` and
+`vectors-alloc-red-team.json`. With them, `policy.claims` sets a claim window's length ([allocation.md](allocation.md),
 decision 12).
 
-**A released win goes to the runner-up** ([allocation.md](allocation.md), decision 13). A contested window's draw keeps
-its other bids, in the draw's order, as the task's `claim_draw` until the winner's first lease ends. A release, leave
-or removal of the claimant by then hands the claim to the runner-up: the first of them still a member holding no claim
-and no bid, the bid with the next-least hash among the bidders still free to take it. It takes the claim with its own
-bid's entry and a fresh lease, the rest stay runners-up for that lease, and with none free the task reopens. Table R4
-above has the rows: the loop is gone. `alloc/red team: a winner that releases at once hands the task to the honest
-runner-up`, and the allocation vectors `window/a draw leaves its runners-up …`, `… the first one still a member and
-free …`, `… a winner that leaves …` and `… after the winner's first lease …`.
+**A drawn claim given up goes to the runner-up** ([allocation.md](allocation.md), decision 13). A contested window's
+draw keeps its other bids, in the draw's order, as the task's `runners_up` until the claim is submitted. A release,
+leave, removal or lapse of the claimant's claim hands it to the runner-up: the first of them still a member holding no
+claim and no bid, the bid with the next-least hash among the bidders still free to take it. It takes the claim with
+its own bid's entry and a fresh lease, the rest stay runners-up, and with none free the task reopens; a lapse is handed
+on at the tick that lapses it, and a member whose own lease lapsed there takes nothing over. Table R4 above has the
+rows. `alloc/red team: a winner that releases at once hands the task to the honest runner-up`, and the allocation
+vectors `window/a draw leaves its runners-up …`, `… the first one still a member and free …`, `… a winner that leaves
+…`, `… a drawn claim that lapses, or is released after a renewal, …` and `… a runner-up whose own lease lapses on the
+same tick …`.
 
 **Vouched bids first** ([allocation.md](allocation.md), decision 14). Under vouching a contested window's draw orders
 the vouched members' bids before the unvouched ones', each by its hash. `window/under vouching a vouched bid is drawn
@@ -477,5 +484,3 @@ TestRedTeamTables -v ./internal/sim/review/`.
   then can't copy from any path. A verdict whose reveal doesn't come within a window would count as a send back by a
   reviewer that let its window pass. It is worth Table R1's gap, up to 14.7 points of bad changes accepted where honest
   auditors copy, at the cost of one more entry per verdict and a reveal the reviewer's bridge must send.
-- **A lapse that hands a drawn claim on.** A winner that holds its claim until its first lease lapses reopens the task
-  (Table R4's last rows); handing it to the runner-up at the lapse, as a release does, would close that too.

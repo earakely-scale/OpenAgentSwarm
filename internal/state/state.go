@@ -638,8 +638,9 @@ type Task struct {
 	Draw *Draw `json:"draw,omitempty"`
 	// Window is a rules-5 claim that may still change hands (alloc.go).
 	Window *ClaimWindow `json:"window,omitempty"`
-	// ClaimDraw is the runners-up of the rules-5 draw that gave the claim, while its claimant holds its first lease.
-	ClaimDraw *ClaimDraw `json:"claim_draw,omitempty"`
+	// RunnersUp are the other bids of the rules-5 draw that gave the claim, in the draw's order, until it is submitted
+	// or passes on: a claim given up goes to the first still free (alloc.go). Replaced, never changed in place.
+	RunnersUp []Bid `json:"runners_up,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -1342,12 +1343,7 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	if s.RulesIn() >= 5 {
 		s.lapseStages()
 	}
-	for _, tk := range s.Tasks { // each task's change depends only on itself, so the order doesn't matter
-		if tk.Status == "claimed" && tk.LeaseUntil < s.Round {
-			s.touchTask(tk)
-			tk.Status, tk.Claimant, tk.Claim, tk.LeaseUntil, tk.Window = "open", "", 0, 0, nil
-		}
-	}
+	s.lapseClaims()
 	cut := 0
 	for cut < len(s.AcceptedLog) && s.Round >= WeekRounds && s.AcceptedLog[cut].Round < s.Round-WeekRounds {
 		cut++
@@ -1456,7 +1452,7 @@ func (s *State) leave(mem *Member) {
 		if tk.Claimant == mem.ID && tk.Status == "claimed" {
 			s.touchTask(tk)
 			if s.RulesIn() >= 5 {
-				s.handOn(tk)
+				s.handOn(tk, nil)
 				continue
 			}
 			tk.Status, tk.Claimant, tk.Claim, tk.LeaseUntil = "open", "", 0, 0
@@ -1721,7 +1717,7 @@ func (s *State) submit(index int64, m proto.Message, mem *Member, act proto.Acti
 		}
 	}
 	s.touchTask(t)
-	t.Status, t.Rebase, t.ClaimDraw = "submitted", false, nil
+	t.Status, t.Rebase, t.RunnersUp = "submitted", false, nil
 	t.Submission = &Submitted{By: mem.ID, Entry: index, Summary: summary, Artifacts: sub.Artifacts, Git: sub.Git}
 	if s.RulesIn() >= 4 {
 		s.startDraw(t, seen.Round)

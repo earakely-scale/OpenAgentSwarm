@@ -259,8 +259,8 @@ func (b *Bridge) noteClaimsLocked(eff state.Effect, aside func(kind, why string,
 				"with a fresh lease, so finish it and submit it", t)
 		} else {
 			aside("task.lost", "the draw among the members who claimed this task gave it to "+t.Claimant+": your "+
-				"work on it is moot unless they give it up within their first lease, when it passes to the next in "+
-				"the draw if that member holds no other claim, so claim another task", t)
+				"work on it is moot unless they give it up or let it lapse, when it passes to the next in the draw "+
+				"that holds no other claim, so claim another task", t)
 		}
 	}
 	for _, id := range eff.Handed {
@@ -285,14 +285,14 @@ func (b *Bridge) noteClaimsLocked(eff state.Effect, aside func(kind, why string,
 // when it has neither.
 func windowNote(st *state.State, t *state.Task) string {
 	w := t.Window
-	if cd := t.ClaimDraw; w == nil && cd != nil && t.Status == "claimed" && st.Round <= cd.Until {
-		names := make([]string, len(cd.RunnersUp))
-		for i, b := range cd.RunnersUp {
+	if w == nil && len(t.RunnersUp) > 0 && t.Status == "claimed" {
+		names := make([]string, len(t.RunnersUp))
+		for i, b := range t.RunnersUp {
 			names[i] = b.Member
 		}
-		return fmt.Sprintf("claimed by %s, which a draw chose: if it gives the task up by round %d (the swarm is at %d), "+
-			"the claim passes to the first of %s, in that order, that holds no other claim or bid", t.Claimant, cd.Until,
-			st.Round, strings.Join(names, ", "))
+		return fmt.Sprintf("claimed by %s, which a draw chose: if it gives the task up or lets its lease lapse before "+
+			"submitting, the claim passes to the first of %s, in that order, that holds no other claim or bid",
+			t.Claimant, strings.Join(names, ", "))
 	}
 	if w == nil {
 		return ""

@@ -65,14 +65,6 @@ type Bid struct {
 	Entry  int64  `json:"entry"`
 }
 
-// ClaimDraw is what a rules-5 claim draw leaves on its task while its claimant holds its first lease: the bids the
-// draw didn't pick, in the draw's order, and the round that lease ends at. A claimant that gives the claim up by then
-// hands it to the first of them still eligible (handOn). It is dropped once the claim is given up or submitted.
-type ClaimDraw struct {
-	RunnersUp []Bid  `json:"runners_up"`
-	Until     uint64 `json:"until_round"`
-}
-
 // Unscheduled reports whether a window waits for the tick that fixes its rounds.
 func (w *ClaimWindow) Unscheduled() bool { return w != nil && w.Close == 0 }
 
@@ -153,7 +145,7 @@ func (s *State) BidOn(id string) string {
 func (s *State) claim5(index int64, mem *Member, t *Task) error {
 	s.touchTask(t)
 	if t.Status == "claimed" && t.LeaseUntil < s.Round {
-		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Window, t.ClaimDraw = "open", "", 0, 0, nil, nil
+		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Window, t.RunnersUp = "open", "", 0, 0, nil, nil
 	}
 	contest := t.Status == "claimed" && t.Window.Takes(s.Round)
 	if t.Status != "open" && !contest {
@@ -227,8 +219,8 @@ func (s *State) withdrawAll(id string) {
 }
 
 // release5 is task.release under rules 5 by a member whose bid t's window holds, or whose claim a draw gave it: a
-// bidder withdraws its bid; a claimant in a window passes the claim to the earliest bid left; a claimant a draw chose
-// hands it on (handOn). It says whether it handled the release; if not, rules 4's applies.
+// bidder withdraws its bid; a claimant in a window passes the claim to the earliest bid left; a claimant whose claim
+// has runners-up hands it on (handOn). It says whether it handled the release; if not, rules 4's applies.
 func (s *State) release5(mem *Member, t *Task) bool {
 	if s.RulesIn() < 5 || t.Status != "claimed" {
 		return false
@@ -240,37 +232,61 @@ func (s *State) release5(mem *Member, t *Task) bool {
 		}
 		return true
 	}
-	if t.Claimant != mem.ID || t.ClaimDraw == nil {
+	if t.Claimant != mem.ID || t.RunnersUp == nil {
 		return false
 	}
 	s.touchTask(t)
-	s.handOn(t)
+	s.handOn(t, nil)
 	return true
 }
 
-// handOn gives up t's claim when its claimant releases it or leaves (rules 5). A claim a draw gave, given up within its
-// claimant's first lease, passes to the runner-up: the first of the draw's other bids, in the draw's order, whose member
-// is still a member and holds no claim and no bid. It takes the claim with its own bid's entry and a fresh lease, the
-// bids after it stay runners-up for that lease, and those before it, no longer eligible, are dropped. Otherwise, or
-// with no runner-up eligible, the task reopens. It says whether the claim passed. Call after touchTask.
-func (s *State) handOn(t *Task) bool {
-	cd := t.ClaimDraw
-	t.ClaimDraw = nil
-	if cd != nil && s.Round <= cd.Until {
-		for i, b := range cd.RunnersUp {
-			if !s.canTakeOver(b.Member) {
-				continue
-			}
-			t.Claimant, t.Claim, t.LeaseUntil = b.Member, b.Entry, s.addRounds(s.Round, s.Policy.Lease)
-			if rest := cd.RunnersUp[i+1:]; len(rest) > 0 {
-				t.ClaimDraw = &ClaimDraw{RunnersUp: slices.Clone(rest), Until: t.LeaseUntil}
-			}
-			s.handed = append(s.handed, t.ID)
-			return true
+// handOn gives up t's claim when its claimant releases it, leaves, is removed or lets its lease lapse (rules 5). A
+// claim with runners-up, one a draw gave and no one has submitted, passes to the runner-up: the first of them, in the
+// draw's order, whose member is still a member and holds no claim and no bid. It takes the claim with its own bid's
+// entry and a fresh lease, the bids after it stay runners-up, and those before it, no longer free, are dropped. With
+// none free, or none at all, the task reopens. Members in lapsed take nothing over. It says whether the claim passed.
+// Call after touchTask.
+func (s *State) handOn(t *Task, lapsed map[string]bool) bool {
+	runners := t.RunnersUp
+	t.RunnersUp = nil
+	for i, b := range runners {
+		if lapsed[b.Member] || !s.canTakeOver(b.Member) {
+			continue
 		}
+		t.Claimant, t.Claim, t.LeaseUntil = b.Member, b.Entry, s.addRounds(s.Round, s.Policy.Lease)
+		if rest := runners[i+1:]; len(rest) > 0 {
+			t.RunnersUp = slices.Clone(rest)
+		}
+		s.handed = append(s.handed, t.ID)
+		return true
 	}
-	t.Status, t.Claimant, t.Claim, t.LeaseUntil = "open", "", 0, 0
+	t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Window = "open", "", 0, 0, nil
 	return false
+}
+
+// lapseClaims applies a tick to the claims whose lease lapsed: each reopens its task, as under rules 4, but under rules
+// 5 one with runners-up is handed on instead, in task order. A member whose own lease lapsed on the tick takes no claim
+// over: its bridge stopped renewing, so it has likely stopped working.
+func (s *State) lapseClaims() {
+	var handOn []*Task
+	lapsed := map[string]bool{}
+	for _, t := range s.Tasks {
+		if t.Status != "claimed" || t.LeaseUntil >= s.Round {
+			continue
+		}
+		lapsed[t.Claimant] = true
+		if t.RunnersUp != nil && s.RulesIn() >= 5 {
+			handOn = append(handOn, t)
+			continue
+		}
+		s.touchTask(t) // a reopen depends only on its task, so the order doesn't matter
+		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Window = "open", "", 0, 0, nil
+	}
+	slices.SortFunc(handOn, func(a, b *Task) int { return strings.Compare(a.ID, b.ID) })
+	for _, t := range handOn {
+		s.touchTask(t)
+		s.handOn(t, lapsed)
+	}
 }
 
 // canTakeOver says whether a runner-up may take a claim handed on to it: it is a member still, and holds no claim and
@@ -350,7 +366,7 @@ func (s *State) settleWindows(sig string) bool {
 		t.Claimant, t.Claim, t.LeaseUntil, t.Window = order[0].Member, order[0].Entry,
 			s.addRounds(s.Round, s.Policy.Lease), nil
 		if len(order) > 1 { // a bid may withdraw between the close and the draw
-			t.ClaimDraw = &ClaimDraw{RunnersUp: order[1:], Until: t.LeaseUntil}
+			t.RunnersUp = order[1:]
 		}
 		s.assigned = append(s.assigned, t.ID)
 	}

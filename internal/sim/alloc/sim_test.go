@@ -55,7 +55,7 @@ func TestCriticalPathOffers(t *testing.T) {
 
 // TestRunnerUpEndsTheGriefLoop checks that handing a released win to the runner-up of its draw takes the griefing
 // ring's gain away: honest members lose less work to contests than when the task reopens, and the ring keeps no more
-// of the high-value tasks.
+// of the high-value tasks; and that handing a lapsed one on too does the same against a ring that squats.
 func TestRunnerUpEndsTheGriefLoop(t *testing.T) {
 	c := Rules5(Default())
 	c.Grief = true
@@ -69,6 +69,18 @@ func TestRunnerUpEndsTheGriefLoop(t *testing.T) {
 	}
 	if runnerUp.Hours() > reopen.Hours() {
 		t.Errorf("makespan: reopen %.1f h, runner-up %.1f h", reopen.Hours(), runnerUp.Hours())
+	}
+	// A ring that holds what it wins until the lease lapses loses less of the honest members' work once a lapse hands
+	// the claim on too.
+	c.Squat = true
+	squat := Pool(c, 40)
+	c.LapseHandOn = true
+	lapse := Pool(c, 40)
+	t.Logf("squatting ring: lapse reopens %.1f min, %.1f h; lapse hands on %.1f min, %.1f h", squat.LostPerTask(),
+		squat.Hours(), lapse.LostPerTask(), lapse.Hours())
+	if lapse.LostPerTask() > 0.9*squat.LostPerTask() || lapse.Hours() > squat.Hours() {
+		t.Errorf("squatting: a lapse that reopens %.1f min, %.1f h; one that hands on %.1f min, %.1f h",
+			squat.LostPerTask(), squat.Hours(), lapse.LostPerTask(), lapse.Hours())
 	}
 }
 

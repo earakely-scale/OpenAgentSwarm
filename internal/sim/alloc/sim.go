@@ -93,6 +93,10 @@ type Config struct {
 	// RunnerUp: a contest's winner that gives its claim up within its first lease hands it to the next bid of the
 	// draw's order still free, with a fresh lease, rather than reopen the task; that bidder keeps its work.
 	RunnerUp bool
+	// LapseHandOn: with RunnerUp, a claim a draw gave is handed on when its holder lets its lease lapse too, or
+	// releases it after renewing, rather than only when it releases within its first lease: the claim passes to the
+	// first runner-up still free, which starts on it afresh, and with none free the task reopens.
+	LapseHandOn bool
 	// Vouching: a contest's draw picks among the vouched members' bids when any bid is vouched. Honest members are
 	// vouched, and the first RingVouched members of the ring; the rest of the ring is a farm nobody vouched for.
 	Vouching    bool
@@ -134,6 +138,7 @@ type Result struct {
 	Released       int     // claims a reset released
 	Contests       int     // claims that were drawn among several members
 	Griefed        int     // contested claims a griefing ring won and released at once
+	HandedOn       int     // LapseHandOn: claims a squatting winner let lapse that passed to a runner-up
 	Lost           float64 // rounds of work members did on claims they lost
 	Claims         int
 	// Honest members' high-value share of their accepted tasks, the fastest-reacting half and the slowest.
@@ -170,8 +175,9 @@ type task struct {
 	bids       []bid   // under Window, while the claim may be contested or waits for its draw; under NextTick, the claims
 	close      float64 // Window: the window's close, then its draw
 	draw       float64
-	drawn      bool // the claim is settled: uncontested at the close, or drawn
-	blocked    bool // the claim was made while a need wasn't accepted
+	drawn      bool  // the claim is settled: uncontested at the close, or drawn
+	blocked    bool  // the claim was made while a need wasn't accepted
+	runners    []int // RunnerUp: the draw's other bidders, in its order, while a squatting winner holds the claim
 }
 
 type member struct {
@@ -583,7 +589,18 @@ func (s *sim) handle(e *event) {
 			return
 		}
 		m.task, m.gen, m.finished = -1, m.gen+1, false
-		t.status, t.claimant, t.drawn, t.bids = open, -1, false, nil
+		runners := t.runners
+		t.status, t.claimant, t.drawn, t.bids, t.runners = open, -1, false, nil, nil
+		if s.c.LapseHandOn {
+			for _, i := range runners {
+				if s.members[i].task < 0 {
+					s.res.HandedOn++
+					t.status, t.claimant, t.drawn = claimed, i, true
+					s.startWork(i, t, s.duration(i, t))
+					break
+				}
+			}
+		}
 		s.wakeAll()
 	}
 }
@@ -786,6 +803,7 @@ func (s *sim) awardInOrder(t *task, order []int) {
 		s.res.Griefed++
 		if s.c.Squat {
 			s.squat(t, win)
+			t.runners = order[1:]
 			return
 		}
 		k := slices.IndexFunc(order, func(i int) bool { return !s.members[i].ring })

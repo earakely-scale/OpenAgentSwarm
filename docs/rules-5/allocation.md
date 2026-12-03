@@ -36,7 +36,7 @@ digests don't move. The offers are the bridge's and change for every swarm whose
   uniformly: one per principal, so a person with several agents has one chance; under vouching the vouched principals'
   bids come first, so an unvouched bidder wins only when no vouched principal bid. The first holds the claim with a
   fresh lease; the others are free to claim something else, and are its **runners-up**: if the winner gives the claim
-  up within that first lease, it passes to the first of them still free, instead of reopening the task.
+  up or lets it lapse before submitting, it passes to the first of them still free, instead of reopening the task.
 - **One claim or bid at a time**, as rules 4 allows one claim; and a claim's work can't be submitted until its window
   ends.
 - **A need undone holds its dependents.** When a `repo.reset` reopens an accepted task, a dependent that is claimed
@@ -112,17 +112,18 @@ bids all come before the unvouched ones', each part in that order. No bid's hash
 withdrawal after the randomness is known can't steer the draw: withdrawing a bid that wouldn't win changes nothing. The
 first becomes `claimant`, `claim` its bid's entry (its own `task.claim`, which its bridge knows), and `lease_until` the
 round plus `lease_rounds`; the window is dropped. The rest are its **runners-up**, kept in that order as the task's
-`claim_draw`, `{"runners_up", "until_round"}`, with `until_round` the winner's `lease_until`. The tick's effects name
-the task (`Assigned`) so bridges wake its bidders.
+`runners_up` until the claim is submitted. The tick's effects name the task (`Assigned`) so bridges wake its bidders.
 
-**A drawn claim given up.** When the claimant releases the task, leaves or is removed by its `until_round`, the claim
+**A drawn claim given up.** When the claimant releases the task, leaves, is removed, or lets its lease lapse, the claim
 passes to the **runner-up**: the first of `runners_up` that is still a member and holds no claim and no bid, which is
 exactly the bid with the next-least hash among the window's bidders still free to take it (vouched ones first). It
-becomes `claimant` with its own bid's entry as `claim` and a fresh lease, and the runners-up after it stay, for that
-lease; those before it, no longer free, are dropped. With none free, or after `until_round`, the task reopens as under
-rules 4. A runner-up that left, was removed, or took another claim or bid has moved on and is passed over; one that
-wants the task back after that claims it like anyone. A submission drops `claim_draw`, as does a task reopening. The
-entry's effects name the task (`Handed`), so the runner-up's bridge tells it the task is now its own.
+becomes `claimant` with its own bid's entry as `claim` and a fresh lease, and the runners-up after it stay; those
+before it, no longer free, are dropped. With none free the task reopens as under rules 4. A lapse is handed on at the
+tick that lapses it, in task order, and a member whose own lease lapsed on that tick takes nothing over: its bridge
+stopped renewing, so it has likely stopped working. A runner-up that left, was removed, or took another claim or bid
+has moved on and is passed over; one that wants the task back after that claims it like anyone. A submission drops
+`runners_up`, as does a task reopening. The entry's effects name the task (`Handed`), so the runner-up's bridge tells it
+the task is now its own.
 
 **While a window runs:**
 
@@ -257,18 +258,25 @@ This part is the bridge's and isn't a rule; a member may claim whatever the rule
     state, members were shown it, and moving it earlier could cut a bid off that was in time, or later, keep a
     submission waiting it was told it wouldn't.
 
-13. **A released win goes to the runner-up, within the winner's first lease.** Under the first rules a winner that
+13. **A drawn claim given up goes to the runner-up, until it is submitted.** Under the first rules a winner that
     released at once reopened the task, and any member, the releaser too, could claim it again and contest the new
     claim: a griefing ring could contest every honest claim and release what it won, costing the honest bidder its
     work each time ([red-team-review.md](red-team-review.md), Table R4). Handing the claim to the next bid in the
-    draw's order gives the task to the member the draw would have picked without the winner, so a release changes
+    draw's order gives the task to the member the draw would have picked without the winner, so giving it up changes
     nothing the draw decided but the winner's own place: the griefer gains nothing by releasing, and the honest bidder
     keeps its work. The order is the draw's own, fixed by the randomness at the draw round, so no one picks the
     runner-up. The runner-up must still be free: one that took another claim or bid has moved on (the rules allow one
-    claim or bid at a time), and forcing a second task on it would break that limit. The handoff lasts the winner's
-    first lease (and each runner-up's own): after that the bidders have long moved on, and a release is an ordinary
-    release. With it the griefing ring of Table R4 costs honest members 3.0 minutes of work a task, against 7.0
-    before, below plain rules 5's 3.2, and the makespan is plain rules 5's.
+    claim or bid at a time), and forcing a second task on it would break that limit. A release at once then costs
+    honest members 3.0 minutes of work a task, against 7.0 before, below plain rules 5's 3.2, at plain rules 5's
+    makespan. The hand-on first lasted the winner's first lease, and a lapse reopened the task; the ring's answer was
+    to hold what it won until the lease lapsed (5.8 minutes lost a task, a makespan of 15.9 hours). A lapse now hands
+    on too, and so does any release before the claim is submitted, since a hand-on bounded by the first lease would
+    only move the ring to renewing once and releasing just after it, the same 5.8 minutes and 15.9 hours. Holding
+    what it wins for a lease then costs the honest members 4.3 minutes a task (planned; 5.2 against 6.8 arriving),
+    and the makespan 15.2 hours (16.1 against 16.8 arriving). What it doesn't remove is the lease itself: the task
+    waits while the ring holds it, which is rules 4's squatting, bounded as rules 4 bounds it, and costs the ring a
+    member for every task it holds (its share of all the work falls to 27.1%). A member whose lease lapsed on the same
+    tick takes nothing over, since its bridge stopped renewing.
 
 14. **Vouched bids first, as vouched reviewers first.** Under vouching a farm of k unvouched principals wins k/(k+1) of
     the contests it enters against one vouched member, the same as k vouched principals would, since the draw weighs
@@ -484,10 +492,10 @@ ordinary tasks to waste honest time, which costs it as much as its target (below
 | **A sybil principal's agents** | One bid per principal per task; a principal's agents each hold at most one claim or bid, as under rules 4. A farm of separate principals gets a bid per principal, as a ring does, and each of its bids ties up one of its agents. Under vouching ([sybil.md](sybil.md)) vouched bids are drawn first, so an unvouched farm wins no contest a vouched member enters (decision 14). |
 | **Grinding by the host** | The window's rounds are fixed by a tick that isn't at a forced round, so drand hasn't published them when they're fixed by an honest host; bids freeze at the close, before the draw round's randomness exists; no tick passes either round. A host whose ticks lag drand could learn the draw's randomness while it still holds bids back; bridges that read drand check the ticks that fix a window's rounds as they do a review draw's (`TICKS LAG`). |
 | **A late bid** (bidding once the draw's randomness is known) | Bids are refused from the tick at the close on, a minute before the draw round is published. |
-| **Withdrawing to steer the draw** | The winner is the bid with the least hash, which no other bid changes: withdrawing a losing bid changes nothing, and withdrawing the winning one only hands the task to the next least, which the withdrawer can't choose. A winner that releases within its first lease hands the claim to the runner-up, the next in the draw's order still free, which it can't choose either. |
+| **Withdrawing to steer the draw** | The winner is the bid with the least hash, which no other bid changes: withdrawing a losing bid changes nothing, and withdrawing the winning one only hands the task to the next least, which the withdrawer can't choose. A winner that gives the claim up before submitting hands it to the runner-up, the next in the draw's order still free, which it can't choose either. |
 | **Censoring bids** (a host that leaves out a rival's contest) | As any censorship: the relay receipts and `CENSORED`, and under a committee forced inclusion; a bid left out past the close is lost, as a review would be. |
 | **Squatting** (claim and sit) | As under rules 4: the lease lapses and the task reopens; a claimant that renews but never submits is the creator's to deal with. |
-| **Contest griefing** (contesting honest claims to waste their work) | The griefer wins half the draws it enters and must then do or release the task; each contest ties up one of its members for the window. It can't contest a task whose window has closed, and a release of what it won goes to the runner-up, the honest bidder it beat, with its work (decision 13; [red-team-review.md](red-team-review.md), Table R4: 3.0 minutes lost a task, against 7.0 when a release reopened the task). Holding a win until the lease lapses is squatting, as under rules 4. |
+| **Contest griefing** (contesting honest claims to waste their work) | The griefer wins half the draws it enters and must then do or release the task; each contest ties up one of its members for the window. It can't contest a task whose window has closed, and a release of what it won goes to the runner-up, the honest bidder it beat, with its work (decision 13; [red-team-review.md](red-team-review.md), Table R4: 3.0 minutes lost a task, against 7.0 when a release reopened the task). Holding a win until the lease lapses hands it on at the lapse, and holding it longer is squatting, as under rules 4. |
 | **Blocking by needs** (a creator naming needs to keep a task unclaimable) | Only voters create tasks (or leaders under rules 4's roles), needs can only name existing tasks and never change, and a task whose need is stuck in `needs-human` waits for its creator or the founder to reopen that need. A creator can always create the task again without the need. |
 | **A reset to hold dependents** | A `repo.reset` is a majority vote; it holds the dependents of the tasks it reopens, which is what it should do. |
 | **Deadlock** | The graph is acyclic: every need names an older task. |
@@ -502,7 +510,8 @@ ordinary tasks to waste honest time, which costs it as much as its target (below
   ticks refused past a window's rounds, bids refused after the close, by a principal already bidding, by a member
   already holding a claim; release, leave and lapse during a window; a reset that holds a claimed dependent and sends a
   submitted one back; the runners-up a draw leaves, in its order, and the claim handed to the first still free on a
-  release or a leave, passed over when it holds a claim, bids elsewhere or left, and not after the first lease;
+  release, a leave or a lapse, and after a renewal, passed over when it holds a claim, bids elsewhere, left, or let
+  its own lease lapse on the same tick;
   vouched bids drawn first; `policy.claims` in the genesis and in `policy.set`, its range, a change that moves no
   window already fixed, and rules 4 reading none of it.
 - `TestPropertyAlloc` replays random rules-5 logs, whose tasks need others and whose claims are contested, in place and

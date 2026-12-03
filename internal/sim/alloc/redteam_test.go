@@ -33,6 +33,11 @@ func griefTable(b *strings.Builder, seeds int) {
 			}},
 			{"rules 5, a released win to the runner-up", "griefs by holding its wins until the lease lapses",
 				func(c *Config) { *c = Rules5(*c); c.Grief, c.RunnerUp, c.Squat = true, true, true }},
+			{"rules 5, a drawn claim given up or lapsed to the runner-up", "griefs by holding its wins until the " +
+				"lease lapses, or renewing once and releasing", func(c *Config) {
+				*c = Rules5(*c)
+				c.Grief, c.RunnerUp, c.Squat, c.LapseHandOn = true, true, true, true
+			}},
 		} {
 			cfg := base.cfg
 			v.set(&cfg)
