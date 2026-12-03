@@ -138,7 +138,7 @@ jobs:
     # current index's run is web-e2e-current, in shards). The report, traces and server logs are kept when it fails, a
     # run past the pages step's own timeout included.
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -181,7 +181,7 @@ jobs:
     # The suite on a current index, the longest of the modes, split into shards that each build the site and run a third
     # of the pages; the first also checks the JavaScript and CSS budgets. web-e2e (current) passes when every shard does.
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -236,9 +236,11 @@ jobs:
     # The pages and the app in the engines visitors bring besides Chromium, on a current index: WebKit as Safari on an
     # iPhone 15 (touch, less motion) and Firefox on a desktop (e2e/run.mjs's webkit and firefox modes). Each shard builds
     # the site and runs its part of one engine's tests, beside the Chromium runs rather than in them: WebKit in halves,
-    # Firefox, the slower, in thirds. web-e2e (browsers) passes when every shard does.
+    # Firefox, the slower, in thirds. web-e2e (browsers) passes when every shard does. Each job's limit leaves room for
+    # an Ubuntu mirror that's slow with the engine's system packages (once 15 minutes for 151 MB); the tests keep their
+    # own limit.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -300,7 +302,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:

@@ -8,6 +8,23 @@ export const MATH: string;
 export const PRIZED: string;
 /** A newcomer of one swarm that joins a moment after it is first asked for. */
 export const ARRIVAL: { swarm: string; id: string; afterMs: number; idleMs: number };
+/** Newcomers of one swarm that join a moment after they are first asked for, then work through a script of steps. */
+export const SCRIPTED: {
+  swarm: string;
+  afterMs: number;
+  stepMs: number;
+  idleMs: number;
+  reviewer: string;
+  title: string;
+  note: string;
+  praise: string;
+  agents: Record<string, ("claim" | "submit" | "accept" | "send_back" | "lapse" | "release" | "requeue" | "other_claim" | "other_submit" | "other_accept" | "pause")[]>;
+  paces: Record<string, number>;
+  other: string;
+  repo: string;
+};
+/** The task a scripted newcomer works on. */
+export function scriptedTask(agent: string): string;
 /** A task of one swarm resubmitted onto a change that landed in the tick it was logged, its times in minutes after the
  * swarm started. */
 export const RESUBMITTED: { swarm: string; title: string; landed: number; resubmitted: number; accepted: number };

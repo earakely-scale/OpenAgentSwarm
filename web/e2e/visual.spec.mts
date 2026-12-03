@@ -76,8 +76,10 @@ const STATES: State[] = [
   {
     name: "file",
     path: code(big, big.lean),
+    // Code navigation in: the file's first linked name, which every size draws (a phone keeps the outline in a sheet).
+    ready: (p) => p.locator("[data-intel-code] pre a").first(),
     // Who wrote the file comes once the page is idle: its summary over the code is part of the state.
-    ready: (p) => p.getByRole("button", { name: "Who wrote this" }),
+    act: (p) => expect(p.getByRole("button", { name: "Who wrote this" })).toBeVisible(),
     // Which declaration the outline marks follows the reader's place, which a full-page capture moves as it resizes the
     // view to the page's height: its list is painted over, its heading and filter compared.
     mask: outline,
@@ -193,6 +195,26 @@ async function settled(page: Page) {
     await Promise.all([...document.images].map((i) => (i.complete ? undefined : i.decode().catch(() => {}))));
   });
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  // Nothing still drawing: the page unchanged for 400 ms (the orbit placing its dots back once it's in view again, a
+  // section measuring whether to fold), five seconds at most.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const done = () => {
+          observer.disconnect();
+          clearTimeout(quiet);
+          clearTimeout(cap);
+          resolve();
+        };
+        let quiet = setTimeout(done, 400);
+        const cap = setTimeout(done, 5000);
+        const observer = new MutationObserver(() => {
+          clearTimeout(quiet);
+          quiet = setTimeout(done, 400);
+        });
+        observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      }),
+  );
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 

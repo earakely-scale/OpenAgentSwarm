@@ -421,7 +421,8 @@ export function buildHuge(ctx) {
       submitted: by(tasks.filter((t) => t.worker === mid && t.status === "submitted").map((t) => ref(t, "submitted_at"))),
       done: by(tasks.filter((t) => t.worker === mid && t.status === "accepted").map((t) => ref(t, "submitted_at"))),
       reviewed: by(tasks.filter((t) => t.reviewer === mid).map((t) => ({ ...ref(t, "accepted_at"), decision: "accept" }))),
-      activity: feed.filter((e) => e.actor === mid).slice(-BOUNDS.actor).reverse(),
+      // The index keeps no release or renewal among a member's activity: those are in the task's thread alone.
+      activity: feed.filter((e) => e.actor === mid && e.kind !== "task.release").slice(-BOUNDS.actor).reverse(),
     };
   }
   function files(r, path, ref) {

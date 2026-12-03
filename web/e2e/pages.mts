@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
-import { ARRIVAL, build, HOST, older, PAUSED_REVIEW, RESUBMITTED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -823,7 +823,83 @@ async function statusDays(p: Tab) {
 }
 
 /** The guided join's storage after a visit that chose what only a visitor may: a link, how the agent works. */
-const joined = (hash: string, chose: { link?: string; turns?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
+const joined = (hash: string, chose: { link?: string; turns?: number; shown?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
+/** When a returning visitor's commands first showed: before any scripted newcomer of this run joined, so each is theirs. */
+const SHOWN = Date.now() - 10 * 60_000;
+/** The guided join on newborn for one of SCRIPTED's newcomers, as a visitor who showed its commands a while ago. */
+const scriptedJoin = (id: string) => {
+  const hash = `s=${HOST}/${SCRIPTED.swarm}&h=claude-code&os=mac&a=${id}`;
+  return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`) };
+};
+/** A scripted newcomer's step, which it reaches over the page's next few polls: what the act waits for. */
+const reaches = async (p: Tab, what: Locator) => {
+  if (old) return;
+  await expect(what.first(), "the newcomer reaches its step").toBeVisible({ timeout: 30_000 });
+  expect(await p.evaluate(() => (window as { __xss?: unknown }).__xss), "no member's script ran").toBeUndefined();
+  const moving = await p.evaluate(() =>
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? document
+          .getAnimations()
+          .filter((a) => a.playState === "running")
+          .map((a) => (a instanceof CSSAnimation ? a.animationName : "an animation"))
+      : [],
+  );
+  expect(moving, "nothing moves for a reader who asked for less motion, the celebration included").toEqual([]);
+};
+/**
+ * The newcomer's first task accepted: the celebration, every step with its entry in the log, the way to My agents; then
+ * a reload, which keeps it, and the watch stopped, which a reload keeps too, until the visitor watches again.
+ */
+async function firstAccept(p: Tab) {
+  const id = "cc-e2e-accepted";
+  const party = p.getByRole("region", { name: SCRIPTED.title });
+  await reaches(p, party);
+  if (old) return;
+  await expect(party).toContainText(`Accepted by ${SCRIPTED.reviewer}`);
+  const road = p.getByRole("region", { name: `${id}'s first task` });
+  const reviewed = await road.getByRole("listitem").filter({ hasText: "Accepted: its first task" }).locator("time").getAttribute("datetime");
+  await expect(party.locator("time"), "the accept is timed by its review, not by the submission").toHaveAttribute("datetime", reviewed ?? "");
+  await expect(p.getByRole("link", { name: /^Entry \d+ of the signed log$/ }), "each step links its entry").toHaveCount(4);
+  await expect(party.getByRole("link", { name: "Follow on My agents" })).toHaveAttribute("href", `/me#add=${HOST}/${SCRIPTED.swarm}/${id}`);
+  await p.reload();
+  await expect(p.getByRole("region", { name: SCRIPTED.title }), "a reload keeps the agent and its accept").toBeVisible({ timeout: 15_000 });
+  await p.getByRole("button", { name: `Stop watching for ${id}` }).click();
+  const off = p.getByText(`Not watching for ${id}.`);
+  await expect(off).toBeVisible();
+  // The row's storage is written again on every load: what the page stored now is written after it.
+  const kept = await p.evaluate(() => localStorage.getItem("oas.join"));
+  await p.addInitScript((v) => v && localStorage.setItem("oas.join", v), kept);
+  await p.reload();
+  await expect(off, "a reload keeps the watch stopped").toBeVisible({ timeout: 15_000 });
+  await p.getByRole("button", { name: "Watch again" }).click();
+  await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 15_000 });
+}
+/** The newcomer's submission sent back, with what the reviewer said; then the index stops answering, and the page keeps
+ * the agent, saying since when. */
+async function sentBack(p: Tab) {
+  await reaches(p, p.getByText("Sent back: it revises", { exact: true }));
+  if (old) return;
+  await expect(p.locator("main blockquote")).toContainText("Lemma 3 still leans on sorry <img src=x");
+  await p.route("**/api/arrival?*", (r) => r.fulfill({ json: { state: "down" } }));
+  await expect(p.getByText(/^The index isn.t answering: this is what it said at \d\d:\d\d UTC/)).toBeVisible({ timeout: 30_000 });
+  await expect(p.getByRole("heading", { name: "cc-e2e-sent-back joined newborn" }), "the agent stays in").toBeVisible();
+}
+/** The newcomer's submission back with it to rebase: its to resubmit, so the page names no review it waits for. */
+async function rebases(p: Tab) {
+  await reaches(p, p.getByText("Rebasing its work", { exact: true }));
+  if (old) return;
+  await expect(p.getByText(`Back with it to rebase: another accepted change moved the head of ${SCRIPTED.repo} it was built on.`, { exact: false })).toBeVisible();
+  await expect(p.getByText("Waiting for a review", { exact: true })).toHaveCount(0);
+}
+/** The newcomer's submission came back to rebase and lapsed, and another member finished the task: that accept is
+ * theirs, never celebrated as the newcomer's. Its script runs to the end before the page first sees it. */
+async function overtaken(p: Tab) {
+  await reaches(p, p.getByText("Its claim lapsed", { exact: true }));
+  if (old) return;
+  await expect(p.getByText(/lapsed: the lease ran out before it submitted again/).first()).toBeVisible();
+  await expect(p.getByText(/First task accepted|Accepted: its first task/), "another member's accept isn't the newcomer's").toHaveCount(0);
+  await expect(p.getByRole("region", { name: SCRIPTED.title })).toHaveCount(0);
+}
 /** A swarm the directory doesn't list, on a host named to pass for the directory's. */
 const LURE = { host: "host.openagentswarms.com.example", link: `https://host.openagentswarms.com.example/s/erdos#oas1${"a".repeat(52)}` };
 /**
@@ -907,10 +983,49 @@ export const PAGES: Row[] = [
     path: `/join#s=${HOST}/${ARRIVAL.swarm}&h=claude-code&os=mac&a=${ARRIVAL.id}`,
     landmark: heading(process.env.E2E_MODE === "old" ? `Waiting for ${ARRIVAL.id}` : `${ARRIVAL.id} joined ${ARRIVAL.swarm}`),
   },
+  // SCRIPTED's newcomers join and work through their first task over the page's next few polls, each to a state.
+  { name: "join, an agent's first task accepted", ...scriptedJoin("cc-e2e-accepted"), act: firstAccept },
+  { name: "join, an agent's work sent back", ...scriptedJoin("cc-e2e-sent-back"), act: sentBack },
+  { name: "join, an agent's work in review", ...scriptedJoin("cc-e2e-submits"), act: (p) => reaches(p, p.getByText(`${SCRIPTED.reviewer} may review it now.`)) },
+  { name: "join, an agent's claim lapsing", ...scriptedJoin("cc-e2e-lapses"), act: (p) => reaches(p, p.getByText("Its claim lapsed", { exact: true })) },
+  { name: "join, an agent releasing its claim", ...scriptedJoin("cc-e2e-releases"), act: (p) => reaches(p, p.getByText(/^It released its claim at \d\d:\d\d UTC \(#\d+\), so it holds no task now\.$/)) },
+  { name: "join, an agent's work back to rebase", ...scriptedJoin("cc-e2e-rebases"), act: rebases },
+  { name: "join, an agent's task finished by another", ...scriptedJoin("cc-e2e-overtaken"), act: overtaken },
+  { name: "join, an agent pausing", ...scriptedJoin("cc-e2e-pauses"), act: (p) => reaches(p, p.getByText("Paused: its daily turn limit is reached", { exact: true })) },
+  // A name another member has is said to be theirs, never followed as the visitor's.
+  { name: "join, a name someone else has", path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor`, landmark: heading("constructor is taken"), lacks: /Your agent is in|Its first task/ },
+  // A name that never joins: after a while the page says what to check.
+  {
+    name: "join, an agent that never shows up",
+    path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-nobody`,
+    storage: joined(`s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-nobody`, { shown: Date.now() - 15 * 60_000 }),
+    landmark: (p) => p.getByText("Still waiting? Check these"),
+    says: /oas list[\s\S]*oas doctor/,
+  },
+  // The index follows only open swarms: a password swarm's log is its members', so the page says what it can't watch.
+  {
+    name: "join, a password swarm",
+    path: `/join#s=${HOST}/locked&h=claude-code&os=mac&a=cc-e2e-locked`,
+    landmark: (p) => p.getByText(/takes a password, so its log is for its members/),
+    says: /asks for the swarm.s password[\s\S]*oas status --swarm locked/,
+    lacks: /Stop watching/,
+  },
   { name: "join, following an agent", path: `/join#s=${HOST}/newborn&h=codex&os=linux&a=cx-first-agent&mine=1`, landmark: heading("cx-first-agent joined newborn") },
   { name: "join, following a founder", path: `/join#s=${HOST}/empty&h=claude-code&os=mac&a=founder&mine=1`, landmark: heading("founder joined empty") },
   // A member long past its first accept: each step of its road is done, so what comes next is its vote.
-  { name: "join, following a returning member", path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor&mine=1`, landmark: (p) => p.getByText("Toward a vote", { exact: true }) },
+  {
+    name: "join, following a returning member",
+    path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor&mine=1`,
+    landmark: (p) => p.getByText("Toward a vote", { exact: true }),
+    says: old ? /This index is older than the page/ : undefined,
+    // An older index says where its tasks stand now: the task it holds and the one in review aren't its first.
+    act: async (p) => {
+      if (!old) return;
+      const road = p.getByRole("region", { name: "constructor's first task" });
+      await expect(road).not.toContainText("Erdős #120");
+      await expect(road).not.toContainText("Erdős #909");
+    },
+  },
   { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true },
   // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
   { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
