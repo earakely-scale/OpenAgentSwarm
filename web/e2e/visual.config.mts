@@ -30,7 +30,8 @@ export default defineConfig({
     reducedMotion: "reduce",
     colorScheme: "dark",
     serviceWorkers: "block",
-    trace: "retain-on-failure",
+    // A failure's expected, actual and diff say what changed; a trace of each would be most of the report's size.
+    trace: "off",
   },
   projects: [
     { name: "desktop", use: { browserName: "chromium", viewport: { width: 1280, height: 900 } } },

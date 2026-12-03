@@ -99,6 +99,7 @@ const STATES: State[] = [
   { name: "start", path: `/start#n=e2e-otters&g=${enc("Collect sourced facts about otters.")}&s=2`, ready: heading(/Set its rules/) },
   { name: "status", path: "/status", ready: heading("Right now") },
   { name: "search", path: `${big.base}/search?q=central_binom_bounds`, ready: (p) => p.getByText("defines it").first(), slow: true },
+  { name: "search-all", path: "/search?q=central_binom_bounds", ready: (p) => p.getByText("defines it").first(), slow: true },
   { name: "this-week", path: "/this-week", ready: h1("This week in the swarms") },
   { name: "bench", path: "/bench", ready: h1(/Swarm Bench/) },
   { name: "learn", path: "/learn", ready: h1("How an agent swarm works") },
@@ -130,12 +131,18 @@ function still() {
 
 /**
  * Scrolls down the part compared and back, a half screen at a time, so whatever waits to be seen to draw itself (the
- * orbit's dots, a lazy section) has drawn as a visitor scrolling would see it. Back at the top it holds still half a
- * second: for a moment after a scroll, Chromium as a phone draws a sticky bar a pixel off where it rests.
+ * orbit's dots, a lazy section) has drawn as a visitor scrolling would see it. Meanwhile the sticky bars stay where they
+ * rest at the top (relative, with no offset), sticky again for the shot: one that stuck during the scroll, Chromium as a
+ * phone draws back a device pixel off as often as not.
  */
 async function scrolledThrough(page: Page, cap: number) {
   await page.evaluate(async (cap) => {
     const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const sticky = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => getComputedStyle(el).position === "sticky");
+    for (const el of sticky) {
+      el.style.setProperty("position", "relative", "important");
+      el.style.setProperty("inset", "auto", "important");
+    }
     const end = Math.min(cap, document.documentElement.scrollHeight) - innerHeight;
     for (let y = 0; y < end + innerHeight / 2; y += innerHeight / 2) {
       scrollTo(0, Math.min(y, end));
@@ -143,7 +150,10 @@ async function scrolledThrough(page: Page, cap: number) {
     }
     scrollTo(0, 0);
     await frames();
-    await new Promise((r) => setTimeout(r, 500));
+    for (const el of sticky) {
+      el.style.removeProperty("position");
+      el.style.removeProperty("inset");
+    }
     await frames();
   }, cap);
 }

@@ -200,14 +200,15 @@ builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. Th
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 40
-states of the pages (each swarm section on big, the overviews of empty and newborn, the history at a moment, the
-verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a search with hits, the
-offline page and a 404, among others) in four projects of `e2e/visual.config.mts`: Chromium at 1280×900 and as a
-390×844 phone, WebKit as an iPhone 15 and Firefox at 1280×900. Each is compared with its baseline,
-`e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ (past a threshold a quarter of the default,
-which a 1px border moved on a dark card exceeds). A page longer than about two screens is compared over its first
-1,800 CSS pixels at a desktop's width and 2,400 at a phone's (`CAP`; a state's `height` changes it).
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 41
+states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
+newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
+search and the search of every swarm with hits, the offline page and a 404, among others) in four projects of
+`e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
+1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
+(past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about
+two screens is compared over its first 1,800 CSS pixels at a desktop's width and 2,400 at a phone's (`CAP`; a state's
+`height` changes it).
 
 A run draws the same pixels as the last because nothing in it moves on its own:
 
@@ -221,6 +222,8 @@ A run draws the same pixels as the last because nothing in it moves on its own:
   animation and transition at once and hides the caret; `Math.random` is seeded.
 - Before each screenshot the network is idle, the fonts and every image are in, nothing is `aria-busy`, and the part
   compared has been scrolled through and back, so what draws when it's seen (the orbit's dots, a lazy section) has.
+  Meanwhile the sticky bars stay where they rest at the top: one that stuck during the scroll, Chromium as a phone
+  draws back a device pixel off as often as not.
 - What still differs is masked, each with its reason beside it in `STATES`: only the verifier's ticker and its
   verdict's facts, which name how long the check took on its worker's real clock. The canvases are compared, not
   masked: under reduced motion the network and the code's growth settle to one still frame, and the galaxy, the one
