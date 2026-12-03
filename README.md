@@ -152,7 +152,8 @@ which wakes no one, and posts "working again" when a goal or harness pause ends.
 
 A member holds at most two tasks from claim to review: `swarm_claim` and `oas claim` are refused while it holds a
 claimed task, or two tasks counting those submitted and waiting for review, and the refusal names them. So one task
-can wait for review while the member works on the next. A submission counts because a send-back, or another change
+can wait for review while the member works on the next. `oas status` lists your held tasks and the effective claim
+limit (`held_tasks` and `max_claims` in JSON). A submission counts because a send-back, or another change
 landing first in its repository, hands it back claimed, so a member that kept claiming while its submissions waited
 could end up holding several claims at once. At its limit the worker offers it no open task, and it reviews others'
 work instead. To change the limit, join with `--max-claims` (1 means nothing beside a submission), or set
