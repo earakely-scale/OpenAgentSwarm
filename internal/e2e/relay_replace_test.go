@@ -87,6 +87,11 @@ func TestCommitteeMovesToANewRelay(t *testing.T) {
 	if len(f.Pedigree) != 1 {
 		t.Fatalf("the new relay's pedigree holds %d notes, want the old relay's one", len(f.Pedigree))
 	}
+	// The new relay joined the swarm at a later tenure, from the old relay's note of a tenure past the first.
+	if from, now := noteTenure(t, f.Pedigree[0]), noteTenure(t, f.Note); from < 2 || now < switched {
+		t.Fatalf("the new relay took the swarm up from a note of tenure %d and follows tenure %d; the switch was at "+
+			"tenure %d", from, now, switched)
+	}
 	waitFor(t, "every post on both replicas", func() bool {
 		return fb.State().Messages >= int64(sent) && alice.State().Messages >= int64(sent)
 	})
@@ -99,6 +104,19 @@ func TestCommitteeMovesToANewRelay(t *testing.T) {
 		}
 	}
 	t.Logf("switched relays at tenure %d; tenure %d after %d posts", switched, fb.State().Tenure, sent)
+}
+
+// noteTenure is the tenure a relay's follow note says it follows, read without checking its signature.
+func noteTenure(t *testing.T, note string) int {
+	t.Helper()
+	lines := strings.SplitN(note, "\n", 3)
+	var body struct {
+		Tenure int `json:"tenure"`
+	}
+	if len(lines) < 2 || lines[0] != relay.FollowHeader || json.Unmarshal([]byte(lines[1]), &body) != nil {
+		t.Fatalf("not a follow note: %q", note)
+	}
+	return body.Tenure
 }
 
 // openRelay starts a relay named name on drandURL and returns it with how a policy names it.

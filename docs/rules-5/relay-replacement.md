@@ -126,8 +126,9 @@ that decision rather than deciding the same tenure again: otherwise two relays w
 **Freshness.** A relay moves to a tenure's log only when a proof of that log reaches it. A committee's every handoff
 posts one, the incoming member's `host.move` with a proof against the frozen log, so a relay's note is at most one
 tenure behind the swarm and carries the decision of the next. Bridges keep the latest note of the relay they read while
-the policy names a relay to come after it (`next_relay` or `backup_relay`), fetching it each time they read the relay,
-and fetch it again, when that relay answers, before they bootstrap the next one.
+the policy names a relay to come after it (`next_relay` or `backup_relay`), fetching it each time they read the relay
+and keeping it on disk (`relay-follow.json`), and fetch it again, when that relay answers, before they bootstrap the
+next one.
 
 ## Replacing a relay that is lost
 
@@ -321,7 +322,6 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 - The model's `Carry` (`lostexit-prefix`): signatures made on a lost relay posted to the replacement, a target collecting
   its quorum from either relay, and bridges following any quorum takeover.
 - A skip of a silent incoming member ordered by the replacement relay (the rules take it; bridges don't post one).
-- The follow note kept on disk: a bridge restarted after its relay was lost holds none, and needs another member's.
 - The forced inclusion check (`checkForcedLocked`) at a staged switch reads the new relay, so it doesn't check the
   takeover against the old relay's mailbox; the host reads the right one.
 - `oas propose policy.set '{"backup_relay":…}'` works; an `oas` flag at `create` and a status line naming the backup are

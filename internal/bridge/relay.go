@@ -246,10 +246,35 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 	return e, err
 }
 
-// relayFollow is a relay's follow note, as this bridge last fetched it.
+// relayFollow is a relay's follow note, as this bridge last fetched it. It is kept in relay-follow.json, so that a
+// bridge restarted once that relay is gone can still take the next one up.
 type relayFollow struct {
-	relay state.Relay
-	f     relay.Follow
+	Relay  state.Relay  `json:"relay"`
+	Follow relay.Follow `json:"follow"`
+}
+
+// loadFollow reads the follow note this bridge kept, if any.
+func (b *Bridge) loadFollow() {
+	raw, err := os.ReadFile(filepath.Join(b.Dir, "relay-follow.json"))
+	var f relayFollow
+	if err != nil || json.Unmarshal(raw, &f) != nil || f.Follow.Note == "" {
+		return
+	}
+	b.mu.Lock()
+	b.follow = &f
+	b.mu.Unlock()
+}
+
+// keepFollowLocked keeps f as the latest follow note, on disk first when it is new. Call with b.mu held.
+func (b *Bridge) keepFollowLocked(f relayFollow) {
+	if b.follow != nil && b.follow.Relay == f.Relay && b.follow.Follow.Note == f.Follow.Note {
+		return
+	}
+	raw, _ := json.Marshal(f)
+	if err := durable.WriteFile(filepath.Join(b.Dir, "relay-follow.json"), raw, 0o600); err != nil {
+		b.log.Printf("relay: can't keep the relay's follow note: %v", err)
+	}
+	b.follow = &f
 }
 
 // fetchFollow fetches rp's follow note for the swarm and checks its signature.
@@ -292,7 +317,7 @@ func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay) {
 	}
 	if f, err := b.fetchFollow(ctx, rp); err == nil {
 		b.mu.Lock()
-		b.follow = &relayFollow{relay: rp, f: f}
+		b.keepFollowLocked(relayFollow{Relay: rp, Follow: f})
 		b.mu.Unlock()
 	}
 }
@@ -303,16 +328,16 @@ func (b *Bridge) bootstrapFor(ctx context.Context, rp state.Relay) *relay.Bootst
 	b.mu.Lock()
 	kept := b.follow
 	b.mu.Unlock()
-	if kept == nil || kept.relay.VKey == rp.VKey {
+	if kept == nil || kept.Relay.VKey == rp.VKey {
 		return nil
 	}
-	if f, err := b.fetchFollow(ctx, kept.relay); err == nil {
-		kept = &relayFollow{relay: kept.relay, f: f}
+	if f, err := b.fetchFollow(ctx, kept.Relay); err == nil {
 		b.mu.Lock()
-		b.follow = kept
+		b.keepFollowLocked(relayFollow{Relay: kept.Relay, Follow: f})
+		kept = b.follow
 		b.mu.Unlock()
 	}
-	return kept.f.Bootstrap()
+	return kept.Follow.Bootstrap()
 }
 
 func (b *Bridge) submitRelay(ctx context.Context, rp state.Relay, sub relay.Submission, id string) (relay.Entry, int,

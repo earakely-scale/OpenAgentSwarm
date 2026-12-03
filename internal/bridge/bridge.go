@@ -562,6 +562,7 @@ func Open(dir string) (*Bridge, error) {
 	b.loadCheckpoint()
 	b.loadExitSigned()
 	b.loadPending()
+	b.loadFollow()
 	b.loadFetched()
 	return b, nil
 }
