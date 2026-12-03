@@ -222,7 +222,8 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 		return nil, errors.New("the last follow note's relay doesn't find this relay named by the swarm's policy")
 	}
 	t := &trust{Genesis: g.Genesis, Mapped: true, Origin: body.Origin, Newest: body.Newest, Witnesses: body.Witnesses,
-		Quorum: body.Quorum, Standbys: body.Standbys, Tenure: body.Tenure, Host: body.Host, Base: body.Base,
+		Quorum: body.Quorum, WitnessURLs: g.WitnessURLs, Standbys: body.Standbys, Tenure: body.Tenure, Host: body.Host,
+		Base:   body.Base,
 		Relays: body.Relays, Pedigree: append([]string{}, b.Notes...), rules: g.rules, hostKey: g.hostKey,
 		members: map[string]seenKey{}}
 	if t.Host != nil {

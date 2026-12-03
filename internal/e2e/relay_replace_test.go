@@ -141,14 +141,35 @@ func TestCommitteeReplacesALostRelay(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
 	}
+	replacesALostRelay(t, false)
+}
+
+// TestCommitteeReplacesALostRelayWitnessed is TestCommitteeReplacesALostRelay with witnesses that cosign the swarm's
+// logs and both relays' mailboxes, two of three: the members act on the backup relay's mailbox only as its witnessed
+// checkpoints cover it, and the backup relay, taken up from the lost one's follow note, has its mailbox cosigned by the
+// witnesses the genesis names.
+func TestCommitteeReplacesALostRelayWitnessed(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	replacesALostRelay(t, true)
+}
+
+func replacesALostRelay(t *testing.T, witnessed bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var backup *relay.Relay
 	var named state.Relay
-	c := startCommitteePolicy(t, ctx, true, nil, func(p *state.Policy, drandURL string) {
+	backupOf := func(p *state.Policy, drandURL string) {
 		backup, named = openRelay(t, "relay-2", drandURL)
 		p.BackupRelay = &named
-	}, "member-a", "member-b", "member-c")
+	}
+	var c *committeeRig
+	if witnessed {
+		c = startWitnessedCommitteeWith(t, ctx, startWitnessRig(t, 3), 2, backupOf)
+	} else {
+		c = startCommitteePolicy(t, ctx, true, nil, backupOf, "member-a", "member-b", "member-c")
+	}
 	start := func(b *bridge.Bridge) *bridge.Bridge {
 		b.RelayEvery, b.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
 		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })

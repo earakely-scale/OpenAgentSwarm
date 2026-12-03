@@ -74,9 +74,27 @@ func (wr *witnessRig) policy(p *state.Policy, quorum int) {
 // quorum: they learn the logs from the genesis host's, the standbys' and the relay's lists.
 func startWitnessedCommittee(t *testing.T, ctx context.Context, wr *witnessRig, quorum int) *committeeRig {
 	t.Helper()
-	c := startCommitteePolicy(t, ctx, true, nil, func(p *state.Policy, _ string) { wr.policy(p, quorum) },
-		"member-a", "member-b", "member-c")
-	lists := []string{c.genesis.url + "/witness/logs", c.relayURL + "/witness/logs"}
+	return startWitnessedCommitteeWith(t, ctx, wr, quorum, nil)
+}
+
+// startWitnessedCommitteeWith is startWitnessedCommittee with more, if not nil, changing the genesis's policy too; the
+// witnesses also learn the logs of the relays it names.
+func startWitnessedCommitteeWith(t *testing.T, ctx context.Context, wr *witnessRig, quorum int,
+	more func(p *state.Policy, drandURL string)) *committeeRig {
+	t.Helper()
+	var named []string
+	c := startCommitteePolicy(t, ctx, true, nil, func(p *state.Policy, drandURL string) {
+		wr.policy(p, quorum)
+		if more != nil {
+			more(p, drandURL)
+		}
+		for _, r := range []*state.Relay{p.NextRelay, p.BackupRelay} {
+			if r != nil {
+				named = append(named, r.URL+"/witness/logs")
+			}
+		}
+	}, "member-a", "member-b", "member-c")
+	lists := append([]string{c.genesis.url + "/witness/logs", c.relayURL + "/witness/logs"}, named...)
 	for _, u := range c.urls {
 		lists = append(lists, u+"/witness/logs")
 	}
