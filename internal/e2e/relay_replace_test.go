@@ -208,3 +208,92 @@ func TestCommitteeReplacesALostRelay(t *testing.T) {
 	t.Logf("relay lost at tenure %d, replaced at tenure %d; tenure %d after %d posts", lost, replaced,
 		fb.State().Tenure, sent)
 }
+
+// TestCommitteeRelayJoinsAtALaterTenure votes a committee swarm onto a second relay and then a third. Each switch waits
+// for a takeover; the third relay, which never saw the swarm's genesis tenure, takes it up at a tenure past the second
+// switch from the second relay's follow note and its pedigree, the first relay's note, both checked from the relay the
+// genesis names. It then orders the handoffs after.
+func TestCommitteeRelayJoinsAtALaterTenure(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommitteePolicy(t, ctx, true, nil, func(p *state.Policy, _ string) {
+		p.Tenure, p.Windows = 1, map[string]state.Window{"policy.set": {Min: 1, Max: 6000}}
+	}, "member-a", "member-b", "member-c")
+	start := func(b *bridge.Bridge) *bridge.Bridge {
+		b.RelayEvery, b.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b
+	}
+	fb := start(c.founderMember(t))
+	waitFor(t, "the first leader to take the swarm over", func() bool { return fb.State().Tenure >= 1 })
+	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
+	sent := 0
+	until := func(what string, limit time.Duration, ok func(st *state.State) bool) {
+		t.Helper()
+		for end := time.Now().Add(limit); !ok(fb.State()); {
+			if time.Now().After(end) {
+				st := fb.State()
+				t.Fatalf("waiting %s for %s: tenure %d, relay %v, next %v; alarms %v", limit, what, st.Tenure,
+					st.Policy.Relay, st.Policy.NextRelay, alarms(fb))
+			}
+			for _, b := range []*bridge.Bridge{fb, alice} {
+				sendThrough(t, ctx, b, map[string]any{"oas": "msg.post"}, fmt.Sprintf("%s's post %d",
+					b.Config().Agent, sent))
+				sent++
+			}
+			time.Sleep(300 * time.Millisecond)
+		}
+	}
+	switchTo := func(next state.Relay) int {
+		t.Helper()
+		value, _ := json.Marshal(map[string]any{"relay": next})
+		proposed := sendThrough(t, ctx, fb, map[string]any{"oas": "proposal.create", "change": map[string]string{
+			"type": "policy.set", "value": string(value)}, "rationale": "move the swarm to " + next.Name}, "")
+		pid := state.ShortID("p-", proposed.ID)
+		for _, b := range []*bridge.Bridge{fb, alice} {
+			sendThrough(t, ctx, b, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "")
+		}
+		until("a takeover to apply the switch to "+next.Name, 120*time.Second, func(st *state.State) bool {
+			return st.Policy.Relay != nil && st.Policy.Relay.Name == next.Name && st.Policy.NextRelay == nil
+		})
+		switched := fb.State().Tenure
+		until("a handoff ordered by "+next.Name, 60*time.Second, func(st *state.State) bool {
+			return st.Tenure > switched
+		})
+		return switched
+	}
+	until("tenure 2", 60*time.Second, func(st *state.State) bool { return st.Tenure >= 2 })
+	_, second := openRelay(t, "relay-2", c.drandURL)
+	switchTo(second)
+	r3, third := openRelay(t, "relay-3", c.drandURL)
+	at := switchTo(third)
+	until("a second handoff ordered by relay-3", 60*time.Second, func(st *state.State) bool {
+		return st.Tenure >= at+2
+	})
+	f, ok, err := r3.Follow(c.id)
+	if err != nil || !ok {
+		t.Fatalf("relay-3 follows nothing of the swarm: %v", err)
+	}
+	if len(f.Pedigree) != 2 {
+		t.Fatalf("relay-3's pedigree holds %d notes, want relay-1's and relay-2's", len(f.Pedigree))
+	}
+	if noteTenure(t, f.Pedigree[1]) < at-1 || noteTenure(t, f.Note) < at+1 {
+		t.Fatalf("relay-3 took the swarm up from a note of tenure %d and follows tenure %d; it switched at tenure %d",
+			noteTenure(t, f.Pedigree[1]), noteTenure(t, f.Note), at)
+	}
+	waitFor(t, "every post on both replicas", func() bool {
+		return fb.State().Messages >= int64(sent) && alice.State().Messages >= int64(sent)
+	})
+	for _, b := range []*bridge.Bridge{fb, alice} {
+		for _, a := range alarms(b) {
+			if strings.Contains(a, "CENSORED") || strings.Contains(a, "FORK") || strings.Contains(a, "breaks the rules") ||
+				strings.Contains(a, "EXIT:") {
+				t.Fatalf("%s raised %q", b.Config().Agent, a)
+			}
+		}
+	}
+	t.Logf("relay-3 joined at tenure %d; tenure %d after %d posts", at, fb.State().Tenure, sent)
+}

@@ -315,7 +315,8 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   waits for the next takeover, the new relay takes the swarm up at that tenure from the old relay's note and orders the
   handoffs after. `TestCommitteeReplacesALostRelay` loses the relay for good mid-term: the log freezes at the next
   `epoch.end`, the members find the relay lost, the incoming member takes the frozen log over with the backup as the
-  relay, and the swarm hands on through it.
+  relay, and the swarm hands on through it. `TestCommitteeRelayJoinsAtALaterTenure` switches twice, so that the third
+  relay takes the swarm up at tenure 5 through a pedigree of two notes and orders the handoffs after.
 
 ## Left to do
 
