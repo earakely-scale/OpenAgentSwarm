@@ -673,5 +673,9 @@ principal must earn a vote before it is a candidate, then starts at a new member
 - Whether a removed principal's verdicts should be struck from others' records (rules 4's open question 9: "there are
   no verdicts to strike" now has an answer to give).
 - A review's note isn't kept in the state, only in its reveal in the log.
+- A reveal whose verdicts were all struck by early reveals still waits out its window before the submission is drawn
+  afresh; resolving it when it opens would save the wait in that rare case.
+- A member that leaves, or is removed, with a verdict sealed can't reveal it, and its principal loses `score_down`;
+  whether leaving should forfeit the verdict without the loss is open.
 - The simulation's members don't learn; a ring that adapts its accuracy to its weight more finely than the long con's
   two thresholds is untested, and withholding isn't simulated.
