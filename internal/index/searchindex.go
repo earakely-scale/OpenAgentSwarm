@@ -44,6 +44,7 @@ type sdoc struct {
 	lang   string
 	starts []uint32 // where each line after the first begins
 	decls  []decl
+	scopes []scope // the commands that scope its names, for the code views
 	// a file
 	repo, path, fpath string
 	// a task: its id, and where its body, criteria and summary start in text, its title running up to the first
@@ -292,6 +293,8 @@ type repoSearch struct {
 	c          *corpus
 	blobs      map[string]*sdoc // by blob id, for the next build to keep
 	defs       []defEntry
+	byPath     map[string]int32    // each file by its path, for the code views
+	spaces     map[string][]symRef // each Lean namespace by its full name, with the commands that open it
 	files      int
 	skipped    int
 	held       int64 // of the swarm's MaxSearchBytes
@@ -474,12 +477,16 @@ func (x *Index) buildRepo(ctx context.Context, id, name string, prev *repoSearch
 	return c.readRepo(ctx, r.mirror, name, sha, prev, budget)
 }
 
-// held is about how many bytes the search keeps for a file: its text, where its lines start, and its declarations
-// with their names, folded, in the table of names. corpusBuilder.add adds what its tokens cost.
+// held is about how many bytes the search keeps for a file: its text, where its lines start, its declarations with
+// their names, folded, in the table of names, and the commands that scope its names. corpusBuilder.add adds what its
+// tokens cost.
 func (d *sdoc) held() int64 {
-	n := int64(len(d.text)) + 4*int64(len(d.starts))
+	n := int64(len(d.text)) + 4*int64(len(d.starts)) + 48 + int64(len(d.path))
 	for _, dc := range d.decls {
 		n += 80 + 2*int64(len(dc.full)) + 32*int64(1+strings.Count(dc.full, "."))
+	}
+	for i := range d.scopes {
+		n += d.scopes[i].held()
 	}
 	return n
 }
@@ -491,6 +498,7 @@ func (c *codeReader) readRepo(ctx context.Context, mirror, name, sha string, pre
 	rs := &repoSearch{name: name, head: sha, blobs: map[string]*sdoc{}}
 	if sha == "" {
 		rs.c = buildCorpus(nil)
+		rs.buildIntel()
 		return rs, nil
 	}
 	raw, _, err := c.git(ctx, mirror, 16<<20, "ls-tree", "-r", "-l", "-z", sha)
@@ -535,7 +543,8 @@ func (c *codeReader) readRepo(ctx context.Context, mirror, name, sha string, pre
 		if fits {
 			if lang := langOf(e.path); b.lang != lang {
 				// The same blob under another name is read as that name's language.
-				b = &sdoc{text: b.text, starts: b.starts, lang: lang, decls: declarations(lang, b.text, b.starts)}
+				b = &sdoc{text: b.text, starts: b.starts, lang: lang}
+				b.decls, b.scopes = outline(lang, b.text, b.starts)
 			}
 			d := *b
 			d.repo, d.path, d.fpath = name, e.path, foldString(e.path)
@@ -619,6 +628,7 @@ func (c *codeReader) readRepo(ctx context.Context, mirror, name, sha string, pre
 	rs.files, rs.held = len(cb.docs), cb.used
 	rs.c = cb.build()
 	rs.defs = defsOf(rs.c.docs)
+	rs.buildIntel()
 	return rs, nil
 }
 
@@ -650,6 +660,7 @@ type searcher struct {
 	swarms map[string]*swarmSearch
 	sem    chan struct{}
 	reads  chan struct{}
+	intel  intelCache
 }
 
 // MaxSearches is how many searches the index runs at once; more wait. MaxSearchReads is how many repositories it

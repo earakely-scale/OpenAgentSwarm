@@ -1090,6 +1090,9 @@ func (x *Index) Handler() http.Handler {
 		code(w, v, err, true)
 	})
 	mux.HandleFunc("GET /v1/swarms/{id}/search", x.serveSearch)
+	mux.HandleFunc("GET /v1/swarms/{id}/symbols", x.serveSymbols)
+	mux.HandleFunc("GET /v1/swarms/{id}/definition", x.serveDefinition)
+	mux.HandleFunc("GET /v1/swarms/{id}/references", x.serveReferences)
 	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/diff", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), CodeTimeout)
 		defer cancel()

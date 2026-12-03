@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"path"
 	"regexp"
-	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -16,6 +16,7 @@ type decl struct {
 	kind, name, full string
 	line, end, head  int
 	nameAt           int
+	mods             uint8
 }
 
 // languages names a file's language by its extension, as the search filters by it.
@@ -57,10 +58,56 @@ var (
 // maxDecls is how many declarations of one file the search reads: past it, the file is searched as text alone.
 const maxDecls = 5000
 
+// maxScopes is how many scope commands of one file the code views read.
+const maxScopes = 2000
+
+// What a scope is: a Lean namespace, open, variable or import, or a Python import.
+const (
+	scopeNamespace = 'n'
+	scopeOpen      = 'o'
+	scopeVariable  = 'v'
+	scopeImport    = 'i'
+)
+
+// A declaration's modifiers that change who may name it.
+const (
+	modPrivate = 1 << iota
+	modProtected
+)
+
+// scope is a command that changes what the names below it mean, from its line through end: a Lean namespace (its
+// full name, its name as written at at), an open (a namespace as written in the namespace ns, and the names it takes
+// or leaves), a variable (the names it binds) or an import (the module, written at at); or a Python import (the module
+// with its leading dots, the name it takes, "" for the module itself, and the name it binds, its names).
+type scope struct {
+	kind      byte
+	line, end int
+	at        int
+	name, ns  string
+	names     []string
+	mode      byte // an open's: 0 every name, 'o' its names alone, 'h' all but its names, 'r' its names as old, new pairs
+	in        bool // an open ... in, for the command after it alone
+}
+
+// held is about how many bytes a scope takes.
+func (s *scope) held() int64 {
+	n := int64(72 + len(s.name) + len(s.ns))
+	for _, x := range s.names {
+		n += 16 + int64(len(x))
+	}
+	return n
+}
+
 // declarations reads a file's first maxDecls declarations: Lean's theorems, definitions and the like with their
 // namespaces, Python's functions and classes, and Markdown's headings. starts holds where each line after the first
 // begins.
 func declarations(lang, text string, starts []uint32) []decl {
+	ds, _ := outline(lang, text, starts)
+	return ds
+}
+
+// outline reads a file's declarations and, for Lean and Python, the commands that scope its names.
+func outline(lang, text string, starts []uint32) ([]decl, []scope) {
 	line := func(k int) (string, int) {
 		from := 0
 		if k > 0 {
@@ -75,26 +122,78 @@ func declarations(lang, text string, starts []uint32) []decl {
 	n := len(starts) + 1
 	switch lang {
 	case "lean":
-		return leanDecls(n, line)
+		return leanOutline(n, line)
 	case "python":
-		return pyDecls(n, line)
+		return pyOutline(n, line)
 	case "markdown":
-		return mdDecls(n, line)
+		return mdDecls(n, line), nil
 	}
-	return nil
+	return nil, nil
 }
 
-// leanDecls reads Lean's top-level commands, which start at the line's first column: a declaration runs until the
-// next command, a doc comment or attribute line above it belongs to it, and namespace and end keep the names it is
-// declared in. A line that starts with any space, a non-breaking one or a form feed too, goes on what is above it.
-func leanDecls(n int, line func(int) (string, int)) []decl {
+// leanOutline reads Lean's top-level commands, which start at the line's first column: a declaration runs until the
+// next command, a doc comment or attribute line above it belongs to it, and namespace, section, mutual and end keep
+// the names it is declared in, as Lean does, a part of a dotted namespace at a time. A line that starts with any
+// space, a non-breaking one or a form feed too, goes on what is above it. Opens and variables hold until the end of
+// the namespace or section they are written in; an open ... in, for the command after it.
+func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 	var out []decl
-	var spaces []string // the namespaces open, "" for a section
-	depth := 0          // block comments open, which Lean nests
-	lead := 0           // the line a doc comment or attribute for the next declaration starts on
+	var scopes []scope
+	type frame struct {
+		space string // a namespace's part, "" for a section or a mutual block
+		event int    // the namespace this frame's end closes, or -1
+		held  []int  // the opens and variables written in it
+	}
+	var frames []frame
+	spaces := func() []string {
+		var s []string
+		for _, f := range frames {
+			if f.space != "" {
+				s = append(s, f.space)
+			}
+		}
+		return s
+	}
+	add := func(s scope) int {
+		if len(scopes) >= maxScopes {
+			return -1
+		}
+		s.end = n
+		scopes = append(scopes, s)
+		i := len(scopes) - 1
+		if (s.kind == scopeOpen && !s.in) || s.kind == scopeVariable {
+			if len(frames) > 0 {
+				frames[len(frames)-1].held = append(frames[len(frames)-1].held, i)
+			}
+		}
+		return i
+	}
+	pop := func(at int) {
+		f := frames[len(frames)-1]
+		for _, i := range f.held {
+			scopes[i].end = at
+		}
+		if f.event >= 0 {
+			scopes[f.event].end = at
+		}
+		frames = frames[:len(frames)-1]
+	}
+	depth := 0 // block comments open, which Lean nests
+	lead := 0  // the line a doc comment or attribute for the next declaration starts on
+	variable, varFrom := -1, 0
 	closeLast := func(at int) {
 		if k := len(out) - 1; k >= 0 && out[k].end == 0 {
 			out[k].end = at
+		}
+		if variable >= 0 {
+			var b strings.Builder
+			for j := varFrom; j < at; j++ {
+				l, _ := line(j)
+				b.WriteString(l)
+				b.WriteByte('\n')
+			}
+			scopes[variable].names = binderNames(b.String())
+			variable = -1
 		}
 	}
 	for k := 0; k < n; k++ {
@@ -122,33 +221,86 @@ func leanDecls(n int, line func(int) (string, int)) []decl {
 				continue
 			}
 			lead = 0
-			switch f := strings.Fields(l); {
+			f := strings.Fields(l)
+			switch {
 			case f[0] == "namespace" && len(f) > 1:
-				spaces = append(spaces, f[1])
-			case f[0] == "section" || (f[0] == "noncomputable" && len(f) > 1 && f[1] == "section"):
-				spaces = append(spaces, "")
-			case f[0] == "end" && len(spaces) > 0:
-				spaces = spaces[:len(spaces)-1]
+				full := strings.Join(append(spaces(), f[1]), ".")
+				i := add(scope{kind: scopeNamespace, line: k + 1, at: from + strings.Index(l, f[1]), name: full, ns: f[1]})
+				parts := strings.Split(f[1], ".")
+				for p, part := range parts {
+					fr := frame{space: part, event: -1}
+					if p == len(parts)-1 {
+						fr.event = i
+					}
+					frames = append(frames, fr)
+				}
+			case f[0] == "section" || f[0] == "mutual" || (f[0] == "noncomputable" && len(f) > 1 && f[1] == "section"):
+				parts := 1
+				if f[0] == "section" && len(f) > 1 {
+					parts = strings.Count(f[1], ".") + 1
+				}
+				for range parts {
+					frames = append(frames, frame{event: -1})
+				}
+			case f[0] == "end":
+				parts := 1
+				if len(f) > 1 {
+					parts = strings.Count(f[1], ".") + 1
+				}
+				for range parts {
+					if len(frames) > 0 {
+						pop(k + 1)
+					}
+				}
+			case f[0] == "open":
+				ns := strings.Join(spaces(), ".")
+				for _, o := range readOpen(f[1:]) {
+					o.line, o.ns = k+1, ns
+					add(o)
+				}
+			case f[0] == "variable" || f[0] == "variables":
+				variable, varFrom = add(scope{kind: scopeVariable, line: k + 1}), k
+			case f[0] == "import" && len(f) > 1:
+				for _, mod := range f[1:] {
+					add(scope{kind: scopeImport, line: k + 1, at: from + strings.Index(l, mod), name: mod})
+				}
 			}
 			continue
 		}
 		if len(out) == maxDecls {
-			return out
+			break
 		}
 		d := decl{kind: l[m[2]:m[3]], line: cmp.Or(lead, k+1), head: k + 1, nameAt: -1}
+		if mods := l[:m[2]]; strings.Contains(mods, "private") {
+			d.mods |= modPrivate
+		} else if strings.Contains(mods, "protected") {
+			d.mods |= modProtected
+		}
 		lead = 0
 		if name, at := leanName(l[m[1]:]); name != "" {
 			d.name, d.nameAt = name, from+m[1]+at
 			if full, ok := strings.CutPrefix(name, "_root_."); ok {
 				d.full = full
 			} else {
-				d.full = strings.Join(append(slices.DeleteFunc(slices.Clone(spaces), func(s string) bool { return s == "" }), name), ".")
+				d.full = strings.Join(append(spaces(), name), ".")
 			}
 		}
 		out = append(out, d)
 	}
 	closeLast(n)
-	return out
+	for len(frames) > 0 {
+		pop(n)
+	}
+	for i := range scopes {
+		if s := &scopes[i]; s.in {
+			k := sort.Search(len(out), func(k int) bool { return out[k].head > s.line })
+			s.end = s.line
+			if k < len(out) {
+				s.end = out[k].end
+			}
+		}
+	}
+	return out, scopes
 }
 
 // leanName is the name a declaration's header gives after its keyword, and where in the header it starts; an
@@ -156,11 +308,21 @@ func leanDecls(n int, line func(int) (string, int)) []decl {
 func leanName(rest string) (string, int) {
 	trimmed := strings.TrimLeft(rest, " \t")
 	at := len(rest) - len(trimmed)
-	end := strings.IndexFunc(trimmed, func(r rune) bool {
-		return r == ' ' || r == '\t' || r == ':' || r == '(' || r == '{' || r == '[' || r == '⦃' || r == '⟨'
-	})
-	if end < 0 {
-		end = len(trimmed)
+	end := len(trimmed)
+	for i := 0; i < len(trimmed); {
+		r, w := utf8.DecodeRuneInString(trimmed[i:])
+		if r == '«' {
+			// A quoted part may hold anything but its closing guillemet: «a b».c is one name.
+			if e := strings.Index(trimmed[i:], "»"); e >= 0 {
+				i += e + len("»")
+				continue
+			}
+		}
+		if r == ' ' || r == '\t' || r == ':' || r == '(' || r == '{' || r == '[' || r == '⦃' || r == '⟨' {
+			end = i
+			break
+		}
+		i += w
 	}
 	name := trimmed[:end]
 	if name == "" || name == ":=" || name == "where" || name == "|" {
@@ -169,16 +331,130 @@ func leanName(rest string) (string, int) {
 	return clip(name, 200), at
 }
 
-// pyDecls reads Python's functions and classes, each running until a line indented no deeper than it.
-func pyDecls(n int, line func(int) (string, int)) []decl {
+// readOpen reads what an open command's words open: each namespace it names, with the names its parentheses take,
+// or those hiding leaves out or renaming renames. open scoped opens no names, and a trailing in holds for the command
+// after it alone.
+func readOpen(words []string) []scope {
+	if len(words) > 0 && words[len(words)-1] == "in" {
+		out := readOpen(words[:len(words)-1])
+		for i := range out {
+			out[i].in = true
+		}
+		return out
+	}
+	if len(words) == 0 || words[0] == "scoped" || words[0] == "private" {
+		return nil
+	}
+	rest := strings.Join(words, " ")
+	if i := strings.IndexByte(rest, '('); i >= 0 {
+		names := strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(rest[i:]))
+		return []scope{{kind: scopeOpen, name: strings.TrimSpace(rest[:i]), mode: 'o', names: names}}
+	}
+	for _, kw := range []string{"hiding", "renaming"} {
+		for i, w := range words {
+			if w != kw || i == 0 {
+				continue
+			}
+			o := scope{kind: scopeOpen, name: words[i-1], mode: kw[0]}
+			for _, x := range words[i+1:] {
+				if x = strings.Trim(x, ","); x != "" && x != "→" && x != "->" {
+					o.names = append(o.names, x)
+				}
+			}
+			var out []scope
+			for _, w := range words[:i-1] {
+				out = append(out, scope{kind: scopeOpen, name: w})
+			}
+			return append(out, o)
+		}
+	}
+	var out []scope
+	for _, w := range words {
+		if !strings.HasPrefix(w, "--") {
+			out = append(out, scope{kind: scopeOpen, name: w})
+			continue
+		}
+		break
+	}
+	return out
+}
+
+// binderNames are the names a Lean variable command's binders give: those before the colon in each (x y : α), {x},
+// [inst : C] or ⦃x⦄ it writes at its top level.
+func binderNames(text string) []string {
+	var out []string
+	depth := 0
+	for i := 0; i < len(text); {
+		r, w := utf8.DecodeRuneInString(text[i:])
+		switch r {
+		case '(', '{', '[', '⦃':
+			depth++
+			if depth == 1 {
+				j := i + w
+				var names []string
+				for {
+					for j < len(text) && (text[j] == ' ' || text[j] == '\n' || text[j] == '{') {
+						j++
+					}
+					e := j
+					for e < len(text) {
+						r2, w2 := utf8.DecodeRuneInString(text[e:])
+						if !leanIdentRest(r2) && r2 != '.' {
+							break
+						}
+						e += w2
+					}
+					if e == j {
+						break
+					}
+					names = append(names, text[j:e])
+					j = e
+				}
+				for j < len(text) && text[j] == ' ' {
+					j++
+				}
+				if j < len(text) && (text[j] == ':' && !strings.HasPrefix(text[j:], ":=") || text[j] == ')' || text[j] == '}' || strings.HasPrefix(text[j:], "⦄")) {
+					for _, nm := range names {
+						if nm != "_" && leanIdentStart(firstRune(nm)) {
+							out = append(out, nm)
+						}
+					}
+				}
+			}
+		case ')', '}', ']', '⦄':
+			depth = max(depth-1, 0)
+		}
+		i += w
+	}
+	return out
+}
+
+func firstRune(s string) rune {
+	r, _ := utf8.DecodeRuneInString(s)
+	return r
+}
+
+// pyOutline reads Python's functions and classes, each running until a line indented no deeper than it, and its
+// imports, each holding through the end of the function it is in or the file. Lines inside a triple-quoted string
+// are text: they open, close and import nothing.
+func pyOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 	var out []decl
+	var scopes []scope
 	type open struct {
 		indent int
 		at     int
 	}
 	var stack []open
+	var quote string // the triple quote a string a line ends inside closes with
+	type pending struct{ i, indent int }
+	var imports []pending
 	for k := 0; k < n; k++ {
 		l, from := line(k)
+		inside := quote != ""
+		quote = pyTripleAfter(l, quote)
+		if inside {
+			continue
+		}
 		body := strings.TrimLeft(l, " \t")
 		if body == "" || strings.HasPrefix(body, "#") {
 			continue
@@ -187,6 +463,22 @@ func pyDecls(n int, line func(int) (string, int)) []decl {
 		for len(stack) > 0 && indent <= stack[len(stack)-1].indent {
 			out[stack[len(stack)-1].at].end = k
 			stack = stack[:len(stack)-1]
+		}
+		if strings.HasPrefix(body, "import ") || strings.HasPrefix(body, "from ") {
+			text := body
+			for j := k + 1; j < n && (strings.Count(text, "(") > strings.Count(text, ")") || strings.HasSuffix(text, "\\")); j++ {
+				next, _ := line(j)
+				text = strings.TrimSuffix(text, "\\") + " " + next
+			}
+			for _, s := range readPyImport(text) {
+				if len(scopes) >= maxScopes {
+					break
+				}
+				s.line, s.end, s.at = k+1, n, from+indent
+				scopes = append(scopes, s)
+				imports = append(imports, pending{len(scopes) - 1, indent})
+			}
+			continue
 		}
 		m := pyDecl.FindStringSubmatchIndex(l)
 		if m == nil {
@@ -207,6 +499,96 @@ func pyDecls(n int, line func(int) (string, int)) []decl {
 	}
 	for _, o := range stack {
 		out[o.at].end = n
+	}
+	for _, p := range imports {
+		s := &scopes[p.i]
+		if p.indent == 0 {
+			continue
+		}
+		for i := len(out) - 1; i >= 0; i-- {
+			if d := out[i]; d.kind == "def" && d.line < s.line && s.line <= d.end {
+				s.end = d.end
+				break
+			}
+		}
+	}
+	return out, scopes
+}
+
+// pyTripleAfter is the triple quote a Python line ends inside, given the one it starts inside: "" when it ends
+// outside any. Quotes inside a comment or a one-line string don't count.
+func pyTripleAfter(l, quote string) string {
+	for i := 0; i < len(l); {
+		if quote != "" {
+			j := strings.Index(l[i:], quote)
+			if j < 0 {
+				return quote
+			}
+			i += j + 3
+			quote = ""
+			continue
+		}
+		switch c := l[i]; {
+		case c == '#':
+			return ""
+		case strings.HasPrefix(l[i:], `"""`) || strings.HasPrefix(l[i:], "'''"):
+			quote = l[i : i+3]
+			i += 3
+		case c == '"' || c == '\'':
+			j := i + 1
+			for j < len(l) && l[j] != c {
+				if l[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			i = j + 1
+		default:
+			i++
+		}
+	}
+	return quote
+}
+
+// readPyImport reads one import statement: import a.b as c, d or from .a import b as c, (d, e).
+func readPyImport(text string) []scope {
+	text = strings.TrimSpace(strings.SplitN(text, "#", 2)[0])
+	text = strings.TrimSuffix(strings.TrimSpace(strings.Split(text, ";")[0]), "\\")
+	list := func(s string) [][2]string {
+		var out [][2]string
+		for _, part := range strings.Split(strings.NewReplacer("(", " ", ")", " ").Replace(s), ",") {
+			f := strings.Fields(part)
+			switch {
+			case len(f) == 1:
+				out = append(out, [2]string{f[0], ""})
+			case len(f) == 3 && f[1] == "as":
+				out = append(out, [2]string{f[0], f[2]})
+			}
+		}
+		return out
+	}
+	var out []scope
+	if rest, ok := strings.CutPrefix(text, "import "); ok {
+		for _, x := range list(rest) {
+			bound := x[1]
+			if bound == "" {
+				bound, _, _ = strings.Cut(x[0], ".")
+			}
+			out = append(out, scope{kind: scopeImport, name: x[0], names: []string{"", bound}})
+		}
+		return out
+	}
+	rest, ok := strings.CutPrefix(text, "from ")
+	if !ok {
+		return nil
+	}
+	mod, names, ok := strings.Cut(rest, " import ")
+	if !ok {
+		return nil
+	}
+	for _, x := range list(names) {
+		bound := cmp.Or(x[1], x[0])
+		out = append(out, scope{kind: scopeImport, name: strings.TrimSpace(mod), names: []string{x[0], bound}})
 	}
 	return out
 }

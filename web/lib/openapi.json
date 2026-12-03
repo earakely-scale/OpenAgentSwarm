@@ -38,6 +38,10 @@
       "description": "Everything a swarm wrote, found by words: its code at its reviewed heads, its tasks and its members' talk."
     },
     {
+      "name": "Navigation",
+      "description": "A swarm's Lean and Python code read as an editor reads it, at its reviewed heads: each file's outline, what its names mean, and where each declaration is used."
+    },
+    {
       "name": "Service",
       "description": "The index itself."
     }
@@ -884,6 +888,257 @@
           },
           "503": {
             "$ref": "#/components/responses/SearchTimeout"
+          }
+        }
+      }
+    },
+    "/v1/swarms/{id}/symbols": {
+      "get": {
+        "operationId": "symbols",
+        "summary": "A file's outline and what its names mean",
+        "description": "A file's declarations in order (its namespaces, theorems, lemmas, definitions, structures, classes, instances and the like in Lean; its functions and classes in Python; its headings in Markdown), each with its signature and doc comment, and every name its Lean or Python code uses that the index resolves to a declaration, namespace or module of the repository, for links and hover cards. A Lean name is read as Lean reads it: the namespaces around it (a declaration's own prefix too), innermost first, then the root and the namespaces opened, private names in their own file alone; a name bound there (a parameter, a fun or ∀ binder, a match arm, or a name intro, obtain, rcases, have and the like give) is local and links nowhere. A field written after a value (hS.card_le) is read from the type its binder names where it names one, else by its name alone, which the answer says it isn't sure of. Python names are read from the functions around them, the file's top and its imports. Read from what the search holds of the repository at its reviewed head, which ref names: a page showing another commit uses none of it.",
+        "tags": [
+          "Navigation"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The swarm's id, oas1 and 52 base32 characters, as /v1/swarms lists it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "required": true,
+            "description": "The repository, as the swarm's repositories list it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "A file of its head, as the search holds it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Access-Control-Allow-Origin": {
+                "$ref": "#/components/headers/Access-Control-Allow-Origin"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Symbols"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadName"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
+          }
+        }
+      }
+    },
+    "/v1/swarms/{id}/definition": {
+      "get": {
+        "operationId": "definition",
+        "summary": "Where a name is declared",
+        "description": "The declarations a name means: as written on a line of a file, read in its scope there as symbols reads it; with no place, by its full name, or failing that the end of one (card_le_h finds ErdosSwarm.Erdos30.card_le_h). Several when the index can't tell which, and how says how it found them, local when the name is bound where it is written.",
+        "tags": [
+          "Navigation"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The swarm's id, oas1 and 52 base32 characters, as /v1/swarms lists it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "required": true,
+            "description": "The repository.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "A name as the code writes it, dotted or not (Erdos30.card_le_h), at most 200 bytes.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "description": "The file it is written in; with line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "line",
+            "in": "query",
+            "required": false,
+            "description": "The line, from 1, it is written on; with path.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Access-Control-Allow-Origin": {
+                "$ref": "#/components/headers/Access-Control-Allow-Origin"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Definition"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadName"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
+          }
+        }
+      }
+    },
+    "/v1/swarms/{id}/references": {
+      "get": {
+        "operationId": "references",
+        "summary": "Every use of a declaration",
+        "description": "Each place the repository's code names a declaration, read in its scope as symbols reads every file, sorted by path and line, 2,000 at most: those that mean it alone count in total, those that may (it among several, or a field by its name alone) in maybe. Comments, strings and its own declaration aren't uses.",
+        "tags": [
+          "Navigation"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The swarm's id, oas1 and 52 base32 characters, as /v1/swarms lists it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "required": true,
+            "description": "The repository.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "The declaration's full name, as symbols gives it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "description": "The file that declares it, when files declare the same full name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Uses a page answers: 100 when left out, at most 500.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The page after the one whose answer gave this cursor.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Access-Control-Allow-Origin": {
+                "$ref": "#/components/headers/Access-Control-Allow-Origin"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/References"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadName"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         }
       }
@@ -3536,6 +3791,361 @@
           "hits"
         ]
       },
+      "Symbols": {
+        "type": "object",
+        "description": "One file's outline and every name its code uses that the index resolves.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "The repository."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file."
+          },
+          "ref": {
+            "type": "string",
+            "description": "The commit read: the repository's reviewed head as the search holds it. A page showing another commit uses none of this."
+          },
+          "building": {
+            "type": "boolean",
+            "description": "The index is still reading a newer head: until it has, the answer is of ref."
+          },
+          "lang": {
+            "type": "string",
+            "description": "The file's language, from its extension, as the search names it."
+          },
+          "lines": {
+            "type": "integer",
+            "description": "The file's lines, as the files view shows it."
+          },
+          "symbols": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Symbol"
+            },
+            "description": "Its namespaces and declarations in the order they start: its outline."
+          },
+          "elsewhere": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Symbol"
+            },
+            "description": "The symbols of other files its names mean."
+          },
+          "resolved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Resolution"
+            },
+            "description": "What its names mean, each meaning once; uses point into it."
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            "description": "Each name the index resolved, in order: [line from 1, column and length in UTF-16 code units, the entry of resolved]. A dotted name's parts link apart: Erdos30.card_le_h's Erdos30 to its namespace and card_le_h to the theorem."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "It names more than the 20,000 an answer resolves."
+          }
+        },
+        "required": [
+          "repo",
+          "path",
+          "ref",
+          "lang",
+          "lines",
+          "symbols",
+          "elsewhere",
+          "resolved",
+          "uses"
+        ]
+      },
+      "Symbol": {
+        "type": "object",
+        "description": "A declaration, a namespace or a module of the repository: what it is, its names, where it is and what it says.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "In Lean: theorem, lemma, def, abbrev, instance, structure, class, inductive, axiom, opaque, example, irreducible_def, alias or namespace; in Python def or class; in Markdown heading; or module, a file a name imports."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name as written where it is declared; empty for an anonymous instance or example."
+          },
+          "full": {
+            "type": "string",
+            "description": "Its name with the namespaces it is declared in (Lean), or the classes and functions it is in (Python)."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file it is in."
+          },
+          "line": {
+            "type": "integer",
+            "description": "Its first line, from 1: its doc comment and attributes included."
+          },
+          "head": {
+            "type": "integer",
+            "description": "The line its name is on."
+          },
+          "end": {
+            "type": "integer",
+            "description": "Its last line: for a namespace, its end."
+          },
+          "col": {
+            "type": "integer",
+            "description": "Where its name starts on head, in UTF-16 code units; left out for one with no name."
+          },
+          "depth": {
+            "type": "integer",
+            "description": "How many namespaces (Lean) or classes and functions (Python) of its file it is in."
+          },
+          "signature": {
+            "type": "string",
+            "description": "Its header as written, from its keyword to the := that ends it (Lean) or the colon (Python), at most 12 lines."
+          },
+          "doc": {
+            "type": "string",
+            "description": "Its doc comment, /-- -/ in Lean, a docstring in Python, at most about 2,000 bytes. Member-written."
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Lean: declared private, so only its own file names it."
+          },
+          "files": {
+            "type": "integer",
+            "description": "A namespace: how many files open it."
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "full",
+          "path",
+          "line",
+          "head",
+          "end"
+        ]
+      },
+      "Resolution": {
+        "type": "object",
+        "description": "What a name written in the file means: the symbols it names, in this file and elsewhere, the likeliest first.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name, or the part of a dotted one, as written."
+          },
+          "how": {
+            "type": "string",
+            "enum": [
+              "scope",
+              "import",
+              "field",
+              "namespace",
+              "module"
+            ],
+            "description": "How it was found: scope (the scope rules of its language), import (a Python import), field (a field or method of a value), namespace or module."
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "It means exactly one symbol; else the index can't tell which, as for a field read by its name alone."
+          },
+          "symbols": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The entries of symbols it means."
+          },
+          "elsewhere": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The entries of elsewhere it means."
+          }
+        },
+        "required": [
+          "name",
+          "how",
+          "sure"
+        ]
+      },
+      "Definition": {
+        "type": "object",
+        "description": "Where a name is declared.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "The repository."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name as asked."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file it is written in, when asked."
+          },
+          "line": {
+            "type": "integer",
+            "description": "The line it is written on, when asked."
+          },
+          "ref": {
+            "type": "string",
+            "description": "The commit read."
+          },
+          "building": {
+            "type": "boolean",
+            "description": "The index is still reading a newer head."
+          },
+          "how": {
+            "type": "string",
+            "enum": [
+              "scope",
+              "import",
+              "field",
+              "namespace",
+              "module",
+              "local"
+            ],
+            "description": "How it was found, as Resolution.how says, or local: bound where it is written, so it names no declaration. Left out when nothing was found."
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "It means exactly one."
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Symbol"
+            },
+            "description": "What it means, the likeliest first; empty when the repository declares nothing it means."
+          }
+        },
+        "required": [
+          "repo",
+          "name",
+          "ref",
+          "sure",
+          "targets"
+        ]
+      },
+      "References": {
+        "type": "object",
+        "description": "One page of a declaration's uses across its repository.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "The repository."
+          },
+          "name": {
+            "type": "string",
+            "description": "The declaration's full name."
+          },
+          "ref": {
+            "type": "string",
+            "description": "The commit read."
+          },
+          "building": {
+            "type": "boolean",
+            "description": "The index is still reading a newer head."
+          },
+          "declarations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Symbol"
+            },
+            "description": "The declarations of that full name whose uses these are."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Uses that mean it alone, in every file read: past the 2,000 listed too."
+          },
+          "maybe": {
+            "type": "integer",
+            "description": "Uses that may mean it: it among several, or a field read by its name alone."
+          },
+          "files": {
+            "type": "integer",
+            "description": "Files with a use."
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefHit"
+            },
+            "description": "This page's uses, by path and line, of the first 2,000."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pass it as cursor for the next page; left out on the last."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Past 2,000 uses, or 32 MiB of files read, the index stopped looking: there may be more."
+          }
+        },
+        "required": [
+          "repo",
+          "name",
+          "ref",
+          "declarations",
+          "total",
+          "maybe",
+          "files",
+          "hits"
+        ]
+      },
+      "RefHit": {
+        "type": "object",
+        "description": "One use of a declaration.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file."
+          },
+          "line": {
+            "type": "integer",
+            "description": "The line, from 1."
+          },
+          "col": {
+            "type": "integer",
+            "description": "Where the name starts in text, in UTF-16 code units."
+          },
+          "len": {
+            "type": "integer",
+            "description": "The name's length in text, in UTF-16 code units."
+          },
+          "text": {
+            "type": "string",
+            "description": "The line, cut to about 240 bytes around the name (an ellipsis marks a cut). Member-written."
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "It means the declaration alone."
+          },
+          "in": {
+            "type": "string",
+            "description": "The declaration the use is in, by its full name."
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "col",
+          "len",
+          "text",
+          "sure"
+        ]
+      },
       "Files": {
         "type": "object",
         "description": "A repository path at a commit: a folder's entries and its README, or a file.",
@@ -3856,6 +4466,16 @@
       },
       "SearchTimeout": {
         "description": "The search didn't finish in 15 seconds, as when the index is busy. Try again, or with fewer or longer words.",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BadName": {
+        "description": "A repository, path, name, line, cursor or limit the code views don't take. The text says which.",
         "content": {
           "text/plain": {
             "schema": {
