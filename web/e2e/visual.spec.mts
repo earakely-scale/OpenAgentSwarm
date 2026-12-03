@@ -31,8 +31,9 @@ type State = {
   act?: (p: Page) => Promise<void>;
   storage?: Record<string, string>;
   /** Regions that differ from run to run for reasons of the run, not of the layout, painted over: why is said beside
-   * each. The canvases are compared, not masked: under reduced motion the network and the code's growth settle to one
-   * still frame, and the galaxy, the one WebGL canvas, never starts. */
+   * each. Relative times and the live regions (Watch, the live feeds) need none, every clock being stopped at one
+   * moment and the fake index logging nothing new; nor do the canvases: under reduced motion the network and the
+   * code's growth settle to one still frame, and the galaxy, the one WebGL canvas, never starts. */
   mask?: (p: Page) => Locator[];
   /** A page taller than this many CSS pixels is compared down to it (the default is two screens: CAP). */
   height?: number;
