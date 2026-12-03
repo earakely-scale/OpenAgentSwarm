@@ -4,12 +4,14 @@ import { notFound } from "next/navigation";
 import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
 import { CodeView } from "@/components/CodeView";
+import { CodeIntel } from "@/components/intel/CodeIntel";
 import { MoreEntries } from "@/components/MoreEntries";
 import { VerdictCard } from "@/components/Verdict";
 import { Markdown } from "@/components/Markdown";
 import { WatchItGrow } from "@/components/WatchItGrow";
 import { getFileLog, getFiles, getMap, getPaths } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
+import { intelLang } from "@/lib/intelTypes";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { mapView } from "@/lib/mapView";
 import { unloaded } from "@/lib/missing";
@@ -137,6 +139,8 @@ export default async function CodePage({ params }: Props) {
     atTree ? getMap(d.id, repo.name) : undefined,
     textContext(d),
   ]);
+  // A Lean or Python file the index may navigate: its names linked, its outline beside it, once the index answers.
+  const navigable = f.type === "blob" && !!f.blob?.text && !f.blob.binary && !!intelLang(f.path);
   const prefix = f.path ? `${f.path}/` : "";
   const drawn = mapView(map?.ok ? map.data.files.filter((x) => x.path.startsWith(prefix)).map((x) => ({ ...x, path: x.path.slice(prefix.length) })) : []);
   const mapFiles = drawn.files;
@@ -239,7 +243,7 @@ export default async function CodePage({ params }: Props) {
           ) : (
             <LatestCommit d={d} repo={repo} sha={f.ref} />
           )}
-          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} />}
+          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} />}
           {f.type === "tree" && f.readme?.text && (
             <section className="card pad prose-card" style={{ marginTop: 16 }}>
               <h2 className="card-title mono">{f.readme.path.split("/").pop()}</h2>
@@ -248,6 +252,7 @@ export default async function CodePage({ params }: Props) {
           )}
         </div>
         <aside className="col-side">
+          {navigable && <CodeIntel key={`${f.path}@${f.ref}`} host={d.host} handle={d.handle} repo={repo.name} path={f.path} refId={f.ref} />}
           {fileLog?.ok && fileLog.data.length > 0 && <FileHistory d={d} repo={repo} name={f.path.split("/").pop() ?? f.path} list={fileLog.data} />}
           <History d={d} repo={repo} />
         </aside>
@@ -297,11 +302,11 @@ function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg:
   );
 }
 
-async function FileBlob({ f, blob, ctx }: { f: Files; blob: Blob; ctx: Awaited<ReturnType<typeof textContext>> }) {
+async function FileBlob({ f, blob, ctx, navigable }: { f: Files; blob: Blob; ctx: Awaited<ReturnType<typeof textContext>>; navigable: boolean }) {
   const name = f.path.split("/").pop() ?? f.path;
   const markdown = /\.(md|markdown)$/i.test(name) && !blob.binary && blob.text;
   return (
-    <section className="card file">
+    <section className="card file" data-intel-code={navigable ? "" : undefined}>
       <div className="file-head">
         <span className="mono" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
           {name}

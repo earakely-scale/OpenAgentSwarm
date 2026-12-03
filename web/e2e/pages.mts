@@ -251,6 +251,49 @@ async function searchMoreThenAnother(p: Tab) {
   await p.unroute(/\/api\/find\?.*cursor=/);
 }
 
+/** A file whose names the index navigates: its outline beside it on a wide screen, behind a button on a phone. */
+const navigated = (p: Tab) => (wide(p) ? p.getByRole("navigation", { name: "Outline" }) : p.getByRole("button", { name: /^Outline \d/ }));
+
+/**
+ * Code navigation on big's fixtures (e2e/fake-intel.mjs): a name's card says what it means, by hover and by keyboard,
+ * with its doc comment's markup as text; a click (on a phone, the card's own link) goes to the file that declares it
+ * with the line marked; and the declaration's own name lists its uses. An older index has none of it.
+ */
+async function codeNavigation(p: Tab) {
+  if (old) return;
+  const code = p.locator("pre[data-intel]");
+  const sq = code.locator("a[data-ci]", { hasText: /^sq$/ }).first();
+  const card = p.getByRole("tooltip");
+  if (wide(p)) {
+    await code.locator("a[data-ci]", { hasText: /^sq_pos$/ }).first().hover();
+    await expect(card, "a name's card names its declaration").toContainText("Swarm.Nav.sq_pos");
+    await expect(card, "and its doc comment, markup as text").toContainText("</textarea><img");
+    await sq.focus();
+    await expect(card, "focus shows the card too").toContainText("The square of a number");
+    await p.keyboard.press("ArrowRight");
+    await expect.poll(() => p.evaluate(() => document.activeElement?.textContent), "→ moves to the next name").toBe("sq_pos_three");
+    await p.keyboard.press("ArrowLeft");
+    await p.keyboard.press("Escape");
+    await expect(card, "Escape closes the card").toHaveCount(0);
+    await sq.click();
+  } else {
+    await sq.tap();
+    await p.getByRole("dialog", { name: /What sq means/ }).getByRole("link", { name: "Go to definition" }).tap();
+  }
+  await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L10$/);
+  await expect(p.locator('[id="L10"][data-line-target]'), "the declaration's line is marked").toBeVisible();
+  await p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }).click();
+  await expect(p.getByText(/8 uses in 2 files/), "its name lists every use").toBeVisible();
+}
+
+/** A code hit's Go to definition opens the file that declares the name it matched, at its line. */
+async function searchToDefinition(p: Tab) {
+  if (old) return;
+  await p.locator("article").filter({ hasText: "Use.lean" }).first().getByRole("button", { name: /^Go to definition/ }).click();
+  await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
+  await expect(p.locator('[id="L13"][data-line-target]'), "the declaration's line is marked").toBeVisible();
+}
+
 /** Three agents in two swarms, as their person keeps them on /me, with the visit before nine hours ago: on big, one sent
  * back whose claims ran out, with tasks waiting for a person, and one paused for a goal acknowledgement; on newborn, one
  * idle after its accepts. */
@@ -1146,6 +1189,8 @@ export const PAGES: Row[] = [
   { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404 },
   { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true },
   { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true },
+  { name: "Lean file, navigated", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Use.lean"), landmark: old ? tab("Code") : navigated, old: 404, act: codeNavigation },
+  { name: "Python file, navigated", path: (s) => s.handle === "big" && code(s, "tools/nav/cli.py"), landmark: old ? tab("Code") : navigated, old: 404, says: /from core import helper/ },
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
@@ -1157,6 +1202,12 @@ export const PAGES: Row[] = [
     says: old ? /matches in titles, names and file paths/ : /theorem.*central_binom_bounds/,
     act: searchByKeyboard,
     slow: true,
+  },
+  {
+    name: "search, a use's way to its definition",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq_pos`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Go to definition/ }).first()),
+    act: searchToDefinition,
   },
   {
     name: "search with hostile words",

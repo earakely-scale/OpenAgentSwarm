@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
+import { GoToDefinition } from "@/components/intel/GoToDefinition";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SnippetLine, SwarmRef } from "@/lib/findTypes";
 import { hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
@@ -163,6 +164,7 @@ function CodeHit({ h, w, refOf, i }: { h: SearchHit; w: SwarmRef; refOf: (repo: 
           {h.lang && h.lang !== "other" && <span className={`${s.lang} ${s[`l_${h.lang}`] ?? ""}`}>{langLabel(h.lang)}</span>}
           <span>{plural(h.matches, "match", "matches")}</span>
           {h.match === "definition" && <span className={s.defines}>defines it</span>}
+          {h.match !== "definition" && <GoToDefinition w={w} h={h} refSeg={ref} />}
         </span>
       </header>
       {(h.snippets ?? []).map((sn) => (
