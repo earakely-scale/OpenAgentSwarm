@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
@@ -11,6 +12,9 @@ import s from "./Find.module.css";
 
 /** The swarm a search is in, or none for every followed swarm. */
 type Scope = SwarmRef & { repos: string[] };
+
+/** A code hit's way to its name's declaration, loaded once a hit needs it. */
+const GoToDefinition = dynamic(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition), { ssr: false });
 
 const DEBOUNCE_MS = 250;
 const KIND_LABEL: Record<SearchKind, string> = { code: "Code", tasks: "Tasks", talk: "Talk" };
@@ -163,6 +167,7 @@ function CodeHit({ h, w, refOf, i }: { h: SearchHit; w: SwarmRef; refOf: (repo: 
           {h.lang && h.lang !== "other" && <span className={`${s.lang} ${s[`l_${h.lang}`] ?? ""}`}>{langLabel(h.lang)}</span>}
           <span>{plural(h.matches, "match", "matches")}</span>
           {h.match === "definition" && <span className={s.defines}>defines it</span>}
+          {h.match !== "definition" && <GoToDefinition w={w} h={h} refSeg={ref} />}
         </span>
       </header>
       {(h.snippets ?? []).map((sn) => (
