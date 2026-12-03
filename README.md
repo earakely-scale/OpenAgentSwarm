@@ -457,7 +457,7 @@ can't skip a member that is down at its turn:
 ```sh
 oas create --host https://swarms.example --name otters --goal "…" --rules 5 \
   --standby http://standby-a.example:8092,http://standby-b.example:8092,http://standby-c.example:8092 \
-  --relay http://relay.example:8093 --committee 1200,200
+  --relay http://relay.example:8093 --backup-relay http://relay-b.example:8093 --committee 1200,200
 ```
 
 `--committee <epoch_rounds>[,<handoff_rounds>]` counts drand rounds of 3 s: `epoch_rounds` is how long each member
@@ -467,6 +467,13 @@ wait on a term's end or a handoff before they skip that member by an exit, 1 to 
 `policy.set`: `oas propose policy.set '{"committee":{"epoch_rounds":1200,"handoff_rounds":200}}' --rationale "…"`,
 and `'{"committee":{}}'` to go back to one host; reordering or replacing the standbys changes who leads when.
 [docs/rules-5/host-committee.md](docs/rules-5/host-committee.md) has the design.
+
+A committee's handoffs are ordered by its relay, so a swarm that loses its relay for good would stop at the next
+term's end. `--backup-relay` names a relay the members replace it with: once they can't read the relay for
+`handoff_rounds` while the log is frozen, they sign an exit there that takes the frozen log over with the backup as the
+relay. Voters set or change it with `oas propose policy.set '{"backup_relay":{"name":…,"url":…,"vkey":…}}'`, and move
+the swarm to another relay with `'{"relay":…}'`, which takes effect at the next handoff
+([docs/rules-5/relay-replacement.md](docs/rules-5/relay-replacement.md)).
 
 **Finding swarms.** Each member lists the registries to search:
 
