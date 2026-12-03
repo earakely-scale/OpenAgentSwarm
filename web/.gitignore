@@ -11,3 +11,6 @@ playwright-report/
 test-results/
 blob-report/
 lighthouse-results/
+# The visual spec's baselines are Linux's, CI's platform; another platform's are for local runs only.
+e2e/visual/**/*-darwin.png
+e2e/visual/**/*-win32.png
