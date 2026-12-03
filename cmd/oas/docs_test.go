@@ -37,10 +37,12 @@ type (
 		Usage     string       `json:"usage"`
 	}
 	docGroup struct {
-		ID       string    `json:"id"`
-		Title    string    `json:"title"`
-		Summary  string    `json:"summary"`
+		ID      string `json:"id"`
+		Title   string `json:"title"`
+		Summary string `json:"summary"`
+		// Commands are the ones this group is home to, each in exactly one group; Also are others it uses.
 		Commands []string  `json:"commands"`
+		Also     []string  `json:"also,omitempty"`
 		Links    []docLink `json:"links,omitempty"`
 	}
 	docCommand struct {
@@ -58,7 +60,7 @@ type (
 		Examples    []docExample `json:"examples,omitempty"`
 		See         []string     `json:"see,omitempty"`
 		Links       []docLink    `json:"links,omitempty"`
-		Groups      []string     `json:"groups"`
+		Groups      []string     `json:"groups"` // its home first, then the groups that also use it
 		Source      docSource    `json:"source"`
 	}
 	docArg struct {
@@ -740,10 +742,21 @@ func buildDocs(t *testing.T) docRef {
 			if _, ok := byName[c]; !ok {
 				t.Errorf("group %s lists oas %s, which cmdDocs doesn't describe", g.ID, c)
 			}
+			if len(inGroups[c]) > 0 {
+				t.Errorf("oas %s is at home in groups %s and %s: list it in one, and in the other's Also", c, inGroups[c][0], g.ID)
+			}
 			inGroups[c] = append(inGroups[c], g.ID)
 		}
 		checkLinks(t, "group "+g.ID, g.Links)
 		ref.Groups = append(ref.Groups, g)
+	}
+	for _, g := range cmdGroups {
+		for _, c := range g.Also {
+			if _, ok := byName[c]; !ok || slices.Contains(g.Commands, c) {
+				t.Errorf("group %s also lists oas %s, which is none of the other groups' commands", g.ID, c)
+			}
+			inGroups[c] = append(inGroups[c], g.ID)
+		}
 	}
 
 	slugs := map[string]string{}
@@ -760,7 +773,7 @@ func buildDocs(t *testing.T) docRef {
 		}
 		slugs[d.Slug] = c.name
 		if len(d.Groups) == 0 {
-			t.Errorf("oas %s is in no group of cmdGroups, so the docs' index wouldn't list it", c.name)
+			t.Errorf("oas %s is at home in no group of cmdGroups, so the docs' index wouldn't list it", c.name)
 		}
 		if c.summary == "" {
 			t.Errorf("oas %s has no summary", c.name)

@@ -77,6 +77,12 @@ const LD: Record<string, string[]> = {
   "open data": ["BreadcrumbList", "DataCatalog", "Dataset"],
   "open data of a swarm": ["BreadcrumbList", "Dataset", "DataDownload"],
   "api docs": ["BreadcrumbList", "WebAPI"],
+  docs: ["BreadcrumbList", "CollectionPage", "ItemList", "SoftwareApplication"],
+  "docs of a service": ["BreadcrumbList", "TechArticle", "SoftwareApplication"],
+  "docs of a subcommand": ["BreadcrumbList", "TechArticle"],
+  "docs of a command group": ["BreadcrumbList", "TechArticle"],
+  "docs of a member command": ["BreadcrumbList", "TechArticle"],
+  "docs of oas help": ["BreadcrumbList", "TechArticle"],
   status: ["BreadcrumbList", "WebPage"],
 };
 

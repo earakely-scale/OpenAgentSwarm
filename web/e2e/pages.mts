@@ -478,6 +478,40 @@ async function pagedTasks(p: Tab) {
   await expect.poll(() => p.evaluate(() => document.activeElement?.closest("ul.task-rows > li") !== null), "focus moves to the first row it read").toBe(true);
 }
 
+/** The CLI reference's finder finds a flag as it's typed, names its command, and opens the flag's place on that
+ * command's page, which marks it. */
+async function docsFinder(p: Tab) {
+  const box = p.getByLabel("Find a command, a flag or a variable");
+  await box.fill("--listen");
+  await expect(p.getByRole("status").filter({ hasText: /match/ }), "it counts what matches").toContainText(/^\d+ matches/);
+  const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /--listen\s*oas witness/ });
+  await expect(hit, "a flag is listed with its command").toBeVisible();
+  await box.fill("no such thing at all");
+  await expect(p.getByRole("status").filter({ hasText: /Nothing/ }), "and says when nothing does").toBeVisible();
+  await box.fill("listen witness");
+  await hit.click();
+  await expect(p, "the flag opens on its command's page").toHaveURL(/\/docs\/witness#flag-listen$/);
+  await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "which marks it").toBe("flag-listen");
+}
+
+/** Every piece of the map is a link with a name, to its command's page, in whichever of its two shapes shows. */
+async function docsMap(p: Tab) {
+  const map = p.getByRole("figure", { name: "What runs where" });
+  for (const name of [/^oas host:/, /^oas witness:/, /^oas standby serve:/, /^oas relay serve:/, /^oas index serve:/, /^oas bridge:/])
+    await expect(map.getByRole("link", { name }), `the map links ${name.source}`).toBeVisible();
+  await expect(map.getByRole("link"), "once each, in one shape").toHaveCount(8);
+}
+
+/** A flag's link is its own address on the page, and following it marks the flag. */
+async function docsFlag(p: Tab) {
+  const row = p.locator("#flag-allow-create");
+  await expect(row, "a switch says so, and its default").toContainText(/switch[\s\S]*Default\s*true/);
+  await row.getByRole("link", { name: "--allow-create" }).click();
+  await expect(p).toHaveURL(/#flag-allow-create$/);
+  await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "the flag is the page's target").toBe("flag-allow-create");
+  await expect(p.getByRole("button", { name: /^Copy example \d of oas host$/ }), "each example has its copy button").toHaveCount(3);
+}
+
 /** The reference's live example fetches what the endpoint answers now, through the site, and shows it; by keyboard,
  * the button keeps focus while it fetches, and asking for every line hands focus to the answer. */
 async function liveExample(p: Tab) {
@@ -1220,6 +1254,15 @@ export const PAGES: Row[] = [
   { name: "open data of an unknown swarm", path: `/data/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // The reference renders from its own copy of the document, so it shows itself while the index is down.
   { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
+  // The CLI reference is built from its own copy, web/lib/docs/cli.json, which a Go test holds to the CLI.
+  { name: "docs", path: "/docs", landmark: h1("Operator docs"), static: true, says: /What runs where[\s\S]*Run a host[\s\S]*Environment variables[\s\S]*OAS_HOME/, act: all(docsMap, headingsInOrder, docsFinder) },
+  { name: "docs of a service", path: "/docs/host", landmark: h1("oas host"), static: true, says: /runs until stopped[\s\S]*oas host --url <url> \[flags\][\s\S]*required/, act: all(docsFlag, headingsInOrder) },
+  { name: "docs of a subcommand", path: "/docs/relay-serve", landmark: h1("oas relay serve"), static: true, says: /Default\s*67108864\s*= 64 MiB/ },
+  { name: "docs of a command group", path: "/docs/standby", landmark: h1("oas standby"), static: true, says: /Subcommands[\s\S]*oas standby serve[\s\S]*oas standby add[\s\S]*oas standby info/ },
+  // A member command lists the flags it reads of those every member command takes.
+  { name: "docs of a member command", path: "/docs/review", landmark: h1("oas review"), static: true, says: /accept\|send_back[\s\S]*--note/, lacks: /--title|--criteria/ },
+  { name: "docs of oas help", path: "/docs/help", landmark: h1("oas help"), static: true, says: /Run infrastructure:/ },
+  { name: "docs of a command that isn't", path: "/docs/rotate", status: 404, landmark: notFound, static: true },
   // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its
   // three incidents, none of the issues that only look like one, and each failed check's text as text.
   {
