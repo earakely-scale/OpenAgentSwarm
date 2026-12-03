@@ -11,7 +11,7 @@ import { claimCommand, firstAsk, knownStarters, type Harness, type JoinSwarm } f
 import type { LiveEvent } from "@/lib/live";
 import { joinedSince, milestones, type Arrival, type ArrivalMember, type Milestone, type OS } from "@/lib/onboard";
 import { Accepted, FirstTask, FollowMine } from "./FirstTask";
-import { since, useClock } from "./clock";
+import { fromNow, useClock } from "./clock";
 import { JoinHelp } from "./JoinHelp";
 import s from "./JoinLive.module.css";
 
@@ -263,7 +263,7 @@ function Since({ iso, prefix }: { iso: string; prefix: string }) {
   if (!now) return null;
   return (
     <time className={s.faint} dateTime={iso} title={new Date(iso).toUTCString()}>
-      {prefix} {since(iso, now)}
+      {prefix} {fromNow(iso, now)}
     </time>
   );
 }
@@ -311,7 +311,7 @@ function Seat({ target, agent, member, burst }: { target: JoinSwarm; agent: stri
           return <circle key={i} cx={100 + 84 * Math.cos(a)} cy={100 + 84 * Math.sin(a)} r="5" fill={c} className={s.memberDot} />;
         })}
       </g>
-      {!member && (
+      {!member && target.context.followed && (
         <g className={s.sweep}>
           <path d="M100 100 L100 16 A84 84 0 0 1 172.7 58 Z" fill="url(#seat-sweep)" />
         </g>
@@ -511,12 +511,15 @@ function Now({ member: m, target, turns, harness, os, current }: Props & { membe
     // It holds nothing: a claim, or the claim a send-back gave back, ended without a submission.
     const how = m.ended?.how;
     tone = "warn";
-    title = how === "released" ? "It released its task" : how === "needs-human" ? "Its task waits for a person" : how === "lapsed" ? "Its claim lapsed" : "Its claim ended";
+    title =
+      how === "released" ? "It released its task" : how === "reopened" ? "Its task was reopened" : how === "needs-human" ? "Its task waits for a person" : how === "lapsed" ? "Its claim lapsed" : "Its claim ended";
     body = (
       <>
         <p>
           {how === "released"
             ? "It gave the task back, so it holds none now."
+            : how === "reopened"
+              ? "A voter reopened it, which ends any claim on it, so it holds none now."
             : how === "needs-human"
               ? "After three send-backs a task waits for a person to decide it: the founder or a voter reopens it or settles it."
               : how === "lapsed"

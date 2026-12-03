@@ -116,6 +116,8 @@ function endOf(id: string, e: Event, t: TaskDetail): ArrivalMember["ended"] {
   if ((t.status === "claimed" && t.claimant === id) || ((t.status === "submitted" || t.status === "accepted") && t.worker === id)) return undefined;
   const at = step(t.id, t.title || e.task_title, e.kind === "task.release" ? e.time : undefined);
   if (e.kind === "task.release") return { ...at, index: e.index, how: "released" };
+  const reopen = t.thread.find((p) => p.kind === "task.reopen" && p.index > e.index);
+  if (reopen) return { ...at, time: reopen.time, index: reopen.index, how: "reopened" };
   return { ...at, how: t.status === "needs-human" ? "needs-human" : "lapsed" };
 }
 

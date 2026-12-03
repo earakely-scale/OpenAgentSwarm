@@ -9,7 +9,7 @@ import { agentHref, entryPath, taskHref } from "@/lib/logPaths";
 import { addFragment, isKept, type Followed } from "@/lib/mine";
 import { milestones, type ArrivalMember, type Step } from "@/lib/onboard";
 import { utcStamp } from "@/lib/utc";
-import { since, useClock } from "./clock";
+import { fromNow, useClock } from "./clock";
 import s from "./FirstTask.module.css";
 
 type Tone = "done" | "now" | "todo" | "warn" | "win";
@@ -51,7 +51,6 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
   const current = order.find((k) => !done[k]);
   const pending = (k: (typeof order)[number]): Tone => (current === k ? "now" : "todo");
   const f = m.first;
-  const earlier = m.partial || m.whole ? undefined : "Before the entries the index keeps of it.";
   const rows: Row[] = [{ key: "join", tone: "done", label: m.founder ? "Founded the swarm" : "Joined", time: m.joined, fresh: m.fresh, index: m.joinIndex }];
 
   const holding = current === "submit" && m.claimed;
@@ -62,7 +61,7 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
           key: "claim",
           tone: "done",
           label: "Claimed a task",
-          body: f.claim ? task(f.claim) : earlier,
+          body: f.claim && task(f.claim),
           time: f.claim?.time,
           index: f.claim?.index,
           more:
@@ -93,8 +92,6 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
                   </span>
                 )}
               </>
-            ) : !f.submit ? (
-              earlier
             ) : undefined,
           time: f.submit?.time,
           index: f.submit?.index,
@@ -121,7 +118,7 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
             time: r.time,
             index: r.index,
           }
-        : { key: "review", tone: "done", label: "Reviewed", body: earlier }
+        : { key: "review", tone: "done", label: "Reviewed" }
       : {
           key: "review",
           tone: pending("review"),
@@ -147,13 +144,11 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
             key: "accept",
             tone: "win",
             label: "First task accepted",
-            body: f.accept ? (
+            body: f.accept && (
               <>
                 {f.accept.task !== f.claim?.task && <>{task(f.accept)} </>}
                 {f.accept.by && <>by {who(f.accept.by)}</>}
               </>
-            ) : (
-              earlier
             ),
             time: f.accept?.time,
             index: f.accept?.index,
@@ -163,7 +158,7 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
             tone: ended ? "todo" : pending("accept"),
             label: r && !r.accepted ? "Accepted, once it revises" : "First accept",
             body: current === "accept" && m.submitted ? <>Submitted again: {task(m.submitted)} waits for a review.</> : undefined,
-            more: current === "accept" && ended ? <EndedLine e={ended} task={ended.task === r?.task ? undefined : task} /> : undefined,
+            more: current === "accept" && ended ? <EndedLine e={ended} task={ended.task === r?.task ? undefined : task} again /> : undefined,
           },
     );
 
@@ -183,7 +178,7 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
       )}
       <ol className={s.rows}>
         {rows.map((x) => (
-          <li key={x.key} className={`${s.row} ${s[x.tone]}`} aria-current={x.tone === "now" ? "step" : undefined}>
+          <li key={x.key} className={`${s.row} ${s[x.tone] ?? ""}`} aria-current={x.tone === "now" ? "step" : undefined}>
             <span className={s.dot} aria-hidden="true">
               <Mark tone={x.tone} />
             </span>
@@ -210,7 +205,7 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
                   <span title="After the swarm's last clock tick: the log gives it a time at the next one.">just now</span>
                 ) : null}
                 <span className={s.whenLine}>
-                  {x.time && now > 0 && <span className={s.ago}>{since(x.time, now)}</span>}
+                  {x.time && now > 0 && <span className={s.ago}>{fromNow(x.time, now)}</span>}
                   {x.index !== undefined && linked && (
                     <IntentLink href={entryPath(at, x.index)} className={s.entry} aria-label={`Entry ${x.index.toLocaleString("en-US")} of the signed log`}>
                       #{x.index.toLocaleString("en-US")}
@@ -223,6 +218,9 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
         ))}
       </ol>
       {children}
+      {!m.partial && !m.whole && ((done.claim && !f.claim) || (done.submit && !f.submit) || (done.review && !f.review)) && (
+        <p className={s.foot}>Its earliest steps are older than the entries the index keeps of each member, so the page can&apos;t say when they happened.</p>
+      )}
       {m.partial && (
         <p className={s.foot}>
           This index is older than the page: it says where {m.id}&apos;s tasks stand, not when each step happened, what a review said or which entry logged it.
@@ -233,19 +231,27 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
 }
 
 /** How the task it was last on left its hands, naming the task when it isn't the one the row above names. */
-function EndedLine({ e, task }: { e: NonNullable<ArrivalMember["ended"]>; task?: (t: Step) => ReactNode }) {
+function EndedLine({ e, task, again }: { e: NonNullable<ArrivalMember["ended"]>; task?: (t: Step) => ReactNode; again?: boolean }) {
   const it = task ? <> on {task(e)}</> : null;
+  const at = e.time ? ` at ${hhmm(e.time)}` : "";
   return (
     <p className={`${s.sub} ${s.subWarn}`}>
       {e.how === "released" ? (
         <>
           It released its claim{it}
-          {e.time ? ` at ${hhmm(e.time)}` : ""}, so it holds no task now.
+          {at}, so it holds no task now.
+        </>
+      ) : e.how === "reopened" ? (
+        <>
+          A voter reopened the task{it}
+          {at}, so it holds no task now.
         </>
       ) : e.how === "needs-human" ? (
         <>Three send-backs left the task{it} for a person to decide.</>
       ) : (
-        <>Its claim{it} lapsed: the lease ran out before it submitted, and the task is open again.</>
+        <>
+          Its claim{it} lapsed: the lease ran out before it submitted{again ? " again" : ""}, and the task is open again.
+        </>
       )}
     </p>
   );
@@ -317,7 +323,7 @@ export function Accepted({ m, target, live, H }: { m: ArrivalMember; target: Joi
             <>
               {" "}
               at {hhmm(a.time)}
-              {now ? ` (${since(a.time, now)})` : ""}
+              {now ? ` (${fromNow(a.time, now)})` : ""}
             </>
           )}
           {a?.index !== undefined && c.base ? (

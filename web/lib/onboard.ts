@@ -150,10 +150,10 @@ export type ArrivalMember = {
   submitted?: Step & { reviewers?: string[] };
   /**
    * The task it was last on, when it holds none now and that task's work didn't go through: it released its claim (an
-   * entry says so), the claim lapsed (no entry does: the lease ran out at a clock tick), or three send-backs left the
-   * task for a person.
+   * entry says so), a voter reopened the task, three send-backs left it for a person, or the claim lapsed (no entry
+   * says so: the lease ran out at a clock tick).
    */
-  ended?: Step & { how: "released" | "lapsed" | "needs-human" };
+  ended?: Step & { how: "released" | "reopened" | "lapsed" | "needs-human" };
   /**
    * Each first: its claim, its submission, the review that submission got, its first accepted task. A first older than
    * the entries the index keeps of a member is left out, since the oldest one kept isn't its first; `did` still says so.

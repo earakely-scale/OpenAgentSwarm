@@ -34,4 +34,4 @@ const read = () => (now ||= Date.now());
 export const useClock = () => useSyncExternalStore(subscribe, read, () => 0);
 
 /** A relative time no finer than the clock ticks: "just now" for the last minute, then "3 min ago". */
-export const since = (iso: string, at: number) => (at - Date.parse(iso) < 60_000 ? "just now" : ago(iso, at));
+export const fromNow = (iso: string, at: number) => (at - Date.parse(iso) < 60_000 ? "just now" : ago(iso, at));

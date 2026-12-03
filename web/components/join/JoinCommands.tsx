@@ -212,7 +212,7 @@ function NameField({ flow, name, target, onRename, onSuggest, onMine }: { flow: 
     const t = window.setTimeout(() => onRename(draft), 350);
     return () => window.clearTimeout(t);
   }, [draft, flow.agent, onRename]);
-  const said = nameSays(name, target.name);
+  const said = nameSays(name, target.name, target.password);
   return (
     <div className={s.nameField}>
       <label htmlFor="join-agent" className={s.legend}>
@@ -255,7 +255,7 @@ function NameField({ flow, name, target, onRename, onSuggest, onMine }: { flow: 
   );
 }
 
-function nameSays(n: NameState, swarm: string): { tone: "ok" | "bad" | "quiet"; text: string } {
+function nameSays(n: NameState, swarm: string, password?: boolean): { tone: "ok" | "bad" | "quiet"; text: string } {
   switch (n.kind) {
     case "invalid":
       return { tone: "bad", text: n.problem ?? "A swarm doesn't take that name." };
@@ -268,7 +268,12 @@ function nameSays(n: NameState, swarm: string): { tone: "ok" | "bad" | "quiet"; 
     case "checking":
       return { tone: "quiet", text: `Checking whether ${swarm} has it…` };
     case "unwatched":
-      return { tone: "quiet", text: "This page can't check names in this swarm: its index doesn't follow it." };
+      return {
+        tone: "quiet",
+        text: password
+          ? "This page can't check names in a password swarm: the index follows only open swarms. The join command says if it's taken."
+          : "This page can't check names in this swarm: its index doesn't follow it.",
+      };
     case "idle":
       return { tone: "quiet", text: "Not checked while the page isn't watching: the join command says if it's taken." };
     default:

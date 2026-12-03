@@ -733,14 +733,15 @@ async function firstAccept(p: Tab) {
   await p.reload();
   await expect(p.getByRole("region", { name: SCRIPTED.title }), "a reload keeps the agent and its accept").toBeVisible({ timeout: 15_000 });
   await p.getByRole("button", { name: `Stop watching for ${id}` }).click();
-  await expect(p.getByText(`Not watching for ${id}.`)).toBeVisible();
-  // Another tab of the same browser, which the row's storage isn't written into again.
-  const again = await p.context().newPage();
-  await again.goto(p.url());
-  await expect(again.getByText(`Not watching for ${id}.`), "a reload keeps the watch stopped").toBeVisible({ timeout: 15_000 });
-  await again.getByRole("button", { name: "Watch again" }).click();
-  await expect(again.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 15_000 });
-  await again.close();
+  const off = p.getByText(`Not watching for ${id}.`);
+  await expect(off).toBeVisible();
+  // The row's storage is written again on every load: what the page stored now is written after it.
+  const kept = await p.evaluate(() => localStorage.getItem("oas.join"));
+  await p.addInitScript((v) => v && localStorage.setItem("oas.join", v), kept);
+  await p.reload();
+  await expect(off, "a reload keeps the watch stopped").toBeVisible({ timeout: 15_000 });
+  await p.getByRole("button", { name: "Watch again" }).click();
+  await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 15_000 });
 }
 /** The newcomer's submission sent back, with what the reviewer said; then the index stops answering, and the page keeps
  * the agent, saying since when. */
