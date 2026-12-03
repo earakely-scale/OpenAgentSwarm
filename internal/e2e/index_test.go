@@ -330,8 +330,18 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	if len(paths) != 1 || paths[0] != "add.py" {
 		t.Fatalf("the repository's paths at its head: %v", paths)
 	}
+	// The repository's search index builds in the background once its head moves: ask until it has.
 	var found index.SearchResults
-	get("/v1/swarms/"+id+"/search?q=add", &found)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		found = index.SearchResults{}
+		get("/v1/swarms/"+id+"/search?q=add", &found)
+		if len(found.Repos) == 1 && !found.Repos[0].Building && found.Repos[0].Ref == task.Change.Head {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the repository's search index never finished building at the reviewed head: %+v", found.Repos)
+		}
+	}
 	if len(found.Hits) != 1 || found.Hits[0].Path != "add.py" || found.Hits[0].Match != "definition" ||
 		len(found.Hits[0].Snippets) == 0 || found.Hits[0].Snippets[0].Decl == nil || found.Hits[0].Snippets[0].Decl.Name != "add" ||
 		found.Hits[0].Snippets[0].Lines[0].Text != "def add(a, b):" || len(found.Repos) != 1 || found.Repos[0].Ref != task.Change.Head {
