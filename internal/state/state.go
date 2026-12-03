@@ -115,6 +115,8 @@ type Policy struct {
 	Committee *Committee `json:"committee,omitempty"`
 	// Vouching seats principals by who vouched for them (rules 5, vouch5.go).
 	Vouching *Vouching `json:"vouching,omitempty"`
+	// Claims is how long a claim window takes contests (rules 5, alloc.go).
+	Claims *ClaimsPolicy `json:"claims,omitempty"`
 }
 
 // policy4 is Policy as rules 4 reads it, without rules 5's fields.
@@ -636,6 +638,8 @@ type Task struct {
 	Draw *Draw `json:"draw,omitempty"`
 	// Window is a rules-5 claim that may still change hands (alloc.go).
 	Window *ClaimWindow `json:"window,omitempty"`
+	// ClaimDraw is the runners-up of the rules-5 draw that gave the claim, while its claimant holds its first lease.
+	ClaimDraw *ClaimDraw `json:"claim_draw,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -780,6 +784,7 @@ type State struct {
 	scheduled []string          // tasks whose draw rounds the tick being applied fixed; not part of the state
 	windows   []string          // tasks whose claim window rounds the tick being applied fixed; not part of the state
 	assigned  []string          // tasks whose contested claim the tick being applied drew; not part of the state
+	handed    []string          // tasks whose drawn claim the entry being applied handed to a runner-up; not state
 	blocked   []string          // tasks the entry being applied made wait for a need it reopened; not part of the state
 	undone    map[string]string // tasks whose accepted change a reset dropped, to their worker; not part of the state
 	undo      *undo             // what ApplyTx needs to undo the entry being applied (change.go)
@@ -819,8 +824,9 @@ type Effect struct {
 	// audit draw (rules 5).
 	Settled []string
 	// Windows lists the tasks whose claim window rounds this tick fixed, Assigned those whose contested claim it drew,
-	// and Blocked those waiting for a need the entry reopened (rules 5).
-	Windows, Assigned, Blocked []string
+	// Blocked those waiting for a need the entry reopened, and Handed those whose drawn claim the entry handed to a
+	// runner-up of its draw (rules 5).
+	Windows, Assigned, Blocked, Handed []string
 }
 
 // New returns an empty state; the genesis entry fills it.
@@ -1023,10 +1029,10 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		if err == nil {
 			eff.Requeued, eff.Undone, eff.Drawn, eff.Scheduled, eff.Settled = s.requeued, s.undone, s.drawn,
 				s.scheduled, s.settled
-			eff.Windows, eff.Assigned, eff.Blocked = s.windows, s.assigned, s.blocked
+			eff.Windows, eff.Assigned, eff.Blocked, eff.Handed = s.windows, s.assigned, s.blocked, s.handed
 		}
 		s.requeued, s.undone, s.drawn, s.scheduled, s.settled = nil, nil, nil, nil, nil
-		s.windows, s.assigned, s.blocked = nil, nil, nil
+		s.windows, s.assigned, s.blocked, s.handed = nil, nil, nil, nil
 	}()
 	meta, err := proto.Verify(m)
 	if err != nil {
@@ -1240,6 +1246,9 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 		if err := checkVouching(g.Policy.Vouching); err != nil {
 			return err
 		}
+		if err := checkClaimsPolicy(g.Policy.Claims); err != nil {
+			return err
+		}
 	}
 	if err := checkWitnesses(g.Policy.Witnesses, g.Policy.WitnessQuorum); err != nil {
 		return err
@@ -1443,9 +1452,13 @@ func (s *State) leave(mem *Member) {
 	s.touchMember(mem)
 	mem.Left = true
 	s.withdrawAll(mem.ID)
-	for _, tk := range s.Tasks { // each task's change depends only on itself, so the order doesn't matter
+	for _, tk := range s.sortedTasks() { // in task order: a claim handed on takes its runner-up out of the others
 		if tk.Claimant == mem.ID && tk.Status == "claimed" {
 			s.touchTask(tk)
+			if s.RulesIn() >= 5 {
+				s.handOn(tk)
+				continue
+			}
 			tk.Status, tk.Claimant, tk.Claim, tk.LeaseUntil = "open", "", 0, 0
 		}
 	}
@@ -1708,7 +1721,7 @@ func (s *State) submit(index int64, m proto.Message, mem *Member, act proto.Acti
 		}
 	}
 	s.touchTask(t)
-	t.Status, t.Rebase = "submitted", false
+	t.Status, t.Rebase, t.ClaimDraw = "submitted", false, nil
 	t.Submission = &Submitted{By: mem.ID, Entry: index, Summary: summary, Artifacts: sub.Artifacts, Git: sub.Git}
 	if s.RulesIn() >= 4 {
 		s.startDraw(t, seen.Round)

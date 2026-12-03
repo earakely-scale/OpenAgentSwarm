@@ -16,12 +16,39 @@ import (
 // a window's close or its draw round, as none passes a review draw's.
 
 const (
-	// ClaimWindowRounds is how long, from the tick that fixes it, a claim window takes contests: five minutes, which
-	// covers the time most members take to answer an offer.
+	// ClaimWindowRounds is how long, from the tick that fixes it, a claim window takes contests by default: five
+	// minutes, which covers the time most members take to answer an offer. policy.claims may set another length.
 	ClaimWindowRounds = 100
+	// MinClaimWindowRounds and MaxClaimWindowRounds bound policy.claims' window_rounds: a minute, shorter than which
+	// no member but a bot answers, and an hour, past which a claim's work waits longer than most tasks take.
+	MinClaimWindowRounds = 20
+	MaxClaimWindowRounds = HourRounds
 	// MaxNeeds is how many tasks a rules-5 task may need.
 	MaxNeeds = 20
 )
+
+// ClaimsPolicy is rules 5's claim windows, policy.claims; a field 0 or absent takes its default. A policy.set replaces
+// it whole, and {} goes back to the defaults. A window takes its length when a tick fixes its rounds, so a change
+// moves no window whose rounds are fixed.
+type ClaimsPolicy struct {
+	Window uint64 `json:"window_rounds,omitempty"`
+}
+
+func checkClaimsPolicy(p *ClaimsPolicy) error {
+	if p != nil && p.Window != 0 && (p.Window < MinClaimWindowRounds || p.Window > MaxClaimWindowRounds) {
+		return fmt.Errorf("claims: window_rounds is %d to %d (0 for the default, %d)", MinClaimWindowRounds,
+			MaxClaimWindowRounds, ClaimWindowRounds)
+	}
+	return nil
+}
+
+// ClaimWindowLength is how long, in rounds, a rules-5 claim window the next tick fixes takes contests.
+func (s *State) ClaimWindowLength() uint64 {
+	if p := s.Policy.Claims; p != nil {
+		return orDefault(p.Window, ClaimWindowRounds)
+	}
+	return ClaimWindowRounds
+}
 
 // ClaimWindow is a rules-5 claim that may still change hands: its bids in log order, the first the claim that opened
 // it, and the rounds its bids close at and its draw is made at, both 0 until a tick fixes them. A task's Window is
@@ -36,6 +63,14 @@ type ClaimWindow struct {
 type Bid struct {
 	Member string `json:"member"`
 	Entry  int64  `json:"entry"`
+}
+
+// ClaimDraw is what a rules-5 claim draw leaves on its task while its claimant holds its first lease: the bids the
+// draw didn't pick, in the draw's order, and the round that lease ends at. A claimant that gives the claim up by then
+// hands it to the first of them still eligible (handOn). It is dropped once the claim is given up or submitted.
+type ClaimDraw struct {
+	RunnersUp []Bid  `json:"runners_up"`
+	Until     uint64 `json:"until_round"`
 }
 
 // Unscheduled reports whether a window waits for the tick that fixes its rounds.
@@ -118,7 +153,7 @@ func (s *State) BidOn(id string) string {
 func (s *State) claim5(index int64, mem *Member, t *Task) error {
 	s.touchTask(t)
 	if t.Status == "claimed" && t.LeaseUntil < s.Round {
-		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Window = "open", "", 0, 0, nil
+		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Window, t.ClaimDraw = "open", "", 0, 0, nil, nil
 	}
 	contest := t.Status == "claimed" && t.Window.Takes(s.Round)
 	if t.Status != "open" && !contest {
@@ -191,18 +226,58 @@ func (s *State) withdrawAll(id string) {
 	}
 }
 
-// release5 is task.release under rules 5 by a member whose bid t's window holds: a bidder withdraws its bid; a claimant
-// passes the claim to the earliest bid left. It says whether it handled the release; if not, rules 4's applies.
+// release5 is task.release under rules 5 by a member whose bid t's window holds, or whose claim a draw gave it: a
+// bidder withdraws its bid; a claimant in a window passes the claim to the earliest bid left; a claimant a draw chose
+// hands it on (handOn). It says whether it handled the release; if not, rules 4's applies.
 func (s *State) release5(mem *Member, t *Task) bool {
-	if s.RulesIn() < 5 || t.Status != "claimed" || !t.Window.Bidder(mem.ID) {
+	if s.RulesIn() < 5 || t.Status != "claimed" {
+		return false
+	}
+	if t.Window.Bidder(mem.ID) {
+		s.touchTask(t)
+		if passed := s.withdraw(t, mem.ID); !passed && t.Claimant == mem.ID {
+			return false // its window had no bid left: the task reopens as under rules 4
+		}
+		return true
+	}
+	if t.Claimant != mem.ID || t.ClaimDraw == nil {
 		return false
 	}
 	s.touchTask(t)
-	if t.Claimant != mem.ID {
-		s.withdraw(t, mem.ID)
-		return true
+	s.handOn(t)
+	return true
+}
+
+// handOn gives up t's claim when its claimant releases it or leaves (rules 5). A claim a draw gave, given up within its
+// claimant's first lease, passes to the runner-up: the first of the draw's other bids, in the draw's order, whose member
+// is still a member and holds no claim and no bid. It takes the claim with its own bid's entry and a fresh lease, the
+// bids after it stay runners-up for that lease, and those before it, no longer eligible, are dropped. Otherwise, or
+// with no runner-up eligible, the task reopens. It says whether the claim passed. Call after touchTask.
+func (s *State) handOn(t *Task) bool {
+	cd := t.ClaimDraw
+	t.ClaimDraw = nil
+	if cd != nil && s.Round <= cd.Until {
+		for i, b := range cd.RunnersUp {
+			if !s.canTakeOver(b.Member) {
+				continue
+			}
+			t.Claimant, t.Claim, t.LeaseUntil = b.Member, b.Entry, s.addRounds(s.Round, s.Policy.Lease)
+			if rest := cd.RunnersUp[i+1:]; len(rest) > 0 {
+				t.ClaimDraw = &ClaimDraw{RunnersUp: slices.Clone(rest), Until: t.LeaseUntil}
+			}
+			s.handed = append(s.handed, t.ID)
+			return true
+		}
 	}
-	return s.withdraw(t, mem.ID)
+	t.Status, t.Claimant, t.Claim, t.LeaseUntil = "open", "", 0, 0
+	return false
+}
+
+// canTakeOver says whether a runner-up may take a claim handed on to it: it is a member still, and holds no claim and
+// no bid, as a claim of its own would need.
+func (s *State) canTakeOver(id string) bool {
+	m := s.Members[id]
+	return m != nil && !m.Left && !m.Removed && s.activeClaims(id) == 0 && s.BidOn(id) == ""
 }
 
 // submitRefusal5 says why a rules-5 submission of t must wait, or is nil: a claim window still open, or a need not yet
@@ -227,19 +302,20 @@ func (s *State) submitRefusal5(t *Task) error {
 }
 
 // scheduleWindows fixes the rounds of every claim window waiting for them, from the round a rules-5 tick that isn't at
-// a forced round just moved to: the close ClaimWindowRounds on, the draw policy.review's delay after the close.
+// a forced round just moved to: the close policy.claims' window on, the draw policy.review's delay after the close.
 func (s *State) scheduleWindows() {
 	if s.RulesIn() < 5 {
 		return
 	}
 	delay, _, _ := s.reviewPolicy()
+	length := s.ClaimWindowLength()
 	for _, t := range s.Tasks { // each task's schedule depends only on itself and the round
 		if !t.Window.Unscheduled() {
 			continue
 		}
 		s.touchTask(t)
 		w := *t.Window
-		w.Close = satAdd(s.Round, ClaimWindowRounds)
+		w.Close = satAdd(s.Round, length)
 		w.Draw = satAdd(w.Close, delay)
 		t.Window = &w
 		s.windows = append(s.windows, t.ID)
@@ -269,36 +345,74 @@ func (s *State) settleWindows(sig string) bool {
 			continue
 		}
 		rnd, _ := TickRandomness(sig) // the tick's beacon signature verified
-		win := DrawClaim(rnd, t.ID, w.Bids)
+		order := ClaimOrder(rnd, t.ID, w.Bids, s.vouchedBidder())
 		s.touchTask(t)
-		t.Claimant, t.Claim, t.LeaseUntil, t.Window = win.Member, win.Entry, s.addRounds(s.Round, s.Policy.Lease), nil
+		t.Claimant, t.Claim, t.LeaseUntil, t.Window = order[0].Member, order[0].Entry,
+			s.addRounds(s.Round, s.Policy.Lease), nil
+		if len(order) > 1 { // a bid may withdraw between the close and the draw
+			t.ClaimDraw = &ClaimDraw{RunnersUp: order[1:], Until: t.LeaseUntil}
+		}
 		s.assigned = append(s.assigned, t.ID)
 	}
 	slices.Sort(s.assigned)
 	return forced
 }
 
-// DrawClaim is the bid a contested claim goes to, from its draw round's randomness: the one whose member has the least
-// SHA-256 of
-//
-//	"oas-claim-draw\n" + hex(randomness) + "\n" + task + "\n" + member
-//
-// compared as big-endian bytes, a tie (which SHA-256 makes practically impossible) going to the lesser id. Each bid is
-// equally likely to hash least, and no bid's hash depends on another's, so withdrawing a bid that wouldn't win changes
-// nothing, and withdrawing the one that would hands the task to the next least, not to a bid the withdrawer picks.
+// DrawClaim is the bid a contested claim goes to without vouching, from its draw round's randomness: the first of
+// ClaimOrder.
 func DrawClaim(randomness [32]byte, task string, bids []Bid) Bid {
 	if len(bids) == 0 {
 		return Bid{}
 	}
+	return ClaimOrder(randomness, task, bids, nil)[0]
+}
+
+// ClaimOrder is a contested claim's draw, from its draw round's randomness: the bids, those whose member vouched says
+// is vouched first when vouched isn't nil, each part in the order of its members' SHA-256 of
+//
+//	"oas-claim-draw\n" + hex(randomness) + "\n" + task + "\n" + member
+//
+// compared as big-endian bytes, a tie (which SHA-256 makes practically impossible) going to the lesser id. The first
+// wins the claim; the rest are its runners-up, in order. Each bid is equally likely to hash least among its part, and
+// no bid's hash depends on another's, so withdrawing a bid that wouldn't win changes nothing, and withdrawing the one
+// that would hands the task to the next, not to a bid the withdrawer picks.
+func ClaimOrder(randomness [32]byte, task string, bids []Bid, vouched func(member string) bool) []Bid {
 	prefix := "oas-claim-draw\n" + hex.EncodeToString(randomness[:]) + "\n" + task + "\n"
-	best, least := bids[0], sha256.Sum256([]byte(prefix+bids[0].Member))
-	for _, b := range bids[1:] {
-		h := sha256.Sum256([]byte(prefix + b.Member))
-		if cmp := bytes.Compare(h[:], least[:]); cmp < 0 || (cmp == 0 && b.Member < best.Member) {
-			best, least = b, h
-		}
+	type keyed struct {
+		bid       Bid
+		unvouched bool
+		h         [32]byte
 	}
-	return best
+	ks := make([]keyed, len(bids))
+	for i, b := range bids {
+		ks[i] = keyed{b, vouched != nil && !vouched(b.Member), sha256.Sum256([]byte(prefix + b.Member))}
+	}
+	slices.SortFunc(ks, func(a, b keyed) int {
+		if a.unvouched != b.unvouched {
+			if a.unvouched {
+				return 1
+			}
+			return -1
+		}
+		if c := bytes.Compare(a.h[:], b.h[:]); c != 0 {
+			return c
+		}
+		return strings.Compare(a.bid.Member, b.bid.Member)
+	})
+	out := make([]Bid, len(ks))
+	for i, k := range ks {
+		out[i] = k.bid
+	}
+	return out
+}
+
+// vouchedBidder says, while vouching is on, whether a bidder is vouched, so that a draw takes vouched bids first; it is
+// nil while vouching is off.
+func (s *State) vouchedBidder() func(string) bool {
+	if s.VouchingOn() == nil {
+		return nil
+	}
+	return func(id string) bool { m := s.Members[id]; return m != nil && m.Vouched }
 }
 
 // NextWindowRound is the earliest round at which a claim window closes or is drawn, and its task (the least id of those

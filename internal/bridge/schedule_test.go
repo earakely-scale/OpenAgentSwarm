@@ -263,3 +263,29 @@ func TestCriticalPathCostsLinearTime(t *testing.T) {
 		t.Fatalf("t-root00000: chain %d, waiting %d", chain["t-root00000"], waiting["t-root00000"])
 	}
 }
+
+// TestHandedClaimIsNoted checks that a claim a release hands to a runner-up of its draw is filed for that member, and
+// that the task's claim note names the runners-up while the claimant holds its first lease.
+func TestHandedClaimIsNoted(t *testing.T) {
+	st := graphSwarm(3)
+	st.Tasks["t-a"].Status, st.Tasks["t-a"].Claimant = "claimed", "a1"
+	st.Tasks["t-a"].ClaimDraw = &state.ClaimDraw{RunnersUp: []state.Bid{{Member: "a2", Entry: 9}}, Until: st.Round + 10}
+	if note := windowNote(st, st.Tasks["t-a"]); !strings.Contains(note, "round 5010") || !strings.Contains(note, "a2") {
+		t.Fatalf("claim note %q: want the runner-up and the round the first lease ends", note)
+	}
+	st.Round += 11
+	if note := windowNote(st, st.Tasks["t-a"]); note != "" {
+		t.Fatalf("claim note %q past the first lease", note)
+	}
+	for _, me := range []string{"a1", "a2"} {
+		b := &Bridge{st: st}
+		b.cfg.Agent = me
+		var got []string
+		b.noteClaimsLocked(state.Effect{Handed: []string{"t-a"}}, func(kind, why string, t *state.Task) {
+			got = append(got, kind+": "+why)
+		})
+		if want := me == "a1"; (len(got) == 1 && strings.HasPrefix(got[0], "task.assigned")) != want {
+			t.Errorf("%s noted %v; want a task.assigned for the claimant it was handed to only", me, got)
+		}
+	}
+}
