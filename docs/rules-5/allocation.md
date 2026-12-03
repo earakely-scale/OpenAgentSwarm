@@ -267,14 +267,17 @@ This part is the bridge's and isn't a rule; a member may claim whatever the rule
     runner-up. The runner-up must still be free: one that took another claim or bid has moved on (the rules allow one
     claim or bid at a time), and forcing a second task on it would break that limit. The handoff lasts the winner's
     first lease (and each runner-up's own): after that the bidders have long moved on, and a release is an ordinary
-    release.
+    release. With it the griefing ring of Table R4 costs honest members 3.0 minutes of work a task, against 7.0
+    before, below plain rules 5's 3.2, and the makespan is plain rules 5's.
 
 14. **Vouched bids first, as vouched reviewers first.** Under vouching a farm of k unvouched principals wins k/(k+1) of
     the contests it enters against one vouched member, the same as k vouched principals would, since the draw weighs
     principals alike. Review draws pick unvouched voters only when no vouched one can review; a contest's draw now
     does the same, so an unvouched bidder wins a contested claim only when no vouched principal bid. Unvouched members
     still claim open tasks and win contests among themselves, so strangers keep working; what they lose is the draw
-    against the vouched, which is what vouching is for. Without vouching the draw is unchanged.
+    against the vouched, which is what vouching is for. Without vouching the draw is unchanged. In Table R5 of
+    [red-team-review.md](red-team-review.md) an unvouched ring's share of the high-value tasks falls from 45.8% to
+    28.1%, and of all the work to below its fair third; it can no longer grief at all.
 
 ## The simulation
 
