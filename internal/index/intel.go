@@ -1368,8 +1368,14 @@ func validName(name string) bool {
 	if name == "" || len(name) > maxIntelName || !utf8.ValidString(name) {
 		return false
 	}
+	quoted := false // inside a Lean «quoted» part, which may hold spaces and symbols
 	for _, r := range name {
-		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("()[]{}\"`,;:=<>|\\", r) {
+		switch {
+		case r == '«' || r == '»':
+			quoted = r == '«'
+		case unicode.IsControl(r):
+			return false
+		case !quoted && (unicode.IsSpace(r) || strings.ContainsRune("()[]{}\"`,;:=<>|\\", r)):
 			return false
 		}
 	}

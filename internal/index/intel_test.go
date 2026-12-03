@@ -526,6 +526,9 @@ func TestCodeViewsRefuseWhatTheyCantTake(t *testing.T) {
 	if got := has(rows, 2, "c"); len(got) != 1 || got[0].Targets != "«a b».c" {
 		t.Errorf("a quoted name: %+v", rows)
 	}
+	if r, err := (&Index{}).referencesIn(ctx, "s", "lib", rs, false, "«a b».c", "", 0, 10); err != nil || r.Total != 1 || !validName("«a b».c") || validName("a b") {
+		t.Errorf("a quoted name's references: %v %+v", err, r)
+	}
 }
 
 func TestOutlineScopes(t *testing.T) {
@@ -637,5 +640,66 @@ func TestCodeViewsHoldUpAtScale(t *testing.T) {
 	}
 	if !slices.IsSortedFunc(r.Hits, func(a, b RefHit) int { return strings.Compare(a.Path, b.Path) }) {
 		t.Error("hits are by path")
+	}
+}
+
+// TestCodeViewsHoldUpOnMangledCode reads the fixtures cut and spliced at random, with stray quotes, guillemets,
+// comment marks and bytes that aren't UTF-8, as members may write them: every answer comes back, its uses within
+// the file's lines, and nothing panics.
+func TestCodeViewsHoldUpOnMangledCode(t *testing.T) {
+	seed := uint64(1)
+	next := func(n int) int {
+		seed = seed*6364136223846793005 + 1442695040888963407
+		return int(seed>>33) % n
+	}
+	bits := []string{"«", "»", "\"", "'''", "/-", "-/", "--", "\xff", "(", ")", "⟨", ".", "\n", " ", "open ", "namespace ", "end ", "import ", "from . import "}
+	sources := []string{}
+	for _, m := range []map[string]string{intelLean, intelPython} {
+		for _, text := range m {
+			sources = append(sources, text)
+		}
+	}
+	x := &Index{}
+	for round := 0; round < 300; round++ {
+		text := sources[next(len(sources))]
+		for k := next(8); k >= 0; k-- {
+			at := next(len(text) + 1)
+			switch next(3) {
+			case 0:
+				text = text[:at] + bits[next(len(bits))] + text[at:]
+			case 1:
+				text = text[:at] + text[min(len(text), at+next(40)):]
+			default:
+				other := sources[next(len(sources))]
+				from := next(len(other) + 1)
+				text = text[:at] + other[from:min(len(other), from+next(200))] + text[at:]
+			}
+		}
+		lang := []string{"lean", "python"}[round%2]
+		d := &sdoc{text: text, starts: lineStarts(text), lang: lang, repo: "lib", path: fmt.Sprintf("m/F%d.%s", round, map[string]string{"lean": "lean", "python": "py"}[lang])}
+		d.decls, d.scopes = outline(lang, d.text, d.starts)
+		rs := &repoSearch{name: "lib", head: fmt.Sprint(round), c: buildCorpus([]*sdoc{d})}
+		rs.defs = defsOf(rs.c.docs)
+		rs.buildIntel()
+		s, err := x.symbolsIn(context.Background(), "s", "lib", rs, false, d.path)
+		if err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		for _, u := range s.Uses {
+			if u[0] < 1 || u[0] > d.lineCount() || u[3] >= len(s.Resolved) {
+				t.Fatalf("round %d: use %v outside the file's %d lines", round, u, d.lineCount())
+			}
+		}
+		for _, sym := range s.Symbols {
+			if sym.Full == "" {
+				continue
+			}
+			if _, err := x.referencesIn(context.Background(), "s", "lib", rs, false, sym.Full, d.path, 0, 10); err != nil && err != ErrNotFound && sym.Kind != "namespace" {
+				t.Fatalf("round %d: references of %q: %v", round, sym.Full, err)
+			}
+		}
+		if _, err := x.definitionIn("lib", rs, false, "sq", d.path, 1+next(d.lineCount())); err != nil {
+			t.Fatalf("round %d: definition: %v", round, err)
+		}
 	}
 }
