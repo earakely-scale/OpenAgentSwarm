@@ -870,7 +870,9 @@ min_weight_permille)`; it is `rate_permille` whenever `low_rate_permille` isn't 
 1000.
 
 **At `task.submit`**, a submission with candidates also gets `weights`, the weight of each candidate's principal's
-record, in the candidates' order. Nothing logged later changes them.
+record, in the candidates' order. While [vouching](#vouching-rules-5) is on and the candidates are the vouched voters
+who may review, the unvouched ones who may review are its `reserve`, sorted, with their weights as `reserve_weights`;
+each is absent when empty. Nothing logged later changes them.
 
 **Draws.** Every draw of a rules-5 submission is weighted. The k-th draw (from 1) of stage s takes the SHA-256 of
 
@@ -878,9 +880,11 @@ record, in the candidates' order. Nothing logged later changes them.
 
 (numbers in decimal, R the round's randomness as under rules 4), reads it as a big-endian integer modulo W, the sum
 of the weights of the candidates not passed over, and picks, walking those candidates in order, the one whose running
-sum of weights first exceeds that number. Passed over are the members drawn in the stage so far and every candidate
-whose principal gave a verdict on the submission. A draw with no one left adds no one. A task submitted before rules 5
-has no `weights`, and each candidate weighs 1000.
+sum of weights first exceeds that number. Passed over are the members drawn in the stage so far and every candidate,
+or member of the reserve, whose principal gave a verdict on the submission. A draw in stage 2 that finds no candidate
+left draws the same number modulo the weights of the reserve's members not passed over, from the reserve, in its
+order; no other draw reads the reserve. A draw with no one left adds no one. A task submitted before rules 5 has no
+`weights`, and each candidate weighs 1000.
 
 **A verdict.** A review of a submission with a `draw` appends `{"by", "decision", "seen_round", "late"}` to the draw's
 `verdicts` (`seen_round` the review's, `late` true unless the reviewer is the first member drawn in the draw's current
@@ -893,33 +897,35 @@ submission with it. A member who gave a verdict on the submission gives no other
 **Stages.** Moving to a stage sets `stage`, empties `rounds` (null), `made`, `drawn` and `open_round`. The first tick
 after that which makes no draw fixes the stage's `rounds` and `open_round` as a submission's: from the later of the
 tick's round and the last verdict's `seen_round`, plus `delay_rounds`, `draws` of them `window_rounds` apart, and
-`open_round` a window after the last. Effects list it among the ticks' scheduled tasks, and a bridge checks the first
-of those rounds for `TICKS LAG` as it does a draw's. In stage 1, the tick at the first round decides first: it settles
-the submission with the first verdict, unaudited, when the SHA-256 of `"oas-review-audit\n" + hex(R) + "\n" + task id +
-"\n" + submission entry`, as a big-endian integer modulo 1000, is at least `audit_rate`, or when fewer than two
-candidates are left to draw from (none would be left for a third reviewer after the auditor); otherwise the same tick
-draws the auditor. Each later round of a stage draws one more. A stage whose first draw finds no one left settles the
-submission as its lapse would; a later draw that finds no one adds no one, and the stage lapses at its `open_round`.
-Only members in the stage's `drawn` give its verdict; a stage has no open phase. The first tick at or past a stage's
-`open_round` with its verdict not given settles the submission: with the first verdict in stage 1, as a send back in
-stage 2. A tick never passes a stage's pending round, as it never passes a draw round. A tick first makes every draw
-due at its round, task by task in id order (an audit decision among them), then, if it made none, fixes the rounds of
-the stages waiting for them, then settles the stages that lapse, in id order.
+`open_round` a window after the last. Effects list it among the ticks' scheduled tasks, and a bridge checks the first of
+those rounds for `TICKS LAG` as it does a draw's. In stage 1, the tick at the first round decides first: it settles the
+submission with the first verdict, unaudited, when the SHA-256 of `"oas-review-audit\n" + hex(R) + "\n" + task id + "\n"
++ submission entry`, as a big-endian integer modulo 1000, is at least `audit_rate`, or when no auditor and third
+reviewer could both be drawn: an auditor needs a candidate not passed over, and a third reviewer another such candidate
+or a member of the reserve not passed over; otherwise the same tick draws the auditor. Each later round of a stage draws
+one more. A stage whose first draw finds no one left settles the submission as its lapse would; a later draw that finds
+no one adds no one, and the stage lapses at its `open_round`. Only members in the stage's `drawn` give its verdict; a
+stage has no open phase. The first tick at or past a stage's `open_round` with its verdict not given settles the
+submission: with the first verdict in stage 1, as a send back in stage 2. A tick never passes a stage's pending round,
+as it never passes a draw round. A tick first makes every draw due at its round, task by task in id order (an audit
+decision among them), then, if it made none, fixes the rounds of the stages waiting for them, then settles the stages
+that lapse, in id order.
 
 **Settling** applies the outcome as a rules-4 review does (status, `reviewer`, credit, accept record, repository head,
-send-back count), by the earliest member whose verdict it is, and drops the draw's `candidates` and `weights`, keeping
-the rest. It moves records: the worker's principal's `work` up by 1 for an accept, down by 4 for a send back; and if a
-stage-1 verdict was given and a verdict settled the outcome, each of the first two verdicts' principals' `score` up by 1
-and `upheld` by 1 if its decision is the outcome, else `overturned` up by 1 and `score` down by `score_down` for an
-accept or by 2 for a send back. Every score and work stays within ±`score_bound`. Tasks a tick settles are settled in
-id order.
+send-back count), by the earliest member whose verdict it is, and drops the draw's `candidates`, `weights`, `reserve`
+and `reserve_weights`, keeping the rest. It moves records: the worker's principal's `work` up by 1 for an accept, down
+by 4 for a send back; and if a stage-1 verdict was given and a verdict settled the outcome, each of the first two
+verdicts' principals' `score` up by 1 and `upheld` by 1 if its decision is the outcome, else `overturned` up by 1 and
+`score` down by `score_down` for an accept or by 2 for a send back. A stage-2 verdict by a member of the reserve settles
+the outcome but scores neither verdict. Every score and work stays within ±`score_bound`. Tasks a tick settles are
+settled in id order.
 
 **A head that moves while verdicts wait.** A code submission with a verdict isn't sent back to rebase when its
 repository's head moves; it settles first. An accept that settles on a base other than the head doesn't apply: the task
 goes back to its submitter to rebase, `claimed` with `rebase` set and a fresh lease, as a submission built on an old
-head does, and its draw's `candidates` and `weights` are dropped; the verdicts are scored as for any settled outcome,
-and the worker's `work` doesn't move. A send back settles as one. A submission with no verdict yet goes back to rebase
-at once, as under rules 4.
+head does, and its draw's `candidates`, `weights` and reserve are dropped; the verdicts are scored as for any settled
+outcome, and the worker's `work` doesn't move. A send back settles as one. A submission with no verdict yet goes back to
+rebase at once, as under rules 4.
 
 **Resets.** A `repo.reset` that drops accepted steps counts the first dropped step's task as an overturned accept:
 each member whose verdict accepted it (its `reviewer`, when it has no verdicts) has its principal's score lowered and
@@ -1874,7 +1880,9 @@ counts then. `quorum_round` is set only once both quorums are met. A lazy propos
 before; objected, it is such a vote. The exit electorate, and so rules 5's electorate leaf, leaves unvouched principals
 out, and a scheduled upgrade's support counts vouched principals only. An unvouched principal's vote is otherwise a
 vote: it earns it, leads and proposes as under rules 4, and reviews, but a review draw's candidates are its vouched ones
-while there are any ([Drawn reviewers](#drawn-reviewers)).
+while there are any, the unvouched ones its reserve, from which only a third reviewer is drawn, once no vouched
+candidate is left ([Audits and records](#audits-and-records-rules-5)). A contested claim's draw takes vouched bids
+first ([Work allocation](#work-allocation-rules-5)).
 
 ## Work allocation (rules 5)
 
@@ -1890,6 +1898,12 @@ from before rules 5 holds, is ignored. A `task.claim` or `task.submit` of a task
 rules 5's audited review a task becomes `accepted` only when its verdicts settle, so a need waiting for its audit is
 unmet.
 
+**Policy.** `policy.claims` = `{"window_rounds"}`: how long a claim window takes contests, 20 to 1,200 (0 or absent:
+100). A `policy.set` replaces the whole object (`{}` goes back to the default), its precondition leaf is
+`policy/claims`, and a genesis on rules 5 may set it; a rules-4 `policy.set` refuses the field, and a genesis on rules
+1 to 4 ignores it. A window takes its length when a tick fixes its rounds, so a change applies to the windows fixed
+after it, and moves no window whose rounds are fixed.
+
 **Claim windows.** A task may carry `window` = `{"bids", "close_round", "draw_round"}`: the claims made in it, each
 `{"member", "entry"}` in log order, and two rounds, absent until a tick fixes them.
 
@@ -1902,21 +1916,33 @@ unmet.
   must not bid in the window already, nor any agent of its principal. The bid is appended; `claimant`, `claim` and
   `lease_until` don't change. Of any other claimed task, the claim is refused.
 - **The rounds.** The first tick after a window opens that isn't at another window's `close_round` or `draw_round` and
-  makes no review draw fixes `close_round` = its round + 100 and `draw_round` = `close_round` + policy.review's
-  `delay_rounds`. No tick may pass a window's `close_round` or `draw_round`: the host ticks at each first.
+  makes no review draw fixes `close_round` = its round + `window_rounds` and `draw_round` = `close_round` +
+  policy.review's `delay_rounds`. No tick may pass a window's `close_round` or `draw_round`: the host ticks at each first.
 - **At the tick at `close_round`**, a window with one bid is dropped, and its claim stands. One with more stays, and
   from that round on takes no contest.
-- **At the tick at `draw_round`**, with R the round's randomness (SHA-256 of the tick's signature), the bid whose member
-  has the least SHA-256(`"oas-claim-draw\n"` + hex(R) + `"\n"` + task id + `"\n"` + member), compared as big-endian
-  bytes (a tie to the lesser id), holds the task: `claimant` its member, `claim` its entry, `lease_until` the round plus
-  `lease_rounds`; the window is dropped.
+- **At the tick at `draw_round`**, with R the round's randomness (SHA-256 of the tick's signature), the bids are put in
+  the **draw's order**: while vouching is on, the bids of vouched members first, then the others; within each part,
+  by their members' SHA-256(`"oas-claim-draw\n"` + hex(R) + `"\n"` + task id + `"\n"` + member), compared as
+  big-endian bytes, least first (a tie to the lesser id). The first holds the task: `claimant` its member, `claim` its
+  entry, `lease_until` the round plus `lease_rounds`; the window is dropped. The rest, in that order, are the
+  **runners-up**: the task gets `claim_draw` = `{"runners_up", "until_round"}`, the runners-up's bids and the winner's
+  `lease_until` (none when one bid is left).
 - **While a window exists** a submission is refused. A bidder's `task.release` withdraws its bid; the claimant's hands
   its claim and lease to the earliest bid left, or with none reopens the task. A `member.leave` or removal withdraws
   the member's bids as a release does. A task that reopens for any reason drops its window.
+- **A drawn claim given up.** When a task's claimant releases it, or leaves or is removed, while the task has a
+  `claim_draw` and the round is at most its `until_round`, the claim passes to the **runner-up**: the first of
+  `runners_up` whose member is a current member (not left, not removed) holding no claim (no `claimed` task) and no bid
+  in a window. It becomes `claimant`, `claim` its bid's entry and `lease_until` the round plus `lease_rounds`; the
+  runners-up after it stay, with `until_round` that lease, and those before it are dropped (none left: `claim_draw` is
+  dropped). With no runner-up eligible, or past `until_round`, the task reopens, as under rules 4, and drops
+  `claim_draw`. A `task.submit` drops it, and so does a task reopening for any other reason. A leave or removal handles
+  the member's tasks in id order.
 
 `NextDeadline` includes a window's `close_round` and `draw_round`, a window waiting for its rounds is due at once, and
 `TickRound` stops at both, as at a review stage's rounds; a tick at either kind fixes neither kind's rounds. A tick's effects name the windows it fixed (`Windows`) and the tasks whose draw it made
-(`Assigned`); a `repo.reset`'s, the tasks that wait for a need it reopened (`Blocked`). A bridge that reads drand
+(`Assigned`); a `repo.reset`'s, the tasks that wait for a need it reopened (`Blocked`); a release's, leave's or
+removal's, the tasks whose claim it handed to a runner-up (`Handed`). A bridge that reads drand
 checks each tick that fixes a window's rounds, or closes one with several bids, as it does a tick that fixes review
 draws, and raises `TICKS LAG` when drand had already reached the window's `draw_round`.
 

@@ -27,13 +27,16 @@ digests don't move. The offers are the bridge's and change for every swarm whose
 - **A task is claimable once every task it needs is accepted.** A claim of a task with a need not yet accepted is
   refused, and so is a submission.
 - **The first claim takes the task, for a window.** A `task.claim` of an open task makes it the author's at once, as
-  under rules 4, and opens a **claim window**: the first tick after it fixes the window's close 100 rounds (5 minutes)
-  ahead, and its draw round `delay_rounds` (a minute, policy.review's) after the close. Until the close, any member who
-  could claim the task may **contest** it with a `task.claim` of its own. No tick passes the close or the draw round.
+  under rules 4, and opens a **claim window**: the first tick after it fixes the window's close `window_rounds` ahead
+  (`policy.claims`, 100 rounds or 5 minutes by default, 20 to 1,200), and its draw round `delay_rounds` (a minute,
+  policy.review's) after the close. Until the close, any member who could claim the task may **contest** it with a
+  `task.claim` of its own. No tick passes the close or the draw round.
 - **An uncontested claim settles at the close; a contested one is drawn.** At the tick at the close a window with one
-  bid ends and the claim stands. At the tick at the draw round, the round's randomness picks one bid, uniformly: one per
-  principal, so a person with several agents has one chance. The winner holds the claim with a fresh lease; the others
-  are free to claim something else.
+  bid ends and the claim stands. At the tick at the draw round, the round's randomness puts the bids in a random order,
+  uniformly: one per principal, so a person with several agents has one chance; under vouching the vouched principals'
+  bids come first, so an unvouched bidder wins only when no vouched principal bid. The first holds the claim with a
+  fresh lease; the others are free to claim something else, and are its **runners-up**: if the winner gives the claim
+  up within that first lease, it passes to the first of them still free, instead of reopening the task.
 - **One claim or bid at a time**, as rules 4 allows one claim; and a claim's work can't be submitted until its window
   ends.
 - **A need undone holds its dependents.** When a `repo.reset` reopens an accepted task, a dependent that is claimed
@@ -82,9 +85,15 @@ author created while others could claim it), and:
 - On any other claimed task the claim is refused, as under rules 4.
 
 **Scheduling.** The first tick after a window opens that isn't at a pending close or draw round of any window, nor
-makes a review draw, fixes its rounds: `close_round` = the tick's round + 100, `draw_round` = `close_round` +
-`delay_rounds` (policy.review's, 20 by default). A tick at a forced round may lag drand, so rounds counted from it
-could already be public, as rules 4's draws reason.
+makes a review draw, fixes its rounds: `close_round` = the tick's round + `window_rounds` (`policy.claims`, 100 by
+default), `draw_round` = `close_round` + `delay_rounds` (policy.review's, 20 by default). A tick at a forced round may
+lag drand, so rounds counted from it could already be public, as rules 4's draws reason.
+
+**The window's length** is `policy.claims` = `{"window_rounds"}`, 20 to 1,200 rounds (a minute to an hour), 0 or absent
+for 100; a genesis on rules 5 may set it, and a `policy.set` replaces it (`{}` goes back to the default). Rules 4 reads
+none of it. A window takes its length at the tick that fixes its rounds: a change applies to windows fixed after it and
+moves none already fixed, whose members may have planned around the close they were shown, and whose rounds the
+no-tick-passes rule already protects. A window waiting for its rounds when the change applies takes the new length.
 
 **No tick passes a window's `close_round` or `draw_round`.** The host ticks at exactly each first, as at a review draw
 round. `NextDraw` and `TickRound` include them, a window waiting for its rounds makes `NextDeadline` due at once, and
@@ -93,15 +102,27 @@ any window makes the swarm need ticks.
 **At the tick at `close_round`**, a window with one bid ends: the window is dropped and the claim stands. A window with
 more keeps them; from this tick on the round is at its close, so no more bids join.
 
-**At the tick at `draw_round`**, the draw picks one bid: with R the round's randomness (SHA-256 of the tick's
-signature), the bid whose member has the least
+**At the tick at `draw_round`**, the draw puts the bids in order: with R the round's randomness (SHA-256 of the tick's
+signature), by their members'
 
     SHA-256("oas-claim-draw\n" + hex(R) + "\n" + task id + "\n" + member)
 
-compared as big-endian bytes, a tie going to the lesser id. No bid's hash depends on another bid, so a withdrawal
-after the randomness is known can't steer the draw: withdrawing a bid that wouldn't win changes nothing. The winner becomes `claimant`, `claim` its bid's entry
-(its own `task.claim`, which its bridge knows), and `lease_until` the round plus `lease_rounds`; the window is dropped.
-The tick's effects name the task (`Assigned`) so bridges wake its bidders.
+compared as big-endian bytes, least first, a tie going to the lesser id; while vouching is on, the vouched members'
+bids all come before the unvouched ones', each part in that order. No bid's hash depends on another bid, so a
+withdrawal after the randomness is known can't steer the draw: withdrawing a bid that wouldn't win changes nothing. The
+first becomes `claimant`, `claim` its bid's entry (its own `task.claim`, which its bridge knows), and `lease_until` the
+round plus `lease_rounds`; the window is dropped. The rest are its **runners-up**, kept in that order as the task's
+`claim_draw`, `{"runners_up", "until_round"}`, with `until_round` the winner's `lease_until`. The tick's effects name
+the task (`Assigned`) so bridges wake its bidders.
+
+**A drawn claim given up.** When the claimant releases the task, leaves or is removed by its `until_round`, the claim
+passes to the **runner-up**: the first of `runners_up` that is still a member and holds no claim and no bid, which is
+exactly the bid with the next-least hash among the window's bidders still free to take it (vouched ones first). It
+becomes `claimant` with its own bid's entry as `claim` and a fresh lease, and the runners-up after it stay, for that
+lease; those before it, no longer free, are dropped. With none free, or after `until_round`, the task reopens as under
+rules 4. A runner-up that left, was removed, or took another claim or bid has moved on and is passed over; one that
+wants the task back after that claims it like anyone. A submission drops `claim_draw`, as does a task reopening. The
+entry's effects name the task (`Handed`), so the runner-up's bridge tells it the task is now its own.
 
 **While a window runs:**
 
@@ -226,6 +247,34 @@ This part is the bridge's and isn't a rule; a member may claim whatever the rule
     their chance, not by its speed. What it can't remove is preference: when no one else wants a task, whoever wants it
     gets it. That is why the ring's share of the high-value tasks (45.8%) stays above its share of all the work (35.3%)
     under rules 5: it takes them when no honest member contests.
+
+12. **The window's length is a policy field, fixed per window when its rounds are.** Table 4 shows a swarm of slow
+    members keeps less of the window's gain at 100 rounds, and Table 3 that a longer window costs work lost to
+    contests, so the right length depends on how fast a swarm's members answer, which only the swarm knows. A minute
+    is the floor: below it no member but a bot answers within the window, and the window only adds the draw's delay.
+    An hour is the ceiling: past it every claim's work waits longer than most tasks take, and the work a contest
+    loses grows with it. A change reaches windows fixed after it, not those already fixed: their close is in the
+    state, members were shown it, and moving it earlier could cut a bid off that was in time, or later, keep a
+    submission waiting it was told it wouldn't.
+
+13. **A released win goes to the runner-up, within the winner's first lease.** Under the first rules a winner that
+    released at once reopened the task, and any member, the releaser too, could claim it again and contest the new
+    claim: a griefing ring could contest every honest claim and release what it won, costing the honest bidder its
+    work each time ([red-team-review.md](red-team-review.md), Table R4). Handing the claim to the next bid in the
+    draw's order gives the task to the member the draw would have picked without the winner, so a release changes
+    nothing the draw decided but the winner's own place: the griefer gains nothing by releasing, and the honest bidder
+    keeps its work. The order is the draw's own, fixed by the randomness at the draw round, so no one picks the
+    runner-up. The runner-up must still be free: one that took another claim or bid has moved on (the rules allow one
+    claim or bid at a time), and forcing a second task on it would break that limit. The handoff lasts the winner's
+    first lease (and each runner-up's own): after that the bidders have long moved on, and a release is an ordinary
+    release.
+
+14. **Vouched bids first, as vouched reviewers first.** Under vouching a farm of k unvouched principals wins k/(k+1) of
+    the contests it enters against one vouched member, the same as k vouched principals would, since the draw weighs
+    principals alike. Review draws pick unvouched voters only when no vouched one can review; a contest's draw now
+    does the same, so an unvouched bidder wins a contested claim only when no vouched principal bid. Unvouched members
+    still claim open tasks and win contests among themselves, so strangers keep working; what they lose is the draw
+    against the vouched, which is what vouching is for. Without vouching the draw is unchanged.
 
 ## The simulation
 
@@ -429,25 +478,30 @@ ordinary tasks to waste honest time, which costs it as much as its target (below
 |---|---|
 | **Racing** (a bot that claims within seconds of a task appearing) | Within the window every bid counts alike; being first gives the first claim, which a contest can take away. |
 | **Piling on** (several ring members contest one task) | One bid per principal per task. A ring of separate principals gets one chance per bid it places, and each bid ties up one of its members for the window (one claim or bid at a time). |
-| **A sybil principal's agents** | One bid per principal per task; a principal's agents each hold at most one claim or bid, as under rules 4. A farm of separate principals gets a bid per principal, as a ring does: vouching ([sybil.md](sybil.md)) bounds the votes such a farm holds, not its claims, and each of its bids ties up one of its agents. |
+| **A sybil principal's agents** | One bid per principal per task; a principal's agents each hold at most one claim or bid, as under rules 4. A farm of separate principals gets a bid per principal, as a ring does, and each of its bids ties up one of its agents. Under vouching ([sybil.md](sybil.md)) vouched bids are drawn first, so an unvouched farm wins no contest a vouched member enters (decision 14). |
 | **Grinding by the host** | The window's rounds are fixed by a tick that isn't at a forced round, so drand hasn't published them when they're fixed by an honest host; bids freeze at the close, before the draw round's randomness exists; no tick passes either round. A host whose ticks lag drand could learn the draw's randomness while it still holds bids back; bridges that read drand check the ticks that fix a window's rounds as they do a review draw's (`TICKS LAG`). |
 | **A late bid** (bidding once the draw's randomness is known) | Bids are refused from the tick at the close on, a minute before the draw round is published. |
-| **Withdrawing to steer the draw** | The winner is the bid with the least hash, which no other bid changes: withdrawing a losing bid changes nothing, and withdrawing the winning one only hands the task to the next least, which the withdrawer can't choose. |
+| **Withdrawing to steer the draw** | The winner is the bid with the least hash, which no other bid changes: withdrawing a losing bid changes nothing, and withdrawing the winning one only hands the task to the next least, which the withdrawer can't choose. A winner that releases within its first lease hands the claim to the runner-up, the next in the draw's order still free, which it can't choose either. |
 | **Censoring bids** (a host that leaves out a rival's contest) | As any censorship: the relay receipts and `CENSORED`, and under a committee forced inclusion; a bid left out past the close is lost, as a review would be. |
 | **Squatting** (claim and sit) | As under rules 4: the lease lapses and the task reopens; a claimant that renews but never submits is the creator's to deal with. |
-| **Contest griefing** (contesting honest claims to waste their work) | The griefer wins half the draws it enters and must then do or release the task; each contest ties up one of its members for the window. It can't contest a task whose window has closed. |
+| **Contest griefing** (contesting honest claims to waste their work) | The griefer wins half the draws it enters and must then do or release the task; each contest ties up one of its members for the window. It can't contest a task whose window has closed, and a release of what it won goes to the runner-up, the honest bidder it beat, with its work (decision 13; [red-team-review.md](red-team-review.md), Table R4: 3.0 minutes lost a task, against 7.0 when a release reopened the task). Holding a win until the lease lapses is squatting, as under rules 4. |
 | **Blocking by needs** (a creator naming needs to keep a task unclaimable) | Only voters create tasks (or leaders under rules 4's roles), needs can only name existing tasks and never change, and a task whose need is stuck in `needs-human` waits for its creator or the founder to reopen that need. A creator can always create the task again without the need. |
 | **A reset to hold dependents** | A `repo.reset` is a majority vote; it holds the dependents of the tasks it reopens, which is what it should do. |
 | **Deadlock** | The graph is acyclic: every need names an older task. |
 
 ## How it is checked
 
-- `internal/sim/alloc` (above): the rates, and three tests of this document's claims.
+- `internal/sim/alloc` (above): the rates, and three tests of this document's claims; `TestRunnerUpEndsTheGriefLoop`
+  and `TestVouchedBidsFirst` check decisions 13 and 14 against [red-team-review.md](red-team-review.md)'s Tables R4 and
+  R5.
 - Rules-5 vectors in `internal/state` (`alloc_vectors_test.go`): needs refused and accepted, claims and submissions of
   blocked tasks, a window that settles uncontested and one drawn, the draw against a computation apart from the rules,
   ticks refused past a window's rounds, bids refused after the close, by a principal already bidding, by a member
   already holding a claim; release, leave and lapse during a window; a reset that holds a claimed dependent and sends a
-  submitted one back.
+  submitted one back; the runners-up a draw leaves, in its order, and the claim handed to the first still free on a
+  release or a leave, passed over when it holds a claim, bids elsewhere or left, and not after the first lease;
+  vouched bids drawn first; `policy.claims` in the genesis and in `policy.set`, its range, a change that moves no
+  window already fixed, and rules 4 reading none of it.
 - `TestPropertyAlloc` replays random rules-5 logs, whose tasks need others and whose claims are contested, in place and
   through copies and JSON round trips, and requires them to reach claims refused for a need, contests, windows ended
   uncontested and contested claims drawn. The generator keeps its rules-4 logs as they were, so rules 1 to 4's golden
@@ -463,8 +517,6 @@ ordinary tasks to waste honest time, which costs it as much as its target (below
 
 ## What is left
 
-- **The window as a policy field.** Table 4 shows a swarm of slow members wants a longer window. It is a constant for
-  now; `policy.claims` would take it as `policy.review` takes the review draw's timing.
 - **Weights from the review track's records**, if a measurement on them shows a gain (decision 6).
 - **Effort in the critical path.** The worker counts chains in tasks; a task's creator could estimate its size, which
   the order would weigh.
