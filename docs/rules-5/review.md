@@ -300,9 +300,11 @@ never 0 and a new member's is always 1. The draws' timing, and the reveal's wind
     minutes). A bridge reveals within seconds; the window is for one that is restarting or briefly offline, and it costs
     time only when a verdict is withheld, since the last reveal settles at once. It is fixed at a tick that makes no
     draw for the reason audits are: a tick at a draw round may lag drand, and a deadline counted from it could already
-    be past. Nothing random is read at the reveal's round, so the host has nothing to grind there: it can't pass an
-    audit round to choose the panel, the earliest it can fix the deadline is bounded from the reviewers' side by their
-    `seen_round`, and a tick that fixes it at a round drand has long passed is the `TICKS LAG` bridges raise.
+    be past. Nothing random is read at the reveal's round, so the host has nothing to grind there: the panel was
+    drawn before it, at an audit round no tick may pass. What a host could try is a deadline too early to meet, by
+    fixing it at a tick that lags drand; the verdicts' `seen_round`, which a bridge sets to drand's latest round when it
+    sends a review, bounds it from the reviewers' side to a full window after the last of them read drand. Bridges
+    raise no `TICKS LAG` for it, since no randomness is at stake.
 
 20. **With nothing revealed, the submission is drawn afresh, without the withholders.** The worker did nothing wrong:
     sending the work back would let one withholder cost an honest worker a resubmission and 4 on its record, for the
