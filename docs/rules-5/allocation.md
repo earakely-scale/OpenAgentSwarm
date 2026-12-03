@@ -127,15 +127,16 @@ The entry's effects name those tasks (`Blocked`), so their claimants' bridges te
 
 ### With audited review
 
-Under rules 5 a verdict on a drawn submission waits for its audit draw ([review.md](review.md)), so a task is
-`accepted` only when its verdicts settle: at its audit round when no audit is drawn, at the audit's verdict, at a third
-reviewer's, or at the audit's lapse. A need counts as met only then. A dependent can't be claimed while the accept of a
-task it needs waits for its audit, and an audit that overturns that accept leaves the need claimed again by its worker,
-so no dependent ever starts on an accept an audit could still overturn. The two kinds of rounds no tick passes, a
-review stage's and a claim window's, are both forced rounds: a tick at either fixes no new rounds of either kind, and
-`TickRound` stops at the earlier. A reset that reopens a need while a dependent's verdicts wait for their audit sends
-the dependent back as any submitted dependent: its verdicts settle nothing and move no record, and its resubmission is
-reviewed from a fresh draw.
+Under rules 5 a verdict on a drawn submission is sealed and waits for its audit draw ([review.md](review.md)), so a
+task is `accepted` only when its verdicts settle: at the last reveal, once the audit is decided against or its panel
+has given its verdicts or lapsed, or at the reveal's round. A need counts as met only then. A dependent can't be
+claimed while the accept of a task it needs waits for its audit or its reveal, and an audit that overturns that accept
+leaves the need claimed again by its worker, so no dependent ever starts on an accept an audit could still overturn.
+The two kinds of rounds no tick passes, an audit's and a claim window's, are both forced rounds: a tick at either fixes
+no new rounds of either kind, nor a reveal's, and `TickRound` stops at the earlier. A reveal's round is a deadline a
+tick may pass, so it never lines up with a forced round. A reset that reopens a need while a dependent's verdicts wait
+sends the dependent back as any submitted dependent: its verdicts settle nothing, are never revealed and move no
+record, and its resubmission is reviewed from a fresh draw.
 
 ### What the worker offers
 

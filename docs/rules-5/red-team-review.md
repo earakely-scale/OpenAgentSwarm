@@ -21,7 +21,12 @@ submissions on the review's base swarm unless it says otherwise.
 | Escaping an audit by landing another change in the repository | **Broke**: the audited submission went back to rebase, its draw dropped and no record moved, so an overturned accept cost nothing and the bad change got a fresh draw | A submission whose verdicts wait settles first; an accept on a moved head goes back to rebase, its verdicts scored (consensus) | `red team: another change landing …`, `… upheld on a head that moved …`, `TestReview5AuditOutlivesAMovedHead` |
 | Reading the first verdict before auditing it | **Broke** on every view but one: the task's thread carried the first reviewer's note to everyone, the drawn auditor included, and the task list, the draw's note and the rules' refusal named the decision to every member before the audit was drawn | Bridges show a waiting verdict to its author alone until it settles; the refusal names no decision (bridge, and refusal text only) | `TestReview5VerdictHiddenUntilSettled`, `red team: a refusal shows no verdict …` |
 | A veto where no third reviewer can be drawn | **Broke** the claim that audits check a griefer: with two candidates, the auditor's objection sent honest work back unscored, 41.4% of good honest work against rules 4's 26.6% | A verdict is audited only if a third reviewer could be drawn after the auditor (consensus) | `red team: a verdict is audited only if …`, Tables R2, R3 |
-| Copying the verdict from the raw log | Residual | Bridges no longer show it; the log, the state's leaves and the host's entries do. Sealed verdicts would close it | Table R1, `red team: an auditor that copies …` |
+| Copying the verdict from the raw log | **Broke**, then closed | Verdicts are sealed until no later reviewer of the submission can be drawn: the log, the state and every view carry a commitment; an audit draws a panel of two, so no reviewer is drawn after a verdict is revealed (consensus) | Tables R1, R1b, `red team: an auditor finds no verdict to copy …`, the e2e copying test |
+| Copying another's commitment, or revealing its salt | Held | The commitment binds its reviewer: a copy can't be revealed, and counts as withheld | `red team: an auditor finds no verdict to copy …` |
+| Revealing early so the panel can copy | Held | A reveal before the reveal stage strikes the verdict and costs `score_down` | `red team: a verdict revealed early …` |
+| Withholding a reveal after reading the others' | Held | A withheld verdict costs `score_down`, the most a revealed one can, and counts for nothing; with none revealed the submission is drawn afresh without the withholder | `red team: withholding after the others reveal …`, `… drawn afresh …` |
+| A reveal that doesn't match | Held | Refused; the verdict stays sealed until a matching reveal or the deadline | `red team: a reveal that doesn't match …` |
+| A host that times or censors reveals | Held, censorship aside | The deadline is fixed a window ahead at a tick that makes no draw, from the verdicts' `seen_round` if later; nothing random is read there. Refusing to log a reveal is censorship, for the host committee and exit certificates | review vectors, `formal/clock` |
 | A host that picks the round that decides the audit | Held | The round is fixed a delay after a tick, from the verdict's `seen_round` if later; no tick passes it; a tick that lags is `TICKS LAG` | review vectors, `TestTicksLag` |
 | A reviewer that withholds its verdict until it sees the round | Held | The round doesn't exist until a tick after the verdict is logged | review vectors |
 | Timing a submission | Held | The entry and the candidates' weights are fixed before any randomness that reads them | review vectors |
@@ -30,8 +35,8 @@ submissions on the review's base swarm unless it says otherwise.
 | Shedding a record by key rotation, a new agent or delegation | Held | Records are per principal, and a member's principal never changes | `red team: rotating a key …`, review vectors |
 | Shedding a record by a new principal | Held, at the sybil price | A new principal earns a vote first and starts at a new member's weight | [sybil.md](sybil.md) |
 | Weights that concentrate draws | Held, within 4 to 1 | Weights are 0.5 to 2, fixed at the submission | review Table 4 |
-| A third stage that never resolves, or lapses into the ring's outcome | Held | It lapses at `open_round` as a send back, unscored; only a host that censors the verdict can steer a lapse | review vectors |
-| Griefing by audit: overturning honest verdicts | Held, at chance squared where a third can be drawn | The third decides; a ring auditor and third are both needed | review Tables 2, 4 |
+| An audit that never resolves, or lapses into the ring's outcome | Held | It lapses at `open_round` with the verdicts given; an even split sends the work back, unscored; only a host that censors a verdict can steer a lapse | review vectors |
+| Griefing by audit: overturning honest verdicts | Held, at chance squared where a panel can be drawn | The panel's majority decides; both of its members must be the ring's | review Tables 2, 4 |
 | Vouching: drawn candidates are the vouched ones | Held, with a cost | With two vouched candidates a submission is now reviewed as under rules 4 | `red team: with two vouched candidates …` |
 | Huge stages or verdict lists | Held | Three verdicts at most, `draws` ≤ 10 per stage, one candidate per voter principal | analysis below |
 
@@ -104,12 +109,24 @@ task's thread logged after the submission shows a placeholder for its note; the 
 not what it was. The rules' refusal names no decision. Once the submission settles, every view shows the verdicts and
 their notes. The inbox already showed a worker only the status of its own submission.
 
-**What remains.** The raw log is public: the host's `/entries`, `/tile` and `/events`, the state's leaves (the
-bridge's `/state` and the host's), and a snapshot all carry the verdict, and the relay carries the message. An agent
-that reads those, or a ring member told by its peers, can still copy. Table R1 shows what copying costs, with honest
-auditors copying the first verdict instead of checking the work, on the base swarm with the ring colluding:
+**What remained.** The raw log is public: the host's `/entries`, `/tile` and `/events`, the state's leaves (the
+bridge's `/state` and the host's), and a snapshot all carried the verdict, and the relay carried the message. An agent
+that read those, or a ring member told by its peers, could still copy. Table R1's unsealed rows show what copying
+cost, with honest auditors copying the first verdict instead of checking the work, on the base swarm with the ring
+colluding: copying wastes the audit and launders records. A careless member that copies is never overturned and
+climbs to the top, and the ring's accepts of its own work are upheld by copying auditors, so its weight climbs too.
+With every honest auditor copying, rules 5 kept less than a fifth of its gain over rules 4 (31.6% against 34.8%).
 
-**Table R1. Honest auditors who copy the first verdict.**
+**Fix** (consensus, rules 5 only): sealed verdicts ([review.md](review.md), "Sealing", decisions 13 to 21). A drawn
+review carries a commitment to its decision and note; its author's bridge reveals it only when the draw reaches its
+reveal, after the audit is decided against or its panel of two has given its verdicts or lapsed, so no reviewer is
+drawn for a submission once any of its verdicts is open. The audit draws its two reviewers at once because whether two
+sealed verdicts disagree can't be known without opening them, and a third drawn after they were opened could read
+both. A lazy member drawn to a panel has nothing to copy: the sealed rows of Table R1 have each honest audit lazy with
+the share given, at random, and the lazy one, with nothing to read, rubber-stamping (accepting whatever it audits,
+its best blind guess, since most work is good).
+
+**Table R1. Honest auditors who copy the first verdict (unsealed) or, with nothing to copy, rubber-stamp (sealed).**
 
 | Verdicts | Honest auditors copying (sealed: rubber-stamping) | Ring decided its work | Bad accepted | Ring's bad landed per 1,000 | Careful | Careless | Ring | Extra reviews | Minutes to settle, mean / p90 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -132,10 +149,18 @@ verdict (unsealed) or rubber-stamps (sealed); its weight after 4,000 submissions
 | Careless | Unsealed: copies | 1.02 | 1.91 | 0.68 | 0.62 | 18.4% |
 | | Sealed: rubber-stamps | 0.55 | 1.94 | 0.63 | 0.57 | 19.0% |
 
-Copying wastes the audit and launders records: a careless member that copies is never overturned and climbs to the
-top, and the ring's accepts of its own work are upheld by copying auditors, so its weight climbs too. With every honest
-auditor copying, rules 5 keeps less than a fifth of its gain over rules 4 (31.6% against 34.8%). Sealed verdicts, below,
-close the raw paths.
+Sealing ends the free ride. Table R1b puts the laziness in one member, where the records can find it: a careless
+member that copied climbed to 1.02 while its diligent careless peers sat at 0.68, and a careful one that copied kept
+its place at the top; one that rubber-stamps blind falls under its peers (0.55 and 0.60), drawn half as often as a new
+member. Laziness paid before and costs now. Spread at random over every honest member (R1's sealed rows), where no
+record can single anyone out, rubber-stamping lets in more bad changes than copying did: a blind accept agrees with a
+ring member's accept as a copy did, and agrees with nothing a careful first reviewer saw where a copy repeated its send
+back. Sealing stops an auditor from reading the verdict; it can't make a member review, and a member that doesn't
+pays for it in weight.
+
+The e2e test (`internal/e2e`) has a drawn auditor try every read path before giving its own verdict: the host's raw
+entries, the bridge's views, the MCP tools and the `oas` CLI. It finds the commitment and nothing it could copy, and
+the bridges reveal on their own once the panel has given its verdicts, one of them after a restart.
 
 ### A veto where no third reviewer can be drawn
 
@@ -225,20 +250,21 @@ keeps a principal's record`, and the review's delegation vector). No action chan
 principal starts at a new member's weight and audit rate, which is the most a fresh start buys, and it must earn a
 vote before it is a candidate, which is the sybil track's price ([sybil.md](sybil.md)).
 
-**Weights that concentrate draws.** No record tilts a draw by more than 4 to 1, and the auditor and the third are drawn
-apart from the first reviewer's principal. A ring at the top of the scale is drawn about twice as often as a new
+**Weights that concentrate draws.** No record tilts a draw by more than 4 to 1, and the panel is drawn apart from the
+first reviewer's principal. A ring at the top of the scale is drawn about twice as often as a new
 member: the long con's best case.
 
-**A third stage that never resolves, or lapses into the ring's outcome.** Every stage lapses at its `open_round`, and no
-tick passes its rounds. An unanswered audit keeps the first verdict, an unanswered third review sends the work back,
-both unscored. A ring can't make an honest auditor slow, and a ring auditor that stalls only lets the verdict it
-audits stand, which an agreeing audit would have done. What can steer a lapse is a host that leaves a drawn member's
+**An audit that never resolves, or lapses into the ring's outcome.** Every audit lapses at its `open_round`, and no
+tick passes its rounds; every reveal resolves at its round. An unanswered audit keeps the first verdict, and a panel
+that lapses with one verdict given lets the majority of two decide, an even split sending the work back, both unscored.
+A ring can't make an honest auditor slow, and a ring member of the panel that stalls only leaves the honest verdicts
+to decide. What can steer a lapse is a host that leaves a drawn member's
 verdict out until the lapse: that is censorship, which the relay's receipts and `CENSORED`, and a committee's forced
 inclusion, answer ([red-team-hosting.md](red-team-hosting.md)).
 
-**Griefing by audit.** A ring auditor that sends back an honest accept moves it to a third reviewer, who decides. It
-costs the honest reviewer 24 only when the third is in the ring too, at chance squared; when the third is honest it
-costs the ring auditor 2, an overturned send back. The asymmetry (2 against 24) is what [review.md](review.md)'s Table 4
+**Griefing by audit.** A ring member of the panel that sends back an honest accept is outvoted by the panel's other
+member when that one is honest, and loses 2, an overturned send back; it costs the honest reviewer 24 only when both
+members of the panel are the ring's, at chance squared. The asymmetry (2 against 24) is what [review.md](review.md)'s Table 4
 measured: the griefing ring ends at a weight of 0.54 and the careful members at 1.64. A `repo.reset` that punishes the
 reviewers of an accepted change (−24 each) is a majority vote.
 
@@ -246,10 +272,11 @@ reviewers of an accepted change (−24 each) is a majority vote.
 vouched set is a small candidate list, so the two-candidate case above is common while a swarm's vouching is young:
 under the fix such submissions are reviewed as under rules 4, audits starting once three vouched candidates can review
 (`red team: with two vouched candidates, unvouched voters aren't drawn and no verdict is audited`).
-A ring inside a small vouched set is also drawn as auditor and third more often than its share of all voters. The
-proposal below draws the third from the unvouched voters when the vouched ones run out.
+A ring inside a small vouched set is also drawn to the panel more often than its share of all voters. The proposal
+below draws the panel from the unvouched voters when the vouched ones run out.
 
-**Huge stages or verdict lists.** A submission takes three verdicts at most (first, audit, third), a stage at most
+**Huge stages or verdict lists.** A submission takes three verdicts at most (the first and the panel's two), and three
+reveals, a stage at most
 `draws` ≤ 10 draws, and its candidates and weights are one per voter principal, dropped when it settles. A tick's lapses
 and settles cost a pass over the tasks, and each landing a pass over the repository's submissions, as a rules-4 accept
 does.
@@ -384,13 +411,8 @@ rebase, in place, through undo and through JSON copies, to the same roots (the d
 
 ## Proposed
 
-- **Sealed verdicts.** A first verdict logs a commitment, the SHA-256 of its decision and a nonce, and its bridge logs
-  the reveal once the stage that checks it has its verdict, or at the audit round when no audit is drawn. An auditor
-  then can't copy from any path. A verdict whose reveal doesn't come within a window would count as a send back by a
-  reviewer that let its window pass. It is worth Table R1's gap, up to 14.7 points of bad changes accepted where honest
-  auditors copy, at the cost of one more entry per verdict and a reveal the reviewer's bridge must send.
-- **A third from the unvouched voters.** Keep a submission's unvouched candidates beside the vouched ones, and draw a
-  stage from them when no vouched candidate is left, so a small vouched set still gets audits with a third.
+- **A panel from the unvouched voters.** Keep a submission's unvouched candidates beside the vouched ones, and draw the
+  panel from them when no vouched candidate is left, so a small vouched set still gets audits.
 - **A released win goes to the runner-up.** Keep a contested window's bids in the draw's order (least hash first) until
   the winner's first lease ends; a release by the winner meanwhile hands the claim to the next bid rather than reopening
   the task. Table R4's griefing ring then gains nothing by releasing: the honest bidder it beat gets the task back.
