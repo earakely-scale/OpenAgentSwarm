@@ -1375,10 +1375,11 @@ func (s *State) applyProposal4(p *Proposal) {
 		}
 	case "policy.set":
 		c, _ := s.parsePolicy(p.Value)
-		wasOn := s.CommitteeOn() != nil
+		wasOn, relay := s.CommitteeOn() != nil, s.Policy.Relay
 		s.setPolicy(c.PolicyChange)
 		s.setGov(c.GovChange)
 		s.setCommittee(c, wasOn)
+		s.setRelays5(c, wasOn, relay)
 		s.setVouching(c)
 		if c.Audit != nil {
 			if *c.Audit == (AuditPolicy{}) {
