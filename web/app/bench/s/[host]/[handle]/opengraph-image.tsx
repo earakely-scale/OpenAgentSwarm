@@ -1,5 +1,6 @@
 import { benchCard } from "@/lib/benchCard";
 import { ogSize } from "@/lib/og";
+import { segment } from "@/lib/segment";
 import type { SwarmParams } from "@/lib/swarm";
 
 export const size = ogSize;
@@ -14,7 +15,7 @@ export async function generateStaticParams() {
 export default async function Image({ params }: { params: Promise<SwarmParams> }) {
   const { host, handle } = await params;
   try {
-    return benchCard({ host: decodeURIComponent(host), handle: decodeURIComponent(handle) });
+    return benchCard({ host: segment(host), handle: segment(handle) });
   } catch {
     return benchCard();
   }

@@ -1,6 +1,7 @@
 import { atom, entryId, feedDown, feedMissing, FEED_HEADERS, SITE_URL, type Entry } from "@/lib/atom";
 import { getEvents, getMember } from "@/lib/api";
 import { clip, plain, swarmPath } from "@/lib/format";
+import { segment } from "@/lib/segment";
 import { agentPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 import type { Detail, Event } from "@/lib/types";
 
@@ -65,7 +66,7 @@ function reviewed(d: Detail, e: Event): Entry | undefined {
  * the member view gives the agent's tasks' latest steps instead.
  */
 export async function GET(_req: Request, { params }: { params: Promise<SwarmParams & { id: string }> }) {
-  const id = decodeURIComponent((await params).id);
+  const id = segment((await params).id);
   const r = await loadSwarm(params);
   if (!r.ok) return r.error === "not found" ? feedMissing() : feedDown();
   const d = r.data;

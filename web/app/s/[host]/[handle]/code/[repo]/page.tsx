@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { unloaded } from "@/lib/missing";
+import { segment } from "@/lib/segment";
 import { codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 /** Rendered for each request: a redirect Next 16.4 renders afresh under ISR goes out with its Location twice, which
@@ -14,7 +15,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const p = await params;
   const r = await loadSwarm(params);
   if (!r.ok) return unloaded(r, "Code");
-  if (!r.data.repositories.some((x) => x.name === decodeURIComponent(p.repo))) notFound();
+  if (!r.data.repositories.some((x) => x.name === segment(p.repo))) notFound();
   return { title: "Code" };
 }
 
@@ -22,7 +23,7 @@ export default async function RepoIndex({ params }: Props) {
   const p = await params;
   const r = await loadSwarm(params);
   if (!r.ok) return null;
-  const repo = r.data.repositories.find((x) => x.name === decodeURIComponent(p.repo));
+  const repo = r.data.repositories.find((x) => x.name === segment(p.repo));
   if (!repo) notFound();
   redirect(codePath(r.data, repo.name));
 }

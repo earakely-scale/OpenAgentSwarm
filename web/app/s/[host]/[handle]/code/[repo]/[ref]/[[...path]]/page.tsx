@@ -16,6 +16,7 @@ import { intelLang } from "@/lib/intelTypes";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { mapView } from "@/lib/mapView";
 import { unloaded } from "@/lib/missing";
+import { segment } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
 import type { Blob, Detail, FileCommit, Files, Repo } from "@/lib/types";
@@ -30,9 +31,9 @@ type Props = { params: Promise<SwarmParams & { repo: string; ref: string; path?:
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const repoName = decodeURIComponent(p.repo);
-  const ref = decodeURIComponent(p.ref);
-  const path = (p.path ?? []).map(decodeURIComponent).join("/");
+  const repoName = segment(p.repo);
+  const ref = segment(p.ref);
+  const path = (p.path ?? []).map(segment).join("/");
   const r = await loadSwarm(params);
   if (!r.ok) return { r, repoName, ref, path };
   const repo = r.data.repositories.find((x) => x.name === repoName);

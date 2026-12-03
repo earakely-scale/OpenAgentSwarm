@@ -8,6 +8,7 @@ import { clip, swarmPath } from "@/lib/format";
 import { commitBody, commitNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { prepareChange } from "@/lib/review";
 import { unloaded } from "@/lib/missing";
+import { segment } from "@/lib/segment";
 import { pageMeta, pageTitle, snippet, swarmCard, swarmName, twin } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 
@@ -21,8 +22,8 @@ type Props = { params: Promise<SwarmParams & { repo: string; sha: string }> };
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const repoName = decodeURIComponent(p.repo);
-  const sha = decodeURIComponent(p.sha);
+  const repoName = segment(p.repo);
+  const sha = segment(p.sha);
   const r = await loadSwarm(params);
   if (!r.ok || !/^[0-9a-f]{7,64}$/.test(sha)) return { r };
   const repo = r.data.repositories.find((x) => x.name === repoName);

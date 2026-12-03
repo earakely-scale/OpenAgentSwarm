@@ -1,5 +1,6 @@
 import { getTask } from "@/lib/api";
 import { ogCard, ogSize } from "@/lib/og";
+import { segment } from "@/lib/segment";
 import { loadSwarm, taskStatus, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -17,7 +18,7 @@ export default async function Image({ params }: { params: Promise<SwarmParams & 
   const r = await loadSwarm(params);
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A task in a swarm", stats: [] });
   const d = r.data;
-  const id = decodeURIComponent(task);
+  const id = segment(task);
   const row = d.task_list.find((t) => t.id === id);
   const full = row ? await getTask(d.id, id) : undefined;
   const t = full?.ok ? full.data : row;

@@ -1,3 +1,4 @@
+import { segment } from "@/lib/segment";
 import { chunks, parseChild, swarmEntries, urlset } from "@/lib/sitemaps";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
@@ -12,7 +13,7 @@ const missing = () => new Response("not found", { status: 404 });
 
 /** One of a followed swarm's sitemaps: its pages of one kind, one chunk of them. */
 export async function GET(_req: Request, { params }: { params: Promise<SwarmParams & { file: string }> }) {
-  const which = parseChild(decodeURIComponent((await params).file));
+  const which = parseChild(segment((await params).file));
   if (!which) return missing();
   const r = await loadSwarm(params);
   if (!r.ok) {

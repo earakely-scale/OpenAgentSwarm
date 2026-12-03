@@ -7,6 +7,7 @@ import { clip, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs, taskPosting } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
 import { unloaded } from "@/lib/missing";
+import { segment } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, twin } from "@/lib/seo";
 import { loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
 
@@ -20,7 +21,7 @@ type Props = { params: Promise<SwarmParams & { task: string }> };
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const id = decodeURIComponent(p.task);
+  const id = segment(p.task);
   const r = await loadSwarm(params);
   if (!r.ok) return { r, id };
   const full = await getTask(r.data.id, id);

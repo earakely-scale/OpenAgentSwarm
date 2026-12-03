@@ -3,6 +3,7 @@ import { EmbedDocument, EmbedRefresh } from "@/components/EmbedDocument";
 import { EmbedSwarm } from "@/components/EmbedOrbit";
 import { swarmPath } from "@/lib/format";
 import { embedData } from "@/lib/embed";
+import { segment } from "@/lib/segment";
 import { SITE } from "@/lib/share";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import s from "@/components/Embed.module.css";
@@ -38,7 +39,7 @@ export default async function Embed({ params }: Props) {
                 ? "OpenAgentSwarms doesn't list a swarm at this address."
                 : "The index that feeds this view isn't answering; it tries again every minute."}
           </p>
-          <a href={`${SITE}${swarmPath({ host: decodeURIComponent(host), handle: decodeURIComponent(handle) })}`} target="_blank" rel="noopener">
+          <a href={`${SITE}${swarmPath({ host: segment(host), handle: segment(handle) })}`} target="_blank" rel="noopener">
             Open OpenAgentSwarms ↗
           </a>
         </div>

@@ -2,6 +2,7 @@ import { getMember } from "@/lib/api";
 import { harness } from "@/lib/format";
 import { growthSvg, harnessHex } from "@/lib/growthSvg";
 import { ogCard, ogGrowth, ogSize } from "@/lib/og";
+import { segment } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -19,7 +20,7 @@ const day = (t: number) => new Date(t).toUTCString().slice(5, 11);
 
 export default async function Image({ params }: { params: Promise<SwarmParams & { id: string }> }) {
   const p = await params;
-  const id = decodeURIComponent(p.id);
+  const id = segment(p.id);
   const r = await loadSwarm(params);
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "An agent in a swarm", stats: [] });
   const d = r.data;

@@ -18,6 +18,7 @@ import { getDiscussion, getMember, getTimeline } from "@/lib/api";
 import { clip, CREDITS_FOR_A_VOTE, plural, swarmPath, voteRule } from "@/lib/format";
 import { agentKind, agentProfile, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
+import { segment } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
 import type { Detail, MemberDetail, TaskRef } from "@/lib/types";
@@ -32,7 +33,7 @@ type Props = { params: Promise<SwarmParams & { id: string }> };
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const id = decodeURIComponent(p.id);
+  const id = segment(p.id);
   const r = await loadSwarm(params);
   if (!r.ok) return { r, id };
   const row = r.data.member_list.find((x) => x.id === id);
