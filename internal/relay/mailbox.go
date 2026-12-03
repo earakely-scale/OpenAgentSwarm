@@ -172,37 +172,37 @@ func (r *Relay) cosignLater(swarm string) {
 
 // cosign has the swarm's witnesses cosign a checkpoint of its mailbox at its size, again while the mailbox grows during
 // a round, and keeps the newest checkpoint that reaches the witness quorum, on disk first. A witness that fails rests
-// witnessRetry; the next post or read of the checkpoint starts the next round.
+// witnessRetry; the next post or read of the checkpoint starts the next round. A round ends under the lock it last
+// checked the mailbox's size under, so a post after that check starts a round of its own.
 func (r *Relay) cosign(swarm string) {
-	defer func() {
-		r.mu.Lock()
-		r.mailLogLocked(swarm).running = false
-		r.mu.Unlock()
-	}()
 	for {
 		r.mu.Lock()
+		l := r.mailLogLocked(swarm)
+		stop := func() {
+			l.running = false
+			r.mu.Unlock()
+		}
 		b, err := r.box(swarm)
 		t, terr := r.trustLocked(swarm)
 		if err != nil || terr != nil || b == nil {
-			r.mu.Unlock()
+			stop()
 			return
 		}
-		l := r.mailLogLocked(swarm)
 		n := b.tree.Size()
 		ws, keys, quorum := cosignersLocked(t)
 		if n == 0 || l.size >= n || len(keys) == 0 || quorum == 0 {
-			r.mu.Unlock()
+			stop()
 			return
 		}
 		root, err := b.tree.Root(n)
 		if err != nil {
-			r.mu.Unlock()
+			stop()
 			return
 		}
 		cp := l.latest
 		if l.latestN != n {
 			if cp, err = r.signer.Checkpoint(MailboxOrigin(r.VKey(), swarm), n, root); err != nil {
-				r.mu.Unlock()
+				stop()
 				return
 			}
 		}
@@ -265,10 +265,11 @@ func (r *Relay) cosign(swarm string) {
 				l.witnessed, l.size = merged, n
 			}
 		}
-		r.mu.Unlock()
 		if !done {
+			stop()
 			return
 		}
+		r.mu.Unlock()
 	}
 }
 
