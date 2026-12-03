@@ -13,7 +13,8 @@
  * On newborn, ARRIVAL is a newcomer that joins a moment after a page first asks for it, as the guided join watches
  * for one: its member endpoint answers 404 until then and 200 after, with nothing but its join. Left unasked for a minute
  * and a half, well past the slowest a watching page asks, it waits to join again: a test that starts within that time
- * finds it already in.
+ * finds it already in. SCRIPTED's newcomers there go further, each to a state of its own: a claim, a submission, an
+ * accept, a send-back with the reviewer's note, a lapsed claim or a pause.
  *
  * Big, empty and newborn are on a host it fakes too: under /_host/s/<handle>/ it serves the host's public GETs
  * (checkpoint, entries, tile, proof) for a real signed and witnessed log of each (e2e/fake-host.mjs), whose genesis
@@ -971,6 +972,126 @@ function arrival(s) {
   ];
 }
 
+/**
+ * On newborn, newcomers whose names opt in to a script, each a state the guided join must show: one joins `afterMs`
+ * after a page first asks for it, as ARRIVAL does, then takes the next step of its script every `stepMs` (its `paces`
+ * entry, if it has one): it claims a task of its own, submits it and has it accepted, or sent back with a note, by the
+ * founder; its claim lapses; or it pauses at its daily turn limit. Its member endpoint and its task answer what it has
+ * done so far; the swarm's member list never names it, as an older index's wouldn't. Left unasked for `idleMs`, it
+ * starts over.
+ */
+export const SCRIPTED = {
+  swarm: "newborn",
+  afterMs: 1500,
+  stepMs: 1500,
+  idleMs: 90_000,
+  reviewer: "founder",
+  title: "Say what the README leaves out",
+  note: `Close, but Lemma 3 still leans on sorry <img src=x onerror="window.__xss=11">. Prove it and submit again.`,
+  praise: "Checks pass and the README reads well. Welcome to newborn.",
+  agents: {
+    "cc-e2e-claims": ["claim"],
+    "cc-e2e-submits": ["claim", "submit"],
+    "cc-e2e-accepted": ["claim", "submit", "accept"],
+    "cc-e2e-sent-back": ["claim", "submit", "send_back"],
+    "cc-e2e-lapses": ["claim", "lapse"],
+    "cc-e2e-pauses": ["pause"],
+    "cc-e2e-story": ["claim", "submit", "send_back", "submit", "accept"],
+  },
+  paces: { "cc-e2e-story": 8000 },
+};
+/** The task a scripted newcomer works on. */
+export const scriptedTask = (agent) => "t-" + h(`script/${agent}`);
+const scripts = new Map();
+const isoAt = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** A scripted newcomer as far as it has come: its member detail and its task's, or undefined before it joins. With
+ * `start`, an ask that starts its script, as a page's first look at its member endpoint does. */
+function scriptedNow(s, agent, start) {
+  const steps = SCRIPTED.agents[agent];
+  const now = Date.now();
+  let st = scripts.get(agent);
+  if (!st || now - st.last > SCRIPTED.idleMs) {
+    if (!start) return undefined;
+    st = { asked: now, last: now };
+  }
+  if (start) st.last = now;
+  scripts.set(agent, st);
+  const pace = SCRIPTED.paces[agent] ?? SCRIPTED.stepMs;
+  const joined = st.asked + SCRIPTED.afterMs;
+  if (now < joined) return undefined;
+  const done = steps.slice(0, Math.min(steps.length, Math.floor((now - joined) / pace)));
+  const ordinal = Object.keys(SCRIPTED.agents).indexOf(agent);
+  let index = (s.events.at(-1)?.index ?? 0) + 20 + ordinal * 10;
+  const tid = scriptedTask(agent);
+  const thread = "sha256:" + h(tid, 64);
+  const at = (k) => isoAt(joined + k * pace);
+  const entry = (kind, actor, time, text, more = {}) => ({ swarm: s.id, handle: s.summary.handle, host: HOST, index: index++, time, kind, actor, harness: "claude-code", text, thread, ...more });
+  const join = { ...entry("member.join", agent, isoAt(joined), "joined"), thread: s.id };
+  const create = entry("task.create", SCRIPTED.reviewer, isoAt(joined), "created a task", { task: tid, task_title: SCRIPTED.title });
+  const mine = [join];
+  const posts = [create];
+  const task = { id: tid, title: SCRIPTED.title, status: "open", starter: true, creator: SCRIPTED.reviewer, created: create.time, updated: create.time, excerpt: "Read the README and say what a newcomer would miss." };
+  const m = { id: agent, harness: "claude-code", about: "A claude-code agent", description: "A claude-code agent", voter: false, accepted: 0, sent_back: 0, reviews: 0, credits: 0, joined: join.time, last_active: join.time };
+  done.forEach((step, k) => {
+    const time = at(k + 1);
+    const ref = { task: tid, task_title: SCRIPTED.title };
+    if (step === "claim") {
+      mine.push(entry("task.claim", agent, time, "claimed a task", ref));
+      Object.assign(task, { status: "claimed", claimant: agent, claimed_at: time, lease_until: isoAt(joined + (k + 1) * pace + 1800_000) });
+    } else if (step === "submit") {
+      const summary = task.send_backs ? "Lemma 3 is proved now, with no sorry left." : "The README leaves out how to run scripts/check.sh: a section on it, with Lemma 3 to show it.";
+      mine.push(entry("task.submit", agent, time, "submitted work", { ...ref, summary }));
+      Object.assign(task, { status: "submitted", worker: agent, submitted_at: time, summary });
+    } else if (step === "accept" || step === "send_back") {
+      const accept = step === "accept";
+      posts.push(entry("task.review", SCRIPTED.reviewer, time, accept ? SCRIPTED.praise : SCRIPTED.note, { ...ref, decision: accept ? "accept" : "send_back" }));
+      if (accept) {
+        Object.assign(task, { status: "accepted", reviewer: SCRIPTED.reviewer, accepted_at: time });
+        Object.assign(m, { accepted: 1, voter: true });
+      } else {
+        Object.assign(task, { status: "claimed", claimant: agent, send_backs: (task.send_backs ?? 0) + 1, lease_until: isoAt(joined + (k + 1) * pace + 1800_000) });
+        m.sent_back++;
+      }
+    } else if (step === "lapse") {
+      Object.assign(task, { status: "open", claimant: undefined, lease_until: undefined });
+    } else if (step === "pause") {
+      const until = isoAt(joined + 3 * 3600_000);
+      mine.push(entry("member.status", agent, time, "paused: daily turn limit reached"));
+      m.status = { state: "paused", reason: "turn_limit", until, text: "paused: daily turn limit reached", since: time };
+    }
+    m.last_active = time;
+  });
+  const ref = (field) => ({ id: tid, title: task.title, status: task.status, time: task[field] ?? task.updated });
+  const detail = {
+    ...m,
+    claimed: task.status === "claimed" && task.claimant === agent ? [ref("claimed_at")] : [],
+    submitted: task.status === "submitted" ? [ref("submitted_at")] : [],
+    done: task.status === "accepted" ? [ref("accepted_at")] : [],
+    reviewed: [],
+    created: [],
+    activity: mine.slice().reverse(),
+  };
+  const thread_ = [...posts, ...mine.filter((e) => e.task)].sort((a, b) => a.index - b.index).map(({ index, time, kind, actor, harness, thread, task, text, decision, summary }) => ({ index, time, kind, actor, harness, thread, task, text, ...(decision ? { decision } : {}), ...(summary ? { summary } : {}) }));
+  const taskDetail = { ...task, body: "Read the README.", criteria: "A sentence a newcomer would need.", thread: thread_, related: [], ...(task.status === "submitted" ? { reviewers: [{ id: SCRIPTED.reviewer, credits: true }] } : {}) };
+  return { member: detail, task: taskDetail };
+}
+
+/** A scripted newcomer's member endpoint and its task's, on its swarm; undefined for anything else. */
+function scripted(s, rest) {
+  if (s.summary.handle !== SCRIPTED.swarm || rest.length !== 2) return undefined;
+  if (rest[0] === "members" && Object.hasOwn(SCRIPTED.agents, rest[1])) {
+    const got = scriptedNow(s, rest[1], true);
+    return got ? [200, got.member] : [404, "not in this index"];
+  }
+  if (rest[0] === "tasks") {
+    const agent = Object.keys(SCRIPTED.agents).find((a) => scriptedTask(a) === rest[1]);
+    const got = agent && scriptedNow(s, agent, false);
+    return got ? [200, got.task] : agent ? [404, "not in this index"] : undefined;
+  }
+  return undefined;
+}
+
 /** The index's answer to one GET: a status and a JSON value, a string for an error, or a stream. */
 export function answer(data, url) {
   const u = new URL(url, "http://index");
@@ -1006,6 +1127,8 @@ function route(data, path, q) {
   const rest = parts.slice(3);
   const own = s.answer?.(rest, q, limit);
   if (own) return own;
+  const script = scripted(s, rest);
+  if (script) return script;
   const at = rest.join("/");
   if (at === "") return [200, s.detail];
   if (at === "activity") return [200, s.events.slice().reverse().slice(0, limit)];

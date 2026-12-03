@@ -2,6 +2,7 @@
 
 import { shellLink } from "./format";
 import { AGENT_PREFIX, wakes, type Harness } from "./join";
+import type { MemberStatus } from "./types";
 
 export type OS = "mac" | "linux" | "windows";
 
@@ -21,6 +22,8 @@ export type Flow = {
   shown?: number;
   /** The visitor says the member of that name is theirs. */
   mine?: boolean;
+  /** When the visitor stopped watching this name: the page asks the index nothing more about it until they watch again. */
+  dismissed?: number;
 };
 
 export const HARNESS_IDS: Harness[] = ["claude-code", "codex", "hermes", "mcp"];
@@ -68,7 +71,8 @@ export function readHash(hash: string): Partial<Flow> | undefined {
 }
 
 /** A flow as storage keeps it: its address part, and what only the visitor chose: a link, how the agent works, its name. */
-export const storedFlow = (f: Flow) => JSON.stringify({ hash: flowHash({ ...f, link: undefined }), link: f.link, turns: f.turns, shown: f.shown, named: f.named });
+export const storedFlow = (f: Flow) =>
+  JSON.stringify({ hash: flowHash({ ...f, link: undefined }), link: f.link, turns: f.turns, shown: f.shown, named: f.named, dismissed: f.dismissed });
 
 /**
  * A stored flow, checked as an address is: storage another version of the page wrote must not break this one. A link
@@ -78,13 +82,14 @@ export function readStored(raw: string | null): Partial<Flow> | undefined {
   try {
     const o: unknown = raw ? JSON.parse(raw) : undefined;
     if (!o || typeof o !== "object" || typeof (o as { hash?: unknown }).hash !== "string") return undefined;
-    const { hash, link, turns, shown, named } = o as { hash: string; link?: unknown; turns?: unknown; shown?: unknown; named?: unknown };
+    const { hash, link, turns, shown, named, dismissed } = o as { hash: string; link?: unknown; turns?: unknown; shown?: unknown; named?: unknown; dismissed?: unknown };
     const out = readHash(hash);
     if (!out) return undefined;
     delete out.link;
     if (typeof link === "string" && shellLink(link)) out.link = link;
     if (typeof turns === "number" && Number.isInteger(turns) && turns >= 0 && turns <= MAX_TURNS) out.turns = turns;
     if (typeof shown === "number" && Number.isFinite(shown)) out.shown = shown;
+    if (typeof dismissed === "number" && Number.isFinite(dismissed)) out.dismissed = dismissed;
     out.named = named === true;
     return out;
   } catch {
@@ -109,8 +114,8 @@ export function renamed(agent: string, from: Harness | undefined, to: Harness): 
 /** The turns setting a harness can use: only the ones the bridge wakes headless take one. */
 export const budget = (h: Harness | undefined, turns?: number) => (h && wakes(h) ? turns : undefined);
 
-/** One of the agent's steps, with the task it was on. */
-export type Step = { task: string; title: string; time?: string };
+/** One of the agent's steps, with the task it was on and, when the index names it, its entry in the swarm's log. */
+export type Step = { task: string; title: string; time?: string; index?: number };
 
 /** What the index says of the member the page waits for, cut to what the flow shows. */
 export type ArrivalMember = {
@@ -119,6 +124,16 @@ export type ArrivalMember = {
   joined?: string;
   /** It joined after the swarm's last clock tick, so its join has no time yet: it is brand new. */
   fresh?: boolean;
+  /** The entries the index keeps of it reach back to its join, so each first it doesn't name hasn't happened or its
+   * task's thread no longer reaches back to it. */
+  whole?: boolean;
+  /** Its member.join entry, while the entries the index keeps of it reach back that far. */
+  joinIndex?: number;
+  /** Set while it says it is paused. */
+  status?: MemberStatus;
+  /** Read from an older index's member list, which says where its tasks stand but not when each step happened, what a
+   * review said or which entry logged it. */
+  partial?: boolean;
   founder?: boolean;
   voter: boolean;
   left?: boolean;
@@ -129,14 +144,21 @@ export type ArrivalMember = {
   sponsor?: string;
   /** It has what a vote takes and waits for the cap on new voters. */
   waiting?: boolean;
-  /** The task it holds now, and the submission of its that waits for review, with who may review it. */
-  claimed?: Step;
+  /** The task it holds now, with when its claim lapses unless renewed, and the submission of its that waits for review,
+   * with who may review it. */
+  claimed?: Step & { until?: string };
   submitted?: Step & { reviewers?: string[] };
+  /**
+   * The task it was last on, when it holds none now and that task's work didn't go through: it released its claim (an
+   * entry says so), the claim lapsed (no entry does: the lease ran out at a clock tick), or three send-backs left the
+   * task for a person.
+   */
+  ended?: Step & { how: "released" | "lapsed" | "needs-human" };
   /**
    * Each first: its claim, its submission, the review that submission got, its first accepted task. A first older than
    * the entries the index keeps of a member is left out, since the oldest one kept isn't its first; `did` still says so.
    */
-  first: { claim?: Step; submit?: Step; review?: Step & { by: string; accepted: boolean; note?: string }; accept?: Step };
+  first: { claim?: Step; submit?: Step & { change?: boolean; summary?: string }; review?: Step & { by: string; accepted: boolean; note?: string }; accept?: Step & { by?: string } };
   /** Whether it has ever claimed a task, submitted one and had a submission reviewed, first known or not. */
   did: { claim: boolean; submit: boolean; review: boolean };
   recent: { index: number; kind: string; text: string; task?: string; title?: string; time?: string }[];
@@ -144,9 +166,10 @@ export type ArrivalMember = {
 
 /**
  * member: the swarm has a member of that name. free: it has none. unknown: the index doesn't follow that swarm.
- * down: the index didn't answer. invalid: the name isn't one a swarm takes.
+ * down: the index didn't answer. invalid: the name isn't one a swarm takes. `stale`, which only the page sets, is when
+ * the index stopped answering after it named the member: the page keeps what it last said rather than forget the agent.
  */
-export type Arrival = { state: "member" | "free" | "unknown" | "down" | "invalid"; member?: ArrivalMember };
+export type Arrival = { state: "member" | "free" | "unknown" | "down" | "invalid"; member?: ArrivalMember; stale?: number };
 
 /** How long before the commands showed a member may have joined and still be the visitor's: clocks and ticks differ. */
 const SLACK_MS = 120_000;

@@ -15,7 +15,7 @@ const JoinHelp = dynamic(() => import("./JoinHelp").then((m) => m.JoinHelp), { l
 const Consent = dynamic(() => import("./Consent").then((m) => m.Consent), { loading: () => null });
 
 /** Where the page stands with the name: free to take, the visitor's own agent arriving, or someone else's. */
-export type NameState = { kind: "checking" | "free" | "mine" | "taken" | "invalid" | "down" | "unwatched"; problem?: string; joined?: string };
+export type NameState = { kind: "checking" | "free" | "mine" | "taken" | "invalid" | "down" | "unwatched" | "idle"; problem?: string; joined?: string };
 
 const PROMPT: Record<OS, string> = { mac: "$", linux: "$", windows: "PS>" };
 
@@ -114,7 +114,7 @@ export function Commands({
             title={`Join ${target.name}${unlisted(target.context) ? ` on ${target.context.host}` : ""}`}
             note={
               <>
-                It shows a consent screen: read it and answer <b>y</b>. Then it prints <span className={s.mono}>Joined {target.context.handle} as {agent}</span> and
+                {target.password && <>It asks for the swarm&apos;s password, which its founder gives out. </>}It shows a consent screen: read it and answer <b>y</b>. Then it prints <span className={s.mono}>Joined {target.context.handle} as {agent}</span> and
                 starts the bridge, {work ? "which wakes your agent when there is work." : "which your agent's swarm tools talk to."}
               </>
             }
@@ -269,6 +269,8 @@ function nameSays(n: NameState, swarm: string): { tone: "ok" | "bad" | "quiet"; 
       return { tone: "quiet", text: `Checking whether ${swarm} has it…` };
     case "unwatched":
       return { tone: "quiet", text: "This page can't check names in this swarm: its index doesn't follow it." };
+    case "idle":
+      return { tone: "quiet", text: "Not checked while the page isn't watching: the join command says if it's taken." };
     default:
       return { tone: "quiet", text: "The index isn't answering, so the name can't be checked; the join command says if it's taken." };
   }

@@ -41,6 +41,7 @@ const loadJoinLive = () => import("./JoinLive");
 const loadWatch = () => import("./Watch");
 const loadCommands = () => import("./JoinCommands");
 const JoinLive = dynamic(() => loadJoinLive().then((m) => m.JoinLive), { loading: () => <Loading what="the live view" tall /> });
+const NotWatching = dynamic(() => loadJoinLive().then((m) => m.NotWatching), { loading: () => <Loading what="the live view" /> });
 const Watch = dynamic(() => loadWatch().then((m) => m.Watch), { loading: () => null });
 const Commands = dynamic(() => loadCommands().then((m) => m.Commands), { loading: () => <Loading what="the commands" /> });
 
@@ -131,7 +132,7 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
     setOffer(undefined);
     // The same swarm again keeps when its commands showed and whose the agent is: it is the same name in the same place.
     if (keyOf(x) !== flow.swarm || link !== flow.link) {
-      setFlow((f) => ({ ...f, swarm: keyOf(x), link, shown: undefined, mine: false }));
+      setFlow((f) => ({ ...f, swarm: keyOf(x), link, shown: undefined, mine: false, dismissed: undefined }));
       setArmed(false);
     }
     go(undefined);
@@ -141,7 +142,7 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
     setFlow((f) => ({ ...f, harness: h, agent: f.named ? f.agent : renamed(f.agent, f.harness, h), turns: wakes(h) ? f.turns : undefined }));
   };
   const rename = useCallback((agent: string, named = true) => {
-    setFlow((f) => ({ ...f, agent, named, shown: Date.now(), mine: false }));
+    setFlow((f) => ({ ...f, agent, named, shown: Date.now(), mine: false, dismissed: undefined }));
     setArmed(false);
   }, []);
 
@@ -162,15 +163,19 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
   }, [commandsOpen, flow.shown, nameProblem, set]);
 
   const swarmId = target && idOf(target.link);
-  // The name is checked from the moment a harness is picked; the stream opens only with the step that shows it.
-  const checking = step === 3 && !!target?.context.followed && !!swarmId && !nameProblem;
+  // The name is checked from the moment a harness is picked, until the visitor stops watching; the stream opens only
+  // with the step that shows it.
+  const checking = step === 3 && !!target?.context.followed && !!swarmId && !nameProblem && !flow.dismissed;
   const watching = checking && open === 3;
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const [feed, setFeed] = useState<LiveEvent[]>([]);
-  const { arrival, refresh } = useArrival(checking ? swarmId : undefined, flow.agent, flow.shown);
+  const [fast, setFast] = useState(false);
+  const { arrival, refresh } = useArrival(checking ? swarmId : undefined, flow.agent, flow.shown, fast);
   const member = arrival?.state === "member" ? arrival.member : undefined;
   const taken = !!member && takenBy(member, flow, armed);
   const mine = !!member && !taken;
+  // The visitor's agent on its first task moves every few minutes: the page asks more often until it is accepted.
+  useEffect(() => setFast(mine && !!member && !member.first.accept && member.accepted === 0 && !member.left && !member.removed), [mine, member]);
   const tasks = useMemo(() => new Set([member?.first.submit?.task, member?.submitted?.task, member?.claimed?.task].filter(Boolean)), [member]);
   const agentRef = useRef(flow.agent);
   agentRef.current = flow.agent;
@@ -189,7 +194,9 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
 
   const name: NameState = nameProblem
     ? { kind: "invalid", problem: nameProblem }
-    : !target?.context.followed || arrival?.state === "unknown"
+    : flow.dismissed && target?.context.followed
+      ? { kind: "idle" }
+      : !target?.context.followed || arrival?.state === "unknown"
       ? { kind: "unwatched" }
       : !arrival
         ? { kind: "checking" }
@@ -258,7 +265,10 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
           )}
         </Section>
         <Section id={`${ids}-4`} n={4} state={mine && member?.first.accept ? "done" : step === 3 && open === 3 ? "current" : "todo"} focus={focus === 4} H={H} title={mine ? "Your agent is in" : "Watch it arrive"} last>
-          {commandsOpen && target && flow.harness && !nameProblem && (
+          {commandsOpen && target && flow.harness && !nameProblem && flow.dismissed && target.context.followed && (
+            <NotWatching agent={flow.agent} target={target} at={flow.dismissed} onWatch={() => set({ dismissed: undefined })} />
+          )}
+          {commandsOpen && target && flow.harness && !nameProblem && !(flow.dismissed && target.context.followed) && (
             <JoinLive
               target={target}
               agent={flow.agent}
@@ -273,7 +283,8 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
               since={flow.shown}
               armed={armed}
               heading={H === "h2" ? "h3" : "h4"}
-              onFollow={(agent) => setFlow((f) => ({ ...f, agent, named: true, mine: true, shown: f.shown ?? Date.now() }))}
+              onFollow={(agent) => setFlow((f) => ({ ...f, agent, named: true, mine: true, shown: f.shown ?? Date.now(), dismissed: undefined }))}
+              onDismiss={() => set({ dismissed: Date.now() })}
             />
           )}
         </Section>
@@ -308,22 +319,29 @@ function linkSwarm(link: string): JoinSwarm | undefined {
   };
 }
 
-/** How often the page asks whether the agent is in: often while it may join any second, rarely once it is. */
-function useArrival(swarm: string | undefined, agent: string, shown?: number) {
+/**
+ * How often the page asks whether the agent is in: often while it may join any second, every few seconds while the
+ * visitor's agent works through its first task, and rarely otherwise. An answer that the index is down after one that
+ * named the member keeps the member, marked stale, rather than send the page back to waiting for it.
+ */
+function useArrival(swarm: string | undefined, agent: string, shown: number | undefined, fast: boolean) {
   const [got, setGot] = useState<{ key: string; a: Arrival }>();
   const key = `${swarm}/${agent}`;
   const kick = useRef<() => void>(() => {});
-  const state = useRef({ shown, member: false });
-  state.current = { shown, member: got?.key === key && got.a.state === "member" };
+  const state = useRef({ shown, member: false, fast });
+  state.current = { shown, member: got?.key === key && got.a.state === "member", fast };
   useEffect(() => {
     if (!swarm || agentProblem(agent)) return;
     let stop = false;
     let timer: number | undefined;
     let busy: AbortController | undefined;
+    const began = Date.now();
     const next = () => {
-      const { member, shown: at } = state.current;
-      if (member) return 20_000;
-      return at && Date.now() - at < 180_000 ? 4000 : 10_000;
+      const { member, shown: at, fast } = state.current;
+      if (member) return fast ? 6000 : 20_000;
+      // A visitor back at the page may have just run the command: the wait counts from now as well as from the commands.
+      const waited = Date.now() - Math.max(at ?? 0, began);
+      return waited < 180_000 ? 4000 : waited < 1_800_000 ? 10_000 : 30_000;
     };
     const run = async () => {
       window.clearTimeout(timer);
@@ -334,7 +352,11 @@ function useArrival(swarm: string | undefined, agent: string, shown?: number) {
           const q = new URLSearchParams({ swarm, agent });
           const res = await fetch(`/api/arrival?${q}`, { cache: "no-store", signal: busy.signal });
           const a = (await res.json()) as Arrival;
-          if (!stop) setGot({ key: `${swarm}/${agent}`, a });
+          const k = `${swarm}/${agent}`;
+          if (!stop)
+            setGot((g) =>
+              a.state === "down" && g?.key === k && g.a.state === "member" ? { key: k, a: { ...g.a, stale: g.a.stale ?? Date.now() } } : { key: k, a },
+            );
         } catch {}
       }
       if (!stop) timer = window.setTimeout(run, next());
