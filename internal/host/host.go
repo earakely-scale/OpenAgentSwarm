@@ -403,6 +403,13 @@ func (s *Swarm) freshen() {
 	}
 }
 
+// missingFile is the refusal of an entry naming a file this host doesn't hold.
+type missingFile string
+
+func (d missingFile) Error() string {
+	return fmt.Sprintf("this host doesn't hold %s: upload the file before naming it", string(d))
+}
+
 func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 	id, canonical, err := proto.ID(m)
 	if err != nil {
@@ -425,7 +432,7 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 			return 0, "", fmt.Errorf("bad file digest %q", d)
 		}
 		if _, err := os.Stat(filepath.Join(s.dir, "files", hexd)); err != nil {
-			return 0, "", fmt.Errorf("this host doesn't hold %s: upload the file before naming it", d)
+			return 0, "", missingFile(d)
 		}
 	}
 	// The entry is applied tentatively and kept only once it is on disk: an entry the rules refuse, or one a full disk
@@ -725,7 +732,12 @@ func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay) error {
 					meta, verr := proto.Verify(m)
 					refused := faultRefuse != nil && faultRefuse(s, meta.Author)
 					if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !refused {
-						s.appendLocked(m)
+						var missing missingFile
+						if _, _, err := s.appendLocked(m); errors.As(err, &missing) {
+							// The relay carries no files: its author's bridge uploads the file here and sends it again.
+							log.Printf("swarm %s: relay entry %d, %s's %s, names %s, which this host doesn't hold yet",
+								s.Handle, e.Index, meta.Author, a.Kind, string(missing))
+						}
 					}
 				}
 			}
