@@ -35,7 +35,7 @@ export default async function Image({ params }: { params: Promise<SwarmParams & 
     measure: m.measure,
     text: markText(m.parts),
     more: m.more ? markText(m.more) : undefined,
-    date: `${dateLabel(k, "long")}, ${hhmm(m.at)} UTC${story.start !== undefined ? ` · day ${dayN} of the swarm` : ""}`,
+    date: m.slug!.startsWith("top-agent-") ? clip(m.measure ?? m.label, 60) : `${dateLabel(k, "long")}, ${hhmm(m.at)} UTC${story.start !== undefined ? ` · day ${dayN} of the swarm` : ""}`,
     color: TONE_HEX[m.tone],
     chart: beatsSvg(story.beats, { w: 1072, h: 84, at: m.at, color: TONE_HEX[m.tone] }),
   });

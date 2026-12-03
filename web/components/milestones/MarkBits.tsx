@@ -1,5 +1,4 @@
 import { Fragment } from "react";
-import { dayPath } from "@/components/days/DayBits";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { dateLabel, DAY_MS, hhmm, keyOf, startOf, textOf, type DayFacts, type Days } from "@/lib/days";
@@ -11,6 +10,7 @@ import s from "./Marks.module.css";
 type Where = { host: string; handle: string };
 
 export const marksPath = (d: Where) => `${swarmPath(d)}/milestones`;
+const dayPath = (d: Where, key: string) => `${swarmPath(d)}/days/${key}`;
 export const markPath = (d: Where, slug: string) => `${marksPath(d)}/${slug}`;
 export const cardPath = (d: Where, id: string) => `${agentPath(d, id)}/card`;
 /** A moment's anchor in the story. */
