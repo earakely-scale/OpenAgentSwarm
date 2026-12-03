@@ -34,6 +34,9 @@ type Statement struct {
 	BaseSize int64   `json:"base_size"`
 	BaseRoot string  `json:"base_root"`
 	Target   Standby `json:"target"`
+	// Relay, under a rules-5 committee, is the note key of the relay that takes the swarm over with this exit: the
+	// replacement of a relay that is lost (docs/rules-5/relay-replacement.md). Empty for any other exit.
+	Relay string `json:"relay,omitempty"`
 }
 
 // MaxSize is the room a certificate has in a relay post, beside the membership proof's: about 2,500 voters.

@@ -1070,7 +1070,7 @@ func (b *Bridge) turnsToday() int {
 // folders end in a slash. Join's consent screen lists them. The socket is apart, at SocketPath.
 func Files(cfg Config) []string {
 	f := []string{"entries.jsonl", "checkpoint", "read-index", "pending.json", "exit-signed.json", "fetched.json", "repos/",
-		"bridge.lock", "bridge.pid", "bridge.log", "agent.key.next", "agent.key.prev"}
+		"bridge.lock", "bridge.pid", "bridge.log", "agent.key.next", "agent.key.prev", "relay-follow.json"}
 	if cfg.FastStart != "off" {
 		f = append(f, snapshotFile)
 	}

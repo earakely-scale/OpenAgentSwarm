@@ -115,6 +115,11 @@ type Policy struct {
 	Committee *Committee `json:"committee,omitempty"`
 	// Vouching seats principals by who vouched for them (rules 5, vouch5.go).
 	Vouching *Vouching `json:"vouching,omitempty"`
+	// Under rules 5 (relay5.go): NextRelay is a relay change voted while a committee hosts, which the next takeover
+	// applies, so that one relay orders each tenure (an empty one removes the relay); BackupRelay is the relay a quorum
+	// of the exit electorate may replace a lost relay with.
+	NextRelay   *Relay `json:"next_relay,omitempty"`
+	BackupRelay *Relay `json:"backup_relay,omitempty"`
 }
 
 // policy4 is Policy as rules 4 reads it, without rules 5's fields.
@@ -335,7 +340,7 @@ func (s *State) exitSigners(x ExitStatement, sigs []proto.Message, electorate ma
 		}
 		a, ok := m.Action()
 		var got ExitStatement
-		if !ok || a.Kind != "exit.sign" || s.read(a, &got) != nil || got != x {
+		if !ok || a.Kind != "exit.sign" || s.readStatement(a, &got) != nil || got != x {
 			continue
 		}
 		if s.RulesIn() >= 5 {
@@ -361,11 +366,8 @@ func (s *State) exitSigners(x ExitStatement, sigs []proto.Message, electorate ma
 // hostExit applies an exit certificate: signed by the standby it names, logged as the first entry after its base,
 // carrying exit.sign messages from two-thirds of the exit electorate's principals. The standby becomes the host.
 func (s *State) hostExit(index int64, id string, meta proto.Meta, act proto.Action) error {
-	var x struct {
-		ExitStatement
-		Signatures []proto.Message `json:"signatures"`
-	}
-	if err := s.read(act, &x); err != nil {
+	x, err := s.readExit(act)
+	if err != nil {
 		return err
 	}
 	committee := s.CommitteeOn() != nil
@@ -393,6 +395,9 @@ func (s *State) hostExit(index int64, id string, meta proto.Meta, act proto.Acti
 		s.HostKey, s.HostN, s.HostLast = x.Target.Key, 1, id
 		return nil
 	}
+	if x.Relay != "" {
+		return errors.New("an exit names a relay only while a committee hosts the swarm (rules 5)")
+	}
 	switch {
 	case s.Moving != nil:
 		// A voted move: the vote is in the log, so it needs no signatures, only the standby it chose.
@@ -415,6 +420,50 @@ func (s *State) hostExit(index int64, id string, meta proto.Meta, act proto.Acti
 	}
 	s.Policy.Standbys = rest // the standby is the host now; voters name another with a policy.set
 	return nil
+}
+
+// exitAction is a host.exit's action: its statement and the exit.sign messages that carry it.
+type exitAction struct {
+	ExitStatement
+	Signatures []proto.Message `json:"signatures"`
+}
+
+// statement4 is an exit statement as rules 1 to 4 read it, without rules 5's relay.
+type statement4 struct {
+	Swarm    string  `json:"swarm"`
+	Tenure   int     `json:"tenure"`
+	BaseSize int64   `json:"base_size"`
+	BaseRoot string  `json:"base_root"`
+	Target   Standby `json:"target"`
+}
+
+func (x statement4) statement() ExitStatement {
+	return ExitStatement{Swarm: x.Swarm, Tenure: x.Tenure, BaseSize: x.BaseSize, BaseRoot: x.BaseRoot, Target: x.Target}
+}
+
+// readExit reads a host.exit; rules 1 to 4 read no relay in its statement, as their software didn't.
+func (s *State) readExit(act proto.Action) (exitAction, error) {
+	var x exitAction
+	if s.RulesIn() >= 5 {
+		return x, s.read(act, &x)
+	}
+	var old struct {
+		statement4
+		Signatures []proto.Message `json:"signatures"`
+	}
+	err := s.read(act, &old)
+	return exitAction{ExitStatement: old.statement(), Signatures: old.Signatures}, err
+}
+
+// readStatement reads an exit.sign's statement as readExit reads a host.exit's.
+func (s *State) readStatement(act proto.Action, x *ExitStatement) error {
+	if s.RulesIn() >= 5 {
+		return s.read(act, x)
+	}
+	var old statement4
+	err := s.read(act, &old)
+	*x = old.statement()
+	return err
 }
 
 func (s *State) standbyNamed(name string) *Standby {
@@ -1235,6 +1284,9 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 	}
 	if g.Rules >= 5 {
 		if err := checkCommittee(g.Policy.Committee, g.Policy.Standbys); err != nil {
+			return err
+		}
+		if err := checkRelays5(g.Policy); err != nil {
 			return err
 		}
 		if err := checkVouching(g.Policy.Vouching); err != nil {

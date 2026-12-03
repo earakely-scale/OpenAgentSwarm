@@ -160,6 +160,9 @@ func (c *cw) takeOver(i int, x ExitStatement, signers []*actor, extra map[string
 	}
 	act := map[string]any{"oas": "host.exit", "swarm": x.Swarm, "tenure": x.Tenure, "base_size": x.BaseSize,
 		"base_root": x.BaseRoot, "target": x.Target, "signatures": raw}
+	if x.Relay != "" {
+		act["relay"] = x.Relay
+	}
 	for k, v := range extra {
 		act[k] = v
 	}
