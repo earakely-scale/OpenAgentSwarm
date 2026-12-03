@@ -249,26 +249,23 @@ npx playwright show-report playwright-report/visual                # each diff's
 ```
 
 CI's `web-visual` runs the mode on a pinned `ubuntu-24.04`, a runner per engine (Chromium at both sizes, WebKit,
-Firefox), and passes only when every engine does:
+Firefox), and passes only when every engine does. Its baselines aren't in the repository, which they would grow by
+tens of MB with each change to shared styles: they are the screenshots of main's last run that passed, kept as that
+run's artifact `web-visual-baselines-<engine>` for 90 days, and each run on main that passes keeps its own.
 
 - **A diff fails it.** The artifact `web-visual-report-<engine>` holds the report: each state that differs with its
-  expected, actual and diff, side by side or with a slider. `web-visual-baselines-<engine>` holds what CI drew for
-  those states, named as baselines.
+  expected, actual and diff, side by side or with a slider.
 - **To accept an intended change** (or a runner image or Playwright upgrade that moves pixels), check the report, then
-  commit what CI drew, from the repository's root:
+  run the workflow by hand on main with `accept_visual`, which takes what the pages look like now as the baselines:
 
   ```sh
-  gh run download <run id> --pattern 'web-visual-baselines-*' --dir /tmp/visual
-  for d in /tmp/visual/*/; do cp -R "$d"web/. web/; done
-  git add web/e2e/visual && git commit -m "test(web): the visual baselines for <the change>"
+  gh workflow run ci.yml --ref main -f accept_visual=true
   ```
 
 - **To add a state**, add a row to `STATES` in `e2e/visual.spec.mts` (its name, path, what shows once it's ready,
-  what makes the state, and anything to mask with why) and push: CI writes its baselines, keeps them in
-  `web-visual-baselines-<engine>` and fails with "A visual state has no baseline" until they're committed as above.
-  Removing a state, remove its baselines too.
-- **The first run**, before any baseline is committed, writes them all and only warns ("First visual baselines"): commit
-  them the same way, and from the next push a diff fails.
+  what makes the state, and anything to mask with why) and push: CI writes its baseline, and main keeps it from then
+  on.
+- **With no baselines** (the first run, or 90 days without a passing run on main), a run writes them all and warns.
 
 The baselines come to about 50 MB for the four projects; `CAP` trades how much of a long page is compared for size.
 

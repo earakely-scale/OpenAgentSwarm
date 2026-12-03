@@ -3,6 +3,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      accept_visual:
+        description: Take what each page looks like now as the visual baselines
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -284,14 +290,16 @@ jobs:
         run: test "${{ needs.web-e2e-browsers.result }}" = success
   web-visual-engines:
     name: web-visual (${{ matrix.engine }})
-    # Key page states as screenshots against the baselines in web/e2e/visual/ (e2e/run.mjs's visual mode, whose site,
-    # browser and fake index share one stopped clock), a runner per engine: Chromium at desktop and phone sizes, WebKit
-    # as an iPhone, Firefox. The baselines are this image's, so it is pinned: a new one moves pixels, accepted as any
-    # intended change is. A diff fails the job and keeps the report (expected, actual and diff of each state) and the
-    # screenshots that differ as baselines; a state with no baseline gets one written, kept the same way, and fails the
-    # job unless the engine has none yet (the first run, which only warns). Committing the kept baselines accepts them:
-    # web/README.md says how.
+    # Key page states as screenshots (e2e/run.mjs's visual mode, whose site, browser and fake index share one stopped
+    # clock), a runner per engine: Chromium at desktop and phone sizes, WebKit as an iPhone, Firefox. The baselines are
+    # the screenshots of main's last run that passed, kept as that run's artifact rather than in the repository, which
+    # they would grow by tens of MB with each change to shared styles; they are this pinned image's. A diff fails the
+    # job and keeps the report (expected, actual and diff of each state); running the workflow by hand with
+    # accept_visual takes what the pages look like now as the baselines. A state with no baseline gets one.
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -321,10 +329,19 @@ jobs:
           key: playwright-ubuntu-24.04-${{ steps.playwright.outputs.version }}-${{ matrix.engine }}-visual
       - name: Playwright's ${{ matrix.engine }}
         run: npx playwright install --with-deps ${{ matrix.engine == 'chromium' && '--only-shell' || '' }} ${{ matrix.engine }}
+      - name: the baselines main last passed with
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=web-visual-baselines-${{ matrix.engine }}&per_page=50" \
+            --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$id" ]; then echo "::warning title=No visual baselines yet::${{ matrix.engine }} has none, so this run's screenshots become them"; exit 0; fi
+          gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > "$RUNNER_TEMP/baselines.zip"
+          mkdir -p e2e/visual && unzip -q -o "$RUNNER_TEMP/baselines.zip" -d e2e/visual
       - name: screenshots
         id: shots
         timeout-minutes: 15
-        run: node e2e/run.mjs visual -- $(printf -- '--project=%s ' ${{ matrix.projects }}) --update-snapshots=missing
+        run: node e2e/run.mjs visual -- $(printf -- '--project=%s ' ${{ matrix.projects }}) --update-snapshots=${{ inputs.accept_visual && 'changed' || 'missing' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() || cancelled()
         with:
@@ -333,34 +350,13 @@ jobs:
             web/playwright-report/visual/
             web/test-results/*.log
           retention-days: 14
-      - name: the screenshots that differ, as baselines
-        if: failure() && steps.shots.outcome == 'failure'
-        run: E2E_SKIP_BUILD=1 node e2e/run.mjs visual -- $(printf -- '--project=%s ' ${{ matrix.projects }}) --last-failed --update-snapshots=changed || true
-      - name: new and changed baselines
-        id: baselines
-        if: success() || failure()
-        run: |
-          files=$( { git ls-files --modified e2e/visual; git ls-files --others --exclude-standard e2e/visual; } | sort -u)
-          if [ -z "$files" ]; then exit 0; fi
-          echo "$files" | while read -r f; do mkdir -p "../visual-baselines/web/$(dirname "$f")" && cp "$f" "../visual-baselines/web/$f"; done
-          echo "written=$(echo "$files" | wc -l)" >> "$GITHUB_OUTPUT"
-          { echo "### Baselines written for ${{ matrix.engine }}"; echo; echo "In the artifact web-visual-baselines-${{ matrix.engine }}, to commit if they are what the pages should look like:"; echo; echo "$files" | sed 's/^/- web\//'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (success() || failure()) && steps.baselines.outputs.written
+        if: success() && github.ref == 'refs/heads/main'
         with:
           name: web-visual-baselines-${{ matrix.engine }}
-          path: visual-baselines/
-          retention-days: 30
-      - name: every state had a baseline
-        if: steps.shots.outcome == 'success' && steps.baselines.outputs.written
-        run: |
-          for p in ${{ matrix.projects }}; do
-            if git ls-files --error-unmatch "e2e/visual/$p" > /dev/null 2>&1; then
-              echo "::error title=A visual state has no baseline::${{ steps.baselines.outputs.written }} written; commit them from the artifact web-visual-baselines-${{ matrix.engine }} (web/README.md)"
-              exit 1
-            fi
-          done
-          echo "::warning title=First visual baselines::${{ matrix.engine }} had none: ${{ steps.baselines.outputs.written }} written; commit them from the artifact web-visual-baselines-${{ matrix.engine }} (web/README.md)"
+          path: web/e2e/visual/
+          retention-days: 90
+          if-no-files-found: error
   web-visual:
     # The one check that stands for the visual runs, whichever engines they took.
     name: web-visual
