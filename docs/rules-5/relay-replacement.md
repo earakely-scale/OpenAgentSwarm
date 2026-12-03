@@ -318,7 +318,10 @@ acts on the relay's order reads one history of it.
   a second checkpoint of the same size with another root, is a portable proof that the relay showed two histories
   (`relay.Fork`: the checkpoints, or one checkpoint and the relay's receipts of its first entries; `Fork.Check` needs
   only the relay's key). The bridge raises `FORK: relay ...`, keeps the proof in `relay-fork.json`, and takes nothing
-  more from that relay; voters replace it, by vote or by the backup when it stops answering.
+  more from that relay: every read of it fails from then on, so while the log is frozen for a change of host,
+  `handoff_rounds` of them find it lost, and the members replace it with the backup relay as for a relay that doesn't
+  answer (naming `moving`, the host the handoff gives). Otherwise voters replace it. A relay that only withholds
+  witnessing, short of a fork, holds the handoff as a witness outage does.
 - *Witnesses learn the relay's logs* from its log list, `GET /witness/logs` on the relay, which names each mailbox
   whose swarm names witnesses. A witness run with `--follow-standbys` finds it through a host's `/witness/lists`, which
   now names the lists of the relay, the next relay and the backup relay of every witnessed swarm the host serves, as it
@@ -457,8 +460,9 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 
 - `oas create --backup-relay` names the backup at the start; a status line naming the backup and the relay a staged
   change will make next is a refinement.
-- A bridge that holds a fork proof against the relay could count the relay lost at once and turn to the backup; today
-  it raises `FORK` and waits for voters, or for the relay to stop answering.
+- A bridge that holds a fork proof against the relay finds it lost only after `handoff_rounds` of failed reads, and
+  goes back to it while its `/relay/v1/info` answers (`probeLostRelay`), so it can turn between the two relays until
+  the replacement takes effect; it could count a forked relay lost at once and for good.
 - `oas verify` could check a `relay-fork.json`; `relay.Fork.Check` is the check.
 - A follow note could carry the mailbox's witnessed checkpoint, so a relay taken up from it checks the decision it
   inherits against the witnessed first notice rather than trusting the relay before for it.
