@@ -199,10 +199,11 @@ func (g *gen) send(a *gActor, action any, text string) error {
 
 // sealReview turns a rules-5 review of a drawn submission that names its decision into the sealed review a bridge
 // sends, and returns what the bridge keeps to reveal it; one time in 20 it sends the decision as it is, which the rules
-// refuse.
+// refuse. Only in a log born on rules 5: a rules-4 log that moves to rules 5 keeps the steps it took before, so that the
+// rules-4 golden digest, whose replay stops at the move, still pins the same logs.
 func (g *gen) sealReview(a *gActor, action any) (any, *gSeal) {
 	act, ok := action.(map[string]any)
-	if !ok || act["oas"] != "task.review" || g.st.RulesIn() < 5 || act["commitment"] != nil {
+	if !ok || act["oas"] != "task.review" || g.cfg.rules < 5 || g.st.RulesIn() < 5 || act["commitment"] != nil {
 		return action, nil
 	}
 	tid, _ := act["task"].(string)
