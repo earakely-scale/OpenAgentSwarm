@@ -1,0 +1,108 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+)
+
+// TestCommitteeMovesToANewRelay votes a committee swarm, at tenure 2 or later, onto another relay. The vote waits in
+// the policy's next_relay until the next takeover, so the old relay orders that handoff; the takeover makes the new
+// relay the swarm's, the next incoming member's host.move takes the new relay up from the old relay's follow note,
+// and the new relay orders the handoffs after it. Every post either member sent is on both replicas.
+func TestCommitteeMovesToANewRelay(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommitteePolicy(t, ctx, true, nil, func(p *state.Policy) {
+		p.Tenure, p.Windows = 1, map[string]state.Window{"policy.set": {Min: 1, Max: 6000}}
+	}, "member-a", "member-b", "member-c")
+	r2, err := relay.Open(t.TempDir(), "relay-2", c.drandURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(r2.Handler())
+	t.Cleanup(srv.Close)
+	next := state.Relay{Name: r2.Name(), URL: srv.URL, VKey: r2.VKey()}
+
+	start := func(b *bridge.Bridge) *bridge.Bridge {
+		b.RelayEvery, b.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b
+	}
+	fb := start(member(t, c.url, c.id, "founder", c.founder, c.genesis.url, ""))
+	waitFor(t, "the first leader to take the swarm over", func() bool { return fb.State().Tenure >= 1 })
+	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
+	sent := 0
+	post := func() {
+		for _, b := range []*bridge.Bridge{fb, alice} {
+			sendThrough(t, ctx, b, map[string]any{"oas": "msg.post"}, fmt.Sprintf("%s's post %d", b.Config().Agent,
+				sent))
+			sent++
+		}
+	}
+	until := func(what string, limit time.Duration, ok func(st *state.State) bool) {
+		t.Helper()
+		for end := time.Now().Add(limit); !ok(fb.State()); {
+			if time.Now().After(end) {
+				t.Fatalf("waiting %s for %s: tenure %d, relay %v, next %v; alarms %v", limit, what, fb.State().Tenure,
+					fb.State().Policy.Relay, fb.State().Policy.NextRelay, alarms(fb))
+			}
+			post()
+			time.Sleep(300 * time.Millisecond)
+		}
+	}
+	until("tenure 2", 60*time.Second, func(st *state.State) bool { return st.Tenure >= 2 })
+
+	value, _ := json.Marshal(map[string]any{"relay": next})
+	proposed := sendThrough(t, ctx, fb, map[string]any{"oas": "proposal.create", "change": map[string]string{
+		"type": "policy.set", "value": string(value)}, "rationale": "move the swarm to another relay"}, "")
+	pid := state.ShortID("p-", proposed.ID)
+	for _, b := range []*bridge.Bridge{fb, alice} {
+		sendThrough(t, ctx, b, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "")
+	}
+	until("the relay change to pass", 60*time.Second, func(st *state.State) bool {
+		p := st.Proposals[pid]
+		return p != nil && p.Status == "applied"
+	})
+	if st := fb.State(); st.Policy.Relay == nil || st.Policy.Relay.Name != c.relay.Name() &&
+		(st.Policy.NextRelay != nil || st.Policy.Relay.Name != next.Name) {
+		t.Fatalf("the relay change applied before a takeover: relay %v next %v", st.Policy.Relay, st.Policy.NextRelay)
+	}
+	until("a takeover to apply the relay change", 60*time.Second, func(st *state.State) bool {
+		return st.Policy.Relay != nil && st.Policy.Relay.Name == next.Name && st.Policy.NextRelay == nil
+	})
+	switched := fb.State().Tenure
+	until("two handoffs ordered by the new relay", 90*time.Second, func(st *state.State) bool {
+		return st.Tenure >= switched+2
+	})
+	f, ok, err := r2.Follow(c.id)
+	if err != nil || !ok {
+		t.Fatalf("the new relay follows nothing of the swarm: %v", err)
+	}
+	if len(f.Pedigree) != 1 {
+		t.Fatalf("the new relay's pedigree holds %d notes, want the old relay's one", len(f.Pedigree))
+	}
+	waitFor(t, "every post on both replicas", func() bool {
+		return fb.State().Messages >= int64(sent) && alice.State().Messages >= int64(sent)
+	})
+	for _, b := range []*bridge.Bridge{fb, alice} {
+		for _, a := range alarms(b) {
+			if strings.Contains(a, "CENSORED") || strings.Contains(a, "FORK") || strings.Contains(a, "breaks the rules") ||
+				strings.Contains(a, "EXIT:") {
+				t.Fatalf("%s raised %q", b.Config().Agent, a)
+			}
+		}
+	}
+	t.Logf("switched relays at tenure %d; tenure %d after %d posts", switched, fb.State().Tenure, sent)
+}

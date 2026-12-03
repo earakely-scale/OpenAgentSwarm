@@ -19,6 +19,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // HostRefusal is a JSON-RPC error the host answered a message with.
@@ -227,6 +228,13 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 			e, status, err = b.submitRelay(ctx, rp, sub, id)
 		}
 	}
+	if status == http.StatusConflict {
+		// A relay the swarm named after its genesis takes it up from the follow note of the relay before.
+		if boot := b.bootstrapFor(ctx, rp); boot != nil {
+			sub.Bootstrap = boot
+			e, status, err = b.submitRelay(ctx, rp, sub, id)
+		}
+	}
 	b.mu.Lock()
 	before := b.relayProofBefore
 	b.mu.Unlock()
@@ -236,6 +244,75 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 		e, _, err = b.submitRelay(ctx, rp, sub, id)
 	}
 	return e, err
+}
+
+// relayFollow is a relay's follow note, as this bridge last fetched it.
+type relayFollow struct {
+	relay state.Relay
+	f     relay.Follow
+}
+
+// fetchFollow fetches rp's follow note for the swarm and checks its signature.
+func (b *Bridge) fetchFollow(ctx context.Context, rp state.Relay) (relay.Follow, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(rp.URL, "/")+"/relay/v1/"+
+		b.cfg.SwarmID+"/follow", nil)
+	if err != nil {
+		return relay.Follow{}, err
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return relay.Follow{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return relay.Follow{}, fmt.Errorf("relay answered %s", resp.Status)
+	}
+	var f relay.Follow
+	if err := json.NewDecoder(io.LimitReader(resp.Body, relay.MaxBody)).Decode(&f); err != nil {
+		return relay.Follow{}, err
+	}
+	text, err := tlog.OpenNote([]byte(f.Note), rp.VKey)
+	if err != nil || !strings.HasPrefix(text, relay.FollowHeader+"\n") {
+		return relay.Follow{}, errors.New("the relay's follow note doesn't verify")
+	}
+	return f, nil
+}
+
+// keepFollow fetches the follow note of the relay this bridge reads, when the policy names a relay to come after it
+// (a voted change waiting for the next takeover, or a backup): that relay takes the swarm up from it, and once this
+// one is gone, from the copy kept here.
+func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay) {
+	b.mu.Lock()
+	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil
+	b.mu.Unlock()
+	if !after {
+		return
+	}
+	if f, err := b.fetchFollow(ctx, rp); err == nil {
+		b.mu.Lock()
+		b.follow = &relayFollow{relay: rp, f: f}
+		b.mu.Unlock()
+	}
+}
+
+// bootstrapFor is the bootstrap that takes rp to the swarm: the follow note of the relay this bridge read before rp,
+// fetched again when that relay answers, else as kept.
+func (b *Bridge) bootstrapFor(ctx context.Context, rp state.Relay) *relay.Bootstrap {
+	b.mu.Lock()
+	kept := b.follow
+	b.mu.Unlock()
+	if kept == nil || kept.relay.VKey == rp.VKey {
+		return nil
+	}
+	if f, err := b.fetchFollow(ctx, kept.relay); err == nil {
+		kept = &relayFollow{relay: kept.relay, f: f}
+		b.mu.Lock()
+		b.follow = kept
+		b.mu.Unlock()
+	}
+	return kept.f.Bootstrap()
 }
 
 func (b *Bridge) submitRelay(ctx context.Context, rp state.Relay, sub relay.Submission, id string) (relay.Entry, int,
@@ -575,7 +652,9 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	b.mu.Lock()
 	rp := b.st.Policy.Relay
 	if rp != nil && b.relayName != rp.Name {
-		b.relayName, b.relayNext, b.relayed = rp.Name, 0, nil
+		// Another relay orders the swarm from here (a takeover applied a relay change): the notices of the one before
+		// decide no tenure after it.
+		b.relayName, b.relayNext, b.relayed, b.exitMsgs = rp.Name, 0, nil, nil
 	}
 	from := b.relayNext
 	forced := b.forcedState
@@ -600,6 +679,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&entries); err != nil {
 		return err
 	}
+	b.keepFollow(ctx, *rp)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, e := range entries {

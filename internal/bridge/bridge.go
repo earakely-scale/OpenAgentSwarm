@@ -305,6 +305,7 @@ type Bridge struct {
 	pending      *pendingMsg       // a message the host hasn't logged, held by the relay
 	later        []*pendingMsg     // this member's messages sent after it while the log was frozen for a change of host
 	relayName    string            // the relay the entries below came from
+	follow       *relayFollow      // the latest follow note of a relay this bridge read, for the relay after it
 	relayNext    int64             // the next relay entry to read
 	relayed      []*RelayedEntry   // relay entries read so far
 	omissions    []Omission        // failure proofs: relay messages the host left out

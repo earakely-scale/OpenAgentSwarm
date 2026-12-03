@@ -61,6 +61,13 @@ func startCommitteeOf(t *testing.T, ctx context.Context, withRelay bool, names .
 func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune func(*relay.Relay),
 	names ...string) *committeeRig {
 	t.Helper()
+	return startCommitteePolicy(t, ctx, withRelay, tune, nil, names...)
+}
+
+// startCommitteePolicy is startCommitteeWith with policy, if not nil, changing the genesis's policy.
+func startCommitteePolicy(t *testing.T, ctx context.Context, withRelay bool, tune func(*relay.Relay),
+	policy func(*state.Policy), names ...string) *committeeRig {
+	t.Helper()
 	c := &committeeRig{drandURL: fakeDrand(t)}
 	var named *state.Relay
 	if withRelay {
@@ -94,8 +101,12 @@ func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune 
 	}
 	founder := proto.NewKey()
 	c.founder = founder
-	c.url, c.id = createSwarmRules(t, c.genesis, founder, state.Policy{Listed: true, Voting: "all",
-		Standbys: sbs, Relay: named, Committee: &state.Committee{EpochRounds: committeeEpoch, HandoffRounds: 40}}, 5)
+	pol := state.Policy{Listed: true, Voting: "all", Standbys: sbs, Relay: named,
+		Committee: &state.Committee{EpochRounds: committeeEpoch, HandoffRounds: 40}}
+	if policy != nil {
+		policy(&pol)
+	}
+	c.url, c.id = createSwarmRules(t, c.genesis, founder, pol, 5)
 	for _, s := range c.members {
 		if _, err := standby.Add(ctx, s.Dir, c.url+"#"+c.id); err != nil {
 			t.Fatal(err)
