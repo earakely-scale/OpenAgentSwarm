@@ -88,6 +88,7 @@ export function HostBoard({ initial, host }: { initial: Infra; host: string }) {
         <Hero
           kicker="Host"
           title={host}
+          address
           lead={infra.source === "none" ? "The index can't be read right now, so what it says of this host isn't known from here." : "The index no longer reads this host: the registry dropped it, or it lists no swarm now."}
           tone="none"
           at={infra.at}
@@ -105,7 +106,7 @@ export function HostBoard({ initial, host }: { initial: Infra; host: string }) {
   const lead = `${h.registry?.name ? `${h.registry.name}${h.registry.operator ? `, run by ${h.registry.operator}` : ""}. ` : ""}${v.lead.replace(/^1 host serving/, "Serving")}`;
   return (
     <div className={s.board}>
-      <Hero kicker="Host" title={h.host} lead={lead} tone={v.tone} at={infra.at} now={now} unreachable={unreachable}>
+      <Hero kicker="Host" title={h.host} lead={lead} tone={v.tone} at={infra.at} now={now} unreachable={unreachable} address>
         <p className={`${s.verdictLine} ${s[v.tone]}`}>
           <span className={s.verdictDot} aria-hidden="true" />
           {v.headline}

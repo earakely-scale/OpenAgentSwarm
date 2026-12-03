@@ -33,7 +33,7 @@ export function Fleet({ hosts, parts }: { hosts: InfraHost[]; parts: Part[] }) {
 }
 
 /** The live headline and its announcement when it changes, as the status page does it. */
-export function Hero({ kicker, title, lead, tone, at, now, unreachable, children }: { kicker: string; title: string; lead: string; tone: string; at: string; now: number; unreachable: boolean; children?: React.ReactNode }) {
+export function Hero({ kicker, title, lead, tone, at, now, unreachable, address, children }: { kicker: string; title: string; lead: string; tone: string; at: string; now: number; unreachable: boolean; address?: boolean; children?: React.ReactNode }) {
   const [said, setSaid] = useState("");
   const shown = useRef(title);
   useEffect(() => {
@@ -47,7 +47,7 @@ export function Hero({ kicker, title, lead, tone, at, now, unreachable, children
         <span className={`${s.live}${unreachable ? ` ${s.lost}` : ""}`} aria-hidden="true" />
         {kicker} · checked <Ago at={at} now={now} /> · every 30 s
       </p>
-      <h1 className={s.verdict}>
+      <h1 className={`${s.verdict}${address ? ` ${s.address}` : ""}`}>
         <span className={s.orb} aria-hidden="true" />
         <span>{title}</span>
       </h1>

@@ -86,6 +86,11 @@
   overflow-wrap: anywhere;
 }
 
+/* A host's address as a page's title: one long word, sized to keep whole on a phone. */
+.address {
+  font-size: clamp(24px, 5.6vw, 54px);
+}
+
 .orb {
   flex: none;
   width: 0.5em;

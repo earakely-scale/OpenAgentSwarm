@@ -163,8 +163,12 @@ export function tallGraph(hosts: InfraHost[], parts: Part[]): Graph {
   const nodes: GNode[] = [];
   const lanes: Lane[] = [{ label: "Hosts and the swarms they serve", x: 4, y: 16 }];
   let y = 26;
+  /** Two abreast; the last of an odd number takes the whole width. */
   const grid = (list: Item[]) => {
-    list.forEach((it, i) => nodes.push(node(it, 4 + (i % 2) * (half + GAP), y + Math.floor(i / 2) * (NODE_H + GAP), half)));
+    list.forEach((it, i) => {
+      const alone = i === list.length - 1 && i % 2 === 0;
+      nodes.push(node(it, 4 + (i % 2) * (half + GAP), y + Math.floor(i / 2) * (NODE_H + GAP), alone ? W - 8 : half));
+    });
     y += Math.ceil(list.length / 2) * (NODE_H + GAP);
   };
   for (const g of groups) {
@@ -200,10 +204,16 @@ export function lit(hosts: InfraHost[], f: Filter): Set<string> | undefined {
   return on;
 }
 
-/** The keys tied to a node: itself, its ties and the nodes at their other ends. */
+/** The keys tied to a node: itself, its ties and the nodes at their other ends, and past a host's swarms or a part's,
+ * the ties that carry on away from it, so a host lights what its swarms name and a witness the hosts it serves. */
 export function around(g: Graph, key: string): Set<string> {
+  const kind = new Map(g.nodes.map((n) => [n.key, n.kind]));
   const on = new Set([key]);
   for (const e of g.edges) if (e.from === key || e.to === key) on.add(e.key).add(e.from).add(e.to);
+  const k = kind.get(key);
+  if (k === "swarm" || k === "more") return on;
+  const swarms = new Set([...on].filter((x) => x !== key && (kind.get(x) === "swarm" || kind.get(x) === "more")));
+  for (const e of g.edges) if (k === "host" ? swarms.has(e.from) : swarms.has(e.to)) on.add(e.key).add(e.from).add(e.to);
   return on;
 }
 
