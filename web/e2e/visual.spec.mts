@@ -31,7 +31,8 @@ type State = {
   act?: (p: Page) => Promise<void>;
   storage?: Record<string, string>;
   /** Regions that differ from run to run for reasons of the run, not of the layout, painted over: why is said beside
-   * each. Every canvas is masked on every page, for its frames are drawn on the GPU's own time. */
+   * each. The canvases are compared, not masked: under reduced motion the network and the code's growth settle to one
+   * still frame, and the galaxy, the one WebGL canvas, never starts. */
   mask?: (p: Page) => Locator[];
   /** A page taller than this many CSS pixels is compared down to it (the default is two screens: CAP). */
   height?: number;
@@ -174,7 +175,7 @@ for (const s of STATES) {
     await expect(page).toHaveScreenshot(`${s.name}.png`, {
       fullPage: true,
       ...(tall > cap && { clip: { x: 0, y: 0, width, height: cap } }),
-      mask: [page.locator("canvas"), ...(s.mask?.(page) ?? [])],
+      mask: s.mask?.(page),
     });
   });
 }

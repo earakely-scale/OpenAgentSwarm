@@ -15,6 +15,8 @@
  *   node e2e/run.mjs [current|webkit|firefox|old|503|down ...] [-- playwright args]
  *   node e2e/run.mjs visual [-- --project=desktop --update-snapshots=missing ...]
  *
+ * A --project after -- runs that project in place of the mode's.
+ *
  * E2E_PORT (3100) is the site's port and FAKE_INDEX_PORT (8100) the fake index's; E2E_SKIP_BUILD=1 reuses the builds
  * in .e2e/ from an earlier run.
  */
@@ -178,7 +180,9 @@ async function mode(name) {
   try {
     await up(`http://127.0.0.1:${SITE}/robots.txt`, 60_000, server);
     console.log(`\n${name}: the site on :${SITE} reads the index at ${index}; its log is ${logFile}`);
-    ({ code } = await run(PLAYWRIGHT, ["test", "-c", m.config ?? "e2e/playwright.config.mts", ...[m.spec].flat(), ...m.projects.map((p) => `--project=${p}`), ...extra], { E2E_MODE: name, E2E_PORT: String(SITE) }));
+    // Projects named after -- take the place of the mode's, as CI's visual runners each take one engine's.
+    const projects = extra.some((a) => a.startsWith("--project")) ? [] : m.projects.map((p) => `--project=${p}`);
+    ({ code } = await run(PLAYWRIGHT, ["test", "-c", m.config ?? "e2e/playwright.config.mts", ...[m.spec].flat(), ...projects, ...extra], { E2E_MODE: name, E2E_PORT: String(SITE) }));
     return code;
   } finally {
     server.kill("SIGTERM");
