@@ -609,6 +609,10 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	finding := b.failureLocked()
 	silent := b.silentWinnerLocked()
 	frozen := b.st.Handoff != nil && b.st.CommitteeOn() != nil
+	want := b.st.Tenure + 1 // the tenure the first notice decides
+	if b.skippingLocked() {
+		want++ // the replacement relay's skip of the member a handoff froze the log for, which doesn't answer
+	}
 	var notice, behind, skip, served *exitNotice
 	var won uint64
 	var sigs []proto.Message
@@ -643,7 +647,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 				}
 				continue
 			}
-			if notice != nil || behind != nil || n.Statement.Tenure != b.st.Tenure+1 {
+			if notice != nil || behind != nil || n.Statement.Tenure != want {
 				continue
 			}
 			if b.checkNoticeLocked(n) {
@@ -972,8 +976,14 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 	relay := ""
 	if r := b.st.ReplacementRelay(); kind == "relay" && b.st.Moving != nil && r != nil {
 		// The replacement of a lost relay takes the frozen log to the member it is frozen for, as a takeover without
-		// signatures would.
-		standbys, relay = []state.Standby{*b.st.Moving}, r.VKey
+		// signatures would; or, once that member hasn't answered for handoff_rounds, skips its tenure for the next
+		// member in rotation that answers.
+		relay = r.VKey
+		if b.skippingLocked() {
+			tenure++
+		} else {
+			standbys = []state.Standby{*b.st.Moving}
+		}
 	}
 	b.mu.Unlock()
 	for _, sb := range standbys {

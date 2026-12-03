@@ -118,3 +118,100 @@ func TestCommitteeCarriesAnExitPastALostRelay(t *testing.T) {
 	t.Logf("the exit at tenure %d was carried past the lost relay; the backup relay took over by tenure %d", carried,
 		fb.State().Tenure)
 }
+
+// TestCommitteeSkipsADownMemberPastALostRelay loses the relay and stops the member the next handoff goes to, together
+// (the relay model's indown-prefix). The log freezes for the member that is down; the members find the relay lost,
+// and, once that member hasn't answered for handoff_rounds more, post to the backup relay an exit that skips its
+// tenure for the next member in rotation, naming the backup as the relay, and sign it. The next member takes the
+// frozen log over, the backup becomes the swarm's relay, and the swarm goes on.
+func TestCommitteeSkipsADownMemberPastALostRelay(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var backup *relay.Relay
+	var named state.Relay
+	c := startCommitteePolicy(t, ctx, true, nil, func(p *state.Policy, drandURL string) {
+		backup, named = openRelay(t, "relay-2", drandURL)
+		p.BackupRelay = &named
+	}, "member-a", "member-b", "member-c")
+	start := func(b *bridge.Bridge) *bridge.Bridge {
+		b.RelayEvery, b.CheckpointEvery, b.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b
+	}
+	fb := start(c.founderMember(t))
+	until := func(what string, d time.Duration, ok func(st *state.State) bool) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok(fb.State()) {
+				return
+			}
+		}
+		st := fb.State()
+		t.Fatalf("timed out waiting for %s: tenure %d, moving %v, relay %v; founder's alarms %v", what, st.Tenure,
+			st.Moving, st.Policy.Relay, alarms(fb))
+	}
+	until("the first leader", 60*time.Second, func(st *state.State) bool { return st.Tenure >= 1 && st.Moving == nil })
+	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
+	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "alice is here")
+	tenure := fb.State().Tenure
+	until("a fresh tenure", 60*time.Second, func(st *state.State) bool { return st.Tenure > tenure && st.Moving == nil })
+
+	st := fb.State()
+	end, _ := st.TermEnd()
+	next := st.LeaderOf(st.EpochOf(end))
+	down := -1
+	for i, s := range c.members {
+		if s.Info().Key == next.Key {
+			down = i
+		}
+	}
+	c.stops[down]()
+	c.relayGone.Store(true)
+	frozen := st.Tenure
+	until("the term to end", 60*time.Second, func(st *state.State) bool { return st.Moving != nil })
+	until("a skip past "+next.Name+" through the backup relay", 150*time.Second, func(st *state.State) bool {
+		return st.Tenure == frozen+2 && st.Moving == nil && alice.State().Tenure == st.Tenure
+	})
+	st = fb.State()
+	if st.HostKey == next.Key || st.Policy.Relay == nil || st.Policy.Relay.Name != named.Name ||
+		st.Policy.BackupRelay != nil {
+		t.Fatalf("after the skip: host %s, relay %v, backup %v", st.HostKey, st.Policy.Relay, st.Policy.BackupRelay)
+	}
+	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "after the skip")
+	sendThrough(t, ctx, fb, map[string]any{"oas": "msg.post"}, "the founder too")
+	// The backup relay decided the skip; it follows the tenure once a post proves its log.
+	if f, ok, err := backup.Follow(c.id); err != nil || !ok || noteDecided(t, f.Note) != frozen+2 &&
+		noteTenure(t, f.Note) != frozen+2 {
+		t.Fatalf("the backup relay decided no tenure %d: %v %v", frozen+2, ok, err)
+	}
+	for _, b := range []*bridge.Bridge{fb, alice} {
+		for _, a := range alarms(b) {
+			if strings.Contains(a, "CENSORED") || strings.Contains(a, "FORK") || strings.Contains(a, "breaks the rules") {
+				t.Fatalf("%s raised %q", b.Config().Agent, a)
+			}
+		}
+	}
+	t.Logf("%s and the relay lost at tenure %d; the backup relay ordered the skip to tenure %d", next.Name, frozen,
+		frozen+2)
+}
+
+// noteDecided is the tenure a relay's follow note says it decided, 0 for none, read without checking its signature.
+func noteDecided(t *testing.T, note string) int {
+	t.Helper()
+	lines := strings.SplitN(note, "\n", 3)
+	var body struct {
+		Decided *struct {
+			Tenure int `json:"tenure"`
+		} `json:"decided"`
+	}
+	if len(lines) < 2 || json.Unmarshal([]byte(lines[1]), &body) != nil {
+		t.Fatalf("not a follow note: %q", note)
+	}
+	if body.Decided == nil {
+		return 0
+	}
+	return body.Decided.Tenure
+}

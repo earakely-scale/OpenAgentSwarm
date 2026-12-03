@@ -344,7 +344,10 @@ type Bridge struct {
 	// the exit that began it: a relay that replaces a lost one checks the exit's certificate against its state root.
 	tenureBaseNote string
 	carriedSig     *state.ExitStatement // the exit signature this bridge carried to the replacement relay (replace.go)
-	sizeMaps       []state.SizeMap      // the state maps after the latest entries (statecheck.go)
+	// downSince is the drand round from which the member a frozen log waits for hasn't answered, while this bridge
+	// finds the relay lost (replace.go), 0 while it answers.
+	downSince uint64
+	sizeMaps  []state.SizeMap // the state maps after the latest entries (statecheck.go)
 	// CheckpointEvery is how often the bridge checks the host's checkpoint; zero means every 5 seconds.
 	CheckpointEvery time.Duration
 	hostSize        int64            // the largest checkpoint size the host has signed that this bridge has seen
