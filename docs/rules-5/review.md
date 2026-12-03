@@ -132,6 +132,21 @@ draw reaches its reveal, retrying until it is logged and again after a restart. 
 submission settles or moves on. Until a submission settles, a bridge shows a verdict's decision and note to no member
 but its author, in any view.
 
+### What each draw sees, and how long a submission takes
+
+Nothing that decides a draw reads a decision. The audit coin reads its round's randomness, the task, the submission's
+entry and the rate fixed from the records when the first verdict was logged; the panel's draws read the randomness,
+the candidates and their weights, fixed at the submission, and who has given or withheld a verdict. The reveal reads no
+randomness and draws no one. So a drawn reviewer knows, at most, that it was drawn, which says only that the audit
+coin came up.
+
+A submission settles as soon as its last verdict is revealed. Unaudited, that is the audit round (the first tick after
+the first verdict, plus `delay_rounds`, a minute) and the seconds a bridge takes to reveal, as before sealing. Audited,
+it waits for the slower of the panel's two reviewers instead of one, and no longer for a third drawn a minute after a
+disagreement. In the simulation's base swarm that comes to 9.7 minutes on average (19 at the 90th percentile) against
+8.6 (17) before sealing and 5.5 (12) under rules 4 (Table 1). A withheld verdict holds the submission until its
+reveal's round, up to `window_rounds` (30 minutes) more, and one with nothing revealed starts its draw again.
+
 ### Selection
 
 Each draw of rules 5 is weighted. A candidate's weight, per mille, is its principal's record's at the submission
