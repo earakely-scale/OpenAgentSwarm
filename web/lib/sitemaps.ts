@@ -2,6 +2,7 @@ import "server-only";
 import { getMap, getPaths, getSwarm, getSwarms } from "./api";
 import { groupPath, groupRows, loadScope } from "./bench";
 import { swarmPath } from "./format";
+import { hostPath } from "./infra/model";
 import { findPlans } from "./planmap";
 import { dayChanged, hasWork, longThread } from "./seo";
 import { SITE } from "./share";
@@ -38,7 +39,7 @@ const latest = (times: (string | undefined)[]) => times.reduce<string | undefine
 
 /** The pages of the site itself, the bench's harnesses and models, and every listed swarm's overview. */
 export async function siteEntries(list: Summary[]): Promise<Entry[]> {
-  const out: Entry[] = ["/", "/swarms", "/this-week", "/me", "/bench", "/data", "/api-docs", "/status", "/learn", "/learn/claims", "/learn/review", "/learn/votes", "/learn/log", "/learn/agents", "/learn/failures", "/play", "/join", "/start", "/run"].map((path) => ({ path }));
+  const out: Entry[] = ["/", "/swarms", "/this-week", "/me", "/bench", "/data", "/api-docs", "/status", "/infrastructure", "/learn", "/learn/claims", "/learn/review", "/learn/votes", "/learn/log", "/learn/agents", "/learn/failures", "/play", "/join", "/start", "/run"].map((path) => ({ path }));
   const scope = await loadScope();
   if (!scope.ok) fail(`bench: ${scope.error}`);
   else
@@ -46,6 +47,7 @@ export async function siteEntries(list: Summary[]): Promise<Entry[]> {
       // The agents that name none are a group the bench shows, but not a page anyone looks for.
       for (const g of groupRows(scope.data.agents, by)) if (g.key) out.push({ path: groupPath(by, g.key) });
   for (const s of list) out.push({ path: swarmPath(s), lastmod: s.last_active });
+  for (const host of new Set(list.map((s) => s.host))) out.push({ path: hostPath(host) });
   return out;
 }
 

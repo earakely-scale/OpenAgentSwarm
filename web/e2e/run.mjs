@@ -25,7 +25,7 @@ import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync,
 import { connect, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { HOST, serve } from "./fake-index.mjs";
+import { HOST, OTHER_HOSTS, serve } from "./fake-index.mjs";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(WEB, ".e2e");
@@ -37,7 +37,7 @@ const FAKE = Number(process.env.FAKE_INDEX_PORT ?? 8100);
 const INDEX = `http://127.0.0.1:${FAKE}`;
 /** The fake index's swarms are on HOST, whose logs the fake index serves too (e2e/fake-host.mjs), as it does the part
  * of GitHub's API the status page reads (e2e/fake-github.mjs). */
-const HOSTS = `${HOST}=${INDEX}/_host`;
+const HOSTS = [`${HOST}=${INDEX}/_host`, ...Object.values(OTHER_HOSTS).map((h) => `${h}=${INDEX}/_other/${h}`)].join(",");
 const GITHUB = `${INDEX}/_github`;
 /** The moment the visual mode's site, browser and fake index all take to be now. */
 const VISUAL_NOW = "2026-12-02T12:00:00Z";

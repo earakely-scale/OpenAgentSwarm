@@ -422,6 +422,9 @@ func runIndex(args []string) error {
 		}
 		return urls, nil
 	})
+	if *hostsFile != "" {
+		x.Registry = func() (index.HostList, error) { return index.LoadHosts(*hostsFile) }
+	}
 	x.Refresh = *refresh
 	x.OwnersRest = *ownersRest
 	go x.Run(context.Background())
