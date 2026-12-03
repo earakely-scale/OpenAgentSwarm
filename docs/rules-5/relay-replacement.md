@@ -380,7 +380,7 @@ swarm up from a lying relay's note may follow a log no bridge follows, and refus
 
 ## The model
 
-[formal/relay](../../formal/relay/README.md) has two TLA+ models, checked with TLA+ tools v1.7.4 (`check.sh`, about two
+[formal/relay](../../formal/relay/README.md) has two TLA+ models, checked with TLA+ tools v1.7.4 (`check.sh`, about three
 and a half minutes on the dev VM):
 
 - `Replace.tla`: one frozen handoff while the relay changes, by a staged or mid-tenure vote or because the relay is lost

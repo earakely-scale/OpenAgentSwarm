@@ -175,13 +175,13 @@ a member shown the exit finds the handoff stalled and signs it (`Sign`), and C t
 
 | Config | Lie | Witnessed | Witnesses (faulty), quorum | Checks | Result | Distinct states (generated) | Depth | Time |
 |---|---|---|---|---|---|---|---|---|
-| `equivocate-prefix` | yes | no | 3 (0), 2 | `OneHostPerTenure` | violated | 2,183 when found |  | 1 s |
-| `equivocate` | yes | yes | 4 (1), 3 | `OneHostPerTenure` | pass | 26,027 (207,712) | 18 | 2 s |
-| `equivocate-quorum-prefix` | yes | yes | 3 (1), 2 | `OneHostPerTenure` | violated | 18,638 when found |  | 1 s |
+| `equivocate-prefix` | yes | no | 3 (0), 2 | `OneHostPerTenure` | violated | 2,319 when found |  | 1 s |
+| `equivocate` | yes | yes | 4 (1), 3 | `OneHostPerTenure` | pass | 26,027 (207,712) | 19 | 2 s |
+| `equivocate-quorum-prefix` | yes | yes | 3 (1), 2 | `OneHostPerTenure` | violated | 17,835 when found |  | 2 s |
 | `equivocate-live` | no | yes | 4 (1), 3 | `OneHostPerTenure`, `Settles` | pass | 6,791 (38,040) | 18 | 2 s |
-| `equivocate-outage` | yes | yes, outages end | 4 (1), 3 | `OneHostPerTenure` | pass | 702,729 (6,169,474) | 24 | 12 s |
-| `equivocate-outage-live` | no | yes, outages end | 3 (0), 2 | `OneHostPerTenure`, `Settles` | pass | 183,357 (1,263,574) | 24 | 17 s |
-| `equivocate-outage-prefix` | no | yes, outages may last | 3 (0), 2 | `Settles` | violated | 35,102 when found |  | 4 s |
+| `equivocate-outage` | yes | yes, outages end | 4 (1), 3 | `OneHostPerTenure` | pass | 702,729 (6,169,474) | 24 | 7 s |
+| `equivocate-outage-live` | no | yes, outages end | 3 (0), 2 | `OneHostPerTenure`, `Settles` | pass | 183,357 (1,263,574) | 24 | 10 s |
+| `equivocate-outage-prefix` | no | yes, outages may last | 3 (0), 2 | `Settles` | violated | 62,895 when found |  | 4 s |
 
 ### What TLC found
 
