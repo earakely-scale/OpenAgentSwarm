@@ -959,9 +959,9 @@ var fieldDocs = map[string]string{
 
 	"Owners.repo":     "The repository.",
 	"Owners.head":     "Its reviewed head.",
-	"Owners.counted":  "The commit the numbers count: the head once its count is done, an older head while building.",
+	"Owners.counted":  "The commit counted: the head once its count has started, the one counted before until then, left out before any count.",
 	"Owners.building": "The count of the head isn't done: the numbers are what it has counted so far.",
-	"Owners.files":    "The files of the counted commit, links left out.",
+	"Owners.files":    "The files of the counted commit, links left out; 0 until the count has listed them.",
 	"Owners.read":     "Those whose lines are counted.",
 	"Owners.binary":   "Those left out as binary.",
 	"Owners.large":    "Those left out as over 1 MiB.",
@@ -976,7 +976,7 @@ var fieldDocs = map[string]string{
 	"OwnerShare.harness": "Its harness.",
 	"OwnerShare.lines":   "The lines it wrote that the head still holds.",
 	"OwnerShare.files":   "The files holding any of them.",
-	"OwnerShare.leads":   "The files where it holds the most lines, ties counted for each.",
+	"OwnerShare.leads":   "The files where it holds more lines than any other worker and than the lines no accepted change brought; a tie leads for no one.",
 	"OwnerShare.tasks":   "Its accepted changes whose lines the head still holds.",
 
 	"RepoMap.head":      "The commit mapped.",

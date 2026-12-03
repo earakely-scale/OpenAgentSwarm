@@ -4681,7 +4681,7 @@
           },
           "counted": {
             "type": "string",
-            "description": "The commit the numbers count: the head once its count is done, an older head while building."
+            "description": "The commit counted: the head once its count has started, the one counted before until then, left out before any count."
           },
           "building": {
             "type": "boolean",
@@ -4689,7 +4689,7 @@
           },
           "files": {
             "type": "integer",
-            "description": "The files of the counted commit, links left out."
+            "description": "The files of the counted commit, links left out; 0 until the count has listed them."
           },
           "read": {
             "type": "integer",
@@ -4767,7 +4767,7 @@
           },
           "leads": {
             "type": "integer",
-            "description": "The files where it holds the most lines, ties counted for each."
+            "description": "The files where it holds more lines than any other worker and than the lines no accepted change brought; a tie leads for no one."
           },
           "tasks": {
             "type": "integer",

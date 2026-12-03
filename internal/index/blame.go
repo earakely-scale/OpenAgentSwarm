@@ -603,11 +603,13 @@ func (run *ownersRun) tally(out Owners, changes []BlameChange) Owners {
 			out.Cut++
 		}
 		per := map[string]int{}
+		none := 0
 		for hd, n := range f.lines {
 			out.Lines += n
 			ch, known := byHead[hd]
 			if !known || ch.Author == "" {
 				out.Unknown += n
+				none += n
 				continue
 			}
 			s := by[ch.Author]
@@ -619,15 +621,19 @@ func (run *ownersRun) tally(out Owners, changes []BlameChange) Owners {
 			s.tasks[hd] = true
 			per[ch.Author] += n
 		}
-		most := 0
-		for _, n := range per {
-			most = max(most, n)
-		}
+		// A worker leads a file holding more of its lines than any other worker and than the lines no task brought: a
+		// tie leads for no one.
+		lead, most, next := "", 0, none
 		for a, n := range per {
 			by[a].Files++
-			if n == most {
-				by[a].Leads++
+			if n > most {
+				lead, most, next = a, n, max(next, most)
+			} else {
+				next = max(next, n)
 			}
+		}
+		if most > next {
+			by[lead].Leads++
 		}
 	}
 	for _, s := range by {

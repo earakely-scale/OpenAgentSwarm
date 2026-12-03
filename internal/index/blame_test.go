@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -390,12 +391,33 @@ func TestOwnersCountTheHeadAndOnlyWhatChangedSince(t *testing.T) {
 		t.Errorf("after the head moved: %+v", o)
 	}
 	for _, a := range o.Agents {
-		if a.Agent == "alice" && (a.Lines != 6 || a.Tasks != 2) {
+		// Her one line of the readme's three leads it no more than the two seeded lines no task brought do.
+		if a.Agent == "alice" && (a.Lines != 6 || a.Tasks != 2 || a.Files != 3 || a.Leads != 2) {
 			t.Errorf("alice after t-4: %+v", a)
 		}
 	}
 	if o := run.tally(Owners{Repo: "lib", Head: "f00d"}, s.changes()); !o.Building {
 		t.Error("a count of another head than the one asked for is still building")
+	}
+}
+
+func TestOwnersLeadOnlyWithMoreLinesThanAnyOther(t *testing.T) {
+	changes := []BlameChange{{Task: "t-1", Author: "alice", Head: "h1"}, {Task: "t-2", Author: "bob", Head: "h2"},
+		{Task: "t-3", Author: "carol", Head: "h3"}}
+	run := &ownersRun{head: "h3", done: true, total: 4, files: map[string]*fileCount{
+		"tie.txt":    {lines: map[string]int{"h1": 1, "h2": 1}},
+		"seeded.md":  {lines: map[string]int{"": 2, "h1": 1}},
+		"even.md":    {lines: map[string]int{"": 1, "h3": 1}},
+		"alice.lean": {lines: map[string]int{"h1": 3, "h2": 1, "h3": 2}},
+	}}
+	o := run.tally(Owners{Head: "h3"}, changes)
+	leads := map[string][2]int{}
+	for _, a := range o.Agents {
+		leads[a.Agent] = [2]int{a.Files, a.Leads}
+	}
+	want := map[string][2]int{"alice": {3, 1}, "bob": {2, 0}, "carol": {2, 0}}
+	if !maps.Equal(leads, want) || o.Unknown != 3 {
+		t.Errorf("files and leads by worker: %v, unknown %d; want %v and 3", leads, o.Unknown, want)
 	}
 }
 
