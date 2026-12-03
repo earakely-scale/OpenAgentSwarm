@@ -351,14 +351,18 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
     };
   }, [intel, show, hide, openRefs, targetsOf, hrefOf, router]);
 
-  // The declaration being read: the innermost one a little above the screen's middle, where a link's line lands.
+  // The declaration being read: the one the line a link marked is in while it shows, else the innermost one a little
+  // above the screen's middle.
   useEffect(() => {
     let frame = 0;
     const read = () => {
       frame = 0;
       const lines = taken.current?.lines;
       if (!lines) return;
-      setCurrent(owner[lineAt(lines, innerHeight * 0.45)] ?? -1);
+      const marked = taken.current?.pre.querySelector<HTMLElement>("[data-line-target]");
+      const r = marked?.getBoundingClientRect();
+      const at = r && r.bottom > 0 && r.top < innerHeight ? Number(marked!.id.slice(1)) : lineAt(lines, innerHeight * 0.45);
+      setCurrent(owner[at] ?? -1);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(read);
