@@ -296,6 +296,19 @@ func windowNote(st *state.State, t *state.Task) string {
 		strings.Join(names, ", "), w.Draw)
 }
 
+// drawLagCheck is the TICKS LAG check of a tick at entry index for the review draws it fixed (scheduled): each one's
+// first round, which drand must not have reached yet. A rules-5 reveal it fixed has no draw rounds, since its round
+// reads no randomness, and isn't checked.
+func drawLagCheck(st *state.State, index int64, scheduled []string) (lagCheck, bool) {
+	c := lagCheck{index: index, round: st.Round, at: time.Now()}
+	for _, id := range scheduled {
+		if t := st.Tasks[id]; t != nil && t.Draw != nil && len(t.Draw.Rounds) > 0 {
+			c.tasks, c.first = append(c.tasks, id), append(c.first, t.Draw.Rounds[0])
+		}
+	}
+	return c, len(c.tasks) > 0
+}
+
 // windowLagCheck is the TICKS LAG check of a rules-5 tick at entry index for the claim windows it fixed (scheduled)
 // and those it closed with several claims: each is drawn at a round drand must not have reached yet, or the host could
 // see whom the draw picks while it could still log claims.

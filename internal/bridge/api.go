@@ -106,32 +106,36 @@ func (b *Bridge) drawNoteLocked(t *state.Task) string {
 	return fmt.Sprintf("%s: %s; from round %d anyone eligible may review it", t.ID, who, d.OpenRound)
 }
 
-// stageNote says where a rules-5 submission's verdicts stand: waiting for the round that decides whether they are
-// audited, audited, or waiting for a third reviewer to decide between two. It never says what they are, since any
-// member may be drawn to audit or decide, and a verdict it had read would anchor its own.
+// stageNote says where a rules-5 submission's sealed verdicts stand: waiting for the round that decides whether they
+// are audited, audited by a panel, or being revealed. It never says what they are, and no one can read them before
+// their reveal, since any member may be drawn to audit them.
 func stageNote(t *state.Task, drawn bool) string {
 	d := t.Draw
 	first := d.Verdicts[0]
-	if drawn {
-		return fmt.Sprintf("%s: you were drawn to review it on your own, as a check of another verdict; if no one "+
-			"drawn has reviewed it by round %d, it settles without yours", t.ID, d.OpenRound)
+	if drawn && d.Stage == 1 {
+		return fmt.Sprintf("%s: you were drawn to review it on your own, as a check of another sealed verdict; if "+
+			"fewer than two drawn have reviewed it by round %d, the verdicts given are revealed without yours", t.ID,
+			d.OpenRound)
 	}
 	at := "a round the swarm's next tick fixes"
-	if !d.Unscheduled() {
+	if !d.Unscheduled() && len(d.Rounds) > 0 {
 		at = fmt.Sprintf("round %d", d.Rounds[0])
 	}
 	switch {
-	case d.Stage == 1 && len(d.Drawn) == 0:
-		return fmt.Sprintf("%s: %s gave its verdict, and whether a second drawn reviewer audits it is decided at %s",
-			t.ID, first.By, at)
-	case d.Stage == 1:
-		return fmt.Sprintf("%s: %s's verdict is audited by %s; if no one drawn has reviewed it by round %d, the "+
-			"verdict stands", t.ID, first.By, strings.Join(d.Drawn, " or "), d.OpenRound)
+	case d.Stage == 2:
+		due := "within a window of the swarm's next tick"
+		if !d.Unscheduled() {
+			due = fmt.Sprintf("by round %d", d.OpenRound)
+		}
+		return fmt.Sprintf("%s: every drawn reviewer has given its sealed verdict, and their bridges reveal them; the "+
+			"majority of those revealed settles it, and a verdict not revealed %s counts for nothing", t.ID, due)
 	case len(d.Drawn) == 0:
-		return fmt.Sprintf("%s: its two verdicts disagree, and a third reviewer, who decides, is drawn at %s", t.ID, at)
+		return fmt.Sprintf("%s: %s gave its sealed verdict, and whether two more drawn reviewers audit it is decided "+
+			"at %s", t.ID, first.By, at)
 	}
-	return fmt.Sprintf("%s: its two verdicts disagree, and %s, drawn to decide, gives the third; if no one drawn has "+
-		"by round %d, it goes back to its worker", t.ID, strings.Join(d.Drawn, " or "), d.OpenRound)
+	return fmt.Sprintf("%s: %s's sealed verdict is audited by %s; if fewer than two of them have reviewed it by "+
+		"round %d, the verdicts given are revealed without the rest", t.ID, first.By, strings.Join(d.Drawn, ", "),
+		d.OpenRound)
 }
 
 // TaskView is a task as this member sees it: for a submission waiting for review, whether the member may review it,
@@ -145,6 +149,9 @@ type TaskView struct {
 	// Under rules 5: the tasks it needs that aren't accepted yet, and its claim window as a member reads it.
 	WaitingOn []string `json:"waiting_on,omitempty"`
 	ClaimNote string   `json:"claim_note,omitempty"`
+	// YourVerdict is this member's own verdict on the submission while its verdicts wait, sealed until the bridge
+	// reveals it: no other member's view shows it.
+	YourVerdict *YourVerdict `json:"your_verdict,omitempty"`
 }
 
 // DrawView is a rules-4 review draw as a member reads it.
@@ -163,11 +170,12 @@ func (b *Bridge) taskViewLocked(t *state.Task) TaskView {
 		return v
 	}
 	if d := v.Task.Draw; t.VerdictsWait() {
-		for i := range d.Verdicts { // any member may be drawn to audit or decide, and reviews on its own (rules 5)
+		for i := range d.Verdicts { // revealed ones too: a reveal no one answers has the submission drawn afresh
 			if d.Verdicts[i].By != b.cfg.Agent {
 				d.Verdicts[i].Decision = ""
 			}
 		}
+		v.YourVerdict = b.yourVerdictLocked(t)
 	}
 	err := b.st.CanReview(t, b.cfg.Agent)
 	ok := err == nil

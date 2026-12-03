@@ -898,11 +898,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			// bridge looks mustn't hide it.
 			measured := b.cfg.DrandURL != "" && line == 0 && b.hostSize > 0 &&
 				(e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
-			if len(eff.Scheduled) > 0 && measured {
-				c := lagCheck{index: e.Index, round: b.st.Round, at: time.Now(), tasks: eff.Scheduled}
-				for _, id := range eff.Scheduled {
-					c.first = append(c.first, b.st.Tasks[id].Draw.Rounds[0])
-				}
+			if c, ok := drawLagCheck(b.st, e.Index, eff.Scheduled); ok && measured {
 				b.lagChecks = append(b.lagChecks, c)
 			}
 			if c, ok := windowLagCheck(b.st, e.Index, eff.Windows); ok && measured {
@@ -1069,21 +1065,17 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 	}
 	for _, id := range eff.Drawn {
 		t := b.st.Tasks[id]
-		if t == nil || t.Draw == nil || len(t.Draw.Drawn) == 0 || t.Draw.Drawn[len(t.Draw.Drawn)-1] != me {
+		if t == nil || t.Draw == nil || !slices.Contains(newlyDrawn(t.Draw), me) {
 			continue
 		}
 		switch t.Draw.Stage {
 		case 1:
-			aside("task.drawn", fmt.Sprintf("you were drawn to audit this submission: %s gave it a verdict, which you "+
-				"don't see; fetch it with swarm_fetch_submission, check it against the task's criteria and review it "+
-				"with swarm_review as if you were the only reviewer. If no one drawn has reviewed it by round %d, "+
-				"the first verdict stands (the swarm is at round %d)", t.Draw.Verdicts[0].By, t.Draw.OpenRound,
-				b.st.Round), t)
-		case 2:
-			aside("task.drawn", fmt.Sprintf("you were drawn to decide this submission: two reviewers disagreed on "+
-				"it; fetch it with swarm_fetch_submission, check it against the task's criteria and review it with "+
-				"swarm_review. Your verdict settles it. If no one drawn has reviewed it by round %d, it goes back "+
-				"to its worker (the swarm is at round %d)", t.Draw.OpenRound, b.st.Round), t)
+			aside("task.drawn", fmt.Sprintf("you were drawn to audit this submission: %s gave it a sealed verdict, "+
+				"which no one can read until every reviewer is drawn; fetch it with swarm_fetch_submission, check it "+
+				"against the task's criteria and review it on your own with swarm_review, as if you were the only "+
+				"reviewer. Your verdict is sealed too, and the majority of the revealed verdicts settles it. If fewer "+
+				"than two drawn have reviewed it by round %d, those given are revealed without yours (the swarm is at "+
+				"round %d)", t.Draw.Verdicts[0].By, t.Draw.OpenRound, b.st.Round), t)
 		default:
 			aside("task.drawn", fmt.Sprintf("you were drawn to review this submission: fetch it with "+
 				"swarm_fetch_submission, check it against the task's criteria and review it with swarm_review. "+
@@ -1111,7 +1103,17 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 		}
 	case "task.review":
 		if t := b.st.Tasks[eff.Task]; t != nil && t.Submission != nil && t.Submission.By == me {
+			if t.VerdictsWait() {
+				add("a drawn reviewer gave its sealed verdict on your submission; it settles once every verdict is "+
+					"revealed", t.ID)
+				break
+			}
 			add(fmt.Sprintf("your submission was reviewed: %s", t.Status), t.ID)
+		}
+	case "task.reveal":
+		if t := b.st.Tasks[eff.Task]; t != nil && t.Submission != nil && t.Submission.By == me &&
+			slices.Contains(eff.Settled, t.ID) {
+			add(fmt.Sprintf("the verdicts on your submission were revealed: %s", t.Status), t.ID)
 		}
 	case "task.submit":
 		if t := b.st.Tasks[eff.Task]; t != nil && t.Creator == me {
@@ -1195,13 +1197,15 @@ func clip(s string, n int) string {
 	return s[:n] + "…"
 }
 
-// Follow keeps the replica current until ctx ends: server-sent events for new sizes, then fetch and replay.
+// Follow keeps the replica current until ctx ends: server-sent events for new sizes, then fetch and replay. It also
+// reveals this member's sealed rules-5 verdicts as they come due (sealed.go).
 func (b *Bridge) Follow(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
 	go func() { defer wg.Done(); b.checkpoints(ctx) }()
 	go func() { defer wg.Done(); b.relayLoop(ctx) }()
 	go func() { defer wg.Done(); b.verifyLoop(ctx) }()
+	go func() { defer wg.Done(); b.revealLoop(ctx) }()
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -1866,6 +1870,9 @@ type Result struct {
 	// then), and Relayed says what happens to it.
 	RelayEntry *int64 `json:"relay_entry,omitempty"`
 	Relayed    string `json:"relayed,omitempty"`
+	// Sealed says, for a rules-5 review the bridge sealed, that the log holds only its commitment and the bridge
+	// reveals it on its own.
+	Sealed string `json:"sealed,omitempty"`
 }
 
 // Send signs and sends one action and waits until the replica has replayed it.
@@ -1910,6 +1917,29 @@ func (b *Bridge) send(ctx context.Context, action map[string]any, text string, t
 	if kind == "task.submit" || kind == "task.review" {
 		action = b.seenRound(ctx, kind, action)
 	}
+	// Under rules 5 a review of a drawn submission is sealed, whoever sends it: the decision and note stay in the
+	// bridge's folder until it reveals them (sealed.go).
+	var seal *Seal
+	if kind == "task.review" {
+		var err error
+		if action, text, seal, err = b.sealReview(action, text); err != nil {
+			return Result{}, err
+		}
+	}
+	res, err := b.sign(ctx, kind, action, text, to, thread, prove, signed)
+	// A review the host refused isn't in the log, so its seal goes; after any other failure it may be, and the reveal
+	// loop forgets the seal once its submission settles.
+	if seal != nil && err == nil {
+		res.Sealed = sealedAnswer(seal.Task)
+	} else if seal != nil && sealedRefusal(err) {
+		b.dropSeal(seal.Commitment)
+	}
+	return res, err
+}
+
+// sign signs action as this member's next message and delivers it: the second half of send.
+func (b *Bridge) sign(ctx context.Context, kind string, action map[string]any, text string, to []string,
+	thread string, prove func(swarm string, n uint64) error, signed func(n uint64) error) (Result, error) {
 	b.mu.Lock()
 	if err := b.refuseFrozenLocked(kind); err != nil {
 		b.mu.Unlock()
@@ -2235,9 +2265,10 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 			continue
 		}
 		text := clip(m.Text, 2000)
-		if since, ok := waiting[m.Thread]; ok && m.Kind == "task.review" && i > since && m.Author != b.cfg.Agent {
-			text = "(a verdict waiting for its audit or a third review: its note shows once the submission settles, " +
-				"so it doesn't anchor whoever is drawn to check it)"
+		if since, ok := waiting[m.Thread]; ok && (m.Kind == "task.review" || m.Kind == "task.reveal") && i > since &&
+			m.Author != b.cfg.Agent {
+			text = "(a sealed verdict: its decision and note show once the submission settles, so they don't anchor " +
+				"whoever is drawn to check it)"
 		}
 		if m.Kind == "vote.cast" {
 			vote, err := r.decoded(i)
@@ -2254,9 +2285,10 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 	return out
 }
 
-// waitingVerdictsLocked maps the thread of each rules-5 submission whose verdicts wait for an audit or a third review
-// to the submission's entry: the reviews logged in that thread after it are those verdicts, whose notes no member but
-// their author reads until the submission settles, since any member may be drawn to check them. Call with b.mu held.
+// waitingVerdictsLocked maps the thread of each rules-5 submission whose verdicts wait for their audit or their
+// reveal to the submission's entry: the reviews and reveals logged in that thread after it are those verdicts, whose
+// notes no member but their author reads until the submission settles, since until then a reveal that went unanswered
+// may have the submission drawn afresh. Call with b.mu held.
 func (b *Bridge) waitingVerdictsLocked() map[string]int64 {
 	out := map[string]int64{}
 	for _, t := range b.st.Tasks {

@@ -163,7 +163,7 @@ func repoLives(st *state.State, l *threadLog) []RepoLife {
 // accepted again has an accept for each.
 func acceptedAt(l *threadLog, thread string, entry int64) string {
 	for _, p := range l.threads[thread] {
-		if p.Index > entry && p.Kind == "task.review" && p.Decision == "accept" {
+		if p.Index > entry && (p.Kind == "task.review" || p.Kind == "task.reveal") && p.Decision == "accept" {
 			return p.Time
 		}
 	}
@@ -184,11 +184,13 @@ func stepKind(p Post) string {
 		return "released"
 	case "task.submit":
 		return "submitted"
-	case "task.review":
-		if p.Decision == "accept" {
+	case "task.review", "task.reveal":
+		switch p.Decision {
+		case "accept":
 			return "accepted"
+		case "send_back":
+			return "sent_back"
 		}
-		return "sent_back"
 	case "task.reopen":
 		return "reopened"
 	}
