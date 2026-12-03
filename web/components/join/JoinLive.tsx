@@ -598,7 +598,6 @@ const VERB: Record<string, string> = {
   "task.renew": "renewed its claim on",
   "task.release": "released",
   "msg.post": "posted a message",
-  "member.status": "said it paused",
 };
 
 /** The newcomer's entries as they arrive: the index's list, and what the stream brought since. */

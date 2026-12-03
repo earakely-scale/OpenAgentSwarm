@@ -1057,7 +1057,7 @@ function scriptedNow(s, agent, start) {
       Object.assign(task, { status: "open", claimant: undefined, lease_until: undefined });
     } else if (step === "pause") {
       const until = isoAt(joined + 3 * 3600_000);
-      mine.push(entry("member.status", agent, time, "paused: daily turn limit reached"));
+      mine.push(entry("member.status", agent, time, "paused"));
       m.status = { state: "paused", reason: "turn_limit", until, text: "paused: daily turn limit reached", since: time };
     }
     m.last_active = time;
