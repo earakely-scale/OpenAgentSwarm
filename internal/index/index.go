@@ -71,6 +71,9 @@ type Index struct {
 
 	searchOnce sync.Once
 	searchR    *searcher
+
+	provOnce sync.Once
+	provR    *provenance
 }
 
 type tracked struct {
@@ -303,6 +306,7 @@ func (x *Index) refresh(ctx context.Context) {
 		cancel()
 	}
 	x.refreshSearch(ctx)
+	x.refreshOwners()
 }
 
 func gitLog(ctx context.Context, mirror, head string, st *state.State, r *state.Repo) ([]Commit, error) {
@@ -1089,6 +1093,8 @@ func (x *Index) Handler() http.Handler {
 		v, err := x.Commit(ctx, r.PathValue("id"), r.PathValue("repo"), r.PathValue("sha"))
 		code(w, v, err, true)
 	})
+	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/blame", x.serveBlame)
+	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/owners", x.serveOwners)
 	mux.HandleFunc("GET /v1/swarms/{id}/search", x.serveSearch)
 	mux.HandleFunc("GET /v1/swarms/{id}/symbols", x.serveSymbols)
 	mux.HandleFunc("GET /v1/swarms/{id}/definition", x.serveDefinition)
