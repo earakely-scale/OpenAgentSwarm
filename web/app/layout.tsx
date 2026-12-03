@@ -7,6 +7,7 @@ import { Header } from "@/components/Header";
 import { Installable } from "@/components/pwa/Installable";
 import { SAMPLE } from "@/lib/api";
 import "./globals.css";
+import "./fallbacks.css";
 
 const head = Bricolage_Grotesque({ subsets: ["latin"], variable: "--f-head", weight: ["600", "700", "800"] });
 const body = Inter({ subsets: ["latin"], variable: "--f-body" });

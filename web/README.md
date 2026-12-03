@@ -205,6 +205,70 @@ end is printed when the mode fails.
 builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. The fake index runs alone too:
 `node e2e/fake-index.mjs 8100`, then `OAS_INDEX_URL=http://127.0.0.1:8100 npm run dev` (or `/503`, `/old`).
 
+### What the pages look like
+
+The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 41
+states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
+newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
+search and the search of every swarm with hits, the offline page and a 404, among others) in four projects of
+`e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
+1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
+(past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about
+two screens is compared over its first 1,800 CSS pixels at a desktop's width and 2,400 at a phone's (`CAP`; a state's
+`height` changes it).
+
+A run draws the same pixels as the last because nothing in it moves on its own:
+
+- One moment, `VISUAL_NOW` in `e2e/run.mjs`, is now for everything. The mode builds the site and starts its server with
+  `e2e/fixed-clock.mjs` loaded (`node --import`), which stops `Date` there, and in UTC; the fake index's data is pinned
+  to it and every answer's `Date` header says it (`serve(..., { stopped: true })`), which the bench reads as when the
+  index counted; the spec fixes the browser's clock to it (`page.clock.setFixedTime`) and its time zone and locale.
+  So every "3 h ago", today and week is the same each run. Timers still run, and the rate limiter refills on the
+  monotonic clock, not the stopped one.
+- Every project asks for reduced motion, and a sheet the spec adopts (never in the page's own CSS) ends each CSS
+  animation and transition at once and hides the caret; `Math.random` is seeded.
+- Before each screenshot the network is idle, the fonts and every image are in, nothing is `aria-busy`, and the part
+  compared has been scrolled through and back, so what draws when it's seen (the orbit's dots, a lazy section) has.
+  Meanwhile the sticky bars stay where they rest at the top: one that stuck during the scroll, Chromium as a phone
+  draws back a device pixel off as often as not.
+- What still differs is masked, each with its reason beside it in `STATES`: only the verifier's ticker and its
+  verdict's facts, which name how long the check took on its worker's real clock. The canvases are compared, not
+  masked: under reduced motion the network and the code's growth settle to one still frame, and the galaxy, the one
+  WebGL canvas, never starts.
+
+Baselines are per platform, and only Linux's, the platform CI runs on, are committed; others are ignored
+(`.gitignore`), for proving a change locally:
+
+```sh
+npx playwright install chromium webkit firefox                     # once
+node e2e/run.mjs visual -- --update-snapshots=missing              # writes this machine's baselines
+node e2e/run.mjs visual                                            # compares with them: run it twice, nothing differs
+node e2e/run.mjs visual -- --project=firefox -g 'task|changes'     # one engine, some states
+npx playwright show-report playwright-report/visual                # each diff's expected, actual and diff
+```
+
+CI's `web-visual` runs the mode on a pinned `ubuntu-24.04`, a runner per engine (Chromium at both sizes, WebKit,
+Firefox), and passes only when every engine does. Its baselines aren't in the repository, which they would grow by
+tens of MB with each change to shared styles: they are the screenshots of main's last run that passed, kept as that
+run's artifact `web-visual-baselines-<engine>` for 90 days, and each run on main that passes keeps its own.
+
+- **A diff fails it.** The artifact `web-visual-report-<engine>` holds the report: each state that differs with its
+  expected, actual and diff, side by side or with a slider.
+- **To accept an intended change** (or a runner image or Playwright upgrade that moves pixels), check the report, then
+  run the workflow by hand on main with `accept_visual`, which takes what the pages look like now as the baselines:
+
+  ```sh
+  gh workflow run ci.yml --ref main -f accept_visual=true
+  ```
+
+- **To add a state**, add a row to `STATES` in `e2e/visual.spec.mts` (its name, path, what shows once it's ready,
+  what makes the state, and anything to mask with why) and push: CI writes its baseline, and main keeps it from then
+  on.
+- **With no baselines** (the first run, or 90 days without a passing run on main), a run writes them all and warns.
+
+The baselines come to about 50 MB for the four projects; `CAP` trades how much of a long page is compared for size.
+
 `node scripts/load.mjs` is the launch test: thousands of simulated viewers of one swarm against a production build on
 the fake index, reporting the requests that reach the site and the index each second, latency, and how soon viewers
 see each event. It expects the fake index on 8501 and the site on 3501 (`--index` and `--site` move them):
@@ -347,5 +411,5 @@ does, and what the slow loads had in common.
 
 CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`: runners at once for the current
 index in shards with the budgets (`web-e2e (current)`), the older one, 503 with none, and WebKit and Firefox in shards
-of their own (`web-e2e (browsers)`), each keeping its report, traces and server log when it fails. Deployment settings
-live outside this repository.
+of their own (`web-e2e (browsers)`), each keeping its report, traces and server log when it fails, and the visual
+mode as `web-visual`, a runner per engine. Deployment settings live outside this repository.

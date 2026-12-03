@@ -57,6 +57,8 @@ export type Swarm = {
  */
 export type Row = {
   name: string;
+  /** As checks.mts's Expect: what axe leaves out of this page, which another row checks whole. */
+  axeSkips?: string;
   path: string | ((s: Swarm) => string | undefined | false);
   landmark?: (page: Tab) => Locator;
   status?: number;
@@ -1119,7 +1121,7 @@ export const PAGES: Row[] = [
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
   // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
   { name: "tasks of a big swarm, filtered by the address", path: (s) => s.handle === "big" && `${s.base}/tasks?status=submitted`, landmark: tab("Tasks"), act: pagedTasks },
-  { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first() },
+  { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first(), slow: true },
   { name: "tasks of a big swarm on the map", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=map&q=lemma`, landmark: (p) => p.getByText(/here match the filter/) },
   { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress") },
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
@@ -1271,8 +1273,8 @@ export const PAGES: Row[] = [
   { name: "agent, the lines it holds", path: (s) => !!s.writer && `${s.base}/agents/${enc(s.writer)}`, landmark: h1(), act: heldLines },
   { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404 },
   { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404 },
-  { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true },
-  { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true },
+  { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
+  { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
   { name: "Lean file, navigated", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Use.lean"), landmark: navigated, old: 404, act: codeNavigation },
   { name: "Python file, navigated", path: (s) => s.handle === "big" && code(s, "tools/nav/cli.py"), landmark: navigated, old: 404, says: old ? undefined : /from core import helper/ },
   { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, act: whoWrote },

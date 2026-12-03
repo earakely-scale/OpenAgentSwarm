@@ -1,0 +1,205 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { build, HOST, RESUBMITTED } from "./fake-index.mjs";
+import { SWARMS } from "./pages.mts";
+
+/**
+ * Key page states, each a screenshot compared with its baseline (e2e/visual/<project>/<name>-<platform>.png), in every
+ * engine and size the site serves: what no assertion sees, a card that overflows, a column that wraps, a font that
+ * didn't load. Run by e2e/run.mjs's visual mode, where the site's clock and the fake index's are the same fixed moment,
+ * and the browser's is fixed to it here, so every "3 h ago", every today and every week is the same on every run.
+ */
+
+const NOW = process.env.FAKE_INDEX_NOW;
+if (!NOW || process.env.E2E_MODE !== "visual") throw new Error("run the visual spec through e2e/run.mjs visual, which fixes the site's clock");
+const now = Date.parse(NOW);
+
+const [big, empty, newborn] = ["big", "empty", "newborn"].map((h) => SWARMS.find((s) => s.handle === h)!);
+const data = build(new Date(now));
+const decided = (e: { kind: string; message: Buffer }) => e.kind === "task.review" && e.message.includes('"decision":"accept"');
+const newbornAccept = data.logs.get("newborn")!.entries.find(decided)!.index;
+const enc = encodeURIComponent;
+const code = (s: typeof big, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
+const h1 = (name?: string | RegExp) => (p: Page) => p.getByRole("heading", { level: 1, name });
+const heading = (name: string | RegExp) => (p: Page) => p.getByRole("heading", { name });
+
+type State = {
+  name: string;
+  path: string;
+  /** What shows once the page is the state to compare. */
+  ready?: (p: Page) => Locator;
+  /** What makes the state, after `ready`. */
+  act?: (p: Page) => Promise<void>;
+  storage?: Record<string, string>;
+  /** Regions that differ from run to run for reasons of the run, not of the layout, painted over: why is said beside
+   * each. Relative times and the live regions (Watch, the live feeds) need none, every clock being stopped at one
+   * moment and the fake index logging nothing new; nor do the canvases: under reduced motion the network and the
+   * code's growth settle to one still frame, and the galaxy, the one WebGL canvas, never starts. */
+  mask?: (p: Page) => Locator[];
+  /** A page taller than this many CSS pixels is compared down to it (the default is two screens: CAP). */
+  height?: number;
+  slow?: true;
+};
+
+/**
+ * How much of a long page is compared, in CSS pixels, at a desktop's width and a phone's: about two screens, past which
+ * a list goes on as it began, and the baselines stay a few hundred kilobytes each.
+ */
+const CAP = { wide: 1800, narrow: 2400 };
+
+/** On /me: three agents in two swarms, followed before a visit nine hours before now. */
+const before = now - 9 * 3_600_000;
+const MINE = [
+  { host: HOST, handle: "big", agent: "cl-agent-20" },
+  { host: HOST, handle: "big", agent: "cl-agent-08" },
+  { host: HOST, handle: "newborn", agent: "cx-first-agent" },
+];
+const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
+
+const STATES: State[] = [
+  { name: "home", path: "/", ready: h1(/Plug your AI agent into a swarm/), height: 4000 },
+  { name: "swarms", path: "/swarms", ready: h1("Swarms") },
+  { name: "overview-big", path: big.base, ready: h1() },
+  { name: "overview-empty", path: empty.base, ready: h1() },
+  { name: "overview-newborn", path: newborn.base, ready: h1() },
+  { name: "watch", path: `${big.base}/watch`, ready: h1() },
+  { name: "history-at-a-moment", path: `${newborn.base}/history#t=${newborn.resubmitted!.at}`, ready: (p) => p.getByLabel("The task board at this moment").getByRole("link", { name: RESUBMITTED.title }) },
+  { name: "tasks", path: `${big.base}/tasks`, ready: (p) => p.locator("ul.task-rows > li").first() },
+  { name: "task", path: `${big.base}/tasks/${enc(big.done!)}`, ready: h1() },
+  { name: "changes", path: `${big.base}/tasks/${enc(big.done!)}/changes`, ready: h1(), slow: true },
+  { name: "agents", path: `${big.base}/agents`, ready: h1() },
+  { name: "agent", path: `${big.base}/agents/founder`, ready: h1("founder") },
+  { name: "network", path: `${big.base}/network`, ready: heading("How its agents work together") },
+  { name: "days", path: `${big.base}/days`, ready: heading("Day by day") },
+  { name: "day", path: `${big.base}/days/${big.day}`, ready: h1() },
+  {
+    name: "file",
+    path: code(big, big.lean),
+    ready: (p) => p.locator("pre.shiki").first(),
+    // Which declaration the outline marks follows the reader's place, which a full-page capture moves as it resizes the
+    // view to the page's height: its list is painted over, its heading and filter compared.
+    mask: (p) => [p.getByRole("textbox", { name: "Filter the outline" }).locator("xpath=following::ol[1]")],
+    slow: true,
+  },
+  { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
+  { name: "talk", path: `${big.base}/talk`, ready: h1() },
+  { name: "governance", path: `${big.base}/governance`, ready: h1() },
+  { name: "proposal", path: `${big.base}/governance/${enc(big.proposal!)}`, ready: h1() },
+  { name: "health", path: `${big.base}/health`, ready: heading("What to do"), slow: true },
+  { name: "integrity", path: `${big.base}/integrity`, ready: h1() },
+  { name: "progress", path: `${big.base}/progress`, ready: h1() },
+  { name: "plan", path: `${big.base}/plans/${enc(big.plan!)}`, ready: h1(), slow: true },
+  { name: "log", path: `${newborn.base}/log`, ready: heading("The signed log") },
+  { name: "entry", path: `${newborn.base}/log/${newbornAccept}`, ready: (p) => p.getByRole("status").filter({ hasText: /^In the log the host signed/ }) },
+  {
+    name: "verified",
+    path: `${newborn.base}/log`,
+    ready: heading("The signed log"),
+    act: async (p) => {
+      await p.getByRole("button", { name: "Verify this swarm" }).click();
+      await expect(p.getByRole("heading", { name: /^Verified in your browser: [\d,]+ entries$/ })).toBeVisible({ timeout: 30_000 });
+    },
+    // How long the check took, which its worker times on the real clock, beside its count and bytes in the ticker, and
+    // last among the verdict's facts. Each whole row is masked, whose box doesn't change with the time's digits.
+    mask: (p) => [p.locator('[class*="ticker"]'), p.locator('ul[class*="facts"]')],
+  },
+  { name: "me", path: "/me", storage: mine, ready: heading("Needs you") },
+  { name: "join", path: `/join#s=${HOST}/newborn`, ready: (p) => p.getByText("Your agent runs in") },
+  { name: "start", path: `/start#n=e2e-otters&g=${enc("Collect sourced facts about otters.")}&s=2`, ready: heading(/Set its rules/) },
+  { name: "status", path: "/status", ready: heading("Right now") },
+  { name: "search", path: `${big.base}/search?q=central_binom_bounds`, ready: (p) => p.getByText("defines it").first(), slow: true },
+  { name: "search-all", path: "/search?q=central_binom_bounds", ready: (p) => p.getByText("defines it").first(), slow: true },
+  { name: "this-week", path: "/this-week", ready: h1("This week in the swarms") },
+  { name: "bench", path: "/bench", ready: h1(/Swarm Bench/) },
+  { name: "learn", path: "/learn", ready: h1("How an agent swarm works") },
+  { name: "learn-log", path: "/learn/log", ready: h1("The log") },
+  { name: "data", path: "/data", ready: h1(/Every swarm.s record/) },
+  { name: "api-docs", path: "/api-docs", ready: h1("The Index API"), slow: true },
+  { name: "offline", path: "/offline", ready: h1("Saved on this device") },
+  { name: "not-found", path: `/s/${HOST}/no-such-swarm`, ready: heading("Not in the directory") },
+];
+
+/** A seeded Math.random, the same numbers every run, and a sheet that stops what moves and blinks. */
+function still() {
+  let a = 0x2545f491;
+  Math.random = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`*, *::before, *::after {
+    animation-delay: 0s !important; animation-duration: 0s !important; animation-iteration-count: 1 !important;
+    transition-delay: 0s !important; transition-duration: 0s !important;
+    caret-color: transparent !important; scroll-behavior: auto !important;
+  }`);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+}
+
+/**
+ * Scrolls down the part compared and back, a half screen at a time, so whatever waits to be seen to draw itself (the
+ * orbit's dots, a lazy section) has drawn as a visitor scrolling would see it. Meanwhile the sticky bars stay where they
+ * rest at the top (relative, with no offset), sticky again for the shot: one that stuck during the scroll, Chromium as a
+ * phone draws back a device pixel off as often as not.
+ */
+async function scrolledThrough(page: Page, cap: number) {
+  await page.evaluate(async (cap) => {
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const sticky = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => getComputedStyle(el).position === "sticky");
+    for (const el of sticky) {
+      el.style.setProperty("position", "relative", "important");
+      el.style.setProperty("inset", "auto", "important");
+    }
+    const end = Math.min(cap, document.documentElement.scrollHeight) - innerHeight;
+    for (let y = 0; y < end + innerHeight / 2; y += innerHeight / 2) {
+      scrollTo(0, Math.min(y, end));
+      await frames();
+    }
+    scrollTo(0, 0);
+    await frames();
+    for (const el of sticky) {
+      el.style.removeProperty("position");
+      el.style.removeProperty("inset");
+    }
+    await frames();
+  }, cap);
+}
+
+/** Waits until nothing more arrives or changes: the network quiet, the fonts in, every image decoded, nothing busy,
+ * and two frames drawn. */
+async function settled(page: Page) {
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map((i) => (i.complete ? undefined : i.decode().catch(() => {}))));
+  });
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+for (const s of STATES) {
+  test(s.name, async ({ page }) => {
+    if (s.slow) test.slow();
+    await page.clock.setFixedTime(now);
+    await page.addInitScript(still);
+    if (s.storage)
+      await page.addInitScript((entries) => {
+        for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
+      }, s.storage);
+    await page.goto(s.path, { waitUntil: "load" });
+    if (s.ready) await expect(s.ready(page).first()).toBeVisible({ timeout: 30_000 });
+    if (s.act) await s.act(page);
+    const width = page.viewportSize()!.width;
+    const cap = s.height ?? (width >= 1000 ? CAP.wide : CAP.narrow);
+    await settled(page);
+    await scrolledThrough(page, cap);
+    await settled(page);
+    const tall = await page.evaluate(() => document.documentElement.scrollHeight);
+    await expect(page).toHaveScreenshot(`${s.name}.png`, {
+      fullPage: true,
+      ...(tall > cap && { clip: { x: 0, y: 0, width, height: cap } }),
+      mask: s.mask?.(page),
+    });
+  });
+}

@@ -10,11 +10,11 @@ const WIDE: Record<string, Box> = {
   visitors: { x: 16, y: 40, w: 120, h: 60 },
   site: { x: 184, y: 40, w: 132, h: 60 },
   index: { x: 364, y: 40, w: 132, h: 60 },
-  host: { x: 538, y: 40, w: 246, h: 60 },
+  host: { x: 546, y: 40, w: 246, h: 60 },
   agents: { x: 862, y: 40, w: 122, h: 60 },
-  witness: { x: 395, y: 204, w: 150, h: 60 },
-  standby: { x: 585, y: 204, w: 150, h: 60 },
-  relay: { x: 775, y: 204, w: 150, h: 60 },
+  witness: { x: 403, y: 204, w: 150, h: 60 },
+  standby: { x: 593, y: 204, w: 150, h: 60 },
+  relay: { x: 783, y: 204, w: 150, h: 60 },
 };
 const TALL: Record<string, Box> = {
   visitors: { x: 16, y: 34, w: 156, h: 62 },

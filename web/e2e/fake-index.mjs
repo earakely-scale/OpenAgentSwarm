@@ -1338,15 +1338,18 @@ function liveTicks(data, ms) {
 /**
  * The fake index on port. Besides the Index API it answers GET /_count with how many requests reached it, in all and
  * by endpoint, since it started or since the last /_count?reset=1; with `tick` it makes big busy (liveTicks) and the
- * count names when each new event was made.
+ * count names when each new event was made. With `stopped`, its clock stays at `now`: every answer's Date header says
+ * that moment, as the site, which reads when the index counted from it, does in the visual mode.
  */
-export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1" } = {}) {
+export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1", stopped = false } = {}) {
   const data = build(now, { scale });
+  const dated = stopped ? now.toUTCString() : undefined;
   const made = tick ? liveTicks(data, tick) : [];
   let counts = new Map();
   let total = 0;
   let since = Date.now();
   const server = createServer((req, res) => {
+    if (dated) res.setHeader("Date", dated);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405).end();
       return;
