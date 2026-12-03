@@ -307,12 +307,14 @@ func (b *Bridge) fetchFollow(ctx context.Context, rp state.Relay) (relay.Follow,
 
 // keepFollow fetches the follow note of the relay this bridge reads, when the policy names a relay to come after it
 // (a voted change waiting for the next takeover, or a backup): that relay takes the swarm up from it, and once this
-// one is gone, from the copy kept here.
-func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay) {
+// one is gone, from the copy kept here. A relay's note changes only with a post, so it is fetched again only when the
+// read brought new entries (grew), or when the note kept isn't this relay's.
+func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
 	b.mu.Lock()
 	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil
+	stale := b.follow == nil || b.follow.Relay != rp
 	b.mu.Unlock()
-	if !after {
+	if !after || !grew && !stale {
 		return
 	}
 	if f, err := b.fetchFollow(ctx, rp); err == nil {
@@ -712,7 +714,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&entries); err != nil {
 		return err
 	}
-	b.keepFollow(ctx, *rp)
+	b.keepFollow(ctx, *rp, len(entries) > 0)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, e := range entries {
