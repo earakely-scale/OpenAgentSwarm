@@ -81,9 +81,6 @@ func TestRelayTakesASwarmUpFromTheRelayBefore(t *testing.T) {
 		t.Fatalf("the winner's host.move: %v", err)
 	}
 	note, _, _ := r1.Follow(w.swarm)
-	if body, _ := openFollow(note.Note, r1.VKey()); body.Relays.names(r2.VKey()) != "" {
-		t.Fatal("the old relay's newest tick names the new relay; the test needs one that doesn't")
-	}
 	c := w.takeOver(win, winKey, "", map[string]any{"relay": relayEntry(r2), "next_relay": nil})
 	post := func(r *Relay, p *Proof, b *Bootstrap) error {
 		_, err := r.Submit(context.Background(), w.swarm, Submission{Message: w.msg("alice", w.keys["alice"],
@@ -272,6 +269,9 @@ func TestRelayTakesASwarmUpFromADecisionsBase(t *testing.T) {
 		t.Fatalf("the winner's host.move with the base's policy: %v", err)
 	}
 	note, _, _ := r1.Follow(w.swarm)
+	if body, _ := openFollow(note.Note, r1.VKey()); body.Relays.names(r2.VKey()) != "" {
+		t.Fatal("the old relay's newest tick names the new relay; the test needs one that doesn't")
+	}
 	c := w.takeOver(win, winKey, "", map[string]any{"relay": relayEntry(r2), "next_relay": nil})
 	_, err := r2.Submit(context.Background(), w.swarm, Submission{Message: w.msg("alice", w.keys["alice"], "after"),
 		Genesis: &w.genesis, Proof: c.tick(1010, "alice"), Bootstrap: note.Bootstrap()})
