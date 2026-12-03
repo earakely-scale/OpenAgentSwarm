@@ -310,8 +310,8 @@ type Bridge struct {
 	// relayLost the tenure + 1 whose relay it found lost (replace.go).
 	relayFailedAt uint64
 	relayLost     int
-	// A standby's copy's read of the replacement relay while the relay doesn't answer (readReplacement): for the
-	// tenure + 1 and relay it is of, the next entry and the notices and signatures read.
+	// This bridge's read of the replacement relay beside its own (readReplacement): for the tenure + 1 and relay it is
+	// of, the next entry and the exit signatures read.
 	replFor      int
 	replRelay    string
 	replNext     int64
@@ -344,10 +344,16 @@ type Bridge struct {
 	// the exit that began it: a relay that replaces a lost one checks the exit's certificate against its state root.
 	tenureBaseNote string
 	carriedSig     *state.ExitStatement // the exit signature this bridge carried to the replacement relay (replace.go)
-	// downSince is the drand round from which the member a frozen log waits for hasn't answered, while this bridge
-	// finds the relay lost (replace.go), 0 while it answers.
-	downSince uint64
-	sizeMaps  []state.SizeMap // the state maps after the latest entries (statecheck.go)
+	// replCertAt is the drand round from which this bridge, finding the relay lost, holds the replacement's
+	// certificate (replace.go), 0 otherwise.
+	replCertAt uint64
+	replNote   string // the base note of the replacement whose certificate this bridge holds
+	skipPosted bool   // this bridge posted the skip of a replacement's silent target (replace.go)
+	// lateBase is the base of a tenure an unsigned handoff began, and lateAt when this replica applied it: a skip of it
+	// on the replacement relay may follow (replace.go).
+	lateBase int64
+	lateAt   time.Time
+	sizeMaps []state.SizeMap // the state maps after the latest entries (statecheck.go)
 	// CheckpointEvery is how often the bridge checks the host's checkpoint; zero means every 5 seconds.
 	CheckpointEvery time.Duration
 	hostSize        int64            // the largest checkpoint size the host has signed that this bridge has seen
@@ -818,7 +824,7 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 // without, the entry is stored already (a fast start stored the log before the state reached it). Call with b.mu
 // held.
 func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
-	tenure, goal, relayBefore := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay
+	tenure, goal, relayBefore, handoff := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay, b.st.Handoff != nil
 	var eff state.Effect
 	var err error
 	if b.frozen == nil {
@@ -904,6 +910,15 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 				}
 				if line == 0 && ordered != nil {
 					b.forcedState, b.forcedFrom, b.forcedRelay = b.st.Clone(), e.Index+1, ordered
+				}
+			}
+			b.lateBase = 0
+			if a, ok := m.Action(); ok && handoff && b.st.CommitteeOn() != nil {
+				var x struct {
+					Signatures []json.RawMessage `json:"signatures"`
+				}
+				if a.Decode(&x) == nil && len(x.Signatures) == 0 {
+					b.lateBase, b.lateAt = e.Index, time.Now()
 				}
 			}
 			b.frozenAt, b.handoffDrand, b.finalDrand = 0, 0, 0

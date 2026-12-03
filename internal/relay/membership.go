@@ -650,7 +650,7 @@ func (r *Relay) decide(t trust, swarm, id string, meta proto.Meta, m proto.Messa
 	case t.Replacing && (x.Relay == "" || a.Kind != "host.failure"):
 		return nil, errors.New("the relay took the swarm up as the replacement of a lost relay, and orders only an " +
 			"exit that names it")
-	case x.Swarm != swarm || x.Tenure != t.Tenure+1 && !(t.Replacing && x.Tenure == t.Tenure+2):
+	case x.Swarm != swarm || x.Tenure != t.Tenure+1:
 		return nil, fmt.Errorf("it is for tenure %d of %s, and the relay follows tenure %d of this swarm", x.Tenure,
 			x.Swarm, t.Tenure)
 	case prior && x.Target.Key == t.hostKey:
@@ -677,10 +677,6 @@ func (r *Relay) decide(t trust, swarm, id string, meta proto.Meta, m proto.Messa
 	certified, err := electorateAtBase(cp, p)
 	if err != nil {
 		return nil, err
-	}
-	if x.Tenure == t.Tenure+2 && !handoffAtBase(cp, p) {
-		// A replacement skips the member a handoff froze the log for only from that handoff's frozen log.
-		return nil, errors.New("it skips a tenure, which a replacement may do only from a handoff's frozen log")
 	}
 	d := &decision{Tenure: x.Tenure, Target: x.Target, Base: logBase{Size: x.BaseSize, Root: x.BaseRoot}, Notice: id,
 		Relay: x.Relay}
@@ -858,9 +854,7 @@ func (r *Relay) provesBase(t trust, swarm string, m proto.Message, p *Proof) err
 	// or, once the relay followed the winner, of the next from the base the winner's tenure began at.
 	prior := t.skipsFromPrior(a.Kind, x.BaseSize, x.BaseRoot)
 	skip := t.Decided != nil && t.Decided.Handoff && x.Tenure == t.Tenure+2
-	// A replacement relay with no decision yet orders a replacement that skips a handoff's incoming member too.
-	replSkip := t.Replacing && t.Decided == nil && x.Relay == r.VKey() && x.Tenure == t.Tenure+2
-	if x.Tenure != t.Tenure+1 && !skip && !replSkip {
+	if x.Tenure != t.Tenure+1 && !skip {
 		return nil
 	}
 	skip = skip && x.BaseSize == t.Decided.Base.Size
@@ -878,7 +872,7 @@ func (r *Relay) provesBase(t trust, swarm string, m proto.Message, p *Proof) err
 	if p != nil {
 		leaves["moving"], leaves[exitcert.SummaryKey], leaves["handoff"] = p.Moving, p.Electorate, p.Handoff
 	}
-	if prior || skip || replSkip {
+	if prior || skip {
 		keys = append(keys, "handoff")
 	}
 	for _, key := range keys {

@@ -610,8 +610,11 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	silent := b.silentWinnerLocked()
 	frozen := b.st.Handoff != nil && b.st.CommitteeOn() != nil
 	want := b.st.Tenure + 1 // the tenure the first notice decides
+	// Skipping the silent target of a replacement, the first skip after the replacement's own notice decides, as the
+	// replacement relay decides it (replace.go).
+	afterRepl := true
 	if b.skippingLocked() {
-		want++ // the replacement relay's skip of the member a handoff froze the log for, which doesn't answer
+		want, afterRepl = want+1, false
 	}
 	var notice, behind, skip, served *exitNotice
 	var won uint64
@@ -645,6 +648,10 @@ func (b *Bridge) progressExit(ctx context.Context) {
 				case n.Statement.Tenure == b.st.Tenure+2 && b.checkNoticeLocked(n):
 					skip = &n
 				}
+				continue
+			}
+			if !afterRepl {
+				afterRepl = !n.Move && b.exitCert != nil && n.Statement == b.exitCert.Statement
 				continue
 			}
 			if notice != nil || behind != nil || n.Statement.Tenure != want {
@@ -716,20 +723,27 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	if b.exitCert == nil && b.relayLostLocked() {
 		// The relay that ordered an exit the members signed may be lost before its target collected them: they carried
 		// the signatures here, and the exit takes the tenure whichever relay ordered it (carry, replace.go).
-		if c := b.quorumExitLocked(sigs); c != nil {
+		if c := b.quorumExitLocked(sigs, 0); c != nil {
 			b.exitCert = c
 			b.alarm(fmt.Sprintf("EXIT: %d signatures carried to the replacement relay take the swarm to %s at entry "+
 				"%d", len(c.Signatures), c.Statement.Target.Name, c.Statement.BaseSize))
 		}
 	}
 	cert := b.exitCert
+	skipping := b.skippingLocked()
 	b.mu.Unlock()
 	if cert != nil {
 		b.tryRepoint(ctx, *cert)
-		return
+		if !skipping {
+			return
+		}
+		// The replacement's target hasn't served: the skip of its tenure goes on (replace.go).
 	}
 	if notice == nil {
-		if finding != "" && !b.noticePosted {
+		b.mu.Lock()
+		due := finding != "" && (!b.noticePosted || skipping && !b.skipPosted)
+		b.mu.Unlock()
+		if due {
 			b.postNotice(ctx, finding, tenure)
 		}
 		return
@@ -751,14 +765,21 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		}
 	}
 	unposted := b.exitSigned != nil && *b.exitSigned == notice.Statement && !posted
-	signing := finding != "" && (b.exitSigned == nil || unposted) && me != nil
+	// A bridge that holds the replacement's certificate signs the skip of its silent target's tenure besides the
+	// replacement it signed, as the committee's skip of a silent winner goes (replace.go).
+	skipAfter := skipping && b.exitSigned != nil && b.exitSigned.Relay != "" &&
+		b.exitSigned.Tenure == b.st.Tenure+1 && notice.Statement.Tenure == b.st.Tenure+2
+	signing := finding != "" && (b.exitSigned == nil || unposted || skipAfter) && me != nil
 	if signing {
 		// An exit handing the frozen log back to the host it leaves is signed only once this bridge would name it.
 		back := b.st.Handoff != nil && notice.Statement.Target.Key == b.st.HostKey && !b.backToHostLocked()
 		signing = base.ExitVoter(me.ID) && !back
 	}
+	// The replacement of a lost relay is signed whether or not its target answers: its certificate is what lets the
+	// members skip that target if it never serves.
+	replacement := notice.Statement.Relay != "" && notice.Statement.Tenure == b.st.Tenure+1
 	b.mu.Unlock()
-	if signing && b.targetHolds(ctx, notice.Statement) {
+	if signing && (replacement || b.targetHolds(ctx, notice.Statement)) {
 		if m, err := b.exitSignature(notice.Statement, base.RulesIn()); err == nil {
 			// Recorded before it is posted: a crash after the post must not leave a restart free to sign another
 			// exit in this tenure.
@@ -806,7 +827,7 @@ func (b *Bridge) exitForTenureLocked() {
 		return
 	}
 	b.exitFor = b.st.Tenure
-	b.noticePosted, b.firstNotice, b.moveClaimed, b.exitCert = false, nil, false, nil
+	b.noticePosted, b.firstNotice, b.moveClaimed, b.exitCert, b.skipPosted = false, nil, false, nil, false
 }
 
 // MoveCertificate is the statement a passed host.move implies, once this replica holds the whole frozen log: its base
@@ -973,23 +994,35 @@ func (b *Bridge) ClaimMove(ctx context.Context, x state.ExitStatement, held int6
 func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 	b.mu.Lock()
 	standbys := b.exitTargetsLocked()
-	relay := ""
+	relay, target, base, frozenAt, baseNote := "", (*state.Standby)(nil), int64(0), int64(0), ""
 	if r := b.st.ReplacementRelay(); kind == "relay" && b.st.Moving != nil && r != nil {
+		frozenAt = b.movedAt // a replacement's base holds the frozen log, the entry that froze it included
 		// The replacement of a lost relay takes the frozen log to the member it is frozen for, as a takeover without
-		// signatures would; or, once that member hasn't answered for handoff_rounds, skips its tenure for the next
-		// member in rotation that answers.
+		// signatures would, its base note any member's copy of the frozen log should that member not answer; once
+		// this bridge holds the replacement's certificate and that member hasn't served for handoff_rounds, the skip of
+		// its tenure goes to the next member in rotation that answers, from the replacement's base.
 		relay = r.VKey
 		if b.skippingLocked() {
 			tenure++
+			base, baseNote = b.exitCert.Statement.BaseSize, b.replNote
 		} else {
-			standbys = []state.Standby{*b.st.Moving}
+			target = b.st.Moving
+			standbys = append([]state.Standby{*b.st.Moving}, standbys...)
 		}
 	}
 	b.mu.Unlock()
 	for _, sb := range standbys {
 		size, note, err := b.fetchStandbyNote(ctx, sb)
-		if err != nil || size == 0 {
+		if err != nil || size == 0 || size < frozenAt || base > 0 && (size < base || baseNote == "") {
 			continue
+		}
+		if base > 0 {
+			// The skip starts from the replacement's base, by the replacement's own base note, which its target's copy
+			// holds: the relay decides a skip only from its replacement's base.
+			size, note = base, []byte(baseNote)
+		}
+		if target != nil {
+			sb = *target
 		}
 		// The note is checked below (checkNoticeLocked), under the key of the host that signed it: this host's, or under
 		// a rules-5 committee the one before a late winner's, for a skip from the frozen log.
@@ -1038,6 +1071,7 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 		if _, err := b.postToRelay(ctx, m); err == nil {
 			b.mu.Lock()
 			b.noticePosted = true
+			b.skipPosted = b.skipPosted || x.Tenure == b.st.Tenure+2 && relay != ""
 			b.mu.Unlock()
 			b.log.Printf("exit: the host failed (%s); proposed leaving it for %s at base %d", kind, sb.Name, size)
 		}

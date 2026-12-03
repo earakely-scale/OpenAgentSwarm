@@ -120,10 +120,11 @@ func TestCommitteeCarriesAnExitPastALostRelay(t *testing.T) {
 }
 
 // TestCommitteeSkipsADownMemberPastALostRelay loses the relay and stops the member the next handoff goes to, together
-// (the relay model's indown-prefix). The log freezes for the member that is down; the members find the relay lost,
-// and, once that member hasn't answered for handoff_rounds more, post to the backup relay an exit that skips its
-// tenure for the next member in rotation, naming the backup as the relay, and sign it. The next member takes the
-// frozen log over, the backup becomes the swarm's relay, and the swarm goes on.
+// (the relay model's indown-prefix, fixed by SkipRepl). The log freezes for the member that is down; the members find
+// the relay lost and sign, on the backup relay, the replacement that takes the frozen log to that member; it never
+// serves, and handoff_rounds after they hold the replacement's certificate they post and sign there an exit that skips
+// its tenure for the next member in rotation, naming the backup as the relay. The next member takes the frozen log
+// over, the backup becomes the swarm's relay, and the swarm goes on.
 func TestCommitteeSkipsADownMemberPastALostRelay(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
@@ -198,20 +199,26 @@ func TestCommitteeSkipsADownMemberPastALostRelay(t *testing.T) {
 		frozen+2)
 }
 
-// noteDecided is the tenure a relay's follow note says it decided, 0 for none, read without checking its signature.
+// noteDecided is the latest tenure a relay's follow note says it decided, a skip's or the next one's, 0 for none,
+// read without checking its signature.
 func noteDecided(t *testing.T, note string) int {
 	t.Helper()
 	lines := strings.SplitN(note, "\n", 3)
+	type tenured struct {
+		Tenure int `json:"tenure"`
+	}
 	var body struct {
-		Decided *struct {
-			Tenure int `json:"tenure"`
-		} `json:"decided"`
+		Decided *tenured `json:"decided"`
+		Skip    *tenured `json:"skip"`
 	}
 	if len(lines) < 2 || json.Unmarshal([]byte(lines[1]), &body) != nil {
 		t.Fatalf("not a follow note: %q", note)
 	}
-	if body.Decided == nil {
-		return 0
+	switch {
+	case body.Skip != nil:
+		return body.Skip.Tenure
+	case body.Decided != nil:
+		return body.Decided.Tenure
 	}
-	return body.Decided.Tenure
+	return 0
 }

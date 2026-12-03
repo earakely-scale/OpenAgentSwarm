@@ -221,14 +221,29 @@ sign again for that tenure. So:
   the certificate in their proofs (`base_note`, the old host's checkpoint they held when they followed the exit). So
   it can order the handoffs after: the carried exit names no relay, and the next handoff replaces the lost one.
 
-**Skipping a member that is down while the relay is lost** (the model's `indown-prefix`). A replacement must name
-`moving`, so it can't take the swarm over while that member is down. A bridge that finds the relay lost asks that
-member whether its copy answers; once it hasn't for `handoff_rounds`, the bridge posts to the replacement relay the exit
-the rules already take: of the tenure after (tenure + 2), from the frozen log, naming the replacement relay, to the next
-member in rotation that answers, and signs the first such exit there. The replacement relay decides that skip with no
-decision of its own before it, only from a handoff's frozen log, or as the skip of a replacement it decided; it follows
-the skip's target by its certificate. Where both a replacement and a skip carry the quorum, the later tenure's is
-taken, as a skip is the tenure after the replacement's in the chain.
+**Skipping a member that is down while the relay is lost** (the model's `indown-prefix`, fixed by `SkipRepl`). A
+replacement must name `moving`, so it can't take the swarm over while that member is down. The members still post and
+sign it: its base note is any member's copy of the frozen log should `moving`'s not answer, and it is signed whether or
+not its target answers, since its certificate is what lets them skip that target. Once a bridge holds the replacement's
+certificate and the target hasn't served for `handoff_rounds` since, it posts to the replacement relay the exit the
+rules already take: of the tenure after (tenure + 2), from the replacement's base, naming the replacement relay, to the
+next member in rotation that answers, and signs the first such skip there that comes after the replacement, besides
+the replacement it signed, as the committee's skip of a silent winner goes. The replacement relay decides the skip
+after its replacement (`decideSkip`), never before one, and follows the skip's target by its certificate. Where both
+carry the quorum, a bridge takes the later tenure's.
+
+*Why the replacement's certificate first.* The model's skip is signed only by a bridge that holds it, which is what
+keeps a skip beside the incoming member's own tenure (`SkipsTheWinner`): two-thirds agreed the relay was lost and the
+tenure was the incoming member's before anyone skips it.
+
+**Following what others took through the replacement relay** (the model's `Follow` with `Carry`, and `Follow2`). A
+bridge that still reaches the relay never finds it lost, and would never see a quorum the others gathered on the
+replacement relay. So every bridge reads the replacement relay beside its own: while the log is frozen, for any exit of
+the next tenure or the one after whose signatures there reach the quorum (a replacement, a carried exit, a skip); and
+early in a tenure an unsigned handoff began, for a skip of that tenure from the frozen log it began at, which
+supersedes it as the committee's skip of a late winner does: the bridge goes back to that base and follows the skip's
+target. A standby's copy, which reads no drand, sees the replacement and the skip that take the swarm to it the same
+way.
 
 **Residual.** Faulty members who withhold their signatures: with carried signatures, a faulty minority that signs
 nothing can leave honest members split between an exit decided on the lost relay and the replacement, each short of
@@ -306,16 +321,21 @@ and a half minutes on the dev VM):
 
 - `Replace.tla`: one frozen handoff while the relay changes, by a staged or mid-tenure vote or because the relay is lost
   for good, with the old relay up, lost at any moment, or reaching only the incoming member and a minority; faulty
-  members (fewer than a third) posting any notice to any relay and signing everything. It checks one host per tenure,
-  that no relay follows a host the bridges don't, that every bridge applied the same `host.exit`, and that the swarm
-  settles on the replacement. Eleven configurations pass, up to 6.6 million states.
+  members (fewer than a third) posting any notice to any relay and signing everything; with `Carry`, signatures carried
+  past the lost relay, and with `SkipRepl`, the skip of an incoming member that is down or slow. It checks one host per
+  tenure, that no relay follows a host the bridges don't, that every bridge applied the same `host.exit`, that a skip
+  stands only beside the incoming member's own tenure, and that the swarm settles, and stays settled, on the
+  replacement or the skip. Fifteen configurations pass by default, up to 6.6 million states, and `replace-slowin`
+  (19 million states, five minutes) when named.
 - `Equivocate.tla`: one handoff whose relay may show each party its own order, with and without a witnessed mailbox.
 
 What the model changed in the design, before code ran: a bridge finds the relay lost whether or not it read a first
 notice from it (`lostunread-prefix`); bridges follow the incoming member's `host.exit` of either kind
 (`followexact-prefix`); and the incoming member's standby reads the replacement relay while the log is frozen, not only
-once it finds the relay lost, since it may still reach the relay the members lost. It also found the residual
-`lostexit-prefix` and its fix, and the witness rule a witnessed mailbox needs.
+once it finds the relay lost, since it may still reach the relay the members lost. It also found
+`lostexit-prefix` and its fix (`Carry`), the witness rule a witnessed mailbox needs, and, for the skip, that a bridge
+must hold the replacement's certificate before it signs one, and that a bridge that still reaches the relay must read
+the replacement relay to follow what the others took there.
 
 ## Implementation
 

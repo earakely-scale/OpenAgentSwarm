@@ -334,8 +334,9 @@ func TestRelayFollowsACarriedExitByItsCertificate(t *testing.T) {
 	}
 }
 
-// A relay that replaces a lost one, holding no decision, decides a replacement that skips the member a handoff froze
-// the log for (tenure + 2, naming it), and only from a handoff's frozen log.
+// A relay that replaces a lost one decides, after the replacement that takes a handoff's frozen log to its incoming
+// member, a replacement that skips that member's tenure (tenure + 2) from the same frozen log, which the members sign
+// once that member never serves; one whose post proves no leaf of the state at its base is refused.
 func TestRelayDecidesASkipPastADownMember(t *testing.T) {
 	r1, backup := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
 	w := newWorldOn(t, r1.VKey(), 5, true)
@@ -351,12 +352,12 @@ func TestRelayDecidesASkipPastADownMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	note, _, _ := r1.Follow(w.swarm)
-	skip := func(relay string) proto.Message {
+	notice := func(tenure int, target standby) proto.Message {
 		size := w.tree.Size()
 		root, _ := w.tree.Root(size)
 		m, _ := proto.NewMessage(w.swarm, map[string]any{"oas": "host.failure", "kind": "relay",
-			"statement": map[string]any{"swarm": w.swarm, "tenure": 2, "base_size": size,
-				"base_root": base64.StdEncoding.EncodeToString(root[:]), "target": next, "relay": relay},
+			"statement": map[string]any{"swarm": w.swarm, "tenure": tenure, "base_size": size,
+				"base_root": base64.StdEncoding.EncodeToString(root[:]), "target": target, "relay": backup.VKey()},
 			"base_note": w.checkpoint()}, "")
 		if err := proto.Sign(&m, proto.Meta{Swarm: w.swarm, Author: "alice"}, w.keys["alice"]); err != nil {
 			t.Fatal(err)
@@ -368,16 +369,31 @@ func TestRelayDecidesASkipPastADownMember(t *testing.T) {
 			Bootstrap: note.Bootstrap()})
 		return err
 	}
-	if err := submit(skip(backup.VKey()), w.fork().tick(1002, "alice")); err == nil {
-		t.Fatal("the backup kept a skip whose post proves no leaf of the state at its base")
-	}
-	if err := submit(skip(backup.VKey()), w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
-		t.Fatalf("the skip: %v", err)
+	if err := submit(notice(2, next), w.withLeaves(w.fork().tick(1002, "alice"))); err != nil {
+		t.Fatalf("a skip before any replacement: %v", err)
 	}
 	backup.mu.Lock()
 	d := backup.trusts[w.swarm].Decided
 	backup.mu.Unlock()
-	if d == nil || d.Tenure != 2 || d.Target != next || d.Relay != backup.VKey() || !d.Certify {
-		t.Fatalf("the backup's decision: %+v", d)
+	if d != nil {
+		t.Fatalf("the backup decided a skip with no replacement before it: %+v", d)
+	}
+	if err := submit(notice(1, win), w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
+		t.Fatalf("the replacement: %v", err)
+	}
+	if err := submit(notice(2, next), w.fork().tick(1004, "alice")); err == nil {
+		t.Fatal("the backup kept a skip whose post proves no leaf of the state at its base")
+	}
+	if err := submit(notice(2, next), w.withLeaves(w.fork().tick(1005, "alice"))); err != nil {
+		t.Fatalf("the skip: %v", err)
+	}
+	backup.mu.Lock()
+	held := *backup.trusts[w.swarm]
+	backup.mu.Unlock()
+	if d := held.Decided; d == nil || d.Tenure != 1 || d.Target != win || !d.Handoff {
+		t.Fatalf("the backup's replacement: %+v", d)
+	}
+	if s := held.Skip; s == nil || s.Tenure != 2 || s.Target != next || s.Relay != backup.VKey() || !s.Certify {
+		t.Fatalf("the backup's skip: %+v", s)
 	}
 }

@@ -658,7 +658,6 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 		b.noteRelayReadLocked(read != nil)
 		b.mu.Unlock()
 		b.probeLostRelay(ctx)
-		b.probeIncoming(ctx)
 		b.readReplacement(ctx)
 		b.carrySignature(ctx)
 		// A replica that missed tenures follows them one step a pass (carryTenure, then the next notice's entries):
