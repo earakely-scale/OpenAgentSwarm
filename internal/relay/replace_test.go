@@ -1,0 +1,220 @@
+package relay
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
+)
+
+func relayEntry(r *Relay) map[string]string {
+	return map[string]string{"name": r.Name(), "url": "https://" + r.Name() + ".example", "vkey": r.VKey()}
+}
+
+// relayedWorld is a rules-5 committee swarm of the relay r, its genesis's, with two committee members: the relay has
+// verified a tick, and further holds what the policy sets with set.
+func relayedWorld(t *testing.T, r *Relay) (w *world, win standby, winKey ed25519.PrivateKey) {
+	t.Helper()
+	w = newWorldOn(t, r.VKey(), 5, true)
+	w.certified = true
+	win, winKey = w.addStandby("member-b")
+	w.addStandby("member-c")
+	if err := w.say(r, "alice", w.keys["alice"], w.tick(1000, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	return w, win, winKey
+}
+
+// takeOver is the frozen world's log carried over by the member it is frozen for, its host.exit carrying statement
+// x's relay (none for a handoff), under a committee that keeps every member, with the relay the takeover leaves the
+// policy naming.
+func (w *world) takeOver(sb standby, key ed25519.PrivateKey, relay string, policy map[string]any) *world {
+	c := w.fork()
+	m, _ := proto.NewMessage(w.swarm, map[string]any{"oas": "host.exit", "swarm": w.swarm, "tenure": w.tenure + 1,
+		"base_size": w.tree.Size(), "target": sb, "relay": relay}, "")
+	if err := proto.Sign(&m, proto.Meta{Swarm: w.swarm, Author: sb.Key, N: 1}, key); err != nil {
+		w.t.Fatal(err)
+	}
+	_, canonical, _ := proto.ID(m)
+	c.base = c.tree.Size()
+	c.add(canonical)
+	c.host, c.hostN, c.name, c.tenure, c.moving, c.handoff = key, 1, sb.Name, w.tenure+1, nil, nil
+	for k, v := range policy {
+		if v == nil {
+			delete(c.policy, k)
+		} else {
+			c.policy[k] = v
+		}
+	}
+	return c
+}
+
+// A relay change voted while a committee hosts waits for the next takeover: the relay the genesis names orders the
+// handoff, and the relay the policy then names takes the swarm up at the new tenure from the old relay's follow note,
+// which it refuses to do without, or from a note another key signed, or that doesn't name it. It follows the winner
+// from there, its proofs naming it as the relay or, against the tick before the takeover, as the next one; the old
+// relay refuses those, which name another relay.
+func TestRelayTakesASwarmUpFromTheRelayBefore(t *testing.T) {
+	r1, r2 := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
+	w, win, winKey := relayedWorld(t, r1)
+	w.policy["next_relay"] = relayEntry(r2)
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1001, "alice")); err != nil {
+		t.Fatalf("a proof whose policy waits to change the relay, at the relay it names: %v", err)
+	}
+	early, ok, err := r1.Follow(w.swarm)
+	if err != nil || !ok {
+		t.Fatalf("the relay's follow note: %v", err)
+	}
+	w.moving, w.handoff = &win, map[string]any{"round": 1002, "from": w.hostKey()}
+	last := w.tick(1002, "alice")
+	if err := w.say(r1, "alice", w.keys["alice"], last); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.announce(r1, w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win),
+		w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
+		t.Fatalf("the winner's host.move: %v", err)
+	}
+	note, _, _ := r1.Follow(w.swarm)
+	c := w.takeOver(win, winKey, "", map[string]any{"relay": relayEntry(r2), "next_relay": nil})
+	post := func(r *Relay, p *Proof, b *Bootstrap) error {
+		_, err := r.Submit(context.Background(), w.swarm, Submission{Message: w.msg("alice", w.keys["alice"],
+			"after"), Genesis: &w.genesis, Proof: p, Bootstrap: b})
+		return err
+	}
+	if err := post(r2, c.tick(1010, "alice"), nil); !errors.Is(err, ErrNeedBootstrap) {
+		t.Fatalf("the new relay without a bootstrap: %v", err)
+	}
+	other := newRig(t, func(*Relay) {}).open()
+	text, err := tlog.OpenNote([]byte(note.Note), r1.VKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged, _ := other.signer.SignNote(text)
+	if err := post(r2, c.tick(1011, "alice"), (&Follow{Note: string(forged)}).Bootstrap()); !errors.Is(err,
+		ErrNeedBootstrap) {
+		t.Fatalf("a note the genesis's relay didn't sign: %v", err)
+	}
+	stranger := newRig(t, func(*Relay) {}).open()
+	if err := post(stranger, c.tick(1012, "alice"), note.Bootstrap()); !errors.Is(err, ErrNeedBootstrap) {
+		t.Fatalf("a relay the note doesn't name: %v", err)
+	}
+	if err := post(r2, c.tick(1013, "alice"), early.Bootstrap()); err == nil {
+		t.Fatal("the new relay took the winner's log from a note without the decision it follows")
+	}
+	if err := post(r2, c.tick(1014, "alice"), note.Bootstrap()); err != nil {
+		t.Fatalf("the new relay from the old relay's note: %v", err)
+	}
+	f, ok, err := r2.Follow(w.swarm)
+	if err != nil || !ok || len(f.Pedigree) != 1 {
+		t.Fatalf("the new relay's follow note: %v %v %d", err, ok, len(f.Pedigree))
+	}
+	body, err := openFollow(f.Note, r2.VKey())
+	if err != nil || body.Tenure != 1 || body.Host == nil || *body.Host != win {
+		t.Fatalf("the new relay follows %+v: %v", body, err)
+	}
+	if err := c.say(r2, "bob", w.keys["bob"], c.tick(1015, "bob")); err != nil {
+		t.Fatalf("bob at the new relay: %v", err)
+	}
+	if err := c.say(r1, "bob", w.keys["bob"], c.tick(1016, "bob")); !errors.Is(err, ErrForbidden) &&
+		!errors.Is(err, ErrNeedProof) {
+		t.Fatalf("the old relay took a post of a tenure whose relay is another: %v", err)
+	}
+}
+
+// replacementNotice is a host.failure of the next tenure from the frozen world's whole log, naming the relay that
+// replaces the swarm's: the replacement the quorum signs.
+func (w *world) replacementNotice(author string, target standby, relay string) proto.Message {
+	w.t.Helper()
+	size := w.tree.Size()
+	root, _ := w.tree.Root(size)
+	act := map[string]any{"oas": "host.failure", "kind": "relay", "statement": map[string]any{"swarm": w.swarm,
+		"tenure": w.tenure + 1, "base_size": size, "base_root": base64.StdEncoding.EncodeToString(root[:]),
+		"target": target, "relay": relay}, "base_note": w.checkpoint()}
+	m, _ := proto.NewMessage(w.swarm, act, "")
+	if err := proto.Sign(&m, proto.Meta{Swarm: w.swarm, Author: author}, w.keys[author]); err != nil {
+		w.t.Fatal(err)
+	}
+	return m
+}
+
+// A relay lost for good is replaced by the policy's backup: it takes the swarm up from the lost relay's last follow
+// note, which names it as the backup, and decides only a notice that names it, here the replacement of the frozen
+// handoff by its incoming member. It follows the winner's log only with the replacement's certificate.
+func TestRelayTakesASwarmUpAsTheReplacementOfALostRelay(t *testing.T) {
+	r1, backup := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
+	w, win, winKey := relayedWorld(t, r1)
+	w.policy["backup_relay"] = relayEntry(backup)
+	w.moving, w.handoff = &win, map[string]any{"round": 1001, "from": w.hostKey()}
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1001, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	note, _, _ := r1.Follow(w.swarm) // what every bridge holds once r1 is gone
+	boot := note.Bootstrap()
+	announce := func(m proto.Message, b *Bootstrap) error {
+		_, err := backup.Submit(context.Background(), w.swarm, Submission{Message: m, Genesis: &w.genesis,
+			Proof: w.withLeaves(w.fork().tick(1002, "alice")), Bootstrap: b})
+		return err
+	}
+	if err := announce(w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win), boot); err != nil {
+		t.Fatalf("the winner's host.move at the backup: %v", err)
+	}
+	backup.mu.Lock()
+	held := *backup.trusts[w.swarm]
+	backup.mu.Unlock()
+	if !held.Replacing || held.Decided != nil {
+		t.Fatalf("the backup decided a notice that doesn't name it: %+v", held.Decided)
+	}
+	if err := announce(w.replacementNotice("alice", win, r1.VKey()), nil); err != nil {
+		t.Fatalf("a replacement naming the lost relay: %v", err)
+	}
+	if err := announce(w.replacementNotice("alice", win, backup.VKey()), nil); err != nil {
+		t.Fatalf("the replacement: %v", err)
+	}
+	backup.mu.Lock()
+	held = *backup.trusts[w.swarm]
+	backup.mu.Unlock()
+	if d := held.Decided; d == nil || d.Relay != backup.VKey() || !d.Certify || d.Target != win {
+		t.Fatalf("the backup's decision: %+v", d)
+	}
+	good := w.certify(win, []string{"founder", "alice"}, nil)
+	good.Statement.Relay = backup.VKey()
+	resign(t, w, good, []string{"founder", "alice"})
+	plain := w.certify(win, []string{"founder", "alice"}, nil)
+	c := w.takeOver(win, winKey, backup.VKey(), map[string]any{"relay": relayEntry(backup), "backup_relay": nil})
+	p := c.tick(1010, "alice")
+	if err := c.say(backup, "alice", w.keys["alice"], p); !errors.Is(err, ErrNeedProof) {
+		t.Fatalf("the winner's log without the replacement's certificate: %v", err)
+	}
+	p = c.tick(1011, "alice")
+	p.Exit = plain
+	if err := c.say(backup, "alice", w.keys["alice"], p); !errors.Is(err, ErrNeedProof) {
+		t.Fatalf("the winner's log with the certificate of a statement naming no relay: %v", err)
+	}
+	p = c.tick(1012, "alice")
+	p.Exit = good
+	if err := c.say(backup, "alice", w.keys["alice"], p); err != nil {
+		t.Fatalf("the winner's log with the replacement's certificate: %v", err)
+	}
+	if err := c.say(backup, "bob", w.keys["bob"], c.tick(1013, "bob")); err != nil {
+		t.Fatalf("bob at the relay that replaced the lost one: %v", err)
+	}
+}
+
+// resign signs a certificate's statement again by the members named, after the test changed it.
+func resign(t *testing.T, w *world, c *exitcert.Certificate, ids []string) {
+	t.Helper()
+	for i, id := range ids {
+		m, err := exitcert.Sign(c.Statement, id, w.keys[id])
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta, _ := m.SwarmMeta()
+		c.Signers[i].Sig = meta.Sig[strings.LastIndex(meta.Sig, ".")+1:]
+	}
+}
