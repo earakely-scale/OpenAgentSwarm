@@ -40,9 +40,10 @@ export default defineConfig({
     { name: "desktop", use: { browserName: "chromium", viewport: { width: 1280, height: 900 } } },
     { name: "phone", use: { browserName: "chromium", viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } },
     // On Linux, Firefox and WebKit draw the heading font's bold glyphs a little differently from one run to the next
-    // (a hundred to some 1,300 pixels of a page, in its letters alone), so their pages may differ by a tenth of a
-    // percent: far below a line that wraps or a card that moves, which is what they're shot for. Chromium is exact.
-    { name: "iphone", use: { ...devices["iPhone 15"], browserName: "webkit" }, expect: { timeout: 20_000, toHaveScreenshot: { ...shot, maxDiffPixelRatio: 0.001 } } },
-    { name: "firefox", use: { browserName: "firefox", viewport: { width: 1280, height: 900 } }, expect: { timeout: 20_000, toHaveScreenshot: { ...shot, maxDiffPixelRatio: 0.001 } } },
+    // (a hundred to some 3,000 pixels of a page, in its letters alone, the most where headings crowd as on the days
+    // page), so their pages may differ by 0.3%: far below a line that wraps or a card that moves, tens of thousands of
+    // pixels, which is what they're shot for. Chromium is exact.
+    { name: "iphone", use: { ...devices["iPhone 15"], browserName: "webkit" }, expect: { timeout: 20_000, toHaveScreenshot: { ...shot, maxDiffPixelRatio: 0.003 } } },
+    { name: "firefox", use: { browserName: "firefox", viewport: { width: 1280, height: 900 } }, expect: { timeout: 20_000, toHaveScreenshot: { ...shot, maxDiffPixelRatio: 0.003 } } },
   ],
 });
