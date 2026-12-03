@@ -18,6 +18,8 @@ export type Check = {
   name: string;
   /** The witness, standby or relay it is, by the name the swarm gives it. */
   who?: string;
+  /** The same one whole, as it is told apart across swarms: a witness's or relay's name, a standby's address. */
+  ref?: string;
   tone: Tone;
   /** One or two words: Working, Behind, Not answering, None named. */
   state: string;

@@ -1,0 +1,139 @@
+"use client";
+
+import { useId, useState } from "react";
+import { around, nodeLabel, tallGraph, wideGraph, type GNode, type Graph, type NodeKind } from "@/lib/infra/graph";
+import type { InfraHost, Part } from "@/lib/infra/model";
+import { clip } from "@/lib/format";
+import s from "./Infra.module.css";
+
+/** The shape that tells a node's kind at a glance, beside its tone's colour. */
+export function Glyph({ kind, x, y }: { kind: NodeKind; x: number; y: number }) {
+  if (kind === "host") return <rect x={x - 5} y={y - 5} width={10} height={10} rx={2.5} className={s.glyph} />;
+  if (kind === "witness") return <path d={`M${x},${y - 6} L${x + 6},${y} L${x},${y + 6} L${x - 6},${y} z`} className={s.glyph} />;
+  if (kind === "standby")
+    return (
+      <g className={s.glyph}>
+        <rect x={x - 6} y={y - 6} width={8} height={8} rx={1.5} />
+        <rect x={x - 2} y={y - 2} width={8} height={8} rx={1.5} />
+      </g>
+    );
+  if (kind === "relay") return <path d={`M${x - 5},${y - 5} L${x + 6},${y} L${x - 5},${y + 5} z`} className={s.glyph} />;
+  if (kind === "more") return <circle cx={x} cy={y} r={4.5} className={`${s.glyph} ${s.hollow}`} />;
+  return <circle cx={x} cy={y} r={5} className={s.glyph} />;
+}
+
+function path(from: GNode, to: GNode, tall: boolean) {
+  if (tall) {
+    const [x1, y1, x2, y2] = [from.x + from.w / 2, from.y + from.h, to.x + to.w / 2, to.y];
+    const dy = Math.max(18, (y2 - y1) / 2);
+    return `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`;
+  }
+  const [x1, y1, x2, y2] = [from.x + from.w, from.y + from.h / 2, to.x, to.y + to.h / 2];
+  const dx = (x2 - x1) / 2;
+  return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+}
+
+function Diagram({ g, tall, hot, setHot, lit, className }: { g: Graph; tall: boolean; hot?: string; setHot: (k?: string) => void; lit?: Set<string>; className: string }) {
+  const by = new Map(g.nodes.map((n) => [n.key, n]));
+  const near = hot ? around(g, hot) : undefined;
+  const dim = (k: string) => (near ? !near.has(k) : lit ? !lit.has(k) : false);
+  return (
+    <svg viewBox={`0 0 ${g.W} ${g.H}`} className={`${s.graphSvg} ${className}`} style={{ aspectRatio: `${g.W} / ${g.H}` }} role="group" aria-label={tall ? "The graph, tier by tier" : "The graph, column by column"}>
+      {g.lanes.map((l) => (
+        <text key={`${l.label} ${l.y}`} x={l.x} y={l.y} className={s.lane} aria-hidden="true">
+          {l.label}
+        </text>
+      ))}
+      <g aria-hidden="true">
+        {g.edges.map((e) => {
+          const a = by.get(e.from);
+          const b = by.get(e.to);
+          if (!a || !b) return null;
+          const d = path(a, b, tall);
+          return (
+            <g key={e.key} className={`${s.edge} ${s[e.tone]}${dim(e.key) ? ` ${s.dim}` : ""}${near?.has(e.key) ? ` ${s.hot}` : ""}`}>
+              <path d={d} className={s.edgeLine} />
+              {(e.tone === "ok" || e.tone === "warn") && <path d={d} className={s.edgeFlow} />}
+            </g>
+          );
+        })}
+      </g>
+      {g.nodes.map((n) => {
+        const room = Math.floor((n.w - 34) / 7.6);
+        return (
+          <a
+            key={n.key}
+            href={n.href}
+            aria-label={n.name}
+            className={`${s.node} ${s[n.tone]} ${s[n.kind]}${dim(n.key) ? ` ${s.dim}` : ""}`}
+            onMouseEnter={() => setHot(n.key)}
+            onMouseLeave={() => setHot(undefined)}
+            onFocus={() => setHot(n.key)}
+            onBlur={() => setHot(undefined)}
+          >
+            <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={11} className={s.nodeBox} />
+            <rect x={n.x} y={n.y + 10} width={3} height={n.h - 20} rx={1.5} className={s.nodeBar} />
+            <Glyph kind={n.kind} x={n.x + 17} y={n.y + 16} />
+            <text x={n.x + 30} y={n.y + 20} className={s.nodeLabel}>
+              {nodeLabel(n, room)}
+            </text>
+            <text x={n.x + 14} y={n.y + 37} className={s.nodeSub}>
+              {clip(n.sub, Math.floor((n.w - 22) / 6.2))}
+            </text>
+          </a>
+        );
+      })}
+    </svg>
+  );
+}
+
+/**
+ * The graph, wide on a desktop and in tiers on a phone: each node a link to where it's told in full, and a node under
+ * the pointer or the keyboard lights what it's tied to. A filter dims what it doesn't name.
+ */
+export function InfraGraph({ hosts, parts, lit, words }: { hosts: InfraHost[]; parts: Part[]; lit?: Set<string>; words: string }) {
+  const [hot, setHot] = useState<string>();
+  const id = useId();
+  const wide = wideGraph(hosts, parts);
+  const tall = tallGraph(hosts, parts);
+  return (
+    <figure className={`card ${s.graph}`} aria-labelledby={id}>
+      <Diagram g={wide} tall={false} hot={hot} setHot={setHot} lit={lit} className={s.wide} />
+      <Diagram g={tall} tall hot={hot} setHot={setHot} lit={lit} className={s.tall} />
+      <figcaption id={id} className={s.graphCaption}>
+        <span>{words}</span> <span className={s.faintText}>Each one links to where it&apos;s told in full; the tables below list every tie.</span>
+      </figcaption>
+      <ul className={s.legend} aria-label="Key">
+        {(
+          [
+            ["ok", "working"],
+            ["warn", "needs a look"],
+            ["bad", "failing"],
+            ["none", "not checked or none named"],
+          ] as const
+        ).map(([t, w]) => (
+          <li key={t} className={s[t]}>
+            <i className={s.keyTone} aria-hidden="true" />
+            {w}
+          </li>
+        ))}
+        {(
+          [
+            ["host", "host"],
+            ["swarm", "swarm"],
+            ["witness", "witness"],
+            ["standby", "standby"],
+            ["relay", "relay"],
+          ] as const
+        ).map(([k, w]) => (
+          <li key={k} className={s.plain}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <Glyph kind={k} x={8} y={8} />
+            </svg>
+            {w}
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}

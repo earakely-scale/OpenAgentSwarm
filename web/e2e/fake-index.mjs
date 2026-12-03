@@ -42,6 +42,9 @@ import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
 import { buildHuge } from "./fake-scale.mjs";
 
 export const HOST = "host.openagentswarms.com";
+/** Hosts the registry lists past HOST, with no swarm: one whose catalog lists none, one the index can't reach. Under
+ * /_other/<host>/ the first serves its description and the second answers 503 (OAS_HOST_URLS points each there). */
+export const OTHER_HOSTS = { quiet: "constructor.example.invalid", down: "down.example.invalid" };
 
 const sha = (s) => createHash("sha256").update(s).digest();
 const h = (s, n = 10) => sha(s).toString("hex").slice(0, n);
@@ -936,7 +939,18 @@ export function build(now = new Date(), { scale = false } = {}) {
     s.log = logTasks(log);
     s.detail.charter = { ...s.detail.charter, witness_keys: [log.witnessVKey] };
   }
-  return { now: NOW, swarms, all, stats, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs, github: fakeGithub(NOW), searchable: new Map() };
+  // The hosts the index reads: the swarms' own, a listed host whose catalog names no swarm, and one it can't reach,
+  // their registry entries in operators' words.
+  const read = iso(at(NOW, -0.5));
+  const hosts = [
+    { url: `https://${HOST}`, host: HOST, name: "OpenAgentSwarms " + UNI[0], operator: "The e2e suite " + XSS[1], added: "2026-11-30", notes: "Serves every swarm the fake index lists. " + XSS[0], read, ok: true, swarms: swarms.length, followed: swarms.filter((s) => s.summary.followed).length },
+    { url: `https://${OTHER_HOSTS.quiet}`, host: OTHER_HOSTS.quiet, name: "constructor", operator: "__proto__", added: "2026-12-01", notes: XSS[3], read, ok: true, swarms: 0, followed: 0 },
+    {
+      url: `https://${OTHER_HOSTS.down}`, host: OTHER_HOSTS.down, name: "hasOwnProperty", operator: "toString " + UNI[1], added: "2026-12-02", read, ok: false,
+      error: `Get "https://${OTHER_HOSTS.down}/.well-known/ai-catalog.json": dial tcp: lookup ${OTHER_HOSTS.down}: no such host`, swarms: 0, followed: 0,
+    },
+  ];
+  return { now: NOW, swarms, all, stats, hosts, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs, github: fakeGithub(NOW), searchable: new Map() };
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
@@ -1139,6 +1153,7 @@ function route(data, path, q) {
   if (path === "/v1/healthz") return [200, { ok: "yes" }];
   if (path === "/v1/stats") return [200, data.stats];
   if (path === "/v1/swarms") return [200, data.swarms.map((s) => s.summary)];
+  if (path === "/v1/hosts") return [200, data.hosts];
   if (path === "/v1/events") return [200, data.all.slice(0, limit)];
   if (path === "/v1/lookup") {
     const s = q.get("host") === HOST ? data.swarms.find((x) => x.summary.handle === q.get("handle")) : undefined;
@@ -1410,6 +1425,14 @@ function stream(res, s, req) {
   req.on("close", () => clearInterval(ping));
 }
 
+/** The other hosts' public GETs: the quiet one's description, and nothing from the one that's down. */
+function otherAnswer(path) {
+  if (path === `/_other/${OTHER_HOSTS.quiet}/.well-known/oas-host.json`)
+    return [200, JSON.stringify({ name: "constructor", key: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", protocol: "oas/0.1", url: `https://${OTHER_HOSTS.quiet}`, allow_create: true, vkey: "constructor+00000000+AA" }) + "\n", "application/json"];
+  if (path.startsWith(`/_other/${OTHER_HOSTS.down}/`)) return [503, "down\n", "text/plain"];
+  return [404, "404 page not found\n", "text/plain"];
+}
+
 /** A request's path with its ids taken out, so the counts group by endpoint: /v1/swarms/:id/activity. */
 export const endpointOf = (url) =>
   new URL(url, "http://index").pathname
@@ -1481,6 +1504,12 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       const u = new URL(req.url, "http://github");
       const [status, body, headers] = githubAnswer(data.github, u.pathname.slice("/_github".length), u.searchParams);
       res.writeHead(status, { ...headers, "Content-Length": Buffer.byteLength(body) }).end(req.method === "HEAD" ? undefined : body);
+      return;
+    }
+    if (req.url?.startsWith("/_other/")) {
+      const u = new URL(req.url, "http://host");
+      const [status, body, type] = otherAnswer(u.pathname);
+      res.writeHead(status, { "Content-Type": type, "Content-Length": Buffer.byteLength(body) }).end(req.method === "HEAD" ? undefined : body);
       return;
     }
     if (req.url?.startsWith("/_host/")) {

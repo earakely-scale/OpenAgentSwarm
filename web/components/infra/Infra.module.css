@@ -1,0 +1,1020 @@
+/* The infrastructure pages: the fleet in numbers, the filters, the graph, each host's facts and its swarms' parts, and
+   the witnesses, standbys and relays across them. A part's colour is its --tone, as on the status page. */
+
+.ok,
+.warn,
+.bad,
+.none,
+.plain {
+  --tone: var(--text-3);
+}
+
+.ok {
+  --tone: var(--ok);
+}
+
+.warn {
+  --tone: var(--warn);
+}
+
+.bad {
+  --tone: var(--bad);
+}
+
+.plain {
+  --tone: var(--text-2);
+}
+
+/* The verdict, as the status page draws its own */
+
+.board {
+  margin-top: 36px;
+}
+
+.hero {
+  position: relative;
+  padding: 28px 0 6px;
+}
+
+.kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.kicker time {
+  color: var(--text-2);
+}
+
+.live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: live 2.4s ease-out infinite;
+}
+
+.live.lost {
+  background: var(--text-3);
+  animation: none;
+}
+
+@keyframes live {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 9px color-mix(in srgb, var(--ok) 0%, transparent);
+  }
+}
+
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 14px;
+  font-size: clamp(30px, 4.8vw, 54px);
+  font-weight: 800;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.orb {
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow:
+    0 0 0 0.16em color-mix(in srgb, var(--tone) 18%, transparent),
+    0 0 0.9em color-mix(in srgb, var(--tone) 45%, transparent);
+}
+
+.lead {
+  margin-top: 12px;
+  max-width: 62em;
+  font-size: 17px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.banner {
+  margin-top: 16px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 8%, var(--ink-1));
+  color: var(--text);
+  font-size: 14.5px;
+}
+
+.section {
+  margin-top: 56px;
+}
+
+.sectionHead {
+  margin-bottom: 18px;
+}
+
+.sectionHead h2 {
+  font-size: clamp(24px, 3vw, 32px);
+}
+
+.sectionHead p {
+  margin-top: 6px;
+  color: var(--text-2);
+  max-width: 60em;
+}
+
+.count {
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.55em;
+  font-weight: 500;
+  color: var(--text-3);
+  vertical-align: 0.25em;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* The fleet in numbers */
+
+.fleet {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 620px) {
+  .fleet {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 14px 14px 13px;
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--tone);
+  opacity: 0.9;
+}
+
+.tile.none::before {
+  opacity: 0.35;
+}
+
+.tileLabel {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.tileDetail {
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.fleetN {
+  font-family: var(--font-head);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The filters */
+
+.filters {
+  margin-top: 22px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--ink-1);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.chip[aria-pressed="true"] {
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-color: var(--amber);
+  font-weight: 650;
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.chipCount {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.filterSaid {
+  min-height: 1.5em;
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+/* The graph */
+
+.graph {
+  margin: 10px 0 0;
+  padding: 16px 18px 14px;
+}
+
+.graphSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tall {
+  display: none;
+}
+
+@media (max-width: 719px) {
+  .graph {
+    padding: 12px 10px;
+  }
+
+  .wide {
+    display: none;
+  }
+
+  .tall {
+    display: block;
+    max-width: 440px;
+    margin: 0 auto;
+  }
+}
+
+.lane {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  fill: var(--text-3);
+}
+
+.node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.2s;
+}
+
+.nodeBox {
+  fill: var(--ink-2);
+  stroke: color-mix(in srgb, var(--tone) 55%, var(--line-2));
+  stroke-width: 1.25;
+  transition:
+    stroke 0.2s,
+    fill 0.2s;
+}
+
+.node.none .nodeBox {
+  stroke: var(--line-2);
+  stroke-dasharray: 4 4;
+}
+
+.node.bad .nodeBox {
+  fill: color-mix(in srgb, var(--bad) 10%, var(--ink-2));
+}
+
+.node.warn .nodeBox {
+  fill: color-mix(in srgb, var(--warn) 8%, var(--ink-2));
+}
+
+.node:hover .nodeBox {
+  fill: var(--ink-3);
+  stroke: var(--tone);
+}
+
+.node:focus-visible .nodeBox {
+  stroke: var(--amber);
+  stroke-width: 2.5;
+}
+
+.node.host .nodeBox {
+  stroke-width: 1.75;
+}
+
+.nodeBar {
+  fill: var(--tone);
+}
+
+.node.none .nodeBar {
+  opacity: 0.4;
+}
+
+.glyph {
+  fill: var(--tone);
+}
+
+.hollow {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.5;
+}
+
+.nodeLabel {
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  font-weight: 650;
+  fill: var(--text);
+}
+
+.node.host .nodeLabel {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.nodeSub {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  fill: color-mix(in srgb, var(--tone) 80%, var(--text-2));
+}
+
+.node.none .nodeSub,
+.node.more .nodeSub {
+  fill: var(--text-3);
+}
+
+.edgeLine {
+  fill: none;
+  stroke: color-mix(in srgb, var(--tone) 38%, var(--line-2));
+  stroke-width: 1.4;
+  transition:
+    stroke 0.2s,
+    opacity 0.2s;
+}
+
+.edge.none .edgeLine {
+  stroke: var(--line-2);
+  stroke-dasharray: 3 5;
+}
+
+.edge.bad .edgeLine {
+  stroke: var(--bad);
+  stroke-dasharray: 5 5;
+}
+
+.edge.hot .edgeLine {
+  stroke: var(--tone);
+  stroke-width: 2;
+}
+
+.edgeFlow {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 2 16;
+  opacity: 0.7;
+  animation: flow 1.8s linear infinite;
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+.dim {
+  opacity: 0.18;
+}
+
+.graphCaption {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.faintText {
+  color: var(--text-3);
+}
+
+.legend {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.keyTone {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.legend .none .keyTone {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+.legend svg .glyph {
+  fill: var(--text-2);
+}
+
+.legend svg .hollow {
+  fill: none;
+}
+
+/* A host */
+
+.hostCard {
+  margin-top: 16px;
+  padding: 18px 20px 20px;
+  border-top: 3px solid color-mix(in srgb, var(--tone) 80%, transparent);
+}
+
+.hostHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.hostName {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.hostName a {
+  color: var(--text);
+}
+
+.hostName a:hover {
+  color: var(--amber);
+}
+
+.hostState {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tone);
+}
+
+.hostState i,
+.factState i,
+.checkState i,
+.verdictDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.hostMore {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px 28px;
+  margin: 14px 0 0;
+}
+
+@media (min-width: 860px) {
+  .facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.facts > div {
+  min-width: 0;
+}
+
+.facts dt {
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.facts dd {
+  margin: 2px 0 0;
+  font-size: 14.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.factStrong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.factState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: var(--tone);
+}
+
+.regNotes,
+.key {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+.key code,
+.path {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.factsCard {
+  padding: 18px 20px;
+}
+
+.empty {
+  margin-top: 14px;
+  font-size: 14.5px;
+  color: var(--text-3);
+}
+
+/* A host's swarms, a row each, a column per part */
+
+/* Positioned, so the words kept for screen readers (.sr-only, absolute) stay inside it rather than widening a phone's page. */
+.tableWrap {
+  position: relative;
+  margin-top: 16px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.tableWrap:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.matrix {
+  width: 100%;
+  min-width: 940px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.matrix thead th {
+  padding: 9px 12px;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  background: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.matrix tbody tr + tr > * {
+  border-top: 1px solid var(--line);
+}
+
+.matrix thead th:first-child,
+.rowHead {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.rowHead {
+  width: 150px;
+  max-width: 170px;
+  padding: 11px 12px;
+  text-align: left;
+  vertical-align: top;
+  background: var(--ink-1);
+  font-weight: 400;
+  box-shadow: 1px 0 0 var(--line);
+}
+
+@media (max-width: 619px) {
+  .rowHead {
+    width: 116px;
+    max-width: 120px;
+  }
+
+  .matrix {
+    min-width: 820px;
+  }
+}
+
+.swarmLink {
+  display: block;
+  font-family: var(--font-head);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.swarmLink:hover {
+  color: var(--amber);
+}
+
+.rowMeta {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.cell {
+  padding: 10px 12px;
+  vertical-align: top;
+}
+
+.cell .check + .check {
+  margin-top: 8px;
+}
+
+.unchecked {
+  padding: 11px 12px;
+  color: var(--text-3);
+  vertical-align: top;
+}
+
+.check {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.quiet {
+  opacity: 0.35;
+}
+
+.checkState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: var(--tone);
+}
+
+.check.none .checkState {
+  color: var(--text-3);
+}
+
+.check.none .checkState i {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+.checkWho {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.checkValue {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.checkValue time {
+  color: var(--text-2);
+}
+
+/* A working part's words, which say the same for every swarm, in two lines; its swarm's page has them whole. */
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Witnesses, standbys and relays */
+
+.parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 860px) {
+  .parts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.part {
+  padding: 16px 18px;
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--tone);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.partHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.partGlyph .glyph {
+  fill: var(--tone);
+}
+
+.partName {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.partState {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tone);
+}
+
+.partUrl {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.partUrl a {
+  color: var(--text-2);
+}
+
+.partRows {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.partRows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.partRows > li + li {
+  margin-top: 9px;
+}
+
+@media (min-width: 560px) {
+  .partRows > li {
+    grid-template-columns: minmax(0, 9em) minmax(0, 1fr);
+    gap: 2px 14px;
+  }
+
+  .partRows .checkValue {
+    grid-column: 2;
+  }
+
+  .partRows .checkState {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .partRows .partSwarm {
+    grid-row: 1 / span 2;
+  }
+}
+
+.partSwarm {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.partSwarm a {
+  color: var(--text);
+}
+
+.partSwarm .rowMeta {
+  display: inline;
+  font-weight: 400;
+}
+
+.checked {
+  color: var(--text-3);
+}
+
+.rule {
+  margin-top: 12px;
+  max-width: 62em;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+/* How it's read */
+
+.notes {
+  margin: 0;
+  padding-left: 1.2em;
+  max-width: 62em;
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+.notes li + li {
+  margin-top: 8px;
+}
+
+.notes code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* What lags, and what it means */
+
+.lagList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.lag {
+  padding: 16px 18px;
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--tone);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.lagHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.lagWhat {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.lagWhat a {
+  color: var(--text);
+}
+
+.lagValue {
+  margin-top: 6px;
+  font-size: 14.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.means {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 24px;
+  margin: 12px 0 0;
+}
+
+@media (min-width: 640px) {
+  .means {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.means dt {
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.means dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+/* The host's page */
+
+.verdictLine {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+  font-family: var(--font-head);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.verdictDot {
+  width: 10px;
+  height: 10px;
+}
+
+.back {
+  margin-top: 40px;
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live,
+  .edgeFlow {
+    animation: none;
+  }
+
+  .node,
+  .nodeBox,
+  .edgeLine {
+    transition: none;
+  }
+}
