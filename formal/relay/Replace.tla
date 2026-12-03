@@ -21,7 +21,10 @@
 (* the swarm up from R's follow note (any note without Anchored) and      *)
 (* follows its decided target. Bridges follow the takeover their decision *)
 (* names; with FollowAny, In's host.exit at F of either kind. Faulty      *)
-(* members sign anything and post any notice a relay keeps.              *)
+(* members sign anything and post any notice a relay keeps. With         *)
+(* SkipRepl, bridges holding the replacement's certificate skip an In    *)
+(* that never serves: an exit of t+2 from F to C, ordered by Rp, which   *)
+(* every party follows once C takes it over with the quorum.             *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, Sequences
 
@@ -39,11 +42,13 @@ CONSTANTS
     LostRule,   \* a bridge finds R lost when it read no first notice from R ("unread"), or signed nothing for t+1 ("unsigned")
     Carry,      \* a bridge that signed on R and finds R lost posts its signature to Rp too; a target collects it from
                 \* either relay, and a bridge follows any takeover of t+1 that carries the exit quorum
+    SkipRepl,   \* bridges holding the replacement's certificate skip an incoming member that never serves: an exit of
+                \* t+2 from F to C, naming Rp, ordered by Rp after its replacement, taken over with the quorum
     MaxQ        \* bound on each relay's notices
 
 ASSUME Faulty \subseteq Members /\ Minority \subseteq Members \ Faulty /\ 3 * Cardinality(Faulty) < Cardinality(Members)
 ASSUME RMode \in {"up", "lost", "partial"} /\ Vote \in {"backup", "staged", "midtenure"}
-ASSUME {InUp, Anchored, AnyTarget, Quorum, FollowAny, Carry} \subseteq BOOLEAN /\ LostRule \in {"unread", "unsigned"}
+ASSUME {InUp, Anchored, AnyTarget, Quorum, FollowAny, Carry, SkipRepl} \subseteq BOOLEAN /\ LostRule \in {"unread", "unsigned"}
 
 Honest == Members \ Faulty
 Bridges == Honest              \* the honest members' bridges
@@ -69,6 +74,8 @@ NoDec == [r |-> "-", i |-> 0]
 NoSig == [k |-> "-", h |-> "-", b |-> "-"]
 NoHost == [h |-> "-", k |-> "-"]
 Takeover == [h : Hosts \cup {"X"}, k : {"move", "exit", "repl"}]
+\* The skip of t+2: C takes the frozen log over from F, skipping In's tenure, with Rp as the relay.
+Skip2 == [h |-> "C", k |-> "skip"]
 
 VARIABLES
     qR,      \* R's notices of t+1, in order
@@ -84,9 +91,16 @@ VARIABLES
     fol,     \* the takeover each bridge follows, or NoHost
     rFol,    \* the takeover R follows, or NoHost
     rpFol,   \* the takeover Rp follows, or NoHost
-    rpBoot   \* how Rp took the swarm up: "none", from R's note "R", or from a made-up note "fake"
+    rpBoot,  \* how Rp took the swarm up: "none", from R's note "R", or from a made-up note "fake"
+    skipPosted, \* Rp holds a skip of t+2 to C, after its replacement of t+1
+    sig2,    \* each honest member signed that skip
+    served2, \* the takeover of t+2: {} or {Skip2}
+    fol2,    \* each bridge follows the takeover of t+2, or NoHost
+    rpFol2   \* Rp follows it, or NoHost
 
-vars == <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>>
+skipVars == <<skipPosted, sig2, served2, fol2, rpFol2>>
+vars == <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot, skipPosted, sig2, served2,
+          fol2, rpFol2>>
 
 Q(r) == IF r = "R" THEN qR ELSE qRp
 \* The relay party x's replica names for t+1's notices.
@@ -121,6 +135,8 @@ TypeOK ==
     /\ sig \in [Honest -> {NoSig} \cup Notice] /\ at \in [Honest -> SUBSET {"R", "Rp"}]
     /\ served \subseteq Takeover /\ fol \in [Bridges -> {NoHost} \cup Takeover]
     /\ rFol \in {NoHost} \cup Takeover /\ rpFol \in {NoHost} \cup Takeover /\ rpBoot \in {"none", "R", "fake"}
+    /\ skipPosted \in BOOLEAN /\ sig2 \in [Honest -> BOOLEAN] /\ served2 \subseteq {Skip2}
+    /\ fol2 \in [Bridges -> {NoHost, Skip2}] /\ rpFol2 \in {NoHost, Skip2}
 
 Init ==
     /\ qR = <<>> /\ qRp = <<>> /\ rDead = FALSE
@@ -128,6 +144,8 @@ Init ==
     /\ dec = [x \in Parties |-> NoDec] /\ lost = [m \in Bridges |-> FALSE] /\ decRp = [m \in Bridges |-> 0]
     /\ sig = [m \in Honest |-> NoSig] /\ at = [m \in Honest |-> {}] /\ served = {} /\ fol = [m \in Bridges |-> NoHost]
     /\ rFol = NoHost /\ rpFol = NoHost /\ rpBoot = "none"
+    /\ skipPosted = FALSE /\ sig2 = [m \in Honest |-> FALSE] /\ served2 = {} /\ fol2 = [m \in Bridges |-> NoHost]
+    /\ rpFol2 = NoHost
 
 Append2(r, n) ==
     /\ Len(Q(r)) < MaxQ
@@ -135,58 +153,58 @@ Append2(r, n) ==
 
 \* R stops for good; not fair.
 Die == RMode = "lost" /\ ~rDead /\ rDead' = TRUE /\
-    UNCHANGED <<qR, qRp, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* A lagging replica catches up to the frozen log.
 Advance(x) == pos[x] = "E" /\ pos' = [pos EXCEPT ![x] = "F"] /\
-    UNCHANGED <<qR, qRp, rDead, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* A party reads the first notice of t+1 of the relay its replica names, once: the relay keeps one order.
 Decide(x) == dec[x] = NoDec /\ Reach(x, TR(x)) /\ Len(Q(TR(x))) > 0 /\
     dec' = [dec EXCEPT ![x] = [r |-> TR(x), i |-> 1]] /\
-    UNCHANGED <<qR, qRp, rDead, pos, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* In posts its host.move once its copy holds the frozen log, to the relay its replica names.
 PostMove == InUp /\ Reach("In", TR("In")) /\ ~Posted(TR("In"), Move) /\ OrderedBy(Move) = TR("In") /\
     Append2(TR("In"), Move) /\
-    UNCHANGED <<rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* A bridge at the frozen log that can't reach R finds it lost (after handoff_rounds, abstracted).
 Lost(m) == Vote # "midtenure" /\ ~lost[m] /\ pos[m] = "F" /\ ~Reach(m, "R") /\ fol[m] = NoHost /\
     (IF LostRule = "unread" THEN dec[m] = NoDec ELSE sig[m] = NoSig) /\
     lost' = [lost EXCEPT ![m] = TRUE] /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* With no replacement there that checks, it posts one, carrying R's latest follow note, which takes Rp up.
 PostRepl(m) == lost[m] /\ Vote # "midtenure" /\ ~HasRepl /\ Append2("Rp", ReplIn) /\
     rpBoot' = (IF rpBoot = "none" THEN "R" ELSE rpBoot) /\
-    UNCHANGED <<rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol>>
+    UNCHANGED <<rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol>> /\ UNCHANGED skipVars
 
 \* It reads Rp's first replacement that checks, once.
 DecideRp(m) == lost[m] /\ decRp[m] = 0 /\ HasRepl /\ decRp' = [decRp EXCEPT ![m] = FirstRepl] /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, sig, at, served, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* An honest member signs once for t+1: the exit it decided (posted to that relay), or the replacement it read.
 Sign(m) == sig[m] = NoSig /\
     (\/ dec[m] # NoDec /\ N(dec[m]).k = "exit" /\ Reach(m, dec[m].r) /\
         sig' = [sig EXCEPT ![m] = N(dec[m])] /\ at' = [at EXCEPT ![m] = {dec[m].r}]
      \/ decRp[m] # 0 /\ sig' = [sig EXCEPT ![m] = qRp[decRp[m]]] /\ at' = [at EXCEPT ![m] = {"Rp"}]) /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, served, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* With Carry, a bridge that signed on R and can't reach it posts its signature to Rp, which keeps it like any post.
 RePost(m) == Carry /\ Vote # "midtenure" /\ sig[m] # NoSig /\ at[m] = {"R"} /\ ~Reach(m, "R") /\ fol[m] = NoHost /\
     at' = [at EXCEPT ![m] = {"R", "Rp"}] /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, served, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* Takeovers, each committee member at most once. In by its move, when that is the first notice it read.
 InMove == InUp /\ ~Served("In") /\ dec["In"] # NoDec /\ N(dec["In"]) = Move /\
     served' = served \cup {[h |-> "In", k |-> "move"]} /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 \* Any member by Rp's first replacement that names it, which it reads while the log is frozen, with the quorum.
 TakeRepl(h) == (h = "In" => InUp) /\ ~Served(h) /\ HasRepl /\ qRp[FirstRepl].h = h /\
     (Quorum => Cert(qRp[FirstRepl], {"Rp"})) /\
     served' = served \cup {[h |-> h, k |-> "repl"]} /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 \* By an exit that is the first notice it read, with the quorum it collects from that relay; with Carry, by any exit to
 \* it whose quorum it collects from either relay.
 TakeExit(h) == (h = "In" => InUp) /\ ~Served(h) /\
@@ -194,19 +212,19 @@ TakeExit(h) == (h = "In" => InUp) /\ ~Served(h) /\
         (IF Carry THEN Cert(n, Readable(h))
          ELSE dec[h] # NoDec /\ N(dec[h]) = n /\ Reach(h, dec[h].r) /\ Cert(n, {dec[h].r})) /\
     served' = served \cup {[h |-> h, k |-> "exit"]} /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, fol, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* A bridge follows a takeover its decision names; with Carry, also any that carries the exit quorum, since two
 \* statements of one tenure can't both gather it.
 Follow(m) == fol[m] = NoHost /\
     \E s \in served : ((\E n \in Decisions(m) : Takes(n, s)) \/ (Carry /\ s.k \in {"exit", "repl"})) /\
         fol' = [fol EXCEPT ![m] = s] /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, rFol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, rFol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* R follows the target of its first notice when the takeover leaves the swarm on R.
 RFollow == ~rDead /\ rFol = NoHost /\ Len(qR) > 0 /\
     \E s \in served : RelayAfter(s) = "R" /\ Takes(qR[1], s) /\ rFol' = s /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rpFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rpFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* Rp follows a takeover that leaves the swarm on it: as the tenure's relay under "midtenure"; by R's decision, which
 \* R's follow note carries, after a staged change; by its own first replacement, with its certificate.
@@ -216,16 +234,41 @@ RpTakes(s) ==
     \/ Vote # "midtenure" /\ rpBoot = "R" /\ HasRepl /\ Takes(qRp[FirstRepl], s) /\
        (s.k = "repl" => Cert(qRp[FirstRepl], {"Rp"}))
 RpFollow == rpFol = NoHost /\ \E s \in served : RelayAfter(s) = "Rp" /\ RpTakes(s) /\ rpFol' = s /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpBoot>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpBoot>> /\ UNCHANGED skipVars
 
 \* Faulty members post any notice a relay keeps. Rp keeps a post only once it has taken the swarm up, so the first post
 \* to it carries R's follow note, which faulty members hold too; without Anchored they may instead take Rp up from a
 \* note they made, onto a tenure t+1 hosted by X, a log no bridge holds.
 FaultyPost(r, n) == Faulty # {} /\ n \in FaultyNotices(r) /\ (r = "R" => ~rDead) /\ ~Posted(r, n) /\ Append2(r, n) /\
     rpBoot' = (IF r = "Rp" /\ rpBoot = "none" THEN "R" ELSE rpBoot) /\
-    UNCHANGED <<rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol>>
+    UNCHANGED <<rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol>> /\ UNCHANGED skipVars
 FakeBoot == Faulty # {} /\ ~Anchored /\ rpBoot = "none" /\ rpBoot' = "fake" /\ rpFol' = [h |-> "X", k |-> "exit"] /\
-    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol>>
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol>> /\ UNCHANGED skipVars
+
+\* With SkipRepl, the skip of an incoming member that never serves. A bridge that found R lost, holds the replacement's
+\* certificate (two-thirds signed Rp's replacement to In) and follows no host yet finds In silent (after
+\* handoff_rounds, abstracted) and posts to Rp the skip of t+2 to C, the next member in rotation; Rp decides it after its
+\* replacement. Faulty members may post it as soon as Rp decided the replacement.
+ReplCert == HasRepl /\ qRp[FirstRepl] = ReplIn /\ Cert(ReplIn, {"Rp"})
+PostSkip(m) == SkipRepl /\ lost[m] /\ fol[m] = NoHost /\ ReplCert /\ ~skipPosted /\ skipPosted' = TRUE /\
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED <<sig2, served2, fol2, rpFol2>>
+FaultySkip == SkipRepl /\ Faulty # {} /\ HasRepl /\ ~skipPosted /\ skipPosted' = TRUE /\
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED <<sig2, served2, fol2, rpFol2>>
+\* It signs that skip once, though it signed the replacement of t+1: the skip is the next tenure of the chain. A bridge
+\* that follows In signs no skip.
+SignSkip(m) == SkipRepl /\ skipPosted /\ ~sig2[m] /\ lost[m] /\ fol[m] = NoHost /\ ReplCert /\
+    sig2' = [sig2 EXCEPT ![m] = TRUE] /\
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED <<skipPosted, served2, fol2, rpFol2>>
+\* C takes the frozen log over for t+2 once two-thirds signed the skip.
+TakeSkip == SkipRepl /\ served2 = {} /\ skipPosted /\
+    3 * Cardinality({m \in Honest : sig2[m]} \cup Faulty) >= 2 * Cardinality(Members) /\ served2' = {Skip2} /\
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED <<skipPosted, sig2, fol2, rpFol2>>
+\* Every bridge follows the skip once C serves it, one that followed In late among them (the committee's late-winner
+\* rules, LateWinner.tla); Rp, which decided the skip, follows it with its certificate.
+Follow2(m) == served2 # {} /\ fol2[m] = NoHost /\ fol2' = [fol2 EXCEPT ![m] = Skip2] /\
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED <<skipPosted, sig2, served2, rpFol2>>
+RpFollow2 == served2 # {} /\ rpFol2 = NoHost /\ rpBoot = "R" /\ rpFol2' = Skip2 /\
+    UNCHANGED <<qR, qRp, rDead, pos, dec, lost, decRp, sig, at, served, fol, rFol, rpFol, rpBoot>> /\ UNCHANGED <<skipPosted, sig2, served2, fol2>>
 
 Next ==
     \/ Die \/ FakeBoot \/ PostMove \/ InMove \/ RFollow \/ RpFollow
@@ -233,6 +276,8 @@ Next ==
     \/ \E m \in Bridges : Lost(m) \/ PostRepl(m) \/ DecideRp(m) \/ Sign(m) \/ RePost(m) \/ Follow(m)
     \/ \E h \in Hosts : TakeRepl(h) \/ TakeExit(h)
     \/ \E r \in {"R", "Rp"}, n \in Notice : FaultyPost(r, n)
+    \/ FaultySkip \/ TakeSkip \/ RpFollow2
+    \/ \E m \in Bridges : PostSkip(m) \/ SignSkip(m) \/ Follow2(m)
 
 Fairness ==
     /\ WF_vars(PostMove) /\ WF_vars(InMove) /\ WF_vars(RFollow) /\ WF_vars(RpFollow)
@@ -240,6 +285,8 @@ Fairness ==
     /\ \A m \in Bridges : WF_vars(Lost(m)) /\ WF_vars(PostRepl(m)) /\ WF_vars(DecideRp(m)) /\ WF_vars(Sign(m)) /\
                           WF_vars(RePost(m)) /\ WF_vars(Follow(m))
     /\ \A h \in Hosts : WF_vars(TakeRepl(h)) /\ WF_vars(TakeExit(h))
+    /\ WF_vars(TakeSkip) /\ WF_vars(RpFollow2)
+    /\ \A m \in Bridges : WF_vars(PostSkip(m)) /\ WF_vars(SignSkip(m)) /\ WF_vars(Follow2(m))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -253,13 +300,23 @@ RelaysAgree == \A m \in Bridges : fol[m] # NoHost =>
     /\ (rpFol # NoHost => rpFol.h = fol[m].h)
 \* Every bridge at t+1 applied the same host.exit, so the state names one relay for t+1.
 OneExitApplied == \A x, y \in Bridges : fol[x] # NoHost /\ fol[y] # NoHost => fol[x] = fol[y]
-Safety == TypeOK /\ OneHostPerTenure /\ RelaysAgree /\ OneExitApplied
+\* A skip of t+2 follows only a replacement of t+1 to In: no other takeover of t+1 has the quorum beside it, so the
+\* chain of tenures is one, and it skips only the member it may.
+SkipsTheWinner == served2 # {} => \A s \in served : s.h = "In" /\ s.k \in {"move", "repl"}
+\* No relay follows a host for t+2 that a bridge doesn't.
+RelaysAgree2 == rpFol2 # NoHost => \A m \in Bridges : fol2[m] \in {NoHost, rpFol2}
+Safety == TypeOK /\ OneHostPerTenure /\ RelaysAgree /\ OneExitApplied /\ SkipsTheWinner /\ RelaysAgree2
 
-\* Every bridge follows one takeover of t+1, and the relay that takeover leaves the swarm on follows it too (R only
-\* while it is up).
-Settles == <>(\E s \in served :
+\* The swarm is settled on t+1: every bridge follows one takeover of it, and the relay that takeover leaves the swarm on
+\* follows it too (R only while it is up).
+SettledOn(s) ==
     /\ \A m \in Bridges : fol[m] = s
     /\ RelayAfter(s) = "Rp" => rpFol = s
-    /\ RelayAfter(s) = "R" => (rFol = s \/ rDead))
+    /\ RelayAfter(s) = "R" => (rFol = s \/ rDead)
+\* Or, with SkipRepl, on t+2: every bridge and Rp follow the skip C took over.
+SettledSkip == served2 # {} /\ (\A m \in Bridges : fol2[m] = Skip2) /\ rpFol2 = Skip2
+Settles == <>(SettledSkip \/ \E s \in served : SettledOn(s))
+\* With SkipRepl the swarm also stays settled: on t+2 once the skip is served, or on t+1 with no skip served.
+SettlesChain == <>[](SettledSkip \/ (served2 = {} /\ \E s \in served : SettledOn(s)))
 
 =============================================================================

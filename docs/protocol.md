@@ -1681,8 +1681,16 @@ and members replace a relay that is lost; [rules-5/relay-replacement.md](rules-5
   without one with 409 when the genesis's host key doesn't check its proof.
 - **Lost.** A bridge that can't read the relay for `handoff_rounds` while the log is frozen for a change of host reads
   and posts to the replacement relay, posts there a `host.failure` of kind `relay` (target `moving`, base the incoming
-  member's cosigned copy, `relay` the replacement relay) and signs the first one there. A relay decides no notice that
-  names another relay. The policy leaf of a proof may name the relay as `relay`, `next_relay`, or `backup_relay` while
+  member's cosigned copy, `relay` the replacement relay) and signs the first one there, whether or not that member
+  answers. A relay decides no notice that names another relay.
+- **Carried and skipped.** A bridge that signed an exit and finds the relay lost posts the same `exit.sign` to the
+  replacement relay; any exit of the next tenure, or the one after, whose signatures there reach the exit quorum at its
+  base takes the swarm, whichever relay ordered it. Once a bridge holds the replacement's certificate and its target
+  hasn't served for `handoff_rounds`, it posts and signs there the skip of that tenure (tenure + 2, from the
+  replacement's base, naming the replacement relay), which the replacement relay decides after its replacement. Every
+  bridge reads the replacement relay beside its own while the log is frozen and early in a tenure an unsigned handoff
+  began. A relay proof that carries an exit's certificate carries the base's checkpoint too (`base_note`), against
+  whose state root a replacement relay checks a carried exit it never ordered. The policy leaf of a proof may name the relay as `relay`, `next_relay`, or `backup_relay` while
   it replaces a lost relay or against ticks from before the takeover that made it the relay.
 
 ## Leaving a failed host

@@ -34,8 +34,10 @@ type committeeRig struct {
 	dirs     []string
 	srvs     []*httptest.Server
 	lazies   []*lazy
-	// relayGone makes the relay answer every request with 503, as a relay lost for good does.
-	relayGone atomic.Bool
+	// relayGone makes the relay answer every request with 503, as a relay lost for good does; relayWatch, if set, sees
+	// every request first, and may set relayGone.
+	relayGone  atomic.Bool
+	relayWatch atomic.Pointer[func(*http.Request)]
 }
 
 // restart starts member i again, in its folder at its address, as an operator restarts a standby that stopped.
@@ -84,6 +86,9 @@ func startCommitteePolicy(t *testing.T, ctx context.Context, withRelay bool, tun
 		}
 		h := rl.Handler()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if watch := c.relayWatch.Load(); watch != nil {
+				(*watch)(r)
+			}
 			if c.relayGone.Load() {
 				http.Error(w, "gone", http.StatusServiceUnavailable)
 				return

@@ -72,6 +72,9 @@ type Proof struct {
 	Handoff    *Leaf                 `json:"handoff,omitempty"`
 	BasePolicy *Leaf                 `json:"base_policy,omitempty"`
 	Exit       *exitcert.Certificate `json:"exit,omitempty"`
+	// BaseNote, beside Exit, is the checkpoint of the exit's base the host before signed: a relay that replaces a lost
+	// one reads the state root it checks the certificate against there, for an exit another relay ordered.
+	BaseNote string `json:"base_note,omitempty"`
 }
 
 // BaseProof is what a bridge whose swarm changed host adds to a proof, so the relay can follow it to the new host: the
@@ -183,6 +186,9 @@ type decision struct {
 	// Relays are the relays the policy at the base names, when the notice's post proved its policy leaf: the takeover
 	// applies a voted change waiting there, so the relay after this one is among them.
 	Relays *policyRelays `json:"relays,omitempty"`
+	// Carried marks a takeover a relay that replaces a lost one follows by its certificate alone, with no notice of
+	// its own: an exit the lost relay ordered and the members signed there (carried).
+	Carried bool `json:"carried,omitempty"`
 }
 
 // prior is the host before a handoff's winner the relay followed, and its log's origin: an exit that skips the
@@ -331,7 +337,8 @@ func (r *Relay) check(t trust, cached *seenKey, swarm string, meta proto.Meta, k
 	}
 	// A proof is worth verifying for a key the relay holds when it claims a newer tick, or may be of the log of the
 	// tenure a notice decided, which moves the relay to that log.
-	worth := p != nil && (p.claimsPast(t.Newest) || (p.Base != nil && t.Decided != nil))
+	worth := p != nil && (p.claimsPast(t.Newest) || (p.Base != nil && t.Decided != nil) ||
+		(p.Base != nil && p.Exit != nil && t.Replacing))
 	if cached != nil && cached.member == meta.Author && fresh(cached.round) && !worth {
 		return nil, nil
 	}
@@ -381,6 +388,11 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		return fmt.Errorf("%w: the proof %s", ErrNeedProof, fmt.Sprintf(format, a...))
 	}
 	cp, next, err := r.checkCheckpoint(t, swarm, []byte(p.Checkpoint))
+	if c := r.carried(t, swarm, p); err != nil && c != nil {
+		tc := t
+		tc.Decided = c
+		cp, next, err = r.checkCheckpoint(tc, swarm, []byte(p.Checkpoint))
+	}
 	if err != nil {
 		return nil, bad("%v", err)
 	}
@@ -714,6 +726,35 @@ func (r *Relay) baseCheckpoint(t trust, swarm, raw string, prior bool) (*tlog.Ch
 	return cp, nil
 }
 
+// carried is the takeover of the next tenure a proof shows by its exit's certificate, for a relay that took the swarm
+// up as the replacement of a lost one: an exit the lost relay ordered, which the members signed there and posted here
+// again (the relay model's Carry). It follows such a takeover whichever relay ordered it, since two exits of one tenure
+// can't both have the quorum, once the proof shows the certificate's base by a checkpoint of the log it follows, whose
+// state root the certificate is checked against. Nil for any other proof.
+func (r *Relay) carried(t trust, swarm string, p *Proof) *decision {
+	if !t.Replacing || p == nil || p.Exit == nil || p.BaseNote == "" {
+		return nil
+	}
+	x := p.Exit.Statement
+	target := standby(x.Target)
+	if x.Swarm != swarm || x.Tenure != t.Tenure+1 || x.Relay != "" && x.Relay != r.VKey() ||
+		!slices.Contains(t.Standbys, target) || t.Base != nil && x.BaseSize <= t.Base.Size {
+		return nil
+	}
+	view := t
+	view.Decided, view.Skip = nil, nil
+	cp, _, err := r.checkCheckpoint(view, swarm, []byte(p.BaseNote))
+	if err != nil || cp.Size != x.BaseSize || base64.StdEncoding.EncodeToString(cp.Root[:]) != x.BaseRoot {
+		return nil
+	}
+	root, err := cp.StateRoot()
+	if err != nil || root == "" {
+		return nil
+	}
+	return &decision{Tenure: x.Tenure, Target: target, Base: logBase{Size: x.BaseSize, Root: x.BaseRoot}, Certify: true,
+		StateRoot: root, Relay: x.Relay, Carried: true}
+}
+
 // relaysAtBase reads the relays the policy at a notice's base names, from the policy leaf its post proves against the
 // state root its base note names, or nil when it proves none.
 func relaysAtBase(cp *tlog.Checkpoint, p *Proof) *policyRelays {
@@ -948,7 +989,7 @@ func (t *trust) keep(v *verdict, me string) bool {
 	if v == nil {
 		return false
 	}
-	if d := v.succeeds; d != nil && (d.same(t.Decided) || d.same(t.Skip)) {
+	if d := v.succeeds; d != nil && (d.same(t.Decided) || d.same(t.Skip) || d.Carried) {
 		// Following a handoff's winner, a skip of its tenure decided meanwhile still decides the next one, from the
 		// frozen log the host before it signed.
 		var after *decision

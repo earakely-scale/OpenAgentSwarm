@@ -39,6 +39,11 @@ expect=(
   "replace-live-staged pass"
   "replace-live-faulty pass"
   "replace-live-faulty-partial pass"
+  "replace-live-indown pass"
+  "replace-indown pass"
+  "replace-slowin pass"
+  "replace-slowin-partial pass"
+  "replace-live-slowin pass"
   "midtenure-prefix Invariant OneHostPerTenure is violated"
   "anytarget-prefix Invariant OneHostPerTenure is violated"
   "noanchor-prefix Invariant RelaysAgree is violated"
@@ -52,7 +57,7 @@ expect=(
   "equivocate-quorum-prefix Invariant OneHostPerTenure is violated"
 )
 
-deep=" "
+deep=" replace-slowin "
 # The equivocate configs check Equivocate.tla, a relay that lies about order; the rest Replace.tla, a handoff while the
 # relay changes.
 spec() { case $1 in equivocate*) echo Equivocate.tla ;; *) echo Replace.tla ;; esac; }
