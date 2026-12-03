@@ -22,6 +22,10 @@ func TestCreateChecksRulesAndWindows(t *testing.T) {
 		{[]string{"--rules", "4", "--policy", `{"tenure":20}`}, "unknown field"},
 		{[]string{"--policy", `{"tenure_rounds":20}`}, "add --rules 4"},
 		{[]string{"--policy", `{"review":{"draws":2}}`}, "add --rules 4"},
+		{[]string{"--rules", "4", "--policy", `{"claims":{"window_rounds":300}}`}, "add --rules 5"},
+		{[]string{"--rules", "4", "--policy", `{"vouching":{}}`}, "add --rules 5"},
+		{[]string{"--rules", "5", "--policy", `{"claims":{"window_rounds":10}}`}, "window_rounds is 20 to 1200"},
+		{[]string{"--rules", "5", "--policy", `{"claims":{"window_rounds":300}}`}, "127.0.0.1:1"},
 	} {
 		err := runCreate(append(append([]string{}, base...), c.args...))
 		if err == nil || !strings.Contains(err.Error(), c.want) {

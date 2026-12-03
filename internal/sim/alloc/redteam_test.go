@@ -27,6 +27,17 @@ func griefTable(b *strings.Builder, seeds int) {
 			{"rules 4: first come, needs unread", "takes value", func(c *Config) { *c = Rules4(*c) }},
 			{"rules 5", "takes value", func(c *Config) { *c = Rules5(*c) }},
 			{"rules 5", "griefs", func(c *Config) { *c = Rules5(*c); c.Grief = true }},
+			{"rules 5, a released win to the runner-up", "griefs", func(c *Config) {
+				*c = Rules5(*c)
+				c.Grief, c.RunnerUp = true, true
+			}},
+			{"rules 5, a released win to the runner-up", "griefs by holding its wins until the lease lapses",
+				func(c *Config) { *c = Rules5(*c); c.Grief, c.RunnerUp, c.Squat = true, true, true }},
+			{"rules 5, a drawn claim given up or lapsed to the runner-up", "griefs by holding its wins until the " +
+				"lease lapses, or renewing once and releasing", func(c *Config) {
+				*c = Rules5(*c)
+				c.Grief, c.RunnerUp, c.Squat, c.LapseHandOn = true, true, true, true
+			}},
 		} {
 			cfg := base.cfg
 			v.set(&cfg)
@@ -37,7 +48,43 @@ func griefTable(b *strings.Builder, seeds int) {
 	}
 }
 
-// TestRedTeamTables prints the red team's table; OAS_SIM_TABLES=n pools n runs for each row.
+// vouchTable compares rules 5's uniform contest draw with one that picks among the vouched bids when any is vouched,
+// for a ring of three that is a farm nobody vouched for, or that has one vouched member.
+func vouchTable(b *strings.Builder, seeds int) {
+	header(b, "Table R5. Vouched bids first: a contest's draw among the vouched members' bids when any is vouched "+
+		"(rules 5, 60 tasks in six layers, honest members vouched)",
+		append([]string{"tasks", "draw", "ring vouched", "ring", "griefed / 100"}, resultCols...)...)
+	for _, base := range []struct {
+		name string
+		cfg  Config
+	}{{"planned", planned()}, {"arriving", arriving()}} {
+		for _, v := range []struct {
+			name, vouched, ring string
+			set                 func(*Config)
+		}{
+			{"uniform: rules 5", "–", "takes value", func(c *Config) { *c = Rules5(*c) }},
+			{"vouched first", "0 of 3", "takes value", func(c *Config) { *c = Rules5(*c); c.Vouching = true }},
+			{"vouched first", "1 of 3", "takes value", func(c *Config) {
+				*c = Rules5(*c)
+				c.Vouching, c.RingVouched = true, 1
+			}},
+			{"uniform: rules 5", "–", "griefs", func(c *Config) { *c = Rules5(*c); c.Grief = true }},
+			{"vouched first", "0 of 3", "griefs", func(c *Config) { *c = Rules5(*c); c.Vouching, c.Grief = true, true }},
+			{"vouched first, a released win to the runner-up", "1 of 3", "griefs", func(c *Config) {
+				*c = Rules5(*c)
+				c.Vouching, c.RingVouched, c.Grief, c.RunnerUp = true, 1, true, true
+			}},
+		} {
+			cfg := base.cfg
+			v.set(&cfg)
+			r := Pool(cfg, seeds)
+			row(b, append([]string{base.name, v.name, v.vouched, v.ring, fmt.Sprintf("%.1f",
+				100*Rate(float64(r.Griefed), float64(r.Accepted)))}, cells(r)...)...)
+		}
+	}
+}
+
+// TestRedTeamTables prints the red team's tables; OAS_SIM_TABLES=n pools n runs for each row.
 func TestRedTeamTables(t *testing.T) {
 	seeds, _ := strconv.Atoi(os.Getenv("OAS_SIM_TABLES"))
 	if seeds <= 0 {
@@ -45,6 +92,7 @@ func TestRedTeamTables(t *testing.T) {
 	}
 	var b strings.Builder
 	griefTable(&b, seeds)
+	vouchTable(&b, seeds)
 	t.Log(b.String())
 }
 

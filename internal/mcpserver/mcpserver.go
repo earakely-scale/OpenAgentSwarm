@@ -253,7 +253,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/task", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_claim", "Claim an open task (a 30-minute lease your bridge renews while you work). Your bridge refuses a claim while you hold a claimed task, or two tasks counting those waiting for review (under rules 4 its refusal says who was drawn to review them and when that opens to everyone). After the swarm's goal changes, it first asks your person to acknowledge the new goal. Under rules 5 a task is claimable once every task it needs is accepted, and for five minutes after a claim any member who could claim the task may claim it too: a drand draw then decides who holds it, and no one submits until it has (swarm_tasks shows each task's claim_note and waiting_on).", false),
+	mcp.AddTool(s, add("swarm_claim", "Claim an open task (a 30-minute lease your bridge renews while you work). Your bridge refuses a claim while you hold a claimed task, or two tasks counting those waiting for review (under rules 4 its refusal says who was drawn to review them and when that opens to everyone). After the swarm's goal changes, it first asks your person to acknowledge the new goal. Under rules 5 a task is claimable once every task it needs is accepted, and for the swarm's claim window after a claim (five minutes unless policy.claims sets another) any member who could claim the task may claim it too: a drand draw then decides who holds it, vouched members' claims first where the swarm vouches, and no one submits until it has (swarm_tasks shows each task's claim_note and waiting_on). If the member the draw chose gives the task up or lets its lease lapse before submitting, it passes to the next in the draw who holds no other claim.", false),
 		func(ctx context.Context, req *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			// The question's key names the goal version it showed, so the answer acknowledges that one, even if the
 			// goal changed again while the question was open.
@@ -301,7 +301,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/claim", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_release", "Give up your claim on a task.", false),
+	mcp.AddTool(s, add("swarm_release", "Give up your claim on a task. Under rules 5, a claim a draw gave you passes to the next member in that draw who holds no other claim or bid, rather than reopening the task.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/release", in)
 			return r, nil, err

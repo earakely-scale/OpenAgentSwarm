@@ -9,32 +9,34 @@ import (
 
 func allocRedTeamVectors() []vector {
 	return []vector{
-		{"alloc/red team: a winner that releases at once reopens the task, and may contest it again", func(c *vctx) {
+		{"alloc/red team: a winner that releases at once hands the task to the honest runner-up", func(c *vctx) {
 			v := c.allocWorld(3)
 			honest, griefer := v.by["m00"], v.by["m01"]
 			var tid string
+			var claim int64
 			for attempt := 0; ; attempt++ { // a task whose draw the griefer wins
 				tid = v.newTask()
 				mustOK(c.t, v.claimBy(honest, tid))
+				claim = v.st.Tasks[tid].Claim
 				mustOK(c.t, v.claimBy(griefer, tid))
 				v.settle(tid)
 				if v.st.Tasks[tid].Claimant == griefer.id {
 					break
 				}
+				// The honest winner's release hands the task to the griefer, whose release reopens it.
 				mustOK(c.t, v.apply(honest, map[string]any{"oas": "task.release", "task": tid}, ""))
+				mustOK(c.t, v.apply(griefer, map[string]any{"oas": "task.release", "task": tid}, ""))
 				if attempt > 20 {
 					c.t.Fatal("the griefer lost twenty draws in a row")
 				}
 			}
 			mustOK(c.t, v.apply(griefer, map[string]any{"oas": "task.release", "task": tid}, ""))
-			if tk := v.st.Tasks[tid]; tk.Status != "open" || tk.Window != nil || v.st.BidOn(griefer.id) != "" {
+			if tk := v.st.Tasks[tid]; tk.Status != "claimed" || tk.Claimant != honest.id || tk.Claim != claim ||
+				tk.Window != nil || v.st.BidOn(griefer.id) != "" {
 				c.t.Fatalf("after the griefer's release: %+v", tk)
 			}
-			mustOK(c.t, v.claimBy(honest, tid))
-			mustOK(c.t, v.claimBy(griefer, tid))
-			if w := v.st.Tasks[tid].Window; len(w.Bids) != 2 {
-				c.t.Fatalf("the griefer contests the honest member's claim again: %+v", w)
-			}
+			v.wantRefused(v.claimBy(griefer, tid), "is claimed")
+			mustOK(c.t, v.submitBy(honest, tid))
 		}},
 		{"alloc/red team: a claim renewed without end holds what needs it, as rules 4's squatting holds the task", func(c *vctx) {
 			v := c.allocWorld(3)

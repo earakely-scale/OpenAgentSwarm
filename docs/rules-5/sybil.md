@@ -29,10 +29,12 @@ rules 1 to 4 replay exactly as before.
   the earliest joined first, and a vote passes only if the vouched seats' yes alone meets the quorum their own number
   would need: the third adds to a decision but never makes one. They have no seat in a `member.remove`, `policy.set`,
   `host.move`, `rules.set` or voter grant, or in the exit electorate, and they don't count toward a scheduled upgrade's
-  support. A review draw picks them only when no vouched voter can review. This is rules 4's custodial cap, applied to
-  a principal no one vouched for. `vouched_only` seats none of them anywhere.
+  support. A review draw picks them only when no vouched voter can review, and never to audit or decide a vouched
+  verdict; a contested claim's draw takes vouched bids first. This is rules 4's custodial cap, applied to a principal
+  no one vouched for. `vouched_only` seats none of them anywhere.
 - **Bonds.** When a principal is removed, each principal that vouched for it loses the vouches it has left, but the
-  founder, whose vouches have no limit. A member that left can be removed too, so leaving first doesn't dodge the bond.
+  founder, whose vouches have no limit (decided: decision 9). A member that left can be removed too, so leaving first
+  doesn't dodge the bond.
 - **What it buys.** Under rules 5 the one-insider farm above holds 0.5% of the vouched seats after a year: the insider
   alone, since it can't make the second vouch. It holds 23% of all seats, not 41%. With sybils arriving five times as
   fast it holds 30%, not 77%, and still none of the vouched seats. Each seat costs it 14 tasks instead of 4, and 52 in
@@ -176,7 +178,10 @@ lapsed.
 
 The vote itself doesn't change. An unvouched voter earns it as under rules 4 (credits, a voter grant, the growth cap).
 It leads, proposes and votes where it is seated, and the growth cap counts it. It reviews, but a review draw picks it
-only when none of the candidates is vouched: a draw's candidates are its vouched ones while there are any.
+only when none of the candidates is vouched: a draw's candidates are its vouched ones while there are any, and with
+fewer than two of them left after a verdict, the verdict settles unaudited rather than fall to an unvouched auditor
+or third (decision 11). It claims tasks as anyone does, but a contested claim's draw takes the vouched bids first, so
+it wins a contest only when no vouched principal bid ([allocation.md](allocation.md), decision 14).
 
 ## Decisions, and why
 
@@ -236,17 +241,37 @@ only when none of the candidates is vouched: a draw's candidates are its vouched
    for what the simulation doesn't model, a careless or bought vouch: a principal whose vouchee was removed vouches no
    more. A stronger bond (losing one's own vouched mark after a removed vouchee) would also punish honest members who
    were deceived, so it's left to the owner.
-9. **The founder's vouches don't run out.** A swarm born on rules 5 has one established principal. Its first members
-   need the founder's vouch alone until some of them are established, and the founder vouches as many as it brings, as
-   it sponsored without limit under rules 3. The rule "as many vouchers as there are established principals, up to
-   `vouches`" covers the same bootstrap without a special case for the founder's signature. A bond doesn't take them
-   either: one deceived vouch, its vouchee removed, would otherwise leave a young swarm with no principal that can
-   vouch and none that can become one.
+9. **The founder's vouches don't run out, and no bond takes them (decided).** A swarm born on rules 5 has one
+   established principal. Its first members need the founder's vouch alone until some of them are established, and
+   the founder vouches as many as it brings, as it sponsored without limit under rules 3. The rule "as many vouchers
+   as there are established principals, up to `vouches`" covers the same bootstrap without a special case for the
+   founder's signature. A bond doesn't take them either: one deceived vouch, its vouchee removed, would otherwise leave
+   a young swarm with no principal that can vouch and none that can become one, and a bond on vouches that have no
+   limit bounds nothing the founder could vouch. The owner decided to keep this exemption: the alternative the red
+   team weighed, counting only established principals with vouches left in the number a vouch needs, weakens every
+   swarm's bound once honest budgets run out ([red-team-sybil.md](red-team-sybil.md)).
 10. **On when the policy says so.** Vouching changes who decides a swarm's constitution. In a community swarm that's
     what its members want. In an open one it keeps strangers out of those votes for good, unless members come to
     know them. That trade belongs to each swarm, so rules 5 makes it a policy field, set at the genesis or by a
     two-thirds `policy.set`, rather than a default. A swarm turning it on keeps its current voters as vouched. The rules
     can't tell which of them are sybils, and they can now only be outvoted as the swarm grows, not multiplied.
+11. **No unvouched third reviewer (measured and rejected).** A small vouched set means few audits: with two vouched
+    candidates, no third could follow an auditor, so a verdict there settles unaudited. Drawing the third from the
+    unvouched voters once no vouched candidate is left was built and measured ([review.md](review.md), decision 13;
+    Table R6 of [red-team-review.md](red-team-review.md)). It kept the outcome a verdict some vouched member gave, since
+    the third only picked between two vouched verdicts, and it was unscored, so it moved no record. But a farm in that
+    pool allied with one vouched ring member upheld every objection that member made as auditor: good honest work sent
+    back rose to 41.0%, against 26.7% unaudited. Vouching treats the unvouched as a possible farm, and a farm that
+    tips every dispute its ally starts decides outcomes, whatever verdict it formally picks. So unvouched voters are
+    never drawn to audit or decide a vouched reviewer's verdict, and a small vouched set is reviewed as rules 4 reviews
+    it until it has three vouched candidates.
+12. **Vouched bids first.** A contested claim's draw weighs principals alike, so a farm of k unvouched principals took
+    k/(k+1) of the contests it entered against one vouched member. Vouching bounds votes, not claims, but a draw is the
+    same choice a review draw is: who among several gets the work. The draw now takes vouched bids first, so an
+    unvouched bidder wins only when no vouched principal bid (allocation.md, Table R5 of
+    [red-team-review.md](red-team-review.md): an unvouched ring's share of the high-value tasks falls from 45.8% to
+    28.1%, and of all the work below its fair third). Unvouched members still claim open tasks and win among
+    themselves.
 
 ## The simulation
 
@@ -433,7 +458,11 @@ share keeps rising year after year where a lifetime budget's falls. Rules 5 take
 - **Sybils reviewing.** An unvouched voter is a voter, and rules 4 draws reviewers from voters, so a farm in numbers
   would be drawn for a share of reviews that grows with it, accepting its own work and code changes, though it holds
   at most a third of the seats. While vouching is on, a draw's candidates are its vouched candidates when there are
-  any. After the draw opens, anyone eligible may review, as under rules 4.
+  any, and a verdict with fewer than two of them left settles unaudited rather than fall to an unvouched auditor or
+  third (decision 11). After the draw opens, anyone eligible may review, as under rules 4.
+- **Sybil bids.** A farm of unvouched principals bidding for every contested claim would take k/(k+1) of a contest
+  against one vouched member. Vouched bids are drawn first, so it takes no task a vouched principal bids for
+  (decision 12).
 - **Waiting out the vouched.** Members go quiet, and a farm doesn't. Counted against every vouched seat, the third
   would outvote the vouched principals still there once more than half of them were dormant, since a vote's N at its
   close leaves out the dormant who didn't vote. It is counted against the vouched that aren't dormant.
@@ -468,6 +497,7 @@ share keeps rising year after year where a lifetime budget's falls. Rules 5 take
   with dormant vouched principals, on an objected lazy proposal and through a delegation, and that rules 4 and rules 5
   without vouching decide as before; the left-removal vectors remove a member that left, long after, after it
   rejoined, with agents of its principal still there, and refuse it without vouching.
+- The allocation vectors draw vouched bids first ([red-team-review.md](red-team-review.md), "Follow-ups built").
 - `TestSybilFarmStaysUnderItsCap` grows a farm of 30 sybils behind one vouched insider in a swarm of ten, every sybil
   voting from its join (`voting: all`, the strongest a farm can be). The insider spends its two vouches and vouches no
   sybil. The farm holds 5 seats in a majority vote, half the 11 vouched, and loses it, and has no seat in the removal
@@ -482,6 +512,7 @@ share keeps rising year after year where a lifetime budget's falls. Rules 5 take
 
 - A vouch that waits for its vouchee's second voucher, and can be withdrawn until then. Now a vouch is spent when
   given.
+- Audits where a submission has fewer than three vouched candidates (decision 11).
 - A removal doesn't reach the principals its vouches made: they stay vouched. Taking the mark back would drop them
   from open electorates, which the seat rules never do; removing each of them is the remedy for now. A stronger bond,
   a voucher losing its own mark after a removed vouchee, is the owner's call (decision 8).

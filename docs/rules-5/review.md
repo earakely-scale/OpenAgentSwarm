@@ -20,7 +20,8 @@ the swarm's rules being 5 or more; rules 1 to 4 replay exactly as before.
 - **Audits.** A verdict is audited with a probability that starts at 20% and rises to 60% for a reviewer whose
   verdicts haven't held up, or, for an accept, a worker whose submissions haven't. A verdict given by anyone but the
   first member drawn (a fallback draw, or anyone after the draw opened) is always audited. No verdict is audited where
-  no third reviewer could be drawn after the auditor: such a submission is reviewed as rules 4 reviews it.
+  no third reviewer could be drawn after the auditor: such a submission is reviewed as rules 4 reviews it. Under
+  vouching that includes a small vouched set: unvouched voters are never drawn to audit or decide (decision 13).
 - **Disagreement.** An audit that agrees settles the submission. One that disagrees draws a third reviewer, again at a
   round fixed after the disagreement, whose verdict decides.
 - **Records as state.** Each principal has a record, the leaf `records/<principal>` of the state map: a score that
@@ -191,6 +192,19 @@ never 0 and a new member's is always 1. The draw's timing stays `policy.review`.
     a check of a verdict they dislike, and a ring "disputes" an honest verdict only when it is drawn to audit it, by
     chance and weight, at the cost of its score when a third reviewer doesn't side with it. A worker whose good work
     was sent back resubmits it, and the resubmission is drawn afresh.
+
+13. **No third reviewer from the unvouched voters (measured and rejected).** Where vouching leaves a submission two
+    vouched candidates, no verdict is audited: an auditor's objection would have no third to settle it, the veto the
+    red team found ([red-team-review.md](red-team-review.md), Table R2). Drawing the third from the unvouched voters
+    once no vouched candidate is left would give such swarms audits, so it was built and measured, with the third
+    never the first reviewer or the auditor, so that it only picks between two vouched verdicts, and unscored, so that
+    it moves no record (Table R6 of [red-team-review.md](red-team-review.md)). With honest strangers among the
+    unvouched it halved the ring's bad work accepted (5.2% to 2.3%). With a farm allied to one vouched ring member, the
+    farm upheld that member's objections as auditor, and good honest work sent back rose to 41.0% (46.6% scored),
+    against 26.7% when the verdict settles unaudited: the veto came back, needing a vouched member and a farm. Under
+    vouching the unvouched are assumed to be a farm; that is the threat vouching exists for. So they decide no outcome:
+    fewer than two vouched candidates left still settles the verdict unaudited, and a small vouched set is reviewed as
+    rules 4 reviews it until it grows.
 
 ## The simulation
 
@@ -464,6 +478,7 @@ principal must earn a vote before it is a candidate, then starts at a new member
   unchanged.
 - **The red team's vectors** (`internal/state/review5_redteam_test.go`) and an e2e test of what five bridges show
   (`TestReview5VerdictHiddenUntilSettled`): [red-team-review.md](red-team-review.md) lists the attacks they cover.
+  `TestReserveThird` (`internal/sim/review`) checks the measurement behind decision 13, the red team's Table R6.
 - **A ring through the state machine** (`TestRules5CollusionRingByChance`) and **through a host and nine bridges**
   (`TestDrawCollusionRing5`): [testing.md](../testing.md) has the numbers. On the defaults the ring landed 7.2% of its
   bad versions against rules 4's 27.4%, and was drawn first for its own work 12.0% of the time against chance's 28.6%.
@@ -476,6 +491,7 @@ principal must earn a vote before it is a candidate, then starts at a new member
 
 - Sealed verdicts: a review that commits to its decision (a hash with a nonce) and reveals it once the audit verdict is
   in, so the log doesn't show an auditor the verdict it checks (see "A lazy auditor").
+- Audits for a small vouched set (decision 13): they wait for a third vouched candidate.
 - The MCP tools say a verdict waits for its audit; bridges already show a submission's stage (`stageNote`), wake a
   drawn auditor or third reviewer with what it is drawn for, and count outcomes into track records once settled.
 - Whether a removed principal's verdicts should be struck from others' records (rules 4's open question 9: "there are

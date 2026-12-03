@@ -939,6 +939,15 @@ func runCreate(args []string) error {
 			p.Review != nil) {
 			return fmt.Errorf("--policy: rules %d reads none of rules 4's fields; add --rules 4", *rules)
 		}
+		if *rules < 5 && (p.Vouching != nil || p.Audit != nil || p.Claims != nil) {
+			return fmt.Errorf("--policy: rules %d reads none of rules 5's vouching, audit and claims; add --rules 5",
+				*rules)
+		}
+		if *rules >= 5 && p.Claims != nil && p.Claims.Window != 0 && (p.Claims.Window < state.MinClaimWindowRounds ||
+			p.Claims.Window > state.MaxClaimWindowRounds) {
+			return fmt.Errorf("--policy: claims' window_rounds is %d to %d (0 for the default, %d)",
+				state.MinClaimWindowRounds, state.MaxClaimWindowRounds, state.ClaimWindowRounds)
+		}
 		if p.Committee != nil {
 			committee, committeeFrom = p.Committee, "--policy"
 		}
