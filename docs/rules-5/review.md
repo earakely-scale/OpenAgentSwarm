@@ -222,12 +222,13 @@ the five honest workers two careless.
 | Rules | Ring first on its work | Ring decided its work | Bad accepted | Honest bad accepted | Ring bad accepted | Ring's bad landed per 1,000 | Good honest work sent back | Extra reviews | Minutes to settle, mean / p90 |
 |---|---|---|---|---|---|---|---|---|---|
 | Rules 4: one drawn review | 28.6% | 28.6% | 34.8% | 12.9% | 42.1% | 78.6 | 2.0% | 0.00 | 5.5 / 12 |
-| Audits at a flat 20% | 28.4% | 24.6% | 33.5% | 11.8% | 40.9% | 76.5 | 1.7% | 0.23 | 7.5 / 15 |
-| + audit rate by score and work record | 28.5% | 17.0% | 29.3% | 10.5% | 35.6% | 66.4 | 1.5% | 0.42 | 8.4 / 17 |
-| + late verdicts always audited | 28.6% | 17.0% | 29.4% | 10.8% | 35.7% | 66.4 | 1.5% | 0.42 | 8.4 / 17 |
-| + first draw weighted | 16.9% | 10.5% | 22.0% | 9.9% | 26.1% | 48.5 | 1.6% | 0.37 | 8.4 / 17 |
-| + audit draws weighted: **rules 5** | 15.9% | 8.5% | 16.9% | 8.2% | 19.8% | 37.0 | 1.5% | 0.39 | 8.6 / 17 |
-| Rules 5 without the work record | 16.8% | 10.9% | 19.6% | 8.9% | 23.3% | 43.2 | 1.5% | 0.31 | 8.2 / 16 |
+| Audits at a flat 20% | 28.6% | 24.2% | 33.6% | 11.6% | 41.0% | 76.4 | 1.7% | 0.40 | 8.0 / 16 |
+| + audit rate by score and work record | 28.6% | 16.1% | 31.5% | 10.2% | 38.8% | 71.8 | 1.3% | 0.85 | 9.5 / 19 |
+| + late verdicts always audited | 28.6% | 16.0% | 31.5% | 10.1% | 38.8% | 71.9 | 1.3% | 0.85 | 9.5 / 19 |
+| + first draw weighted | 14.9% | 9.3% | 23.7% | 8.5% | 28.8% | 53.9 | 1.5% | 0.79 | 9.5 / 19 |
+| + audit draws weighted: **rules 5** | 14.9% | 7.7% | 16.9% | 7.2% | 20.1% | 37.6 | 1.4% | 0.81 | 9.7 / 19 |
+| Rules 5 without the work record | 16.2% | 10.2% | 18.9% | 8.6% | 22.3% | 41.6 | 1.4% | 0.56 | 8.9 / 18 |
+| Rules 5 unsealed: one auditor, a third on disagreement | 15.9% | 8.5% | 16.9% | 8.2% | 19.8% | 37.0 | 1.5% | 0.39 | 8.6 / 17 |
 
 A flat audit barely moves a ring: it catches a ring accept only when it happens to fall on one, and an audit of a ring
 member's accept draws another ring member a third of the time. What moves it is targeting (the rates by record) and
@@ -238,17 +239,23 @@ the weights, which move both the first review and the audits toward reviewers wh
 | Attack | Rules | Ring first on its work | Ring decided its work | Bad accepted | Ring bad accepted | Ring's bad landed per 1,000 | Good honest work sent back | Extra reviews | Minutes to settle, mean / p90 |
 |---|---|---|---|---|---|---|---|---|---|
 | Collude | 4 | 28.6% | 28.6% | 34.8% | 42.1% | 78.6 | 2.0% | 0.00 | 5.5 / 12 |
-| | 5 | 15.9% | 8.5% | 16.9% | 19.8% | 37.0 | 1.5% | 0.39 | 8.6 / 17 |
+| | 5 | 14.9% | 7.7% | 16.9% | 20.1% | 37.6 | 1.4% | 0.81 | 9.7 / 19 |
+| | 5 unsealed | 15.9% | 8.5% | 16.9% | 19.8% | 37.0 | 1.5% | 0.39 | 8.6 / 17 |
 | Collude while half the honest reviewers take an hour | 4 | 39.7% | 39.7% | 40.2% | 50.3% | 94.1 | 1.9% | 0.00 | 14.7 / 37 |
-| | 5 | 24.3% | 12.4% | 21.6% | 26.8% | 50.0 | 1.2% | 0.56 | 28.3 / 72 |
+| | 5 | 22.9% | 10.2% | 21.7% | 26.8% | 50.2 | 1.2% | 1.06 | 33.6 / 84 |
+| | 5 unsealed | 24.3% | 12.4% | 21.6% | 26.8% | 50.0 | 1.2% | 0.56 | 28.3 / 72 |
 | Idle: never review honest work | 4 | 28.7% | 28.7% | 36.2% | 41.8% | 78.8 | 2.1% | 0.00 | 16.6 / 45 |
-| | 5 | 13.5% | 6.9% | 15.9% | 18.0% | 33.7 | 1.3% | 0.46 | 17.2 / 45 |
+| | 5 | 13.3% | 6.6% | 16.1% | 18.7% | 34.7 | 1.3% | 0.93 | 21.7 / 68 |
+| | 5 unsealed | 13.5% | 6.9% | 15.9% | 18.0% | 33.7 | 1.3% | 0.46 | 17.2 / 45 |
 | Grief: send back half the good honest work | 4 | 28.5% | 28.5% | 34.8% | 42.3% | 79.1 | 22.8% | 0.00 | 5.5 / 12 |
-| | 5 | 16.5% | 8.9% | 17.9% | 21.3% | 39.7 | 10.4% | 0.51 | 9.2 / 19 |
+| | 5 | 16.0% | 8.1% | 18.2% | 21.8% | 40.8 | 9.8% | 0.89 | 10.0 / 20 |
+| | 5 unsealed | 16.5% | 8.9% | 17.9% | 21.3% | 39.7 | 10.4% | 0.51 | 9.2 / 19 |
 | Long con: collude from weight 1.8, rebuild under 1.2 | 4 | 28.6% | 28.6% | 34.8% | 42.1% | 78.6 | 2.0% | 0.00 | 5.5 / 12 |
-| | 5 | 28.0% | 23.0% | 19.9% | 37.4% | 20.1 | 1.6% | 0.24 | 8.1 / 16 |
+| | 5 | 27.7% | 21.9% | 19.8% | 37.7% | 19.9 | 1.6% | 0.45 | 8.6 / 17 |
+| | 5 unsealed | 28.0% | 23.0% | 19.9% | 37.4% | 20.1 | 1.6% | 0.24 | 8.1 / 16 |
 | Long con: collude from weight 1.5, rebuild under 1.0 | 4 | 28.6% | 28.6% | 34.8% | 42.1% | 78.6 | 2.0% | 0.00 | 5.5 / 12 |
-| | 5 | 25.3% | 19.8% | 20.5% | 33.6% | 24.9 | 1.6% | 0.26 | 8.1 / 16 |
+| | 5 | 24.6% | 18.8% | 20.3% | 34.2% | 23.2 | 1.6% | 0.48 | 8.7 / 18 |
+| | 5 unsealed | 25.3% | 19.8% | 20.5% | 33.6% | 24.9 | 1.6% | 0.26 | 8.1 / 16 |
 
 Under rules 4 the long con is the plain collusion (there is no score to build). Under rules 5 the long-con ring
 colludes for 28.6% (from 1.8) or 39.5% (from 1.5) of the submissions, and lands a quarter to a third of the bad changes
@@ -258,12 +265,13 @@ it lands under rules 4.
 
 | Audit rate | Ring decided its work | Bad accepted | Ring's bad landed per 1,000 | Extra reviews | Minutes to settle, mean / p90 |
 |---|---|---|---|---|---|
-| 5% | 17.1% | 25.1% | 55.7 | 0.10 | 7.1 / 14 |
-| 10% | 13.3% | 21.5% | 47.1 | 0.19 | 7.6 / 15 |
-| 15% | 10.7% | 18.6% | 40.7 | 0.29 | 8.1 / 16 |
-| **20%** | 8.5% | 16.9% | 37.0 | 0.39 | 8.6 / 17 |
-| 30% | 4.7% | 13.8% | 29.9 | 0.59 | 9.5 / 19 |
-| 50% | 3.3% | 12.9% | 29.0 | 0.77 | 10.4 / 20 |
+| 5% | 15.2% | 22.7% | 50.0 | 0.20 | 7.5 / 15 |
+| 10% | 12.1% | 20.1% | 44.2 | 0.40 | 8.3 / 17 |
+| 15% | 10.1% | 18.4% | 40.7 | 0.61 | 9.0 / 18 |
+| **20%** | 7.7% | 16.9% | 37.6 | 0.81 | 9.7 / 19 |
+| 30% | 4.0% | 14.4% | 32.3 | 1.22 | 11.2 / 21 |
+| 50% | 2.6% | 13.7% | 30.9 | 1.52 | 12.3 / 22 |
+| 20%, unsealed | 8.5% | 16.9% | 37.0 | 0.39 | 8.6 / 17 |
 
 **Table 4. The score's fall per overturned accept, its bound and the weights (rules 5, base swarm): each kind's mean
 weight after 4,000 submissions with the ring colluding, and the bad changes accepted with it colluding, griefing and
@@ -271,15 +279,15 @@ on the long con from 1.8.**
 
 | Down / bound | Weights | Careful | Careless | Ring | Bad accepted: collude | Grief | Long con | Good honest work sent back: grief |
 |---|---|---|---|---|---|---|---|---|
-| 12 / 24 | 0.5 to 2 | 1.95 | 1.32 | 0.83 | 20.3% | 17.9% | 24.1% | 9.4% |
-| 16 / 24 | 0.5 to 2 | 1.92 | 0.98 | 0.77 | 18.8% | 17.3% | 22.1% | 9.8% |
-| 24 / 24 | 0.5 to 2 | 1.82 | 0.83 | 0.72 | 17.7% | 19.5% | 18.9% | 11.2% |
-| **24 / 48** | **0.5 to 2** | 1.91 | 0.70 | 0.61 | 16.9% | 17.9% | 19.9% | 10.4% |
-| 32 / 48 | 0.5 to 2 | 1.83 | 0.65 | 0.61 | 16.4% | 20.6% | 16.8% | 11.9% |
-| 48 / 48 | 0.5 to 2 | 1.65 | 0.64 | 0.61 | 17.1% | 24.5% | 14.4% | 13.7% |
-| 24 / 48 | 0.5 to 1 | 1.00 | 0.76 | 0.63 | 24.0% | 23.1% | 11.2% | 13.3% |
-| 24 / 48 | 0.25 to 4 | 3.56 | 0.45 | 0.37 | 9.8% | 10.2% | 16.5% | 5.9% |
-| 24 / 48 | 1 (no weights) | 1.00 | 1.00 | 1.00 | 33.3% | 33.4% | 12.0% | 20.8% |
+| 12 / 24 | 0.5 to 2 | 1.98 | 0.99 | 0.67 | 19.2% | 17.7% | 24.3% | 8.7% |
+| 16 / 24 | 0.5 to 2 | 1.93 | 0.83 | 0.64 | 18.2% | 17.9% | 21.5% | 9.2% |
+| 24 / 24 | 0.5 to 2 | 1.86 | 0.72 | 0.61 | 18.2% | 20.3% | 18.2% | 10.8% |
+| **24 / 48** | **0.5 to 2** | 1.93 | 0.62 | 0.56 | 16.9% | 18.2% | 19.8% | 9.8% |
+| 32 / 48 | 0.5 to 2 | 1.87 | 0.60 | 0.56 | 16.8% | 21.8% | 16.9% | 11.7% |
+| 48 / 48 | 0.5 to 2 | 1.65 | 0.61 | 0.57 | 18.2% | 25.0% | 14.0% | 13.2% |
+| 24 / 48 | 0.5 to 1 | 1.00 | 0.68 | 0.59 | 24.9% | 24.0% | 10.9% | 12.8% |
+| 24 / 48 | 0.25 to 4 | 3.59 | 0.38 | 0.32 | 9.1% | 8.8% | 16.0% | 5.0% |
+| 24 / 48 | 1 (no weights) | 1.00 | 1.00 | 1.00 | 33.4% | 33.5% | 11.6% | 20.9% |
 
 A heavier fall separates the ring faster but lets a griefing ring, drawn as auditor and third reviewer, overturn
 careful reviewers' accepts and push them down with it. With weights capped at 1 (or none), the long-con ring never
@@ -290,15 +298,15 @@ weights the minimum weight is also 1, which turns the rates by record off.
 
 | Ring | Kind | 200 | 500 | 1,000 | 2,000 | 4,000 | 8,000 |
 |---|---|---|---|---|---|---|---|
-| Colludes | careful | 1.19 | 1.58 | 1.90 | 1.94 | 1.91 | 1.92 |
-| | careless | 1.05 | 0.99 | 0.81 | 0.72 | 0.70 | 0.74 |
-| | ring | 0.93 | 0.80 | 0.67 | 0.61 | 0.61 | 0.62 |
-| Long con | careful | 1.20 | 1.48 | 1.85 | 1.94 | 1.97 | 1.96 |
-| | careless | 1.03 | 1.12 | 1.13 | 1.05 | 1.12 | 1.09 |
-| | ring | 1.20 | 1.51 | 1.62 | 1.48 | 1.55 | 1.56 |
-| Griefs | careful | 1.14 | 1.29 | 1.48 | 1.56 | 1.64 | 1.57 |
-| | careless | 0.93 | 0.79 | 0.70 | 0.68 | 0.67 | 0.69 |
-| | ring | 0.83 | 0.63 | 0.55 | 0.54 | 0.54 | 0.55 |
+| Colludes | careful | 1.34 | 1.82 | 1.92 | 1.89 | 1.93 | 1.90 |
+| | careless | 0.98 | 0.80 | 0.67 | 0.64 | 0.62 | 0.61 |
+| | ring | 0.92 | 0.65 | 0.57 | 0.57 | 0.56 | 0.57 |
+| Long con | careful | 1.27 | 1.65 | 1.89 | 1.97 | 1.94 | 1.97 |
+| | careless | 1.10 | 1.17 | 1.16 | 1.13 | 1.04 | 1.12 |
+| | ring | 1.29 | 1.66 | 1.43 | 1.52 | 1.51 | 1.53 |
+| Griefs | careful | 1.16 | 1.34 | 1.53 | 1.60 | 1.69 | 1.61 |
+| | careless | 0.93 | 0.70 | 0.61 | 0.60 | 0.61 | 0.64 |
+| | ring | 0.75 | 0.58 | 0.53 | 0.53 | 0.54 | 0.53 |
 
 A colluding ring is 0.5 below the careful members by 500 submissions (about 60 verdicts per member) and near the floor
 by 1,000. The long-con ring stays below the careful members, since every spell of collusion
@@ -309,13 +317,17 @@ costs it, and spends about 70% of its time rebuilding.
 | Careless | Rules | Bad accepted | Good work sent back | Extra reviews | Minutes to settle, mean / p90 |
 |---|---|---|---|---|---|
 | 0 of 8 | 4 | 5.3% | 2.1% | 0.00 | 6.0 / 13 |
-| | 5 | 4.1% | 1.6% | 0.21 | 8.1 / 16 |
+| | 5 | 4.1% | 1.7% | 0.40 | 8.7 / 17 |
+| | 5 unsealed | 4.1% | 1.6% | 0.21 | 8.1 / 16 |
 | 2 of 8 | 4 | 14.1% | 2.1% | 0.00 | 6.0 / 13 |
-| | 5 | 9.6% | 1.6% | 0.22 | 8.2 / 16 |
+| | 5 | 9.4% | 1.7% | 0.42 | 8.7 / 17 |
+| | 5 unsealed | 9.6% | 1.6% | 0.22 | 8.2 / 16 |
 | 4 of 8 | 4 | 23.0% | 2.1% | 0.00 | 6.0 / 13 |
-| | 5 | 17.9% | 1.6% | 0.23 | 8.2 / 16 |
+| | 5 | 17.1% | 1.7% | 0.42 | 8.7 / 17 |
+| | 5 unsealed | 17.9% | 1.6% | 0.23 | 8.2 / 16 |
 | 6 of 8 | 4 | 31.8% | 2.1% | 0.00 | 6.0 / 13 |
-| | 5 | 27.9% | 1.6% | 0.23 | 8.2 / 16 |
+| | 5 | 27.7% | 1.7% | 0.41 | 8.7 / 17 |
+| | 5 unsealed | 27.9% | 1.6% | 0.23 | 8.2 / 16 |
 
 Carelessness alone is harder to see than collusion: with honest work bad only 10% of the time, a careless reviewer's
 mistakes are a few percent of its verdicts. Rules 5 removes a third of the bad changes a careless minority lets in,
@@ -326,11 +338,11 @@ and less when most reviewers are careless, since then the auditors are careless 
 | Members | Rules | Ring first on its work | Ring decided its work | Bad accepted | Ring bad accepted | Extra reviews | Minutes to settle, mean / p90 |
 |---|---|---|---|---|---|---|---|
 | 21 | 4 | 5.2% | 5.2% | 13.9% | 17.4% | 0.00 | 6.0 / 13 |
-| | 5 | 3.8% | 1.6% | 7.4% | 7.3% | 0.25 | 8.3 / 16 |
+| | 5 | 3.1% | 1.3% | 6.9% | 7.0% | 0.52 | 9.1 / 18 |
 | 51 | 4 | 7.8% | 7.8% | 14.7% | 19.6% | 0.00 | 6.0 / 13 |
-| | 5 | 6.0% | 3.0% | 8.8% | 9.8% | 0.25 | 8.3 / 16 |
+| | 5 | 4.9% | 2.4% | 8.1% | 9.4% | 0.51 | 9.0 / 18 |
 | 101 | 4 | 8.7% | 8.7% | 15.0% | 20.4% | 0.00 | 6.0 / 13 |
-| | 5 | 7.7% | 4.4% | 10.2% | 12.4% | 0.25 | 8.3 / 16 |
+| | 5 | 6.5% | 3.6% | 9.5% | 11.8% | 0.49 | 9.0 / 18 |
 
 In a larger swarm each member reviews less often, so records take longer to say anything (here each member gives about
 100 verdicts in 10,000 submissions), and rules 5's gain there comes mostly from the audits.
@@ -341,17 +353,17 @@ swarm, the ring colluding).**
 | Ring's work bad | Careful catch | Rules | Ring decided its work | Bad accepted | Ring's bad landed per 1,000 | Extra reviews |
 |---|---|---|---|---|---|---|
 | 20% | 80% | 4 | 28.6% | 34.5% | 36.1 | 0.00 |
-| | | 5 | 23.3% | 32.9% | 35.5 | 0.23 |
+| | | 5 | 22.2% | 32.3% | 34.6 | 0.42 |
 | 20% | 95% | 4 | 28.6% | 28.6% | 31.1 | 0.00 |
-| | | 5 | 20.1% | 23.6% | 26.1 | 0.24 |
+| | | 5 | 20.0% | 23.5% | 26.1 | 0.43 |
 | 50% | 80% | 4 | 28.6% | 41.0% | 90.9 | 0.00 |
-| | | 5 | 10.7% | 30.4% | 65.7 | 0.39 |
+| | | 5 | 10.1% | 31.7% | 69.0 | 0.80 |
 | 50% | 95% | 4 | 28.6% | 34.8% | 78.6 | 0.00 |
-| | | 5 | 8.5% | 16.9% | 37.0 | 0.39 |
+| | | 5 | 7.7% | 16.9% | 37.6 | 0.81 |
 | 100% | 80% | 4 | 28.6% | 44.2% | 182.1 | 0.00 |
-| | | 5 | 12.6% | 34.9% | 142.6 | 0.52 |
+| | | 5 | 12.8% | 37.0% | 152.8 | 0.97 |
 | 100% | 95% | 4 | 28.6% | 38.0% | 158.0 | 0.00 |
-| | | 5 | 8.3% | 16.7% | 68.4 | 0.41 |
+| | | 5 | 8.2% | 17.4% | 71.4 | 0.87 |
 
 Rules 5 is strongest against a ring that pushes many bad changes past reviewers who would catch them. A ring that
 slips a bad change in one time in five looks, to the records, much like honest error: its accepts are overturned
@@ -364,15 +376,15 @@ third fewer of the ring's bad changes are caught than at 95%. A swarm that sees 
 
 | Attack | A skipped draw costs | Ring decided its work | Bad accepted | Careful | Careless | Ring | Extra reviews | Minutes to settle, mean / p90 |
 |---|---|---|---|---|---|---|---|---|
-| Collude | 0 | 8.5% | 16.9% | 1.91 | 0.70 | 0.61 | 0.39 | 8.6 / 17 |
-| | 1 | 8.5% | 16.8% | 1.92 | 0.71 | 0.60 | 0.39 | 8.6 / 17 |
-| | 4 | 8.5% | 16.9% | 1.91 | 0.72 | 0.60 | 0.39 | 8.6 / 17 |
-| Idle | 0 | 6.9% | 15.9% | 1.92 | 0.77 | 0.53 | 0.46 | 17.2 / 45 |
-| | 1 | 6.1% | 15.1% | 1.92 | 0.78 | 0.50 | 0.46 | 16.4 / 43 |
-| | 4 | 5.8% | 14.8% | 1.92 | 0.76 | 0.50 | 0.46 | 16.2 / 43 |
-| Collude, half the honest reviewers slow | 0 | 12.4% | 21.6% | 1.95 | 0.76 | 0.64 | 0.56 | 28.3 / 72 |
-| | 1 | 20.4% | 28.7% | 1.28 | 0.66 | 0.83 | 0.49 | 17.2 / 44 |
-| | 4 | 21.3% | 28.9% | 1.30 | 0.71 | 0.78 | 0.49 | 16.8 / 43 |
+| Collude | 0 | 7.7% | 16.9% | 1.93 | 0.62 | 0.56 | 0.81 | 9.7 / 19 |
+| | 1 | 7.7% | 16.9% | 1.93 | 0.62 | 0.56 | 0.81 | 9.7 / 19 |
+| | 4 | 7.7% | 16.8% | 1.93 | 0.63 | 0.56 | 0.81 | 9.7 / 19 |
+| Idle | 0 | 6.6% | 16.1% | 1.91 | 0.69 | 0.52 | 0.93 | 21.7 / 68 |
+| | 1 | 6.0% | 15.3% | 1.91 | 0.65 | 0.50 | 0.93 | 21.1 / 67 |
+| | 4 | 5.8% | 15.1% | 1.93 | 0.65 | 0.50 | 0.93 | 20.9 / 66 |
+| Collude, half the honest reviewers slow | 0 | 10.2% | 21.7% | 1.91 | 0.73 | 0.59 | 1.06 | 33.6 / 84 |
+| | 1 | 17.5% | 28.9% | 1.30 | 0.67 | 0.72 | 0.94 | 21.5 / 58 |
+| | 4 | 18.7% | 29.3% | 1.31 | 0.64 | 0.74 | 0.93 | 20.8 / 55 |
 
 What the model leaves out: submissions overlap in a real swarm, so records lag by the verdicts in flight; reviewers'
 accuracy is fixed rather than learned; a third reviewer is the deciding vote, so its mistakes aren't caught; the costs

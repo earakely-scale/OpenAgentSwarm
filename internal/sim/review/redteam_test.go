@@ -12,16 +12,60 @@ import (
 // a submission has only two candidates, so a disagreement has no third reviewer.
 
 func copyTable(b *strings.Builder, seeds int) {
-	header(b, "Table R1. Honest auditors who copy the first verdict from the log (rules 5, base swarm, the ring colluding)",
-		"honest auditors copying", "ring decided its work", "bad accepted", "ring's bad landed per 1,000",
-		"careful", "careless", "ring")
-	for _, c := range []float64{0, 0.25, 0.5, 1} {
-		cfg := rules5(base())
-		cfg.Copy = c
-		r := Pool(cfg, seeds)
-		row(b, pct(c), pct(r.Capture()), pct(r.BadAcceptRate()), fmt.Sprintf("%.1f", 1000*Rate(r.BadRingAccepted,
-			r.Submissions)), fmt.Sprintf("%.2f", r.FinalWeight[Careful]), fmt.Sprintf("%.2f", r.FinalWeight[Careless]),
-			fmt.Sprintf("%.2f", r.FinalWeight[Ring]))
+	header(b, "Table R1. Honest auditors who copy the first verdict from the log (rules 5, base swarm, the ring "+
+		"colluding); sealed, there is nothing to copy, and they rubber-stamp: accept whatever they audit",
+		"verdicts", "honest auditors copying", "ring decided its work", "bad accepted", "ring's bad landed per 1,000",
+		"careful", "careless", "ring", "extra reviews", "minutes to settle, mean / p90")
+	for _, sealed := range []bool{false, true} {
+		for i, c := range []float64{0, 0.25, 0.5, 1} {
+			cfg := rules5(base())
+			cfg.Copy, cfg.Sealed = c, sealed
+			r := Pool(cfg, seeds)
+			name := ""
+			if i == 0 {
+				name = "unsealed"
+				if sealed {
+					name = "sealed"
+				}
+			}
+			mean, p90 := r.LatencyMinutes()
+			row(b, name, pct(c), pct(r.Capture()), pct(r.BadAcceptRate()), fmt.Sprintf("%.1f",
+				1000*Rate(r.BadRingAccepted, r.Submissions)), fmt.Sprintf("%.2f", r.FinalWeight[Careful]),
+				fmt.Sprintf("%.2f", r.FinalWeight[Careless]), fmt.Sprintf("%.2f", r.FinalWeight[Ring]),
+				fmt.Sprintf("%.2f", r.ExtraReviews()), fmt.Sprintf("%.1f / %.0f", mean, p90))
+		}
+	}
+}
+
+// lazyTable follows single lazy auditors, who copy every verdict they audit, or sealed rubber-stamp it, against their
+// diligent peers of the same kind: whether laziness pays the lazy member.
+func lazyTable(b *strings.Builder, seeds int) {
+	header(b, "Table R1b. One lazy auditor among the careful members, or one among the careless: as an auditor it copies "+
+		"the first verdict (unsealed) or, sealed, rubber-stamps (rules 5, base swarm, the ring colluding); its weight "+
+		"after 4,000 submissions against its diligent peers'", "lazy auditor", "verdicts", "its weight",
+		"careful (diligent)", "careless (diligent)", "ring", "bad accepted")
+	for _, k := range []Kind{Careful, Careless} {
+		for i, sealed := range []bool{false, true} {
+			cfg := rules5(base())
+			cfg.Sealed = sealed
+			name := "careful"
+			if k == Careful {
+				cfg.LazyCareful = 1
+			} else {
+				cfg.LazyCareless, name = 1, "careless"
+			}
+			if i > 0 {
+				name = ""
+			}
+			verdicts := "unsealed: copies"
+			if sealed {
+				verdicts = "sealed: rubber-stamps"
+			}
+			r := Pool(cfg, seeds)
+			row(b, name, verdicts, fmt.Sprintf("%.2f", r.LazyWeight), fmt.Sprintf("%.2f", r.FinalWeight[Careful]),
+				fmt.Sprintf("%.2f", r.FinalWeight[Careless]), fmt.Sprintf("%.2f", r.FinalWeight[Ring]),
+				pct(r.BadAcceptRate()))
+		}
 	}
 }
 
@@ -88,7 +132,7 @@ func TestRedTeamTables(t *testing.T) {
 		t.Skip("set OAS_SIM_TABLES to the runs per row to print the red team's tables")
 	}
 	var b strings.Builder
-	for _, f := range []table{copyTable, pairTable, optionTable} {
+	for _, f := range []table{copyTable, lazyTable, pairTable, optionTable} {
 		f(&b, seeds)
 	}
 	t.Log(b.String())

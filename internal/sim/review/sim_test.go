@@ -33,7 +33,7 @@ func TestRules4DrawIsChance(t *testing.T) {
 
 // TestRules5Gains checks the claims docs/rules-5/review.md makes of the defaults, on the e2e swarm: against a
 // colluding ring, rules 5 accepts under half as many bad changes as rules 4 and leaves the ring deciding its own work
-// well under chance, for under half an extra review per submission.
+// well under chance, for under one extra review per submission (an audit is a sealed panel of two).
 func TestRules5Gains(t *testing.T) {
 	cfg := Default()
 	r4 := Pool(cfg, 4)
@@ -46,8 +46,38 @@ func TestRules5Gains(t *testing.T) {
 	if r5.Capture() > 2.0/7/2 {
 		t.Errorf("under rules 5 the ring decided %.3f of its own work, over chance", r5.Capture())
 	}
-	if r5.ExtraReviews() > 0.5 {
+	if r5.ExtraReviews() > 1 {
 		t.Errorf("rules 5 cost %.2f extra reviews per submission", r5.ExtraReviews())
+	}
+}
+
+// TestSealedCopyingDoesntPay checks red-team-review.md's Table R1b: a careless member that copies the verdicts it
+// audits climbs above its diligent careless peers when verdicts are in the log; sealed, there is nothing to copy, and
+// its best blind play, a rubber stamp, is overturned by the panel and leaves it below them, as it leaves a lazy careful
+// member far below the diligent careful ones.
+func TestSealedCopyingDoesntPay(t *testing.T) {
+	for _, k := range []Kind{Careless, Careful} {
+		cfg := rules5(Default())
+		cfg.Careless = 2
+		if k == Careless {
+			cfg.LazyCareless = 1
+		} else {
+			cfg.LazyCareful = 1
+		}
+		cfg.Sealed = false
+		copying := Pool(cfg, 4)
+		cfg.Sealed = true
+		stamping := Pool(cfg, 4)
+		t.Logf("lazy kind %d: copying %.2f against diligent %.2f; sealed, rubber-stamping %.2f against %.2f", k,
+			copying.LazyWeight, copying.FinalWeight[k], stamping.LazyWeight, stamping.FinalWeight[k])
+		if k == Careless && copying.LazyWeight <= copying.FinalWeight[k] {
+			t.Errorf("unsealed, a careless copier's weight %.2f didn't climb above its peers' %.2f", copying.LazyWeight,
+				copying.FinalWeight[k])
+		}
+		if stamping.LazyWeight >= stamping.FinalWeight[k] || stamping.LazyWeight >= copying.LazyWeight {
+			t.Errorf("sealed, a lazy auditor's weight %.2f against its peers' %.2f (copying it had %.2f)",
+				stamping.LazyWeight, stamping.FinalWeight[k], copying.LazyWeight)
+		}
 	}
 }
 

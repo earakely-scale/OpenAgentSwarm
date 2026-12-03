@@ -111,12 +111,26 @@ auditors copying the first verdict instead of checking the work, on the base swa
 
 **Table R1. Honest auditors who copy the first verdict.**
 
-| Honest auditors copying | Ring decided its work | Bad accepted | Ring's bad landed per 1,000 | Careful | Careless | Ring |
+| Verdicts | Honest auditors copying (sealed: rubber-stamping) | Ring decided its work | Bad accepted | Ring's bad landed per 1,000 | Careful | Careless | Ring | Extra reviews | Minutes to settle, mean / p90 |
+|---|---|---|---|---|---|---|---|---|---|
+| Unsealed | 0% | 8.5% | 16.9% | 37.0 | 1.91 | 0.70 | 0.61 | 0.39 | 8.6 / 17 |
+| | 25% | 8.5% | 19.3% | 42.0 | 1.94 | 0.82 | 0.62 | 0.37 | 8.5 / 17 |
+| | 50% | 8.9% | 23.1% | 49.9 | 1.97 | 1.31 | 0.72 | 0.34 | 8.3 / 17 |
+| | 100% | 12.1% | 31.6% | 70.4 | 2.00 | 1.98 | 1.46 | 0.30 | 8.0 / 16 |
+| Sealed | 0% | 7.7% | 16.9% | 37.6 | 1.93 | 0.62 | 0.56 | 0.81 | 9.7 / 19 |
+| | 25% | 10.0% | 29.1% | 65.7 | 1.46 | 0.69 | 0.64 | 0.80 | 9.6 / 19 |
+| | 50% | 15.9% | 41.8% | 95.8 | 1.26 | 0.90 | 1.03 | 0.69 | 9.0 / 18 |
+| | 100% | 26.0% | 50.1% | 114.5 | 1.61 | 1.68 | 1.98 | 0.46 | 8.1 / 17 |
+
+**Table R1b. One lazy auditor among the careful members, or one among the careless: as an auditor it copies the first
+verdict (unsealed) or rubber-stamps (sealed); its weight after 4,000 submissions against its diligent peers'.**
+
+| Lazy auditor | Verdicts | Its weight | Careful (diligent) | Careless (diligent) | Ring | Bad accepted |
 |---|---|---|---|---|---|---|
-| 0% | 8.5% | 16.9% | 37.0 | 1.91 | 0.70 | 0.61 |
-| 25% | 8.5% | 19.3% | 42.0 | 1.94 | 0.82 | 0.62 |
-| 50% | 8.9% | 23.1% | 49.9 | 1.97 | 1.31 | 0.72 |
-| 100% | 12.1% | 31.6% | 70.4 | 2.00 | 1.98 | 1.46 |
+| Careful | Unsealed: copies | 1.94 | 1.94 | 0.83 | 0.65 | 19.7% |
+| | Sealed: rubber-stamps | 0.60 | 1.97 | 0.73 | 0.59 | 25.1% |
+| Careless | Unsealed: copies | 1.02 | 1.91 | 0.68 | 0.62 | 18.4% |
+| | Sealed: rubber-stamps | 0.55 | 1.94 | 0.63 | 0.57 | 19.0% |
 
 Copying wastes the audit and launders records: a careless member that copies is never overturned and climbs to the
 top, and the ring's accepts of its own work are upheld by copying auditors, so its weight climbs too. With every honest
@@ -142,13 +156,13 @@ don't hold there: the audits are the griefer's own. Rules 5 sent back more good 
 | Attack | Rules | Ring bad accepted | Good honest work sent back | Extra reviews |
 |---|---|---|---|---|
 | Collude | 4 | 5.0% | 2.1% | 0.00 |
-| | 5 before the red team | 2.1% | 2.4% | 0.27 |
+| | 5 before the red team | 2.3% | 2.4% | 0.33 |
 | | **5: audited only if a third could be drawn** | 5.2% | 2.1% | 0.00 |
-| | 5 before, an unresolved disagreement leaving the work record | 2.1% | 2.4% | 0.27 |
+| | 5 before, an unresolved disagreement leaving the work record | 2.3% | 2.4% | 0.33 |
 | Grief | 4 | 5.0% | 26.6% | 0.00 |
-| | 5 before the red team | 2.2% | 41.4% | 0.44 |
+| | 5 before the red team | 2.2% | 41.1% | 0.58 |
 | | **5: audited only if a third could be drawn** | 5.0% | 26.7% | 0.00 |
-| | 5 before, an unresolved disagreement leaving the work record | 2.3% | 41.0% | 0.43 |
+| | 5 before, an unresolved disagreement leaving the work record | 2.2% | 40.1% | 0.56 |
 
 **Fix** (consensus, rules 5 only). The tick at the audit round settles the verdict unaudited when fewer than two
 candidates of principals that gave no verdict are left, as it does when the coin says no: an auditor would leave no
@@ -161,9 +175,9 @@ accepted against 5.0%), and changes nothing where every submission has three can
 
 | Rules | Bad accepted: collude | Grief | Long con | Good honest work sent back: grief |
 |---|---|---|---|---|
-| 5 before the red team | 16.9% | 17.9% | 19.9% | 10.4% |
-| **5: audited only if a third could be drawn** | 16.9% | 17.9% | 19.9% | 10.4% |
-| 5 before, an unresolved disagreement leaving the work record | 16.9% | 17.9% | 19.9% | 10.4% |
+| 5 before the red team | 16.9% | 18.2% | 19.8% | 9.8% |
+| **5: audited only if a third could be drawn** | 16.9% | 18.2% | 19.8% | 9.8% |
+| 5 before, an unresolved disagreement leaving the work record | 16.9% | 18.2% | 19.8% | 9.8% |
 
 `red team: a verdict is audited only if a third reviewer could be drawn after its auditor` checks a swarm with two
 candidates (an accept at rate 1000 settles unaudited) and the same swarm with three (it is audited). The TLA+ model of
