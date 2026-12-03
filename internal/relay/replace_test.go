@@ -226,3 +226,18 @@ func resign(t *testing.T, w *world, c *exitcert.Certificate, ids []string) {
 		c.Signers[i].Sig = meta.Sig[strings.LastIndex(meta.Sig, ".")+1:]
 	}
 }
+
+// A relay a rules-5 swarm named after its genesis, at its first tenure, takes its members' posts on the genesis as
+// before: the genesis's host key checks their proofs, so it needs no bootstrap.
+func TestRelayNamedAtTheFirstTenureNeedsNoBootstrap(t *testing.T) {
+	r1, r2 := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
+	w := newWorldOn(t, r1.VKey(), 5, true)
+	w.certified = true
+	w.policy["relay"] = relayEntry(r2)
+	if err := w.say(r2, "alice", w.keys["alice"], w.tick(1000, "alice")); err != nil {
+		t.Fatalf("a post at the first tenure to a relay the genesis doesn't name: %v", err)
+	}
+	if _, ok, _ := r2.Follow(w.swarm); !ok {
+		t.Fatal("the relay follows nothing of the swarm")
+	}
+}
