@@ -31,6 +31,8 @@ export type Card = {
   marks: Mark[];
   first?: number;
   story: Story;
+  /** The timeline holds the swarm's newest tasks only, so the runs of days and the ties are counted over those. */
+  capped: boolean;
 };
 
 /** The member the address names, its whole record when the index has one, else its row in the swarm's list. */
@@ -105,6 +107,7 @@ export const loadCard = cache(async (d: Detail, m: MemberDetail): Promise<Card> 
     marks: [...told.story.pages.values()].filter((x) => x.agents.includes(m.id)).sort((a, b) => a.at - b.at),
     first: Number.isFinite(joined) ? joined : own[0]?.t,
     story: told.story,
+    capped: !!tl?.capped,
   };
 });
 
@@ -113,7 +116,7 @@ export function partnerNote(p: Partner, short = false): string {
   const out: string[] = [];
   if (p.gotOk + p.gotBack) out.push(short ? `reviewed it ${p.gotOk + p.gotBack}×` : `accepted ${p.gotOk} of its submissions${p.gotBack ? `, sent back ${p.gotBack}` : ""}`);
   if (p.gaveOk + p.gaveBack) out.push(short ? `reviewed by it ${p.gaveOk + p.gaveBack}×` : `it accepted ${p.gaveOk} of theirs${p.gaveBack ? `, sent back ${p.gaveBack}` : ""}`);
-  if (p.builds && (!short || !out.length)) out.push(`${p.builds} ${p.builds === 1 ? "task" : "tasks"} building on each other's`);
+  if (p.builds && (!short || !out.length)) out.push(short ? `${p.builds} linked ${p.builds === 1 ? "task" : "tasks"}` : `${p.builds} ${p.builds === 1 ? "task" : "tasks"} building on each other's`);
   if (p.side && !out.length) out.push(`side by side on ${p.side} ${p.side === 1 ? "task" : "tasks"}`);
   return out.slice(0, short ? 1 : 3).join(" · ");
 }

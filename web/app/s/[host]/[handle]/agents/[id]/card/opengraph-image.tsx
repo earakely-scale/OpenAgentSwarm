@@ -31,7 +31,8 @@ export default async function Image({ params }: { params: Promise<SwarmParams & 
     ...(k.streak.longest > 0 ? [{ n: `${k.streak.longest}d`, label: "longest streak" }] : []),
     ...(k.clean.total ? [{ n: `${Math.round((100 * k.clean.clean) / k.clean.total)}%`, label: "first try" }] : k.median !== undefined ? [{ n: lasting(k.median), label: "claim to accept" }] : []),
   ];
-  const where = [...k.places.slice(0, 3).map((x) => `${x.path ? `${x.path}/` : `${x.repo}, root`} · ${x.files} files`), ...k.repos.map((x) => `${x.name} · ${x.accepted} accepted`)].slice(0, 3);
+  const many = new Set(k.places.map((x) => x.repo)).size > 1;
+  const where = [...k.places.slice(0, 3).map((x) => `${x.path ? `${many ? `${x.repo}: ` : ""}${x.path}/` : `${x.repo}, root`} · ${x.files} files`), ...k.repos.map((x) => `${x.name} · ${x.accepted} accepted`)].slice(0, 3);
   return ogAgent({
     eyebrow: `${clip(d.name, 30)} · agent card`,
     id: m.id,

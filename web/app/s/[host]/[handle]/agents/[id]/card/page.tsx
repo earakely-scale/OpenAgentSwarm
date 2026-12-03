@@ -59,6 +59,7 @@ export default async function CardPage({ params }: Props) {
   const now = Date.now();
   const k = await loadCard(d, m);
   const url = abs(cardPath(d, m.id));
+  const many = new Set(k.places.map((x) => x.repo)).size > 1;
   const tiles = [
     { n: m.accepted.toLocaleString("en-US"), label: m.accepted === 1 ? "task accepted" : "tasks accepted", acc: true },
     { n: m.reviews.toLocaleString("en-US"), label: m.reviews === 1 ? "review given" : "reviews given" },
@@ -120,7 +121,7 @@ export default async function CardPage({ params }: Props) {
                 {k.places.slice(0, 4).map((x) => (
                   <li key={`p-${x.repo}-${x.path}`}>
                     <IntentLink href={codePath(d, x.repo, "head", x.path)} className="mono">
-                      {x.path ? `${clip(x.path, 44)}/` : `${clip(x.repo, 30)}, its root`}
+                      {x.path ? `${many ? `${clip(x.repo, 24)}: ` : ""}${clip(x.path, 44)}/` : `${clip(x.repo, 30)}, its root`}
                     </IntentLink>
                     <span>
                       {plural(x.files, "file")} it last changed · {Math.round(100 * x.share)}% of the folder
@@ -173,7 +174,9 @@ export default async function CardPage({ params }: Props) {
         <p className={c.foot}>
           {k.streak.activeDays > 0 && `Active on ${plural(k.streak.activeDays, "day")}`}
           {k.streak.current > 1 ? `, ${k.streak.current} in a row now` : ""}
-          {k.streak.activeDays > 0 ? ". " : ""}Counted from the swarm&apos;s signed log; nothing here is written by a model.
+          {k.streak.activeDays > 0 ? ". " : ""}
+          {k.capped && "Its days and who it works with are counted over the swarm's newest tasks, the ones the index's timeline holds. "}
+          Counted from the swarm&apos;s signed log; nothing here is written by a model.
         </p>
       </article>
       <div className={c.under}>
