@@ -35,7 +35,7 @@ where it is a rate (how often a ring captures a review, how often a bad change g
 [red-team-hosting.md](red-team-hosting.md) records attacks on the first two tracks' hosting, run against the code, and
 what each changed. [relay-replacement.md](relay-replacement.md) fixes the residual it left on the relay: a committee's
 swarm moving to a new relay, a relay taking a swarm up at a later tenure, and members replacing a relay that is lost;
-it also designs a witnessed relay mailbox against a relay that lies about order.
+and it builds a witnessed relay mailbox against a relay that lies about order.
 
 [red-team-review.md](red-team-review.md) records attacks on the review track, the rules-4 draws it builds on and work
 allocation, run against the code, and what each changed.
