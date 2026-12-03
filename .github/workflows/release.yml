@@ -16,7 +16,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go test -race -timeout 180s ./...
+      # CI's limit: the state package takes about 200 s under -race on a hosted runner, past the 180 s this had.
+      - run: go test -race -timeout 300s ./...
       - name: build
         run: |
           mkdir dist
