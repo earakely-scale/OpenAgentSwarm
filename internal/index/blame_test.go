@@ -167,7 +167,7 @@ func TestBlameCreditsEachLineToItsTask(t *testing.T) {
 		t.Errorf("the changes, as accepted, with their lines: %v", order)
 	}
 	t2 := b.Changes[1]
-	if t2.Title != "Sharpen two lines" || t2.Author != "bob" || t2.Harness != "codex" || t2.Reviewer != "carol" ||
+	if t2.Title != "Sharpen two lines" || t2.Author != "bob" || t2.Harness != "codex" || t2.Reviewer != "carol" || t2.ReviewerHarness != "hermes" ||
 		t2.Base != c[1] || t2.Head != c[2] || t2.Submitted == "" || t2.Accepted == "" || t2.Submitted >= t2.Accepted {
 		t.Errorf("a change names its task, worker, harness, reviewer and times: %+v", t2)
 	}

@@ -38,6 +38,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeGithub, githubAnswer } from "./fake-github.mjs";
 import { intelAnswer, NAV } from "./fake-intel.mjs";
 import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
+import { blameOf, ownersOf } from "./fake-provenance.mjs";
 import { buildHuge } from "./fake-scale.mjs";
 
 export const HOST = "host.openagentswarms.com";
@@ -1045,6 +1046,18 @@ function route(data, path, q) {
         return json(data.files(s, q.get("path") ?? "", ref));
       case "log":
         return [200, s.repo.commits.slice(0, 200).map((c, k) => ({ sha: c.sha, subject: c.subject, time: data.iso(data.at(data.now, -60 * k)), task: c.task, author: c.author }))];
+      case "blame": {
+        const path = q.get("path") ?? "";
+        if (!path || path.split("/").some((x) => x === "" || x === "." || x === "..")) return [400, "a ref is a commit id in hex, and a path is a file's, with no empty, . or .. parts"];
+        const f = data.files(s, path, ref);
+        if (f?.type !== "blob") return [404, "not in this index"];
+        if (f.blob.binary) return [200, { repo: s.repo.name, path, ref: f.ref, head: f.head, lines: 0, blamed: 0, skipped: "binary", ranges: [], commits: [], changes: [] }];
+        return [200, blameOf({ repo: s.repo.name, path, ref: f.ref, head: f.head, text: f.blob.text, size: f.blob.size, steps: provSteps(data, s), seed: h(`${s.id}/seed`, 40) })];
+      }
+      case "owners": {
+        const harnessOf = new Map(s.detail.member_list.map((m) => [m.id, m.harness]));
+        return [200, ownersOf({ repo: s.repo.name, head: s.repo.head, files: s.map.files, harnessOf: (id) => harnessOf.get(id) })];
+      }
       case "diff": {
         const from = q.get("from") ?? undefined;
         const to = q.get("to") ?? s.repo.head;
@@ -1062,6 +1075,21 @@ function route(data, path, q) {
     }
   }
   return [404, "404 page not found"];
+}
+
+/** A swarm's accepted changes oldest first, as line provenance credits them, with each one's task and worker. */
+function provSteps(data, s) {
+  if (s.provSteps) return s.provSteps;
+  const tasks = new Map(s.detail.task_list.map((t) => [t.id, t]));
+  const harness = new Map(s.detail.member_list.map((m) => [m.id, m.harness]));
+  const list = s.repo.commits;
+  s.provSteps = list
+    .map((c, k) => ({
+      sha: c.sha, subject: c.subject, assisted_by: c.assisted_by, task: c.task, title: tasks.get(c.task)?.title, author: c.author, harness: harness.get(c.author),
+      reviewer: c.reviewer, reviewer_harness: harness.get(c.reviewer), submitted: data.iso(data.at(data.now, -60 * k - 30)), accepted: data.iso(data.at(data.now, -60 * k)), base: list[k + 1]?.sha,
+    }))
+    .reverse();
+  return s.provSteps;
 }
 
 /** Each language the search names, by extension, as internal/index/searchdecl.go names them. */

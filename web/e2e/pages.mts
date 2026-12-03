@@ -23,6 +23,8 @@ export type Swarm = {
   plan?: string;
   /** On big, the member whose id is an HTML tag. */
   agent: string;
+  /** A member whose accepted work the repository's head still holds. */
+  writer?: string;
   /** How many members it has now. */
   members: number;
   /** A member who joined and left, so the timeline and the log know them but the member list doesn't. */
@@ -292,6 +294,74 @@ async function codeNavigation(p: Tab) {
     await expect(sheet.getByRole("heading"), "the sheet's title alone heads it").toHaveCount(1);
     await expect(sheet.getByRole("button", { name: "Close the references" }), "and its close button alone closes it").toHaveCount(0);
   }
+}
+
+/** The file's "Who wrote this", on an index that credits lines: none of it on an older one. */
+const whoToggle = (p: Tab) => p.getByRole("button", { name: "Who wrote this" });
+
+/**
+ * Who wrote a file: the summary over its code, and its toggle drawing the gutter of runs beside it, each a button whose
+ * card names its task and worker, by hover and focus; the arrow keys move between runs, Enter opens a run's links with
+ * the keyboard in them, and Escape gives the keyboard back to its run. On a phone a run opens its card as a sheet.
+ */
+async function whoWrote(p: Tab) {
+  if (old) {
+    await expect(whoToggle(p), "an older index's file view is as it was").toHaveCount(0);
+    return;
+  }
+  await expect(p.getByText(/^Written by \d+ agents in \d+ tasks/), "the summary over the code").toBeVisible();
+  await whoToggle(p).click();
+  await expect(whoToggle(p)).toHaveAttribute("aria-pressed", "true");
+  const runs = p.getByRole("toolbar", { name: /^Who wrote each of the file's [\d,]+ runs of lines/ }).getByRole("button");
+  await expect(runs.first(), "the gutter's first run").toBeVisible();
+  const scroll = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(scroll, "the gutter takes room inside the code, not beside the page").toBe(0);
+  if (wide(p)) {
+    await runs.first().hover();
+    const card = p.getByRole("tooltip").filter({ hasText: "Written by" });
+    await expect(card, "a run's card names its worker and reviewer").toContainText("Reviewed by");
+    await runs.first().focus();
+    await p.keyboard.press("ArrowDown");
+    await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "↓ moves to the next run").toBe("1");
+    await p.keyboard.press("Enter");
+    const dialog = p.getByRole("dialog", { name: /^Lines? \d/ });
+    await expect(dialog.getByRole("link", { name: "Its story →" }), "Enter keeps the card open with its links").toBeVisible();
+    await expect.poll(() => p.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), "and the keyboard in them").toBe(true);
+    await p.keyboard.press("Escape");
+    await expect(dialog, "Escape closes it").toHaveCount(0);
+    await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "and the keyboard goes back to its run").toBe("1");
+  } else {
+    await runs.first().tap();
+    const sheet = p.getByRole("dialog", { name: /\S/ });
+    await expect(sheet.getByRole("link", { name: "The change review →" }), "a tap opens the run's card as a sheet").toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(sheet).toHaveCount(0);
+  }
+  await whoToggle(p).click();
+  await expect(runs, "the toggle takes the gutter away again").toHaveCount(0);
+}
+
+/** A Markdown file's code is under Source: asking who wrote it opens it, and its gutter is drawn there. */
+async function whoWroteMarkdown(p: Tab) {
+  if (old) {
+    await expect(whoToggle(p)).toHaveCount(0);
+    return;
+  }
+  await expect(p.locator("details.source"), "the source starts closed").not.toHaveAttribute("open", "");
+  await whoToggle(p).click();
+  await expect(p.locator("details.source"), "asking who wrote it opens it").toHaveAttribute("open", "");
+  await expect(p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first()).toBeVisible();
+}
+
+/** An agent's lines still at the head, counted from every file's blame, and what the count read. */
+async function heldLines(p: Tab) {
+  const held = p.getByRole("region", { name: "Lines it still holds" });
+  if (old) {
+    await expect(held, "an older index counts no lines").toHaveCount(0);
+    return;
+  }
+  await expect(held.getByText(/^Counted [\d,]+ of [\d,]+ files? at [0-9a-f]{7}/), "it says what it counted").toBeVisible();
+  await expect(held.getByRole("img", { name: /holds (\d+|under 1)% of the [\d,]+ lines? counted/ })).toBeVisible();
 }
 
 /**
@@ -1198,12 +1268,15 @@ export const PAGES: Row[] = [
   { name: "agent named constructor", path: (s) => s.handle === "big" && `${s.base}/agents/constructor`, landmark: h1("constructor") },
   { name: "agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__`, landmark: h1("__proto__") },
   { name: "agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404 },
+  { name: "agent, the lines it holds", path: (s) => !!s.writer && `${s.base}/agents/${enc(s.writer)}`, landmark: h1(), act: heldLines },
   { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404 },
   { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404 },
   { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true },
   { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true },
   { name: "Lean file, navigated", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Use.lean"), landmark: navigated, old: 404, act: codeNavigation },
   { name: "Python file, navigated", path: (s) => s.handle === "big" && code(s, "tools/nav/cli.py"), landmark: navigated, old: 404, says: old ? undefined : /from core import helper/ },
+  { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, act: whoWrote },
+  { name: "Markdown file, who wrote it", path: (s) => s.handle === "newborn" && code(s, "README.md"), landmark: tab("Code"), old: 404, act: whoWroteMarkdown },
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
@@ -1348,10 +1421,10 @@ export const DEBT: { pages: string[]; rule: string; within: string; why: string 
   { pages: ["history"], rule: "scrollable-region-focusable", within: '[class*="_cols"]', why: "the history's columns scroll sideways on a phone but can't take focus" },
   { pages: ["code", "folder"], rule: "nested-interactive", within: ".map-svg", why: "the code map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
-  { pages: ["agent", "agent named constructor", "agent named __proto__"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
+  { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
   { pages: ["task", "accepted task", "waiting task"], rule: "scrollable-region-focusable", within: ".diff-body", why: "a diff scrolls sideways but can't take focus" },
-  { pages: ["Lean file", "Python file"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
+  { pages: ["Lean file", "Python file", "Lean file, who wrote it", "Markdown file, who wrote it"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
 ];
@@ -1401,6 +1474,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     resent: bridged && [...bridged.keys()][0],
     plan: d.task_list.find((t) => !(t.refs ?? []).some((r) => r !== t.id) && d.task_list.some((u) => u.id !== t.id && u.refs?.includes(t.id)))?.id,
     agent: (d.member_list.find((m) => /[<>]/.test(m.id)) ?? d.member_list.at(-1)!).id,
+    writer: d.task_list.find((t) => t.status === "accepted" && t.repo && t.worker && (map?.files ?? []).some((f) => f.author === t.worker))?.worker,
     members: d.member_list.length,
     left: gone?.[0]?.id,
     repo: repo?.name,

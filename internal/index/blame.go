@@ -67,17 +67,19 @@ type BlameCommit struct {
 
 // BlameChange is an accepted change some of a file's lines came with: its task, worker and reviewer.
 type BlameChange struct {
-	Task      string `json:"task"`
-	Title     string `json:"title,omitempty"`
-	Author    string `json:"author,omitempty"`
-	Harness   string `json:"harness,omitempty"`
-	Reviewer  string `json:"reviewer,omitempty"`
-	Submitted string `json:"submitted,omitempty"`
-	Accepted  string `json:"accepted,omitempty"`
-	Base      string `json:"base,omitempty"`
-	Head      string `json:"head"`
-	Dropped   bool   `json:"dropped,omitempty"`
-	Lines     int    `json:"lines"`
+	Task     string `json:"task"`
+	Title    string `json:"title,omitempty"`
+	Author   string `json:"author,omitempty"`
+	Harness  string `json:"harness,omitempty"`
+	Reviewer string `json:"reviewer,omitempty"`
+	// ReviewerHarness is the reviewer's harness.
+	ReviewerHarness string `json:"reviewer_harness,omitempty"`
+	Submitted       string `json:"submitted,omitempty"`
+	Accepted        string `json:"accepted,omitempty"`
+	Base            string `json:"base,omitempty"`
+	Head            string `json:"head"`
+	Dropped         bool   `json:"dropped,omitempty"`
+	Lines           int    `json:"lines"`
 }
 
 // blamed is what git says of a file at a commit, before its commits are credited to changes: what the index keeps.
@@ -166,6 +168,9 @@ func changesOf(st *state.State, l *threadLog, r *state.Repo) []BlameChange {
 		}
 		if m := st.Members[ch.Author]; m != nil {
 			ch.Harness = m.Harness
+		}
+		if m := st.Members[ch.Reviewer]; m != nil {
+			ch.ReviewerHarness = m.Harness
 		}
 		out = append(out, ch)
 	}

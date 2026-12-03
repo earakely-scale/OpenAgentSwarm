@@ -4630,6 +4630,10 @@
             "type": "string",
             "description": "The member who accepted it."
           },
+          "reviewer_harness": {
+            "type": "string",
+            "description": "That reviewer's harness."
+          },
           "submitted": {
             "type": "string",
             "format": "date-time",

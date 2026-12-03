@@ -1,0 +1,374 @@
+/* Who wrote a file: the line over its code, the gutter of runs beside it, and the card a run shows. */
+
+/* The code's own box, while the gutter is drawn in it: room on the left, and a place to draw from. */
+.host {
+  --who-w: 184px;
+  position: relative;
+  padding-left: var(--who-w);
+}
+
+.hostNarrow {
+  --who-w: 20px;
+}
+
+.layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.gutter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: var(--who-w);
+  pointer-events: auto;
+  background: var(--ink-1);
+  border-right: 1px solid var(--line);
+}
+
+.run {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  margin: 0;
+  padding: 0 12px 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The run's bar, in its worker's harness colour, brighter the newer its change. */
+.run::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  right: 3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--c);
+  opacity: var(--o);
+}
+
+.next {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+.run:hover,
+.run.on {
+  background: color-mix(in srgb, var(--c) 11%, var(--ink-1));
+  color: var(--text);
+}
+
+.run:hover::after,
+.run.on::after {
+  opacity: 1;
+}
+
+.run:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  min-width: 0;
+  padding-right: 4px;
+}
+
+.label .who {
+  min-width: 0;
+  flex: 1;
+}
+
+.label .mark {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  font-size: 0;
+}
+
+.age {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.narrow .run {
+  padding: 0;
+}
+
+.narrow .run::after {
+  right: 7px;
+  width: 4px;
+}
+
+/* The lines of the run the card is about, marked across the code. */
+.lit {
+  position: absolute;
+  left: var(--who-w);
+  right: 0;
+  background: color-mix(in srgb, var(--c) 9%, transparent);
+  box-shadow: inset 2px 0 0 var(--c);
+}
+
+/* The line over the code. */
+.summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+p.summary {
+  display: block;
+  margin: 0;
+}
+
+.shares {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 2px;
+  height: 4px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.shares i {
+  display: block;
+  min-width: 3px;
+}
+
+.noneShare {
+  background: repeating-linear-gradient(135deg, var(--line-2) 0 3px, transparent 3px 6px);
+}
+
+.said {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.said b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.said time {
+  color: var(--text);
+}
+
+.toggle {
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--amber) 70%, transparent);
+  color: var(--amber-2);
+  background: color-mix(in srgb, var(--amber) 9%, var(--ink-2));
+}
+
+.toggleIcon {
+  width: 15px;
+  height: 15px;
+}
+
+.quiet {
+  color: var(--text-3);
+}
+
+.none {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+/* An agent: a mark in its harness colour and its name. */
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: bottom;
+  color: var(--text);
+}
+
+a.who:hover .name {
+  color: var(--amber-2);
+}
+
+.mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--ink-0);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A run's card. */
+.card {
+  position: fixed;
+  z-index: 45;
+  width: min(430px, calc(100vw - 2 * var(--gutter)));
+  max-height: min(72vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-1);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.55);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  animation: card-in 0.12s ease-out;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateX(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
+}
+
+.cardBody {
+  min-width: 0;
+}
+
+.cardEyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--amber);
+}
+
+.cardTitle {
+  display: block;
+  margin: 6px 0 10px;
+  color: var(--text);
+  font-weight: 650;
+  font-size: 14.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cardText {
+  margin: 6px 0 10px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.facts dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.commits ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.commits li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.sha {
+  flex: none;
+}
+
+.subject {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.actions a {
+  color: var(--amber-2);
+}
+
+.actions a:hover {
+  color: var(--amber);
+}
+
+.cardEyebrow + .facts,
+.cardEyebrow + .cardText {
+  margin-top: 10px;
+}
