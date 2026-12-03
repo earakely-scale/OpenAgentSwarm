@@ -1,0 +1,26 @@
+/*
+ * The bold faces next/font's metric-matched Arial fallbacks lack: it declares each in one regular face, which Chromium
+ * thickens into a fake bold and Firefox draws regular. Bold text falls to it while the fonts load, and stays there for
+ * the scripts they don't draw (Cyrillic and Greek in a heading, Arabic and Hebrew anywhere), so a swarm's Russian name
+ * read bold in one engine and thin in the other. These give it Arial's own bold, sized to the fonts' bold widths
+ * (Bricolage at 700, Inter between 600 and 700) and keeping next/font's line metrics, which size-adjust scales.
+ */
+@font-face {
+  font-family: "Bricolage Grotesque Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 600 900;
+  ascent-override: 91.02%;
+  descent-override: 26.43%;
+  line-gap-override: 0%;
+  size-adjust: 102.17%;
+}
+
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 600 900;
+  ascent-override: 94.52%;
+  descent-override: 23.54%;
+  line-gap-override: 0%;
+  size-adjust: 102.5%;
+}

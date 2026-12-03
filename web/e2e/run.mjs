@@ -8,7 +8,14 @@
  * and from the browser alike.
  * Each server's output goes to test-results/<mode>-server.log, and its end is printed when its mode fails.
  *
+ * The visual mode runs alone and only when named: key pages' screenshots against their baselines (e2e/visual.spec.mts),
+ * from a build and a server whose clock is VISUAL_NOW (e2e/fixed-clock.mjs) on a fake index pinned and stopped there,
+ * so that a run draws the same pixels as the last.
+ *
  *   node e2e/run.mjs [current|webkit|firefox|old|503|down ...] [-- playwright args]
+ *   node e2e/run.mjs visual [-- --project=desktop --update-snapshots=missing ...]
+ *
+ * A --project after -- runs that project in place of the mode's.
  *
  * E2E_PORT (3100) is the site's port and FAKE_INDEX_PORT (8100) the fake index's; E2E_SKIP_BUILD=1 reuses the builds
  * in .e2e/ from an earlier run.
@@ -17,7 +24,7 @@ import { spawn } from "node:child_process";
 import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { HOST, serve } from "./fake-index.mjs";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -32,6 +39,14 @@ const INDEX = `http://127.0.0.1:${FAKE}`;
  * of GitHub's API the status page reads (e2e/fake-github.mjs). */
 const HOSTS = `${HOST}=${INDEX}/_host`;
 const GITHUB = `${INDEX}/_github`;
+/** The moment the visual mode's site, browser and fake index all take to be now. */
+const VISUAL_NOW = "2026-12-02T12:00:00Z";
+/** What a process of the visual mode's site runs with: its clock stopped at VISUAL_NOW, in UTC. */
+const STOPPED = {
+  TZ: "UTC",
+  OAS_FIXED_NOW: VISUAL_NOW,
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(join(WEB, "e2e", "fixed-clock.mjs")).href}`].filter(Boolean).join(" "),
+};
 
 const args = process.argv.slice(2);
 const split = args.indexOf("--");
@@ -71,6 +86,7 @@ const MODES = new Map([
   ["old", { build: "old", index: () => `${INDEX}/old`, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts"], projects: ["desktop"] }],
   ["503", { build: "outage", index: () => `${INDEX}/503`, spec: "outage.spec.mts", projects: ["desktop", "phone"] }],
   ["down", { build: "outage", index: async () => `http://127.0.0.1:${await closedPort()}`, spec: "outage.spec.mts", repoint: `${INDEX}/503`, projects: ["desktop", "phone"] }],
+  ["visual", { build: "visual", index: () => INDEX, spec: "visual.spec.mts", config: "e2e/visual.config.mts", env: STOPPED, projects: ["desktop", "phone", "iphone", "firefox"] }],
 ]);
 
 const children = new Set();
@@ -95,10 +111,14 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
   });
 }
 
-/** A build of the site against the index at url, kept under .e2e/build-<name> without its compiler cache. */
-async function build(name, url) {
+/** A build of the site against the index at url, kept under .e2e/build-<name> without its compiler cache. One with its
+ * own env (the visual mode's stopped clock) reads no fetch cache an earlier build left and leaves none for a later one. */
+async function build(name, url, env) {
   const t = Date.now();
-  const { code, log } = await run(NEXT, ["build"], { OAS_INDEX_URL: url, OAS_HOST_URLS: HOSTS, OAS_GITHUB_API: GITHUB, NEXT_TELEMETRY_DISABLED: "1" }, true);
+  const fetched = join(WEB, ".next", "cache", "fetch-cache");
+  if (env) rmSync(fetched, { recursive: true, force: true });
+  const { code, log } = await run(NEXT, ["build"], { OAS_INDEX_URL: url, OAS_HOST_URLS: HOSTS, OAS_GITHUB_API: GITHUB, NEXT_TELEMETRY_DISABLED: "1", ...env }, true);
+  if (env) rmSync(fetched, { recursive: true, force: true });
   if (code !== 0) {
     process.stderr.write(log);
     throw new Error(`the ${name} build failed`);
@@ -150,7 +170,7 @@ async function mode(name) {
   const log = createWriteStream(logFile);
   const server = spawn(NEXT, ["start", dir, "-p", String(SITE), "-H", "127.0.0.1"], {
     cwd: WEB,
-    env: { ...process.env, OAS_INDEX_URL: index, OAS_HOST_URLS: HOSTS, OAS_GITHUB_API: GITHUB, NEXT_TELEMETRY_DISABLED: "1" },
+    env: { ...process.env, OAS_INDEX_URL: index, OAS_HOST_URLS: HOSTS, OAS_GITHUB_API: GITHUB, NEXT_TELEMETRY_DISABLED: "1", ...m.env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server.stdout.pipe(log, { end: false });
@@ -160,7 +180,9 @@ async function mode(name) {
   try {
     await up(`http://127.0.0.1:${SITE}/robots.txt`, 60_000, server);
     console.log(`\n${name}: the site on :${SITE} reads the index at ${index}; its log is ${logFile}`);
-    ({ code } = await run(PLAYWRIGHT, ["test", "-c", "e2e/playwright.config.mts", ...[m.spec].flat(), ...m.projects.map((p) => `--project=${p}`), ...extra], { E2E_MODE: name, E2E_PORT: String(SITE) }));
+    // Projects named after -- take the place of the mode's, as CI's visual runners each take one engine's.
+    const projects = extra.some((a) => a.startsWith("--project")) ? [] : m.projects.map((p) => `--project=${p}`);
+    ({ code } = await run(PLAYWRIGHT, ["test", "-c", m.config ?? "e2e/playwright.config.mts", ...[m.spec].flat(), ...projects, ...extra], { E2E_MODE: name, E2E_PORT: String(SITE) }));
     return code;
   } finally {
     server.kill("SIGTERM");
@@ -171,12 +193,15 @@ async function mode(name) {
   }
 }
 
-const modes = asked.length ? asked : [...MODES.keys()];
+const modes = asked.length ? asked : [...MODES.keys()].filter((m) => m !== "visual");
 for (const m of modes) if (!MODES.has(m)) throw new Error(`no mode ${m}: one of ${[...MODES.keys()].join(", ")}`);
+const visual = modes.includes("visual");
+if (visual && modes.length > 1) throw new Error("the visual mode runs alone: it stops the fake index's clock, which the other modes need running");
 
 // The tests build the fake index's data from the moment it does, so a time one names is the index's.
+if (visual) process.env.FAKE_INDEX_NOW = VISUAL_NOW;
 process.env.FAKE_INDEX_NOW ??= new Date().toISOString();
-const { server: fake } = await serve(FAKE);
+const { server: fake } = await serve(FAKE, undefined, undefined, { stopped: visual });
 const failed = [];
 try {
   const builds = [...new Set(modes.map((m) => MODES.get(m).build))];
@@ -184,7 +209,8 @@ try {
     // The current build goes last, so .next is the current build at the end, for the budgets.
     if (builds.includes("outage")) await build("outage", `${INDEX}/503`);
     if (builds.includes("old")) await build("old", `${INDEX}/old`);
-    await build("current", INDEX);
+    if (builds.includes("visual")) await build("visual", INDEX, STOPPED);
+    else await build("current", INDEX);
   }
   for (const m of modes) if ((await mode(m)) !== 0) failed.push(m);
 } finally {

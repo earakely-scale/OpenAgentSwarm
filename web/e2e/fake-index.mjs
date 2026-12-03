@@ -37,6 +37,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeGithub, githubAnswer } from "./fake-github.mjs";
+import { intelAnswer, NAV } from "./fake-intel.mjs";
 import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
 import { buildHuge } from "./fake-scale.mjs";
 
@@ -871,6 +872,7 @@ export function build(now = new Date(), { scale = false } = {}) {
     const all = s.map.files;
     const head = s.repo.head;
     const top = { repo: s.repo.name, ref: ref || head, head, path };
+    if (s.summary.handle === "big" && NAV.has(path)) return { ...top, type: "blob", blob: { path, size: NAV.get(path).length, text: NAV.get(path) } };
     if (REVIEW.texts.has(path)) {
       const text = REVIEW.texts.get(path);
       return { ...top, type: "blob", blob: { path, size: text.length, text } };
@@ -1158,6 +1160,15 @@ function route(data, path, q) {
   if (at === "timeline") return json(s.timeline);
   if (at === "discussion") return [200, data.discussion(s, limit, q.get("all") === "1", Number(q.get("before")) || 0)];
   if (at === "search") return search(data, s, q);
+  if (at === "symbols" || at === "definition" || at === "references") {
+    if (!s.summary.followed) return [404, "not in this index"];
+    const repo = s.detail.repositories.find((r) => r.name === q.get("repo"));
+    const read = (p) => {
+      const r = s.answer?.(["repos", repo?.name ?? "", "files"], new URLSearchParams({ path: p }), 50) ?? [200, data.files(s, p, "")];
+      return r[0] === 200 && r[1]?.type === "blob" && !r[1].blob?.binary ? r[1].blob.text : undefined;
+    };
+    return intelAnswer(at, q, repo, read);
+  }
   if (rest[0] === "tasks" && rest.length === 2) return json(data.taskDetail(s, rest[1]));
   if (rest[0] === "tasks" && rest.length === 3 && rest[2] === "diff") {
     const t = s.detail.task_list.find((x) => x.id === rest[1]);
@@ -1236,7 +1247,9 @@ function terms(q) {
  */
 function searchable(data, s) {
   if (data.searchable.has(s.id)) return data.searchable.get(s.id);
-  const code = (s.map?.files ?? []).flatMap((f) => {
+  // Big's navigation fixtures, which no listing names, are searched too, as the index searches every file it holds.
+  const nav = s.summary.handle === "big" ? [...NAV.keys()].map((path) => ({ path })) : [];
+  const code = [...(s.map?.files ?? []), ...nav].flatMap((f) => {
     const blob = data.files(s, f.path, "")?.blob;
     if (!blob?.text) return [];
     const lines = blob.text.slice(0, 6000).split("\n").slice(0, f.path.endsWith(".lean") ? 14 : 6);
@@ -1442,15 +1455,18 @@ function liveTicks(data, ms) {
 /**
  * The fake index on port. Besides the Index API it answers GET /_count with how many requests reached it, in all and
  * by endpoint, since it started or since the last /_count?reset=1; with `tick` it makes big busy (liveTicks) and the
- * count names when each new event was made.
+ * count names when each new event was made. With `stopped`, its clock stays at `now`: every answer's Date header says
+ * that moment, as the site, which reads when the index counted from it, does in the visual mode.
  */
-export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1" } = {}) {
+export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1", stopped = false } = {}) {
   const data = build(now, { scale });
+  const dated = stopped ? now.toUTCString() : undefined;
   const made = tick ? liveTicks(data, tick) : [];
   let counts = new Map();
   let total = 0;
   let since = Date.now();
   const server = createServer((req, res) => {
+    if (dated) res.setHeader("Date", dated);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405).end();
       return;

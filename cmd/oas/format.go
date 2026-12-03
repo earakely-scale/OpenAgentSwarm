@@ -110,6 +110,13 @@ func (p *progressView) line() string {
 	return s
 }
 
+type statusTask struct {
+	Task   string `json:"task"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+	Until  uint64 `json:"lease_until_round"`
+}
+
 type statusView struct {
 	Name       string            `json:"name"`
 	Goal       string            `json:"goal"`
@@ -142,11 +149,9 @@ type statusView struct {
 		Size    int64    `json:"size"`
 		Signers []string `json:"signers"`
 	} `json:"checkpoint"`
-	Claim *struct {
-		Task  string `json:"task"`
-		Title string `json:"title"`
-		Until uint64 `json:"lease_until_round"`
-	} `json:"my_claim"`
+	Claim     *statusTask  `json:"my_claim"`
+	Held      []statusTask `json:"held_tasks"`
+	MaxClaims int          `json:"max_claims"`
 }
 
 func (s statusView) write(w io.Writer) bool {
@@ -173,7 +178,16 @@ func (s statusView) write(w io.Writer) bool {
 	if l := s.Vote.line(); l != "" {
 		fmt.Fprintf(w, "  your vote  %s\n", l)
 	}
-	if s.Claim != nil {
+	if len(s.Held) > 0 {
+		fmt.Fprintf(w, "  holding    %d of %d tasks\n", len(s.Held), s.MaxClaims)
+		for _, t := range s.Held {
+			if t.Status == "submitted" {
+				fmt.Fprintf(w, "  in review  %s %q\n", clean(t.Task), clean(t.Title))
+			} else {
+				fmt.Fprintf(w, "  claimed    %s %q (lease to round %d)\n", clean(t.Task), clean(t.Title), t.Until)
+			}
+		}
+	} else if s.Claim != nil {
 		fmt.Fprintf(w, "  claimed    %s %q (lease to round %d)\n", s.Claim.Task, s.Claim.Title, s.Claim.Until)
 	}
 	fmt.Fprintf(w, "  swarm      %s, %s, %s, rules %d\n", plural(s.Members, "member"), plural(s.Voters, "voter"),

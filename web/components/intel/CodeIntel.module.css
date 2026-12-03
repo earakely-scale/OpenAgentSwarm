@@ -1,0 +1,651 @@
+/* Code navigation: the names in a file's code linked, the card a name shows, and the outline and references beside. */
+
+/* Names in the code. A use links to its declaration; a declaration's own name opens its references. */
+.use,
+.defName {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 28%, transparent);
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.defName {
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  vertical-align: baseline;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-decoration-color: transparent;
+}
+
+.use:hover,
+.use[data-open],
+.defName:hover,
+.defName[data-open] {
+  color: var(--amber-2);
+  text-decoration-style: solid;
+  text-decoration-color: color-mix(in srgb, var(--amber) 75%, transparent);
+}
+
+.maybe {
+  text-decoration-color: color-mix(in srgb, var(--warn) 30%, transparent);
+}
+
+.maybe:hover,
+.maybe[data-open] {
+  color: var(--warn);
+  text-decoration-color: color-mix(in srgb, var(--warn) 80%, transparent);
+  text-decoration-style: dashed;
+}
+
+.use:focus-visible,
+.defName:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+  color: var(--amber-2);
+}
+
+/* The panels beside the code: the outline, and a declaration's references above it when asked. */
+.panel {
+  padding: 14px 0 6px;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+
+.title {
+  font-size: 15.5px;
+  font-family: var(--font-body);
+  font-weight: 650;
+  letter-spacing: 0;
+  margin: 0;
+}
+
+.count {
+  color: var(--text-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.filter {
+  display: block;
+  width: calc(100% - 32px);
+  margin: 0 16px 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-0);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.filter:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 0;
+  border-color: transparent;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px;
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.sheetBody .list {
+  max-height: none;
+}
+
+.gap {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line-2);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: calc(var(--d, 0) * 12px) 3.4em minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  position: relative;
+}
+
+.item:hover {
+  background: var(--ink-2);
+  color: var(--text);
+}
+
+.item[aria-current] {
+  background: color-mix(in srgb, var(--amber) 9%, var(--ink-2));
+  color: var(--text);
+}
+
+.item[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--amber);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
+}
+
+.itemName {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemLine {
+  position: relative;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kind {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.proof {
+  color: var(--h-hermes);
+}
+
+.defTone {
+  color: var(--h-codex);
+}
+
+.space {
+  color: var(--text-3);
+}
+
+.showAll {
+  display: block;
+  margin: 6px 16px 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.showAll:hover {
+  color: var(--amber-2);
+}
+
+.empty {
+  padding: 2px 16px 10px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+/* References. */
+.refs {
+  padding: 14px 0 8px;
+  border-color: color-mix(in srgb, var(--amber) 30%, var(--line));
+}
+
+.refsName {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--amber-2);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.close {
+  margin-left: auto;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.close:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.summary {
+  padding: 0 16px 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.summary b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.groups {
+  max-height: min(56vh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 8px;
+}
+
+.sheetBody .groups {
+  max-height: none;
+}
+
+.group + .group {
+  margin-top: 8px;
+}
+
+.groupHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.groupPath {
+  font-family: var(--font-mono);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  min-width: 0;
+}
+
+.groupPath:hover {
+  color: var(--amber-2);
+}
+
+.groupCount {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.here {
+  flex: none;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 3.4em minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.row:hover {
+  background: var(--ink-2);
+  color: var(--text);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
+}
+
+.rowLine {
+  position: relative;
+  text-align: right;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.rowText {
+  font-family: var(--font-mono);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.rowText mark {
+  background: color-mix(in srgb, var(--amber) 26%, transparent);
+  color: var(--text);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--amber) 34%, transparent);
+}
+
+.rowIn {
+  grid-column: 2;
+  color: var(--text-3);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.maybeTag {
+  color: var(--warn);
+  font-size: 11px;
+}
+
+.more {
+  display: block;
+  margin: 8px 16px 2px;
+}
+
+/* The card a name shows on hover or focus. */
+.card {
+  position: fixed;
+  z-index: 45;
+  width: min(460px, calc(100vw - 2 * var(--gutter)));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-1);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.55);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  animation: card-in 0.12s ease-out;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.full {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.nsPart {
+  color: var(--text-3);
+}
+
+.own {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.where {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.wherePath {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.sig {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  max-height: 11.5em;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--ink-0);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 12.3px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc {
+  margin-top: 10px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 8;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.doc code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--text);
+  background: var(--ink-2);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.note {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--warn);
+}
+
+.cands {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.cand {
+  display: grid;
+  grid-template-columns: 3.4em minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--ink-2);
+}
+
+.cand:hover,
+.cand:focus-visible {
+  background: var(--ink-3);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+
+.cand .where {
+  grid-column: 2;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.act:hover {
+  border-color: var(--text-3);
+  color: var(--text);
+}
+
+.actPrimary {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+
+.actPrimary:hover {
+  background: var(--amber-2);
+  border-color: var(--amber-2);
+  color: var(--amber-ink);
+}
+
+.act:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.keys {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+@media (hover: none) {
+  .keys {
+    display: none;
+  }
+}
+
+.keys kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--line-2);
+  color: var(--text-2);
+}
+
+/* On a phone, the outline is a sheet a button at the screen's corner opens. */
+.fab {
+  position: fixed;
+  z-index: 35;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  border: 1px solid var(--line-2);
+  background: color-mix(in srgb, var(--ink-2) 94%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fab:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.fabCount {
+  color: var(--text-3);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.fabIcon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.sheetBody {
+  margin: 0 -8px;
+}
+
+.sheetBody .panel,
+.sheetBody .refs {
+  padding-top: 0;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -30,11 +30,14 @@ export async function CodeView({ text, path }: { text: string; path: string }) {
       ) : (
         <pre className="shiki plain">
           <code>
-            {body.split("\n").map((l, i) => (
-              <span className="line" id={`L${i + 1}`} key={i}>
-                {l}
-                {"\n"}
-              </span>
+            {body.split("\n").map((l, i, all) => (
+              // A newline between the lines, as Shiki writes them: inside one, an inline-block line wouldn't break.
+              <Fragment key={i}>
+                <span className="line" id={`L${i + 1}`}>
+                  {l}
+                </span>
+                {i < all.length - 1 && "\n"}
+              </Fragment>
             ))}
           </code>
         </pre>

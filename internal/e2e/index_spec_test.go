@@ -305,6 +305,10 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 		{"/v1/swarms/{id}/search", sw + "/search?q=add"},
 		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=tasks"},
 		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=talk"},
+		{"/v1/swarms/{id}/symbols", sw + "/symbols?repo=lib&path=add.py"},
+		{"/v1/swarms/{id}/definition", sw + "/definition?repo=lib&name=add"},
+		{"/v1/swarms/{id}/definition", sw + "/definition?repo=lib&name=add&path=add.py&line=2"},
+		{"/v1/swarms/{id}/references", sw + "/references?repo=lib&name=add"},
 	}
 	checked := map[string]bool{}
 	for _, rd := range reads {
@@ -379,6 +383,13 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 		{"/v1/swarms/{id}/repos/{repo}/files", sw + "/repos/nope/files"},
 		{"/v1/swarms/{id}/repos/{repo}/log", sw + "/repos/lib/log?path=nope.py"},
 		{"/v1/swarms/{id}/repos/{repo}/commits/{sha}", sw + "/repos/lib/commits/HEAD"},
+		{"/v1/swarms/{id}/symbols", sw + "/symbols?repo=lib&path=../x"},
+		{"/v1/swarms/{id}/symbols", sw + "/symbols?repo=lib&path=nope.py"},
+		{"/v1/swarms/{id}/symbols", sw + "/symbols?repo=nope&path=add.py"},
+		{"/v1/swarms/{id}/definition", sw + "/definition?repo=lib&name=a%20b"},
+		{"/v1/swarms/{id}/definition", sw + "/definition?repo=lib&name=add&path=add.py&line=0"},
+		{"/v1/swarms/{id}/references", sw + "/references?repo=lib&name=nothing"},
+		{"/v1/swarms/{id}/references", sw + "/references?repo=lib&name=add&limit=0"},
 	} {
 		resp, raw := fetch(e.path)
 		listed := sp.operation(e.route)["responses"].(map[string]any)
