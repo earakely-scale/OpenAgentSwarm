@@ -363,7 +363,10 @@ cosigned a checkpoint covering it, so:
   party acts on its first notice of the tenure: the incoming member's move when it came first, as it usually does
   (`equivocate-outage-live`; `TestCommitteeWaitsOutAWitnessOutage` holds the relay off its witnesses for three
   handoff periods, and the incoming member takes over unsigned once they return). The delay is the outage plus one
-  witness round and one read.
+  witness round and one read. An outage longer than the incoming member's term has it take over and hand on at once;
+  a bridge finds such a host failed only `handoff_rounds` after its first drand read in the new tenure. Building found
+  that it used the round it read before the takeover, posted an exit that skipped the late tenure, and the members
+  followed it there: a needless exit, though every member followed one host.
 - An outage that never ends holds the swarm at `epoch.end` for good (`equivocate-outage-prefix`). That is no new
   dependency in kind: the handoff already waits for the witnesses to cosign the frozen log (host-committee.md, the
   handoff's step 1), and every relay proof is against a checkpoint the quorum cosigned. What the mailbox adds is that

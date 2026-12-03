@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -132,8 +133,10 @@ func committeeExits(b *bridge.Bridge) map[int]committeeExit {
 // TestCommitteeWaitsOutAWitnessOutage cuts the relay off from the swarm's witnesses across a handoff: the incoming
 // member's host.move reaches the relay, which can't have its mailbox cosigned, so no party acts on it. The handoff
 // waits; the members find it stalled and post exits, which wait too. Once the witnesses cosign the mailbox again, its
-// first notice of the tenure is still the incoming member's move: it takes the swarm over unsigned, every member
-// follows it, and no exit takes effect. A witness outage delays a handoff; it never splits one.
+// first notice of the tenure is still the incoming member's move, no exit posted during the outage takes that tenure,
+// and the swarm moves on with every member on one host. A witness outage delays a handoff; it never splits one. The
+// outage outlasts the incoming member's term, so it takes over and hands on at once; a bridge used to find it failed on
+// a drand round read before the takeover and post an exit that skipped its tenure.
 func TestCommitteeWaitsOutAWitnessOutage(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
@@ -197,22 +200,34 @@ func TestCommitteeWaitsOutAWitnessOutage(t *testing.T) {
 	}
 	wr.mailboxDown[0].Store(false)
 	wr.mailboxDown[1].Store(false)
-	until("the handoff to "+in.Name, 120*time.Second, func() bool {
-		for _, b := range []*bridge.Bridge{fb, alice} {
-			if now := b.State(); now.Tenure < frozen+1 || now.Moving != nil {
-				return false
-			}
-		}
-		return true
+	// Once the witnesses are back, the swarm moves on with every member on one host. Which notice decides each tenure
+	// is the witnessed mailbox's first: the incoming member's move for the tenure frozen for it, posted before the
+	// exits the members posted while it waited. A tenure whose term ran out during the outage may be skipped by a
+	// later exit, as a late winner's is; what the outage can't do is split a tenure or have an exit posted during it
+	// take the frozen tenure from the incoming member.
+	until("the swarm to move on past tenure "+strconv.Itoa(frozen), 120*time.Second, func() bool {
+		a, b := fb.State(), alice.State()
+		return a.Tenure > frozen && a.Moving == nil && b.Tenure == a.Tenure && b.Moving == nil && b.HostKey == a.HostKey
 	})
-	x, ok := committeeExits(fb)[frozen+1]
-	if !ok || x.Target.Key != in.Key || len(x.Signatures) != 0 {
+	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "after the outage")
+	fx, ax := committeeExits(fb), committeeExits(alice)
+	for tenure, x := range fx {
+		if y, ok := ax[tenure]; tenure > frozen && ok && (y.Target.Key != x.Target.Key || y.BaseSize != x.BaseSize) {
+			t.Fatalf("tenure %d: the founder follows %s from entry %d, alice %s from entry %d", tenure, x.Target.Name,
+				x.BaseSize, y.Target.Name, y.BaseSize)
+		}
+	}
+	kind, target := firstNoticeOf(t, c, frozen+1)
+	if kind != "host.move" || target != in.Key {
+		t.Fatalf("the relay's first notice of tenure %d is a %s naming %s, not %s's host.move", frozen+1, kind, target,
+			in.Name)
+	}
+	if x, ok := fx[frozen+1]; ok && (x.Target.Key != in.Key || len(x.Signatures) != 0) {
 		t.Fatalf("tenure %d began with %+v, not %s's unsigned handoff", frozen+1, x, in.Name)
 	}
-	if ax := committeeExits(alice)[frozen+1]; ax.Target.Key != in.Key {
-		t.Fatalf("alice follows %s for tenure %d", ax.Target.Name, frozen+1)
-	}
-	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "after the outage")
+	t.Logf("the relay was cut off from its witnesses across tenure %d's handoff; the swarm went on to tenure %d (%s)",
+		frozen+1, fb.State().Tenure, map[bool]string{true: in.Name + " took tenure " + strconv.Itoa(frozen+1) +
+			" over", false: "tenure " + strconv.Itoa(frozen+1) + " was skipped"}[fx[frozen+1].Target.Key == in.Key])
 	for _, b := range []*bridge.Bridge{fb, alice} {
 		for _, a := range alarms(b) {
 			if strings.Contains(a, "FORK") || strings.Contains(a, "CENSORED") {
@@ -220,6 +235,32 @@ func TestCommitteeWaitsOutAWitnessOutage(t *testing.T) {
 			}
 		}
 	}
+}
+
+// firstNoticeOf is the kind of the relay's first notice of a tenure and the key of the standby it names.
+func firstNoticeOf(t *testing.T, c *committeeRig, tenure int) (string, string) {
+	t.Helper()
+	entries, err := c.relay.Entries(c.id, 0, 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		var m proto.Message
+		var n struct {
+			Statement struct {
+				Tenure int                  `json:"tenure"`
+				Target struct{ Key string } `json:"target"`
+			} `json:"statement"`
+		}
+		if json.Unmarshal(e.Message, &m) != nil {
+			continue
+		}
+		if a, ok := m.Action(); ok && (a.Kind == "host.move" || a.Kind == "host.failure") && a.Decode(&n) == nil &&
+			n.Statement.Tenure == tenure {
+			return a.Kind, n.Statement.Target.Key
+		}
+	}
+	return "", ""
 }
 
 // handle is the swarm's handle, as its URL names it.
