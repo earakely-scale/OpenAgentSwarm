@@ -26,6 +26,7 @@ type committeeRig struct {
 	url, id  string
 	founder  []byte
 	relay    *relay.Relay
+	relayURL string
 	genesis  *hostRig
 	members  []*standby.Standby
 	urls     []string
@@ -96,7 +97,7 @@ func startCommitteePolicy(t *testing.T, ctx context.Context, withRelay bool, tun
 			h.ServeHTTP(w, r)
 		}))
 		t.Cleanup(srv.Close)
-		c.relay, named = rl, &state.Relay{Name: rl.Name(), URL: srv.URL, VKey: rl.VKey()}
+		c.relay, c.relayURL, named = rl, srv.URL, &state.Relay{Name: rl.Name(), URL: srv.URL, VKey: rl.VKey()}
 	}
 	c.genesis = startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(),
 		DrandURL: c.drandURL, AllowCreate: true, TickEvery: 200 * time.Millisecond})
