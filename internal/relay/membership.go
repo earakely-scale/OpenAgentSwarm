@@ -451,8 +451,10 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		return nil, bad("%v", err)
 	}
 	relays := policyRelays{Relay: pol.Relay, Next: pol.NextRelay, Backup: pol.BackupRelay}
-	if how := relays.names(r.VKey()); how == "" || how == "backup" && !t.Replacing {
-		// A relay named only as the backup takes posts once it took the swarm up as the replacement of a lost relay.
+	early := (next != nil && p.Tick.Index < next.Base.Size) || (next == nil && t.Base != nil && p.Tick.Index < t.Base.Size)
+	if how := relays.names(r.VKey()); how == "" || how == "backup" && !t.Replacing && !early {
+		// A relay named only as the backup takes posts once it took the swarm up as the replacement of a lost relay,
+		// and, once the replacement made it the relay, proofs against a tick from before that takeover.
 		return nil, fmt.Errorf("%w: the swarm's policy at the tick at round %d doesn't name this relay", ErrForbidden,
 			tick.Round)
 	}
@@ -922,7 +924,7 @@ func verifyLeaf(root smt.Hash, key string, l Leaf, v any) error {
 // keep records a kept post's verdict in the swarm's trust, and says whether what is saved on disk changed. A verdict
 // on the log of the tenure a notice decided moves the relay to that log: its host, origin, base and newest tick, with
 // the member cache emptied, since keys verified on the previous host's log may be from past the base.
-func (t *trust) keep(v *verdict) bool {
+func (t *trust) keep(v *verdict, me string) bool {
 	if v == nil {
 		return false
 	}
@@ -939,7 +941,15 @@ func (t *trust) keep(v *verdict) bool {
 		t.Skip, t.Prior = nil, before
 		t.Mapped, t.Origin, t.Newest = true, v.origin, &a
 		t.Witnesses, t.Quorum, t.Standbys, t.Relays = v.witnesses, v.quorum, v.standbys, v.relays
+		// A relay that took the swarm up from another's note orders the tenures after the one it now follows once it
+		// is the swarm's relay: named so, or by a voted change the takeover applied, or by the replacement it decided.
+		// Named only as the backup, it still orders only the replacement of the relay that is.
+		r := v.relays
 		t.Inherited, t.Replacing = false, false
+		if d.Relay != me && (r.Relay == nil || r.Relay.VKey != me) && (r.Next == nil || r.Next.VKey != me) &&
+			r.Backup != nil && r.Backup.VKey == me {
+			t.Replacing = true
+		}
 		t.members = map[string]seenKey{v.key: v.seen}
 		return true
 	}

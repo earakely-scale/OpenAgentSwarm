@@ -369,6 +369,12 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		kind = a.Kind
 	}
 	v, err := r.check(t, cached, swarm, meta, kind, sub.Proof)
+	if err != nil && errors.Is(err, ErrNeedProof) && !booted && sub.Bootstrap == nil && (t.Inherited || t.Replacing) &&
+		t.Decided == nil {
+		// Taken up from another relay's note that decided nothing yet: a fresher note may hold the decision this
+		// proof's log follows.
+		return Entry{}, fmt.Errorf("%w (%v)", ErrNeedBootstrap, err)
+	}
 	if err != nil {
 		return Entry{}, err
 	}
@@ -417,7 +423,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		held = &t
 		held.members = map[string]seenKey{}
 	}
-	changed := held.keep(v)
+	changed := held.keep(v, r.VKey())
 	decided, undo := false, func() {}
 	if r.needsProof(held) && held.Decided == nil {
 		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.

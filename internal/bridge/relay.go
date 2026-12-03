@@ -179,7 +179,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 // the relay already holds, and the answer says the relay took it, not that sending failed.
 func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause error) (Result, error) {
 	b.mu.Lock()
-	rp := b.st.Policy.Relay
+	rp := b.orderingRelayLocked()
 	handing := b.handingOnLocked()
 	moving := ""
 	if b.st.Moving != nil {
@@ -624,6 +624,10 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 			b.log.Printf("relay: %v", read)
 		}
 		b.pollDrand(ctx)
+		b.mu.Lock()
+		b.noteRelayReadLocked(read != nil)
+		b.mu.Unlock()
+		b.readReplacement(ctx)
 		// A replica that missed tenures follows them one step a pass (carryTenure, then the next notice's entries):
 		// up to maxCarrySteps at once while each moves it on.
 		for i := 0; i < maxCarrySteps; i++ {
@@ -650,7 +654,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 // then checks every entry still waiting against the log.
 func (b *Bridge) ReadRelay(ctx context.Context) error {
 	b.mu.Lock()
-	rp := b.st.Policy.Relay
+	rp := b.orderingRelayLocked()
 	if rp != nil && b.relayName != rp.Name {
 		// Another relay orders the swarm from here (a takeover applied a relay change): the notices of the one before
 		// decide no tenure after it.

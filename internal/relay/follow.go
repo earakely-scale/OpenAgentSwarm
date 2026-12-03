@@ -207,10 +207,9 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 	if t.Host != nil {
 		t.hostKey = t.Host.Key
 	}
-	if how == "relay" {
-		t.Decided, t.Skip, t.Prior, t.Inherited = body.Decided, body.Skip, body.Prior, true
-	} else {
-		t.Replacing = true
-	}
+	// The relay before's decision is taken over either way, so this relay follows the swarm to where that relay
+	// would have; it decides nothing more (Inherited), or only a replacement that names it (Replacing).
+	t.Decided, t.Skip, t.Prior = body.Decided, body.Skip, body.Prior
+	t.Inherited, t.Replacing = how == "relay", how == "backup"
 	return t, nil
 }

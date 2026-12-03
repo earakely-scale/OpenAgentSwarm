@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,6 +34,8 @@ type committeeRig struct {
 	dirs     []string
 	srvs     []*httptest.Server
 	lazies   []*lazy
+	// relayGone makes the relay answer every request with 503, as a relay lost for good does.
+	relayGone atomic.Bool
 }
 
 // restart starts member i again, in its folder at its address, as an operator restarts a standby that stopped.
@@ -64,9 +67,10 @@ func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune 
 	return startCommitteePolicy(t, ctx, withRelay, tune, nil, names...)
 }
 
-// startCommitteePolicy is startCommitteeWith with policy, if not nil, changing the genesis's policy.
+// startCommitteePolicy is startCommitteeWith with policy, if not nil, changing the genesis's policy; it is given the
+// rig's drand.
 func startCommitteePolicy(t *testing.T, ctx context.Context, withRelay bool, tune func(*relay.Relay),
-	policy func(*state.Policy), names ...string) *committeeRig {
+	policy func(p *state.Policy, drandURL string), names ...string) *committeeRig {
 	t.Helper()
 	c := &committeeRig{drandURL: fakeDrand(t)}
 	var named *state.Relay
@@ -78,7 +82,14 @@ func startCommitteePolicy(t *testing.T, ctx context.Context, withRelay bool, tun
 		if tune != nil {
 			tune(rl)
 		}
-		srv := httptest.NewServer(rl.Handler())
+		h := rl.Handler()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if c.relayGone.Load() {
+				http.Error(w, "gone", http.StatusServiceUnavailable)
+				return
+			}
+			h.ServeHTTP(w, r)
+		}))
 		t.Cleanup(srv.Close)
 		c.relay, named = rl, &state.Relay{Name: rl.Name(), URL: srv.URL, VKey: rl.VKey()}
 	}
@@ -104,7 +115,7 @@ func startCommitteePolicy(t *testing.T, ctx context.Context, withRelay bool, tun
 	pol := state.Policy{Listed: true, Voting: "all", Standbys: sbs, Relay: named,
 		Committee: &state.Committee{EpochRounds: committeeEpoch, HandoffRounds: 40}}
 	if policy != nil {
-		policy(&pol)
+		policy(&pol, c.drandURL)
 	}
 	c.url, c.id = createSwarmRules(t, c.genesis, founder, pol, 5)
 	for _, s := range c.members {
