@@ -313,16 +313,18 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 - **Relay** (`internal/relay/follow.go`): follow notes and `GET /relay/v1/{swarm}/follow`; bootstraps checked against the
   genesis's relay; the inherited decision and the `Inherited` and `Replacing` modes; a notice that names a relay
   decided only by that relay; the policy leaf taken as naming the relay, the next relay or the backup as above; 409
-  (`ErrNeedBootstrap`). `TestRelayTakesASwarmUpFromTheRelayBefore` and
-  `TestRelayTakesASwarmUpAsTheReplacementOfALostRelay` cover both, with forged, unnamed and undecided notes.
+  (`ErrNeedBootstrap`); a decision's relays from the base's policy leaf. `TestRelayTakesASwarmUpFromTheRelayBefore`,
+  `TestRelayTakesASwarmUpAsTheReplacementOfALostRelay`, `TestRelayTakesASwarmUpFromADecisionsBase` and
+  `TestRelayNamedAtTheFirstTenureNeedsNoBootstrap` cover them, with forged, unnamed and undecided notes.
 - **Host**: `drainForced` reads the relay that ordered the takeover; so does a bridge's check of the takeover's forced
   messages (`readingRelayLocked`). `TestChaosCommitteeCensorsAcrossARelaySwitch` has a censoring member take the swarm
   over at the takeover that applies a voted change: every bridge raises the omission from the old relay, and the
   members leave the censor through the new relay.
 - **Bridge** (`internal/bridge/relay.go`, `replace.go`): it keeps the follow note of the relay it reads while the policy
-  names one after it and bootstraps a relay that answers 409; it finds the relay lost, reads and posts to the
-  replacement relay, posts and signs the replacement; a standby's copy reads the replacement relay while frozen
-  (`readReplacement`); notices count only on the relay that orders them.
+  names one after it, on disk, and bootstraps a relay that answers 409; its notices prove the policy at their base; it
+  finds the relay lost, reads and posts to the replacement relay, posts and signs the replacement, and goes back to the
+  relay if it answers again; a standby's copy reads the replacement relay while frozen (`readReplacement`); notices
+  count only on the relay that orders them.
 - **Standby**: its `host.exit` names the replacement relay.
 - **End to end**: `TestCommitteeMovesToANewRelay` votes a committee onto another relay at tenure 2 or later; the change
   waits for the next takeover, the new relay takes the swarm up at that tenure from the old relay's note and orders the
