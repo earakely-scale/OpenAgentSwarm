@@ -25,7 +25,8 @@ def message_id(author, statement):
 
 
 def message(statement, author, key, sig):
-    """The one exit.sign a certificate's signer stands for."""
+    """The one exit.sign a certificate's signer stands for. A statement's relay (rules 5) is written only when set."""
+    statement = {k: v for k, v in statement.items() if k != "relay" or v}
     action = dict(statement)
     action["oas"] = "exit.sign"
     return {"messageId": message_id(author, statement), "contextId": statement["swarm"], "role": "ROLE_USER",
