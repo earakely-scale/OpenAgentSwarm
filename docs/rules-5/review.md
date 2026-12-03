@@ -655,12 +655,17 @@ principal must earn a vote before it is a candidate, then starts at a new member
   its reveals (`internal/bridge/sealed_test.go`).
 - **A ring through the state machine** (`TestRules5CollusionRingByChance`) and **through a host and nine bridges**
   (`TestDrawCollusionRing5`): [testing.md](../testing.md) has the numbers.
-- **The schedule** in TLA+ (`formal/clock/ClockDraw.tla` with `Audit`; its README has the table): every stage's coin
-  round comes after its verdict, no tick passes an audit round, only members drawn in the audit give its verdicts, no
-  one is drawn for a submission once any of its verdicts is revealed, the reveal is due a window after the tick that
-  fixes it, and every audit and reveal resolves; with `seen_round` on the verdict neither the reviewer nor a host
-  ticking on time knew the coin round's randomness when it acted, and a host that ticked late is caught by TICKS LAG,
-  as for draws.
+- **The schedule** in TLA+ (`formal/clock/ClockDraw.tla` with `Audit`, ten configs; its README has the table): every
+  stage's coin round comes after its verdict, no tick passes an audit round, only members drawn in the audit give its
+  verdicts, no member is drawn for a submission once any verdict on it is revealed (`SealedBeforeDrawn`,
+  `DrawnWhileSealed`), the reveal is due a window past the tick that fixed it and past every `seen_round`
+  (`RevealDueAhead`, `RevealWindowReal`), and every audit and reveal resolves (`AuditSettles`, `RevealResolves`), with
+  reviewers that withhold or reveal early and with an adversary host. `prefix-reveal` shows why the reveal's round is
+  fixed only at a tick that makes no draw: fixed at a stale draw round, bridges get less than the window. With
+  `seen_round` on the verdict neither the reviewer nor a host ticking on time knew the coin round's randomness when it
+  acted, and a host that ticked late is caught by TICKS LAG, as for draws. Withholding delays a submission by a window
+  at most; each fresh draw passes over at least one principal, so a submission is drawn afresh at most once per
+  candidate, and only if every candidate withholds does it wait with no one left to review it.
 
 ## What is left
 
