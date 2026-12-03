@@ -21,6 +21,8 @@ const enc = encodeURIComponent;
 const code = (s: typeof big, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 const h1 = (name?: string | RegExp) => (p: Page) => p.getByRole("heading", { level: 1, name });
 const heading = (name: string | RegExp) => (p: Page) => p.getByRole("heading", { name });
+/** A file's outline list, whose marked declaration follows the reader's place (see the file state). */
+const outline = (p: Page) => [p.getByRole("textbox", { name: "Filter the outline" }).locator("xpath=following::ol[1]")];
 
 type State = {
   name: string;
@@ -74,10 +76,26 @@ const STATES: State[] = [
   {
     name: "file",
     path: code(big, big.lean),
-    ready: (p) => p.locator("pre.shiki").first(),
+    // Who wrote the file comes once the page is idle: its summary over the code is part of the state.
+    ready: (p) => p.getByRole("button", { name: "Who wrote this" }),
     // Which declaration the outline marks follows the reader's place, which a full-page capture moves as it resizes the
     // view to the page's height: its list is painted over, its heading and filter compared.
-    mask: (p) => [p.getByRole("textbox", { name: "Filter the outline" }).locator("xpath=following::ol[1]")],
+    mask: outline,
+    slow: true,
+  },
+  {
+    name: "file-who-wrote",
+    path: code(big, big.lean),
+    storage: { "oas:who-wrote": "1" },
+    ready: (p) => p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first(),
+    // On a desktop the first run's card, opened from the keyboard so it stays as the page is scrolled through; on a
+    // phone a run opens a sheet over the page instead, which a full-page capture can't hold still, so the gutter alone.
+    act: async (p) => {
+      if (p.viewportSize()!.width < 1000) return;
+      await p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first().press("Enter");
+      await expect(p.getByRole("dialog").getByRole("link", { name: "Its story →" })).toBeVisible();
+    },
+    mask: outline,
     slow: true,
   },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
