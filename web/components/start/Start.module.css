@@ -812,6 +812,18 @@ input.input {
   .sectionTitle {
     font-size: 17.5px;
   }
+
+  .segments {
+    display: flex;
+    width: 100%;
+  }
+
+  .segment {
+    flex: 1 1 auto;
+    padding: 6px;
+    text-align: center;
+    white-space: nowrap;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
