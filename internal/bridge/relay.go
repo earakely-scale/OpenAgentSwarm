@@ -380,6 +380,11 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			r.Status, r.Logged = "logged", idx
 			continue
 		}
+		if len(state.NamedFiles(r.m)) > 0 {
+			// The relay carries no files: a host that took the swarm over since the author uploaded them lacks them and
+			// can't log the message until its author uploads them again, so leaving it out proves nothing against it.
+			continue
+		}
 		if r.Proposal != "" {
 			if p := b.st.Proposals[r.Proposal]; p != nil && b.disputed[r.Proposal] == "" {
 				closed, ok := b.closedAt[r.Proposal]
