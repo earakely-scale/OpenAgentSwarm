@@ -387,6 +387,9 @@ type Bridge struct {
 	forcedState *state.State
 	forcedFrom  int64
 	forcedRead  bool
+	forcedRelay *state.Relay // the relay that ordered the takeover, which holds the forced messages
+	// forcedFailing is when reads of forcedRelay, another than the swarm's relay now, began failing.
+	forcedFailing time.Time
 	// UnwitnessedAfter is how long the host may keep publishing checkpoints the witness hasn't cosigned before
 	// the bridge raises an alarm: a sign of a split view, or of a witness that is down.
 	UnwitnessedAfter time.Duration
@@ -808,7 +811,7 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 // without, the entry is stored already (a fast start stored the log before the state reached it). Call with b.mu
 // held.
 func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
-	tenure, goal := b.st.Tenure, b.st.GoalVersion
+	tenure, goal, relayBefore := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay
 	var eff state.Effect
 	var err error
 	if b.frozen == nil {
@@ -881,8 +884,19 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 				if b.frozenAt > 0 {
 					b.forcedBelow = b.frozenAt + 1
 				}
-				if line == 0 && b.st.Policy.Relay != nil {
-					b.forcedState, b.forcedFrom = b.st.Clone(), e.Index+1
+				// The forced messages are on the relay that ordered this takeover: the one the state named before it, or
+				// the replacement its exit named, which it made the swarm's relay.
+				ordered := relayBefore
+				if relayBefore == nil || b.st.Policy.Relay == nil || *relayBefore != *b.st.Policy.Relay {
+					if a, ok := m.Action(); ok {
+						var x state.ExitStatement
+						if a.Decode(&x) == nil && x.Relay != "" {
+							ordered = b.st.Policy.Relay
+						}
+					}
+				}
+				if line == 0 && ordered != nil {
+					b.forcedState, b.forcedFrom, b.forcedRelay = b.st.Clone(), e.Index+1, ordered
 				}
 			}
 			b.frozenAt, b.handoffDrand, b.finalDrand = 0, 0, 0

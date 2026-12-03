@@ -1672,7 +1672,8 @@ and members replace a relay that is lost; [rules-5/relay-replacement.md](rules-5
 - **Follow notes.** `GET /relay/v1/{swarm}/follow` answers `{"note", "pedigree"}`: a note signed with the relay's
   receipt key whose text is `oas-relay-follow/v1` and the JCS form of what the relay follows (`swarm`, `rules`, `tenure`,
   `host`, `base`, `origin`, `newest`, `witnesses`, `quorum`, `standbys`, `decided`, `skip`, `prior` and `relays`, the
-  relays its newest tick's policy names), and the notes the relay took the swarm up from.
+  relays its newest tick's policy names; a decision also records the relays the policy at its base names, from the
+  `base_policy` leaf a notice's post proves there), and the notes the relay took the swarm up from.
 - **Bootstrap.** A post may carry `bootstrap: {"notes"}`: a pedigree and the note of the relay before, the first signed
   by the relay the genesis names, each later one by a relay the one before names, the last naming this relay. A relay
   named as the relay or the next relay then follows that relay's decision and decides nothing until it is the relay; one

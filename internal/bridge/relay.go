@@ -680,7 +680,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 // then checks every entry still waiting against the log.
 func (b *Bridge) ReadRelay(ctx context.Context) error {
 	b.mu.Lock()
-	rp := b.orderingRelayLocked()
+	rp := b.readingRelayLocked()
 	if rp != nil && b.relayName != rp.Name {
 		b.relayName, b.relayNext, b.relayed = rp.Name, 0, nil
 		if b.st.CommitteeOn() != nil {

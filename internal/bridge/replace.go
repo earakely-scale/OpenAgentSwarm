@@ -21,6 +21,10 @@ import (
 // frozen for, and signs the first such exit there once. The quorum's certificate takes the swarm over, as any exit's
 // does; the takeover makes the replacement the swarm's relay.
 
+// forcedPatience is how long a bridge keeps reading the relay that ordered a takeover which applied a relay change,
+// while it doesn't answer, before it reads the swarm's relay without checking the takeover's forced messages.
+const forcedPatience = time.Minute
+
 // orderingRelayLocked is the relay that orders the next tenure as this bridge sees it: the state's relay, or the
 // replacement relay once this bridge found the state's lost in this tenure. Call with b.mu held.
 func (b *Bridge) orderingRelayLocked() *state.Relay {
@@ -28,6 +32,18 @@ func (b *Bridge) orderingRelayLocked() *state.Relay {
 		return b.st.ReplacementRelay()
 	}
 	return b.st.Policy.Relay
+}
+
+// readingRelayLocked is the relay this bridge reads: the one that ordered the latest takeover until its forced
+// messages are checked (a takeover that applied a voted relay change leaves another relay in the policy, while the
+// messages the new host owed are on the relay that ordered it), then the one that orders the next tenure. Call with
+// b.mu held.
+func (b *Bridge) readingRelayLocked() *state.Relay {
+	if b.forcedState != nil && !b.forcedRead && b.forcedRelay != nil && b.st.Policy.Relay != nil &&
+		*b.forcedRelay != *b.st.Policy.Relay && !b.relayLostLocked() {
+		return b.forcedRelay
+	}
+	return b.orderingRelayLocked()
 }
 
 // relayLostLocked says whether this bridge found the swarm's relay lost in this tenure. Call with b.mu held.
@@ -39,6 +55,21 @@ func (b *Bridge) relayLostLocked() bool {
 // relay lost once its reads have failed for handoff_rounds while the log is frozen for a change of host, with a
 // replacement relay to turn to. Call with b.mu held.
 func (b *Bridge) noteRelayReadLocked(failed bool) {
+	if b.forcedState != nil && !b.forcedRead && b.forcedRelay != nil && b.st.Policy.Relay != nil &&
+		*b.forcedRelay != *b.st.Policy.Relay {
+		// Reading the relay that ordered a takeover which applied a relay change, for the messages the new host owed.
+		switch {
+		case !failed:
+			b.forcedFailing = time.Time{}
+		case b.forcedFailing.IsZero():
+			b.forcedFailing = time.Now()
+		case time.Since(b.forcedFailing) > forcedPatience:
+			b.forcedState, b.forcedFailing = nil, time.Time{}
+			b.alarm(fmt.Sprintf("RELAY %s, which ordered the takeover at entry %d, didn't answer for %s: this bridge "+
+				"can't check that the new host logged the messages it held first, and reads %s, the swarm's relay now",
+				b.forcedRelay.Name, b.forcedFrom-1, forcedPatience, b.st.Policy.Relay.Name))
+		}
+	}
 	if b.relayLost != 0 && !b.relayLostLocked() {
 		b.relayLost = 0 // the tenure moved on
 		b.resolve("relay-lost")

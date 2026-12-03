@@ -73,7 +73,11 @@ first post reaches it, usually the next incoming member's `host.move` at the end
 
 **The forced set.** A takeover owes the swarm the messages the old host left out, from the relay that ordered the
 takeover: the relay the state names at the base, or, for a replacement (below), the relay its exit names. The host's
-`drainForced` reads that relay, not the one the `host.exit` leaves in the policy.
+`drainForced` reads that relay, not the one the `host.exit` leaves in the policy, and so does every bridge's check of the
+takeover's first entries: after a takeover that applied a voted change, a bridge reads the old relay until it has
+checked them, then turns to the new one. Reading the new relay at once, a bridge would never see the messages a
+censoring incoming member owed (`TestChaosCommitteeCensorsAcrossARelaySwitch` fails that way). A bridge that can't read
+the old relay for a minute gives the check up, with an alarm, and reads the new one.
 
 ## A relay that takes a swarm up at a later tenure
 
@@ -88,17 +92,19 @@ oas-relay-follow/v1
 the JCS form of the relay's trust: the tenure it follows, that tenure's host, base and log origin, the newest tick it
 verified (index, round, leaf hash, the checkpoint that covered it), the witness rule and standbys that tick's policy
 names, the next tenure's decision and any skip of it, and `relays`, the `relay`, `next_relay` and `backup_relay` that
-tick's policy names. It serves the note with its **pedigree**: the notes it took the swarm up from itself, none for the
-genesis's relay.
+tick's policy names. A decision also records the relays the policy at its base names, from the policy leaf the notice's
+post proves there (`base_policy`): the takeover it decides applies a voted change waiting at that base, and the vote
+may have passed after the last tick the relay verified, so no tick it holds shows the next relay. It serves the note
+with its **pedigree**: the notes it took the swarm up from itself, none for the genesis's relay.
 
 **Bootstrap.** A post may carry `bootstrap: {"notes": [...]}`: a pedigree and, last, the note of the relay before. A
 relay that holds nothing of the swarm, or less than the bootstrap shows (an earlier tenure, or the same tenure without
 the decision the bootstrap carries), checks it:
 
 1. The first note verifies under the key of the relay the swarm's genesis names, which the swarm id binds.
-2. Each later note verifies under a key the note before it names in `relays`.
+2. Each later note verifies under a key the note before it names, in `relays` or in its decisions' relays.
 3. Every note is of this swarm and of a relay that verified a checkpoint.
-4. The last note names this relay in `relays`: as the relay or the next relay, or only as the backup.
+4. The last note names this relay so: as the relay or the next relay, or only as the backup.
 
 It then holds what the last note's relay held, and follows as that relay would: it takes over that relay's decision of
 the next tenure, and moves to that target's log on a proof that extends the decided base, with the exit's certificate
@@ -309,7 +315,10 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   decided only by that relay; the policy leaf taken as naming the relay, the next relay or the backup as above; 409
   (`ErrNeedBootstrap`). `TestRelayTakesASwarmUpFromTheRelayBefore` and
   `TestRelayTakesASwarmUpAsTheReplacementOfALostRelay` cover both, with forged, unnamed and undecided notes.
-- **Host**: `drainForced` reads the relay that ordered the takeover.
+- **Host**: `drainForced` reads the relay that ordered the takeover; so does a bridge's check of the takeover's forced
+  messages (`readingRelayLocked`). `TestChaosCommitteeCensorsAcrossARelaySwitch` has a censoring member take the swarm
+  over at the takeover that applies a voted change: every bridge raises the omission from the old relay, and the
+  members leave the censor through the new relay.
 - **Bridge** (`internal/bridge/relay.go`, `replace.go`): it keeps the follow note of the relay it reads while the policy
   names one after it and bootstraps a relay that answers 409; it finds the relay lost, reads and posts to the
   replacement relay, posts and signs the replacement; a standby's copy reads the replacement relay while frozen
@@ -327,8 +336,6 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 - The model's `Carry` (`lostexit-prefix`): signatures made on a lost relay posted to the replacement, a target collecting
   its quorum from either relay, and bridges following any quorum takeover.
 - A skip of a silent incoming member ordered by the replacement relay (the rules take it; bridges don't post one).
-- The forced inclusion check (`checkForcedLocked`) at a staged switch reads the new relay, so it doesn't check the
-  takeover against the old relay's mailbox; the host reads the right one.
 - `oas propose policy.set '{"backup_relay":…}'` works; an `oas` flag at `create` and a status line naming the backup are
   refinements.
 - The witnessed mailbox (above).
