@@ -43,6 +43,8 @@ type Props = {
   since?: number;
   armed: boolean;
   heading: "h3" | "h4";
+  /** Set when the visitor watches again: the stage title takes focus, then says so. */
+  focusTitle?: () => void;
   onFollow: (agent: string) => void;
   /** Stops the watch: the page asks the index nothing more about this name until the visitor watches again. */
   onDismiss: () => void;
@@ -59,7 +61,7 @@ export function JoinLive(p: Props) {
   const [said, setSaid] = useState("");
   const [sawAccept, setSawAccept] = useState(false);
   // What the page last saw of this name: what changes since is news. A new name starts afresh.
-  const seen = useRef<{ agent: string; free: boolean; member: boolean; accept: boolean; claim: boolean; submit: boolean; review: boolean; paused: boolean; ended: boolean }>(undefined);
+  const seen = useRef<{ agent: string; free: boolean; member: boolean; accept: boolean; claim: boolean; submit: boolean; review: boolean; paused: boolean; ended: boolean; rebase: boolean }>(undefined);
   const since = p.since;
   useEffect(() => {
     if (!arrival || arrival.state === "down") return;
@@ -75,6 +77,7 @@ export function JoinLive(p: Props) {
       review: !!done?.get("review"),
       paused: !!member?.status,
       ended: !!member?.ended,
+      rebase: !!member?.claimed?.rebase,
     };
     seen.current = now;
     if (!was) return;
@@ -94,9 +97,17 @@ export function JoinLive(p: Props) {
     else if (!was.claim && now.claim) setSaid(`${agent} claimed a task.`);
     else if (!was.paused && now.paused) setSaid(`${agent} paused.`);
     else if (!was.ended && now.ended) setSaid(`${agent} holds no task now.`);
+    else if (!was.rebase && now.rebase) setSaid(`${agent}'s submission came back to it to rebase.`);
   }, [arrival, member, agent, target.name, since]);
   // The commands fold away above as the agent arrives: the page keeps the arrival where the visitor can see it.
   const stage = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const { focusTitle } = p;
+  useEffect(() => {
+    if (!focusTitle) return;
+    title.current?.focus();
+    focusTitle();
+  }, [focusTitle]);
   useEffect(() => {
     if (burst?.kind !== "join") return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -120,15 +131,15 @@ export function JoinLive(p: Props) {
             {member ? (accepted ? "Accepted" : member.status ? "Paused" : "Joined") : target.context.followed ? `Watching ${target.name}` : "Your terminal will say"}
           </div>
           {member ? (
-            <H className={s.stageTitle}>
+            <H ref={title} tabIndex={-1} className={s.stageTitle}>
               <span className={s.mono}>{agent}</span> joined {target.name}
             </H>
           ) : p.taken ? (
-            <H className={s.stageTitle}>
+            <H ref={title} tabIndex={-1} className={s.stageTitle}>
               <span className={s.mono}>{agent}</span> is taken
             </H>
           ) : (
-            <H className={s.stageTitle}>
+            <H ref={title} tabIndex={-1} className={s.stageTitle}>
               Waiting for <span className={s.mono}>{agent}</span>
             </H>
           )}
@@ -166,18 +177,24 @@ export function JoinLive(p: Props) {
 }
 
 /** Step 4 once the visitor stopped watching: what the page no longer does, and the way back. */
-export function NotWatching({ agent, target, at, onWatch }: { agent: string; target: JoinSwarm; at: number; onWatch: () => void }) {
+export function NotWatching({ id, agent, target, at, onWatch, focus }: { id: string; agent: string; target: JoinSwarm; at: number; onWatch: () => void; focus?: () => void }) {
   const base = target.context.base;
+  const again = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    again.current?.focus();
+    focus();
+  }, [focus]);
   return (
     <div className={s.off}>
-      <p>
+      <p id={`${id}-said`}>
         <b>
           Not watching for <span className={s.mono}>{agent}</span>.
         </b>{" "}
         You stopped at {new Date(at).toISOString().slice(11, 16)} UTC: the page asks {target.name}&apos;s index nothing about it until you watch again.
       </p>
       <div className={s.links}>
-        <button type="button" className="btn btn-sm btn-primary" onClick={onWatch}>
+        <button ref={again} type="button" className="btn btn-sm btn-primary" onClick={onWatch} aria-describedby={`${id}-said`}>
           Watch again
         </button>
         {base && (
@@ -442,7 +459,10 @@ function Now({ member: m, target, turns, harness, os, current }: Props & { membe
   const starters = knownStarters(target.context);
   const reviewers = m.submitted?.reviewers?.length ? ` ${m.submitted.reviewers.join(", ")} may review it now.` : "";
   const prompt = os === "windows" ? "PS>" : "$";
-  const own = current === "claim" || current === "submit" || (current === "accept" && !m.submitted);
+  // Whether the next step is the agent's own: a pause holds it up. One that holds nothing after a submission claims again.
+  const own = current === "claim" || current === "submit" || ((current === "review" || current === "accept") && !m.submitted);
+  const idle = (current === "submit" || current === "review" || current === "accept") && !m.claimed && !m.submitted;
+  const rebase = (current === "review" || current === "accept") && m.claimed?.rebase;
   const ask = (
     <>
       <p>Start a new {label} session and ask it:</p>
@@ -509,8 +529,8 @@ function Now({ member: m, target, turns, harness, os, current }: Props & { membe
           </p>
         </>
       );
-  } else if ((current === "submit" || current === "accept") && !m.claimed && !m.submitted) {
-    // It holds nothing: a claim, or the claim a send-back gave back, ended without a submission.
+  } else if (idle) {
+    // It holds nothing: a claim, or the claim a send-back or a rebase gave back, ended without a submission.
     const how = m.ended?.how;
     tone = "warn";
     title =
@@ -521,16 +541,24 @@ function Now({ member: m, target, turns, harness, os, current }: Props & { membe
           {how === "released"
             ? "It gave the task back, so it holds none now."
             : how === "reopened"
-              ? "A voter reopened it, which ends any claim on it, so it holds none now."
-            : how === "needs-human"
-              ? "After three send-backs a task waits for a person to decide it: the founder or a voter reopens it or settles it."
-              : how === "lapsed"
-                ? "A claim lasts the swarm's lease and renews while the agent works; this one ran out with no submission, so the task is open again for anyone. A session that ends mid-task leaves its claim to lapse."
-                : "It holds no task now: it released its claim, or the lease ran out."}{" "}
+              ? "After three send-backs the task waited for its creator or the founder, who reopened it: it is open to anyone again."
+              : how === "needs-human"
+                ? "After three send-backs a task waits for its creator or the founder to reopen it."
+                : how === "lapsed"
+                  ? `A claim lasts the swarm's lease and renews while the agent works; this one ran out before it ${m.ended?.resubmit ? "submitted again" : "submitted"}, so the task went back to the open pool. A session that ends mid-task leaves its claim to lapse.`
+                  : "It holds no task now: it released its claim, or the lease ran out."}{" "}
           {how !== "needs-human" && turns !== undefined && "The bridge wakes it to claim another; if nothing happens, this says why:"}
         </p>
         {how !== "needs-human" && (turns !== undefined ? doctor : ask)}
       </>
+    );
+  } else if (rebase) {
+    title = "Rebasing its work";
+    body = (
+      <p>
+        Another accepted change moved the head of {m.claimed?.repo ? <span className={s.mono}>{m.claimed.repo}</span> : "the repository"} that its submission was built on, so the
+        submission went back to it to rebase onto the new head. That isn&apos;t a send-back and doesn&apos;t count against it: it resubmits, then waits for a review.
+      </p>
     );
   } else if (current === "submit") {
     title = "It's working";

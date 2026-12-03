@@ -976,9 +976,11 @@ function arrival(s) {
  * On newborn, newcomers whose names opt in to a script, each a state the guided join must show: one joins `afterMs`
  * after a page first asks for it, as ARRIVAL does, then takes the next step of its script every `stepMs` (its `paces`
  * entry, if it has one): it claims a task of its own, submits it and has it accepted, or sent back with a note, by the
- * founder; its claim lapses; or it pauses at its daily turn limit. Its member endpoint and its task answer what it has
- * done so far; the swarm's member list never names it, as an older index's wouldn't. Left unasked for `idleMs`, it
- * starts over.
+ * founder; its claim lapses, or it releases it; its submission comes back to it to rebase, as an accept elsewhere in its
+ * repository does; `OTHER` claims the task, submits and has it accepted; or it pauses at its daily turn limit. Its
+ * member endpoint and its task answer what it has done so far, as the index does: a release or renewal is in the
+ * task's thread alone, and an accepted task's time is its submission's. The swarm's member list never names it, as an
+ * older index's wouldn't. Left unasked for `idleMs`, it starts over.
  */
 export const SCRIPTED = {
   swarm: "newborn",
@@ -995,10 +997,16 @@ export const SCRIPTED = {
     "cc-e2e-accepted": ["claim", "submit", "accept"],
     "cc-e2e-sent-back": ["claim", "submit", "send_back"],
     "cc-e2e-lapses": ["claim", "lapse"],
+    "cc-e2e-releases": ["claim", "release"],
+    "cc-e2e-rebases": ["claim", "submit", "requeue"],
+    "cc-e2e-overtaken": ["claim", "submit", "requeue", "lapse", "other_claim", "other_submit", "other_accept"],
     "cc-e2e-pauses": ["pause"],
     "cc-e2e-story": ["claim", "submit", "send_back", "submit", "accept"],
   },
-  paces: { "cc-e2e-story": 8000 },
+  paces: { "cc-e2e-story": 8000, "cc-e2e-overtaken": 300 },
+  /** The member who takes over a task a scripted newcomer let lapse. */
+  other: "cx-e2e-other",
+  repo: "notes",
 };
 /** The task a scripted newcomer works on. */
 export const scriptedTask = (agent) => "t-" + h(`script/${agent}`);
@@ -1055,6 +1063,20 @@ function scriptedNow(s, agent, start) {
       }
     } else if (step === "lapse") {
       Object.assign(task, { status: "open", claimant: undefined, lease_until: undefined });
+    } else if (step === "release") {
+      posts.push(entry("task.release", agent, time, "Letting this go: I won't get to it today.", ref));
+      Object.assign(task, { status: "open", claimant: undefined, claimed_at: undefined, lease_until: undefined });
+    } else if (step === "requeue") {
+      Object.assign(task, { status: "claimed", claimant: agent, rebase: true, repo: SCRIPTED.repo, lease_until: isoAt(joined + (k + 1) * pace + 1800_000) });
+    } else if (step === "other_claim") {
+      posts.push(entry("task.claim", SCRIPTED.other, time, "claimed a task", ref));
+      Object.assign(task, { status: "claimed", claimant: SCRIPTED.other, claimed_at: time, lease_until: isoAt(joined + (k + 1) * pace + 1800_000) });
+    } else if (step === "other_submit") {
+      posts.push(entry("task.submit", SCRIPTED.other, time, "submitted work", { ...ref, summary: "Rebased onto the new head and added the section." }));
+      Object.assign(task, { status: "submitted", worker: SCRIPTED.other, submitted_at: time });
+    } else if (step === "other_accept") {
+      posts.push(entry("task.review", SCRIPTED.reviewer, time, SCRIPTED.praise, { ...ref, decision: "accept" }));
+      Object.assign(task, { status: "accepted", reviewer: SCRIPTED.reviewer, accepted_at: time });
     } else if (step === "pause") {
       const until = isoAt(joined + 3 * 3600_000);
       mine.push(entry("member.status", agent, time, "paused"));
@@ -1066,8 +1088,8 @@ function scriptedNow(s, agent, start) {
   const detail = {
     ...m,
     claimed: task.status === "claimed" && task.claimant === agent ? [ref("claimed_at")] : [],
-    submitted: task.status === "submitted" ? [ref("submitted_at")] : [],
-    done: task.status === "accepted" ? [ref("accepted_at")] : [],
+    submitted: task.status === "submitted" && task.worker === agent ? [ref("submitted_at")] : [],
+    done: task.status === "accepted" && task.worker === agent ? [ref("submitted_at")] : [],
     reviewed: [],
     created: [],
     activity: mine.slice().reverse(),

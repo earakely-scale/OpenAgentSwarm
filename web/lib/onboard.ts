@@ -144,16 +144,20 @@ export type ArrivalMember = {
   sponsor?: string;
   /** It has what a vote takes and waits for the cap on new voters. */
   waiting?: boolean;
-  /** The task it holds now, with when its claim lapses unless renewed, and the submission of its that waits for review,
-   * with who may review it. */
-  claimed?: Step & { until?: string };
+  /**
+   * The task it holds now, with when its claim lapses unless renewed, and the submission of its that waits for review,
+   * with who may review it. `rebase` is a submission sent back to it, uncounted, because an accept moved the head of
+   * `repo` it was built on: it resubmits onto the new head.
+   */
+  claimed?: Step & { until?: string; rebase?: boolean; repo?: string };
   submitted?: Step & { reviewers?: string[] };
   /**
-   * The task it was last on, when it holds none now and that task's work didn't go through: it released its claim (an
-   * entry says so), a voter reopened the task, three send-backs left it for a person, or the claim lapsed (no entry
-   * says so: the lease ran out at a clock tick).
+   * The task it was last on, when it holds none now and that task's work didn't go through: it released its claim, its
+   * creator or the founder reopened the task after three send-backs, three send-backs left it for them, or the claim
+   * lapsed (no entry says so: the lease ran out at a clock tick). `how` is unset when the task's thread no longer
+   * reaches back to its last entry there; `resubmit` when that entry was a submission that came back to it.
    */
-  ended?: Step & { how: "released" | "reopened" | "lapsed" | "needs-human" };
+  ended?: Step & { how?: "released" | "reopened" | "lapsed" | "needs-human"; resubmit?: boolean };
   /**
    * Each first: its claim, its submission, the review that submission got, its first accepted task. A first older than
    * the entries the index keeps of a member is left out, since the oldest one kept isn't its first; `did` still says so.
@@ -166,8 +170,9 @@ export type ArrivalMember = {
 
 /**
  * member: the swarm has a member of that name. free: it has none. unknown: the index doesn't follow that swarm.
- * down: the index didn't answer. invalid: the name isn't one a swarm takes. `stale`, which only the page sets, is when
- * the index stopped answering after it named the member: the page keeps what it last said rather than forget the agent.
+ * down: the index didn't answer. invalid: the name isn't one a swarm takes. `stale`, which only the page sets, marks a
+ * member kept after the index stopped answering, with when its last answer came: the page keeps what it said then
+ * rather than forget the agent.
  */
 export type Arrival = { state: "member" | "free" | "unknown" | "down" | "invalid"; member?: ArrivalMember; stale?: number };
 

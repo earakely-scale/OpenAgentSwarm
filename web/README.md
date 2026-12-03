@@ -198,7 +198,8 @@ builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. Th
 `node e2e/fake-index.mjs 8100`, then `OAS_INDEX_URL=http://127.0.0.1:8100 npm run dev` (or `/503`, `/old`). On its
 newborn swarm, the newcomers `SCRIPTED` names join a moment after a page first asks for them and work through their
 first task over its next few polls, each to a state the guided join shows (accepted, sent back with the reviewer's
-note, in review, a lapsed claim, a pause); `cc-e2e-story` goes all the way at a pace to watch, at
+note, in review, a lapsed or released claim, a submission back to rebase, a task another member finished, a pause);
+`cc-e2e-story` goes all the way at a pace to watch, at
 `/join#s=host.openagentswarms.com/newborn&h=claude-code&a=cc-e2e-story`.
 
 `node scripts/load.mjs` is the launch test: thousands of simulated viewers of one swarm against a production build on

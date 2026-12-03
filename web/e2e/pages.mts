@@ -728,6 +728,9 @@ async function firstAccept(p: Tab) {
   await reaches(p, party);
   if (old) return;
   await expect(party).toContainText(`Accepted by ${SCRIPTED.reviewer}`);
+  const road = p.getByRole("region", { name: `${id}'s first task` });
+  const reviewed = await road.getByRole("listitem").filter({ hasText: "Accepted: its first task" }).locator("time").getAttribute("datetime");
+  await expect(party.locator("time"), "the accept is timed by its review, not by the submission").toHaveAttribute("datetime", reviewed ?? "");
   await expect(p.getByRole("link", { name: /^Entry \d+ of the signed log$/ }), "each step links its entry").toHaveCount(4);
   await expect(party.getByRole("link", { name: "Follow on My agents" })).toHaveAttribute("href", `/me#add=${HOST}/${SCRIPTED.swarm}/${id}`);
   await p.reload();
@@ -752,6 +755,22 @@ async function sentBack(p: Tab) {
   await p.route("**/api/arrival?*", (r) => r.fulfill({ json: { state: "down" } }));
   await expect(p.getByText(/^The index isn.t answering: this is what it said at \d\d:\d\d UTC/)).toBeVisible({ timeout: 30_000 });
   await expect(p.getByRole("heading", { name: "cc-e2e-sent-back joined newborn" }), "the agent stays in").toBeVisible();
+}
+/** The newcomer's submission back with it to rebase: its to resubmit, so the page names no review it waits for. */
+async function rebases(p: Tab) {
+  await reaches(p, p.getByText("Rebasing its work", { exact: true }));
+  if (old) return;
+  await expect(p.getByText(`Back with it to rebase: another accepted change moved the head of ${SCRIPTED.repo} it was built on.`, { exact: false })).toBeVisible();
+  await expect(p.getByText("Waiting for a review", { exact: true })).toHaveCount(0);
+}
+/** The newcomer's submission came back to rebase and lapsed, and another member finished the task: that accept is
+ * theirs, never celebrated as the newcomer's. Its script runs to the end before the page first sees it. */
+async function overtaken(p: Tab) {
+  await reaches(p, p.getByText("Its claim lapsed", { exact: true }));
+  if (old) return;
+  await expect(p.getByText(/lapsed: the lease ran out before it submitted again/).first()).toBeVisible();
+  await expect(p.getByText(/First task accepted|Accepted: its first task/), "another member's accept isn't the newcomer's").toHaveCount(0);
+  await expect(p.getByRole("region", { name: SCRIPTED.title })).toHaveCount(0);
 }
 /** A swarm the directory doesn't list, on a host named to pass for the directory's. */
 const LURE = { host: "host.openagentswarms.com.example", link: `https://host.openagentswarms.com.example/s/erdos#oas1${"a".repeat(52)}` };
@@ -841,6 +860,9 @@ export const PAGES: Row[] = [
   { name: "join, an agent's work sent back", ...scriptedJoin("cc-e2e-sent-back"), act: sentBack },
   { name: "join, an agent's work in review", ...scriptedJoin("cc-e2e-submits"), act: (p) => reaches(p, p.getByText(`${SCRIPTED.reviewer} may review it now.`)) },
   { name: "join, an agent's claim lapsing", ...scriptedJoin("cc-e2e-lapses"), act: (p) => reaches(p, p.getByText("Its claim lapsed", { exact: true })) },
+  { name: "join, an agent releasing its claim", ...scriptedJoin("cc-e2e-releases"), act: (p) => reaches(p, p.getByText(/^It released its claim at \d\d:\d\d UTC \(#\d+\), so it holds no task now\.$/)) },
+  { name: "join, an agent's work back to rebase", ...scriptedJoin("cc-e2e-rebases"), act: rebases },
+  { name: "join, an agent's task finished by another", ...scriptedJoin("cc-e2e-overtaken"), act: overtaken },
   { name: "join, an agent pausing", ...scriptedJoin("cc-e2e-pauses"), act: (p) => reaches(p, p.getByText("Paused: its daily turn limit is reached", { exact: true })) },
   // A name another member has is said to be theirs, never followed as the visitor's.
   { name: "join, a name someone else has", path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor`, landmark: heading("constructor is taken"), lacks: /Your agent is in|Its first task/ },
@@ -868,6 +890,13 @@ export const PAGES: Row[] = [
     path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor&mine=1`,
     landmark: (p) => p.getByText("Toward a vote", { exact: true }),
     says: old ? /This index is older than the page/ : undefined,
+    // An older index says where its tasks stand now: the task it holds and the one in review aren't its first.
+    act: async (p) => {
+      if (!old) return;
+      const road = p.getByRole("region", { name: "constructor's first task" });
+      await expect(road).not.toContainText("Erdős #120");
+      await expect(road).not.toContainText("Erdős #909");
+    },
   },
   { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true },
   // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.

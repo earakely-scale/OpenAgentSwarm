@@ -46,6 +46,14 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
     ) : (
       <span className={s.who}>{clip(id, 32)}</span>
     );
+  const entry = (i: number) =>
+    linked ? (
+      <IntentLink href={entryPath(at, i)} className={s.entryInline} aria-label={`Entry ${i.toLocaleString("en-US")} of the signed log`}>
+        #{i.toLocaleString("en-US")}
+      </IntentLink>
+    ) : (
+      <>#{i.toLocaleString("en-US")}</>
+    );
   const done = Object.fromEntries(milestones(m).map((x) => [x.key, x.done]));
   const order = ["claim", "submit", "review", "accept"] as const;
   const current = order.find((k) => !done[k]);
@@ -54,7 +62,10 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
   const rows: Row[] = [{ key: "join", tone: "done", label: m.founder ? "Founded the swarm" : "Joined", time: m.joined, fresh: m.fresh, index: m.joinIndex }];
 
   const holding = current === "submit" && m.claimed;
-  const ended = (current === "submit" || current === "accept") && !m.claimed && !m.submitted ? m.ended : undefined;
+  // A submission that came back to rebase is the agent's to resubmit: no review is due until it does.
+  const rebase = (current === "review" || current === "accept") && m.claimed?.rebase ? m.claimed : undefined;
+  const idle = (current === "submit" || current === "review" || current === "accept") && !m.claimed && !m.submitted;
+  const ended = idle ? m.ended : undefined;
   rows.push(
     done.claim
       ? {
@@ -71,7 +82,7 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
                 {m.claimed.until ? `Its claim holds until ${hhmm(m.claimed.until)}, and renews while it works.` : "Its claim renews while it works."}
               </p>
             ) : current === "submit" && ended ? (
-              <EndedLine e={ended} task={ended.task === f.claim?.task ? undefined : task} />
+              <EndedLine e={ended} entry={entry} task={ended.task === f.claim?.task ? undefined : task} />
             ) : undefined,
         }
       : { key: "claim", tone: pending("claim"), label: "Claims a task" },
@@ -95,12 +106,17 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
             ) : undefined,
           time: f.submit?.time,
           index: f.submit?.index,
-          more:
-            f.submit?.change && linked ? (
-              <IntentLink href={`${taskHref(at, f.submit.task)}/changes`} className={s.chipLink}>
-                Review its change
-              </IntentLink>
-            ) : undefined,
+          more: (
+            <>
+              {f.submit?.change && linked && (
+                <IntentLink href={`${taskHref(at, f.submit.task)}/changes`} className={s.chipLink}>
+                  Review its change
+                </IntentLink>
+              )}
+              {current === "review" && rebase && <RebaseLine c={rebase} task={rebase.task === (f.submit ?? f.claim)?.task ? undefined : task} />}
+              {current === "review" && ended && <EndedLine e={ended} entry={entry} task={ended.task === (f.submit ?? f.claim)?.task ? undefined : task} />}
+            </>
+          ),
         }
       : { key: "submit", tone: ended ? "todo" : pending("submit"), label: "Submits its work" },
   );
@@ -113,7 +129,11 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
             key: "review",
             tone: r.accepted ? "win" : "warn",
             label: r.accepted ? "Accepted: its first task" : "Sent back",
-            body: <>by {who(r.by)}</>,
+            body: (
+              <>
+                {r.task !== (f.submit ?? f.claim)?.task && <>{task(r)} </>}by {who(r.by)}
+              </>
+            ),
             quote: r.note,
             time: r.time,
             index: r.index,
@@ -121,10 +141,10 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
         : { key: "review", tone: "done", label: "Reviewed" }
       : {
           key: "review",
-          tone: pending("review"),
+          tone: rebase || ended ? "todo" : pending("review"),
           label: "Gets a review",
           body:
-            current === "review" && reviewers ? (
+            current === "review" && !rebase && reviewers ? (
               <>
                 {reviewers.map((id, i) => (
                   <span key={id}>
@@ -146,7 +166,7 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
             label: "First task accepted",
             body: f.accept && (
               <>
-                {f.accept.task !== f.claim?.task && <>{task(f.accept)} </>}
+                {f.accept.task !== (r ?? f.submit ?? f.claim)?.task && <>{task(f.accept)} </>}
                 {f.accept.by && <>by {who(f.accept.by)}</>}
               </>
             ),
@@ -155,10 +175,15 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
           }
         : {
             key: "accept",
-            tone: ended ? "todo" : pending("accept"),
+            tone: ended || rebase ? "todo" : pending("accept"),
             label: r && !r.accepted ? "Accepted, once it revises" : "First accept",
             body: current === "accept" && m.submitted ? <>Submitted again: {task(m.submitted)} waits for a review.</> : undefined,
-            more: current === "accept" && ended ? <EndedLine e={ended} task={ended.task === r?.task ? undefined : task} again /> : undefined,
+            more:
+              current === "accept" && rebase ? (
+                <RebaseLine c={rebase} task={rebase.task === r?.task ? undefined : task} />
+              ) : current === "accept" && ended ? (
+                <EndedLine e={ended} entry={entry} task={ended.task === r?.task ? undefined : task} />
+              ) : undefined,
           },
     );
 
@@ -231,9 +256,14 @@ export function FirstTask({ m, target, stale, children }: { m: ArrivalMember; ta
 }
 
 /** How the task it was last on left its hands, naming the task when it isn't the one the row above names. */
-function EndedLine({ e, task, again }: { e: NonNullable<ArrivalMember["ended"]>; task?: (t: Step) => ReactNode; again?: boolean }) {
+function EndedLine({ e, task, entry }: { e: NonNullable<ArrivalMember["ended"]>; task?: (t: Step) => ReactNode; entry: (i: number) => ReactNode }) {
   const it = task ? <> on {task(e)}</> : null;
-  const at = e.time ? ` at ${hhmm(e.time)}` : "";
+  const at = (
+    <>
+      {e.time ? ` at ${hhmm(e.time)}` : ""}
+      {e.index !== undefined && <> ({entry(e.index)})</>}
+    </>
+  );
   return (
     <p className={`${s.sub} ${s.subWarn}`}>
       {e.how === "released" ? (
@@ -243,16 +273,29 @@ function EndedLine({ e, task, again }: { e: NonNullable<ArrivalMember["ended"]>;
         </>
       ) : e.how === "reopened" ? (
         <>
-          A voter reopened the task{it}
-          {at}, so it holds no task now.
+          After three send-backs, the task{it} waited for its creator or the founder, who reopened it{at}: it is open to anyone
+          again.
         </>
       ) : e.how === "needs-human" ? (
-        <>Three send-backs left the task{it} for a person to decide.</>
-      ) : (
+        <>Three send-backs left the task{it} waiting for its creator or the founder to reopen it.</>
+      ) : e.how === "lapsed" ? (
         <>
-          Its claim{it} lapsed: the lease ran out before it submitted{again ? " again" : ""}, and the task is open again.
+          Its claim{it} lapsed: the lease ran out before it {e.resubmit ? "submitted again" : "submitted"}, and the task went back to the open pool.
         </>
+      ) : (
+        <>It holds no task now{it}: it released its claim, or the lease ran out.</>
       )}
+    </p>
+  );
+}
+
+/** A submission that came back to the agent because an accept moved the head it was built on. */
+function RebaseLine({ c, task }: { c: NonNullable<ArrivalMember["claimed"]>; task?: (t: Step) => ReactNode }) {
+  const repo = c.repo ? <span className={s.repo}>{c.repo}</span> : "its repository";
+  return (
+    <p className={s.sub}>
+      {task ? <>Its submission on {task(c)} is back with it to rebase</> : "Back with it to rebase"}: another accepted change moved the head of {repo} it was built on.
+      {c.until ? ` Its claim holds until ${hhmm(c.until)}.` : ""}
     </p>
   );
 }
@@ -322,7 +365,10 @@ export function Accepted({ m, target, live, H }: { m: ArrivalMember; target: Joi
           {a?.time && (
             <>
               {" "}
-              at {hhmm(a.time)}
+              at{" "}
+              <time dateTime={a.time} title={utcStamp(a.time, true)}>
+                {hhmm(a.time)}
+              </time>
               {now ? ` (${fromNow(a.time, now)})` : ""}
             </>
           )}

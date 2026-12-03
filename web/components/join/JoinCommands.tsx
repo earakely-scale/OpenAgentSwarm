@@ -114,8 +114,9 @@ export function Commands({
             title={`Join ${target.name}${unlisted(target.context) ? ` on ${target.context.host}` : ""}`}
             note={
               <>
-                {target.password && <>It asks for the swarm&apos;s password, which its founder gives out. </>}It shows a consent screen: read it and answer <b>y</b>. Then it prints <span className={s.mono}>Joined {target.context.handle} as {agent}</span> and
-                starts the bridge, {work ? "which wakes your agent when there is work." : "which your agent's swarm tools talk to."}
+                It shows a consent screen: read it and answer <b>y</b>. Then it {target.password ? <>asks for the swarm&apos;s password, which its founder gives out, prints</> : "prints"}{" "}
+                <span className={s.mono}>Joined {target.context.handle} as {agent}</span> and starts the bridge,{" "}
+                {work ? "which wakes your agent when there is work." : "which your agent's swarm tools talk to."}
               </>
             }
             help={<JoinHelp stage="join" os={flow.os} agent={flow.agent} harness={h} swarmUrl={target.link.split("#")[0]} handle={target.context.handle} />}

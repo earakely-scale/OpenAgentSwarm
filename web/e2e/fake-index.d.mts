@@ -18,8 +18,10 @@ export const SCRIPTED: {
   title: string;
   note: string;
   praise: string;
-  agents: Record<string, ("claim" | "submit" | "accept" | "send_back" | "lapse" | "pause")[]>;
+  agents: Record<string, ("claim" | "submit" | "accept" | "send_back" | "lapse" | "release" | "requeue" | "other_claim" | "other_submit" | "other_accept" | "pause")[]>;
   paces: Record<string, number>;
+  other: string;
+  repo: string;
 };
 /** The task a scripted newcomer works on. */
 export function scriptedTask(agent: string): string;
