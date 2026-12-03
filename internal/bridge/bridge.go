@@ -392,8 +392,10 @@ type Bridge struct {
 	// the bases it went back to, to send again then.
 	carryCap    int64
 	carriedMine []proto.Message
-	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened.
+	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened;
+	// relayBehind: the last read left entries no witnessed checkpoint covered yet (ReadRelay).
 	relayChecked atomic.Bool
+	relayBehind  atomic.Bool
 	// Under a rules-5 committee: drand's round when this bridge first read it after a final checkpoint covered the
 	// frozen log, from which the incoming member can claim it; the outgoing host is an exit's target only handoff_rounds
 	// after that.

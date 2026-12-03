@@ -644,7 +644,7 @@ func (b *Bridge) resendCarried(ctx context.Context) {
 var faultUnwitnessed func() bool
 
 // RelayChecked says whether this bridge has read the relay and taken the exits and moves it holds into account since
-// it opened.
+// it opened: every entry it read then, under a rules-5 committee, under a witnessed checkpoint.
 func (b *Bridge) RelayChecked() bool { return b.relayChecked.Load() }
 
 // relayLoop reads the policy's relay and checks its entries against the log, and resends a pending message.
@@ -683,7 +683,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 				break
 			}
 		}
-		if read == nil {
+		if read == nil && !b.relayBehind.Load() {
 			b.relayChecked.Store(true)
 		}
 		b.resendCarried(ctx)
@@ -745,6 +745,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	} else if err := mbox.TakeUnchecked(entries); err != nil {
 		return err
 	}
+	b.relayBehind.Store(len(waiting) > 0)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.mailbox != mbox || b.relayNext != from {
