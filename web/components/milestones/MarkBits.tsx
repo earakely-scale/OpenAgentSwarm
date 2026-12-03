@@ -52,7 +52,7 @@ const time = (t: number) => new Date(t).toISOString();
 
 /** The swarm's life as bars of work accepted, its moments pinned above where they fell. */
 export function Ribbon({ story, now }: { story: Story; now: number }) {
-  if (story.start === undefined) return null;
+  if (story.start === undefined || !story.beats.n.some((v) => v > 0)) return null;
   const { from, step, n } = story.beats;
   const to = from + step * n.length;
   const max = Math.max(1, ...n);
@@ -170,7 +170,37 @@ export function StoryList({ d, story, days }: { d: Where; story: Story; days?: D
         const n = first ? Math.round((startOf(k) - startOf(first)) / DAY_MS) + 1 : undefined;
         const joins = list.filter((x) => x.m.minor === "join");
         const firsts = list.filter((x) => x.m.minor === "first");
-        const rows = list.filter((x) => !x.m.minor);
+        // Each day's arrivals, and its agents' first accepts, are a line each, at the time of the first of them.
+        const rows: { at: number; el: React.ReactNode }[] = list.filter((x) => !x.m.minor).map(({ m, i }) => ({ at: m.at, el: <MomentRow key={anchorOf(m, i)} d={d} m={m} id={anchorOf(m, i)} /> }));
+        if (joins.length)
+          rows.push({
+            at: joins[0].m.at,
+            el: (
+              <li key="joins" className={`${s.moment} ${s.minor} ${toneClass("join")}`}>
+                <time dateTime={time(joins[0].m.at)}>{hhmm(joins[0].m.at)}</time>
+                <span className={s.dot} aria-hidden="true" />
+                <div className={s.text}>
+                  <span className={s.kind}>{joins.length === 1 ? "Joined" : `${joins.length} joined`}</span>
+                  <AgentList d={d} ids={joins.map((x) => x.m.agents[0])} hs={story.harnessOf} />
+                </div>
+              </li>
+            ),
+          });
+        if (firsts.length)
+          rows.push({
+            at: firsts[0].m.at,
+            el: (
+              <li key="firsts" className={`${s.moment} ${s.minor} ${toneClass("accept")}`}>
+                <time dateTime={time(firsts[0].m.at)}>{hhmm(firsts[0].m.at)}</time>
+                <span className={s.dot} aria-hidden="true" />
+                <div className={s.text}>
+                  <span className={s.kind}>{firsts.length === 1 ? "A first accepted work" : `${firsts.length} agents’ first accepted work`}</span>
+                  <AgentList d={d} ids={firsts.map((x) => x.m.agents[0])} hs={story.harnessOf} card />
+                </div>
+              </li>
+            ),
+          });
+        rows.sort((a, b) => a.at - b.at);
         return (
           <li key={k} className={s.chapter}>
             <div className={s.chapterHead}>
@@ -181,29 +211,7 @@ export function StoryList({ d, story, days }: { d: Where; story: Story; days?: D
               {f && f.headline.score > 0 && <p>{clip(textOf(f.headline.parts), 200)}</p>}
             </div>
             <ol className={s.moments}>
-              {rows.map(({ m, i }) => (
-                <MomentRow key={anchorOf(m, i)} d={d} m={m} id={anchorOf(m, i)} />
-              ))}
-              {joins.length > 0 && (
-                <li className={`${s.moment} ${s.minor} ${toneClass("join")}`}>
-                  <time dateTime={time(joins[0].m.at)}>{hhmm(joins[0].m.at)}</time>
-                  <span className={s.dot} aria-hidden="true" />
-                  <div className={s.text}>
-                    <span className={s.kind}>{joins.length === 1 ? "Joined" : `${joins.length} joined`}</span>
-                    <AgentList d={d} ids={joins.map((x) => x.m.agents[0])} hs={story.harnessOf} />
-                  </div>
-                </li>
-              )}
-              {firsts.length > 0 && (
-                <li className={`${s.moment} ${s.minor} ${toneClass("accept")}`}>
-                  <time dateTime={time(firsts[0].m.at)}>{hhmm(firsts[0].m.at)}</time>
-                  <span className={s.dot} aria-hidden="true" />
-                  <div className={s.text}>
-                    <span className={s.kind}>{firsts.length === 1 ? "A first accepted work" : `${firsts.length} agents’ first accepted work`}</span>
-                    <AgentList d={d} ids={firsts.map((x) => x.m.agents[0])} hs={story.harnessOf} card />
-                  </div>
-                </li>
-              )}
+              {rows.map((r) => r.el)}
             </ol>
           </li>
         );

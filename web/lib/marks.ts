@@ -55,8 +55,10 @@ export type Story = {
   start?: number;
   /** Why some firsts or records aren't told: the timeline lacks steps they need. */
   partial?: "capped" | "threads" | "none";
-  /** How many tasks the swarm has accepted now; a reset undoes an accept, which drops out of the counts. */
+  /** How many tasks the swarm has accepted now (a reset undoes an accept, which drops out of the counts), and how many
+   * of them the index gives no time for: an index older than accept times. */
   accepted: number;
+  undated: number;
   harnessOf: Map<string, string | undefined>;
   /** Work accepted over the swarm's life, in steps of an hour while it is young, else a day or a week. */
   beats: { from: number; step: number; n: number[] };
@@ -71,6 +73,8 @@ export type MarkInput = {
   tl?: HistoryTimeline;
   days?: Days;
   vote?: FirstVote;
+  /** When proposals' entries were logged, where their threads were read. */
+  logged?: Map<string, number>;
   message?: FirstMessage;
   now: number;
 };
@@ -132,7 +136,7 @@ function earliest<T extends { at: number }>(list: T[]): T[] {
 /** "one of 3 … in the same clock tick", for a first that shares its tick. */
 const tick = (k: number, what: string): MPart[] => (k > 1 ? [`, one of ${k} ${what} in the same clock tick`] : []);
 
-export function buildStory({ d, tl, days, vote, message, now }: MarkInput): Story {
+export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInput): Story {
   const marks: Mark[] = [];
   const records: Mark[] = [];
   const titleOf = new Map<string, string>();
@@ -290,7 +294,7 @@ export function buildStory({ d, tl, days, vote, message, now }: MarkInput): Stor
       g.length === 1
         ? [`The ${ordinal(i + 1)} accepted task: `, tk(x.t.id), ...(x.t.worker ? [", by ", who(x.t.worker)] : [])]
         : g.length <= 3
-          ? [`The ${ordinal(first + 1)} to ${ordinal(first + g.length)} accepted tasks come in one clock tick, so the ${ordinal(i + 1)} is one of `, ...named]
+          ? [`The ${ordinal(first + 1)} ${g.length === 2 ? "and" : "to"} ${ordinal(first + g.length)} accepted tasks come in one clock tick, so the ${ordinal(i + 1)} is one of `, ...named]
           : [`The ${ordinal(i + 1)} accepted task comes in a clock tick that accepts ${g.length} at once, the ${ordinal(first + 1)} to the ${ordinal(first + g.length)}, among them `, tk(x.t.id)];
     add({
       slug: `accepted-${i + 1}`,
@@ -312,7 +316,8 @@ export function buildStory({ d, tl, days, vote, message, now }: MarkInput): Stor
   const props = d.proposals.map((p) => ({ p, at: ms(p.opened) })).filter((x): x is { p: (typeof d.proposals)[number]; at: number } => x.at !== undefined);
   const firstProp = earliest(props);
   if (firstProp.length) {
-    const { p, at } = firstProp[0];
+    const { p } = firstProp[0];
+    const at = logged?.get(p.id) ?? firstProp[0].at;
     const hidden = p.tally_hidden_until_round !== undefined || !!p.tally_shows_at;
     const tally = hidden ? "" : ` (yes ${p.yes}, no ${p.no}${p.abstain ? `, ${p.abstain} abstaining` : ""})`;
     const outcome =
@@ -509,6 +514,7 @@ export function buildStory({ d, tl, days, vote, message, now }: MarkInput): Stor
   const hard = acc.map((x) => ({ ...x, k: wholeBacks.get(x.t.id) ?? x.t.send_backs ?? 0 })).filter((x) => x.k >= 2);
   if (hard.length) {
     const x = hard.reduce((a, b) => (b.k > a.k ? b : a));
+    const shared = hard.filter((y) => y.k === x.k).length;
     records.push(mark({
       slug: "hardest-won",
       label: "Hardest won",
@@ -517,6 +523,7 @@ export function buildStory({ d, tl, days, vote, message, now }: MarkInput): Stor
       at: x.at,
       tone: "record",
       parts: [tk(x.t.id), ` is accepted after ${n(x.k)} send-backs`, ...(x.t.worker ? [", the work of ", who(x.t.worker)] : [])],
+      more: shared > 1 ? [`${shared} tasks share the record; this was the first accepted.`] : undefined,
       agents: [x.t.worker].filter((y): y is string => !!y),
       tasks: [x.t.id],
     }));
@@ -653,7 +660,8 @@ export function buildStory({ d, tl, days, vote, message, now }: MarkInput): Stor
   for (const m of [...marks, ...records, ...months.map((x) => x.mark)]) if (m.slug) pages.set(m.slug, m);
 
   const beats = beatsOf(acc.map((x) => x.at), start, now);
-  return { beats, marks, records, months, pages, toCome: upcoming(d, Math.max(joins.length, d.member_list.length), acc.length, pages, run.len), start, partial, accepted: acc.length, harnessOf };
+  const accepted = d.task_list.filter((t) => t.status === "accepted").length;
+  return { beats, marks, records, months, pages, toCome: upcoming(d, Math.max(joins.length, d.member_list.length), accepted, pages, run.len), start, partial, accepted, undated: accepted - acc.length, harnessOf };
 }
 
 const HOUR_MS = 3_600_000;
@@ -744,5 +752,7 @@ export const ageOf = (story: Story, now: number) => (story.start === undefined ?
 export function summaryLine(d: Detail, story: Story, now: number): string {
   const agents = new Set(d.task_list.filter((t) => t.status === "accepted" && t.worker).map((t) => t.worker)).size;
   if (!story.accepted) return `${clip(d.name, 60)} has nothing accepted yet: its firsts are still to come.`;
-  return `${clip(d.name, 60)}: ${plural(story.accepted, "task")} accepted from ${plural(agents, "agent")} in ${plural(ageOf(story, now), "day")}, its firsts and records counted from its signed log.`;
+  const from = agents ? ` from ${plural(agents, "agent")}` : "";
+  const age = story.start === undefined ? "" : ` in ${plural(ageOf(story, now), "day")}`;
+  return `${clip(d.name, 60)}: ${plural(story.accepted, "task")} accepted${from}${age}, its firsts and records counted from its signed log.`;
 }

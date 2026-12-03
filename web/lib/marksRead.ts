@@ -16,18 +16,25 @@ export type Told = { story: Story; days?: Days; tl?: HistoryTimeline };
 /** A swarm's milestones from its detail, timeline and first proposals and messages. An index older than the timeline
  * tells only what the task list does; one that fails to answer throws, so the last good page stays up. */
 export async function loadStory(d: Detail, now = Date.now()): Promise<Told> {
-  const [tl, vote, message] = await Promise.all([getTimeline(d.id), firstVote(d), firstMessage(d)]);
+  const [tl, { vote, logged }, message] = await Promise.all([getTimeline(d.id), firstVote(d), firstMessage(d)]);
   if (!tl.ok && tl.error !== "not found") throw new Error(`the index isn't answering: ${tl.error}`);
   const t = tl.ok ? (tl.data as HistoryTimeline) : undefined;
   const days = t
     ? buildDays({ name: d.name, tl: t, tasks: d.task_list, members: d.member_list, proposals: d.proposals, history: d.history, started: d.charter?.started, now })
     : undefined;
-  return { story: buildStory({ d, tl: t, days, vote, message, now }), days, tl: t };
+  return { story: buildStory({ d, tl: t, days, vote, logged, message, now }), days, tl: t };
 }
 
 /** The first vote cast, from the proposals' threads in the order they opened: a vote comes after its proposal opened,
- * so the reads stop once the next opened after the earliest vote found. Undefined where that can't be known. */
-async function firstVote(d: Detail): Promise<FirstVote | undefined> {
+ * so the reads stop once the next opened after the earliest vote found; none where that can't be known. With it, when
+ * each proposal read was logged: the time of the tick after its entry, as every other moment is timed, where its
+ * `opened` is the round it opened in, which may be ticks before. */
+async function firstVote(d: Detail): Promise<{ vote?: FirstVote; logged: Map<string, number> }> {
+  const logged = new Map<string, number>();
+  return { vote: await scan(d, logged), logged };
+}
+
+async function scan(d: Detail, logged: Map<string, number>): Promise<FirstVote | undefined> {
   const list = d.proposals
     .map((p) => ({ p, at: Date.parse(p.opened ?? "") }))
     .filter((x) => Number.isFinite(x.at))
@@ -45,6 +52,8 @@ async function firstVote(d: Detail): Promise<FirstVote | undefined> {
     const th = r.data.thread;
     // A thread past the index's cap starts later than its proposal did.
     if (th[0]?.kind !== "proposal.create") return undefined;
+    const made = Date.parse(th[0].time ?? "");
+    if (Number.isFinite(made)) logged.set(p.id, made);
     for (const v of th) {
       const t = Date.parse(v.time ?? "");
       if (v.kind !== "vote.cast" || !Number.isFinite(t)) continue;

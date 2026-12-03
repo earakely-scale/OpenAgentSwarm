@@ -10,7 +10,7 @@ import { ShareBar } from "@/components/milestones/ShareBar";
 import { DAY_MS, keyOf, startOf } from "@/lib/days";
 import { clip, harness } from "@/lib/format";
 import { abs, JsonLd, publisher, swarmCrumbs, swarmRef } from "@/lib/jsonld";
-import { lasting, markText, type Mark } from "@/lib/marks";
+import { markText, type Mark } from "@/lib/marks";
 import { loadStory } from "@/lib/marksRead";
 import { pageMeta, pageTitle, sentences, snippet, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
@@ -64,7 +64,6 @@ export default async function MarkPage({ params }: Props) {
   const prev = i > 0 ? moments[i - 1] : undefined;
   const next = i >= 0 ? moments[i + 1] : undefined;
   const dayN = story.start === undefined ? undefined : Math.round((startOf(keyOf(m.at)) - startOf(keyOf(story.start))) / DAY_MS) + 1;
-  const sinceStart = story.start === undefined ? undefined : (m.at - story.start) / 1000;
   const tasks = m.tasks.map((id) => d.task_list.find((t) => t.id === id)).filter((t) => !!t);
   const agents = [...new Set([...m.agents, ...tasks.flatMap((t) => [t.worker, t.reviewer])])].filter((a): a is string => !!a).slice(0, 6);
   const text = markText(m.parts);
@@ -111,9 +110,6 @@ export default async function MarkPage({ params }: Props) {
           <p className={s.dek}>
             <MarkSentence d={d} parts={m.more} />
           </p>
-        )}
-        {sinceStart !== undefined && m.slug !== "started" && (
-          <p className={p.since}>{sinceStart < 1 ? "In the swarm's first clock tick" : `${lasting(sinceStart)} after ${clip(d.name, 40)} started`}</p>
         )}
         <Ribbon story={{ ...story, marks: [m] }} now={now} />
         <ShareBar url={url} text={`${clip(d.name, 40)} · ${m.label}${m.value ? `: ${m.value}` : ""}. ${clip(text, 160)}`} image={`${markPath(d, m.slug!)}/opengraph-image`} imageName={`${d.handle}-${m.slug}.png`} />

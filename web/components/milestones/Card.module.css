@@ -54,8 +54,8 @@
 }
 
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   margin: 18px 0 0;
   background: var(--line);
@@ -64,6 +64,7 @@
 }
 
 .tiles div {
+  flex: 1 1 140px;
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;

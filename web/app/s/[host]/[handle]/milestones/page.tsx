@@ -90,7 +90,7 @@ export default async function MilestonesPage({ params }: Props) {
           )}
         </dl>
         <Ribbon story={story} now={now} />
-        <RibbonLegend unit={story.beats.step < 86_400_000 ? "hour" : story.beats.step === 86_400_000 ? "day" : "week"} />
+        {story.beats.n.some((v) => v > 0) && <RibbonLegend unit={story.beats.step < 86_400_000 ? "hour" : story.beats.step === 86_400_000 ? "day" : "week"} />}
         <ShareBar url={abs(base)} text={summaryLine(d, story, now)} image={`${base}/opengraph-image`} imageName={`${d.handle}-milestones.png`} />
       </header>
 
@@ -141,6 +141,7 @@ export default async function MilestonesPage({ params }: Props) {
         {story.partial === "capped" && " The index's timeline keeps the swarm's newest tasks only, so the firsts and records that need every step of the work (the first claim, the busiest hour, the longest wait for a review) aren't told here."}
         {story.partial === "threads" && " Some tasks' threads are longer than the index keeps, so firsts and records that need every step from before them aren't told."}
         {story.partial === "none" && " This index doesn't give the swarm's timeline, so only what its task list proves is told here."}
+        {story.undated > 0 && " It doesn't say when tasks were accepted either, so the accepts, their round numbers and their records wait for an index that does."}
       </p>
     </>
   );
