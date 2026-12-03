@@ -107,6 +107,14 @@ func TestRelayTakesASwarmUpFromTheRelayBefore(t *testing.T) {
 	if err := post(r2, c.tick(1013, "alice"), early.Bootstrap()); err == nil {
 		t.Fatal("the new relay took the winner's log from a note without the decision it follows")
 	}
+	// Taken up from the early note on a proof its tenure places (a tick whose policy names the new relay next), the
+	// new relay decides nothing, and asks for a fresher note for the winner's log, which it then takes.
+	if err := post(r2, clone(last), early.Bootstrap()); err != nil {
+		t.Fatalf("the new relay from the early note, on a proof of the tenure it follows: %v", err)
+	}
+	if err := post(r2, c.tick(1013, "alice"), nil); !errors.Is(err, ErrNeedBootstrap) {
+		t.Fatalf("the winner's log at a relay taken up from a note without a decision: %v", err)
+	}
 	if err := post(r2, c.tick(1014, "alice"), note.Bootstrap()); err != nil {
 		t.Fatalf("the new relay from the old relay's note: %v", err)
 	}
