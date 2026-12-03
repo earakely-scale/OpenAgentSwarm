@@ -203,20 +203,36 @@ signed the replacement must all follow whichever the incoming member logged, or 
 *Why the backup is named in advance.* A swarm whose relay is gone can't vote: its log is frozen. The replacement relay
 must already be in the state, and every bridge must compute the same one.
 
-**Residuals.** The model keeps three:
+**Carrying signatures past a lost relay** (the model's `lostexit-prefix` and `Carry`). A faulty member posts an exit
+to another member ahead of the handoff, or the incoming member is down and the members find the handoff stalled; every
+member signs the exit on the relay, which is lost before the exit's target collects the signatures, and no member may
+sign again for that tenure. So:
 
-- **The relay lost and the incoming member down** (`indown-prefix`). A replacement can't name another member without
-  `anytarget-prefix`'s split. Once the replacement relay holds the replacement's decision, the committee's own skip (an
-  exit of tenure + 2 from the frozen log, which may name the relay) could run on it; the rules take such a skip, but
-  bridges don't post one yet. The swarm waits for the incoming member or the relay.
-- **Signatures made on the lost relay** (`lostexit-prefix`). A faulty member posts an exit to another member ahead of
-  the handoff; every member signs it, and the relay stops before the target collects the signatures. No member may sign
-  again for that tenure. The model's fix (`Carry`): a bridge that signed on the lost relay posts the same signature to
-  the replacement relay, a target collects its quorum from either relay, and a bridge follows any takeover of the tenure
-  that carries the quorum, since two statements can't both have one. Not built.
-- **Faulty members who withhold their signatures.** With `Carry`, a faulty minority that signs nothing can leave honest
-  members split between an exit decided on the lost relay and the replacement, each short of two-thirds. The model's
-  faulty members sign everything.
+- a bridge that signed an exit and finds the relay lost posts the same signature to the replacement relay (the
+  signature is deterministic, so it is held there once);
+- the target's copy, and every bridge that found the relay lost, take an exit whose signatures on the replacement
+  relay reach the exit quorum at a base they hold, whichever relay ordered it: honest members sign one exit a tenure,
+  so two exits of one tenure can't both reach it;
+- the target's host reads the replacement relay for the takeover's forced messages when the relay that ordered it is
+  gone; the messages the lost relay held reach the log again from their authors' bridges, which resend what the new
+  host hasn't logged;
+- the replacement relay, which took the swarm up as a replacement and never saw that exit's notice, follows the
+  takeover by its certificate alone, checked against the state root of the base's checkpoint, which bridges send beside
+  the certificate in their proofs (`base_note`, the old host's checkpoint they held when they followed the exit). So
+  it can order the handoffs after: the carried exit names no relay, and the next handoff replaces the lost one.
+
+**Skipping a member that is down while the relay is lost** (the model's `indown-prefix`). A replacement must name
+`moving`, so it can't take the swarm over while that member is down. A bridge that finds the relay lost asks that
+member whether its copy answers; once it hasn't for `handoff_rounds`, the bridge posts to the replacement relay the exit
+the rules already take: of the tenure after (tenure + 2), from the frozen log, naming the replacement relay, to the next
+member in rotation that answers, and signs the first such exit there. The replacement relay decides that skip with no
+decision of its own before it, only from a handoff's frozen log, or as the skip of a replacement it decided; it follows
+the skip's target by its certificate. Where both a replacement and a skip carry the quorum, the later tenure's is
+taken, as a skip is the tenure after the replacement's in the chain.
+
+**Residual.** Faulty members who withhold their signatures: with carried signatures, a faulty minority that signs
+nothing can leave honest members split between an exit decided on the lost relay and the replacement, each short of
+two-thirds. The model's faulty members sign everything.
 
 ## Membership proofs and the card's chain
 
@@ -224,7 +240,7 @@ must already be in the state, and every bridge must compute the same one.
 `next_relay` (a staged change: proofs against ticks of the tenure before the switch, which a tenure that logs no tick of
 its own needs), or `backup_relay`, only while it replaces a lost relay or against ticks from before the takeover that
 made it the relay. A post may carry `bootstrap` beside the genesis and the proof, within the post's bound (33 notes of
-16 KiB at most). A notice of the next tenure proves the same `moving`, `electorate` and `handoff` leaves at its base as
+16 KiB at most), and a proof that carries an exit's certificate carries the base's checkpoint beside it (`base_note`). A notice of the next tenure proves the same `moving`, `electorate` and `handoff` leaves at its base as
 before; the replacement relay checks them against the state root the lost relay's host signed.
 
 **The card's chain.** A swarm's card carries its genesis and every `host.exit`, and binds the host it names to the swarm
@@ -326,6 +342,14 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   relay if it answers again; a standby's copy reads the replacement relay while frozen (`readReplacement`); notices
   count only on the relay that orders them.
 - **Standby**: its `host.exit` names the replacement relay.
+- **Carried signatures and the skip** (`replace.go`'s `carrySignature`, `quorumExitLocked`, `skippingLocked`; the
+  relay's `carried` and its skip decision; the host's read of the replacement relay when the one that ordered a takeover
+  is gone). `TestCommitteeCarriesAnExitPastALostRelay` stops the incoming member and loses the relay as the second
+  signature of the members' exit to the next member reaches it: the members carry the signatures to the backup relay,
+  the target takes the frozen log over, and at the next term's end the backup relay replaces the lost one.
+  `TestCommitteeSkipsADownMemberPastALostRelay` stops the incoming member and loses the relay together: the members
+  skip it through the backup relay, which becomes the swarm's.
+- **CLI**: `oas create --backup-relay <url>` (rules 5, beside `--relay`).
 - **End to end**: `TestCommitteeMovesToANewRelay` votes a committee onto another relay at tenure 2 or later; the change
   waits for the next takeover, the new relay takes the swarm up at that tenure from the old relay's note and orders the
   handoffs after. `TestCommitteeReplacesALostRelay` loses the relay for good mid-term: the log freezes at the next
@@ -335,9 +359,6 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 
 ## Left to do
 
-- The model's `Carry` (`lostexit-prefix`): signatures made on a lost relay posted to the replacement, a target collecting
-  its quorum from either relay, and bridges following any quorum takeover.
-- A skip of a silent incoming member ordered by the replacement relay (the rules take it; bridges don't post one).
-- `oas propose policy.set '{"backup_relay":…}'` works; an `oas` flag at `create` and a status line naming the backup are
-  refinements.
+- `oas create --backup-relay` names the backup at the start; a status line naming the backup and the relay a staged
+  change will make next is a refinement.
 - The witnessed mailbox (above).
