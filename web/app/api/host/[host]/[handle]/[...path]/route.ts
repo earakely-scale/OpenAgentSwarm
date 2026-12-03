@@ -1,6 +1,6 @@
 import { hostBase, hostGet, LIMITS } from "@/lib/hostlog";
 import { PAGE } from "@/lib/logPaths";
-import { limiter } from "@/lib/rateLimit";
+import { limiter, visitorOf } from "@/lib/rateLimit";
 import { swarmEntry } from "@/lib/swarmEntry";
 
 type Ctx = { params: Promise<{ host: string; handle: string; path: string[] }> };
@@ -71,7 +71,7 @@ export async function GET(req: Request, ctx: Ctx) {
     [upstream, max, kind] = [what, m[1] === "entries" ? LIMITS.bundle : LIMITS.tile, "tile"];
   }
 
-  const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
+  const visitor = visitorOf(req);
   const busy = perVisitor(visitor);
   if (busy) return fail(429, "too many reads of swarm hosts from here", { ...NONE, "Retry-After": String(busy) });
   const [h, s] = [decode(host), decode(handle)];

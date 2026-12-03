@@ -1,4 +1,5 @@
-import { limiter } from "@/lib/rateLimit";
+import { textUpTo } from "@/lib/body";
+import { limiter, visitorOf } from "@/lib/rateLimit";
 import { rating, VITALS, VITALS_MAX, type VitalName } from "@/lib/vitalsShape";
 
 export const dynamic = "force-dynamic";
@@ -60,12 +61,12 @@ export async function POST(req: Request) {
   const site = req.headers.get("sec-fetch-site");
   if (site && site !== "same-origin") return new Response(null, { status: 403 });
   if (ROBOT.test(req.headers.get("user-agent") ?? "")) return done();
-  const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
+  const visitor = visitorOf(req);
   const wait = perVisitor(visitor);
   if (wait) return busy(wait);
   if (Number(req.headers.get("content-length")) > MAX_BYTES) return new Response(null, { status: 413 });
-  const text = await req.text();
-  if (text.length > MAX_BYTES) return new Response(null, { status: 413 });
+  const text = await textUpTo(req, MAX_BYTES);
+  if (text === undefined) return new Response(null, { status: 413 });
   let body: unknown;
   try {
     body = JSON.parse(text);

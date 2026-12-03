@@ -1,6 +1,7 @@
 import "server-only";
-import { getSwarm, SAMPLE } from "./api";
+import { SAMPLE } from "./api";
 import type { ProvAnswer, ProvOp } from "./provenanceTypes";
+import { listedSwarm } from "./swarmEntry";
 
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
 const TIMEOUT_MS = 16_000;
@@ -29,7 +30,7 @@ export function provQuery(op: ProvOp, q: URLSearchParams): { repo: string; query
  */
 export async function provRead<T>(host: string, handle: string, op: ProvOp, repo: string, q: URLSearchParams): Promise<ProvAnswer<T>> {
   if (SAMPLE) return { state: "old" };
-  const r = await getSwarm(host, handle);
+  const r = await listedSwarm(host, handle);
   if (!r.ok) return r.error === "not found" ? { state: "missing" } : { state: "down" };
   if (!r.data.followed || !r.data.repositories.some((x) => x.name === repo)) return { state: "missing" };
   try {
