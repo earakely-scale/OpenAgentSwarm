@@ -44,6 +44,7 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 | `pending.json` | A message the host hasn't logged and the relay holds, which the bridge keeps resending |
 | `exit-signed.json` | The exit this bridge signed this tenure, recorded before the signature is posted |
 | `relay-follow.json` | Under a rules-5 committee whose policy names a relay to come after its relay, that relay's latest follow note and pedigree, which the next relay takes the swarm up from, even once that relay is gone |
+| `relay-fork.json` | A portable proof that the relay showed two histories of the swarm's mailbox (`relay.Fork`): a checkpoint it signed and a second of the same size with another root, or its receipts that the checkpoint contradicts |
 | `bridge.lock` | Locked (flock, or LockFileEx on Windows) by the bridge that has the folder open, for its life: a second bridge on the folder exits, and `oas start` waits for one that holds it but doesn't answer yet (replaying its log) |
 | `bridge.sock`, `bridge.pid`, `bridge.log`, `bridge.out` | The socket (mode 600), PID and logs of the running bridge |
 | `join-manifest.json` | What join made, as its consent screen listed it: new folders, files here, files elsewhere; `oas leave --purge` reads it |
@@ -346,6 +347,12 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   that first notice, or two hosts can serve one tenure; the one exception is an exit that carries the exit quorum
   (signatures carried past a lost relay, `quorumExitLocked`), since honest members sign one exit a tenure and two
   can't both reach it.
+- Under a rules-5 committee that first notice is the first of a witnessed history: the relay's mailbox is a log the
+  swarm's witnesses cosign (`internal/relay/mailbox.go`), and `ReadRelay` takes an entry only once a checkpoint with
+  the policy's witness quorum covers it (`relay.Witnessed`, `witnessedPrefix`), as a host's `forcedEntries` does for a
+  takeover's forced messages. Anything new that acts on the relay's order reads it through that, or a lying relay can
+  show two parties two orders (docs/rules-5/relay-replacement.md, "A relay that lies about order"); don't add a
+  fallback to the relay's unwitnessed order after a timeout, which a lying relay would wait out.
 - A standby serves its cosigned copy's entries (`/standby/v1/{swarm}/entries`) before a takeover, so `fetchCarried`
   can bring a replica short of a notice's base up to it; posting a notice needs no checkpoint from the host, and an
   `exit-signed.json` of a tenure the replica has reached is stale and dropped.

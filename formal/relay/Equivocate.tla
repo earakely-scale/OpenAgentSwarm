@@ -12,7 +12,8 @@
 (* checkpoint that extends the last it cosigned; a party acts on a first *)
 (* notice only once a checkpoint the witness quorum cosigned covers it,  *)
 (* so it acts on the first entry of a witnessed history. Faulty          *)
-(* witnesses cosign anything.                                             *)
+(* witnesses cosign anything. With Outage, each honest witness may go    *)
+(* down once, cosigning nothing while down; with Ends, it comes back.    *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, Sequences
 
@@ -23,11 +24,13 @@ CONSTANTS
     FaultyW,    \* the faulty ones among them
     WQ,         \* how many cosignatures make a checkpoint witnessed
     Lie,        \* the relay may show each party its own order
-    Witnessed   \* parties act only on a first notice a witnessed checkpoint covers
+    Witnessed,  \* parties act only on a first notice a witnessed checkpoint covers
+    Outage,     \* each honest witness may go down once
+    Ends        \* a witness that went down comes back
 
 ASSUME Faulty \subseteq Members /\ 3 * Cardinality(Faulty) < Cardinality(Members)
 ASSUME FaultyW \subseteq Witnesses /\ WQ \in 1..Cardinality(Witnesses) /\ Cardinality(FaultyW) < WQ
-ASSUME {Lie, Witnessed} \subseteq BOOLEAN
+ASSUME {Lie, Witnessed, Outage, Ends} \subseteq BOOLEAN
 
 Honest == Members \ Faulty
 HonestW == Witnesses \ FaultyW
@@ -43,9 +46,12 @@ VARIABLES
     first,   \* the first notice each party acted on, or "none"
     sig,     \* the honest members that signed the exit
     served,  \* the committee members that took t+1 over
-    fol      \* the host each honest member follows, or "none"
+    fol,     \* the host each honest member follows, or "none"
+    down,    \* the honest witnesses that are down
+    outs     \* the honest witnesses that have gone down
 
-vars == <<q, last, first, sig, served, fol>>
+vars == <<q, last, first, sig, served, fol, down, outs>>
+wvars == <<down, outs>>
 
 IsPrefix(a, b) == Len(a) <= Len(b) /\ SubSeq(b, 1, Len(a)) = a
 Posted(n) == \E i \in 1..Len(q) : q[i] = n
@@ -58,47 +64,56 @@ Cert == 3 * (Cardinality(sig) + Cardinality(Faulty)) >= 2 * Cardinality(Members)
 TypeOK ==
     /\ q \in Seq({"move", "exit"}) /\ Len(q) <= 2 /\ last \in [HonestW -> Logs]
     /\ first \in [Parties -> {"none", "move", "exit"}] /\ sig \subseteq Honest /\ served \subseteq Copies
-    /\ fol \in [Honest -> {"none"} \cup Copies]
+    /\ fol \in [Honest -> {"none"} \cup Copies] /\ down \subseteq outs /\ outs \subseteq HonestW
 
 Init ==
     /\ q = <<>> /\ last = [w \in HonestW |-> <<>>] /\ first = [x \in Parties |-> "none"]
-    /\ sig = {} /\ served = {} /\ fol = [m \in Honest |-> "none"]
+    /\ sig = {} /\ served = {} /\ fol = [m \in Honest |-> "none"] /\ down = {} /\ outs = {}
 
-PostMove == ~Posted("move") /\ q' = Append(q, "move") /\ UNCHANGED <<last, first, sig, served, fol>>
-PostExit == Faulty # {} /\ ~Posted("exit") /\ q' = Append(q, "exit") /\ UNCHANGED <<last, first, sig, served, fol>>
+PostMove == ~Posted("move") /\ q' = Append(q, "move") /\ UNCHANGED <<last, first, sig, served, fol, down, outs>>
+PostExit == Faulty # {} /\ ~Posted("exit") /\ q' = Append(q, "exit") /\
+    UNCHANGED <<last, first, sig, served, fol, down, outs>>
 
-\* An honest witness cosigns a checkpoint the relay shows it that extends the last it cosigned.
-Cosign(w, c) == Witnessed /\ c \in Logs /\ Showable(c) /\ IsPrefix(last[w], c) /\ c # last[w] /\
-    last' = [last EXCEPT ![w] = c] /\ UNCHANGED <<q, first, sig, served, fol>>
+\* An honest witness goes down, once, and comes back.
+Down(w) == Outage /\ w \notin outs /\ down' = down \cup {w} /\ outs' = outs \cup {w} /\
+    UNCHANGED <<q, last, first, sig, served, fol>>
+Up(w) == w \in down /\ down' = down \ {w} /\ UNCHANGED <<q, last, first, sig, served, fol, outs>>
+
+\* An honest witness that is up cosigns a checkpoint the relay shows it that extends the last it cosigned.
+Cosign(w, c) == Witnessed /\ w \notin down /\ c \in Logs /\ Showable(c) /\ IsPrefix(last[w], c) /\ c # last[w] /\
+    last' = [last EXCEPT ![w] = c] /\ UNCHANGED <<q, first, sig, served, fol, down, outs>>
 
 \* A party acts on the first notice of a checkpoint it is shown, witnessed when Witnessed.
 Act(x) == first[x] = "none" /\
     \E c \in Logs : Len(c) >= 1 /\ Showable(c) /\ (Witnessed => IsWitnessed(c)) /\ first' = [first EXCEPT ![x] = c[1]]
-    /\ UNCHANGED <<q, last, sig, served, fol>>
+    /\ UNCHANGED <<q, last, sig, served, fol, down, outs>>
 
 \* A member whose first notice is the exit finds the handoff stalled and signs it.
-Sign(m) == first[m] = "exit" /\ m \notin sig /\ sig' = sig \cup {m} /\ UNCHANGED <<q, last, first, served, fol>>
+Sign(m) == first[m] = "exit" /\ m \notin sig /\ sig' = sig \cup {m} /\
+    UNCHANGED <<q, last, first, served, fol, down, outs>>
 
 \* In takes over by its move when that is its first notice; C by the exit with its certificate.
 TakeIn == first["In"] = "move" /\ "In" \notin served /\ served' = served \cup {"In"} /\
-    UNCHANGED <<q, last, first, sig, fol>>
+    UNCHANGED <<q, last, first, sig, fol, down, outs>>
 TakeC == first["C"] = "exit" /\ Cert /\ "C" \notin served /\ served' = served \cup {"C"} /\
-    UNCHANGED <<q, last, first, sig, fol>>
+    UNCHANGED <<q, last, first, sig, fol, down, outs>>
 
 \* A member follows the host its first notice names once that host serves.
 Follow(m) == fol[m] = "none" /\ first[m] # "none" /\ Host[first[m]] \in served /\
-    fol' = [fol EXCEPT ![m] = Host[first[m]]] /\ UNCHANGED <<q, last, first, sig, served>>
+    fol' = [fol EXCEPT ![m] = Host[first[m]]] /\ UNCHANGED <<q, last, first, sig, served, down, outs>>
 
 Next ==
     \/ PostMove \/ PostExit \/ TakeIn \/ TakeC
     \/ \E w \in HonestW, c \in Logs : Cosign(w, c)
+    \/ \E w \in HonestW : Down(w) \/ Up(w)
     \/ \E x \in Parties : Act(x)
     \/ \E m \in Honest : Sign(m) \/ Follow(m)
 
-\* An honest relay has its whole mailbox witnessed: each honest witness eventually cosigns it.
+\* An honest relay has its whole mailbox witnessed: each honest witness that is up eventually cosigns it, and with
+\* Ends a witness that went down comes back.
 Fairness ==
     /\ WF_vars(PostMove) /\ WF_vars(TakeIn) /\ WF_vars(TakeC)
-    /\ \A w \in HonestW : WF_vars(Cosign(w, q))
+    /\ \A w \in HonestW : WF_vars(Cosign(w, q)) /\ (Ends => WF_vars(Up(w)))
     /\ \A x \in Parties : WF_vars(Act(x))
     /\ \A m \in Honest : WF_vars(Sign(m)) /\ WF_vars(Follow(m))
 

@@ -32,6 +32,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -315,19 +316,23 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 	// The forced messages are on the relay that ordered this takeover: the one the base names, or the relay a
 	// replacement names, which the takeover makes the swarm's (docs/rules-5/relay-replacement.md).
 	ordered := s.st.Policy.Relay
+	below := s.st.Round + 1 // the forced messages are those the relay received by the clock the old host left
+	if s.st.Handoff != nil {
+		below = s.st.Handoff.Round + 1
+	}
 	_, _, err = s.appendLocked(exit)
 	if err == nil && base.Relay != "" {
 		ordered = s.st.Policy.Relay
 	}
 	if err == nil && s.st.RulesIn() >= 5 {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err = s.drainForced(ctx, ordered)
+		err = s.drainForced(ctx, ordered, below)
 		if r := s.st.ReplacementRelay(); err != nil && r != nil && (ordered == nil || *r != *ordered) {
 			// The relay that ordered the takeover is gone, as when the members carried an exit's signatures past a lost
 			// relay to its replacement: the messages sent since they found it lost are there, and those it held reach
 			// the log again from their authors' bridges, which resend what the new host hasn't logged.
 			log.Printf("swarm %s: %v; reading the replacement relay %s instead", handle, err, r.Name)
-			err = s.drainForced(ctx, r)
+			err = s.drainForced(ctx, r, below)
 		}
 		cancel()
 	}
@@ -710,72 +715,100 @@ func (h *Host) Retire(handle string) error {
 // swarm's relay holds that the log lacks and the rules take, in the relay's order: the messages the old host left out
 // land at the clock it left, and bridges hold a new host that skips one as a censor. A host that can't read the relay
 // doesn't take the swarm over yet. Call with s.mu held, before the swarm is served.
-func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay) error {
+func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64) error {
 	if rel == nil || rel.URL == "" {
 		return nil
 	}
+	entries, err := s.forcedEntries(ctx, *rel, below)
+	if err != nil {
+		return err
+	}
 	from := int64(0)
-	for {
-		entries, err := readRelay(ctx, *rel, s.st.SwarmID, from)
-		if err != nil {
-			return fmt.Errorf("reading relay %s before the first entry: %w", rel.Name, err)
-		}
-		if len(entries) == 0 {
-			break
-		}
-		for _, e := range entries {
-			var m proto.Message
-			// A committee's mailbox is mostly its handoffs' notices, one a turn for the swarm's life, and every takeover
-			// reads it whole: they are passed over before any signature is checked.
-			if json.Unmarshal(e.Message, &m) == nil {
-				if a, _ := m.Action(); !exitKind(a.Kind) {
-					meta, verr := proto.Verify(m)
-					refused := faultRefuse != nil && faultRefuse(s, meta.Author)
-					if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !refused {
-						var missing missingFile
-						if _, _, err := s.appendLocked(m); errors.As(err, &missing) {
-							// The relay carries no files: its author's bridge uploads the file here and sends it again.
-							log.Printf("swarm %s: relay entry %d, %s's %s, names %s, which this host doesn't hold yet",
-								s.Handle, e.Index, meta.Author, a.Kind, string(missing))
-						}
+	for _, e := range entries {
+		var m proto.Message
+		// A committee's mailbox is mostly its handoffs' notices, one a turn for the swarm's life, and every takeover
+		// reads it whole: they are passed over before any signature is checked.
+		if json.Unmarshal(e.Message, &m) == nil {
+			if a, _ := m.Action(); !exitKind(a.Kind) {
+				meta, verr := proto.Verify(m)
+				refused := faultRefuse != nil && faultRefuse(s, meta.Author)
+				if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !refused {
+					var missing missingFile
+					if _, _, err := s.appendLocked(m); errors.As(err, &missing) {
+						// The relay carries no files: its author's bridge uploads the file here and sends it again.
+						log.Printf("swarm %s: relay entry %d, %s's %s, names %s, which this host doesn't hold yet",
+							s.Handle, e.Index, meta.Author, a.Kind, string(missing))
 					}
 				}
 			}
-			from = max(from, e.Index+1)
 		}
+		from = max(from, e.Index+1)
 	}
 	s.relayAt, s.relayNext = rel.Name+" "+rel.URL, from
 	return nil
 }
 
+// forcedEntries reads the relay's mailbox whole for a takeover's forced messages. Under a rules-5 committee it returns
+// only the entries a checkpoint of the mailbox that the policy's witness quorum cosigned covers, as the bridges that
+// check the takeover take them (docs/rules-5/relay-replacement.md), and waits until ctx ends while one the relay
+// received before round below, which the new host owes, isn't covered yet.
+func (s *Swarm) forcedEntries(ctx context.Context, rel state.Relay, below uint64) ([]relay.Entry, error) {
+	var taken []relay.Entry
+	w := relay.NewWitnessed(s.st.SwarmID, rel.VKey)
+	ws, quorum := s.st.Policy.WitnessRule()
+	var urls []string
+	for _, x := range s.st.Policy.Witnesses {
+		urls = append(urls, x.URL)
+	}
+	for {
+		var read []relay.Entry
+		for {
+			page, err := relay.FetchEntries(ctx, relayClient, rel.URL, s.st.SwarmID, int64(len(taken)+len(read)))
+			if err != nil {
+				return nil, fmt.Errorf("reading relay %s before the first entry: %w", rel.Name, err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			read = append(read, page...)
+		}
+		if s.st.CommitteeOn() == nil {
+			return read, nil
+		}
+		prove := relay.FetchConsistency(ctx, relayClient, rel.URL, s.st.SwarmID)
+		cp, _ := relay.FetchCheckpoint(ctx, relayClient, rel.URL, s.st.SwarmID)
+		n, err := w.Take(read, cp, ws, quorum, prove)
+		if err == nil && n < len(read) && len(urls) > 0 {
+			if alt := relay.FetchFromWitnesses(ctx, relayClient, rel.VKey, s.st.SwarmID, urls); alt != nil {
+				var more int
+				more, err = w.Take(read[n:], alt, ws, quorum, prove)
+				n += more
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("relay %s's mailbox: %w", rel.Name, err)
+		}
+		taken = append(taken, read[:n]...)
+		owed := false
+		for _, e := range read[n:] {
+			if rec, err := relay.OpenReceipt(e.Receipt, rel.VKey); err == nil && rec.Round < below {
+				owed = true
+			}
+		}
+		if !owed {
+			return taken, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("relay %s's mailbox isn't witnessed past entry %d, short of messages the new host "+
+				"owes", rel.Name, len(taken))
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
 func exitKind(kind string) bool {
 	return kind == "host.failure" || kind == "exit.sign" || kind == "host.move"
-}
-
-type relayEntry struct {
-	Index   int64           `json:"index"`
-	Message json.RawMessage `json:"message"`
-}
-
-// readRelay reads a page of a swarm's relay mailbox from index from.
-func readRelay(ctx context.Context, rel state.Relay, swarm string, from int64) ([]relayEntry, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/relay/v1/%s/messages?from=%d",
-		strings.TrimSuffix(rel.URL, "/"), swarm, from), nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "oas-host")
-	resp, err := relayClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New(resp.Status)
-	}
-	var entries []relayEntry
-	err = json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&entries)
-	return entries, err
 }
 
 // Finalize logs a checkpoint.final once a passed proposal waits for one and the policy's witnesses have cosigned the
@@ -1564,9 +1597,10 @@ func (h *Host) WitnessLogs() []byte {
 	return b.Bytes()
 }
 
-// witnessLists names, one per line, the log lists of the standbys this host's witnessed swarms name: a swarm a
-// standby takes over goes on under the standby's own origin, which only the standby's list names, so a witness that
-// reads them (oas witness --follow-standbys) keeps cosigning a swarm after an exit.
+// witnessLists names, one per line, the log lists of the standbys and relays this host's witnessed swarms name: a swarm
+// a standby takes over goes on under the standby's own origin, which only the standby's list names, so a witness that
+// reads them (oas witness --follow-standbys) keeps cosigning a swarm after an exit; and a relay's mailbox of a swarm is
+// a log the swarm's witnesses cosign, which only the relay's list names.
 func (h *Host) witnessLists(w http.ResponseWriter, r *http.Request) {
 	h.mu.RLock()
 	list := make([]*Swarm, 0, len(h.swarms))
@@ -1581,14 +1615,23 @@ func (h *Host) witnessLists(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		s.mu.Lock()
+		var at []string
 		for _, sb := range s.st.Policy.Standbys {
-			u := strings.TrimSuffix(sb.URL, "/") + "/witness/logs"
+			at = append(at, sb.URL)
+		}
+		for _, r := range []*state.Relay{s.st.Policy.Relay, s.st.Policy.NextRelay, s.st.Policy.BackupRelay} {
+			if r != nil {
+				at = append(at, r.URL) // the relay's mailbox is a log the swarm's witnesses cosign too
+			}
+		}
+		s.mu.Unlock()
+		for _, base := range at {
+			u := strings.TrimSuffix(base, "/") + "/witness/logs"
 			if !seen[u] && (strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")) {
 				seen[u] = true
 				urls = append(urls, u)
 			}
 		}
-		s.mu.Unlock()
 	}
 	sort.Strings(urls)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

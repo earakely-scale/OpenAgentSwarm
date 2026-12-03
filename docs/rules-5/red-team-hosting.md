@@ -275,7 +275,9 @@ replica compares them today.
 
 Closing it needs the order to be witnessed, not trusted: for instance witnesses that cosign one log per swarm and tenure
 (the first origin `<name>/s/<swarm>/<tenure>` they see), so the second tenure's log never becomes final, or a relay
-mailbox that is itself a witnessed log. Neither is built.
+mailbox that is itself a witnessed log. The second is built ([relay-replacement.md](relay-replacement.md#a-relay-that-lies-about-order)):
+under a committee every party acts only on mailbox entries a checkpoint with the witness quorum covers, and a reader
+shown a history its witnessed checkpoint contradicts keeps a portable proof.
 
 ### A relay that drops notices
 

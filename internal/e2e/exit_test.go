@@ -104,6 +104,11 @@ func TestExitToTheStandby(t *testing.T) {
 	if _, err := standby.Add(ctx, sa.Dir, url+"#"+id); err != nil {
 		t.Fatal(err)
 	}
+	// The host's /witness/lists names the relay's list too: a relay's mailbox is a log the swarm's witnesses cosign.
+	if lists := getText(t, r.url+"/witness/lists"); !strings.Contains(lists, relaySrv.URL+"/witness/logs\n") ||
+		!strings.Contains(lists, saURL+"/witness/logs\n") {
+		t.Fatalf("the host's /witness/lists:\n%s", lists)
+	}
 	quick := func(b *bridge.Bridge) *bridge.Bridge {
 		b = reconfigure(t, b, func(c *bridge.Config) { c.StallAfter, c.WitnessVKey = "2s", w.VKey() })
 		b.RelayEvery, b.RelayAfter, b.CheckpointEvery = 300*time.Millisecond, 2*time.Second, 300*time.Millisecond

@@ -6,7 +6,8 @@ Two models for the relay of a rules-5 committee swarm ([relay-replacement.md](..
   It checks that the rules keep one host per tenure and one relay ordering each tenure, and that a swarm whose relay is
   lost moves on to its replacement.
 - `Equivocate.tla`: one handoff whose relay shows different members different first notices. It shows the split a
-  lying relay causes today, and that a relay whose mailbox is a witnessed log can't cause it.
+  lying relay causes without a witnessed mailbox, that a relay whose mailbox is a witnessed log can't cause it, and
+  that a witness outage delays the handoff without splitting it.
 
 TLC checks both at small bounds with `check.sh`. Each `*-prefix` config keeps a counterexample: a rule the design needs,
 shown by turning it off, or a residual the design leaves.
@@ -167,15 +168,20 @@ a member shown the exit finds the handoff stalled and signs it (`Sign`), and C t
   faulty and `WQ` make a checkpoint witnessed. An honest witness cosigns only a checkpoint that extends the last it
   cosigned (`Cosign`); a faulty one cosigns anything. A party acts on a first notice only once a witnessed checkpoint
   covers it and every entry before it.
+- `Outage`: each honest witness may go down once (`Down`), cosigning nothing while down; with `Ends` it comes back
+  (`Up`, weakly fair), without it it may stay down for good.
 
 ### Results
 
 | Config | Lie | Witnessed | Witnesses (faulty), quorum | Checks | Result | Distinct states (generated) | Depth | Time |
 |---|---|---|---|---|---|---|---|---|
-| `equivocate-prefix` | yes | no | 3 (0), 2 | `OneHostPerTenure` | violated | 2,345 when found |  | 1 s |
-| `equivocate` | yes | yes | 4 (1), 3 | `OneHostPerTenure` | pass | 26,027 (207,712) | 18 | 2 s |
-| `equivocate-quorum-prefix` | yes | yes | 3 (1), 2 | `OneHostPerTenure` | violated | 18,298 when found |  | 2 s |
-| `equivocate-live` | no | yes | 4 (1), 3 | `OneHostPerTenure`, `Settles` | pass | 6,791 (38,040) | 19 | 1 s |
+| `equivocate-prefix` | yes | no | 3 (0), 2 | `OneHostPerTenure` | violated | 2,319 when found |  | 1 s |
+| `equivocate` | yes | yes | 4 (1), 3 | `OneHostPerTenure` | pass | 26,027 (207,712) | 19 | 2 s |
+| `equivocate-quorum-prefix` | yes | yes | 3 (1), 2 | `OneHostPerTenure` | violated | 17,835 when found |  | 2 s |
+| `equivocate-live` | no | yes | 4 (1), 3 | `OneHostPerTenure`, `Settles` | pass | 6,791 (38,040) | 18 | 2 s |
+| `equivocate-outage` | yes | yes, outages end | 4 (1), 3 | `OneHostPerTenure` | pass | 702,729 (6,169,474) | 24 | 7 s |
+| `equivocate-outage-live` | no | yes, outages end | 3 (0), 2 | `OneHostPerTenure`, `Settles` | pass | 183,357 (1,263,574) | 24 | 10 s |
+| `equivocate-outage-prefix` | no | yes, outages may last | 3 (0), 2 | `Settles` | violated | 62,895 when found |  | 4 s |
 
 ### What TLC found
 
@@ -193,11 +199,23 @@ first; w3 cosigns both, and both are witnessed. A witness rule for the relay's l
 
 **An honest relay's witnessed mailbox still settles** (`equivocate-live`).
 
+**A witness outage delays a handoff and never splits it.** With the honest witnesses going down and coming back, a
+lying relay still can't have two orders witnessed (`equivocate-outage`): a witness that is down cosigns nothing, which
+helps no second history. With an honest relay and every witness able to go down, the swarm settles once they are back
+(`equivocate-outage-live`); if two of three may stay down for good, the mailbox is never witnessed and the handoff
+waits for ever (`equivocate-outage-prefix`), which is why the code doesn't fall back to the relay's unwitnessed order
+after a bound: a lying relay would only have to keep its mailbox from the witnesses until it passed.
+
 ### What is not modelled
 
 - Witnessing delay: a notice takes effect once witnessed, which costs the time a witness round takes, not modelled.
 - The relay's other duties under a witnessed mailbox (receipts, forced inclusion's order), which the same witnessed
-  order would cover.
+  order covers: the code has a new host log the forced messages only from the witnessed mailbox, and wait for the ones
+  it owes to be witnessed.
+- A change of the witness rule: the model's witnesses are fixed. The code has a reader read the mailbox again under its
+  replica's new rule; a frozen log takes no vote, so a tenure's first notice is read under one rule.
+- Readers that ask the witnesses for their checkpoints directly, and the fork proofs readers keep: the model's
+  parties act on a witnessed checkpoint however they come by it.
 
 ## Running
 

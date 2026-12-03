@@ -115,7 +115,10 @@ func (b *Bridge) failureLocked() string {
 
 // committeeFailureLocked is a rules-5 committee's own finding against the host, as drand (read by this bridge) has
 // it: the host is handoff_rounds past the later of its term's end and the round this bridge first read in its tenure
-// without an epoch.end; or the log is frozen by an epoch.end and no member took the next tenure over handoff_rounds
+// without an epoch.end, which while the host hasn't ticked waits for that read, as frozenLocked does: a takeover whose
+// term was over before it began (a handoff a witness outage held up) logs its epoch.end at once, and a round read
+// before the takeover would find it failed first; or the log is frozen by an epoch.end and no member took the next
+// tenure over handoff_rounds
 // after this bridge first read drand since, with no notice of that tenure or an exit's first; or the relay's first
 // notice of it is the incoming member's host.move and that member is silent (silentWinnerLocked). Call with b.mu held.
 func (b *Bridge) committeeFailureLocked() string {
@@ -129,7 +132,7 @@ func (b *Bridge) committeeFailureLocked() string {
 		if b.tenureDrand > 0 {
 			end = max(end, b.tenureDrand)
 		}
-		if b.drandRound > satAdd(end, c.Handoff()) {
+		if b.drandRound > satAdd(end, c.Handoff()) && (!b.untickedTenure || b.tenureDrand > 0) {
 			return "handoff"
 		}
 	case b.st.Handoff != nil && (b.firstNotice == nil || !b.firstNotice.Move) && b.handoffDrand > 0:

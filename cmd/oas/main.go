@@ -145,8 +145,9 @@ Harness wiring:
 Run infrastructure:
   oas host --dir D --name N --url U [--listen :8080] [--allow-create=false] [--witness-url W --witness-vkey K]
   oas registry serve --hosts u1,u2 [--listen :8090]
-  oas witness --dir D --name N [--listen :8091] [--log-list L,...]
-                                        a c2sp.org/tlog-witness witness for the logs its lists name
+  oas witness --dir D --name N [--listen :8091] [--log-list L,...] [--follow-standbys]
+                                        a c2sp.org/tlog-witness witness for the logs its lists name: hosts' swarm
+                                        logs, and relays' mailboxes (<relay url>/witness/logs)
   oas standby serve --dir D --name N --url U [--listen :8092] [--witness-url W --witness-vkey K]
                                         keep a full copy of swarms and cosign their checkpoints
   oas standby add --dir D <swarm-link>   start keeping a copy of a swarm
@@ -295,9 +296,10 @@ func runWitness(args []string) error {
 	name := fs.String("name", "witness", "witness name, the key name on its cosignatures (e.g. witness.example/w1)")
 	listen := fs.String("listen", ":8091", "listen address")
 	lists := fs.String("log-list", "", "log lists to learn logs from, comma-separated URLs or files in the witness "+
-		"network logs/v0 format, such as a host's <url>/witness/logs")
-	follow := fs.Bool("follow-standbys", false, "also read the lists of the standbys a listed host's swarms name "+
-		"(<host>/witness/lists), so swarms stay witnessed after moving to one")
+		"network logs/v0 format, such as a host's or a relay's <url>/witness/logs")
+	follow := fs.Bool("follow-standbys", false, "also read the lists of the standbys and relays a listed host's swarms "+
+		"name (<host>/witness/lists), so swarms stay witnessed after moving to a standby, and their relays' mailboxes "+
+		"are witnessed")
 	fs.Parse(args)
 	key, err := loadOrMakeKey(filepath.Join(*dir, "witness.key"))
 	if err != nil {

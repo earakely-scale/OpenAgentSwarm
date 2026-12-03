@@ -13,8 +13,8 @@ way forward:
 - **A relay can't pick a swarm up at a later tenure.** It follows a swarm from the genesis, or from what it saw.
 
 This document is the design that fixes all three, the rules and code built for it, and the model
-([formal/relay](../../formal/relay/README.md)) that checked it and changed it in three places. It also designs, and
-models, a fix for a relay that shows members different first notices, which is not built.
+([formal/relay](../../formal/relay/README.md)) that checked it and changed it in three places. It also fixes a relay
+that shows members different first notices, with a witnessed mailbox: designed, modelled and built.
 
 Everything here applies only to a swarm on rules 5 while a committee hosts it. Rules 1 to 4, and a rules-5 swarm
 without a committee, replay exactly as before: their vectors and golden digests are unchanged.
@@ -276,7 +276,7 @@ state, and a client that wants it reads the policy leaf.
 | **The old relay alive for some members** | Members it reaches follow its decision; the rest find it lost and sign the replacement to the same member. The incoming member's standby reads both relays while frozen. |
 | **A false state root at the base** | As for exit certificates: the replacement relay takes the state root on the lost relay's host's signature and the witnesses', and bridges check it. |
 | **The backup lost too** | The swarm waits, as with no backup. Voters can name a backup only while the log moves. |
-| **A relay that lies about order** | Below: trusted today, closed by a witnessed mailbox (designed, not built). |
+| **A relay that lies about order** | Below: closed by a witnessed mailbox, while any two of the policy's witness quorums share an honest witness. A relay caught showing two histories leaves a portable proof (`FORK`). |
 
 ## A relay that lies about order
 
@@ -284,23 +284,64 @@ state, and a client that wants it reads the policy leaf.
 the incoming member its own `host.move` first and everyone else a faulty member's exit first splits the tenure: the
 incoming member takes it over unsigned, the others find the handoff stalled, sign the exit, and its target takes it
 over too. The exit needs two-thirds, so at most a third of the electorate can be on the incoming member's side, but
-nothing bounds that side to zero. `Equivocate.tla`'s `equivocate-prefix` shows it.
+nothing bounds that side to zero. `Equivocate.tla`'s `equivocate-prefix` shows it, and so does
+`TestChaosCommitteeRelayLiesAboutOrder` without the fix: a relay that holds the move back from every reader but the
+incoming member's copy has two committee members take one tenure over.
 
-**The fix designed: a witnessed mailbox.** The relay keeps each swarm's mailbox as a transparency log, the RFC 6962
-tree of its entries' hashes (the receipt's message id and round), and signs checkpoints of it under the origin
-`<relay name>/r/<swarm>`. It asks the swarm's witnesses to cosign them, as a host does; a witness cosigns a checkpoint
-only when it extends the last one it cosigned for that origin. A bridge, a standby and a relay act on a first notice
-only once a checkpoint with the policy's witness quorum covers the notice and every entry before it, and check each
-entry they read against such a checkpoint (an inclusion proof, served beside the entries). Every party then reads one
-history: two orders would need the witnesses to cosign two logs of one origin.
+**The fix: a witnessed mailbox.** The relay's mailbox of each swarm is also a transparency log, and every party that
+acts on the relay's order reads one history of it.
+
+- *The log.* Its leaves are the SHA-256 of each entry's receipt text (`oas-relay-receipt/v1`, the swarm, the index, the
+  message id and the round), so a leaf binds an entry to its place. The relay signs checkpoints of it with its receipt
+  key under the origin `<key name>/r/<swarm>` (`relay.MailboxOrigin`), the name of the relay's note key, which is the
+  namespace a witness takes the relay's logs in.
+- *Cosigning.* After each post, and when a reader asks for the checkpoint and the newest witnessed one is behind, the
+  relay asks the witnesses of the newest policy it verified (their URLs from that policy, or the genesis's) to cosign a
+  checkpoint at the mailbox's size, over the same c2sp.org/tlog-witness API a host uses, proving consistency from the
+  size each last cosigned. It keeps the newest checkpoint the policy's quorum cosigned, on disk (`<swarm>.cp`), and
+  serves it; a witness that fails rests five seconds. A witness cosigns a checkpoint only when it extends the last one
+  it cosigned for that origin, so two orders of one mailbox can't both gather quorums that share an honest witness.
+- *Readers.* While a committee hosts a rules-5 swarm, a bridge, which is also how a standby's copy reads, takes a relay
+  entry only once a checkpoint with the policy's witness quorum covers it and every entry before it
+  (`relay.Witnessed`). It holds every leaf it took, so it checks a checkpoint within them by its own tree, and one past
+  them by the relay's consistency proof; each witnessed checkpoint must extend the one before. When the relay's
+  checkpoint lacks the quorum, it asks the witnesses themselves for the newest each cosigned (`GET
+  <witness>/<sha256 of the origin>/checkpoint`) and merges their cosignatures. Entries read and not yet covered wait
+  for the next read. So every bridge, the incoming member's copy among them, acts on the first notice of one history.
+  A restarted standby's copy counts the relay read (which lets its host serve a swarm it held) only once a read leaves
+  no entry waiting for the witnesses, or after the minute it gives a relay it can't read, as before.
+- *Forced inclusion.* A host that takes a swarm over logs the forced messages only from the witnessed part of the
+  mailbox, as the bridges that check it read them, and doesn't take the swarm over while a message the relay received
+  before the base's round isn't witnessed yet (for up to the 30 seconds it gives the import, then fails it). A
+  bridge's check of a takeover waits the same way: it runs once a read finds every such message witnessed.
+- *Evidence.* A checkpoint the relay signed that contradicts the receipts a reader holds (its root isn't theirs), or
+  a second checkpoint of the same size with another root, is a portable proof that the relay showed two histories
+  (`relay.Fork`: the checkpoints, or one checkpoint and the relay's receipts of its first entries; `Fork.Check` needs
+  only the relay's key). The bridge raises `FORK: relay ...`, keeps the proof in `relay-fork.json`, and takes nothing
+  more from that relay: every read of it fails from then on, so while the log is frozen for a change of host,
+  `handoff_rounds` of them find it lost, and the members replace it with the backup relay as for a relay that doesn't
+  answer (naming `moving`, the host the handoff gives). Otherwise voters replace it. A relay that only withholds
+  witnessing, short of a fork, holds the handoff as a witness outage does.
+- *Witnesses learn the relay's logs* from its log list, `GET /witness/logs` on the relay, which names each mailbox
+  whose swarm names witnesses. A witness run with `--follow-standbys` finds it through a host's `/witness/lists`, which
+  now names the lists of the relay, the next relay and the backup relay of every witnessed swarm the host serves, as it
+  names its standbys'; or the operator adds it with `--log-list <relay>/witness/logs`.
+
+Rules 1 to 4, and a rules-5 swarm without a committee, read the relay as before: no state rule, vector or golden
+digest changes. A committee swarm whose policy names no witness has a quorum of none, and its mailbox checkpoints are
+the relay's signature alone: no protection, as for the swarm's own log.
 
 - *The witness rule.* `equivocate-quorum-prefix`: with three witnesses, one faulty, and a quorum of two, the relay has
   one honest witness cosign the order with the move first and the other the order with the exit first; the faulty one
   cosigns both. A witnessed mailbox stops the split only when any two quorums share an honest witness,
   2·quorum > witnesses + faulty witnesses, as for any log with one history. The policy's witness rule already asks that
   of the swarm's own log.
-- *Liveness.* `equivocate-live`: an honest relay whose mailbox is witnessed still settles. The cost is a witness round
-  before a notice takes effect, seconds, against `handoff_rounds` of minutes.
+- *Which witness rule.* A reader takes entries under its replica's witness rule, and when that rule changes (a vote
+  that changed the witnesses, applied as its replica catches up) it reads the mailbox again from the start under the
+  new one. Building found this: a replica behind a vote that replaced the witnesses would otherwise take the notices of
+  the next tenure under the old witnesses, which voters may have removed for cosigning two histories, and act on them
+  once it caught up. A log frozen for a handoff takes no vote, so every replica that acts on the tenure's first notice
+  reads it under the witness rule of the frozen state.
 - *Why the mailbox and not only the decisions.* Witnessing a per-swarm log of decisions, one entry a tenure, would stop
   the handoff split at less witness load. But forced inclusion also reads the relay's order (which forced message a new
   host must log first), and receipts' rounds; only a witnessed mailbox makes those one history for every reader. A
@@ -308,15 +349,44 @@ history: two orders would need the witnesses to cosign two logs of one origin.
 - *Why not signatures on handoffs.* Requiring the exit quorum for every handoff would make the relay's order matter
   only between quorum statements, which can't both pass; but it would cost two-thirds of the electorate a signature
   every epoch and stop a swarm whose voters are away, which is what the signature-free handoff avoids.
-- *Evidence.* Two receipts of one index with different messages already prove the relay lied; with a witnessed
-  mailbox a bridge shown a checkpoint inconsistent with one it holds raises `FORK` against the relay and the swarm's
-  voters replace it, by vote, or by the backup when it stops answering.
 
-Not built: it changes the relay's storage, its API, every reader's checks, and the witness's log list.
+**Liveness: a witness outage delays a handoff, and never splits one.** No party acts on a notice until the quorum has
+cosigned a checkpoint covering it, so:
+
+- Witnesses down short of the quorum change nothing: the rest cosign.
+- With the quorum lost, for the relay or for everyone, every first notice waits. The incoming member's `host.move`
+  sits unwitnessed; bridges find the handoff stalled after `handoff_rounds` and post exits, which wait too; the
+  silent-winner clock starts only when a bridge first sees the move, so a member isn't skipped for the outage. Nothing
+  acts on an unwitnessed order, so no tenure splits however long it lasts (`equivocate-outage`).
+- When the quorum answers again, the relay's next round, on the next post or the next reader's request for its
+  checkpoint and at most five seconds after a witness's last failure, cosigns the whole mailbox at once, and every
+  party acts on its first notice of the tenure: the incoming member's move when it came first, as it usually does
+  (`equivocate-outage-live`; `TestCommitteeWaitsOutAWitnessOutage` holds the relay off its witnesses for three
+  handoff periods, and the incoming member takes over unsigned once they return). The delay is the outage plus one
+  witness round and one read. An outage longer than the incoming member's term has it take over and hand on at once;
+  a bridge finds such a host failed only `handoff_rounds` after its first drand read in the new tenure. Building found
+  that it used the round it read before the takeover, posted an exit that skipped the late tenure, and the members
+  followed it there: a needless exit, though every member followed one host.
+- An outage that never ends holds the swarm at `epoch.end` for good (`equivocate-outage-prefix`). That is no new
+  dependency in kind: the handoff already waits for the witnesses to cosign the frozen log (host-committee.md, the
+  handoff's step 1), and every relay proof is against a checkpoint the quorum cosigned. What the mailbox adds is that
+  the witnesses must know the relay's log, which `/witness/lists` gives them.
+- Not falling back to the relay's own order after a bound is deliberate: a relay that lies would only have to keep
+  its mailbox from the witnesses until the bound passed.
+
+**The relay-replacement paths.** A backup relay's mailbox is witnessed by the same witnesses, and bridges that found
+the relay lost read it under the same rule; the backup takes the genesis's witness URLs when it takes the swarm up
+from a follow note, and later ones from the proofs it verifies. Carried signatures and skips are quorum certificates
+read from the replacement relay beside the relay (`readReplacement`), which don't depend on any relay's order: honest
+members sign one exit a tenure, each after acting on a witnessed first notice, so they aren't gated.
+`TestCommitteeReplacesALostRelayWitnessed` loses the relay for good under two-of-three witnesses, and the members
+replace it through the backup's witnessed mailbox. A follow note's decision is the relay's own: a relay that took a
+swarm up from a lying relay's note may follow a log no bridge follows, and refuse their proofs, which costs liveness
+(members replace it), never a split, since every member acts on its own witnessed reads.
 
 ## The model
 
-[formal/relay](../../formal/relay/README.md) has two TLA+ models, checked with TLA+ tools v1.7.4 (`check.sh`, about two
+[formal/relay](../../formal/relay/README.md) has two TLA+ models, checked with TLA+ tools v1.7.4 (`check.sh`, about three
 and a half minutes on the dev VM):
 
 - `Replace.tla`: one frozen handoff while the relay changes, by a staged or mid-tenure vote or because the relay is lost
@@ -327,7 +397,8 @@ and a half minutes on the dev VM):
   stands only beside the incoming member's own tenure, and that the swarm settles, and stays settled, on the
   replacement or the skip. Fifteen configurations pass by default, up to 6.6 million states, and `replace-slowin`
   (19 million states, five minutes) when named.
-- `Equivocate.tla`: one handoff whose relay may show each party its own order, with and without a witnessed mailbox.
+- `Equivocate.tla`: one handoff whose relay may show each party its own order, with and without a witnessed mailbox,
+  and with the witnesses going down and coming back, or not.
 
 What the model changed in the design, before code ran: a bridge finds the relay lost whether or not it read a first
 notice from it (`lostunread-prefix`); bridges follow the incoming member's `host.exit` of either kind
@@ -335,7 +406,8 @@ notice from it (`lostunread-prefix`); bridges follow the incoming member's `host
 once it finds the relay lost, since it may still reach the relay the members lost. It also found
 `lostexit-prefix` and its fix (`Carry`), the witness rule a witnessed mailbox needs, and, for the skip, that a bridge
 must hold the replacement's certificate before it signs one, and that a bridge that still reaches the relay must read
-the replacement relay to follow what the others took there.
+the replacement relay to follow what the others took there. For the witnessed mailbox it checks that a witness outage
+delays a handoff and never splits it (`equivocate-outage`, `equivocate-outage-live`, `equivocate-outage-prefix`).
 
 ## Implementation
 
@@ -370,6 +442,16 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   `TestCommitteeSkipsADownMemberPastALostRelay` stops the incoming member and loses the relay together: the members
   skip it through the backup relay, which becomes the swarm's.
 - **CLI**: `oas create --backup-relay <url>` (rules 5, beside `--relay`).
+- **Witnessed mailbox** (`internal/relay/mailbox.go`, `witnessed.go`): the mailbox log and its cosigning, `GET
+  /relay/v1/{swarm}/checkpoint`, `GET /relay/v1/{swarm}/consistency?old=&new=` and `GET /witness/logs` on the relay;
+  `relay.Witnessed`, the reader's copy, and `relay.Fork`, the portable proof. Bridges take entries through it under a
+  committee (`ReadRelay`, `witnessedPrefix`), and a host's forced read waits for it (`forcedEntries`); a host's
+  `/witness/lists` names its swarms' relays. `TestMailboxIsAWitnessedLog` covers cosigning, a witness down, two of
+  three down and one back, a consistency proof past the entries read, both kinds of fork proof, a witness refusing the
+  other history, a restart, and checkpoints read from the witnesses. End to end: `TestChaosCommitteeRelayLiesAboutOrder`
+  (faults build) splits a handoff with bridges that trust the relay's order (`bridge.TrustRelayOrder`) and doesn't
+  with the witnessed mailbox, where every member keeps a fork proof that checks; `TestCommitteeWaitsOutAWitnessOutage`
+  and `TestCommitteeReplacesALostRelayWitnessed` as above.
 - **End to end**: `TestCommitteeMovesToANewRelay` votes a committee onto another relay at tenure 2 or later; the change
   waits for the next takeover, the new relay takes the swarm up at that tenure from the old relay's note and orders the
   handoffs after. `TestCommitteeReplacesALostRelay` loses the relay for good mid-term: the log freezes at the next
@@ -381,4 +463,9 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 
 - `oas create --backup-relay` names the backup at the start; a status line naming the backup and the relay a staged
   change will make next is a refinement.
-- The witnessed mailbox (above).
+- A bridge that holds a fork proof against the relay finds it lost only after `handoff_rounds` of failed reads, and
+  goes back to it while its `/relay/v1/info` answers (`probeLostRelay`), so it can turn between the two relays until
+  the replacement takes effect; it could count a forked relay lost at once and for good.
+- `oas verify` could check a `relay-fork.json`; `relay.Fork.Check` is the check.
+- A follow note could carry the mailbox's witnessed checkpoint, so a relay taken up from it checks the decision it
+  inherits against the witnessed first notice rather than trusting the relay before for it.

@@ -1725,6 +1725,20 @@ and members replace a relay that is lost; [rules-5/relay-replacement.md](rules-5
   began. A relay proof that carries an exit's certificate carries the base's checkpoint too (`base_note`), against
   whose state root a replacement relay checks a carried exit it never ordered. The policy leaf of a proof may name the relay as `relay`, `next_relay`, or `backup_relay` while
   it replaces a lost relay or against ticks from before the takeover that made it the relay.
+- **Witnessed mailbox.** A relay's mailbox of a swarm is a log: leaf `i` is the SHA-256 of entry `i`'s receipt text,
+  and the relay signs C2SP checkpoints of it with its receipt key under the origin `<key name>/r/<swarm>`, which the
+  witnesses of the newest policy it verified cosign over c2sp.org/tlog-witness. `GET /relay/v1/{swarm}/checkpoint`
+  serves the newest checkpoint the quorum cosigned (or the newest signed, with what cosignatures it has; for a swarm
+  naming no witness, one at the mailbox's size), `GET /relay/v1/{swarm}/consistency?old=M&new=N` the RFC 6962 proof
+  that the mailbox of N entries extends its first M (a JSON list of base64 hashes), and `GET /witness/logs` a witness
+  network log list of the mailboxes whose swarms name witnesses. A host's `/witness/lists` names the lists of its
+  witnessed swarms' relays (`relay`, `next_relay`, `backup_relay`) beside its standbys'. While a committee hosts a
+  rules-5 swarm, a bridge takes a relay entry, and a host taking the swarm over logs a forced message, only once a
+  checkpoint with the policy's witness quorum covers it, from the relay or from the witnesses' own records; a bridge
+  that does reads the mailbox again from its start when the witness rule changes. A checkpoint the relay signed that
+  its receipts contradict, or a second one of the same size with another root, raises `FORK` and is kept in
+  `relay-fork.json`: `{"swarm", "relay", "checkpoint", "other"}` or `{"swarm", "relay", "checkpoint", "receipts"}`,
+  the relay's receipts of the checkpoint's first `size` entries.
 
 ## Leaving a failed host
 

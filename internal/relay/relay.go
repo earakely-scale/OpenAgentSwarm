@@ -126,6 +126,7 @@ type Relay struct {
 	boxes  map[string]*mailbox // every mailbox on disk, read in when first used
 	total  int64               // the bytes of every mailbox file
 	trusts map[string]*trust   // what the relay verified of each swarm it keeps a mailbox for, read in when first used
+	logs   map[string]*mailLog // each mailbox's log: its checkpoints and how far the witnesses cosigned them
 }
 
 type mailbox struct {
@@ -133,7 +134,8 @@ type mailbox struct {
 	entries []Entry
 	ids     map[string]int64
 	authors map[string]*author
-	size    int64 // the length of the file's whole entries; a write that fails is cut back to it
+	size    int64     // the length of the file's whole entries; a write that fails is cut back to it
+	tree    tlog.Tree // the mailbox as a log: its receipts' leaves (mailbox.go)
 }
 
 // author is what one key has in a mailbox: its entries, the times of its posts in the last minute, and the latest
@@ -174,7 +176,7 @@ func Open(dir, name, drandURL string) (*Relay, error) {
 		return nil, err
 	}
 	r := &Relay{dir: dir, signer: signer, drand: drand.New(drandURL), log: log.New(os.Stderr, "relay ", log.LstdFlags),
-		boxes: map[string]*mailbox{}, trusts: map[string]*trust{}}
+		boxes: map[string]*mailbox{}, trusts: map[string]*trust{}, logs: map[string]*mailLog{}}
 	// Counted from disk, so the limits hold across restarts; a mailbox's entries are read in when it is first used.
 	files, err := os.ReadDir(filepath.Join(dir, "swarms"))
 	if err != nil {
@@ -236,6 +238,9 @@ func (r *Relay) box(swarm string) (*mailbox, error) {
 		b.author(meta.Key).entries++
 		if tenure, ok := moveTenure(m, meta.Key); ok {
 			b.author(meta.Key).handoff = max(b.author(meta.Key).handoff, tenure)
+		}
+		if err := b.tree.Add(receiptLeaf(e.Receipt)); err != nil {
+			return nil, err
 		}
 		b.ids[id] = e.Index
 		b.entries = append(b.entries, e)
@@ -475,6 +480,10 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	a.entries++
 	b.ids[id] = idx
 	b.entries = append(b.entries, e)
+	b.tree.Add(receiptLeaf(e.Receipt))
+	if ws, _, q := cosignersLocked(held); len(ws) > 0 && q > 0 {
+		go r.cosignLater(swarm) // once the lock is let go: the witnesses cosign the mailbox with this entry
+	}
 	return e, nil
 }
 
@@ -658,6 +667,10 @@ func (r *Relay) Entries(swarm string, from int64, limit int) ([]Entry, error) {
 	return out, nil
 }
 
+// faultServe, set only in a build with the faults tag (faults.go), serves a read of the mailbox (what: "messages",
+// "checkpoint" or "consistency") as a relay that lies about order would, and says whether it did.
+var faultServe func(r *Relay, w http.ResponseWriter, req *http.Request, what string) bool
+
 // Handler serves the relay's API. There is no way to change or delete an entry.
 func (r *Relay) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -706,7 +719,47 @@ func (r *Relay) Handler() http.Handler {
 			json.NewEncoder(w).Encode(f)
 		}
 	})
+	mux.HandleFunc("GET /relay/v1/{swarm}/checkpoint", func(w http.ResponseWriter, req *http.Request) {
+		if faultServe != nil && faultServe(r, w, req, "checkpoint") {
+			return
+		}
+		cp, ok, err := r.Checkpoint(req.PathValue("swarm"))
+		switch {
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case !ok:
+			http.Error(w, "no checkpoint of this swarm's mailbox yet", http.StatusNotFound)
+		default:
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Write(cp)
+		}
+	})
+	mux.HandleFunc("GET /relay/v1/{swarm}/consistency", func(w http.ResponseWriter, req *http.Request) {
+		if faultServe != nil && faultServe(r, w, req, "consistency") {
+			return
+		}
+		m, err1 := strconv.ParseInt(req.URL.Query().Get("old"), 10, 64)
+		n, err2 := strconv.ParseInt(req.URL.Query().Get("new"), 10, 64)
+		if err1 != nil || err2 != nil {
+			http.Error(w, "old and new sizes, please", http.StatusBadRequest)
+			return
+		}
+		p, err := r.Consistency(req.PathValue("swarm"), m, n)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(p)
+	})
+	mux.HandleFunc("GET /witness/logs", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write(r.WitnessLogs())
+	})
 	mux.HandleFunc("GET /relay/v1/{swarm}/messages", func(w http.ResponseWriter, req *http.Request) {
+		if faultServe != nil && faultServe(r, w, req, "messages") {
+			return
+		}
 		from, _ := strconv.ParseInt(req.URL.Query().Get("from"), 10, 64)
 		entries, err := r.Entries(req.PathValue("swarm"), from, 500)
 		if err != nil {

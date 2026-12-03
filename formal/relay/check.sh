@@ -55,6 +55,9 @@ expect=(
   "equivocate-live pass"
   "equivocate-prefix Invariant OneHostPerTenure is violated"
   "equivocate-quorum-prefix Invariant OneHostPerTenure is violated"
+  "equivocate-outage pass"
+  "equivocate-outage-live pass"
+  "equivocate-outage-prefix Temporal property Settles was violated"
 )
 
 deep=" replace-slowin "

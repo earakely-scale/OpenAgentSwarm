@@ -449,6 +449,35 @@ func TestAMessageDuringAHandoffGoesToTheRelay(t *testing.T) {
 	}
 }
 
+// TestALateTakeoverIsNotFoundFailedBeforeADrandRead checks that a bridge that applied the host.exit of a tenure whose
+// term was over before the takeover (a handoff a witness outage held up) doesn't find that host failed on drand's round
+// as it read it before the takeover: the host logs its epoch.end at once, and a bridge that found it failed first
+// posted an exit skipping a healthy tenure. It waits for its first read in the tenure, then gives the host
+// handoff_rounds from it.
+func TestALateTakeoverIsNotFoundFailedBeforeADrandRead(t *testing.T) {
+	a := state.Standby{Name: "member-a", Key: "did:key:a"}
+	c := state.Standby{Name: "member-b", Key: "did:key:b"}
+	st := state.New()
+	st.Rules, st.HostKey, st.Round, st.TermRound = 5, c.Key, 400, 320
+	st.Tenure = 2
+	st.Policy = state.Policy{Voting: "all", Standbys: []state.Standby{a, c},
+		Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40}}
+	b := &Bridge{st: st, drandRound: 600, untickedTenure: true}
+	if got := b.committeeFailureLocked(); got != "" {
+		t.Fatalf("no drand read in the tenure yet, its term long over: finding %q, want none", got)
+	}
+	b.tenureDrand = 600
+	for _, c := range []struct {
+		round uint64
+		want  string
+	}{{600, ""}, {640, ""}, {641, "handoff"}} {
+		b.drandRound = c.round
+		if got := b.committeeFailureLocked(); got != c.want {
+			t.Fatalf("first read in the tenure at 600, drand at %d: finding %q, want %q", c.round, got, c.want)
+		}
+	}
+}
+
 // TestAnExitNoticeKeepsAStalledHandoffFound checks that a bridge that finds a committee's handoff stalled still finds it
 // once the relay's first notice of the next tenure is the members' exit: it signs only on its own finding, so a bridge
 // whose first try to sign failed (its replica short of the base, the relay unreachable) would never sign again, and
