@@ -398,11 +398,13 @@ that made the submission reviewed (rules 3).
 - Under rules 4, while the submission's `draw` hasn't reached its `open_round`, the reviewer must be one of its
   `drawn` ([Drawn reviewers](#drawn-reviewers)).
 - Under rules 5 a review may name `seen_round` and `seen_signature`, checked as a submission's are, and a review of a
-  submission with a `draw` is a verdict that waits for its audit draw rather than applying at once
+  submission with a `draw` is a sealed verdict: it carries `commitment` and neither `decision` nor `note`, waits for its
+  audit draw rather than applying at once, and is opened later by its author's `task.reveal`
   ([Audits and records](#audits-and-records-rules-5)).
 
 For a code task, `accept` also requires the submission's `base` to equal the repository's current head, but for a
-rules-5 verdict in stage 1 or 2, which judges the change on the head it built on ([Audits and records](#audits-and-records-rules-5));
+rules-5 sealed verdict, whose decision isn't known when it is logged and which judges the change on the head it built
+on ([Audits and records](#audits-and-records-rules-5));
 reviewers' bridges also refuse to send it unless the bundle applies, its tip is `head`, the commits are linear, and every commit
 carries `Signed-off-by`, `Assisted-by` and `OAS-Claim: <swarm id>/<claim>` trailers, the claim being the task's claim
 entry (a commit can't name the entry that will contain it, so it names the claim, which exists first).
@@ -851,7 +853,8 @@ A swarm on rules 5 (from its genesis, or reached from rules 4 by `rules.set`) ru
 review this section describes, [exit certificates](#exit-certificates-rules-5), [vouching](#vouching-rules-5) and
 [the host committee](#the-host-committee-rules-5). Rules 4 reads none of the review's fields: a genesis on rules 4
 ignores `policy.audit` whatever its type, as software before rules 5 did, a rules-4 `policy.set` naming it is refused
-as naming a field the policy doesn't have, and a rules-4 review's `seen_round` is ignored. [rules-5/review.md](rules-5/review.md) has the design, the simulation its defaults come from
+as naming a field the policy doesn't have, a rules-4 review's `seen_round` and `commitment` are ignored, and a
+`task.reveal` is an unknown kind. [rules-5/review.md](rules-5/review.md) has the design, the simulation its defaults come from
 and the attacks it answers.
 
 ### Audits and records (rules 5)
@@ -862,7 +865,8 @@ and the attacks it answers.
 `max_weight_permille` ≤ 10000. A `policy.set` replaces the whole object, and `{}` goes back to the defaults; a genesis
 on rules 5 may set it.
 
-**Records.** `records` maps each principal to `{"score", "upheld", "overturned", "work"}`, each omitted when 0; a
+**Records.** `records` maps each principal to `{"score", "upheld", "overturned", "withheld", "work"}`, each omitted
+when 0; a
 principal with none has the zero record, and a principal's record, once it has one, stays, as `{}` when every count is
 back at 0. Its **weight**, per mille, is `1000 + (max_weight_permille − 1000) × score / score_bound` for a score of 0 or
 more and `1000 − (1000 − min_weight_permille) × (−score) / score_bound` below, in integers (division toward zero, score
@@ -881,40 +885,63 @@ record, in the candidates' order. Nothing logged later changes them.
 (numbers in decimal, R the round's randomness as under rules 4), reads it as a big-endian integer modulo W, the sum
 of the weights of the candidates not passed over, and picks, walking those candidates in order, the one whose running
 sum of weights first exceeds that number. Passed over are the members drawn in the stage so far and every candidate
-whose principal gave a verdict on the submission. A draw with no one left adds no one. A task submitted before rules 5
+whose principal gave a verdict on the submission or is in its `withheld`. A draw with no one left adds no one. A task submitted before rules 5
 has no `weights`, and each candidate weighs 1000.
 
-**A verdict.** A review of a submission with a `draw` appends `{"by", "decision", "seen_round", "late"}` to the draw's
-`verdicts` (`seen_round` the review's, `late` true unless the reviewer is the first member drawn in the draw's current
-stage; each omitted when empty) and counts in the reviewer's `reviews`; it doesn't change the task's status. The first
-verdict moves the draw to stage 1 and fixes `audit_rate`: 1000 for a late verdict, else the higher of the reviewer's
-principal's score's rate and, for an accept, the worker's principal's work's rate. A verdict in stage 1 that agrees with
-the first settles the submission with it; one that disagrees moves the draw to stage 2. A verdict in stage 2 settles the
-submission with it. A member who gave a verdict on the submission gives no other.
+**A sealed verdict.** A review of a submission with a `draw` is sealed: it carries `commitment`, 64 lowercase hex
+characters, and neither `decision` nor `note` (one that names either, or no such commitment, is refused). The
+commitment is the hex SHA-256 of
+
+    "oas-verdict-5\n" + task id + "\n" + submission entry + "\n" + reviewer + "\n" + decision + "\n" + salt + "\n" + note
+
+(the entry in decimal, the reviewer the reviewing member's id, the salt 64 lowercase hex characters, the note last). The
+review appends `{"by", "commitment", "seen_round", "late"}` to the draw's `verdicts` (`seen_round` the review's, `late`
+true unless the reviewer is the first member drawn in the draw's stage 0; each omitted when empty) and counts in the
+reviewer's `reviews`; it doesn't change the task's status. The first verdict moves the draw to stage 1 and fixes
+`audit_rate`: 1000 for a late verdict, else the higher of the reviewer's principal's score's rate and the worker's
+principal's work's rate, for either decision, since the decision is sealed. In stage 1 a verdict from a member drawn in
+the stage is appended; the second such verdict moves the draw to stage 2, the reveal. A member who gave a verdict on
+the submission gives no other, and none is given in stage 2.
+
+**Revealing.** `task.reveal` = `{"task", "submission", "decision", "note", "salt"}` (rules 5; under older rules an
+unknown kind) opens its author's sealed verdict on the task's current submission (`submission`, when given, must be its
+entry): the author must have a verdict in the draw's `verdicts` with no `decision` and not `disclosed`, `decision` must
+be `accept` or `send_back`, `salt` 64 lowercase hex characters, and the commitment computed from them must be the
+verdict's, or the reveal is refused. In stage 2 it sets the verdict's `decision`, and when no verdict is left sealed
+(every one has a `decision` or is `disclosed`) the submission resolves at once. Before stage 2 it sets the verdict's
+`disclosed` instead: the verdict is struck, and counts as withheld when the submission resolves.
 
 **Stages.** Moving to a stage sets `stage`, empties `rounds` (null), `made`, `drawn` and `open_round`. The first tick
-after that which makes no draw fixes the stage's `rounds` and `open_round` as a submission's: from the later of the
-tick's round and the last verdict's `seen_round`, plus `delay_rounds`, `draws` of them `window_rounds` apart, and
-`open_round` a window after the last. Effects list it among the ticks' scheduled tasks, and a bridge checks the first
-of those rounds for `TICKS LAG` as it does a draw's. In stage 1, the tick at the first round decides first: it settles
-the submission with the first verdict, unaudited, when the SHA-256 of `"oas-review-audit\n" + hex(R) + "\n" + task id +
-"\n" + submission entry`, as a big-endian integer modulo 1000, is at least `audit_rate`, or when fewer than two
-candidates are left to draw from (none would be left for a third reviewer after the auditor); otherwise the same tick
-draws the auditor. Each later round of a stage draws one more. A stage whose first draw finds no one left settles the
-submission as its lapse would; a later draw that finds no one adds no one, and the stage lapses at its `open_round`.
-Only members in the stage's `drawn` give its verdict; a stage has no open phase. The first tick at or past a stage's
-`open_round` with its verdict not given settles the submission: with the first verdict in stage 1, as a send back in
-stage 2. A tick never passes a stage's pending round, as it never passes a draw round. A tick first makes every draw
-due at its round, task by task in id order (an audit decision among them), then, if it made none, fixes the rounds of
-the stages waiting for them, then settles the stages that lapse, in id order.
+after that which makes no draw fixes the stage's rounds. Stage 0 and stage 1 take them as a submission's: from the later
+of the tick's round and the round they count from (the submission's `seen_round` in stage 0, the latest `seen_round` of
+the draw's verdicts in stage 1), plus `delay_rounds`, `draws` of them `window_rounds` apart, and `open_round` a window
+after the last. Stage 2 has no draws: `rounds` becomes `[]` and `open_round` the later of the tick's round and the
+latest `seen_round` of the draw's verdicts, plus `window_rounds`. Effects list it among the ticks' scheduled tasks, and a
+bridge checks the first of a stage's rounds for `TICKS LAG` as it does a draw's. In stage 1, the tick at the first round
+decides first: it moves the draw to stage 2, unaudited, when the SHA-256 of `"oas-review-audit\n" + hex(R) + "\n" +
+task id + "\n" + submission entry`, as a big-endian integer modulo 1000, is at least `audit_rate`, or when fewer than
+two candidates are left to draw from; otherwise the same tick draws the panel, the stage's draws 1 and 2. Each later
+round of stage 1 draws one more (the stage's draw `made` + 1). Only members in stage 1's `drawn` give its verdicts; a
+stage has no open phase. The first tick at or past stage 1's `open_round` moves the draw to stage 2 with the verdicts
+given; the first tick at or past stage 2's `open_round` resolves the submission. A tick never passes a stage's pending
+draw round, as it never passes a draw round; it may pass stage 2's `open_round`. A tick first makes every draw due at
+its round, task by task in id order (an audit decision among them), then, if it made none, fixes the rounds of the
+stages waiting for them, then moves on the stages at or past their `open_round`, in id order.
+
+**Resolving.** Each verdict with no `decision` (still sealed, or `disclosed`) is withheld: its author's principal's
+`withheld` rises by 1 and its `score` falls by `score_down`, and the verdict counts for nothing. With no verdict
+revealed, the submission is drawn afresh: the withheld verdicts' authors are appended to the draw's `withheld`, its
+`verdicts` and `audit_rate` are emptied, and it moves to stage 0, whose rounds the next tick that makes no draw fixes;
+a member in `withheld`, or of the same principal as one, may not review the submission. Otherwise the outcome is
+`accept` when more than half the revealed verdicts accept, else `send_back`, and it settles the submission, scored when
+at least two verdicts were revealed and they don't split evenly.
 
 **Settling** applies the outcome as a rules-4 review does (status, `reviewer`, credit, accept record, repository head,
-send-back count), by the earliest member whose verdict it is, and drops the draw's `candidates` and `weights`, keeping
-the rest. It moves records: the worker's principal's `work` up by 1 for an accept, down by 4 for a send back; and if a
-stage-1 verdict was given and a verdict settled the outcome, each of the first two verdicts' principals' `score` up by 1
-and `upheld` by 1 if its decision is the outcome, else `overturned` up by 1 and `score` down by `score_down` for an
-accept or by 2 for a send back. Every score and work stays within ±`score_bound`. Tasks a tick settles are settled in
-id order.
+send-back count), by the earliest member whose revealed verdict is the outcome, and drops the draw's `candidates` and
+`weights`, keeping the rest. It moves records: the worker's principal's `work` up by 1 for an accept, down by 4 for a
+send back; and, when scored, each revealed verdict's principal's `score` up by 1 and `upheld` by 1 if its decision is
+the outcome, else `overturned` up by 1 and `score` down by `score_down` for an accept or by 2 for a send back. Every
+score and work stays within ±`score_bound`. Tasks a tick settles are settled in id order.
 
 **A head that moves while verdicts wait.** A code submission with a verdict isn't sent back to rebase when its
 repository's head moves; it settles first. An accept that settles on a base other than the head doesn't apply: the task
@@ -929,8 +956,9 @@ each member whose verdict accepted it (its `reviewer`, when it has no verdicts) 
 
 **A submission with no candidates** is reviewed first-come, at once, as under rules 4; its worker's `work` still moves.
 
-Effects list the tasks an entry settled, so bridges tell workers; they wake a member drawn to audit or decide, and
-leave the earlier verdicts out of what they show it.
+Effects list the tasks an entry settled, so bridges tell workers; they wake a member drawn to audit, keep each sealed
+verdict's salt and reveal it on their own in stage 2, and show no other member a verdict's decision or note until its
+submission settles.
 
 ## State and the state root
 
@@ -947,7 +975,8 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `founder` | The founder's id |
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
 | `keys` | `did:key` → agent id |
-| `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` and `audit_rate`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed) |
+| `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` (each `{"by", "commitment", "decision", "seen_round", "late",
+"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed) |
 | `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, and under rules 5's vouching `third`, each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
@@ -956,7 +985,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any; omitted while the swarm has none, so older logs replay to the same roots |
 | `rules` | The genesis's rules version; omitted when the genesis named none |
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
-| `records` | Rules 5: by principal, `score`, `upheld`, `overturned` and `work`, each omitted when 0; omitted while empty |
+| `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, each omitted when 0; omitted while empty |
 | `tenure`, `moving` | Which host's term this is (omitted for the first), and the standby (`name`, `url`, `key`, `vkey`) a passed `host.move`, or under rules 5 an `epoch.end`, names until its `host.exit` |
 | `term_round`, `handoff` | Rules 5, under a committee: the round whose epoch the host's term began in, and the `epoch.end` that froze the log (`round`, `from`); each omitted when empty (The host committee) |
 | `final_size`, `final_root` | The latest `checkpoint.final`'s size and root (base64); omitted until there is one |

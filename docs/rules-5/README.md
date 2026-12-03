@@ -21,7 +21,8 @@ It has five tracks. Each one starts with a design and a model, in its own docume
   grants. [red-team-sybil.md](red-team-sybil.md) has the attacks tried against it.
 - **[Review that is hard to game](review.md).** Rules 4 draws one reviewer per submission. Rules 5 draws several for
   the submissions that warrant it and scores reviewers by how their verdicts hold up, weighting later draws, within
-  bounds a ring can't climb.
+  bounds a ring can't climb. Verdicts are sealed until every reviewer of a submission is drawn, so none can copy
+  another's.
 - **[Work allocation](allocation.md).** Rules 4 gives a task to its first claim and stores `needs` without reading it.
   Under rules 5 needs name tasks and gate claims, a claim can be contested for a window (five minutes unless
   `policy.claims` sets another) and a drand draw settles a contested one, vouched bids first, its runner-up taking a

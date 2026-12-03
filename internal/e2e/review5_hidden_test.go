@@ -17,7 +17,8 @@ import (
 // bridges, every verdict audited, and checks that a verdict waiting for its audit shows to no member but its author
 // through anything a bridge serves an agent (a task, the task list, the task's thread, the swarm's messages, a
 // refusal and the draw's note), before the audit is drawn and while it runs, since any member may be drawn to check
-// it; and that the note shows to everyone once the submission settles (docs/rules-5/red-team-review.md).
+// it; that its bridge sealed it, though it was sent as a decision and a note; and that the note shows to everyone
+// once the panel's verdicts are revealed and the submission settles (docs/rules-5/red-team-review.md).
 func TestReview5VerdictHiddenUntilSettled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -91,20 +92,22 @@ func TestReview5VerdictHiddenUntilSettled(t *testing.T) {
 		waitFor(t, "the verdict everywhere", func() bool { return b.State().Tasks[tid].Draw.Stage >= 1 })
 	}
 	hidden("before the audit is drawn")
-	var auditor string
-	waitFor(t, "the auditor", func() bool {
-		if d := fb.State().Tasks[tid].Draw; d.Stage == 1 && len(d.Drawn) > 0 {
-			auditor = d.Drawn[0]
+	var panel []string
+	waitFor(t, "the audit panel", func() bool {
+		if d := fb.State().Tasks[tid].Draw; d.Stage == 1 && len(d.Drawn) >= 2 {
+			panel = d.Drawn[:2]
 		}
-		return auditor != ""
+		return panel != nil
 	})
 	for _, b := range bs {
-		waitFor(t, "the auditor everywhere", func() bool { return len(b.State().Tasks[tid].Draw.Drawn) > 0 })
+		waitFor(t, "the panel everywhere", func() bool { return len(b.State().Tasks[tid].Draw.Drawn) >= 2 })
 	}
 	hidden("while audited")
-	if _, err := bs[auditor].Send(ctx, map[string]any{"oas": "task.review", "task": tid, "decision": "accept",
-		"submission": sub}, "checked on my own", nil, tk.Thread); err != nil {
-		t.Fatal(err)
+	for _, auditor := range panel {
+		if _, err := bs[auditor].Send(ctx, map[string]any{"oas": "task.review", "task": tid, "decision": "accept",
+			"submission": sub}, "checked on my own", nil, tk.Thread); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for who, b := range bs {
 		waitFor(t, "the accept", func() bool { return b.State().Tasks[tid].Status == "accepted" })

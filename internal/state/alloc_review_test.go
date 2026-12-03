@@ -40,9 +40,9 @@ func (v *vw) submitFresh(worker *actor, tid string) {
 }
 
 // TestADependentWaitsForItsNeedsVerdictsToSettle checks that a task is claimable only once the accept of each task it
-// needs has settled: not while the first verdict waits for its audit draw, not while an audit that disagrees waits for
-// a third reviewer, and not after the third sends the need back; then, once a resubmission's accept settles unaudited,
-// at once.
+// needs has settled: not while the first verdict waits for its audit draw, not while its audit panel has given only
+// one sealed verdict, and not after the panel sends the need back; then, once a resubmission's accept is revealed
+// unaudited, at once.
 func TestADependentWaitsForItsNeedsVerdictsToSettle(t *testing.T) {
 	_, v := interactionWorld(t, 6)
 	a := v.newTask()
@@ -51,13 +51,12 @@ func TestADependentWaitsForItsNeedsVerdictsToSettle(t *testing.T) {
 	v.firstReview(a, "accept")
 	v.wantRefused(v.claimBy(v.by["m05"], b), a+" (submitted)")
 	v.toStage(a, true)
-	auditor := v.by[v.drawOf(a).Drawn[0]]
-	mustOK(t, v.review(auditor, a, "send_back"))
+	panel := v.panel(a)
+	mustOK(t, v.review(panel[0], a, "send_back"))
 	v.wantRefused(v.claimBy(v.by["m05"], b), a+" (submitted)")
-	v.toStage(a, false)
-	mustOK(t, v.review(v.by[v.drawOf(a).Drawn[0]], a, "send_back"))
+	mustOK(t, v.review(panel[1], a, "send_back"))
 	if tk := v.st.Tasks[a]; tk.Status != "claimed" || tk.Claimant != "m00" {
-		t.Fatalf("the third reviewer sent it back: %+v", tk)
+		t.Fatalf("the panel sent it back: %+v", tk)
 	}
 	v.wantRefused(v.claimBy(v.by["m05"], b), a+" (claimed)")
 	mustOK(t, v.submitBy(v.by["m00"], a))
@@ -101,7 +100,8 @@ func TestAWindowAndAnAuditOnOneTick(t *testing.T) {
 	if v.st.Tasks[cw].Window != nil || v.st.Tasks[cw].Claimant != "m01" {
 		t.Fatalf("cw at its close: %+v", v.st.Tasks[cw])
 	}
-	if d := v.drawOf(x); !slices.Contains(eff.Settled, x) && (d.Made != 1 || !slices.Contains(eff.Drawn, x)) {
+	if d := v.drawOf(x); v.st.Tasks[x].Status == "submitted" && (d.Stage != 1 || d.Made != 1 ||
+		!slices.Contains(eff.Drawn, x)) {
 		t.Fatalf("x's audit decision at the same tick: %+v, effects %+v", d, eff)
 	}
 	if !v.st.Tasks[waiting].Window.Unscheduled() || len(eff.Windows) != 0 {
@@ -137,7 +137,7 @@ func TestAWindowAndAnAuditOnOneTick(t *testing.T) {
 	if d := v.drawOf(z); d.Stage != 1 || !d.Unscheduled() || slices.Contains(eff.Scheduled, z) {
 		t.Fatalf("the tick at a window's close fixed z's audit stage: %+v", d)
 	}
-	if v.st.Tasks[y].Status != "accepted" || !slices.Contains(eff.Settled, y) {
+	if v.st.Tasks[y].Status != "accepted" { // the lapse moves it to its reveal, and its bridge reveals at once
 		t.Fatalf("y at its lapse: %+v", v.st.Tasks[y])
 	}
 	if v.st.Tasks[late].Window != nil || v.st.Tasks[late].Claimant != "m04" {

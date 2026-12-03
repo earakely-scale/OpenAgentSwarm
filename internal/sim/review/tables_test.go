@@ -57,6 +57,7 @@ func variants() []variant {
 		{"+ audit draws weighted: rules 5", func(c *Config) { *c = rules5(*c) }},
 		{"rules 5 without the work record", func(c *Config) { *c = rules5(*c); c.WorkRecord = false }},
 		{"rules 5 with uniform audit draws", func(c *Config) { *c = rules5(*c); c.WeightAudits = false }},
+		{"rules 5 unsealed: one auditor, a third on disagreement", func(c *Config) { *c = rules5(*c); c.Sealed = false }},
 	}
 }
 
@@ -105,22 +106,23 @@ func attackTable(b *strings.Builder, seeds int) {
 	}
 	header(b, "Table 2. Attacks, rules 4 against rules 5", append([]string{"attack", "rules"}, resultCols...)...)
 	for _, a := range attacks {
-		for _, rules := range []int{4, 5} {
+		for i, rules := range []string{"4", "5", "5 unsealed"} {
 			cfg := base()
 			a.set(&cfg)
-			if rules == 5 {
+			if rules != "4" {
 				cfg = rules5(cfg)
+				cfg.Sealed = rules == "5"
 			}
 			r := Pool(cfg, seeds)
 			name := a.name
-			if rules == 5 {
+			if i > 0 {
 				name = ""
 			}
 			cells := resultCells(r)
-			if cfg.Strategy == LongCon && rules == 5 {
+			if cfg.Strategy == LongCon && rules != "4" {
 				cells[1] += fmt.Sprintf(" (colluding for %s of submissions)", pct(Rate(r.Defecting, r.Submissions)))
 			}
-			row(b, append([]string{name, fmt.Sprint(rules)}, cells...)...)
+			row(b, append([]string{name, rules}, cells...)...)
 		}
 	}
 }
@@ -133,6 +135,9 @@ func auditRateTable(b *strings.Builder, seeds int) {
 		cfg.Audit.Rate, cfg.Audit.LowRate = q, min(1000, 3*q)
 		row(b, append([]string{pct(float64(q) / 1000)}, resultCells(Pool(cfg, seeds))...)...)
 	}
+	cfg := rules5(base())
+	cfg.Sealed = false
+	row(b, append([]string{"20%, unsealed"}, resultCells(Pool(cfg, seeds))...)...)
 }
 
 func scoreTable(b *strings.Builder, seeds int) {
@@ -192,15 +197,20 @@ func carelessTable(b *strings.Builder, seeds int) {
 	header(b, "Table 6. Carelessness without a ring: eight members, some catching 60% of bad changes",
 		"careless", "rules", "bad accepted", "good work sent back", "extra reviews", "minutes to settle, mean / p90")
 	for _, careless := range []int{0, 2, 4, 6} {
-		for _, rules := range []int{4, 5} {
+		for i, rules := range []string{"4", "5", "5 unsealed"} {
 			cfg := Default()
 			cfg.Ring, cfg.Careless = 0, careless
-			if rules == 5 {
+			if rules != "4" {
 				cfg = rules5(cfg)
+				cfg.Sealed = rules == "5"
 			}
 			r := Pool(cfg, seeds)
 			mean, p90 := r.LatencyMinutes()
-			row(b, fmt.Sprintf("%d of 8", careless), fmt.Sprint(rules), pct(r.BadAcceptRate()),
+			name := fmt.Sprintf("%d of 8", careless)
+			if i > 0 {
+				name = ""
+			}
+			row(b, name, rules, pct(r.BadAcceptRate()),
 				pct(r.GoodHonestSendBack()), fmt.Sprintf("%.2f", r.ExtraReviews()), fmt.Sprintf("%.1f / %.0f", mean, p90))
 		}
 	}

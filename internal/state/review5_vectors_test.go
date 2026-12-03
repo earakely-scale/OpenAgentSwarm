@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -60,15 +61,65 @@ func (v *vw) toStage(tid string, audit bool) {
 // record is the record of id's principal.
 func (v *vw) record(id string) ReviewRecord { return v.st.Record(v.st.Members[id].Principal) }
 
+// panel is the members drawn to audit tid's verdict.
+func (v *vw) panel(tid string) []*actor {
+	v.t.Helper()
+	d := v.drawOf(tid)
+	if d.Stage != 1 || len(d.Drawn) < auditPanel {
+		v.t.Fatalf("%s has no audit panel: %+v", tid, d)
+	}
+	return []*actor{v.by[d.Drawn[0]], v.by[d.Drawn[1]]}
+}
+
+// audited has the first verdict on a submission by worker be decision, audited by a panel giving audits, in order;
+// it returns the task, the first reviewer and the panel.
+func (v *vw) audited(worker *actor, decision string, audits ...string) (string, *actor, []*actor) {
+	v.t.Helper()
+	tid, r := v.firstVerdict(worker, decision)
+	v.toStage(tid, true)
+	panel := v.panel(tid)
+	for i, d := range audits {
+		mustOK(v.t, v.review(panel[i], tid, d))
+	}
+	return tid, r, panel
+}
+
+// sealOf is the commitment of id's verdict on tid.
+func (v *vw) sealOf(tid, id string) string {
+	v.t.Helper()
+	for _, x := range v.drawOf(tid).Verdicts {
+		if x.By == id {
+			return x.Commitment
+		}
+	}
+	v.t.Fatalf("%s gave no verdict on %s", id, tid)
+	return ""
+}
+
+// revealAction is the task.reveal of a's sealed verdict on tid, with decision, note and salt as its bridge keeps them
+// unless change alters them.
+func (v *vw) revealAction(a *actor, tid string, change func(map[string]any)) map[string]any {
+	v.t.Helper()
+	sv := v.seals[v.sealOf(tid, a.id)]
+	act := map[string]any{"oas": "task.reveal", "task": tid, "submission": sv.entry, "decision": sv.decision,
+		"note": sv.note, "salt": sv.salt}
+	if change != nil {
+		change(act)
+	}
+	return act
+}
+
 func review5Vectors() []vector {
 	return []vector{
-		{"review5/a verdict waits for its audit draw, and nobody reviews meanwhile", func(c *vctx) {
+		{"review5/a verdict is sealed, waits for its audit draw, and nobody reviews meanwhile", func(c *vctx) {
 			v := c.review5World(5)
 			tid, r := v.firstVerdict(v.by["m00"], "accept")
 			tk := v.st.Tasks[tid]
 			d := v.drawOf(tid)
-			if tk.Status != "submitted" || d.Stage != 1 || !d.Unscheduled() || len(d.Verdicts) != 1 ||
-				d.Verdicts[0] != (Verdict{By: r.id, Decision: "accept"}) || !v.st.NeedsTick() {
+			sv := v.seals[d.Verdicts[0].Commitment]
+			if tk.Status != "submitted" || d.Stage != 1 || !d.Unscheduled() || len(d.Verdicts) != 1 || sv == nil ||
+				d.Verdicts[0] != (Verdict{By: r.id, Commitment: VerdictCommitment(tid, tk.Submission.Entry, r.id,
+					"accept", sv.salt, "")}) || !v.st.NeedsTick() {
 				c.t.Fatalf("after the verdict: status %s, draw %+v", tk.Status, d)
 			}
 			if d.AuditRate != DefaultAuditRate {
@@ -87,6 +138,26 @@ func review5Vectors() []vector {
 			if v.record(r.id) != (ReviewRecord{}) || v.record("m00") != (ReviewRecord{}) || r.id == "" {
 				c.t.Fatal("a verdict waiting for its audit moved a record")
 			}
+		}},
+		{"review5/a drawn review that names its decision or note, or no commitment, is refused", func(c *vctx) {
+			v := c.review5World(5)
+			tid := v.drawTask(v.by["m00"])
+			mustOK(c.t, v.tickSig(v.drawOf(tid).Rounds[0]))
+			r := v.by[v.drawOf(tid).Drawn[0]]
+			good := VerdictCommitment(tid, v.st.Tasks[tid].Submission.Entry, r.id, "accept", strings.Repeat("ab", 32), "")
+			for _, act := range []map[string]any{
+				{"oas": "task.review", "task": tid, "decision": "accept", "commitment": good},
+				{"oas": "task.review", "task": tid, "note": "looks fine", "commitment": good},
+				{"oas": "task.review", "task": tid},
+				{"oas": "task.review", "task": tid, "commitment": strings.ToUpper(good)},
+				{"oas": "task.review", "task": tid, "commitment": good[:62]},
+			} {
+				mustFailWith(c.t, v.apply(r, act, ""), "sealed")
+			}
+			if d := v.drawOf(tid); d.Stage != 0 || len(d.Verdicts) != 0 {
+				c.t.Fatalf("a refused review moved the draw: %+v", d)
+			}
+			mustOK(c.t, v.apply(r, map[string]any{"oas": "task.review", "task": tid, "commitment": good}, ""))
 		}},
 		{"review5/the next tick fixes the audit round a delay ahead, from the verdict's seen_round if later", func(c *vctx) {
 			v := c.review5World(5)
@@ -130,15 +201,26 @@ func review5Vectors() []vector {
 				c.t.Fatal("a refused tick moved the audit")
 			}
 		}},
-		{"review5/a verdict not audited settles at its audit round", func(c *vctx) {
+		{"review5/a verdict not audited is revealed, and settles when it is", func(c *vctx) {
 			v := c.review5World(5)
+			v.manual = true
 			worker := v.by["m00"]
 			tid, r := v.firstVerdict(worker, "accept")
 			v.toStage(tid, false)
+			d := v.drawOf(tid)
+			if v.st.Tasks[tid].Status != "submitted" || d.Stage != 2 || !d.Unscheduled() || len(d.Drawn) != 0 {
+				c.t.Fatalf("not audited: %+v", d)
+			}
+			for _, a := range v.m {
+				if a.id != "m00" && a != r {
+					mustFailWith(c.t, v.review(a, tid, "accept"), "being revealed")
+				}
+			}
+			mustOK(c.t, v.revealOf(v.sealOf(tid, r.id)))
 			tk := v.st.Tasks[tid]
-			if tk.Status != "accepted" || tk.Reviewer != r.id || len(v.drawOf(tid).Drawn) != 0 ||
-				v.drawOf(tid).Candidates != nil || v.drawOf(tid).Weights != nil {
-				c.t.Fatalf("not audited: status %s, reviewer %s, draw %+v", tk.Status, tk.Reviewer, tk.Draw)
+			if tk.Status != "accepted" || tk.Reviewer != r.id || tk.Draw.Verdicts[0].Decision != "accept" ||
+				tk.Draw.Candidates != nil || tk.Draw.Weights != nil {
+				c.t.Fatalf("revealed: status %s, reviewer %s, draw %+v", tk.Status, tk.Reviewer, tk.Draw)
 			}
 			if got := v.st.Members[worker.id].Credits; len(got) != 1 || got[0].Reviewer != r.id {
 				c.t.Fatalf("credits %+v", got)
@@ -148,7 +230,7 @@ func review5Vectors() []vector {
 					v.record(worker.id), v.record(r.id))
 			}
 		}},
-		{"review5/a send back not audited sends the work back at its audit round", func(c *vctx) {
+		{"review5/a send back not audited sends the work back once revealed", func(c *vctx) {
 			v := c.review5World(5)
 			worker := v.by["m00"]
 			tid, _ := v.firstVerdict(worker, "send_back")
@@ -160,81 +242,101 @@ func review5Vectors() []vector {
 				c.t.Fatalf("worker's record %+v", v.record(worker.id))
 			}
 		}},
-		{"review5/an audited verdict draws its auditor at the audit round, from the others by weight", func(c *vctx) {
+		{"review5/the reveal is due a window after the next tick, from the verdicts' seen_round if later", func(c *vctx) {
+			v := c.review5World(5)
+			v.manual = true
+			tid, _, panel := v.audited(v.by["m00"], "accept", "accept")
+			later := v.st.Round + c.r(1200)
+			mustOK(c.t, v.apply(panel[1], map[string]any{"oas": "task.review", "task": tid, "decision": "accept",
+				"seen_round": later, "seen_signature": testSig(later)}, ""))
+			if d := v.drawOf(tid); d.Stage != 2 || !d.Unscheduled() {
+				c.t.Fatalf("the panel's second verdict: %+v", d)
+			}
+			mustOK(c.t, v.tickSig(v.st.Round))
+			_, window, _ := v.st.reviewPolicy()
+			d := v.drawOf(tid)
+			if d.Stage != 2 || d.Rounds == nil || len(d.Rounds) != 0 || d.OpenRound != later+window {
+				c.t.Fatalf("reveal due %+v, want %d", d, later+window)
+			}
+			if at, ok := v.st.NextDeadline(); !ok || at != d.OpenRound {
+				c.t.Fatalf("the reveal's round isn't a deadline: %d %v", at, ok)
+			}
+			mustOK(c.t, v.tickSig(d.OpenRound-1))
+			if v.st.Tasks[tid].Status != "submitted" {
+				c.t.Fatal("settled before its reveal round")
+			}
+		}},
+		{"review5/a tick at an audit round fixes no reveal round, and the next tick counts from its own round", func(c *vctx) {
+			v := c.review5World(5)
+			v.manual = true
+			tid, _ := v.firstVerdict(v.by["m00"], "accept")
+			v.toStage(tid, false)
+			if d := v.drawOf(tid); d.Stage != 2 || !d.Unscheduled() {
+				c.t.Fatalf("the tick at the audit round fixed the reveal's round: %+v", d)
+			}
+			at := v.st.Round + c.r(300)
+			mustOK(c.t, v.tickSig(at))
+			_, window, _ := v.st.reviewPolicy()
+			if d := v.drawOf(tid); d.OpenRound != at+window {
+				c.t.Fatalf("reveal due %+v, want %d", d, at+window)
+			}
+		}},
+		{"review5/an audited verdict draws a panel of two at the audit round, from the others by weight", func(c *vctx) {
 			v := c.review5World(5)
 			tid, r := v.firstVerdict(v.by["m00"], "accept")
 			v.toStage(tid, true)
 			d := v.drawOf(tid)
 			rnd, _ := TickRandomness(sigFor(d.Rounds[0]))
-			want := DrawReviewer5(rnd, tid, v.st.Tasks[tid].Submission.Entry, 1, 1, d.Candidates, d.Weights,
-				[]string{r.id})
-			if d.Made != 1 || !slices.Equal(d.Drawn, []string{want}) || want == r.id {
-				c.t.Fatalf("auditor %v, want %s", d.Drawn, want)
+			entry := v.st.Tasks[tid].Submission.Entry
+			a := DrawReviewer5(rnd, tid, entry, 1, 1, d.Candidates, d.Weights, []string{r.id})
+			b := DrawReviewer5(rnd, tid, entry, 1, 2, d.Candidates, d.Weights, []string{a, r.id})
+			if d.Made != 1 || !slices.Equal(d.Drawn, []string{a, b}) || a == r.id || b == r.id || a == b {
+				c.t.Fatalf("panel %v, want %s and %s", d.Drawn, a, b)
 			}
-			for _, a := range v.m {
-				if a.id != want {
-					mustFailWith(c.t, v.review(a, tid, "accept"), "")
+			for _, x := range v.m {
+				if x.id != a && x.id != b {
+					mustFailWith(c.t, v.review(x, tid, "accept"), "")
 				}
 			}
+			mustOK(c.t, v.review(v.by[a], tid, "accept"))
+			if d := v.drawOf(tid); d.Stage != 1 || len(d.Verdicts) != 2 {
+				c.t.Fatalf("one of the panel's verdicts closed the audit: %+v", d)
+			}
 		}},
-		{"review5/an audit that agrees settles the submission and upholds both verdicts", func(c *vctx) {
+		{"review5/a panel that agrees settles the submission and upholds all three verdicts", func(c *vctx) {
 			v := c.review5World(5)
 			worker := v.by["m00"]
-			tid, r := v.firstVerdict(worker, "accept")
-			v.toStage(tid, true)
-			a := v.by[v.drawOf(tid).Drawn[0]]
-			mustOK(c.t, v.review(a, tid, "accept"))
+			tid, r, panel := v.audited(worker, "accept", "accept", "accept")
 			tk := v.st.Tasks[tid]
-			if tk.Status != "accepted" || tk.Reviewer != r.id {
-				c.t.Fatalf("status %s reviewer %s", tk.Status, tk.Reviewer)
+			if tk.Status != "accepted" || tk.Reviewer != r.id || tk.Draw.Stage != 2 {
+				c.t.Fatalf("status %s reviewer %s draw %+v", tk.Status, tk.Reviewer, tk.Draw)
 			}
-			for _, x := range []*actor{r, a} {
+			for _, x := range append([]*actor{r}, panel...) {
 				if got := v.record(x.id); got != (ReviewRecord{Score: 1, Upheld: 1}) {
 					c.t.Fatalf("%s's record %+v", x.id, got)
 				}
+				if v.st.Members[x.id].Reviews != 1 {
+					c.t.Fatalf("%s's reviews counted wrong", x.id)
+				}
 			}
-			if v.record(worker.id).Work != 1 || v.st.Members[r.id].Reviews != 1 || v.st.Members[a.id].Reviews != 1 {
-				c.t.Fatal("work or reviews counted wrong")
-			}
-		}},
-		{"review5/an audit that disagrees goes to a third reviewer, drawn at a round fixed after it", func(c *vctx) {
-			v := c.review5World(5)
-			tid, r := v.firstVerdict(v.by["m00"], "accept")
-			v.toStage(tid, true)
-			a := v.by[v.drawOf(tid).Drawn[0]]
-			mustOK(c.t, v.review(a, tid, "send_back"))
-			d := v.drawOf(tid)
-			if d.Stage != 2 || !d.Unscheduled() || len(d.Verdicts) != 2 || v.st.Tasks[tid].Status != "submitted" {
-				c.t.Fatalf("after a disagreeing audit: %+v", d)
-			}
-			mustFailWith(c.t, v.review(a, tid, "accept"), "you gave your verdict")
-			v.toStage(tid, false)
-			d = v.drawOf(tid)
-			if d.Made != 1 || len(d.Drawn) != 1 || d.Drawn[0] == r.id || d.Drawn[0] == a.id {
-				c.t.Fatalf("third reviewer %+v", d)
+			if v.record(worker.id).Work != 1 {
+				c.t.Fatal("work counted wrong")
 			}
 		}},
-		{"review5/a third verdict decides, and the overturned accept costs its reviewer score_down", func(c *vctx) {
+		{"review5/a split panel's majority decides, and the overturned accept costs its reviewer score_down", func(c *vctx) {
 			v := c.review5World(5)
 			worker := v.by["m00"]
-			tid, r := v.firstVerdict(worker, "accept")
-			v.toStage(tid, true)
-			a := v.by[v.drawOf(tid).Drawn[0]]
-			mustOK(c.t, v.review(a, tid, "send_back"))
-			v.toStage(tid, false)
-			th := v.by[v.drawOf(tid).Drawn[0]]
-			mustOK(c.t, v.review(th, tid, "send_back"))
-			if tk := v.st.Tasks[tid]; tk.Status != "claimed" || tk.SendBacks != 1 {
-				c.t.Fatalf("after the third: %+v", tk)
+			tid, r, panel := v.audited(worker, "accept", "send_back", "send_back")
+			if tk := v.st.Tasks[tid]; tk.Status != "claimed" || tk.SendBacks != 1 || tk.Reviewer != "" {
+				c.t.Fatalf("after the panel: %+v", tk)
 			}
 			if got := v.record(r.id); got != (ReviewRecord{Score: -DefaultScoreDown, Overturned: 1}) {
 				c.t.Fatalf("first reviewer %+v", got)
 			}
-			if got := v.record(a.id); got != (ReviewRecord{Score: 1, Upheld: 1}) {
-				c.t.Fatalf("auditor %+v", got)
-			}
-			if got := v.record(th.id); got != (ReviewRecord{}) {
-				c.t.Fatalf("the third verdict decides and isn't scored: %+v", got)
+			for _, x := range panel {
+				if got := v.record(x.id); got != (ReviewRecord{Score: 1, Upheld: 1}) {
+					c.t.Fatalf("auditor %s %+v (the panel's second verdict is blind, and scored)", x.id, got)
+				}
 			}
 			if v.record(worker.id).Work != -4 {
 				c.t.Fatalf("worker %+v", v.record(worker.id))
@@ -243,20 +345,37 @@ func review5Vectors() []vector {
 		{"review5/an overturned send back costs 2, and the accept stands with its first reviewer's credit", func(c *vctx) {
 			v := c.review5World(5)
 			worker := v.by["m00"]
-			tid, r := v.firstVerdict(worker, "accept")
-			v.toStage(tid, true)
-			a := v.by[v.drawOf(tid).Drawn[0]]
-			mustOK(c.t, v.review(a, tid, "send_back"))
-			v.toStage(tid, false)
-			mustOK(c.t, v.review(v.by[v.drawOf(tid).Drawn[0]], tid, "accept"))
+			tid, r, panel := v.audited(worker, "accept", "send_back", "accept")
 			if tk := v.st.Tasks[tid]; tk.Status != "accepted" || tk.Reviewer != r.id {
 				c.t.Fatalf("accepted by %s: %+v", tk.Reviewer, tk)
 			}
-			if got := v.record(a.id); got != (ReviewRecord{Score: -2, Overturned: 1}) {
+			if got := v.record(panel[0].id); got != (ReviewRecord{Score: -2, Overturned: 1}) {
 				c.t.Fatalf("auditor %+v", got)
 			}
-			if got := v.record(r.id); got != (ReviewRecord{Score: 1, Upheld: 1}) {
-				c.t.Fatalf("first reviewer %+v", got)
+			for _, x := range []*actor{r, panel[1]} {
+				if got := v.record(x.id); got != (ReviewRecord{Score: 1, Upheld: 1}) {
+					c.t.Fatalf("%s %+v", x.id, got)
+				}
+			}
+		}},
+		{"review5/a panel member slow to give its verdict is joined by one more at the next round", func(c *vctx) {
+			v := c.review5World(6)
+			tid, r, panel := v.audited(v.by["m00"], "accept", "accept")
+			d := v.drawOf(tid)
+			mustOK(c.t, v.tickSig(d.Rounds[1]))
+			d = v.drawOf(tid)
+			rnd, _ := TickRandomness(sigFor(d.Rounds[1]))
+			want := DrawReviewer5(rnd, tid, v.st.Tasks[tid].Submission.Entry, 1, 3, d.Candidates, d.Weights,
+				[]string{panel[0].id, panel[1].id, r.id})
+			if d.Made != 2 || len(d.Drawn) != 3 || d.Drawn[2] != want {
+				c.t.Fatalf("after the second round: %+v, want %s drawn", d, want)
+			}
+			mustOK(c.t, v.review(v.by[want], tid, "accept"))
+			if tk := v.st.Tasks[tid]; tk.Status != "accepted" || len(tk.Draw.Verdicts) != 3 {
+				c.t.Fatalf("settled %+v", tk)
+			}
+			if v.record(panel[1].id) != (ReviewRecord{}) {
+				c.t.Fatalf("a drawn member who gave nothing: %+v", v.record(panel[1].id))
 			}
 		}},
 		{"review5/an audit no one gives lets the verdict stand at its lapse, and moves no score", func(c *vctx) {
@@ -265,27 +384,29 @@ func review5Vectors() []vector {
 			tid, r := v.firstVerdict(worker, "accept")
 			v.toStage(tid, true)
 			v.tickTo(v.drawOf(tid).OpenRound)
+			if d := v.drawOf(tid); d.Stage != 2 || len(d.Verdicts) != 1 {
+				c.t.Fatalf("after the lapse: %+v", d)
+			}
+			mustOK(c.t, v.tickSig(v.st.Round)) // the reveal's round is fixed; the verdict was revealed at once
 			tk := v.st.Tasks[tid]
-			if tk.Status != "accepted" || tk.Reviewer != r.id || len(tk.Draw.Drawn) < 2 {
+			if tk.Status != "accepted" || tk.Reviewer != r.id {
 				c.t.Fatalf("after the lapse: %+v", tk)
 			}
 			if v.record(r.id) != (ReviewRecord{}) || v.record(worker.id).Work != 1 {
 				c.t.Fatalf("records %+v %+v", v.record(r.id), v.record(worker.id))
 			}
 		}},
-		{"review5/a disagreement no third reviewer settles sends the work back at its lapse", func(c *vctx) {
+		{"review5/a disagreement the panel's lapse leaves tied sends the work back, unscored", func(c *vctx) {
 			v := c.review5World(5)
 			worker := v.by["m00"]
-			tid, r := v.firstVerdict(worker, "accept")
-			v.toStage(tid, true)
-			mustOK(c.t, v.review(v.by[v.drawOf(tid).Drawn[0]], tid, "send_back"))
-			v.toStage(tid, false)
+			tid, r, panel := v.audited(worker, "accept", "send_back")
 			v.tickTo(v.drawOf(tid).OpenRound)
 			if tk := v.st.Tasks[tid]; tk.Status != "claimed" || tk.SendBacks != 1 {
-				c.t.Fatalf("after the third's lapse: %+v", tk)
+				c.t.Fatalf("after the panel's lapse: %+v", tk)
 			}
-			if v.record(r.id) != (ReviewRecord{}) || v.record(worker.id).Work != -4 {
-				c.t.Fatal("an unresolved disagreement moved a score")
+			if v.record(r.id) != (ReviewRecord{}) || v.record(panel[0].id) != (ReviewRecord{}) ||
+				v.record(worker.id).Work != -4 {
+				c.t.Fatal("a tie moved a score")
 			}
 		}},
 		{"review5/a verdict not by the first member drawn is always audited", func(c *vctx) {
@@ -299,7 +420,7 @@ func review5Vectors() []vector {
 				c.t.Fatalf("a fallback verdict: %+v", d)
 			}
 			v.toStage(tid, true)
-			if len(v.drawOf(tid).Drawn) != 1 {
+			if len(v.drawOf(tid).Drawn) != auditPanel {
 				c.t.Fatal("the late verdict wasn't audited")
 			}
 		}},
@@ -319,13 +440,9 @@ func review5Vectors() []vector {
 				c.t.Fatalf("an open verdict: %+v", d)
 			}
 		}},
-		{"review5/the audit rate rises for an overturned reviewer, and for accepts of a sent-back worker", func(c *vctx) {
+		{"review5/the audit rate rises for an overturned reviewer, and for a sent-back worker whatever the decision", func(c *vctx) {
 			v := c.review5World(5)
-			tid, r := v.firstVerdict(v.by["m00"], "accept")
-			v.toStage(tid, true)
-			mustOK(c.t, v.review(v.by[v.drawOf(tid).Drawn[0]], tid, "send_back"))
-			v.toStage(tid, false)
-			mustOK(c.t, v.review(v.by[v.drawOf(tid).Drawn[0]], tid, "send_back"))
+			tid, r, _ := v.audited(v.by["m00"], "accept", "send_back", "send_back")
 			p := v.st.auditPolicy()
 			low := v.record(r.id)
 			if got, want := p.AuditRate(low, ReviewRecord{}, true), uint64(DefaultAuditRate+
@@ -333,20 +450,22 @@ func review5Vectors() []vector {
 				got <= DefaultAuditRate {
 				c.t.Fatalf("audit rate %d, want %d", got, want)
 			}
-			if got := p.AuditRate(ReviewRecord{}, v.record("m00"), true); got <= DefaultAuditRate {
-				c.t.Fatalf("an accept of work sent back: audit rate %d", got)
-			}
-			if got := p.AuditRate(ReviewRecord{}, v.record("m00"), false); got != DefaultAuditRate {
-				c.t.Fatalf("a send back reads no work record: audit rate %d", got)
+			// The sealed verdict's decision is unknown when its audit rate is fixed, so a send back of the sent-back
+			// worker's work is audited at the worker's rate too.
+			mustOK(c.t, v.apply(v.by["m00"], map[string]any{"oas": "task.submit", "task": tid,
+				"claim": v.st.Tasks[tid].Claim, "summary": "again"}, ""))
+			mustOK(c.t, v.tickSig(v.st.Round))
+			mustOK(c.t, v.tickSig(v.drawOf(tid).Rounds[0]))
+			x := v.by[v.drawOf(tid).Drawn[0]]
+			mustOK(c.t, v.review(x, tid, "send_back"))
+			want := p.AuditRate(v.record(x.id), v.record("m00"), true)
+			if got := v.drawOf(tid).AuditRate; got != want || got <= DefaultAuditRate {
+				c.t.Fatalf("a sealed send back of a sent-back worker's work: audit rate %d, want %d", got, want)
 			}
 		}},
 		{"review5/candidates' weights are their records' at the submission", func(c *vctx) {
 			v := c.review5World(5)
-			tid, r := v.firstVerdict(v.by["m00"], "accept")
-			v.toStage(tid, true)
-			mustOK(c.t, v.review(v.by[v.drawOf(tid).Drawn[0]], tid, "send_back"))
-			v.toStage(tid, false)
-			mustOK(c.t, v.review(v.by[v.drawOf(tid).Drawn[0]], tid, "send_back"))
+			_, r, _ := v.audited(v.by["m00"], "accept", "send_back", "send_back")
 			var other *actor
 			for _, a := range v.m {
 				if a != r && a.id != "m00" {
@@ -448,18 +567,21 @@ func review5Vectors() []vector {
 				c.t.Fatalf("held: %+v", v.st.Tasks[held])
 			}
 			d := v.drawOf(other)
-			if tk := v.st.Tasks[other]; tk.Status != "submitted" || tk.Rebase || d.Stage != 1 || len(d.Drawn) != 1 {
+			if tk := v.st.Tasks[other]; tk.Status != "submitted" || tk.Rebase || d.Stage != 1 ||
+				len(d.Drawn) != auditPanel {
 				c.t.Fatalf("the other, under audit, isn't sent back to rebase: %+v %+v", tk, d)
 			}
-			auditor := v.by[d.Drawn[0]]
-			mustOK(c.t, v.review(auditor, other, "accept"))
+			panel := v.panel(other)
+			mustOK(c.t, v.review(panel[0], other, "accept"))
+			mustOK(c.t, v.review(panel[1], other, "accept"))
 			if tk := v.st.Tasks[other]; tk.Status != "claimed" || !tk.Rebase || tk.SendBacks != 0 ||
 				tk.Draw.Candidates != nil || tk.Claimant != "m01" {
 				c.t.Fatalf("the other, accepted on an old head: %+v", tk)
 			}
-			if v.record("m01").Work != 0 || v.record(reviewers[1].id).Score != 1 || v.record(auditor.id).Score != 1 {
-				c.t.Fatalf("records: worker %+v, first %+v, auditor %+v", v.record("m01"), v.record(reviewers[1].id),
-					v.record(auditor.id))
+			if v.record("m01").Work != 0 || v.record(reviewers[1].id).Score != 1 || v.record(panel[0].id).Score != 1 ||
+				v.record(panel[1].id).Score != 1 {
+				c.t.Fatalf("records: worker %+v, first %+v, panel %+v %+v", v.record("m01"), v.record(reviewers[1].id),
+					v.record(panel[0].id), v.record(panel[1].id))
 			}
 		}},
 		{"review5/a submission no one can be drawn for is reviewed first come, at once", func(c *vctx) {
@@ -610,6 +732,34 @@ func TestRules4ReadsNoAuditPolicy(t *testing.T) {
 		}
 		if _, err := plain.propose(plain.founder, "policy.set", `{"audit":{"rate_permille":300}}`); err == nil {
 			t.Fatal("rules 4 opened a policy.set of audit")
+		}
+	}
+}
+
+// TestRules4ReadsNoSealedReview checks that sealing is rules 5's alone: under rules 4 a review that carries only a
+// commitment is refused for its missing decision, a review's commitment is ignored beside its decision, and a
+// task.reveal is an unknown kind, kept and not interpreted.
+func TestRules4ReadsNoSealedReview(t *testing.T) {
+	defer capRules(4)()
+	for _, p := range profiles() {
+		c := &vctx{t: t, p: p}
+		v := c.world("all", 4)
+		tid := v.drawTask(v.by["m00"])
+		mustOK(t, v.tickSig(v.drawOf(tid).Rounds[0]))
+		r := v.by[v.drawOf(tid).Drawn[0]]
+		commitment := strings.Repeat("ab", 32)
+		mustFailWith(t, v.apply(r, map[string]any{"oas": "task.review", "task": tid, "commitment": commitment}, ""),
+			"decision must be accept or send_back")
+		before := v.st.Root()
+		mustOK(t, v.apply(r, map[string]any{"oas": "task.reveal", "task": tid, "decision": "accept",
+			"salt": commitment}, ""))
+		if tk := v.st.Tasks[tid]; tk.Status != "submitted" || v.st.Root() == before {
+			t.Fatalf("a rules-4 task.reveal: %+v", tk)
+		}
+		mustOK(t, v.apply(r, map[string]any{"oas": "task.review", "task": tid, "decision": "accept",
+			"commitment": commitment}, ""))
+		if tk := v.st.Tasks[tid]; tk.Status != "accepted" || len(tk.Draw.Verdicts) != 0 {
+			t.Fatalf("a rules-4 review with a commitment: %+v %+v", tk, tk.Draw)
 		}
 	}
 }

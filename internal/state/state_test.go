@@ -2,6 +2,7 @@ package state
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -41,17 +42,104 @@ type world struct {
 	host  *actor
 	index int64
 	rec   []recorded // every entry applied to st, while exporting (vectors45_test.go)
+
+	// Under rules 5 the world plays each member's bridge: it seals a review of a drawn submission given as a
+	// decision (sealReview), keeps what its author needs to reveal it, and reveals it once the submission's verdicts
+	// are being revealed, unless the member withholds or the world is manual (revealDue).
+	seals     map[string]*sealedVerdict // by commitment
+	withhold  map[string]bool           // members whose bridges don't reveal
+	manual    bool                      // reveal only when a test asks (revealOf)
+	revealing bool
+}
+
+// sealedVerdict is what a member's bridge keeps of a sealed verdict until it reveals it.
+type sealedVerdict struct {
+	by                   *actor
+	task                 string
+	entry                int64
+	decision, note, salt string
 }
 
 func (w *world) apply(a *actor, action any, text string) error {
+	_, err := w.applyEff(a, action, text)
+	return err
+}
+
+// applyEff applies a's action and returns its effects, sealing a rules-5 review and revealing what comes due, as
+// bridges do.
+func (w *world) applyEff(a *actor, action any, text string) (Effect, error) {
+	action, seal := w.sealReview(a, action)
 	id, m := a.msg(w.t, w.st.SwarmID, action, text)
-	_, err := w.applyTx(w.index, id, m)
+	eff, err := w.applyTx(w.index, id, m)
 	w.index++
 	if err == nil {
 		a.n++
 		a.last = id
+		if seal != nil {
+			if w.seals == nil {
+				w.seals = map[string]*sealedVerdict{}
+			}
+			w.seals[action.(map[string]any)["commitment"].(string)] = seal
+		}
+		w.revealDue()
 	}
-	return err
+	return eff, err
+}
+
+// sealReview turns a rules-5 task.review of a drawn submission that names its decision (and no commitment) into the
+// sealed review a bridge sends, with a salt derived from the review, and returns what the bridge keeps to reveal it.
+func (w *world) sealReview(a *actor, action any) (any, *sealedVerdict) {
+	act, ok := action.(map[string]any)
+	if !ok || act["oas"] != "task.review" || w.st.RulesIn() < 5 || act["commitment"] != nil {
+		return action, nil
+	}
+	tid, _ := act["task"].(string)
+	decision, _ := act["decision"].(string)
+	t := w.st.Tasks[tid]
+	if t == nil || t.Draw == nil || t.Status != "submitted" || t.Submission == nil || decision == "" {
+		return action, nil
+	}
+	note, _ := act["note"].(string)
+	h := sha256.Sum256([]byte(fmt.Sprintf("test salt\n%s\n%s\n%d\n%d", tid, a.id, t.Submission.Entry, w.index)))
+	seal := &sealedVerdict{by: a, task: tid, entry: t.Submission.Entry, decision: decision, note: note,
+		salt: hex.EncodeToString(h[:])}
+	out := map[string]any{}
+	for k, v := range act {
+		if k != "decision" && k != "note" {
+			out[k] = v
+		}
+	}
+	out["commitment"] = VerdictCommitment(tid, seal.entry, a.id, decision, seal.salt, note)
+	return out, seal
+}
+
+// revealDue has every member's bridge reveal its sealed verdicts on submissions whose verdicts are being revealed.
+func (w *world) revealDue() {
+	if w.manual || w.revealing || len(w.seals) == 0 {
+		return
+	}
+	w.revealing = true
+	defer func() { w.revealing = false }()
+	for _, t := range w.st.SortedTasks() {
+		if t.Status != "submitted" || t.Draw == nil || t.Draw.Stage != 2 {
+			continue
+		}
+		for _, v := range t.Draw.Verdicts {
+			if sv := w.seals[v.Commitment]; sv != nil && v.sealed() && !w.withhold[v.By] {
+				mustOK(w.t, w.revealOf(v.Commitment))
+			}
+		}
+	}
+}
+
+// revealOf sends the reveal of the sealed verdict with commitment c, as its author's bridge does.
+func (w *world) revealOf(c string) error {
+	sv := w.seals[c]
+	if sv == nil {
+		w.t.Fatalf("no sealed verdict %s", c)
+	}
+	return w.apply(sv.by, map[string]any{"oas": "task.reveal", "task": sv.task, "submission": sv.entry,
+		"decision": sv.decision, "note": sv.note, "salt": sv.salt}, "")
 }
 
 // oneAccept is rules 2, where one accept by a voter earns a vote. Most tests here make voters that way to test other

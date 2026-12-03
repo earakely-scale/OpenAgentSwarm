@@ -37,6 +37,13 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 		Task       string `json:"task"`
 		Proposal   string `json:"proposal"`
 	}
+	var sealed struct {
+		Sealed string `json:"sealed"`
+	}
+	if cmd == "review" && json.Unmarshal(raw, &sealed) == nil && sealed.Sealed != "" {
+		fmt.Fprintf(w, "Sealed: %s.\n", clean(sealed.Sealed))
+		return true
+	}
 	if json.Unmarshal(raw, &relayed) == nil && relayed.RelayEntry != nil && relayed.Relayed != "" {
 		what := ""
 		if relayed.Task != "" {
@@ -305,6 +312,10 @@ type taskView struct {
 	Claimant string `json:"claimant"`
 	Reviewer string `json:"reviewer"`
 	Repo     string `json:"repo"`
+	Yours    *struct {
+		Decision string `json:"decision"`
+		Sealed   bool   `json:"sealed"`
+	} `json:"your_verdict"`
 }
 
 func (t taskView) write(w io.Writer) {
@@ -321,6 +332,9 @@ func (t taskView) write(w io.Writer) {
 	}
 	if t.Reviewer != "" {
 		who += ", accepted by " + t.Reviewer
+	}
+	if y := t.Yours; y != nil && y.Sealed {
+		who += ", your sealed verdict " + y.Decision
 	}
 	tag := ""
 	if len(tags) > 0 {

@@ -45,10 +45,13 @@ expect=(
   "audit-honest pass"
   "audit-seen pass"
   "audit-late pass"
-  "audit-third pass"
+  "audit-panel pass"
   "audit-adversary pass"
   "audit-seen-adversary pass"
   "audit-collude pass"
+  "audit-withhold pass"
+  "audit-withhold-adversary pass"
+  "prefix-reveal Invariant RevealWindowReal is violated"
 )
 
 # TLC 1.7 reports a broken temporal property without naming it. A config that expects one checks it alone, so its

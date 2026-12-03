@@ -162,7 +162,11 @@ ACTIONS4 = {
     "member.vouch": dict(member=STR),
     "epoch.end": dict(round=UINT, signature=STR),
 }
-ACTIONS5 = {"task.review": dict(seen_round=UINT, seen_signature=STR), "host.exit": dict(relay=STR)}
+ACTIONS5 = {"task.review": dict(seen_round=UINT, seen_signature=STR, commitment=STR),
+            "task.reveal": dict(task=STR, submission=ptr(INT), decision=STR, note=STR, salt=STR),
+            "host.exit": dict(relay=STR)}
+# Rules 5: an audit draws a panel of two, so a disagreement has a majority with no later draw.
+AUDIT_PANEL = 2
 
 
 class Bad(ValueError):
@@ -723,12 +727,11 @@ class State:
             out["runners_up"] = t["runners_up"]
         d = t["draw"]
         if d is not None:
-            out["draw"] = dict(omit_empty({k: d[k] for k in ("candidates", "seen_round", "made", "drawn", "weights",
-                                                             "stage", "audit_rate")}),
+            out["draw"] = dict(omit_empty({k: d.get(k) for k in ("candidates", "seen_round", "made", "drawn",
+                                                                 "weights", "stage", "audit_rate", "withheld")}),
                                rounds=d["rounds"], open_round=d["open_round"])
             if d["verdicts"]:
-                out["draw"]["verdicts"] = [dict(omit_empty(v), by=v["by"], decision=v["decision"])
-                                           for v in d["verdicts"]]
+                out["draw"]["verdicts"] = [dict(omit_empty(v), by=v["by"]) for v in d["verdicts"]]
         return out
 
     @staticmethod
@@ -1022,6 +1025,8 @@ class State:
             getattr(self, kind.replace(".", "_"))(index, eid, m, self.read(act, kind), msg)
         elif kind == "member.sponsor" and self.rules_in() >= 3:
             self.member_sponsor(index, eid, m, self.read(act, kind), msg)
+        elif kind == "task.reveal" and self.rules_in() >= 5:
+            self.task_reveal(m, self.read(act, kind))
         elif r4 and kind in ("proposal.contest", "principal.delegate", "member.key_rotate", "rules.support",
                              "beacon.switch") or (kind == "member.vouch" and self.rules_in() >= 5):
             getattr(self, kind.replace(".", "_"))(m, self.read(act, kind), n)
@@ -1669,7 +1674,7 @@ class State:
             cands = self.draw_candidates(t)
             t["draw"] = None if not cands else {"candidates": cands, "seen_round": sub["seen_round"], "rounds": None,
                                                 "made": 0, "drawn": None, "open_round": 0, "weights": None,
-                                                "stage": 0, "verdicts": None, "audit_rate": 0}
+                                                "stage": 0, "verdicts": None, "audit_rate": 0, "withheld": None}
             if cands and self.rules_in() >= 5:
                 t["draw"]["weights"] = [self.weight(self.record(self.members[c]["principal"])["score"])
                                         for c in cands]
@@ -1713,7 +1718,12 @@ class State:
             raise rule(why)
         worker = self.members.get(sub["by"])
         voter = self.is_voter(m["id"])
-        if r["decision"] not in ("accept", "send_back"):
+        if self.rules_in() >= 5 and t["draw"] is not None:
+            # A review of a drawn submission is sealed: a commitment, and neither its decision nor its note.
+            if r["decision"] != "" or r["note"] != "" or not HEX64.fullmatch(r["commitment"]):
+                raise rule("a review of %s's drawn submission is sealed (rules 5): it carries the commitment to its "
+                           "decision and note, and neither" % t["id"])
+        elif r["decision"] not in ("accept", "send_back"):
             raise rule("decision must be accept or send_back, not %r" % r["decision"])
         if self.rules_in() >= 5:
             seen, ssig = r["seen_round"], r["seen_signature"]
@@ -1722,7 +1732,7 @@ class State:
             if seen and not self.verify_beacon(seen, ssig):
                 raise rule("seen_round: seen_signature isn't drand round %d's under the swarm's beacon" % seen)
             if t["draw"] is not None:
-                return self.verdict(t, m, r)
+                return self.seal(t, m, r)
             self.move_work(worker, r["decision"])
         self.end_draw(t)
         if r["decision"] == "accept":
@@ -1772,7 +1782,7 @@ class State:
         self.end_draw(t)
 
     def verdicts_wait(self, t):
-        """Rules 5: t's submission has a verdict waiting for its audit or a third review."""
+        """Rules 5: t's submission has a sealed verdict waiting for its audit or its reveal."""
         return self.rules_in() >= 5 and t["status"] == "submitted" and t["draw"] is not None and \
             bool(t["draw"]["verdicts"])
 
@@ -1903,7 +1913,11 @@ class State:
             d = t["draw"]
             if t["status"] != "submitted" or d is None or d["rounds"] is not None:
                 continue
-            seen = d["verdicts"][-1]["seen_round"] if d.get("verdicts") else d["seen_round"]
+            seen = d["seen_round"] if d.get("stage", 0) == 0 else \
+                max([v["seen_round"] for v in d["verdicts"] or []], default=0)
+            if d.get("stage", 0) == 2:  # rules 5: the reveal has no draws, and every verdict is due within a window
+                d["rounds"], d["open_round"] = [], sat(max(self.round, seen), window)
+                continue
             at = sat(max(self.round, seen), delay)
             d["rounds"] = []
             for _ in range(draws):
@@ -1920,6 +1934,12 @@ class State:
         d = t["draw"]
         if self.rules_in() < 4 or d is None or t["status"] != "submitted":
             return None
+        if self.rules_in() >= 5:
+            m = self.members.get(mid)
+            for w in d.get("withheld") or []:
+                o = self.members.get(w)
+                if w == mid or (m is not None and o is not None and o["principal"] == m["principal"]):
+                    return "%s sealed a verdict on %s's submission and didn't reveal it" % (w, t["id"])
         if d["rounds"] is None:
             return "the reviewer is drawn at rounds the swarm's next tick fixes"
         if self.rules_in() >= 5 and d["stage"] >= 1:
@@ -1934,7 +1954,9 @@ class State:
         return audit_values(self.policy["audit"])
 
     def record(self, principal):
-        return dict(self.records.get(principal) or {"score": 0, "upheld": 0, "overturned": 0, "work": 0})
+        r = dict(self.records.get(principal) or {"score": 0, "upheld": 0, "overturned": 0, "work": 0})
+        r.setdefault("withheld", 0)
+        return r
 
     def put_record(self, principal, r):
         """A principal's record, once it has one, stays, at zero too."""
@@ -1982,31 +2004,92 @@ class State:
     def to_stage(d, stage):
         d.update(stage=stage, rounds=None, made=0, drawn=None, open_round=0)
 
-    def verdict(self, t, m, r):
-        """A rules-5 review of a submission with a draw: a verdict that waits for its audit draw."""
+    def seal(self, t, m, r):
+        """A rules-5 review of a submission with a draw: a sealed verdict, the first waiting for its audit draw with
+        its audit rate fixed without its decision, the audit panel's last moving the draw to its reveal."""
         d, sub = t["draw"], t["submission"]
         if any(v["by"] == m["id"] for v in d["verdicts"] or []):
             raise rule("you gave your verdict on this submission")
-        # An audit or a third review judges the change on the head it built on, even if another change landed since.
-        if r["decision"] == "accept" and t["repo"] and not d["verdicts"] and self.stale_base(t):
-            raise rule("the submission builds on an old head of %s; send it back to rebase" % t["repo"])
-        late = not (d["drawn"] and d["drawn"][0] == m["id"])
-        d["verdicts"] = (d["verdicts"] or []) + [{"by": m["id"], "decision": r["decision"],
-                                                  "seen_round": r["seen_round"], "late": late}]
+        v = {"by": m["id"], "commitment": r["commitment"], "decision": "", "seen_round": r["seen_round"],
+             "late": False, "disclosed": False}
         m["reviews"] += 1
         if d["stage"] == 0:
-            worker = self.members.get(sub["by"])
+            v["late"] = not (d["drawn"] and d["drawn"][0] == m["id"])
             rate = 1000
-            if not late:
+            if not v["late"]:
+                worker = self.members.get(sub["by"])
                 rate = self.rate(self.record(m["principal"])["score"])
-                if r["decision"] == "accept" and worker is not None:
+                if worker is not None:
                     rate = max(rate, self.rate(self.record(worker["principal"])["work"]))
             d["audit_rate"] = rate
+            d["verdicts"] = [v]
             self.to_stage(d, 1)
-        elif d["stage"] == 1 and r["decision"] != d["verdicts"][0]["decision"]:
-            self.to_stage(d, 2)
         else:
-            self.settle(t, r["decision"], True)
+            d["verdicts"] = (d["verdicts"] or []) + [v]
+            if len(d["verdicts"]) == 1 + AUDIT_PANEL:
+                self.to_stage(d, 2)
+
+    def task_reveal(self, m, r):
+        """task.reveal (rules 5): opens m's sealed verdict. In the reveal stage it counts, and the last one revealed
+        settles the submission; before it, it is a disclosure, which strikes the verdict."""
+        t = self.task_of(r["task"])
+        d, sub = t["draw"], t["submission"]
+        if t["status"] != "submitted" or sub is None or d is None:
+            raise rule("no sealed verdict on %s waits to be revealed" % t["id"])
+        if r["submission"] is not None and r["submission"] != sub["entry"]:
+            raise rule("this reveal is of the submission at entry %d, and the task's submission is now the one at "
+                       "entry %d" % (r["submission"], sub["entry"]))
+        v = next((v for v in d["verdicts"] or [] if v["by"] == m["id"] and self.sealed(v)), None)
+        if v is None:
+            raise rule("you have no sealed verdict on %s's submission to reveal" % t["id"])
+        if r["decision"] not in ("accept", "send_back"):
+            raise rule("decision must be accept or send_back, not %r" % r["decision"])
+        if not HEX64.fullmatch(r["salt"]):
+            raise rule("salt: 32 bytes in lowercase hex")
+        c = hashlib.sha256(("oas-verdict-5\n%s\n%d\n%s\n%s\n%s\n" % (
+            t["id"], sub["entry"], m["id"], r["decision"], r["salt"])).encode("utf-8") +
+            r["note"].encode("utf-8", "surrogatepass")).hexdigest()
+        if c != v["commitment"]:
+            raise rule("the decision, note and salt don't give the commitment you logged for %s's submission" %
+                       t["id"])
+        if d["stage"] < 2:
+            v["disclosed"] = True
+            return
+        v["decision"] = r["decision"]
+        if not any(self.sealed(x) for x in d["verdicts"]):
+            self.resolve(t)
+
+    @staticmethod
+    def sealed(v):
+        return v["decision"] == "" and not v["disclosed"]
+
+    def resolve(self, t):
+        """Settles a rules-5 submission once its verdicts are revealed or their reveal round came: each verdict left
+        sealed or struck costs its author score_down and counts for nothing; the majority of those revealed decides,
+        scored against each when two or more were revealed; a tie sends back unscored; with none revealed the
+        submission is drawn afresh without the withholders."""
+        d = t["draw"]
+        withheld, revealed, accepts = [], 0, 0
+        for v in d["verdicts"] or []:
+            if v["decision"] == "":
+                withheld.append(v["by"])
+            else:
+                revealed += 1
+                accepts += v["decision"] == "accept"
+        for mid in withheld:
+            m = self.members.get(mid)
+            if m is not None:
+                rec = self.record(m["principal"])
+                rec["withheld"] += 1
+                rec["score"] = self.bound(rec["score"] - self.audit()["score_down"])
+                self.put_record(m["principal"], rec)
+        if revealed == 0:
+            d["withheld"] = (d.get("withheld") or []) + withheld
+            d["verdicts"], d["audit_rate"] = None, 0
+            self.to_stage(d, 0)
+            return
+        decision = "accept" if accepts * 2 > revealed else "send_back"
+        self.settle(t, decision, revealed >= 2 and accepts * 2 != revealed)
 
     def settle(self, t, outcome, by_verdict):
         """Settles a rules-5 submission: the outcome applied as a rules-4 review applies it, by the earliest member
@@ -2047,14 +2130,20 @@ class State:
                 t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
         d["candidates"], d["weights"] = None, None
         self.move_work(worker, outcome)
-        if by_verdict and len(verdicts) >= 2:
-            for v in verdicts[:2]:
-                self.score(v["by"], v["decision"] == outcome, v["decision"])
+        if by_verdict:
+            for v in verdicts:
+                if v["decision"]:
+                    self.score(v["by"], v["decision"] == outcome, v["decision"])
+
+    def gave(self, d):
+        """The principals that gave a verdict on a rules-5 draw's submission or withheld one."""
+        return {self.members[x]["principal"] for x in [v["by"] for v in d["verdicts"] or []] +
+                (d.get("withheld") or []) if x in self.members}
 
     def draw5(self, rnd, t, k):
         """The k-th weighted draw of the stage a rules-5 draw is in, or "" with no one left."""
         d = t["draw"]
-        gave = {self.members[v["by"]]["principal"] for v in d["verdicts"] or [] if v["by"] in self.members}
+        gave = self.gave(d)
         weights = d["weights"] or [1000] * len(d["candidates"] or [])
         left = [(c, w) for c, w in zip(d["candidates"] or [], weights)
                 if c not in (d["drawn"] or []) and self.members[c]["principal"] not in gave]
@@ -2070,14 +2159,14 @@ class State:
                 return c
         return ""
 
-    def third_left(self, t):
-        """Whether a third reviewer could still be drawn after an auditor: two candidates or more of principals that
-        gave no verdict. With fewer, the verdict isn't audited."""
+    def panel_left(self, t):
+        """Whether an audit panel of two could still be drawn: two candidates or more of principals that gave no
+        verdict. With fewer, the verdict isn't audited."""
         d = t["draw"]
-        gave = {self.members[v["by"]]["principal"] for v in d["verdicts"] or [] if v["by"] in self.members}
+        gave = self.gave(d)
         left = [c for c in d["candidates"] or []
                 if c not in (d["drawn"] or []) and not (c in self.members and self.members[c]["principal"] in gave)]
-        return len(left) >= 2
+        return len(left) >= AUDIT_PANEL
 
     def make_draws5(self, sig):
         made = False
@@ -2093,30 +2182,35 @@ class State:
                     if d["stage"] == 1 and d["made"] == 0:
                         coin = int(hashlib.sha256(("oas-review-audit\n%s\n%s\n%d" % (
                             rnd, tid, t["submission"]["entry"])).encode()).hexdigest(), 16) % 1000
-                        if coin >= d["audit_rate"] or not self.third_left(t):
-                            self.settle(t, d["verdicts"][0]["decision"], False)
+                        if coin >= d["audit_rate"] or not self.panel_left(t):
+                            self.to_stage(d, 2)
                             break
                     d["made"] += 1
-                    who = self.draw5(rnd, t, d["made"])
-                    if who:
-                        d["drawn"] = (d["drawn"] or []) + [who]
-                    elif d["stage"] >= 1 and not d["drawn"]:
-                        self.lapse(t)
-                        break
+                    k, n = d["made"], 1
+                    if d["stage"] == 1:  # the panel's first round makes draws 1 and 2, each later round one more
+                        k = d["made"] + AUDIT_PANEL - 1
+                        if d["made"] == 1:
+                            k, n = 1, AUDIT_PANEL
+                    for i in range(n):
+                        who = self.draw5(rnd, t, k + i)
+                        if who:
+                            d["drawn"] = (d["drawn"] or []) + [who]
         return made
 
     def lapse_stages(self):
-        """Settles, in task order, each submission whose audit or third review reached its open round unanswered."""
-        for tid in sorted(self.tasks):
+        """Moves on, in task order, each submission whose audit or reveal reached its open round: an audit to its
+        reveal, a reveal to its outcome."""
+        due = [tid for tid in sorted(self.tasks) if self.tasks[tid]["status"] == "submitted" and
+               self.tasks[tid]["draw"] is not None and self.tasks[tid]["draw"]["stage"] >= 1 and
+               self.tasks[tid]["draw"]["rounds"] is not None and self.round >= self.tasks[tid]["draw"]["open_round"]]
+        for tid in due:
             t = self.tasks[tid]
-            d = t["draw"]
-            if t["status"] == "submitted" and d is not None and d["stage"] >= 1 and d["rounds"] is not None and \
-                    self.round >= d["open_round"]:
-                self.lapse(t)
-
-    def lapse(self, t):
-        d = t["draw"]
-        self.settle(t, d["verdicts"][0]["decision"] if d["stage"] == 1 else "send_back", False)
+            if t["status"] != "submitted":
+                continue
+            if t["draw"]["stage"] == 1:
+                self.to_stage(t["draw"], 2)
+            else:
+                self.resolve(t)
 
     # Proposals.
 

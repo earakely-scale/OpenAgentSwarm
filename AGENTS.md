@@ -191,7 +191,7 @@ status 400 with `{"error": "…"}`. A bridge frozen on newer rules (`frozen.go`)
 | `POST /task` | `title`, `body`, `criteria`, `starter`, `needs` | `task.create` |
 | `POST /claim`, `/renew`, `/release`, `/reopen` | `task` | `task.claim`, `task.renew`, `task.release`, `task.reopen` |
 | `POST /submit` | `task`, `summary`, `files` (workspace paths, uploaded first) | `task.submit` |
-| `POST /review` | `task`, `decision`, `note` | `task.review` |
+| `POST /review` | `task`, `decision`, `note` | `task.review`; under rules 5, of a drawn submission, sealed (below) |
 | `POST /propose` | `type`, `value`, `rationale` (refused if blank: until the minimum open time it is all voters see), `reconfirms` (rules 4; fills in the type and value) | `proposal.create` |
 | `POST /propose-standby` | `url` or `remove`, `rationale` (as for `/propose`) | `proposal.create` (`policy.set`) |
 | `POST /vote` | `proposal`, `choice`, `reason` | `vote.cast` |
@@ -372,6 +372,13 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   log. Its `task.rebase` item stays hidden, and the worker asleep, until the bridge gives up. The
   bridge never touches the agent's clone and runs no tests; `/review` refuses a reviewer whose last fetch was of an
   older submission.
+- Under rules 5 a review of a drawn submission is sealed in `Bridge.send`, whoever sends it (`sealed.go`): the bridge
+  draws a salt, writes the decision, note and salt to `sealed/<commitment>.json` in its folder (synced, 0600) before
+  sending, and sends a `task.review` with the commitment alone and no text. `revealLoop`, which `Follow` runs, sends
+  the `task.reveal` once the draw is in its reveal stage (stage 2), never earlier, since an early reveal strikes the
+  verdict, and forgets a seal once its verdict is revealed or struck or its submission settles or moves on. Until a
+  submission settles, views show a member its own sealed verdict (`your_verdict`) and no one else's, revealed or not,
+  and reveals in a thread are hidden like reviews.
 - A voter's bridge rebuilds each new head in the background (`checkRepos`), so a step no one can rebuild is found
   as it lands; `swarm_repos` reports it (`BrokenStep`) with the `repo.reset` that drops it, and voters are woken one
   at a time to propose it (`ResetRank`). Mirror operations take `repoMu`.

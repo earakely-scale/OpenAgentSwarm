@@ -15,9 +15,10 @@ import (
 
 // TestReview5AuditOutlivesAMovedHead runs a rules-5 swarm over a host and real bridges, every verdict audited, with
 // two changes on one head. The first's accept is under audit when the second lands and moves the head. The first stays
-// up for its auditor, whose bridge checks it on the head it built on and lets the accept through; the accept settles,
-// can't land on the old head, and goes back to its worker, whose bridge merges it onto the new head and submits it
-// again. Both verdicts on it are scored as upheld (docs/rules-5/red-team-review.md).
+// up for its audit panel, whose bridges check it on the head it built on and let the accept through; the sealed
+// verdicts are revealed, the accept settles, can't land on the old head, and goes back to its worker, whose bridge
+// merges it onto the new head and submits it again. All three verdicts on it are scored as upheld
+// (docs/rules-5/red-team-review.md).
 func TestReview5AuditOutlivesAMovedHead(t *testing.T) {
 	if raceEnabled {
 		t.Skip("runs two audited code changes through six bridges: CI runs it without the race detector")
@@ -34,53 +35,62 @@ func TestReview5AuditOutlivesAMovedHead(t *testing.T) {
 	s.claim5(w2, second) // both claim windows run at once
 	s.submit5(w1, first, "a.py", "A = 1\n", "add a")
 	s.submit5(w2, second, "b.py", "B = 2\n", "add b")
-	review := func(task string, stage int) string {
+	// review has the members drawn for task at stage accept it: the first member drawn, or the audit's panel of two.
+	review := func(task string, stage int) []string {
 		t.Helper()
-		var who string
-		waitFor(t, "a reviewer drawn for "+task, func() bool {
-			if d := s.fb.State().Tasks[task].Draw; d != nil && d.Stage == stage && len(d.Drawn) > 0 {
-				who = d.Drawn[0]
+		need := 1
+		if stage == 1 {
+			need = 2
+		}
+		var who []string
+		waitFor(t, "the reviewers drawn for "+task, func() bool {
+			if d := s.fb.State().Tasks[task].Draw; d != nil && d.Stage == stage && len(d.Drawn) >= need {
+				who = d.Drawn[:need]
 			}
-			return who != ""
+			return who != nil
 		})
-		b := reviewers[who]
-		waitFor(t, who+" sees its draw", func() bool {
-			d := b.State().Tasks[task].Draw
-			return d != nil && d.Stage == stage && len(d.Drawn) > 0
-		})
-		if err := bridge.NewClient(b.Dir).Call(s.ctx, "/review", map[string]any{"task": task, "decision": "accept",
-			"note": "checked"}, nil); err != nil {
-			t.Fatalf("%s accepting %s at stage %d: %v", who, task, stage, err)
+		for _, w := range who {
+			b := reviewers[w]
+			waitFor(t, w+" sees its draw", func() bool {
+				d := b.State().Tasks[task].Draw
+				return d != nil && d.Stage == stage && len(d.Drawn) >= need
+			})
+			if err := bridge.NewClient(b.Dir).Call(s.ctx, "/review", map[string]any{"task": task, "decision": "accept",
+				"note": "checked"}, nil); err != nil {
+				t.Fatalf("%s accepting %s at stage %d: %v", w, task, stage, err)
+			}
 		}
 		return who
 	}
-	firstReviewer := review(first, 0)
-	auditor := s.waitAuditor(first)
+	firstReviewer := review(first, 0)[0]
+	auditors := s.waitAuditors(first)
 	review(second, 0)
 	review(second, 1)
 	head := waitTask(t, s.fb, second, "accepted").Submission.Git.Head
 	if tk := s.fb.State().Tasks[first]; tk.Status != "submitted" || tk.Rebase || tk.Draw.Stage != 1 {
 		t.Fatalf("the audited change went back when the other landed: %+v %+v", tk, tk.Draw)
 	}
-	b := reviewers[auditor]
-	waitFor(t, auditor+" sees the head move", func() bool { return b.State().Repos["lib"].Head == head })
-	var rev bridge.CodeReview
-	if err := bridge.NewClient(b.Dir).Call(s.ctx, "/fetch-submission", map[string]any{"task": first}, &rev); err != nil {
-		t.Fatal(err)
-	}
-	if !rev.OK || rev.Note == "" {
-		t.Fatalf("the auditor's bridge on a change under audit whose head moved: %+v", rev)
-	}
-	if err := bridge.NewClient(b.Dir).Call(s.ctx, "/review", map[string]any{"task": first, "decision": "accept",
-		"note": "checked on its base"}, nil); err != nil {
-		t.Fatalf("the auditor's accept: %v", err)
+	for _, auditor := range auditors {
+		b := reviewers[auditor]
+		waitFor(t, auditor+" sees the head move", func() bool { return b.State().Repos["lib"].Head == head })
+		var rev bridge.CodeReview
+		if err := bridge.NewClient(b.Dir).Call(s.ctx, "/fetch-submission", map[string]any{"task": first}, &rev); err != nil {
+			t.Fatal(err)
+		}
+		if !rev.OK || rev.Note == "" {
+			t.Fatalf("the auditor's bridge on a change under audit whose head moved: %+v", rev)
+		}
+		if err := bridge.NewClient(b.Dir).Call(s.ctx, "/review", map[string]any{"task": first, "decision": "accept",
+			"note": "checked on its base"}, nil); err != nil {
+			t.Fatalf("the auditor's accept: %v", err)
+		}
 	}
 	again := s.resubmitted(first, head)
 	if again.Draw == nil || len(again.Draw.Verdicts) != 0 {
 		t.Fatalf("the resubmission is drawn afresh: %+v", again.Draw)
 	}
 	st := s.fb.State()
-	for _, id := range []string{firstReviewer, auditor} {
+	for _, id := range append([]string{firstReviewer}, auditors...) {
 		if r := st.Record(st.Members[id].Principal); r.Upheld < 1 {
 			t.Fatalf("%s's verdict on the change wasn't scored: %+v", id, r)
 		}
@@ -133,15 +143,15 @@ func (s *codeSwarm) submit5(b *bridge.Bridge, task, file, body, summary string) 
 	return waitTask(s.t, s.fb, task, "submitted")
 }
 
-// waitAuditor waits for task's audit to draw its auditor, and returns it.
-func (s *codeSwarm) waitAuditor(task string) string {
+// waitAuditors waits for task's audit to draw its panel of two, and returns it.
+func (s *codeSwarm) waitAuditors(task string) []string {
 	s.t.Helper()
-	var who string
-	waitFor(s.t, "the auditor of "+task, func() bool {
-		if d := s.fb.State().Tasks[task].Draw; d != nil && d.Stage == 1 && len(d.Drawn) > 0 {
-			who = d.Drawn[0]
+	var who []string
+	waitFor(s.t, "the audit panel of "+task, func() bool {
+		if d := s.fb.State().Tasks[task].Draw; d != nil && d.Stage == 1 && len(d.Drawn) >= 2 {
+			who = d.Drawn[:2]
 		}
-		return who != ""
+		return who != nil
 	})
 	return who
 }

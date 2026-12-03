@@ -64,16 +64,7 @@ func (v *vw) submitBy(a *actor, tid string) error {
 }
 
 // applyEff applies a's action and returns its effects.
-func (v *vw) applyEff(a *actor, action any) (Effect, error) {
-	id, m := a.msg(v.t, v.st.SwarmID, action, "")
-	eff, err := v.applyTx(v.index, id, m)
-	v.index++
-	if err == nil {
-		a.n++
-		a.last = id
-	}
-	return eff, err
-}
+func (v *vw) applyEff(a *actor, action any) (Effect, error) { return v.world.applyEff(a, action, "") }
 
 // tickEff ticks at round with the test beacon's signature and returns its effects.
 func (v *vw) tickEff(round uint64) (Effect, error) {

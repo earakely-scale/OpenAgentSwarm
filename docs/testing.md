@@ -89,15 +89,15 @@ tasks, which honest reviewers send back and the ring accepts:
 
 | Run | Ring tasks | Ring gave the first verdict | Ring's bad version accepted |
 | --- | --- | --- | --- |
-| `TestRules5CollusionRingByChance`, the state machine, rules 4, 2,400 tasks (its default is 1,200) | 900 | 247 (27.4%) | 247 (27.4%) |
-| The same on rules 5, the default audit policy | 900 | 108 (12.0%) | 65 (7.2%) |
+| `TestRules5CollusionRingByChance`, the state machine, rules 4, 2,400 tasks (its default is 1,200) | 900 | 245 (27.2%) | 245 (27.2%) |
+| The same on rules 5, the default audit policy, verdicts sealed | 900 | 99 (11.0%) | 43 (4.8%) |
 | `TestDrawCollusionRing5`, host and nine bridges, rules 4 (`OAS_RING_TASKS5=10`) | 30 | | 10 (33%) |
 | The same on rules 5, every verdict audited | 30 | | 1 (3%) |
 
-On rules 5 an audit overturns a ring member's accept of a bad version when an honest member is drawn to audit it and
-another to decide, the overturned accepts lower the ring's draw weights, and the ring ends up drawn first for its own
-work under half as often as chance. It cost 1.88 verdicts per task against rules 4's 1.27, a task here counting its
-bad version and its resubmission. `internal/sim/review` measures the default rates across more swarms and attacks.
+On rules 5 an audit overturns a ring member's accept of a bad version when both members of the panel drawn to audit
+it are honest, the overturned accepts lower the ring's draw weights, and the ring ends up drawn first for its own work
+under half as often as chance. It cost 2.63 verdicts per task against rules 4's 1.27 (1.88 before verdicts were sealed
+and an audit drew two), a task here counting its bad version and its resubmission. `internal/sim/review` measures the default rates across more swarms and attacks.
 
 The ring's one lever is delay: drawn for honest work, it doesn't review, and the work waits for the next draw. In the
 bridges' run honest work waited 17 rounds from submission to review against the ring's 10.6 (a window was 10 rounds),

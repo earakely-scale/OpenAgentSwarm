@@ -71,8 +71,18 @@ type Config struct {
 	WorkRecord   bool // rules 5: audit an accept at the worker's rate by its record, if higher than the reviewer's
 	SkipDown     int  // an option rules 5 leaves out: a drawn member that lets its window pass loses this much score
 	// Copy is the chance an honest auditor gives the first verdict it audits back, read from the log, instead of
-	// checking the work (docs/rules-5/red-team-review.md, "A lazy auditor").
+	// checking the work (docs/rules-5/red-team-review.md, "A lazy auditor"). With Sealed there is nothing to read, and
+	// such an auditor rubber-stamps instead: it accepts whatever it audits without checking it.
 	Copy float64
+	// Sealed: every verdict is a commitment revealed only once the submission's last stage has closed
+	// (docs/rules-5/review.md). The audit rate is fixed without the first verdict's decision (the higher of the
+	// reviewer's and the worker's, for either), an audit draws a panel of two at once rather than an auditor and, on
+	// disagreement, a third, and the outcome is the majority of the verdicts revealed, every one of them scored when at
+	// least two are and a majority decides. Unsealed is rules 5 as it was, for comparison.
+	Sealed bool
+	// LazyCareful and LazyCareless make that many careful and careless members lazy auditors: whenever drawn to audit,
+	// they copy the first verdict (unsealed) or, sealed, rubber-stamp, as Copy does for every honest auditor at random.
+	LazyCareful, LazyCareless int
 	// Options the red team weighed for a disagreement no third reviewer can settle: NeedThird audits a verdict only
 	// when a third reviewer could be drawn after the auditor; UnresolvedNoWork leaves the worker's record alone when a
 	// disagreement goes unresolved.
@@ -98,7 +108,7 @@ func Default() Config {
 		BadHonest: 0.1, BadRing: 0.5, MeanResponse: 100, SlowResponse: 1800, DefectAt: 1.8, RebuildAt: 1.2,
 		GriefRate: 0.5, Submissions: 4000, Seed: 1, Rules: 4, Delay: state.DefaultReviewDelay,
 		Window: state.DefaultReviewWindow, Draws: state.DefaultReviewDraws, Audit: state.DefaultAudit(),
-		Weighted: true, ScoreAudits: true, AuditLate: true, WeightAudits: true, WorkRecord: true,
+		Weighted: true, ScoreAudits: true, AuditLate: true, WeightAudits: true, WorkRecord: true, Sealed: true,
 	}
 }
 
@@ -111,14 +121,16 @@ type Result struct {
 	// own"), RingDecided those whose settled verdict no honest member's verdict was part of.
 	RingFirst, RingDecided int
 	// Verdicts counts every verdict given (first reviews, audits and third reviews), Audits and Thirds the audits and
-	// third reviews drawn, Lapsed those no one drawn gave in time.
+	// third reviews drawn (sealed: the audits whose revealed verdicts weren't unanimous, where the third decided),
+	// Lapsed those no one drawn gave in time (sealed: panels with fewer than two verdicts in time).
 	Verdicts, Audits, Thirds, Lapsed int
 	// ReserveThirds counts the third reviews drawn from the reserve.
 	ReserveThirds int
 	Latency       []float64
 	Weights       [3][]float64 // mean weight of each kind after every 100 submissions
-	FinalWeight   [3]float64
-	Defecting     int // submissions made while the ring colluded
+	FinalWeight   [3]float64   // of each kind's diligent members, the lazy ones apart
+	LazyWeight    float64      // the lazy auditors' mean weight at the end
+	Defecting     int          // submissions made while the ring colluded
 }
 
 // Pool runs cfg with seeds 1 to n and adds up what they measured; each run's weights are averaged.
@@ -146,6 +158,7 @@ func Pool(cfg Config, n int) Result {
 		out.Lapsed += r.Lapsed
 		out.ReserveThirds += r.ReserveThirds
 		out.Defecting += r.Defecting
+		out.LazyWeight += r.LazyWeight / float64(n)
 		out.Latency = append(out.Latency, r.Latency...)
 		for k := range r.Weights {
 			if out.Weights[k] == nil {
@@ -211,6 +224,7 @@ type member struct {
 	mean  float64
 	catch float64
 	rec   state.ReviewRecord
+	lazy  bool
 }
 
 type sim struct {
@@ -239,6 +253,9 @@ func run(cfg Config) *sim {
 			m.kind, m.catch, m.mean = Ring, cfg.CatchRing, cfg.MeanResponse
 		case i < cfg.Careless:
 			m.kind, m.catch = Careless, cfg.CatchCareless
+			m.lazy = i < cfg.LazyCareless
+		default:
+			m.lazy = i-cfg.Careless < cfg.LazyCareful
 		}
 		if m.kind != Ring && s.rng.Float64() < cfg.SlowShare {
 			m.mean = cfg.SlowResponse
@@ -266,14 +283,26 @@ func run(cfg Config) *sim {
 		}
 	}
 	s.res.FinalWeight = s.meanWeights()
+	lazy := 0.0
+	for _, m := range s.m {
+		if m.lazy {
+			s.res.LazyWeight += s.weight(m)
+			lazy++
+		}
+	}
+	if lazy > 0 {
+		s.res.LazyWeight /= lazy
+	}
 	return s
 }
 
 func (s *sim) meanWeights() [3]float64 {
 	var sum, n [3]float64
 	for _, m := range s.m[:s.cfg.Members] {
-		sum[m.kind] += s.weight(m)
-		n[m.kind]++
+		if !m.lazy {
+			sum[m.kind] += s.weight(m)
+			n[m.kind]++
+		}
 	}
 	for k := range sum {
 		if n[k] > 0 {
@@ -436,7 +465,8 @@ func (s *sim) submission() {
 			if cfg.WorkRecord {
 				work = s.m[worker].rec
 			}
-			q = p.AuditRate(s.m[r].rec, work, vs[0].accept)
+			// Sealed: the rate can't read the decision, so it is an accept's, the higher of the two.
+			q = p.AuditRate(s.m[r].rec, work, vs[0].accept || cfg.Sealed)
 		}
 		if !first && cfg.AuditLate {
 			q = 1000
@@ -445,7 +475,10 @@ func (s *sim) submission() {
 		if cfg.ReserveThird {
 			third = len(cands) > 2 || (len(cands) == 2 && len(reserve) > 0)
 		}
-		if uint64(s.rng.IntN(1000)) < q && third {
+		if cfg.Sealed {
+			vs, final, settled, audited, resolved, unresolved = s.sealed(vs, q, check, cands, auditWeighted, worker,
+				bad, colluding)
+		} else if uint64(s.rng.IntN(1000)) < q && third {
 			audited = true
 			s.res.Audits++
 			left := without(cands, r)
@@ -455,7 +488,7 @@ func (s *sim) submission() {
 				settled = aAt
 			} else {
 				acc := s.decide(a, worker, bad, colluding)
-				if cfg.Copy > 0 && s.m[a].kind != Ring && s.rng.Float64() < cfg.Copy {
+				if s.m[a].lazy || (cfg.Copy > 0 && s.m[a].kind != Ring && s.rng.Float64() < cfg.Copy) {
 					acc = vs[0].accept
 				}
 				vs = append(vs, verdict{by: a, accept: acc, at: aAt})
@@ -537,11 +570,123 @@ func (s *sim) submission() {
 		s.m[worker].rec = p.Worked(s.m[worker].rec, final)
 	}
 	if audited && resolved && (!fromReserve || cfg.ScoreReserve) {
-		// The first two verdicts are scored against the settled one; the third decides it, so it isn't.
-		for _, v := range vs[:2] {
+		// The first two verdicts are scored against the settled one; the third decides it, so it isn't. Sealed, every
+		// verdict was given blind, so a majority scores them all.
+		scored := vs[:2]
+		if cfg.Sealed {
+			scored = vs
+		}
+		for _, v := range scored {
 			s.m[v.by].rec = p.Scored(s.m[v.by].rec, v.accept, v.accept == final)
 		}
 	}
+}
+
+// revealRounds is how long the bridges take to reveal sealed verdicts once a submission's last stage closes: seconds.
+const revealRounds = 2
+
+// sealed runs rules 5's sealed audit of the first verdict vs[0], whose coin round is check and audit rate q: the coin,
+// and if it says audit, a panel of two drawn at once, then the reveal. It returns the verdicts revealed, the outcome,
+// when it settled, whether an audit was drawn, whether a majority of at least two decided (so every verdict is
+// scored) and whether the revealed verdicts tied.
+func (s *sim) sealed(vs []verdict, q uint64, check float64, cands []int, weighted bool, worker int, bad,
+	colluding bool) (out []verdict, final bool, settled float64, audited, resolved, unresolved bool) {
+	cfg := s.cfg
+	closed := check
+	if uint64(s.rng.IntN(1000)) < q && (!cfg.NeedThird || len(cands) > 2) {
+		audited = true
+		s.res.Audits++
+		var answers []verdict
+		answers, closed = s.panel(check, without(cands, vs[0].by), weighted, worker, colluding)
+		if len(answers) < 2 {
+			s.res.Lapsed++
+		}
+		for _, a := range answers {
+			acc := s.decide(a.by, worker, bad, colluding)
+			if s.m[a.by].lazy || (cfg.Copy > 0 && s.m[a.by].kind != Ring && s.rng.Float64() < cfg.Copy) {
+				acc = true // nothing to copy: a rubber stamp
+			}
+			vs = append(vs, verdict{by: a.by, accept: acc, at: a.at})
+		}
+	}
+	accepts := 0
+	for _, v := range vs {
+		if v.accept {
+			accepts++
+		}
+	}
+	switch {
+	case len(vs) == 1:
+		final = vs[0].accept
+	case 2*accepts > len(vs):
+		final, resolved = true, true
+	case 2*accepts < len(vs):
+		final, resolved = false, true
+	default:
+		final, unresolved = false, true // a tie: no accept stands against an objection no one resolved
+	}
+	if len(vs) > 1 && accepts != 0 && accepts != len(vs) {
+		s.res.Thirds++
+	}
+	return vs, final, closed + revealRounds, audited, resolved, unresolved
+}
+
+// panel draws a sealed audit's two reviewers at round at, and one more at each later draw round while fewer than two
+// of those drawn have answered by then; the stage closes at its second answer, or lapses a window after its last draw
+// round with the answers in by then. It returns those answers, in the order given, and when the stage closed.
+func (s *sim) panel(at float64, cands []int, weighted bool, worker int, colluding bool) ([]verdict, float64) {
+	left := slices.Clone(cands)
+	end := at + float64(uint64(s.cfg.Draws)*s.cfg.Window)
+	var drawn []verdict // each drawn member and when it answers
+	var drawnAt []float64
+	answeredBy := func(t float64) int {
+		n := 0
+		for _, d := range drawn {
+			if d.at <= t {
+				n++
+			}
+		}
+		return n
+	}
+	for k := 0; k < s.cfg.Draws && len(left) > 0; k++ {
+		drawAt := at + float64(uint64(k)*s.cfg.Window)
+		if answeredBy(drawAt) >= 2 {
+			break
+		}
+		n := 1
+		if k == 0 {
+			n = 2
+		}
+		for ; n > 0 && len(left) > 0; n-- {
+			i := s.pick(left, weighted)
+			j := left[i]
+			left = slices.Delete(left, i, i+1)
+			drawn = append(drawn, verdict{by: j, at: drawAt + s.response(j, worker, colluding)})
+			drawnAt = append(drawnAt, drawAt)
+		}
+	}
+	order := slices.Clone(drawn)
+	sort.SliceStable(order, func(a, b int) bool { return order[a].at < order[b].at })
+	var answers []verdict
+	for _, d := range order {
+		if d.at <= end && len(answers) < 2 {
+			answers = append(answers, d)
+		}
+	}
+	closed := end
+	if len(answers) == 2 {
+		closed = answers[1].at
+	}
+	if s.cfg.SkipDown > 0 {
+		for i, d := range drawn {
+			if !slices.ContainsFunc(answers, func(a verdict) bool { return a.by == d.by }) &&
+				drawnAt[i]+float64(s.cfg.Window) <= closed {
+				rec := &s.m[d.by].rec
+				rec.Score = max(rec.Score-int64(s.cfg.SkipDown), -int64(s.cfg.Audit.Filled().Bound))
+			}
+		}
+	}
+	return answers, closed
 }
 
 func without(list []int, x int) []int {
