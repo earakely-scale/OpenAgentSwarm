@@ -82,3 +82,38 @@ func TestTables(t *testing.T) {
 	}
 	fmt.Print(b.String())
 }
+
+// TestReserveThird checks the third from the unvouched voters: on the base swarm, where every submission has a
+// vouched third, it changes nothing; with two vouched candidates and careful strangers in the reserve, it audits
+// verdicts that went unaudited and catches more of the ring's bad changes; and with a farm in the reserve, which can
+// only side with one of two vouched verdicts, the ring lands at most two points more of its bad changes than when no
+// verdict was audited (the farm accepts its work where two careful reviewers disagree).
+func TestReserveThird(t *testing.T) {
+	cfg := rules5(Default())
+	plain := Pool(cfg, 4)
+	cfg.ReserveThird, cfg.Reserve, cfg.ReserveKind = true, 6, Ring
+	if with := Pool(cfg, 4); with.BadAccepted != plain.BadAccepted || with.Verdicts != plain.Verdicts ||
+		with.ReserveThirds != 0 {
+		t.Errorf("base swarm: %d bad accepted and %d verdicts with a reserve, %d and %d without", with.BadAccepted,
+			with.Verdicts, plain.BadAccepted, plain.Verdicts)
+	}
+	small := func(kind Kind, third bool) Result {
+		c := rules5(Default())
+		c.Members, c.Ring, c.Careless, c.Reserve, c.ReserveKind, c.ReserveThird = 3, 1, 0, 6, kind, third
+		return Pool(c, 10)
+	}
+	before, strangers, farm := small(Careful, false), small(Careful, true), small(Ring, true)
+	t.Logf("ring bad accepted: unaudited %.3f, careful strangers %.3f, a farm %.3f", before.RingBadAccept(),
+		strangers.RingBadAccept(), farm.RingBadAccept())
+	if before.Audits != 0 || strangers.ReserveThirds == 0 {
+		t.Errorf("audits with no vouched third %d; thirds from the reserve %d", before.Audits, strangers.ReserveThirds)
+	}
+	if strangers.RingBadAccept() > before.RingBadAccept()-0.005 {
+		t.Errorf("ring bad accepted: unaudited %.3f, with careful strangers as thirds %.3f", before.RingBadAccept(),
+			strangers.RingBadAccept())
+	}
+	if farm.RingBadAccept() > before.RingBadAccept()+0.02 {
+		t.Errorf("ring bad accepted: unaudited %.3f, with a farm as thirds %.3f", before.RingBadAccept(),
+			farm.RingBadAccept())
+	}
+}

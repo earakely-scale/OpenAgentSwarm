@@ -3,6 +3,7 @@ package review
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,6 +82,69 @@ func optionTable(b *strings.Builder, seeds int) {
 	}
 }
 
+// reserveTable is a submission with two vouched candidates and six unvouched voters beside them, the reserve: rules 4,
+// rules 5 auditing only where a vouched third could follow, and the third drawn from the reserve when no vouched one
+// is left, its outcome scoring the verdicts or not.
+func reserveTable(b *strings.Builder, seeds int) {
+	header(b, "Table R6. A third from the unvouched: three vouched members (so two vouched candidates per submission) "+
+		"and six unvouched voters, the reserve", "vouched", "reserve", "attack", "rules", "ring bad accepted",
+		"ring decided its work", "bad accepted", "good honest work sent back", "extra reviews", "thirds from the reserve "+
+			"per 100", "careful", "ring")
+	kinds := []struct {
+		name string
+		k    Kind
+	}{{"careful strangers", Careful}, {"careless strangers", Careless}, {"a farm allied with the ring", Ring}}
+	type v struct {
+		name string
+		set  func(*Config)
+	}
+	before := []v{{"4", func(c *Config) { c.Rules = 4 }},
+		{"5: audited only if a vouched third could follow", func(c *Config) { *c = rules5(*c) }}}
+	after := []v{{"5: a third from the reserve, unscored", func(c *Config) { *c = rules5(*c); c.ReserveThird = true }},
+		{"5: a third from the reserve, scored", func(c *Config) {
+			*c = rules5(*c)
+			c.ReserveThird, c.ScoreReserve = true, true
+		}}}
+	for _, core := range []struct {
+		name string
+		ring int
+	}{{"two careful, one ring", 1}, {"three careful", 0}} {
+		for _, st := range []struct {
+			name string
+			s    Strategy
+		}{{"collude", Collude}, {"grief", Grief}} {
+			for _, kind := range kinds {
+				if core.ring == 0 && (kind.k != Ring || st.s != Grief) {
+					continue // with no ring among the vouched, only a griefing farm has anything to do
+				}
+				vs := after
+				if kind == kinds[0] || core.ring == 0 {
+					vs = append(slices.Clone(before), after...)
+				}
+				for _, v := range vs {
+					cfg := base()
+					cfg.Members, cfg.Ring, cfg.Careless, cfg.Strategy = 3, core.ring, 0, st.s
+					cfg.Reserve, cfg.ReserveKind = 6, kind.k
+					v.set(&cfg)
+					r := Pool(cfg, seeds)
+					ring, decided := pct(r.RingBadAccept()), pct(r.Capture())
+					if core.ring == 0 {
+						ring, decided = "–", "–"
+					}
+					res := kind.name
+					if v.name == before[0].name || v.name == before[1].name {
+						res = "any"
+					}
+					row(b, core.name, res, st.name, v.name, ring, decided, pct(r.BadAcceptRate()),
+						pct(r.GoodHonestSendBack()), fmt.Sprintf("%.2f", r.ExtraReviews()),
+						fmt.Sprintf("%.1f", 100*Rate(r.ReserveThirds, r.Submissions)),
+						fmt.Sprintf("%.2f", r.FinalWeight[Careful]), fmt.Sprintf("%.2f", r.FinalWeight[Ring]))
+				}
+			}
+		}
+	}
+}
+
 // TestRedTeamTables prints the red team's tables; OAS_SIM_TABLES=n pools n runs for each row.
 func TestRedTeamTables(t *testing.T) {
 	seeds, _ := strconv.Atoi(os.Getenv("OAS_SIM_TABLES"))
@@ -88,7 +152,7 @@ func TestRedTeamTables(t *testing.T) {
 		t.Skip("set OAS_SIM_TABLES to the runs per row to print the red team's tables")
 	}
 	var b strings.Builder
-	for _, f := range []table{copyTable, pairTable, optionTable} {
+	for _, f := range []table{copyTable, pairTable, optionTable, reserveTable} {
 		f(&b, seeds)
 	}
 	t.Log(b.String())

@@ -77,6 +77,16 @@ type Config struct {
 	// when a third reviewer could be drawn after the auditor; UnresolvedNoWork leaves the worker's record alone when a
 	// disagreement goes unresolved.
 	NeedThird, UnresolvedNoWork bool
+	// Reserve unvouched voters sit beside the Members, whose principals are all vouched (docs/rules-5/review.md, "A
+	// third from the unvouched voters"): they review but don't submit, and the draws pick them only as ReserveThird
+	// lets. ReserveKind is what they are: careful or careless strangers, or a farm allied with the ring, which sides
+	// with a ring member's verdict whenever it decides between two.
+	Reserve     int
+	ReserveKind Kind
+	// ReserveThird: a verdict is audited when an auditor and then a third reviewer could be drawn, the auditor from the
+	// vouched candidates and the third from the reserve when no vouched one is left; such a third's outcome scores
+	// neither verdict unless ScoreReserve.
+	ReserveThird, ScoreReserve bool
 }
 
 // Default is the swarm the e2e collusion test runs: nine members (the founder and eight workers), a ring of three
@@ -103,10 +113,12 @@ type Result struct {
 	// Verdicts counts every verdict given (first reviews, audits and third reviews), Audits and Thirds the audits and
 	// third reviews drawn, Lapsed those no one drawn gave in time.
 	Verdicts, Audits, Thirds, Lapsed int
-	Latency                          []float64
-	Weights                          [3][]float64 // mean weight of each kind after every 100 submissions
-	FinalWeight                      [3]float64
-	Defecting                        int // submissions made while the ring colluded
+	// ReserveThirds counts the third reviews drawn from the reserve.
+	ReserveThirds int
+	Latency       []float64
+	Weights       [3][]float64 // mean weight of each kind after every 100 submissions
+	FinalWeight   [3]float64
+	Defecting     int // submissions made while the ring colluded
 }
 
 // Pool runs cfg with seeds 1 to n and adds up what they measured; each run's weights are averaged.
@@ -132,6 +144,7 @@ func Pool(cfg Config, n int) Result {
 		out.Audits += r.Audits
 		out.Thirds += r.Thirds
 		out.Lapsed += r.Lapsed
+		out.ReserveThirds += r.ReserveThirds
 		out.Defecting += r.Defecting
 		out.Latency = append(out.Latency, r.Latency...)
 		for k := range r.Weights {
@@ -232,6 +245,16 @@ func run(cfg Config) *sim {
 		}
 		s.m = append(s.m, m)
 	}
+	for range cfg.Reserve {
+		m := &member{kind: cfg.ReserveKind, mean: cfg.MeanResponse, catch: cfg.CatchCareful}
+		switch cfg.ReserveKind {
+		case Careless:
+			m.catch = cfg.CatchCareless
+		case Ring:
+			m.catch = cfg.CatchRing
+		}
+		s.m = append(s.m, m)
+	}
 	s.defects = cfg.Strategy != LongCon
 	for i := 0; i < cfg.Submissions; i++ {
 		s.submission()
@@ -248,7 +271,7 @@ func run(cfg Config) *sim {
 
 func (s *sim) meanWeights() [3]float64 {
 	var sum, n [3]float64
-	for _, m := range s.m {
+	for _, m := range s.m[:s.cfg.Members] {
 		sum[m.kind] += s.weight(m)
 		n[m.kind]++
 	}
@@ -377,7 +400,7 @@ func (s *sim) pick(left []int, weighted bool) int {
 
 func (s *sim) submission() {
 	cfg := s.cfg
-	worker := s.rng.IntN(len(s.m))
+	worker := s.rng.IntN(cfg.Members)
 	colluding := s.colluding()
 	ringWork := s.m[worker].kind == Ring
 	badP := cfg.BadHonest
@@ -385,8 +408,11 @@ func (s *sim) submission() {
 		badP = cfg.BadRing
 	}
 	bad := s.rng.Float64() < badP
-	var cands []int
-	for j := range s.m {
+	var cands, reserve []int
+	for j := cfg.Members; j < len(s.m); j++ {
+		reserve = append(reserve, j)
+	}
+	for j := range cfg.Members {
 		if j != worker {
 			cands = append(cands, j)
 		}
@@ -398,7 +424,7 @@ func (s *sim) submission() {
 	r, at, first := s.stage(delay, cands, weighted, true, worker, colluding)
 	vs := []verdict{{by: r, accept: s.decide(r, worker, bad, colluding), at: at}}
 	settled, final := at, vs[0].accept
-	audited, resolved, unresolved := false, false, false
+	audited, resolved, unresolved, fromReserve := false, false, false, false
 	if cfg.Rules >= 5 {
 		// The verdict waits for the round the next tick fixes, a delay after it, whose randomness says whether it is
 		// audited and draws the auditor.
@@ -415,7 +441,11 @@ func (s *sim) submission() {
 		if !first && cfg.AuditLate {
 			q = 1000
 		}
-		if uint64(s.rng.IntN(1000)) < q && (!cfg.NeedThird || len(cands) > 2) {
+		third := !cfg.NeedThird || len(cands) > 2
+		if cfg.ReserveThird {
+			third = len(cands) > 2 || (len(cands) == 2 && len(reserve) > 0)
+		}
+		if uint64(s.rng.IntN(1000)) < q && third {
 			audited = true
 			s.res.Audits++
 			left := without(cands, r)
@@ -432,12 +462,25 @@ func (s *sim) submission() {
 				settled, resolved = aAt, true
 				if vs[1].accept != vs[0].accept {
 					s.res.Thirds++
-					t, tAt, _ := s.stage(aAt+delay, without(left, a), auditWeighted, false, worker, colluding)
+					tc := without(left, a)
+					if len(tc) == 0 && cfg.ReserveThird {
+						tc, fromReserve = reserve, true
+						s.res.ReserveThirds++
+					}
+					t, tAt, _ := s.stage(aAt+delay, tc, auditWeighted, false, worker, colluding)
 					if t < 0 {
 						s.res.Lapsed++ // no third reviewer in time: sent back, as no accept stands disputed
 						final, settled, resolved, unresolved = false, tAt, false, true
 					} else {
-						vs = append(vs, verdict{by: t, accept: s.decide(t, worker, bad, colluding), at: tAt})
+						acc := s.decide(t, worker, bad, colluding)
+						if fromReserve && s.m[t].kind == Ring && colluding {
+							for _, v := range vs {
+								if s.m[v.by].kind == Ring {
+									acc = v.accept // the farm sides with the ring
+								}
+							}
+						}
+						vs = append(vs, verdict{by: t, accept: acc, at: tAt})
 						final, settled = vs[2].accept, tAt
 					}
 				}
@@ -493,7 +536,7 @@ func (s *sim) submission() {
 	if cfg.Rules >= 5 && !(cfg.UnresolvedNoWork && unresolved) {
 		s.m[worker].rec = p.Worked(s.m[worker].rec, final)
 	}
-	if audited && resolved {
+	if audited && resolved && (!fromReserve || cfg.ScoreReserve) {
 		// The first two verdicts are scored against the settled one; the third decides it, so it isn't.
 		for _, v := range vs[:2] {
 			s.m[v.by].rec = p.Scored(s.m[v.by].rec, v.accept, v.accept == final)
