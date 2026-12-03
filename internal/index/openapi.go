@@ -573,10 +573,11 @@ var fieldDocs = map[string]string{
 	"References.declarations": "The declarations of that full name whose uses these are.",
 	"References.total":        "Uses that mean it alone, in every file read: past the 2,000 listed too.",
 	"References.maybe":        "Uses that may mean it: it among several, or a field read by its name alone.",
-	"References.files":        "Files with a use.",
+	"References.files":        "Files with a use that means it alone.",
+	"References.maybe_files":  "Files with a use that may mean it; a file can hold both kinds.",
 	"References.hits":         "This page's uses, by path and line, of the first 2,000.",
 	"References.cursor":       "Pass it as cursor for the next page; left out on the last.",
-	"References.truncated":    "Past 2,000 uses, or 32 MiB of files read, the index stopped looking: there may be more.",
+	"References.truncated":    "Past 2,000 uses only the first 2,000 are listed, while total and maybe still count every use; past 32 MiB of files read, or the time limit, the index stopped looking, and there may be more.",
 
 	"RefHit.path": "The file.",
 	"RefHit.line": "The line, from 1.",

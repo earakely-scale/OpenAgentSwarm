@@ -191,5 +191,5 @@ export function intelAnswer(op, q, repo, read) {
   const cursor = Number(q.get("cursor") ?? 0) || 0;
   const limit = Math.min(Number(q.get("limit")) || 100, 500);
   const page = hits.slice(cursor, cursor + limit);
-  return [200, { repo: repo.name, name, ref: repo.head, declarations: decls, total: hits.length, maybe: 0, files: new Set(hits.map((x) => x.path)).size, hits: page, ...(cursor + limit < hits.length ? { cursor: String(cursor + limit) } : {}) }];
+  return [200, { repo: repo.name, name, ref: repo.head, declarations: decls, total: hits.length, files: new Set(hits.map((x) => x.path)).size, maybe: 0, maybe_files: 0, hits: page, ...(cursor + limit < hits.length ? { cursor: String(cursor + limit) } : {}) }];
 }

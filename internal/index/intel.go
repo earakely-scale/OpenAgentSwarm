@@ -102,6 +102,7 @@ type References struct {
 	Total        int      `json:"total"`
 	Maybe        int      `json:"maybe"`
 	Files        int      `json:"files"`
+	MaybeFiles   int      `json:"maybe_files"`
 	Hits         []RefHit `json:"hits"`
 	Cursor       string   `json:"cursor,omitempty"`
 	Truncated    bool     `json:"truncated,omitempty"`
@@ -118,11 +119,19 @@ type RefHit struct {
 	In   string `json:"in,omitempty"`
 }
 
-// symRef is something a name can mean: a declaration of a file, a namespace command, or a file read as a module.
+// symRef is something a name can mean: a declaration of a file, a namespace command, a namespace a dotted command
+// opens on its way (an entry of the repository's prefixes), or a file read as a module.
 type symRef struct {
 	doc  int32
-	kind byte // 'd', 'n' or 'm'
+	kind byte // 'd', 'n', 'p' or 'm'
 	i    int32
+}
+
+// nsPrefix is a namespace that a dotted namespace command opens as it opens its own, as namespace A.B opens A: the
+// command, and the namespace's full name and name as the command writes it.
+type nsPrefix struct {
+	scope      int32
+	full, name string
 }
 
 // resolved is what a name means where it is written, as far as the index can tell.
@@ -193,21 +202,46 @@ func (c *intelCache) put(key string, val any, size int64) {
 }
 
 // buildIntel makes the tables the code views find files and namespaces in, as the search's read of a repository
-// ends: each file by its path, and each Lean namespace by its full name with the commands that open it.
+// ends: each file by its path, and each Lean namespace by its full name with the commands that open it, those that
+// open it on the way to another included.
 func (rs *repoSearch) buildIntel() {
 	rs.byPath = make(map[string]int32, len(rs.c.docs))
 	rs.spaces = map[string][]symRef{}
+	rs.prefixes = nil
 	for i, d := range rs.c.docs {
 		rs.byPath[d.path] = int32(i)
 		if d.lang != "lean" {
 			continue
 		}
 		for k, s := range d.scopes {
-			if s.kind == scopeNamespace {
-				rs.spaces[s.name] = append(rs.spaces[s.name], symRef{int32(i), 'n', int32(k)})
+			if s.kind != scopeNamespace {
+				continue
+			}
+			rs.spaces[s.name] = append(rs.spaces[s.name], symRef{int32(i), 'n', int32(k)})
+			outer := strings.TrimSuffix(strings.TrimSuffix(s.name, s.ns), ".")
+			parts := strings.Split(s.ns, ".")
+			for p := 1; p < len(parts); p++ {
+				name := strings.Join(parts[:p], ".")
+				full := name
+				if outer != "" {
+					full = outer + "." + name
+				}
+				rs.spaces[full] = append(rs.spaces[full], symRef{int32(i), 'p', int32(len(rs.prefixes))})
+				rs.prefixes = append(rs.prefixes, nsPrefix{int32(k), full, name})
 			}
 		}
 	}
+}
+
+// spaceFiles is how many files open a namespace.
+func (rs *repoSearch) spaceFiles(full string) int {
+	n, last := 0, int32(-1)
+	for _, r := range rs.spaces[full] {
+		if r.doc != last {
+			n, last = n+1, r.doc
+		}
+	}
+	return n
 }
 
 // intelFile is one file as the code views read it: its tokens, and what each declaration binds, read once.
@@ -501,18 +535,32 @@ func dedupe(l []symRef) []symRef {
 }
 
 // fieldGuess are the declarations a field written after a value whose type the index can't read may be: every one
-// of the language whose last part is the field's and that a namespace holds.
+// of the language whose last part is the field's and that a namespace holds, or in Python a class.
 func (f *intelFile) fieldGuess(field string) []symRef {
 	var out []symRef
 	for _, e := range f.rs.declsNamed(foldString(field)) {
 		d := f.rs.c.docs[e.ref.doc]
 		dc := &d.decls[e.ref.decl]
-		if d.lang != f.d.lang || !strings.HasSuffix(dc.full, "."+field) || (dc.mods&modPrivate != 0 && int32(e.ref.doc) != f.di) {
+		if d.lang != f.d.lang || !strings.HasSuffix(dc.full, "."+field) || (dc.mods&modPrivate != 0 && int32(e.ref.doc) != f.di) ||
+			(d.lang == "python" && !pyInClass(d, e.ref.decl)) {
 			continue
 		}
 		out = append(out, symRef{int32(e.ref.doc), 'd', int32(e.ref.decl)})
 	}
 	return dedupe(out)
+}
+
+// pyInClass reports whether a Python declaration is right inside a class, the one place a value's attribute is
+// declared: a function nested in another is no attribute of anything.
+func pyInClass(d *sdoc, k int) bool {
+	full := d.decls[k].full
+	owner := full[:max(strings.LastIndexByte(full, '.'), 0)]
+	for j := k - 1; j >= 0; j-- {
+		if d.decls[j].full == owner {
+			return d.decls[j].kind == "class"
+		}
+	}
+	return false
 }
 
 func (f *intelFile) remember(key string, compute func() *resolved) *resolved {
@@ -531,6 +579,8 @@ func (f *intelFile) full(r symRef) string {
 		return d.decls[r.i].full
 	case 'n':
 		return d.scopes[r.i].name
+	case 'p':
+		return f.rs.prefixes[r.i].full
 	}
 	return moduleName(d)
 }
@@ -735,7 +785,7 @@ func (f *intelFile) rankDecls(l []symRef) []symRef {
 }
 
 // rankSpaces puts first the file a namespace is named for (ErdosSwarm/Erdos30.lean for ErdosSwarm.Erdos30), then
-// this file, then the rest by path.
+// this file, then the rest by path, a file's own commands for the namespace before those opening it on the way.
 func (f *intelFile) rankSpaces(l []symRef) []symRef {
 	named := func(r symRef) bool { return moduleName(f.rs.c.docs[r.doc]) == f.full(r) }
 	slices.SortStableFunc(l, func(a, b symRef) int {
@@ -751,7 +801,7 @@ func (f *intelFile) rankSpaces(l []symRef) []symRef {
 			}
 			return 1
 		}
-		return cmp.Or(cmp.Compare(f.rs.c.docs[a.doc].path, f.rs.c.docs[b.doc].path), cmp.Compare(a.i, b.i))
+		return cmp.Or(cmp.Compare(f.rs.c.docs[a.doc].path, f.rs.c.docs[b.doc].path), cmp.Compare(a.kind, b.kind), cmp.Compare(a.i, b.i))
 	})
 	return l
 }
@@ -915,11 +965,25 @@ func (f *intelFile) pyName(name string, line int, k int32) []symRef {
 	return dedupe(cur)
 }
 
+// pyScopes are the declarations whose names code on a line of declaration k reads, innermost first, as Python's
+// scoping has them: the functions it is in, and the class whose body it is right in, but not a class around a
+// function, whose names that function doesn't see, nor a class on its own header, whose bases its outside reads.
+func (f *intelFile) pyScopes(k int32, line int) []int32 {
+	var out []int32
+	for kk := k; kk >= 0; kk = f.parent[kk] {
+		dc := &f.d.decls[kk]
+		if dc.kind == "def" || (kk == k && line != dc.head) {
+			out = append(out, kk)
+		}
+	}
+	return out
+}
+
 // pyFirst is what a name's first part means, or its first parts where an import names a module by them, and the
 // parts left to follow from it.
 func (f *intelFile) pyFirst(parts []string, line int, k int32) ([]symRef, []string) {
 	first := parts[0]
-	for kk := k; kk >= 0; kk = f.parent[kk] {
+	for _, kk := range f.pyScopes(k, line) {
 		var cur []symRef
 		for _, j := range f.kids[kk][first] {
 			cur = append(cur, symRef{f.di, 'd', j})
@@ -1030,16 +1094,14 @@ func (f *intelFile) pyLinks(i int) []link {
 		}
 		return nil
 	}
-	// A name a function binds hides the file's own, unless it is a function declared inside it.
-	nested := false
-	for kk := k; kk >= 0 && !nested; kk = f.parent[kk] {
-		nested = len(f.kids[kk][first]) > 0
-	}
-	if !nested {
-		for kk := k; kk >= 0; kk = f.parent[kk] {
-			if f.d.decls[kk].kind == "def" && f.pyLocals(kk)[first] {
-				return f.pyField(t, parts, 1)
-			}
+	// The innermost scope that binds it decides: a function or class declared there resolves, a name a function
+	// binds there is its own.
+	for _, kk := range f.pyScopes(k, t.line) {
+		if len(f.kids[kk][first]) > 0 {
+			break
+		}
+		if f.d.decls[kk].kind == "def" && f.pyLocals(kk)[first] {
+			return f.pyField(t, parts, 1)
 		}
 	}
 	// The longest start of the name that means something; then each shorter start, what it names alone.
@@ -1172,13 +1234,20 @@ toks:
 func (rs *repoSearch) symbol(r symRef, withText bool) Symbol {
 	d := rs.c.docs[r.doc]
 	switch r.kind {
-	case 'n':
-		s := d.scopes[r.i]
+	case 'n', 'p':
+		k := r.i
+		if r.kind == 'p' {
+			k = rs.prefixes[r.i].scope
+		}
+		s := d.scopes[k]
+		name, full := s.ns, s.name
+		if r.kind == 'p' {
+			name, full = rs.prefixes[r.i].name, rs.prefixes[r.i].full
+		}
 		head, from := d.line(s.line)
 		col := utf16Len(head[:max(min(s.at-from, len(head)), 0)])
-		sym := Symbol{Kind: "namespace", Name: s.ns, Full: s.name, Path: d.path, Line: s.line, Head: s.line, End: s.end, Col: col}
-		sym.Files = len(rs.spaces[s.name])
-		return sym
+		return Symbol{Kind: "namespace", Name: name, Full: full, Path: d.path, Line: s.line, Head: s.line, End: s.end, Col: col,
+			Files: rs.spaceFiles(full)}
 	case 'm':
 		n := d.lineCount()
 		return Symbol{Kind: "module", Name: moduleName(d), Full: moduleName(d), Path: d.path, Line: 1, Head: 1, End: n}
@@ -1230,21 +1299,22 @@ func (x *Index) intelRepo(ctx context.Context, id, repo string) (*repoSearch, bo
 	if _, ok := st.Repos[repo]; !ok {
 		return nil, false, ErrNotFound
 	}
-	s := x.searcher()
-	select {
-	case s.sem <- struct{}{}:
-	case <-ctx.Done():
-		return nil, false, ctx.Err()
-	}
-	defer func() { <-s.sem }()
 	rs, building := x.codeIndex(ctx, id, repo, searchWait)
-	if rs == nil {
-		return nil, building, ErrNotReady
-	}
-	if rs.byPath == nil {
+	if rs == nil || rs.byPath == nil {
 		return nil, building, ErrNotReady
 	}
 	return rs, building, nil
+}
+
+// slot waits for one of the MaxSearches slots the searches and the code views share, which an answer holds through
+// its work, so no more than MaxSearches of them read code at once.
+func (s *searcher) slot(ctx context.Context) (release func(), err error) {
+	select {
+	case s.sem <- struct{}{}:
+		return func() { <-s.sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // cleanIntelPath is a path as the code views take it, or why not.
@@ -1270,6 +1340,11 @@ func (x *Index) SymbolsOf(ctx context.Context, id, repo, p string) (Symbols, err
 }
 
 func (x *Index) symbolsIn(ctx context.Context, id, repo string, rs *repoSearch, building bool, p string) (Symbols, error) {
+	release, err := x.searcher().slot(ctx)
+	if err != nil {
+		return Symbols{}, err
+	}
+	defer release()
 	di, ok := rs.byPath[p]
 	if !ok {
 		return Symbols{}, ErrNotFound
@@ -1406,10 +1481,15 @@ func (x *Index) DefinitionOf(ctx context.Context, id, repo, name, p string, line
 	if err != nil {
 		return Definition{}, err
 	}
-	return x.definitionIn(repo, rs, building, name, p, line)
+	return x.definitionIn(ctx, repo, rs, building, name, p, line)
 }
 
-func (x *Index) definitionIn(repo string, rs *repoSearch, building bool, name, p string, line int) (Definition, error) {
+func (x *Index) definitionIn(ctx context.Context, repo string, rs *repoSearch, building bool, name, p string, line int) (Definition, error) {
+	release, err := x.searcher().slot(ctx)
+	if err != nil {
+		return Definition{}, err
+	}
+	defer release()
 	out := Definition{Repo: repo, Name: name, Path: p, Line: line, Ref: rs.head, Building: building, Targets: []Symbol{}}
 	var res *resolved
 	if p != "" {
@@ -1528,12 +1608,13 @@ func (rs *repoSearch) resolveGlobal(name string) *resolved {
 
 // refFound is every use of a declaration the index found, kept a while for the pages after the first.
 type refFound struct {
-	decls     []symRef
-	hits      []RefHit
-	total     int
-	maybe     int
-	files     int
-	truncated bool
+	decls      []symRef
+	hits       []RefHit
+	total      int
+	maybe      int
+	files      int
+	maybeFiles int
+	truncated  bool
 }
 
 // docsWithToken are the documents of a corpus holding a token, folded, as a whole.
@@ -1590,7 +1671,11 @@ func (x *Index) ReferencesOf(ctx context.Context, id, repo, name, p, cursor stri
 }
 
 func (x *Index) referencesIn(ctx context.Context, id, repo string, rs *repoSearch, building bool, name, p string, offset, limit int) (References, error) {
-	var err error
+	release, err := x.searcher().slot(ctx)
+	if err != nil {
+		return References{}, err
+	}
+	defer release()
 	key := "refs\x00" + id + "\x00" + repo + "\x00" + rs.head + "\x00" + name + "\x00" + p
 	cache := &x.searcher().intel
 	var found *refFound
@@ -1609,7 +1694,7 @@ func (x *Index) referencesIn(ctx context.Context, id, repo string, rs *repoSearc
 		return References{}, ErrNotFound
 	}
 	out := References{Repo: repo, Name: name, Ref: rs.head, Building: building, Declarations: []Symbol{}, Total: found.total,
-		Maybe: found.maybe, Files: found.files, Hits: []RefHit{}, Truncated: found.truncated}
+		Maybe: found.maybe, Files: found.files, MaybeFiles: found.maybeFiles, Hits: []RefHit{}, Truncated: found.truncated}
 	for _, r := range found.decls {
 		out.Declarations = append(out.Declarations, rs.symbol(r, true))
 	}
@@ -1655,7 +1740,7 @@ func (x *Index) findReferences(ctx context.Context, id, repo string, rs *repoSea
 			break
 		}
 		fi := x.fileIntel(id, repo, rs, di)
-		inFile := false
+		sureIn, maybeIn := false, false
 		for _, l := range fi.links {
 			hit := false
 			for _, r := range l.res.targets {
@@ -1669,10 +1754,11 @@ func (x *Index) findReferences(ctx context.Context, id, repo string, rs *repoSea
 			}
 			if l.res.sure {
 				found.total++
+				sureIn = true
 			} else {
 				found.maybe++
+				maybeIn = true
 			}
-			inFile = true
 			if len(found.hits) >= MaxReferences {
 				found.truncated = true
 				continue
@@ -1686,8 +1772,11 @@ func (x *Index) findReferences(ctx context.Context, id, repo string, rs *repoSea
 			}
 			found.hits = append(found.hits, h)
 		}
-		if inFile {
+		if sureIn {
 			found.files++
+		}
+		if maybeIn {
+			found.maybeFiles++
 		}
 	}
 	return found, nil

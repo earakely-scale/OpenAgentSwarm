@@ -295,6 +295,7 @@ type repoSearch struct {
 	defs       []defEntry
 	byPath     map[string]int32    // each file by its path, for the code views
 	spaces     map[string][]symRef // each Lean namespace by its full name, with the commands that open it
+	prefixes   []nsPrefix          // the namespaces dotted commands open on the way, as spaces' 'p' entries name them
 	files      int
 	skipped    int
 	held       int64 // of the swarm's MaxSearchBytes

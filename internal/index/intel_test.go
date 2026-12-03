@@ -162,6 +162,100 @@ def shadow(helper):
 `,
 }
 
+// intelPyScope is Python whose class bodies hold names its methods don't see, as Python's scoping has it.
+var intelPyScope = map[string]string{
+	"scope/legb.py": `def helper():
+    return 1
+
+
+class A:
+    def helper(self):
+        return 2
+
+    def go(self):
+        return helper()
+
+
+class R:
+    def run(self):
+        run = 3
+        return run
+
+    def cover(self, table):
+        return table
+
+    def table(self, n):
+        table = [n]
+        return table
+
+    def again(self):
+        return self.table(1)
+
+
+class B:
+    def make(self):
+        return 1
+
+    made = make
+
+    def use(self):
+        return make()
+
+
+def outer():
+    def extend(xs):
+        return xs
+
+    items = []
+    items.extend([1])
+    return extend(items)
+`,
+	"scope/other.py": `def lists(cert):
+    seen = []
+    seen.extend([1])
+    return cert.table(2)
+`,
+}
+
+// intelLeanSpaces is Lean whose dotted namespace commands open the namespaces on their way.
+var intelLeanSpaces = map[string]string{
+	"Deep/Space.lean": `namespace Deep.Space
+
+theorem inner : True := trivial
+
+end Deep.Space
+
+theorem t1 : Deep.Space.inner = Deep.Space.inner := rfl
+
+open Deep in
+theorem t2 : Space.inner = Space.inner := rfl
+
+namespace Outer
+
+namespace X.Y
+
+def v : Nat := 1
+
+end X.Y
+
+theorem w : Outer.X.Y.v = 1 := rfl
+
+end Outer
+`,
+}
+
+// lineOf is the line, from 1, of a file's first line that holds text.
+func lineOf(t *testing.T, file, text string) int {
+	t.Helper()
+	for i, l := range strings.Split(file, "\n") {
+		if strings.Contains(l, text) {
+			return i + 1
+		}
+	}
+	t.Fatalf("no line holds %q", text)
+	return 0
+}
+
 func intelRepo(t *testing.T, files ...map[string]string) *repoSearch {
 	t.Helper()
 	all := map[string]string{}
@@ -372,6 +466,167 @@ func TestPythonNamesResolveThroughImportsAndClasses(t *testing.T) {
 	}
 }
 
+// TestPythonClassBodiesHideFromTheirMethods reads names as Python's LEGB rule does: a method sees its own names, the
+// functions around it and the module, not its class's members, which only the class body itself and self reach; and a
+// function nested in another is nobody's attribute.
+func TestPythonClassBodiesHideFromTheirMethods(t *testing.T) {
+	rs := intelRepo(t, intelPyScope)
+	x := &Index{}
+	text := intelPyScope["scope/legb.py"]
+	_, rows := symbolsFor(t, x, rs, "scope/legb.py")
+	_, other := symbolsFor(t, x, rs, "scope/other.py")
+	at := func(s string) int { return lineOf(t, text, s) }
+	for _, w := range []struct {
+		line          int
+		name, targets string
+	}{
+		{at("return helper()"), "helper", "helper"},
+		{at("return self.table(1)"), "table", "R.table"},
+		{at("made = make"), "make", "B.make"},
+		{at("return extend(items)"), "extend", "outer.extend"},
+	} {
+		got := has(rows, w.line, w.name)
+		if len(got) != 1 || got[0].Targets != w.targets || !got[0].Sure {
+			t.Errorf("line %d %s: %+v, want %s, sure", w.line, w.name, got, w.targets)
+		}
+	}
+	for _, none := range []struct {
+		line int
+		name string
+	}{
+		{at("run = 3"), "run"},
+		{at("return run"), "run"},
+		{at("def cover(self, table)"), "table"},
+		{at("return table"), "table"},
+		{at("table = [n]"), "table"},
+		{at("table = [n]") + 1, "table"},
+		{at("return make()"), "make"},
+		{at("items.extend([1])"), "extend"},
+	} {
+		if got := has(rows, none.line, none.name); len(got) != 0 {
+			t.Errorf("line %d %s is linked: %+v", none.line, none.name, got)
+		}
+	}
+	if got := has(other, 3, "extend"); len(got) != 0 {
+		t.Errorf("a list's extend may be a nested function: %+v", got)
+	}
+	if got := has(other, 4, "table"); len(got) != 1 || got[0].Sure || got[0].Targets != "R.table@scope/legb.py" || got[0].How != "field" {
+		t.Errorf("cert.table by its name alone: %+v", got)
+	}
+	r, err := x.referencesIn(context.Background(), "s", "lib", rs, false, "R.table", "", 0, 100)
+	if err != nil || r.Total != 1 || r.Files != 1 || r.Maybe != 1 || r.MaybeFiles != 1 || len(r.Hits) != 2 {
+		t.Errorf("R.table: %v %d sure in %d files, %d maybe in %d: %+v", err, r.Total, r.Files, r.Maybe, r.MaybeFiles, r.Hits)
+	}
+	r, err = x.referencesIn(context.Background(), "s", "lib", rs, false, "outer.extend", "", 0, 100)
+	if err != nil || r.Total != 1 || r.Maybe != 0 || r.MaybeFiles != 0 {
+		t.Errorf("outer.extend: %v %+v", err, r)
+	}
+}
+
+// TestDottedNamespacesOpenTheirPrefixes links every part of a qualified name, the namespaces a dotted namespace
+// command opens on its way included, and an open of one.
+func TestDottedNamespacesOpenTheirPrefixes(t *testing.T) {
+	rs := intelRepo(t, intelLeanSpaces)
+	x := &Index{}
+	text := intelLeanSpaces["Deep/Space.lean"]
+	_, rows := symbolsFor(t, x, rs, "Deep/Space.lean")
+	t1, t2, w := lineOf(t, text, "theorem t1"), lineOf(t, text, "theorem t2"), lineOf(t, text, "theorem w")
+	for _, c := range []struct {
+		line          int
+		name, targets string
+		how           string
+	}{
+		{t1, "Deep", "Deep@Deep/Space.lean", "namespace"},
+		{t1, "Space", "Deep.Space", "namespace"},
+		{t1, "inner", "Deep.Space.inner", "scope"},
+		{t2 - 1, "Deep", "Deep@Deep/Space.lean", "namespace"},
+		{t2, "inner", "Deep.Space.inner", "scope"},
+		{w, "Outer", "Outer", "namespace"},
+		{w, "X", "Outer.X@Deep/Space.lean", "namespace"},
+		{w, "Y", "Outer.X.Y", "namespace"},
+		{w, "v", "Outer.X.Y.v", "scope"},
+	} {
+		got := has(rows, c.line, c.name)
+		if len(got) == 0 || got[0].Targets != c.targets || !got[0].Sure || got[0].How != c.how {
+			t.Errorf("line %d %s: %+v, want %s %s", c.line, c.name, got, c.targets, c.how)
+		}
+	}
+	d, err := x.definitionIn(context.Background(), "lib", rs, false, "Deep", "", 0)
+	if err != nil || len(d.Targets) != 1 || d.How != "namespace" || d.Targets[0].Full != "Deep" || d.Targets[0].Name != "Deep" ||
+		d.Targets[0].Line != 1 || d.Targets[0].Col != 10 || d.Targets[0].Files != 1 {
+		t.Errorf("Deep: %v %+v", err, d)
+	}
+}
+
+// TestCodeViewsHoldASearchSlotThroughTheirWork has a long references answer hold one of the MaxSearches slots the
+// searches share from its start to its end, and wait for one when every slot is taken.
+func TestCodeViewsHoldASearchSlotThroughTheirWork(t *testing.T) {
+	files := map[string]string{"Big/Base.lean": "namespace Big\n\ntheorem base : True := trivial\n\nend Big\n"}
+	for i := 0; i < 200; i++ {
+		var b strings.Builder
+		b.WriteString("namespace Big\n\n")
+		for k := 0; k < 60; k++ {
+			fmt.Fprintf(&b, "theorem c_%d_%d : True := by\n  have := base\n  have := base\n  exact base\n\n", i, k)
+		}
+		b.WriteString("end Big\n")
+		files[fmt.Sprintf("Big/F%d.lean", i)] = b.String()
+	}
+	rs := intelRepo(t, files)
+	x := &Index{}
+	s := x.searcher()
+	for range MaxSearches {
+		s.sem <- struct{}{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	_, err := x.referencesIn(ctx, "s", "lib", rs, false, "Big.base", "", 0, 10)
+	cancel()
+	if err != context.DeadlineExceeded {
+		t.Fatalf("with every slot taken, an answer waits for one: %v", err)
+	}
+	<-s.sem
+	done := make(chan References)
+	go func() {
+		r, err := x.referencesIn(context.Background(), "s", "lib", rs, false, "Big.base", "", 0, 10)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- r
+	}()
+	began := time.Now()
+	for len(s.sem) < MaxSearches {
+		if time.Since(began) > 10*time.Second {
+			t.Fatal("the answer never took a slot")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	var samples []bool
+	for {
+		select {
+		case r := <-done:
+			last := len(samples)
+			for last > 0 && !samples[last-1] {
+				last-- // after it gave the slot back
+			}
+			held := 0
+			for _, h := range samples[:last] {
+				if h {
+					held++
+				}
+			}
+			if r.Total != 36000 || held < 3 || held != last || held*2 < len(samples) {
+				t.Errorf("%d uses; of %d samples while it worked, the slot was held in %d, up to the %dth", r.Total, len(samples), held, last)
+			}
+			if len(s.sem) != MaxSearches-1 {
+				t.Errorf("the answer gave its slot back: %d taken", len(s.sem))
+			}
+			return
+		default:
+		}
+		samples = append(samples, len(s.sem) == MaxSearches)
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestReferencesAreEveryUseThatMeansIt(t *testing.T) {
 	rs := intelRepo(t, intelLean, intelPython)
 	x := &Index{}
@@ -456,7 +711,7 @@ func TestDefinitionReadsANameWhereItIsWritten(t *testing.T) {
 		{"constructor", "", 0, "constructor@tool/core.py:31", "scope", true},
 		{"nothing_here", "", 0, "", "", false},
 	} {
-		d, err := x.definitionIn("lib", rs, false, c.name, c.path, c.line)
+		d, err := x.definitionIn(context.Background(), "lib", rs, false, c.name, c.path, c.line)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -698,7 +953,7 @@ func TestCodeViewsHoldUpOnMangledCode(t *testing.T) {
 				t.Fatalf("round %d: references of %q: %v", round, sym.Full, err)
 			}
 		}
-		if _, err := x.definitionIn("lib", rs, false, "sq", d.path, 1+next(d.lineCount())); err != nil {
+		if _, err := x.definitionIn(context.Background(), "lib", rs, false, "sq", d.path, 1+next(d.lineCount())); err != nil {
 			t.Fatalf("round %d: definition: %v", round, err)
 		}
 	}
