@@ -160,6 +160,15 @@
   box-shadow: -1px 0 0 var(--line);
 }
 
+.bars.spanned span {
+  opacity: 0.3;
+}
+
+.bars.spanned span.hit {
+  background: var(--tone, var(--amber));
+  opacity: 1;
+}
+
 .pins {
   position: absolute;
   inset: 0 0 auto 0;
@@ -571,6 +580,18 @@
   color: var(--amber-2);
 }
 
+.who > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.at {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
 .who :global(.avatar) {
   width: 20px;
   height: 20px;
@@ -579,8 +600,9 @@
 }
 
 @media (max-width: 560px) {
+  /* The dot's column holds a major moment's dot with its rings, 28px across, clear of the time and the text. */
   .moments::before {
-    left: 51px;
+    left: 55px;
   }
 
   .record {
@@ -593,7 +615,7 @@
   }
 
   .moment {
-    grid-template-columns: 42px 20px minmax(0, 1fr);
+    grid-template-columns: 40px 32px minmax(0, 1fr);
   }
 
   .text {

@@ -37,7 +37,7 @@ export default async function MilestonesPage({ params }: Props) {
   if (!r.ok || !r.data.followed) return null;
   const d = r.data;
   const now = Date.now();
-  const { story, days } = await storyOf(d);
+  const { story, days, missed } = await storyOf(d);
   const echoes = onThisDay(story, now);
   const moments = story.marks.filter((m) => !m.minor);
   const firsts = moments.filter((m) => m.tone !== "record");
@@ -140,7 +140,9 @@ export default async function MilestonesPage({ params }: Props) {
         written by a model.
         {story.partial === "capped" && " The index's timeline keeps the swarm's newest tasks only, so the firsts and records that need every step of the work (the first claim, the busiest hour, the longest wait for a review) aren't told here."}
         {story.partial === "threads" && " Some tasks' threads are longer than the index keeps, so firsts and records that need every step from before them aren't told."}
-        {story.partial === "none" && " This index doesn't give the swarm's timeline, so only what its task list proves is told here."}
+        {story.partial === "none" && !missed.includes("timeline") && " This index doesn't give the swarm's timeline, so only what its task list proves is told here."}
+        {missed.length > 0 &&
+          ` The index didn't answer for the swarm's ${missed.join(" and ")} just now, so ${missed.includes("timeline") ? "only what its task list proves is told here" : "the firsts read from them are left out"} until the next refresh.`}
         {story.undated > 0 && " It doesn't say when tasks were accepted either, so the accepts, their round numbers and their records wait for an index that does."}
       </p>
     </>

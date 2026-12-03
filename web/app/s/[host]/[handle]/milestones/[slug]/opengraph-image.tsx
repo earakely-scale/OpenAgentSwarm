@@ -1,6 +1,6 @@
 import { dateLabel, hhmm, keyOf } from "@/lib/days";
 import { clip } from "@/lib/format";
-import { ageOf, markText } from "@/lib/marks";
+import { ageOf, decodedParam, spanOf } from "@/lib/marks";
 import { storyOf } from "@/lib/marksRead";
 import { ogCard, ogSize } from "@/lib/og";
 import { beatsSvg, ogMark, TONE_HEX } from "@/lib/ogMarks";
@@ -17,26 +17,30 @@ export const contentType = "image/png";
 export const alt = "A milestone of a swarm of AI agents: what happened, when, and where it fell in the swarm's life";
 
 export default async function Image({ params }: { params: Promise<SwarmParams & { slug: string }> }) {
-  const { slug } = await params;
+  const slug = decodedParam((await params).slug);
   const r = await loadSwarm(params);
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's milestone", stats: [] });
   const d = r.data;
-  const now = Date.now();
   const told = d.followed ? await storyOf(d).catch(() => undefined) : undefined;
-  const m = told?.story.pages.get(decodeURIComponent(slug));
+  const m = slug === undefined ? undefined : told?.story.pages.get(slug);
   if (!told || !m) return ogCard({ eyebrow: `${d.host} · milestones`, title: d.name, text: d.goal, stats: [{ n: d.tasks.accepted, label: "accepted", color: "#f5b83d" }] });
   const story = told.story;
   const k = keyOf(m.at);
-  const dayN = ageOf(story, m.at);
+  const ofSwarm = story.start !== undefined ? ` · day ${ageOf(story, m.at)} of the swarm` : "";
+  const month = m.span === "month" ? story.months.find((x) => x.mark === m) : undefined;
   return ogMark({
     eyebrow: `${clip(d.name, 36)} · milestone`,
     label: m.label,
     value: m.value,
     measure: m.measure,
-    text: markText(m.parts),
-    more: m.more ? markText(m.more) : undefined,
-    date: m.slug!.startsWith("top-agent-") ? clip(m.measure ?? m.label, 60) : `${dateLabel(k, "long")}, ${hhmm(m.at)} UTC${story.start !== undefined ? ` · day ${dayN} of the swarm` : ""}`,
+    parts: m.parts,
+    more: m.more,
+    date: month
+      ? `${month.label}${month.soFar ? ", so far" : ""} · ${month.total.toLocaleString("en-US")} accepted in all`
+      : m.span === "day"
+        ? `${dateLabel(k, "long")}${ofSwarm}`
+        : `${dateLabel(k, "long")}, ${hhmm(m.at)} UTC${ofSwarm}`,
     color: TONE_HEX[m.tone],
-    chart: beatsSvg(story.beats, { w: 1072, h: 84, at: m.at, color: TONE_HEX[m.tone] }),
+    chart: beatsSvg(story.beats, { w: 1072, h: 84, color: TONE_HEX[m.tone], ...(m.span ? { span: spanOf(m) } : { at: m.at }) }),
   });
 }

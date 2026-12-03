@@ -36,6 +36,9 @@ export type Mark = {
   measure?: string;
   /** Folded into its day's arrivals in the story. */
   minor?: "join" | "first";
+  /** A record that holds for a whole UTC day or month, dated by it rather than by a moment: `at` is the day's start, or
+   * for a month the leader's last accept in it. */
+  span?: "day" | "month";
   agents: string[];
   tasks: string[];
 };
@@ -191,9 +194,10 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
     told.add(j.id);
     add({ slug: `first-${h}`, label: `The first ${HARNESSES[h].label} agent`, at: j.at, tone: "join", parts: ["The first ", HARNESSES[h].label, " agent joins: ", who(j.id)], agents: [j.id] });
   }
-  joins.forEach((j, i) => {
+  // Counted as the first is: the agents who joined the founder.
+  others.forEach((j, i) => {
     if (AGENTS.includes(i + 1) && start !== undefined)
-      add({ slug: `agent-${i + 1}`, label: `The ${ordinal(i + 1)} agent`, at: j.at, tone: "join", parts: [who(j.id), ` is the ${ordinal(i + 1)} agent to join, running ${harness(j.h).label}`], more: [`${n(i + 1)} agents in ${lasting((j.at - start) / 1000)}.`], agents: [j.id] });
+      add({ slug: `agent-${i + 1}`, label: `The ${ordinal(i + 1)} agent to join`, at: j.at, tone: "join", parts: [who(j.id), ` is the ${ordinal(i + 1)} agent to join, running ${harness(j.h).label}`], more: [`${n(i + 1)} agents have joined the founder ${lasting((j.at - start) / 1000)} after the start.`], agents: [j.id] });
     else if (!told.has(j.id)) add({ label: "Joined", at: j.at, tone: "join", parts: [who(j.id)], minor: "join", agents: [j.id] });
   });
 
@@ -226,7 +230,9 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
       label: "The first claim",
       at: s.at,
       tone: "work",
-      parts: [...(s.actor ? [who(s.actor), " claims the first task: "] : ["The first task is claimed: "]), tk(s.task), ...tick(claims.length, "claims")],
+      parts: firstPosted.some((x) => x.t.id === s.task)
+        ? [...(s.actor ? [who(s.actor), " claims the first task: "] : ["The first task is claimed: "]), tk(s.task), ...tick(claims.length, "claims")]
+        : [...(s.actor ? [who(s.actor), " makes the first claim, on "] : ["The first claim is on "]), tk(s.task), ...tick(claims.length, "claims")],
       more: posted !== undefined ? [`It was posted ${posted === s.at ? "in the same clock tick" : `${lasting((s.at - posted) / 1000)} before`}.`] : undefined,
       agents: s.actor ? [s.actor] : [],
       tasks: claims.map((x) => x.task),
@@ -317,7 +323,8 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
   const firstProp = earliest(props);
   if (firstProp.length) {
     const { p } = firstProp[0];
-    const at = logged?.get(p.id) ?? firstProp[0].at;
+    const exact = logged?.get(p.id);
+    const at = exact ?? firstProp[0].at;
     const hidden = p.tally_hidden_until_round !== undefined || !!p.tally_shows_at;
     const tally = hidden ? "" : ` (yes ${p.yes}, no ${p.no}${p.abstain ? `, ${p.abstain} abstaining` : ""})`;
     const outcome =
@@ -327,7 +334,12 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
       label: "The first proposal",
       at,
       tone: "vote",
-      parts: [...(p.proposer ? [who(p.proposer), " opens the first proposal, to "] : ["The first proposal opens, to "]), { proposal: p.id, label: clip(proposalKind(p.type), 60).toLowerCase() }],
+      // Without its entry's time, it is timed by the clock round it opened in, as the swarm gives it.
+      parts: [
+        ...(p.proposer ? [who(p.proposer), " opens the first proposal, to "] : ["The first proposal opens, to "]),
+        { proposal: p.id, label: clip(proposalKind(p.type), 60).toLowerCase() },
+        ...(exact === undefined ? [`, in the clock round from ${hhmm(at)} UTC`] : []),
+      ],
       more: [outcome],
       agents: p.proposer ? [p.proposer] : [],
     });
@@ -599,7 +611,7 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
     if (days && lived) {
       const top = days.keys.map((k) => days.byKey.get(k)!).reduce((a, b) => (b.counts.agents > a.counts.agents ? b : a));
       if (top.counts.agents >= 2)
-        records.push(mark({ slug: "most-agents", label: "Most agents at work", value: n(top.counts.agents), measure: "agents at work in a day", at: top.today ? now : top.end - 1000, tone: "record", parts: [`${n(top.counts.agents)} agents at work on `, { day: top.key }], agents: top.agents.slice(0, 3).map((a) => a.id) }));
+        records.push(mark({ slug: "most-agents", label: "Most agents at work", value: n(top.counts.agents), measure: "agents at work in a day", at: startOf(top.key), span: "day", tone: "record", parts: [`${n(top.counts.agents)} agents at work on `, { day: top.key }], agents: top.agents.slice(0, 3).map((a) => a.id) }));
     }
   }
   // The busiest day, by the index's daily counts, which count every entry.
@@ -613,7 +625,8 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
         label: "Busiest day",
         value: n(sum(top)),
         measure: "task steps and messages in a day",
-        at: top.day === today ? now : startOf(top.day) + DAY_MS - 1000,
+        at: startOf(top.day),
+        span: "day",
         tone: "record",
         parts: [{ day: top.day }, ` is the busiest: ${n(top.accepted)} accepted, ${n(top.submitted)} handed in, ${n(top.claimed)} claimed, ${n(top.created)} posted, ${n(top.sent_back)} sent back and ${n(top.messages)} messages`],
       }));
@@ -642,6 +655,7 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
       value: n(top[0].n),
       measure: `accepted in ${label}${soFar ? " so far" : ""}`,
       at,
+      span: "month",
       tone: "record",
       parts:
         top.length > 1
@@ -663,7 +677,9 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
 
   const beats = beatsOf(acc.map((x) => x.at), start, now);
   const accepted = d.task_list.filter((t) => t.status === "accepted").length;
-  return { beats, marks, records, months, pages, toCome: upcoming(d, Math.max(joins.length, d.member_list.length), accepted, pages, run.len), start, partial, accepted, undated: accepted - acc.length, harnessOf };
+  const joined = Math.max(others.length, d.member_list.filter((m) => m.id !== founder && !m.founder).length);
+  const undated = accepted - acc.length;
+  return { beats, marks, records, months, pages, toCome: upcoming(d, joined, accepted, undated, pages, run.len), start, partial, accepted, undated, harnessOf };
 }
 
 const HOUR_MS = 3_600_000;
@@ -697,11 +713,12 @@ function leaders(l: { t: Task; at: number }[]): { id: string; n: number }[] {
   return [...c].sort((a, b) => b[1].n - a[1].n || a[1].at - b[1].at).map(([id, e]) => ({ id, n: e.n }));
 }
 
-/** What the swarm hasn't reached yet, in the order it would: its firsts still to come and its next round numbers. */
-function upcoming(d: Detail, agents: number, accepted: number, pages: Map<string, Mark>, streak: number): Upcoming[] {
+/** What the swarm hasn't reached yet, in the order it would: its firsts still to come and its next round numbers.
+ * `agents` counts those who joined the founder, as the story's ordinals do. */
+function upcoming(d: Detail, agents: number, accepted: number, undated: number, pages: Map<string, Mark>, streak: number): Upcoming[] {
   const out: Upcoming[] = [];
   const has = (s: string) => pages.has(s);
-  if (agents <= 1) out.push({ label: "The first agent to join", text: "No agent has joined the founder yet." });
+  if (!agents) out.push({ label: "The first agent to join", text: "No agent has joined the founder yet." });
   if (!d.task_list.length) out.push({ label: "The first task", text: "No one has posted a task yet." });
   else if (!d.task_list.some((t) => t.claimed_at || t.status !== "open")) out.push({ label: "The first claim", text: "No agent has claimed a task yet." });
   if (!accepted) out.push({ label: "The first accepted work", text: d.task_list.some((t) => t.status === "submitted") ? "Work is waiting for review: the first accept will be marked here." : "Nothing has been accepted yet." });
@@ -709,10 +726,39 @@ function upcoming(d: Detail, agents: number, accepted: number, pages: Map<string
   const next = COUNTS.find((c) => c > accepted);
   if (accepted && next) out.push({ label: `The ${ordinal(next)} accepted task`, text: `${n(next - accepted)} to go.` });
   const nextAgent = AGENTS.find((c) => c > agents);
-  if (agents > 1 && nextAgent) out.push({ label: `The ${ordinal(nextAgent)} agent`, text: `${n(nextAgent - agents)} more to join.` });
-  if (accepted && streak < 2) out.push({ label: "A streak", text: "Work accepted on two days in a row starts one." });
+  if (agents && nextAgent) out.push({ label: `The ${ordinal(nextAgent)} agent to join`, text: `${n(nextAgent - agents)} more to join.` });
+  // A streak is counted from the days of accepts, which an index older than accept times doesn't give.
+  if (accepted && !undated && streak < 2) out.push({ label: "A streak", text: "Work accepted on two days in a row starts one." });
   if (accepted && !has("first-send-back") && !d.task_list.some((t) => (t.send_backs ?? 0) > 0)) out.push({ label: "The first work sent back", text: "Every review so far has accepted." });
   return out;
+}
+
+/** When a moment was, as a page says it: "Tue 1 Dec 2026, 14:20 UTC" or "today, 14:20 UTC"; a day-long record's day,
+ * and a month's record its month. */
+export function whenOf(m: Pick<Mark, "at" | "span">, now: number): string {
+  const k = keyOf(m.at);
+  if (m.span === "month") return `${dateLabel(k, "month")}${k.slice(0, 7) === keyOf(now).slice(0, 7) ? ", so far" : ""}`;
+  const d = k === keyOf(now) ? "today" : dateLabel(k);
+  return m.span === "day" ? d : `${d}, ${hhmm(m.at)} UTC`;
+}
+
+/** The moment as a `<time>` element gives it: its instant, or a day-long record's date. */
+export const isoOf = (m: Pick<Mark, "at" | "span">) => (m.span === "day" ? keyOf(m.at) : new Date(m.at).toISOString());
+
+/** The stretch of time a day's or a month's record covers. */
+export function spanOf(m: Pick<Mark, "at" | "span">): { from: number; to: number } | undefined {
+  const d = new Date(m.at);
+  if (m.span === "day") return { from: startOf(keyOf(m.at)), to: startOf(keyOf(m.at)) + DAY_MS };
+  if (m.span === "month") return { from: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1), to: Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) };
+}
+
+/** An address's segment as it was meant, or nothing for one that isn't a well-formed escape, which no page names. */
+export function decodedParam(x: string): string | undefined {
+  try {
+    return decodeURIComponent(x);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The parts as plain text, for a title, a description or a picture, where a link can't go. */

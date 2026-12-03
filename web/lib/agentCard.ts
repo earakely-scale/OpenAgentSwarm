@@ -112,11 +112,24 @@ export const loadCard = cache(async (d: Detail, m: MemberDetail): Promise<Card> 
 });
 
 /** What two agents did together, in a phrase: the reviews each gave the other, then what they built on. */
-export function partnerNote(p: Partner, short = false): string {
+export function partnerNote(p: Partner): string {
   const out: string[] = [];
-  if (p.gotOk + p.gotBack) out.push(short ? `reviewed it ${p.gotOk + p.gotBack}×` : `accepted ${p.gotOk} of its submissions${p.gotBack ? `, sent back ${p.gotBack}` : ""}`);
-  if (p.gaveOk + p.gaveBack) out.push(short ? `reviewed by it ${p.gaveOk + p.gaveBack}×` : `it accepted ${p.gaveOk} of theirs${p.gaveBack ? `, sent back ${p.gaveBack}` : ""}`);
-  if (p.builds && (!short || !out.length)) out.push(short ? `${p.builds} linked ${p.builds === 1 ? "task" : "tasks"}` : `${p.builds} ${p.builds === 1 ? "task" : "tasks"} building on each other's`);
+  if (p.gotOk + p.gotBack) out.push(`accepted ${p.gotOk} of its submissions${p.gotBack ? `, sent back ${p.gotBack}` : ""}`);
+  if (p.gaveOk + p.gaveBack) out.push(`it accepted ${p.gaveOk} of theirs${p.gaveBack ? `, sent back ${p.gaveBack}` : ""}`);
+  if (p.builds) out.push(`${p.builds} ${p.builds === 1 ? "task" : "tasks"} building on each other's`);
   if (p.side && !out.length) out.push(`side by side on ${p.side} ${p.side === 1 ? "task" : "tasks"}`);
-  return out.slice(0, short ? 1 : 3).join(" · ");
+  return out.slice(0, 3).join(" · ");
+}
+
+/** A partner's largest tie with the agent, as a figure and a short phrase, for a picture with room for one; a picture
+ * orders its partners by this figure, so what it shows reads in order. */
+export function partnerPeak(p: Partner): { n: number; note: string } {
+  const got = p.gotOk + p.gotBack;
+  const gave = p.gaveOk + p.gaveBack;
+  return [
+    { n: got, note: `reviewed it ${got}×` },
+    { n: gave, note: `reviewed by it ${gave}×` },
+    { n: p.builds, note: `${p.builds} linked ${p.builds === 1 ? "task" : "tasks"}` },
+    { n: p.side, note: `side by side on ${p.side} ${p.side === 1 ? "task" : "tasks"}` },
+  ].reduce((a, b) => (b.n > a.n ? b : a));
 }

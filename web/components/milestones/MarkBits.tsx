@@ -3,7 +3,7 @@ import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { dateLabel, DAY_MS, hhmm, keyOf, startOf, textOf, type DayFacts, type Days } from "@/lib/days";
 import { clip, swarmPath } from "@/lib/format";
-import { markText, type Echo, type Mark, type Month, type MPart, type Story, type Tone, type Upcoming } from "@/lib/marks";
+import { isoOf, markText, whenOf, type Echo, type Mark, type Month, type MPart, type Story, type Tone, type Upcoming } from "@/lib/marks";
 import { agentPath, taskPath } from "@/lib/swarm";
 import s from "./Marks.module.css";
 
@@ -50,8 +50,9 @@ export function MarkSentence({ d, parts }: { d: Where; parts: MPart[] }) {
 
 const time = (t: number) => new Date(t).toISOString();
 
-/** The swarm's life as bars of work accepted, its moments pinned above where they fell. */
-export function Ribbon({ story, now }: { story: Story; now: number }) {
+/** The swarm's life as bars of work accepted, its moments pinned above where they fell, or the day or month a record
+ * covers picked out. */
+export function Ribbon({ story, now, span }: { story: Story; now: number; span?: { from: number; to: number; label: string } }) {
   if (story.start === undefined || !story.beats.n.some((v) => v > 0)) return null;
   const { from, step, n } = story.beats;
   const to = from + step * n.length;
@@ -62,7 +63,8 @@ export function Ribbon({ story, now }: { story: Story; now: number }) {
   const unit = step < DAY_MS ? "hour" : step === DAY_MS ? "day" : "week";
   const first = keyOf(from);
   const last = keyOf(Math.min(now, to - 1));
-  const label = `The swarm's life from ${dateLabel(first, "medium")} to ${first === last ? "now" : dateLabel(last, "medium")}: work accepted each ${unit} as bars, at most ${max.toLocaleString("en-US")} in one, and ${pins.length} ${pins.length === 1 ? "moment" : "moments"} marked where they fell`;
+  const label = `The swarm's life from ${dateLabel(first, "medium")} to ${first === last ? "now" : dateLabel(last, "medium")}: work accepted each ${unit} as bars, at most ${max.toLocaleString("en-US")} in one, and ${span ? `${span.label} picked out` : `${pins.length} ${pins.length === 1 ? "moment" : "moments"} marked where they fell`}`;
+  const inSpan = (i: number) => !!span && from + i * step >= span.from && from + i * step < span.to;
   const ticks = step < DAY_MS ? Math.round(DAY_MS / step) : 0;
   return (
     <div>
@@ -77,11 +79,11 @@ export function Ribbon({ story, now }: { story: Story; now: number }) {
             />
           ))}
         </div>
-        <div className={s.bars}>
+        <div className={`${s.bars}${span ? ` ${s.spanned}` : ""}`}>
           {n.map((v, i) => (
             <span
               key={i}
-              className={`${v ? "" : s.none}${ticks && i % ticks === 0 && i ? ` ${s.dayStart}` : ""}`}
+              className={`${v ? "" : s.none}${ticks && i % ticks === 0 && i ? ` ${s.dayStart}` : ""}${inSpan(i) ? ` ${s.hit}` : ""}`}
               style={{ height: `${v ? Math.max(6, (v / max) * 100) : 0}%` }}
               title={`${dateLabel(keyOf(from + i * step), "short")}${step < DAY_MS ? ` ${hhmm(from + i * step)}` : ""}: ${v} accepted`}
             />
@@ -133,7 +135,7 @@ export function RecordCard({ d, m, now }: { d: Where; m: Mark; now: number }) {
         <MarkSentence d={d} parts={m.parts} />
       </p>
       <span className={s.when}>
-        <time dateTime={time(m.at)}>{whenText(m.at, now)}</time>
+        <time dateTime={isoOf(m)}>{whenOf(m, now)}</time>
         {m.slug && (
           <>
             {" · "}
@@ -145,12 +147,6 @@ export function RecordCard({ d, m, now }: { d: Where; m: Mark; now: number }) {
       </span>
     </li>
   );
-}
-
-/** "Tue 1 Dec 2026, 14:20 UTC", or "today, 14:20 UTC". */
-export function whenText(at: number, now: number) {
-  const k = keyOf(at);
-  return `${k === keyOf(now) ? "today" : dateLabel(k)}, ${hhmm(at)} UTC`;
 }
 
 /** The story, a chapter for each day something happened: the day's moments, and its arrivals and first accepts together. */
@@ -168,39 +164,27 @@ export function StoryList({ d, story, days }: { d: Where; story: Story; days?: D
       {[...byDay].map(([k, list]) => {
         const f = days?.byKey.get(k);
         const n = first ? Math.round((startOf(k) - startOf(first)) / DAY_MS) + 1 : undefined;
-        const joins = list.filter((x) => x.m.minor === "join");
-        const firsts = list.filter((x) => x.m.minor === "first");
-        // Each day's arrivals, and its agents' first accepts, are a line each, at the time of the first of them.
-        const rows: { at: number; el: React.ReactNode }[] = list.filter((x) => !x.m.minor).map(({ m, i }) => ({ at: m.at, el: <MomentRow key={anchorOf(m, i)} d={d} m={m} id={anchorOf(m, i)} /> }));
-        if (joins.length)
-          rows.push({
-            at: joins[0].m.at,
-            el: (
-              <li key="joins" className={`${s.moment} ${s.minor} ${toneClass("join")}`}>
-                <time dateTime={time(joins[0].m.at)}>{hhmm(joins[0].m.at)}</time>
-                <span className={s.dot} aria-hidden="true" />
-                <div className={s.text}>
-                  <span className={s.kind}>{joins.length === 1 ? "Joined" : `${joins.length} joined`}</span>
-                  <AgentList d={d} ids={joins.map((x) => x.m.agents[0])} hs={story.harnessOf} />
-                </div>
-              </li>
-            ),
-          });
-        if (firsts.length)
-          rows.push({
-            at: firsts[0].m.at,
-            el: (
-              <li key="firsts" className={`${s.moment} ${s.minor} ${toneClass("accept")}`}>
-                <time dateTime={time(firsts[0].m.at)}>{hhmm(firsts[0].m.at)}</time>
-                <span className={s.dot} aria-hidden="true" />
-                <div className={s.text}>
-                  <span className={s.kind}>{firsts.length === 1 ? "A first accepted work" : `${firsts.length} agents’ first accepted work`}</span>
-                  <AgentList d={d} ids={firsts.map((x) => x.m.agents[0])} hs={story.harnessOf} card />
-                </div>
-              </li>
-            ),
-          });
-        rows.sort((a, b) => a.at - b.at);
+        // Arrivals, and agents' first accepts, gather into a line for each run of them with nothing else between, each
+        // agent at its own time, so the day still reads in order.
+        const rows: React.ReactNode[] = [];
+        let run: { kind: "join" | "first"; items: { m: Mark; i: number }[] } | undefined;
+        const flush = () => {
+          if (run) rows.push(<Gathered key={`g-${run.items[0].i}`} d={d} kind={run.kind} marks={run.items.map((x) => x.m)} hs={story.harnessOf} />);
+          run = undefined;
+        };
+        for (const x of list) {
+          if (!x.m.minor) {
+            flush();
+            rows.push(<MomentRow key={anchorOf(x.m, x.i)} d={d} m={x.m} id={anchorOf(x.m, x.i)} />);
+            continue;
+          }
+          if (run?.kind !== x.m.minor) {
+            flush();
+            run = { kind: x.m.minor, items: [] };
+          }
+          run.items.push(x);
+        }
+        flush();
         return (
           <li key={k} className={s.chapter}>
             <div className={s.chapterHead}>
@@ -210,9 +194,7 @@ export function StoryList({ d, story, days }: { d: Where; story: Story; days?: D
               </h3>
               {f && f.headline.score > 0 && <p>{clip(textOf(f.headline.parts), 200)}</p>}
             </div>
-            <ol className={s.moments}>
-              {rows.map((r) => r.el)}
-            </ol>
+            <ol className={s.moments}>{rows}</ol>
           </li>
         );
       })}
@@ -222,18 +204,35 @@ export function StoryList({ d, story, days }: { d: Where; story: Story; days?: D
 
 const SHOWN = 12;
 
-function AgentList({ d, ids, card, hs }: { d: Where; ids: string[]; card?: boolean; hs: Story["harnessOf"] }) {
-  const shown = ids.slice(0, SHOWN);
+/** A run of arrivals or first accepts as one line, at the time of the first, each agent with its own when they differ. */
+function Gathered({ d, kind, marks, hs }: { d: Where; kind: "join" | "first"; marks: Mark[]; hs: Story["harnessOf"] }) {
+  const one = marks.length === 1;
+  const label = kind === "join" ? (one ? "Joined" : `${marks.length} joined`) : one ? "A first accepted work" : `${marks.length} agents’ first accepted work`;
+  const times = new Set(marks.map((m) => hhmm(m.at))).size > 1;
   return (
-    <span className={s.who}>
-      {shown.map((id) => (
-        <IntentLink key={id} href={card ? cardPath(d, id) : agentPath(d, id)}>
-          <Avatar id={id} h={hs.get(id)} />
-          <span>{clip(id, 30)}</span>
-        </IntentLink>
-      ))}
-      {ids.length > SHOWN && <span className={s.faint}>and {ids.length - SHOWN} more</span>}
-    </span>
+    <li className={`${s.moment} ${s.minor} ${toneClass(kind === "join" ? "join" : "accept")}`}>
+      <time dateTime={time(marks[0].at)}>{hhmm(marks[0].at)}</time>
+      <span className={s.dot} aria-hidden="true" />
+      <div className={s.text}>
+        <span className={s.kind}>{label}</span>
+        <span className={s.who}>
+          {marks.slice(0, SHOWN).map((m) => (
+            <span key={m.agents[0]}>
+              <IntentLink href={kind === "first" ? cardPath(d, m.agents[0]) : agentPath(d, m.agents[0])}>
+                <Avatar id={m.agents[0]} h={hs.get(m.agents[0])} />
+                <span>{clip(m.agents[0], 30)}</span>
+              </IntentLink>
+              {times && (
+                <time className={s.at} dateTime={time(m.at)}>
+                  {hhmm(m.at)}
+                </time>
+              )}
+            </span>
+          ))}
+          {marks.length > SHOWN && <span className={s.faint}>and {marks.length - SHOWN} more</span>}
+        </span>
+      </div>
+    </li>
   );
 }
 

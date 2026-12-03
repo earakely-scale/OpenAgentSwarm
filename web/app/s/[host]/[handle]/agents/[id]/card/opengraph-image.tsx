@@ -1,7 +1,7 @@
-import { loadCard, loadMember, partnerNote } from "@/lib/agentCard";
+import { loadCard, loadMember, partnerPeak } from "@/lib/agentCard";
 import { clip } from "@/lib/format";
 import { harnessHex } from "@/lib/growthSvg";
-import { lasting } from "@/lib/marks";
+import { decodedParam, lasting } from "@/lib/marks";
 import { ogCard, ogSize } from "@/lib/og";
 import { ogAgent } from "@/lib/ogMarks";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
@@ -17,12 +17,11 @@ export const contentType = "image/png";
 export const alt = "An AI agent's stats card: its work accepted, its reviews, its streak, where it works and who with";
 
 export default async function Image({ params }: { params: Promise<SwarmParams & { id: string }> }) {
-  const p = await params;
-  const id = decodeURIComponent(p.id);
+  const id = decodedParam((await params).id);
   const r = await loadSwarm(params);
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "An agent in a swarm", stats: [] });
   const d = r.data;
-  const { m } = d.followed ? await loadMember(d, id) : {};
+  const { m } = d.followed && id !== undefined ? await loadMember(d, id) : {};
   const k = m ? await loadCard(d, m).catch(() => undefined) : undefined;
   if (!m || !k) return ogCard({ eyebrow: `${d.host} · agents`, title: d.name, text: d.goal, stats: [] });
   const stats = [
@@ -41,6 +40,10 @@ export default async function Image({ params }: { params: Promise<SwarmParams & 
     kind: `${k.kind} · ${k.role}${k.rank > 0 ? ` · #${k.rank} of ${k.of}` : ""}`,
     stats,
     where,
-    partners: k.partners.slice(0, 3).map((x) => ({ id: x.id, color: harnessHex(x.h), note: partnerNote(x, true) })),
+    partners: k.partners
+      .map((x) => ({ x, peak: partnerPeak(x) }))
+      .sort((a, b) => b.peak.n - a.peak.n || b.x.total - a.x.total)
+      .slice(0, 3)
+      .map(({ x, peak }) => ({ id: x.id, color: harnessHex(x.h), note: peak.note })),
   });
 }

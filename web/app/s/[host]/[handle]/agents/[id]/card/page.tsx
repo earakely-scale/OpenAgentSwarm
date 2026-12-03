@@ -3,13 +3,13 @@ import { notFound } from "next/navigation";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import c from "@/components/milestones/Card.module.css";
-import { cardPath, markPath, toneClass, whenText } from "@/components/milestones/MarkBits";
+import { cardPath, markPath, toneClass } from "@/components/milestones/MarkBits";
 import { ShareBar } from "@/components/milestones/ShareBar";
 import { loadCard, loadMember, partnerNote, type Card } from "@/lib/agentCard";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip, plural, swarmPath } from "@/lib/format";
 import { abs, agentKind, JsonLd, swarmCrumbs } from "@/lib/jsonld";
-import { lasting, markText } from "@/lib/marks";
+import { decodedParam, isoOf, lasting, markText, whenOf } from "@/lib/marks";
 import { unloaded } from "@/lib/missing";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
@@ -23,11 +23,10 @@ export async function generateStaticParams() {
 type Props = { params: Promise<SwarmParams & { id: string }> };
 
 async function load(params: Props["params"]) {
-  const p = await params;
-  const id = decodeURIComponent(p.id);
+  const id = decodedParam((await params).id);
   const r = await loadSwarm(params);
   if (!r.ok) return { r };
-  if (!r.data.followed) notFound();
+  if (!r.data.followed || id === undefined) notFound();
   const { m } = await loadMember(r.data, id);
   return { r, m };
 }
@@ -165,7 +164,7 @@ export default async function CardPage({ params }: Props) {
                   <IntentLink href={markPath(d, x.slug!)}>{x.label}</IntentLink>
                   {x.value ? <b>{x.value}</b> : null}
                   <span>{clip(markText(x.parts), 120)}</span>
-                  <time dateTime={new Date(x.at).toISOString()}>{whenText(x.at, now)}</time>
+                  <time dateTime={isoOf(x)}>{whenOf(x, now)}</time>
                 </li>
               ))}
             </ul>

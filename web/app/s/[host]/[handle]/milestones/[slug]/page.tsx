@@ -3,16 +3,16 @@ import { notFound } from "next/navigation";
 import { StatusPill } from "@/components/Bits";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
-import { anchorOf, cardPath, MarkSentence, marksPath, markPath, Ribbon, toneClass, whenText } from "@/components/milestones/MarkBits";
+import { anchorOf, cardPath, MarkSentence, marksPath, markPath, Ribbon, toneClass } from "@/components/milestones/MarkBits";
 import s from "@/components/milestones/Marks.module.css";
 import p from "@/components/milestones/Mark.module.css";
 import { ShareBar } from "@/components/milestones/ShareBar";
 import { dateLabel, DAY_MS, keyOf, startOf } from "@/lib/days";
 import { clip, harness } from "@/lib/format";
 import { abs, JsonLd, publisher, swarmCrumbs, swarmRef } from "@/lib/jsonld";
-import { markText, type Mark } from "@/lib/marks";
+import { decodedParam, isoOf, markText, spanOf, whenOf, type Mark } from "@/lib/marks";
 import { storyOf } from "@/lib/marksRead";
-import { pageMeta, pageTitle, sentences, snippet, swarmName } from "@/lib/seo";
+import { keepLastGood, pageMeta, pageTitle, sentences, snippet, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 60;
@@ -23,19 +23,26 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams & { slug: string }> };
 
-/** The swarm and the milestone the address names; one it hasn't reached, or a name that isn't one, is a 404. */
+/**
+ * The swarm and the milestone the address names; one it hasn't reached, or a name that isn't one, is a 404. While a
+ * read behind the story fails, a milestone it can't tell isn't called missing: the page keeps its last good render, as
+ * a page does while the index is down.
+ */
 async function load(params: Props["params"]) {
-  const { slug } = await params;
+  const slug = decodedParam((await params).slug);
   const r = await loadSwarm(params);
   if (!r.ok) {
     if (r.error === "not found") notFound();
     return undefined;
   }
-  if (!r.data.followed) notFound();
+  if (!r.data.followed || slug === undefined) notFound();
   const now = Date.now();
   const told = await storyOf(r.data);
-  const m = told.story.pages.get(decodeURIComponent(slug));
-  if (!m) notFound();
+  const m = told.story.pages.get(slug);
+  if (!m) {
+    if (told.missed.length) keepLastGood({ ok: false, error: `no answer for its ${told.missed.join(" and ")}` }, "a milestone");
+    notFound();
+  }
   return { d: r.data, m, now, ...told };
 }
 
@@ -46,8 +53,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const text = markText(m.parts);
   return pageMeta({
     title: pageTitle(`${m.label}${m.value ? `: ${m.value}` : ""}`, swarmName(d)),
-    description: sentences(`In ${swarmName(d)}, ${dateLabel(keyOf(m.at))}: ${text}`, m.more ? markText(m.more) : ""),
+    // A day's or a month's record names its day or month in its sentence.
+    description: sentences(`In ${swarmName(d)}${m.span ? "" : `, ${dateLabel(keyOf(m.at))}`}: ${text}`, m.more ? markText(m.more) : ""),
     canonical: markPath(d, m.slug!),
+    // A day-long record is dated to its day's start.
     article: { published: new Date(m.at).toISOString() },
   });
 }
@@ -63,7 +72,8 @@ export default async function MarkPage({ params }: Props) {
   const i = moments.indexOf(m);
   const prev = i > 0 ? moments[i - 1] : undefined;
   const next = i >= 0 ? moments[i + 1] : undefined;
-  const dayN = story.start === undefined ? undefined : Math.round((startOf(keyOf(m.at)) - startOf(keyOf(story.start))) / DAY_MS) + 1;
+  const dayN = story.start === undefined || m.span === "month" ? undefined : Math.round((startOf(keyOf(m.at)) - startOf(keyOf(story.start))) / DAY_MS) + 1;
+  const span = spanOf(m);
   const tasks = m.tasks.map((id) => d.task_list.find((t) => t.id === id)).filter((t) => !!t);
   const agents = [...new Set([...m.agents, ...tasks.flatMap((t) => [t.worker, t.reviewer])])].filter((a): a is string => !!a).slice(0, 6);
   const text = markText(m.parts);
@@ -96,7 +106,7 @@ export default async function MarkPage({ params }: Props) {
         <div className={s.dateline}>
           <b>{m.label}</b>
           {dayN !== undefined && <span>Day {dayN}</span>}
-          <time dateTime={new Date(m.at).toISOString()}>{whenText(m.at, now)}</time>
+          {m.span !== "month" && <time dateTime={isoOf(m)}>{whenOf(m, now)}</time>}
         </div>
         {m.value && (
           <p className={p.figure}>
@@ -111,7 +121,7 @@ export default async function MarkPage({ params }: Props) {
             <MarkSentence d={d} parts={m.more} />
           </p>
         )}
-        <Ribbon story={{ ...story, marks: [m] }} now={now} />
+        <Ribbon story={{ ...story, marks: span ? [] : [m] }} now={now} span={span && { ...span, label: m.span === "month" ? dateLabel(keyOf(m.at), "month") : dateLabel(keyOf(m.at), "long") }} />
         <ShareBar url={url} text={`${clip(d.name, 40)} · ${m.label}${m.value ? `: ${m.value}` : ""}. ${clip(text, 160)}`} image={`${markPath(d, m.slug!)}/opengraph-image`} imageName={`${d.handle}-${m.slug}.png`} />
       </header>
 
