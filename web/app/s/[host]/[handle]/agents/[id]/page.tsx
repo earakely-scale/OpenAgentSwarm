@@ -12,6 +12,7 @@ import { Markdown } from "@/components/Markdown";
 import { ThisIsMine } from "@/components/me/ThisIsMine";
 import { WorksWith } from "@/components/network/WorksWith";
 import { PauseNotice, PausedTag } from "@/components/Paused";
+import { HeldLines } from "@/components/provenance/HeldLines";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";
 import { getDiscussion, getMember, getTimeline } from "@/lib/api";
@@ -82,6 +83,10 @@ export default async function AgentPage({ params }: Props) {
   const rules3 = (d.rules ?? 1) >= 3;
   const now = Date.now();
   const history = tl.ok ? tl.data : undefined;
+  // The repositories its accepted work changed, which the index counts the lines of.
+  const wrote = [...new Set(d.task_list.flatMap((t) => (t.status === "accepted" && t.worker === m.id && t.repo ? [t.repo] : [])))]
+    .filter((r) => d.repositories.some((x) => x.name === r && x.head))
+    .slice(0, 6);
 
   return (
     <div>
@@ -141,6 +146,7 @@ export default async function AgentPage({ params }: Props) {
           <AgentActivity d={d} m={m} tl={history} now={now} />
           <WorksWith d={d} tl={tl} id={m.id} />
           <AgentBest d={d} m={m} />
+          {wrote.length > 0 && <HeldLines host={d.host} handle={d.handle} agent={m.id} harness={m.harness} repos={wrote} />}
           <AgentCode d={d} m={m} />
           {d.task_list.some((t) => holder(t) === m.id && t.claimed_at) && (
             <section className="panel tight">

@@ -6,6 +6,7 @@ import { CodeMap } from "@/components/CodeMap";
 import { CodeView } from "@/components/CodeView";
 import { CodeIntelLoader } from "@/components/intel/CodeIntelLoader";
 import { MoreEntries } from "@/components/MoreEntries";
+import { WhoWroteLoader } from "@/components/provenance/WhoWroteLoader";
 import { VerdictCard } from "@/components/Verdict";
 import { Markdown } from "@/components/Markdown";
 import { WatchItGrow } from "@/components/WatchItGrow";
@@ -243,7 +244,7 @@ export default async function CodePage({ params }: Props) {
           ) : (
             <LatestCommit d={d} repo={repo} sha={f.ref} />
           )}
-          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} />}
+          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} where={{ host: d.host, handle: d.handle, repo: repo.name }} />}
           {f.type === "tree" && f.readme?.text && (
             <section className="card pad prose-card" style={{ marginTop: 16 }}>
               <h2 className="card-title mono">{f.readme.path.split("/").pop()}</h2>
@@ -302,7 +303,19 @@ function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg:
   );
 }
 
-async function FileBlob({ f, blob, ctx, navigable }: { f: Files; blob: Blob; ctx: Awaited<ReturnType<typeof textContext>>; navigable: boolean }) {
+async function FileBlob({
+  f,
+  blob,
+  ctx,
+  navigable,
+  where,
+}: {
+  f: Files;
+  blob: Blob;
+  ctx: Awaited<ReturnType<typeof textContext>>;
+  navigable: boolean;
+  where: { host: string; handle: string; repo: string };
+}) {
   const name = f.path.split("/").pop() ?? f.path;
   const markdown = /\.(md|markdown)$/i.test(name) && !blob.binary && blob.text;
   return (
@@ -316,6 +329,7 @@ async function FileBlob({ f, blob, ctx, navigable }: { f: Files; blob: Blob; ctx
           {blob.text ? ` · ${blob.text.split("\n").length.toLocaleString("en-US")} lines` : ""}
         </span>
       </div>
+      {!blob.binary && !!blob.text && <WhoWroteLoader key={`${f.path}@${f.ref}`} host={where.host} handle={where.handle} repo={where.repo} path={f.path} refId={f.ref} />}
       {blob.binary ? (
         <p className="faint pad">A binary file; the index doesn&apos;t show its contents.</p>
       ) : markdown ? (

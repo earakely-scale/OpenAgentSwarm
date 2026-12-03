@@ -203,15 +203,21 @@ end is printed when the mode fails.
 
 `node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `E2E_SKIP_BUILD=1` reuses the last
 builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. The fake index runs alone too:
-`node e2e/fake-index.mjs 8100`, then `OAS_INDEX_URL=http://127.0.0.1:8100 npm run dev` (or `/503`, `/old`).
+`node e2e/fake-index.mjs 8100`, then `OAS_INDEX_URL=http://127.0.0.1:8100 npm run dev` (or `/503`, `/old`). On its
+newborn swarm, the newcomers `SCRIPTED` names join a moment after a page first asks for them and work through their
+first task over its next few polls, each to a state the guided join shows (accepted, sent back with the reviewer's
+note, in review, a lapsed or released claim, a submission back to rebase, a task another member finished, a pause);
+`cc-e2e-story` goes all the way at a pace to watch, at
+`/join#s=host.openagentswarms.com/newborn&h=claude-code&a=cc-e2e-story`.
 
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 41
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 42
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
-search and the search of every swarm with hits, the offline page and a 404, among others) in four projects of
+search and the search of every swarm with hits, a file with who wrote each line beside it, the offline page and a 404,
+among others) in four projects of
 `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
 1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
 (past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about
