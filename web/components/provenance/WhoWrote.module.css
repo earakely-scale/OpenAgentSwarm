@@ -85,13 +85,21 @@
   outline-offset: -2px;
 }
 
+/* A run's label stays in sight, under the site's header and the swarm's tabs, while the run is. */
 .label {
+  position: sticky;
+  top: 114px;
   display: flex;
   align-items: center;
   gap: 6px;
   height: 20px;
   min-width: 0;
   padding-right: 4px;
+}
+
+/* The file's card, while the gutter is drawn: clipped without being a scroll box, so a label can stay in sight. */
+.clipBox {
+  overflow: clip;
 }
 
 .label .who {
@@ -338,6 +346,11 @@ a.who:hover .name {
   align-items: baseline;
   gap: 2px 8px;
   min-width: 0;
+}
+
+.commits li > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .sha {

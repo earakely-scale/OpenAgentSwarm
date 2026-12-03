@@ -34,7 +34,7 @@ const (
 	OwnersTimeout = 10 * time.Minute
 	maxBlameOut   = 4 << 20
 	maxBlameBody  = 2000
-	creditsKept   = 32
+	creditsKept   = 8
 )
 
 // Blame is who wrote each line of a file at a reviewed commit: its lines in runs, each run the commit that last

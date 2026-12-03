@@ -112,6 +112,8 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
   useLayoutEffect(() => {
     if (!on || !code) return;
     code.classList.add(s.host);
+    const box = code.closest("section");
+    box?.classList.add(s.clipBox);
     let frame = 0;
     // A Markdown file's code is under Source: while that is closed, there are no lines to draw beside.
     const source = code.closest("details");
@@ -135,6 +137,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
       source?.removeEventListener("toggle", again);
       cancelAnimationFrame(frame);
       code.classList.remove(s.host, s.hostNarrow);
+      box?.classList.remove(s.clipBox);
       setTops([]);
     };
   }, [on, code, runs]);
@@ -418,7 +421,7 @@ function Summary({ blame, sum, on, toggle, where }: { blame: Blame; sum: ReturnT
         in <b>{plural(sum.tasks, "task")}</b>
         {sum.first && sum.latest && sum.first !== sum.latest ? (
           <>
-            {", "}first accepted <When iso={sum.first.accepted || sum.first.submitted} />, latest <When iso={sum.latest.accepted || sum.latest.submitted} />
+            {", "}its oldest lines accepted <When iso={sum.first.accepted || sum.first.submitted} />, its newest <When iso={sum.latest.accepted || sum.latest.submitted} />
           </>
         ) : sum.latest ? (
           <>
