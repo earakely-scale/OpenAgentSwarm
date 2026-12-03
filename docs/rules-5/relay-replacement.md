@@ -153,8 +153,11 @@ its reads of the relay have failed for `handoff_rounds` (by drand, as every comm
 tenure moves on it reads and posts to the replacement relay: its relayed messages, its notices and its signatures. It
 posts there, if the replacement relay holds none, a `host.failure` of kind `relay`: the next tenure, the incoming
 member's cosigned copy of the frozen log as the base, `moving` as the target, the replacement relay's key. It signs the
-first such notice there that checks against its replica, once, as it signs any exit (`exit-signed.json`). A
-`STANDBY`-style `RELAY` alarm says which relay it found lost and which it turned to.
+first such notice there that checks against its replica, once, as it signs any exit (`exit-signed.json`). A `RELAY`
+alarm says which relay it found lost and which it turned to. While it finds the relay lost it asks the relay whether it
+answers again, and goes back to it if it does: a bridge whose own link failed for a while would otherwise miss the
+relay's decision, and going back is safe, since it signs nothing more than it already signed and follows either kind of
+`host.exit` the incoming member logs.
 
 **Ordering.** The replacement relay decides by its first notice that names it, as any relay decides; it decides no
 notice that doesn't name it, and no relay decides a notice that names another. Two rival replacements of one tenure
