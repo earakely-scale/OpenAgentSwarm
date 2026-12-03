@@ -554,6 +554,9 @@ func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) er
 	}
 	act := map[string]any{"oas": "host.exit", "swarm": x.Swarm, "tenure": x.Tenure, "base_size": x.BaseSize,
 		"base_root": x.BaseRoot, "target": x.Target, "signatures": sigs}
+	if x.Relay != "" {
+		act["relay"] = x.Relay // the replacement of a lost relay, which the takeover makes the swarm's
+	}
 	// Under a rules-5 committee a takeover other than a handoff's incoming member's names the drand round it is taken
 	// at, which starts the new host's term.
 	if _, _, committee, handoff, moving := c.b.Hosting(); committee &&

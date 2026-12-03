@@ -301,10 +301,21 @@ type Bridge struct {
 	// and RelayEvery how often to read the relay (default 10 s).
 	RelayAfter, RelayEvery time.Duration
 	// DrandEvery, if set, is how often the bridge reads drand, in place of drandEvery's.
-	DrandEvery   time.Duration
-	pending      *pendingMsg       // a message the host hasn't logged, held by the relay
-	later        []*pendingMsg     // this member's messages sent after it while the log was frozen for a change of host
-	relayName    string            // the relay the entries below came from
+	DrandEvery time.Duration
+	pending    *pendingMsg   // a message the host hasn't logged, held by the relay
+	later      []*pendingMsg // this member's messages sent after it while the log was frozen for a change of host
+	relayName  string        // the relay the entries below came from
+	follow     *relayFollow  // the latest follow note of a relay this bridge read, for the relay after it
+	// relayFailedAt is the drand round this bridge's reads of the relay began failing (0 while they succeed), and
+	// relayLost the tenure + 1 whose relay it found lost (replace.go).
+	relayFailedAt uint64
+	relayLost     int
+	// A standby's copy's read of the replacement relay while the relay doesn't answer (readReplacement): for the
+	// tenure + 1 and relay it is of, the next entry and the notices and signatures read.
+	replFor      int
+	replRelay    string
+	replNext     int64
+	replMsgs     []proto.Message
 	relayNext    int64             // the next relay entry to read
 	relayed      []*RelayedEntry   // relay entries read so far
 	omissions    []Omission        // failure proofs: relay messages the host left out
@@ -376,6 +387,9 @@ type Bridge struct {
 	forcedState *state.State
 	forcedFrom  int64
 	forcedRead  bool
+	forcedRelay *state.Relay // the relay that ordered the takeover, which holds the forced messages
+	// forcedFailing is when reads of forcedRelay, another than the swarm's relay now, began failing.
+	forcedFailing time.Time
 	// UnwitnessedAfter is how long the host may keep publishing checkpoints the witness hasn't cosigned before
 	// the bridge raises an alarm: a sign of a split view, or of a witness that is down.
 	UnwitnessedAfter time.Duration
@@ -551,6 +565,7 @@ func Open(dir string) (*Bridge, error) {
 	b.loadCheckpoint()
 	b.loadExitSigned()
 	b.loadPending()
+	b.loadFollow()
 	b.loadFetched()
 	return b, nil
 }
@@ -796,7 +811,7 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 // without, the entry is stored already (a fast start stored the log before the state reached it). Call with b.mu
 // held.
 func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
-	tenure, goal := b.st.Tenure, b.st.GoalVersion
+	tenure, goal, relayBefore := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay
 	var eff state.Effect
 	var err error
 	if b.frozen == nil {
@@ -869,8 +884,19 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 				if b.frozenAt > 0 {
 					b.forcedBelow = b.frozenAt + 1
 				}
-				if line == 0 && b.st.Policy.Relay != nil {
-					b.forcedState, b.forcedFrom = b.st.Clone(), e.Index+1
+				// The forced messages are on the relay that ordered this takeover: the one the state named before it, or
+				// the replacement its exit named, which it made the swarm's relay.
+				ordered := relayBefore
+				if relayBefore == nil || b.st.Policy.Relay == nil || *relayBefore != *b.st.Policy.Relay {
+					if a, ok := m.Action(); ok {
+						var x state.ExitStatement
+						if a.Decode(&x) == nil && x.Relay != "" {
+							ordered = b.st.Policy.Relay
+						}
+					}
+				}
+				if line == 0 && ordered != nil {
+					b.forcedState, b.forcedFrom, b.forcedRelay = b.st.Clone(), e.Index+1, ordered
 				}
 			}
 			b.frozenAt, b.handoffDrand, b.finalDrand = 0, 0, 0

@@ -107,6 +107,9 @@ func (b *Bridge) failureLocked() string {
 	if b.frozenLocked(stall) {
 		return "stall"
 	}
+	if b.relayLostLocked() {
+		return "relay"
+	}
 	return b.committeeFailureLocked()
 }
 
@@ -501,6 +504,11 @@ func (b *Bridge) baseNoteLocked(n exitNotice) (*tlog.Checkpoint, bool) {
 // an exit's needs it to be moving nowhere else. It returns false while this bridge lacks the entries to check. Call
 // with b.mu held.
 func (b *Bridge) checkNoticeLocked(n exitNotice) bool {
+	return b.ordersLocked(n.Statement, b.relayLostLocked()) && b.checkBaseLocked(n)
+}
+
+// checkBaseLocked is checkNoticeLocked but for which relay orders the notice. Call with b.mu held.
+func (b *Bridge) checkBaseLocked(n exitNotice) bool {
 	x := n.Statement
 	cp, ok := b.baseNoteLocked(n)
 	if !ok || x.BaseSize > b.tree.Size() {
@@ -640,7 +648,8 @@ func (b *Bridge) progressExit(ctx context.Context) {
 			}
 			if b.checkNoticeLocked(n) {
 				notice, won = &n, r.Round
-			} else if _, ok := b.baseNoteLocked(n); ok && n.Statement.BaseSize > b.tree.Size() {
+			} else if _, ok := b.baseNoteLocked(n); ok && n.Statement.BaseSize > b.tree.Size() &&
+				b.ordersLocked(n.Statement, b.relayLostLocked()) {
 				behind = &n // the first notice names a base past this replica: fetch up to it, then check it
 			}
 		case "exit.sign":
@@ -938,6 +947,8 @@ func (b *Bridge) ClaimMove(ctx context.Context, x state.ExitStatement, held int6
 		b.moveClaimed = true
 		b.mu.Unlock()
 		b.log.Printf("move: announced taking the swarm over at base %d", x.BaseSize)
+	} else {
+		b.log.Printf("move: announcing the takeover at base %d: %v", x.BaseSize, err)
 	}
 	return x, false
 }
@@ -949,6 +960,12 @@ func (b *Bridge) ClaimMove(ctx context.Context, x state.ExitStatement, held int6
 func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 	b.mu.Lock()
 	standbys := b.exitTargetsLocked()
+	relay := ""
+	if r := b.st.ReplacementRelay(); kind == "relay" && b.st.Moving != nil && r != nil {
+		// The replacement of a lost relay takes the frozen log to the member it is frozen for, as a takeover without
+		// signatures would.
+		standbys, relay = []state.Standby{*b.st.Moving}, r.VKey
+	}
 	b.mu.Unlock()
 	for _, sb := range standbys {
 		size, note, err := b.fetchStandbyNote(ctx, sb)
@@ -964,7 +981,7 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 		}
 		cpRaw := string(note)
 		x := state.ExitStatement{Swarm: b.cfg.SwarmID, Tenure: tenure + 1, BaseSize: size,
-			BaseRoot: base64.StdEncoding.EncodeToString(cp.Root[:]), Target: sb}
+			BaseRoot: base64.StdEncoding.EncodeToString(cp.Root[:]), Target: sb, Relay: relay}
 		n := exitNotice{Statement: x, BaseNote: cpRaw}
 		// A replica that trails the standby's cosigned copy, as every replica may when the host dies, fetches up to the
 		// base from that copy first: otherwise no member could propose the exit.
@@ -1074,7 +1091,7 @@ func (b *Bridge) signedOutOfChain(action map[string]any) (proto.Message, error) 
 
 func (b *Bridge) postToRelay(ctx context.Context, m proto.Message) (int64, error) {
 	b.mu.Lock()
-	rp := b.st.Policy.Relay
+	rp := b.orderingRelayLocked()
 	b.mu.Unlock()
 	if rp == nil {
 		return 0, errors.New("the policy names no relay")

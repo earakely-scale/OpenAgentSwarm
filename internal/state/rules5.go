@@ -172,13 +172,17 @@ func (s *State) committeeExit(x ExitStatement, act proto.Action, sigs []proto.Me
 	if x.Tenure != s.Tenure+1 && !skip {
 		return fmt.Errorf("an exit from tenure %d must start tenure %d", s.Tenure, s.Tenure+1)
 	}
+	replacement, err := s.replacementIn(x, skip)
+	if err != nil {
+		return err
+	}
 	incoming := s.Handoff != nil && !skip && x.Target == *s.Moving
 	switch {
-	case s.Moving != nil && s.Handoff == nil:
-		if x.Target != *s.Moving {
-			return fmt.Errorf("the swarm is moving to %s, not %s", s.Moving.Name, x.Target.Name)
-		}
-	case !incoming:
+	case s.Moving != nil && s.Handoff == nil && x.Target != *s.Moving:
+		return fmt.Errorf("the swarm is moving to %s, not %s", s.Moving.Name, x.Target.Name)
+	case (s.Moving != nil && s.Handoff == nil || incoming) && replacement == nil:
+		// The log names the next host: a voted move, or a handoff's incoming member.
+	default:
 		if signed, of, ok := s.ExitQuorum(x, sigs); !ok {
 			return fmt.Errorf("an exit needs two-thirds of %d voting principals; it has %d", of, signed)
 		}
@@ -203,6 +207,7 @@ func (s *State) committeeExit(x ExitStatement, act proto.Action, sigs []proto.Me
 		term = at.Round
 	}
 	s.Moving, s.Handoff, s.TermRound, s.Tenure = nil, nil, term, x.Tenure
+	s.takeRelay(replacement)
 	return nil
 }
 
@@ -224,9 +229,10 @@ func checkCommittee(c *Committee, standbys []Standby) error {
 // and the audit policy (review5.go), which replaces the swarm's whole ({} goes back to its defaults).
 type policyChange5 struct {
 	policyChange4
-	Committee *Committee   `json:"committee,omitempty"`
-	Vouching  *Vouching    `json:"vouching,omitempty"`
-	Audit     *AuditPolicy `json:"audit,omitempty"`
+	Committee   *Committee   `json:"committee,omitempty"`
+	Vouching    *Vouching    `json:"vouching,omitempty"`
+	Audit       *AuditPolicy `json:"audit,omitempty"`
+	BackupRelay *Relay       `json:"backup_relay,omitempty"`
 }
 
 // parsePolicy reads a rules-4 or later policy.set value, with rules 5's committee and audit policy from rules 5 on.
@@ -252,7 +258,13 @@ func (s *State) parsePolicy(v string) (policyChange5, error) {
 			return c, err
 		}
 	}
-	return c, c.policyChange4.check(c.Committee != nil || c.Vouching != nil || c.Audit != nil)
+	if c.BackupRelay != nil && *c.BackupRelay != (Relay{}) {
+		if err := checkRelay(c.BackupRelay); err != nil {
+			return c, err
+		}
+	}
+	return c, c.policyChange4.check(c.Committee != nil || c.Vouching != nil || c.Audit != nil ||
+		c.BackupRelay != nil)
 }
 
 // checkPolicy5 checks a rules-5 policy change against the standbys it leaves a committee with.

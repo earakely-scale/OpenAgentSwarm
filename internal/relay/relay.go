@@ -39,8 +39,8 @@ const ReceiptHeader = "oas-relay-receipt/v1"
 const MaxMessage = 64 << 10
 
 // MaxBody bounds a post's body: the message, the swarm's genesis (a message too) and a membership proof, which after an
-// exit at a rules-5 base carries the exit's certificate.
-const MaxBody = 2*MaxMessage + MaxProof + exitcert.MaxSize + 4096
+// exit at a rules-5 base carries the exit's certificate, and a bootstrap's follow notes.
+const MaxBody = 2*MaxMessage + MaxProof + exitcert.MaxSize + (MaxPedigree+1)*MaxFollowNote + 4096
 
 // RatePerMinute bounds how many messages one key may relay a minute.
 const RatePerMinute = 60
@@ -360,7 +360,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	if e, ok, err := r.precheck(swarm, id, meta.Key, int64(len(canonical)), m); ok || err != nil {
 		return e, err
 	}
-	t, cached, err := r.trustView(swarm, sub.Genesis, meta.Key)
+	t, cached, booted, err := r.trustView(swarm, sub.Genesis, sub.Bootstrap, meta.Key)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -369,6 +369,9 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		kind = a.Kind
 	}
 	v, err := r.check(t, cached, swarm, meta, kind, sub.Proof)
+	if err != nil && !booted && sub.Bootstrap == nil && needsBootstrap(&t, err, r.VKey()) {
+		return Entry{}, fmt.Errorf("%w (%v)", ErrNeedBootstrap, err)
+	}
 	if err != nil {
 		return Entry{}, err
 	}
@@ -411,11 +414,13 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	if err != nil {
 		return Entry{}, err
 	}
-	if held == nil {
-		held = &t // the genesis this post carried, kept once the relay keeps a mailbox for the swarm
+	if held == nil || booted && takesUp(held, &t) {
+		// The genesis this post carried, or the bootstrap it took the swarm up from, kept once the relay keeps a
+		// mailbox for the swarm.
+		held = &t
 		held.members = map[string]seenKey{}
 	}
-	changed := held.keep(v)
+	changed := held.keep(v, r.VKey())
 	decided, undo := false, func() {}
 	if r.needsProof(held) && held.Decided == nil {
 		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.
@@ -475,7 +480,10 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 
 // trustView returns a copy of what the relay holds for a swarm, or what the genesis a post carries gives when it
 // holds nothing yet, and the member cache's entry for key. The copy shares no map with the relay's.
-func (r *Relay) trustView(swarm string, genesis *proto.Message, key string) (trust, *seenKey, error) {
+// A post may carry a bootstrap (follow.go), which takes the relay to the swarm at a later tenure when it holds nothing of
+// the swarm or less than the bootstrap shows (takesUp); booted says the view is the bootstrap's.
+func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap, key string) (trust, *seenKey, bool,
+	error) {
 	r.mu.Lock()
 	t, err := r.trustLocked(swarm)
 	if err == nil && t != nil {
@@ -486,20 +494,65 @@ func (r *Relay) trustView(swarm string, genesis *proto.Message, key string) (tru
 			cached = &c
 		}
 		r.mu.Unlock()
-		return view, cached, nil
+		if boot != nil && genesis != nil {
+			if g, err := trustFromGenesis(swarm, *genesis); err == nil {
+				if b, err := r.bootstrap(swarm, g, boot); err == nil && takesUp(&view, b) {
+					return *b, nil, true, nil
+				}
+			}
+		}
+		return view, cached, false, nil
 	}
 	r.mu.Unlock()
 	if err != nil {
-		return trust{}, nil, err
+		return trust{}, nil, false, err
 	}
 	if genesis == nil {
-		return trust{}, nil, ErrNeedGenesis
+		return trust{}, nil, false, ErrNeedGenesis
 	}
 	t, err = trustFromGenesis(swarm, *genesis)
 	if err != nil {
-		return trust{}, nil, fmt.Errorf("%w: %v", ErrNeedGenesis, err)
+		return trust{}, nil, false, fmt.Errorf("%w: %v", ErrNeedGenesis, err)
 	}
-	return *t, nil, nil
+	if boot != nil {
+		b, err := r.bootstrap(swarm, t, boot)
+		if err != nil {
+			return trust{}, nil, false, fmt.Errorf("%w: %v", ErrNeedBootstrap, err)
+		}
+		return *b, nil, true, nil
+	}
+	return *t, nil, false, nil
+}
+
+// takesUp says whether a bootstrap b takes a relay holding held further: to a later tenure, or, at the same tenure, to
+// a decision the relay waits for, having taken the swarm up from another relay's note that lacked one.
+func takesUp(held, b *trust) bool {
+	return b.Tenure > held.Tenure ||
+		b.Tenure == held.Tenure && (held.Inherited || held.Replacing) && held.Decided == nil && b.Decided != nil
+}
+
+// needsBootstrap says whether a proof the relay refused with err might pass from a bootstrap: the relay holds only the
+// genesis of a swarm that began on rules 5 and names another relay, which the swarm may have left at a later tenure
+// (at its first tenure the genesis's host key still checks proofs, as before); or it took the swarm up from another
+// relay's note that decided nothing yet, and a fresher note may hold the decision the proof's log follows.
+func needsBootstrap(t *trust, err error, vkey string) bool {
+	if !errors.Is(err, ErrNeedProof) && !errors.Is(err, ErrForbidden) {
+		return false
+	}
+	fresh := t.Origin == "" && t.rules >= 5 && namesAnother(t, vkey)
+	return fresh || errors.Is(err, ErrNeedProof) && (t.Inherited || t.Replacing) && t.Decided == nil
+}
+
+// namesAnother says whether a swarm's genesis names a relay other than the one with vkey: such a relay takes a swarm
+// that began on rules 5 up from a bootstrap, which starts at the genesis's relay.
+func namesAnother(t *trust, vkey string) bool {
+	var m proto.Message
+	var g genesisWire
+	json.Unmarshal(t.Genesis, &m)
+	if a, ok := m.Action(); ok {
+		a.Decode(&g)
+	}
+	return g.Policy.Relay != nil && g.Policy.Relay.VKey != vkey
 }
 
 // precheck returns the entry that already holds message id, with true, or why the relay won't keep a line of n bytes
@@ -628,6 +681,8 @@ func (r *Relay) Handler() http.Handler {
 				code = http.StatusTooManyRequests
 			case errors.Is(err, ErrNeedGenesis):
 				code = http.StatusPreconditionRequired
+			case errors.Is(err, ErrNeedBootstrap):
+				code = http.StatusConflict
 			case errors.Is(err, ErrNeedProof):
 				code = http.StatusUnauthorized
 			case errors.Is(err, ErrForbidden):
@@ -638,6 +693,18 @@ func (r *Relay) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(e)
+	})
+	mux.HandleFunc("GET /relay/v1/{swarm}/follow", func(w http.ResponseWriter, req *http.Request) {
+		f, ok, err := r.Follow(req.PathValue("swarm"))
+		switch {
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case !ok:
+			http.Error(w, "the relay follows no checkpoint of this swarm", http.StatusNotFound)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(f)
+		}
 	})
 	mux.HandleFunc("GET /relay/v1/{swarm}/messages", func(w http.ResponseWriter, req *http.Request) {
 		from, _ := strconv.ParseInt(req.URL.Query().Get("from"), 10, 64)

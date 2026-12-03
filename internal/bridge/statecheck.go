@@ -165,6 +165,10 @@ func (b *Bridge) withBase(m proto.Message, p *relay.Proof) *relay.Proof {
 		if hp := sm.Prove("handoff"); hp.Found {
 			out.Handoff = &relay.Leaf{Key: hp.Key, Found: hp.Found, Value: hp.Value, Proof: hp.Proof}
 		}
+		// The policy at the base names the relays the takeover leaves the swarm on (a voted change waiting for it,
+		// the backup), which a relay that takes the swarm up after it checks against the decision.
+		pp := sm.Prove("policy")
+		out.BasePolicy = &relay.Leaf{Key: pp.Key, Found: pp.Found, Value: pp.Value, Proof: pp.Proof}
 	}
 	return &out
 }

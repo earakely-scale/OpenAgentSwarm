@@ -464,7 +464,9 @@ first entry of its chain (`n` = 1, no `prev`).
 
 Effects: `moving` clears, the target's key becomes `host_key`, its chain starts (`host_n` = 1, `host_last` = this entry), `tenure` goes
 up by one, and the target leaves the standby list. Under a rules-5 committee the target stays, an exit may skip the
-member a handoff names, and every takeover but that member's names its drand round (The host committee). The new host signs checkpoints under the origin
+member a handoff names, every takeover but that member's names its drand round (The host committee), a waiting
+`next_relay` becomes the relay, and an exit may name a relay that replaces a lost one ([Relay replacement
+(rules 5)](#relay-replacement-rules-5)). The new host signs checkpoints under the origin
 `<name>/s/<swarm id>/<tenure>`. Open proposals aren't checked for closing after an exit.
 
 ### `task.reopen`
@@ -1684,6 +1686,33 @@ checkpoint that is already checked (the old host's, with its witness quorum, of 
 Any failure refuses the certificate. `internal/exitcert` is the reference verifier; it needs the message form and the
 map's proofs, not the state machine. A certificate of a 1,000-voter exit (667 signers) is about 200 KB, and a post has
 512 KiB for one (`MaxSize`), about 2,500 voters.
+
+### Relay replacement (rules 5)
+
+While a committee hosts a rules-5 swarm, one relay orders each tenure, a new relay takes the swarm up at a later tenure,
+and members replace a relay that is lost; [rules-5/relay-replacement.md](rules-5/relay-replacement.md) has the design.
+
+- **Policy.** `next_relay` holds a relay change a `policy.set` voted while a committee hosts (an empty relay removes the
+  relay); the next `host.exit` makes it `relay`. `backup_relay` (set at once, `{}` removes it) names the relay members
+  may replace a lost one with. The **replacement relay** is `next_relay` when one waits, else `backup_relay`.
+- **Exits.** An exit statement, and so its `exit.sign`, may carry `relay`, the replacement relay's note key. Such a
+  `host.exit` needs the exit quorum, at a log frozen for a change of host names `moving` unless it skips that member's
+  tenure, and makes the relay `relay`, clearing `next_relay`, and `backup_relay` when it was the backup.
+- **Follow notes.** `GET /relay/v1/{swarm}/follow` answers `{"note", "pedigree"}`: a note signed with the relay's
+  receipt key whose text is `oas-relay-follow/v1` and the JCS form of what the relay follows (`swarm`, `rules`, `tenure`,
+  `host`, `base`, `origin`, `newest`, `witnesses`, `quorum`, `standbys`, `decided`, `skip`, `prior` and `relays`, the
+  relays its newest tick's policy names; a decision also records the relays the policy at its base names, from the
+  `base_policy` leaf a notice's post proves there), and the notes the relay took the swarm up from.
+- **Bootstrap.** A post may carry `bootstrap: {"notes"}`: a pedigree and the note of the relay before, the first signed
+  by the relay the genesis names, each later one by a relay the one before names, the last naming this relay. A relay
+  named as the relay or the next relay then follows that relay's decision and decides nothing until it is the relay; one
+  named only as the backup decides only an exit that names it. A relay a rules-5 genesis doesn't name answers a post
+  without one with 409 when the genesis's host key doesn't check its proof.
+- **Lost.** A bridge that can't read the relay for `handoff_rounds` while the log is frozen for a change of host reads
+  and posts to the replacement relay, posts there a `host.failure` of kind `relay` (target `moving`, base the incoming
+  member's cosigned copy, `relay` the replacement relay) and signs the first one there. A relay decides no notice that
+  names another relay. The policy leaf of a proof may name the relay as `relay`, `next_relay`, or `backup_relay` while
+  it replaces a lost relay or against ticks from before the takeover that made it the relay.
 
 ## Leaving a failed host
 
