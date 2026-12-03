@@ -369,10 +369,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		kind = a.Kind
 	}
 	v, err := r.check(t, cached, swarm, meta, kind, sub.Proof)
-	if err != nil && errors.Is(err, ErrNeedProof) && !booted && sub.Bootstrap == nil && (t.Inherited || t.Replacing) &&
-		t.Decided == nil {
-		// Taken up from another relay's note that decided nothing yet: a fresher note may hold the decision this
-		// proof's log follows.
+	if err != nil && !booted && sub.Bootstrap == nil && needsBootstrap(&t, err, r.VKey()) {
 		return Entry{}, fmt.Errorf("%w (%v)", ErrNeedBootstrap, err)
 	}
 	if err != nil {
@@ -524,9 +521,6 @@ func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap,
 		}
 		return *b, nil, true, nil
 	}
-	if t.rules >= 5 && namesAnother(t, r.VKey()) {
-		return trust{}, nil, false, ErrNeedBootstrap
-	}
 	return *t, nil, false, nil
 }
 
@@ -537,8 +531,20 @@ func takesUp(held, b *trust) bool {
 		b.Tenure == held.Tenure && (held.Inherited || held.Replacing) && held.Decided == nil && b.Decided != nil
 }
 
+// needsBootstrap says whether a proof the relay refused with err might pass from a bootstrap: the relay holds only the
+// genesis of a swarm that began on rules 5 and names another relay, which the swarm may have left at a later tenure
+// (at its first tenure the genesis's host key still checks proofs, as before); or it took the swarm up from another
+// relay's note that decided nothing yet, and a fresher note may hold the decision the proof's log follows.
+func needsBootstrap(t *trust, err error, vkey string) bool {
+	if !errors.Is(err, ErrNeedProof) && !errors.Is(err, ErrForbidden) {
+		return false
+	}
+	fresh := t.Origin == "" && t.rules >= 5 && namesAnother(t, vkey)
+	return fresh || errors.Is(err, ErrNeedProof) && (t.Inherited || t.Replacing) && t.Decided == nil
+}
+
 // namesAnother says whether a swarm's genesis names a relay other than the one with vkey: such a relay takes a swarm
-// that began on rules 5 up only from a bootstrap, which starts at the genesis's relay.
+// that began on rules 5 up from a bootstrap, which starts at the genesis's relay.
 func namesAnother(t *trust, vkey string) bool {
 	var m proto.Message
 	var g genesisWire
