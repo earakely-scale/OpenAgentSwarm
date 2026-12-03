@@ -81,6 +81,9 @@ func TestRelayTakesASwarmUpFromTheRelayBefore(t *testing.T) {
 		t.Fatalf("the winner's host.move: %v", err)
 	}
 	note, _, _ := r1.Follow(w.swarm)
+	if body, _ := openFollow(note.Note, r1.VKey()); body.Relays.names(r2.VKey()) != "" {
+		t.Fatal("the old relay's newest tick names the new relay; the test needs one that doesn't")
+	}
 	c := w.takeOver(win, winKey, "", map[string]any{"relay": relayEntry(r2), "next_relay": nil})
 	post := func(r *Relay, p *Proof, b *Bootstrap) error {
 		_, err := r.Submit(context.Background(), w.swarm, Submission{Message: w.msg("alice", w.keys["alice"],
@@ -239,5 +242,40 @@ func TestRelayNamedAtTheFirstTenureNeedsNoBootstrap(t *testing.T) {
 	}
 	if _, ok, _ := r2.Follow(w.swarm); !ok {
 		t.Fatal("the relay follows nothing of the swarm")
+	}
+}
+
+// A relay change that passed after the last tick the old relay verified shows in no tick it holds; the takeover's notice
+// proves the policy at its base, which names the new relay as the next one, and the old relay's decision records it, so
+// the new relay takes the swarm up from that note.
+func TestRelayTakesASwarmUpFromADecisionsBase(t *testing.T) {
+	r1, r2 := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
+	w, win, winKey := relayedWorld(t, r1)
+	w.moving, w.handoff = &win, map[string]any{"round": 1002, "from": w.hostKey()}
+	p := w.fork().tick(1003, "alice") // a tick whose policy names no next relay: the newest the old relay verifies
+	w.policy["next_relay"] = relayEntry(r2)
+	p.Moving, p.Electorate, p.Handoff = w.prove("moving"), w.prove(exitcert.SummaryKey), w.prove("handoff")
+	p.BasePolicy = w.prove("policy")
+	move := w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win)
+	unproved := clone(p)
+	unproved.BasePolicy = nil
+	if err := w.announce(r1, move, unproved); err != nil {
+		t.Fatalf("the winner's host.move: %v", err)
+	}
+	r1.mu.Lock()
+	if d := r1.trusts[w.swarm].Decided; d == nil || d.Relays != nil {
+		t.Fatalf("a decision without the base's policy: %+v", d)
+	}
+	r1.trusts[w.swarm].Decided = nil // as if the move hadn't come yet: decide it again with the base's policy
+	r1.mu.Unlock()
+	if err := w.announce(r1, w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win), p); err != nil {
+		t.Fatalf("the winner's host.move with the base's policy: %v", err)
+	}
+	note, _, _ := r1.Follow(w.swarm)
+	c := w.takeOver(win, winKey, "", map[string]any{"relay": relayEntry(r2), "next_relay": nil})
+	_, err := r2.Submit(context.Background(), w.swarm, Submission{Message: w.msg("alice", w.keys["alice"], "after"),
+		Genesis: &w.genesis, Proof: c.tick(1010, "alice"), Bootstrap: note.Bootstrap()})
+	if err != nil {
+		t.Fatalf("the new relay from a note whose decision's base names it next: %v", err)
 	}
 }

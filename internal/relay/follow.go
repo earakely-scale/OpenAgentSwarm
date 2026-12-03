@@ -105,6 +105,27 @@ type followBody struct {
 	Relays    policyRelays `json:"relays"`
 }
 
+// named is every relay the note's relay found the swarm's policy naming: at its newest tick, and at the base of the
+// next tenure it decided (and of a skip of it), whose takeover applies a voted change waiting there.
+func (b followBody) named() policyRelays {
+	all := []*policyRelays{&b.Relays}
+	for _, d := range []*decision{b.Decided, b.Skip} {
+		if d != nil && d.Relays != nil {
+			all = append(all, d.Relays)
+		}
+	}
+	var out policyRelays
+	for _, p := range all {
+		for _, pair := range []struct{ to, from **relayRef }{{&out.Relay, &p.Relay}, {&out.Next, &p.Next},
+			{&out.Backup, &p.Backup}} {
+			if *pair.to == nil && *pair.from != nil && (*pair.from).VKey != "" {
+				*pair.to = *pair.from
+			}
+		}
+	}
+	return out
+}
+
 // Follow returns the relay's follow note for a swarm, signed now, with its pedigree; ok is false when the relay hasn't
 // verified a checkpoint of the swarm's log.
 func (r *Relay) Follow(swarm string) (Follow, bool, error) {
@@ -194,9 +215,9 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 		case body.Origin == "" || body.Newest == nil:
 			return nil, fmt.Errorf("follow note %d is of a relay that verified no checkpoint", i)
 		}
-		signers = body.Relays.vkeys()
+		signers = body.named().vkeys()
 	}
-	how := body.Relays.names(r.VKey())
+	how := body.named().names(r.VKey())
 	if how == "" {
 		return nil, errors.New("the last follow note's relay doesn't find this relay named by the swarm's policy")
 	}

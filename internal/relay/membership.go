@@ -70,6 +70,7 @@ type Proof struct {
 	Moving     *Leaf                 `json:"moving,omitempty"`
 	Electorate *Leaf                 `json:"electorate,omitempty"`
 	Handoff    *Leaf                 `json:"handoff,omitempty"`
+	BasePolicy *Leaf                 `json:"base_policy,omitempty"`
 	Exit       *exitcert.Certificate `json:"exit,omitempty"`
 }
 
@@ -179,6 +180,9 @@ type decision struct {
 	Handoff   bool    `json:"handoff,omitempty"`
 	Served    string  `json:"served,omitempty"`
 	Relay     string  `json:"relay,omitempty"`
+	// Relays are the relays the policy at the base names, when the notice's post proved its policy leaf: the takeover
+	// applies a voted change waiting there, so the relay after this one is among them.
+	Relays *policyRelays `json:"relays,omitempty"`
 }
 
 // prior is the host before a handoff's winner the relay followed, and its log's origin: an exit that skips the
@@ -669,6 +673,7 @@ func (r *Relay) decide(t trust, swarm, id string, meta proto.Meta, m proto.Messa
 	}
 	// A replacement stands for the handoff it takes over, so a skip may follow it as it follows a winner's host.move.
 	d.Handoff = (a.Kind == "host.move" || x.Relay != "") && handoffAtBase(cp, p)
+	d.Relays = relaysAtBase(cp, p)
 	return d, nil
 }
 
@@ -707,6 +712,20 @@ func (r *Relay) baseCheckpoint(t trust, swarm, raw string, prior bool) (*tlog.Ch
 		return nil, fmt.Errorf("it has %d of the %d witness cosignatures the swarm's policy needs", n, t.Quorum)
 	}
 	return cp, nil
+}
+
+// relaysAtBase reads the relays the policy at a notice's base names, from the policy leaf its post proves against the
+// state root its base note names, or nil when it proves none.
+func relaysAtBase(cp *tlog.Checkpoint, p *Proof) *policyRelays {
+	root, err := smt.ParseRoot(mustStateRoot(cp))
+	if err != nil || p == nil || p.BasePolicy == nil {
+		return nil
+	}
+	var pol policyWire
+	if verifyLeaf(root, "policy", *p.BasePolicy, &pol) != nil {
+		return nil
+	}
+	return &policyRelays{Relay: pol.Relay, Next: pol.NextRelay, Backup: pol.BackupRelay}
 }
 
 // handoffAtBase says whether a notice's post proves the handoff leaf of the state at its base found: a rules-5
@@ -769,7 +788,8 @@ func (r *Relay) decideSkip(t trust, swarm, id string, meta proto.Meta, m proto.M
 	if err != nil {
 		return nil, false, err
 	}
-	s := &decision{Tenure: x.Tenure, Target: x.Target, Base: d.Base, Notice: id, Relay: x.Relay}
+	s := &decision{Tenure: x.Tenure, Target: x.Target, Base: d.Base, Notice: id, Relay: x.Relay,
+		Relays: relaysAtBase(cp, p)}
 	if certified {
 		s.Certify, s.StateRoot = true, mustStateRoot(cp)
 	}
