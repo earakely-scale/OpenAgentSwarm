@@ -104,9 +104,10 @@ It then holds what the last note's relay held, and follows as that relay would: 
 the next tenure, and moves to that target's log on a proof that extends the decided base, with the exit's certificate
 where the decision asks for one. Named as the relay or the next relay, it decides nothing until it follows a tenure
 whose policy names it the relay (`Inherited`); named only as the backup, it decides only an exit that names it, the
-replacement below (`Replacing`). A relay a rules-5 genesis doesn't name answers a post without a bootstrap with 409;
-one taken up from a note that decided nothing answers a proof it can't place with 409 too, so that a bridge sends a
-fresher note.
+replacement below (`Replacing`). A relay a rules-5 genesis doesn't name, holding nothing of the swarm, takes a post on
+the genesis as before when the genesis's host key checks its proof (a swarm still at its first tenure), and answers 409
+when it doesn't; one taken up from a note that decided nothing answers a proof it can't place with 409 too, so that a
+bridge sends a fresher note.
 
 *Why anchored to the genesis.* The relay is trusted for order, and a relay's trust in a swarm is the chain of decisions
 it followed. A relay that took the swarm up from any note it was shown would follow any made-up log a faulty member

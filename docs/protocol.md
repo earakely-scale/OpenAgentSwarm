@@ -1677,7 +1677,7 @@ and members replace a relay that is lost; [rules-5/relay-replacement.md](rules-5
   by the relay the genesis names, each later one by a relay the one before names, the last naming this relay. A relay
   named as the relay or the next relay then follows that relay's decision and decides nothing until it is the relay; one
   named only as the backup decides only an exit that names it. A relay a rules-5 genesis doesn't name answers a post
-  without one with 409.
+  without one with 409 when the genesis's host key doesn't check its proof.
 - **Lost.** A bridge that can't read the relay for `handoff_rounds` while the log is frozen for a change of host reads
   and posts to the replacement relay, posts there a `host.failure` of kind `relay` (target `moving`, base the incoming
   member's cosigned copy, `relay` the replacement relay) and signs the first one there. A relay decides no notice that
