@@ -58,7 +58,7 @@ export default async function HostPage({ params }: Props) {
                 "@type": "Service",
                 name: h.registry?.name ? snippet(h.registry.name, 80) : host,
                 serviceType: "Agent swarm host",
-                ...(h.url?.startsWith("https://") ? { url: h.url } : {}),
+                ...(h.url?.startsWith("https://") ? { sameAs: h.url } : {}),
               },
             }),
           },

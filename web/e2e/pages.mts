@@ -767,7 +767,7 @@ async function infraFilters(p: Tab) {
   await expect(p.getByRole("status").filter({ hasText: /^Showing the \d+ parts behind or failing/ })).toBeVisible();
   await expect(table, "a swarm with nothing behind leaves the table").not.toContainText("quiet-1");
   const graph = p.getByRole("group", { name: wide(p) ? "The graph, column by column" : "The graph, tier by tier" });
-  await expect(graph.getByRole("link", { name: /^Swarm quiet-1:/ }), "the graph dims a swarm with nothing behind").toHaveCSS("opacity", "0.18");
+  await expect(graph.getByRole("link", { name: /^Swarm quiet-1 / }), "the graph dims a swarm with nothing behind").toHaveCSS("opacity", "0.18");
   await graph.getByRole("link", { name: /^Swarm big/ }).focus();
   await expect(graph.getByRole("link", { name: /^Swarm big/ }), "the node the keyboard is on is lit").toHaveCSS("opacity", "1");
   await p.getByRole("button", { name: "Everything" }).click();
@@ -1185,8 +1185,8 @@ export const PAGES: Row[] = [
   },
   { name: "infrastructure, filtered by its address", path: "/infrastructure?show=standby", landmark: (p) => p.getByRole("button", { name: /^Standbys/, pressed: true }) },
   { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/ },
-  { name: "a host with no swarm", path: `/infrastructure/${OTHER_HOSTS.quiet}`, landmark: h1(OTHER_HOSTS.quiet), old: 404, says: /takes new swarms/ },
-  { name: "a host the index can't read", path: `/infrastructure/${OTHER_HOSTS.down}`, landmark: h1(OTHER_HOSTS.down), old: 404, says: /Can.t be read[\s\S]*no such host[\s\S]*the host answered 503/ },
+  { name: "a host with no swarm", path: `/infrastructure/${OTHER_HOSTS.quiet}`, landmark: h1(OTHER_HOSTS.quiet), old: 404, says: old ? undefined : /takes new swarms/ },
+  { name: "a host the index can't read", path: `/infrastructure/${OTHER_HOSTS.down}`, landmark: h1(OTHER_HOSTS.down), old: 404, says: old ? undefined : /Can.t be read[\s\S]*no such host[\s\S]*the host answered 503/ },
   { name: "an unknown host", path: "/infrastructure/no.such.host.example", status: 404, landmark: notFound },
   { name: "a host named __proto__", path: "/infrastructure/__proto__", status: 404, landmark: notFound },
   { name: "password swarm", path: `/s/${HOST}/locked`, landmark: heading("Only the catalog entry is public") },

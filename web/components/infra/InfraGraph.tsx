@@ -33,8 +33,11 @@ function path(from: GNode, to: GNode, tall: boolean) {
   return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
 }
 
-function Diagram({ g, tall, hot, setHot, lit, className }: { g: Graph; tall: boolean; hot?: string; setHot: (k?: string) => void; lit?: Set<string>; className: string }) {
+const KIND_WORD: Record<NodeKind, string> = { host: "Host", swarm: "Swarm", more: "More swarms", witness: "Witness", standby: "Standby", relay: "Relay" };
+
+function Diagram({ g, tall, hot, setHot, lit, className, kinds }: { g: Graph; tall: boolean; hot?: string; setHot: (k?: string) => void; lit?: Set<string>; className: string; kinds: string }) {
   const by = new Map(g.nodes.map((n) => [n.key, n]));
+  const id = `${kinds}-${tall ? "t" : "w"}`;
   const near = hot ? around(g, hot) : undefined;
   const dim = (k: string) => (near ? !near.has(k) : lit ? !lit.has(k) : false);
   return (
@@ -58,14 +61,14 @@ function Diagram({ g, tall, hot, setHot, lit, className }: { g: Graph; tall: boo
           );
         })}
       </g>
-      {g.nodes.map((n) => {
+      {g.nodes.map((n, i) => {
         const room = Math.floor((n.w - 34) / 7.6);
         return (
           <a
             key={n.key}
             href={n.href}
-            aria-label={n.name}
-            className={`${s.node} ${s[n.tone]} ${s[n.kind]}${dim(n.key) ? ` ${s.dim}` : ""}`}
+            aria-labelledby={`${kinds}-${n.kind} ${id}-${i}-l ${id}-${i}-s`}
+            className={`${s.node} ${s[n.tone]}${n.kind === "host" || n.kind === "more" ? ` ${s[n.kind]}` : ""}${dim(n.key) ? ` ${s.dim}` : ""}`}
             onMouseEnter={() => setHot(n.key)}
             onMouseLeave={() => setHot(undefined)}
             onFocus={() => setHot(n.key)}
@@ -74,10 +77,10 @@ function Diagram({ g, tall, hot, setHot, lit, className }: { g: Graph; tall: boo
             <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={11} className={s.nodeBox} />
             <rect x={n.x} y={n.y + 10} width={3} height={n.h - 20} rx={1.5} className={s.nodeBar} />
             <Glyph kind={n.kind} x={n.x + 17} y={n.y + 16} />
-            <text x={n.x + 30} y={n.y + 20} className={s.nodeLabel}>
-              {nodeLabel(n, room)}
+            <text id={`${id}-${i}-l`} x={n.x + 30} y={n.y + 20} className={s.nodeLabel}>
+              {`${nodeLabel(n, room)} `}
             </text>
-            <text x={n.x + 14} y={n.y + 37} className={s.nodeSub}>
+            <text id={`${id}-${i}-s`} x={n.x + 14} y={n.y + 37} className={s.nodeSub}>
               {clip(n.sub, Math.floor((n.w - 22) / 6.2))}
             </text>
           </a>
@@ -94,12 +97,18 @@ function Diagram({ g, tall, hot, setHot, lit, className }: { g: Graph; tall: boo
 export function InfraGraph({ hosts, parts, lit, words }: { hosts: InfraHost[]; parts: Part[]; lit?: Set<string>; words: string }) {
   const [hot, setHot] = useState<string>();
   const id = useId();
+  const kinds = `${id}-kind`;
   const wide = wideGraph(hosts, parts);
   const tall = tallGraph(hosts, parts);
   return (
     <figure className={`card ${s.graph}`} aria-labelledby={id}>
-      <Diagram g={wide} tall={false} hot={hot} setHot={setHot} lit={lit} className={s.wide} />
-      <Diagram g={tall} tall hot={hot} setHot={setHot} lit={lit} className={s.tall} />
+      {(Object.keys(KIND_WORD) as NodeKind[]).map((k) => (
+        <span key={k} id={`${kinds}-${k}`} hidden>
+          {KIND_WORD[k]}
+        </span>
+      ))}
+      <Diagram g={wide} tall={false} hot={hot} setHot={setHot} lit={lit} className={s.wide} kinds={kinds} />
+      <Diagram g={tall} tall hot={hot} setHot={setHot} lit={lit} className={s.tall} kinds={kinds} />
       <figcaption id={id} className={s.graphCaption}>
         <span>{words}</span> <span className={s.faintText}>Each one links to where it&apos;s told in full; the tables below list every tie.</span>
       </figcaption>

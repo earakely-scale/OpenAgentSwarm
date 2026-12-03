@@ -9,7 +9,7 @@ import { catalogLags, catalogTone, hostPath, hostTone, lags, partTone, swarmTone
 
 export type NodeKind = "host" | "swarm" | "more" | "witness" | "standby" | "relay";
 
-export type GNode = { key: string; kind: NodeKind; label: string; sub: string; tone: Tone; href: string; name: string; x: number; y: number; w: number; h: number };
+export type GNode = { key: string; kind: NodeKind; label: string; sub: string; tone: Tone; href: string; x: number; y: number; w: number; h: number };
 export type GEdge = { key: string; from: string; to: string; tone: Tone };
 export type Lane = { label: string; x: number; y: number; anchor?: "start" | "middle" | "end" };
 export type Graph = { W: number; H: number; nodes: GNode[]; edges: GEdge[]; lanes: Lane[] };
@@ -18,7 +18,6 @@ export type Graph = { W: number; H: number; nodes: GNode[]; edges: GEdge[]; lane
 const SHOWN = 12;
 const NODE_H = 46;
 
-const PART_WORD = { witness: "Witness", standby: "Standby", relay: "Relay" } as const;
 const SECTION = { witness: "Witnesses", standby: "Standbys", relay: "Relays" } as const;
 
 /** The state several checks share, or the tone's word when they differ. */
@@ -57,7 +56,7 @@ function partSub(p: Part): string {
   return trouble ? `${state} · ${trouble} of ${n}` : `${state} · ${n} swarms`;
 }
 
-type Item = { key: string; kind: NodeKind; label: string; sub: string; tone: Tone; href: string; name: string };
+type Item = { key: string; kind: NodeKind; label: string; sub: string; tone: Tone; href: string };
 
 function items(hosts: InfraHost[], parts: Part[]) {
   const groups = hosts.map((h) => {
@@ -70,10 +69,9 @@ function items(hosts: InfraHost[], parts: Part[]) {
       sub: swarmSub(s),
       tone: swarmTone(s),
       href: `${s.path}/integrity`,
-      name: `Swarm ${s.name}: ${swarmSub(s)}`,
     }));
-    if (rest > 0) swarms.push({ key: `more ${h.host}`, kind: "more", label: `${rest.toLocaleString("en-US")} more`, sub: "on the host's page", tone: "none", href: hostPath(h.host), name: `${plural(rest, "more swarm")} on ${h.host}` });
-    const host: Item = { key: hostKey(h), kind: "host", label: h.host, sub: hostSub(h), tone: hostTone(h), href: hostPath(h.host), name: `Host ${h.host}: ${hostSub(h)}` };
+    if (rest > 0) swarms.push({ key: `more ${h.host}`, kind: "more", label: `${rest.toLocaleString("en-US")} more`, sub: "on the host's page", tone: "none", href: hostPath(h.host) });
+    const host: Item = { key: hostKey(h), kind: "host", label: h.host, sub: hostSub(h), tone: hostTone(h), href: hostPath(h.host) };
     return { h, host, swarms };
   });
   const partItems = (["witness", "standby", "relay"] as const).map((k) => ({
@@ -88,7 +86,6 @@ function items(hosts: InfraHost[], parts: Part[]) {
         sub: partSub(p),
         tone: partTone(p),
         href: p.rows.length === 1 || new Set(p.rows.map((r) => r.host)).size === 1 ? hostPath(p.rows[0].host) : `#${k}s`,
-        name: `${PART_WORD[k]} ${p.who}: ${partSub(p)}`,
       })),
   }));
   const edges: GEdge[] = [];
@@ -110,7 +107,7 @@ function items(hosts: InfraHost[], parts: Part[]) {
   return { groups, partItems, edges };
 }
 
-const node = (it: Item, x: number, y: number, w: number, h = NODE_H): GNode => ({ key: it.key, kind: it.kind, label: it.label, sub: it.sub, tone: it.tone, href: it.href, name: it.name, x, y, w, h });
+const node = (it: Item, x: number, y: number, w: number, h = NODE_H): GNode => ({ key: it.key, kind: it.kind, label: it.label, sub: it.sub, tone: it.tone, href: it.href, x, y, w, h });
 
 /** Three columns: hosts, each beside the swarms it serves, then the witnesses, standbys and relays, each kind in order of
  * where the swarms that name it sit, so ties cross as little as they can. */

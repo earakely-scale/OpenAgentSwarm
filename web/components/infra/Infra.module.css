@@ -721,8 +721,13 @@
   min-width: 0;
 }
 
-.quiet {
-  opacity: 0.35;
+/* A part the filter doesn't name, in a row it shows: its state greyed, at a contrast still read. */
+.quiet .checkState {
+  color: var(--text-3);
+}
+
+.quiet .checkState i {
+  background: var(--line-2);
 }
 
 .checkState {
