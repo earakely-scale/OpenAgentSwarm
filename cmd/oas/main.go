@@ -421,6 +421,9 @@ func runIndex(args []string) error {
 		}
 		return urls, nil
 	})
+	if *hostsFile != "" {
+		x.Registry = func() (index.HostList, error) { return index.LoadHosts(*hostsFile) }
+	}
 	x.Refresh = *refresh
 	go x.Run(context.Background())
 	log.Printf("index in %s serving on %s", *dir, *listen)

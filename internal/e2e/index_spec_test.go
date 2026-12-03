@@ -243,6 +243,10 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 	x := index.New(filepath.Join(t.TempDir(), "index"), func() ([]string, error) { return []string{r.url}, nil })
 	x.Refresh, x.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
 	x.Clock = func() uint64 { return 0 }
+	x.Registry = func() (index.HostList, error) {
+		return index.HostList{Hosts: []index.Host{{URL: r.url, Name: "Test host", Operator: "The tests", Added: "2026-12-01",
+			Notes: "Serves the swarm this test reads."}}}, nil
+	}
 	goWait(t, ctx, func(ctx context.Context) { x.Run(ctx) })
 	api := httptest.NewServer(x.Handler())
 	t.Cleanup(api.Close)
@@ -284,6 +288,7 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 		{"/v1/openapi.json", "/v1/openapi.json"},
 		{"/v1/stats", "/v1/stats"},
 		{"/v1/swarms", "/v1/swarms"},
+		{"/v1/hosts", "/v1/hosts"},
 		{"/v1/lookup", "/v1/lookup?host=" + url.QueryEscape(u.Host) + "&handle=integrity"},
 		{"/v1/events", "/v1/events?limit=300"},
 		{"/v1/swarms/{id}", sw},

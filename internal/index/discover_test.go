@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -155,6 +157,49 @@ func TestDiscoverDelistsPerHost(t *testing.T) {
 	x.Discover(ctx)
 	if got := handles(x); got != "" {
 		t.Fatalf("directory: %q", got)
+	}
+}
+
+// TestHostStatuses lists each host the index reads, once and in order, with its registry entry where the registry has
+// one, the swarms it lists from it, and the last read's error while a host is down, its swarms kept.
+func TestHostStatuses(t *testing.T) {
+	a, b := newFakeHost(t), newFakeHost(t)
+	a.set("alpha", a.password(t, "alpha"))
+	a.set("gamma", a.password(t, "gamma"))
+	b.set("beta", b.password(t, "beta"))
+	x := quiet(New(t.TempDir(), func() ([]string, error) { return []string{a.srv.URL, b.srv.URL + "/", a.srv.URL}, nil }))
+	if got := x.HostStatuses(); len(got) != 0 {
+		t.Fatalf("before the first read: %+v", got)
+	}
+	x.Registry = func() (HostList, error) {
+		return HostList{Hosts: []Host{{URL: a.srv.URL, Name: "Alpha <b>", Operator: "A", Added: "2026-12-01", Notes: "first"}}}, nil
+	}
+	ctx := context.Background()
+	x.Discover(ctx)
+	got := x.HostStatuses()
+	if len(got) != 2 || got[0].URL != a.srv.URL || got[1].URL != b.srv.URL {
+		t.Fatalf("hosts: %+v", got)
+	}
+	if g := got[0]; g.Name != "Alpha <b>" || g.Operator != "A" || g.Added != "2026-12-01" || g.Notes != "first" ||
+		!g.OK || g.Error != "" || g.Swarms != 2 || g.Followed != 0 || g.Host != strings.TrimPrefix(a.srv.URL, "http://") {
+		t.Fatalf("a listed host: %+v", g)
+	}
+	if g := got[1]; g.Name != "" || !g.OK || g.Swarms != 1 {
+		t.Fatalf("a host the registry doesn't name: %+v", g)
+	}
+	read, err := time.Parse(time.RFC3339, got[1].Read)
+	if err != nil || time.Since(read) > time.Minute {
+		t.Fatalf("read at %q: %v", got[1].Read, err)
+	}
+	b.down = true
+	x.Registry = func() (HostList, error) { return HostList{}, errors.New("unreadable") }
+	x.Discover(ctx)
+	got = x.HostStatuses()
+	if g := got[1]; g.OK || !strings.Contains(g.Error, "500") || g.Swarms != 1 {
+		t.Fatalf("a host that's down keeps its swarm and says why: %+v", g)
+	}
+	if got[0].Name != "Alpha <b>" {
+		t.Fatalf("a registry that can't be read keeps the entries read before: %+v", got[0])
 	}
 }
 
