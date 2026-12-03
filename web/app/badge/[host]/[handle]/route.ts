@@ -15,7 +15,6 @@ const svg = (body: string, status: number, cache: string) =>
     headers: {
       "Content-Type": "image/svg+xml; charset=utf-8",
       "Cache-Control": cache,
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       "Access-Control-Allow-Origin": "*",
     },
   });

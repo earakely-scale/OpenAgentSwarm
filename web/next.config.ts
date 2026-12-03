@@ -51,6 +51,8 @@ const config: NextConfig = {
         ],
       },
       ...(PROD ? [{ source: "/embed/:path*", headers: [csp(true)] }] : []),
+      // A badge is an image other sites show, and opened alone it runs nothing: its own policy replaces the site's.
+      { source: "/badge/:path*", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" }] },
       // An embed sandboxed into an origin of its own, as WordPress frames one, loads the site's fonts cross-origin.
       { source: "/_next/static/media/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }] },
       // Search engines index the site at its own domain only: the vercel.app aliases and previews serve the same pages.

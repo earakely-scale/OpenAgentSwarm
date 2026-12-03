@@ -26,5 +26,5 @@ export function contentSecurityPolicy({ framable }: { framable: boolean }) {
 }
 
 /** Whether the policy is enforced, or only reported (a page's securitypolicyviolation events, which the e2e suite
- * fails on) while it's proven. */
-export const CSP_ENFORCED = false;
+ * fails on) while a change to it is proven: report-only met no violation in any mode or engine before it was enforced. */
+export const CSP_ENFORCED = true;

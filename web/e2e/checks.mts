@@ -37,10 +37,6 @@ type Violation = { directive: string; blocked: string; disposition: string; sour
 /** A worker's word that the policy refused it something, in each engine's words. */
 const WORKER_POLICY = /Content[- ]Security[- ]Policy/i;
 
-/** WebKit's notice, on every page and worker, that a report-only policy names nowhere to report to: true of the site's
- * while it's proven, and no violation. */
-const REPORT_ONLY = /was delivered in report-only mode, but does not specify a 'report-to'/;
-
 const watched = new WeakSet<Page>();
 
 /**
@@ -71,7 +67,7 @@ function watchPolicy(page: Page, problems: string[]) {
     })
     .catch(said);
   page.on("worker", (w) =>
-    w.on("console", (m) => WORKER_POLICY.test(m.text()) && !REPORT_ONLY.test(m.text()) && problems.push(`content security policy in a worker (${w.url()}): ${m.text()}`)),
+    w.on("console", (m) => WORKER_POLICY.test(m.text()) && problems.push(`content security policy in a worker (${w.url()}): ${m.text()}`)),
   );
 }
 
@@ -95,7 +91,6 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
   });
   page.on("console", (m) => {
     if (m.type() !== "error" && !(m.type() === "warning" && /hydrat/i.test(m.text()))) return;
-    if (REPORT_ONLY.test(m.text())) return;
     const where = m.location().url;
     if (where && own && (where === own() || documents.has(where)) && m.text().startsWith("Failed to load resource")) return;
     if (allow?.test(`${m.text()} ${where}`)) return;
