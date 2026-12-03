@@ -492,18 +492,23 @@ export function SwarmOrbit({
   const shownMembers = view.shown.filter((m) => snap.members.has(m.id));
   const leftOut = order.slice(MAX_MEMBERS).filter((m) => snap.members.has(m.id)).length;
   const more = view.more && leftOut > 0 ? view.more : undefined;
-  // The core's count sits right of it, else left, else under it: wherever no agent's circle is.
+  // The core's count sits right of it, else left, under or over it: wherever neither an agent's circle nor work waiting
+  // at the gate or held is, else wherever no agent's is, else under it. It's haloed in the ground's colour, so that
+  // where work crowds every place it still reads over the dots.
   const coreText = `${counts.accepted} accepted`;
   const corePt = compact || narrow ? 30 : 22;
   const corePx = corePt * 0.56 * coreText.length;
-  const clear = (x0: number, x1: number, y0: number, y1: number) =>
-    [...view.agent.values(), ...(more ? [more] : [])].every((a) => a.x + a.r + 8 < x0 || a.x - a.r - 8 > x1 || a.y + a.r + 8 < y0 || a.y - a.r - 8 > y1);
-  const corePlace =
-    clear(CX + view.coreR + 14, CX + view.coreR + 14 + corePx, CY - 22, CY + 14)
-      ? { x: CX + view.coreR + 14, y: CY + 9, anchor: "start" as const }
-      : clear(CX - view.coreR - 14 - corePx, CX - view.coreR - 14, CY - 22, CY + 14)
-        ? { x: CX - view.coreR - 14, y: CY + 9, anchor: "end" as const }
-        : { x: CX, y: CY + view.coreR + 30, anchor: "middle" as const };
+  const work = [...view.pos.entries()].filter(([id]) => snap.tasks.get(id)?.s === "submitted" || snap.tasks.get(id)?.s === "claimed").map(([, p]) => ({ ...p, r: 4 }));
+  const clear = ([x0, x1, y0, y1]: number[], of: { x: number; y: number; r: number }[]) =>
+    of.every((a) => a.x + a.r + 8 < x0 || a.x - a.r - 8 > x1 || a.y + a.r + 8 < y0 || a.y - a.r - 8 > y1);
+  const agents = [...view.agent.values(), ...(more ? [more] : [])];
+  const places = [
+    { x: CX + view.coreR + 14, y: CY + 9, anchor: "start" as const, box: [CX + view.coreR + 14, CX + view.coreR + 14 + corePx, CY - 22, CY + 14] },
+    { x: CX - view.coreR - 14, y: CY + 9, anchor: "end" as const, box: [CX - view.coreR - 14 - corePx, CX - view.coreR - 14, CY - 22, CY + 14] },
+    { x: CX, y: CY + view.coreR + 30, anchor: "middle" as const, box: [CX - corePx / 2, CX + corePx / 2, CY + view.coreR + 8, CY + view.coreR + 36] },
+    { x: CX, y: CY - view.coreR - 16, anchor: "middle" as const, box: [CX - corePx / 2, CX + corePx / 2, CY - view.coreR - 38, CY - view.coreR - 10] },
+  ];
+  const corePlace = places.find((p) => clear(p.box, agents) && clear(p.box, work)) ?? places.find((p) => clear(p.box, agents)) ?? places[2];
   const names =
     view.shown.length <= MAX_NAMED
       ? nameSpots(
@@ -619,7 +624,13 @@ export function SwarmOrbit({
               <title>{`${plural(leftOut, "more agent")}: see every agent`}</title>
             </a>
           )}
-          <text x={corePlace.x} y={corePlace.y} textAnchor={corePlace.anchor} className="orbit-core-label" style={{ fontSize: corePt }}>
+          <text
+            x={corePlace.x}
+            y={corePlace.y}
+            textAnchor={corePlace.anchor}
+            className="orbit-core-label"
+            style={{ fontSize: corePt, stroke: "var(--ink-0)", strokeWidth: corePt / 4, strokeLinejoin: "round", paintOrder: "stroke" }}
+          >
             {coreText}
           </text>
           {overflow.open + overflow.human > 0 && (
