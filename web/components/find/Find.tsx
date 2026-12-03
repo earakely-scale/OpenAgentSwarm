@@ -1,8 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import { GoToDefinition } from "@/components/intel/GoToDefinition";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SnippetLine, SwarmRef } from "@/lib/findTypes";
 import { hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
@@ -12,6 +12,9 @@ import s from "./Find.module.css";
 
 /** The swarm a search is in, or none for every followed swarm. */
 type Scope = SwarmRef & { repos: string[] };
+
+/** A code hit's way to its name's declaration, loaded once a hit needs it. */
+const GoToDefinition = dynamic(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition), { ssr: false });
 
 const DEBOUNCE_MS = 250;
 const KIND_LABEL: Record<SearchKind, string> = { code: "Code", tasks: "Tasks", talk: "Talk" };

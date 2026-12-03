@@ -66,6 +66,14 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   before the host's, so no one reader can turn the rest away, and a read turned away waits the `Retry-After` it names.
   A message is checked however deep a member nests it, up to the depth a bridge decodes.
 - When the index can't be read, pages say so rather than showing zeros.
+- A Lean or Python file's page is navigable code once the index answers its code navigation (its `/symbols`,
+  `/definition` and `/references`, read through `/api/intel`, a cached route handler, so the page stays static): its
+  names link to where they are declared, a card on hover or keyboard focus says what each means (kind, full name,
+  place, signature, doc comment, or each declaration a name may mean), a declaration's own name lists its uses across
+  the repository by file, and the outline beside the code marks the declaration being read (a sheet on a phone). The
+  links go into a copy of the server-rendered code shown in its place (`lib/intelDom.ts`); React's own nodes stay,
+  hidden, so a refresh that patches them can't break. With an older index, or a page at a commit the index doesn't
+  hold, the page is as it was. Search's code hits that use a name get Go to definition.
 - A swarm far past erdos's size costs a page about what erdos's does. The index's answers that outgrow Next's data
   cache, 2 MB a read (a swarm's detail passes it at a few thousand tasks, its timeline and code maps soon after), are
   kept in the process instead (`lib/indexCache.ts`): one read shared while it's in flight, fresh for the page's own

@@ -8,11 +8,12 @@ import { Sheet } from "@/components/Sheet";
 import { fileHref } from "@/lib/findPaths";
 import { plural } from "@/lib/format";
 import { inSlices, lineAt, takeOver, wrapRange, type TakenOver } from "@/lib/intelDom";
-import type { IntelAnswer, IntelSymbol, References, Resolution, Symbols } from "@/lib/intelTypes";
+import { askIntel } from "@/lib/intelAsk";
+import type { IntelSymbol, References, Resolution, Symbols } from "@/lib/intelTypes";
 import { DocText, FullName, Kind, MarkedLine, Signature, Where } from "./parts";
 import s from "./CodeIntel.module.css";
 
-type Props = { host: string; handle: string; repo: string; path: string; refId: string };
+type Props = { intel: Symbols; host: string; handle: string; repo: string; path: string };
 
 /** A name the code shows linked: a use (its entry of uses) or a declaration's own name (its entry of symbols). */
 type Placed = { el: HTMLElement; line: number; col: number; use?: number; sym?: number };
@@ -21,24 +22,6 @@ type RefsState = { sym: IntelSymbol; state: "loading" | "ok" | "missing" | "erro
 
 /** What the outline draws at first; the rest come with a button, or a filter. */
 const OUTLINE_SHOWN = 400;
-const answers = new Map<string, IntelAnswer<unknown>>();
-
-/** An answer from /api/intel, asked again (three times at most) after the wait it gives while the index is busy. */
-async function ask<T>(url: string, signal?: AbortSignal): Promise<IntelAnswer<T>> {
-  const kept = answers.get(url);
-  if (kept) return kept as IntelAnswer<T>;
-  for (let tries = 0; ; tries++) {
-    const a = (await (await fetch(url, { signal })).json()) as IntelAnswer<T>;
-    if ((a.state !== "busy" && a.state !== "building") || tries === 3) {
-      if (a.state === "ok" || a.state === "old" || a.state === "missing") answers.set(url, a);
-      return a;
-    }
-    await new Promise((done, stop) => {
-      const t = setTimeout(done, Math.min(10, a.retry || 2) * 1000);
-      signal?.addEventListener("abort", () => (clearTimeout(t), stop(new DOMException("aborted", "AbortError"))), { once: true });
-    });
-  }
-}
 
 /** A dotted name's last part, where a declaration's own name links: double_eq of Box.double_eq. */
 const lastPartAt = (name: string) => (name.includes("«") ? 0 : name.lastIndexOf(".") + 1);
@@ -46,12 +29,10 @@ const lastPartAt = (name: string) => (name.includes("«") ? 0 : name.lastIndexOf
 /**
  * A file's code made navigable: its names linked to where they are declared, a card on hover or focus with each
  * one's signature and doc comment, its outline with the declaration being read marked, and a declaration's uses
- * across the repository. Read from the index's code navigation through /api/intel; with an index from before it, or
- * a page at a commit the index doesn't hold, the file view stays as it was.
+ * across the repository, from what the index's code navigation answered for the file (CodeIntelLoader).
  */
-export function CodeIntel({ host, handle, repo, path, refId }: Props) {
+export function CodeIntel({ intel, host, handle, repo, path }: Props) {
   const router = useRouter();
-  const [intel, setIntel] = useState<Symbols>();
   const [current, setCurrent] = useState(-1);
   const [card, setCard] = useState<{ p: Placed; pinned: boolean }>();
   const [refs, setRefs] = useState<RefsState>();
@@ -74,17 +55,6 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
     return () => mq.removeEventListener("change", on);
   }, []);
 
-  useEffect(() => {
-    const ctl = new AbortController();
-    const q = new URLSearchParams({ op: "symbols", in: `${host}/${handle}`, repo, path });
-    ask<Symbols>(`/api/intel?${q}`, ctl.signal)
-      .then((a) => {
-        if (a.state === "ok" && a.data.ref === refId && a.data.path === path && Array.isArray(a.data.uses)) setIntel(a.data);
-      })
-      .catch(() => {});
-    return () => ctl.abort();
-  }, [host, handle, repo, path, refId]);
-
   const hrefOf = useCallback(
     (sym: IntelSymbol) => (sym.path === path ? `#L${sym.head}` : fileHref({ host, handle }, repo, sym.path, sym.kind === "module" ? undefined : sym.head)),
     [host, handle, repo, path],
@@ -93,7 +63,6 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
   /** What a name means, the likeliest first: a namespace's own file before the others that open it. */
   const targetsOf = useCallback(
     (r: Resolution) => {
-      if (!intel) return [];
       const list = [...(r.symbols ?? []).map((i) => intel.symbols[i]), ...(r.elsewhere ?? []).map((i) => intel.elsewhere[i])].filter(Boolean);
       if (r.how === "namespace") {
         const own = (x: IntelSymbol) => x.path === `${x.full.replaceAll(".", "/")}.lean`;
@@ -106,7 +75,6 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
 
   /** The innermost declaration or namespace each line is in, for the outline's mark. */
   const owner = useMemo(() => {
-    if (!intel) return [];
     const out = new Int32Array(intel.lines + 2).fill(-1);
     intel.symbols.forEach((sym, i) => {
       for (let l = sym.line; l <= Math.min(sym.end, intel.lines); l++) {
@@ -147,7 +115,7 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
       setRefs({ sym, state: "loading" });
       if (!matchMedia("(min-width: 1000px)").matches) setSheet("refs");
       const q = new URLSearchParams({ op: "references", in: `${host}/${handle}`, repo, name: sym.full, path: sym.path, limit: "500" });
-      ask<References>(`/api/intel?${q}`)
+      askIntel<References>(q)
         .then((a) =>
           setRefs((cur) =>
             cur?.sym !== sym ? cur : a.state === "ok" ? { sym, state: "ok", data: a.data } : { sym, state: a.state === "missing" ? "missing" : "error" },
@@ -164,7 +132,7 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
     const { sym, data } = refs;
     setRefs({ ...refs, more: true });
     const q = new URLSearchParams({ op: "references", in: `${host}/${handle}`, repo, name: sym.full, path: sym.path, limit: "500", cursor: data.cursor! });
-    ask<References>(`/api/intel?${q}`)
+    askIntel<References>(q)
       .then((a) =>
         setRefs((cur) => (cur?.sym !== sym ? cur : a.state === "ok" ? { sym, state: "ok", data: { ...a.data, hits: [...data.hits, ...a.data.hits] } } : { ...cur, more: false })),
       )
@@ -173,7 +141,6 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
 
   // The code: a copy shown in the original's place, its names linked a slice at a time.
   useLayoutEffect(() => {
-    if (!intel) return;
     const root = document.querySelector<HTMLElement>("[data-intel-code]");
     const t = root ? takeOver(root) : undefined;
     if (!t) return;
@@ -249,7 +216,7 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
   // What the code's names do: hover and focus show their card, a click goes or asks, arrows move between them.
   useEffect(() => {
     const t = taken.current;
-    if (!intel || !t) return;
+    if (!t) return;
     const pre = t.pre;
     const at = (e: Event) => {
       const el = (e.target as Element | null)?.closest?.("[data-ci],[data-cs]") as HTMLElement | null;
@@ -386,7 +353,6 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
 
   // The declaration being read: the innermost one a little above the screen's middle, where a link's line lands.
   useEffect(() => {
-    if (!intel) return;
     let frame = 0;
     const read = () => {
       frame = 0;
@@ -455,7 +421,7 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
     };
   }, [card, hide]);
 
-  if (!intel || wide === undefined) return null;
+  if (wide === undefined) return null;
 
   const cardView = card && (
     <IntelCard

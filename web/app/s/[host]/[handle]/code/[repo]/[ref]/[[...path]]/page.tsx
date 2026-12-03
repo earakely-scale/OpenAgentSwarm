@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
 import { CodeView } from "@/components/CodeView";
-import { CodeIntel } from "@/components/intel/CodeIntel";
+import { CodeIntelLoader } from "@/components/intel/CodeIntelLoader";
 import { MoreEntries } from "@/components/MoreEntries";
 import { VerdictCard } from "@/components/Verdict";
 import { Markdown } from "@/components/Markdown";
@@ -252,7 +252,7 @@ export default async function CodePage({ params }: Props) {
           )}
         </div>
         <aside className="col-side">
-          {navigable && <CodeIntel key={`${f.path}@${f.ref}`} host={d.host} handle={d.handle} repo={repo.name} path={f.path} refId={f.ref} />}
+          {navigable && <CodeIntelLoader key={`${f.path}@${f.ref}`} host={d.host} handle={d.handle} repo={repo.name} path={f.path} refId={f.ref} />}
           {fileLog?.ok && fileLog.data.length > 0 && <FileHistory d={d} repo={repo} name={f.path.split("/").pop() ?? f.path} list={fileLog.data} />}
           <History d={d} repo={repo} />
         </aside>
