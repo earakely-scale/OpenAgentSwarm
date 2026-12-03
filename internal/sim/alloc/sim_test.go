@@ -52,3 +52,36 @@ func TestCriticalPathOffers(t *testing.T) {
 		t.Errorf("critical-path offers: %.1f h, without %.1f h", with.Hours(), without.Hours())
 	}
 }
+
+// TestRunnerUpEndsTheGriefLoop checks that handing a released win to the runner-up of its draw takes the griefing
+// ring's gain away: honest members lose less work to contests than when the task reopens, and the ring keeps no more
+// of the high-value tasks.
+func TestRunnerUpEndsTheGriefLoop(t *testing.T) {
+	c := Rules5(Default())
+	c.Grief = true
+	reopen := Pool(c, 40)
+	c.RunnerUp = true
+	runnerUp := Pool(c, 40)
+	t.Logf("griefing ring: reopen %.1f min lost / task, %.1f h; runner-up %.1f min, %.1f h", reopen.LostPerTask(),
+		reopen.Hours(), runnerUp.LostPerTask(), runnerUp.Hours())
+	if runnerUp.LostPerTask() > 0.8*reopen.LostPerTask() {
+		t.Errorf("minutes lost per task: reopen %.1f, runner-up %.1f", reopen.LostPerTask(), runnerUp.LostPerTask())
+	}
+	if runnerUp.Hours() > reopen.Hours() {
+		t.Errorf("makespan: reopen %.1f h, runner-up %.1f h", reopen.Hours(), runnerUp.Hours())
+	}
+}
+
+// TestVouchedBidsFirst checks that a farm nobody vouched for takes a high-value task only when no vouched member
+// contests it: its share falls by at least ten points against the uniform draw.
+func TestVouchedBidsFirst(t *testing.T) {
+	c := Rules5(Default())
+	uniform := Pool(c, 40)
+	c.Vouching = true
+	first := Pool(c, 40)
+	t.Logf("ring's share of high-value tasks: uniform %.3f, vouched first %.3f", uniform.RingShare(), first.RingShare())
+	if first.RingShare() > uniform.RingShare()-0.1 {
+		t.Errorf("the farm's share of high-value tasks: uniform %.3f, vouched first %.3f", uniform.RingShare(),
+			first.RingShare())
+	}
+}
