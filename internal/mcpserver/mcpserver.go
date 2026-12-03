@@ -228,7 +228,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/tasks?status="+in.Status, nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_task", "One task with its criteria, submission and thread; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone).", true),
+	mcp.AddTool(s, add("swarm_task", "One task with its criteria, submission and thread; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone); under rules 5, while its verdicts are sealed, your own verdict as your bridge keeps it (your_verdict) and no one else's.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/tasks/"+in.Task, nil)
 			return r, nil, err
