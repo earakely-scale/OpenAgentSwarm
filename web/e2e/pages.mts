@@ -333,9 +333,19 @@ async function whoWrote(p: Tab) {
     await expect(dialog, "Escape closes it").toHaveCount(0);
     await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "and the keyboard goes back to its run").toBe("1");
   } else {
-    await runs.first().tap();
+    // The gutter is one strip to tap, as wide as a finger needs: a tap opens the card of the run under it as a sheet.
+    const strip = p.getByRole("toolbar", { name: /^Who wrote each/ });
+    await runs.first().scrollIntoViewIfNeeded();
+    const [run, at] = [(await runs.first().boundingBox())!, (await strip.boundingBox())!];
+    expect(at.width, "the strip is at least 24px wide").toBeGreaterThanOrEqual(24);
+    await strip.tap({ position: { x: at.width / 2, y: run.y - at.y + run.height / 2 } });
     const sheet = p.getByRole("dialog", { name: /\S/ });
     await expect(sheet.getByRole("link", { name: "The change review →" }), "a tap opens the run's card as a sheet").toBeVisible();
+    await expect(sheet.getByRole("button", { name: "None above" }), "the first run has none above").toBeDisabled();
+    const eyebrow = sheet.getByText(/^Who wrote lines? \d/);
+    const first = await eyebrow.textContent();
+    await sheet.getByRole("button", { name: /^The run below: Lines? \d/ }).tap();
+    await expect(eyebrow, "the sheet steps to the run below").not.toHaveText(first!);
     await sheet.getByRole("button", { name: "Close" }).tap();
     await expect(sheet).toHaveCount(0);
   }

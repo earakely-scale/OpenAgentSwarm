@@ -15,20 +15,31 @@ const TRIES = 20;
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 
-/** What a count left out, in words. */
+/** What a count left out or couldn't credit, in words. */
 function leftOut(o: Owners) {
   const parts = [
     o.binary && plural(o.binary, "binary file"),
     o.large && `${plural(o.large, "file")} over 1 MB`,
     o.failed && `${plural(o.failed, "file")} it couldn't read in time`,
   ].filter(Boolean);
-  return parts.length ? `; left out ${parts.join(", ")}` : "";
+  return [
+    parts.length ? `left out ${parts.join(", ")}` : "",
+    o.cut ? `${plural(o.cut, "file")} past 10,000 lines counted to there` : "",
+    o.capped ? "files past the first 5,000 not counted" : "",
+    o.unknown ? `${plural(o.unknown, "line")} no accepted change brought` : "",
+  ].filter(Boolean);
+}
+
+/** Why an agent with accepted work in a repository has no lines in its count, as far as the count can tell. */
+function noneHeld(o: Owners) {
+  if (o.building) return "The count hasn't credited it any lines yet.";
+  return leftOut(o).length ? "None of the lines the count could credit are its." : "None of the lines it wrote are at the head now.";
 }
 
 /**
  * The lines an agent wrote that each repository's reviewed head still holds, from the index's count of every file's
- * blame: its lines and files, the files it wrote most of, and how its share ranks. It says what the count read and left
- * out, follows a count still under way, and shows nothing on an index from before provenance.
+ * blame: its lines and files, the files where it holds more lines than anyone, and how its share ranks. It says what
+ * the count read and left out, follows a count still under way, and shows nothing on an index from before provenance.
  */
 export function HeldLines({ host, handle, agent, harness: h, repos }: Props) {
   const [got, setGot] = useState<Map<string, Owners>>(new Map());
@@ -86,9 +97,11 @@ export function HeldLines({ host, handle, agent, harness: h, repos }: Props) {
                     <span>
                       in <b>{mine.files.toLocaleString("en-US")}</b> {mine.files === 1 ? "file" : "files"}
                     </span>
-                    <span>
-                      wrote most of <b>{mine.leads.toLocaleString("en-US")}</b>
-                    </span>
+                    {mine.leads > 0 && (
+                      <span>
+                        more than anyone in <b>{mine.leads.toLocaleString("en-US")}</b>
+                      </span>
+                    )}
                     <span>
                       from <b>{mine.tasks.toLocaleString("en-US")}</b> {mine.tasks === 1 ? "task" : "tasks"}
                     </span>
@@ -114,21 +127,21 @@ export function HeldLines({ host, handle, agent, harness: h, repos }: Props) {
                   </p>
                 </>
               ) : (
-                <p className={s.said}>None of the lines it wrote are at the head any more: later changes rewrote them.</p>
+                <p className={s.said}>{noneHeld(o)}</p>
               )}
               <p className={s.note}>
-                {o.building ? (
+                {!o.building ? (
                   <>
-                    Still counting: {o.read.toLocaleString("en-US")} of {plural(o.files, "file")} read so far
-                    {o.counted && o.counted !== o.head ? `, at the head before ${o.head.slice(0, 7)}` : ""}.
+                    Counted {o.read.toLocaleString("en-US")} of {plural(o.files, "file")} at {o.head.slice(0, 7)}
+                    {leftOut(o)
+                      .map((x) => `; ${x}`)
+                      .join("")}
+                    .
                   </>
+                ) : o.files ? (
+                  <>Still counting: {o.read.toLocaleString("en-US")} of {plural(o.files, "file")} read so far.</>
                 ) : (
-                  <>
-                    Counted {o.read.toLocaleString("en-US")} of {plural(o.files, "file")} at {(o.counted || o.head).slice(0, 7)}
-                    {leftOut(o)}
-                    {o.cut ? `; ${plural(o.cut, "file")} past 10,000 lines counted to there` : ""}
-                    {o.capped ? "; files past the first 5,000 not counted" : ""}.
-                  </>
+                  <>The index has just started counting this repository&apos;s files.</>
                 )}
               </p>
             </div>

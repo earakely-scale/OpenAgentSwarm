@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Sheet } from "@/components/Sheet";
+import { clockText, dayText } from "@/lib/benchMath";
 import { clip, harness, plural } from "@/lib/format";
-import { linesLabel, newness, runLabel, shortAge, summarize, toRuns, type Run } from "@/lib/provenanceRuns";
+import { landed, linesLabel, newness, runLabel, shortAge, summarize, toRuns, type Run } from "@/lib/provenanceRuns";
 import type { Blame } from "@/lib/provenanceTypes";
 import { BlameCard, Who } from "./parts";
 import s from "./WhoWrote.module.css";
@@ -13,7 +14,10 @@ type Props = { blame: Blame; host: string; handle: string; anchor: RefObject<HTM
 
 /** Past this many pixels around the screen the gutter draws no runs: a long file's thousands stay cheap. */
 const MARGIN = 900;
-/** Below this width of the code the gutter is bars alone, and a run's card opens as a sheet. */
+/**
+ * Below this width of the code the gutter is bars alone, one strip to tap rather than a button a line high: a tap opens
+ * the card of the run under it as a sheet, which steps to the runs beside it.
+ */
 const NARROW = 640;
 /** Where a card may start: below the site's header and the swarm's tabs, which stay at the top as the page scrolls. */
 const BELOW_TABS = 120;
@@ -67,6 +71,8 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
   const [active, setActive] = useState(0);
   const [card, setCard] = useState<{ run: number; pinned: boolean }>();
   const [sheet, setSheet] = useState<number>();
+  /** The sheet was opened from a run's button, which the keyboard goes back to when it closes. */
+  const sheetByKey = useRef(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const timers = useRef<{ show?: ReturnType<typeof setTimeout>; hide?: ReturnType<typeof setTimeout> }>({});
@@ -194,6 +200,35 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
     [runs.length],
   );
 
+  const openSheet = (i: number, byKey: boolean) => {
+    sheetByKey.current = byKey;
+    setActive(i);
+    setSheet(i);
+  };
+
+  /** The sheet's run moves to the one beside it, whose lines are brought into sight above the sheet. */
+  const stepSheet = (i: number) => {
+    const n = Math.max(0, Math.min(runs.length - 1, i));
+    setActive(n);
+    setSheet(n);
+    const line = document.getElementById(`L${runs[n].start}`);
+    if (line) scrollTo({ top: scrollY + line.getBoundingClientRect().top - BELOW_TABS - 24 });
+  };
+
+  const closeSheet = () => {
+    const at = sheet;
+    setSheet(undefined);
+    if (sheetByKey.current && at !== undefined) focusRun(at);
+  };
+
+  /** A tap on the narrow gutter's strip opens the run under it; its buttons, which take no pointer there, are the keyboard's. */
+  const tapStrip = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || !code || tops.length < 2) return;
+    const y = e.clientY - code.getBoundingClientRect().top;
+    if (y < tops[0] || y > tops[tops.length - 1]) return;
+    openSheet(runAt(tops, y), false);
+  };
+
   const onKey = (e: ReactKeyboardEvent<HTMLButtonElement>, i: number) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const step: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 };
@@ -205,7 +240,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
       focusRun(e.key === "Home" ? 0 : runs.length - 1);
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (narrow) setSheet(i);
+      if (narrow) openSheet(i, true);
       else {
         setCard({ run: i, pinned: true });
         requestAnimationFrame(() => cardRef.current?.querySelector<HTMLElement>("a")?.focus());
@@ -289,6 +324,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
               role="toolbar"
               aria-orientation="vertical"
               aria-label={`Who wrote each of the file's ${plural(runs.length, "run")} of lines. Arrow keys move between runs; Enter opens one's links.`}
+              onClick={narrow ? tapStrip : undefined}
             >
               {drawn.map((i) => {
                 const r = runs[i];
@@ -325,7 +361,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
                       timers.current.hide = setTimeout(() => setCard((c) => (c && !c.pinned && !cardRef.current?.matches(":hover") ? undefined : c)), 220);
                     }}
                     onClick={() => {
-                      if (narrow) setSheet(i);
+                      if (narrow) openSheet(i, true);
                       else setCard({ run: i, pinned: true });
                     }}
                     onKeyDown={(e) => onKey(e, i)}
@@ -377,8 +413,23 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
       {gutter}
       {cardView}
       {sheet !== undefined && runs[sheet] && (
-        <Sheet eyebrow={`Who wrote ${linesLabel(runs[sheet].start, runs[sheet].count).toLowerCase()}`} title={sheetTitle(blame, runs[sheet])} onClose={() => setSheet(undefined)}>
+        <Sheet eyebrow={`Who wrote ${linesLabel(runs[sheet].start, runs[sheet].count).toLowerCase()}`} title={sheetTitle(blame, runs[sheet])} onClose={closeSheet}>
           <BlameCard blame={blame} run={runs[sheet]} where={where} inSheet />
+          {runs.length > 1 && (
+            <nav className={s.step} aria-label="The runs beside it">
+              {[-1, 1].map((d) => {
+                const r = runs[sheet + d];
+                const label = r ? linesLabel(r.start, r.count) : d < 0 ? "None above" : "None below";
+                return (
+                  <button key={d} type="button" className="btn" disabled={!r} onClick={() => stepSheet(sheet + d)} aria-label={r ? `The run ${d < 0 ? "above" : "below"}: ${label}` : undefined}>
+                    {d < 0 && <span aria-hidden="true">↑</span>}
+                    <span className={s.stepText}>{label}</span>
+                    {d > 0 && <span aria-hidden="true">↓</span>}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
         </Sheet>
       )}
     </>
@@ -421,15 +472,7 @@ function Summary({ blame, sum, on, toggle, where }: { blame: Blame; sum: ReturnT
           <b>{plural(agents.length, "agent")}</b>
         )}{" "}
         in <b>{plural(sum.tasks, "task")}</b>
-        {sum.first && sum.latest && sum.first !== sum.latest ? (
-          <>
-            {", "}its oldest lines accepted <When iso={sum.first.accepted || sum.first.submitted} />, its newest <When iso={sum.latest.accepted || sum.latest.submitted} />
-          </>
-        ) : sum.latest ? (
-          <>
-            , accepted <When iso={sum.latest.accepted || sum.latest.submitted} />
-          </>
-        ) : null}
+        {sum.first && sum.latest && <Accepted first={landed(sum.first)} latest={landed(sum.latest)} />}
         {sum.none > 0 && <span className={s.quiet}>; {plural(sum.none, "line")} no accepted change brought</span>}
         {blame.blamed < blame.lines && <span className={s.quiet}>; its first {blame.blamed.toLocaleString("en-US")} lines</span>}
       </p>
@@ -449,12 +492,37 @@ function sheetTitle(b: Blame, r: Run) {
   return ch ? clip(ch.title || ch.task, 120) : "A commit no task names";
 }
 
-function When({ iso }: { iso?: string }) {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return (
-    <time dateTime={iso} title={d.toUTCString()}>
-      {d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}
+/**
+ * When the file's lines were accepted: its oldest and newest change's days, or, when they came the same UTC day, that
+ * day and the hours between, written the same in every engine.
+ */
+function Accepted({ first, latest }: { first: string; latest: string }) {
+  const at = (iso: string, text: string) => (
+    <time dateTime={iso} title={new Date(iso).toUTCString()}>
+      {text}
     </time>
+  );
+  if (first === latest) return <>, accepted {at(latest, dayText(latest))}</>;
+  const [a, b] = [new Date(first), new Date(latest)];
+  if (a.toISOString().slice(0, 10) === b.toISOString().slice(0, 10)) {
+    const [from, to] = [clockText(first), clockText(latest)];
+    return (
+      <>
+        , its lines accepted on {dayText(first)}{" "}
+        {from === to ? (
+          <>at {at(latest, from)} UTC</>
+        ) : (
+          <>
+            between {at(first, from)} and {at(latest, to)} UTC
+          </>
+        )}
+      </>
+    );
+  }
+  const year = a.getUTCFullYear() !== b.getUTCFullYear();
+  return (
+    <>
+      , its oldest lines accepted {at(first, dayText(first, year))}, its newest {at(latest, dayText(latest, year))}
+    </>
   );
 }

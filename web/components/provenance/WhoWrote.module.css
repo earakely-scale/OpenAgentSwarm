@@ -7,8 +7,9 @@
   padding-left: var(--who-w);
 }
 
+/* Narrow, the gutter is a strip wide enough to tap, its runs' buttons the keyboard's alone. */
 .hostNarrow {
-  --who-w: 20px;
+  --who-w: 28px;
 }
 
 .layer {
@@ -120,13 +121,52 @@
   font-variant-numeric: tabular-nums;
 }
 
+.narrow {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .narrow .run {
   padding: 0;
+  pointer-events: none;
 }
 
 .narrow .run::after {
-  right: 7px;
-  width: 4px;
+  right: 10px;
+  width: 5px;
+}
+
+/* The sheet's way to the runs above and below. */
+.step {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.step button {
+  min-width: 0;
+  padding: 0 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.step button:active:not(:disabled) {
+  background: var(--ink-3);
+}
+
+.step button:disabled {
+  color: var(--text-3);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.stepText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The lines of the run the card is about, marked across the code. */
