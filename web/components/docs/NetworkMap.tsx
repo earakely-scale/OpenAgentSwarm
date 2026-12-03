@@ -61,7 +61,7 @@ function Node({ p, box }: { p: Piece; box: Box }) {
         ) : (
           p.name
         )}
-      </text>
+      </text>{" "}
       <text x={x + 14} y={y + h / 2 + 15} className={s.nodeCap}>
         {p.cap}
       </text>
@@ -69,7 +69,7 @@ function Node({ p, box }: { p: Piece; box: Box }) {
   );
   const kind = `${s.node} ${p.id === "host" ? s.host : ""} ${c ? "" : s.plain}`;
   return c ? (
-    <a href={docsPath(c)} className={kind} aria-label={`${p.name}: ${c.summary}`}>
+    <a href={docsPath(c)} className={kind} aria-label={`${p.name}: ${p.cap}`}>
       {body}
     </a>
   ) : (
