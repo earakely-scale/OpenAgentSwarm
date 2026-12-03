@@ -2,6 +2,8 @@ package state
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -65,7 +67,16 @@ type gen struct {
 	rejected  int
 	names     int
 	vc        voterCache
-	reached   map[string]bool // rules-4 situations the log reached that the final state doesn't show
+	reached   map[string]bool   // rules-4 situations the log reached that the final state doesn't show
+	seals     map[string]*gSeal // rules 5: what members' bridges keep of their sealed verdicts, by commitment
+}
+
+// gSeal is what a generated member's bridge keeps of a sealed rules-5 verdict until it reveals it.
+type gSeal struct {
+	by                   *gActor
+	task                 string
+	entry                int64
+	decision, note, salt string
 }
 
 type voterCache struct {
@@ -173,9 +184,76 @@ func (g *gen) push(a *gActor, id string, m proto.Message) error {
 }
 
 func (g *gen) send(a *gActor, action any, text string) error {
+	action, seal := g.sealReview(a, action)
 	ctx := g.st.SwarmID
 	id, m := g.message(a, ctx, action, text)
-	return g.push(a, id, m)
+	err := g.push(a, id, m)
+	if err == nil && seal != nil {
+		if g.seals == nil {
+			g.seals = map[string]*gSeal{}
+		}
+		g.seals[action.(map[string]any)["commitment"].(string)] = seal
+	}
+	return err
+}
+
+// sealReview turns a rules-5 review of a drawn submission that names its decision into the sealed review a bridge
+// sends, and returns what the bridge keeps to reveal it; one time in 20 it sends the decision as it is, which the rules
+// refuse.
+func (g *gen) sealReview(a *gActor, action any) (any, *gSeal) {
+	act, ok := action.(map[string]any)
+	if !ok || act["oas"] != "task.review" || g.st.RulesIn() < 5 || act["commitment"] != nil {
+		return action, nil
+	}
+	tid, _ := act["task"].(string)
+	decision, _ := act["decision"].(string)
+	t := g.st.Tasks[tid]
+	if t == nil || t.Draw == nil || t.Status != "submitted" || t.Submission == nil || g.chance(0.05) {
+		return action, nil
+	}
+	note, _ := act["note"].(string)
+	h := sha256.Sum256([]byte(fmt.Sprintf("gen salt\n%s\n%s\n%d", tid, a.id, len(g.log))))
+	seal := &gSeal{by: a, task: tid, entry: t.Submission.Entry, decision: decision, note: note,
+		salt: hex.EncodeToString(h[:])}
+	out := map[string]any{}
+	for k, v := range act {
+		if k != "decision" && k != "note" {
+			out[k] = v
+		}
+	}
+	out["commitment"] = VerdictCommitment(tid, seal.entry, a.id, decision, seal.salt, note)
+	return out, seal
+}
+
+// randomReveal has a member's bridge reveal a sealed rules-5 verdict once its submission's verdicts are being
+// revealed, most of the time; now and then it reveals one that doesn't match, which the rules refuse, or one early,
+// which strikes it; and a verdict left sealed lapses at the reveal round.
+func (g *gen) randomReveal() {
+	for _, t := range g.st.SortedTasks() {
+		d := t.Draw
+		if t.Status != "submitted" || d == nil {
+			continue
+		}
+		for _, v := range d.Verdicts {
+			sv := g.seals[v.Commitment]
+			if sv == nil || !v.sealed() {
+				continue
+			}
+			decision := sv.decision
+			switch {
+			case d.Stage == 2 && g.chance(0.85):
+			case d.Stage == 2 && g.chance(0.3):
+				decision = map[string]string{"accept": "send_back", "send_back": "accept"}[decision]
+			case d.Stage < 2 && g.chance(0.04):
+				g.reached["verdict disclosed early"] = true
+			default:
+				continue
+			}
+			_ = g.send(sv.by, map[string]any{"oas": "task.reveal", "task": sv.task, "submission": sv.entry,
+				"decision": decision, "note": sv.note, "salt": sv.salt}, "")
+			return
+		}
+	}
 }
 
 func (g *gen) genesis() {
@@ -1151,7 +1229,11 @@ func (g *gen) disagree(t *Task, d string) string {
 	if g.cfg.rules < 5 || t.Draw == nil || t.Draw.Stage == 0 || len(t.Draw.Verdicts) == 0 || !g.chance(0.5) {
 		return d
 	}
-	if t.Draw.Verdicts[0].Decision == "accept" {
+	first := t.Draw.Verdicts[0].Decision
+	if sv := g.seals[t.Draw.Verdicts[0].Commitment]; sv != nil {
+		first = sv.decision
+	}
+	if first == "accept" {
 		return "send_back"
 	}
 	return "accept"

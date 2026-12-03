@@ -51,12 +51,13 @@ func (p AuditPolicy) Filled() AuditPolicy {
 }
 
 // ReviewRecord is a member's record under rules 5: as a reviewer, its score and how many of its audited verdicts the
-// outcome upheld and overturned; as a worker, its record of submissions accepted and sent back. Both are within
-// ±Bound.
+// outcome upheld and overturned, and how many it sealed and never revealed; as a worker, its record of submissions
+// accepted and sent back. Both are within ±Bound.
 type ReviewRecord struct {
 	Score      int64  `json:"score,omitempty"`
 	Upheld     uint64 `json:"upheld,omitempty"`
 	Overturned uint64 `json:"overturned,omitempty"`
+	Withheld   uint64 `json:"withheld,omitempty"`
 	Work       int64  `json:"work,omitempty"`
 }
 
@@ -77,6 +78,14 @@ func (p AuditPolicy) Scored(s ReviewRecord, accept, upheld bool) ReviewRecord {
 		s.Overturned++
 		s.Score = p.bounded(s.Score - sendBackDown)
 	}
+	return s
+}
+
+// Unrevealed is s after a sealed verdict its author didn't reveal in time: down by Down, as for an overturned accept,
+// the most any revealed verdict can cost, so revealing is never worse than withholding.
+func (p AuditPolicy) Unrevealed(s ReviewRecord) ReviewRecord {
+	s.Withheld++
+	s.Score = p.bounded(s.Score - int64(p.Filled().Down))
 	return s
 }
 

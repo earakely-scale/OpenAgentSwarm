@@ -91,6 +91,10 @@ func (g *gen) randomStep4(a *gActor) {
 		g.randomStageVerdict()
 		return
 	}
+	if g.cfg.rules >= 5 && g.chance(0.3) {
+		g.randomReveal()
+		return
+	}
 	if g.st.VouchingOn() != nil && g.chance(0.15) {
 		g.randomVouch(a)
 		return
@@ -595,20 +599,28 @@ func (g *gen) randomReconfirm(a *gActor) {
 		"value": value}, "reconfirms": p.ID}, "")
 }
 
-// randomStageVerdict has a member drawn to audit or decide a rules-5 submission give its verdict, half the time the
-// other than the first's, so audits agree and disagree and third reviewers decide within a log.
+// randomStageVerdict has the members drawn to audit a rules-5 submission give their sealed verdicts, the first of them
+// always and each other most of the time, each half the time the other than the first's, so panels agree, split and
+// lapse within a log.
 func (g *gen) randomStageVerdict() {
 	for _, t := range g.st.SortedTasks() {
 		d := t.Draw
-		if t.Status != "submitted" || d == nil || d.Stage == 0 || len(d.Drawn) == 0 || g.chance(0.3) {
+		if t.Status != "submitted" || d == nil || d.Stage != 1 || len(d.Drawn) == 0 || g.chance(0.3) {
 			continue
 		}
+		first := "accept"
+		if sv := g.seals[d.Verdicts[0].Commitment]; sv != nil {
+			first = sv.decision
+		}
+		sent := false
 		for _, id := range d.Drawn {
-			if a := g.byID[id]; a != nil && g.st.CanReview(t, id) == nil {
-				_ = g.send(a, map[string]any{"oas": "task.review", "task": t.ID,
-					"decision": g.disagree(t, d.Verdicts[0].Decision)}, "")
-				return
+			if a := g.byID[id]; a != nil && g.st.CanReview(t, id) == nil && (!sent || g.chance(0.7)) {
+				_ = g.send(a, map[string]any{"oas": "task.review", "task": t.ID, "decision": g.disagree(t, first)}, "")
+				sent = true
 			}
+		}
+		if sent {
+			return
 		}
 	}
 }

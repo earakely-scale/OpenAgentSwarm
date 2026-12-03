@@ -312,23 +312,17 @@ func vouchRedTeamVectors() []vector {
 			tid := v.drawTask(farm[0])
 			only("candidates", v.drawOf(tid).Candidates)
 			// The vouched reviewer drawn lets its windows pass, and a farm member accepts its peer's work once the draw
-			// opens to everyone: a late verdict, always audited, by a vouched auditor and a vouched third.
+			// opens to everyone: a late verdict, always audited, by a panel of two vouched reviewers.
 			v.tickTo(v.drawOf(tid).OpenRound)
 			mustOK(c.t, v.review(farm[1], tid, "accept"))
 			if d := v.drawOf(tid); d.Stage != 1 || d.AuditRate != maxAuditRate || !d.Verdicts[0].Late {
 				c.t.Fatalf("a late verdict: %+v", d)
 			}
 			v.toStage(tid, true)
-			auditor := v.drawOf(tid).Drawn
-			only("auditor", auditor)
-			mustOK(c.t, v.review(v.by[auditor[0]], tid, "send_back"))
-			v.toStage(tid, false)
-			third := v.drawOf(tid).Drawn
-			only("third reviewer", third)
-			if third[0] == auditor[0] {
-				c.t.Fatal("the auditor was drawn to decide")
-			}
-			mustOK(c.t, v.review(v.by[third[0]], tid, "send_back"))
+			panel := v.drawOf(tid).Drawn
+			only("audit panel", panel)
+			mustOK(c.t, v.review(v.by[panel[0]], tid, "send_back"))
+			mustOK(c.t, v.review(v.by[panel[1]], tid, "send_back"))
 			if tk := v.st.Tasks[tid]; tk.Status == "accepted" || tk.Status == "submitted" {
 				c.t.Fatalf("the farm's accept stood: %s", tk.Status)
 			}

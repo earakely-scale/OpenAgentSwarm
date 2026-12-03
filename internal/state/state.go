@@ -812,11 +812,10 @@ type Effect struct {
 	Undone map[string]string
 	// Drawn lists the tasks whose next reviewer this tick drew (rules 4).
 	Drawn []string
-	// Scheduled lists the tasks whose draw rounds this tick fixed (rules 4), or an audit's or a third review's
-	// (rules 5).
+	// Scheduled lists the tasks whose draw rounds this tick fixed (rules 4), or an audit's or a reveal's (rules 5).
 	Scheduled []string
-	// Settled lists the tasks whose submission this entry accepted or sent back after its verdicts waited for their
-	// audit draw (rules 5).
+	// Settled lists the tasks whose submission this entry accepted or sent back after its sealed verdicts waited for
+	// their audit draw and their reveal (rules 5).
 	Settled []string
 	// Windows lists the tasks whose claim window rounds this tick fixed, Assigned those whose contested claim it drew,
 	// and Blocked those waiting for a need the entry reopened (rules 5).
@@ -1109,6 +1108,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		eff.Task, err = s.review(mem, act)
 	case "task.reopen":
 		eff.Task, err = s.reopen(mem, act)
+	case "task.reveal":
+		if s.RulesIn() >= 5 {
+			eff.Task, err = s.reveal(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case "repo.create":
 		err = s.createRepo(mem, act)
 	case "proposal.create":
@@ -1743,7 +1748,21 @@ func (s *State) review(mem *Member, act proto.Action) (string, error) {
 		return t.ID, err
 	}
 	worker := s.Members[t.Submission.By]
-	if r.Decision != "accept" && r.Decision != "send_back" {
+	// Rules 5: a review of a drawn submission is sealed, a commitment to the decision and note that its author reveals
+	// once every stage of the review is drawn (task.reveal).
+	var sealed struct {
+		Commitment string `json:"commitment"`
+	}
+	if s.RulesIn() >= 5 && t.Draw != nil {
+		if err := s.read(act, &sealed); err != nil {
+			return t.ID, err
+		}
+		if r.Decision != "" || r.Note != "" || !hex64Re.MatchString(sealed.Commitment) {
+			return t.ID, fmt.Errorf("a review of %s's drawn submission is sealed (rules 5): it carries the commitment "+
+				"to its decision and note, 32 bytes of SHA-256 in lowercase hex, and neither, which its author reveals "+
+				"once every reviewer of the submission is drawn", t.ID)
+		}
+	} else if r.Decision != "accept" && r.Decision != "send_back" {
 		return t.ID, fmt.Errorf("decision must be accept or send_back, not %q", r.Decision)
 	}
 	// Rules 5: the drand round the reviewer last read, which bounds its audit draw's rounds as a submission's
@@ -1772,7 +1791,7 @@ func (s *State) review(mem *Member, act proto.Action) (string, error) {
 	}
 	mem.Reviews++
 	if s.RulesIn() >= 5 && t.Draw != nil {
-		s.verdict(t, mem, r.Decision, seen.Round)
+		s.seal(t, mem, sealed.Commitment, seen.Round)
 		return t.ID, nil
 	}
 	s.endDraw(t)
@@ -1887,12 +1906,12 @@ func (s *State) staleBase(t *Task) bool {
 	return t.Submission.Git == nil || repo == nil || t.Submission.Git.Base != repo.Head
 }
 
-// verdictsWait says whether t's rules-5 submission has a verdict waiting for its audit or a third review. Such a
+// verdictsWait says whether t's rules-5 submission has a sealed verdict waiting for its audit or its reveal. Such a
 // submission isn't sent back to rebase when its repository's head moves: it settles first, so a change landing
 // meanwhile can't cut its audit short and spare an overturned accept its score (docs/rules-5/red-team-review.md).
 func (s *State) verdictsWait(t *Task) bool { return s.RulesIn() >= 5 && t.VerdictsWait() }
 
-// VerdictsWait says whether t's submission has a verdict waiting for its audit or a third review, which only rules 5
+// VerdictsWait says whether t's submission has a verdict waiting for its audit or its reveal, which only rules 5
 // gives.
 func (t *Task) VerdictsWait() bool {
 	return t.Status == "submitted" && t.Draw != nil && len(t.Draw.Verdicts) > 0

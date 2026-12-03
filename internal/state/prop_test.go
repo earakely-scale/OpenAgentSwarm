@@ -428,16 +428,31 @@ func reached5(g *gen) map[string]bool {
 		if d == nil {
 			continue
 		}
-		switch {
-		case len(d.Verdicts) == 1 && t.Status != "submitted":
-			found["verdict settled unaudited or lapsed"] = true
-		case len(d.Verdicts) == 2 && t.Status != "submitted":
-			found["audit agreed"] = true
-		case len(d.Verdicts) == 3:
-			found["third reviewer decided"] = true
+		revealed, accepts := 0, 0
+		for _, v := range d.Verdicts {
+			if v.Decision != "" {
+				revealed++
+			}
+			if v.Decision == "accept" {
+				accepts++
+			}
+			if v.Disclosed {
+				found["verdict disclosed early"] = true
+			}
 		}
-		if d.Stage == 2 && t.Status != "submitted" && len(d.Verdicts) == 2 {
-			found["third review lapsed"] = true
+		settled := t.Status != "submitted"
+		switch {
+		case settled && len(d.Verdicts) == 1:
+			found["verdict settled unaudited or its audit lapsed"] = true
+		case settled && revealed >= 2 && (accepts == 0 || accepts == revealed):
+			found["audit agreed"] = true
+		case settled && revealed == 3:
+			found["panel split, its majority decided"] = true
+		case settled && revealed == 2:
+			found["revealed verdicts tied, sent back"] = true
+		}
+		if len(d.Withheld) > 0 {
+			found["drawn afresh after no verdict was revealed"] = true
 		}
 		if t.Rebase && len(d.Verdicts) > 0 {
 			found["accept on a moved head sent back to rebase"] = true
@@ -449,6 +464,9 @@ func reached5(g *gen) map[string]bool {
 		}
 		if r.Score > 0 {
 			found["score above zero"] = true
+		}
+		if r.Withheld > 0 {
+			found["a sealed verdict never revealed"] = true
 		}
 	}
 	return found

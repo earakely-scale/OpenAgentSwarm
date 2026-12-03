@@ -64,9 +64,11 @@ func (s *State) reviewPolicy() (delay, window, draws uint64) {
 // reviewed or goes back to rebase. A task's Draw is replaced, never changed in place, since the undo log keeps a
 // task's fields by value.
 //
-// Under rules 5 (audit.go) the candidates carry their draw weights, fixed with them; Stage says which review the
-// rounds, Made, Drawn and OpenRound are of: the first (0), the audit of its verdict (1) or the third that decides
-// between them (2); Verdicts are the reviews given, and AuditRate the chance, per mille, that the first is audited.
+// Under rules 5 (audit.go) the candidates carry their draw weights, fixed with them; Stage says which part of the
+// review the rounds, Made, Drawn and OpenRound are of: the first (0), the audit of its verdict by a panel of two (1),
+// or the reveal of every verdict given (2, no draws, due by OpenRound); Verdicts are the sealed reviews given,
+// AuditRate the chance, per mille, that the first is audited, and Withheld the members who sealed a verdict on the
+// submission and never revealed it, so that it was drawn afresh without them.
 type Draw struct {
 	Candidates []string  `json:"candidates,omitempty"`
 	Weights    []uint64  `json:"weights,omitempty"`
@@ -78,6 +80,7 @@ type Draw struct {
 	Stage      int       `json:"stage,omitempty"`
 	Verdicts   []Verdict `json:"verdicts,omitempty"`
 	AuditRate  uint64    `json:"audit_rate,omitempty"`
+	Withheld   []string  `json:"withheld,omitempty"`
 }
 
 // Pending is the round of the next draw still to be made, if any.
@@ -145,6 +148,12 @@ func (s *State) scheduleDraws() {
 		}
 		s.touchTask(t)
 		d := *t.Draw
+		if d.Stage == 2 { // rules 5: the reveal has no draws, and every verdict is due within a window
+			d.Rounds, d.OpenRound = []uint64{}, satAdd(max(s.Round, d.from()), window)
+			t.Draw = &d
+			s.scheduled = append(s.scheduled, t.ID)
+			continue
+		}
 		d.Rounds = make([]uint64, draws)
 		at := satAdd(max(s.Round, d.from()), delay)
 		for i := range d.Rounds {
@@ -352,8 +361,13 @@ func (s *State) drawRefusal(t *Task, id string) error {
 	if s.RulesIn() < 4 || d == nil || t.Status != "submitted" {
 		return nil
 	}
-	if s.RulesIn() >= 5 && (d.Stage > 0 || len(d.Verdicts) > 0) {
-		return s.stageRefusal(t, id)
+	if s.RulesIn() >= 5 {
+		if err := s.withheldRefusal(t, id); err != nil {
+			return err
+		}
+		if d.Stage > 0 || len(d.Verdicts) > 0 {
+			return s.stageRefusal(t, id)
+		}
 	}
 	if d.Unscheduled() {
 		return fmt.Errorf("the reviewer of %s's submission is drawn from the %d voters who could review it when it "+
