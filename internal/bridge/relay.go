@@ -639,6 +639,10 @@ func (b *Bridge) resendCarried(ctx context.Context) {
 	}
 }
 
+// faultUnwitnessed, set only in a build with the faults tag (faults.go), has bridges take the relay's entries as it
+// serves them, witnessed or not.
+var faultUnwitnessed func() bool
+
 // RelayChecked says whether this bridge has read the relay and taken the exits and moves it holds into account since
 // it opened.
 func (b *Bridge) RelayChecked() bool { return b.relayChecked.Load() }
@@ -688,74 +692,65 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 }
 
 // ReadRelay fetches new relay entries, checks each one (the relay's receipt, the author's signature, the swarm), and
-// then checks every entry still waiting against the log.
+// then checks every entry still waiting against the log. Under a rules-5 committee, where the relay's order decides
+// each tenure, it takes an entry only once a checkpoint of the relay's mailbox that the policy's witness quorum
+// cosigned covers it (mailbox.go), so every bridge acts on one history of the mailbox.
 func (b *Bridge) ReadRelay(ctx context.Context) error {
+	ctx = relay.ReaderContext(ctx, b.cfg.Agent)
 	b.mu.Lock()
 	rp := b.readingRelayLocked()
-	if rp != nil && b.relayName != rp.Name {
+	rule := b.mailboxRuleLocked()
+	if rp != nil && (b.relayName != rp.Name || b.mailbox == nil || b.mailbox.VKey != rp.VKey ||
+		b.relayRule != rule.key()) {
+		if b.relayName == rp.Name && b.mailbox != nil {
+			b.exitMsgs = nil // read again under another witness rule: its notices come again
+		}
 		b.relayName, b.relayNext, b.relayed = rp.Name, 0, nil
+		b.relayRule, b.mailbox = rule.key(), relay.NewWitnessed(b.cfg.SwarmID, rp.VKey)
 		if b.st.CommitteeOn() != nil {
 			// Another relay orders the swarm from here (a takeover applied a relay change, or the relay is lost): the
 			// notices of the one before decide no tenure it doesn't order.
 			b.exitMsgs = nil
 		}
 	}
-	from := b.relayNext
-	forced := b.forcedState
+	from, mbox := b.relayNext, b.mailbox
+	forced, below := b.forcedState, b.forcedBelow
 	b.mu.Unlock()
 	if rp == nil {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/relay/v1/%s/messages?from=%d",
-		strings.TrimSuffix(rp.URL, "/"), b.cfg.SwarmID, from), nil)
+	entries, err := relay.FetchEntries(ctx, b.client, rp.URL, b.cfg.SwarmID, from)
 	if err != nil {
-		return err
-	}
-	resp, err := b.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("relay answered %s", resp.Status)
-	}
-	var entries []relay.Entry
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&entries); err != nil {
 		return err
 	}
 	b.keepFollow(ctx, *rp, len(entries) > 0)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, e := range entries {
-		if e.Index != b.relayNext {
-			return fmt.Errorf("relay served entry %d where %d was due", e.Index, b.relayNext)
-		}
-		rec, err := relay.OpenReceipt(e.Receipt, rp.VKey)
-		if err != nil || rec.Index != e.Index || rec.Swarm != b.cfg.SwarmID {
-			b.alarm(fmt.Sprintf("RELAY %s served entry %d with a receipt that doesn't verify", rp.Name, e.Index))
-			return errors.New("bad relay receipt")
-		}
-		var m proto.Message
-		if err := json.Unmarshal(e.Message, &m); err != nil {
-			return err
-		}
-		id, _, _ := proto.ID(m)
-		meta, err := proto.Verify(m)
-		if id != rec.ID || err != nil || meta.Swarm != b.cfg.SwarmID {
-			b.alarm(fmt.Sprintf("RELAY %s served entry %d whose message doesn't match its receipt", rp.Name, e.Index))
+	var checked []*RelayedEntry
+	for i, e := range entries {
+		r, why := b.checkRelayEntry(*rp, e, from+int64(i))
+		if why != "" {
+			b.mu.Lock()
+			b.alarm(fmt.Sprintf("RELAY %s served entry %d %s", rp.Name, e.Index, why))
+			b.mu.Unlock()
 			return errors.New("bad relay entry")
 		}
-		r := &RelayedEntry{Index: e.Index, ID: id, Author: meta.Author, Round: rec.Round, Status: "waiting", entry: e,
-			m: m, key: meta.Key, n: meta.N}
-		if a, ok := m.Action(); ok {
-			r.Kind = a.Kind
-			var v struct {
-				Proposal string `json:"proposal"`
-			}
-			if a.Kind == "vote.cast" && a.Decode(&v) == nil {
-				r.Proposal = v.Proposal
-			}
+		checked = append(checked, r)
+	}
+	var waiting []relay.Entry // read, and not yet under a witnessed checkpoint
+	if rule.on && (faultUnwitnessed == nil || !faultUnwitnessed()) {
+		n, err := b.witnessedPrefix(ctx, *rp, rule, mbox, entries)
+		if err != nil {
+			return err
 		}
+		waiting, checked = entries[n:], checked[:n]
+	} else if err := mbox.TakeUnchecked(entries); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.mailbox != mbox || b.relayNext != from {
+		return nil // read again meanwhile, from the start or by another read
+	}
+	for _, r := range checked {
 		if r.Kind == "host.failure" || r.Kind == "exit.sign" || r.Kind == "host.move" {
 			r.Status = "exit" // signed outside any author chain; these move an exit, they never enter the log
 			b.exitMsgs = append(b.exitMsgs, r)
@@ -763,11 +758,111 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 		b.relayed = append(b.relayed, r)
 		b.relayNext++
 	}
-	if forced != nil && forced == b.forcedState {
+	owed := false // a message the new host owed, which no witnessed checkpoint covers yet
+	for _, e := range waiting {
+		if rec, err := relay.OpenReceipt(e.Receipt, rp.VKey); err == nil && rec.Round < below {
+			owed = true
+		}
+	}
+	if forced != nil && forced == b.forcedState && !owed {
 		b.forcedRead = true // read after the takeover: it holds every message the new host owed
 	}
 	b.checkRelayedLocked(rp.Name)
 	return nil
+}
+
+// checkRelayEntry checks a relay entry read at index want: the relay's receipt of it, and the author's signature on a
+// message of this swarm with the receipt's id. It returns the entry as read, or why it fails.
+func (b *Bridge) checkRelayEntry(rp state.Relay, e relay.Entry, want int64) (*RelayedEntry, string) {
+	if e.Index != want {
+		return nil, fmt.Sprintf("where %d was due", want)
+	}
+	rec, err := relay.OpenReceipt(e.Receipt, rp.VKey)
+	if err != nil || rec.Index != e.Index || rec.Swarm != b.cfg.SwarmID {
+		return nil, "with a receipt that doesn't verify"
+	}
+	var m proto.Message
+	if err := json.Unmarshal(e.Message, &m); err != nil {
+		return nil, "that isn't a message"
+	}
+	id, _, _ := proto.ID(m)
+	meta, err := proto.Verify(m)
+	if id != rec.ID || err != nil || meta.Swarm != b.cfg.SwarmID {
+		return nil, "whose message doesn't match its receipt"
+	}
+	r := &RelayedEntry{Index: e.Index, ID: id, Author: meta.Author, Round: rec.Round, Status: "waiting", entry: e, m: m,
+		key: meta.Key, n: meta.N}
+	if a, ok := m.Action(); ok {
+		r.Kind = a.Kind
+		var v struct {
+			Proposal string `json:"proposal"`
+		}
+		if a.Kind == "vote.cast" && a.Decode(&v) == nil {
+			r.Proposal = v.Proposal
+		}
+	}
+	return r, ""
+}
+
+// mailboxRule is the rule a bridge takes relay entries under: on under a rules-5 committee, with the policy's witness
+// rule and where its witnesses serve.
+type mailboxRule struct {
+	on        bool
+	witnesses []string
+	quorum    int
+	urls      []string
+}
+
+func (r mailboxRule) key() string {
+	if !r.on {
+		return "off"
+	}
+	return fmt.Sprintf("%d %s", r.quorum, strings.Join(r.witnesses, " "))
+}
+
+// mailboxRuleLocked is the rule this bridge takes the relay's entries under now. Call with b.mu held.
+func (b *Bridge) mailboxRuleLocked() mailboxRule {
+	if b.st.CommitteeOn() == nil {
+		return mailboxRule{}
+	}
+	ws, q := b.st.Policy.WitnessRule()
+	r := mailboxRule{on: true, witnesses: ws, quorum: q}
+	for _, w := range b.st.Policy.Witnesses {
+		r.urls = append(r.urls, w.URL)
+	}
+	return r
+}
+
+// witnessedPrefix takes into the bridge's copy of the relay's mailbox log the entries read that a witnessed
+// checkpoint covers, and returns how many: by the relay's checkpoint, and when that one lacks the quorum's
+// cosignatures, by the newest one the witnesses themselves hold. A checkpoint the relay signed that contradicts its
+// receipts raises a FORK alarm with the portable proof, kept in relay-fork.json.
+func (b *Bridge) witnessedPrefix(ctx context.Context, rp state.Relay, rule mailboxRule, mbox *relay.Witnessed,
+	entries []relay.Entry) (int, error) {
+	prove := relay.FetchConsistency(ctx, b.client, rp.URL, b.cfg.SwarmID)
+	cp, _ := relay.FetchCheckpoint(ctx, b.client, rp.URL, b.cfg.SwarmID)
+	n, err := mbox.Take(entries, cp, rule.witnesses, rule.quorum, prove)
+	if err == nil && n < len(entries) && (cp == nil || tlog.Cosigners(cp, rule.witnesses) < rule.quorum) &&
+		len(rule.urls) > 0 {
+		if alt := relay.FetchFromWitnesses(ctx, b.client, rp.VKey, b.cfg.SwarmID, rule.urls); alt != nil {
+			var more int
+			more, err = mbox.Take(entries[n:], alt, rule.witnesses, rule.quorum, prove)
+			n += more
+		}
+	}
+	var fork *relay.Fork
+	if errors.As(err, &fork) {
+		raw, _ := json.MarshalIndent(fork, "", " ")
+		b.mu.Lock()
+		if werr := durable.WriteFile(filepath.Join(b.Dir, "relay-fork.json"), raw, 0o600); werr != nil {
+			b.log.Printf("relay: can't keep the proof of the relay's fork: %v", werr)
+		}
+		b.alarm(fmt.Sprintf("FORK: relay %s showed this bridge a mailbox that a checkpoint it signed contradicts: %v. "+
+			"This bridge takes nothing more from it; relay-fork.json holds the proof, which anyone with the relay's "+
+			"key can check. Voters can replace the relay", rp.Name, fork))
+		b.mu.Unlock()
+	}
+	return n, err
 }
 
 // checkRelayedLocked settles each waiting relay entry: logged, superseded, or, once the log has ticked RelayGrace

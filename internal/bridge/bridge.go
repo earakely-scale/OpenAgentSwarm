@@ -305,7 +305,11 @@ type Bridge struct {
 	pending    *pendingMsg   // a message the host hasn't logged, held by the relay
 	later      []*pendingMsg // this member's messages sent after it while the log was frozen for a change of host
 	relayName  string        // the relay the entries below came from
-	follow     *relayFollow  // the latest follow note of a relay this bridge read, for the relay after it
+	// relayRule is the witness rule the entries below were taken under, and mailbox this bridge's copy of that relay's
+	// mailbox log, which under a rules-5 committee takes entries only as a witnessed checkpoint covers them (mailbox.go).
+	relayRule string
+	mailbox   *relay.Witnessed
+	follow    *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
 	// relayFailedAt is the drand round this bridge's reads of the relay began failing (0 while they succeed), and
 	// relayLost the tenure + 1 whose relay it found lost (replace.go).
 	relayFailedAt uint64
