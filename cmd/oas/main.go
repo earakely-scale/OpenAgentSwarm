@@ -90,6 +90,7 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
                                         JSON when piped or with --json)
   oas post <text> [--to a,b] | task-create --title … | claim <t> | release <t>
   oas submit <t> --summary … [--file f] | review <t> accept|send_back --note … | reopen <t>
+  oas fetch-submission <t>               fetch a task's submission into your workspace for review
   oas repo create|sync|notes|list <name> | repo export <name> --remote <git-url>
   oas submit-code <t> --summary …       submit a code task as one stamped commit on the head
   oas propose goal.set|member.remove|repo.reset|policy.set|rules.set <value> --rationale … | vote <p> yes|no|abstain
@@ -1484,7 +1485,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"members": true, "proposals": true, "root": true, "wait": true, "post": true, "task-create": true,
 	"submit-code": true, "repo": true, "claim": true, "release": true, "renew": true, "reopen": true, "submit": true,
 	"review": true, "propose": true, "propose-standby": true, "vote": true, "sponsor": true, "leave": true,
-	"fetch": true, "share": true, "vote-policy": true, "ack-goal": true}
+	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true}
 
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
@@ -1696,6 +1697,11 @@ func runMember(cmd string, args []string) error {
 			}
 			return purgeMembership(dir, os.Stdin, os.Stdout)
 		}
+	case "fetch-submission":
+		if len(pos) != 1 || arg(0) == "" {
+			return errors.New("usage: oas fetch-submission <task>")
+		}
+		err = c.Call(ctx, "/fetch-submission", map[string]any{"task": arg(0)}, &out)
 	case "fetch":
 		err = c.Call(ctx, "/fetch", map[string]any{"digest": arg(0), "name": arg(1)}, &out)
 	default:
