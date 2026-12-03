@@ -38,7 +38,7 @@ a late winner, a hand-back to the outgoing host, and the alarm.
 | A takeover round chosen to shift a term | Held | The round needs drand's signature and can only shorten the target's own term | analysis below |
 | A relay that shows members different first notices | Residual (trusted for order) | Exits need two-thirds and can't both pass; a handoff needs no signatures, so one can split off a minority | analysis below |
 | A relay that drops or delays notices | Residual (trusted for liveness) | The swarm waits at `epoch.end` until a notice gets through | as designed |
-| A new relay voted in, or the relay lost for good | Residual: the swarm stops at the next term's end | A relay can't take a swarm up at a later tenure | analysis below |
+| A new relay voted in, or the relay lost for good | Residual when found: the swarm stopped at the next term's end; fixed since | A voted change waits for the takeover; a new relay takes the swarm up from the follow note of the relay before; a backup replaces a lost relay by a quorum exit ([relay-replacement.md](relay-replacement.md)) | `TestCommitteeMovesToANewRelay`, `TestCommitteeReplacesALostRelay` |
 | A false state root at a handoff, with a faulty member | Residual (two faulty) | The relay decides by a notice bridges refuse and is left behind | analysis below |
 | An exit of more than about 2,500 voters | Residual | Its certificate doesn't fit a post, so the relay can't follow it | analysis below |
 | A committee with minute epochs, over a year | Residual | Its mailbox outgrows what a takeover reads in 30 s | analysis above |
@@ -290,9 +290,11 @@ a checkpoint of any later tenure: every member's proof is refused. [Exit certifi
 as under rules 4, where a relay named after a change of host stops relaying but the host keeps serving. Under a
 committee the host changes every epoch, so a `policy.set` that names another relay after the first handoff leaves the
 next `host.move` nowhere to go, and the swarm stops at that term's end with no vote able to pass; and a relay that is
-lost for good stops it the same way. A committee's swarm can't move to another relay today. Fixing it needs a relay to
-take a swarm up at a later tenure, from a proof of the tenures since one it trusts or from a handover the old relay
-signs; neither is built.
+lost for good stops it the same way. A committee's swarm couldn't move to another relay. Fixed since
+([relay-replacement.md](relay-replacement.md)): a voted change waits for the next takeover, so one relay orders each
+tenure; every relay signs a follow note of what it follows, and a new relay takes the swarm up from the note of the
+relay before, anchored to the genesis's relay; and members replace a relay that is lost with the policy's backup by an
+exit the quorum signs, which takes the frozen log to the member it is frozen for.
 
 ### An exit past 2,500 voters
 
