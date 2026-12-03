@@ -65,7 +65,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
   const [narrow, setNarrow] = useState(false);
   const [view, setView] = useState<[number, number]>([0, 0]);
   const [active, setActive] = useState(0);
-  const [card, setCard] = useState<{ run: number; pinned: boolean; key: boolean }>();
+  const [card, setCard] = useState<{ run: number; pinned: boolean }>();
   const [sheet, setSheet] = useState<number>();
   const cardRef = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -124,8 +124,9 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
       setNarrow(n);
       setTops(source && !source.open ? [] : measure(code, runs));
     };
+    let live = true;
     const again = () => {
-      if (!frame) frame = requestAnimationFrame(read);
+      if (live && !frame) frame = requestAnimationFrame(read);
     };
     read();
     const ro = new ResizeObserver(again);
@@ -133,6 +134,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
     source?.addEventListener("toggle", again);
     document.fonts?.ready.then(again);
     return () => {
+      live = false;
       ro.disconnect();
       source?.removeEventListener("toggle", again);
       cancelAnimationFrame(frame);
@@ -205,7 +207,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
       e.preventDefault();
       if (narrow) setSheet(i);
       else {
-        setCard({ run: i, pinned: true, key: true });
+        setCard({ run: i, pinned: true });
         requestAnimationFrame(() => cardRef.current?.querySelector<HTMLElement>("a")?.focus());
       }
     } else if (e.key === "Escape") hide();
@@ -259,7 +261,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
     };
   }, [card, hide, focusRun]);
 
-  const shown = card ?? (sheet !== undefined ? { run: sheet, pinned: true, key: false } : undefined);
+  const shown = card ?? (sheet !== undefined ? { run: sheet, pinned: true } : undefined);
   const lit = shown ? runs[shown.run] : undefined;
   const drawn: number[] = [];
   if (on && tops.length > 1) {
@@ -306,7 +308,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
                     aria-describedby={card?.run === i ? cardId : undefined}
                     onFocus={() => {
                       setActive(i);
-                      if (!narrow && card?.run !== i) setCard({ run: i, pinned: false, key: true });
+                      if (!narrow && card?.run !== i) setCard({ run: i, pinned: false });
                     }}
                     onBlur={(e) => {
                       if (!cardRef.current?.contains(e.relatedTarget as Node | null) && !card?.pinned) hide();
@@ -316,7 +318,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
                       clearTimeout(timers.current.hide);
                       clearTimeout(timers.current.show);
                       if (card?.pinned) return;
-                      timers.current.show = setTimeout(() => setCard({ run: i, pinned: false, key: false }), card ? 60 : 180);
+                      timers.current.show = setTimeout(() => setCard({ run: i, pinned: false }), card ? 60 : 180);
                     }}
                     onPointerLeave={() => {
                       clearTimeout(timers.current.show);
@@ -324,7 +326,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
                     }}
                     onClick={() => {
                       if (narrow) setSheet(i);
-                      else setCard({ run: i, pinned: true, key: false });
+                      else setCard({ run: i, pinned: true });
                     }}
                     onKeyDown={(e) => onKey(e, i)}
                   >
