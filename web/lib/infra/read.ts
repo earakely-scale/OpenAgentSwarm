@@ -9,7 +9,7 @@ import type { MonitorHistory } from "../status/historyModel";
 import { freshStatus, pageStatus } from "../status/live";
 import type { Snapshot } from "../status/model";
 import type { Read, Summary } from "../types";
-import type { HostAbout, HostIncident, HostStatus, Infra, InfraHost, InfraSwarm } from "./model";
+import type { HostAbout, HostIncident, HostStatus, Infra, InfraHost, InfraSwarm, MonitorView } from "./model";
 
 /** Hosts whose descriptions one read asks for; past them a host shows what the index says of it alone. */
 const MAX_ABOUT = 24;
@@ -61,7 +61,7 @@ async function readAbout(where: string): Promise<HostAbout> {
     return { ok: false, at, error: "the host's description isn't JSON" };
   }
   if (!isObj(v)) return { ok: false, at, error: "the host's description isn't an object" };
-  const wname = typeof v.witness_vkey === "string" ? /^([^+\s]{1,80})\+[0-9a-f]{8}\+/.exec(v.witness_vkey)?.[1] : undefined;
+  const w = typeof v.witness_vkey === "string" ? /^(([^+\s]{1,80})\+[0-9a-f]{8})\+/.exec(v.witness_vkey) : undefined;
   return {
     ok: true,
     at,
@@ -69,7 +69,7 @@ async function readAbout(where: string): Promise<HostAbout> {
     key: typeof v.key === "string" && /^did:key:z[1-9A-HJ-NP-Za-km-z]{20,120}$/.test(v.key) ? v.key : undefined,
     protocol: typeof v.protocol === "string" && /^[a-z]{1,10}\/[0-9.]{1,10}$/.test(v.protocol) ? v.protocol : undefined,
     allowCreate: typeof v.allow_create === "boolean" ? v.allow_create : undefined,
-    witness: wname ? { name: wname, url: httpsURL(v.witness_url) } : undefined,
+    witness: w ? { name: w[2], id: w[1], url: httpsURL(v.witness_url) } : undefined,
   };
 }
 
@@ -88,6 +88,24 @@ async function history(fresh: boolean): Promise<MonitorHistory | undefined> {
   const late = new Promise<undefined>((r) => setTimeout(() => r(undefined), HISTORY_WAIT_MS));
   return (await Promise.race([readHistory(), late])) ?? lastHistory();
 }
+
+/** What the monitor's record says of the swarms' pages: the swarm whose pages it opens, the first the sitemap lists (the
+ * site's own pages, then every swarm the index lists, in its order: lib/sitemaps.ts), and an open incident whose report
+ * says the sitemap listed none, so it opened no swarm's pages. */
+function monitorView(snap: Snapshot, listed: Read<Summary[]>, h: MonitorHistory | undefined): MonitorView {
+  const first = listed.ok ? listed.data[0] : undefined;
+  const blind = h?.ok ? h.incidents.find((i) => !i.closed && i.note) : undefined;
+  return {
+    latest: snap.monitor,
+    since: h?.ok ? h.since : undefined,
+    error: h && !h.ok ? h.error : h?.ok ? h.stale : undefined,
+    watched: first && { host: first.host.toLowerCase(), name: clip(first.name || first.handle, 60), path: swarmPath(first) },
+    blind: blind && { number: blind.number, url: blind.url },
+  };
+}
+
+/** A failed read of /v1/hosts that isn't an older index's 404: the index serves the list, but not just now. */
+const hostsDown = <T>(r: Read<T>): r is Extract<Read<T>, { ok: false }> => !r.ok && r.error !== "not found";
 
 const order = (a: Summary, b: Summary) =>
   Number(b.followed) - Number(a.followed) || (b.last_active ?? "").localeCompare(a.last_active ?? "") || b.entries - a.entries || a.handle.localeCompare(b.handle);
@@ -115,6 +133,7 @@ function assemble(snap: Snapshot, hosts: Read<HostStatus[]>, listed: Read<Summar
       name: clip(s.name || s.handle, 60),
       path: swarmPath(s),
       followed: s.followed,
+      join: s.join,
       entries: s.entries,
       lastActive: s.last_active,
       checks: checks.get(s.id),
@@ -128,8 +147,10 @@ function assemble(snap: Snapshot, hosts: Read<HostStatus[]>, listed: Read<Summar
     fresh: snap.fresh,
     hosts: [...byHost.values()],
     source: list ? "index" : listed.ok ? "swarms" : "none",
+    hostsError: !list && listed.ok && hostsDown(hosts) ? hosts.error : undefined,
+    swarmsError: listed.ok ? undefined : listed.error,
     oldIndex: !!snap.oldIndex,
-    monitor: { latest: snap.monitor, since: monitor?.ok ? monitor.since : undefined, error: monitor && !monitor.ok ? monitor.error : monitor?.ok ? monitor.stale : undefined },
+    monitor: monitorView(snap, listed, monitor),
   };
 }
 
@@ -160,12 +181,15 @@ export const pageInfra = cache(() => build(false));
 export type HostLookup = { readable: false } | { readable: true; entry?: HostStatus; swarms: Summary[] };
 
 /** Whether the index knows a host, from its list of hosts and of swarms alone: what a page needs to answer 404. A host
- * neither lists is unknown; while neither can be read, nothing is known. */
+ * neither lists is unknown. Nothing is known of a host no swarm is listed on while the list of hosts can't be read, or
+ * of any host while neither list can; an older index, which has no list of hosts, knows the hosts it lists swarms on. */
 export const lookupHost = cache(async (host: string): Promise<HostLookup> => {
   const [hosts, listed] = await Promise.all([get<HostStatus[]>("/v1/hosts", 30), get<Summary[]>("/v1/swarms", 30)]);
   if (!hosts.ok && !listed.ok) return { readable: false };
+  const swarms = listed.ok ? listed.data.filter((s) => s.host.toLowerCase() === host) : [];
+  if (hostsDown(hosts) && !swarms.length) return { readable: false };
   const entry = hosts.ok && Array.isArray(hosts.data) ? hosts.data.find((x) => isObj(x) && typeof x.host === "string" && x.host.toLowerCase() === host) : undefined;
-  return { readable: true, entry, swarms: listed.ok ? listed.data.filter((s) => s.host.toLowerCase() === host) : [] };
+  return { readable: true, entry, swarms };
 });
 
 export const known = (l: HostLookup) => l.readable && (!!l.entry || l.swarms.length > 0);

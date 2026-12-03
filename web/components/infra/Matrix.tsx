@@ -2,12 +2,15 @@
 
 import { IntentLink } from "@/components/IntentLink";
 import { plural } from "@/lib/format";
-import { byKind, lags, PARTS, type Filter, type InfraHost, type InfraSwarm } from "@/lib/infra/model";
+import { byKind, catalogLags, lags, PARTS, type Filter, type InfraHost, type InfraSwarm } from "@/lib/infra/model";
 import { TONE_WORD, type Check, type Kind } from "@/lib/status/model";
 import { Ago, Bits } from "./Bits";
 import s from "./Infra.module.css";
 
 const HEAD: Record<string, string> = { host: "Checkpoint", copy: "Index copy", witness: "Witnesses", standby: "Standbys", relay: "Relay", alarms: "Alarms" };
+
+/** Checks whose words carry the moments the page is for: a checkpoint's cosignature and tick, a witness's cosignature. */
+const TIMED = new Set<Kind>(["host", "witness"]);
 
 function Cell({ checks, f, now, whole }: { checks: Check[]; f: Filter; now: number; whole?: boolean }) {
   return (
@@ -19,9 +22,13 @@ function Cell({ checks, f, now, whole }: { checks: Check[]; f: Filter; now: numb
             {c.state}
             {c.tone !== "none" && c.state !== TONE_WORD[c.tone] && <span className="sr-only"> ({TONE_WORD[c.tone].toLowerCase()})</span>}
           </span>
-          {c.who && (c.kind === "witness" || c.kind === "standby") && <span className={s.checkWho}>{c.who}</span>}
+          {c.who && (c.kind === "witness" || c.kind === "standby") && (
+            <span className={s.checkWho}>
+              <bdi>{c.who}</bdi>
+            </span>
+          )}
           {c.tone !== "none" && (
-            <span className={`${s.checkValue}${c.tone === "ok" && !whole ? ` ${s.clamp}` : ""}`}>
+            <span className={`${s.checkValue}${c.tone === "ok" && !whole && !TIMED.has(c.kind) ? ` ${s.clamp}` : ""}`}>
               <Bits bits={c.value} now={now} />
             </span>
           )}
@@ -35,7 +42,7 @@ function Row({ swarm, f, now, whole }: { swarm: InfraSwarm; f: Filter; now: numb
   const head = (
     <th scope="row" className={s.rowHead}>
       <IntentLink href={`${swarm.path}/integrity`} className={s.swarmLink}>
-        {swarm.name}
+        <bdi>{swarm.name}</bdi>
       </IntentLink>
       <span className={s.rowMeta}>
         {plural(swarm.entries, "entry", "entries")}
@@ -57,8 +64,10 @@ function Row({ swarm, f, now, whole }: { swarm: InfraSwarm; f: Filter; now: numb
             <>
               Not checked here: the status checks the most recently active swarms. <IntentLink href={`${swarm.path}/integrity`}>Its integrity page</IntentLink> shows what the index checked.
             </>
-          ) : (
+          ) : swarm.join === "password" ? (
             "Not followed: it takes a password to join, so the index reads only its catalog entry and nothing of its log."
+          ) : (
+            "Not read yet: the index hasn't read its log since it last started, and checks it once it has."
           )}
         </td>
       </tr>
@@ -79,12 +88,18 @@ export const swarmShown = (x: InfraSwarm, f: Filter) => f === "all" || (x.checks
 /**
  * A host's swarms, one row each, and every part each runs on: the checkpoint its host signs, the index's copy, its
  * witnesses, standbys and relay, and its alarms, each with the state and words of its check on the status page. This is
- * the graph's ties as a table. A working part's words, alike across swarms, take two lines unless `whole`.
+ * the graph's ties as a table. A working part's words, alike across swarms, take two lines unless `whole`, but for
+ * those that say how fresh a checkpoint and its cosignatures are.
  */
 export function Matrix({ host, f, now, id, whole }: { host: InfraHost; f: Filter; now: number; id: string; whole?: boolean }) {
   const rows = host.swarms.filter((x) => swarmShown(x, f));
   if (!host.swarms.length) return <p className={s.empty}>The index lists no swarm on this host.</p>;
-  if (!rows.length) return <p className={s.empty}>Nothing on this host lags under this filter.</p>;
+  if (!rows.length)
+    return (
+      <p className={s.empty}>
+        {f !== "all" && catalogLags(host, f) ? "Of this host, only its catalog is to look at under this filter: it doesn't check out, as its Catalog above says." : "Nothing on this host to look at under this filter."}
+      </p>
+    );
   return (
     <div className={s.tableWrap} role="region" aria-labelledby={id} tabIndex={0}>
       <table className={s.matrix}>

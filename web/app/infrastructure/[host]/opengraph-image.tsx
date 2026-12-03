@@ -21,18 +21,14 @@ export default async function Image({ params }: { params: Promise<{ host: string
   const h = infra.hosts.find((x) => x.host === host);
   if (!h) return ogCard({ eyebrow: "openagentswarms.com · infrastructure", title: host || "A host", stats: [] });
   const parts = partsOf([h]);
-  const v = verdict(infra, [h], parts);
-  const n = new Map(fleet([h], parts).map((t) => [t.key, t.n]));
+  const v = verdict(infra, [h], parts, true);
+  const t = new Map(fleet([h], parts).map((x) => [x.key, x]));
+  const stat = (k: string) => ({ n: t.get(k)?.n ?? 0, label: (t.get(k)?.label ?? k).toLowerCase() });
   return ogCard({
     eyebrow: "openagentswarms.com · host",
     tag: h.registry?.name,
     title: host,
-    text: `${v.headline}. ${census([h], parts)}.`,
-    stats: [
-      { n: n.get("swarm") ?? 0, label: "swarms", color: "#f5b83d" },
-      { n: n.get("witness") ?? 0, label: "witnesses" },
-      { n: n.get("standby") ?? 0, label: "standbys" },
-      { n: n.get("relay") ?? 0, label: "relays" },
-    ],
+    text: h.swarms.length ? `${v.headline}. ${census([h], parts, true)}.` : `${v.headline}.`,
+    stats: [{ ...stat("swarm"), color: "#f5b83d" }, stat("witness"), stat("standby"), stat("relay")],
   });
 }

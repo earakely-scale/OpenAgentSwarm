@@ -218,12 +218,12 @@ async function witnessChecks(s: Summary, path: string, h: HostView, d: Detail | 
       const line = sigs.some((l) => l.name === w);
       const verified = seals ? seals.some((x) => x.ok) : undefined;
       const sawIndex = d?.integrity.signers?.includes(w);
-      return { w, line, verified, sawIndex, when: h.ok ? cosignedAt(h.note, w) : undefined };
+      return { w, id: key && key.vkey.split("+", 2).join("+"), line, verified, sawIndex, when: h.ok ? cosignedAt(h.note, w) : undefined };
     }),
   );
   const cosigned = rows.filter((r) => r.line && r.verified !== false).length;
   return rows.map((r): Check => {
-    const c = { id: `witness ${s.id} ${r.w}`, kind: "witness" as const, name: "Witness", who: clip(r.w, 40), ref: r.w, checked: h.at, link };
+    const c = { id: `witness ${s.id} ${r.w}`, kind: "witness" as const, name: "Witness", who: clip(r.w, 40), ref: r.id ?? r.w, checked: h.at, link };
     const size = h.ok ? fmt(h.size) : "";
     if (!h.ok)
       return r.sawIndex

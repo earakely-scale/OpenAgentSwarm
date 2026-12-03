@@ -3,14 +3,16 @@
  * swarms name, each node and tie lit by its check. Laid out wide, in three columns, or tall for a phone, in three tiers;
  * the page draws either from the same nodes and ties.
  */
-import { clip, plural } from "../format";
+import { plural } from "../format";
 import { TONE_WORD, worst, type Check, type Tone } from "../status/model";
-import { catalogLags, catalogTone, hostPath, hostTone, lags, partTone, swarmTone, type Filter, type InfraHost, type InfraSwarm, type Part } from "./model";
+import { catalogLags, catalogTone, hostPath, hostTone, lags, partRef, partSection, partTone, swarmTone, type Filter, type InfraHost, type InfraSwarm, type Part } from "./model";
 
 export type NodeKind = "host" | "swarm" | "more" | "witness" | "standby" | "relay";
 
-export type GNode = { key: string; kind: NodeKind; label: string; sub: string; tone: Tone; href: string; x: number; y: number; w: number; h: number };
-export type GEdge = { key: string; from: string; to: string; tone: Tone };
+/** A node or tie, keyed in its graph; `ref`, when set, is the key a filter lights it by: a part drawn under each host
+ * whose swarms name it is one node per host, lit as one. */
+export type GNode = { key: string; ref?: string; kind: NodeKind; label: string; sub: string; tone: Tone; href: string; x: number; y: number; w: number; h: number };
+export type GEdge = { key: string; ref?: string; from: string; to: string; tone: Tone };
 export type Lane = { label: string; x: number; y: number; anchor?: "start" | "middle" | "end" };
 export type Graph = { W: number; H: number; nodes: GNode[]; edges: GEdge[]; lanes: Lane[] };
 
@@ -19,6 +21,9 @@ const SHOWN = 12;
 const NODE_H = 46;
 
 const SECTION = { witness: "Witnesses", standby: "Standbys", relay: "Relays" } as const;
+
+/** What a filter lights a node or tie by. */
+export const refOf = (x: { key: string; ref?: string }) => x.ref ?? x.key;
 
 /** The state several checks share, or the tone's word when they differ. */
 function stateOf(checks: Check[]): string {
@@ -36,13 +41,13 @@ const partKey = (p: { kind: string; ref: string }) => `${p.kind} ${p.ref}`;
 function hostSub(h: InfraHost): string {
   const n = h.swarms.length;
   const swarms = n ? plural(n, "swarm") : "no swarm listed";
-  if (catalogTone(h) === "warn") return `Catalog unread · ${swarms}`;
+  if (catalogTone(h) === "warn") return "Catalog doesn't check out";
   const checks = h.swarms.flatMap((s) => (s.checks ?? []).filter((c) => c.kind === "host"));
   return checks.length ? `${stateOf(checks)} · ${swarms}` : swarms;
 }
 
 function swarmSub(s: InfraSwarm): string {
-  if (!s.followed) return "Not followed: a password";
+  if (!s.followed) return s.join === "password" ? "Not followed: a password" : "Not read yet";
   if (!s.checks) return "Not checked here";
   const trouble = s.checks.filter((c) => c.tone === "warn" || c.tone === "bad").length;
   return trouble ? `${trouble} to look at` : swarmTone(s) === "ok" ? "All working" : "Nothing to check";
@@ -85,7 +90,7 @@ function items(hosts: InfraHost[], parts: Part[]) {
         label: p.who,
         sub: partSub(p),
         tone: partTone(p),
-        href: p.rows.length === 1 || new Set(p.rows.map((r) => r.host)).size === 1 ? hostPath(p.rows[0].host) : `#${k}s`,
+        href: p.rows.length === 1 || new Set(p.rows.map((r) => r.host)).size === 1 ? hostPath(p.rows[0].host) : `#${partSection(k)}`,
       })),
   }));
   const edges: GEdge[] = [];
@@ -124,8 +129,8 @@ export function wideGraph(hosts: InfraHost[], parts: Part[]): Graph {
   for (const g of groups) {
     const n = Math.max(1, g.swarms.length);
     const span = n * NODE_H + (n - 1) * GAP;
-    g.swarms.forEach((s, i) => nodes.push(node(s, X[1], y + i * (NODE_H + GAP), COL)));
     nodes.push(node(g.host, X[0], y + span / 2 - NODE_H / 2, COL));
+    g.swarms.forEach((s, i) => nodes.push(node(s, X[1], y + i * (NODE_H + GAP), COL)));
     y += span + GROUP;
   }
   const left = Math.max(TOP, y - GROUP);
@@ -152,8 +157,9 @@ export function wideGraph(hosts: InfraHost[], parts: Part[]): Graph {
   return { W, H, nodes, edges, lanes };
 }
 
-/** Tiers for a narrow screen: each host with the swarms it serves two abreast under it, then the witnesses, standbys
- * and relays. */
+/** Tiers for a narrow screen, host by host: each host, the swarms it serves two abreast under it, then the witnesses,
+ * standbys and relays they name, so no tie runs past another host. A part that swarms on several hosts name is drawn
+ * under each, and lit as one. */
 export function tallGraph(hosts: InfraHost[], parts: Part[]): Graph {
   const W = 360;
   const GAP = 10;
@@ -161,28 +167,44 @@ export function tallGraph(hosts: InfraHost[], parts: Part[]): Graph {
   const half = (W - 8 - GAP) / 2;
   const { groups, partItems, edges } = items(hosts, parts);
   const nodes: GNode[] = [];
+  const ties: GEdge[] = [];
   const lanes: Lane[] = [{ label: "Hosts and the swarms they serve", x: 4, y: 16 }];
   let y = 26;
   /** Two abreast; the last of an odd number takes the whole width. */
-  const grid = (list: Item[]) => {
+  const grid = (list: (Item & { ref?: string })[]) => {
     list.forEach((it, i) => {
       const alone = i === list.length - 1 && i % 2 === 0;
-      nodes.push(node(it, 4 + (i % 2) * (half + GAP), y + Math.floor(i / 2) * (NODE_H + GAP), alone ? W - 8 : half));
+      nodes.push({ ...node(it, 4 + (i % 2) * (half + GAP), y + Math.floor(i / 2) * (NODE_H + GAP), alone ? W - 8 : half), ref: it.ref });
     });
     y += Math.ceil(list.length / 2) * (NODE_H + GAP);
   };
-  for (const g of groups) {
+  const blocks = groups.map((g) => {
+    const from = new Set(g.swarms.map((s) => s.key));
+    const named = new Set(edges.filter((e) => from.has(e.from)).map((e) => e.to));
+    return { g, from, kinds: partItems.map((k) => ({ kind: k.kind, list: k.list.filter((it) => named.has(it.key)) })) };
+  });
+  const under = new Map<string, number>();
+  for (const b of blocks) for (const k of b.kinds) for (const it of k.list) under.set(it.key, (under.get(it.key) ?? 0) + 1);
+  blocks.forEach(({ g, from, kinds }, i) => {
+    if (i > 0 && blocks[i - 1].kinds.some((x) => x.list.length)) y += 18;
     nodes.push(node(g.host, 4, y, W - 8));
     y += NODE_H + (g.swarms.length ? 28 : GAP);
     grid(g.swarms);
     if (g.swarms.length) y += GAP;
-  }
-  for (const s of partItems.filter((x) => x.list.length)) {
-    y += TIER - GAP;
-    lanes.push({ label: SECTION[s.kind], x: 4, y: y - 10 });
-    grid(s.list);
-  }
-  return { W, H: y + 4, nodes, edges, lanes };
+    const here = (key: string) => ((under.get(key) ?? 0) > 1 ? `${key} @${g.h.host}` : key);
+    for (const k of kinds.filter((x) => x.list.length)) {
+      y += TIER - GAP;
+      lanes.push({ label: SECTION[k.kind], x: 4, y: y - 10 });
+      grid(k.list.map((it) => ({ ...it, key: here(it.key), ref: it.key })));
+    }
+    for (const e of edges) {
+      const host = e.from === hostKey(g.h);
+      if (!host && !from.has(e.from)) continue;
+      const to = host ? e.to : here(e.to);
+      ties.push({ ...e, key: to === e.to ? e.key : `${e.from}>${to}`, ref: e.key, to });
+    }
+  });
+  return { W, H: y + 4, nodes, edges: ties, lanes };
 }
 
 /** The nodes and ties a filter lights: each check that lags under it, with the host, swarm and part it ties together.
@@ -198,7 +220,8 @@ export function lit(hosts: InfraHost[], f: Filter): Set<string> | undefined {
         if (!lags(c, f)) continue;
         const sk = shown(h, s);
         on.add(hostKey(h)).add(sk).add(`${hostKey(h)}>${sk}`);
-        if ((c.kind === "witness" || c.kind === "standby" || c.kind === "relay") && c.ref) on.add(partKey({ kind: c.kind, ref: c.ref })).add(`${sk}>${partKey({ kind: c.kind, ref: c.ref })}`);
+        const ref = partRef(h.host, c);
+        if (ref) on.add(partKey({ kind: c.kind, ref })).add(`${sk}>${partKey({ kind: c.kind, ref })}`);
       }
   }
   return on;
@@ -216,5 +239,3 @@ export function around(g: Graph, key: string): Set<string> {
   for (const e of g.edges) if (k === "host" ? swarms.has(e.from) : swarms.has(e.to)) on.add(e.key).add(e.from).add(e.to);
   return on;
 }
-
-export const nodeLabel = (n: GNode, room: number) => clip(n.label, room);

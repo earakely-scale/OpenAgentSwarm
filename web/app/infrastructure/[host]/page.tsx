@@ -53,7 +53,7 @@ export default async function HostPage({ params }: Props) {
             dateModified: infra.at,
             isPartOf: { "@id": `${SITE}/#website` },
             ...(h && {
-              description: `${census([h], partsOf([h]))}.`,
+              description: `${census([h], partsOf([h]), true)}.`,
               about: {
                 "@type": "Service",
                 name: h.registry?.name ? snippet(h.registry.name, 80) : host,

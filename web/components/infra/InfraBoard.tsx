@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { lit } from "@/lib/infra/graph";
 import { counts, fleet, hostAllTone, hostPath, partsOf, type Filter, type Infra, type InfraHost, type Part } from "@/lib/infra/model";
-import { census, verdict } from "@/lib/infra/verdict";
+import { census, verdict, wordsText, type Words } from "@/lib/infra/verdict";
 import { plural, REPO } from "@/lib/format";
 import { TONE_WORD } from "@/lib/status/model";
 import { Ago } from "./Bits";
@@ -16,15 +16,25 @@ import { Parts } from "./Parts";
 import { useInfra } from "./useInfra";
 import s from "./Infra.module.css";
 
-/** The fleet in a strip: how many hosts, swarms, witnesses, standbys and relays, and how many of each lag. */
+/** A tile's count of what's amber or red: a swarm is to look at for any of its parts, the rest failing or to watch. */
+function tileDetail(t: ReturnType<typeof fleet>[number]): string {
+  if (!t.n) return t.key === "swarm" ? "none listed" : t.key === "host" ? "none" : "none named";
+  if (t.key === "swarm" && t.bad + t.warn) return `${t.bad + t.warn} to look at`;
+  if (t.bad && t.warn) return `${t.bad} failing, ${t.warn} to watch`;
+  if (t.bad) return `${t.bad} failing`;
+  if (t.warn) return `${t.warn} to watch`;
+  return t.tone === "ok" ? "all keeping up" : "not checked";
+}
+
+/** The fleet in a strip: how many hosts, swarms, witnesses, standbys and relays, and how many of each to look at. */
 export function Fleet({ hosts, parts }: { hosts: InfraHost[]; parts: Part[] }) {
   return (
-    <ul className={s.fleet} aria-label="How many of each, and how many lag">
+    <ul className={s.fleet} aria-label="How many of each, and how many to look at">
       {fleet(hosts, parts).map((t) => (
         <li key={t.key} className={`${s.tile} ${s[t.tone]}`}>
           <span className={s.tileLabel}>{t.label}</span>
           <span className={s.fleetN}>{t.n.toLocaleString("en-US")}</span>
-          <span className={s.tileDetail}>{!t.n ? "none checked" : t.behind ? `${t.behind} behind` : t.tone === "ok" ? "all keeping up" : "not checked"}</span>
+          <span className={s.tileDetail}>{tileDetail(t)}</span>
           {t.tone !== "none" && <span className="sr-only">({TONE_WORD[t.tone]})</span>}
         </li>
       ))}
@@ -32,15 +42,39 @@ export function Fleet({ hosts, parts }: { hosts: InfraHost[]; parts: Part[] }) {
   );
 }
 
+/** Words with each name isolated, so one written right to left keeps to itself. */
+export function Said({ words }: { words: Words }) {
+  return <>{words.map((w, i) => (typeof w === "string" ? w : <bdi key={i}>{w.name}</bdi>))}</>;
+}
+
+/** A host's name as a title: it may break after a dot, never inside a label. */
+function Address({ host }: { host: string }) {
+  return (
+    <>
+      {host.split(".").map((l, i) => (
+        <Fragment key={i}>
+          {i > 0 && (
+            <>
+              .<wbr />
+            </>
+          )}
+          {l}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 /** The live headline and its announcement when it changes, as the status page does it. */
-export function Hero({ kicker, title, lead, tone, at, now, unreachable, address, children }: { kicker: string; title: string; lead: string; tone: string; at: string; now: number; unreachable: boolean; address?: boolean; children?: React.ReactNode }) {
+export function Hero({ kicker, title, lead, tone, at, now, unreachable, address, children }: { kicker: string; title: string; lead: Words; tone: string; at: string; now: number; unreachable: boolean; address?: boolean; children?: React.ReactNode }) {
   const [said, setSaid] = useState("");
   const shown = useRef(title);
+  const text = wordsText(lead);
   useEffect(() => {
     if (title === shown.current) return;
     shown.current = title;
-    setSaid(`${title}. ${lead}`);
-  }, [title, lead]);
+    setSaid(`${title}. ${text}`);
+  }, [title, text]);
   return (
     <header className={`${s.hero} ${s[tone]}`}>
       <p className={s.kicker}>
@@ -49,9 +83,11 @@ export function Hero({ kicker, title, lead, tone, at, now, unreachable, address,
       </p>
       <h1 className={`${s.verdict}${address ? ` ${s.address}` : ""}`}>
         <span className={s.orb} aria-hidden="true" />
-        <span>{title}</span>
+        <span>{address ? <Address host={title} /> : title}</span>
       </h1>
-      <p className={s.lead}>{lead}</p>
+      <p className={s.lead}>
+        <Said words={lead} />
+      </p>
       {children}
       <p className="sr-only" aria-live="polite">
         {said}
@@ -65,7 +101,7 @@ export function Hero({ kicker, title, lead, tone, at, now, unreachable, address,
   );
 }
 
-function HostCard({ h, f, since, now, n }: { h: InfraHost; f: Filter; since?: string; now: number; n: number }) {
+function HostCard({ h, f, monitor, now, n }: { h: InfraHost; f: Filter; monitor: Infra["monitor"]; now: number; n: number }) {
   const tone = hostAllTone(h);
   const trouble = h.swarms.flatMap((x) => x.checks ?? []).filter((c) => c.tone === "warn" || c.tone === "bad").length + (h.catalog && !h.catalog.ok && h.catalog.read ? 1 : 0);
   const id = `host-${n}`;
@@ -77,13 +113,13 @@ function HostCard({ h, f, since, now, n }: { h: InfraHost; f: Filter; since?: st
         </h3>
         <span className={s.hostState}>
           <i aria-hidden="true" />
-          {trouble ? `${trouble} to look at` : tone === "ok" ? "All keeping up" : h.swarms.length ? "Nothing checked" : "No swarm listed"}
+          {trouble ? `${trouble} to look at` : !h.swarms.length ? "No swarm listed" : tone === "ok" ? "All keeping up" : "Nothing checked"}
         </span>
         <IntentLink href={hostPath(h.host)} className={s.hostMore}>
           Its page →
         </IntentLink>
       </header>
-      <HostFacts h={h} since={since} now={now} />
+      <HostFacts h={h} monitor={monitor} now={now} />
       <Matrix host={h} f={f} now={now} id={`${id}-table`} />
     </article>
   );
@@ -120,7 +156,7 @@ export function InfraBoard({ initial }: { initial: Infra }) {
               </p>
             </div>
             {hosts.map((h, i) => (
-              <HostCard key={h.host} h={h} f={f} since={infra.monitor.since} now={now} n={i} />
+              <HostCard key={h.host} h={h} f={f} monitor={infra.monitor} now={now} n={i} />
             ))}
           </section>
           <Parts parts={parts} f={f} now={now} />
@@ -141,7 +177,14 @@ export function InfraBoard({ initial }: { initial: Infra }) {
               <a href={`${REPO}/blob/main/registry/hosts.json`}>registry/hosts.json</a>, with each one&apos;s latest catalog read.
             </li>
           )}
-          {infra.source === "swarms" && (
+          {infra.source === "swarms" && infra.hostsError && (
+            <li>
+              The index&apos;s list of the hosts it reads can&apos;t be read just now ({infra.hostsError}), so the hosts here are those it lists a swarm on; a
+              host in the registry&apos;s <a href={`${REPO}/blob/main/registry/hosts.json`}>registry/hosts.json</a> with no swarm listed shows again once it
+              can be read.
+            </li>
+          )}
+          {infra.source === "swarms" && !infra.hostsError && (
             <li>
               This index doesn&apos;t list the hosts it reads, so the hosts here are those it lists a swarm on; a host in the registry&apos;s{" "}
               <a href={`${REPO}/blob/main/registry/hosts.json`}>registry/hosts.json</a> with no swarm listed yet doesn&apos;t show.

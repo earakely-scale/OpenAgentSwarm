@@ -1,8 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { clip } from "@/lib/format";
-import { around, nodeLabel, tallGraph, wideGraph, type GNode, type Graph, type NodeKind } from "@/lib/infra/graph";
+import { around, refOf, tallGraph, wideGraph, type GNode, type Graph, type NodeKind } from "@/lib/infra/graph";
 import type { InfraHost, Part } from "@/lib/infra/model";
 import s from "./Infra.module.css";
 
@@ -35,13 +34,34 @@ function path(from: GNode, to: GNode, tall: boolean) {
 
 const KIND_WORD: Record<NodeKind, string> = { host: "Host", swarm: "Swarm", more: "More swarms", witness: "Witness", standby: "Standby", relay: "Relay" };
 
-function Diagram({ g, tall, hot, setHot, lit, className, kinds }: { g: Graph; tall: boolean; hot?: string; setHot: (k?: string) => void; lit?: Set<string>; className: string; kinds: string }) {
+/** A node's link named by its kind and the words it shows, whole. */
+const nameOf = (n: GNode) => `${KIND_WORD[n.kind]} ${n.label}, ${n.sub}`;
+
+/** Width over which a node's words fade out at its right edge when they run that far. */
+const FADE = 22;
+
+/**
+ * One layout of the graph. A node holds its label and words whole, so its link's name says what it shows, and a mask
+ * fades out what runs past its box rather than cutting it off.
+ */
+function Diagram({ g, tall, hot, setHot, lit, className, uid }: { g: Graph; tall: boolean; hot?: string; setHot: (k?: string) => void; lit?: Set<string>; className: string; uid: string }) {
   const by = new Map(g.nodes.map((n) => [n.key, n]));
-  const id = `${kinds}-${tall ? "t" : "w"}`;
   const near = hot ? around(g, hot) : undefined;
-  const dim = (k: string) => (near ? !near.has(k) : lit ? !lit.has(k) : false);
+  const dim = (x: { key: string; ref?: string }) => (near ? !near.has(x.key) : lit ? !lit.has(refOf(x)) : false);
   return (
     <svg viewBox={`0 0 ${g.W} ${g.H}`} className={`${s.graphSvg} ${className}`} style={{ aspectRatio: `${g.W} / ${g.H}` }} role="group" aria-label={tall ? "The graph, tier by tier" : "The graph, column by column"}>
+      <defs>
+        <linearGradient id={`${uid}-fade`}>
+          <stop offset="0" stopColor="#fff" />
+          <stop offset="1" stopColor="#000" />
+        </linearGradient>
+        {g.nodes.map((n, i) => (
+          <mask key={n.key} id={`${uid}-${i}`} maskUnits="userSpaceOnUse" x={n.x} y={n.y} width={n.w} height={n.h}>
+            <rect x={n.x} y={n.y} width={n.w - FADE - 10} height={n.h} fill="#fff" />
+            <rect x={n.x + n.w - FADE - 10} y={n.y} width={FADE} height={n.h} fill={`url(#${uid}-fade)`} />
+          </mask>
+        ))}
+      </defs>
       {g.lanes.map((l) => (
         <text key={`${l.label} ${l.y}`} x={l.x} y={l.y} className={s.lane} aria-hidden="true">
           {l.label}
@@ -54,38 +74,37 @@ function Diagram({ g, tall, hot, setHot, lit, className, kinds }: { g: Graph; ta
           if (!a || !b) return null;
           const d = path(a, b, tall);
           return (
-            <g key={e.key} className={`${s.edge} ${s[e.tone]}${dim(e.key) ? ` ${s.dim}` : ""}${near?.has(e.key) ? ` ${s.hot}` : ""}`}>
+            <g key={e.key} className={`${s.edge} ${s[e.tone]}${dim(e) ? ` ${s.dim}` : ""}${near?.has(e.key) ? ` ${s.hot}` : ""}`}>
               <path d={d} className={s.edgeLine} />
               {(e.tone === "ok" || e.tone === "warn") && <path d={d} className={s.edgeFlow} />}
             </g>
           );
         })}
       </g>
-      {g.nodes.map((n, i) => {
-        const room = Math.floor((n.w - 34) / 7.6);
-        return (
-          <a
-            key={n.key}
-            href={n.href}
-            aria-labelledby={`${kinds}-${n.kind} ${id}-${i}-l ${id}-${i}-s`}
-            className={`${s.node} ${s[n.tone]}${n.kind === "host" || n.kind === "more" ? ` ${s[n.kind]}` : ""}${dim(n.key) ? ` ${s.dim}` : ""}`}
-            onMouseEnter={() => setHot(n.key)}
-            onMouseLeave={() => setHot(undefined)}
-            onFocus={() => setHot(n.key)}
-            onBlur={() => setHot(undefined)}
-          >
-            <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={11} className={s.nodeBox} />
-            <rect x={n.x} y={n.y + 10} width={3} height={n.h - 20} rx={1.5} className={s.nodeBar} />
-            <Glyph kind={n.kind} x={n.x + 17} y={n.y + 16} />
-            <text id={`${id}-${i}-l`} x={n.x + 30} y={n.y + 20} className={s.nodeLabel}>
-              {`${nodeLabel(n, room)} `}
+      {g.nodes.map((n, i) => (
+        <a
+          key={n.key}
+          href={n.href}
+          aria-label={nameOf(n)}
+          className={`${s.node} ${s[n.tone]}${n.kind === "host" || n.kind === "more" ? ` ${s[n.kind]}` : ""}${dim(n) ? ` ${s.dim}` : ""}`}
+          onMouseEnter={() => setHot(n.key)}
+          onMouseLeave={() => setHot(undefined)}
+          onFocus={() => setHot(n.key)}
+          onBlur={() => setHot(undefined)}
+        >
+          <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={11} className={s.nodeBox} />
+          <rect x={n.x} y={n.y + 10} width={3} height={n.h - 20} rx={1.5} className={s.nodeBar} />
+          <Glyph kind={n.kind} x={n.x + 17} y={n.y + 16} />
+          <g mask={`url(#${uid}-${i})`}>
+            <text x={n.x + 30} y={n.y + 20} className={s.nodeLabel}>
+              {`${n.label} `}
             </text>
-            <text id={`${id}-${i}-s`} x={n.x + 14} y={n.y + 37} className={s.nodeSub}>
-              {clip(n.sub, Math.floor((n.w - 22) / 6.2))}
+            <text x={n.x + 14} y={n.y + 37} className={s.nodeSub}>
+              {n.sub}
             </text>
-          </a>
-        );
-      })}
+          </g>
+        </a>
+      ))}
     </svg>
   );
 }
@@ -97,18 +116,13 @@ function Diagram({ g, tall, hot, setHot, lit, className, kinds }: { g: Graph; ta
 export function InfraGraph({ hosts, parts, lit, words }: { hosts: InfraHost[]; parts: Part[]; lit?: Set<string>; words: string }) {
   const [hot, setHot] = useState<string>();
   const id = useId();
-  const kinds = `${id}-kind`;
+  const uid = id.replace(/[^\w-]/g, "");
   const wide = wideGraph(hosts, parts);
   const tall = tallGraph(hosts, parts);
   return (
     <figure className={`card ${s.graph}`} aria-labelledby={id}>
-      {(Object.keys(KIND_WORD) as NodeKind[]).map((k) => (
-        <span key={k} id={`${kinds}-${k}`} hidden>
-          {KIND_WORD[k]}
-        </span>
-      ))}
-      <Diagram g={wide} tall={false} hot={hot} setHot={setHot} lit={lit} className={s.wide} kinds={kinds} />
-      <Diagram g={tall} tall hot={hot} setHot={setHot} lit={lit} className={s.tall} kinds={kinds} />
+      <Diagram g={wide} tall={false} hot={hot} setHot={setHot} lit={lit} className={s.wide} uid={`${uid}w`} />
+      <Diagram g={tall} tall hot={hot} setHot={setHot} lit={lit} className={s.tall} uid={`${uid}t`} />
       <figcaption id={id} className={s.graphCaption}>
         <span>{words}</span> <span className={s.faintText}>Each one links to where it&apos;s told in full; the tables below list every tie.</span>
       </figcaption>

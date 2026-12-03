@@ -753,21 +753,21 @@ async function statusDays(p: Tab) {
 }
 
 /**
- * The infrastructure narrowed to what lags: Behind presses, names itself in the address, says what it shows, dims the
- * graph's working swarms and leaves them out of the host's table; a graph node under the keyboard lights what it's tied
- * to; and Everything brings it all back.
+ * The infrastructure narrowed to what's amber or red: To look at presses, names itself in the address, says what it
+ * shows, dims the graph's working swarms and leaves them out of the host's table; a graph node under the keyboard
+ * lights what it's tied to; and Everything brings it all back.
  */
 async function infraFilters(p: Tab) {
-  const behind = p.getByRole("button", { name: /^Behind/ });
+  const look = p.getByRole("button", { name: /^To look at/ });
   const table = p.getByRole("region", { name: `The swarms ${HOST} serves, and each part they run on` });
   await expect(table, "every swarm shows at first").toContainText("quiet-1");
-  await behind.click();
-  await expect(behind).toHaveAttribute("aria-pressed", "true");
-  await expect(p, "the address names the filter").toHaveURL(/[?&]show=behind$/);
-  await expect(p.getByRole("status").filter({ hasText: /^Showing the \d+ parts behind or failing/ })).toBeVisible();
-  await expect(table, "a swarm with nothing behind leaves the table").not.toContainText("quiet-1");
+  await look.click();
+  await expect(look).toHaveAttribute("aria-pressed", "true");
+  await expect(p, "the address names the filter").toHaveURL(/[?&]show=look$/);
+  await expect(p.getByRole("status").filter({ hasText: /^Showing the \d+ parts failing or to watch/ })).toBeVisible();
+  await expect(table, "a swarm with nothing to look at leaves the table").not.toContainText("quiet-1");
   const graph = p.getByRole("group", { name: wide(p) ? "The graph, column by column" : "The graph, tier by tier" });
-  await expect(graph.getByRole("link", { name: /^Swarm quiet-1 / }), "the graph dims a swarm with nothing behind").toHaveCSS("opacity", "0.18");
+  await expect(graph.getByRole("link", { name: /^Swarm quiet-1, / }), "the graph dims a swarm with nothing to look at").toHaveCSS("opacity", "0.18");
   await graph.getByRole("link", { name: /^Swarm big/ }).focus();
   await expect(graph.getByRole("link", { name: /^Swarm big/ }), "the node the keyboard is on is lit").toHaveCSS("opacity", "1");
   await p.getByRole("button", { name: "Everything" }).click();
@@ -1179,14 +1179,28 @@ export const PAGES: Row[] = [
     name: "infrastructure",
     path: "/infrastructure",
     landmark: heading(/^Host by host/),
-    says: old ? /This index doesn.t list the hosts it reads/ : new RegExp(`${HOST}[\\s\\S]*${OTHER_HOSTS.quiet}[\\s\\S]*${OTHER_HOSTS.down}[\\s\\S]*Can.t be read[\\s\\S]*Witnesses[\\s\\S]*Standbys[\\s\\S]*Relays`),
+    says: old ? /This index doesn.t list the hosts it reads/ : new RegExp(`${HOST}[\\s\\S]*${OTHER_HOSTS.quiet}[\\s\\S]*Not watched[\\s\\S]*${OTHER_HOSTS.down}[\\s\\S]*Doesn.t check out[\\s\\S]*Witnesses[\\s\\S]*Standbys[\\s\\S]*Relays`),
     lacks: old ? new RegExp(OTHER_HOSTS.quiet) : /This index doesn.t list the hosts it reads/,
     act: infraFilters,
   },
   { name: "infrastructure, filtered by its address", path: "/infrastructure?show=standby", landmark: (p) => p.getByRole("button", { name: /^Standbys/, pressed: true }) },
   { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/ },
-  { name: "a host with no swarm", path: `/infrastructure/${OTHER_HOSTS.quiet}`, landmark: h1(OTHER_HOSTS.quiet), old: 404, says: old ? undefined : /takes new swarms/ },
-  { name: "a host the index can't read", path: `/infrastructure/${OTHER_HOSTS.down}`, landmark: h1(OTHER_HOSTS.down), old: 404, says: old ? undefined : /Can.t be read[\s\S]*no such host[\s\S]*the host answered 503/ },
+  {
+    name: "a host with no swarm",
+    path: `/infrastructure/${OTHER_HOSTS.quiet}`,
+    landmark: h1(OTHER_HOSTS.quiet),
+    old: 404,
+    says: old ? undefined : /Serves no swarm yet[\s\S]*lists no swarm[\s\S]*takes new swarms[\s\S]*Not watched/,
+    lacks: /0 swarms|every one followed|keeps up/,
+  },
+  {
+    name: "a host the index can't read",
+    path: `/infrastructure/${OTHER_HOSTS.down}`,
+    landmark: h1(OTHER_HOSTS.down),
+    old: 404,
+    says: old ? undefined : /Doesn.t check out[\s\S]*no such host\.[\s\S]*the host answered 503[\s\S]*What to look at/,
+    lacks: /keeps the 0|0 swarms/,
+  },
   { name: "an unknown host", path: "/infrastructure/no.such.host.example", status: 404, landmark: notFound },
   { name: "a host named __proto__", path: "/infrastructure/__proto__", status: 404, landmark: notFound },
   { name: "password swarm", path: `/s/${HOST}/locked`, landmark: heading("Only the catalog entry is public") },
