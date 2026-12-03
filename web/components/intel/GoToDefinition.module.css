@@ -7,6 +7,14 @@
   gap: 8px;
 }
 
+/* Where a hit that may get the way sits until the index says: out of the row's flow, so it adds no gap. */
+.probe {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
 .go {
   display: inline-flex;
   align-items: baseline;

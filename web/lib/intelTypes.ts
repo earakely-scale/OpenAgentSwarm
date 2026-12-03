@@ -62,9 +62,12 @@ export type References = {
   ref: string;
   building?: boolean;
   declarations: IntelSymbol[];
+  /** Uses that surely mean it, and the files they are in. */
   total: number;
-  maybe: number;
   files: number;
+  /** Uses that may mean it, and the files they are in; a file can hold both kinds. */
+  maybe: number;
+  maybe_files: number;
   hits: RefHit[];
   cursor?: string;
   truncated?: boolean;

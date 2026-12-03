@@ -256,8 +256,9 @@ const navigated = (p: Tab) => (wide(p) ? p.getByRole("navigation", { name: "Outl
 
 /**
  * Code navigation on big's fixtures (e2e/fake-intel.mjs): a name's card says what it means, by hover and by keyboard,
- * with its doc comment's markup as text; a click (on a phone, the card's own link) goes to the file that declares it
- * with the line marked; and the declaration's own name lists its uses. An older index has none of it.
+ * with its doc comment's markup as text; Enter (on a phone, the card's own link) goes to the file that declares it
+ * with the line marked, the keyboard's place on the declaration's name there; and that name lists its uses, in a
+ * sheet of its own on a phone. An older index has none of it.
  */
 async function codeNavigation(p: Tab) {
   if (old) return;
@@ -275,21 +276,33 @@ async function codeNavigation(p: Tab) {
     await p.keyboard.press("ArrowLeft");
     await p.keyboard.press("Escape");
     await expect(card, "Escape closes the card").toHaveCount(0);
-    await sq.click();
+    await p.keyboard.press("Enter");
   } else {
     await sq.tap();
     await p.getByRole("dialog", { name: /What sq means/ }).getByRole("link", { name: "Go to definition" }).tap();
   }
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L10$/);
   await expect(p.locator('[id="L10"][data-line-target]'), "the declaration's line is marked").toBeVisible();
-  await p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }).click();
+  const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+  if (wide(p)) await expect(own, "the keyboard goes on from the declaration's name").toBeFocused();
+  await own.click();
   await expect(p.getByText(/8 uses in 2 files/), "its name lists every use").toBeVisible();
+  if (!wide(p)) {
+    const sheet = p.getByRole("dialog", { name: "References to sq" });
+    await expect(sheet.getByRole("heading"), "the sheet's title alone heads it").toHaveCount(1);
+    await expect(sheet.getByRole("button", { name: "Close the references" }), "and its close button alone closes it").toHaveCount(0);
+  }
 }
 
-/** A code hit's Go to definition opens the file that declares the name it matched, at its line. */
+/**
+ * A code hit's Go to definition, offered once the hit is near the screen, opens the file that declares the name it
+ * matched, at its line.
+ */
 async function searchToDefinition(p: Tab) {
   if (old) return;
-  await p.locator("article").filter({ hasText: "Use.lean" }).first().getByRole("button", { name: /^Go to definition/ }).click();
+  const hit = p.locator("article").filter({ hasText: "Use.lean" }).first();
+  await hit.scrollIntoViewIfNeeded();
+  await hit.getByRole("button", { name: /^Go to definition/ }).click();
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
   await expect(p.locator('[id="L13"][data-line-target]'), "the declaration's line is marked").toBeVisible();
 }

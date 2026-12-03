@@ -9,7 +9,8 @@ import { fileHref } from "@/lib/findPaths";
 import { plural } from "@/lib/format";
 import { inSlices, lineAt, takeOver, wrapRange, type TakenOver } from "@/lib/intelDom";
 import { askIntel } from "@/lib/intelAsk";
-import type { IntelSymbol, References, Resolution, Symbols } from "@/lib/intelTypes";
+import { byKeyboard, noteKeyJump, takeKeyJump } from "@/lib/intelJump";
+import type { IntelSymbol, RefHit, References, Resolution, Symbols } from "@/lib/intelTypes";
 import { DocText, FullName, Kind, MarkedLine, Signature, Where } from "./parts";
 import s from "./CodeIntel.module.css";
 
@@ -25,6 +26,20 @@ const OUTLINE_SHOWN = 400;
 
 /** A dotted name's last part, where a declaration's own name links: double_eq of Box.double_eq. */
 const lastPartAt = (name: string) => (name.includes("«") ? 0 : name.lastIndexOf(".") + 1);
+
+/**
+ * Where a jump to a line lands among the linked names: the one at its column, else the declaration's own name there,
+ * else the line's first, else the first after it; the file's first for a jump to no line.
+ */
+function landing(list: Placed[], line?: number, col?: number) {
+  if (line === undefined) return list[0];
+  return (
+    list.find((q) => q.line === line && q.col === col) ??
+    list.find((q) => q.line === line && q.sym !== undefined) ??
+    list.find((q) => q.line >= line) ??
+    list[0]
+  );
+}
 
 /**
  * A file's code made navigable: its names linked to where they are declared, a card on hover or focus with each
@@ -89,6 +104,33 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
     clearTimeout(timers.current.show);
     setCard(undefined);
   }, []);
+
+  /** The keyboard's place moved to the name a jump landed on: the code's one Tab stop, focused. */
+  const land = useCallback((line?: number, col?: number) => {
+    const list = placed.current;
+    const p = landing(list, line, col);
+    if (!p) return;
+    for (const q of list) if (q.el.tabIndex === 0 && q !== p) q.el.tabIndex = -1;
+    p.el.tabIndex = 0;
+    p.el.focus({ preventScroll: true });
+  }, []);
+
+  /** Where a name means goes: this file's line by its hash, another file by the router, the keyboard's place with it. */
+  const goTo = useCallback(
+    (sym: IntelSymbol, key: boolean, hashDone: boolean) => {
+      const href = hrefOf(sym);
+      hide();
+      const line = sym.kind === "module" ? undefined : sym.head;
+      if (href.startsWith("#")) {
+        if (!hashDone) location.hash = href;
+        if (key) requestAnimationFrame(() => land(line));
+        return;
+      }
+      if (key) noteKeyJump(host, handle, repo, sym.path, line);
+      router.push(href);
+    },
+    [hrefOf, hide, land, host, handle, repo, router],
+  );
 
   const show = useCallback((p: Placed, pinned: boolean) => {
     clearTimeout(timers.current.hide);
@@ -201,7 +243,11 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
         list.sort((a, b) => a.line - b.line || a.col - b.col);
         for (const p of list) map.set(p.el, p);
         placed.current = list;
-        if (list[0]) list[0].el.tabIndex = 0;
+        const jump = takeKeyJump(host, handle, repo, path);
+        const stop = jump ? landing(list, jump.line, jump.col) : list[0];
+        if (!stop) return;
+        stop.el.tabIndex = 0;
+        if (jump) stop.el.focus({ preventScroll: true });
       },
     );
     return () => {
@@ -211,7 +257,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       taken.current = undefined;
       t.restore();
     };
-  }, [intel, targetsOf, hrefOf]);
+  }, [intel, targetsOf, hrefOf, host, handle, repo, path]);
 
   // What the code's names do: hover and focus show their card, a click goes or asks, arrows move between them.
   useEffect(() => {
@@ -263,7 +309,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       if (!p || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       if (p.sym !== undefined) {
         e.preventDefault();
-        openRefs(intel.symbols[p.sym], e.detail === 0);
+        openRefs(intel.symbols[p.sym], byKeyboard(e));
         return;
       }
       const res = resOf(p);
@@ -276,11 +322,9 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
         if (to.length > 1) requestAnimationFrame(() => cardRef.current?.querySelector<HTMLElement>("a")?.focus());
         return;
       }
-      const href = hrefOf(to[0]);
-      hide();
-      if (href.startsWith("#")) return;
-      e.preventDefault();
-      router.push(href);
+      const hash = hrefOf(to[0]).startsWith("#");
+      if (!hash) e.preventDefault();
+      goTo(to[0], byKeyboard(e), hash);
     };
     const onKey = (e: KeyboardEvent) => {
       const p = at(e);
@@ -349,7 +393,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       pre.removeEventListener("click", onClick);
       pre.removeEventListener("keydown", onKey);
     };
-  }, [intel, show, hide, openRefs, targetsOf, hrefOf, router]);
+  }, [intel, show, hide, openRefs, targetsOf, goTo]);
 
   // The declaration being read: the one the line a link marked is in while it shows, else the innermost one a little
   // above the screen's middle.
@@ -442,14 +486,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       onLeave={() => {
         if (!card.pinned) timers.current.hide = setTimeout(hide, 220);
       }}
-      onGo={(href) => {
-        hide();
-        if (href.startsWith("#")) {
-          location.hash = href;
-          return;
-        }
-        router.push(href);
-      }}
+      onGo={(sym, key) => goTo(sym, key, false)}
       onRefs={(sym) => openRefs(sym, true)}
     />
   );
@@ -457,8 +494,10 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
     <RefsPanel
       refs={refs}
       path={path}
+      inSheet={!wide}
       headRef={refsHead}
       fileOf={(p, line) => fileHref({ host, handle }, repo, p, line)}
+      onAway={(h) => noteKeyJump(host, handle, repo, h.path, h.line, h.col)}
       onClose={() => {
         setRefs(undefined);
         if (sheet === "refs") setSheet(undefined);
@@ -490,7 +529,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
             document.body,
           )}
           {sheet && (
-            <Sheet title={sheet === "refs" && refs ? "References" : "Outline"} onClose={() => setSheet(undefined)}>
+            <Sheet title={sheet === "refs" && refs ? `References to ${refs.sym.name || refs.sym.full}` : "Outline"} onClose={() => setSheet(undefined)}>
               <div className={s.sheetBody}>
                 {sheet === "refs" && refsView ? (
                   <>
@@ -610,20 +649,25 @@ function Outline({ intel, current, inSheet, onPick }: { intel: Symbols; current:
   );
 }
 
-/** A declaration's uses across the repository, by file, this file first. */
+/** A declaration's uses across the repository, by file, this file first; in a sheet, under the sheet's own title. */
 function RefsPanel({
   refs,
   path,
+  inSheet,
   headRef,
   fileOf,
+  onAway,
   onClose,
   onMore,
   onPick,
 }: {
   refs: RefsState;
   path: string;
+  inSheet: boolean;
   headRef: React.RefObject<HTMLHeadingElement | null>;
   fileOf: (path: string, line?: number) => string;
+  /** A use in another file the keyboard opens. */
+  onAway: (h: RefHit) => void;
   onClose: () => void;
   onMore: () => void;
   onPick: () => void;
@@ -640,29 +684,22 @@ function RefsPanel({
   }, [d, path]);
   return (
     <>
-      <div className={s.head}>
-        <h2 className={s.title} ref={headRef} tabIndex={-1}>
-          References
-        </h2>
-        <span className={s.refsName}>{refs.sym.name || refs.sym.full}</span>
-        <button type="button" className={s.close} onClick={onClose} aria-label="Close the references">
-          ×
-        </button>
-      </div>
+      {!inSheet && (
+        <div className={s.head}>
+          <h2 className={s.title} ref={headRef} tabIndex={-1}>
+            References
+          </h2>
+          <span className={s.refsName}>{refs.sym.name || refs.sym.full}</span>
+          <button type="button" className={s.close} onClick={onClose} aria-label="Close the references">
+            ×
+          </button>
+        </div>
+      )}
       <p className={s.summary} role="status">
         {refs.state === "loading" && "Finding every use…"}
         {refs.state === "missing" && "The index no longer holds this declaration."}
         {refs.state === "error" && "The index couldn't list its uses right now."}
-        {d &&
-          (d.total + d.maybe === 0 ? (
-            "Nothing in the repository uses it."
-          ) : (
-            <>
-              <b>{plural(d.total, "use")}</b> in <b>{plural(d.files, "file")}</b>
-              {d.maybe > 0 && <>, and {plural(d.maybe, "place")} that may mean it</>}
-              {d.truncated && <> · the first {d.hits.length.toLocaleString("en-US")} listed</>}
-            </>
-          ))}
+        {d && <RefsSummary d={d} />}
       </p>
       {groups.length > 0 && (
         <div className={s.groups}>
@@ -708,7 +745,14 @@ function RefsPanel({
                           {row}
                         </a>
                       ) : (
-                        <IntentLink href={fileOf(h.path, h.line)} className={s.row} onClick={onPick}>
+                        <IntentLink
+                          href={fileOf(h.path, h.line)}
+                          className={s.row}
+                          onClick={(e) => {
+                            if (byKeyboard(e.nativeEvent)) onAway(h);
+                            onPick();
+                          }}
+                        >
                           {row}
                         </IntentLink>
                       )}
@@ -729,6 +773,30 @@ function RefsPanel({
   );
 }
 
+/** How many uses surely mean the declaration and how many may, each with the files it is in. */
+function RefsSummary({ d }: { d: References }) {
+  const maybe = (
+    <>
+      {plural(d.maybe, "place")} in {plural(d.maybe_files, "file")}
+    </>
+  );
+  return (
+    <>
+      {d.total + d.maybe === 0 ? (
+        "Nothing in the repository uses it."
+      ) : d.total === 0 ? (
+        <>No use surely means it; {maybe} may.</>
+      ) : (
+        <>
+          <b>{plural(d.total, "use")}</b> in <b>{plural(d.files, "file")}</b>
+          {d.maybe > 0 && <>, and {maybe} that may mean it</>}
+        </>
+      )}
+      {d.truncated && <> · the first {d.hits.length.toLocaleString("en-US")} listed</>}
+    </>
+  );
+}
+
 type CardProps = {
   ref: React.RefObject<HTMLDivElement | null>;
   id: string;
@@ -741,7 +809,7 @@ type CardProps = {
   hrefOf: (sym: IntelSymbol) => string;
   onEnter: () => void;
   onLeave: () => void;
-  onGo: (href: string) => void;
+  onGo: (sym: IntelSymbol, key: boolean) => void;
   onRefs: (sym: IntelSymbol) => void;
 };
 
@@ -754,10 +822,10 @@ function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, 
   if (!sym) return null;
   const many = to.length > 1 && res?.how !== "namespace";
   const refsOK = sym.kind !== "namespace" && sym.kind !== "module";
-  const go = (e: React.MouseEvent, href: string) => {
+  const go = (e: React.MouseEvent, x: IntelSymbol) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    onGo(href);
+    onGo(x, byKeyboard(e.nativeEvent));
   };
   return (
     <div
@@ -783,7 +851,7 @@ function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, 
           <ul className={s.cands}>
             {to.slice(0, 8).map((x) => (
               <li key={`${x.path}:${x.head}`}>
-                <a className={s.cand} href={hrefOf(x)} onClick={(e) => go(e, hrefOf(x))} tabIndex={pinned ? 0 : -1}>
+                <a className={s.cand} href={hrefOf(x)} onClick={(e) => go(e, x)} tabIndex={pinned ? 0 : -1}>
                   <Kind kind={x.kind} />
                   <FullName sym={x} />
                   <Where sym={x} here={path} />
@@ -812,7 +880,7 @@ function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, 
       </div>
       <div className={s.actions}>
         {!many && !own && (
-          <a className={`${s.act} ${s.actPrimary}`} href={hrefOf(sym)} onClick={(e) => go(e, hrefOf(sym))} tabIndex={pinned ? 0 : -1}>
+          <a className={`${s.act} ${s.actPrimary}`} href={hrefOf(sym)} onClick={(e) => go(e, sym)} tabIndex={pinned ? 0 : -1}>
             {sym.kind === "module" ? "Open the file" : "Go to definition"}
           </a>
         )}
