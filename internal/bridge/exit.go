@@ -961,10 +961,10 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 	b.mu.Lock()
 	standbys := b.exitTargetsLocked()
 	relay := ""
-	if kind == "relay" && b.st.Moving != nil {
+	if r := b.st.ReplacementRelay(); kind == "relay" && b.st.Moving != nil && r != nil {
 		// The replacement of a lost relay takes the frozen log to the member it is frozen for, as a takeover without
 		// signatures would.
-		standbys, relay = []state.Standby{*b.st.Moving}, b.st.ReplacementRelay().VKey
+		standbys, relay = []state.Standby{*b.st.Moving}, r.VKey
 	}
 	b.mu.Unlock()
 	for _, sb := range standbys {
