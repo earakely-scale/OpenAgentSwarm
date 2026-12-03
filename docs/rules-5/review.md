@@ -21,7 +21,7 @@ the swarm's rules being 5 or more; rules 1 to 4 replay exactly as before.
   verdicts haven't held up, or, for an accept, a worker whose submissions haven't. A verdict given by anyone but the
   first member drawn (a fallback draw, or anyone after the draw opened) is always audited. No verdict is audited where
   no third reviewer could be drawn after the auditor: such a submission is reviewed as rules 4 reviews it. Under
-  vouching the third may come from the unvouched voters once no vouched one is left (decision 13).
+  vouching that includes a small vouched set: unvouched voters are never drawn to audit or decide (decision 13).
 - **Disagreement.** An audit that agrees settles the submission. One that disagrees draws a third reviewer, again at a
   round fixed after the disagreement, whose verdict decides.
 - **Records as state.** Each principal has a record, the leaf `records/<principal>` of the state map: a score that
@@ -56,11 +56,10 @@ checked as a submission's are ([rules-4.md](../rules-4.md), "Drawn reviewers"). 
    a submission's: from `max(the tick's round, the verdict's seen_round) + delay_rounds`, then every `window_rounds`,
    `draws` of them, and the stage **lapses** a window after the last (`open_round`).
 4. In the audit stage, the tick at the first round decides from that round's randomness whether the verdict is
-   audited, with a chance of the audit rate (see "Selection" below). If not, or if no auditor and third reviewer
-   could both be drawn (a candidate left for the auditor, and another, or under vouching an unvouched voter of the
-   reserve, for the third), the submission settles with the verdict. If so, the same tick draws the auditor. In the
-   third stage, the tick at the first round draws the third reviewer. Each later round of a stage draws one more if
-   no one drawn has given the stage's verdict.
+   audited, with a chance of the audit rate (see "Selection" below). If not, or if fewer than two candidates are left
+   to draw from (so no third reviewer could follow an auditor), the submission settles with the verdict.
+   If so, the same tick draws the auditor. In the third stage, the tick at the first round draws the third
+   reviewer. Each later round of a stage draws one more if no one drawn has given the stage's verdict.
 5. Only members drawn in a stage give its verdict: an audit stage has no open round. An audit that agrees with the
    first verdict settles the submission with it. One that disagrees starts the third stage. The third verdict settles
    the submission.
@@ -107,13 +106,6 @@ read as a big-endian integer, modulo W, the sum of the weights of the candidates
 having given a verdict, and walks those candidates in their sorted order, picking the one whose running sum of
 weights first passes that number. With equal weights each is equally likely, as under rules 4; the remainder's bias is
 below W/2²⁵⁶.
-
-**The reserve.** While vouching is on, a draw's candidates are the vouched voters who may review, if any
-([sybil.md](sybil.md)); the unvouched ones who may review are kept beside them as its **reserve**, with their weights,
-also fixed at the submission. The first reviewer and the auditor are drawn from the candidates only. A third reviewer
-is drawn from the candidates left, and once none is left, from the reserve, the same number taken modulo the
-reserve's weights. Its verdict decides the outcome, but neither the first nor the audit verdict is scored against it.
-Under `vouched_only` there is no reserve.
 
 The audit decision takes the SHA-256 of `"oas-review-audit\n" + hex(randomness) + "\n" + task + "\n" +
 decimal(entry)`, as a big-endian integer modulo 1000, and audits when it is below the verdict's rate.
@@ -201,22 +193,18 @@ never 0 and a new member's is always 1. The draw's timing stays `policy.review`.
     chance and weight, at the cost of its score when a third reviewer doesn't side with it. A worker whose good work
     was sent back resubmits it, and the resubmission is drawn afresh.
 
-13. **A third from the unvouched voters, only as a third, and unscored.** Where vouching leaves two vouched
-    candidates, rules 5 audited nothing: an auditor's objection would have had no third to settle it, the veto the
+13. **No third reviewer from the unvouched voters (measured and rejected).** Where vouching leaves a submission two
+    vouched candidates, no verdict is audited: an auditor's objection would have no third to settle it, the veto the
     red team found ([red-team-review.md](red-team-review.md), Table R2). Drawing the third from the unvouched voters
-    once no vouched candidate is left gives those swarms audits. The unvouched are drawn as the third only, never as
-    the first reviewer or the auditor: a third chooses between two vouched verdicts that disagree, so the outcome is
-    always a verdict a vouched member gave, and an unvouched voter decides nothing alone. An unvouched auditor would
-    break that: its objection would leave the outcome to a third, unvouched too when no vouched one is left, and two
-    unvouched voters could overturn the only vouched verdict there was. The third's verdict scores neither verdict, so
-    a farm in the reserve can't lower honest reviewers' weights or raise its allies' by siding in disputes. Table R6 of
-    [red-team-review.md](red-team-review.md) measures it. With honest strangers in the reserve, the ring's bad work
-    accepted halves (5.2% to 2.3%). With a farm allied to a vouched ring member, the farm upholds that member's
-    objections as auditor, and more good honest work is sent back than when nothing was audited (41.0% against 26.7%):
-    the veto comes back, needing a vouched member and a farm. Scoring the verdicts would catch a griefer faster where
-    the reserve is honest (7.7% sent back) but lets a farm push careful reviewers down to 0.56 where it isn't, so the
-    third is left unscored. A swarm that can't trust its unvouched voters with even this sets `vouched_only`, which
-    leaves no reserve. Where every submission has three vouched candidates, nothing changes.
+    once no vouched candidate is left would give such swarms audits, so it was built and measured, with the third
+    never the first reviewer or the auditor, so that it only picks between two vouched verdicts, and unscored, so that
+    it moves no record (Table R6 of [red-team-review.md](red-team-review.md)). With honest strangers among the
+    unvouched it halved the ring's bad work accepted (5.2% to 2.3%). With a farm allied to one vouched ring member, the
+    farm upheld that member's objections as auditor, and good honest work sent back rose to 41.0% (46.6% scored),
+    against 26.7% when the verdict settles unaudited: the veto came back, needing a vouched member and a farm. Under
+    vouching the unvouched are assumed to be a farm; that is the threat vouching exists for. So they decide no outcome:
+    fewer than two vouched candidates left still settles the verdict unaudited, and a small vouched set is reviewed as
+    rules 4 reviews it until it grows.
 
 ## The simulation
 
@@ -489,9 +477,8 @@ principal must earn a vote before it is a candidate, then starts at a new member
   twice in place, through undo and through JSON copies, to the same verdicts and roots; the rules-4 golden digest is
   unchanged.
 - **The red team's vectors** (`internal/state/review5_redteam_test.go`) and an e2e test of what five bridges show
-  (`TestReview5VerdictHiddenUntilSettled`): [red-team-review.md](red-team-review.md) lists the attacks they cover,
-  and the third drawn from the reserve, unscored, where two vouched candidates are left, and no audit where one is.
-  `TestReserveThird` (`internal/sim/review`) checks decision 13 against the red team's Table R6.
+  (`TestReview5VerdictHiddenUntilSettled`): [red-team-review.md](red-team-review.md) lists the attacks they cover.
+  `TestReserveThird` (`internal/sim/review`) checks the measurement behind decision 13, the red team's Table R6.
 - **A ring through the state machine** (`TestRules5CollusionRingByChance`) and **through a host and nine bridges**
   (`TestDrawCollusionRing5`): [testing.md](../testing.md) has the numbers. On the defaults the ring landed 7.2% of its
   bad versions against rules 4's 27.4%, and was drawn first for its own work 12.0% of the time against chance's 28.6%.
@@ -504,8 +491,7 @@ principal must earn a vote before it is a candidate, then starts at a new member
 
 - Sealed verdicts: a review that commits to its decision (a hash with a nonce) and reveals it once the audit verdict is
   in, so the log doesn't show an auditor the verdict it checks (see "A lazy auditor").
-- The veto a farm in the reserve lends a vouched griefer in a swarm with two vouched candidates per submission
-  (decision 13). Nothing in the rules tells a farm from honest strangers; `vouched_only` is the swarm's remedy.
+- Audits for a small vouched set (decision 13): they wait for a third vouched candidate.
 - The MCP tools say a verdict waits for its audit; bridges already show a submission's stage (`stageNote`), wake a
   drawn auditor or third reviewer with what it is drawn for, and count outcomes into track records once settled.
 - Whether a removed principal's verdicts should be struck from others' records (rules 4's open question 9: "there are

@@ -766,11 +766,11 @@ func reachedAlloc(g *gen, steps []step) map[string]bool {
 	return found
 }
 
-// TestFollowUpVectorsInPlace replays the recorded logs of the allocation vectors and the review red team's, which
-// hand drawn claims on, draw vouched bids first and draw thirds from a reserve (paths the random logs seldom reach), in
-// place, through Tentative and Undo, and through JSON copies, and checks each against a replay on copies of the state.
+// TestFollowUpVectorsInPlace replays the recorded logs of the allocation vectors, which hand drawn claims on and draw
+// vouched bids first (paths the random logs seldom reach), in place, through Tentative and Undo, and through JSON
+// copies, and checks each against a replay on copies of the state.
 func TestFollowUpVectorsInPlace(t *testing.T) {
-	for _, file := range []string{"vectors-alloc.json", "vectors-alloc-red-team.json", "vectors-review-red-team.json"} {
+	for _, file := range []string{"vectors-alloc.json", "vectors-alloc-red-team.json"} {
 		raw, err := os.ReadFile(filepath.Join(vectorRoot, "state5", file))
 		if err != nil {
 			t.Fatal(err)

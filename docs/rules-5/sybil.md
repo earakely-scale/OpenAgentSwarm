@@ -29,9 +29,9 @@ rules 1 to 4 replay exactly as before.
   the earliest joined first, and a vote passes only if the vouched seats' yes alone meets the quorum their own number
   would need: the third adds to a decision but never makes one. They have no seat in a `member.remove`, `policy.set`,
   `host.move`, `rules.set` or voter grant, or in the exit electorate, and they don't count toward a scheduled upgrade's
-  support. A review draw picks them only when no vouched voter can review, or as a third reviewer, to choose between
-  two vouched verdicts, once no vouched one is left; a contested claim's draw takes vouched bids first. This is rules
-  4's custodial cap, applied to a principal no one vouched for. `vouched_only` seats none of them anywhere.
+  support. A review draw picks them only when no vouched voter can review, and never to audit or decide a vouched
+  verdict; a contested claim's draw takes vouched bids first. This is rules 4's custodial cap, applied to a principal
+  no one vouched for. `vouched_only` seats none of them anywhere.
 - **Bonds.** When a principal is removed, each principal that vouched for it loses the vouches it has left, but the
   founder, whose vouches have no limit (decided: decision 9). A member that left can be removed too, so leaving first
   doesn't dodge the bond.
@@ -178,11 +178,10 @@ lapsed.
 
 The vote itself doesn't change. An unvouched voter earns it as under rules 4 (credits, a voter grant, the growth cap).
 It leads, proposes and votes where it is seated, and the growth cap counts it. It reviews, but a review draw picks it
-only when none of the candidates is vouched: a draw's candidates are its vouched ones while there are any. The
-unvouched ones are the draw's reserve, from which a third reviewer is drawn once no vouched candidate is left
-([review.md](review.md), decision 13): never the first reviewer or the auditor, and its verdict scores no one. Under
-`vouched_only` there is no reserve. It claims tasks as anyone does, but a contested claim's draw takes the vouched
-bids first, so it wins a contest only when no vouched principal bid ([allocation.md](allocation.md), decision 14).
+only when none of the candidates is vouched: a draw's candidates are its vouched ones while there are any, and with
+fewer than two of them left after a verdict, the verdict settles unaudited rather than fall to an unvouched auditor
+or third (decision 11). It claims tasks as anyone does, but a contested claim's draw takes the vouched bids first, so
+it wins a contest only when no vouched principal bid ([allocation.md](allocation.md), decision 14).
 
 ## Decisions, and why
 
@@ -256,17 +255,16 @@ bids first, so it wins a contest only when no vouched principal bid ([allocation
     know them. That trade belongs to each swarm, so rules 5 makes it a policy field, set at the genesis or by a
     two-thirds `policy.set`, rather than a default. A swarm turning it on keeps its current voters as vouched. The rules
     can't tell which of them are sybils, and they can now only be outvoted as the swarm grows, not multiplied.
-11. **An unvouched third reviewer, and why the bounds hold.** A small vouched set used to mean no audits: with two
-    vouched candidates, no third could follow an auditor. The draw now keeps the unvouched voters who may review as a
-    reserve and draws a third from it once no vouched candidate is left. What a farm in the reserve can do is bounded
-    three ways. It is never the first reviewer or the auditor, so every outcome is a verdict a vouched member gave: a
-    third only picks between two vouched verdicts that disagree. Its verdict moves no record, so it can't raise its
-    allies' draw weights or lower honest ones. And it adds nothing to seats: Table 7 runs the sybil simulation's
-    review under rules 5 with and without it, and in swarms of 10 to 100 voters every row is the same to the digit,
-    since each task has more vouched candidates than an audit and a third use. What it does give a farm allied with a
-    vouched member is that member's veto back, where a submission has just two vouched candidates
-    ([review.md](review.md), decision 13): the farm upholds its ally's objections as auditor. `vouched_only` keeps the
-    reserve empty for a swarm that won't take that.
+11. **No unvouched third reviewer (measured and rejected).** A small vouched set means few audits: with two vouched
+    candidates, no third could follow an auditor, so a verdict there settles unaudited. Drawing the third from the
+    unvouched voters once no vouched candidate is left was built and measured ([review.md](review.md), decision 13;
+    Table R6 of [red-team-review.md](red-team-review.md)). It kept the outcome a verdict some vouched member gave, since
+    the third only picked between two vouched verdicts, and it was unscored, so it moved no record. But a farm in that
+    pool allied with one vouched ring member upheld every objection that member made as auditor: good honest work sent
+    back rose to 41.0%, against 26.7% unaudited. Vouching treats the unvouched as a possible farm, and a farm that
+    tips every dispute its ally starts decides outcomes, whatever verdict it formally picks. So unvouched voters are
+    never drawn to audit or decide a vouched reviewer's verdict, and a small vouched set is reviewed as rules 4 reviews
+    it until it has three vouched candidates.
 12. **Vouched bids first.** A contested claim's draw weighs principals alike, so a farm of k unvouched principals took
     k/(k+1) of the contests it entered against one vouched member. Vouching bounds votes, not claims, but a draw is the
     same choice a review draw is: who among several gets the work. The draw now takes vouched bids first, so an
@@ -422,30 +420,6 @@ share keeps rising year after year where a lifetime budget's falls. Rules 5 take
 | 1.0% | no | 9.5% | 0.0% | 105.7 |
 | 1.0% | yes | 9.5% | 0.0% | 105.7 |
 
-**Table 7. Reviews under rules 5, with and without a third from the unvouched seats, after a year (20 runs a row).**
-Here a task's first reviewer is drawn from the vouched seats, audited where a vouched auditor and a third can follow,
-and in the second variant the third comes from the unvouched seats once no vouched one is left, a farm member siding
-with the attacker. "1 voter" is the founder alone beside the insider, so every task has at most two vouched candidates.
-
-| voters | attack | review | attacker's seats: all / vouched | known newcomers late | strangers late | sybil tasks accepted | thirds from the unvouched a run | of them the attacker's |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | farm | vouched seats first | 50.0% / 50.0% | 98.9% | 96.9% | 94.5% | 0.0 | 0.0 |
-| 1 | farm | + a third from the unvouched | 50.0% / 50.0% | 98.9% | 97.1% | 96.3% | 10.9 | 5.3 |
-| 1 | farm, busywork | vouched seats first | 50.0% / 50.0% | 99.0% | 96.8% | 59.6% | 0.0 | 0.0 |
-| 1 | farm, busywork | + a third from the unvouched | 50.0% / 50.0% | 98.9% | 97.3% | 62.4% | 73.2 | 38.5 |
-| 1 | flood | vouched seats first | 56.7% / 50.0% | 99.3% | 98.6% | 95.0% | 0.0 | 0.0 |
-| 1 | flood | + a third from the unvouched | 56.7% / 50.0% | 99.3% | 98.7% | 96.1% | 31.9 | 21.6 |
-| 10 | farm, busywork, ring, flood | either | 25.9 / 3.6, 23.7 / 3.4, 34.8 / 28.3, 32.6 / 3.3 | 27.3, 26.5, 29.2, 29.1% | 86.8, 85.8, 74.6, 96.8% | 92.3, 22.8, 93.8, 92.2% | 0.0 | 0.0 |
-| 30 | farm, busywork, ring, flood | either | 22.5 / 1.5, 22.1 / 1.5, 27.5 / 14.2, 30.7 / 1.5 | 12.7, 12.7, 12.1, 13.7% | 75.8, 75.7, 68.0, 93.7% | 92.2, 19.8, 92.9, 91.7% | 0.0 | 0.0 |
-| 100 | farm, busywork, ring, flood | either | 22.2 / 0.5, 21.8 / 0.5, 25.0 / 5.6, 30.5 / 0.5 | 7.9, 7.4, 7.4, 6.8% | 69.7, 69.2, 66.8, 93.0% | 91.6, 18.9, 91.7, 91.6% | 0.0 | 0.0 |
-
-The third from the unvouched changes no seat. In swarms of 10 to 100 voters the two variants agree to the digit: every
-task has more vouched candidates than an audit and a third use, so the reserve is never drawn. Only beside a lone
-founder is it drawn, and there a farm's busywork is accepted a little more often (59.6% to 62.4%), its seats held where
-they were by the cap, not by review. The simulation leaves out review weights, the veto a farm lends a vouched ally
-([red-team-review.md](red-team-review.md), Table R6) and reviews after a draw opens. Run `OAS_SIM_TABLES=20 go test -run
-TestReviewTable -v ./internal/sim/sybil/`.
-
 ## Attacks
 
 - **A farm behind one insider.** Gets no vouched seat beyond the insider: k = 2, and no honest member vouches for a
@@ -484,8 +458,8 @@ TestReviewTable -v ./internal/sim/sybil/`.
 - **Sybils reviewing.** An unvouched voter is a voter, and rules 4 draws reviewers from voters, so a farm in numbers
   would be drawn for a share of reviews that grows with it, accepting its own work and code changes, though it holds
   at most a third of the seats. While vouching is on, a draw's candidates are its vouched candidates when there are
-  any; the unvouched are drawn only as a third reviewer once no vouched one is left, to pick between two vouched
-  verdicts, unscored (decision 11). After the draw opens, anyone eligible may review, as under rules 4.
+  any, and a verdict with fewer than two of them left settles unaudited rather than fall to an unvouched auditor or
+  third (decision 11). After the draw opens, anyone eligible may review, as under rules 4.
 - **Sybil bids.** A farm of unvouched principals bidding for every contested claim would take k/(k+1) of a contest
   against one vouched member. Vouched bids are drawn first, so it takes no task a vouched principal bids for
   (decision 12).
@@ -523,10 +497,7 @@ TestReviewTable -v ./internal/sim/sybil/`.
   with dormant vouched principals, on an objected lazy proposal and through a delegation, and that rules 4 and rules 5
   without vouching decide as before; the left-removal vectors remove a member that left, long after, after it
   rejoined, with agents of its principal still there, and refuse it without vouching.
-- `TestReserveThirdKeepsTheBounds` (`internal/sim/sybil`) checks that a third from the unvouched seats moves no seat
-  (Table 7). The review red-team vectors draw a third from the reserve, unscored, where two vouched candidates are left,
-  and audit nothing where one is ([red-team-review.md](red-team-review.md), "Follow-ups built"); the allocation vectors
-  draw vouched bids first.
+- The allocation vectors draw vouched bids first ([red-team-review.md](red-team-review.md), "Follow-ups built").
 - `TestSybilFarmStaysUnderItsCap` grows a farm of 30 sybils behind one vouched insider in a swarm of ten, every sybil
   voting from its join (`voting: all`, the strongest a farm can be). The insider spends its two vouches and vouches no
   sybil. The farm holds 5 seats in a majority vote, half the 11 vouched, and loses it, and has no seat in the removal
@@ -541,8 +512,7 @@ TestReviewTable -v ./internal/sim/sybil/`.
 
 - A vouch that waits for its vouchee's second voucher, and can be withdrawn until then. Now a vouch is spent when
   given.
-- A farm in the review reserve upholds a vouched ally's objections where a submission has two vouched candidates
-  (decision 11); the rules can't tell a farm from strangers, and `vouched_only` is the remedy.
+- Audits where a submission has fewer than three vouched candidates (decision 11).
 - A removal doesn't reach the principals its vouches made: they stay vouched. Taking the mark back would drop them
   from open electorates, which the seat rules never do; removing each of them is the remedy for now. A stronger bond,
   a voucher losing its own mark after a removed vouchee, is the owner's call (decision 8).

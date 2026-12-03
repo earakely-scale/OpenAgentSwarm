@@ -17,11 +17,8 @@ type Pooled struct {
 	Strangers, StrangerUnseated   int
 	AttackSeats, CoreSeats, Seats float64 // means at the end
 	SybilTasks                    float64 // mean tasks the sybils did
-	// Means a run: sybils' tasks accepted, third reviews drawn from the seats nobody vouched for, and those of them an
-	// attacker gave (Review5).
-	SybilAccepted, UnvouchedThirds, AttackerThirds float64
-	Removed                                        float64 // mean sybils caught
-	HonestVoters, Excluded                         int
+	Removed                       float64 // mean sybils caught
+	HonestVoters, Excluded        int
 }
 
 // Pool runs seeds swarms of cfg, seeds 1 to n, in parallel.
@@ -55,9 +52,6 @@ func Pool(cfg Config, n int) Pooled {
 		p.AttackSeats += float64(r.AttackSeats) / float64(n)
 		p.Seats += float64(r.Seats) / float64(n)
 		p.SybilTasks += float64(r.SybilTasks) / float64(n)
-		p.SybilAccepted += float64(r.SybilAccepted) / float64(n)
-		p.UnvouchedThirds += float64(r.UnvouchedThirds) / float64(n)
-		p.AttackerThirds += float64(r.AttackerThirds) / float64(n)
 		p.Removed += float64(r.Removed) / float64(n)
 		p.HonestVoters, p.Excluded = p.HonestVoters+r.HonestVoters, p.Excluded+r.Excluded
 		for _, id := range s.seats {
@@ -351,50 +345,4 @@ func costTable(b *strings.Builder, seeds int) {
 			row(b, pct(d), on, pct(p.Share[3]), pct(p.Core[3]), fmt.Sprintf("%.1f", p.Removed))
 		}
 	}
-}
-
-// reviewTable measures a third reviewer drawn from the voters nobody vouched for (docs/rules-5/review.md) against the
-// sybil bounds: the sim's own review (a seated member drawn uniformly), rules 5's review (vouched seats first, audits
-// where a vouched third could follow), and rules 5's with the third from the unvouched seats when no vouched one is
-// left, in swarms of 1 to 100 voters after a year.
-func reviewTable(b *strings.Builder, seeds int) {
-	header(b, "Table R7. A third from the unvouched against the sybil bounds, after a year (all seats / vouched seats)",
-		"voters", "attack", "review", "attacker's seats", "known newcomers late", "strangers late",
-		"sybil tasks accepted", "thirds from the unvouched a run", "of them the attacker's")
-	review5 := Rules5()
-	review5.Review5 = true
-	reserve := review5
-	reserve.ReserveThird = true
-	busy := attack{"farm, busywork: one insider, sybils' work sent back 80% of the time", func(c *Config) {
-		attacks()[0].set(c)
-		c.Busywork = true
-	}}
-	for _, n := range []int{1, 10, 30, 100} {
-		for _, a := range []attack{attacks()[0], busy, attacks()[1], attacks()[3]} {
-			for _, v := range []variant{{"a seated member, uniformly (the sim's)", Rules5()},
-				{"rules 5: vouched seats first, audited where a vouched third could follow", review5},
-				{"rules 5: a third from the unvouched seats", reserve}} {
-				cfg := base(n)
-				cfg.Rules = v.r
-				a.set(&cfg)
-				p := Pool(cfg, seeds)
-				row(b, fmt.Sprint(n), strings.SplitN(a.name, ":", 2)[0], v.name, both(cfg, p),
-					late(p.KnownUnseated, p.Known), late(p.StrangerUnseated, p.Strangers),
-					rate(int(p.SybilAccepted*1000), int(p.SybilTasks*1000)), fmt.Sprintf("%.1f", p.UnvouchedThirds),
-					fmt.Sprintf("%.1f", p.AttackerThirds))
-			}
-		}
-	}
-}
-
-// TestReviewTable prints Table R7; OAS_SIM_TABLES=n pools n seeds per row.
-func TestReviewTable(t *testing.T) {
-	seeds := 0
-	fmt.Sscan(os.Getenv("OAS_SIM_TABLES"), &seeds)
-	if seeds <= 0 {
-		t.Skip("set OAS_SIM_TABLES to the number of seeds to print the review table")
-	}
-	var b strings.Builder
-	reviewTable(&b, seeds)
-	fmt.Print(b.String())
 }

@@ -32,7 +32,7 @@ submissions on the review's base swarm unless it says otherwise.
 | Weights that concentrate draws | Held, within 4 to 1 | Weights are 0.5 to 2, fixed at the submission | review Table 4 |
 | A third stage that never resolves, or lapses into the ring's outcome | Held | It lapses at `open_round` as a send back, unscored; only a host that censors the verdict can steer a lapse | review vectors |
 | Griefing by audit: overturning honest verdicts | Held, at chance squared where a third can be drawn | The third decides; a ring auditor and third are both needed | review Tables 2, 4 |
-| Vouching: drawn candidates are the vouched ones | Held, with a cost; **follow-up** | With two vouched candidates no verdict was audited; now a third is drawn from the unvouched voters once no vouched one is left, unscored, and the outcome is always a vouched verdict (consensus). A farm allied with a vouched member regains that member's veto there | `red team: with two vouched candidates …`, `… with one vouched candidate …`, Table R6 |
+| Vouching: drawn candidates are the vouched ones | Held, with a cost | With two vouched candidates a submission is reviewed as under rules 4. A third drawn from the unvouched voters was measured and rejected: a farm allied with a vouched member regains that member's veto | `red team: with two vouched candidates …`, Table R6 |
 | Huge stages or verdict lists | Held | Three verdicts at most, `draws` ≤ 10 per stage, one candidate per voter principal | analysis below |
 
 ## What broke
@@ -231,8 +231,9 @@ reviewers of an accepted change (−24 each) is a majority vote.
 **Vouching.** When the policy sets vouching, a draw's candidates are the vouched voters who may review, if any. A small
 vouched set is a small candidate list, so the two-candidate case above is common while a swarm's vouching is young:
 under the fix such submissions were reviewed as under rules 4, audits starting once three vouched candidates could
-review. A ring inside a small vouched set is also drawn as auditor and third more often than its share of all voters.
-A follow-up ("Follow-ups built", below) draws the third from the unvouched voters when the vouched ones run out.
+review (`red team: with two vouched candidates, unvouched voters aren't drawn and no verdict is audited`). A ring
+inside a small vouched set is also drawn as auditor and third more often than its share of all voters. Drawing the third
+from the unvouched voters when the vouched ones run out was measured and rejected ("Measured and rejected", below).
 
 **Huge stages or verdict lists.** A submission takes three verdicts at most (first, audit, third), a stage at most
 `draws` ≤ 10 draws, and its candidates and weights are one per voter principal, dropped when it settles. A tick's lapses
@@ -423,13 +424,15 @@ vouched bid always beats it. One vouched member keeps part of the ring's gain, a
 cost to honest work. Work lost rises a little (3.2 to 3.6 minutes a task), since the farm's bids always lose. Run
 `OAS_SIM_TABLES=1000 go test -run TestRedTeamTables -v ./internal/sim/alloc/` for Tables R4 and R5.
 
-**A third from the unvouched voters** ([review.md](review.md), decision 13; [sybil.md](sybil.md), decision 11). A draw
-keeps the unvouched voters who may review, with their weights, as its `reserve`; the first reviewer and the auditor come
-from the vouched candidates only, and a third from the reserve once no vouched one is left. A verdict is audited when a
-vouched auditor and then a third, vouched or from the reserve, could both be drawn. A third from the reserve decides but
-scores neither verdict, and under `vouched_only` there is no reserve. `review5/red team: with two vouched candidates the
-audit is the other's, and a third is drawn from the unvouched` and `… with one vouched candidate no verdict is audited,
-as the auditor is never unvouched`.
+## Measured and rejected
+
+**A third from the unvouched voters** ([review.md](review.md), decision 13; [sybil.md](sybil.md), decision 11). The
+proposal was built and measured: a draw kept the unvouched voters who may review as a reserve beside its vouched
+candidates; the first reviewer and the auditor came from the vouched candidates only, and a third from the reserve once
+no vouched one was left; a verdict was audited when a vouched auditor and then a third could both be drawn; a third
+from the reserve decided but scored neither verdict. Table R6 is what it did. It was reverted: with a farm allied to a
+vouched member it brings the veto back, so the rule stays that a verdict with fewer than two vouched candidates left
+settles unaudited.
 
 **Table R6. A third from the unvouched: three vouched members, so two vouched candidates for each submission, and six
 unvouched voters (40 runs of 4,000 submissions a row; "careful" and "ring" are mean final weights).**
@@ -459,14 +462,13 @@ bad work (5.2% to 2.3%) and some of its send-backs. With a farm allied to the ri
 dispute for it: as auditor the ring member objects to honest accepts and the farm upholds it, which sends back more
 good honest work than auditing nothing (41.0% against 26.7%), the veto Table R2 removed, now needing a vouched member
 and a farm. Scoring the third's outcome would catch a griefer faster where the reserve is honest (7.7% sent back, the
-ring at 0.53), but lets a farm push careful reviewers down to 0.56 where it isn't (46.6%), so the rule leaves it
-unscored; leaving the worker's record alone as well changes nothing (40.6%). Where every submission has three vouched
-candidates or more, the reserve is never drawn and nothing changes (`TestReserveThird`). Run `OAS_SIM_TABLES=40 go
-test -run TestRedTeamTables -v ./internal/sim/review/`.
-
-The sybil simulation runs its reviews under rules 5 with and without the third from the unvouched seats
-([sybil.md](sybil.md), Table 7): in swarms of 10 to 100 voters no row moves, since every task has more vouched
-candidates than an audit and a third need.
+ring at 0.53), but lets a farm push careful reviewers down to 0.56 where it isn't (46.6%); leaving the worker's record
+alone as well changes nothing (40.6%). Where every submission has three vouched candidates or more, the reserve is
+never drawn and nothing changes (`TestReserveThird`). Under vouching the unvouched are the possible farm vouching
+exists to bound, and here a farm tips every dispute its vouched ally starts: it decides outcomes, though each outcome
+it picks is some vouched member's verdict. That is the case the rule must hold against, so the proposal was dropped,
+and the honest-reserve rows are what a small vouched set gives up. Run `OAS_SIM_TABLES=40 go test -run
+TestRedTeamTables -v ./internal/sim/review/`.
 
 ## Proposed
 
