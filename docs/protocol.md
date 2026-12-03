@@ -1504,7 +1504,11 @@ author's signature verifies. An entry is then *logged* once its message is in th
 longer take it, or *omitted* once the log holds a `clock.tick` whose round is at least the receipt's round plus 20
 (`RelayGrace`, a minute) and the message still isn't in it. An omission is a portable failure proof: the relay's
 signed receipt and the author's signed message, plus the index of that tick in the host's own log, which anyone
-holding the log can check. The bridge raises a `CENSORED` alarm for each.
+holding the log can check. The bridge raises a `CENSORED` alarm for each. A message that names a file (a submission's)
+is never omitted: the relay carries no files, so a host its author didn't upload the file to, one that took the swarm
+over since, say, can't log it from the relay, and leaving it out proves nothing. Its author's bridge keeps a copy of
+each file it uploads (in `uploads/`) until the message naming it is logged, and uploads it again to the host it
+follows before it sends a pending message again; a host that won't take it then stalls its author's message.
 
 **The host reads it too.** An honest host reads the relay before each tick (as `User-Agent: oas-host`) and logs the
 member messages it holds that the log lacks, through the same rules as a message sent to it; exit messages are left
