@@ -72,14 +72,15 @@ func (b *Bridge) ordersLocked(x state.ExitStatement, lost bool) bool {
 }
 
 // readReplacement is how a standby's copy, which signs nothing and reads no drand, sees the replacement of a lost relay
-// that takes the frozen log to it: while the log is frozen and the relay doesn't answer, it reads the replacement
-// relay too, and holds the exit certificate of the first notice there that names that relay, once two-thirds of the
-// electorate at the base signed it. Its promote then takes the swarm over by it.
+// that takes the frozen log to it: while the log is frozen it reads the replacement relay too, whether or not the relay
+// answers it (the members may have found the relay lost while it reaches this standby), and holds the exit certificate
+// of the first notice there that names that relay, once two-thirds of the electorate at the base signed it. Its
+// promote then takes the swarm over by it, or by its own move when the relay decided that first: the same host.
 func (b *Bridge) readReplacement(ctx context.Context) {
 	b.mu.Lock()
 	r := b.st.ReplacementRelay()
 	agentless := b.st.Members[b.cfg.Agent] == nil
-	if r == nil || !agentless || b.st.Moving == nil || b.relayFailedAt == 0 || b.relayLostLocked() || b.exitCert != nil {
+	if r == nil || !agentless || b.st.Moving == nil || b.relayLostLocked() || b.exitCert != nil {
 		b.mu.Unlock()
 		return
 	}
