@@ -41,7 +41,7 @@ async function typeface() {
   return { fonts, head: fonts ? "Head, Body" : "sans-serif", body: fonts ? "Body" : "sans-serif" };
 }
 
-type Type = { head: string; body: string; s: (x: string) => string };
+export type Type = { head: string; body: string; s: (x: string) => string };
 
 /** Scripts whose shaping the renderer can't do yet (Arabic and its neighbours, Indic, Southeast Asian), dropped on a retry. */
 const COMPLEX = /[\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u1000-\u109F\u1780-\u17FF\uFB1D-\uFDFF\uFE70-\uFEFF]/g;
@@ -58,7 +58,7 @@ const PASSES: ((x: string) => string)[] = [
  * Renders the card to bytes, so a failure shows here rather than midway through the response: text in a script the
  * renderer can't shape fails it, and the card is drawn again without that script, then with plain ASCII.
  */
-async function render(el: (t: Type) => React.ReactElement) {
+export async function render(el: (t: Type) => React.ReactElement) {
   const t = await typeface();
   let last: unknown;
   for (const s of PASSES) {

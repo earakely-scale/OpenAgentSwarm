@@ -4,6 +4,7 @@ import { HourClock } from "@/components/AgentVisuals";
 import { AgentWelcome, isNew } from "@/components/AgentWelcome";
 import { Freshen } from "@/components/AutoRefresh";
 import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { Ago, StatusPill, TaskLink } from "@/components/Bits";
 import { Avatar, EventRow, HarnessChip } from "@/components/EventRow";
@@ -110,6 +111,9 @@ export default async function AgentPage({ params }: Props) {
               {active ? "active now" : <Ago iso={m.last_active} prefix="last active" />}
             </span>
             {!m.left && !m.removed && <ThisIsMine host={d.host} handle={d.handle} agent={m.id} />}
+            <IntentLink href={`${agentPath(d, m.id)}/card`} className="btn btn-sm">
+              Its card, to share
+            </IntentLink>
           </div>
         </div>
       </header>
