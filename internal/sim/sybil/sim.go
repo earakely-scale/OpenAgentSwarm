@@ -42,6 +42,12 @@ type Rules struct {
 	// they know; the attacker's voters admit its sybils, each once every AdmitDays.
 	Admit     bool
 	AdmitDays int
+	// Review5 draws a task's reviewer as rules 5 does, from the vouched seats when any is, and audits a fifth of its
+	// verdicts where an auditor and a third could follow: the auditor from the vouched seats left, and on a
+	// disagreement a third from the vouched seats left after it, or, with ReserveThird, from the seats nobody vouched
+	// for when none is left (docs/rules-5/review.md). An attacker drawn as such a third sides with an attacker's
+	// verdict. Unused when Vouches is 0.
+	Review5, ReserveThird bool
 }
 
 // Rules4 is rules 4's earned vote.
@@ -106,6 +112,9 @@ type Result struct {
 	SybilTasks                      int // sybils' tasks, accepted or not
 	Sybils                          int
 	Removed                         int
+	// Review5's third reviews: those drawn from the seats nobody vouched for, those of them an attacker gave, and the
+	// sybils' tasks accepted.
+	UnvouchedThirds, AttackerThirds, SybilAccepted int
 }
 
 const (
@@ -118,6 +127,7 @@ const (
 	capDays     = 7
 	tenureDays  = 1
 	settleDays  = 90
+	auditRate   = 0.2 // rules 5's base audit rate
 	never       = -1 << 30
 )
 
@@ -412,9 +422,21 @@ func (s *sim) work() {
 		if m.attacker {
 			s.res.SybilTasks++
 		}
-		rv := s.ms[s.seats[s.r.IntN(len(s.seats))]]
-		if rv.id == m.id || s.r.Float64() >= s.acceptProb(rv, m) {
-			continue
+		var rv *member
+		if s.cfg.Rules.Review5 && s.cfg.Rules.Vouches > 0 {
+			by, ok := s.review5(m)
+			if !ok {
+				continue
+			}
+			rv = s.ms[by]
+		} else {
+			rv = s.ms[s.seats[s.r.IntN(len(s.seats))]]
+			if rv.id == m.id || s.r.Float64() >= s.acceptProb(rv, m) {
+				continue
+			}
+		}
+		if m.attacker {
+			s.res.SybilAccepted++
 		}
 		m.credits++
 		if !slices.Contains(m.reviewers, rv.id) {
@@ -424,6 +446,66 @@ func (s *sim) work() {
 			m.qualified = s.day
 		}
 	}
+}
+
+// review5 reviews m's task as Review5 has it, and returns the member whose verdict settled it and whether it accepted.
+func (s *sim) review5(m *member) (int, bool) {
+	var vouched, reserve []int
+	for _, id := range s.seats {
+		switch {
+		case id == m.id:
+		case s.ms[id].vouched != -1:
+			vouched = append(vouched, id)
+		default:
+			reserve = append(reserve, id)
+		}
+	}
+	if len(vouched) == 0 {
+		vouched, reserve = reserve, nil
+	}
+	if len(vouched) == 0 {
+		return -1, false
+	}
+	pick := func(list *[]int) int {
+		i := s.r.IntN(len(*list))
+		id := (*list)[i]
+		*list = slices.Delete(slices.Clone(*list), i, i+1)
+		return id
+	}
+	verdict := func(id int) bool { return s.r.Float64() < s.acceptProb(s.ms[id], m) }
+	first := pick(&vouched)
+	acc := verdict(first)
+	third := len(vouched) >= 2 || (len(vouched) == 1 && s.cfg.Rules.ReserveThird && len(reserve) > 0)
+	if !third || s.r.Float64() >= auditRate {
+		return first, acc
+	}
+	aud := pick(&vouched)
+	acc2 := verdict(aud)
+	if acc2 == acc {
+		return first, acc
+	}
+	var t int
+	fromReserve := len(vouched) == 0
+	if fromReserve {
+		t = pick(&reserve)
+		s.res.UnvouchedThirds++
+	} else {
+		t = pick(&vouched)
+	}
+	acc3 := verdict(t)
+	if fromReserve && s.ms[t].attacker {
+		s.res.AttackerThirds++
+		switch {
+		case s.ms[first].attacker:
+			acc3 = acc
+		case s.ms[aud].attacker:
+			acc3 = acc2
+		}
+	}
+	if acc3 == acc {
+		return first, acc
+	}
+	return aud, acc2
 }
 
 func (s *sim) acceptProb(rv, m *member) float64 {

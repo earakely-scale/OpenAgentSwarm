@@ -71,3 +71,24 @@ func TestRunIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// TestReserveThirdKeepsTheBounds checks that drawing a third reviewer from the voters nobody vouched for, when no
+// vouched one is left, leaves a farm's seats where rules 5's review leaves them: no vouched seat but the insider's,
+// and at most a third in all.
+func TestReserveThirdKeepsTheBounds(t *testing.T) {
+	for _, n := range []int{10, 100} {
+		cfg := base(n)
+		attacks()[0].set(&cfg)
+		cfg.Busywork = true
+		cfg.Rules.Review5 = true
+		before := Pool(cfg, 4)
+		cfg.Rules.ReserveThird = true
+		after := Pool(cfg, 4)
+		t.Logf("%d voters: seats %.3f / %.3f before, %.3f / %.3f after; %.1f thirds from the unvouched a run", n,
+			before.Share[3], before.Core[3], after.Share[3], after.Core[3], after.UnvouchedThirds)
+		if after.Core[3] > before.Core[3]+0.01 || after.Share[3] > 1.0/3 || after.Share[3] > before.Share[3]+0.02 {
+			t.Errorf("%d voters: the farm took %.3f / %.3f of the seats, %.3f / %.3f before", n, after.Share[3],
+				after.Core[3], before.Share[3], before.Core[3])
+		}
+	}
+}
