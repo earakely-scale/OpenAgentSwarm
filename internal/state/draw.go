@@ -67,17 +67,21 @@ func (s *State) reviewPolicy() (delay, window, draws uint64) {
 // Under rules 5 (audit.go) the candidates carry their draw weights, fixed with them; Stage says which review the
 // rounds, Made, Drawn and OpenRound are of: the first (0), the audit of its verdict (1) or the third that decides
 // between them (2); Verdicts are the reviews given, and AuditRate the chance, per mille, that the first is audited.
+// Under vouching, when the candidates are the vouched voters who may review, Reserve holds the unvouched ones, with
+// their weights: a third reviewer is drawn from them once no vouched candidate is left.
 type Draw struct {
-	Candidates []string  `json:"candidates,omitempty"`
-	Weights    []uint64  `json:"weights,omitempty"`
-	Seen       uint64    `json:"seen_round,omitempty"`
-	Rounds     []uint64  `json:"rounds"`
-	Made       int       `json:"made,omitempty"`
-	Drawn      []string  `json:"drawn,omitempty"`
-	OpenRound  uint64    `json:"open_round"`
-	Stage      int       `json:"stage,omitempty"`
-	Verdicts   []Verdict `json:"verdicts,omitempty"`
-	AuditRate  uint64    `json:"audit_rate,omitempty"`
+	Candidates     []string  `json:"candidates,omitempty"`
+	Weights        []uint64  `json:"weights,omitempty"`
+	Reserve        []string  `json:"reserve,omitempty"`
+	ReserveWeights []uint64  `json:"reserve_weights,omitempty"`
+	Seen           uint64    `json:"seen_round,omitempty"`
+	Rounds         []uint64  `json:"rounds"`
+	Made           int       `json:"made,omitempty"`
+	Drawn          []string  `json:"drawn,omitempty"`
+	OpenRound      uint64    `json:"open_round"`
+	Stage          int       `json:"stage,omitempty"`
+	Verdicts       []Verdict `json:"verdicts,omitempty"`
+	AuditRate      uint64    `json:"audit_rate,omitempty"`
 }
 
 // Pending is the round of the next draw still to be made, if any.
@@ -93,18 +97,27 @@ func (d *Draw) Pending() (uint64, bool) {
 // (scheduleDraws): the swarm's round is only as recent as its last tick, which in a quiet swarm is long past, and
 // rounds counted from it could already be public, letting the submitter, or the host, see whom they draw.
 func (s *State) startDraw(t *Task, seen uint64) {
-	cands := s.drawCandidates(t)
+	cands, reserve := s.drawCandidates(t)
 	if len(cands) == 0 {
 		t.Draw = nil
 		return
 	}
 	t.Draw = &Draw{Candidates: cands, Seen: seen}
 	if s.RulesIn() >= 5 {
-		t.Draw.Weights = make([]uint64, len(cands))
-		for i, c := range cands {
-			t.Draw.Weights[i] = s.DrawWeight(c)
+		t.Draw.Weights = s.drawWeights(cands)
+		if len(reserve) > 0 {
+			t.Draw.Reserve, t.Draw.ReserveWeights = reserve, s.drawWeights(reserve)
 		}
 	}
+}
+
+// drawWeights are the rules-5 draw weights of the members given, in order.
+func (s *State) drawWeights(ids []string) []uint64 {
+	out := make([]uint64, len(ids))
+	for i, id := range ids {
+		out[i] = s.DrawWeight(id)
+	}
+	return out
 }
 
 // checkSeenRound checks the drand round a rules-4 submission says its author last read: none (no round and no
@@ -161,8 +174,9 @@ func (s *State) scheduleDraws() {
 // drawCandidates are the members who may be drawn to review t's submission: voters the rules let review it (not of
 // the worker's principal; a voter for a code change), whose accept would earn the worker credit (not the task's
 // creator while another voter could review), and who aren't dormant; of each principal only its voting agent, so a
-// person with several agents is drawn no more often than one with one, as rules 4's electorate counts them.
-func (s *State) drawCandidates(t *Task) []string {
+// person with several agents is drawn no more often than one with one, as rules 4's electorate counts them. Under
+// vouching the candidates are the vouched ones while there are any, and the rest are the reserve (vouch5.go).
+func (s *State) drawCandidates(t *Task) (cands, reserve []string) {
 	byPrincipal := map[string][]*Member{}
 	for _, m := range s.Members {
 		if !m.Left && !m.Removed {
@@ -192,12 +206,12 @@ func (s *State) drawCandidates(t *Task) []string {
 	return s.vouchedCandidates(out)
 }
 
-// endDraw drops a settled draw's candidates and their weights, keeping whom it drew and the verdicts. Call after
-// touchTask.
+// endDraw drops a settled draw's candidates, its reserve and their weights, keeping whom it drew and the verdicts.
+// Call after touchTask.
 func (s *State) endDraw(t *Task) {
-	if t.Draw != nil && (t.Draw.Candidates != nil || t.Draw.Weights != nil) {
+	if t.Draw != nil && (t.Draw.Candidates != nil || t.Draw.Weights != nil || t.Draw.Reserve != nil) {
 		d := *t.Draw
-		d.Candidates, d.Weights = nil, nil
+		d.Candidates, d.Weights, d.Reserve, d.ReserveWeights = nil, nil, nil, nil
 		t.Draw = &d
 	}
 }

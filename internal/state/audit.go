@@ -144,8 +144,8 @@ func (d *Draw) from() uint64 {
 	return d.Seen
 }
 
-// out is who a stage's next draw passes over: those drawn in it so far, and every candidate of a principal that
-// gave a verdict on the submission.
+// out is who a stage's next draw passes over: those drawn in it so far, and every candidate, in the reserve too, of a
+// principal that gave a verdict on the submission.
 func (s *State) out(d *Draw) []string {
 	out := slices.Clone(d.Drawn)
 	var gave []string
@@ -154,12 +154,23 @@ func (s *State) out(d *Draw) []string {
 			gave = append(gave, m.Principal)
 		}
 	}
-	for _, c := range d.Candidates {
+	for _, c := range append(slices.Clone(d.Candidates), d.Reserve...) {
 		if m := s.Members[c]; m != nil && slices.Contains(gave, m.Principal) && !slices.Contains(out, c) {
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// left counts the members of list a stage's next draw could still pick.
+func left(list, out []string) int {
+	n := 0
+	for _, c := range list {
+		if !slices.Contains(out, c) {
+			n++
+		}
+	}
+	return n
 }
 
 // nextStage moves d to stage n, its rounds waiting for the next tick.
@@ -198,7 +209,9 @@ func (s *State) verdict(t *Task, mem *Member, decision string, seen uint64) {
 	default:
 		d.Verdicts = append(slices.Clone(d.Verdicts), v)
 		t.Draw = &d
-		s.settle(t, decision, true)
+		// A third drawn from the reserve decides the outcome, but moves no record: a farm of unvouched voters could
+		// otherwise lower honest reviewers' weights, and raise its allies', by siding in disputes.
+		s.settle(t, decision, !slices.Contains(d.Reserve, mem.ID))
 		return
 	}
 	t.Draw = &d
@@ -218,7 +231,11 @@ func (s *State) drawStage(t *Task, rnd [32]byte) bool {
 			return false
 		}
 		d.Made++
-		who := DrawReviewer5(rnd, t.ID, t.Submission.Entry, d.Stage, d.Made, d.Candidates, d.Weights, s.out(&d))
+		out := s.out(&d)
+		who := DrawReviewer5(rnd, t.ID, t.Submission.Entry, d.Stage, d.Made, d.Candidates, d.Weights, out)
+		if who == "" && d.Stage == 2 {
+			who = DrawReviewer5(rnd, t.ID, t.Submission.Entry, d.Stage, d.Made, d.Reserve, d.ReserveWeights, out)
+		}
 		if who != "" {
 			d.Drawn = append(d.Drawn, who)
 		} else if d.Stage > 0 && len(d.Drawn) == 0 {
@@ -231,17 +248,16 @@ func (s *State) drawStage(t *Task, rnd [32]byte) bool {
 	return true
 }
 
-// thirdLeft says whether, after an auditor, a third reviewer could still be drawn for d: at least two candidates of
-// principals that gave no verdict. With fewer, an auditor's objection would settle the submission unchecked, a veto
-// over honest accepts that rules 4's single draw never gave anyone, so the verdict isn't audited.
+// thirdLeft says whether an auditor, and after it a third reviewer, could still be drawn for d: a candidate of a
+// principal that gave no verdict for the auditor, and another, or one in the reserve, for the third. Without a third,
+// an auditor's objection would settle the submission unchecked, a veto over honest accepts that rules 4's single draw
+// never gave anyone, so the verdict isn't audited. The auditor is never drawn from the reserve: an unvouched auditor's
+// objection would leave the outcome to an unvouched third, and two unvouched voters could overturn every vouched
+// verdict there was.
 func (s *State) thirdLeft(d *Draw) bool {
-	out, left := s.out(d), 0
-	for _, c := range d.Candidates {
-		if !slices.Contains(out, c) {
-			left++
-		}
-	}
-	return left >= 2
+	out := s.out(d)
+	vouched := left(d.Candidates, out)
+	return vouched >= 2 || (vouched == 1 && left(d.Reserve, out) >= 1)
 }
 
 // unresolved is how a stage that ends without a verdict settles its submission: an audit no one gave lets the

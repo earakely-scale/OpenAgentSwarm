@@ -707,10 +707,14 @@ class State:
             w = t["window"]
             out["window"] = dict(omit_empty({"close_round": w["close_round"], "draw_round": w["draw_round"]}),
                                  bids=w["bids"])
+        if t.get("claim_draw") is not None:
+            out["claim_draw"] = {"runners_up": t["claim_draw"]["runners_up"],
+                                 "until_round": t["claim_draw"]["until_round"]}
         d = t["draw"]
         if d is not None:
-            out["draw"] = dict(omit_empty({k: d[k] for k in ("candidates", "seen_round", "made", "drawn", "weights",
-                                                             "stage", "audit_rate")}),
+            out["draw"] = dict(omit_empty({k: d.get(k) for k in ("candidates", "seen_round", "made", "drawn", "weights",
+                                                                 "stage", "audit_rate", "reserve",
+                                                                 "reserve_weights")}),
                                rounds=d["rounds"], open_round=d["open_round"])
             if d["verdicts"]:
                 out["draw"]["verdicts"] = [dict(omit_empty(v), by=v["by"], decision=v["decision"])
@@ -1555,16 +1559,18 @@ class State:
                 raise rule("seen_round: a submission names its round with its seen_signature, or neither")
             if seen and not self.verify_beacon(seen, ssig):
                 raise rule("seen_round: seen_signature isn't drand round %d's under the swarm's beacon" % seen)
-        t["status"], t["rebase"] = "submitted", False
+        t["status"], t["rebase"], t["claim_draw"] = "submitted", False, None
         t["submission"] = {"by": m["id"], "entry": index, "summary": summary, "artifacts": arts, "git": git}
         if self.rules_in() >= 4:
-            cands = self.draw_candidates(t)
+            cands, reserve = self.draw_candidates(t)
             t["draw"] = None if not cands else {"candidates": cands, "seen_round": sub["seen_round"], "rounds": None,
                                                 "made": 0, "drawn": None, "open_round": 0, "weights": None,
-                                                "stage": 0, "verdicts": None, "audit_rate": 0}
+                                                "stage": 0, "verdicts": None, "audit_rate": 0, "reserve": None,
+                                                "reserve_weights": None}
             if cands and self.rules_in() >= 5:
-                t["draw"]["weights"] = [self.weight(self.record(self.members[c]["principal"])["score"])
-                                        for c in cands]
+                t["draw"]["weights"] = self.draw_weights(cands)
+                if reserve:
+                    t["draw"]["reserve"], t["draw"]["reserve_weights"] = reserve, self.draw_weights(reserve)
 
     def can_review(self, t, mid):
         """Who may review t at all, and so who may be drawn: None, or why not."""
@@ -1724,6 +1730,8 @@ class State:
     # Drawn reviewers (rules 4).
 
     def draw_candidates(self, t):
+        """The members who may be drawn, and under vouching, when any of them is vouched, the vouched ones and the
+        rest as the reserve, from which only a third reviewer is drawn once no vouched candidate is left."""
         out = []
         for mid in self.voters():
             m = self.members[mid]
@@ -1731,11 +1739,15 @@ class State:
                 continue
             if not self.dormant_agent(m) and self.can_review(t, mid) is None and self.earns_credit(t, mid):
                 out.append(mid)
-        if self.vouching_on() is not None:
+        v = self.vouching_on()
+        if v is not None:
             vouched = [c for c in out if self.members[c]["vouched"]]
             if vouched:
-                return vouched
-        return out
+                return vouched, [] if v["vouched_only"] else [c for c in out if not self.members[c]["vouched"]]
+        return out, []
+
+    def draw_weights(self, ids):
+        return [self.weight(self.record(self.members[c]["principal"])["score"]) for c in ids]
 
     @staticmethod
     def pending_draw(t):
@@ -1807,6 +1819,8 @@ class State:
         if t["draw"] is not None:
             t["draw"]["candidates"] = None
             t["draw"]["weights"] = None
+            t["draw"]["reserve"] = None
+            t["draw"]["reserve_weights"] = None
 
     def draw_refusal(self, t, mid):
         d = t["draw"]
@@ -1898,7 +1912,8 @@ class State:
         elif d["stage"] == 1 and r["decision"] != d["verdicts"][0]["decision"]:
             self.to_stage(d, 2)
         else:
-            self.settle(t, r["decision"], True)
+            # A third drawn from the reserve decides, but moves no score.
+            self.settle(t, r["decision"], d["stage"] != 2 or m["id"] not in (d.get("reserve") or []))
 
     def settle(self, t, outcome, by_verdict):
         """Settles a rules-5 submission: the outcome applied as a rules-4 review applies it, by the earliest member
@@ -1937,18 +1952,26 @@ class State:
             else:
                 t["status"] = "claimed"
                 t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
-        d["candidates"], d["weights"] = None, None
+        d["candidates"], d["weights"], d["reserve"], d["reserve_weights"] = None, None, None, None
         self.move_work(worker, outcome)
         if by_verdict and len(verdicts) >= 2:
             for v in verdicts[:2]:
                 self.score(v["by"], v["decision"] == outcome, v["decision"])
 
     def draw5(self, rnd, t, k):
-        """The k-th weighted draw of the stage a rules-5 draw is in, or "" with no one left."""
+        """The k-th weighted draw of the stage a rules-5 draw is in, or "" with no one left: from the candidates, and
+        for a third reviewer from the reserve once no candidate is left."""
+        d = t["draw"]
+        who = self.draw5_from(rnd, t, k, d["candidates"] or [], d["weights"])
+        if not who and d["stage"] == 2:
+            who = self.draw5_from(rnd, t, k, d.get("reserve") or [], d.get("reserve_weights"))
+        return who
+
+    def draw5_from(self, rnd, t, k, cands, weights):
         d = t["draw"]
         gave = {self.members[v["by"]]["principal"] for v in d["verdicts"] or [] if v["by"] in self.members}
-        weights = d["weights"] or [1000] * len(d["candidates"] or [])
-        left = [(c, w) for c, w in zip(d["candidates"] or [], weights)
+        weights = weights or [1000] * len(cands)
+        left = [(c, w) for c, w in zip(cands, weights)
                 if c not in (d["drawn"] or []) and self.members[c]["principal"] not in gave]
         total = sum(w for _, w in left)
         if not left or total == 0:
@@ -1963,13 +1986,17 @@ class State:
         return ""
 
     def third_left(self, t):
-        """Whether a third reviewer could still be drawn after an auditor: two candidates or more of principals that
-        gave no verdict. With fewer, the verdict isn't audited."""
+        """Whether an auditor and then a third reviewer could still be drawn: a candidate of a principal that gave no
+        verdict for the auditor, and another, or one in the reserve, for the third. Otherwise the verdict isn't
+        audited. The auditor is never from the reserve."""
         d = t["draw"]
         gave = {self.members[v["by"]]["principal"] for v in d["verdicts"] or [] if v["by"] in self.members}
-        left = [c for c in d["candidates"] or []
-                if c not in (d["drawn"] or []) and not (c in self.members and self.members[c]["principal"] in gave)]
-        return len(left) >= 2
+
+        def left(cs):
+            return len([c for c in cs or [] if c not in (d["drawn"] or []) and
+                        not (c in self.members and self.members[c]["principal"] in gave)])
+        vouched = left(d["candidates"])
+        return vouched >= 2 or (vouched == 1 and left(d.get("reserve")) >= 1)
 
     def make_draws5(self, sig):
         made = False

@@ -310,22 +310,27 @@ func (s *State) joinVouched(m *Member, by string) {
 // and voter grants, which one objection rejects.
 func vouchedOnly(typ string) bool { return excludesCustodial(typ) || typ == voterGrantSeats }
 
-// vouchedCandidates keeps a draw's vouched candidates while vouching is on and there are any, so that a farm of
-// unvouched voters, however many, isn't drawn to review: it would accept its own work and code changes.
-func (s *State) vouchedCandidates(cands []string) []string {
-	if s.VouchingOn() == nil {
-		return cands
+// vouchedCandidates splits a draw's candidates while vouching is on and any is vouched: the vouched ones are its
+// candidates, so that a farm of unvouched voters, however many, isn't drawn to review (it would accept its own work and
+// code changes), and the unvouched ones its reserve, from which only a third reviewer is drawn, and only once no
+// vouched candidate is left (audit.go). An unvouched third decides between two vouched verdicts, never alone. Under
+// vouched_only, which seats no unvouched principal anywhere, there is no reserve.
+func (s *State) vouchedCandidates(cands []string) (vouched, reserve []string) {
+	v := s.VouchingOn()
+	if v == nil {
+		return cands, nil
 	}
-	var out []string
 	for _, id := range cands {
 		if s.Members[id].Vouched {
-			out = append(out, id)
+			vouched = append(vouched, id)
+		} else if !v.VouchedOnly {
+			reserve = append(reserve, id)
 		}
 	}
-	if len(out) == 0 {
-		return cands
+	if len(vouched) == 0 {
+		return cands, nil
 	}
-	return out
+	return vouched, reserve
 }
 
 // voterGrantSeats is the type a voter grant's electorate is seated under.
