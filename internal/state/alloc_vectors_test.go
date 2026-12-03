@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
 // The allocation vectors drive rules 5's needs and claim windows (alloc.go, docs/rules-5/allocation.md) through their
@@ -760,4 +764,44 @@ func reachedAlloc(g *gen, steps []step) map[string]bool {
 		}
 	}
 	return found
+}
+
+// TestFollowUpVectorsInPlace replays the recorded logs of the allocation vectors and the review red team's, which
+// hand drawn claims on, draw vouched bids first and draw thirds from a reserve (paths the random logs seldom reach), in
+// place, through Tentative and Undo, and through JSON copies, and checks each against a replay on copies of the state.
+func TestFollowUpVectorsInPlace(t *testing.T) {
+	for _, file := range []string{"vectors-alloc.json", "vectors-alloc-red-team.json", "vectors-review-red-team.json"} {
+		raw, err := os.ReadFile(filepath.Join(vectorRoot, "state5", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f struct {
+			DefaultBeacon string           `json:"default_beacon"`
+			Vectors       []stateLogVector `json:"vectors"`
+		}
+		if err := json.Unmarshal(raw, &f); err != nil {
+			t.Fatal(err)
+		}
+		was := defaultBeaconKey
+		defaultBeaconKey = f.DefaultBeacon
+		for _, l := range f.Vectors {
+			var log []genEntry
+			for i, e := range l.Entries {
+				var m proto.Message
+				if err := json.Unmarshal([]byte(e.Entry), &m); err != nil || (e.Index != nil && *e.Index != int64(i)) {
+					t.Fatalf("%s %s entry %d: %v", file, l.Name, i, err)
+				}
+				log = append(log, genEntry{id: e.ID, m: m})
+			}
+			copies := replayCopies(log, true)
+			for _, mode := range []replayMode{viaTx, viaUndo, viaClones} {
+				got, problem := replayInPlace(log, mode, uint64(len(log)))
+				if i, diff := compareSteps(copies, got); i >= 0 || problem != "" {
+					t.Fatalf("%s %s, mode %d, entry %d: in place vs copies (%s):\n%s", file, l.Name, mode, i, problem,
+						diff)
+				}
+			}
+		}
+		defaultBeaconKey = was
+	}
 }
