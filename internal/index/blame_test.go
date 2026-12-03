@@ -483,15 +483,22 @@ func TestBlameHoldsUpAtScale(t *testing.T) {
 	}
 	r.head = prev
 	x := &Index{}
+	// The race detector slows this work some twentyfold; the bounds hold for the index as it runs.
+	slow := time.Duration(1)
+	if raceDetector {
+		slow = 20
+	}
 	began := time.Now()
 	b, err := x.blameIn(context.Background(), "s", mirror, "lib", prev, prev, "Big.lean", s.changes())
+	took := time.Since(began)
+	t.Logf("a 4,000-line file of 200 changes in %v", took)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(b.Changes) != 201 || len(b.Ranges) < 3900 || b.Lines != 4000 || len(who(t, b)) != 4000 {
 		t.Errorf("%d changes, %d runs", len(b.Changes), len(b.Ranges))
 	}
-	if took := time.Since(began); took > BlameTimeout/2 {
+	if took > slow*BlameTimeout/4 {
 		t.Errorf("a 4,000-line file of 200 changes took %v", took)
 	}
 	began = time.Now()
@@ -499,11 +506,13 @@ func TestBlameHoldsUpAtScale(t *testing.T) {
 	if err := x.countHead(context.Background(), "s", r, s.changes(), run); err != nil {
 		t.Fatal(err)
 	}
+	took = time.Since(began)
+	t.Logf("101 files counted in %v", took)
 	o := run.tally(Owners{Head: prev}, s.changes())
 	if o.Read != 101 || o.Lines != 4000+300 || o.Unknown != 0 {
 		t.Errorf("count: %+v", o)
 	}
-	if took := time.Since(began); took > time.Minute {
+	if took > slow*30*time.Second {
 		t.Errorf("counting 101 files took %v", took)
 	}
 }
