@@ -166,11 +166,13 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 		}
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if !b.holdsLocked(res.Index, res.ID) {
 		b.alarm(fmt.Sprintf("the host put another entry at index %d than the one it acknowledged", res.Index))
+		b.mu.Unlock()
 		return res, errors.New("log index mismatch")
 	}
+	b.mu.Unlock()
+	b.forgetUploads(m)
 	return res, nil
 }
 
@@ -584,6 +586,8 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 			continue
 		}
 		if !logged {
+			// The relay carries no files: a host that took the swarm over since lacks those the message names.
+			b.uploadNamed(ctx, p.m)
 			if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
 				b.catchUp(ctx)
 				b.mu.Lock()
@@ -606,6 +610,7 @@ func (b *Bridge) popPending(id string) {
 	b.mu.Unlock()
 	if len(chain) > 0 && chain[0].id == id {
 		b.savePending(chain[1:])
+		b.forgetUploads(chain[0].m)
 	}
 }
 
@@ -801,6 +806,11 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		}
 		if b.st.Moving != nil && b.st.RulesIn() >= 5 {
 			continue // a log frozen for a change of host takes nothing now; the next host owes it
+		}
+		if len(state.NamedFiles(r.m)) > 0 {
+			// The relay carries no files: the host can't log a message naming one until its author uploads it, so
+			// leaving it out proves nothing against the host (its author's bridge uploads it and resends).
+			continue
 		}
 		if mem := b.st.Members[r.Author]; mem != nil && r.n > mem.N+1 {
 			// This replica lacks the author's earlier messages, which the host logged and didn't serve it, or didn't

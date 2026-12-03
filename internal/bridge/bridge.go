@@ -2625,30 +2625,97 @@ func (b *Bridge) Upload(ctx context.Context, path string) (state.Artifact, error
 	if err != nil {
 		return state.Artifact{}, err
 	}
+	digest, size, err := b.postFile(ctx, data)
+	if err != nil {
+		return state.Artifact{}, fmt.Errorf("upload %s: %w", path, err)
+	}
+	b.keepUpload(digest, data)
+	return state.Artifact{Name: filepath.Base(path), Digest: digest, Size: size}, nil
+}
+
+// postFile uploads data to the host this membership follows and returns its digest and size.
+func (b *Bridge) postFile(ctx context.Context, data []byte) (string, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.swarmURL()+"/files", bytes.NewReader(data))
 	if err != nil {
-		return state.Artifact{}, err
+		return "", 0, err
 	}
 	resp, err := b.do(b.client, req)
 	if err != nil {
-		return state.Artifact{}, err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return state.Artifact{}, fmt.Errorf("upload %s: %s %s", path, resp.Status, msg)
+		return "", 0, fmt.Errorf("%s %s", resp.Status, msg)
 	}
 	var out struct {
 		Digest string `json:"digest"`
 		Size   int64  `json:"size"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return state.Artifact{}, err
+		return "", 0, err
 	}
 	if out.Digest != proto.Digest(data) {
-		return state.Artifact{}, errors.New("host returned the wrong digest")
+		return "", 0, errors.New("host returned the wrong digest")
 	}
-	return state.Artifact{Name: filepath.Base(path), Digest: out.Digest, Size: out.Size}, nil
+	return out.Digest, out.Size, nil
+}
+
+// uploadsDir holds a copy of each file this member uploaded until the message naming it is logged: the relay carries
+// no files, so a message that waits on the relay goes to another host (a takeover's) with its files uploaded again.
+const uploadsDir = "uploads"
+
+// keepUpload keeps data, uploaded as digest, and drops copies kept longer than a week, whose messages are long gone.
+func (b *Bridge) keepUpload(digest string, data []byte) {
+	dir := filepath.Join(b.Dir, uploadsDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	if old, err := os.ReadDir(dir); err == nil {
+		for _, f := range old {
+			if info, err := f.Info(); err == nil && time.Since(info.ModTime()) > 7*24*time.Hour {
+				os.Remove(filepath.Join(dir, f.Name()))
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(digest, "sha256:")), data, 0o600); err != nil {
+		b.log.Printf("upload: can't keep a copy of %s: %v", digest, err)
+	}
+}
+
+// uploadNamed uploads again the files m names that this bridge keeps, to the host it follows now, which may not hold
+// them: a takeover's host, say, for a message that waited on the relay.
+func (b *Bridge) uploadNamed(ctx context.Context, m proto.Message) {
+	for _, d := range state.NamedFiles(m) {
+		data, err := os.ReadFile(filepath.Join(b.Dir, uploadsDir, strings.TrimPrefix(d, "sha256:")))
+		if err != nil || proto.Digest(data) != d {
+			continue
+		}
+		if _, _, err := b.postFile(ctx, data); err != nil {
+			b.log.Printf("upload: %s again: %v", d, err)
+		}
+	}
+}
+
+// forgetUploads drops the copies of the files m names, logged now, but those a message still pending names.
+func (b *Bridge) forgetUploads(m proto.Message) {
+	named := state.NamedFiles(m)
+	if len(named) == 0 {
+		return
+	}
+	b.mu.Lock()
+	held := map[string]bool{}
+	for _, p := range b.pendingChainLocked() {
+		for _, d := range state.NamedFiles(p.m) {
+			held[d] = true
+		}
+	}
+	b.mu.Unlock()
+	for _, d := range named {
+		if !held[d] {
+			os.Remove(filepath.Join(b.Dir, uploadsDir, strings.TrimPrefix(d, "sha256:")))
+		}
+	}
 }
 
 // Fetch downloads a file by digest into the workspace's .swarm/files folder, checking its hash first. Files land

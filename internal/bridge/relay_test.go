@@ -1,11 +1,15 @@
 package bridge
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // A relay entry the host hasn't logged is looked for again on every relay poll. The first look walks the log; each
@@ -121,5 +125,74 @@ func TestARelayedMessageAheadOfTheReplicaWaits(t *testing.T) {
 	}
 	if s := check(); s != "logged" {
 		t.Fatalf("entry %d's message once logged: %s", at, s)
+	}
+}
+
+// A relayed message that names a file is never an omission: the relay carries no files, so a host that took the swarm
+// over, or any host its author didn't upload the file to, can't log it from the relay, and leaving it out proves
+// nothing against that host. Its author's bridge uploads the file and sends it again. A live soak had every bridge
+// raise CENSORED against a committee's new host, and exit from it, over a task.submit sent during the handoff, whose
+// bundle only the outgoing host held. A message naming no file is omitted as before.
+func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
+	// Rules 3, whose tasks are submitted as soon as they are claimed, without rules 5's claim windows.
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 7)
+	founder := &loadActor{id: "founder", key: g.key()}
+	if !g.send(founder, state.Genesis{Kind: "swarm.genesis", Name: "load", Goal: "Carry a load",
+		Join: state.Join{Mode: "open"}, HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: 3,
+		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20}}, "", nil) {
+		t.Fatal("genesis refused")
+	}
+	g.members, g.byID[founder.id] = append(g.members, founder), founder
+	for i := 0; i < 5; i++ {
+		a := &loadActor{id: fmt.Sprintf("load-%d", i), key: g.key()}
+		if !g.send(a, map[string]any{"oas": "member.join", "harness": "scripted"}, "", nil) {
+			t.Fatalf("join of %s refused", a.id)
+		}
+		g.members, g.byID[a.id] = append(g.members, a), a
+	}
+	g.grow(400, 0.3)
+	log := readLog(t, path)
+	check := func(kind string, files bool) string {
+		t.Helper()
+		for i := 150; i < len(log); i++ {
+			var m proto.Message
+			if json.Unmarshal(log[i].Message, &m) != nil {
+				continue
+			}
+			a, _ := m.Action()
+			meta, _ := m.SwarmMeta()
+			if a.Kind != kind || (len(state.NamedFiles(m)) > 0) != files {
+				continue
+			}
+			b, err := Open(loadMembership(t, path, g, int64(i)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			// Received at round 0, so the grace has long passed at the log's last tick.
+			r := &RelayedEntry{ID: log[i].ID, Author: meta.Author, Kind: kind, Status: "waiting", m: m, n: meta.N}
+			b.relayed = []*RelayedEntry{r}
+			b.tickRounds = []tickAt{{index: int64(i - 1), round: b.st.Round}}
+			b.checkRelayedLocked("relay-1")
+			return r.Status
+		}
+		kinds := map[string]int{}
+		for _, e := range log {
+			var m proto.Message
+			json.Unmarshal(e.Message, &m)
+			a, _ := m.Action()
+			kinds[a.Kind]++
+		}
+		t.Fatalf("no %s past entry 150 (naming files: %v): %v", kind, files, kinds)
+		return ""
+	}
+	if s := check("task.submit", true); s != "waiting" {
+		t.Fatalf("a relayed task.submit naming a file, past the grace: %s", s)
+	}
+	if s := check("msg.post", false); s != "omitted" {
+		t.Fatalf("a relayed post, past the grace: %s", s)
 	}
 }
