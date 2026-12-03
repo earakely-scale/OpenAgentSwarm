@@ -681,9 +681,12 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	b.mu.Lock()
 	rp := b.orderingRelayLocked()
 	if rp != nil && b.relayName != rp.Name {
-		// Another relay orders the swarm from here (a takeover applied a relay change): the notices of the one before
-		// decide no tenure after it.
-		b.relayName, b.relayNext, b.relayed, b.exitMsgs = rp.Name, 0, nil, nil
+		b.relayName, b.relayNext, b.relayed = rp.Name, 0, nil
+		if b.st.CommitteeOn() != nil {
+			// Another relay orders the swarm from here (a takeover applied a relay change, or the relay is lost): the
+			// notices of the one before decide no tenure it doesn't order.
+			b.exitMsgs = nil
+		}
 	}
 	from := b.relayNext
 	forced := b.forcedState
