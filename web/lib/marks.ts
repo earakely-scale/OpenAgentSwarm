@@ -426,8 +426,8 @@ export function buildStory({ d, tl, days, vote, message, now }: MarkInput): Stor
       measure: best.n === 1 ? "task accepted in a day" : "tasks accepted in a day",
       at: l.at(-1)!.at,
       tone: "record",
-      parts: [`${n(best.n)} ${best.n === 1 ? "task" : "tasks"} accepted on `, { day: best.key }, ...(lead.length === 1 && lead[0].n > 1 ? [", ", who(lead[0].id), ` leading with ${n(lead[0].n)}`] : [])],
-      agents: lead.slice(0, 1).map((x) => x.id),
+      parts: [`${n(best.n)} ${best.n === 1 ? "task" : "tasks"} accepted on `, { day: best.key }, ...(lead[0] && lead[0].n > 1 && lead[1]?.n !== lead[0].n ? [", ", who(lead[0].id), ` leading with ${n(lead[0].n)}`] : [])],
+      agents: lead[0] && lead[1]?.n !== lead[0].n ? [lead[0].id] : [],
     }));
   }
   // One agent's best day.
