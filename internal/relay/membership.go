@@ -128,13 +128,16 @@ type trust struct {
 	Newest    *Anchor         `json:"newest,omitempty"`
 	Witnesses []string        `json:"witnesses,omitempty"`
 	Quorum    int             `json:"quorum,omitempty"`
-	Standbys  []standby       `json:"standbys,omitempty"`
-	Tenure    int             `json:"tenure,omitempty"`
-	Host      *standby        `json:"host,omitempty"`
-	Base      *logBase        `json:"base,omitempty"`
-	Decided   *decision       `json:"decided,omitempty"`
-	Skip      *decision       `json:"skip,omitempty"`
-	Prior     *prior          `json:"prior,omitempty"`
+	// WitnessURLs are where the witnesses a verified policy named serve, by key: the relay has them cosign the
+	// swarm's mailbox (mailbox.go).
+	WitnessURLs map[string]string `json:"witness_urls,omitempty"`
+	Standbys    []standby         `json:"standbys,omitempty"`
+	Tenure      int               `json:"tenure,omitempty"`
+	Host        *standby          `json:"host,omitempty"`
+	Base        *logBase          `json:"base,omitempty"`
+	Decided     *decision         `json:"decided,omitempty"`
+	Skip        *decision         `json:"skip,omitempty"`
+	Prior       *prior            `json:"prior,omitempty"`
 	// Relays are the relays the newest tick's policy names; Pedigree the follow notes this relay took the swarm up
 	// from (follow.go), none for the genesis's relay. A relay that took the swarm up from another's note decides nothing
 	// until it follows a tenure of its own (Inherited), or, taken up as the replacement of a lost relay, decides only
@@ -226,6 +229,7 @@ type verdict struct {
 	anchor    Anchor
 	witnesses []string
 	quorum    int
+	wurls     map[string]string
 	standbys  []standby
 	relays    policyRelays
 	key       string
@@ -248,9 +252,21 @@ type policyWire struct {
 	BackupRelay *relayRef `json:"backup_relay"`
 	Standbys    []standby `json:"standbys"`
 	Witnesses   []struct {
+		URL  string `json:"url"`
 		VKey string `json:"vkey"`
 	} `json:"witnesses"`
 	WitnessQuorum int `json:"witness_quorum"`
+}
+
+// urls are where the policy's witnesses serve, by key.
+func (p policyWire) urls() map[string]string {
+	out := map[string]string{}
+	for _, w := range p.Witnesses {
+		if w.URL != "" {
+			out[w.VKey] = w.URL
+		}
+	}
+	return out
 }
 
 func (p policyWire) rule() ([]string, int) {
@@ -282,6 +298,10 @@ func trustFromGenesis(swarm string, g proto.Message) (*trust, error) {
 		return nil, err
 	}
 	t.Witnesses, t.Quorum = genesisRule(canonical)
+	var gw genesisWire
+	if a, ok := g.Action(); ok && a.Decode(&gw) == nil && gw.Rules >= 3 {
+		t.WitnessURLs = gw.Policy.urls()
+	}
 	return t, nil
 }
 
@@ -505,11 +525,12 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		}
 	}
 	ws, q := pol.rule()
+	wu := pol.urls()
 	a := Anchor{Size: cp.Size, Tick: p.Tick.Index, Round: tick.Round, Leaf: hex.EncodeToString(leaf)}
 	if kind == "host.move" {
 		for _, sb := range pol.Standbys {
 			if sb.Key == meta.Key {
-				return &verdict{origin: cp.Origin, anchor: a, witnesses: ws, quorum: q, standbys: pol.Standbys,
+				return &verdict{origin: cp.Origin, anchor: a, witnesses: ws, quorum: q, wurls: wu, standbys: pol.Standbys,
 					relays: relays, key: meta.Key, seen: seenKey{standbyPost + meta.Author, tick.Round},
 					succeeds: next}, nil
 			}
@@ -542,8 +563,9 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		return nil, fmt.Errorf("%w: the message is signed with %s, and %s's key at the tick at round %d is %s",
 			ErrForbidden, meta.Key, meta.Author, tick.Round, mem.Key)
 	}
-	return &verdict{origin: cp.Origin, anchor: a, witnesses: ws, quorum: q, standbys: pol.Standbys, relays: relays,
-		key: meta.Key, seen: seenKey{meta.Author, tick.Round}, succeeds: next}, nil
+	return &verdict{origin: cp.Origin, anchor: a, witnesses: ws, quorum: q, wurls: wu, standbys: pol.Standbys,
+		relays: relays,
+		key:    meta.Key, seen: seenKey{meta.Author, tick.Round}, succeeds: next}, nil
 }
 
 // extendsBase checks that a checkpoint's tree extends a tenure's base, by the consistency proof a proof carries.
@@ -989,6 +1011,23 @@ func (t *trust) keep(v *verdict, me string) bool {
 	if v == nil {
 		return false
 	}
+	urls := false
+	for k, u := range v.wurls {
+		if t.WitnessURLs[k] != u {
+			urls = true
+		}
+	}
+	if urls {
+		// A new map: a trust's copy (trustView) may share the old one.
+		m := map[string]string{}
+		for k, u := range t.WitnessURLs {
+			m[k] = u
+		}
+		for k, u := range v.wurls {
+			m[k] = u
+		}
+		t.WitnessURLs = m
+	}
 	if d := v.succeeds; d != nil && (d.same(t.Decided) || d.same(t.Skip) || d.Carried) {
 		// Following a handoff's winner, a skip of its tenure decided meanwhile still decides the next one, from the
 		// frozen log the host before it signed.
@@ -1015,7 +1054,7 @@ func (t *trust) keep(v *verdict, me string) bool {
 		return true
 	}
 	if t.Origin != "" && v.origin != t.Origin {
-		return false
+		return urls
 	}
 	changed := !t.Mapped || t.Origin == ""
 	t.Mapped, t.Origin = true, v.origin
@@ -1027,7 +1066,7 @@ func (t *trust) keep(v *verdict, me string) bool {
 	if have, ok := t.members[v.key]; !ok || have.round < v.seen.round {
 		t.members[v.key] = v.seen
 	}
-	return changed
+	return changed || urls
 }
 
 func (r *Relay) trustPath(swarm string) string {
@@ -1059,7 +1098,7 @@ func (r *Relay) trustLocked(swarm string) (*trust, error) {
 		saved.Quorum
 	t.Standbys, t.Tenure, t.Host, t.Base, t.Decided = saved.Standbys, saved.Tenure, saved.Host, saved.Base,
 		saved.Decided
-	t.Skip, t.Prior = saved.Skip, saved.Prior
+	t.Skip, t.Prior, t.WitnessURLs = saved.Skip, saved.Prior, saved.WitnessURLs
 	t.Relays, t.Pedigree, t.Inherited, t.Replacing = saved.Relays, saved.Pedigree, saved.Inherited, saved.Replacing
 	if t.Host != nil {
 		t.hostKey = t.Host.Key

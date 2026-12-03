@@ -72,6 +72,30 @@ func TestTreeMatchesTreeRoot(t *testing.T) {
 	}
 }
 
+// RootAfter is the root a tree would have with more leaves, without keeping them.
+func TestTreeRootAfter(t *testing.T) {
+	var leaves [][]byte
+	for i := 0; i < 40; i++ {
+		leaves = append(leaves, LeafFor([]byte{byte(i)}))
+	}
+	for held := 0; held <= 20; held += 3 {
+		var tree Tree
+		for _, l := range leaves[:held] {
+			tree.Add(l)
+		}
+		for more := 0; held+more <= len(leaves); more += 5 {
+			want, _ := TreeRoot(leaves[:held+more])
+			got, err := tree.RootAfter(leaves[held : held+more])
+			if err != nil || got != want {
+				t.Fatalf("%d held, %d more: %v %x, want %x", held, more, err, got, want)
+			}
+		}
+		if tree.Size() != int64(held) {
+			t.Fatalf("RootAfter kept leaves: %d", tree.Size())
+		}
+	}
+}
+
 // An append that fails and can't be taken back out may have left part of a leaf in the file, so the log refuses
 // every append until it is reopened, even once the file takes writes again; the reopened log holds only the entries
 // that were appended whole.
