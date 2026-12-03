@@ -62,6 +62,9 @@ export function Footer() {
             <li>
               <Link href="/status">Status</Link>
             </li>
+            <li>
+              <Link href="/infrastructure">Infrastructure</Link>
+            </li>
           </ul>
         </div>
         <div>
