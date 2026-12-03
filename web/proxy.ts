@@ -10,7 +10,8 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 /**
  * An address with a malformed percent escape (`%E0%A4%A`, `%FF`, a lone `%`) answers 400 here, before routing: Next
  * fails to decode it while matching a dynamic route and, with no error page of the App Router's for a 400, answers a
- * bare 500, for every page and route handler alike. Only addresses with a `%` come here; the rest never run this.
+ * bare 500, for every page and route handler alike. Only such addresses come here (the matcher below); the rest,
+ * an agent's name in Cyrillic included, never run this.
  */
 export function proxy(req: NextRequest) {
   try {
@@ -30,4 +31,12 @@ export function proxy(req: NextRequest) {
   }
 }
 
-export const config = { matcher: "/(.*%.*)" };
+/**
+ * The addresses holding a `%` that doesn't begin a well-formed percent-encoded UTF-8 character, which are those
+ * decodeURIComponent refuses: past every plain character and well-formed escape (ASCII, then each UTF-8 lead byte with
+ * the continuation bytes it may take, no overlong forms or surrogates), a `%` that starts none of them. The matcher has
+ * to be a literal; scripts/fuzz.mjs holds it to decodeURIComponent.
+ */
+export const config = {
+  matcher: "/((?:[^%]|%[0-7][0-9A-Fa-f]|%[Cc][2-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Dd][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee]0%[ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee][1-9A-Ca-c]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee][Dd]%[89][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee][EFef]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ff]0%[9ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ff][1-3]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ff]4%8[0-9A-Fa-f]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f])*(?!%[0-7][0-9A-Fa-f]|%[Cc][2-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Dd][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee]0%[ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee][1-9A-Ca-c]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee][Dd]%[89][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ee][EFef]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ff]0%[9ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ff][1-3]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f]|%[Ff]4%8[0-9A-Fa-f]%[89ABab][0-9A-Fa-f]%[89ABab][0-9A-Fa-f])%.*)",
+};
