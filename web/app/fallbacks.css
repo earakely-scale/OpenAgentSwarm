@@ -1,28 +1,26 @@
 /*
- * The bold faces next/font's fallbacks lack, for the scripts the site's fonts don't draw: Cyrillic and Greek in a
- * heading (Bricolage has neither), Arabic and Hebrew anywhere. That text falls to next/font's metric-matched Arial,
- * which it declares as one regular face: Chromium thickens it into a fake bold and Firefox draws it regular, so a
- * swarm's Russian name reads bold beside its Latin in one and thin in the other. These give it Arial's own bold in both,
- * at next/font's metrics; Latin, which the fonts do draw, keeps next/font's face while they load.
+ * The bold faces next/font's metric-matched Arial fallbacks lack: it declares each in one regular face, which Chromium
+ * thickens into a fake bold and Firefox draws regular. Bold text falls to it while the fonts load, and stays there for
+ * the scripts they don't draw (Cyrillic and Greek in a heading, Arabic and Hebrew anywhere), so a swarm's Russian name
+ * read bold in one engine and thin in the other. These give it Arial's own bold, sized to the fonts' bold widths
+ * (Bricolage at 700, Inter between 600 and 700) and keeping next/font's line metrics, which size-adjust scales.
  */
 @font-face {
   font-family: "Bricolage Grotesque Fallback";
   src: local("Arial Bold"), local("Arial-BoldMT");
   font-weight: 600 900;
-  unicode-range: U+0370-03FF, U+0400-052F, U+0590-05FF, U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB1D-FDFF, U+FE70-FEFF;
-  ascent-override: 88.21%;
-  descent-override: 25.61%;
+  ascent-override: 91.02%;
+  descent-override: 26.43%;
   line-gap-override: 0%;
-  size-adjust: 105.43%;
+  size-adjust: 102.17%;
 }
 
 @font-face {
   font-family: "Inter Fallback";
   src: local("Arial Bold"), local("Arial-BoldMT");
   font-weight: 600 900;
-  unicode-range: U+0370-03FF, U+0400-052F, U+0590-05FF, U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB1D-FDFF, U+FE70-FEFF;
-  ascent-override: 90.44%;
-  descent-override: 22.52%;
+  ascent-override: 94.52%;
+  descent-override: 23.54%;
   line-gap-override: 0%;
-  size-adjust: 107.12%;
+  size-adjust: 102.5%;
 }
