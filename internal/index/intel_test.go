@@ -447,6 +447,7 @@ func TestDefinitionReadsANameWhereItIsWritten(t *testing.T) {
 		{"Inner.deep", "Pkg/Use.lean", 7, "Pkg.Inner.deep@Pkg/Basic.lean:20", "scope", true},
 		{"deep", "Pkg/Use.lean", 7, "Pkg.Inner.deep@Pkg/Basic.lean:20", "scope", true},
 		{"sq", "Pkg/Use.lean", 18, "", "local", false},
+		{"sq_pos", "Pkg/Basic.lean", 10, "Pkg.sq_pos@Pkg/Basic.lean:10", "scope", true},
 		{"dup", "Pkg/Amb.lean", 11, "A.dup@Pkg/Amb.lean:2 B.dup@Pkg/Amb.lean:6", "scope", false},
 		{"Thing", "tool/cli.py", 6, "Thing@tool/core.py:18", "import", true},
 		{"sq", "", 0, "Pkg.sq@Pkg/Basic.lean:8", "scope", true},

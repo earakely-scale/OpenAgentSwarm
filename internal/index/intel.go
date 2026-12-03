@@ -1429,10 +1429,16 @@ func (x *Index) definitionIn(repo string, rs *repoSearch, building bool, name, p
 }
 
 // resolveAt is what a name written on a line of a file means there: the name itself, or the end of a dotted name
-// it is written in, read as the file's links read it; a name bound there is local.
+// it is written in, read as the file's links read it; a declaration's own name means that declaration, and a name
+// bound there is local.
 func (x *Index) resolveAt(rs *repoSearch, di int32, line int, name string) *resolved {
 	f := rs.file(di)
 	want := lastPart(name)
+	for k, dc := range f.d.decls {
+		if dc.head == line && dc.name != "" && (dc.name == name || lastPart(dc.name) == want) {
+			return &resolved{name: want, targets: []symRef{{di, 'd', int32(k)}}, sure: true, how: "scope"}
+		}
+	}
 	var best *resolved
 	for i, t := range f.toks {
 		if t.line != line || t.kind != tokName {
