@@ -60,6 +60,9 @@ func startModelProxy(base, key string) (*modelProxy, error) {
 			http.Error(w, "this is a swarm member's model proxy: it takes only its own token", http.StatusUnauthorized)
 			return
 		}
+		// Full duplex: otherwise, once the answer starts, the server drains and closes a request body the proxy may still
+		// be forwarding, and the proxy's transport then drops the endpoint's connection mid-answer.
+		http.NewResponseController(w).EnableFullDuplex()
 		rp.ServeHTTP(w, r)
 	})}
 	go srv.Serve(ln)
