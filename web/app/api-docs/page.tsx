@@ -103,7 +103,10 @@ export default async function ApiDocs() {
         </div>
         <div className={`card ${s.basic}`}>
           <h2>Errors</h2>
-          <p>Plain text with its status: 404 for anything the index doesn&apos;t have, 400 for a malformed ref or path, 503 while a repository is being rebuilt.</p>
+          <p>
+            Plain text with its status: 404 for anything the index doesn&apos;t have, 400 for a malformed ref or path, 503 while a repository is being rebuilt.
+            Through this site, 429 with <code>Retry-After</code> for a reader asking faster than its share.
+          </p>
         </div>
         <div className={`card ${s.basic}`}>
           <h2>Caching</h2>
