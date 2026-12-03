@@ -1,9 +1,9 @@
 "use client";
 
-import { Ago } from "./Bits";
-import { catalogState, catalogTone, type InfraHost } from "@/lib/infra/model";
 import { clip, plural } from "@/lib/format";
+import { catalogState, catalogTone, type InfraHost } from "@/lib/infra/model";
 import { minutes } from "@/lib/status/model";
+import { Ago } from "./Bits";
 import s from "./Infra.module.css";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });

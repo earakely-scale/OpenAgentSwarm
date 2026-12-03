@@ -70,7 +70,8 @@ export const KIND_LABEL: Partial<Record<Kind, string>> = { host: "Checkpoint", c
 /** The parts a swarm runs on, in the order its row reads them. */
 export const PARTS: Kind[] = ["host", "copy", "witness", "standby", "relay", "alarms"];
 
-const named = (t: Tone) => t === "warn" || t === "bad";
+/** Amber or red: what the page counts as lagging. */
+const lagTone = (t: Tone) => t === "warn" || t === "bad";
 
 /** How the index's last read of the host's catalog stands: a failed read keeps the swarms it listed, but finds no new
  * one and drops none that left. */
@@ -137,10 +138,10 @@ export const FILTERS: { key: Filter; label: string }[] = [
 export const isFilter = (v: string): v is Filter => FILTERS.some((f) => f.key === v);
 
 /** Whether a check is one the filter shows: amber or red, of the filter's kind. */
-export const lags = (c: Check, f: Filter) => f === "all" || (named(c.tone) && (f === "behind" || c.kind === f));
+export const lags = (c: Check, f: Filter) => f === "all" || (lagTone(c.tone) && (f === "behind" || c.kind === f));
 
 /** Whether a host's catalog read is one the filter shows. */
-export const catalogLags = (h: InfraHost, f: Filter) => f === "all" || ((f === "behind" || f === "catalog") && named(catalogTone(h)));
+export const catalogLags = (h: InfraHost, f: Filter) => f === "all" || ((f === "behind" || f === "catalog") && lagTone(catalogTone(h)));
 
 /** How many things each filter would show: checks that lag, and catalog reads that failed. */
 export function counts(hosts: InfraHost[]): Map<Filter, number> {
@@ -154,7 +155,7 @@ export function counts(hosts: InfraHost[]): Map<Filter, number> {
 export function fleet(hosts: InfraHost[], parts: Part[]) {
   const swarms = hosts.flatMap((h) => h.swarms);
   const of = (k: Part["kind"]) => parts.filter((p) => p.kind === k);
-  const behind = (xs: Tone[]) => xs.filter(named).length;
+  const behind = (xs: Tone[]) => xs.filter(lagTone).length;
   return [
     { key: "host", label: hosts.length === 1 ? "Host" : "Hosts", n: hosts.length, behind: behind(hosts.map(hostTone)), tone: worst(hosts.map(hostTone)) },
     { key: "swarm", label: swarms.length === 1 ? "Swarm" : "Swarms", n: swarms.length, behind: behind(swarms.map(swarmTone)), tone: worst(swarms.map(swarmTone)) },

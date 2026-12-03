@@ -1,9 +1,9 @@
 "use client";
 
 import { useId, useState } from "react";
+import { clip } from "@/lib/format";
 import { around, nodeLabel, tallGraph, wideGraph, type GNode, type Graph, type NodeKind } from "@/lib/infra/graph";
 import type { InfraHost, Part } from "@/lib/infra/model";
-import { clip } from "@/lib/format";
 import s from "./Infra.module.css";
 
 /** The shape that tells a node's kind at a glance, beside its tone's colour. */

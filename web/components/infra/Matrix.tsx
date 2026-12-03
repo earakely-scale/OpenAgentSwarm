@@ -1,10 +1,10 @@
 "use client";
 
 import { IntentLink } from "@/components/IntentLink";
-import { Ago, Bits } from "./Bits";
-import { byKind, lags, PARTS, type Filter, type InfraHost, type InfraSwarm } from "@/lib/infra/model";
 import { plural } from "@/lib/format";
+import { byKind, lags, PARTS, type Filter, type InfraHost, type InfraSwarm } from "@/lib/infra/model";
 import { TONE_WORD, type Check, type Kind } from "@/lib/status/model";
+import { Ago, Bits } from "./Bits";
 import s from "./Infra.module.css";
 
 const HEAD: Record<string, string> = { host: "Checkpoint", copy: "Index copy", witness: "Witnesses", standby: "Standbys", relay: "Relay", alarms: "Alarms" };

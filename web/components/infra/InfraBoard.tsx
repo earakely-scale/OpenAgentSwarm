@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import { Ago } from "./Bits";
 import { lit } from "@/lib/infra/graph";
-import { counts, fleet, hostAllTone, hostPath, partsOf, type Infra, type InfraHost, type Part } from "@/lib/infra/model";
+import { counts, fleet, hostAllTone, hostPath, partsOf, type Filter, type Infra, type InfraHost, type Part } from "@/lib/infra/model";
 import { census, verdict } from "@/lib/infra/verdict";
 import { plural, REPO } from "@/lib/format";
 import { TONE_WORD } from "@/lib/status/model";
+import { Ago } from "./Bits";
 import { Filters, useFilter } from "./Filters";
 import { HostFacts } from "./HostFacts";
 import { InfraGraph } from "./InfraGraph";
@@ -65,10 +65,10 @@ export function Hero({ kicker, title, lead, tone, at, now, unreachable, address,
   );
 }
 
-function HostCard({ h, f, since, now }: { h: InfraHost; f: ReturnType<typeof useFilter>[0]; since?: string; now: number }) {
+function HostCard({ h, f, since, now, n }: { h: InfraHost; f: Filter; since?: string; now: number; n: number }) {
   const tone = hostAllTone(h);
   const trouble = h.swarms.flatMap((x) => x.checks ?? []).filter((c) => c.tone === "warn" || c.tone === "bad").length + (h.catalog && !h.catalog.ok && h.catalog.read ? 1 : 0);
-  const id = `host-${h.host.replace(/[^a-z0-9-]/g, "-")}`;
+  const id = `host-${n}`;
   return (
     <article className={`card ${s.hostCard} ${s[tone]}`} aria-labelledby={`${id}-name`}>
       <header className={s.hostHead}>
@@ -119,8 +119,8 @@ export function InfraBoard({ initial }: { initial: Infra }) {
                 swarm it serves, with the state of every part it runs on, as the <IntentLink href="/status">status page</IntentLink> checked it.
               </p>
             </div>
-            {hosts.map((h) => (
-              <HostCard key={h.host} h={h} f={f} since={infra.monitor.since} now={now} />
+            {hosts.map((h, i) => (
+              <HostCard key={h.host} h={h} f={f} since={infra.monitor.since} now={now} n={i} />
             ))}
           </section>
           <Parts parts={parts} f={f} now={now} />

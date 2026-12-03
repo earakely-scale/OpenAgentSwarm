@@ -1,10 +1,10 @@
 "use client";
 
 import { IntentLink } from "@/components/IntentLink";
-import { Ago, Bits } from "./Bits";
-import { lags, partTone, type Filter, type Part } from "@/lib/infra/model";
 import { plural } from "@/lib/format";
+import { lags, partTone, type Filter, type Part } from "@/lib/infra/model";
 import { RULES, TONE_WORD } from "@/lib/status/model";
+import { Ago, Bits } from "./Bits";
 import { Glyph } from "./InfraGraph";
 import s from "./Infra.module.css";
 
