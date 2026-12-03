@@ -1,6 +1,7 @@
 import "server-only";
-import { get, getMember, SAMPLE } from "./api";
+import { get, getMember, REVALIDATE, SAMPLE } from "./api";
 import { clip } from "./format";
+import { keptRead } from "./indexCache";
 import { agentProblem } from "./join";
 import type { Arrival, ArrivalMember, Step } from "./onboard";
 import type { Detail, Event, Member, MemberDetail, TaskDetail, TaskRef } from "./types";
@@ -15,7 +16,9 @@ const FRESH = 0;
 
 /**
  * Whether a swarm has a member of this name and, if so, how far it has come. A "not found" from the per-member endpoint
- * is checked against the swarm's member list, which an older index without that endpoint still serves.
+ * is checked against the swarm's member list, which an older index without that endpoint still serves: the swarm's
+ * detail, read as the pages read it and kept in this process, since a swarm ten times erdos's outgrows Next's cache and
+ * every name a page waits for asks again every few seconds.
  */
 export async function getArrival(swarm: string, agent: string): Promise<Arrival> {
   if (agentProblem(agent)) return { state: "invalid" };
@@ -23,7 +26,7 @@ export async function getArrival(swarm: string, agent: string): Promise<Arrival>
   if (r.ok) return { state: "member", member: await fromDetail(swarm, r.data) };
   if (r.error !== "not found") return { state: "down" };
   if (SAMPLE) return { state: "free" };
-  const d = await get<Detail>(swarmPath(swarm));
+  const d = await keptRead<Detail>(swarmPath(swarm), REVALIDATE);
   if (!d.ok) return { state: d.error === "not found" ? "unknown" : "down" };
   if (!d.data.followed) return { state: "unknown" };
   const m = d.data.member_list.find((x) => x.id === agent);

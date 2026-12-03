@@ -140,14 +140,13 @@
 
 .stage {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) auto;
+  grid-template-columns: 132px minmax(0, 1fr);
   gap: 18px;
   align-items: center;
 }
 
 .dismiss {
-  align-self: start;
-  min-height: 32px;
+  min-height: 30px;
   padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid var(--line-2);
@@ -378,6 +377,9 @@
 }
 
 .stageTitle {
+  margin: 0;
+  font-family: var(--font-head);
+  letter-spacing: -0.02em;
   font-size: clamp(21px, 2.6vw, 27px);
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -606,11 +608,6 @@
     gap: 12px;
   }
 
-  .dismiss {
-    grid-column: 2;
-    justify-self: start;
-    margin-top: -4px;
-  }
 
   .seat {
     width: 76px;

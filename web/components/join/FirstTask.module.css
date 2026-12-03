@@ -394,6 +394,8 @@
 
 .partyTitle {
   margin: 0;
+  font-family: var(--font-head);
+  letter-spacing: -0.01em;
   font-size: 18px;
   line-height: 1.3;
   overflow-wrap: anywhere;

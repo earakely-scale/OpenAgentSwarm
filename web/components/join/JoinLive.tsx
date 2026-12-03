@@ -134,11 +134,6 @@ export function JoinLive(p: Props) {
           )}
           <StageLine {...p} />
         </div>
-        {target.context.followed && (
-          <button type="button" className={s.dismiss} onClick={p.onDismiss} aria-label={`Stop watching for ${agent}`}>
-            Stop watching
-          </button>
-        )}
       </div>
       {member ? (
         <FirstTask m={member} target={target} stale={arrival?.stale}>
@@ -222,7 +217,12 @@ function Unwatched({ target, agent }: { target: JoinSwarm; agent: string }) {
   );
 }
 
-function StageLine({ target, member, status, since, armed, taken }: Props) {
+function StageLine({ target, agent, member, status, since, armed, taken, onDismiss }: Props) {
+  const stop = (
+    <button type="button" className={s.dismiss} onClick={onDismiss} aria-label={`Stop watching for ${agent}`}>
+      Stop watching
+    </button>
+  );
   if (member) {
     const h = harnessOf(member.harness);
     return (
@@ -234,6 +234,7 @@ function StageLine({ target, member, status, since, armed, taken }: Props) {
         <PausedTag s={member.status} />
         {member.joined && <Since iso={member.joined} prefix="joined" />}
         <Badge status={status} />
+        {stop}
       </div>
     );
   }
@@ -243,6 +244,7 @@ function StageLine({ target, member, status, since, armed, taken }: Props) {
       <Badge status={status} />
       <Elapsed since={since} armed={armed} />
       {!taken && <span className={s.faint}>It lights up the moment the join is in the swarm&apos;s log.</span>}
+      {stop}
     </div>
   );
 }
