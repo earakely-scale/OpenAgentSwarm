@@ -128,8 +128,11 @@ function still() {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
-/** Scrolls down the part compared and back, a half screen at a time, so whatever waits to be seen to draw itself (the
- * orbit's dots, a lazy section) has drawn as a visitor scrolling would see it. */
+/**
+ * Scrolls down the part compared and back, a half screen at a time, so whatever waits to be seen to draw itself (the
+ * orbit's dots, a lazy section) has drawn as a visitor scrolling would see it. Back at the top it holds still half a
+ * second: for a moment after a scroll, Chromium as a phone draws a sticky bar a pixel off where it rests.
+ */
 async function scrolledThrough(page: Page, cap: number) {
   await page.evaluate(async (cap) => {
     const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -139,6 +142,8 @@ async function scrolledThrough(page: Page, cap: number) {
       await frames();
     }
     scrollTo(0, 0);
+    await frames();
+    await new Promise((r) => setTimeout(r, 500));
     await frames();
   }, cap);
 }
