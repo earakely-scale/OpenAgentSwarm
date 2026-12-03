@@ -1894,7 +1894,7 @@
           },
           "followed": {
             "type": "integer",
-            "description": "Of those, the ones the index follows and checks: the open ones."
+            "description": "Of those, the ones the index follows and checks, counted as Summary.followed is: an open swarm counts once the index has read its log, which after a restart takes a moment."
           }
         },
         "required": [

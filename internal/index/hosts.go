@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 )
 
@@ -98,25 +99,38 @@ type hostRead struct {
 }
 
 // HostStatuses lists the hosts the last discovery read, in the order the index reads them, each with the swarms it
-// lists from that host's catalog and follows.
+// lists from that host's catalog and follows. A swarm counts as followed once its bridge has read the log's state, as
+// its Summary.followed says: a bridge opened since the index started hasn't yet.
 func (x *Index) HostStatuses() []HostStatus {
 	x.mu.Lock()
-	defer x.mu.Unlock()
-	listed, followed := map[string]int{}, map[string]int{}
+	listed := map[string]int{}
+	type bridged struct {
+		by string
+		b  *bridge.Bridge
+	}
+	var open []bridged
 	for _, t := range x.swarms {
 		listed[t.listedBy]++
 		if t.b != nil {
-			followed[t.listedBy]++
+			open = append(open, bridged{t.listedBy, t.b})
+		}
+	}
+	hosts, entries := x.hosts, x.entries
+	x.mu.Unlock()
+	followed := map[string]int{}
+	for _, o := range open {
+		if o.b.State().SwarmID != "" {
+			followed[o.by]++
 		}
 	}
 	out := []HostStatus{}
-	for _, h := range x.hosts {
+	for _, h := range hosts {
 		s := HostStatus{URL: h.url, OK: h.err == "", Error: h.err, Swarms: listed[h.url], Followed: followed[h.url],
 			Read: h.at.UTC().Format(time.RFC3339)}
 		if u, err := url.Parse(h.url); err == nil {
 			s.Host = strings.ToLower(u.Host)
 		}
-		if e, ok := x.entries[h.url]; ok {
+		if e, ok := entries[h.url]; ok {
 			s.Name, s.Operator, s.Added, s.Notes = e.Name, e.Operator, e.Added, e.Notes
 		}
 		out = append(out, s)

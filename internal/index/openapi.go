@@ -611,7 +611,7 @@ var fieldDocs = map[string]string{
 	"HostStatus.ok":       "That read found the catalog and every card it lists as a host's should be. A host whose read failed keeps the swarms the index listed from it until a read succeeds.",
 	"HostStatus.error":    "What went wrong with that read, at most 300 bytes: the host didn't answer, or its catalog or a card it lists didn't check out.",
 	"HostStatus.swarms":   "Swarms the index lists from its catalog, followed or not.",
-	"HostStatus.followed": "Of those, the ones the index follows and checks: the open ones.",
+	"HostStatus.followed": "Of those, the ones the index follows and checks, counted as Summary.followed is: an open swarm counts once the index has read its log, which after a restart takes a moment.",
 
 	"Summary.id":          "The swarm's id: oas1 and the base32 of its genesis entry's digest. It never changes.",
 	"Summary.host":        "The host that serves the swarm's log, by its name in lowercase.",
