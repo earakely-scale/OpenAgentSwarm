@@ -244,12 +244,13 @@ person has left. `oas vouch` asks before it sends, and a vouch the rules would r
 asked (`TestVouchIsThePersons`, `TestVouchIsAlwaysThePersons`, `TestVouchThroughTheBridge`, which checks bob's card
 against bob's own status, and `TestFingerprintPinned`, against Python's hashlib).
 
-## Proposals, for the owner
+## Decided by the owner
 
-- **The founder out of the bond** is built (above), and changes what the rules accept. If the owner would rather keep
-  the bond on the founder, the alternative is to count only established principals with vouches left in the number a
-  vouch needs, which weakens every swarm's bound once honest budgets run out; reverting the fix alone brings the stall
-  back.
+- **The founder out of the bond** is built (above), and the owner decided to keep it: the founder's vouches have no
+  limit, so a bond on them bounds nothing, and while the founder is the only established principal a bond would end a
+  young swarm's vouching for good. The alternative was to keep the bond on the founder and count only established
+  principals with vouches left in the number a vouch needs, which weakens every swarm's bound once honest budgets run
+  out; reverting the fix alone would bring the stall back. [sybil.md](sybil.md) records it as decision 9.
 
 ## Consensus changes
 
@@ -274,7 +275,6 @@ always.
 
 ## What is left
 
-- The proposal above.
 - A farm in the third still earns credits by reviewing its own sybils' work once a draw opens to everyone, as any voter
   does; voter grants, which only the vouched vote on, are what stop those credits becoming votes.
 - The simulation models neither dormancy nor a swarm's first `established_rounds`; the dormancy bound above is

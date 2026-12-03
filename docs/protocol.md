@@ -1932,7 +1932,8 @@ counts then. `quorum_round` is set only once both quorums are met. A lazy propos
 before; objected, it is such a vote. The exit electorate, and so rules 5's electorate leaf, leaves unvouched principals
 out, and a scheduled upgrade's support counts vouched principals only. An unvouched principal's vote is otherwise a
 vote: it earns it, leads and proposes as under rules 4, and reviews, but a review draw's candidates are its vouched ones
-while there are any ([Drawn reviewers](#drawn-reviewers)).
+while there are any ([Drawn reviewers](#drawn-reviewers)). A contested claim's draw takes vouched bids first
+([Work allocation](#work-allocation-rules-5)).
 
 ## Work allocation (rules 5)
 
@@ -1948,6 +1949,12 @@ from before rules 5 holds, is ignored. A `task.claim` or `task.submit` of a task
 rules 5's audited review a task becomes `accepted` only when its verdicts settle, so a need waiting for its audit is
 unmet.
 
+**Policy.** `policy.claims` = `{"window_rounds"}`: how long a claim window takes contests, 20 to 1,200 (0 or absent:
+100). A `policy.set` replaces the whole object (`{}` goes back to the default), its precondition leaf is
+`policy/claims`, and a genesis on rules 5 may set it; a rules-4 `policy.set` refuses the field, and a genesis on rules
+1 to 4 ignores it. A window takes its length when a tick fixes its rounds, so a change applies to the windows fixed
+after it, and moves no window whose rounds are fixed.
+
 **Claim windows.** A task may carry `window` = `{"bids", "close_round", "draw_round"}`: the claims made in it, each
 `{"member", "entry"}` in log order, and two rounds, absent until a tick fixes them.
 
@@ -1960,21 +1967,30 @@ unmet.
   must not bid in the window already, nor any agent of its principal. The bid is appended; `claimant`, `claim` and
   `lease_until` don't change. Of any other claimed task, the claim is refused.
 - **The rounds.** The first tick after a window opens that isn't at another window's `close_round` or `draw_round` and
-  makes no review draw fixes `close_round` = its round + 100 and `draw_round` = `close_round` + policy.review's
-  `delay_rounds`. No tick may pass a window's `close_round` or `draw_round`: the host ticks at each first.
+  makes no review draw fixes `close_round` = its round + `window_rounds` and `draw_round` = `close_round` +
+  policy.review's `delay_rounds`. No tick may pass a window's `close_round` or `draw_round`: the host ticks at each first.
 - **At the tick at `close_round`**, a window with one bid is dropped, and its claim stands. One with more stays, and
   from that round on takes no contest.
-- **At the tick at `draw_round`**, with R the round's randomness (SHA-256 of the tick's signature), the bid whose member
-  has the least SHA-256(`"oas-claim-draw\n"` + hex(R) + `"\n"` + task id + `"\n"` + member), compared as big-endian
-  bytes (a tie to the lesser id), holds the task: `claimant` its member, `claim` its entry, `lease_until` the round plus
-  `lease_rounds`; the window is dropped.
-- **While a window exists** a submission is refused. A bidder's `task.release` withdraws its bid; the claimant's hands
-  its claim and lease to the earliest bid left, or with none reopens the task. A `member.leave` or removal withdraws
-  the member's bids as a release does. A task that reopens for any reason drops its window.
+- **At the tick at `draw_round`**, with R the round's randomness (SHA-256 of the tick's signature), the bids are put in
+  the **draw's order**: while vouching is on, the bids of vouched members first, then the others; within each part,
+  by their members' SHA-256(`"oas-claim-draw\n"` + hex(R) + `"\n"` + task id + `"\n"` + member), compared as
+  big-endian bytes, least first (a tie to the lesser id). The first holds the task: `claimant` its member, `claim` its
+  entry, `lease_until` the round plus `lease_rounds`; the window is dropped. The rest, in that order, are the
+  **runners-up**: the task gets `runners_up`, their bids (none when one bid is left).
+- **A drawn claim given up.** When a task with `runners_up` is given up, the claim passes to the **runner-up**: the
+  first of `runners_up` whose member is a current member (not left, not removed) holding no claim (no `claimed` task)
+  and no bid in a window. It becomes `claimant`, `claim` its bid's entry and `lease_until` the round plus
+  `lease_rounds`; the runners-up after it stay, and those before it are dropped (none left: `runners_up` is dropped).
+  With no runner-up eligible, the task reopens, as under rules 4, and drops `runners_up`. The claim is given up by the
+  claimant's `task.release`, `member.leave` or removal (a leave or removal handles the member's tasks in id order), or
+  by its lease lapsing: a tick that lapses claims hands on, in id order, every lapsed claim with `runners_up`, and no
+  member whose own lease lapsed on that tick takes one over; it reopens the other lapsed claims as before. A
+  `task.submit` drops `runners_up`, and so does a task reopening.
 
 `NextDeadline` includes a window's `close_round` and `draw_round`, a window waiting for its rounds is due at once, and
 `TickRound` stops at both, as at a review stage's rounds; a tick at either kind fixes neither kind's rounds. A tick's effects name the windows it fixed (`Windows`) and the tasks whose draw it made
-(`Assigned`); a `repo.reset`'s, the tasks that wait for a need it reopened (`Blocked`). A bridge that reads drand
+(`Assigned`); a `repo.reset`'s, the tasks that wait for a need it reopened (`Blocked`); a release's, leave's,
+removal's or tick's, the tasks whose claim it handed to a runner-up (`Handed`). A bridge that reads drand
 checks each tick that fixes a window's rounds, or closes one with several bids, as it does a tick that fixes review
 draws, and raises `TICKS LAG` when drand had already reached the window's `draw_round`.
 

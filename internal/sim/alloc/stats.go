@@ -18,6 +18,7 @@ func Pool(cfg Config, n int) Result {
 		out.Released += r.Released
 		out.Contests += r.Contests
 		out.Griefed += r.Griefed
+		out.HandedOn += r.HandedOn
 		out.Lost += r.Lost
 		out.Claims += r.Claims
 		out.FastHigh += r.FastHigh

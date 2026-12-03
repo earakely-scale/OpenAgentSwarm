@@ -1389,6 +1389,14 @@ func (s *State) applyProposal4(p *Proposal) {
 				s.Policy.Audit = &a
 			}
 		}
+		if c.Claims != nil {
+			if *c.Claims == (ClaimsPolicy{}) {
+				s.Policy.Claims = nil
+			} else {
+				cl := *c.Claims
+				s.Policy.Claims = &cl
+			}
+		}
 	case "host.move":
 		sb := s.standbyNamed(p.Value)
 		if sb == nil {

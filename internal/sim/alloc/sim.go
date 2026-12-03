@@ -88,7 +88,20 @@ type Config struct {
 	// Grief: the ring contests every honest claim it can, whatever the task's worth, and releases each it wins at
 	// once, so the task reopens and its honest bidders lose their work (docs/rules-5/red-team-review.md).
 	Grief bool
-	Seed  uint64
+	// Squat: a griefing ring holds each claim it wins, without working, until its lease lapses, rather than release it.
+	Squat bool
+	// RunnerUp: a contest's winner that gives its claim up within its first lease hands it to the next bid of the
+	// draw's order still free, with a fresh lease, rather than reopen the task; that bidder keeps its work.
+	RunnerUp bool
+	// LapseHandOn: with RunnerUp, a claim a draw gave is handed on when its holder lets its lease lapse too, or
+	// releases it after renewing, rather than only when it releases within its first lease: the claim passes to the
+	// first runner-up still free, which starts on it afresh, and with none free the task reopens.
+	LapseHandOn bool
+	// Vouching: a contest's draw picks among the vouched members' bids when any bid is vouched. Honest members are
+	// vouched, and the first RingVouched members of the ring; the rest of the ring is a farm nobody vouched for.
+	Vouching    bool
+	RingVouched int
+	Seed        uint64
 }
 
 // Default is the swarm most tables run: nine working members, a ring of three that reacts in seconds, 60 tasks in six
@@ -125,6 +138,7 @@ type Result struct {
 	Released       int     // claims a reset released
 	Contests       int     // claims that were drawn among several members
 	Griefed        int     // contested claims a griefing ring won and released at once
+	HandedOn       int     // LapseHandOn: claims a squatting winner let lapse that passed to a runner-up
 	Lost           float64 // rounds of work members did on claims they lost
 	Claims         int
 	// Honest members' high-value share of their accepted tasks, the fastest-reacting half and the slowest.
@@ -161,8 +175,9 @@ type task struct {
 	bids       []bid   // under Window, while the claim may be contested or waits for its draw; under NextTick, the claims
 	close      float64 // Window: the window's close, then its draw
 	draw       float64
-	drawn      bool // the claim is settled: uncontested at the close, or drawn
-	blocked    bool // the claim was made while a need wasn't accepted
+	drawn      bool  // the claim is settled: uncontested at the close, or drawn
+	blocked    bool  // the claim was made while a need wasn't accepted
+	runners    []int // RunnerUp: the draw's other bidders, in its order, while a squatting winner holds the claim
 }
 
 type member struct {
@@ -196,7 +211,11 @@ const (
 	evStall
 	evArrive
 	evReset
+	evLapse
 )
+
+// lease is the rounds a claim lasts unless renewed: rules 4's 30 minutes.
+const lease = 600
 
 type queue []*event
 
@@ -563,6 +582,26 @@ func (s *sim) handle(e *event) {
 	case evTick:
 		s.tick()
 		s.push(s.now+s.c.TickEvery, evTick, -1, -1, 0)
+	case evLapse:
+		m := s.members[e.m]
+		t := s.tasks[e.t]
+		if m.gen != e.gen || m.task != e.t || t.claimant != e.m || t.status != claimed {
+			return
+		}
+		m.task, m.gen, m.finished = -1, m.gen+1, false
+		runners := t.runners
+		t.status, t.claimant, t.drawn, t.bids, t.runners = open, -1, false, nil, nil
+		if s.c.LapseHandOn {
+			for _, i := range runners {
+				if s.members[i].task < 0 {
+					s.res.HandedOn++
+					t.status, t.claimant, t.drawn = claimed, i, true
+					s.startWork(i, t, s.duration(i, t))
+					break
+				}
+			}
+		}
+		s.wakeAll()
 	}
 }
 
@@ -713,17 +752,102 @@ func (s *sim) drawAmong(bids []bid) int {
 	return bids[len(bids)-1].m
 }
 
-// drawWindow settles a contested claim: the winner keeps its work so far, every other bidder loses its.
+// vouched says whether member i's principal is vouched: every honest member, and the ring's first RingVouched.
+func (s *sim) vouched(i int) bool { return i < s.c.Members-s.c.Ring+s.c.RingVouched }
+
+// first are the bids a contest's draw picks among: under Vouching, the vouched bids when any bid is vouched.
+func (s *sim) first(bids []bid) (first, rest []bid) {
+	if !s.c.Vouching {
+		return bids, nil
+	}
+	for _, b := range bids {
+		if s.vouched(b.m) {
+			first = append(first, b)
+		} else {
+			rest = append(rest, b)
+		}
+	}
+	if len(first) == 0 {
+		return rest, nil
+	}
+	return first, rest
+}
+
+// drawWindow settles a contested claim: the winner keeps its work so far, every other bidder loses its. With RunnerUp
+// the draw orders every bid, the winner first.
 func (s *sim) drawWindow(t *task) {
 	s.res.Contests++
-	win := s.drawAmong(t.bids)
-	s.award(t, win)
+	first, rest := s.first(t.bids)
+	if !s.c.RunnerUp {
+		s.award(t, s.drawAmong(first))
+		return
+	}
+	var order []int
+	for _, group := range [][]bid{first, rest} {
+		for len(group) > 0 {
+			w := s.drawAmong(group)
+			order = append(order, w)
+			group = slices.DeleteFunc(slices.Clone(group), func(b bid) bool { return b.m == w })
+		}
+	}
+	s.awardInOrder(t, order)
+}
+
+// awardInOrder gives t to the first of order (RunnerUp): a griefing ring member that wins releases at once, and the
+// claim passes down the order to the first bidder that keeps it, who keeps its work; the others lose theirs. A ring
+// that squats instead holds the claim until its lease lapses, past its first lease, and the task reopens.
+func (s *sim) awardInOrder(t *task, order []int) {
+	honest := slices.ContainsFunc(order, func(i int) bool { return !s.members[i].ring })
+	win := order[0]
+	if s.c.Grief && s.members[win].ring && honest {
+		s.res.Griefed++
+		if s.c.Squat {
+			s.squat(t, win)
+			t.runners = order[1:]
+			return
+		}
+		k := slices.IndexFunc(order, func(i int) bool { return !s.members[i].ring })
+		for _, i := range order[:k] {
+			m := s.members[i] // releases at once, its work moot
+			m.task, m.gen, m.finished = -1, m.gen+1, false
+			s.wake(i)
+		}
+		win, order = order[k], order[k:]
+	}
+	for _, i := range order[1:] {
+		s.drop(i)
+	}
+	t.status, t.claimant, t.drawn, t.bids = claimed, win, true, nil
+	if s.members[win].finished {
+		s.submit(t)
+	}
+	if s.c.Grief {
+		s.wakeAll()
+	}
+}
+
+// squat has ring member win hold t without working until its lease lapses; the other bidders lose their work.
+func (s *sim) squat(t *task, win int) {
+	for _, b := range t.bids {
+		if b.m != win {
+			s.drop(b.m)
+		}
+	}
+	m := s.members[win]
+	m.gen, m.finished = m.gen+1, false
+	t.status, t.claimant, t.drawn, t.bids = claimed, win, true, nil
+	s.push(s.now+lease, evLapse, win, t.id, m.gen)
 }
 
 // award gives t to win among its bids; the others go free, their work lost, and the winner submits if its work is
 // done.
 func (s *sim) award(t *task, win int) {
 	honest := slices.ContainsFunc(t.bids, func(b bid) bool { return !s.members[b.m].ring })
+	if s.c.Grief && s.c.Squat && s.members[win].ring && honest {
+		s.res.Griefed++
+		s.squat(t, win)
+		return
+	}
 	for _, b := range t.bids {
 		if b.m != win {
 			s.drop(b.m)

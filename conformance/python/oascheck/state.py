@@ -103,14 +103,15 @@ REVIEW = struct(delay_rounds=UINT, window_rounds=UINT, draws=UINT)
 COMMITTEE = struct(epoch_rounds=UINT, handoff_rounds=UINT)
 VOUCHING = struct(vouches=INT, budget=INT, established_rounds=UINT, vouched_only=BOOL)
 AUDIT = struct(**{k: UINT for k in AUDIT_DEFAULTS})
+CLAIMS = struct(window_rounds=UINT)
 POLICY = struct(listed=BOOL, voting=STR, min_open_rounds=UINT, max_open_rounds=UINT, lease_rounds=UINT,
                 standbys=listof(STANDBY), relay=ptr(RELAY), witnesses=listof(WITNESS), witness_quorum=INT)
 GOV = dict(windows=mapof(WINDOW), tenure_rounds=UINT, dormancy_rounds=UINT, sponsor_rounds=UINT,
            goal_cooldown_rounds=UINT, extension_rounds=UINT, reconfirm_rounds=UINT, upgrade_lapse_rounds=UINT,
            beacon=ptr(BEACON), review=ptr(REVIEW))
 POLICY4 = extend(POLICY, **GOV)
-POLICY5 = extend(POLICY4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audit=ptr(AUDIT), next_relay=ptr(RELAY),
-                 backup_relay=ptr(RELAY))
+POLICY5 = extend(POLICY4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audit=ptr(AUDIT), claims=ptr(CLAIMS),
+                 next_relay=ptr(RELAY), backup_relay=ptr(RELAY))
 GENESIS = struct(oas=STR, name=STR, goal=STR, description=STR, tags=listof(STR), license=STR, terms=STR, rules=INT,
                  join=struct(mode=STR, salt=STR, key=STR), policy=POLICY, host_key=STR, harness=STR, profile=PROFILE)
 GENESIS4 = extend(GENESIS, policy=POLICY4)
@@ -123,7 +124,7 @@ POLICY_CHANGE = struct(listed=ptr(BOOL), min_open_rounds=ptr(UINT), max_open_rou
                        witness_quorum=ptr(INT))
 POLICY_CHANGE4 = extend(POLICY_CHANGE, **{k: (t if k == "windows" else ptr(t)) for k, t in GOV.items()})
 POLICY_CHANGE5 = extend(POLICY_CHANGE4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audit=ptr(AUDIT),
-                        backup_relay=ptr(RELAY))
+                        claims=ptr(CLAIMS), backup_relay=ptr(RELAY))
 CHARTER = struct(description=ptr(STR), tags=ptr(listof(STR)), license=ptr(STR), terms=ptr(STR))
 ROLE_SPEC = struct(name=STR, description=STR, permissions=listof(STR))
 ROLE_GRANT = struct(role=STR, member=STR)
@@ -535,6 +536,14 @@ def check_vouching(v):
         raise rule("vouching's established_rounds is 1 to %d" % (365 * DAY))
 
 
+CLAIM_WINDOW, MIN_CLAIM_WINDOW, MAX_CLAIM_WINDOW = 100, 20, 1200
+
+
+def check_claims(c):
+    if c is not None and c["window_rounds"] and not MIN_CLAIM_WINDOW <= c["window_rounds"] <= MAX_CLAIM_WINDOW:
+        raise rule("claims: window_rounds is %d to %d" % (MIN_CLAIM_WINDOW, MAX_CLAIM_WINDOW))
+
+
 def audit_values(a):
     """policy.audit with its defaults filled in."""
     return {k: (a or {}).get(k) or v for k, v in AUDIT_DEFAULTS.items()}
@@ -685,8 +694,8 @@ class State:
         for k in ("relay", "beacon", "next_relay", "backup_relay"):
             if p[k] is not None:
                 out[k] = p[k]
-        for k in ("review", "committee", "vouching", "audit"):
-            if p[k] is not None:
+        for k in ("review", "committee", "vouching", "audit", "claims"):
+            if p.get(k) is not None:
                 out[k] = omit_empty(p[k])
         return out
 
@@ -714,6 +723,8 @@ class State:
             w = t["window"]
             out["window"] = dict(omit_empty({"close_round": w["close_round"], "draw_round": w["draw_round"]}),
                                  bids=w["bids"])
+        if t.get("runners_up"):
+            out["runners_up"] = t["runners_up"]
         d = t["draw"]
         if d is not None:
             out["draw"] = dict(omit_empty({k: d.get(k) for k in ("candidates", "seen_round", "made", "drawn",
@@ -1082,6 +1093,7 @@ class State:
                 check_relay(p["backup_relay"])
             check_vouching(p["vouching"])
             check_audit(p["audit"])
+            check_claims(p["claims"])
         check_witnesses(p["witnesses"] or [], p["witness_quorum"])
         self.swarm = wire.swarm_id(eid)
         self.name, self.goal, self.goal_version, self.goal_history = g["name"], g["goal"], 1, [g["goal"]]
@@ -1136,9 +1148,15 @@ class State:
                 self.schedule_windows()
         if self.rules_in() >= 5:
             self.lapse_stages()
-        for task in self.tasks.values():
+        lapsed = {t["claimant"] for t in self.tasks.values()
+                  if t["status"] == "claimed" and t["lease_until"] < self.round}
+        for tid in sorted(self.tasks):
+            task = self.tasks[tid]
             if task["status"] == "claimed" and task["lease_until"] < self.round:
-                self.reopen(task)
+                if task.get("runners_up") and self.rules_in() >= 5:
+                    self.hand_on(task, lapsed)
+                else:
+                    self.reopen(task)
         if self.accepted_log is not None and self.round >= WEEK:
             self.accepted_log = [a for a in self.accepted_log if a["round"] >= self.round - WEEK]
         self.close_proposals(self.entries)
@@ -1439,9 +1457,13 @@ class State:
             for tid in sorted(self.tasks):
                 if any(b["member"] == m["id"] for b in (self.tasks[tid]["window"] or {}).get("bids", [])):
                     self.withdraw(self.tasks[tid], m)
-        for t in self.tasks.values():
+        for tid in sorted(self.tasks):
+            t = self.tasks[tid]
             if t["status"] == "claimed" and t["claimant"] == m["id"]:
-                self.reopen(t)
+                if self.rules_in() >= 5:
+                    self.hand_on(t)
+                else:
+                    self.reopen(t)
 
     def task_create(self, index, eid, m, c, msg):
         if not self.can_lead(m):
@@ -1462,7 +1484,7 @@ class State:
                            "starter": c["starter"], "needs": c["needs"], "creator": m["id"], "status": "open",
                            "claimant": "", "claim": 0, "lease_until": 0, "submission": None, "reviewer": "",
                            "send_backs": 0, "created_at": index, "thread": eid, "repo": c["repo"], "rebase": False,
-                           "draw": None, "window": None}
+                           "draw": None, "window": None, "runners_up": None}
 
     def task_of(self, tid):
         t = self.tasks.get(tid)
@@ -1474,11 +1496,27 @@ class State:
         return t["status"] == "claimed" and t["claimant"] == m["id"]
 
     def reopen(self, t):
-        """The claim lapses: the task is open again, its submission, if any, kept, its claim window dropped."""
+        """The claim lapses: the task is open again, its submission, if any, kept, its claim window and runners-up
+        dropped."""
         t["status"], t["claimant"], t["claim"], t["lease_until"] = "open", "", 0, 0
-        t["window"] = None
+        t["window"], t["runners_up"] = None, None
 
-    # Rules 5's work allocation (docs/protocol.md, "Work allocation").
+    def hand_on(self, t, lapsed=()):
+        """A claimant gives up its claim, or lets it lapse (rules 5): one with runners-up passes to the first still a
+        member holding no claim and no bid, and not among lapsed, with a fresh lease, the rest staying; otherwise the
+        task reopens."""
+        runners = t.get("runners_up")
+        t["runners_up"] = None
+        for i, b in enumerate(runners or []):
+            o = self.members.get(b["member"])
+            if b["member"] in lapsed or o is None or o["left"] or o["removed"] or \
+                    any(self.holds(x, o) for x in self.tasks.values()) or self.bids_elsewhere(None, o):
+                continue
+            t["claimant"], t["claim"] = b["member"], b["entry"]
+            t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
+            t["runners_up"] = runners[i + 1:] or None
+            return
+        self.reopen(t)
 
     def unmet(self, t):
         return self.rules_in() >= 5 and any(n in self.tasks and self.tasks[n]["status"] != "accepted"
@@ -1523,19 +1561,25 @@ class State:
             elif self.round == w["draw_round"]:
                 at = True
                 rnd = self._tick_randomness
-                best = min(w["bids"], key=lambda b: (hashlib.sha256(("oas-claim-draw\n%s\n%s\n%s" % (
-                    rnd, tid, b["member"])).encode()).digest(), b["member"]))
-                t["claimant"], t["claim"] = best["member"], best["entry"]
+                vouching = self.vouching_on() is not None
+                order = sorted(w["bids"], key=lambda b: (vouching and not self.members[b["member"]]["vouched"],
+                                                         hashlib.sha256(("oas-claim-draw\n%s\n%s\n%s" % (
+                                                             rnd, tid, b["member"])).encode()).digest(),
+                                                         b["member"]))
+                t["claimant"], t["claim"] = order[0]["member"], order[0]["entry"]
                 t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
                 t["window"] = None
+                if len(order) > 1:
+                    t["runners_up"] = order[1:]
         return at
 
     def schedule_windows(self):
         delay = self.review_policy()[0]
+        length = (self.policy.get("claims") or {}).get("window_rounds") or CLAIM_WINDOW
         for t in self.tasks.values():
             w = t["window"]
             if w is not None and not w.get("close_round"):
-                w["close_round"] = sat(self.round, 100)
+                w["close_round"] = sat(self.round, length)
                 w["draw_round"] = sat(w["close_round"], delay)
 
     def task_claim(self, index, eid, m, r, msg):
@@ -1570,6 +1614,7 @@ class State:
         t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
         if self.rules_in() >= 5:
             t["window"] = {"bids": [{"member": m["id"], "entry": index}], "close_round": 0, "draw_round": 0}
+            t["runners_up"] = None
 
     def task_renew(self, index, eid, m, r, msg):
         t = self.task_of(r["task"])
@@ -1584,6 +1629,8 @@ class State:
             return self.withdraw(t, m)
         if not self.holds(t, m):
             raise rule("not your claim")
+        if self.rules_in() >= 5:
+            return self.hand_on(t)
         self.reopen(t)
 
     def task_submit(self, index, eid, m, sub, msg):
@@ -1621,7 +1668,7 @@ class State:
                 raise rule("seen_round: a submission names its round with its seen_signature, or neither")
             if seen and not self.verify_beacon(seen, ssig):
                 raise rule("seen_round: seen_signature isn't drand round %d's under the swarm's beacon" % seen)
-        t["status"], t["rebase"] = "submitted", False
+        t["status"], t["rebase"], t["runners_up"] = "submitted", False, None
         t["submission"] = {"by": m["id"], "entry": index, "summary": summary, "artifacts": arts, "git": git}
         if self.rules_in() >= 4:
             cands = self.draw_candidates(t)
@@ -2396,10 +2443,11 @@ class State:
                 check_committee(dict(c["committee"]), ["", ""])
             check_vouching(c["vouching"])
             check_audit(c["audit"])
+            check_claims(c["claims"])
             if c["backup_relay"] is not None and any(c["backup_relay"].values()):
                 check_relay(c["backup_relay"])
             more = c["committee"] is not None or c["vouching"] is not None or c["audit"] is not None or \
-                c["backup_relay"] is not None
+                c["claims"] is not None or c["backup_relay"] is not None
         if c["min_open_rounds"] is not None or c["max_open_rounds"] is not None:
             raise rule("rules 4 opens each change type for its own window: set windows")
         if not more and all(c[k] is None for k in ("listed", "lease_rounds", "standbys", "relay", "witnesses",
@@ -2881,7 +2929,7 @@ class State:
             for k in DURATIONS:
                 if c[k] is not None:
                     self.policy[k] = c[k]
-            for k in ("beacon", "review") + (("committee", "audit") if self.rules_in() >= 5 else ()):
+            for k in ("beacon", "review") + (("committee", "audit", "claims") if self.rules_in() >= 5 else ()):
                 if c[k] is not None:
                     self.policy[k] = c[k] if any(c[k].values()) else None
             # A committee that starts hosting, or whose epochs or members change while it hosts, starts the host's

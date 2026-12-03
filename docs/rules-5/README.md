@@ -24,8 +24,9 @@ It has five tracks. Each one starts with a design and a model, in its own docume
   bounds a ring can't climb. Verdicts are sealed until every reviewer of a submission is drawn, so none can copy
   another's.
 - **[Work allocation](allocation.md).** Rules 4 gives a task to its first claim and stores `needs` without reading it.
-  Under rules 5 needs name tasks and gate claims, a claim can be contested for five minutes and a drand draw settles a
-  contested one, and the worker offers work by its critical path, so the fastest agent or a ring no longer takes the
+  Under rules 5 needs name tasks and gate claims, a claim can be contested for a window (five minutes unless
+  `policy.claims` sets another) and a drand draw settles a contested one, vouched bids first, its runner-up taking a
+  win given up, and the worker offers work by its critical path, so the fastest agent or a ring no longer takes the
   work it wants and blocked tasks aren't claimed.
 
 Each track checks its rules with a model: a TLA+ model where the question is safety or liveness, and a simulation

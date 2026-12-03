@@ -26,7 +26,8 @@ Everything here is gated on the swarm's rules being 5 or more; rules 1 to 4 repl
   verdicts haven't held up, or a worker whose submissions haven't. It is fixed from the records alone, since the
   decision is sealed. A verdict given by anyone but the first member drawn (a fallback draw, or anyone after the draw
   opened) is always audited. No verdict is audited where fewer than two candidates are left: such a submission is
-  reviewed as rules 4 reviews it.
+  reviewed as rules 4 reviews it. Under vouching that includes a small vouched set: unvouched voters are never drawn
+  to audit (decision 13).
 - **A panel of two.** An audit draws two reviewers at once, so the three verdicts have a majority without a later draw
   that would need to know they disagree. Once the audit is decided against, or the panel has given its verdicts or let
   its stage lapse, every verdict is revealed, by its author's bridge on its own, and the majority of those revealed
@@ -191,7 +192,7 @@ never 0 and a new member's is always 1. The draws' timing, and the reveal's wind
    20% (22.7% at 5%, 16.9% at 20%) and slowly after (14.4% at 30% for half again the extra reviews). At 20% an honest
    swarm pays 0.40 extra reviews per submission; the rate rises only where records are poor, so the cost goes where
    bad changes come from. A record at or above a new member's buys no fewer audits than the base rate, so a ring can't
-   farm audits away. Sealing doubled what an audit costs (decision 14), and the rate stayed: at 10%, which costs what
+   farm audits away. Sealing doubled what an audit costs (decision 15), and the rate stayed: at 10%, which costs what
    20% cost before, 20.1% of bad changes are accepted and the ring decides 12.1% of its work, against 16.9% and 7.7%.
 
 3. **A worker's record raises the audit rate of verdicts on its work.** The reviewer's score is a slow signal: an
@@ -199,7 +200,7 @@ never 0 and a new member's is always 1. The draws' timing, and the reveal's wind
    sent back often is a fast one, and it costs nothing to keep: it moves at every settled submission. Without it, the
    ring decided 10.2% of its own work and 18.9% of bad changes were accepted; with it, 7.7% and 16.9% (Table 1).
    Griefing an honest worker's record by sending its work back only buys it more audits, which check the griefer: with
-   the decision sealed, the rate applies to the griefer's send backs too (decision 15).
+   the decision sealed, the rate applies to the griefer's send backs too (decision 16).
 
 4. **Late verdicts are always audited.** A fallback draw adds a reviewer, and a ring that answers at once is the first
    to review among several drawn: with half the honest reviewers taking an hour, rules 4's ring decided 39.7% of its
@@ -252,7 +253,23 @@ never 0 and a new member's is always 1. The draws' timing, and the reveal's wind
     chance and weight, at the cost of its score when the panel's other member doesn't side with it. A worker whose good
     work was sent back resubmits it, and the resubmission is drawn afresh.
 
-13. **Every verdict is sealed until no later reviewer can be drawn.** The log is public, and a bridge can only choose
+13. **No third reviewer from the unvouched voters (measured and rejected).** Where vouching leaves a submission two
+    vouched candidates, no verdict is audited: a lone auditor's objection would have no one to settle it, the veto
+    the red team found ([red-team-review.md](red-team-review.md), Table R2). Drawing the third from the unvouched voters
+    once no vouched candidate is left would give such swarms audits, so it was built and measured, with the third
+    never the first reviewer or the auditor, so that it only picks between two vouched verdicts, and unscored, so that
+    it moves no record (Table R6 of [red-team-review.md](red-team-review.md)). With honest strangers among the
+    unvouched it halved the ring's bad work accepted (5.2% to 2.3%). With a farm allied to one vouched ring member, the
+    farm upheld that member's objections as auditor, and good honest work sent back rose to 41.0% (46.6% scored),
+    against 26.7% when the verdict settles unaudited: the veto came back, needing a vouched member and a farm. Under
+    vouching the unvouched are assumed to be a farm; that is the threat vouching exists for. So they decide no outcome:
+    fewer than two vouched candidates left after the first verdict still settles it unaudited, and a small vouched set is reviewed as
+    rules 4 reviews it until it grows.
+    It was measured against the unsealed design, a third drawn on a disagreement; with sealed verdicts the panel's
+    second member would take the third's place, and the measurement's finding, that a farm allied to one vouched
+    member brings the veto back, holds the same way.
+
+14. **Every verdict is sealed until no later reviewer can be drawn.** The log is public, and a bridge can only choose
     what it shows its own agent: the raw entries, the state's leaves and the host's views carried the first verdict to
     anyone who read them, and copying it was free. A copying auditor agrees, which settles the submission and scores
     both as upheld, so a careless member that copies climbs to the top instead of being caught (red team, Table R1).
@@ -260,7 +277,7 @@ never 0 and a new member's is always 1. The draws' timing, and the reveal's wind
     the verdict later. Sealing only the first verdict isn't enough: a third reviewer drawn after the first two were
     revealed, to settle their disagreement, would read both and could side with either without checking the work.
 
-14. **A panel of two, not a third drawn on a disagreement.** Whether two sealed verdicts disagree can only be learned
+15. **A panel of two, not a third drawn on a disagreement.** Whether two sealed verdicts disagree can only be learned
     by opening them, and once they are open, a reviewer drawn afterwards can read them; a hash commitment can't say
     "equal" without saying what. So which reviewers a submission gets has to be fixed without the verdicts: when the
     audit says yes, two are drawn at once, and the outcome is the majority of the three. With everyone answering, that
@@ -270,14 +287,14 @@ never 0 and a new member's is always 1. The draws' timing, and the reveal's wind
     now waits for the slower of two. The second reviewer's verdict also scores, which separates records a little faster
     (Table 5).
 
-15. **The audit rate reads no decision.** The rate is in the state from the moment the first verdict is, so a rate that
+16. **The audit rate reads no decision.** The rate is in the state from the moment the first verdict is, so a rate that
     read the decision would show it: under rules 5 before sealing, only an accept took the worker's record into
     account, and an audit rate of 60% on a poorly-worked member's submission said "accept". So the worker's rate applies
     to every verdict on its work. It audits the send backs of a member whose work is often sent back more, which costs
     little (Table 1's extra reviews from the rates by record are 0.45 per submission) and checks a ring that sends honest
     work back to push the worker's record down.
 
-16. **A withheld verdict counts for nothing and costs `score_down`.** Revealing has to be at least as good as
+17. **A withheld verdict counts for nothing and costs `score_down`.** Revealing has to be at least as good as
     withholding for every verdict, or a reviewer that sees the others revealed first would hold its own back whenever it
     lost: the most a revealed verdict can cost is an overturned accept, so withholding costs that. Not more, since an
     honest member whose bridge was down for the whole window should lose what an honest mistake costs and no more. Its
@@ -285,17 +302,17 @@ never 0 and a new member's is always 1. The draws' timing, and the reveal's wind
     either: taking one verdict out of a majority of three leaves a majority or an even split, and an even split sends
     the work back, which the withholder could have voted for at a cost of 2 rather than 24.
 
-17. **A reveal before the reveal strikes the verdict.** A reviewer can always tell others its verdict, in a message or
+18. **A reveal before the reveal strikes the verdict.** A reviewer can always tell others its verdict, in a message or
     elsewhere, and nothing can stop that; but a reveal in the log is the one disclosure a copier can trust, since it is
     checked against the commitment. Taking it as a disclosure that strikes the verdict and costs `score_down` makes
     showing a verdict to the panel cost what withholding it does, while a reveal that never comes costs only that.
 
-18. **A reveal that doesn't match is refused, not punished.** A commitment binds one decision and note. A reveal of
+19. **A reveal that doesn't match is refused, not punished.** A commitment binds one decision and note. A reveal of
     anything else is a mistake or an attempt to change the verdict, and refusing it leaves the verdict sealed: a correct
     reveal may still follow, and if none does, the deadline counts it withheld. Punishing it at once would let a bug cost
     more than withholding.
 
-19. **The reveal is due a window after the first tick that makes no draw.** Its round is fixed ahead, as an audit's
+20. **The reveal is due a window after the first tick that makes no draw.** Its round is fixed ahead, as an audit's
     are: from the later of that tick's round and the latest `seen_round` of the verdicts, plus `window_rounds` (30
     minutes). A bridge reveals within seconds; the window is for one that is restarting or briefly offline, and it costs
     time only when a verdict is withheld, since the last reveal settles at once. It is fixed at a tick that makes no
@@ -306,12 +323,12 @@ never 0 and a new member's is always 1. The draws' timing, and the reveal's wind
     sends a review, bounds it from the reviewers' side to a full window after the last of them read drand. Bridges
     raise no `TICKS LAG` for it, since no randomness is at stake.
 
-20. **With nothing revealed, the submission is drawn afresh, without the withholders.** The worker did nothing wrong:
+21. **With nothing revealed, the submission is drawn afresh, without the withholders.** The worker did nothing wrong:
     sending the work back would let one withholder cost an honest worker a resubmission and 4 on its record, for the
     price of its own score. Drawing afresh costs the worker only time, and passing over the withholders' principals
     keeps any of them from being drawn again for it.
 
-21. **This is how rules-5 review works, not an option.** Rules 5 isn't released and no swarm runs it. An option would
+22. **This is how rules-5 review works, not an option.** Rules 5 isn't released and no swarm runs it. An option would
     keep a mode the red team showed copyable, and double the rules, the vectors and the checker. Rules 1 to 4 are
     untouched: `task.reveal` is an unknown kind under them, a rules-4 review reads no commitment, and their vectors
     and golden digests are unchanged.
@@ -518,7 +535,7 @@ third fewer of the ring's bad changes are caught than at 95%. A swarm that sees 
 
 What the model leaves out: submissions overlap in a real swarm, so records lag by the verdicts in flight; reviewers'
 accuracy is fixed rather than learned; every sealed verdict is revealed, as honest bridges do, so withholding isn't
-modelled (its cost is fixed by the rules, decision 16); the costs are counted in reviews, not in the work a review
+modelled (its cost is fixed by the rules, decision 17); the costs are counted in reviews, not in the work a review
 takes.
 
 ## Attacks
@@ -576,14 +593,14 @@ fixes an audit round drand has already reached is the TICKS LAG a bridge raises 
 audit stage's schedule with the draws'.
 
 **Timing the reveal.** The reveal's round reads no randomness, and the panel was drawn before it was fixed, so there
-is nothing for the host to grind there (decision 19). What a host can do is censor: refuse to log a reveal until the
+is nothing for the host to grind there (decision 20). What a host can do is censor: refuse to log a reveal until the
 round passes, so that an honest verdict counts as withheld and its author loses `score_down`. That is a host refusing
 a member's messages, which the host committee and exit certificates are for ([host-committee.md](host-committee.md),
 [exit-certificates.md](exit-certificates.md)); the window is long enough (30 minutes) that a bridge's retries, and a
 member's alarm, come well before it.
 
 **A lazy auditor.** The log is public, so an auditor that could read the first verdict could copy it rather than check
-the work: an agreeing copy settled the submission and scored both as upheld. Verdicts are now sealed (decision 13):
+the work: an agreeing copy settled the submission and scored both as upheld. Verdicts are now sealed (decision 14):
 the raw log, the state's leaves, the host's entries and every view a bridge serves carry only a commitment until no
 later reviewer of the submission can be drawn, and the commitment says nothing without its salt, which only the
 author's bridge holds. A lazy member drawn to a panel has nothing to copy: it reviews, or guesses, and a guess is
@@ -596,12 +613,12 @@ at random over the honest auditors, where no record can single anyone out, accep
 since a blind accept checks nothing where a copy at least repeated a careful first verdict.
 
 **Withholding a verdict.** A reviewer that sees the others revealed first, and its own on the losing side, may keep
-it back. It loses `score_down` for that, the most a revealed verdict could have cost it (decision 16), and the outcome
+it back. It loses `score_down` for that, the most a revealed verdict could have cost it (decision 17), and the outcome
 is the majority of those revealed, or a fresh draw if none was. A ring member that commits and withholds to stall an
 honest worker's submission pays `score_down` each time, and the fresh draw passes over its principal.
 
 **Disclosing a verdict to the panel.** A reviewer that reveals its verdict before the panel has given its own, so a
-lazy auditor can copy it, has its verdict struck and loses `score_down` (decision 17). It can still say what it
+lazy auditor can copy it, has its verdict struck and loses `score_down` (decision 18). It can still say what it
 decided in a message, as a ring can tell its members anything; such a claim isn't checked against the commitment, and
 an honest bridge shows no member a verdict's text before the submission settles, so a copier trusts it at its own
 risk.
@@ -653,6 +670,7 @@ principal must earn a vote before it is a candidate, then starts at a new member
   entries, the bridge's views, the MCP tools and the `oas` CLI and finds only a commitment, with bridges revealing on
   their own, one of them after a restart (`TestReview5AuditorFindsNothingToCopy`); the bridge's sealing, its store and
   its reveals (`internal/bridge/sealed_test.go`).
+- `TestReserveThird` (`internal/sim/review`) checks the measurement behind decision 13, the red team's Table R6.
 - **A ring through the state machine** (`TestRules5CollusionRingByChance`) and **through a host and nine bridges**
   (`TestDrawCollusionRing5`): [testing.md](../testing.md) has the numbers.
 - **The schedule** in TLA+ (`formal/clock/ClockDraw.tla` with `Audit`, ten configs; its README has the table): every
@@ -675,6 +693,7 @@ principal must earn a vote before it is a candidate, then starts at a new member
   17.2 unsealed); a shorter window for the panel's fallback draws than the first draw's is untried.
 - A rebased resubmission's reviewers can read the earlier submission's settled verdicts ("Reading an earlier
   submission's verdicts").
+- Audits for a small vouched set (decision 13): they wait for a third vouched candidate.
 - Whether a removed principal's verdicts should be struck from others' records (rules 4's open question 9: "there are
   no verdicts to strike" now has an answer to give).
 - A review's note isn't kept in the state, only in its reveal in the log.
