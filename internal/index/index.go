@@ -61,6 +61,9 @@ type Index struct {
 	// stream sends a comment, so proxies and clients keep the connection (default 15 s).
 	MaxStreams int
 	StreamPing time.Duration
+	// OwnersRest is the longest a background count of who holds a repository's lines rests after each file, resting as
+	// long as the file took up to it, so the count holds half a core at most beside a host; zero rests not at all.
+	OwnersRest time.Duration
 
 	mu      sync.Mutex
 	swarms  map[string]*tracked

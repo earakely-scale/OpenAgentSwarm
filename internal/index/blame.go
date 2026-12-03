@@ -30,7 +30,8 @@ const (
 	BlameTimeout = 10 * time.Second
 	// MaxCreditCommits is how many commits of a ref's history are credited to the accepted changes that brought them.
 	MaxCreditCommits = 20000
-	// OwnersTimeout bounds one count of who holds a repository's lines at its head.
+	// OwnersTimeout bounds one count of who holds a repository's lines at its head; a count it cuts short goes on from
+	// the files it counted.
 	OwnersTimeout = 10 * time.Minute
 	maxBlameOut   = 4 << 20
 	maxBlameBody  = 2000
@@ -791,10 +792,17 @@ func (x *Index) countHead(ctx context.Context, swarm string, r repoRef, changes 
 				fc.skip = "failed"
 				break
 			}
+			began := time.Now()
 			bctx, cancel := context.WithTimeout(ctx, BlameTimeout)
 			runs, shas, _, err := c.blameRuns(bctx, r.mirror, sha, f.path, min(n, MaxBlameLines))
 			cancel()
 			release()
+			if rest := min(time.Since(began), x.OwnersRest); rest > 0 {
+				select {
+				case <-time.After(rest):
+				case <-ctx.Done():
+				}
+			}
 			if err != nil {
 				fc.skip = "failed"
 				break
