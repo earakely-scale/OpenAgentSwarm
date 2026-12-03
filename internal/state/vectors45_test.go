@@ -86,6 +86,8 @@ func vectorGroups() []vectorGroup {
 		{"older-rules-committee", 5, olderRulesCommitteeVectors, "what rules 4 makes of a committee"},
 		{"hosting-attack", 5, hostingAttackVectors, "attacks on a committee's hosting: a move to the host, a schedule " +
 			"change under a term"},
+		{"relay-replacement", 5, relayReplacementVectors, "a committee's relay: a voted change at the next " +
+			"takeover, a backup relay, and the exit that replaces a lost relay"},
 		{"vouch-policy", 5, vouchPolicyVectors, "vouching in the policy"},
 		{"vouch-action", 5, vouchActionVectors, "member.vouch"},
 		{"vouch-seat", 5, vouchSeatVectors, "the seats unvouched voters take"},

@@ -19,6 +19,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // HostRefusal is a JSON-RPC error the host answered a message with.
@@ -178,7 +179,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 // the relay already holds, and the answer says the relay took it, not that sending failed.
 func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause error) (Result, error) {
 	b.mu.Lock()
-	rp := b.st.Policy.Relay
+	rp := b.orderingRelayLocked()
 	handing := b.handingOnLocked()
 	moving := ""
 	if b.st.Moving != nil {
@@ -227,6 +228,13 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 			e, status, err = b.submitRelay(ctx, rp, sub, id)
 		}
 	}
+	if status == http.StatusConflict {
+		// A relay the swarm named after its genesis takes it up from the follow note of the relay before.
+		if boot := b.bootstrapFor(ctx, rp); boot != nil {
+			sub.Bootstrap = boot
+			e, status, err = b.submitRelay(ctx, rp, sub, id)
+		}
+	}
 	b.mu.Lock()
 	before := b.relayProofBefore
 	b.mu.Unlock()
@@ -236,6 +244,102 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 		e, _, err = b.submitRelay(ctx, rp, sub, id)
 	}
 	return e, err
+}
+
+// relayFollow is a relay's follow note, as this bridge last fetched it. It is kept in relay-follow.json, so that a
+// bridge restarted once that relay is gone can still take the next one up.
+type relayFollow struct {
+	Relay  state.Relay  `json:"relay"`
+	Follow relay.Follow `json:"follow"`
+}
+
+// loadFollow reads the follow note this bridge kept, if any.
+func (b *Bridge) loadFollow() {
+	raw, err := os.ReadFile(filepath.Join(b.Dir, "relay-follow.json"))
+	var f relayFollow
+	if err != nil || json.Unmarshal(raw, &f) != nil || f.Follow.Note == "" {
+		return
+	}
+	b.mu.Lock()
+	b.follow = &f
+	b.mu.Unlock()
+}
+
+// keepFollowLocked keeps f as the latest follow note, on disk first when it is new. Call with b.mu held.
+func (b *Bridge) keepFollowLocked(f relayFollow) {
+	if b.follow != nil && b.follow.Relay == f.Relay && b.follow.Follow.Note == f.Follow.Note {
+		return
+	}
+	raw, _ := json.Marshal(f)
+	if err := durable.WriteFile(filepath.Join(b.Dir, "relay-follow.json"), raw, 0o600); err != nil {
+		b.log.Printf("relay: can't keep the relay's follow note: %v", err)
+	}
+	b.follow = &f
+}
+
+// fetchFollow fetches rp's follow note for the swarm and checks its signature.
+func (b *Bridge) fetchFollow(ctx context.Context, rp state.Relay) (relay.Follow, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(rp.URL, "/")+"/relay/v1/"+
+		b.cfg.SwarmID+"/follow", nil)
+	if err != nil {
+		return relay.Follow{}, err
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return relay.Follow{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return relay.Follow{}, fmt.Errorf("relay answered %s", resp.Status)
+	}
+	var f relay.Follow
+	if err := json.NewDecoder(io.LimitReader(resp.Body, relay.MaxBody)).Decode(&f); err != nil {
+		return relay.Follow{}, err
+	}
+	text, err := tlog.OpenNote([]byte(f.Note), rp.VKey)
+	if err != nil || !strings.HasPrefix(text, relay.FollowHeader+"\n") {
+		return relay.Follow{}, errors.New("the relay's follow note doesn't verify")
+	}
+	return f, nil
+}
+
+// keepFollow fetches the follow note of the relay this bridge reads, when the policy names a relay to come after it
+// (a voted change waiting for the next takeover, or a backup): that relay takes the swarm up from it, and once this
+// one is gone, from the copy kept here. A relay's note changes only with a post, so it is fetched again only when the
+// read brought new entries (grew), or when the note kept isn't this relay's.
+func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
+	b.mu.Lock()
+	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil
+	stale := b.follow == nil || b.follow.Relay != rp
+	b.mu.Unlock()
+	if !after || !grew && !stale {
+		return
+	}
+	if f, err := b.fetchFollow(ctx, rp); err == nil {
+		b.mu.Lock()
+		b.keepFollowLocked(relayFollow{Relay: rp, Follow: f})
+		b.mu.Unlock()
+	}
+}
+
+// bootstrapFor is the bootstrap that takes rp to the swarm: the follow note of the relay this bridge read before rp,
+// fetched again when that relay answers, else as kept.
+func (b *Bridge) bootstrapFor(ctx context.Context, rp state.Relay) *relay.Bootstrap {
+	b.mu.Lock()
+	kept := b.follow
+	b.mu.Unlock()
+	if kept == nil || kept.Relay.VKey == rp.VKey {
+		return nil
+	}
+	if f, err := b.fetchFollow(ctx, kept.Relay); err == nil {
+		b.mu.Lock()
+		b.keepFollowLocked(relayFollow{Relay: kept.Relay, Follow: f})
+		kept = b.follow
+		b.mu.Unlock()
+	}
+	return kept.Follow.Bootstrap()
 }
 
 func (b *Bridge) submitRelay(ctx context.Context, rp state.Relay, sub relay.Submission, id string) (relay.Entry, int,
@@ -547,6 +651,11 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 			b.log.Printf("relay: %v", read)
 		}
 		b.pollDrand(ctx)
+		b.mu.Lock()
+		b.noteRelayReadLocked(read != nil)
+		b.mu.Unlock()
+		b.probeLostRelay(ctx)
+		b.readReplacement(ctx)
 		// A replica that missed tenures follows them one step a pass (carryTenure, then the next notice's entries):
 		// up to maxCarrySteps at once while each moves it on.
 		for i := 0; i < maxCarrySteps; i++ {
@@ -573,9 +682,14 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 // then checks every entry still waiting against the log.
 func (b *Bridge) ReadRelay(ctx context.Context) error {
 	b.mu.Lock()
-	rp := b.st.Policy.Relay
+	rp := b.readingRelayLocked()
 	if rp != nil && b.relayName != rp.Name {
 		b.relayName, b.relayNext, b.relayed = rp.Name, 0, nil
+		if b.st.CommitteeOn() != nil {
+			// Another relay orders the swarm from here (a takeover applied a relay change, or the relay is lost): the
+			// notices of the one before decide no tenure it doesn't order.
+			b.exitMsgs = nil
+		}
 	}
 	from := b.relayNext
 	forced := b.forcedState
@@ -600,6 +714,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&entries); err != nil {
 		return err
 	}
+	b.keepFollow(ctx, *rp, len(entries) > 0)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, e := range entries {

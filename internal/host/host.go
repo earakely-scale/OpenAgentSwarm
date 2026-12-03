@@ -312,10 +312,16 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 	}
 	s.ID = s.st.SwarmID
 	s.mu.Lock()
+	// The forced messages are on the relay that ordered this takeover: the one the base names, or the relay a
+	// replacement names, which the takeover makes the swarm's (docs/rules-5/relay-replacement.md).
+	ordered := s.st.Policy.Relay
 	_, _, err = s.appendLocked(exit)
+	if err == nil && base.Relay != "" {
+		ordered = s.st.Policy.Relay
+	}
 	if err == nil && s.st.RulesIn() >= 5 {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err = s.drainForced(ctx)
+		err = s.drainForced(ctx, ordered)
 		cancel()
 	}
 	s.mu.Unlock()
@@ -690,8 +696,7 @@ func (h *Host) Retire(handle string) error {
 // swarm's relay holds that the log lacks and the rules take, in the relay's order: the messages the old host left out
 // land at the clock it left, and bridges hold a new host that skips one as a censor. A host that can't read the relay
 // doesn't take the swarm over yet. Call with s.mu held, before the swarm is served.
-func (s *Swarm) drainForced(ctx context.Context) error {
-	rel := s.st.Policy.Relay
+func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay) error {
 	if rel == nil || rel.URL == "" {
 		return nil
 	}

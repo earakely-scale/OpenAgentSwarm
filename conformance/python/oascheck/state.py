@@ -110,19 +110,21 @@ GOV = dict(windows=mapof(WINDOW), tenure_rounds=UINT, dormancy_rounds=UINT, spon
            goal_cooldown_rounds=UINT, extension_rounds=UINT, reconfirm_rounds=UINT, upgrade_lapse_rounds=UINT,
            beacon=ptr(BEACON), review=ptr(REVIEW))
 POLICY4 = extend(POLICY, **GOV)
-POLICY5 = extend(POLICY4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audit=ptr(AUDIT), claims=ptr(CLAIMS))
+POLICY5 = extend(POLICY4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audit=ptr(AUDIT), claims=ptr(CLAIMS),
+                 next_relay=ptr(RELAY), backup_relay=ptr(RELAY))
 GENESIS = struct(oas=STR, name=STR, goal=STR, description=STR, tags=listof(STR), license=STR, terms=STR, rules=INT,
                  join=struct(mode=STR, salt=STR, key=STR), policy=POLICY, host_key=STR, harness=STR, profile=PROFILE)
 GENESIS4 = extend(GENESIS, policy=POLICY4)
 GENESIS5 = extend(GENESIS, policy=POLICY5)
 STATEMENT = struct(swarm=STR, tenure=INT, base_size=INT, base_root=STR, target=STANDBY)
+STATEMENT5 = extend(STATEMENT, relay=STR)  # rules 5's statement may name a relay; rules 1 to 4 read none
 BEACON_STATEMENT = struct(swarm=STR, round=UINT, beacon=BEACON)
 POLICY_CHANGE = struct(listed=ptr(BOOL), min_open_rounds=ptr(UINT), max_open_rounds=ptr(UINT), lease_rounds=ptr(UINT),
                        standbys=ptr(listof(STANDBY)), relay=ptr(RELAY), witnesses=ptr(listof(WITNESS)),
                        witness_quorum=ptr(INT))
 POLICY_CHANGE4 = extend(POLICY_CHANGE, **{k: (t if k == "windows" else ptr(t)) for k, t in GOV.items()})
 POLICY_CHANGE5 = extend(POLICY_CHANGE4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audit=ptr(AUDIT),
-                        claims=ptr(CLAIMS))
+                        claims=ptr(CLAIMS), backup_relay=ptr(RELAY))
 CHARTER = struct(description=ptr(STR), tags=ptr(listof(STR)), license=ptr(STR), terms=ptr(STR))
 ROLE_SPEC = struct(name=STR, description=STR, permissions=listof(STR))
 ROLE_GRANT = struct(role=STR, member=STR)
@@ -160,7 +162,7 @@ ACTIONS4 = {
     "member.vouch": dict(member=STR),
     "epoch.end": dict(round=UINT, signature=STR),
 }
-ACTIONS5 = {"task.review": dict(seen_round=UINT, seen_signature=STR)}
+ACTIONS5 = {"task.review": dict(seen_round=UINT, seen_signature=STR), "host.exit": dict(relay=STR)}
 
 
 class Bad(ValueError):
@@ -685,7 +687,7 @@ class State:
         out = {k: p[k] for k in ("listed", "voting", "min_open_rounds", "max_open_rounds", "lease_rounds")}
         out.update(omit_empty({k: p[k] for k in ("standbys", "witnesses", "witness_quorum", "windows") + tuple(
             DURATIONS)}))
-        for k in ("relay", "beacon"):
+        for k in ("relay", "beacon", "next_relay", "backup_relay"):
             if p[k] is not None:
                 out[k] = p[k]
         for k in ("review", "committee", "vouching", "audit", "claims"):
@@ -1080,6 +1082,10 @@ class State:
             check_gov(p, False)
         if g["rules"] >= 5:
             check_committee(p["committee"], p["standbys"])
+            if p["next_relay"] is not None:
+                raise rule("next_relay is a relay change voted while a committee hosts; a genesis names its relay")
+            if p["backup_relay"] is not None:
+                check_relay(p["backup_relay"])
             check_vouching(p["vouching"])
             check_audit(p["audit"])
             check_claims(p["claims"])
@@ -1201,10 +1207,14 @@ class State:
         if key != target["key"] or n != 1 or prev != "":
             raise rule("the new host signs its exit certificate as the first entry of its chain")
         stmt = {k: x[k] for k in ("swarm", "tenure", "base_size", "base_root", "target")}
+        if self.rules_in() >= 5:
+            stmt["relay"] = x["relay"]
         if committee:
             self.committee_exit(stmt, x["signatures"] or [])
             self.host_key, self.host_n, self.host_last = target["key"], 1, eid
             return
+        if stmt.get("relay"):
+            raise rule("an exit names a relay only while a committee hosts the swarm (rules 5)")
         if self.moving is not None:
             if target != self.moving:
                 raise rule("the swarm is moving to %s, not %s" % (self.moving["name"], target["name"]))
@@ -1262,7 +1272,7 @@ class State:
         for s in sigs:
             if s is None or wire.verify(s) is not None or wire.meta_of(s).get("swarm") != self.swarm:
                 continue
-            got = self.statement_of(s, "exit.sign", STATEMENT)
+            got = self.statement_of(s, "exit.sign", STATEMENT5 if self.rules_in() >= 5 else STATEMENT)
             if got is None or {k: got[k] for k in stmt} != stmt:
                 continue
             meta = wire.meta_of(s)
@@ -1322,11 +1332,12 @@ class State:
         skip = self.handoff is not None and stmt["tenure"] == self.tenure + 2
         if stmt["tenure"] != self.tenure + 1 and not skip:
             raise rule("an exit from tenure %d must start tenure %d" % (self.tenure, self.tenure + 1))
+        replacement = self.replacement_in(stmt, skip)
         incoming = self.handoff is not None and not skip and target == self.moving
-        if self.moving is not None and self.handoff is None:
-            if target != self.moving:
-                raise rule("the swarm is moving to %s, not %s" % (self.moving["name"], target["name"]))
-        elif not incoming:
+        moved = self.moving is not None and self.handoff is None
+        if moved and target != self.moving:
+            raise rule("the swarm is moving to %s, not %s" % (self.moving["name"], target["name"]))
+        if not ((moved or incoming) and replacement is None):
             self.exit_quorum(stmt, sigs)
         if incoming:
             term = self.handoff["round"]
@@ -1338,6 +1349,55 @@ class State:
                 raise rule("a takeover's round %d: the signature isn't the round's" % at["round"])
             term = at["round"]
         self.moving, self.handoff, self.term_round, self.tenure = None, None, term, stmt["tenure"]
+        self.take_relay(replacement)
+
+    # Rules 5's relay replacement under a committee (docs/rules-5/relay-replacement.md).
+
+    def replacement_relay(self):
+        """The relay an exit may replace the relay with while a committee hosts: a voted change waiting for the next
+        takeover, else the backup relay."""
+        if self.committee_on() is None:
+            return None
+        r = self.policy["next_relay"]
+        if r is not None and any(r.values()):
+            return r
+        return self.policy["backup_relay"]
+
+    def replacement_in(self, stmt, skip):
+        if not stmt.get("relay"):
+            return None
+        r = self.replacement_relay()
+        if r is None:
+            raise rule("an exit names a relay only when the policy names one to replace the relay with")
+        if r["vkey"] != stmt["relay"]:
+            raise rule("an exit replaces the relay only with %s, the policy's replacement relay" % r["name"])
+        if self.moving is not None and not skip and stmt["target"] != self.moving:
+            raise rule("a relay's replacement at the log frozen for %s takes the swarm to it" % self.moving["name"])
+        return dict(r)
+
+    def take_relay(self, replacement):
+        pol = self.policy
+        if replacement is not None:
+            if pol["next_relay"] is None or pol["next_relay"] != replacement:
+                pol["backup_relay"] = None
+            pol["relay"], pol["next_relay"] = replacement, None
+        elif pol["next_relay"] is not None:
+            pol["relay"] = dict(pol["next_relay"]) if any(pol["next_relay"].values()) else None
+            pol["next_relay"] = None
+
+    def set_relays5(self, c, was_on, before):
+        """A rules-5 policy change's relays: the backup at once; a change of the relay, while a committee hosts before
+        and after it, at the next takeover; a change that stops the committee applies a waiting one at once."""
+        pol = self.policy
+        if c["backup_relay"] is not None:
+            pol["backup_relay"] = dict(c["backup_relay"]) if any(c["backup_relay"].values()) else None
+        on = self.committee_on() is not None
+        if c["relay"] is not None and was_on and on:
+            pol["relay"], pol["next_relay"] = before, dict(c["relay"])
+        elif not on and pol["next_relay"] is not None:
+            if c["relay"] is None:
+                self.take_relay(None)
+            pol["next_relay"] = None
 
     # Members' actions.
 
@@ -2290,8 +2350,10 @@ class State:
             check_vouching(c["vouching"])
             check_audit(c["audit"])
             check_claims(c["claims"])
+            if c["backup_relay"] is not None and any(c["backup_relay"].values()):
+                check_relay(c["backup_relay"])
             more = c["committee"] is not None or c["vouching"] is not None or c["audit"] is not None or \
-                c["claims"] is not None
+                c["claims"] is not None or c["backup_relay"] is not None
         if c["min_open_rounds"] is not None or c["max_open_rounds"] is not None:
             raise rule("rules 4 opens each change type for its own window: set windows")
         if not more and all(c[k] is None for k in ("listed", "lease_rounds", "standbys", "relay", "witnesses",
@@ -2760,7 +2822,7 @@ class State:
                 self.ban(self.members[value]["principal"])
         elif typ == "policy.set":
             c = self.parse_policy4(value)
-            was_on = self.committee_on() is not None
+            was_on, relay_before = self.committee_on() is not None, self.policy["relay"]
             self.set_policy(c)
             if c["windows"] is not None:
                 ws = dict(self.policy["windows"] or {})
@@ -2781,6 +2843,8 @@ class State:
             if self.committee_on() is not None and (not was_on or c.get("committee") is not None
                                                     or c["standbys"] is not None):
                 self.term_round = self.round
+            if self.rules_in() >= 5:
+                self.set_relays5(c, was_on, relay_before)
             if self.rules_in() >= 5 and c["vouching"] is not None:
                 was = self.vouching_on() is not None
                 if any(c["vouching"].values()):
