@@ -384,7 +384,7 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
     };
   }, [intel, show, hide, openRefs, targetsOf, hrefOf, router]);
 
-  // The declaration being read: the innermost one at a third of the way down the screen.
+  // The declaration being read: the innermost one a little above the screen's middle, where a link's line lands.
   useEffect(() => {
     if (!intel) return;
     let frame = 0;
@@ -392,7 +392,7 @@ export function CodeIntel({ host, handle, repo, path, refId }: Props) {
       frame = 0;
       const lines = taken.current?.lines;
       if (!lines) return;
-      setCurrent(owner[lineAt(lines, innerHeight * 0.32)] ?? -1);
+      setCurrent(owner[lineAt(lines, innerHeight * 0.45)] ?? -1);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(read);
@@ -547,11 +547,18 @@ function Outline({ intel, current, inSheet, onPick }: { intel: Symbols; current:
   const [filter, setFilter] = useState("");
   const [all, setAll] = useState(false);
   const list = useRef<HTMLOListElement>(null);
+  // The first OUTLINE_SHOWN, and past them the few around the one being read, so it is always marked.
+  const near = current >= OUTLINE_SHOWN ? Math.floor(current / 40) * 40 : -1;
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    const items = intel.symbols.map((sym, i) => ({ sym, i })).filter((x) => !f || x.sym.full.toLowerCase().includes(f));
-    return all || f ? items.slice(0, f ? OUTLINE_SHOWN : undefined) : items.slice(0, OUTLINE_SHOWN);
-  }, [intel, filter, all]);
+    const items = intel.symbols.map((sym, i) => ({ sym, i, gap: false })).filter((x) => !f || x.sym.full.toLowerCase().includes(f));
+    if (f) return items.slice(0, OUTLINE_SHOWN);
+    if (all || items.length <= OUTLINE_SHOWN) return items;
+    const head = items.slice(0, OUTLINE_SHOWN);
+    if (near < 0) return head;
+    const from = Math.max(OUTLINE_SHOWN, near - 20);
+    return [...head, ...items.slice(from, near + 60).map((x, k) => (k === 0 && from > OUTLINE_SHOWN ? { ...x, gap: true } : x))];
+  }, [intel, filter, all, near]);
 
   // The marked one kept in view inside the list, never by scrolling the page.
   useEffect(() => {
@@ -603,8 +610,8 @@ function Outline({ intel, current, inSheet, onPick }: { intel: Symbols; current:
         />
       )}
       <ol className={s.list} ref={list} onKeyDown={onKey}>
-        {shown.map(({ sym, i }) => (
-          <li key={i}>
+        {shown.map(({ sym, i, gap }) => (
+          <li key={i} className={gap ? s.gap : undefined}>
             <a
               href={`#L${sym.head}`}
               className={s.item}

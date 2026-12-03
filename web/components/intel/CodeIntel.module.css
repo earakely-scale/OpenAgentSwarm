@@ -119,6 +119,12 @@
   max-height: none;
 }
 
+.gap {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line-2);
+}
+
 .item {
   display: grid;
   grid-template-columns: calc(var(--d, 0) * 12px) 3.4em minmax(0, 1fr) auto;
