@@ -308,6 +308,8 @@ acts on the relay's order reads one history of it.
   checkpoint lacks the quorum, it asks the witnesses themselves for the newest each cosigned (`GET
   <witness>/<sha256 of the origin>/checkpoint`) and merges their cosignatures. Entries read and not yet covered wait
   for the next read. So every bridge, the incoming member's copy among them, acts on the first notice of one history.
+  A restarted standby's copy counts the relay read (which lets its host serve a swarm it held) only once a read leaves
+  no entry waiting for the witnesses, or after the minute it gives a relay it can't read, as before.
 - *Forced inclusion.* A host that takes a swarm over logs the forced messages only from the witnessed part of the
   mailbox, as the bridges that check it read them, and doesn't take the swarm over while a message the relay received
   before the base's round isn't witnessed yet (for up to the 30 seconds it gives the import, then fails it). A
