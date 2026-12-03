@@ -876,21 +876,26 @@ func TestCodeViewsHoldUpAtScale(t *testing.T) {
 		t.Fatalf("%d files, %d bytes held", rs.files, rs.held)
 	}
 	x := &Index{}
+	// The race detector slows this work some twentyfold; the bounds hold for the index as it runs.
+	slow := time.Duration(1)
+	if raceDetector {
+		slow = 20
+	}
 	began := time.Now()
 	s, err := x.symbolsIn(context.Background(), "s", "lib", rs, false, "Swarm/L0/Lemma1500.lean")
-	if took := time.Since(began); err != nil || len(s.Symbols) != 41 || len(s.Uses) != 42 || took > time.Second {
+	if took := time.Since(began); err != nil || len(s.Symbols) != 41 || len(s.Uses) != 42 || took > slow*time.Second {
 		t.Errorf("a file's symbols: %v, %d symbols and %d uses in %v", err, len(s.Symbols), len(s.Uses), took)
 	}
 	began = time.Now()
 	r, err := x.referencesIn(context.Background(), "s", "lib", rs, false, "Swarm.base_lemma", "", 0, 100)
 	took := time.Since(began)
 	t.Logf("%d uses of base_lemma in %d files, %d listed, in %v", r.Total, r.Files, len(r.Hits), took)
-	if err != nil || !r.Truncated || r.Total != 120000 || r.Files != 3000 || len(r.Hits) != 100 || took > 20*time.Second {
+	if err != nil || !r.Truncated || r.Total != 120000 || r.Files != 3000 || len(r.Hits) != 100 || took > slow*20*time.Second {
 		t.Errorf("120,000 uses: %v, %d counted, truncated %v, in %v", err, r.Total, r.Truncated, took)
 	}
 	began = time.Now()
 	again, _ := x.referencesIn(context.Background(), "s", "lib", rs, false, "Swarm.base_lemma", "", 100, 100)
-	if took := time.Since(began); took > 100*time.Millisecond || again.Hits[0] == r.Hits[0] {
+	if took := time.Since(began); took > slow*100*time.Millisecond || again.Hits[0] == r.Hits[0] {
 		t.Errorf("the next page comes from what the first found, in %v", took)
 	}
 	if !slices.IsSortedFunc(r.Hits, func(a, b RefHit) int { return strings.Compare(a.Path, b.Path) }) {

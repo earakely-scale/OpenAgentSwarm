@@ -149,13 +149,15 @@ export async function zooms(page: Page): Promise<string[]> {
 }
 
 /** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */
-export async function violations(page: Page, name: string): Promise<string[]> {
+export async function violations(page: Page, name: string, skips?: string): Promise<string[]> {
   // Firefox's content process crashes once an element's ariaLabelledByElements has been read in the page's world and
   // then in Playwright's, as axe and then a role or label locator read it. Hidden from the page's world, axe reads
   // aria-labelledby instead, which names the same elements; the site's own code never reads the property.
   if (page.context().browser()?.browserType().name() === "firefox")
     await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
-  const r = await new AxeBuilder({ page }).analyze();
+  const axe = new AxeBuilder({ page });
+  if (skips) axe.exclude(skips);
+  const r = await axe.analyze();
   const out: string[] = [];
   for (const v of r.violations) {
     if (v.impact !== "serious" && v.impact !== "critical") continue;
@@ -191,6 +193,9 @@ export type Expect = {
   allow?: RegExp;
   /** What it must do when used, tried once the rest holds. */
   act?: (p: Page) => Promise<void>;
+  /** What axe leaves out of this page, which another row checks whole: a large file's linked code takes axe past a CI
+   * runner's time on its own, and a small file's row checks the same links, colours and theme. */
+  axeSkips?: string;
 };
 
 /** Opens path and checks what every page must hold to: its status, its landmark, no broken part, no member's script
@@ -221,7 +226,7 @@ export async function check(page: Page, path: string, row: Expect) {
   expect(await motion(page), "nothing moves for a reader who asked for less motion").toEqual([]);
   expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
   expect(await zooms(page), "no field a phone zooms into as it takes focus").toEqual([]);
-  expect(await violations(page, row.name), "no serious or critical accessibility violations").toEqual([]);
+  expect(await violations(page, row.name, row.axeSkips), "no serious or critical accessibility violations").toEqual([]);
   if (row.act) await row.act(page);
   expect(problems, "the console stays quiet").toEqual([]);
 }
