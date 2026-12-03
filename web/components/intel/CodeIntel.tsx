@@ -592,7 +592,10 @@ function Outline({ intel, current, inSheet, onPick }: { intel: Symbols; current:
               <span aria-hidden="true" />
               <Kind kind={sym.kind} />
               <span className={s.itemName}>{sym.name || "(anonymous)"}</span>
-              <span className={s.itemLine}>{sym.head.toLocaleString("en-US")}</span>
+              <span className={s.itemLine}>
+                <span className={s.sr}> line </span>
+                {sym.head.toLocaleString("en-US")}
+              </span>
             </a>
           </li>
         ))}
@@ -682,7 +685,10 @@ function RefsPanel({
                 {hits.map((h) => {
                   const row = (
                     <>
-                      <span className={s.rowLine}>{h.line.toLocaleString("en-US")}</span>
+                      <span className={s.rowLine}>
+                        <span className={s.sr}>line </span>
+                        {h.line.toLocaleString("en-US")}
+                      </span>
                       <span className={s.rowText}>
                         <MarkedLine text={h.text} col={h.col} len={h.len} />
                       </span>

@@ -16,11 +16,12 @@ const SPACE = new Set(["namespace", "module"]);
 export const kindLabel = (k: string) => (Object.hasOwn(KIND, k) ? KIND[k] : k.slice(0, 6));
 export const toneOf = (k: string) => (PROOF.has(k) ? s.proof : SPACE.has(k) ? s.space : s.defTone);
 
-/** A kind as a small badge, in its tone. */
+/** A kind as a small badge, in its tone; read out whole, as theorem or namespace. */
 export function Kind({ kind }: { kind: string }) {
   return (
-    <span className={`${s.kind} ${toneOf(kind)}`} title={kind}>
-      {kindLabel(kind)}
+    <span className={`${s.kind} ${toneOf(kind)}`}>
+      <span aria-hidden="true">{kindLabel(kind)}</span>
+      <span className={s.sr}>{kind === "module" ? "file" : kind} </span>
     </span>
   );
 }
