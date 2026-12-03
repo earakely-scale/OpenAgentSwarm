@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
@@ -38,6 +39,10 @@ func (b *Bridge) relayLostLocked() bool {
 // relay lost once its reads have failed for handoff_rounds while the log is frozen for a change of host, with a
 // replacement relay to turn to. Call with b.mu held.
 func (b *Bridge) noteRelayReadLocked(failed bool) {
+	if b.relayLost != 0 && !b.relayLostLocked() {
+		b.relayLost = 0 // the tenure moved on
+		b.resolve("relay-lost")
+	}
 	switch {
 	case !failed:
 		b.relayFailedAt = 0
@@ -54,9 +59,41 @@ func (b *Bridge) noteRelayReadLocked(failed bool) {
 		return
 	}
 	b.relayLost = b.st.Tenure + 1
-	b.alarm(fmt.Sprintf("RELAY %s hasn't answered for %d rounds while the log is frozen for %s: this bridge reads %s, "+
-		"the policy's replacement relay, and signs there the exit that takes the frozen log to %s with it",
-		b.st.Policy.Relay.Name, c.Handoff(), b.st.Moving.Name, r.Name, b.st.Moving.Name))
+	b.alarmFor("relay-lost", fmt.Sprintf("RELAY %s hasn't answered for %d rounds while the log is frozen for %s: this "+
+		"bridge reads %s, the policy's replacement relay, and signs there the exit that takes the frozen log to %s "+
+		"with it", b.st.Policy.Relay.Name, c.Handoff(), b.st.Moving.Name, r.Name, b.st.Moving.Name))
+}
+
+// probeLostRelay asks the relay this bridge found lost whether it answers again, and if it does goes back to it: its
+// first notice still decides the tenure for this bridge, which signs nothing more there than it signed already (one
+// exit a tenure), and follows whichever host.exit of that tenure the member it is frozen for logs. A bridge whose own
+// link to the relay failed for a while would otherwise read only the replacement relay until the tenure moved on.
+func (b *Bridge) probeLostRelay(ctx context.Context) {
+	b.mu.Lock()
+	rp := b.st.Policy.Relay
+	lost := b.relayLostLocked()
+	b.mu.Unlock()
+	if !lost || rp == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(rp.URL, "/")+"/relay/v1/info", nil)
+	if err != nil {
+		return
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+	b.mu.Lock()
+	b.relayLost, b.relayFailedAt = 0, 0
+	b.resolve("relay-lost")
+	b.mu.Unlock()
 }
 
 // ordersLocked says whether the relay a notice of x was read from orders it: the state's relay one that names no relay,
