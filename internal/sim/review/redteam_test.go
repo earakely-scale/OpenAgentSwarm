@@ -104,6 +104,10 @@ func reserveTable(b *strings.Builder, seeds int) {
 		{"5: a third from the reserve, scored", func(c *Config) {
 			*c = rules5(*c)
 			c.ReserveThird, c.ScoreReserve = true, true
+		}},
+		{"5: a third from the reserve, unscored, the work record left alone", func(c *Config) {
+			*c = rules5(*c)
+			c.ReserveThird, c.ReserveNoWork = true, true
 		}}}
 	for _, core := range []struct {
 		name string

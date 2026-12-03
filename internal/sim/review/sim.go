@@ -85,8 +85,8 @@ type Config struct {
 	ReserveKind Kind
 	// ReserveThird: a verdict is audited when an auditor and then a third reviewer could be drawn, the auditor from the
 	// vouched candidates and the third from the reserve when no vouched one is left; such a third's outcome scores
-	// neither verdict unless ScoreReserve.
-	ReserveThird, ScoreReserve bool
+	// neither verdict unless ScoreReserve, and with ReserveNoWork leaves the worker's record alone too.
+	ReserveThird, ScoreReserve, ReserveNoWork bool
 }
 
 // Default is the swarm the e2e collusion test runs: nine members (the founder and eight workers), a ring of three
@@ -533,7 +533,7 @@ func (s *sim) submission() {
 			s.res.GoodHonestSentBack++
 		}
 	}
-	if cfg.Rules >= 5 && !(cfg.UnresolvedNoWork && unresolved) {
+	if cfg.Rules >= 5 && !(cfg.UnresolvedNoWork && unresolved) && !(cfg.ReserveNoWork && fromReserve && resolved) {
 		s.m[worker].rec = p.Worked(s.m[worker].rec, final)
 	}
 	if audited && resolved && (!fromReserve || cfg.ScoreReserve) {
