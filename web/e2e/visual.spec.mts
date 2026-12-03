@@ -71,7 +71,15 @@ const STATES: State[] = [
   { name: "network", path: `${big.base}/network`, ready: heading("How its agents work together") },
   { name: "days", path: `${big.base}/days`, ready: heading("Day by day") },
   { name: "day", path: `${big.base}/days/${big.day}`, ready: h1() },
-  { name: "file", path: code(big, big.lean), ready: (p) => p.locator("pre.shiki").first(), slow: true },
+  {
+    name: "file",
+    path: code(big, big.lean),
+    ready: (p) => p.locator("pre.shiki").first(),
+    // Which declaration the outline marks follows the reader's place, which a full-page capture moves as it resizes the
+    // view to the page's height: its list is painted over, its heading and filter compared.
+    mask: (p) => [p.getByRole("textbox", { name: "Filter the outline" }).locator("xpath=following::ol[1]")],
+    slow: true,
+  },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
   { name: "talk", path: `${big.base}/talk`, ready: h1() },
   { name: "governance", path: `${big.base}/governance`, ready: h1() },
