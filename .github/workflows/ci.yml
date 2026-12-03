@@ -316,7 +316,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}${{ matrix.engine != 'chromium' && format('-{0}', matrix.engine) || '' }}
+          # Its own key: a browser cached on ubuntu-latest may be built for another release than this pinned image.
+          key: playwright-ubuntu-24.04-${{ steps.playwright.outputs.version }}-${{ matrix.engine }}-visual
       - name: Playwright's ${{ matrix.engine }}
         run: npx playwright install --with-deps ${{ matrix.engine == 'chromium' && '--only-shell' || '' }} ${{ matrix.engine }}
       - name: screenshots
@@ -329,7 +330,7 @@ jobs:
           name: web-visual-report-${{ matrix.engine }}
           path: |
             web/playwright-report/visual/
-            web/test-results/
+            web/test-results/*.log
           retention-days: 14
       - name: the screenshots that differ, as baselines
         if: failure() && steps.shots.outcome == 'failure'
