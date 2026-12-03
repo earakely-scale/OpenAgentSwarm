@@ -398,11 +398,13 @@ that made the submission reviewed (rules 3).
 - Under rules 4, while the submission's `draw` hasn't reached its `open_round`, the reviewer must be one of its
   `drawn` ([Drawn reviewers](#drawn-reviewers)).
 - Under rules 5 a review may name `seen_round` and `seen_signature`, checked as a submission's are, and a review of a
-  submission with a `draw` is a verdict that waits for its audit draw rather than applying at once
+  submission with a `draw` is a sealed verdict: it carries `commitment` and neither `decision` nor `note`, waits for its
+  audit draw rather than applying at once, and is opened later by its author's `task.reveal`
   ([Audits and records](#audits-and-records-rules-5)).
 
 For a code task, `accept` also requires the submission's `base` to equal the repository's current head, but for a
-rules-5 verdict in stage 1 or 2, which judges the change on the head it built on ([Audits and records](#audits-and-records-rules-5));
+rules-5 sealed verdict, whose decision isn't known when it is logged and which judges the change on the head it built
+on ([Audits and records](#audits-and-records-rules-5));
 reviewers' bridges also refuse to send it unless the bundle applies, its tip is `head`, the commits are linear, and every commit
 carries `Signed-off-by`, `Assisted-by` and `OAS-Claim: <swarm id>/<claim>` trailers, the claim being the task's claim
 entry (a commit can't name the entry that will contain it, so it names the claim, which exists first).
@@ -849,7 +851,8 @@ A swarm on rules 5 (from its genesis, or reached from rules 4 by `rules.set`) ru
 review this section describes, [exit certificates](#exit-certificates-rules-5), [vouching](#vouching-rules-5) and
 [the host committee](#the-host-committee-rules-5). Rules 4 reads none of the review's fields: a genesis on rules 4
 ignores `policy.audit` whatever its type, as software before rules 5 did, a rules-4 `policy.set` naming it is refused
-as naming a field the policy doesn't have, and a rules-4 review's `seen_round` is ignored. [rules-5/review.md](rules-5/review.md) has the design, the simulation its defaults come from
+as naming a field the policy doesn't have, a rules-4 review's `seen_round` and `commitment` are ignored, and a
+`task.reveal` is an unknown kind. [rules-5/review.md](rules-5/review.md) has the design, the simulation its defaults come from
 and the attacks it answers.
 
 ### Audits and records (rules 5)
