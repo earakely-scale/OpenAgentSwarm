@@ -1,6 +1,22 @@
 import type { NextConfig } from "next";
+import { contentSecurityPolicy, CSP_ENFORCED } from "./lib/csp";
 
 const index = process.env.OAS_INDEX_URL?.replace(/\/$/, "");
+
+/** The dev server's refresh needs eval and a socket, which the policy refuses: it's sent by production builds only. */
+const PROD = process.env.NODE_ENV === "production";
+const csp = (framable: boolean) => ({
+  key: CSP_ENFORCED ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only",
+  value: contentSecurityPolicy({ framable }),
+});
+
+/** Browser features no page uses, refused to the site and to anything it frames. */
+const PERMISSIONS = [
+  ...["accelerometer", "camera", "display-capture", "geolocation", "gyroscope", "magnetometer"],
+  ...["microphone", "midi", "payment", "serial", "usb", "xr-spatial-tracking"],
+]
+  .map((f) => `${f}=()`)
+  .join(", ");
 
 const config: NextConfig = {
   poweredByHeader: false,
@@ -20,11 +36,21 @@ const config: NextConfig = {
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: PERMISSIONS },
+          { key: "Strict-Transport-Security", value: "max-age=63072000" },
+          ...(PROD ? [csp(false)] : []),
         ],
       },
-      // Every page refuses to be framed but the embeds, which any site may frame.
-      { source: "/((?!embed/).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
-      { source: "/embed/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors *" }] },
+      // Every page refuses to be framed but the embeds, which any site may frame (the embeds' policy, later, replaces
+      // the one above). A page that isn't an embed also keeps a window it opens, or one that opened it, from reaching it.
+      {
+        source: "/((?!embed/).*)",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+        ],
+      },
+      ...(PROD ? [{ source: "/embed/:path*", headers: [csp(true)] }] : []),
       // An embed sandboxed into an origin of its own, as WordPress frames one, loads the site's fonts cross-origin.
       { source: "/_next/static/media/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }] },
       // Search engines index the site at its own domain only: the vercel.app aliases and previews serve the same pages.

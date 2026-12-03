@@ -32,13 +32,57 @@ const explain = (text: string) => {
  * once the page leaves for another document, as an uncaught error of the page it leaves. */
 const REFUSED = / due to access control checks\.$/;
 
+type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
+
+/** A worker's word that the policy refused it something, in each engine's words. */
+const WORKER_POLICY = /Content[- ]Security[- ]Policy/i;
+
+/** WebKit's notice, on every page and worker, that a report-only policy names nowhere to report to: true of the site's
+ * while it's proven, and no violation. */
+const REPORT_ONLY = /was delivered in report-only mode, but does not specify a 'report-to'/;
+
+const watched = new WeakSet<Page>();
+
+/**
+ * Each violation of the site's Content-Security-Policy, enforced or only reported, in the page and every frame it holds,
+ * from before their first script runs (the securitypolicyviolation event, which every engine fires for both), and in
+ * its workers, from what they log. The suite fails on any, in every mode and engine.
+ */
+function watchPolicy(page: Page, problems: string[]) {
+  if (watched.has(page)) return;
+  watched.add(page);
+  const said = (e: unknown) => problems.push(`the policy watch couldn't start: ${String(e)}`);
+  page
+    .exposeBinding("__oasPolicy", ({ frame }, v: Violation) => {
+      const where = `${v.source || frame.url()}${v.line ? `:${v.line}` : ""}`;
+      problems.push(`content security policy (${v.disposition}): ${v.directive} refused ${v.blocked || "an inline resource"}${v.sample ? ` "${v.sample}"` : ""} (${where})`);
+    })
+    .catch(said);
+  page
+    .addInitScript(() => {
+      document.addEventListener(
+        "securitypolicyviolation",
+        (e) => {
+          const report = (window as unknown as { __oasPolicy?: (v: Violation) => void }).__oasPolicy;
+          report?.({ directive: e.effectiveDirective, blocked: e.blockedURI, disposition: e.disposition, source: e.sourceFile, line: e.lineNumber, sample: e.sample });
+        },
+        true,
+      );
+    })
+    .catch(said);
+  page.on("worker", (w) =>
+    w.on("console", (m) => WORKER_POLICY.test(m.text()) && !REPORT_ONLY.test(m.text()) && problems.push(`content security policy in a worker (${w.url()}): ${m.text()}`)),
+  );
+}
+
 /** Everything the browser complains about while the page is open: console errors, hydration warnings, uncaught
- * exceptions, and any dialog (an alert from a member's text would be one). A page that answers an error status logs
- * that it did, which isn't a complaint: WebKit logs it before the page's address is the document's, so each document
- * the page asks for counts as its own. */
+ * exceptions, violations of the site's Content-Security-Policy, and any dialog (an alert from a member's text would be
+ * one). A page that answers an error status logs that it did, which isn't a complaint: WebKit logs it before the page's
+ * address is the document's, so each document the page asks for counts as its own. */
 export function listen(page: Page, own?: () => string | undefined, allow?: RegExp) {
   const problems: string[] = [];
   const dialogs: string[] = [];
+  watchPolicy(page, problems);
   const documents = new Set<string>();
   let leaving = false;
   page.on("request", (r) => {
@@ -51,6 +95,7 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
   });
   page.on("console", (m) => {
     if (m.type() !== "error" && !(m.type() === "warning" && /hydrat/i.test(m.text()))) return;
+    if (REPORT_ONLY.test(m.text())) return;
     const where = m.location().url;
     if (where && own && (where === own() || documents.has(where)) && m.text().startsWith("Failed to load resource")) return;
     if (allow?.test(`${m.text()} ${where}`)) return;
