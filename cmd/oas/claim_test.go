@@ -121,7 +121,16 @@ func TestOasClaimHoldsTwoTasksAtMost(t *testing.T) {
 	}
 
 	must("alice", "claim", tasks[0])
-	must("alice", "submit", tasks[0], "--summary", "Otters hold hands while they sleep.")
+	const fact = "Otters hold hands while they sleep."
+	if err := os.WriteFile(filepath.Join(ws("alice"), "fact.txt"), []byte(fact), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	must("alice", "submit", tasks[0], "--summary", fact, "--file", "fact.txt")
+	eventually("founder", "fetch-submission", tasks[0])
+	got, err := os.ReadFile(filepath.Join(ws("founder"), ".swarm", "tasks", tasks[0], "fact.txt"))
+	if err != nil || string(got) != fact {
+		t.Fatalf("reviewer's copy: %q, %v", got, err)
+	}
 	must("alice", "claim", tasks[1])
 	refused("alice", tasks[2], "you hold "+tasks[1]+", claimed")
 	must("alice", "submit", tasks[1], "--summary", "A group of otters in water is a raft.")
