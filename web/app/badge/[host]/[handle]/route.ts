@@ -1,6 +1,6 @@
 import { badgeOf, badgeSvg, unknownBadge } from "@/lib/badge";
 import { upstreamGate } from "@/lib/rateLimit";
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { isMetric } from "@/lib/share";
 import { listedSwarm } from "@/lib/swarmEntry";
 
@@ -24,7 +24,7 @@ const svg = (body: string, status: number, cache: string) =>
  * the directory lists is read; any other address is the unknown badge at no cost to the index.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ host: string; handle: string }> }) {
-  const p = await params;
+  const p = await spelled(params);
   const host = segment(p.host);
   const handle = segment(p.handle).replace(/\.svg$/, "");
   const m = new URL(req.url).searchParams.get("metric");

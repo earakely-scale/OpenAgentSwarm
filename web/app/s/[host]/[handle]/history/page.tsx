@@ -9,6 +9,7 @@ import { pack } from "@/lib/historyPack";
 import { liveHolds, liveTasks } from "@/lib/liveProps";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Task } from "@/lib/types";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -23,7 +24,8 @@ const TALK = 60;
 /** The most of a task's title the time machine shows, on the board's cards. */
 const TITLE = 100;
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "History" };
   const d = r.data;

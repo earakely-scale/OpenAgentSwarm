@@ -7,7 +7,7 @@ import { clip, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs, taskPosting } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
 import { unloaded } from "@/lib/missing";
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, twin } from "@/lib/seo";
 import { loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
 
@@ -23,12 +23,13 @@ async function load(params: Props["params"]) {
   const p = await params;
   const id = segment(p.task);
   const r = await loadSwarm(params);
-  if (!r.ok) return { r, id };
+  if (!r.ok || !r.data.task_list.some((t) => t.id === id)) return { r, id };
   const full = await getTask(r.data.id, id);
   return { r, id, task: full.ok ? full.data : undefined };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, task } = await load(params);
   if (!r.ok) return unloaded(r, "Thread");
   if (!task) notFound();

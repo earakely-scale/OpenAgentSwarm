@@ -3,6 +3,7 @@ import { loadDays } from "@/lib/dayRead";
 import { dateLabel, numbersLine, textOf } from "@/lib/days";
 import { clip, plain, swarmPath } from "@/lib/format";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 300;
 
@@ -11,7 +12,7 @@ const DAYS = 14;
 
 /** A swarm's accepted work and its latest full days' stories as an Atom feed, newest first. */
 export async function GET(_req: Request, { params }: { params: Promise<SwarmParams> }) {
-  const r = await loadSwarm(params);
+  const r = await loadSwarm(spelled(params));
   if (!r.ok)
     return r.error === "not found"
       ? new Response("not found", { status: 404 })

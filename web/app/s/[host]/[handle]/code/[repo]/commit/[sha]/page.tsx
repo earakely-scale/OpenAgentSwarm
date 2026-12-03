@@ -8,9 +8,10 @@ import { clip, swarmPath } from "@/lib/format";
 import { commitBody, commitNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { prepareChange } from "@/lib/review";
 import { unloaded } from "@/lib/missing";
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, snippet, swarmCard, swarmName, twin } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
+import { commitNamed, NOT_FOUND, readNamed } from "@/lib/unnamed";
 
 export const revalidate = 3600;
 
@@ -28,10 +29,12 @@ async function load(params: Props["params"]) {
   if (!r.ok || !/^[0-9a-f]{7,64}$/.test(sha)) return { r };
   const repo = r.data.repositories.find((x) => x.name === repoName);
   if (!repo) return { r };
-  return { r, repo, c: await getCommit(r.data.id, repo.name, sha) };
+  const named = await commitNamed(r.data, repo, sha);
+  return { r, repo, c: await readNamed(`commit ${r.data.id} ${repo.name} ${sha}`, named, () => getCommit(r.data.id, repo.name, sha), NOT_FOUND) };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, repo, c } = await load(params);
   if (!r.ok) return unloaded(r, "Commit");
   // A commit the repository doesn't have; a swarm the index doesn't follow has no repository.

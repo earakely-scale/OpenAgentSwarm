@@ -17,7 +17,7 @@ import { clip, joinLink, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs, taskPhrase, taskPosting } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
 import { unloaded } from "@/lib/missing";
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, THREAD_SHOWN, twin } from "@/lib/seo";
 import { claimCommand, joinContext } from "@/lib/join";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
@@ -45,7 +45,8 @@ async function load(params: Props["params"]) {
   return { r, id, task, partial: !full.ok, at: full.ok ? full.at : undefined };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, task } = await load(params);
   if (!r.ok) return unloaded(r, "Task");
   // A task the swarm doesn't have; a swarm the index doesn't follow has none.

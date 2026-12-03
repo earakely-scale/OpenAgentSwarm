@@ -2,6 +2,7 @@ import { hostBase, hostGet, LIMITS } from "@/lib/hostlog";
 import { PAGE } from "@/lib/logPaths";
 import { limiter, visitorOf } from "@/lib/rateLimit";
 import { swarmEntry } from "@/lib/swarmEntry";
+import { spelled } from "@/lib/segment";
 
 type Ctx = { params: Promise<{ host: string; handle: string; path: string[] }> };
 
@@ -47,7 +48,7 @@ function query(url: URL, names: string[]): number[] | undefined {
  * change and are kept a year; the rest, seconds.
  */
 export async function GET(req: Request, ctx: Ctx) {
-  const { host, handle, path } = await ctx.params;
+  const { host, handle, path } = await spelled(ctx.params);
   const url = new URL(req.url);
   const what = path.join("/");
   let upstream: string;

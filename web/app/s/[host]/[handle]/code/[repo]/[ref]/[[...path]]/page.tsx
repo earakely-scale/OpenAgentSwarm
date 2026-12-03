@@ -16,9 +16,10 @@ import { intelLang } from "@/lib/intelTypes";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { mapView } from "@/lib/mapView";
 import { unloaded } from "@/lib/missing";
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
+import { commitNamed, NOT_FOUND, readNamed } from "@/lib/unnamed";
 import type { Blob, Detail, FileCommit, Files, Repo } from "@/lib/types";
 
 export const revalidate = 30;
@@ -38,7 +39,10 @@ async function load(params: Props["params"]) {
   if (!r.ok) return { r, repoName, ref, path };
   const repo = r.data.repositories.find((x) => x.name === repoName);
   if (!repo || (ref !== "head" && !/^[0-9a-f]{7,64}$/.test(ref))) return { r, repoName, ref, path };
-  const files = await getFiles(r.data.id, repo.name, ref === "head" ? "" : ref, path);
+  const d = r.data;
+  const [atNamed, paths] = await Promise.all([ref === "head" || commitNamed(d, repo, ref), path ? getPaths(d.id, repo.name) : undefined]);
+  const named = atNamed && (!paths || (paths.ok && paths.data.some((p) => p === path || p.startsWith(`${path}/`))));
+  const files = await readNamed(`files ${d.id} ${repo.name} ${ref} ${path}`, named, () => getFiles(d.id, repo.name, ref === "head" ? "" : ref, path), NOT_FOUND);
   return { r, repo, repoName, ref, path, files };
 }
 
@@ -50,7 +54,8 @@ const gone = (x: Awaited<ReturnType<typeof load>>) =>
   !x.files ||
   (!x.files.ok && (x.files.error === "bad request" || (x.files.error === "not found" && (x.ref !== "head" || !!x.path))));
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const x = await load(params);
   const { r, repo, repoName, ref, path } = x;
   if (!r.ok) return unloaded(r, repoName);

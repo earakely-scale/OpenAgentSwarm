@@ -16,7 +16,7 @@ import { prepareChange } from "@/lib/review";
 import type { ChangeSource, RangeOption } from "@/lib/reviewTypes";
 import { mdSnippet } from "@/lib/mdText";
 import { unloaded } from "@/lib/missing";
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { hasWork, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, twin } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
 import { storyOf, type Attempt } from "@/lib/taskstory";
@@ -46,7 +46,8 @@ async function load(params: Props["params"]) {
   return { r, id, task, partial: !full.ok, at: full.ok ? full.at : undefined };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, task } = await load(params);
   if (!r.ok) return unloaded(r, "Changes");
   if (!task) notFound();

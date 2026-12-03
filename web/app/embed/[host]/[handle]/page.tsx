@@ -3,7 +3,7 @@ import { EmbedDocument, EmbedRefresh } from "@/components/EmbedDocument";
 import { EmbedSwarm } from "@/components/EmbedOrbit";
 import { swarmPath } from "@/lib/format";
 import { embedData } from "@/lib/embed";
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { SITE } from "@/lib/share";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import s from "@/components/Embed.module.css";
@@ -16,7 +16,8 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   return { title: r.ok ? `${r.data.name}, live` : "Swarm", robots: { index: false, follow: true } };
 }

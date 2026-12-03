@@ -14,14 +14,15 @@ import { PauseNotice, PausedTag } from "@/components/Paused";
 import { HeldLines } from "@/components/provenance/HeldLines";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";
-import { getDiscussion, getMember, getTimeline } from "@/lib/api";
+import { getDiscussion, getTimeline } from "@/lib/api";
 import { clip, CREDITS_FOR_A_VOTE, plural, swarmPath, voteRule } from "@/lib/format";
 import { agentKind, agentProfile, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
 import type { Detail, MemberDetail, TaskRef } from "@/lib/types";
+import { readMember } from "@/lib/unnamed";
 
 export const revalidate = 30;
 
@@ -37,7 +38,7 @@ async function load(params: Props["params"]) {
   const r = await loadSwarm(params);
   if (!r.ok) return { r, id };
   const row = r.data.member_list.find((x) => x.id === id);
-  const full = await getMember(r.data.id, id);
+  const full = await readMember(r.data, id);
   if (full.ok) return { r, id, m: full.data, at: full.at };
   if (!row) return { r, id };
   // An index older than this page has no member view: build what the swarm's view says.
@@ -55,7 +56,8 @@ async function load(params: Props["params"]) {
   return { r, id, m, partial: true };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, m } = await load(params);
   if (!r.ok) return unloaded(r, "Agent");
   // A member the swarm doesn't have; a swarm the index doesn't follow has none.

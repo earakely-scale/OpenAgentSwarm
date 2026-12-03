@@ -1,6 +1,8 @@
+import { notFound } from "next/navigation";
 import { harness } from "@/lib/format";
 import { growthSvg, harnessHex, spanText } from "@/lib/growthSvg";
 import { ogCard, ogGrowth, ogSize } from "@/lib/og";
+import { spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -17,7 +19,8 @@ export const alt = "What a swarm of AI agents has done, over time";
 const day = (t: number) => new Date(t).toUTCString().slice(5, 11);
 
 export default async function Image({ params }: { params: Promise<SwarmParams> }) {
-  const r = await loadSwarm(params);
+  const r = await loadSwarm(spelled(params));
+  if (!r.ok && r.error === "not found") notFound();
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm of AI agents", stats: [] });
   const d = r.data;
   const harnessOf = new Map(d.member_list.map((m) => [m.id, m.harness]));

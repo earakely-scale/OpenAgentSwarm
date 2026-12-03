@@ -1,4 +1,4 @@
-import { segment } from "@/lib/segment";
+import { segment, spelled } from "@/lib/segment";
 import { chunks, parseChild, swarmEntries, urlset } from "@/lib/sitemaps";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
@@ -13,9 +13,10 @@ const missing = () => new Response("not found", { status: 404 });
 
 /** One of a followed swarm's sitemaps: its pages of one kind, one chunk of them. */
 export async function GET(_req: Request, { params }: { params: Promise<SwarmParams & { file: string }> }) {
-  const which = parseChild(segment((await params).file));
+  const p = spelled(params);
+  const which = parseChild(segment((await p).file));
   if (!which) return missing();
-  const r = await loadSwarm(params);
+  const r = await loadSwarm(p);
   if (!r.ok) {
     if (r.error === "not found") return missing();
     // Thrown, so the copy served stays the last one that read the swarm.
