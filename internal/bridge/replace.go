@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -206,6 +207,12 @@ func (b *Bridge) readReplacement(ctx context.Context) {
 		}
 	}
 	if notice == nil {
+		// No replacement there: an exit the lost relay ordered may still have its quorum, carried here (carry).
+		if c := b.quorumExitLocked(sigs); c != nil {
+			b.exitCert = c
+			b.log.Printf("relay: %d signatures carried to %s take the swarm to %s at entry %d", len(c.Signatures),
+				r.Name, c.Statement.Target.Name, c.Statement.BaseSize)
+		}
 		return
 	}
 	base, err := b.stateAtLocked(notice.Statement.BaseSize)
@@ -243,4 +250,73 @@ func readRelayEntries(ctx context.Context, b *Bridge, r state.Relay, from int64)
 	var entries []relay.Entry
 	err = json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&entries)
 	return entries, err
+}
+
+// carrySignature is the relay model's Carry: a bridge that signed an exit on the relay it found lost posts the same
+// signature to the replacement relay, where the exit's target collects its quorum, since no member may sign again for
+// that tenure. The signature is deterministic, so the replacement relay holds it once however often it is carried.
+func (b *Bridge) carrySignature(ctx context.Context) {
+	b.mu.Lock()
+	x, rules := b.exitSigned, b.st.RulesIn()
+	due := b.relayLostLocked() && x != nil && x.Relay == "" && (b.carriedSig == nil || *b.carriedSig != *x)
+	b.mu.Unlock()
+	if !due {
+		return
+	}
+	m, err := b.exitSignature(*x, rules)
+	if err != nil {
+		return
+	}
+	if _, err := b.postToRelay(ctx, m); err != nil {
+		b.log.Printf("relay: carrying the exit signature to the replacement relay: %v", err)
+		return
+	}
+	b.mu.Lock()
+	c := *x
+	b.carriedSig = &c
+	b.mu.Unlock()
+	b.log.Printf("relay: carried the signature of the exit to %s at entry %d to the replacement relay", x.Target.Name,
+		x.BaseSize)
+}
+
+// quorumExitLocked is an exit of the next tenure, or of the one after for a skip, whose exit.sign messages among msgs
+// reach the exit quorum at its base, a base this replica holds: an exit that carries the quorum takes its tenure
+// whichever relay ordered it, since honest members sign one exit a tenure and two can't both reach it. Call with b.mu
+// held.
+func (b *Bridge) quorumExitLocked(msgs []proto.Message) *ExitCert {
+	groups := map[state.ExitStatement][]proto.Message{}
+	var order []state.ExitStatement
+	for _, m := range msgs {
+		a, ok := m.Action()
+		var x state.ExitStatement
+		if !ok || a.Kind != "exit.sign" || a.Decode(&x) != nil || x.Swarm != b.cfg.SwarmID || x.BaseSize < 1 ||
+			x.BaseSize > b.tree.Size() || (x.Tenure != b.st.Tenure+1 && x.Tenure != b.st.Tenure+2) {
+			continue
+		}
+		if _, seen := groups[x]; !seen {
+			order = append(order, x)
+		}
+		groups[x] = append(groups[x], m)
+	}
+	for _, x := range order {
+		root, err := b.tree.Root(x.BaseSize)
+		if err != nil || base64.StdEncoding.EncodeToString(root[:]) != x.BaseRoot {
+			continue
+		}
+		base, err := b.stateAtLocked(x.BaseSize)
+		if err != nil {
+			continue
+		}
+		if _, _, ok := base.ExitQuorum(x, groups[x]); !ok {
+			continue
+		}
+		var keep []proto.Message
+		for _, m := range groups[x] {
+			if len(base.ExitSigners(x, []proto.Message{m})) == 1 {
+				keep = append(keep, m)
+			}
+		}
+		return &ExitCert{Statement: x, Signatures: keep}
+	}
+	return nil
 }

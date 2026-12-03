@@ -340,7 +340,11 @@ type Bridge struct {
 	exitStateAt  int64
 	tenureCert   *exitcert.Certificate // the certificate of the exit that began the tenure, under rules 5
 	tenureCertAt int64                 // the tenure base tenureCert was built for, 0 before
-	sizeMaps     []state.SizeMap       // the state maps after the latest entries (statecheck.go)
+	// tenureBaseNote is the checkpoint of the tenure's base the host before signed, kept when this membership followed
+	// the exit that began it: a relay that replaces a lost one checks the exit's certificate against its state root.
+	tenureBaseNote string
+	carriedSig     *state.ExitStatement // the exit signature this bridge carried to the replacement relay (replace.go)
+	sizeMaps       []state.SizeMap      // the state maps after the latest entries (statecheck.go)
 	// CheckpointEvery is how often the bridge checks the host's checkpoint; zero means every 5 seconds.
 	CheckpointEvery time.Duration
 	hostSize        int64            // the largest checkpoint size the host has signed that this bridge has seen

@@ -447,6 +447,9 @@ func (b *Bridge) relayProofLocked() *relay.Proof {
 		Inclusion: incl}, Member: leaf(mem), Policy: leaf(pol), Base: base, Host: host}
 	if base != nil {
 		b.relayProof.Exit = b.tenureCertLocked()
+		if b.relayProof.Exit != nil {
+			b.relayProof.BaseNote = b.tenureBaseNote
+		}
 	}
 	return b.relayProof
 }
@@ -656,6 +659,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 		b.mu.Unlock()
 		b.probeLostRelay(ctx)
 		b.readReplacement(ctx)
+		b.carrySignature(ctx)
 		// A replica that missed tenures follows them one step a pass (carryTenure, then the next notice's entries):
 		// up to maxCarrySteps at once while each moves it on.
 		for i := 0; i < maxCarrySteps; i++ {

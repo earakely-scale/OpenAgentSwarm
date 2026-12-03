@@ -709,6 +709,15 @@ func (b *Bridge) progressExit(ctx context.Context) {
 			finding = "handoff"
 		}
 	}
+	if b.exitCert == nil && b.relayLostLocked() {
+		// The relay that ordered an exit the members signed may be lost before its target collected them: they carried
+		// the signatures here, and the exit takes the tenure whichever relay ordered it (carry, replace.go).
+		if c := b.quorumExitLocked(sigs); c != nil {
+			b.exitCert = c
+			b.alarm(fmt.Sprintf("EXIT: %d signatures carried to the replacement relay take the swarm to %s at entry "+
+				"%d", len(c.Signatures), c.Statement.Target.Name, c.Statement.BaseSize))
+		}
+	}
 	cert := b.exitCert
 	b.mu.Unlock()
 	if cert != nil {
@@ -1155,7 +1164,12 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 	defer b.sendMu.Unlock()
 	mine := b.truncate(cert.Statement.BaseSize)
 	b.mu.Lock()
+	note := ""
+	if b.cp != nil && b.cp.Size == cert.Statement.BaseSize {
+		note = b.cpRaw // the old host's checkpoint of the base, before the membership forgets it
+	}
 	b.followHostLocked(cert, newURL, str("host_key"), str("host_vkey"), str("witness_vkey"))
+	b.tenureBaseNote = note
 	mine, b.carriedMine, b.carryCap = append(b.carriedMine, mine...), nil, 0
 	b.mu.Unlock()
 	os.Remove(filepath.Join(b.Dir, "exit-signed.json"))
