@@ -167,9 +167,13 @@ notice.
 
 **Fix** (bridge). When the relay's first notice of the next tenure is an exit's, received before `handoff_rounds` after
 the `epoch.end`'s round, so before any member could have found the handoff stalled, the alarm says so, naming the
-notice's author, its target and base, and that voters can remove the author if it posts such notices at handoffs. The
-incoming member is named when no notice came first, or its own, or an exit posted once the handoff stalled
-(`TestAnExitAheadOfAHandoffIsNotTheIncomingMembers`).
+notice's author, the finding it gave, when the relay received it, and its target and base. The incoming member is named
+when no notice came first, or its own, or an exit posted once the handoff stalled
+(`TestAnExitAheadOfAHandoffIsNotTheIncomingMembers`). The alarm first added that voters can remove the author if it
+posts such notices at handoffs. In a soak that sent every bridge after an honest member: the host had missed a tick, its
+bridge found the clock frozen past its `stall_after` and posted an exit two minutes before the term ended, and that exit
+became the first notice of the handoff's tenure. One such exit says nothing of its author, so the alarm says so and
+leaves removal to a member whose exits hold up handoff after handoff.
 
 ### A skip past a late winner, to a target that logs no tick
 
