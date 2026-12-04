@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -51,6 +55,56 @@ func (b *Bridge) readingRelayLocked() *state.Relay {
 func (b *Bridge) relayLostLocked() bool {
 	return b.relayLost == b.st.Tenure+1 && b.st.ReplacementRelay() != nil
 }
+
+// errRelayForked is what a read of a relay this bridge holds a fork proof against gives: the bridge never makes one.
+var errRelayForked = errors.New("this bridge holds a proof that the relay signed two histories of the mailbox " +
+	"(relay-fork.json) and reads it no more")
+
+// A relay caught showing two histories of the mailbox (relay.Fork) stays caught: the bridge keeps the proof in
+// relay-fork.json, reads that relay no more, finds it lost at once whenever the log is frozen for a change of host with
+// a replacement relay to turn to, and never goes back to it while it answers (probeLostRelay). A bridge that went
+// back would flip between the forked relay and the replacement until the replacement took effect.
+
+// loadFork reads the fork proof this bridge kept, if any. A proof that checks under the relay key it names, for this
+// swarm, marks that relay forked again after a restart; any other file is left alone and ignored.
+func (b *Bridge) loadFork() {
+	raw, err := os.ReadFile(filepath.Join(b.Dir, "relay-fork.json"))
+	if err != nil {
+		return
+	}
+	var f relay.Fork
+	if err := json.Unmarshal(raw, &f); err != nil || f.Swarm != b.cfg.SwarmID {
+		b.log.Printf("relay: relay-fork.json holds no proof against a relay of this swarm; ignoring it")
+		return
+	}
+	if err := f.Check(); err != nil {
+		b.log.Printf("relay: the proof in relay-fork.json doesn't check (%v); ignoring it", err)
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.markForkedLocked(f.Relay)
+	b.alarm(fmt.Sprintf("FORK: this bridge holds a proof that relay %s signed two histories of the mailbox: %v. It "+
+		"reads that relay no more; relay-fork.json holds the proof", f.Relay, &f))
+}
+
+// keepForkLocked keeps a proof of a relay's fork in relay-fork.json, the newest one this bridge found, and marks the
+// relay forked. Call with b.mu held.
+func (b *Bridge) keepForkLocked(f *relay.Fork) error {
+	b.markForkedLocked(f.Relay)
+	raw, _ := json.MarshalIndent(f, "", " ")
+	return durable.WriteFile(filepath.Join(b.Dir, "relay-fork.json"), raw, 0o600)
+}
+
+func (b *Bridge) markForkedLocked(vkey string) {
+	if b.forked == nil {
+		b.forked = map[string]bool{}
+	}
+	b.forked[vkey] = true
+}
+
+// forkedLocked says whether this bridge holds a fork proof against relay r. Call with b.mu held.
+func (b *Bridge) forkedLocked(r *state.Relay) bool { return r != nil && b.forked[r.VKey] }
 
 // noteRelayReadLocked records whether this bridge's last read of the relay it orders by failed, and finds the swarm's
 // relay lost once its reads have failed for handoff_rounds while the log is frozen for a change of host, with a
@@ -102,25 +156,32 @@ func (b *Bridge) noteRelayReadLocked(failed bool) {
 		return
 	}
 	r := b.st.ReplacementRelay()
-	if r == nil || b.drandRound <= satAdd(b.relayFailedAt, c.Handoff()) {
+	forked := b.forkedLocked(b.st.Policy.Relay)
+	if r == nil || !forked && b.drandRound <= satAdd(b.relayFailedAt, c.Handoff()) {
 		return
 	}
 	b.relayLost = b.st.Tenure + 1
-	b.alarmFor("relay-lost", fmt.Sprintf("RELAY %s hasn't answered for %d rounds while the log is frozen for %s: this "+
-		"bridge reads %s, the policy's replacement relay, and signs there the exit that takes the frozen log to %s "+
-		"with it", b.st.Policy.Relay.Name, c.Handoff(), b.st.Moving.Name, r.Name, b.st.Moving.Name))
+	why := fmt.Sprintf("hasn't answered for %d rounds", c.Handoff())
+	if forked {
+		why = "signed two histories of its mailbox (relay-fork.json)"
+	}
+	b.alarmFor("relay-lost", fmt.Sprintf("RELAY %s %s while the log is frozen for %s: this bridge reads %s, the "+
+		"policy's replacement relay, and signs there the exit that takes the frozen log to %s with it",
+		b.st.Policy.Relay.Name, why, b.st.Moving.Name, r.Name, b.st.Moving.Name))
 }
 
 // probeLostRelay asks the relay this bridge found lost whether it answers again, and if it does goes back to it: its
 // first notice still decides the tenure for this bridge, which signs nothing more there than it signed already (one
 // exit a tenure), and follows whichever host.exit of that tenure the member it is frozen for logs. A bridge whose own
-// link to the relay failed for a while would otherwise read only the replacement relay until the tenure moved on.
+// link to the relay failed for a while would otherwise read only the replacement relay until the tenure moved on. A
+// relay this bridge holds a fork proof against stays lost: it answers, but the bridge reads it no more.
 func (b *Bridge) probeLostRelay(ctx context.Context) {
 	b.mu.Lock()
 	rp := b.st.Policy.Relay
 	lost := b.relayLostLocked()
+	forked := b.forkedLocked(rp)
 	b.mu.Unlock()
-	if !lost || rp == nil {
+	if !lost || rp == nil || forked {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)

@@ -225,8 +225,13 @@ func TestMonitoringCheckpoint(t *testing.T) {
 		raw, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, raw
 	}
-	if code, _ := get(); code != http.StatusNotFound {
-		t.Fatalf("before any cosignature: %d", code)
+	if code, _ := get(); code != http.StatusNoContent {
+		t.Fatalf("a log it knows, before any cosignature: %d", code)
+	}
+	other := sha256.Sum256([]byte("log.example/s/two/0"))
+	if resp, err := http.Get(url + "/" + hex.EncodeToString(other[:]) + "/checkpoint"); err != nil ||
+		resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a log it doesn't know: %v %v", resp, err)
 	}
 	l.grow(2)
 	if code, _, _ := post(t, url, l.request(0)); code != http.StatusOK {
@@ -236,6 +241,54 @@ func TestMonitoringCheckpoint(t *testing.T) {
 	cp, err := tlog.ParseCheckpoint(raw, l.signer.VKey, w.VKey())
 	if code != http.StatusOK || err != nil || cp.Size != 2 || len(cp.Signers) != 2 {
 		t.Fatalf("%d %v %+v\n%s", code, err, cp, raw)
+	}
+}
+
+// TestWitnessFollowsAHostsListsByDefault checks that a witness given only a host's list also reads, by default, the
+// lists the host names at /witness/lists, a relay's among them, so it learns the relay's mailbox of a swarm and
+// cosigns it on the relay's first request; and that it says so at /witness/sources. With following off it reads only
+// the host's list and refuses the mailbox, which held a rules-5 committee's first handoff for good.
+func TestWitnessFollowsAHostsListsByDefault(t *testing.T) {
+	host := newTestLog(t, "host.example", "host.example/s/one/0")
+	relayLog := newTestLog(t, "relay.example", "relay.example/r/oas1swarm")
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	mux.HandleFunc("GET /host/witness/logs", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "logs/v0\nvkey "+host.signer.VKey+"\norigin "+host.origin+"\n")
+	})
+	mux.HandleFunc("GET /host/witness/lists", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, srv.URL+"/relay/witness/logs\n")
+	})
+	mux.HandleFunc("GET /relay/witness/logs", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "logs/v0\nvkey "+relayLog.signer.VKey+"\norigin "+relayLog.origin+"\n")
+	})
+	relayLog.grow(1)
+	for _, follow := range []bool{true, false} {
+		w, url := newWitness(t, t.TempDir())
+		w.FollowLists = follow
+		w.AddLogList(context.Background(), srv.URL+"/host/witness/logs")
+		code, _, out := post(t, url, relayLog.request(0))
+		if follow != (code == http.StatusOK) {
+			t.Fatalf("following lists %v: the relay's mailbox got %d %s", follow, code, out)
+		}
+		resp, err := http.Get(url + "/witness/sources")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var src Sources
+		json.NewDecoder(resp.Body).Decode(&src)
+		resp.Body.Close()
+		want := []string{srv.URL + "/host/witness/logs"}
+		if follow {
+			want = append(want, srv.URL+"/relay/witness/logs")
+		}
+		if src.FollowLists != follow || strings.Join(src.Lists, " ") != strings.Join(want, " ") {
+			t.Fatalf("following lists %v: sources %+v", follow, src)
+		}
+	}
+	if w, _ := newWitness(t, t.TempDir()); !w.FollowLists {
+		t.Fatal("a new witness doesn't follow its hosts' lists")
 	}
 }
 
