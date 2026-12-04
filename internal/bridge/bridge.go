@@ -331,7 +331,7 @@ type Bridge struct {
 	lastAdvance  time.Time         // when the final checkpoint last grew
 	waitingSince time.Time         // when failureLocked first saw a message wait, since it last saw none
 	noticePosted bool              // this bridge proposed an exit this tenure
-	noticeDenied string            // why the relay last refused an exit notice this bridge posted, logged once
+	noticeDenied string            // the relay's last refusal of an exit notice or signature, logged once
 	exitMsgs     []*RelayedEntry   // exit and move notices and exit signatures read from the relay
 	firstNotice  *exitNotice       // the relay's first notice of the next tenure this replica can check
 	moveClaimed  bool              // this standby posted the host.move announcing the move it takes

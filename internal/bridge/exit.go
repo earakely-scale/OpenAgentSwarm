@@ -685,9 +685,19 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	}
 	if served != nil && served.Statement.BaseSize > b.tree.Size() {
 		// The winner served others: fetch its log up to that notice's base from the notice's target, so this replica
-		// can check the next tenure's notices as the winner's followers do.
+		// can check the next tenure's notices as the winner's followers do. Once that brought the winner's host.exit,
+		// the membership follows the winner where it serves, as theirs do: else it would wait on the host before, which
+		// serves the swarm no more, and a standby's copy would never cosign the winner's log, which an exit from it
+		// needs of its target.
+		won := notice.Statement
 		b.mu.Unlock()
 		b.fetchCarried(ctx, served.Statement)
+		b.mu.Lock()
+		in := b.st.Tenure == won.Tenure
+		b.mu.Unlock()
+		if in {
+			b.tryRepoint(ctx, ExitCert{Statement: won})
+		}
 		return
 	}
 	if behind != nil {
@@ -797,6 +807,9 @@ func (b *Bridge) progressExit(ctx context.Context) {
 				if _, err := b.postToRelay(ctx, m); err == nil {
 					sigs = append(sigs, m)
 					b.log.Printf("exit: signed the exit to %s at base %d", x.Target.Name, x.BaseSize)
+				} else {
+					b.denied(fmt.Sprintf("the relay didn't take the signature of the exit to %s at base %d: %v",
+						x.Target.Name, x.BaseSize, err))
 				}
 			}
 		}
@@ -1071,19 +1084,28 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 		if err != nil {
 			return
 		}
-		_, err = b.postToRelay(ctx, m)
-		b.mu.Lock()
-		if err == nil {
-			b.noticePosted, b.noticeDenied = true, ""
-			b.skipPosted = b.skipPosted || x.Tenure == b.st.Tenure+2 && relay != ""
-			b.log.Printf("exit: the host failed (%s); proposed leaving it for %s at base %d", kind, sb.Name, size)
-		} else if why := fmt.Sprintf("leaving it for %s at base %d: %v", sb.Name, size, err); why != b.noticeDenied {
-			// Tried again at every poll: said once, and again only when the reason changes.
-			b.noticeDenied = why
-			b.log.Printf("exit: the host failed (%s); the relay didn't take the notice %s", kind, why)
+		if _, err := b.postToRelay(ctx, m); err != nil {
+			b.denied(fmt.Sprintf("the host failed (%s); the relay didn't take the notice leaving it for %s at base %d: "+
+				"%v", kind, sb.Name, size, err))
+			return
 		}
+		b.mu.Lock()
+		b.noticePosted = true
+		b.skipPosted = b.skipPosted || x.Tenure == b.st.Tenure+2 && relay != ""
 		b.mu.Unlock()
+		b.log.Printf("exit: the host failed (%s); proposed leaving it for %s at base %d", kind, sb.Name, size)
 		return
+	}
+}
+
+// denied logs the relay's refusal of an exit notice or signature this bridge posted. The bridge posts it again at
+// every poll, so a refusal is said once, and again only when the reason changes.
+func (b *Bridge) denied(why string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if why != b.noticeDenied {
+		b.noticeDenied = why
+		b.log.Printf("exit: %s", why)
 	}
 }
 
@@ -1167,7 +1189,9 @@ func (b *Bridge) postToRelay(ctx context.Context, m proto.Message) (int64, error
 // own messages logged after the base on the old host are sent again.
 func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 	b.mu.Lock()
-	done := b.st.Tenure >= cert.Statement.Tenure
+	// A replica that took the tenure's host.exit from a copy (fetchCarried) is in the tenure without following its host.
+	done := b.st.Tenure > cert.Statement.Tenure ||
+		b.st.Tenure == cert.Statement.Tenure && b.cfg.HostKey == cert.Statement.Target.Key
 	b.mu.Unlock()
 	if done {
 		return
