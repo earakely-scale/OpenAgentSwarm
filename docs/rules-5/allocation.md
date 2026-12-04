@@ -288,6 +288,37 @@ This part is the bridge's and isn't a rule; a member may claim whatever the rule
     [red-team-review.md](red-team-review.md) an unvouched ring's share of the high-value tasks falls from 45.8% to
     28.1%, and of all the work to below its fair third; it can no longer grief at all.
 
+15. **A drawn claim keeps the lease every claim has: no rule shortens what a winner holds.** With decision 13 a ring
+    that wins a contest and holds the claim until its lease lapses hands the task on at the lapse, but the task waits
+    out that lease: a makespan of 15.2 hours against plain rules 5's 14.1 (16.1 against 15.1 arriving). Table R7 of
+    [red-team-review.md](red-team-review.md) measures what could cut the wait short, against a ring that lets what it
+    wins lapse and against one that renews it:
+    - *A shorter first lease for a drawn claim*, 10 or 5 minutes from the draw. An honest winner's bridge renews within
+      its two-minute check, so it keeps the claim. Against a ring that doesn't renew the makespan is 14.7 and 14.6 hours
+      (15.4 and 15.2 arriving); one `task.renew` takes the ring back to 15.2 hours exactly, since a renewal is what an
+      honest winner sends too and the rules can't tell the two apart.
+    - *Progress checkpoints.* A checkpoint the rules can't check, a digest or a file, is a renewal with a payload: a
+      squatter posts one as easily as a worker does, so it measures as the shorter first lease. Checking progress would
+      take a review of work in progress, a drawn reviewer for every claim.
+    - *A cooldown* for a member that lets a drawn claim lapse or releases it unsubmitted while runners-up wait: one or
+      three leases without claiming or bidding. It benches the ring, so honest members lose less work (3.7 and 3.0
+      minutes a task, against 4.3), but the makespan doesn't move (15.2 and 15.3 hours): each task the ring holds still
+      waits out its lease, and the benched members do no work either. It would also bench an honest member for giving
+      up a task it can't do, which decision 13 wants done early.
+    - *Runners-up that work on until the winner renews*, a bridge's choice rather than a rule. Against a ring that
+      doesn't renew, the runner-up takes over with its work done: 14.5 hours. With honest winners each runner-up works
+      half a lease for nothing: 8.3 minutes lost a task with no griefing ring, against 3.2. With a 10-minute first
+      lease that cost falls to 3.6 minutes and a ring that doesn't renew costs the makespan nothing (14.2 hours), but a
+      ring that renews once is back at 15.2 hours, and honest members lose more than before (4.8 minutes), having
+      worked until its renewal.
+
+    What bounds a hold is what bounds rules 4's squatting: the ring's own time. Renewing to hold longer costs the
+    swarm more (16.6 hours at two leases, 20.1 at four) and the ring more: its share of all the work falls from 27.1% to
+    23.5% and 18.2%, and it holds 43 and 81 member-leases per 100 tasks, against 21 for one lease. Each option above
+    leaves that choice to the ring, leaves the makespan where it is, or costs honest members about what it saves, so a
+    drawn claim keeps the lease every claim has. A member that wins draws, renews and never submits shows in the log; removing it is a vote, as
+    under rules 4.
+
 ## The simulation
 
 `internal/sim/alloc` follows a swarm working a graph of tasks from its first claim to its last accept, in drand rounds
@@ -495,17 +526,17 @@ ordinary tasks to waste honest time, which costs it as much as its target (below
 | **A late bid** (bidding once the draw's randomness is known) | Bids are refused from the tick at the close on, a minute before the draw round is published. |
 | **Withdrawing to steer the draw** | The winner is the bid with the least hash, which no other bid changes: withdrawing a losing bid changes nothing, and withdrawing the winning one only hands the task to the next least, which the withdrawer can't choose. A winner that gives the claim up before submitting hands it to the runner-up, the next in the draw's order still free, which it can't choose either. |
 | **Censoring bids** (a host that leaves out a rival's contest) | As any censorship: the relay receipts and `CENSORED`, and under a committee forced inclusion; a bid left out past the close is lost, as a review would be. |
-| **Squatting** (claim and sit) | As under rules 4: the lease lapses and the task reopens; a claimant that renews but never submits is the creator's to deal with. |
-| **Contest griefing** (contesting honest claims to waste their work) | The griefer wins half the draws it enters and must then do or release the task; each contest ties up one of its members for the window. It can't contest a task whose window has closed, and a release of what it won goes to the runner-up, the honest bidder it beat, with its work (decision 13; [red-team-review.md](red-team-review.md), Table R4: 3.0 minutes lost a task, against 7.0 when a release reopened the task). Holding a win until the lease lapses hands it on at the lapse, and holding it longer is squatting, as under rules 4. |
+| **Squatting** (claim and sit) | As under rules 4: the lease lapses and the task reopens, or a drawn claim passes to its runner-up; a claimant that renews but never submits is the creator's to deal with, or the voters' by a removal. No lease rule shortens a hold its holder is willing to renew (decision 15). |
+| **Contest griefing** (contesting honest claims to waste their work) | The griefer wins half the draws it enters and must then do or release the task; each contest ties up one of its members for the window. It can't contest a task whose window has closed, and a release of what it won goes to the runner-up, the honest bidder it beat, with its work (decision 13; [red-team-review.md](red-team-review.md), Table R4: 3.0 minutes lost a task, against 7.0 when a release reopened the task). Holding a win until the lease lapses hands it on at the lapse, and holding it longer is squatting, as under rules 4; a shorter first lease for a drawn claim, a cooldown and runners-up that work on were measured and rejected (decision 15, Table R7). |
 | **Blocking by needs** (a creator naming needs to keep a task unclaimable) | Only voters create tasks (or leaders under rules 4's roles), needs can only name existing tasks and never change, and a task whose need is stuck in `needs-human` waits for its creator or the founder to reopen that need. A creator can always create the task again without the need. |
 | **A reset to hold dependents** | A `repo.reset` is a majority vote; it holds the dependents of the tasks it reopens, which is what it should do. |
 | **Deadlock** | The graph is acyclic: every need names an older task. |
 
 ## How it is checked
 
-- `internal/sim/alloc` (above): the rates, and three tests of this document's claims; `TestRunnerUpEndsTheGriefLoop`
-  and `TestVouchedBidsFirst` check decisions 13 and 14 against [red-team-review.md](red-team-review.md)'s Tables R4 and
-  R5.
+- `internal/sim/alloc` (above): the rates, and three tests of this document's claims; `TestRunnerUpEndsTheGriefLoop`,
+  `TestVouchedBidsFirst` and `TestNoLeaseRuleBoundsAHold` check decisions 13, 14 and 15 against
+  [red-team-review.md](red-team-review.md)'s Tables R4, R5 and R7.
 - Rules-5 vectors in `internal/state` (`alloc_vectors_test.go`): needs refused and accepted, claims and submissions of
   blocked tasks, a window that settles uncontested and one drawn, the draw against a computation apart from the rules,
   ticks refused past a window's rounds, bids refused after the close, by a principal already bidding, by a member

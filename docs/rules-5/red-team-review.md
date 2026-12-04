@@ -296,7 +296,7 @@ the allocation's base swarm (nine members, a ring of three, 60 tasks in six laye
 | Attack | Result | Fix, or why it holds | Evidence |
 |---|---|---|---|
 | Needs that make every bridge's offer cost the square of the tasks | **Broke**: a voter who creates a chain of tasks makes the worker of every free member count, at each entry and under the bridge's lock, every task waiting on every task: 91 s for 22,000 tasks, three times per offer | The count is made for the tasks in play only, up to 100, so an offer costs time in proportion to the tasks (bridge) | `TestCriticalPathCostsLinearTime` |
-| Contest spam: contesting honest claims and releasing what it wins | Held, at a cost; **fixed** in a follow-up | A griefing ring doubled the work honest members lose to contests (3.2 to 7.0 minutes a task). A drawn claim given up or lapsed before it is submitted now goes to the runner-up of the draw (consensus): 3.0 minutes, and 4.3 against a ring that holds what it wins for a lease | Table R4, `alloc/red team: a winner that releases at once hands the task …` |
+| Contest spam: contesting honest claims and releasing what it wins | Held, at a cost; **fixed** in a follow-up | A griefing ring doubled the work honest members lose to contests (3.2 to 7.0 minutes a task). A drawn claim given up or lapsed before it is submitted now goes to the runner-up of the draw (consensus): 3.0 minutes, and 4.3 against a ring that holds what it wins for a lease. The task still waits out that lease, as a squatted one does under rules 4; the rules that would cut it short were measured and rejected | Tables R4 and R7, `alloc/red team: a winner that releases at once hands the task …`, `TestNoLeaseRuleBoundsAHold` |
 | Sybil bids across principals | Held, as the sybil track bounds it; **fixed** in a follow-up | One bid per principal per task; a farm of k principals won k/(k+1) of the contests it entered. Under vouching vouched bids are now drawn first (consensus): an unvouched farm wins no contest a vouched member enters | allocation vectors, `window/under vouching a vouched bid …`, Table R5 |
 | A host that grinds the window's draw round | Held | The rounds are fixed at a tick that is at no forced round, bids freeze at the close, no tick passes either round, and a tick that fixes or closes a window behind drand is `TICKS LAG` | allocation vectors, `TestTicksLag` |
 | Needs used to block a rival's work forever | Held, as rules 4's squatting | A claim renewed without end holds what needs it, as it holds the task under rules 4; contests last only the window; the remedy is a removal, or the task created again | `alloc/red team: a claim renewed without end …` |
@@ -366,7 +366,8 @@ after a renewal, which would otherwise have been the ring's next answer at the s
 are its best answer since. Honest members lose 4.3 minutes a task (5.2 arriving) and the makespan is 15.2 hours (16.1
 arriving): the runner-up gets the task back when it is still free, but each task the ring holds waits out a lease,
 which is rules 4's squatting, and it costs the ring a member for each (27.1% of all the work, its lowest share in any
-row).
+row). Table R7, under "Measured and rejected", measures the rules that could cut that wait short; none was worth its
+cost.
 
 ### What held
 
@@ -518,7 +519,70 @@ it picks is some vouched member's verdict. That is the case the rule must hold a
 and the honest-reserve rows are what a small vouched set gives up. Run `OAS_SIM_TABLES=40 go test -run
 TestRedTeamTables -v ./internal/sim/review/`.
 
+**Shortening what a ring holds** ([allocation.md](allocation.md), decision 15). With the runner-up rule a ring that
+wins a contest and holds the claim until its lease lapses hands the task on at the lapse, but the task waits out the
+lease: 15.2 hours against plain rules 5's 14.1 (Table R4). Four ways to cut that wait were measured in
+`internal/sim/alloc`, each against a ring that lets what it wins lapse and against one that renews it: a shorter first
+lease for a drawn claim (`FirstLease`; progress checkpoints the rules can't check are renewals with a payload and
+measure the same); a cooldown without claims or bids for a member that gives a drawn claim up unsubmitted while
+runners-up wait (`Cooldown`); and runners-up whose bridges keep them working until the winner renews (`RunnersWork`),
+alone and with the shorter first lease. None was built:
+
+- The ring chooses how long it holds. Renewing costs it one entry, the one an honest winner's bridge sends, and the
+  longer it holds the more the swarm loses (16.6 hours at two leases, 20.1 at four) and the less of the work the ring
+  does (23.5% and 18.2% of it, against 27.1%). A shorter first lease (14.7 hours at 10 minutes) moves only a ring that
+  doesn't renew; one that renews once is exactly where it was under rules 5 as built.
+- A cooldown cuts the work honest members lose (3.0 minutes a task at three leases, against 4.3) by benching the ring,
+  but not the makespan (15.3 hours), and it would bench an honest member for giving up a task it can't do.
+- Runners-up that work on cost honest work whenever the winner is honest (8.3 minutes a task with no griefing ring,
+  against 3.2); with a 10-minute first lease they cost 3.6 and undo a ring that doesn't renew (14.2 hours), but a ring
+  that renews once is back at 15.2 hours and honest members lose 4.8 minutes a task, more than before.
+
+**Table R7. A ring that wins contests and holds what it wins (rules 5 with the runner-up rule; 1,000 runs a row; ± is
+a 95% interval of the mean over runs; "held a task" is the rounds the ring held each task it won, in leases).**
+
+| Tasks | Rules | Ring | Held a task (leases) | Ring's leases held per 100 tasks | Griefed per 100 tasks | Makespan (h) | Ring's share: high-value / all | Contests per 100 | Minutes lost per task |
+|---|---|---|---|---|---|---|---|---|---|
+| planned | rules 5 | takes value | – | 0.0 | 0.0 | 14.1 ± 0.1 | 45.8% / 35.3% | 39.1 | 3.2 ± 0.1 |
+| | rules 5 as built | releases what it wins at once | – | 0.0 | 21.6 | 14.1 ± 0.1 | 24.5% / 28.5% | 51.2 | 3.0 ± 0.1 |
+| | rules 5 as built | holds what it wins until its lease lapses | 1.00 | 21.2 | 21.2 | 15.2 ± 0.1 | 31.5% / 27.1% | 55.5 | 4.3 ± 0.1 |
+| | rules 5 as built | renews what it wins and holds it two leases | 2.00 | 42.7 | 21.3 | 16.6 ± 0.2 | 26.8% / 23.5% | 57.1 | 4.5 ± 0.1 |
+| | rules 5 as built | renews what it wins and holds it four leases | 4.00 | 80.9 | 20.2 | 20.1 ± 0.2 | 20.7% / 18.2% | 57.6 | 4.8 ± 0.1 |
+| | a drawn claim's first lease 10 minutes | holds what it wins until its lease lapses | 0.33 | 7.5 | 22.6 | 14.7 ± 0.1 | 31.1% / 28.9% | 56.3 | 4.4 ± 0.1 |
+| | a drawn claim's first lease 5 minutes | holds what it wins until its lease lapses | 0.17 | 4.4 | 26.1 | 14.6 ± 0.1 | 29.6% / 29.0% | 61.4 | 4.9 ± 0.1 |
+| | a drawn claim's first lease 10 minutes | renews what it wins once and holds it a lease | 1.00 | 21.2 | 21.2 | 15.2 ± 0.1 | 31.5% / 27.1% | 55.5 | 4.3 ± 0.1 |
+| | a lease's cooldown for a drawn claim given up | holds what it wins until its lease lapses | 1.00 | 18.6 | 18.6 | 15.2 ± 0.1 | 25.1% / 23.8% | 49.1 | 3.7 ± 0.1 |
+| | three leases' cooldown for a drawn claim given up | holds what it wins until its lease lapses | 1.00 | 14.7 | 14.7 | 15.3 ± 0.1 | 21.5% / 19.9% | 40.5 | 3.0 ± 0.0 |
+| | three leases' cooldown for a drawn claim given up | renews what it wins and holds it two leases | 2.00 | 28.4 | 14.2 | 15.9 ± 0.1 | 19.8% / 18.1% | 41.4 | 3.0 ± 0.0 |
+| | three leases' cooldown for a drawn claim given up | releases what it wins at once | – | 0.0 | 14.2 | 14.6 ± 0.1 | 19.7% / 20.3% | 36.6 | 1.9 ± 0.0 |
+| | rules 5 as built, runners-up work until the winner renews | takes value | – | 0.0 | 0.0 | 14.4 ± 0.1 | 47.4% / 36.3% | 35.2 | 8.3 ± 0.2 |
+| | rules 5 as built, runners-up work until the winner renews | holds what it wins until its lease lapses | 1.00 | 17.2 | 17.2 | 14.5 ± 0.1 | 25.7% / 28.2% | 42.7 | 6.2 ± 0.1 |
+| | rules 5 as built, runners-up work until the winner renews | renews what it wins once and holds it a lease | 1.00 | 18.1 | 18.1 | 15.4 ± 0.1 | 34.5% / 29.8% | 47.9 | 10.1 ± 0.2 |
+| | first lease 10 minutes, runners-up work until the winner renews | takes value | – | 0.0 | 0.0 | 14.3 ± 0.1 | 45.0% / 35.3% | 39.2 | 3.6 ± 0.1 |
+| | first lease 10 minutes, runners-up work until the winner renews | holds what it wins until its lease lapses | 0.33 | 6.5 | 19.5 | 14.2 ± 0.1 | 25.4% / 28.8% | 47.9 | 3.7 ± 0.1 |
+| | first lease 10 minutes, runners-up work until the winner renews | renews what it wins once and holds it a lease | 1.00 | 21.1 | 21.1 | 15.2 ± 0.1 | 30.9% / 27.1% | 55.1 | 4.8 ± 0.1 |
+| arriving | rules 5 | takes value | – | 0.0 | 0.0 | 15.1 ± 0.1 | 43.0% / 36.2% | 49.7 | 4.2 ± 0.1 |
+| | rules 5 as built | releases what it wins at once | – | 0.0 | 24.6 | 15.0 ± 0.1 | 23.8% / 27.9% | 59.1 | 3.7 ± 0.1 |
+| | rules 5 as built | holds what it wins until its lease lapses | 1.00 | 23.9 | 23.9 | 16.1 ± 0.1 | 27.1% / 26.7% | 64.3 | 5.2 ± 0.1 |
+| | rules 5 as built | renews what it wins and holds it two leases | 2.00 | 46.0 | 23.0 | 17.3 ± 0.1 | 23.9% / 23.3% | 64.3 | 5.2 ± 0.1 |
+| | rules 5 as built | renews what it wins and holds it four leases | 4.00 | 85.0 | 21.3 | 20.7 ± 0.2 | 17.7% / 17.9% | 63.4 | 5.3 ± 0.1 |
+| | a drawn claim's first lease 10 minutes | holds what it wins until its lease lapses | 0.33 | 8.1 | 24.4 | 15.4 ± 0.1 | 29.4% / 28.7% | 62.6 | 5.2 ± 0.1 |
+| | a drawn claim's first lease 5 minutes | holds what it wins until its lease lapses | 0.17 | 4.4 | 26.6 | 15.2 ± 0.1 | 28.3% / 28.9% | 65.6 | 5.4 ± 0.1 |
+| | a drawn claim's first lease 10 minutes | renews what it wins once and holds it a lease | 1.00 | 23.9 | 23.9 | 16.1 ± 0.1 | 27.1% / 26.7% | 64.3 | 5.2 ± 0.1 |
+| | a lease's cooldown for a drawn claim given up | holds what it wins until its lease lapses | 1.00 | 20.0 | 20.0 | 15.8 ± 0.1 | 22.9% / 23.7% | 55.0 | 4.2 ± 0.1 |
+| | three leases' cooldown for a drawn claim given up | holds what it wins until its lease lapses | 1.00 | 15.8 | 15.8 | 15.9 ± 0.1 | 18.8% / 19.5% | 45.8 | 3.5 ± 0.1 |
+| | three leases' cooldown for a drawn claim given up | renews what it wins and holds it two leases | 2.00 | 30.1 | 15.1 | 16.6 ± 0.1 | 16.8% / 17.7% | 45.9 | 3.4 ± 0.1 |
+| | three leases' cooldown for a drawn claim given up | releases what it wins at once | – | 0.0 | 15.1 | 15.1 ± 0.1 | 18.0% / 19.8% | 41.5 | 2.3 ± 0.0 |
+| | rules 5 as built, runners-up work until the winner renews | takes value | – | 0.0 | 0.0 | 15.1 ± 0.1 | 43.6% / 37.4% | 44.1 | 10.6 ± 0.2 |
+| | rules 5 as built, runners-up work until the winner renews | holds what it wins until its lease lapses | 1.00 | 19.4 | 19.4 | 15.2 ± 0.1 | 24.8% / 27.8% | 49.6 | 7.5 ± 0.1 |
+| | rules 5 as built, runners-up work until the winner renews | renews what it wins once and holds it a lease | 1.00 | 20.7 | 20.7 | 16.0 ± 0.1 | 31.9% / 29.8% | 55.6 | 12.0 ± 0.2 |
+| | first lease 10 minutes, runners-up work until the winner renews | takes value | – | 0.0 | 0.0 | 15.2 ± 0.1 | 43.2% / 36.3% | 49.6 | 4.7 ± 0.1 |
+| | first lease 10 minutes, runners-up work until the winner renews | holds what it wins until its lease lapses | 0.33 | 7.5 | 22.6 | 15.0 ± 0.1 | 25.4% / 28.3% | 56.0 | 4.7 ± 0.1 |
+| | first lease 10 minutes, runners-up work until the winner renews | renews what it wins once and holds it a lease | 1.00 | 23.9 | 23.9 | 16.0 ± 0.1 | 27.8% / 26.9% | 64.2 | 5.7 ± 0.1 |
+
+Run `OAS_SIM_TABLES=1000 go test -run TestSquatTable -v ./internal/sim/alloc/` for Table R7.
+
 ## Proposed
 
 Nothing is proposed now: sealed verdicts, the runner-up and vouched bids first are built, and a third from the
-unvouched voters was measured and rejected.
+unvouched voters and the rules that would shorten a drawn claim's hold were measured and rejected.
