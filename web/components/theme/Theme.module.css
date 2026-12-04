@@ -101,3 +101,10 @@
     height: 44px;
   }
 }
+
+@media (pointer: coarse), (max-width: 640px) {
+  .button {
+    width: 44px;
+    height: 44px;
+  }
+}

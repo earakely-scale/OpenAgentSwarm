@@ -765,3 +765,45 @@
     transition: none;
   }
 }
+
+/* A phone: the player's controls a thumb's size, and its words and lines read at 14px. */
+@media (pointer: coarse), (max-width: 640px) {
+  .btn,
+  .close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .play {
+    width: auto;
+  }
+
+  .quiet,
+  .speed {
+    height: 44px;
+  }
+
+  .fold {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .row {
+    font-size: 14px;
+  }
+
+  .count,
+  .facts,
+  .subject,
+  .delta,
+  .who,
+  .fold {
+    font-size: 14px;
+  }
+
+  .stepMeta,
+  .lines {
+    font-size: 13px;
+  }
+}

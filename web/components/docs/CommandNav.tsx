@@ -21,6 +21,8 @@ export function CommandNav({ current, label }: { current: string; label: string 
               return (
                 <li key={n}>
                   <IntentLink href={docsPath(c)} className={c.parent ? s.sub : undefined} aria-current={n === current ? "page" : undefined}>
+                    {/* The whole command, as a link read on its own names it ("oas start", not "start"). */}
+                    <span className="sr-only">oas {c.parent ? `${c.parent} ` : ""}</span>
                     {c.parent ? n.slice(c.parent.length + 1) : n}
                   </IntentLink>
                 </li>

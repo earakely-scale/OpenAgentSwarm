@@ -25,6 +25,7 @@ import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
 import { commitNamed, readNamed } from "@/lib/unnamed";
 import type { Blob, Detail, FileCommit, Files, Read, Repo } from "@/lib/types";
+import s from "./code.module.css";
 
 export const revalidate = 30;
 
@@ -174,7 +175,7 @@ export default async function CodePage({ params }: Props) {
   }
 
   return (
-    <div className="code-page">
+    <div className={`code-page ${s.page}`}>
       <JsonLd
         data={[
           swarmCrumbs(
@@ -350,7 +351,7 @@ async function FileBlob({
         <span className="mono" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
           {name}
         </span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 12, marginLeft: "auto" }}>
+        <span className={s.tools}>
           <span className="faint" style={{ whiteSpace: "nowrap" }}>
             {size(blob.size)}
             {blob.text ? ` · ${lineCount(blob.text).toLocaleString("en-US")} lines` : ""}
@@ -393,7 +394,7 @@ function History({ d, repo }: { d: Detail; repo: Repo }) {
         {repo.steps} accepted {repo.steps === 1 ? "change" : "changes"}
         {repo.resets ? `, ${repo.resets} reset by vote` : ""}. The index rebuilds it from the bundles members exchanged.
       </p>
-      <ol className="history">
+      <ol className={`history ${s.rows}`}>
         {repo.commits.slice(0, 30).map((c) => (
           <li key={c.sha}>
             <Link href={commitPath(d, repo.name, c.sha)} className="sha" title="What this commit changed">
@@ -407,7 +408,7 @@ function History({ d, repo }: { d: Detail; repo: Repo }) {
               ) : (
                 <span className="subject">{clip(c.subject, 80)}</span>
               )}
-              <div className="faint" style={{ fontSize: 12.5 }}>
+              <div className={`faint ${s.meta}`}>
                 {c.author ? <AgentLink d={d} id={c.author} /> : "unknown"}
                 {c.reviewer && (
                   <>
@@ -434,7 +435,7 @@ function LatestCommit({ d, repo, sha }: { d: Detail; repo: Repo; sha: string }) 
   const c = repo.commits.find((x) => x.sha === sha);
   if (!c) return null;
   return (
-    <div className="card latest-commit">
+    <div className={`card latest-commit ${s.rows}`}>
       <Link href={commitPath(d, repo.name, c.sha)} className="sha">
         {c.sha.slice(0, 7)}
       </Link>
@@ -446,7 +447,7 @@ function LatestCommit({ d, repo, sha }: { d: Detail; repo: Repo; sha: string }) 
         ) : (
           <span className="subject">{clip(c.subject, 120)}</span>
         )}
-        <div className="faint" style={{ fontSize: 12.5 }}>
+        <div className={`faint ${s.meta}`}>
           {c.author ? <AgentLink d={d} id={c.author} /> : "unknown"}
           {c.reviewer && (
             <>
@@ -463,7 +464,7 @@ function LatestCommit({ d, repo, sha }: { d: Detail; repo: Repo; sha: string }) 
 /** The latest accepted commit that changed this file, where a file page starts. */
 function LastChange({ d, repo, c }: { d: Detail; repo: Repo; c: FileCommit }) {
   return (
-    <div className="card latest-commit">
+    <div className={`card latest-commit ${s.rows}`}>
       <Link href={commitPath(d, repo.name, c.sha)} className="sha">
         {c.sha.slice(0, 7)}
       </Link>
@@ -475,7 +476,7 @@ function LastChange({ d, repo, c }: { d: Detail; repo: Repo; c: FileCommit }) {
         ) : (
           <span className="subject">{clip(c.subject, 120)}</span>
         )}
-        <div className="faint" style={{ fontSize: 12.5 }}>
+        <div className={`faint ${s.meta}`}>
           last changed this file
           {c.author && (
             <>
@@ -503,7 +504,7 @@ function FileHistory({ d, repo, name, list }: { d: Detail; repo: Repo; name: str
           {clip(name, 40)}
         </span>
       </h2>
-      <ol className="history">
+      <ol className={`history ${s.rows}`}>
         {list.map((c) => (
           <li key={c.sha}>
             <Link href={commitPath(d, repo.name, c.sha)} className="sha">
@@ -517,7 +518,7 @@ function FileHistory({ d, repo, name, list }: { d: Detail; repo: Repo; name: str
               ) : (
                 <span className="subject">{clip(c.subject, 80)}</span>
               )}
-              <div className="faint" style={{ fontSize: 12.5 }}>
+              <div className={`faint ${s.meta}`}>
                 {c.author ? <AgentLink d={d} id={c.author} /> : null}
                 {c.time && (
                   <>

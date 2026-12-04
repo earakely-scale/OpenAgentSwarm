@@ -4612,3 +4612,94 @@ a.stat:hover {
   outline-offset: 4px;
   border-radius: 12px;
 }
+
+/* Phones: the site's own controls sized to a thumb, each at least 44px square, without changing a desktop's look. */
+@media (pointer: coarse), (max-width: 640px) {
+  .site-head .wrap {
+    gap: 8px;
+  }
+
+  .site-head .brand {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .nav {
+    gap: 0;
+  }
+
+  .nav a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .btn-sm,
+  .toggle {
+    height: 44px;
+  }
+
+  .head-compact .swarm-head .btn {
+    height: 44px;
+    padding: 0 12px;
+  }
+
+  .site-foot ul {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0 12px;
+  }
+
+  .site-foot li a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .crumbs a {
+    padding: 14px 11px;
+    margin-inline: -11px;
+  }
+
+  .agent-link {
+    padding-block: 11px;
+    margin-block: -11px;
+  }
+
+  a.more,
+  p.more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .post-head .who,
+  .post-head .task-link {
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+
+  .file-stats li {
+    position: relative;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .file-stats li a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+}
+
+/* Phones: code in members' text wraps under itself, in the page's own scroll, rather than in a box of its own. */
+@media (max-width: 640px) {
+  .md pre {
+    max-height: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

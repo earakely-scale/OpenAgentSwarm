@@ -1084,3 +1084,113 @@ td.none {
     transition: none;
   }
 }
+
+/* A phone, read with a thumb: the file's head scrolls with it, since the dock below names the file being read and steps
+   to the next, so only the site's bars and the dock hold still; every control is at least 44px; the lines and notes
+   read at 14px. */
+@media (max-width: 719px) {
+  .root {
+    --rv-head: 0px;
+  }
+
+  .fileHead {
+    position: static;
+    padding: 0 8px 4px 0;
+  }
+
+  .table {
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .lnCol {
+    width: 42px;
+  }
+
+  .ln {
+    font-size: 12px;
+  }
+
+  .path {
+    flex-basis: calc(100% - 80px);
+    padding-block: 10px;
+    font-size: 14px;
+  }
+
+  .counts {
+    margin-left: 44px;
+    font-size: 13px;
+  }
+
+  .note,
+  .modeNote,
+  .endNote,
+  .sum,
+  .tool,
+  .range select,
+  .viewed,
+  .browse,
+  .gapBar button,
+  .moreRow button,
+  .tree,
+  .tFilter {
+    font-size: 14px;
+  }
+
+  .hunkRow td,
+  .gapNote,
+  .dockNow,
+  .progress {
+    font-size: 13px;
+  }
+
+  .tDir .tName,
+  .tFile .tName {
+    font-size: 14px;
+  }
+
+  .tCount,
+  .tStat {
+    font-size: 12px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 719px) {
+  .fold {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tool,
+  .range select,
+  .viewed,
+  .gapBar button,
+  .moreRow button,
+  .tFilter,
+  .tDir,
+  .tFile {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .browse {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  .viewed {
+    padding-inline: 14px;
+  }
+
+  .dockBtn,
+  .dockArrow {
+    height: 44px;
+  }
+
+  .dockArrow {
+    width: 44px;
+  }
+}

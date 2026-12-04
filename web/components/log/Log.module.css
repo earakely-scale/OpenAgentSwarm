@@ -395,3 +395,59 @@ a.who:hover,
     animation: none;
   }
 }
+
+/* A phone: an entry's row is one target, its number's link stretched over it, its member and task laid above with room
+   of their own; the controls are 44px; and what an entry says reads at 14px. */
+@media (pointer: coarse), (max-width: 640px) {
+  .row {
+    position: relative;
+  }
+
+  .idx {
+    padding-block: 12px;
+    margin-block: -12px;
+  }
+
+  .idx::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .who,
+  .ref {
+    position: relative;
+    z-index: 1;
+    padding-block: 10px;
+  }
+
+  .chip,
+  .select select,
+  .jump input,
+  .foldBtn {
+    min-height: 44px;
+  }
+
+  .chip,
+  .select select,
+  .jump input {
+    height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .preview,
+  .counted,
+  .more,
+  .foldBtn {
+    font-size: 14px;
+  }
+
+  .meta {
+    font-size: 13px;
+  }
+
+  .kind {
+    font-size: 12px;
+  }
+}

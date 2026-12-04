@@ -884,3 +884,54 @@
     transition: none;
   }
 }
+
+/* A phone: a card or an agent is one target, its link stretched over it; the controls are a thumb's size; and what is
+   read is at least 14px. */
+@media (pointer: coarse), (max-width: 640px) {
+  .cards li,
+  .agentList > li {
+    position: relative;
+  }
+
+  .cardTitle::after,
+  .agentName::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .more,
+  .more :global(.btn-sm) {
+    min-height: 44px;
+  }
+
+  .more :global(.btn-sm),
+  .controls :global(.btn-sm) {
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .who,
+  .q {
+    padding-block: 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .cardTitle,
+  .postText {
+    font-size: 14px;
+  }
+
+  .cardMeta,
+  .agentMeta,
+  .colNote,
+  .postTime,
+  .events time {
+    font-size: 13px;
+  }
+
+  .events {
+    font-size: 14px;
+  }
+}

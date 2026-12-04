@@ -399,11 +399,11 @@ note, in review, a lapsed or released claim, a submission back to rebase, a task
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 56
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 62
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
-search and the search of every swarm with hits, a file with who wrote each line beside it, the offline page and a 404,
-among others, and fourteen of them again in the light scheme, `<state>-light`) in four projects of
+search and the search of every swarm with hits, a file with who wrote each line beside it, a name's references and a
+change's files, in the sheet a phone opens them in, the offline page and a 404, among others, and fourteen of them again in the light scheme, `<state>-light`) in four projects of
 `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
 1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
 (past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about
@@ -478,9 +478,15 @@ When a route means to grow, `node scripts/budgets.mjs --update` sets every budge
 says why.
 
 `node scripts/lighthouse.mjs` (Node 22.19 or later) runs pinned Lighthouse as a phone on a slow network over the pages
-visitors land on, against a production server (`--site`, http://localhost:3706) and one of its swarms (`--swarm
-host/handle`), and prints each page's scores, metrics and what cost it a point. It reaches the server through a proxy
-that names the site's domain as the host, as production's visitors do, since any other host is sent noindex.
+visitors land on and the dense ones they dig into (a file, the searches, the log and an entry, milestones, the
+infrastructure, the docs), against a production server (`--site`, http://localhost:3706) and one of its swarms
+(`--swarm host/handle`), and prints each page's scores, metrics and what cost it a point. It reaches the server through
+a proxy that names the site's domain as the host, as production's visitors do, since any other host is sent noindex.
+
+On a phone (a coarse pointer, or a screen up to 640px wide) every control the site draws is at least 44px square, a
+list's row is one target with its main link stretched over it, what is read is at least 14px, and only the site's
+header and a swarm's tabs stick at the top; a table that scrolls sideways says so, and code, a table or a formula in
+members' text that scrolls takes focus, so that keys scroll it too.
 
 ## At ten times erdos
 

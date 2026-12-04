@@ -521,3 +521,17 @@
     animation: none;
   }
 }
+
+@media (pointer: coarse), (max-width: 640px) {
+  .choices label {
+    min-height: 44px;
+  }
+
+  .choices {
+    gap: 0;
+  }
+
+  .demo summary {
+    padding-block: 10px;
+  }
+}

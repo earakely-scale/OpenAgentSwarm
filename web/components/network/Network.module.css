@@ -594,3 +594,69 @@
     border: 0;
   }
 }
+
+/* Shown on a narrow screen alone, where the table scrolls sideways: the caption says so. */
+.sideways {
+  display: none;
+}
+
+/* A phone: the table says it scrolls and shades the edge that has more; each tie's row is 44px, its agents a thumb's
+   target; and the facts read at 14px. */
+@media (max-width: 640px) {
+  .sideways {
+    display: inline;
+  }
+
+  .tableWrap {
+    background:
+      linear-gradient(to right, var(--ink-1) 40%, transparent) left / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--ink-1) 40%, transparent) right / 28px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--shadow) 55%, transparent), transparent) left / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--shadow) 55%, transparent), transparent) right / 12px 100% no-repeat scroll;
+  }
+
+  .pairs th,
+  .pairs td {
+    padding-block: 12px;
+  }
+
+  .pairs caption,
+  .pairs thead th,
+  .factText,
+  .legend,
+  .when {
+    font-size: 14px;
+  }
+
+  .num small {
+    font-size: 13px;
+  }
+
+  .agent {
+    font-size: 14px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .agent {
+    padding-block: 12px;
+    margin-block: -12px;
+  }
+
+  .sort {
+    min-height: 44px;
+  }
+
+  .zoom button {
+    height: 44px;
+  }
+
+  .who {
+    padding-block: 12px;
+    margin-block: -12px;
+  }
+
+  .kind {
+    min-height: 44px;
+  }
+}

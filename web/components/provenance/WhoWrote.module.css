@@ -444,3 +444,38 @@ a.who:hover .name {
 .cardEyebrow + .cardText {
   margin-top: 10px;
 }
+
+/* On a phone the toggle starts its own line at the left, clear of the outline's button in the screen's corner, and the
+   summary reads at the page's size. */
+@media (max-width: 640px) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 14px;
+  }
+
+  .toggle {
+    justify-self: start;
+  }
+
+  .facts dt,
+  .actions {
+    font-size: 14px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .step button {
+    min-height: 44px;
+  }
+
+  .actions a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .said a.who {
+    padding-block: 11px;
+    margin-block: -11px;
+  }
+}

@@ -793,3 +793,69 @@
     transition: background 0.4s;
   }
 }
+
+/* A phone: every link a thumb's target, the record's and the month's labels links worth tapping, and what is read at
+   14px or more. */
+@media (pointer: coarse), (max-width: 640px) {
+  .share {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .recordLabel a,
+  .kind a,
+  .echo b a,
+  .monthTop b a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .who {
+    row-gap: 0;
+  }
+
+  .who a {
+    min-height: 44px;
+  }
+
+  .recordText a,
+  .text a,
+  .echo a,
+  .month a,
+  .dek a,
+  .title a {
+    padding-block: 10px;
+  }
+
+  .chapterHead h3 a {
+    padding-block: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .recordLabel,
+  .kind,
+  .echo b,
+  .monthTop b {
+    font-size: 12.5px;
+  }
+
+  .measure,
+  .share,
+  .note,
+  .sectionHead p,
+  .legend,
+  .numbers dt {
+    font-size: 14px;
+  }
+
+  .when,
+  .moment time,
+  .at,
+  .chapterHead span,
+  .todayN,
+  .dateline {
+    font-size: 13px;
+  }
+}
