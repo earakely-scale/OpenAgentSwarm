@@ -596,7 +596,7 @@
   gap: 18px;
 }
 
-.fallback h3 {
+.fallback :is(h2, h3) {
   font-size: 13px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -772,6 +772,12 @@
 
   .ln {
     display: block;
+  }
+
+  .fallback a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 

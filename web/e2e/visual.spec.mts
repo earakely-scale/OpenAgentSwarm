@@ -191,6 +191,8 @@ const STATES: State[] = [
     ready: h1(),
     act: async (p) => {
       if (p.viewportSize()!.width >= 1000) return;
+      // The dock comes up once the files reach the screen's top half.
+      await p.locator("[data-file]").first().evaluate((f) => scrollTo(0, scrollY + f.getBoundingClientRect().top - 200));
       await p.getByRole("button", { name: /^Files \d/ }).click();
       await expect(p.getByRole("dialog")).toBeVisible();
     },

@@ -947,6 +947,29 @@ td.none {
   }
 }
 
+@media (max-width: 999px) {
+  .dock {
+    transition:
+      transform 0.2s ease,
+      visibility 0s;
+  }
+
+  .dockAway {
+    transform: translateY(100%);
+    visibility: hidden;
+    transition:
+      transform 0.2s ease,
+      visibility 0s 0.2s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock,
+  .dockAway {
+    transition: none;
+  }
+}
+
 .dockBtn {
   display: inline-flex;
   align-items: center;

@@ -1095,7 +1095,15 @@
   }
 
   .hostName a,
-  .back a {
+  .back a,
+  .facts dd a,
+  .partUrl a {
     padding-block: 13px;
+  }
+
+  .facts dd a {
+    display: inline-block;
+    min-width: 44px;
+    margin-block: -13px;
   }
 }

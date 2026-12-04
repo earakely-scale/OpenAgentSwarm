@@ -106,13 +106,14 @@ export function TalkHit({ h, w, i }: { h: SearchHit; w: SwarmRef; i: number }) {
 
 const FALLBACK: Record<string, string> = { task: "Tasks", file: "Files", agent: "Agents", message: "Messages", swarm: "Swarms", page: "Pages", code: "Code" };
 
-export function Fallback({ groups }: { groups: { kind: string; hits: Hit[] }[] }) {
+/** The matches in titles, names and paths an older index gives, a section each, headed a level under the page's. */
+export function Fallback({ groups, heading: H }: { groups: { kind: string; hits: Hit[] }[]; heading: "h2" | "h3" }) {
   if (!groups.length) return <p className={s.none}>Nothing matches in titles, names or file paths either.</p>;
   return (
     <div className={s.fallback}>
       {groups.map((g) => (
         <section key={g.kind}>
-          <h3>{Object.hasOwn(FALLBACK, g.kind) ? FALLBACK[g.kind] : g.kind}</h3>
+          <H>{Object.hasOwn(FALLBACK, g.kind) ? FALLBACK[g.kind] : g.kind}</H>
           <ul>
             {g.hits.map((h) => (
               <li key={h.href}>
