@@ -1505,7 +1505,7 @@ async function keysThroughResults(p: Tab) {
   await keysUp(p);
   await p.locator("h2").first().click();
   await p.keyboard.press("/");
-  await expect(p.getByRole("searchbox", { name: /code, tasks and talk/ }), "/ goes to the page's own box").toBeFocused();
+  await expect(p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }), "/ goes to the page's own box").toBeFocused();
   await p.locator("h2").first().click();
   await p.keyboard.press("j");
   await expect(p.locator('[data-hit="0"]'), "j goes to the first result").toBeFocused();
