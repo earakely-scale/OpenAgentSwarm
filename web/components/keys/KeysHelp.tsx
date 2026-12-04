@@ -42,17 +42,15 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
   }, [lit]);
 
   const all = sections.flatMap((g) => g.list);
+  // Escape, ? and Tab are the help's, and nothing under it (a sheet, the galaxy) sees them.
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape" || (e.key === "?" && !(e.target instanceof HTMLInputElement && e.target.type !== "checkbox"))) {
+    if (e.key === "Escape" || e.key === "?" || e.key === "Tab") {
       e.preventDefault();
-      closeRef.current();
-      return;
-    }
-    if (e.key === "Tab") {
+      e.stopPropagation();
+      if (e.key !== "Tab") return closeRef.current();
       const els = [...(panel.current?.querySelectorAll<HTMLElement>("button, input") ?? [])];
       const i = els.indexOf(document.activeElement as HTMLElement);
       els[i < 0 ? (e.shiftKey ? els.length - 1 : 0) : (i + (e.shiftKey ? els.length - 1 : 1)) % els.length]?.focus();
-      e.preventDefault();
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || e.key.length > 1) return;
@@ -104,7 +102,7 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
               <ShortcutList list={g.list} lit={lit.ids} />
             </section>
           ))}
-          {!ownKeys && <p className={s.note}>This page has no keys of its own; the ones beside work here as everywhere.</p>}
+          {!ownKeys && <p className={s.note}>This page has no keys of its own.</p>}
         </div>
         <footer className={s.foot}>
           <label className={s.switch}>
