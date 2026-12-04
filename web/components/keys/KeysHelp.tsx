@@ -7,6 +7,8 @@ import s from "./Keys.module.css";
 
 /** How long a row stays lit after its key is pressed in the help. */
 const LIT_MS = 700;
+/** The keys the help's list answers itself. */
+const PAGE_KEYS = new Set(["Home", "End", "PageUp", "PageDown"]);
 
 /**
  * The shortcuts that answer on this page, in a modal dialog: Escape or ? closes it and focus goes back where it was;
@@ -53,6 +55,15 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
       const els = [...(panel.current?.querySelectorAll<HTMLElement>("button, input, [data-keys-list]") ?? [])];
       const i = els.indexOf(document.activeElement as HTMLElement);
       els[i < 0 ? (e.shiftKey ? els.length - 1 : 0) : (i + (e.shiftKey ? els.length - 1 : 1)) % els.length]?.focus();
+      return;
+    }
+    // The list scrolls itself for the keys that move by a page or to an end: Firefox on Linux leaves a focused region
+    // where it is for them.
+    const box = body.current;
+    if (box && e.target === box && !e.ctrlKey && !e.metaKey && !e.altKey && PAGE_KEYS.has(e.key)) {
+      e.preventDefault();
+      const page = box.clientHeight * 0.9;
+      box.scrollTo({ top: e.key === "Home" ? 0 : e.key === "End" ? box.scrollHeight : box.scrollTop + (e.key === "PageDown" ? page : -page) });
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || e.key.length > 1) return;
