@@ -1058,6 +1058,11 @@ a.cell:hover {
   font-weight: 650;
 }
 
+/* In light the deep amber at two thirds is a mid tone, which dark text reads on. */
+:global([data-theme="light"]) .cell.l3 {
+  color: var(--text);
+}
+
 .cell.l4 {
   background: var(--amber);
   color: var(--amber-ink);

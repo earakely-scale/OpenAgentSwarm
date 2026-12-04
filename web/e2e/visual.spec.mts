@@ -40,6 +40,8 @@ type State = {
   /** A page taller than this many CSS pixels is compared down to it (the default is two screens: CAP). */
   height?: number;
   slow?: true;
+  /** The scheme the browser asks for; the config's dark when not given. */
+  scheme?: "light";
 };
 
 /**
@@ -142,6 +144,10 @@ const STATES: State[] = [
   { name: "not-found", path: `/s/${HOST}/no-such-swarm`, ready: heading("Not in the directory") },
 ];
 
+/** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
+const LIGHT = ["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"];
+for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
+
 /** A seeded Math.random, the same numbers every run, and a sheet that stops what moves and blinks. */
 function still() {
   let a = 0x2545f491;
@@ -226,6 +232,7 @@ for (const s of STATES) {
   test(s.name, async ({ page }) => {
     if (s.slow) test.slow();
     await page.clock.setFixedTime(now);
+    if (s.scheme) await page.emulateMedia({ colorScheme: s.scheme });
     await page.addInitScript(still);
     if (s.storage)
       await page.addInitScript((entries) => {

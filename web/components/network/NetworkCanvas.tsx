@@ -242,6 +242,12 @@ class Engine {
     this.dockX = new Float64Array(n);
     this.dockY = new Float64Array(n);
     this.colors = readColors(box);
+    const scheme = new MutationObserver(() => {
+      this.colors = readColors(box);
+      this.kick();
+    });
+    scheme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    this.cleanup.push(() => scheme.disconnect());
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     this.reduced = motion.matches;
     const onMotion = () => {

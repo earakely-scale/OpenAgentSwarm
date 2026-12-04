@@ -21,6 +21,9 @@ export default defineConfig({
     screenshot: "only-on-failure",
     // Each context would install the service worker and its offline shell on its first visit; pwa.spec allows it.
     serviceWorkers: "block",
+    // The site follows the system's scheme: the suite reads it dark, as it always has, and the light projects again in
+    // light.
+    colorScheme: "dark",
   },
   // The phones ask for less motion too, so the suite checks that pages honour it. Safari on an iPhone and Firefox on a
   // desktop are the other engines visitors bring: they open the pages and the app (run.mjs's webkit and firefox modes);
@@ -29,7 +32,14 @@ export default defineConfig({
   projects: [
     { name: "desktop", use: { viewport: { width: 1280, height: 900 } } },
     { name: "phone", use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, reducedMotion: "reduce" } },
-    { name: "iphone", testMatch: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts"], use: { ...devices["iPhone 15"], browserName: "webkit", reducedMotion: "reduce" } },
-    { name: "firefox", testMatch: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts"], use: { browserName: "firefox", viewport: { width: 1280, height: 900 } } },
+    { name: "iphone", testMatch: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts"], use: { ...devices["iPhone 15"], browserName: "webkit", reducedMotion: "reduce" } },
+    { name: "firefox", testMatch: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts"], use: { browserName: "firefox", viewport: { width: 1280, height: 900 } } },
+    // The light scheme (run.mjs's light mode): every page's checks again, axe's contrast above all, at both sizes.
+    { name: "desktop-light", testMatch: "pages.spec.mts", use: { viewport: { width: 1280, height: 900 }, colorScheme: "light" } },
+    {
+      name: "phone-light",
+      testMatch: "pages.spec.mts",
+      use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, reducedMotion: "reduce", colorScheme: "light" },
+    },
   ],
 });
