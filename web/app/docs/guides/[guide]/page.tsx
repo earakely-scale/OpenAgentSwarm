@@ -38,7 +38,7 @@ type Props = { params: Promise<{ guide: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const x = guideAt((await params).guide);
   if (!x) notFound();
-  return pageMeta({ title: pageTitle(x.title, GUIDES_TITLE), description: x.summary, canonical: guidePath(x), card: "/opengraph-image" });
+  return pageMeta({ title: pageTitle(x.title, GUIDES_TITLE), description: x.summary, canonical: guidePath(x), card: `${guidePath(x)}/opengraph-image` });
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
