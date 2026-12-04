@@ -915,6 +915,22 @@ const scriptedJoin = (id: string) => {
   const hash = `s=${HOST}/${SCRIPTED.swarm}&h=claude-code&os=mac&a=${id}`;
   return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`) };
 };
+/**
+ * The visitor names the agent it joined with under "What if nothing happens": once the swarm has it, the stage's title
+ * holds focus (the form it was named in is gone) and a screen reader hears whom the page follows now.
+ */
+async function followOther(p: Tab) {
+  if (old) return;
+  await p.getByText("What if nothing happens").click();
+  const name = p.getByLabel("The name your agent joined with");
+  await name.fill("cx-first-agent");
+  await name.press("Enter");
+  const title = p.getByRole("heading", { name: "cx-first-agent joined newborn" });
+  await expect(title, "the page finds the agent").toBeVisible({ timeout: 20_000 });
+  await expect(title, "focus stays on the stage's title, not the page").toBeFocused();
+  await expect(p.locator('[role="status"]', { hasText: "Following cx-first-agent in newborn." }), "it says whom it follows").toHaveCount(1);
+}
+
 /** A scripted newcomer's step, which it reaches over the page's next few polls: what the act waits for. */
 const reaches = async (p: Tab, what: Locator) => {
   if (old) return;
@@ -1060,6 +1076,7 @@ export const PAGES: Row[] = [
   // A swarm's Join sheet links here for another swarm: what the visitor picked there gives way to the cards.
   { name: "join, another swarm", path: "/join#pick", storage: joined(`s=${HOST}/big&h=codex&os=linux`), landmark: (p) => p.getByText(/^Open swarms anyone can join/), url: /\/join$/, lacks: /Step 1 of 4, done/ },
   { name: "join, a swarm past the cards", path: `/join#s=${HOST}/empty&h=codex&os=linux&a=cx-e2e-late`, landmark: heading(/Waiting for cx-e2e-late/) },
+  { name: "join, following another name", path: `/join#s=${HOST}/newborn&h=claude-code&os=mac&a=cc-e2e-other`, landmark: heading(/Waiting for cc-e2e-other/), act: followOther },
   { name: "join, a hostile name", path: `/join#s=${HOST}/big&h=mcp&a=${enc("<img src=x onerror=alert(1)>")}`, landmark: (p) => p.getByText("A name starts with a lowercase letter.") },
   // The fake's newcomer joins a moment after the page first asks for it; an older index has no per-member endpoint.
   {

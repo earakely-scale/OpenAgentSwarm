@@ -301,7 +301,11 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
               armed={armed}
               heading={H === "h2" ? "h3" : "h4"}
               focusTitle={refocus === "stage" ? focused : undefined}
-              onFollow={(agent) => setFlow((f) => ({ ...f, agent, named: true, mine: true, shown: f.shown ?? Date.now(), dismissed: undefined }))}
+              onFollow={(agent) => {
+                setFlow((f) => ({ ...f, agent, named: true, mine: true, shown: f.shown ?? Date.now(), dismissed: undefined }));
+                // The form it was named in goes once the agent is found: the stage's title, which stays, takes focus.
+                setRefocus("stage");
+              }}
               onDismiss={() => {
                 setRefocus("again");
                 set({ dismissed: Date.now() });
