@@ -335,7 +335,8 @@ func (r *rehearsal) oas(machine string, args []string) step {
 	cmd.Env = r.env(machine)
 	cmd.Dir = r.cwd[machine]
 	out, err := cmd.CombinedOutput()
-	return step{ran: true, again: again, out: string(out), err: err}
+	// At a terminal the answer typed shows after the question, as the terminal echoes it.
+	return step{ran: true, again: again, out: strings.Replace(string(out), "Join? [y/N] ", "Join? [y/N] y\n", 1), err: err}
 }
 
 // startUnit (re)starts the command a unit's ExecStart names, with the rehearsal's flags, and waits until it listens.
