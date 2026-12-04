@@ -508,7 +508,10 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   const col = (i: number) => `calc(var(--edge) + (100% - 2 * var(--edge)) * ${i / Math.max(1, n - 1)})`;
 
   return (
-    <div ref={root} id={id} className={`${s.player}${reduced ? "" : ` ${s.motion}`}`} role="region" aria-label={`The life of ${name}`} onKeyDown={onKey}>
+    <div ref={root} id={id} className={`${s.player}${reduced ? "" : ` ${s.motion}`}`} role="region" aria-label={`The life of ${name}`} aria-describedby={`${id}-keys`} onKeyDown={onKey}>
+      <p id={`${id}-keys`} className="sr-only">
+        {n > 1 ? `Left and right arrows move between its ${n} changes, Home and End to the first and the latest${playable ? ", Space plays or pauses" : ""}; ` : ""}Escape closes it.
+      </p>
       <div className={s.top}>
         <p className={s.eyebrow}>
           <span>Its life</span>
