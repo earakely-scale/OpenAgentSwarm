@@ -60,7 +60,10 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
   const timers = useRef<{ show?: ReturnType<typeof setTimeout>; hide?: ReturnType<typeof setTimeout> }>({});
   const touch = useRef(false);
   const refsHead = useRef<HTMLHeadingElement>(null);
+  /** The name the references were asked from, where focus goes back when they close. */
+  const opener = useRef<HTMLElement>(undefined);
   const cardId = useId();
+  const keysId = useId();
 
   useEffect(() => {
     const mq = matchMedia("(min-width: 1000px)");
@@ -152,7 +155,10 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
   }, [card, cardId]);
 
   const openRefs = useCallback(
-    (sym: IntelSymbol, focus: boolean) => {
+    (sym: IntelSymbol, focus: boolean, from?: HTMLElement) => {
+      opener.current = from ?? cardNow.current?.p.el;
+      // Focus leaves the card for its name before the card goes, so the sheet a phone opens next gives it back there.
+      if (cardRef.current?.contains(document.activeElement)) opener.current?.focus({ preventScroll: true });
       hide();
       setRefs({ sym, state: "loading" });
       if (!matchMedia("(min-width: 1000px)").matches) setSheet("refs");
@@ -168,6 +174,15 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
     },
     [host, handle, repo, hide],
   );
+
+  /** Back to the name the references were asked from, made the code's Tab stop again. */
+  const backToOpener = useCallback(() => {
+    const el = opener.current;
+    if (!el?.isConnected) return;
+    for (const q of placed.current) if (q.el.tabIndex === 0 && q.el !== el) q.el.tabIndex = -1;
+    el.tabIndex = 0;
+    el.focus({ preventScroll: true });
+  }, []);
 
   const moreRefs = useCallback(() => {
     if (!refs?.data?.cursor) return;
@@ -206,6 +221,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
             a.href = hrefOf(to[0]);
             a.tabIndex = -1;
             a.dataset.ci = String(i);
+            a.setAttribute("aria-keyshortcuts", "R");
             return a;
           });
           if (a) list.push({ el: a, line, col, use: i });
@@ -229,6 +245,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
             b.tabIndex = -1;
             b.dataset.cs = String(i);
             b.setAttribute("aria-label", `${own}: its references`);
+            b.setAttribute("aria-keyshortcuts", "R");
             return b;
           });
           if (b) list.push({ el: b, line: sym.head, col, sym: i });
@@ -309,7 +326,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       if (!p || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       if (p.sym !== undefined) {
         e.preventDefault();
-        openRefs(intel.symbols[p.sym], byKeyboard(e));
+        openRefs(intel.symbols[p.sym], byKeyboard(e), p.el);
         return;
       }
       const res = resOf(p);
@@ -362,7 +379,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
           e.preventDefault();
           const res = resOf(p);
           const sym = p.sym !== undefined ? intel.symbols[p.sym] : res && targetsOf(res).find((x) => x.kind !== "namespace" && x.kind !== "module");
-          if (sym) openRefs(sym, true);
+          if (sym) openRefs(sym, true, p.el);
           return;
         }
         case "Escape":
@@ -450,8 +467,10 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
     };
   }, [card, hide]);
 
+  // Escape closes any card, one the pointer opened too (WCAG 1.4.13), and gives focus back to its name if it was in
+  // the card; a click away closes a pinned one.
   useEffect(() => {
-    if (!card?.pinned) return;
+    if (!card) return;
     const away = (e: PointerEvent) => {
       if (!cardRef.current?.contains(e.target as Node) && !card.p.el.contains(e.target as Node)) hide();
     };
@@ -461,13 +480,27 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       hide();
       if (inside) card.p.el.focus();
     };
-    document.addEventListener("pointerdown", away);
+    if (card.pinned) document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
     return () => {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("keydown", esc);
     };
   }, [card, hide]);
+
+  // The code, a group a screen reader names on the way in, says how its keys work to whoever can't see a card's hint.
+  useEffect(() => {
+    const pre = taken.current?.pre;
+    if (!pre) return;
+    pre.setAttribute("role", "group");
+    pre.setAttribute("aria-label", "The code, its names linked");
+    pre.setAttribute("aria-describedby", keysId);
+    return () => {
+      pre.removeAttribute("role");
+      pre.removeAttribute("aria-label");
+      pre.removeAttribute("aria-describedby");
+    };
+  }, [intel, keysId]);
 
   if (wide === undefined) return null;
 
@@ -488,6 +521,10 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       }}
       onGo={(sym, key) => goTo(sym, key, false)}
       onRefs={(sym) => openRefs(sym, true)}
+      onTabOut={() => {
+        hide();
+        card.p.el.focus();
+      }}
     />
   );
   const refsView = refs && (
@@ -501,6 +538,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       onClose={() => {
         setRefs(undefined);
         if (sheet === "refs") setSheet(undefined);
+        requestAnimationFrame(backToOpener);
       }}
       onMore={moreRefs}
       onPick={() => setSheet(undefined)}
@@ -520,7 +558,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       ) : (
         <>
           {createPortal(
-            <button type="button" className={s.fab} aria-haspopup="dialog" aria-expanded={!!sheet} onClick={() => setSheet(refs ? "refs" : "outline")}>
+            <button type="button" className={s.fab} aria-haspopup="dialog" aria-expanded={sheet === "outline"} onClick={() => setSheet("outline")}>
               <svg className={s.fabIcon} viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M2 3h12M5 8h9M5 13h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none" />
               </svg>
@@ -529,7 +567,11 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
             document.body,
           )}
           {sheet && (
-            <Sheet title={sheet === "refs" && refs ? `References to ${refs.sym.name || refs.sym.full}` : "Outline"} onClose={() => setSheet(undefined)}>
+            <Sheet
+              title={sheet === "refs" && refs ? `References to ${refs.sym.name || refs.sym.full}` : "Outline"}
+              onClose={() => setSheet(undefined)}
+              returnTo={sheet === "refs" ? opener.current : undefined}
+            >
               <div className={s.sheetBody}>
                 {sheet === "refs" && refsView ? (
                   <>
@@ -539,7 +581,14 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
                     </button>
                   </>
                 ) : (
-                  <nav aria-label="Outline">{outlineView}</nav>
+                  <>
+                    {refs && (
+                      <button type="button" className={`btn btn-sm ${s.toRefs}`} onClick={() => setSheet("refs")}>
+                        References to {refs.sym.name || refs.sym.full}
+                      </button>
+                    )}
+                    <nav aria-label="Outline">{outlineView}</nav>
+                  </>
                 )}
               </div>
             </Sheet>
@@ -547,6 +596,10 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
         </>
       )}
       {cardView && createPortal(cardView, document.body)}
+      <p id={keysId} className={s.sr}>
+        Arrow keys move between the code&apos;s linked names; Enter goes to what one means, or lists a declaration&apos;s uses; R lists the uses
+        of what it means; Escape closes its card.
+      </p>
     </>
   );
 }
@@ -558,15 +611,15 @@ function Outline({ intel, current, inSheet, onPick }: { intel: Symbols; current:
   const list = useRef<HTMLOListElement>(null);
   // The first OUTLINE_SHOWN, and past them the few around the one being read, so it is always marked.
   const near = current >= OUTLINE_SHOWN ? Math.floor(current / 40) * 40 : -1;
-  const shown = useMemo(() => {
+  const [shown, found] = useMemo(() => {
     const f = filter.trim().toLowerCase();
     const items = intel.symbols.map((sym, i) => ({ sym, i, gap: false })).filter((x) => !f || x.sym.full.toLowerCase().includes(f));
-    if (f) return items.slice(0, OUTLINE_SHOWN);
-    if (all || items.length <= OUTLINE_SHOWN) return items;
+    if (f) return [items.slice(0, OUTLINE_SHOWN), items.length];
+    if (all || items.length <= OUTLINE_SHOWN) return [items, items.length];
     const head = items.slice(0, OUTLINE_SHOWN);
-    if (near < 0) return head;
+    if (near < 0) return [head, items.length];
     const from = Math.max(OUTLINE_SHOWN, near - 20);
-    return [...head, ...items.slice(from, near + 60).map((x, k) => (k === 0 && from > OUTLINE_SHOWN ? { ...x, gap: true } : x))];
+    return [[...head, ...items.slice(from, near + 60).map((x, k) => (k === 0 && from > OUTLINE_SHOWN ? { ...x, gap: true } : x))], items.length];
   }, [intel, filter, all, near]);
 
   // The marked one kept in view inside the list, never by scrolling the page.
@@ -644,7 +697,16 @@ function Outline({ intel, current, inSheet, onPick }: { intel: Symbols; current:
           Show all {intel.symbols.length.toLocaleString("en-US")} →
         </button>
       )}
-      {filter && !shown.length && <p className={s.empty}>No declaration&apos;s name holds that.</p>}
+      {filter && !shown.length && (
+        <p className={s.empty} aria-hidden="true">
+          No declaration&apos;s name holds that.
+        </p>
+      )}
+      {intel.symbols.length > 12 && (
+        <p className={s.sr} role="status">
+          {filter.trim() ? (found ? `${plural(found, "declaration")} match${found === 1 ? "es" : ""}` : "No declaration's name holds that.") : ""}
+        </p>
+      )}
     </>
   );
 }
@@ -811,10 +873,12 @@ type CardProps = {
   onLeave: () => void;
   onGo: (sym: IntelSymbol, key: boolean) => void;
   onRefs: (sym: IntelSymbol) => void;
+  /** Tab past a pinned card's last control, or Shift+Tab before its first: it closes, its name focused. */
+  onTabOut: () => void;
 };
 
 /** What a name means: its declaration's kind, full name, place, signature and doc comment, or each it may mean. */
-function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, onEnter, onLeave, onGo, onRefs }: CardProps) {
+function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, onEnter, onLeave, onGo, onRefs, onTabOut }: CardProps) {
   const own = p.sym !== undefined ? intel.symbols[p.sym] : undefined;
   const res = p.use !== undefined ? intel.resolved[intel.uses[p.use][3]] : undefined;
   const to = own ? [own] : res ? targetsOf(res) : [];
@@ -836,6 +900,15 @@ function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, 
       aria-label={pinned ? `What ${res?.name ?? sym.name} means` : undefined}
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
+      onKeyDown={(e) => {
+        // A pinned card sits at the end of the page: Tab off either end of it goes back to its name, not on to the
+        // address bar and the top of the page.
+        if (!pinned || e.key !== "Tab") return;
+        const all = [...e.currentTarget.querySelectorAll<HTMLElement>("a[href], button")].filter((el) => el.tabIndex >= 0);
+        if (document.activeElement !== (e.shiftKey ? all[0] : all[all.length - 1])) return;
+        e.preventDefault();
+        onTabOut();
+      }}
     >
       <div id={id} role="tooltip">
       {many ? (

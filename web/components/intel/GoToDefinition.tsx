@@ -132,6 +132,7 @@ export function GoToDefinition({ w, h, refSeg }: { w: Swarm; h: SearchHit; refSe
   const hrefOf = (t: IntelSymbol) => fileHref(w, repo, t.path, lineOf(t));
   const went = (t: IntelSymbol, key: boolean) => key && noteKeyJump(w.host, w.handle, repo, t.path, lineOf(t));
   const go = async (e: React.MouseEvent) => {
+    if (state.kind === "busy") return;
     const key = byKeyboard(e.nativeEvent);
     setState({ kind: "busy" });
     const q = new URLSearchParams({ op: "definition", in: `${w.host}/${w.handle}`, repo, name: at.name, path: h.path ?? "", line: String(at.line) });
@@ -151,7 +152,14 @@ export function GoToDefinition({ w, h, refSeg }: { w: Swarm; h: SearchHit; refSe
   };
   return (
     <span className={s.box} ref={box}>
-      <button type="button" className={s.go} onClick={go} disabled={state.kind === "busy"} aria-expanded={state.kind === "many" ? true : undefined}>
+      <button
+        type="button"
+        className={s.go}
+        onClick={go}
+        // Busy, it says so but keeps focus (a disabled button would drop it to the page), and a press does nothing.
+        aria-disabled={state.kind === "busy" || undefined}
+        aria-expanded={state.kind === "many" ? true : undefined}
+      >
         Go to definition
         <span className={s.name}>{at.name.split(".").pop()}</span>
       </button>

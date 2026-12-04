@@ -273,6 +273,10 @@ async function codeNavigation(p: Tab) {
     await code.locator("a[data-ci]", { hasText: /^sq_pos$/ }).first().hover();
     await expect(card, "a name's card names its declaration").toContainText("Swarm.Nav.sq_pos");
     await expect(card, "and its doc comment, markup as text").toContainText("</textarea><img");
+    await p.keyboard.press("Escape");
+    await expect(card, "Escape closes a card the pointer opened, the pointer still on its name").toHaveCount(0);
+    await expect(code, "the code says how its keys work").toHaveAccessibleDescription(/R lists the uses/);
+    await expect(sq, "a name says R is a key of its").toHaveAttribute("aria-keyshortcuts", "R");
     await sq.focus();
     await expect(card, "focus shows the card too").toContainText("The square of a number");
     await p.keyboard.press("ArrowRight");
@@ -291,11 +295,36 @@ async function codeNavigation(p: Tab) {
   if (wide(p)) await expect(own, "the keyboard goes on from the declaration's name").toBeFocused();
   await own.click();
   await expect(p.getByText(/8 uses in 2 files/), "its name lists every use").toBeVisible();
-  if (!wide(p)) {
+  if (wide(p)) {
+    await p.getByRole("button", { name: "Close the references" }).press("Enter");
+    await expect(p.getByText(/8 uses in 2 files/)).toHaveCount(0);
+    await expect(own, "closing them gives the keyboard back to the name that asked").toBeFocused();
+  } else {
     const sheet = p.getByRole("dialog", { name: "References to sq" });
     await expect(sheet.getByRole("heading"), "the sheet's title alone heads it").toHaveCount(1);
     await expect(sheet.getByRole("button", { name: "Close the references" }), "and its close button alone closes it").toHaveCount(0);
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(sheet).toHaveCount(0);
+    await p.getByRole("button", { name: /^Outline \d/ }).tap();
+    const outline = p.getByRole("dialog", { name: "Outline" });
+    await expect(outline, "the Outline button opens the outline, references seen or not").toBeVisible();
+    await outline.getByRole("button", { name: "References to sq" }).tap();
+    await expect(p.getByRole("dialog", { name: "References to sq" }), "which leads back to them").toBeVisible();
   }
+}
+
+/** The outline's filter says how many declarations match, or that none does, to a screen reader as it narrows. */
+async function outlineFilter(p: Tab) {
+  if (old) return;
+  if (!wide(p)) await p.getByRole("button", { name: /^Outline \d/ }).tap();
+  const filter = p.getByRole("searchbox", { name: "Filter the outline" });
+  const said = p.getByRole("status").filter({ hasText: /declaration/ });
+  await filter.fill("ol_a");
+  await expect(said, "one match is said").toHaveText("1 declaration matches");
+  await filter.fill("ol_");
+  await expect(said, "every match is counted").toHaveText("14 declarations match");
+  await filter.fill("zzzz");
+  await expect(said, "and none, said as shown").toHaveText("No declaration's name holds that.");
 }
 
 /** The file's "Who wrote this", on an index that credits lines: none of it on an older one. */
@@ -322,6 +351,8 @@ async function whoWrote(p: Tab) {
     await runs.first().hover();
     const card = p.getByRole("tooltip").filter({ hasText: "Written by" });
     await expect(card, "a run's card names its worker and reviewer").toContainText("Reviewed by");
+    await p.keyboard.press("Escape");
+    await expect(card, "Escape closes a card the pointer opened").toHaveCount(0);
     await runs.first().focus();
     await p.keyboard.press("ArrowDown");
     await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "↓ moves to the next run").toBe("1");
@@ -332,6 +363,13 @@ async function whoWrote(p: Tab) {
     await p.keyboard.press("Escape");
     await expect(dialog, "Escape closes it").toHaveCount(0);
     await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "and the keyboard goes back to its run").toBe("1");
+    // The card is drawn at the end of the page: Tab past its last link closes it and goes back to its run.
+    await p.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await dialog.locator("a[href], button").last().focus();
+    await p.keyboard.press("Tab");
+    await expect(dialog, "Tab past its last link closes it").toHaveCount(0);
+    await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "and the keyboard is back on its run").toBe("1");
   } else {
     // The gutter is one strip to tap, as wide as a finger needs: a tap opens the card of the run under it as a sheet.
     const strip = p.getByRole("toolbar", { name: /^Who wrote each/ });
@@ -341,7 +379,11 @@ async function whoWrote(p: Tab) {
     await strip.tap({ position: { x: at.width / 2, y: run.y - at.y + run.height / 2 } });
     const sheet = p.getByRole("dialog", { name: /\S/ });
     await expect(sheet.getByRole("link", { name: "The change review →" }), "a tap opens the run's card as a sheet").toBeVisible();
-    await expect(sheet.getByRole("button", { name: "None above" }), "the first run has none above").toBeDisabled();
+    const none = sheet.getByRole("button", { name: "None above" });
+    await expect(none, "the first run has none above").toHaveAttribute("aria-disabled", "true");
+    await none.focus();
+    await none.press("Enter");
+    await expect(none, "pressing it keeps the keyboard there").toBeFocused();
     const eyebrow = sheet.getByText(/^Who wrote lines? \d/);
     const first = await eyebrow.textContent();
     await sheet.getByRole("button", { name: /^The run below: Lines? \d/ }).tap();
@@ -1533,6 +1575,7 @@ export const PAGES: Row[] = [
   { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
   { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
   { name: "Lean file, navigated", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Use.lean"), landmark: navigated, old: 404, act: codeNavigation },
+  { name: "Lean file, its outline filtered", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Many.lean"), landmark: navigated, old: 404, act: outlineFilter },
   { name: "Python file, navigated", path: (s) => s.handle === "big" && code(s, "tools/nav/cli.py"), landmark: navigated, old: 404, says: old ? undefined : /from core import helper/ },
   { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre", act: whoWrote },
   { name: "Markdown file, who wrote it", path: (s) => s.handle === "newborn" && code(s, "README.md"), landmark: tab("Code"), old: 404, act: whoWroteMarkdown },

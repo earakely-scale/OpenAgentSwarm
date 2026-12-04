@@ -3,7 +3,8 @@
  * it uses that resolve, where a name is declared, and a declaration's uses. A name resolves to a declaration of its own
  * file or of a file it imports that the fake holds whole (NAV's), and an import to the file it names; no scope rules
  * beyond that. NAV are files on big that no listing names, so its tree and counts stay as they were, made for the
- * suite: a definition in one file used across another, a doc comment with markup in it, and names a plain object owns.
+ * suite: a definition in one file used across another, a doc comment with markup in it, names a plain object owns, and
+ * an outline long enough to filter.
  */
 export const NAV = new Map([
   [
@@ -50,6 +51,10 @@ export const NAV = new Map([
       "end Swarm.Nav",
       "",
     ].join("\n"),
+  ],
+  [
+    "Swarm/Nav/Many.lean",
+    ["namespace Swarm.Nav.Many", "", ..."abcdefghijklmn".split("").map((c, i) => `def ol_${c} : ℕ := ${i}`), "", "end Swarm.Nav.Many", ""].join("\n"),
   ],
   ["tools/nav/core.py", ['"""Fixtures the code views read."""', "", "", "def helper(x):", '    """Doubles x."""', "    return 2 * x", "", "", "def uses_helper():", "    return helper(2) + helper(3)", ""].join("\n")],
   ["tools/nav/cli.py", ["from core import helper", "", "", "def main():", "    return helper(1)", ""].join("\n")],
