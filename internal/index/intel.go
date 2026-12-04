@@ -218,14 +218,13 @@ func (rs *repoSearch) buildIntel() {
 				continue
 			}
 			rs.spaces[s.name] = append(rs.spaces[s.name], symRef{int32(i), 'n', int32(k)})
-			outer := strings.TrimSuffix(strings.TrimSuffix(s.name, s.ns), ".")
-			parts := strings.Split(s.ns, ".")
-			for p := 1; p < len(parts); p++ {
-				name := strings.Join(parts[:p], ".")
-				full := name
-				if outer != "" {
-					full = outer + "." + name
+			// Each start of its name as written that ends before a dot, in its full name: both starts of its own.
+			outer := len(s.name) - len(s.ns)
+			for at := 0; at < len(s.ns); at++ {
+				if s.ns[at] != '.' {
+					continue
 				}
+				full, name := s.name[:outer+at], s.ns[:at]
 				rs.spaces[full] = append(rs.spaces[full], symRef{int32(i), 'p', int32(len(rs.prefixes))})
 				rs.prefixes = append(rs.prefixes, nsPrefix{int32(k), full, name})
 			}

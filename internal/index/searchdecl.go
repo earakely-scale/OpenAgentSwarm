@@ -61,6 +61,14 @@ const maxDecls = 5000
 // maxScopes is how many scope commands of one file the code views read.
 const maxScopes = 2000
 
+// maxNesting and maxSpaceName bound the namespaces a file's names are read in: a Lean namespace command that would
+// nest them more than maxNesting parts deep, or give itself a full name longer than maxSpaceName bytes, is read as no
+// namespace, its names left in the one around it, and a Python declaration's full name is cut there.
+const (
+	maxNesting   = 32
+	maxSpaceName = 512
+)
+
 // What a scope is: a Lean namespace, open, variable or import, or a Python import.
 const (
 	scopeNamespace = 'n'
@@ -139,20 +147,29 @@ func outline(lang, text string, starts []uint32) ([]decl, []scope) {
 func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 	var out []decl
 	var scopes []scope
+	// A frame holds the namespace its names are read in, joined once as the command that opens it is read, so a
+	// name's full name costs its own length however deep it is written.
 	type frame struct {
-		space string // a namespace's part, "" for a section or a mutual block
+		space string // the namespace inside it
+		parts int    // how many parts space has
 		event int    // the namespace this frame's end closes, or -1
-		held  []int  // the opens and variables written in it
+		run   int    // how many frames alike one command opened it stands for, one end each
 	}
 	var frames []frame
-	spaces := func() []string {
-		var s []string
-		for _, f := range frames {
-			if f.space != "" {
-				s = append(s, f.space)
-			}
+	type held struct{ frame, scope int } // an open or variable, and the frame it is written in
+	var helds []held
+	inner := func() (string, int) {
+		if len(frames) == 0 {
+			return "", 0
 		}
-		return s
+		f := frames[len(frames)-1]
+		return f.space, f.parts
+	}
+	join := func(space, name string) string {
+		if space == "" {
+			return name
+		}
+		return space + "." + name
 	}
 	add := func(s scope) int {
 		if len(scopes) >= maxScopes {
@@ -163,20 +180,25 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 		i := len(scopes) - 1
 		if (s.kind == scopeOpen && !s.in) || s.kind == scopeVariable {
 			if len(frames) > 0 {
-				frames[len(frames)-1].held = append(frames[len(frames)-1].held, i)
+				helds = append(helds, held{len(frames) - 1, i})
 			}
 		}
 		return i
 	}
 	pop := func(at int) {
-		f := frames[len(frames)-1]
-		for _, i := range f.held {
-			scopes[i].end = at
+		top := len(frames) - 1
+		for len(helds) > 0 && helds[len(helds)-1].frame == top {
+			scopes[helds[len(helds)-1].scope].end = at
+			helds = helds[:len(helds)-1]
 		}
-		if f.event >= 0 {
+		if frames[top].run > 1 {
+			frames[top].run--
+			return
+		}
+		if f := frames[top]; f.event >= 0 {
 			scopes[f.event].end = at
 		}
-		frames = frames[:len(frames)-1]
+		frames = frames[:top]
 	}
 	depth := 0 // block comments open, which Lean nests
 	lead := 0  // the line a doc comment or attribute for the next declaration starts on
@@ -224,12 +246,40 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 			f := strings.Fields(l)
 			switch {
 			case f[0] == "namespace" && len(f) > 1:
-				full := strings.Join(append(spaces(), f[1]), ".")
+				space, depth := inner()
+				written := strings.Count(f[1], ".") + 1
+				if depth+written > maxNesting || len(space)+1+len(f[1]) > maxSpaceName {
+					// Too deep or too long a namespace to read: its end still closes it.
+					frames = append(frames, frame{space: space, parts: depth, event: -1, run: written})
+					break
+				}
+				full := join(space, f[1])
 				i := add(scope{kind: scopeNamespace, line: k + 1, at: from + strings.Index(l, f[1]), name: full, ns: f[1]})
-				parts := strings.Split(f[1], ".")
-				for p, part := range parts {
-					fr := frame{space: part, event: -1}
-					if p == len(parts)-1 {
+				// The namespace inside each part, a start of one string: an empty part, as in a..b, adds nothing.
+				within := full
+				if strings.Contains("."+f[1]+".", "..") {
+					var kept []string
+					for _, part := range strings.Split(f[1], ".") {
+						if part != "" {
+							kept = append(kept, part)
+						}
+					}
+					within = space
+					if len(kept) > 0 {
+						within = join(space, strings.Join(kept, "."))
+					}
+				}
+				at := len(space)
+				for p, part := range strings.Split(f[1], ".") {
+					if part != "" {
+						if at > 0 {
+							at++
+						}
+						at += len(part)
+						depth++
+					}
+					fr := frame{space: within[:at], parts: depth, event: -1, run: 1}
+					if p == written-1 {
 						fr.event = i
 					}
 					frames = append(frames, fr)
@@ -239,9 +289,8 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 				if f[0] == "section" && len(f) > 1 {
 					parts = strings.Count(f[1], ".") + 1
 				}
-				for range parts {
-					frames = append(frames, frame{event: -1})
-				}
+				space, depth := inner()
+				frames = append(frames, frame{space: space, parts: depth, event: -1, run: parts})
 			case f[0] == "end":
 				parts := 1
 				if len(f) > 1 {
@@ -253,7 +302,7 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 					}
 				}
 			case f[0] == "open":
-				ns := strings.Join(spaces(), ".")
+				ns, _ := inner()
 				for _, o := range readOpen(f[1:]) {
 					o.line, o.ns = k+1, ns
 					add(o)
@@ -282,7 +331,8 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 			if full, ok := strings.CutPrefix(name, "_root_."); ok {
 				d.full = full
 			} else {
-				d.full = strings.Join(append(spaces(), name), ".")
+				space, _ := inner()
+				d.full = join(space, name)
 			}
 		}
 		out = append(out, d)
@@ -448,6 +498,7 @@ func pyOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 	var quote string // the triple quote a string a line ends inside closes with
 	type pending struct{ i, indent int }
 	var imports []pending
+	continued := -1 // the last line an import's brackets or backslashes carried it to
 	for k := 0; k < n; k++ {
 		l, from := line(k)
 		inside := quote != ""
@@ -465,12 +516,21 @@ func pyOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 			stack = stack[:len(stack)-1]
 		}
 		if strings.HasPrefix(body, "import ") || strings.HasPrefix(body, "from ") {
-			text := body
-			for j := k + 1; j < n && (strings.Count(text, "(") > strings.Count(text, ")") || strings.HasSuffix(text, "\\")); j++ {
-				next, _ := line(j)
-				text = strings.TrimSuffix(text, "\\") + " " + next
+			if k <= continued {
+				continue // a line of the import above, which Python reads as part of it
 			}
-			for _, s := range readPyImport(text) {
+			// Its brackets and backslashes carry it on, up to a comment or a ; that ends what readPyImport reads.
+			text, open, last := []byte(body), strings.Count(body, "(")-strings.Count(body, ")"), body
+			for j := k + 1; j < n && !strings.ContainsAny(last, "#;") && (open > 0 || strings.HasSuffix(last, "\\")); j++ {
+				next, _ := line(j)
+				if text[len(text)-1] == '\\' {
+					text = text[:len(text)-1]
+				}
+				text = append(append(text, ' '), next...)
+				open += strings.Count(next, "(") - strings.Count(next, ")")
+				last, continued = next, j
+			}
+			for _, s := range readPyImport(string(text)) {
 				if len(scopes) >= maxScopes {
 					break
 				}
@@ -489,13 +549,14 @@ func pyOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 			break
 		}
 		name := l[m[6]:m[7]]
-		var parts []string
-		for _, o := range stack {
-			parts = append(parts, out[o.at].name)
+		full := name
+		if len(stack) > 0 {
+			// Its parent's full name, which holds those around it, and its own; past maxSpaceName bytes, cut.
+			parent := out[stack[len(stack)-1].at].full
+			full = clip(parent[:min(len(parent), maxSpaceName)]+"."+name[:min(len(name), maxSpaceName)], maxSpaceName)
 		}
 		stack = append(stack, open{indent, len(out)})
-		out = append(out, decl{kind: l[m[4]:m[5]], name: name, full: strings.Join(append(parts, name), "."), line: k + 1,
-			head: k + 1, nameAt: from + m[6]})
+		out = append(out, decl{kind: l[m[4]:m[5]], name: name, full: full, line: k + 1, head: k + 1, nameAt: from + m[6]})
 	}
 	for _, o := range stack {
 		out[o.at].end = n

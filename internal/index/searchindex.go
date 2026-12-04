@@ -603,7 +603,7 @@ func (c *codeReader) readRepo(ctx context.Context, mirror, name, sha string, pre
 		// Each file is decided as soon as it is read, so one that doesn't fit is let go at once.
 		next := 0
 		settle := func(upto int) {
-			for ; next < upto && (next%64 != 63 || ctx.Err() == nil); next++ {
+			for ; next < upto && ctx.Err() == nil; next++ {
 				take(plan[next])
 			}
 		}
