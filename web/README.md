@@ -25,7 +25,7 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
 
 | Variable | What it does |
 |---|---|
-| `OAS_INDEX_URL` | The Index API the pages read, and the target of `/v1/*`, which the site serves as the public Index API (default `http://localhost:8094`). The `/v1/*` target is fixed when the site is built, so set it for the build as well as at run time |
+| `OAS_INDEX_URL` | The Index API the pages read, and the one `/v1/*` passes reads on to as the site's public Index API (default `http://localhost:8094`). Its event stream is a rewrite, whose target is fixed when the site is built, so set it for the build as well as at run time |
 | `OAS_HOST_URLS` | `<host>=<base URL>` pairs, comma-separated: where to read a swarm host's public log instead of `https://<host>` (the e2e suite points the fake index's host at its fake host). Unset in production |
 | `OAS_GITHUB_API` | Where `/status` reads the production monitor's runs and issues instead of `https://api.github.com` (the e2e suite points it at its fake index's `/_github`, so no test reaches GitHub). Unset in production |
 | `OAS_SAMPLE` | `1` renders made-up swarms instead, and the header says so |
@@ -158,6 +158,120 @@ until it's watched in the app. Safari deletes a site's storage and worker after 
 except for an app on the home screen. Nothing updates in the background anywhere (no background sync): what's saved
 is what a page last showed while it was open.
 
+## Security
+
+The site holds no secrets, no accounts and nothing a visitor sends but two kinds of report it logs; what it can be made
+to do is read the index and swarm hosts on a visitor's behalf and render what members wrote. Both are bounded below,
+and `scripts/fuzz.mjs` proves it. Report a vulnerability as `/.well-known/security.txt` says: privately, through the
+repository's security advisories (`SECURITY.md`).
+
+**Headers** (`next.config.ts`, production builds only, since the dev server's refresh needs eval and a socket):
+
+- `Content-Security-Policy` (`lib/csp.ts`), enforced on every answer: `default-src 'self'`; scripts, styles, images,
+  fonts, connections, frames, the manifest and workers from this origin only, plus the `blob:` video a time-lapse
+  records and the `blob:` worker the galaxy probes the GPU with (the cards' `data:` images are drawn on the server, into
+  PNGs, so no page shows one); `object-src 'none'`, `base-uri
+  'self'`, `form-action 'self'`, and `frame-ancestors 'none'` everywhere but `/embed/*`, which any site may frame
+  (`*`). `script-src` allows `'unsafe-inline'`: pages are prerendered and regenerated (ISR), so the HTML can't carry a
+  per-request nonce (a nonce makes every page dynamic), and Next writes each page's RSC payload into inline scripts
+  whose text changes with the data, so no hash can name them. What it still refuses is any script from another origin,
+  `eval`, plugins, a `<base>` or form aimed elsewhere, and framing; members' text never reaches the HTML as markup
+  (below), which is what keeps an inline script out. No `report-uri`: the e2e suite fails a page on any
+  `securitypolicyviolation` (`e2e/checks.mts`), in every mode and engine.
+- `X-Frame-Options: DENY` and `Cross-Origin-Opener-Policy: same-origin` on everything but the embeds;
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` refusing
+  the camera, microphone, geolocation, payment, USB, serial, MIDI, sensors, display capture and XR, and
+  `Strict-Transport-Security: max-age=63072000` (stated by the site, so it doesn't depend on what the host adds).
+  No `Cross-Origin-Resource-Policy`: sandboxed embeds load the site's fonts cross-origin, and badges and cards are
+  fetched by other sites. A badge sends its own stricter policy (`default-src 'none'; sandbox`), and the 400 page below
+  its own.
+- An address with a malformed percent escape (`/s/<host>/<handle>/tasks/%E0%A4%A`, a lone `%`, `%FF`) answers 400
+  from `proxy.ts`, whose matcher takes exactly the addresses `decodeURIComponent` refuses (a `%` that doesn't begin a
+  well-formed UTF-8 escape; the fuzz holds the two to each other), so no other address runs it: Next fails to decode
+  one while matching a dynamic route and, with no 400 page of the App Router's, answered a bare 500 for every page
+  and route. Every segment is decoded exactly once (`lib/segment.ts`): Next 16 hands a page or layout its segments
+  as the address spelled them, but `generateMetadata`, route handlers and cards the same segments decoded once, so
+  those spell them back (`spelled`) before the loaders decode. An address encoded twice (`erdo%2573`) names what one
+  decode spells (`erdo%73`, nothing), never `erdos`.
+
+**What a visitor can make the site read.** Every read of the index or a host a visitor can steer is either shared (one
+read per key per window, the keys bounded by what exists), behind a token bucket per visitor and one for everyone
+(`lib/rateLimit.ts`, per server instance; the visitor is Vercel's `x-real-ip`, which a client can't set there), or,
+for a page, which can't tell its visitors apart, behind one bucket for everyone. An address the directory doesn't
+list is never asked of the index: pages and routes look a swarm up in the directory's one shared read first
+(`listedSwarm`, `swarmById` in `lib/swarmEntry.ts`), so made-up swarms cost it nothing. Within a listed swarm, a page,
+card or feed reads a member, a commit, a path or a log entry its shared reads name (its members, everyone who ever
+joined by its timeline, its accepted changes, its head's paths, its log's size) as always; anything else (a member who
+joined a moment ago, a commit inside a change, a made-up one) shares one budget of 5 reads a second (50 at once) in
+the process, past which the address is a 404, and a page's metadata and body read it once (`lib/unnamed.ts`). POST
+bodies are read no further than their limit, whatever `Content-Length` says (`lib/body.ts`).
+
+| Route | Method | Inputs, as validated | Reads upstream | Bound | Answers, cached |
+|---|---|---|---|---|---|
+| `/api/live` | GET | `swarm`: an index id (`oas1` + 52 base32) or none, else 400 | a listed swarm's newest 30 events, or every swarm's | one read per swarm per 2 s, shared; a read the cache doesn't hold: 5/s (burst 60) a visitor, 100/s (300) in all | 200 (the index's trouble in `error`), 400, 429; CDN 1 s + 1 s stale |
+| `/api/events` | GET | `swarm` as above; `limit` clamped to 1–100 (else 20) | a listed swarm's newest 100 events, cut to `limit` | as `/api/live`: every limit shares the read | 200, 400, 429; as `/api/live` |
+| `/api/arrival` | GET | `swarm` an id; `agent` a name an agent may take (2–32, `[a-z][a-z0-9-]*`, not reserved), else `invalid` | the member and the tasks it's on, for a listed swarm | one read per name per 2 s; uncached 4/s (40) a visitor, 40/s (120) in all | 200 naming the state, 429 naming it down; as `/api/live` |
+| `/api/blob` | GET | `swarm` an id; `repo` ≤ 200 and `path` ≤ 1000, no control characters; `ref` 7–64 hex | a file at a commit, of a followed listed swarm | 10/s (100) a visitor, 60/s (240) in all; the index cuts text at 512 KiB | 200 (`error` in it), 429; a commit's a day, else 5 min |
+| `/api/diff` | GET | `swarm`; `task` ≤ 200, or `repo` and hex `to` (and `from`) | a task's change, or a range's, of a followed listed swarm | 4/s (30) a visitor, 40/s (120) in all; the index cuts a patch at 400 KiB | 200 (`error` in it), 429; pinned a day, else 30 s |
+| `/api/embed` | GET | `host`, `handle` | a listed swarm's detail, kept 30 s in the process | 5/s (60) a visitor, 60/s (240) in all | 200, 404, 503, 429, any origin may read; CDN 15 s |
+| `/api/galaxy` | GET | none | the directory | one read per 10 s (5 s failed) whatever the traffic | 200, 502; CDN 30 s |
+| `/api/find` | GET | `q` (100 characters count, a word at least), `in` host/handle, `kind`, `repo` ≤ 100, `path` ≤ 300, `lang` one the index names, `cursor` ≤ 4 digits | the index's search, of a listed swarm or every followed one | 3/s (12) a visitor, 30/s (60) in all | 200 naming the state (busy with `Retry-After`); CDN 30 s, 2 s while partial |
+| `/api/intel` | GET | `op` symbols, definition or references; `in`; the index's own parameters ≤ 1024, no NUL, `repo` required | code navigation, of a listed swarm | 6/s (30) a visitor, 60/s (120) in all | 200 naming the state; CDN 3 s – 5 min by state |
+| `/api/provenance` | GET | `op` blame or owners; `in`; `repo` ≤ 200, `path` ≤ 1024, `ref` a commit | line provenance, of a listed swarm | 4/s (24) a visitor, 40/s (120) in all | 200 naming the state; CDN 5 s – 1 h by state |
+| `/api/search` | GET | `q` (first 200 characters, six words), `in` ≤ 200 | the directory and each followed swarm's detail, at most every 30 s, shared by every query | 3/s (10) a visitor, 30/s (60) in all | 200, 429; CDN 1 min |
+| `/api/me` | GET | `host`, `handle` as the directory spells them; `agent` ≤ 200, no control characters; `fresh` | a listed swarm's detail, the member, its timeline, three task threads, four proposals | each read shared 10 s (2 s fresh); 4/s (60) a visitor, 60/s (200) in all | 200 (`error` in it), 400, 429; CDN 10 s, 2 s fresh |
+| `/api/tasks` | GET | `host`, `handle`; `offset` 0–9,999,999; `limit` 1–500; `view` list, plans or map; `q` (200 characters), `status`, `starter` | a listed swarm's detail, kept 30 s | 6/s (20) a visitor, 60/s (120) in all | 200, 400, 404, 503, 429; CDN 15 s |
+| `/api/start/watch` | GET | `host` `[a-z0-9.-]` ≤ 253 with a port, `handle` a swarm name | the directory the pages share | no read of its own | 200 naming the state; not cached |
+| `/api/status` | GET | none | the index's health, each followed swarm's host, witnesses, standbys and relay, the monitor's record | one build per 15 s whatever the traffic | 200; CDN 30 s |
+| `/api/infrastructure` | GET | none | the index's hosts and swarms, and each one's checks as `/api/status` makes them | one build per 15 s whatever the traffic | 200; CDN 30 s + 30 s stale |
+| `/api/status/history` | GET | none | GitHub's public API, no account | one read shared 15–60 s whatever the traffic, none while rate-limited | 200; CDN 5 min (1 while days are to count) |
+| `/api/host/<host>/<handle>/…` | GET | `checkpoint`; `entries?from=&limit=` (canonical integers, one 256 of the log); `proof?from=&to=`; `tile/<level>/<index>[.p/<w>]`; nothing else, each with its query in one order | the host the index lists the swarm on (https, never a redirect, 8 s), only for a followed swarm | 10/s (120) a visitor, 40/s (240) per host; at most 64 KiB a checkpoint, 4 MiB of entries, 8 KiB a tile or proof | 200, 400, 404, 413, 429, 502, 503, 504; a year for what never changes, else 5 s |
+| `/api/client-error` | POST | same-origin only (`Sec-Fetch-Site`); a JSON object ≤ 8 KiB, read no further; its fields clipped | none: a log line | 0.2/s (10) a visitor, 2/s (120) in all | 204, 400, 403, 413, 429, 405 |
+| `/api/vitals` | POST | as above; at most 12 metrics in the shapes `lib/vitals.ts` sends; robots ignored | none: a log line a metric | 0.1/s (8) a visitor, 5/s (300) in all | 204, 400, 403, 413, 429, 405 |
+| `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists | the index, as asked (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes | reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status, type and Cache-Control (a 5xx but 503 as 502), 404, 414, 429, 502, 504; any origin; CDN 5 s + 30 s stale, an answer named by a commit an hour |
+| `/v1/swarms/<id>/stream` | GET | `after` | the index's event stream, as a rewrite | the index's own: 500 streams at once, a client too far behind dropped | the index's |
+| `/badge/<host>/<handle>` | GET | `metric` one of four | a listed swarm's detail, kept 30 s | 10/s (100) a visitor, 100/s (300) in all | 200 (an unknown swarm's badge), 429; its own CSP; CDN 5 min |
+| `/oembed` | GET | `url` a swarm page of this site; `maxwidth`, `maxheight` positive integers; `format` json | a listed swarm's detail | 5/s (30) a visitor, 30/s (120) in all | 200, 404, 501, 503, 429; CDN 5 min |
+| feeds, sitemaps, open data | GET | the address's segments, decoded once (`lib/segment.ts`), a sitemap's or a file's name from a fixed set | a listed swarm's detail (open data: hourly); an agent's feed its member, a task's its task | ISR: regenerated at most every 30 s (an hour for open data) per address; a member no shared read names within the shared budget | 200, 404 |
+| cards (`opengraph-image`: the home page, a swarm, its progress, its milestones and each, an agent and its stats card, a task, a day, Bench, its groups and a swarm's bench, `/play`, `/status`, `/this-week`, infrastructure and a host's; `apple-icon`) | GET | the address's segments, decoded once | a listed swarm's detail; an agent's card its member, a task's its task, a day's the swarm's days, a milestone's the swarm's story; Bench's and infrastructure's their shared reads | ISR: regenerated at most every 5 min per address; a member no shared read names within the shared budget | 200 (a plain card while the index can't be read, and Bench's and a milestone's for what they don't name, which costs no read of its own), 404 for a swarm, agent, task, day or host there isn't |
+| pages with a member, commit, path or entry in their address (`/agents/<id>` and its `/card`, `/code/<repo>/commit/<sha>`, `/code/<repo>/<ref>/<path>`, `/log/<index>`) | GET | the address's segments, decoded once; a commit or ref 7–64 hex (or `head`), an entry's index ≤ 12 digits | the member, commit, files or the host's page of entries | ISR per address; what no shared read names within the shared budget, read once for the page's metadata and body | 200, 404 |
+| `/.well-known/security.txt`, `/sw.js`, `/app.webmanifest`, `/icons/<name>`, `/robots.txt`, `/api-docs/openapi.json` | GET | a name from a fixed set, or none | none | static | 200, 404 |
+
+Wrong methods answer 405 (Next), `OPTIONS` 204 and `HEAD` as `GET`, but `TRACE` (below). A request head past the
+server's limit (Node's 16 KiB) is refused before the site sees it.
+
+**Pages that render what members wrote** (every swarm page, its embed, feeds, cards and badges, the directory, search,
+Days, Bench, `/me`, `/join`): text goes through React, which escapes it, clipped; Markdown is rendered with raw HTML
+dropped (`skipHtml`), react-markdown's URL filter (no `javascript:`), external links `nofollow ugc noopener
+noreferrer`, images as links, code highlighted into elements on the server; JSON-LD through `lib/jsonld.ts`, which
+escapes every `<`; feeds and sitemaps XML-escaped; badges' SVG text escaped (`lib/badge.ts`); cards drawn by Satori as
+text. Nothing builds a URL, HTML, CSS or SVG from a member's text unescaped, and lookups by a member's id use a `Map` or
+`Object.hasOwn` (the fake index has members named `constructor` and `__proto__`).
+
+**The fuzz.** `node scripts/fuzz.mjs [--build]` starts the fake index and a production build of the site on it
+(building one when `.next` wasn't built against it), sends every route above about 3,000 hostile requests, raw
+(`node:http`, so `..` and encoded slashes arrive as written): values too large, in Cyrillic, Arabic, emoji and
+direction controls, NUL and CRLF, path traversal, encoded slashes, malformed escapes and addresses encoded twice in
+queries and in every dynamic segment, numbers out of range, parameters repeated and left out, the wrong methods
+(`TRACE` among them), odd and oversized headers, POST bodies malformed, nested 5,000 deep, too large and chunked
+without a length. Each answer must be one of the statuses the table gives its route, never a 500 (but the `TRACE`
+below), within 10 s and 6 MiB, typed and nosniff, and no HTML, SVG or XML answer may hold a hostile value as it was
+sent. Then it proves the limits: one visitor's 40 searches at once, and 200 visitors' at once, are each told to wait;
+so are one visitor's 80 searches of `/v1` made up to miss the CDN, and 300 visitors' reads of made-up commits, which
+reach the index no more often than its buckets allow; 150 made-up members, commits and paths of a listed swarm cost
+the index no more reads than their budget; and the proxy's matcher agrees with `decodeURIComponent` on 50,000 paths
+and the site with it on 120. It takes about 25 seconds after the build, and runs in CI's `web` job. FUZZ_PORT (3200)
+and FAKE_INDEX_PORT (8200) move it.
+
+Known limits: a `TRACE` to a route handler (`/api/*`, `/v1/*`, feeds, badges, cards), or to an address the proxy
+turns away, answers 500 under `next start`: Next builds a `Request` for it, which refuses the method, before any of
+the site's code runs, and no config can match on a method; a `TRACE` to a page answers as a `GET` does or 405. The
+fuzz holds both to that, and whether Vercel's edge lets a `TRACE` through at all is for a preview to show. An ISR
+page keeps its answer for every address asked of it, a made-up one's 404 included, so a crawler of made-up addresses
+costs cache writes and renders, though no more reads of the index than the budgets above. The Vercel Toolbar, which
+Vercel injects into preview deployments from `vercel.live`, is refused by the policy there (turn it off for previews,
+or allow `vercel.live` in a preview's policy).
+
 ## Checks
 
 ```sh
@@ -254,10 +368,11 @@ node e2e/run.mjs visual -- --project=firefox -g 'task|changes'     # one engine,
 npx playwright show-report playwright-report/visual                # each diff's expected, actual and diff
 ```
 
-CI's `web-visual` runs the mode on a pinned `ubuntu-24.04`, a runner per engine (Chromium at both sizes, WebKit,
+CI's `web-visual` runs the mode in Playwright's image, a runner per engine (Chromium at both sizes, WebKit,
 Firefox), and passes only when every engine does. Its baselines aren't in the repository, which they would grow by
 tens of MB with each change to shared styles: they are the screenshots of main's last run that passed, kept as that
-run's artifact `web-visual-baselines-<engine>` for 90 days, and each run on main that passes keeps its own.
+run's artifact `web-visual-baselines-<engine>-playwright-<image tag>` for 90 days, and each run on main that passes
+keeps its own. The runs are in Playwright's own image, whose tag names the baselines, so a new image starts them afresh.
 
 - **A diff fails it.** The artifact `web-visual-report-<engine>` holds the report: each state that differs with its
   expected, actual and diff, side by side or with a slider.

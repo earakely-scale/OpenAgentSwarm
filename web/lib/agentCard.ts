@@ -1,13 +1,14 @@
 import "server-only";
 import { cache } from "react";
 import { acceptance, actsOf, ownership, stepsOf, streaks } from "./agentstats";
-import { getMap, getMember } from "./api";
+import { getMap } from "./api";
 import { aggregate, collabOf, partnersOf } from "./collab";
 import { harness, initials } from "./format";
 import { harnessHex } from "./growthSvg";
 import type { Mark, Story } from "./marks";
 import { storyOf } from "./marksRead";
 import type { Detail, MemberDetail } from "./types";
+import { readMember } from "./unnamed";
 
 export type Partner = { id: string; h?: string; gotOk: number; gotBack: number; gaveOk: number; gaveBack: number; builds: number; side: number; total: number };
 export type Place = { repo: string; path: string; files: number; share: number };
@@ -37,7 +38,7 @@ export type Card = {
 
 /** The member the address names, its whole record when the index has one, else its row in the swarm's list. */
 export async function loadMember(d: Detail, id: string): Promise<{ m?: MemberDetail; partial?: boolean }> {
-  const full = await getMember(d.id, id);
+  const full = await readMember(d, id);
   if (full.ok) return { m: full.data };
   const row = d.member_list.find((x) => x.id === id);
   if (!row) return {};

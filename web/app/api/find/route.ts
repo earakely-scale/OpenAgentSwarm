@@ -1,10 +1,9 @@
 import { findEverywhere, findIn, readQuery } from "@/lib/find";
 import type { FindAnswer } from "@/lib/findTypes";
-import { limiter } from "@/lib/rateLimit";
+import { upstreamGate } from "@/lib/rateLimit";
 
 /** What one visitor may ask of this process (a typist's pace, debounced, with room for paging), and what all may. */
-const perVisitor = limiter(3, 12);
-const overall = limiter(30, 60);
+const gate = upstreamGate({ rate: 3, burst: 12 }, { rate: 30, burst: 60 });
 
 const ADDRESS = /^([^/]{1,253})\/([^/]{1,64})$/;
 
@@ -17,8 +16,7 @@ const ADDRESS = /^([^/]{1,253})\/([^/]{1,64})$/;
  * Retry-After, and an index that can't be read, or one from before search, is said the same way.
  */
 export async function GET(req: Request) {
-  const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
-  const wait = perVisitor(visitor) || overall("");
+  const wait = gate(req);
   if (wait) return Response.json({ state: "busy", retry: wait } satisfies FindAnswer, { headers: { "Retry-After": String(wait), "Cache-Control": "no-store" } });
   const u = new URL(req.url);
   const f = readQuery(u);

@@ -6,6 +6,12 @@ const entries = new Map<string, Entry>();
 /** Past this many keys, the expired ones are dropped: a key is a swarm id that may never be asked for again. */
 const MAX_KEYS = 2000;
 
+/** Whether a caller of `key` would be answered now without a read of its own: one is in flight, or still fresh. */
+export function shared(key: string): boolean {
+  const e = entries.get(key);
+  return !!e && (!!e.pending || Date.now() < e.until);
+}
+
 /**
  * One read for every caller in this process: those who ask while a read runs share it, and those who ask within
  * `ttl(result)` ms of its end get its result. Unlike the fetch cache, a result is never served past its time, so the

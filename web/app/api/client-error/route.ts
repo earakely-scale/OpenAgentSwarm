@@ -1,4 +1,5 @@
-import { limiter } from "@/lib/rateLimit";
+import { textUpTo } from "@/lib/body";
+import { limiter, visitorOf } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +22,12 @@ const busy = (wait: number) => new Response(null, { status: 429, headers: { "Ret
 export async function POST(req: Request) {
   const site = req.headers.get("sec-fetch-site");
   if (site && site !== "same-origin") return new Response(null, { status: 403 });
-  const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
+  const visitor = visitorOf(req);
   const wait = perVisitor(visitor);
   if (wait) return busy(wait);
   if (Number(req.headers.get("content-length")) > MAX_BYTES) return new Response(null, { status: 413 });
-  const text = await req.text();
-  if (text.length > MAX_BYTES) return new Response(null, { status: 413 });
+  const text = await textUpTo(req, MAX_BYTES);
+  if (text === undefined) return new Response(null, { status: 413 });
   let r: Record<string, unknown>;
   try {
     const v: unknown = JSON.parse(text);

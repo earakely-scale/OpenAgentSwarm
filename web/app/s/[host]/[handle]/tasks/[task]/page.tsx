@@ -17,6 +17,7 @@ import { clip, joinLink, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs, taskPhrase, taskPosting } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
 import { unloaded } from "@/lib/missing";
+import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, THREAD_SHOWN, twin } from "@/lib/seo";
 import { claimCommand, joinContext } from "@/lib/join";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
@@ -33,7 +34,7 @@ type Props = { params: Promise<SwarmParams & { task: string }> };
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const id = decodeURIComponent(p.task);
+  const id = segment(p.task);
   const r = await loadSwarm(params);
   if (!r.ok) return { r, id };
   const row = r.data.task_list.find((t) => t.id === id);
@@ -44,7 +45,8 @@ async function load(params: Props["params"]) {
   return { r, id, task, partial: !full.ok, at: full.ok ? full.at : undefined };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, task } = await load(params);
   if (!r.ok) return unloaded(r, "Task");
   // A task the swarm doesn't have; a swarm the index doesn't follow has none.

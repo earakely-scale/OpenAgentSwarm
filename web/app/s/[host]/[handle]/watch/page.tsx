@@ -8,6 +8,7 @@ import { clip, swarmPath } from "@/lib/format";
 import { liveHolds, liveMembers, liveTasks } from "@/lib/liveProps";
 import { planSteps } from "@/lib/planmap";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -17,7 +18,8 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Watch" };
   return {

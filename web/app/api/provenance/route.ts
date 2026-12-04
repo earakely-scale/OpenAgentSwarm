@@ -1,10 +1,9 @@
 import { provQuery, provRead } from "@/lib/provenance";
 import type { ProvAnswer, ProvOp } from "@/lib/provenanceTypes";
-import { limiter } from "@/lib/rateLimit";
+import { upstreamGate } from "@/lib/rateLimit";
 
 /** What one visitor may ask of this process (a file's lines, then an agent page's repositories), and what all may. */
-const perVisitor = limiter(4, 24);
-const overall = limiter(40, 120);
+const gate = upstreamGate({ rate: 4, burst: 24 }, { rate: 40, burst: 120 });
 
 const ADDRESS = /^([^/]{1,253})\/([^/]{1,64})$/;
 const OPS = new Set<ProvOp>(["blame", "owners"]);
@@ -17,8 +16,7 @@ const OPS = new Set<ProvOp>(["blame", "owners"]);
  * answer of an index from before provenance.
  */
 export async function GET(req: Request) {
-  const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
-  const wait = perVisitor(visitor) || overall("");
+  const wait = gate(req);
   const none = { "Cache-Control": "no-store" };
   if (wait) return Response.json({ state: "busy", retry: wait } satisfies ProvAnswer<never>, { headers: { ...none, "Retry-After": String(wait) } });
   const u = new URL(req.url);

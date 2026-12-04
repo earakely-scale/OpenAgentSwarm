@@ -5,7 +5,7 @@ import { IntentLink } from "@/components/IntentLink";
 import s from "@/components/log/Entry.module.css";
 import { EntryProof } from "@/components/log/EntryProof";
 import { SignedJson } from "@/components/log/SignedJson";
-import { getLogEntry } from "@/lib/hostlog";
+import { getLogEntry, type LogEntry } from "@/lib/hostlog";
 import { JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { entryEffects } from "@/lib/logEffects";
 import { entryLine, kindName } from "@/lib/logEntry";
@@ -15,6 +15,8 @@ import { verifyProps } from "@/lib/logProps";
 import { keepLastGood, pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import { actionKind, EXT, metaFieldOf, swarmMeta } from "@/lib/verify/message";
+import { spelled } from "@/lib/segment";
+import { readNamed } from "@/lib/unnamed";
 
 export const revalidate = 30;
 
@@ -24,18 +26,23 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams & { index: string }> };
 
+/** An entry past the log's size as the index last read it, once the reads of those are spent. */
+const MISSING: LogEntry = { ok: false, error: "no such entry", missing: true };
+
 async function load(params: Props["params"]) {
   const p = await params;
   if (!/^(0|[1-9]\d{0,11})$/.test(p.index)) notFound();
   const r = await loadSwarm(params);
   if (!r.ok) return { r, e: undefined, index: Number(p.index) };
   if (!r.data.followed) notFound();
-  const e = await getLogEntry(r.data, Number(p.index));
+  const index = Number(p.index);
+  const e = await readNamed(`entry ${r.data.id} ${index}`, index < r.data.entries, () => getLogEntry(r.data, index), MISSING);
   if (!e.ok && e.missing) notFound();
-  return { r, e, index: Number(p.index) };
+  return { r, e, index };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, e, index } = await load(params);
   if (!r.ok || !e?.ok) return { title: `Entry #${index}` };
   const d = r.data;

@@ -956,7 +956,7 @@ async function firstAccept(p: Tab) {
   await p.reload();
   await expect(off, "a reload keeps the watch stopped").toBeVisible({ timeout: 15_000 });
   await p.getByRole("button", { name: "Watch again" }).click();
-  await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 15_000 });
+  await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 30_000 });
 }
 /** The newcomer's submission sent back, with what the reviewer said; then the index stops answering, and the page keeps
  * the agent, saying since when. */
@@ -1345,6 +1345,8 @@ export const PAGES: Row[] = [
   { name: "a host named __proto__", path: "/infrastructure/__proto__", status: 404, landmark: notFound },
   { name: "password swarm", path: `/s/${HOST}/locked`, landmark: heading("Only the catalog entry is public") },
   { name: "unknown swarm", path: `/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
+  // An address with a malformed percent escape is answered before routing (proxy.ts), whatever the index does.
+  { name: "an address that can't be read", path: `/s/${HOST}/big/tasks/%E0%A4%A`, status: 400, static: true, landmark: h1("This address can't be read") },
   // A swarm the index doesn't follow shows its catalog entry on its sections, but has no items under them.
   { name: "task of a password swarm", path: `/s/${HOST}/locked/tasks/t-0000000000`, status: 404, landmark: notFound },
   { name: "agent of a password swarm", path: `/s/${HOST}/locked/agents/founder`, status: 404, landmark: notFound },

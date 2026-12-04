@@ -13,6 +13,7 @@ import { decode, loadSnapshot, sized } from "@/lib/opendata";
 import { keepLastGood, pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { SITE } from "@/lib/share";
 import type { SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 /** DATA_REVALIDATE: as often as the files it lists. */
 export const revalidate = 3600;
@@ -28,7 +29,8 @@ async function load(params: Props["params"]) {
   return loadSnapshot(decode(p.host), decode(p.handle));
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await load(params);
   if (!r.ok && r.error === "not found") notFound();
   if (!r.ok) return { title: "Open data" };

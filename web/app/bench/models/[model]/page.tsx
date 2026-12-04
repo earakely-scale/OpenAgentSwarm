@@ -7,6 +7,7 @@ import { groupLd } from "@/lib/benchLd";
 import { clip, plural } from "@/lib/format";
 import { JsonLd } from "@/lib/jsonld";
 import { keepLastGood, pageMeta, pageTitle } from "@/lib/seo";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 300;
 
@@ -22,7 +23,8 @@ async function read(params: Props["params"]) {
   return { key, r, g: key !== undefined && r?.ok ? groupOf(r.data, "model", key) : undefined };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { key, r, g } = await read(params);
   if (key === undefined || (r?.ok && !g)) notFound();
   if (!g) return { title: "Bench" };

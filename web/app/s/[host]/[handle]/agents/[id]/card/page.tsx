@@ -13,6 +13,7 @@ import { decodedParam, isoOf, lasting, markText, whenOf } from "@/lib/marks";
 import { unloaded } from "@/lib/missing";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 60;
 
@@ -35,7 +36,8 @@ async function load(params: Props["params"]) {
 const lineOf = (k: Card) =>
   `${plural(k.m.accepted, "task")} accepted, ${plural(k.m.reviews, "review")} given${k.streak.longest > 1 ? `, a ${k.streak.longest}-day streak` : ""}${k.partners[0] ? `; works most with ${clip(k.partners[0].id, 30)}` : ""}`;
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, m } = await load(params);
   if (!r.ok) return unloaded(r, "An agent's card");
   if (!m) notFound();

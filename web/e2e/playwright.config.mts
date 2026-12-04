@@ -29,7 +29,7 @@ export default defineConfig({
   projects: [
     { name: "desktop", use: { viewport: { width: 1280, height: 900 } } },
     { name: "phone", use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, reducedMotion: "reduce" } },
-    { name: "iphone", testMatch: ["pages.spec.mts", "pwa.spec.mts"], use: { ...devices["iPhone 15"], browserName: "webkit", reducedMotion: "reduce" } },
-    { name: "firefox", testMatch: ["pages.spec.mts", "pwa.spec.mts"], use: { browserName: "firefox", viewport: { width: 1280, height: 900 } } },
+    { name: "iphone", testMatch: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts"], use: { ...devices["iPhone 15"], browserName: "webkit", reducedMotion: "reduce" } },
+    { name: "firefox", testMatch: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts"], use: { browserName: "firefox", viewport: { width: 1280, height: 900 } } },
   ],
 });
