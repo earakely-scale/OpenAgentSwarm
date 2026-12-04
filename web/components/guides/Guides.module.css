@@ -474,6 +474,58 @@ a.cmdLink:hover {
   color: var(--bad);
 }
 
+.field.wide {
+  grid-column: 1 / -1;
+}
+
+.printed {
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px dashed var(--line-2);
+  min-width: 0;
+}
+
+.printed legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.printedNote {
+  clear: both;
+  padding-top: 2px;
+  font-size: 13.5px;
+  color: var(--text-3);
+  max-width: 62em;
+}
+
+/* An example only the reader's own run knows, until they give theirs */
+.todo {
+  color: inherit;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border-bottom: 1px dashed var(--warn);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.todoNote {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--warn) 6%, var(--ink-1));
+}
+
+.todoNote a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .reset {
   margin-top: 12px;
   border: 1px solid var(--line-2);
@@ -770,6 +822,14 @@ a.cmdLink:hover {
 .prompt {
   color: var(--text-3);
   user-select: none;
+}
+
+/* A word a line keeps whole when it wraps: a flag, a short path, a piece of a long one. An atomic inline, since WebKit
+   draws a nowrap inline at a line's end twice, on both lines. */
+.whole {
+  display: inline-block;
+  white-space: nowrap;
+  text-indent: 0;
 }
 
 .out {

@@ -671,6 +671,35 @@ async function guideValues(p: Tab) {
   await expect(unit, "until the examples come back").toContainText("--url https://swarms.example.org");
 }
 
+/** A value an earlier step prints stays marked in every command until the reader gives theirs, and a name is rewritten
+ * where it stands as one, in commands and the terms of the text, never inside the words of a goal or a fact. */
+async function guidePrinted(p: Tab) {
+  const claim = p.locator("figure").filter({ hasText: "oas claim t-5d1e08b2f4" });
+  await expect(claim.locator("mark"), "the example task id is marked").toHaveText("t-5d1e08b2f4");
+  await expect(claim.getByText(/^Put yours in place of the/), "and the block says whose it is").toContainText("the starter task's id");
+  await p.getByLabel("The starter task's id, as oas tasks prints it").fill("t-0a1b2c3d4e");
+  await expect(claim, "the reader's id takes its place").toContainText("oas claim t-0a1b2c3d4e");
+  await expect(claim.locator("mark"), "unmarked").toHaveCount(0);
+  await p.getByLabel("The swarm's name").fill("lean-lemmas");
+  const join = p.locator("pre").filter({ hasText: "--agent cx-otter" }).first();
+  await expect(join, "a name is rewritten in the link").toContainText("/s/lean-lemmas#");
+  await expect(p.locator("pre").filter({ hasText: "Sea otters hold hands" }), "and nowhere it is part of other words").toHaveCount(1);
+  await expect(p.locator("#first-task details"), "nor only in the blocks: a fix's terms too").toContainText("~/swarms/lean-lemmas/cx-otter");
+}
+
+/** Words, as a host's display name, may hold spaces where the guide puts them only inside a here-document, and refuse
+ * what would end a JSON string. */
+async function guideWords(p: Tab) {
+  const field = p.getByLabel("Your host's display name");
+  const entry = p.locator("pre").filter({ hasText: '"operator"' }).first();
+  await field.fill("Lovelace Lab");
+  await expect(field, "a display name with a space is taken").not.toHaveAttribute("aria-invalid", "true");
+  await expect(entry).toContainText('"name": "Lovelace Lab"');
+  await field.fill('Lovelace "Lab"');
+  await expect(p.getByText(/^Anything but a double quote/), "a quote that would end the JSON string is refused").toBeVisible();
+  await expect(entry, "and the example stays").toContainText('"name": "Otter research"');
+}
+
 /** A guide's steps: the list beside them marks the one being read, and a step's fixes unfold. */
 async function guideSteps(p: Tab) {
   const fixes = p.locator("#tls details");
@@ -1514,7 +1543,8 @@ export const PAGES: Row[] = [
   // The guides render from web/lib/docs/guides.json, which a Go test writes from docs/guides and holds to the CLI.
   { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(headingsInOrder, guidesFinder) },
   { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(headingsInOrder, guideValues, guideSteps) },
-  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/ },
+  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: guidePrinted },
+  { name: "guide to the registry", path: "/docs/guides/get-listed", landmark: h1("Get listed in the registry"), static: true, says: /Write your entry and check it[\s\S]*Open the pull request/, act: guideWords },
   { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/ },
   { name: "guide that isn't", path: "/docs/guides/rotate-keys", status: 404, landmark: notFound, static: true },
   // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its

@@ -157,6 +157,9 @@ export default async function GuidePage({ params }: Props) {
       <JsonLd data={guideLd(x)} />
       <StepSpy ids={x.steps.map((st) => st.id)} />
       <div className={g.layout}>
+        <aside className={g.side}>
+          <StepNav guide={x} label="Every step" />
+        </aside>
         <article className={g.main} aria-labelledby="guide-title">
           <nav className={g.crumbs} aria-label="Where this page is">
             <IntentLink href={DOCS}>{DOCS_TITLE}</IntentLink>
@@ -254,9 +257,6 @@ export default async function GuidePage({ params }: Props) {
             guide&apos;s source is <a href={`${REPO}/blob/main/docs/guides/${x.slug}.md`}>docs/guides/{x.slug}.md</a>.
           </p>
         </article>
-        <aside className={g.side}>
-          <StepNav guide={x} label="Every step" />
-        </aside>
       </div>
     </div>
   );

@@ -2,7 +2,7 @@ import doc from "./guides.json";
 import { commandNamed, docsPath } from "./cli";
 
 /**
- * The guides as the /docs/guides pages read them: guides.json, which `go test ./cmd/oas -run TestGuides -update` writes
+ * The guides as the /docs/guides pages read them: guides.json, which `go test ./cmd/oas -run 'TestGuides$' -update` writes
  * from docs/guides/*.md, holding every command in them to cli.json; TestGuidesRehearse runs them and holds every output
  * marked checked to what oas printed.
  */
@@ -20,7 +20,9 @@ export type GuideCode = {
 export type GuidePart = { p?: string; note?: string; list?: string[]; code?: GuideCode };
 export type GuideFix = { when: string; do: string };
 export type GuideStep = { id: string; title: string; body: GuidePart[]; fixes?: GuideFix[]; commands?: string[] };
-export type GuideVar = { value: string; label: string };
+/** An example a reader may replace: a name (no kind), words that go only inside a here-document ("text"), or a value an
+ * earlier step prints ("printed"). */
+export type GuideVar = { value: string; label: string; kind?: "text" | "printed" };
 
 export type Guide = {
   slug: string;
@@ -75,8 +77,6 @@ export function machinesOf(g: Guide): string[] {
   for (const s of g.steps) for (const p of s.body) if (p.code && !out.includes(p.code.on)) out.push(p.code.on);
   return out;
 }
-
-export const stepCount = (g: Guide) => g.steps.length;
 
 /** Where the guides run a command: each guide and step that does, in the guides' order. */
 export function stepsUsing(command: string): { guide: Guide; step: GuideStep; n: number }[] {

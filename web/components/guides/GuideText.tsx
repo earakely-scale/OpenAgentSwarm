@@ -2,13 +2,15 @@ import { Fragment, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { commandNamed, docsPath } from "@/lib/docs/cli";
 import g from "./Guides.module.css";
+import { Sub } from "./Values";
 
 const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 /** Code short enough to keep on one line, as a flag such as --min-open-rounds should be; a longer one wraps. */
 const SHORT = 30;
 
-/** An oas command named in passing, its command linked to its reference page and the rest of the line after it. */
+/** An oas command named in passing, its command linked to its reference page and the rest of the line after it, with the
+ * reader's values. */
 function Code({ text }: { text: string }) {
   const cls = text.length <= SHORT ? `${g.inline} ${g.short}` : g.inline;
   const w = text.split(" ");
@@ -22,12 +24,16 @@ function Code({ text }: { text: string }) {
           <IntentLink href={docsPath(c)} className={g.cmdLink}>
             {head}
           </IntentLink>
-          {text.slice(head.length)}
+          <Sub text={text.slice(head.length)} />
         </code>
       );
     }
   }
-  return <code className={cls}>{text}</code>;
+  return (
+    <code className={cls}>
+      <Sub text={text} />
+    </code>
+  );
 }
 
 function Link({ href, children }: { href: string; children: ReactNode }) {
@@ -36,8 +42,9 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
 }
 
 /**
- * A guide's text, from guides.json: `code`, **bold** and [links](/path), rendered by React as elements and text. The text
- * is the guides' own, written in the repository, never a member's.
+ * A guide's text, from guides.json: `code`, **bold** and [links](/path), rendered by React as elements and text, its code
+ * and bold terms with the reader's values under the Values box. The text is the guides' own, written in the
+ * repository, never a member's.
  */
 export function GuideText({ text }: { text: string }) {
   const out: ReactNode[] = [];
@@ -51,7 +58,9 @@ export function GuideText({ text }: { text: string }) {
         {code !== undefined ? (
           <Code text={code} />
         ) : bold !== undefined ? (
-          <strong>{bold}</strong>
+          <strong>
+            <Sub text={bold} />
+          </strong>
         ) : (
           <Link href={href}>
             <GuideText text={label} />

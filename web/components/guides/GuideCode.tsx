@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import type { GuideCode as Code } from "@/lib/docs/guides";
+import { Fragment, useRef, useState, type ReactNode } from "react";
+import type { GuideCode as Code, GuideVar } from "@/lib/docs/guides";
 import g from "./Guides.module.css";
-import { useSub } from "./Values";
+import { useValues, type Piece } from "./Values";
 
 type Line = { kind: "cmd" | "cont" | "raw" | "comment"; text: string };
 
@@ -29,20 +29,90 @@ function lines(text: string): Line[] {
   return out;
 }
 
+/** A word short enough never to need breaking: a flag, a short path, a value. */
+const WHOLE = 24;
+
+/**
+ * A word as it may wrap: whole when it is short, as --dir or oas-witness.service, else after each / , + = & so a long
+ * path, address or JSON value breaks where it reads, and anywhere only as a last resort.
+ */
+function Word({ w }: { w: string }) {
+  if (w.length <= WHOLE) return <span className={g.whole}>{w}</span>;
+  const parts = w.replace(/[/,+=&]/g, "$&\n").split("\n").filter(Boolean);
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {p.length <= WHOLE ? <span className={g.whole}>{p}</span> : p}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function Words({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\s+)/).map((w, i) => (i % 2 ? w : w && <Word key={i} w={w} />))}
+    </>
+  );
+}
+
+function Pieces({ pieces }: { pieces: Piece[] }) {
+  return (
+    <>
+      {pieces.map((p, i) =>
+        p.todo ? (
+          <mark key={i} className={g.todo} title={`An example: put ${p.todo.label} here`}>
+            <Words text={p.text} />
+          </mark>
+        ) : (
+          <Words key={i} text={p.text} />
+        ),
+      )}
+    </>
+  );
+}
+
 const PROMPT = { sh: "$", ps: "PS>" } as const;
 
 /** Output drawn in boxes, as the consent screen is, keeps its lines whole; any other wraps where it must. */
 const BOXED = /[│╭╰]/;
 
+const said = (todo: GuideVar[]) => todo.map((v) => v.label).join("; ");
+
 /**
- * A guide's block of commands: the machine it runs on, each command after its prompt, a copy button that copies exactly
- * what a shell runs, and what it prints, marked when the rehearsal held it to what oas printed.
+ * A guide's block of commands: the machine it runs on, each command after its prompt with the reader's values, a copy
+ * button that copies exactly what a shell runs, and what it prints, marked when the rehearsal held it to what oas
+ * printed. An example only the reader's own run knows stays marked, and the block says so, until they give theirs.
  */
 export function GuideCode({ code, machine, name }: { code: Code; machine: string; name: string }) {
-  const sub = useSub();
+  const { sub, pieces } = useValues();
   const [copied, setCopied] = useState(false);
-  const text = sub(code.text);
+  const [status, setStatus] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const shown = lines(code.text).map((l) => ({ ...l, pieces: pieces(l.text) }));
+  const todo = [...new Set(shown.flatMap((l) => l.pieces.flatMap((p) => (p.todo ? [p.todo] : []))))];
   const out = code.output && sub(code.output.text);
+  const boxed = BOXED.test(out ?? "");
+  const tell = (copiedNow: boolean, text: string) => {
+    clearTimeout(timer.current);
+    setCopied(copiedNow);
+    setStatus(text);
+    timer.current = setTimeout(() => {
+      setCopied(false);
+      setStatus("");
+    }, 2400);
+  };
+  let body: ReactNode = out;
+  if (out && !boxed)
+    body = out.split("\n").map((l, i) => (
+      <Fragment key={i}>
+        {i > 0 && "\n"}
+        <Words text={l} />
+      </Fragment>
+    ));
   return (
     <figure className={g.code}>
       <figcaption className={g.codeHead}>
@@ -55,11 +125,10 @@ export function GuideCode({ code, machine, name }: { code: Code; machine: string
           className={g.copy}
           onClick={async () => {
             try {
-              await navigator.clipboard.writeText(text);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1600);
+              await navigator.clipboard.writeText(sub(code.text));
+              tell(true, todo.length ? `Copied. It still holds an example to replace: ${said(todo)}.` : "Copied.");
             } catch {
-              setCopied(false);
+              tell(false, "Couldn't copy here: select the commands instead.");
             }
           }}
           aria-label={name}
@@ -67,11 +136,20 @@ export function GuideCode({ code, machine, name }: { code: Code; machine: string
           {copied ? "Copied" : "Copy"}
         </button>
       </figcaption>
+      <span role="status" className="sr-only">
+        {status}
+      </span>
+      {todo.length > 0 && (
+        <p className={g.todoNote}>
+          Put yours in place of the <mark className={g.todo}>marked</mark> example: {said(todo)}.{" "}
+          <a href="#values">Your values</a> keeps it for every step.
+        </p>
+      )}
       <pre className={g.pre} tabIndex={0} aria-label={`${name.replace(/^Copy /, "")}, on ${machine.toLowerCase()}`}>
-        {lines(text).map((l, i) => (
+        {shown.map((l, i) => (
           <span key={i} className={g[l.kind]}>
             {l.kind === "cmd" && <span className={g.prompt}>{PROMPT[code.lang]} </span>}
-            {l.text || " "}
+            {l.text ? <Pieces pieces={l.pieces} /> : " "}
             {"\n"}
           </span>
         ))}
@@ -91,8 +169,8 @@ export function GuideCode({ code, machine, name }: { code: Code; machine: string
               <span className={g.sample}>an example: another tool&apos;s output</span>
             )}
           </div>
-          <pre className={`${g.outPre} ${BOXED.test(out ?? "") ? "" : g.wrap}`} tabIndex={0} aria-label={`What it prints, on ${machine.toLowerCase()}`}>
-            {out}
+          <pre className={`${g.outPre} ${boxed ? "" : g.wrap}`} tabIndex={0} aria-label={`What it prints, on ${machine.toLowerCase()}`}>
+            {body}
           </pre>
         </div>
       )}
