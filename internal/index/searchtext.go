@@ -86,6 +86,15 @@ func (f *folded) at(i int) int {
 	return f.marks[k].orig + i - f.marks[k].at
 }
 
+// from is where byte o of the original, at a character, falls in the folded text.
+func (f *folded) from(o int) int {
+	k := sort.Search(len(f.marks), func(k int) bool { return f.marks[k].orig > o }) - 1
+	if k < 0 {
+		return o
+	}
+	return f.marks[k].at + o - f.marks[k].orig
+}
+
 // orig maps a range of the folded text back to the original's bytes.
 func (f *folded) orig(s string, i, j int) (int, int) {
 	return f.at(i), min(f.at(j), len(s))

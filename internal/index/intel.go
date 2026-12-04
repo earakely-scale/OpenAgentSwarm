@@ -244,7 +244,7 @@ func (c *intelCache) put(key string, val any, size int64) {
 
 // buildIntel makes the tables the code views find files and namespaces in, as the search's read of a repository
 // ends: each file by its path, and each Lean namespace by its full name with the commands that open it, those that
-// open it on the way to another included.
+// open it on the way to another included; and the declarations search's names.
 func (rs *repoSearch) buildIntel() {
 	rs.byPath = make(map[string]int32, len(rs.c.docs))
 	rs.spaces = map[string][]symRef{}
@@ -271,6 +271,7 @@ func (rs *repoSearch) buildIntel() {
 			}
 		}
 	}
+	rs.buildNames()
 }
 
 // spaceFiles is how many files open a namespace.

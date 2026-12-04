@@ -36,6 +36,10 @@ const (
 	maxBlameOut   = 4 << 20
 	maxBlameBody  = 2000
 	creditsKept   = 8
+	// maxFileRuns and maxHeldRuns bound the runs of lines the count keeps, for one file and for one repository, so a
+	// declaration's lines can be credited: past them a file's lines are counted but not kept in runs.
+	maxFileRuns = 4096
+	maxHeldRuns = 1 << 19
 )
 
 // Blame is who wrote each line of a file at a reviewed commit: its lines in runs, each run the commit that last
@@ -540,12 +544,20 @@ type ownersRun struct {
 	capped  bool
 	files   map[string]*fileCount
 	total   int
+	runs    int // the runs files keep, at most maxHeldRuns
 }
 
 type fileCount struct {
 	skip  string // binary, large or failed
 	cut   bool
 	lines map[string]int // by the head of the change that brought them; "" for none
+	runs  []heldRun      // the file's lines in order, by the change that brought them; nil past the bounds
+}
+
+// heldRun is lines from..from+n-1 of a file, from 1, brought by the change whose head it names, "" for none.
+type heldRun struct {
+	from, n int32
+	head    string
 }
 
 // Owners answers who holds a repository's lines at its reviewed head, counting it when the head moved.
@@ -757,9 +769,11 @@ func (x *Index) countHead(ctx context.Context, swarm string, r repoRef, changes 
 	}
 	next := map[string]*fileCount{}
 	var todo []file
+	kept := 0
 	for _, f := range files {
 		if old := prevFiles[f.path]; old != nil && !fresh && !touched[f.path] && old.skip != "failed" {
 			next[f.path] = old
+			kept += len(old.runs)
 			continue
 		}
 		if f.size > MaxBlameBytes {
@@ -769,7 +783,7 @@ func (x *Index) countHead(ctx context.Context, swarm string, r repoRef, changes 
 		todo = append(todo, f)
 	}
 	run.mu.Lock()
-	run.head, run.done, run.files, run.total, run.capped = sha, false, next, len(files), capped
+	run.head, run.done, run.files, run.total, run.capped, run.runs = sha, false, next, len(files), capped, kept
 	run.mu.Unlock()
 	owner, err := x.credit(ctx, r.mirror, sha, changes)
 	if err != nil {
@@ -813,9 +827,19 @@ func (x *Index) countHead(ctx context.Context, swarm string, r repoRef, changes 
 					hd = changes[k].Head
 				}
 				fc.lines[hd] += rg[1]
+				if l := len(fc.runs); l > 0 && fc.runs[l-1].head == hd && int(fc.runs[l-1].from+fc.runs[l-1].n) == rg[0] {
+					fc.runs[l-1].n += int32(rg[1])
+				} else {
+					fc.runs = append(fc.runs, heldRun{int32(rg[0]), int32(rg[1]), hd})
+				}
 			}
 		}
 		run.mu.Lock()
+		if len(fc.runs) > maxFileRuns || run.runs+len(fc.runs) > maxHeldRuns {
+			fc.runs = nil
+		}
+		fc.runs = slices.Clip(fc.runs)
+		run.runs += len(fc.runs)
 		run.files[f.path] = fc
 		run.mu.Unlock()
 	}

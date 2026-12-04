@@ -38,18 +38,21 @@ const (
 
 // SearchResults is one page of a swarm search's hits of one kind, ranked best first, with how many there are of each kind.
 type SearchResults struct {
-	Query  string         `json:"query"`
-	Kind   string         `json:"kind"`
-	Terms  []string       `json:"terms"`
-	Hits   []SearchHit    `json:"hits"`
-	Total  int            `json:"total"`
-	Cursor string         `json:"cursor,omitempty"`
-	Counts SearchCounts   `json:"counts"`
-	Langs  map[string]int `json:"langs"`
-	Repos  []SearchedRepo `json:"repos"`
-	Tasks  int            `json:"tasks"`
-	Posts  int            `json:"posts"`
-	TookUS int64          `json:"took_us"`
+	Query     string         `json:"query"`
+	Kind      string         `json:"kind"`
+	Terms     []string       `json:"terms"`
+	Hits      []SearchHit    `json:"hits"`
+	Total     int            `json:"total"`
+	Cursor    string         `json:"cursor,omitempty"`
+	Counts    SearchCounts   `json:"counts"`
+	Langs     map[string]int `json:"langs"`
+	DeclKinds map[string]int `json:"decl_kinds,omitempty"`
+	Holders   []HolderCount  `json:"holders,omitempty"`
+	UsesLeft  int            `json:"uses_left,omitempty"`
+	Repos     []SearchedRepo `json:"repos"`
+	Tasks     int            `json:"tasks"`
+	Posts     int            `json:"posts"`
+	TookUS    int64          `json:"took_us"`
 }
 
 // SearchCounts is how many hits a query has of each kind, at most MaxSearchHits each.
@@ -57,6 +60,7 @@ type SearchCounts struct {
 	Code  int `json:"code"`
 	Tasks int `json:"tasks"`
 	Talk  int `json:"talk"`
+	Decls int `json:"decls"`
 }
 
 // SearchedRepo is one repository as the search read it.
@@ -68,6 +72,7 @@ type SearchedRepo struct {
 	Skipped  int    `json:"skipped,omitempty"`
 	Building bool   `json:"building,omitempty"`
 	Hits     int    `json:"hits"`
+	Holders  string `json:"holders,omitempty"`
 }
 
 // SearchHit is one file, task or post that matches every term.
@@ -93,6 +98,10 @@ type SearchHit struct {
 	Proposal    string    `json:"proposal,omitempty"`
 	Time        string    `json:"time,omitempty"`
 	Snippets    []Snippet `json:"snippets,omitempty"`
+	Symbol      *Symbol   `json:"symbol,omitempty"`
+	FullRanges  [][]int   `json:"full_ranges,omitempty"`
+	Uses        *DeclUses `json:"uses,omitempty"`
+	Holder      *Holder   `json:"holder,omitempty"`
 }
 
 // Snippet is a few lines of a hit around its matches.
@@ -118,9 +127,10 @@ type Declaration struct {
 	Line int    `json:"line"`
 }
 
-// SearchQuery is what a search asks.
+// SearchQuery is what a search asks: DeclKind and Holder narrow the declarations.
 type SearchQuery struct {
 	Q, Kind, Repo, Path, Lang, Cursor string
+	DeclKind, Holder                  string
 	Limit                             int
 }
 
@@ -489,7 +499,7 @@ func sortMatches(l []docMatch, tie func(a, b docMatch) int) []docMatch {
 }
 
 // pageOf is the hits from offset, at most limit of them, and the cursor of the page after, "" when there is none.
-func pageOf(list []docMatch, offset, limit int) ([]docMatch, string) {
+func pageOf[T any](list []T, offset, limit int) ([]T, string) {
 	page := list[min(offset, len(list)):min(offset+limit, len(list))]
 	if offset+limit < len(list) {
 		return page, strconv.Itoa(offset + limit)
@@ -497,13 +507,19 @@ func pageOf(list []docMatch, offset, limit int) ([]docMatch, string) {
 	return page, ""
 }
 
-// ranked is a query's hits of every kind, kept a while for its next page.
+// ranked is a query's hits of every kind, kept a while for its next page: the declarations of the kind and holder it
+// asks, and as many as match before those filters, with the counts a reader filters by.
 type ranked struct {
 	key               string
 	at                time.Time
 	code, tasks, talk []docMatch
 	langs             map[string]int
 	repoHits          map[string]int
+	decls             []nameMatch
+	declTotal         int
+	declKinds         map[string]int
+	holders           []HolderCount
+	held              map[string]string
 }
 
 func (ss *swarmSearch) cachedRank(key string) *ranked {
@@ -531,8 +547,14 @@ func (ss *swarmSearch) keep(r *ranked) {
 func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchResults, error) {
 	began := time.Now()
 	kind := cmp.Or(sq.Kind, "code")
-	if kind != "code" && kind != "tasks" && kind != "talk" {
-		return SearchResults{}, badSearch("kind is code, tasks or talk")
+	if kind != "code" && kind != "tasks" && kind != "talk" && kind != "decls" {
+		return SearchResults{}, badSearch("kind is code, tasks, talk or decls")
+	}
+	if sq.DeclKind != "" && !declKinds[sq.DeclKind] {
+		return SearchResults{}, badSearch("decl_kind is a kind of declaration: theorem, lemma, def, abbrev, instance, structure, class, inductive, axiom, opaque, example, irreducible_def, alias or namespace")
+	}
+	if len(sq.Holder) > maxHolder || !utf8.ValidString(sq.Holder) || strings.IndexFunc(sq.Holder, unicode.IsControl) >= 0 {
+		return SearchResults{}, badSearch("holder is an agent's id, at most 200 bytes")
 	}
 	if sq.Lang != "" && !langNames[sq.Lang] {
 		return SearchResults{}, badSearch("lang is a language the search knows, as an answer's langs name them")
@@ -585,14 +607,16 @@ func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchRe
 		out.Terms = append(out.Terms, t.text)
 	}
 	repos := make([]*repoSearch, len(names))
-	key := strings.Join(out.Terms, "\x00") + "\x01" + sq.Repo + "\x01" + prefix + "\x01" + sq.Lang
+	nts := nameTerms(sq.Q)
+	key := strings.Join(out.Terms, "\x00") + "\x01" + sq.Repo + "\x01" + prefix + "\x01" + sq.Lang + "\x01" + sq.DeclKind +
+		"\x01" + sq.Holder
 	for i, n := range names {
 		rs, building := x.codeIndex(ctx, id, n, searchWait)
 		repos[i] = rs
 		r := SearchedRepo{Name: n, Head: st.Repos[n].Head, Building: building}
 		if rs != nil {
 			r.Ref, r.Files, r.Skipped = rs.head, rs.files, rs.skipped
-			key += "\x01" + rs.head
+			key += "\x01" + rs.head + "\x01" + x.heldState(id, n)
 		}
 		out.Repos = append(out.Repos, r)
 	}
@@ -605,16 +629,26 @@ func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchRe
 	ss := s.of(id)
 	rk := ss.cachedRank(key)
 	if rk == nil {
-		rk = &ranked{key: key, at: time.Now(), langs: map[string]int{}, repoHits: map[string]int{}}
+		rk = &ranked{key: key, at: time.Now(), langs: map[string]int{}, repoHits: map[string]int{}, held: map[string]string{}}
+		own := swarmLangs(st.Tags)
 		// The languages count every file that matches, so a page filtered to one still offers the others.
-		for _, rs := range repos {
-			for _, m := range rankCode(ctx, rs, terms, prefix, swarmLangs(st.Tags)) {
+		var decls []nameMatch
+		for i, rs := range repos {
+			for _, m := range rankCode(ctx, rs, terms, prefix, own) {
 				rk.langs[m.doc.lang]++
 				if sq.Lang == "" || m.doc.lang == sq.Lang {
 					rk.code = append(rk.code, m)
 				}
 			}
+			ms := rankNames(ctx, rs, nts, prefix, sq.Lang, own)
+			if rs != nil {
+				rk.held[names[i]] = x.heldNames(id, names[i], rs, ms)
+			}
+			decls = append(decls, ms...)
 		}
+		rk.declTotal = min(len(decls), MaxSearchHits)
+		decls, rk.declKinds, rk.holders = filterNames(decls, sq.DeclKind, sq.Holder)
+		rk.decls = sortNames(decls)
 		rk.code = sortMatches(rk.code, func(a, b docMatch) int {
 			return cmp.Or(cmp.Compare(a.doc.repo, b.doc.repo), cmp.Compare(a.doc.path, b.doc.path))
 		})
@@ -636,8 +670,31 @@ func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchRe
 		out.Repos[i].Hits = rk.repoHits[out.Repos[i].Name]
 	}
 	out.Langs = rk.langs
-	out.Counts = SearchCounts{Code: len(rk.code), Tasks: len(rk.tasks), Talk: len(rk.talk)}
+	out.Counts = SearchCounts{Code: len(rk.code), Tasks: len(rk.tasks), Talk: len(rk.talk), Decls: rk.declTotal}
 	out.Tasks, out.Posts = len(ti.tasks.docs), len(ti.talk.docs)
+	if kind == "decls" {
+		out.DeclKinds, out.Holders = rk.declKinds, rk.holders
+		for i := range out.Repos {
+			out.Repos[i].Holders = rk.held[out.Repos[i].Name]
+		}
+		out.Total = len(rk.decls)
+		page, next := pageOf(rk.decls, offset, limit)
+		// Each declaration's uses, as long as the search may spend on them: the rest are left to the next ask.
+		uctx, cancel := context.WithDeadline(ctx, began.Add(usesWait))
+		defer cancel()
+		for _, m := range page {
+			h := m.hit()
+			if r := &m.rs.names[m.row]; r.decl >= 0 {
+				if h.Uses = x.declUses(uctx, id, m.rs, r.full, h.Path); h.Uses == nil {
+					out.UsesLeft++
+				}
+			}
+			out.Hits = append(out.Hits, h)
+		}
+		out.Cursor = next
+		out.TookUS = time.Since(began).Microseconds()
+		return out, nil
+	}
 	list := map[string][]docMatch{"code": rk.code, "tasks": rk.tasks, "talk": rk.talk}[kind]
 	out.Total = len(list)
 	page, next := pageOf(list, offset, limit)
@@ -853,7 +910,8 @@ func (x *Index) serveSearch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), CodeTimeout)
 	defer cancel()
 	res, err := x.Search(ctx, r.PathValue("id"), SearchQuery{Q: q.Get("q"), Kind: q.Get("kind"), Repo: q.Get("repo"),
-		Path: q.Get("path"), Lang: q.Get("lang"), Cursor: q.Get("cursor"), Limit: limit})
+		Path: q.Get("path"), Lang: q.Get("lang"), Cursor: q.Get("cursor"), DeclKind: q.Get("decl_kind"),
+		Holder: q.Get("holder"), Limit: limit})
 	var bad badSearch
 	switch {
 	case errors.As(err, &bad):
@@ -869,6 +927,9 @@ func (x *Index) serveSearch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "public, max-age=5")
+	if res.UsesLeft > 0 {
+		w.Header().Set("Cache-Control", "public, max-age=1")
+	}
 	w.Header().Set("Server-Timing", "search;dur="+strconv.FormatFloat(float64(res.TookUS)/1000, 'f', 2, 64))
 	json.NewEncoder(w).Encode(res)
 }
