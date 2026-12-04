@@ -572,9 +572,9 @@ in any of its forms and gives each route's 75th percentile and share rated good 
 does, and what the slow loads had in common.
 
 CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`, in shards at once that each
-build the site for their modes: the current index's with the budgets (`web-e2e (current)`), the older index's, 503's
-and none's (`web-e2e (old 503 down)`), and WebKit's, Firefox's and the light scheme's (`web-e2e (browsers)`), each keeping its report,
-traces and server log when it fails, and the visual mode as `web-visual`, a runner per engine. A shard's tests are
-dealt by how long each took on CI, so a group's shards end together, and its check fails unless they ran every test
-once. When a change moves where the time goes and the shards drift apart, refresh `e2e/durations.json` from a run's
+build the site for their modes: the current index's with the budgets (`web-e2e (current)`), the older index's, 503's and
+none's (`web-e2e (old 503 down)`), and WebKit's, Firefox's and the light scheme's (`web-e2e (browsers)`), each keeping
+its report, traces and server log when it fails, and the visual mode as `web-visual`, a runner per engine. A shard's
+tests are dealt by how long each took on CI, so a group's shards end together, and its check fails unless they ran every
+test once. When a change moves where the time goes and the shards drift apart, refresh `e2e/durations.json` from a run's
 artifacts (`e2e/shards.mjs` says how). Deployment settings live outside this repository.
