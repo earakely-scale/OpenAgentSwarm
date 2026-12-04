@@ -95,6 +95,22 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   between names, Enter to what one means, R for its uses, Escape to close any card, one the pointer opened too; Tab
   off a pinned card's end goes back to its name, and closing the uses gives the keyboard back to the name that asked.
   Search's code hits that use a name get Go to definition.
+- A text file's "Its life" opens a player in the file's card in place of its code (`components/life/`) that replays
+  every change the index lists for the file (its latest 30, which it says), oldest first: its growth as a column of
+  lines a step, in the colours of who wrote them (Who wrote this's, in its order, from the blame it read at the page's
+  commit; `lib/shades.ts`), with the scrubber laid over it; the step's task, worker, reviewer and time; and its code as
+  the step left it, what it added and dropped coming in in its writer's colour, a dropped line and the one that took
+  its place shown as a rewrite where they're alike (`lib/inline.ts`), and the rest folded. It reads nothing until it
+  opens, then, where it comes to rest, the step's text, the one before and the one after through `/api/blob`, and the
+  index's blame at the step through `/api/provenance` (the step before's too where the step dropped lines), the next
+  step's blame as well while it plays, two reads at a time at most. Who wrote a line is the blame's, so it's the same
+  however the reader got there; where blame can't say, it's carried from the steps before through a line diff
+  (`lib/life.ts`, the shortest, in linear space; a rewrite too large to diff in good time is counted roughly and says
+  "about"); without blame, as on an older index, a step reads the steps before it one at a time until its colours are
+  known. A link names a step (`#life-<commit>`) and opens there, paused, as a page pinned at a commit opens at the
+  change it shows; a reader who asks for less motion steps through it, nothing moving. The keyboard's keys: ← and →
+  between steps, Home and End, Space to play or pause, Escape to close. A binary file says it can't be played. The
+  page's card draws the file's lines after each change (`code/<repo>/life-card/<path>`).
 - A swarm far past erdos's size costs a page about what erdos's does. The index's answers that outgrow Next's data
   cache, 2 MB a read (a swarm's detail passes it at a few thousand tasks, its timeline and code maps soon after), are
   kept in the process instead (`lib/indexCache.ts`): one read shared while it's in flight, fresh for the page's own
@@ -255,6 +271,7 @@ uncached. POST bodies are read no further than their limit, whatever `Content-Le
 | `/api/vitals` | POST | as above; at most 12 metrics in the shapes `lib/vitals.ts` sends; robots ignored | none: a log line a metric | 0.1/s (8) a visitor, 5/s (300) in all | 204, 400, 403, 413, 429, 405 |
 | `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists | the index, as asked (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes | reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status, type and Cache-Control (a 5xx but 503 as 502; a 503 with the index's `Retry-After`, kept nowhere), 404, 414, 429, 502, 504; any origin, which may read `Retry-After`; CDN 5 s + 30 s stale, an answer named by a commit an hour |
 | `/v1/swarms/<id>/stream` | GET | `after` | the index's event stream, as a rewrite | the index's own: 500 streams at once, a client too far behind dropped | the index's |
+| `/s/<host>/<handle>/code/<repo>/life-card/<path>` | GET | the address's segments, decoded once | a listed swarm's head paths and the file's history (shared reads), then the file at each change the history lists (at most 30), three at a time | past the shared reads, a token a read: 4/s (64) a visitor, 12/s (128) in all | 200 (a plain card, uncached, while the index can't be read), 404 for a swarm, repository or file at the head there isn't, or a binary one, 429; CDN an hour, a minute while a change's text couldn't be read |
 | `/badge/<host>/<handle>` | GET | `metric` one of four | a listed swarm's detail, kept 30 s | 10/s (100) a visitor, 100/s (300) in all | 200 (an unknown swarm's badge), 429; its own CSP; CDN 5 min |
 | `/oembed` | GET | `url` a swarm page of this site; `maxwidth`, `maxheight` positive integers; `format` json | a listed swarm's detail | 5/s (30) a visitor, 30/s (120) in all | 200, 404, 501, 503, 429; CDN 5 min |
 | feeds, sitemaps, open data | GET | the address's segments, decoded once (`lib/segment.ts`), a sitemap's or a file's name from a fixed set | a listed swarm's detail (open data: hourly); an agent's feed its member, a task's its task | ISR: regenerated at most every 30 s (an hour for open data) per address; an agent's feed read on each CDN miss, a member no shared read names within its visitor's budget, then the shared one | 200, 404 (a feed's kept a minute), 429 and 503 an agent's feed past its visitor's or everyone's budget, with `Retry-After`, uncached |

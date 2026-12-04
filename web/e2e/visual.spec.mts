@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { build, HOST, RESUBMITTED } from "./fake-index.mjs";
+import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
 
 /**
@@ -105,6 +106,22 @@ const STATES: State[] = [
     // (the same page shot again locally is exact); the "file" state holds that text, so here it's the gutter alone.
     mask: (p) => [...outline(p), ...(p.viewportSize()!.width < 1000 ? [p.locator("pre.shiki")] : [])],
     slow: true,
+  },
+  {
+    name: "file-life",
+    // A file's life opened by a link at its start, read there, and moved by its scrubber to its sixth change in one
+    // go, paused: the changes read so far drawn in the growth, the change, who holds the file's lines by the index's
+    // blame, and what the change did to the code. Each step's reads are the same however fast the runner is.
+    path: `${code(big, LIFE.growth)}#life`,
+    ready: (p) => p.getByRole("region", { name: /^The life of / }).getByText(/^It wrote Growth\.lean: /),
+    act: async (p) => {
+      const player = p.getByRole("region", { name: /^The life of / });
+      await expect(player.getByRole("img", { name: /^Its lines by who wrote them: / })).toBeVisible();
+      await player.getByRole("slider").fill("5");
+      await player.getByRole("slider").blur();
+      await expect(player.getByRole("article", { name: "Step 6 of 24" })).toBeVisible();
+      await expect(player.getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/)).toBeVisible({ timeout: 30_000 });
+    },
   },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
   { name: "talk", path: `${big.base}/talk`, ready: h1() },

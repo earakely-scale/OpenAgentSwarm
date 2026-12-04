@@ -8,13 +8,13 @@ const MAX_KEYS = 10_000;
 const KEEP = 9_000;
 
 /**
- * A token bucket per key, in this process: `rate` a second, up to `burst` at once. take(key) spends one and answers 0,
- * or, when the key has none left, how many seconds until it has one. It refills on the monotonic clock, which a step of
- * the wall clock (or the visual tests' stopped one) can't hold back or run ahead.
+ * A token bucket per key, in this process: `rate` a second, up to `burst` at once. take(key, cost) spends `cost` (one
+ * unless said) and answers 0, or, when the key has fewer left, how many seconds until it has them. It refills on the
+ * monotonic clock, which a step of the wall clock (or the visual tests' stopped one) can't hold back or run ahead.
  */
 export function limiter(rate: number, burst: number) {
   const buckets = new Map<string, Bucket>();
-  return function take(key: string): number {
+  return function take(key: string, cost = 1): number {
     const now = performance.now();
     if (buckets.size >= MAX_KEYS && !buckets.has(key)) {
       for (const [k, b] of buckets) if (b.tokens + ((now - b.at) / 1000) * rate >= burst) buckets.delete(k);
@@ -28,11 +28,11 @@ export function limiter(rate: number, burst: number) {
     b.at = now;
     buckets.delete(key);
     buckets.set(key, b);
-    if (b.tokens >= 1) {
-      b.tokens -= 1;
+    if (b.tokens >= cost) {
+      b.tokens -= cost;
       return 0;
     }
-    return Math.ceil((1 - b.tokens) / rate);
+    return Math.ceil((cost - b.tokens) / rate);
   };
 }
 
@@ -46,12 +46,13 @@ type Rate = { rate: number; burst: number };
 
 /**
  * What a route may read upstream (the index, a host) for its visitors: each visitor spends its own bucket first, then
- * everyone's, so no one reader can turn the rest away. take(req) answers 0, or the seconds to wait.
+ * everyone's, so no one reader can turn the rest away. take(req, cost) answers 0, or the seconds to wait, for a request
+ * that reads `cost` times upstream (once unless said).
  */
 export function upstreamGate(perVisitor: Rate, overall: Rate) {
   const mine = limiter(perVisitor.rate, perVisitor.burst);
   const all = limiter(overall.rate, overall.burst);
-  return (req: Request) => mine(visitorOf(req)) || all("");
+  return (req: Request, cost = 1) => mine(visitorOf(req), cost) || all("", cost);
 }
 
 /** A 429 that says when to come back, which no cache keeps. */

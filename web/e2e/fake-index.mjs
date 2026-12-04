@@ -38,6 +38,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeGithub, githubAnswer } from "./fake-github.mjs";
 import { intelAnswer, NAV } from "./fake-intel.mjs";
+import { lifeAnswer, lifePaths } from "./fake-life.mjs";
 import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
 import { blameOf, ownersOf } from "./fake-provenance.mjs";
 import { buildHuge } from "./fake-scale.mjs";
@@ -1200,11 +1201,16 @@ function route(data, path, q) {
     if (!s.repo || rest[1] !== s.repo.name) return [404, "not in this index"];
     const ref = q.get("ref") ?? "";
     if (ref && !/^[0-9a-f]{4,64}$/.test(ref)) return [400, "a ref is a commit id in hex, and a path has no empty, . or .. parts"];
+    // Big's files whose lives the file view plays (e2e/fake-life.mjs): their history, text and blame at each change.
+    if (s.summary.handle === "big" && ["files", "log", "blame"].includes(rest[2])) {
+      const life = lifeAnswer(rest[2], provSteps(data, s), s.detail.task_list, q.get("path") ?? "", ref, { repo: s.repo.name, ref: ref || s.repo.head, head: s.repo.head });
+      if (life) return life;
+    }
     switch (rest[2]) {
       case "map":
         return [200, s.map];
       case "paths":
-        return [200, s.map.files.map((f) => f.path)];
+        return [200, [...s.map.files.map((f) => f.path), ...(s.summary.handle === "big" ? lifePaths() : [])]];
       case "files":
         return json(data.files(s, q.get("path") ?? "", ref));
       case "log":
@@ -1242,7 +1248,7 @@ function route(data, path, q) {
 }
 
 /** A swarm's accepted changes oldest first, as line provenance credits them, with each one's task and worker. */
-function provSteps(data, s) {
+export function provSteps(data, s) {
   if (s.provSteps) return s.provSteps;
   const tasks = new Map(s.detail.task_list.map((t) => [t.id, t]));
   const harness = new Map(s.detail.member_list.map((m) => [m.id, m.harness]));
