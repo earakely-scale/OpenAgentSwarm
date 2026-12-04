@@ -22,7 +22,9 @@ import {
   type Layout,
 } from "@/lib/growth";
 import { headAt, whenLabel, type HMember, type Step } from "@/lib/history";
+import type { Scheme } from "@/lib/theme";
 import type { RepoMap } from "@/lib/types";
+import { useScheme } from "@/lib/useScheme";
 import s from "./CodeGrowth.module.css";
 
 type Props = {
@@ -71,6 +73,22 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function tokenColor(h?: string): string {
   const v = harness(h).color.match(/var\((--[\w-]+)\)/)?.[1];
   return (v && getComputedStyle(document.documentElement).getPropertyValue(v).trim()) || "#6aa8ff";
+}
+
+/** What the canvas draws around and over the tiles, in the page's scheme: the folders' ground, edge and names, each
+ * file's edge, and how much of its agent's colour a file shows: in light, whose harness colours are deep, a lighter
+ * tone of it, as the code map shows it, that the names read on. */
+type Ink = { dirFill: string; dirStroke: string; dirText: string; edge: string; fileAlpha: number };
+function inkOf(scheme: Scheme): Ink {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string) => css.getPropertyValue(name).trim();
+  return {
+    dirFill: scheme === "light" ? "rgba(15,22,32,0.03)" : "rgba(255,255,255,0.025)",
+    dirStroke: v("--line-2"),
+    dirText: v("--text-2"),
+    edge: v("--ink-1"),
+    fileAlpha: scheme === "light" ? 0.6 : 0.86,
+  };
 }
 
 /** A frame's tiles with their colours, for drawing and for tweening from. */
@@ -253,6 +271,7 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
 
   const list = useMemo(() => [...frames.values()].sort((a, b) => a.step.at - b.step.at), [frames]);
   const shown = useMemo(() => list.filter((f) => !f.exact), [list]);
+  const scheme = useScheme();
   const colours = useMemo(() => {
     const harnessOf = new Map(members.map((m) => [m.id, m.harness]));
     const latest = frames.get(head) ?? list[list.length - 1];
@@ -264,9 +283,11 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
           known.add(a.id);
           ranked.push(a.id);
         }
-    const p = palette(ranked.map((id) => ({ id, harness: harnessOf.get(id) })), tokenColor);
+    const quiet = ranked.length ? getComputedStyle(document.documentElement).getPropertyValue("--quiet").trim() : "";
+    const p = palette(ranked.map((id) => ({ id, harness: harnessOf.get(id) })), tokenColor, quiet || undefined);
     return new Map([...p].map(([id, c]) => [id, rgbOf(c)]));
-  }, [frames, list, head, members]);
+    // tokenColor reads the scheme's harness colours.
+  }, [frames, list, head, members, scheme]);
 
   // Standalone, it steps through the sampled frames; driven, it shows the frame at the moment.
   useEffect(() => {
@@ -314,6 +335,7 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
     if (!ctx) return;
     mono.current ||= getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "ui-monospace, monospace";
     const font = mono.current;
+    const ink = inkOf(scheme);
     const from = drawn.current;
     const t0 = performance.now();
     const rushed = t0 - lastTarget.current < TWEEN_MS;
@@ -325,12 +347,12 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
       const e = ease(t);
       const cur: Drawn = t >= 1 ? target : { files: between(from.files, target.files, e, unbornFile), dirs: between(from.dirs, target.dirs, e, unbornDir) };
       drawn.current = cur;
-      paint(ctx, cur, size.w, size.h, dpr, font);
+      paint(ctx, cur, size.w, size.h, dpr, font, ink);
       if (t < 1) raf = requestAnimationFrame(frameFn);
     };
     raf = requestAnimationFrame(frameFn);
     return () => cancelAnimationFrame(raf);
-  }, [target, size]);
+  }, [target, size, scheme]);
 
   const hit = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -482,7 +504,7 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
 }
 
 /** Draws the tiles, those of one colour in one path, so thousands of files cost a few fills. */
-function paint(ctx: CanvasRenderingContext2D, d: Drawn, w: number, h: number, dpr: number, mono: string) {
+function paint(ctx: CanvasRenderingContext2D, d: Drawn, w: number, h: number, dpr: number, mono: string, ink: Ink) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   ctx.lineWidth = 1;
@@ -490,15 +512,15 @@ function paint(ctx: CanvasRenderingContext2D, d: Drawn, w: number, h: number, dp
   for (const t of d.dirs.values()) {
     if (t.w < 1 || t.h < 1 || t.a <= 0.01) continue;
     ctx.globalAlpha = t.a;
-    ctx.fillStyle = "rgba(255,255,255,0.025)";
-    ctx.strokeStyle = "#2e3a4b";
+    ctx.fillStyle = ink.dirFill;
+    ctx.strokeStyle = ink.dirStroke;
     ctx.beginPath();
     ctx.roundRect(t.x + 0.5, t.y + 0.5, Math.max(t.w - 1, 0), Math.max(t.h - 1, 0), 3);
     ctx.fill();
     ctx.stroke();
     const chars = Math.floor((t.w - 12) / 6.6);
     if (t.h > 34 && t.w > 50 && chars > 2) {
-      ctx.fillStyle = "#a9b4c3";
+      ctx.fillStyle = ink.dirText;
       ctx.fillText(clip(t.name + "/", chars), t.x + 6, t.y + 13);
     }
   }
@@ -506,12 +528,12 @@ function paint(ctx: CanvasRenderingContext2D, d: Drawn, w: number, h: number, dp
   const byColour = new Map<string, FileTile[]>();
   for (const t of d.files.values()) {
     if (t.w < 0.5 || t.h < 0.5) continue;
-    const k = `rgba(${t.c[0]},${t.c[1]},${t.c[2]},0.86)`;
+    const k = `rgba(${t.c[0]},${t.c[1]},${t.c[2]},${ink.fileAlpha})`;
     const list = byColour.get(k);
     if (list) list.push(t);
     else byColour.set(k, [t]);
   }
-  ctx.strokeStyle = "#0c0f14";
+  ctx.strokeStyle = ink.edge;
   for (const [colour, list] of byColour) {
     ctx.fillStyle = colour;
     ctx.beginPath();

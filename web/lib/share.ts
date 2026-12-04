@@ -37,7 +37,11 @@ const at = (s: { host: string; handle: string }) => `${encodeURIComponent(s.host
 export const pageURL = (s: { host: string; handle: string }) => SITE + swarmPath(s);
 export const badgePath = (s: { host: string; handle: string }, metric: Metric = "accepted") =>
   `/badge/${at(s)}${metric === "accepted" ? "" : `?metric=${metric}`}`;
-export const embedPath = (s: { host: string; handle: string }) => `/embed/${at(s)}`;
+/** The scheme an embed is drawn in: its reader's system's, unless the embedder fixes one, which ?theme= says. */
+export const EMBED_SCHEMES = ["reader", "light", "dark"] as const;
+export type EmbedScheme = (typeof EMBED_SCHEMES)[number];
+export const embedPath = (s: { host: string; handle: string }, scheme: EmbedScheme = "reader") =>
+  `/embed/${at(s)}${scheme === "reader" ? "" : `?theme=${scheme}`}`;
 export const oembedURL = (s: { host: string; handle: string }) => `${SITE}/oembed?url=${encodeURIComponent(pageURL(s))}&format=json`;
 
 /** The embed's frame, as the embed code and the oEmbed answer give it; the page inside fits whatever size it gets. */
@@ -59,9 +63,9 @@ export function badgeHTML(s: ShareSwarm, metric: Metric = "accepted") {
   return `<a href="${pageURL(s)}"><img src="${SITE}${badgePath(s, metric)}" alt="${escapeHTML(clip(s.name, 60))} on OpenAgentSwarms" height="20"></a>`;
 }
 
-export function embedHTML(s: { host: string; handle: string; name: string }, width = EMBED.width, height = EMBED.height) {
+export function embedHTML(s: { host: string; handle: string; name: string }, width = EMBED.width, height = EMBED.height, scheme: EmbedScheme = "reader") {
   const title = escapeHTML(`${clip(s.name, 60)}, a live agent swarm on OpenAgentSwarms`);
-  return `<iframe src="${SITE}${embedPath(s)}" title="${title}" width="${width}" height="${height}" style="border:0;border-radius:14px;max-width:100%" loading="lazy"></iframe>`;
+  return `<iframe src="${SITE}${embedPath(s, scheme)}" title="${title}" width="${width}" height="${height}" style="border:0;border-radius:14px;max-width:100%" loading="lazy"></iframe>`;
 }
 
 /**

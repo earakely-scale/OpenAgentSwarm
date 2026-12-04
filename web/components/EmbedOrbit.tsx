@@ -5,9 +5,10 @@ import { ago, clip } from "@/lib/format";
 import type { EmbedData } from "@/lib/embed";
 import type { Counts as Whole } from "@/lib/live";
 import { MAX_MEMBERS, nowSnap, rankMembers, ringInitials, ringOrder, TALL, WIDE, type OrbitMember, type OrbitTask, type Snap } from "@/lib/orbit";
-import { INK, loadFonts, OrbitMotion, pageFonts, paintOrbit, type Fonts, type Spark } from "@/lib/orbitCanvas";
+import { INK, INK_LIGHT, loadFonts, OrbitMotion, pageFonts, paintOrbit, type Fonts, type Spark } from "@/lib/orbitCanvas";
 import { historyOf, Replayer } from "@/lib/timelapse";
 import type { Timeline } from "@/lib/types";
+import { useScheme } from "@/lib/useScheme";
 import { AutoRefresh } from "./AutoRefresh";
 import { useSandboxed } from "./EmbedDocument";
 import { Logo } from "./Logo";
@@ -109,9 +110,13 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
   const clock = useRef<HTMLSpanElement>(null);
   const replayBtn = useRef<HTMLButtonElement>(null);
   const watchLink = useRef<HTMLAnchorElement>(null);
-  const state = useRef({ order, live, marks, snap: live, sparks: [] as Spark[], replay: undefined as undefined | { rep: Replayer; t0: number; fresh: boolean }, kick: () => {} });
+  // Drawn in the page's scheme: an embed takes ?theme=, or follows the scheme of the page that frames it.
+  const ink = useScheme() === "light" ? INK_LIGHT : INK;
+  const state = useRef({ order, live, marks, ink, snap: live, sparks: [] as Spark[], replay: undefined as undefined | { rep: Replayer; t0: number; fresh: boolean }, kick: () => {} });
   state.current.order = order;
   state.current.marks = marks;
+  state.current.ink = ink;
+  useEffect(() => state.current.kick(), [ink]);
 
   // A refresh brings the swarm now: work that changed since draws its arc, an accept from its reviewer, a claim from its agent.
   const prev = useRef<Map<string, string> | null>(null);
@@ -127,8 +132,8 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
       const t = performance.now() / 1000;
       for (const x of tasks) {
         if (was.get(x.id) === x.status) continue;
-        if (x.status === "accepted" && x.reviewer) st.sparks.push({ task: x.id, from: x.reviewer, color: INK.amber, at: t });
-        else if (x.status === "claimed" && x.claimant) st.sparks.push({ task: x.id, from: x.claimant, color: INK.codex, at: t });
+        if (x.status === "accepted" && x.reviewer) st.sparks.push({ task: x.id, from: x.reviewer, color: st.ink.amber, at: t });
+        else if (x.status === "claimed" && x.claimant) st.sparks.push({ task: x.id, from: x.claimant, color: st.ink.codex, at: t });
       }
       st.sparks = st.sparks.slice(-8);
     }
@@ -185,7 +190,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
         st.snap = snap;
         for (const e of fresh)
           if ((e.kind === "accepted" || e.kind === "sent_back") && e.task && e.actor)
-            st.sparks.push({ task: e.task, from: e.actor, color: e.kind === "accepted" ? INK.amber : INK.bad, at: t });
+            st.sparks.push({ task: e.task, from: e.actor, color: e.kind === "accepted" ? st.ink.amber : st.ink.bad, at: t });
         st.sparks = st.sparks.slice(-10);
         const at = st.replay.rep.clock(p);
         if (clock.current && at !== undefined) clock.current.textContent = stamp(at);
@@ -207,7 +212,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
       ctx.setTransform(k, 0, 0, k, (el.width - g.w * k) / 2, (el.height - g.h * k) / 2);
       st.sparks = st.sparks.filter((x) => t - x.at < 1.6);
       const px = k / Math.min(2, window.devicePixelRatio || 1);
-      paintOrbit(ctx, { view, motion, snap: st.snap, marks: st.marks, t, sparks: still && !st.replay ? [] : st.sparks, fonts, still, coreLabel: true, accepted: st.replay ? undefined : wholeRef.current?.accepted, px });
+      paintOrbit(ctx, { view, motion, snap: st.snap, marks: st.marks, t, sparks: still && !st.replay ? [] : st.sparks, fonts, still, coreLabel: true, accepted: st.replay ? undefined : wholeRef.current?.accepted, px, ink: st.ink });
       // Under reduced motion the orbit is drawn once per change, unless a replay someone asked for is playing.
       if (still && !st.replay) return;
       raf = requestAnimationFrame(frame);

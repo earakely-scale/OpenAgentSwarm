@@ -222,7 +222,7 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
         const order = new Map(own.folders.map((f, i) => [f.path, i]));
         const shade = (folder: string) => {
           const v = SHADES[(order.get(folder) ?? 0) % SHADES.length];
-          return v === 0 ? color : `color-mix(in srgb, ${color} ${100 - v}%, #ffffff)`;
+          return v === 0 ? color : `color-mix(in srgb, ${color} ${100 - v}%, var(--shade))`;
         };
         const base = codePath(d, repo);
         const pct = (n: number, of: number) => `${((100 * n) / of).toFixed(3)}%`;

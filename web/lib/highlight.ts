@@ -11,6 +11,13 @@ const LANGS = [
   "latex", "haskell", "ocaml", "dockerfile", "makefile", "nix", "lua", "zig", "elixir", "scala", "r", "julia",
 ] as const;
 export const THEME = "github-dark-default";
+/** The light scheme's theme: each token carries its colour as --shiki-light beside the dark one, and globals.css swaps
+ * them in light, so code switches with the page. */
+export const LIGHT_THEME = "github-light-default";
+const THEMES = { dark: THEME, light: LIGHT_THEME };
+/** The light theme's comments, keywords and names deepened to WCAG AA on the page's grounds and a diff's tinted lines,
+ * where GitHub's own fall just short. */
+const REPLACE = { [LIGHT_THEME]: { "#6e7781": "#59636e", "#cf222e": "#c11c27", "#8250df": "#7340c8" } };
 
 /** Above this, code is shown without highlighting: tokenizing it would cost more than it shows. */
 const MAX_HIGHLIGHT = 120_000;
@@ -29,7 +36,7 @@ const loading = new Map<string, Promise<void>>();
  * fresh server two seconds on the first page with code, and a page needs one or two.
  */
 function highlighter() {
-  return (shared ??= createHighlighter({ themes: [THEME], langs: [] }));
+  return (shared ??= createHighlighter({ themes: [THEME, LIGHT_THEME], langs: [] }));
 }
 
 const EXT: Record<string, string> = {
@@ -79,7 +86,7 @@ export async function highlight(code: string, lang: string | undefined): Promise
   if (code.length > MAX_HIGHLIGHT) return undefined;
   const r = await resolve(lang);
   if (!r) return undefined;
-  const root = r.h.codeToHast(code, { lang: r.lang, theme: THEME });
+  const root = r.h.codeToHast(code, { lang: r.lang, themes: THEMES, defaultColor: "dark", colorReplacements: REPLACE });
   const pre = root.children.find((c): c is Element => c.type === "element" && c.tagName === "pre");
   if (!pre) return undefined;
   pre.properties = { className: ["shiki"], dataLang: r.lang };
@@ -106,13 +113,13 @@ export function rehypeHighlight(opts: { lang?: string }) {
   };
 }
 
-export type Token = { content: string; color?: string };
+export type Token = { content: string; color?: string; light?: string };
 
-/** A text's tokens, line by line, with their theme colours: for code shown in pieces, as a diff's lines. */
+/** A text's tokens, line by line, with their colours in each scheme: for code shown in pieces, as a diff's lines. */
 export async function tokenLines(code: string, lang: string | undefined): Promise<Token[][] | undefined> {
   if (code.length > MAX_HIGHLIGHT) return undefined;
   const r = await resolve(lang);
   if (!r) return undefined;
-  const { tokens } = r.h.codeToTokens(code, { lang: r.lang as Parameters<Highlighter["codeToTokens"]>[1]["lang"], theme: THEME });
-  return tokens.map((line) => line.map((t) => ({ content: t.content, color: t.color })));
+  const { tokens } = r.h.codeToTokens(code, { lang: r.lang as Parameters<Highlighter["codeToTokens"]>[1]["lang"], themes: THEMES, defaultColor: "dark", colorReplacements: REPLACE });
+  return tokens.map((line) => line.map((t) => ({ content: t.content, color: t.htmlStyle?.color, light: t.htmlStyle?.["--shiki-light"] })));
 }

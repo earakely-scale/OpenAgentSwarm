@@ -283,6 +283,14 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 	head := detail.Repositories[0].Commits[0].SHA
 	u, _ := url.Parse(swarmURL)
 	sw := "/v1/swarms/" + id
+	// Code navigation answers 503 with Retry-After until the index has read the repository's code, which it does
+	// after it has caught up with the log.
+	for i := 0; i < 300; i++ {
+		if resp, _ := fetch(sw + "/symbols?repo=lib&path=add.py"); resp.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	reads := []struct{ route, path string }{
 		{"/v1/healthz", "/v1/healthz"},
 		{"/v1/openapi.json", "/v1/openapi.json"},

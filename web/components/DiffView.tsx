@@ -1,4 +1,5 @@
 import "server-only";
+import { colourPair, tokenStyle } from "@/lib/codeColour";
 import { plural } from "@/lib/format";
 import { langOfPath, tokenLines, type Token } from "@/lib/highlight";
 import { patchFiles, reviewSections } from "@/lib/review";
@@ -141,7 +142,7 @@ export async function DiffView({ patch, truncated, review }: { patch: string; tr
                         <span className="mark">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
                         {l.tokens
                           ? l.tokens.map((t, k) => (
-                              <span key={k} style={t.color ? { color: t.color } : undefined}>
+                              <span key={k} style={tokenStyle(colourPair(t.color, t.light))}>
                                 {t.content}
                               </span>
                             ))

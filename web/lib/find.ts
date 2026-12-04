@@ -3,6 +3,7 @@ import { getSwarms, SAMPLE } from "./api";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SwarmCount } from "./findTypes";
 import type { Detail } from "./types";
 import { hasWord, KINDS, LANG_LABEL } from "./findTypes";
+import { colourPair } from "./codeColour";
 import { langOfPath, tokenLines } from "./highlight";
 import { cleanQuery, search } from "./search";
 import { listedSwarm } from "./swarmEntry";
@@ -55,7 +56,7 @@ async function colour(hits: SearchHit[]) {
       const lines = await tokenLines(text, lang).catch(() => undefined);
       if (!lines || lines.length !== sn.lines.length) continue;
       sn.lines.forEach((l, i) => {
-        const tokens = lines[i].map((t): [string, string?] => (t.color ? [t.content, t.color] : [t.content]));
+        const tokens = lines[i].map((t): [string, string?] => (t.color ? [t.content, colourPair(t.color, t.light)] : [t.content]));
         if (tokens.map((t) => t[0]).join("") === l.text) l.tokens = tokens;
       });
     }

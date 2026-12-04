@@ -320,7 +320,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #0b0e12;
+  color: var(--fill-ink);
   font: 700 clamp(12px, 1.4vh, 16px) var(--font-mono);
 }
 

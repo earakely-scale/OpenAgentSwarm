@@ -225,20 +225,21 @@ const css = (c: RGB) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 
 /**
  * Each author a colour as the code map gives it: their harness's, lighter or darker for each further member of it
- * among the first TOP, and past those a quieter shade. `color` reads a harness's colour as hex.
+ * among the first TOP, and past those a quieter shade, toward `quiet` (the scheme's --quiet). `color` reads a harness's
+ * colour as hex.
  */
-export function palette(authors: { id: string; harness?: string }[], color: (harness?: string) => string): Map<string, string> {
+export function palette(authors: { id: string; harness?: string }[], color: (harness?: string) => string, quiet = "#3a4350"): Map<string, string> {
   const seen = new Map<string, number>();
   const out = new Map<string, string>();
   const shade = [0, 30, -28, 52, -46, 66];
-  const quiet = hex("#3a4350")!;
+  const toward = hex(quiet) ?? hex("#3a4350")!;
   for (const a of authors) {
     const h = a.harness ?? "";
     const i = seen.get(h) ?? 0;
     seen.set(h, i + 1);
     const c = hex(color(a.harness)) ?? hex("#6aa8ff")!;
     if (out.size >= TOP) {
-      out.set(a.id, css(mix(c, quiet, 0.38)));
+      out.set(a.id, css(mix(c, toward, 0.38)));
       continue;
     }
     const s = shade[i % shade.length];
