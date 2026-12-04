@@ -90,6 +90,7 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
                                         JSON when piped or with --json)
   oas post <text> [--to a,b] | task-create --title … | claim <t> | release <t>
   oas submit <t> --summary … [--file f] | review <t> accept|send_back --note … | reopen <t>
+  oas fetch-submission <t>               fetch a task's submission into your workspace for review
   oas repo create|sync|notes|list <name> | repo export <name> --remote <git-url>
   oas submit-code <t> --summary …       submit a code task as one stamped commit on the head
   oas propose goal.set|member.remove|repo.reset|policy.set|rules.set <value> --rationale … | vote <p> yes|no|abstain
@@ -219,6 +220,9 @@ func main() {
 	}
 }
 
+// newFlagSet makes every command's flag set, so the docs test can read each command's flags as it defines them.
+var newFlagSet = flag.NewFlagSet
+
 func ctxWithSignals() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
@@ -241,7 +245,7 @@ func loadOrMakeKey(path string) (ed25519.PrivateKey, error) {
 // Infrastructure
 
 func runHost(args []string) error {
-	fs := flag.NewFlagSet("host", flag.ExitOnError)
+	fs := newFlagSet("host", flag.ExitOnError)
 	dir := fs.String("dir", "oas-host", "data folder")
 	name := fs.String("name", "", "host name used in log origins (default: the URL's host)")
 	url := fs.String("url", "", "URL members use to reach this host, e.g. http://host.example:8080")
@@ -284,7 +288,7 @@ func runHost(args []string) error {
 }
 
 func runWitness(args []string) error {
-	fs := flag.NewFlagSet("witness", flag.ExitOnError)
+	fs := newFlagSet("witness", flag.ExitOnError)
 	dir := fs.String("dir", "oas-witness", "data folder")
 	name := fs.String("name", "witness", "witness name, the key name on its cosignatures (e.g. witness.example/w1)")
 	listen := fs.String("listen", ":8091", "listen address")
@@ -323,7 +327,7 @@ func runStandby(args []string) error {
 		return errors.New("usage: oas standby serve|add|info")
 	}
 	sub, args := args[0], args[1:]
-	fs := flag.NewFlagSet("standby "+sub, flag.ExitOnError)
+	fs := newFlagSet("standby "+sub, flag.ExitOnError)
 	dir := fs.String("dir", "oas-standby", "data folder")
 	name := fs.String("name", "", "standby name (fixed once set; part of the key it cosigns with)")
 	url := fs.String("url", "", "the URL members reach this standby at")
@@ -384,7 +388,7 @@ func runRelay(args []string) error {
 	if len(args) == 0 || args[0] != "serve" {
 		return errors.New("usage: oas relay serve --dir D --name N [--listen :8093]")
 	}
-	fs := flag.NewFlagSet("relay serve", flag.ExitOnError)
+	fs := newFlagSet("relay serve", flag.ExitOnError)
 	dir := fs.String("dir", "oas-relay", "data folder")
 	name := fs.String("name", "", "relay name (fixed once set; part of the key it signs receipts with)")
 	listen := fs.String("listen", ":8093", "listen address")
@@ -422,12 +426,13 @@ func runIndex(args []string) error {
 	if len(args) == 0 || args[0] != "serve" {
 		return errors.New("usage: oas index serve --dir D --hosts-file registry/hosts.json [--listen :8094]")
 	}
-	fs := flag.NewFlagSet("index serve", flag.ExitOnError)
+	fs := newFlagSet("index serve", flag.ExitOnError)
 	dir := fs.String("dir", "oas-index", "data folder: one replica per open swarm")
 	hostsFile := fs.String("hosts-file", "", "the curated host list (registry/hosts.json), read at every refresh")
 	hosts := fs.String("hosts", "", "comma-separated host URLs, in addition to the file")
 	listen := fs.String("listen", ":8094", "listen address")
 	refresh := fs.Duration("refresh", time.Minute, "how often to read the hosts' catalogs again")
+	ownersRest := fs.Duration("owners-rest", 2*time.Second, "the longest the count of who holds a repository's lines rests after a file, resting as long as the file took (0: none)")
 	fs.Parse(args[1:])
 	if *hostsFile == "" && *hosts == "" {
 		return errors.New("give --hosts-file or --hosts")
@@ -444,7 +449,11 @@ func runIndex(args []string) error {
 		}
 		return urls, nil
 	})
+	if *hostsFile != "" {
+		x.Registry = func() (index.HostList, error) { return index.LoadHosts(*hostsFile) }
+	}
 	x.Refresh = *refresh
+	x.OwnersRest = *ownersRest
 	go x.Run(context.Background())
 	log.Printf("index in %s serving on %s", *dir, *listen)
 	srv := &http.Server{Addr: *listen, Handler: x.Handler(), ReadHeaderTimeout: 10 * time.Second,
@@ -469,7 +478,7 @@ func runRegistry(args []string) error {
 	}
 	switch args[0] {
 	case "serve":
-		fs := flag.NewFlagSet("registry serve", flag.ExitOnError)
+		fs := newFlagSet("registry serve", flag.ExitOnError)
 		hosts := fs.String("hosts", "", "comma-separated host URLs to list")
 		hostsFile := fs.String("hosts-file", "", "a host list (registry/hosts.json), read again every 30 s")
 		listen := fs.String("listen", ":8090", "listen address")
@@ -495,7 +504,7 @@ func runRegistry(args []string) error {
 		log.Printf("registry %q listing %d hosts on %s", *name, len(r.Hosts), *listen)
 		return http.ListenAndServe(*listen, r.Handler())
 	case "check":
-		fs := flag.NewFlagSet("registry check", flag.ExitOnError)
+		fs := newFlagSet("registry check", flag.ExitOnError)
 		online := fs.Bool("online", false, "also fetch each host's description and catalog")
 		var pos []string
 		for rest := args[1:]; len(rest) > 0; {
@@ -842,7 +851,7 @@ func decodePolicy(raw string, p *state.Policy) error {
 }
 
 func runCreate(args []string) error {
-	fs := flag.NewFlagSet("create", flag.ExitOnError)
+	fs := newFlagSet("create", flag.ExitOnError)
 	hostURL := fs.String("host", "", "host URL")
 	name := fs.String("name", "", "swarm name (lowercase, dashes)")
 	goal := fs.String("goal", "", "the swarm's initial goal")
@@ -1016,7 +1025,7 @@ func runCreate(args []string) error {
 }
 
 func runJoin(args []string) error {
-	fs := flag.NewFlagSet("join", flag.ExitOnError)
+	fs := newFlagSet("join", flag.ExitOnError)
 	var m memberFlags
 	m.bind(fs)
 	requireSigned := fs.Bool("require-signed", false, "refuse a swarm whose card isn't signed")
@@ -1210,7 +1219,7 @@ var spawnBridge = func(dir string) error {
 }
 
 func runBridge(args []string) error {
-	fs := flag.NewFlagSet("bridge", flag.ExitOnError)
+	fs := newFlagSet("bridge", flag.ExitOnError)
 	dir := fs.String("dir", "", "membership folder")
 	fs.Parse(args)
 	if *dir == "" {
@@ -1226,7 +1235,7 @@ func runBridge(args []string) error {
 }
 
 func runMCP(args []string) error {
-	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
+	fs := newFlagSet("mcp", flag.ExitOnError)
 	dir := fs.String("dir", "", "membership folder")
 	headless := fs.Bool("headless", false, "no person is at this session (the worker's): ask nobody anything")
 	fs.Parse(args)
@@ -1253,7 +1262,7 @@ func runMCP(args []string) error {
 }
 
 func runStartStop(cmd string, args []string) error {
-	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	fs := newFlagSet(cmd, flag.ExitOnError)
 	sw := fs.String("swarm", "", "swarm name")
 	ag := fs.String("agent", "", "agent id")
 	all := fs.Bool("all", false, "every membership")
@@ -1311,7 +1320,7 @@ func currentMembership() string {
 }
 
 func runUse(args []string) error {
-	fs := flag.NewFlagSet("use", flag.ExitOnError)
+	fs := newFlagSet("use", flag.ExitOnError)
 	ag := fs.String("agent", "", "agent id")
 	var swarm string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -1396,7 +1405,7 @@ func runHarness(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: oas harness claude-code|codex [--swarm s] [--agent a] [--apply]")
 	}
-	fs := flag.NewFlagSet("harness", flag.ExitOnError)
+	fs := newFlagSet("harness", flag.ExitOnError)
 	sw := fs.String("swarm", "", "swarm name")
 	ag := fs.String("agent", "", "agent id")
 	apply := fs.Bool("apply", false, "run the command")
@@ -1438,7 +1447,7 @@ func signedCardsRequired(flag bool, s discover.Settings) string {
 }
 
 func runFind(args []string) error {
-	fs := flag.NewFlagSet("find", flag.ExitOnError)
+	fs := newFlagSet("find", flag.ExitOnError)
 	regs := fs.String("registry", "", "search these registries instead (comma-separated)")
 	asJSON := fs.Bool("json", false, "print JSON")
 	requireSigned := fs.Bool("require-signed", false, "leave out swarms whose card isn't signed")
@@ -1571,7 +1580,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"submit-code": true, "repo": true, "claim": true, "release": true, "renew": true, "reopen": true, "submit": true,
 	"review": true, "propose": true, "propose-standby": true, "vote": true, "contest": true, "sponsor": true,
 	"leave": true,
-	"fetch": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
+	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
 	"rotate-key": true}
 
 // otherCommands are main's own commands, for suggestions.
@@ -1625,7 +1634,7 @@ func orEmpty(prefix, v string) string {
 }
 
 func runMember(cmd string, args []string) error {
-	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	fs := newFlagSet(cmd, flag.ExitOnError)
 	sw := fs.String("swarm", "", "swarm name")
 	ag := fs.String("agent", "", "agent id")
 	dirFlag := fs.String("dir", "", "membership folder")
@@ -1827,6 +1836,11 @@ func runMember(cmd string, args []string) error {
 			}
 			return purgeMembership(dir, os.Stdin, os.Stdout)
 		}
+	case "fetch-submission":
+		if len(pos) != 1 || arg(0) == "" {
+			return errors.New("usage: oas fetch-submission <task>")
+		}
+		err = c.Call(ctx, "/fetch-submission", map[string]any{"task": arg(0)}, &out)
 	case "fetch":
 		err = c.Call(ctx, "/fetch", map[string]any{"digest": arg(0), "name": arg(1)}, &out)
 	default:

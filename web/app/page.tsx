@@ -11,6 +11,7 @@ import { getEvents, getStats, getSwarm, getSwarms } from "@/lib/api";
 import { ago, clip, INSTALL, namesText, plural, swarmPath } from "@/lib/format";
 import { galaxySystems } from "@/lib/galaxy";
 import { JsonLd, publisher, swarmList, website } from "@/lib/jsonld";
+import { liveTasks } from "@/lib/liveProps";
 import { keepLastGood, SITE_NAME } from "@/lib/seo";
 import type { Detail, Task } from "@/lib/types";
 
@@ -78,7 +79,8 @@ export default async function Home() {
                 base={swarmPath(inside.data)}
                 timelineUrl={`/v1/swarms/${encodeURIComponent(inside.data.id)}/timeline`}
                 members={inside.data.member_list.map((m) => ({ id: m.id, harness: m.harness, voter: m.voter, accepted: m.accepted, last_active: m.last_active }))}
-                tasks={inside.data.task_list.map((x) => ({ id: x.id, title: x.title, status: x.status, claimant: x.claimant, worker: x.worker, reviewer: x.reviewer }))}
+                tasks={liveTasks(inside.data)}
+                counts={inside.data.tasks}
               />
             ) : (
               s &&

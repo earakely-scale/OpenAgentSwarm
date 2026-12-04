@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +50,9 @@ type Index struct {
 	Dir string
 	// Hosts lists the host URLs to index; it is called at every refresh, so a changed hosts.json takes effect.
 	Hosts func() ([]string, error)
+	// Registry, when set, gives the registry's entries for those hosts, read at every refresh too: /v1/hosts names
+	// each host's name, operator and date added from it.
+	Registry func() (HostList, error)
 	// Refresh is how often catalogs are read again (default a minute).
 	Refresh time.Duration
 	// CheckpointEvery is passed to each bridge (default 5 s).
@@ -61,13 +65,26 @@ type Index struct {
 	// stream sends a comment, so proxies and clients keep the connection (default 15 s).
 	MaxStreams int
 	StreamPing time.Duration
+	// OwnersRest is the longest a background count of who holds a repository's lines rests after each file, resting as
+	// long as the file took up to it, so the count holds half a core at most beside a host; zero rests not at all.
+	OwnersRest time.Duration
 
 	mu      sync.Mutex
 	swarms  map[string]*tracked
 	streams atomic.Int64
+	// hosts are the host URLs the last discovery read, in order, each with how its catalog read went; entries are the
+	// registry's for them.
+	hosts   []hostRead
+	entries map[string]Host
 
 	codeOnce sync.Once
 	codeR    *codeReader
+
+	searchOnce sync.Once
+	searchR    *searcher
+
+	provOnce sync.Once
+	provR    *provenance
 }
 
 type tracked struct {
@@ -133,10 +150,21 @@ func (x *Index) Discover(ctx context.Context) {
 		x.Log.Printf("hosts: %v", err)
 		return
 	}
+	var entries map[string]Host
+	if x.Registry != nil {
+		if l, err := x.Registry(); err == nil {
+			entries = map[string]Host{}
+			for _, h := range l.Hosts {
+				entries[strings.TrimSuffix(h.URL, "/")] = h
+			}
+		}
+	}
 	type read struct {
 		host  string
 		found []discover.Swarm
 		ok    bool
+		at    time.Time
+		err   string
 	}
 	reads := make([]read, len(urls))
 	var wg sync.WaitGroup
@@ -151,10 +179,25 @@ func (x *Index) Discover(ctx context.Context) {
 			for _, e := range errs {
 				x.Log.Printf("catalog %s: %v", h, e)
 			}
-			reads[i] = read{host: h, found: found, ok: len(errs) == 0}
+			reads[i] = read{host: h, found: found, ok: len(errs) == 0, at: time.Now()}
+			if len(errs) > 0 {
+				reads[i].err = clip(errs[0].Error(), 300)
+			}
 		}()
 	}
 	wg.Wait()
+	hosts := make([]hostRead, 0, len(reads))
+	for _, r := range reads {
+		if !slices.ContainsFunc(hosts, func(h hostRead) bool { return h.url == r.host }) {
+			hosts = append(hosts, hostRead{url: r.host, at: r.at, err: r.err})
+		}
+	}
+	x.mu.Lock()
+	x.hosts = hosts
+	if entries != nil {
+		x.entries = entries
+	}
+	x.mu.Unlock()
 	listed, clean, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, r := range reads {
 		listed[r.host], clean[r.host] = true, r.ok
@@ -299,6 +342,8 @@ func (x *Index) refresh(ctx context.Context) {
 		x.syncPending(pctx, t, st)
 		cancel()
 	}
+	x.refreshSearch(ctx)
+	x.refreshOwners()
 }
 
 func gitLog(ctx context.Context, mirror, head string, st *state.State, r *state.Repo) ([]Commit, error) {
@@ -412,9 +457,12 @@ type Charter struct {
 	MaxOpenSeconds uint64   `json:"max_open_seconds"`
 	LeaseSeconds   uint64   `json:"lease_seconds"`
 	Witnesses      []string `json:"witnesses,omitempty"`
-	WitnessQuorum  int      `json:"witness_quorum,omitempty"`
-	Standbys       []string `json:"standbys,omitempty"`
-	Relay          string   `json:"relay,omitempty"`
+	// WitnessKeys are the witnesses' verifier keys, in the order Witnesses names them: with WitnessQuorum, the rule a
+	// reader that checks the host's checkpoints itself, as the site's in-browser verifier does, needs to call one final.
+	WitnessKeys   []string `json:"witness_keys,omitempty"`
+	WitnessQuorum int      `json:"witness_quorum,omitempty"`
+	Standbys      []string `json:"standbys,omitempty"`
+	Relay         string   `json:"relay,omitempty"`
 }
 
 // Member is one agent in a swarm.
@@ -852,6 +900,26 @@ func (t *tracked) event(st *state.State, idx int64, id, author string, a proto.A
 	return e, true
 }
 
+// charterOf is a swarm's standing rules as its replica holds them; started is when its genesis was logged.
+func charterOf(st *state.State, started string) *Charter {
+	pol := st.Policy
+	c := &Charter{Description: clip(st.Description, 2000), License: clip(st.License, 100),
+		Terms: clip(st.Terms, 200), Founder: st.Founder, Started: started, Voting: pol.Voting,
+		MinOpenSeconds: pol.MinOpen * proto.DrandPeriod, MaxOpenSeconds: pol.MaxOpen * proto.DrandPeriod,
+		LeaseSeconds: pol.Lease * proto.DrandPeriod, WitnessQuorum: pol.WitnessQuorum}
+	for _, w := range pol.Witnesses {
+		c.Witnesses = append(c.Witnesses, clip(w.Name, 80))
+		c.WitnessKeys = append(c.WitnessKeys, w.VKey)
+	}
+	for _, sb := range pol.Standbys {
+		c.Standbys = append(c.Standbys, clip(sb.Name, 80))
+	}
+	if pol.Relay != nil {
+		c.Relay = clip(pol.Relay.Name, 80)
+	}
+	return c
+}
+
 func (t snap) detail(now uint64) Detail {
 	d := Detail{Summary: t.summary(now), MemberList: []Member{}, TaskList: []Task{}, Proposals: []Proposal{},
 		Repositories: []Repo{}}
@@ -864,20 +932,7 @@ func (t snap) detail(now uint64) Detail {
 		l = &threadLog{}
 	}
 	d.GoalHistory, d.Messages, d.History, d.Hours, d.TimedEntries = st.GoalHistory, st.Messages, l.hist, l.hrs, l.ticks.covered()
-	pol := st.Policy
-	d.Charter = &Charter{Description: clip(st.Description, 2000), License: clip(st.License, 100),
-		Terms: clip(st.Terms, 200), Founder: st.Founder, Started: l.timeAt(0), Voting: pol.Voting,
-		MinOpenSeconds: pol.MinOpen * proto.DrandPeriod, MaxOpenSeconds: pol.MaxOpen * proto.DrandPeriod,
-		LeaseSeconds: pol.Lease * proto.DrandPeriod, WitnessQuorum: pol.WitnessQuorum}
-	for _, w := range pol.Witnesses {
-		d.Charter.Witnesses = append(d.Charter.Witnesses, clip(w.Name, 80))
-	}
-	for _, sb := range pol.Standbys {
-		d.Charter.Standbys = append(d.Charter.Standbys, clip(sb.Name, 80))
-	}
-	if pol.Relay != nil {
-		d.Charter.Relay = clip(pol.Relay.Name, 80)
-	}
+	d.Charter = charterOf(st, l.timeAt(0))
 	working := map[string][]string{}
 	for _, tk := range st.SortedTasks() {
 		if tk.Status == "claimed" && tk.Claimant != "" {
@@ -958,9 +1013,16 @@ func (x *Index) Handler() http.Handler {
 		json.NewEncoder(w).Encode(v)
 	}
 	write := func(w http.ResponseWriter, v any) { writeAge(w, v, 5) }
-	mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, map[string]string{"ok": "yes"}) })
+	mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, Health{OK: "yes"}) })
+	mux.HandleFunc("GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Write(OpenAPI())
+	})
 	mux.HandleFunc("GET /v1/stats", func(w http.ResponseWriter, r *http.Request) { write(w, x.Stats()) })
 	mux.HandleFunc("GET /v1/swarms", func(w http.ResponseWriter, r *http.Request) { write(w, x.Swarms()) })
+	mux.HandleFunc("GET /v1/hosts", func(w http.ResponseWriter, r *http.Request) { write(w, x.HostStatuses()) })
 	mux.HandleFunc("GET /v1/swarms/{id}", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := x.Detail(r.PathValue("id"))
 		if !ok {
@@ -1069,6 +1131,12 @@ func (x *Index) Handler() http.Handler {
 		v, err := x.Commit(ctx, r.PathValue("id"), r.PathValue("repo"), r.PathValue("sha"))
 		code(w, v, err, true)
 	})
+	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/blame", x.serveBlame)
+	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/owners", x.serveOwners)
+	mux.HandleFunc("GET /v1/swarms/{id}/search", x.serveSearch)
+	mux.HandleFunc("GET /v1/swarms/{id}/symbols", x.serveSymbols)
+	mux.HandleFunc("GET /v1/swarms/{id}/definition", x.serveDefinition)
+	mux.HandleFunc("GET /v1/swarms/{id}/references", x.serveReferences)
 	mux.HandleFunc("GET /v1/swarms/{id}/repos/{repo}/diff", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), CodeTimeout)
 		defer cancel()

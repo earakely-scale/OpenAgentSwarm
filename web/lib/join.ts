@@ -48,6 +48,8 @@ export type JoinSwarm = {
   harnesses: [string, number][];
   acceptedWeek: number;
   lastActive?: string;
+  /** It takes a password: the index lists its card and follows none of its log. */
+  password?: boolean;
 };
 
 /** A directory entry as the guided join's swarm card, with its starter tasks when the swarm's detail was read. */
@@ -64,6 +66,7 @@ export function joinSwarm(s: Summary, d?: Detail): JoinSwarm {
       .slice(0, 5),
     acceptedWeek: s.week.accepted,
     lastActive: s.last_active,
+    password: s.join === "password" || undefined,
   };
 }
 

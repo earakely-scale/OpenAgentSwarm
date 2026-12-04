@@ -13,11 +13,18 @@ const paths = (s: string) => s.replace(/https?:\/\/[^\s)]+/g, (u) => {
   }
 });
 
+/** One page load in this many measures its Core Web Vitals for the site's log. */
+const VITALS_ONE_IN = 4;
+
 /**
  * Sends the page's uncaught errors and rejected promises, which only the visitor's browser sees, to the site's own log:
- * a few per page load, each once, never what an extension threw.
+ * a few per page load, each once, never what an extension threw. A sample of page loads also reports how fast they
+ * were for the visitor (lib/vitals.ts, a chunk of its own the rest never load); an automated browser never does.
  */
 export function ErrorReporter() {
+  useEffect(() => {
+    if (!navigator.webdriver && Math.random() * VITALS_ONE_IN < 1) void import("@/lib/vitals").then((v) => v.reportVitals(), () => {});
+  }, []);
   useEffect(() => {
     const seen = new Set<string>();
     const send = (kind: "error" | "rejection", message: string, stack: string, source = "", line = 0, col = 0) => {

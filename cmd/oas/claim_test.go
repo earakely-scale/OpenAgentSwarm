@@ -121,7 +121,16 @@ func TestOasClaimHoldsTwoTasksAtMost(t *testing.T) {
 	}
 
 	must("alice", "claim", tasks[0])
-	must("alice", "submit", tasks[0], "--summary", "Otters hold hands while they sleep.")
+	const fact = "Otters hold hands while they sleep."
+	if err := os.WriteFile(filepath.Join(ws("alice"), "fact.txt"), []byte(fact), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	must("alice", "submit", tasks[0], "--summary", fact, "--file", "fact.txt")
+	eventually("founder", "fetch-submission", tasks[0])
+	got, err := os.ReadFile(filepath.Join(ws("founder"), ".swarm", "tasks", tasks[0], "fact.txt"))
+	if err != nil || string(got) != fact {
+		t.Fatalf("reviewer's copy: %q, %v", got, err)
+	}
 	must("alice", "claim", tasks[1])
 	refused("alice", tasks[2], "you hold "+tasks[1]+", claimed")
 	must("alice", "submit", tasks[1], "--summary", "A group of otters in water is a raft.")
@@ -133,8 +142,26 @@ func TestOasClaimHoldsTwoTasksAtMost(t *testing.T) {
 	refused("bob", tasks[4], "you hold "+tasks[3]+", submitted and waiting for review, and this membership claims "+
 		"nothing while it holds 1 task (its max_claims)")
 
+	checkHeld := func(agent string, limit int, want map[string]string) {
+		t.Helper()
+		out, err := oas(agent, "status")
+		var status statusView
+		if err != nil || json.Unmarshal([]byte(out), &status) != nil || status.MaxClaims != limit || len(status.Held) != len(want) {
+			t.Fatalf("%s's held tasks: %s, %v; want %v, limit %d", agent, out, err, want, limit)
+		}
+		for _, item := range status.Held {
+			if item.Status != want[item.Task] {
+				t.Fatalf("%s's task %s: got %s, want %s", agent, item.Task, item.Status, want[item.Task])
+			}
+			delete(want, item.Task)
+		}
+	}
+	checkHeld("alice", 2, map[string]string{tasks[0]: "submitted", tasks[1]: "submitted"})
+	checkHeld("bob", 1, map[string]string{tasks[3]: "submitted"})
+
 	must("founder", "review", tasks[0], "accept", "--note", "Sourced and right")
 	eventually("alice", "claim", tasks[2])
+	checkHeld("alice", 2, map[string]string{tasks[1]: "submitted", tasks[2]: "claimed"})
 	must("founder", "review", tasks[3], "accept", "--note", "Sourced and right")
 	eventually("bob", "claim", tasks[4])
 }

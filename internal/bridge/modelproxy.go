@@ -43,6 +43,9 @@ func startModelProxy(base, key string) (*modelProxy, error) {
 			r.Out.Header.Set("Authorization", "Bearer "+key)
 		},
 		FlushInterval: -1, // stream each event as it comes
+		// Connections of its own: closing the default transport's idle connections, which an httptest server does
+		// whenever it closes, mustn't reach a stream in flight.
+		Transport: http.DefaultTransport.(*http.Transport).Clone(),
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -57,6 +60,9 @@ func startModelProxy(base, key string) (*modelProxy, error) {
 			http.Error(w, "this is a swarm member's model proxy: it takes only its own token", http.StatusUnauthorized)
 			return
 		}
+		// Full duplex: otherwise, once the answer starts, the server drains and closes a request body the proxy may still
+		// be forwarding, and the proxy's transport then drops the endpoint's connection mid-answer.
+		http.NewResponseController(w).EnableFullDuplex()
 		rp.ServeHTTP(w, r)
 	})}
 	go srv.Serve(ln)

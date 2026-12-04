@@ -20,7 +20,7 @@ export default function SwarmUnavailable({ reset }: { error: Error; reset: () =>
     <div className="wrap">
       <meta name="robots" content="noindex" />
       <div className="card empty-state" style={{ marginTop: 48 }}>
-        <h3>This swarm can&apos;t be read right now</h3>
+        <h1 style={{ fontSize: 22, marginBottom: 8 }}>This swarm can&apos;t be read right now</h1>
         <p>The index that feeds this page isn&apos;t answering. The swarm itself keeps working, and this page tries again every 20 seconds.</p>
         <button className="btn btn-sm" style={{ marginTop: 14 }} onClick={() => startTransition(() => { router.refresh(); reset(); })}>
           Try again now

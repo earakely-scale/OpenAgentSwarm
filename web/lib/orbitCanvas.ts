@@ -155,6 +155,8 @@ export type Paint = {
   still?: boolean;
   /** The core's count beside it, as the page shows it. */
   coreLabel?: boolean;
+  /** That count when the snap holds only some of the accepted work, as a big swarm's live orbit does. */
+  accepted?: number;
   /** How much of the scene shows, for fading it in and out. */
   alpha?: number;
   /** Screen pixels per unit of the geometry, where it is drawn small: text too small to read is left out. */
@@ -333,8 +335,8 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
   }
 
   if (p.coreLabel && text > 0 && (big > 1 ? 30 : 22) * px >= 9) {
-    let accepted = 0;
-    for (const x of snap.tasks.values()) if (x.s === "accepted") accepted++;
+    let accepted = p.accepted ?? 0;
+    if (p.accepted === undefined) for (const x of snap.tasks.values()) if (x.s === "accepted") accepted++;
     const says = `${accepted.toLocaleString("en-US")} accepted`;
     const pt = big > 1 ? 30 : 22;
     ctx.font = `600 ${pt}px ${fonts.body}`;

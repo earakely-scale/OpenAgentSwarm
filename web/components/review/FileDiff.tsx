@@ -361,6 +361,7 @@ export const FileDiff = memo(function FileDiff({ f, palette, split, wrap, scroll
         {f.mode && <p className={s.modeNote}>Its mode changed too: {f.mode}.</p>}
         <div className={s.scroll} {...(scrolls ? { tabIndex: 0, role: "region", "aria-label": `The lines of ${f.path}` } : {})}>
           <table className={s.table}>
+            <caption className="sr-only">{`The lines of ${f.path}`}</caption>
             <colgroup>
               {split ? (
                 <>
@@ -377,6 +378,24 @@ export const FileDiff = memo(function FileDiff({ f, palette, split, wrap, scroll
                 </>
               )}
             </colgroup>
+            <thead className="sr-only">
+              <tr>
+                {split ? (
+                  <>
+                    <th scope="col">Line before</th>
+                    <th scope="col">Before</th>
+                    <th scope="col">Line after</th>
+                    <th scope="col">After</th>
+                  </>
+                ) : (
+                  <>
+                    {oldCol && <th scope="col">Line before</th>}
+                    {newCol && <th scope="col">Line after</th>}
+                    <th scope="col">Line</th>
+                  </>
+                )}
+              </tr>
+            </thead>
             <tbody ref={tbody}>
               {(upto < built.rows.length ? built.rows.slice(0, upto) : built.rows).map(row)}
               {upto < built.rows.length && (

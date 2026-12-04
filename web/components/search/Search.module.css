@@ -133,7 +133,8 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 17px;
+  --field-font: 17px;
+  font-size: var(--field-font);
 }
 
 .inputRow input::placeholder {

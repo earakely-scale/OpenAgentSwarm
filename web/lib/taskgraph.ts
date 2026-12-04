@@ -137,6 +137,14 @@ export function taskGraph(tasks: Task[], cap = MAP_CAP): TaskGraph {
     }
     groups++;
   }
+  // The group the cap cuts keeps only what still links to a task drawn: a root whose steps were cut would look alone.
+  const drawn = new Set(ids);
+  for (let i = ids.length - 1; i >= 0 && groupOf[i] === groups - 1; i--)
+    if (![...(ups.get(ids[i]) ?? []), ...(downs.get(ids[i]) ?? [])].some((o) => drawn.has(o))) {
+      ids.splice(i, 1);
+      groupOf.splice(i, 1);
+    }
+  if (groups && groupOf.at(-1) !== groups - 1) groups--;
   const n = ids.length;
   const at = new Map(ids.map((id, i) => [id, i]));
   const refs = ids.map((id) => (ups.get(id) ?? []).filter((p) => at.has(p)).map((p) => at.get(p)!));

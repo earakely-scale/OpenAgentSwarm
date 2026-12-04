@@ -41,11 +41,15 @@ func (b *Bridge) claimRefusal(task string) error {
 	return b.claimRefusalLocked(task)
 }
 
-func (b *Bridge) claimRefusalLocked(task string) error {
-	limit := b.cfg.MaxClaims
-	if limit < 1 {
-		limit = DefaultMaxClaims
+func (c Config) claimLimit() int {
+	if c.MaxClaims < 1 {
+		return DefaultMaxClaims
 	}
+	return c.MaxClaims
+}
+
+func (b *Bridge) claimRefusalLocked(task string) error {
+	limit := b.cfg.claimLimit()
 	var claimed, submitted []string
 	for _, t := range b.st.SortedTasks() {
 		if t.Claimant != b.cfg.Agent || t.ID == task {

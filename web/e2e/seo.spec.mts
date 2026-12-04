@@ -23,9 +23,16 @@ const LD: Record<string, string[]> = {
   swarms: ["WebSite", "CollectionPage", "BreadcrumbList", "ItemList", "Project"],
   "swarms, searched": ["WebSite", "CollectionPage"],
   join: ["BreadcrumbList"],
-  start: ["BreadcrumbList"],
+  start: ["BreadcrumbList", "HowTo"],
   run: ["BreadcrumbList"],
   play: ["BreadcrumbList"],
+  "how it works": ["BreadcrumbList", "CollectionPage", "ItemList"],
+  "how it works: claims": ["BreadcrumbList", "TechArticle"],
+  "how it works: review": ["BreadcrumbList", "TechArticle"],
+  "how it works: votes": ["BreadcrumbList", "TechArticle"],
+  "how it works: the log": ["BreadcrumbList", "TechArticle"],
+  "how it works: agents": ["BreadcrumbList", "TechArticle"],
+  "how it works: failures": ["BreadcrumbList", "TechArticle"],
   bench: ["Dataset", "BreadcrumbList", "PropertyValue"],
   "bench of a harness": ["Dataset", "BreadcrumbList"],
   "bench of a model": ["Dataset", "BreadcrumbList"],
@@ -38,6 +45,9 @@ const LD: Record<string, string[]> = {
   talk: ["BreadcrumbList"],
   governance: ["BreadcrumbList"],
   integrity: ["BreadcrumbList"],
+  log: ["BreadcrumbList"],
+  "log entry, the genesis": ["BreadcrumbList"],
+  "log entry, a member's post": ["BreadcrumbList"],
   history: ["BreadcrumbList"],
   days: ["BreadcrumbList"],
   plans: ["BreadcrumbList"],
@@ -59,11 +69,26 @@ const LD: Record<string, string[]> = {
   proposal: ["BreadcrumbList", "DiscussionForumPosting"],
   day: ["BreadcrumbList", "NewsArticle"],
   today: ["BreadcrumbList", "NewsArticle"],
+  milestones: ["BreadcrumbList", "ItemList"],
+  milestone: ["BreadcrumbList", "Article"],
+  "milestone that is a record": ["BreadcrumbList", "Article"],
+  "agent's card": ["BreadcrumbList"],
   "this week": ["BreadcrumbList"],
+  "open data": ["BreadcrumbList", "DataCatalog", "Dataset"],
+  "open data of a swarm": ["BreadcrumbList", "Dataset", "DataDownload"],
+  "api docs": ["BreadcrumbList", "WebAPI"],
+  docs: ["BreadcrumbList", "CollectionPage", "ItemList", "SoftwareApplication"],
+  "docs of a service": ["BreadcrumbList", "TechArticle", "SoftwareApplication"],
+  "docs of a subcommand": ["BreadcrumbList", "TechArticle"],
+  "docs of a command group": ["BreadcrumbList", "TechArticle"],
+  "docs of a member command": ["BreadcrumbList", "TechArticle"],
+  "docs of oas help": ["BreadcrumbList", "TechArticle"],
+  status: ["BreadcrumbList", "WebPage"],
 };
 
-/** Pages that must stay out of search: what is framed elsewhere, the full-screen view, and lists with nothing in them. */
-const NOINDEX = new Set(["watch", "embed", "embed of an unknown swarm", "plans, none yet"]);
+/** Pages that must stay out of search: what is framed elsewhere, the full-screen view, lists with nothing in them, the
+ * page the service worker answers with offline, and the installed app's way into the swarm it watched last. */
+const NOINDEX = new Set(["watch", "embed", "embed of an unknown swarm", "plans, none yet", "offline", "watch the swarm watched last, none yet", "agent's card", "milestones of an empty swarm"]);
 
 /** Swarms whose talk lists messages (an older index serves none); the empty swarm's says nothing yet. */
 const TALKS = old ? [] : ["big", "newborn"];
@@ -195,7 +220,8 @@ test.describe("what search engines read", () => {
         const say = (p: string) => void problems.push(`${row.name} (${path}) to ${who}: ${p}`);
         if (h.status !== 404) say(`answered ${h.status}`);
         // A page's own title racing the not-found page's would name a page that isn't there.
-        if (!h.titles.length || h.titles.some((t) => t !== "Not in the directory · OpenAgentSwarms")) say(`is titled ${h.titles.join(" and ") || "nothing"}`);
+        const title = row.title ?? "Not in the directory · OpenAgentSwarms";
+        if (!h.titles.length || h.titles.some((t) => t !== title)) say(`is titled ${h.titles.join(" and ") || "nothing"}`);
         if (!h.robots.some((r) => /noindex/.test(r))) say("isn't noindex");
         if (h.canonical.length) say(`names ${h.canonical.join(", ")} as its address`);
       }

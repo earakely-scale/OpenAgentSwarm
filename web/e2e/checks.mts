@@ -28,20 +28,78 @@ const explain = (text: string) => {
   return code && REACT.has(code) ? `${text.slice(0, 120)}… (${REACT.get(code)})` : text;
 };
 
+/** WebKit's word for a fetch it refused, which it says of each fetch a page still has open (the router's prefetches)
+ * once the page leaves for another document, as an uncaught error of the page it leaves. */
+const REFUSED = / due to access control checks\.$/;
+
+type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
+
+/** A worker's word that the policy refused it something, in each engine's words. */
+const WORKER_POLICY = /Content[- ]Security[- ]Policy/i;
+
+const watched = new WeakSet<Page>();
+
+/**
+ * Each violation of the site's Content-Security-Policy, enforced or only reported, in the page and every frame it holds,
+ * from before their first script runs (the securitypolicyviolation event, which every engine fires for both), and in
+ * its workers, from what they log. The suite fails on any, in every mode and engine.
+ */
+function watchPolicy(page: Page, problems: string[]) {
+  if (watched.has(page)) return;
+  watched.add(page);
+  const said = (e: unknown) => problems.push(`the policy watch couldn't start: ${String(e)}`);
+  page
+    .exposeBinding("__oasPolicy", ({ frame }, v: Violation) => {
+      const where = `${v.source || frame.url()}${v.line ? `:${v.line}` : ""}`;
+      problems.push(`content security policy (${v.disposition}): ${v.directive} refused ${v.blocked || "an inline resource"}${v.sample ? ` "${v.sample}"` : ""} (${where})`);
+    })
+    .catch(said);
+  page
+    .addInitScript(() => {
+      document.addEventListener(
+        "securitypolicyviolation",
+        (e) => {
+          const report = (window as unknown as { __oasPolicy?: (v: Violation) => void }).__oasPolicy;
+          report?.({ directive: e.effectiveDirective, blocked: e.blockedURI, disposition: e.disposition, source: e.sourceFile, line: e.lineNumber, sample: e.sample });
+        },
+        true,
+      );
+    })
+    .catch(said);
+  page.on("worker", (w) =>
+    w.on("console", (m) => WORKER_POLICY.test(m.text()) && problems.push(`content security policy in a worker (${w.url()}): ${m.text()}`)),
+  );
+}
+
 /** Everything the browser complains about while the page is open: console errors, hydration warnings, uncaught
- * exceptions, and any dialog (an alert from a member's text would be one). A page that answers an error status logs
- * that it did, which isn't a complaint. */
+ * exceptions, violations of the site's Content-Security-Policy, and any dialog (an alert from a member's text would be
+ * one). A page that answers an error status logs that it did, which isn't a complaint: WebKit logs it before the page's
+ * address is the document's, so each document the page asks for counts as its own. */
 export function listen(page: Page, own?: () => string | undefined, allow?: RegExp) {
   const problems: string[] = [];
   const dialogs: string[] = [];
+  watchPolicy(page, problems);
+  const documents = new Set<string>();
+  let leaving = false;
+  page.on("request", (r) => {
+    if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) return;
+    documents.add(r.url());
+    leaving = true;
+  });
+  page.on("framenavigated", (f) => {
+    if (f === page.mainFrame()) leaving = false;
+  });
   page.on("console", (m) => {
     if (m.type() !== "error" && !(m.type() === "warning" && /hydrat/i.test(m.text()))) return;
     const where = m.location().url;
-    if (where && where === own?.() && m.text().startsWith("Failed to load resource")) return;
+    if (where && own && (where === own() || documents.has(where)) && m.text().startsWith("Failed to load resource")) return;
     if (allow?.test(`${m.text()} ${where}`)) return;
     problems.push(`console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`);
   });
-  page.on("pageerror", (e) => problems.push(`uncaught: ${explain(e.message)}`));
+  page.on("pageerror", (e) => {
+    if (leaving && REFUSED.test(e.message)) return;
+    problems.push(`uncaught: ${explain(e.message)}`);
+  });
   page.on("dialog", (d) => {
     dialogs.push(`${d.type()}: ${d.message()}`);
     void d.dismiss();
@@ -117,9 +175,29 @@ export async function overflow(page: Page): Promise<string[]> {
   });
 }
 
+/** Fields a touch screen shows with text under 16px, which Safari on a phone zooms into as they take focus and stays
+ * zoomed after. */
+export async function zooms(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    if (!matchMedia("(pointer: coarse)").matches) return [];
+    return [...document.querySelectorAll<HTMLElement>("input, select, textarea")]
+      .filter((el) => !(el instanceof HTMLInputElement && /^(checkbox|radio|range|hidden|button|submit|reset|image|color|file)$/.test(el.type)))
+      .filter((el) => el.getClientRects().length > 0 && parseFloat(getComputedStyle(el).fontSize) < 16)
+      .slice(0, 5)
+      .map((el) => `${el.tagName.toLowerCase()} "${el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? el.id}" is ${getComputedStyle(el).fontSize}`);
+  });
+}
+
 /** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */
-export async function violations(page: Page, name: string): Promise<string[]> {
-  const r = await new AxeBuilder({ page }).analyze();
+export async function violations(page: Page, name: string, skips?: string): Promise<string[]> {
+  // Firefox's content process crashes once an element's ariaLabelledByElements has been read in the page's world and
+  // then in Playwright's, as axe and then a role or label locator read it. Hidden from the page's world, axe reads
+  // aria-labelledby instead, which names the same elements; the site's own code never reads the property.
+  if (page.context().browser()?.browserType().name() === "firefox")
+    await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
+  const axe = new AxeBuilder({ page });
+  if (skips) axe.exclude(skips);
+  const r = await axe.analyze();
   const out: string[] = [];
   for (const v of r.violations) {
     if (v.impact !== "serious" && v.impact !== "critical") continue;
@@ -155,11 +233,14 @@ export type Expect = {
   allow?: RegExp;
   /** What it must do when used, tried once the rest holds. */
   act?: (p: Page) => Promise<void>;
+  /** What axe leaves out of this page, which another row checks whole: a large file's linked code takes axe past a CI
+   * runner's time on its own, and a small file's row checks the same links, colours and theme. */
+  axeSkips?: string;
 };
 
 /** Opens path and checks what every page must hold to: its status, its landmark, no broken part, no member's script
  * run, well-formed structured data, stillness when the reader asks for less motion, nothing wider than the screen, no
- * serious accessibility problem, what it must do when used, and a quiet console. */
+ * field a phone zooms into, no serious accessibility problem, what it must do when used, and a quiet console. */
 export async function check(page: Page, path: string, row: Expect) {
   const statuses = [row.status ?? 200].flat();
   const { problems, dialogs } = listen(page, () => page.url(), row.allow);
@@ -184,15 +265,25 @@ export async function check(page: Page, path: string, row: Expect) {
   await settle(page);
   expect(await motion(page), "nothing moves for a reader who asked for less motion").toEqual([]);
   expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
-  expect(await violations(page, row.name), "no serious or critical accessibility violations").toEqual([]);
+  expect(await zooms(page), "no field a phone zooms into as it takes focus").toEqual([]);
+  // A page's title can arrive after its body, as Next streams the metadata a slow read holds up: axe looks once it has.
+  await page.waitForFunction(() => document.title !== "", null, { timeout: 15_000 }).catch(() => {});
+  expect(await violations(page, row.name, row.axeSkips), "no serious or critical accessibility violations").toEqual([]);
   if (row.act) await row.act(page);
   expect(problems, "the console stays quiet").toEqual([]);
 }
 
-const TYPES = { png: /^image\/png/, svg: /^image\/svg\+xml/, json: /^application\/json/, xml: /^application\/([\w+]+\+)?xml/ };
+const TYPES = {
+  png: /^image\/png/,
+  svg: /^image\/svg\+xml/,
+  json: /^application\/([\w.]+\+)?json/,
+  xml: /^application\/([\w+]+\+)?xml/,
+  csv: /^text\/csv/,
+  bin: /^application\/octet-stream/,
+};
 
-/** What a fetched row holds: a PNG of some size, an SVG, JSON, or XML in which members' text is escaped. With another
- * status than 200, only the status. */
+/** What a fetched row holds: a PNG of some size, an SVG, JSON, XML in which members' text is escaped, or bytes. With
+ * another status than 200, only the status. */
 export async function resource(request: APIRequestContext, path: string, kind: keyof typeof TYPES, status = 200) {
   const res = await request.get(path);
   expect(res.status(), `${path} answers ${status}`).toBe(status);
@@ -209,6 +300,10 @@ export async function resource(request: APIRequestContext, path: string, kind: k
     expect(text, `${path} holds an XML document`).toMatch(/^<\?xml /);
     expect(text, `${path} holds no element a member wrote`).not.toMatch(/<(script|img|iframe|svg|a)[\s>]/i);
     expect(text.match(/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)[^\s]{0,20}/gi) ?? [], `${path} escapes every &`).toEqual([]);
+  } else if (kind === "bin") {
+    expect(body.length, `${path} holds bytes`).toBeGreaterThan(0);
+  } else if (kind === "csv") {
+    expect(body.toString("utf8"), `${path} holds a CSV that starts with its header`).toMatch(/^[a-z_]+(,[a-z_]+)*\r\n/);
   } else {
     expect(() => JSON.parse(body.toString("utf8")), `${path} holds JSON`).not.toThrow();
   }

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
-import { ARRIVAL, build, HOST, older, RESUBMITTED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -23,6 +23,8 @@ export type Swarm = {
   plan?: string;
   /** On big, the member whose id is an HTML tag. */
   agent: string;
+  /** A member whose accepted work the repository's head still holds. */
+  writer?: string;
   /** How many members it has now. */
   members: number;
   /** A member who joined and left, so the timeline and the log know them but the member list doesn't. */
@@ -55,6 +57,8 @@ export type Swarm = {
  */
 export type Row = {
   name: string;
+  /** As checks.mts's Expect: what axe leaves out of this page, which another row checks whole. */
+  axeSkips?: string;
   path: string | ((s: Swarm) => string | undefined | false);
   landmark?: (page: Tab) => Locator;
   status?: number;
@@ -64,13 +68,17 @@ export type Row = {
   /** It reads nothing from the index, so it shows itself as usual while the index is down; every other page says the
    * index isn't answering then (OUTAGE in checks.mts). */
   static?: true;
-  /** Fetched, not opened: an image, a badge, JSON or XML, which must answer 200 and hold what it says. */
-  fetch?: "png" | "svg" | "json" | "xml";
+  /** Fetched, not opened: an image, a badge, JSON, XML or bytes, which must answer `status` (200) and hold what it says. */
+  fetch?: "png" | "svg" | "json" | "xml" | "csv" | "bin";
   /** The status a fetched row answers while the index is down, when not 200. */
   down?: number;
   /** A page heavy enough (a two-thousand-line file, a thread of four hundred entries, a change review drawn line by
    * line) that its checks, axe above all, get three times the usual time on a small CI runner. */
   slow?: true;
+  /** The title a row that answers 404 carries, when it isn't the directory's not-found page. */
+  title?: string;
+  /** Console errors its act causes on purpose, matched as checks.mts matches them. */
+  allow?: RegExp;
   /** Text it must show. */
   says?: RegExp;
   lacks?: RegExp;
@@ -87,9 +95,19 @@ const heading = (name: string | RegExp) => (p: Tab) => p.getByRole("heading", { 
 
 /** What a page that answers 404 shows. */
 export const notFound = heading("Not in the directory");
+/** An entry page's proof, checked in the browser: its audit path rises in with it, so a check waits for it first. */
+const proven = (p: Tab) => p.getByRole("status").filter({ hasText: /^In the log the host signed/ });
 
 const old = process.env.E2E_MODE === "old";
+/** The index isn't answering (outage.spec's modes): a page's live example has nothing to fetch, and the start's steps
+ * that ask the directory say it can't be read (OUTAGE in checks.mts). */
+const outage = process.env.E2E_MODE === "503" || process.env.E2E_MODE === "down";
 const wide = (p: Tab) => (p.viewportSize()?.width ?? 0) >= 1000;
+/** The key that moves focus to the next control: Option-Tab in WebKit on a Mac, whose Tab reaches only fields unless the
+ * system's keyboard setting says otherwise. WebKit elsewhere, as on CI's Linux, tabs to every control and ignores
+ * Option-Tab. */
+const nextKey = (p: Tab) =>
+  p.context().browser()?.browserType().name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 
 /** Whether the focused element shows, not under a sticky bar or the dock; `within` names where it must be. */
 const focusShows = (p: Tab, within: string) =>
@@ -143,7 +161,7 @@ async function reviewByKeyboard(p: Tab) {
     const own = [...document.querySelector('[id$="-files"]')!.querySelectorAll<HTMLElement>("a[href], button, input")].filter((e) => e.offsetParent);
     own[own.length - 1].focus({ preventScroll: true });
   });
-  await p.keyboard.press("Tab");
+  await p.keyboard.press(nextKey(p));
   await expect.poll(() => focusShows(p, "aside"), "Tab into the rail at the end of the page lands clear of the sticky bars").toBe(true);
   await p.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -183,10 +201,892 @@ async function agentPicked(p: Tab) {
 
 const enc = encodeURIComponent;
 
+/** A search by keyboard: / comes back to the box, ↓ goes into the hits and along them, ↑ back, and a hit's line opens
+ * its file with that line marked. An older index has no search to move through. */
+async function searchByKeyboard(p: Tab) {
+  if (old) return;
+  const box = p.getByRole("searchbox", { name: /code, tasks and talk/ });
+  await p.locator("h2").first().click();
+  await p.keyboard.press("/");
+  await expect(box, "/ comes back to the search box").toBeFocused();
+  await p.keyboard.press("ArrowDown");
+  await expect(p.locator('[data-hit="0"]'), "↓ from the box goes to the first hit").toBeFocused();
+  await p.keyboard.press("ArrowDown");
+  await expect(p.locator('[data-hit="1"]'), "↓ goes to the next hit").toBeFocused();
+  await p.keyboard.press("ArrowUp");
+  await p.keyboard.press("ArrowUp");
+  await expect(box, "↑ from the first hit goes back to the box").toBeFocused();
+  const line = p.locator("article").first().locator('a[aria-label^="Line "]:not([tabindex="-1"])').first();
+  const n = (await line.getAttribute("aria-label"))!.replace("Line ", "");
+  await line.click();
+  await p.waitForURL(new RegExp(`#L${n}$`));
+  await expect(p.locator(`[id="L${n}"][data-line-target]`), "the hit's line is marked in its file").toBeVisible();
+}
+
+/** Filters a search by language from its chips and by kind from its buttons, each kept in the address. */
+async function searchFilters(p: Tab) {
+  if (old) return;
+  await p.getByRole("group", { name: "Language" }).getByRole("button", { name: /^Markdown/ }).click();
+  await p.waitForURL(/lang=markdown/);
+  await expect(p.locator("article").first(), "the language filter leaves its files").toContainText(".md");
+  await p.getByRole("button", { name: /^Talk/ }).click();
+  await p.waitForURL(/kind=talk/);
+  await expect(p.getByText(/posts? match/), "talk answers in posts").toBeVisible();
+}
+
+/** Show more, then another word before that page comes back: the late page is dropped, not added to the new word's. */
+async function searchMoreThenAnother(p: Tab) {
+  if (old) return;
+  let late: () => void = () => {};
+  const held = new Promise<void>((done) => (late = done));
+  await p.route(/\/api\/find\?.*cursor=/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await p.getByRole("button", { name: /^Show more/ }).click();
+  await p.getByRole("searchbox", { name: /code, tasks and talk/ }).fill("central_binom_bounds");
+  await p.waitForURL(/q=central_binom_bounds/);
+  const said = p.locator("p[aria-live=polite][id$=said]");
+  await expect(said).toHaveText(/match/);
+  const total = Number((await said.textContent())!.match(/^([\d,]+)/)![1].replace(/,/g, ""));
+  late();
+  await p.waitForTimeout(500);
+  await expect(p.locator("article"), "only the new word's first page").toHaveCount(Math.min(total, 20));
+  await p.unroute(/\/api\/find\?.*cursor=/);
+}
+
+/** A file whose names the index navigates: its outline beside it on a wide screen, behind a button on a phone. */
+const navigated = (p: Tab) => (wide(p) ? p.getByRole("navigation", { name: "Outline" }) : p.getByRole("button", { name: /^Outline \d/ }));
+
+/**
+ * Code navigation on big's fixtures (e2e/fake-intel.mjs): a name's card says what it means, by hover and by keyboard,
+ * with its doc comment's markup as text; Enter (on a phone, the card's own link) goes to the file that declares it
+ * with the line marked, the keyboard's place on the declaration's name there; and that name lists its uses, in a
+ * sheet of its own on a phone. An older index has none of it.
+ */
+async function codeNavigation(p: Tab) {
+  if (old) return;
+  const code = p.locator("pre[data-intel]");
+  const sq = code.locator("a[data-ci]", { hasText: /^sq$/ }).first();
+  const card = p.getByRole("tooltip");
+  if (wide(p)) {
+    await code.locator("a[data-ci]", { hasText: /^sq_pos$/ }).first().hover();
+    await expect(card, "a name's card names its declaration").toContainText("Swarm.Nav.sq_pos");
+    await expect(card, "and its doc comment, markup as text").toContainText("</textarea><img");
+    await p.keyboard.press("Escape");
+    await expect(card, "Escape closes a card the pointer opened, the pointer still on its name").toHaveCount(0);
+    await expect(code, "the code says how its keys work").toHaveAccessibleDescription(/R lists the uses/);
+    await expect(sq, "a name says R is a key of its").toHaveAttribute("aria-keyshortcuts", "R");
+    await sq.focus();
+    await expect(card, "focus shows the card too").toContainText("The square of a number");
+    await p.keyboard.press("ArrowRight");
+    await expect.poll(() => p.evaluate(() => document.activeElement?.textContent), "→ moves to the next name").toBe("sq_pos_three");
+    await p.keyboard.press("ArrowLeft");
+    await p.keyboard.press("Escape");
+    await expect(card, "Escape closes the card").toHaveCount(0);
+    await p.keyboard.press("Enter");
+  } else {
+    await sq.tap();
+    await p.getByRole("dialog", { name: /What sq means/ }).getByRole("link", { name: "Go to definition" }).tap();
+  }
+  await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L10$/);
+  await expect(p.locator('[id="L10"][data-line-target]'), "the declaration's line is marked").toBeVisible();
+  const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+  if (wide(p)) await expect(own, "the keyboard goes on from the declaration's name").toBeFocused();
+  // A phone taps: a name a touch focused shows no card of its own, which would cover the Outline button below.
+  await (wide(p) ? own.click() : own.tap());
+  await expect(p.getByText(/8 uses in 2 files/), "its name lists every use").toBeVisible();
+  if (wide(p)) {
+    await p.getByRole("button", { name: "Close the references" }).press("Enter");
+    await expect(p.getByText(/8 uses in 2 files/)).toHaveCount(0);
+    await expect(own, "closing them gives the keyboard back to the name that asked").toBeFocused();
+  } else {
+    const sheet = p.getByRole("dialog", { name: "References to sq" });
+    await expect(sheet.getByRole("heading"), "the sheet's title alone heads it").toHaveCount(1);
+    await expect(sheet.getByRole("button", { name: "Close the references" }), "and its close button alone closes it").toHaveCount(0);
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(sheet).toHaveCount(0);
+    await p.getByRole("button", { name: /^Outline \d/ }).tap();
+    const outline = p.getByRole("dialog", { name: "Outline" });
+    await expect(outline, "the Outline button opens the outline, references seen or not").toBeVisible();
+    await outline.getByRole("button", { name: "References to sq" }).tap();
+    await expect(p.getByRole("dialog", { name: "References to sq" }), "which leads back to them").toBeVisible();
+  }
+}
+
+/** The outline's filter says how many declarations match, or that none does, to a screen reader as it narrows. */
+async function outlineFilter(p: Tab) {
+  if (old) return;
+  if (!wide(p)) await p.getByRole("button", { name: /^Outline \d/ }).tap();
+  const filter = p.getByRole("searchbox", { name: "Filter the outline" });
+  const said = p.getByRole("status").filter({ hasText: /declaration/ });
+  await filter.fill("ol_a");
+  await expect(said, "one match is said").toHaveText("1 declaration matches");
+  await filter.fill("ol_");
+  await expect(said, "every match is counted").toHaveText("14 declarations match");
+  await filter.fill("zzzz");
+  await expect(said, "and none, said as shown").toHaveText("No declaration's name holds that.");
+}
+
+/** The file's "Who wrote this", on an index that credits lines: none of it on an older one. */
+const whoToggle = (p: Tab) => p.getByRole("button", { name: "Who wrote this" });
+
+/**
+ * Who wrote a file: the summary over its code, and its toggle drawing the gutter of runs beside it, each a button whose
+ * card names its task and worker, by hover and focus; the arrow keys move between runs, Enter opens a run's links with
+ * the keyboard in them, and Escape gives the keyboard back to its run. On a phone a run opens its card as a sheet.
+ */
+async function whoWrote(p: Tab) {
+  if (old) {
+    await expect(whoToggle(p), "an older index's file view is as it was").toHaveCount(0);
+    return;
+  }
+  await expect(p.getByText(/^Written by \d+ agents in \d+ tasks/), "the summary over the code").toBeVisible({ timeout: 30_000 });
+  await whoToggle(p).click();
+  await expect(whoToggle(p)).toHaveAttribute("aria-pressed", "true");
+  const runs = p.getByRole("toolbar", { name: /^Who wrote each of the file's [\d,]+ runs of lines/ }).getByRole("button");
+  await expect(runs.first(), "the gutter's first run").toBeVisible();
+  const scroll = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(scroll, "the gutter takes room inside the code, not beside the page").toBe(0);
+  if (wide(p)) {
+    await runs.first().hover();
+    const card = p.getByRole("tooltip").filter({ hasText: "Written by" });
+    await expect(card, "a run's card names its worker and reviewer").toContainText("Reviewed by");
+    await p.keyboard.press("Escape");
+    await expect(card, "Escape closes a card the pointer opened").toHaveCount(0);
+    await runs.first().focus();
+    await p.keyboard.press("ArrowDown");
+    await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "↓ moves to the next run").toBe("1");
+    await p.keyboard.press("Enter");
+    const dialog = p.getByRole("dialog", { name: /^Lines? \d/ });
+    await expect(dialog.getByRole("link", { name: "Its story →" }), "Enter keeps the card open with its links").toBeVisible();
+    await expect.poll(() => p.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), "and the keyboard in them").toBe(true);
+    await p.keyboard.press("Escape");
+    await expect(dialog, "Escape closes it").toHaveCount(0);
+    await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "and the keyboard goes back to its run").toBe("1");
+    // The card is drawn at the end of the page: Tab past its last link closes it and goes back to its run.
+    await p.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await dialog.locator("a[href], button").last().focus();
+    await p.keyboard.press("Tab");
+    await expect(dialog, "Tab past its last link closes it").toHaveCount(0);
+    await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute("data-run")), "and the keyboard is back on its run").toBe("1");
+  } else {
+    // The gutter is one strip to tap, as wide as a finger needs: a tap opens the card of the run under it as a sheet.
+    const strip = p.getByRole("toolbar", { name: /^Who wrote each/ });
+    await runs.first().scrollIntoViewIfNeeded();
+    const [run, at] = [(await runs.first().boundingBox())!, (await strip.boundingBox())!];
+    expect(at.width, "the strip is at least 24px wide").toBeGreaterThanOrEqual(24);
+    await strip.tap({ position: { x: at.width / 2, y: run.y - at.y + run.height / 2 } });
+    const sheet = p.getByRole("dialog", { name: /\S/ });
+    await expect(sheet.getByRole("link", { name: "The change review →" }), "a tap opens the run's card as a sheet").toBeVisible();
+    const none = sheet.getByRole("button", { name: "None above" });
+    await expect(none, "the first run has none above").toHaveAttribute("aria-disabled", "true");
+    await none.focus();
+    await none.press("Enter");
+    await expect(none, "pressing it keeps the keyboard there").toBeFocused();
+    const eyebrow = sheet.getByText(/^Who wrote lines? \d/);
+    const first = await eyebrow.textContent();
+    await sheet.getByRole("button", { name: /^The run below: Lines? \d/ }).tap();
+    await expect(eyebrow, "the sheet steps to the run below").not.toHaveText(first!);
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(sheet).toHaveCount(0);
+  }
+  await whoToggle(p).click();
+  await expect(runs, "the toggle takes the gutter away again").toHaveCount(0);
+}
+
+/** A Markdown file's code is under Source: asking who wrote it opens it, and its gutter is drawn there. */
+async function whoWroteMarkdown(p: Tab) {
+  if (old) {
+    await expect(whoToggle(p)).toHaveCount(0);
+    return;
+  }
+  await expect(p.locator("details.source"), "the source starts closed").not.toHaveAttribute("open", "");
+  await whoToggle(p).click();
+  await expect(p.locator("details.source"), "asking who wrote it opens it").toHaveAttribute("open", "");
+  await expect(p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first()).toBeVisible();
+}
+
+/** An agent's lines still at the head, counted from every file's blame, and what the count read. */
+async function heldLines(p: Tab) {
+  const held = p.getByRole("region", { name: "Lines it still holds" });
+  if (old) {
+    await expect(held, "an older index counts no lines").toHaveCount(0);
+    return;
+  }
+  await expect(held.getByText(/^Counted [\d,]+ of [\d,]+ files? at [0-9a-f]{7}/), "it says what it counted").toBeVisible();
+  await expect(held.getByRole("img", { name: /holds (\d+|under 1)% of the [\d,]+ lines? counted/ })).toBeVisible();
+}
+
+/**
+ * A code hit's Go to definition, offered once the hit is near the screen, opens the file that declares the name it
+ * matched, at its line.
+ */
+async function searchToDefinition(p: Tab) {
+  if (old) return;
+  const hit = p.locator("article").filter({ hasText: "Use.lean" }).first();
+  await hit.scrollIntoViewIfNeeded();
+  await hit.getByRole("button", { name: /^Go to definition/ }).click();
+  await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
+  await expect(p.locator('[id="L13"][data-line-target]'), "the declaration's line is marked").toBeVisible();
+}
+
+/** Three agents in two swarms, as their person keeps them on /me, with the visit before nine hours ago: on big, one sent
+ * back whose claims ran out, with tasks waiting for a person, and one paused for a goal acknowledgement; on newborn, one
+ * idle after its accepts. */
+const MINE = [
+  { host: HOST, handle: "big", agent: "cl-agent-20" },
+  { host: HOST, handle: "big", agent: "cl-agent-08" },
+  { host: HOST, handle: "newborn", agent: "cx-first-agent" },
+];
+const before = Date.now() - 9 * 3_600_000;
+const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
+
+type Told = { __told?: string[] };
+
+/** One of the agents' work accepted, as the swarm's live feed brings it: the board says so, and, with its person away
+ * from the tab, so does a notification. */
+async function toldOfAccept(p: Tab) {
+  const big = SWARMS.find((s) => s.handle === "big")!;
+  const { card } = await (await p.request.get(`/api/me?${new URLSearchParams({ host: HOST, handle: "big", agent: "cl-agent-20" })}`)).json();
+  const task = card.review[0] ?? card.claims[0];
+  await p.evaluate(() => {
+    (window as Told).__told = [];
+    document.hasFocus = () => false;
+    Object.defineProperty(window, "Notification", {
+      configurable: true,
+      value: class {
+        static permission = "granted";
+        constructor(title: string) {
+          (window as Told).__told!.push(title);
+        }
+      },
+    });
+  });
+  const event = { swarm: big.id, handle: "big", host: HOST, index: 9_000_000, time: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: "task.review", actor: "founder", harness: "claude-code", text: "accepted a submission", task: task.task, task_title: task.title, detail: "Checks pass" };
+  await p.route(/\/api\/live\?/, (route) => route.fulfill({ json: { window: 30, events: [event] } }));
+  const said = "cl-agent-20's work was accepted";
+  await expect(p.getByRole("status").filter({ hasText: said }), "the board says the agent's work was accepted").toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => p.evaluate(() => (window as Told).__told), "a notification says so too").toContain(said);
+  await p.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+/** The board's needs, and then an accept as the live feed brings it. A task waiting for a person names who may reopen
+ * it, its creator or the founder, and gives no command for an agent the swarm would refuse. */
+async function mineBoard(p: Tab) {
+  const stuck = p.locator("#needs > ul > li").filter({ hasText: "A task waits for a person" });
+  await expect(stuck, "the agent's task waiting for a person").toContainText("only its creator, co-agent-45, or the swarm's founder can reopen it");
+  await expect(stuck.getByText(/oas reopen/), "no reopen the swarm would refuse").toHaveCount(0);
+  await toldOfAccept(p);
+}
+
+/** An agent followed by its page's address, kept for the next visit. */
+async function followedByAddress(p: Tab) {
+  await p.getByLabel("Paste its page's address").fill(`https://openagentswarms.com/s/${HOST}/newborn/agents/cx-first-agent`);
+  await p.getByRole("button", { name: "Follow", exact: true }).first().click();
+  await expect(p.getByRole("heading", { level: 3, name: "cx-first-agent" })).toBeVisible();
+  await expect.poll(() => p.evaluate(() => localStorage.getItem("oas:me") ?? "")).toContain("cx-first-agent");
+  await p.reload();
+  await expect(p.getByRole("heading", { level: 3, name: "cx-first-agent" }), "the next visit has it").toBeVisible();
+}
+
+/** "This is mine" on an agent's page follows it on /me, the link that takes the button's place taking its focus. */
+async function followedAsMine(p: Tab) {
+  await p.getByRole("button", { name: "This is mine" }).focus();
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("link", { name: /On My agents/ }), "the link in the button's place has its focus").toBeFocused();
+  await p.getByRole("link", { name: /On My agents/ }).click();
+  await p.waitForURL(/\/me$/);
+  await expect(p.getByRole("heading", { level: 3, name: "cx-first-agent" })).toBeVisible();
+}
+
+/**
+ * A big swarm's tasks page holds its first rows and reads the rest from the server: the filter in the address applies
+ * as the page starts, a word typed reads the rows it keeps, and Show more reads the next page with focus on its first.
+ */
+async function pagedTasks(p: Tab) {
+  const rows = p.locator("ul.task-rows > li");
+  await expect(rows.first(), "the filtered rows show").toBeVisible();
+  await expect(rows.first().locator(".pill"), "and are the status the address names").toHaveText(/in review/);
+  const read = p.waitForResponse((r) => r.url().includes("/api/tasks?") && r.url().includes("q=lemma+4"));
+  await p.getByLabel("Filter tasks").fill("lemma 4");
+  expect((await read).status(), "the typed words are read from the server").toBe(200);
+  await expect(p.locator("ul.task-rows").first(), "the list settles on what it read").not.toHaveAttribute("aria-busy", "true");
+  const more = p.getByRole("button", { name: /^Show \d+ more$/ });
+  if (!(await more.count())) return;
+  const before = await rows.count();
+  await more.click();
+  await expect.poll(() => rows.count(), "Show more reads the next page").toBeGreaterThan(before);
+  await expect.poll(() => p.evaluate(() => document.activeElement?.closest("ul.task-rows > li") !== null), "focus moves to the first row it read").toBe(true);
+}
+
+/** The CLI reference's finder finds a flag as it's typed, names its command, and opens the flag's place on that
+ * command's page, which marks it. */
+async function docsFinder(p: Tab) {
+  const box = p.getByLabel("Find a command, a flag or a variable");
+  await box.fill("--listen");
+  await expect(p.getByRole("status").filter({ hasText: /match/ }), "it counts what matches").toContainText(/^\d+ matches/);
+  const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /--listen\s*oas witness/ });
+  await expect(hit, "a flag is listed with its command").toBeVisible();
+  await box.fill("witness url");
+  await expect(p.getByRole("list", { name: "What matches" }).getByRole("link").first(), "a name holding every word comes first").toHaveAccessibleName(/^--witness-url\s*oas/);
+  await box.fill("no such thing at all");
+  await expect(p.getByRole("status").filter({ hasText: /Nothing/ }), "and says when nothing does").toBeVisible();
+  await box.fill("listen witness");
+  await hit.click();
+  await expect(p, "the flag opens on its command's page").toHaveURL(/\/docs\/witness#flag-listen$/);
+  await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "which marks it").toBe("flag-listen");
+}
+
+/** Every piece of the map is a link with a name, to its command's page, in whichever of its two shapes shows. */
+async function docsMap(p: Tab) {
+  const map = p.getByRole("figure", { name: "What runs where" });
+  for (const name of [/^oas host:/, /^oas witness:/, /^oas standby serve:/, /^oas relay serve:/, /^oas index serve:/, /^oas bridge:/])
+    await expect(map.getByRole("link", { name }), `the map links ${name.source}`).toBeVisible();
+  await expect(map.getByRole("link"), "once each, in one shape").toHaveCount(8);
+}
+
+/** A flag's link is its own address on the page, and following it marks the flag. */
+async function docsFlag(p: Tab) {
+  const row = p.locator("#flag-allow-create");
+  await expect(row, "a switch says so, and its default").toContainText(/switch[\s\S]*Default\s*true/);
+  await row.getByRole("link", { name: "--allow-create" }).click();
+  await expect(p).toHaveURL(/#flag-allow-create$/);
+  await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "the flag is the page's target").toBe("flag-allow-create");
+  await expect(p.getByRole("button", { name: /^Copy example \d of oas host$/ }), "each example has its copy button").toHaveCount(3);
+  for (const text of await p.locator('a[href="#flag-allow-create"]').allTextContents())
+    expect(text, "a flag named in the text links the flag and its value, not the sentence's stop").toMatch(/^--allow-create(=false)?$/);
+}
+
+/** A command's page reads the command before the list of every other, and its group's link opens the group marked. */
+async function docsGroup(p: Tab) {
+  const first = await p.evaluate(() => {
+    const article = document.querySelector("main article");
+    const list = document.querySelector('main aside nav[aria-label="Every command"]');
+    return !!article && !!list && !!(article.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(first, "the command comes before the list of every command").toBe(true);
+  await p.getByRole("navigation", { name: "Where this page is" }).getByRole("link", { name: "Run a host" }).click();
+  await expect(p).toHaveURL(/\/docs#group-host$/);
+  await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "the group is the page's target").toBe("group-host");
+}
+
+/** The reference's live example fetches what the endpoint answers now, through the site, and shows it; by keyboard,
+ * the button keeps focus while it fetches, and asking for every line hands focus to the answer. */
+async function liveExample(p: Tab) {
+  const card = p.locator("#op-stats");
+  await card.getByRole("button", { name: "Fetch a live example" }).click();
+  await expect(card.getByRole("status"), "the live example says what the index answered").toContainText(/^200 OK/);
+  await expect(card.locator("pre[tabindex]"), "and shows it").toContainText('"swarms":');
+  const list = p.locator("#op-swarms");
+  const fetch = list.getByRole("button", { name: /^Fetch (a live example|again)$/ });
+  let answer!: () => void;
+  const held = new Promise<void>((r) => (answer = r));
+  const asked = (url: URL) => url.pathname === "/v1/swarms";
+  await p.route(asked, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await fetch.focus();
+  await p.keyboard.press("Enter");
+  await expect(list.getByRole("status")).toContainText("Fetching");
+  await expect(fetch, "the button keeps focus while it fetches").toBeFocused();
+  answer();
+  await expect(list.getByRole("status")).toContainText(/^200 OK/);
+  await expect(fetch, "and once it has").toBeFocused();
+  await p.unroute(asked);
+  await list.getByRole("button", { name: /^Show all \d+ lines$/ }).focus();
+  await p.keyboard.press("Enter");
+  await expect(list.locator("pre[tabindex]"), "every line asked for, the answer has focus").toBeFocused();
+}
+
+/** On big, the waiting submission only two paused voters may review: the page names them as paused, among what to do
+ * first, since nothing reviews it until one works again. */
+async function pausedReviewers(p: Tab) {
+  const [a, b] = PAUSED_REVIEW.by;
+  await expect(p.locator("main")).toContainText(`${a} and ${b} may review it, and both are paused.`);
+  await expect(p.locator("main")).toContainText("waits for review, and every member who may review it is paused.");
+}
+
+/**
+ * Where the search box shows, at a laptop's width and a wide screen's: every section is a tab in full view or under
+ * More, the one this page is in shows, nothing scrolls out of sight, and the search box is in the bar. On the
+ * section's last tab and on the overview, of a swarm with many tabs and long counts and of one with few.
+ */
+async function tabsInReach(p: Tab) {
+  if (!wide(p)) return;
+  const nav = p.getByRole("navigation", { name: "Swarm sections" });
+  const reach = () =>
+    p.evaluate(() => {
+      const bar = document.querySelector(".swarm-tabs-bar")!.getBoundingClientRect();
+      const nav = document.querySelector('nav[aria-label="Swarm sections"]')!;
+      const tabs = nav.querySelector<HTMLElement>(".swarm-tabs")!;
+      const box = tabs.getBoundingClientRect();
+      const menu = new Set([...nav.querySelectorAll("ul a")].map((a) => a.getAttribute("href")));
+      const out: string[] = [];
+      if (tabs.scrollWidth > tabs.clientWidth + 1) out.push(`the tabs scroll: ${tabs.scrollWidth} in ${tabs.clientWidth}`);
+      for (const a of tabs.querySelectorAll<HTMLElement>("a")) {
+        const r = a.getBoundingClientRect();
+        const name = a.textContent;
+        if (!a.offsetParent) {
+          if (!menu.has(a.getAttribute("href"))) out.push(`${name} is neither shown nor under More`);
+          if (a.getAttribute("aria-current")) out.push(`${name}, this page's section, is under More`);
+        } else if (r.left < box.left - 1 || r.right > box.right + 1 || r.right > bar.right) out.push(`${name} is cut off`);
+      }
+      const q = document.querySelector<HTMLElement>('.swarm-tabs-bar input[name="q"]')!.getBoundingClientRect();
+      if (q.width < 100 || q.left < bar.left || q.right > bar.right + 1) out.push(`the search box isn't in the bar: ${q.left}-${q.right} of ${bar.left}-${bar.right}`);
+      return out;
+    });
+  const base = new URL(p.url()).pathname.replace(/\/health$/, "");
+  for (const path of [`${base}/health`, base]) {
+    if (new URL(p.url()).pathname !== path) await p.goto(path);
+    for (const width of [1280, 1920]) {
+      await p.setViewportSize({ width, height: 900 });
+      await expect.poll(reach, `every tab and the search in reach at ${width} on ${path}`).toEqual([]);
+    }
+    const more = nav.getByRole("button", { name: "More" });
+    if (!(await more.count())) continue;
+    await more.focus();
+    await p.keyboard.press("Enter");
+    await expect(nav.getByRole("list"), "More opens its list").toBeVisible();
+    await p.keyboard.press("Escape");
+    await expect(nav.getByRole("list"), "and Escape closes it").toBeHidden();
+    await expect(more, "giving focus back to the button").toBeFocused();
+  }
+  await p.setViewportSize({ width: 1280, height: 900 });
+}
+
+/** Each visible heading of the page's main part is at most one level below the one before it. */
+async function headingsInOrder(p: Tab) {
+  const skips = await p.evaluate(() => {
+    let last = 1;
+    const out: string[] = [];
+    for (const h of document.querySelectorAll<HTMLElement>("main h1, main h2, main h3, main h4, main h5, main h6")) {
+      if (!h.offsetParent) continue;
+      const n = Number(h.tagName[1]);
+      if (n > last + 1) out.push(`${h.tagName} "${h.textContent?.trim().slice(0, 60)}" after an h${last}`);
+      last = n;
+    }
+    return out;
+  });
+  expect(skips, "no heading skips a level").toEqual([]);
+}
+
+/** With forced colours, as a high-contrast theme sets them, a pressed button still looks pressed. */
+async function pressedInForcedColors(p: Tab) {
+  await p.emulateMedia({ forcedColors: "active" });
+  const looks = await p.evaluate(() => {
+    const alpha = (c: string) => Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(c)?.[1] ?? 1);
+    // Unlike in its text's colour, or in a background each paints in full: a faint tint over the canvas doesn't show.
+    const unlike = (a: Element, b: Element) => {
+      const x = getComputedStyle(a);
+      const y = getComputedStyle(b);
+      return x.color !== y.color || (x.backgroundColor !== y.backgroundColor && alpha(x.backgroundColor) > 0.5 && alpha(y.backgroundColor) > 0.5);
+    };
+    return [...document.querySelectorAll('main [aria-pressed="true"]')].flatMap((on) => {
+      const off = on.parentElement?.querySelector('[aria-pressed="false"]');
+      return off && !unlike(on, off) ? [on.textContent?.trim().slice(0, 40)] : [];
+    });
+  });
+  await p.emulateMedia({ forcedColors: "none" });
+  expect(looks, "each pressed button looks unlike the one beside it").toEqual([]);
+}
+
+/** Agents that aren't there, as the index says: no link to a page it just said is missing. By keyboard, stopping to
+ * follow one hands focus to the card in its place, forgetting them all asks first and moves focus to the question's
+ * answer and back, and once they are gone, to what the page says in their place. */
+async function missingAgents(p: Tab) {
+  const tile = (name: string) => p.locator("article").filter({ has: p.getByRole("heading", { level: 3, name, exact: true }) });
+  await expect(tile("nobody")).toContainText("has no agent nobody");
+  await expect(tile("x")).toContainText("The directory has no swarm nosuchswarm");
+  await expect(tile("someone")).toContainText("doesn't follow locked's log");
+  for (const name of ["nobody", "someone", "x"]) await expect(tile(name).getByRole("heading").getByRole("link"), `${name} links no page`).toHaveCount(0);
+  await expect(tile("x").getByRole("link"), "nor does the swarm the directory doesn't have").toHaveCount(0);
+  await expect(tile("someone").getByRole("link", { name: "locked" }), "a swarm it doesn't follow is still there").toHaveCount(1);
+  await tile("nobody").getByRole("button", { name: "Stop following" }).focus();
+  await p.keyboard.press("Enter");
+  await expect(tile("someone").getByRole("heading"), "the next card's heading takes the focus").toBeFocused();
+  await p.getByRole("button", { name: "Forget them all" }).focus();
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("button", { name: "Yes, forget them" }), "the question's answer has focus").toBeFocused();
+  await p.keyboard.press(nextKey(p));
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("button", { name: "Forget them all" }), "No hands it back").toBeFocused();
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("heading", { name: "Follow the agents you run" }), "with them gone, what the page says instead").toBeFocused();
+}
+
+/** The code section's address and its repository's each send one Location, to the head: WebKit reads two as one
+ * address joined by a comma. */
+async function oneRedirect(p: Tab) {
+  const head = new URL(p.url()).pathname;
+  for (const from of [head.replace(/\/[^/]+\/head$/, ""), head.replace(/\/head$/, "")]) {
+    const res = await p.request.get(from, { maxRedirects: 0 });
+    const to = res.headersArray().filter((h) => h.name.toLowerCase() === "location");
+    expect(to.map((h) => h.value), `${from} sends one Location, to the head`).toEqual([head]);
+  }
+}
+
+const all =
+  (...acts: ((p: Tab) => Promise<void>)[]) =>
+  async (p: Tab) => {
+    for (const act of acts) await act(p);
+  };
+
+/** Whether this browser's WebCrypto checks Ed25519, asked with RFC 8032's third test vector. */
+const nativeEd25519 = (p: Tab) =>
+  p.evaluate(async () => {
+    const bytes = (h: string) => new Uint8Array(h.match(/../g)!.map((b) => parseInt(b, 16)));
+    try {
+      const key = await crypto.subtle.importKey("raw", bytes("fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025"), { name: "Ed25519" }, false, ["verify"]);
+      const sig = bytes("6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a");
+      return (await crypto.subtle.verify({ name: "Ed25519" }, key, sig, bytes("af82"))) && !(await crypto.subtle.verify({ name: "Ed25519" }, key, sig, bytes("af83")));
+    } catch {
+      return false;
+    }
+  });
+
+/** The browser verifies big's whole log, with its own Ed25519 where it has one, then, on the next visit, only what's
+ * new: nothing, the log unchanged. */
+async function verifies(p: Tab) {
+  await p.getByRole("button", { name: "Verify this swarm" }).click();
+  await expect(p.getByRole("heading", { name: /^Verified in your browser: [\d,]+ entries$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(p.locator('[aria-live="polite"]').filter({ hasText: /Checked [\d,]+ of/ }), "no count of the check is left beside its verdict").toHaveCount(0);
+  const engine = (await nativeEd25519(p)) ? /^WebCrypto · / : /^pure-JS Ed25519 · /;
+  await expect(p.getByText(engine), "the browser's own Ed25519 checks the log where it has one").toBeVisible();
+  await p.reload();
+  await p.getByRole("button", { name: "Verify what's new" }).click();
+  await expect(p.getByText(/^Nothing new since/)).toBeVisible({ timeout: 30_000 });
+}
+
+/** A page of a message nested thousands of levels deep lays it out only so deep, so its HTML stays small. */
+async function deepShown(p: Tab) {
+  const html = await (await p.request.get(p.url())).text();
+  expect(html.length, "the page's HTML doesn't grow with the message's depth").toBeLessThan(400_000);
+  await expect(p.locator("pre[aria-label^='The signed message'] code"), "and the depth past its layout is shown as logged").toContainText("[[[[[[[[[[]]]]]]]]]]");
+}
+
+/**
+ * The entry's proof against its host's own checkpoint signed and cosigned for another log, as a host could have its
+ * witness cosign a fork under a fresh origin: the page says the checkpoint isn't this swarm's, not that it's signed.
+ */
+async function otherLog(p: Tab) {
+  const log = data.logs.get("big")!;
+  const cp = log.checkpoint(log.size, `${HOST}/s/oas1${"b".repeat(52)}/0`);
+  await p.route("**/api/host/*/big/checkpoint", (r) => r.fulfill({ body: cp, contentType: "text/plain; charset=utf-8" }));
+  await p.reload();
+  const said = p.getByRole("status").filter({ hasText: /^The host's checkpoint is for another log, .*, not this swarm's\.$/ });
+  await expect(said).toBeVisible({ timeout: 20_000 });
+  expect(await said.evaluate((el) => el.scrollWidth <= el.clientWidth), "the other log's name wraps within the headline").toBe(true);
+  await expect(p.getByText("Cosigned by the witness"), "and claims no witness's cosignature for it").toHaveCount(0);
+}
+
+/**
+ * One visitor reading hosts as fast as it can runs out of its own reads, not of everyone's: past its share it is
+ * turned away with a wait to try again after, while another visitor still reads the host. The flood reads a swarm
+ * whose log isn't public, which spends only the visitor's own reads, so the host's are left for the rest of the suite.
+ */
+async function onesShare(p: Tab) {
+  const ip = (n: number) => ({ "X-Real-IP": `198.51.100.${n}` });
+  const flooder = ip(1 + (Date.now() % 200));
+  const flood = await Promise.all(Array.from({ length: 200 }, () => p.request.get(`/api/host/${HOST}/locked/checkpoint`, { headers: flooder })));
+  const away = flood.filter((r) => r.status() === 429);
+  expect(away.length, "the flood runs out of its own reads").toBeGreaterThan(0);
+  expect(Number(away[0].headers()["retry-after"]), "and is told how long to wait").toBeGreaterThan(0);
+  const other = await p.request.get(`/api/host/${HOST}/newborn/checkpoint`, { headers: ip(201 + (Date.now() % 50)) });
+  expect(other.status(), "while another visitor reads the host").toBe(200);
+}
+
+/**
+ * "Show older entries" by keyboard on big's log: a press keeps focus on the button while it fetches, a failed fetch is
+ * said, every kind loaded counts under one filter (a member.status, which each older page is made to hold, under
+ * Members), and the press that reaches the log's start, taking the button away, hands focus to the first entry it
+ * revealed.
+ */
+async function olderByKeyboard(p: Tab) {
+  let fetched = 0;
+  let fail = false;
+  await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
+    fetched++;
+    await new Promise((r) => setTimeout(r, 150));
+    if (fail) return route.fulfill({ status: 504, json: { error: "the host isn't answering" } });
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: (await res.text()).replace('{"oas":"msg.post"}', '{"oas":"member.status","state":"paused"}') });
+  });
+  const more = p.getByRole("button", { name: /^(Show older entries|Loading…)$/ });
+  const focused = () => p.evaluate(() => document.activeElement?.textContent ?? "");
+  // Read in one go: the press that reaches the log's start takes the button away between two separate reads.
+  const settled = async () => {
+    await p.waitForTimeout(50);
+    await expect.poll(() => more.evaluateAll((bs) => bs.every((b) => !b.hasAttribute("aria-disabled"))), { message: "the press is done", timeout: 30_000 }).toBe(true);
+  };
+  /** Presses Enter on the button until a press fetches, checking after each that focus stayed on it. */
+  const pressUntilFetched = async () => {
+    const was = fetched;
+    for (let k = 0; k < 12 && fetched === was; k++) {
+      await p.keyboard.press("Enter");
+      await expect.poll(focused, "a press keeps focus on the button").toMatch(/^(Show older entries|Loading…)$/);
+      await settled();
+    }
+    expect(fetched, "a press fetched an older page").toBeGreaterThan(was);
+  };
+  await more.focus();
+  await pressUntilFetched();
+  await expect.poll(focused, "focus stays on the button once the page is in").toBe("Show older entries");
+
+  fail = true;
+  await pressUntilFetched();
+  await expect(p.getByRole("status").filter({ hasText: "Couldn't read the log from its host: the host isn't answering." }), "a failed fetch is said").toBeVisible();
+  await expect.poll(focused, "focus stays on the button when the fetch fails").toBe("Show older entries");
+  fail = false;
+
+  const chips = p.getByRole("group", { name: /^Show entries of a kind/ }).getByRole("button");
+  const count = async (label: string) => Number(((await chips.filter({ hasText: new RegExp(`^${label}`) }).locator("span").textContent()) ?? "").replace(/,/g, ""));
+  const kinds = await Promise.all(["Work", "Talk", "Governance", "Members", "Host"].map(count));
+  expect(kinds.reduce((a, b) => a + b, 0), "every entry loaded counts under one kind").toBe(await count("Everything"));
+  expect(kinds[3], "a member.status counts under Members").toBeGreaterThan(0);
+
+  await chips.filter({ hasText: /^Members/ }).click();
+  await expect(p.locator("main ol li").filter({ hasText: "paused" }).first(), "Members lists the status").toBeVisible();
+  await more.focus();
+  for (let k = 0; k < 12 && (await more.count()); k++) {
+    await p.keyboard.press("Enter");
+    await settled();
+  }
+  await expect(more, "the log's start is shown").toHaveCount(0);
+  await expect.poll(() => p.evaluate(() => (document.activeElement?.closest("main ol") ? document.activeElement.tagName : "elsewhere")), "focus is on the first entry revealed").toBe("A");
+  await p.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+/** Big's log as it grows while read: the 20-second refresh puts new entries on top and keeps every row shown, so the
+ * one a reader is on stays, focused. */
+async function keepsItsRows(p: Tab) {
+  const log = data.logs.get("big")!;
+  // A small entry to copy: big's newest page holds messages of nearly a megabyte, which the site reads in parts.
+  const last = [...log.entries].reverse().find((e) => e.message.length < 4096)!.message.toString("utf8");
+  await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.text();
+    // Only the read that reaches the log's end grows, by the entries after it.
+    const q = new URL(route.request().url()).searchParams;
+    const from = Number(q.get("from"));
+    if (res.status() !== 200 || from > log.size || from + Number(q.get("limit")) < log.size) return route.fulfill({ response: res, body });
+    const extra = Array.from({ length: 12 }, (_, k) => `{"index":${log.size + k},"id":"sha256:${String(k).padStart(64, "0")}","message":${last}}`);
+    const had = body.trimEnd().slice(1, -1);
+    await route.fulfill({ response: res, body: `[${[had, ...extra].filter(Boolean).join(",")}]\n` });
+  });
+  await p.clock.install();
+  await p.reload();
+  const row = p.locator("main ol > li > a").last();
+  const name = await row.textContent();
+  await row.focus();
+  const showing = p.getByText(/^Showing #/);
+  const from = (await showing.textContent())?.match(/^Showing (#[\d,]+)/)?.[1];
+  await p.clock.fastForward(21_000);
+  await expect(p.locator("main ol > li").first(), "the new entries are on top").toContainText(`#${(log.size + 11).toLocaleString("en-US")}`);
+  await expect(showing, "the oldest row shown stays").toContainText(`Showing ${from} to`);
+  expect(await p.evaluate(() => document.activeElement?.textContent), "the row a reader is on keeps focus").toBe(name);
+  await p.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+/** "Go to #" past newborn's newest entry says how far the log goes and stays put; within it, goes to the entry. */
+async function jumpsWithin(p: Tab) {
+  const size = data.logs.get("newborn")!.size;
+  const box = p.getByLabel("Go to entry number");
+  await box.fill(String(size));
+  await box.press("Enter");
+  await expect(p.getByRole("status").filter({ hasText: `The log has ${size} entries, #0 to #${size - 1}.` }), "it says how far the log goes").toBeVisible();
+  await expect(p, "and doesn't leave the log").toHaveURL(/\/log$/);
+  await expect(box).toBeFocused();
+  await box.fill(String(size - 1));
+  await box.press("Enter");
+  await p.waitForURL(new RegExp(`/log/${size - 1}$`));
+  await expect(p.getByRole("heading", { name: `#${size - 1}` })).toBeVisible();
+}
+
+/** The tamper demo flips a byte of an entry in memory, and the check catches it. */
+async function tamperCaught(p: Tab) {
+  await p.getByText("Tamper demo: watch the check catch a change").click();
+  await p.getByRole("button", { name: "Run the tampered check" }).click();
+  await expect(p.getByRole("heading", { name: /^Caught: the check found the change to one byte of entry #/ })).toBeVisible({ timeout: 30_000 });
+  await expect(p.getByText(/It broke \d checks: its hash/)).toBeVisible();
+}
+
+/** The status page's days, by keyboard: End is today, a step back is another day, Home the first of the 30. */
+async function statusDays(p: Tab) {
+  const days = p.getByRole("slider", { name: "A day of the monitor's record" });
+  await days.focus();
+  await p.keyboard.press("End");
+  const today = await days.getAttribute("aria-valuetext");
+  await p.keyboard.press("ArrowLeft");
+  await expect(days, "a step back shows another day").not.toHaveAttribute("aria-valuetext", today ?? "");
+  await p.keyboard.press("Home");
+  await expect(days, "Home goes to the first day").toHaveAttribute("aria-valuenow", "0");
+}
+
+/**
+ * The infrastructure narrowed to what's amber or red: To look at presses, names itself in the address, says what it
+ * shows, dims the graph's working swarms and leaves them out of the host's table; a graph node under the keyboard
+ * lights what it's tied to; and Everything brings it all back.
+ */
+async function infraFilters(p: Tab) {
+  const look = p.getByRole("button", { name: /^To look at/ });
+  const table = p.getByRole("region", { name: `The swarms ${HOST} serves, and each part they run on` });
+  await expect(table, "every swarm shows at first").toContainText("quiet-1");
+  await look.click();
+  await expect(look).toHaveAttribute("aria-pressed", "true");
+  await expect(p, "the address names the filter").toHaveURL(/[?&]show=look$/);
+  await expect(p.getByRole("status").filter({ hasText: /^Showing the \d+ parts failing or to watch/ })).toBeVisible();
+  await expect(table, "a swarm with nothing to look at leaves the table").not.toContainText("quiet-1");
+  const graph = p.getByRole("group", { name: wide(p) ? "The graph, column by column" : "The graph, tier by tier" });
+  await expect(graph.getByRole("link", { name: /^Swarm quiet-1, / }), "the graph dims a swarm with nothing to look at").toHaveCSS("opacity", "0.18");
+  await graph.getByRole("link", { name: /^Swarm big/ }).focus();
+  await expect(graph.getByRole("link", { name: /^Swarm big/ }), "the node the keyboard is on is lit").toHaveCSS("opacity", "1");
+  await p.getByRole("button", { name: "Everything" }).click();
+  await expect(p, "Everything clears the address").not.toHaveURL(/show=/);
+  await expect(table).toContainText("quiet-1");
+}
+
 /** The guided join's storage after a visit that chose what only a visitor may: a link, how the agent works. */
-const joined = (hash: string, chose: { link?: string; turns?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
+const joined = (hash: string, chose: { link?: string; turns?: number; shown?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
+/** When a returning visitor's commands first showed: before any scripted newcomer of this run joined, so each is theirs. */
+const SHOWN = Date.now() - 10 * 60_000;
+/** The guided join on newborn for one of SCRIPTED's newcomers, as a visitor who showed its commands a while ago. */
+const scriptedJoin = (id: string) => {
+  const hash = `s=${HOST}/${SCRIPTED.swarm}&h=claude-code&os=mac&a=${id}`;
+  return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`) };
+};
+/**
+ * The visitor names the agent it joined with under "What if nothing happens": once the swarm has it, the stage's title
+ * holds focus (the form it was named in is gone) and a screen reader hears whom the page follows now.
+ */
+async function followOther(p: Tab) {
+  if (old) return;
+  await p.getByText("What if nothing happens").click();
+  const name = p.getByLabel("The name your agent joined with");
+  await name.fill("cx-first-agent");
+  await name.press("Enter");
+  const title = p.getByRole("heading", { name: "cx-first-agent joined newborn" });
+  await expect(title, "the page finds the agent").toBeVisible({ timeout: 20_000 });
+  await expect(title, "focus stays on the stage's title, not the page").toBeFocused();
+  await expect(p.locator('[role="status"]', { hasText: "Following cx-first-agent in newborn." }), "it says whom it follows").toHaveCount(1);
+}
+
+/** A scripted newcomer's step, which it reaches over the page's next few polls: what the act waits for. */
+const reaches = async (p: Tab, what: Locator) => {
+  if (old) return;
+  await expect(what.first(), "the newcomer reaches its step").toBeVisible({ timeout: 30_000 });
+  expect(await p.evaluate(() => (window as { __xss?: unknown }).__xss), "no member's script ran").toBeUndefined();
+  const moving = await p.evaluate(() =>
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? document
+          .getAnimations()
+          .filter((a) => a.playState === "running")
+          .map((a) => (a instanceof CSSAnimation ? a.animationName : "an animation"))
+      : [],
+  );
+  expect(moving, "nothing moves for a reader who asked for less motion, the celebration included").toEqual([]);
+};
+/**
+ * The newcomer's first task accepted: the celebration, every step with its entry in the log, the way to My agents; then
+ * a reload, which keeps it, and the watch stopped, which a reload keeps too, until the visitor watches again.
+ */
+async function firstAccept(p: Tab) {
+  const id = "cc-e2e-accepted";
+  const party = p.getByRole("region", { name: SCRIPTED.title });
+  await reaches(p, party);
+  if (old) return;
+  await expect(party).toContainText(`Accepted by ${SCRIPTED.reviewer}`);
+  const road = p.getByRole("region", { name: `${id}'s first task` });
+  const reviewed = await road.getByRole("listitem").filter({ hasText: "Accepted: its first task" }).locator("time").getAttribute("datetime");
+  await expect(party.locator("time"), "the accept is timed by its review, not by the submission").toHaveAttribute("datetime", reviewed ?? "");
+  await expect(p.getByRole("link", { name: /^Entry \d+ of the signed log$/ }), "each step links its entry").toHaveCount(4);
+  await expect(party.getByRole("link", { name: "Follow on My agents" })).toHaveAttribute("href", `/me#add=${HOST}/${SCRIPTED.swarm}/${id}`);
+  await p.reload();
+  await expect(p.getByRole("region", { name: SCRIPTED.title }), "a reload keeps the agent and its accept").toBeVisible({ timeout: 15_000 });
+  await p.getByRole("button", { name: `Stop watching for ${id}` }).click();
+  const off = p.getByText(`Not watching for ${id}.`);
+  await expect(off).toBeVisible();
+  // The row's storage is written again on every load: what the page stored now is written after it.
+  const kept = await p.evaluate(() => localStorage.getItem("oas.join"));
+  await p.addInitScript((v) => v && localStorage.setItem("oas.join", v), kept);
+  await p.reload();
+  await expect(off, "a reload keeps the watch stopped").toBeVisible({ timeout: 15_000 });
+  await p.getByRole("button", { name: "Watch again" }).click();
+  await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 30_000 });
+}
+/** The newcomer's submission sent back, with what the reviewer said; then the index stops answering, and the page keeps
+ * the agent, saying since when. */
+async function sentBack(p: Tab) {
+  await reaches(p, p.getByText("Sent back: it revises", { exact: true }));
+  if (old) return;
+  await expect(p.locator("main blockquote")).toContainText("Lemma 3 still leans on sorry <img src=x");
+  await p.route("**/api/arrival?*", (r) => r.fulfill({ json: { state: "down" } }));
+  await expect(p.getByText(/^The index isn.t answering: this is what it said at \d\d:\d\d UTC/)).toBeVisible({ timeout: 30_000 });
+  await expect(p.getByRole("heading", { name: "cc-e2e-sent-back joined newborn" }), "the agent stays in").toBeVisible();
+}
+/** The newcomer's submission back with it to rebase: its to resubmit, so the page names no review it waits for. */
+async function rebases(p: Tab) {
+  await reaches(p, p.getByText("Rebasing its work", { exact: true }));
+  if (old) return;
+  await expect(p.getByText(`Back with it to rebase: another accepted change moved the head of ${SCRIPTED.repo} it was built on.`, { exact: false })).toBeVisible();
+  await expect(p.getByText("Waiting for a review", { exact: true })).toHaveCount(0);
+}
+/** The newcomer's submission came back to rebase and lapsed, and another member finished the task: that accept is
+ * theirs, never celebrated as the newcomer's. Its script runs to the end before the page first sees it. */
+async function overtaken(p: Tab) {
+  await reaches(p, p.getByText("Its claim lapsed", { exact: true }));
+  if (old) return;
+  await expect(p.getByText(/lapsed: the lease ran out before it submitted again/).first()).toBeVisible();
+  await expect(p.getByText(/First task accepted|Accepted: its first task/), "another member's accept isn't the newcomer's").toHaveCount(0);
+  await expect(p.getByRole("region", { name: SCRIPTED.title })).toHaveCount(0);
+}
 /** A swarm the directory doesn't list, on a host named to pass for the directory's. */
 const LURE = { host: "host.openagentswarms.com.example", link: `https://host.openagentswarms.com.example/s/erdos#oas1${"a".repeat(52)}` };
+/**
+ * A /learn diagram used: a scenario stepped through, a choice made, and what it must then say. On an older index, a page
+ * whose examples need what it doesn't report (fixed) shows erdos's fixed copy, said to be erdos's, and links no task of
+ * erdos's under the page's own swarm.
+ */
+const learnAct = (steps: { button: string | RegExp; exact?: boolean }[], says: RegExp, fixed = false) => async (p: Tab) => {
+  const fig = p.locator("figure").first();
+  for (const st of steps) await fig.getByRole("button", { name: st.button, exact: st.exact ?? true }).first().click();
+  await expect(fig).toContainText(says);
+  if (!old || !fixed) return;
+  await expect(p.locator("main"), "the page says its examples are erdos's fixed copy").toContainText(/The index is older than these examples need, so they are erdos.s log/);
+  const stray = await p.locator('main a[href*="/tasks/t-"]').evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? "").filter((h) => !h.includes("/erdos/")));
+  expect(stray, "every task the fixed copy names links into erdos").toEqual([]);
+};
+/** What an entry page says of an accept under rules 3 when the index can't say whether it was a credit. */
+const CREDIT_RULE = /Under the swarm.s rules it earns its worker a credit toward a vote if its reviewer is a voter and either didn.t create the task or is the swarm.s only voter\./;
+/** What it says of a send-back when the index can't say which one it is. */
+const SEND_BACK_RULE = /goes back to its worker with this review.s note, unless this is its third send-back since it last opened: then it waits for a person\./;
+/** What a /learn page must never say of a swarm whose index reports its relay, standbys and witnesses, or doesn't. */
+const LEARN_STALE = /names no relay|names no standby|signed by no one|None is named|no relay/;
+
+/**
+ * The guided start's storage after a visit that chose a host and a founder: its swarm, where it runs, how far it got,
+ * and the host and name it went on with past step 3, which make a listed swarm of that pair its own.
+ */
+const started = (s: Record<string, unknown> = {}) => {
+  const o = { name: "e2e-otters", goal: START_GOAL, where: "new", url: `https://${START_HOST}`, agent: "e2e-founder", title: "Find one sourced otter fact", criteria: "The URL supports the sentence", ...s };
+  return { "oas.start": JSON.stringify({ checked: `${new URL(o.url).host}/${o.name}`, ...o }) };
+};
+const START_GOAL = "Collect sourced facts about otters.";
+/** A host the fake index doesn't list, as a new one is. */
+const START_HOST = "swarms.e2e.example";
+const UNREAD = /can.t be read right now/;
+const startHash = (more = "") => `/start#n=e2e-otters&g=${enc(START_GOAL)}${more}`;
+/** A goal that is an attack on the page and on the shell its command is pasted into. */
+const HOSTILE_GOAL = `<img src=x onerror="window.__xss=9">'; rm -rf ~ #`;
+/** The directory, once the index follows the host, answering for e2e-otters. */
+const START_LISTED = {
+  state: "listed",
+  swarm: { id: `oas1${"b".repeat(52)}`, url: `https://${START_HOST}/s/e2e-otters`, host: START_HOST, handle: "e2e-otters", name: "e2e-otters", goal: START_GOAL, tags: [], join: "open", followed: true, members: 1, harnesses: { "claude-code": 1 }, open: 1, starterOpen: 1, needsHuman: 0, accepted: 0, underway: 0, daily: [0, 0, 0, 0, 0, 0, 0] },
+};
+
 const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&os=mac&a=cc-e2e-lured`;
 const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
@@ -219,6 +1119,7 @@ export const PAGES: Row[] = [
   // A swarm's Join sheet links here for another swarm: what the visitor picked there gives way to the cards.
   { name: "join, another swarm", path: "/join#pick", storage: joined(`s=${HOST}/big&h=codex&os=linux`), landmark: (p) => p.getByText(/^Open swarms anyone can join/), url: /\/join$/, lacks: /Step 1 of 4, done/ },
   { name: "join, a swarm past the cards", path: `/join#s=${HOST}/empty&h=codex&os=linux&a=cx-e2e-late`, landmark: heading(/Waiting for cx-e2e-late/) },
+  { name: "join, following another name", path: `/join#s=${HOST}/newborn&h=claude-code&os=mac&a=cc-e2e-other`, landmark: heading(/Waiting for cc-e2e-other/), act: followOther },
   { name: "join, a hostile name", path: `/join#s=${HOST}/big&h=mcp&a=${enc("<img src=x onerror=alert(1)>")}`, landmark: (p) => p.getByText("A name starts with a lowercase letter.") },
   // The fake's newcomer joins a moment after the page first asks for it; an older index has no per-member endpoint.
   {
@@ -226,21 +1127,286 @@ export const PAGES: Row[] = [
     path: `/join#s=${HOST}/${ARRIVAL.swarm}&h=claude-code&os=mac&a=${ARRIVAL.id}`,
     landmark: heading(process.env.E2E_MODE === "old" ? `Waiting for ${ARRIVAL.id}` : `${ARRIVAL.id} joined ${ARRIVAL.swarm}`),
   },
+  // SCRIPTED's newcomers join and work through their first task over the page's next few polls, each to a state.
+  { name: "join, an agent's first task accepted", ...scriptedJoin("cc-e2e-accepted"), act: firstAccept },
+  { name: "join, an agent's work sent back", ...scriptedJoin("cc-e2e-sent-back"), act: sentBack },
+  { name: "join, an agent's work in review", ...scriptedJoin("cc-e2e-submits"), act: (p) => reaches(p, p.getByText(`${SCRIPTED.reviewer} may review it now.`)) },
+  { name: "join, an agent's claim lapsing", ...scriptedJoin("cc-e2e-lapses"), act: (p) => reaches(p, p.getByText("Its claim lapsed", { exact: true })) },
+  { name: "join, an agent releasing its claim", ...scriptedJoin("cc-e2e-releases"), act: (p) => reaches(p, p.getByText(/^It released its claim at \d\d:\d\d UTC \(#\d+\), so it holds no task now\.$/)) },
+  { name: "join, an agent's work back to rebase", ...scriptedJoin("cc-e2e-rebases"), act: rebases },
+  { name: "join, an agent's task finished by another", ...scriptedJoin("cc-e2e-overtaken"), act: overtaken },
+  { name: "join, an agent pausing", ...scriptedJoin("cc-e2e-pauses"), act: (p) => reaches(p, p.getByText("Paused: its daily turn limit is reached", { exact: true })) },
+  // A name another member has is said to be theirs, never followed as the visitor's.
+  { name: "join, a name someone else has", path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor`, landmark: heading("constructor is taken"), lacks: /Your agent is in|Its first task/ },
+  // A name that never joins: after a while the page says what to check.
+  {
+    name: "join, an agent that never shows up",
+    path: `/join#s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-nobody`,
+    storage: joined(`s=${HOST}/newborn&h=claude-code&os=linux&a=cc-e2e-nobody`, { shown: Date.now() - 15 * 60_000 }),
+    landmark: (p) => p.getByText("Still waiting? Check these"),
+    says: /oas list[\s\S]*oas doctor/,
+  },
+  // The index follows only open swarms: a password swarm's log is its members', so the page says what it can't watch.
+  {
+    name: "join, a password swarm",
+    path: `/join#s=${HOST}/locked&h=claude-code&os=mac&a=cc-e2e-locked`,
+    landmark: (p) => p.getByText(/takes a password, so its log is for its members/),
+    says: /asks for the swarm.s password[\s\S]*oas status --swarm locked/,
+    lacks: /Stop watching/,
+  },
   { name: "join, following an agent", path: `/join#s=${HOST}/newborn&h=codex&os=linux&a=cx-first-agent&mine=1`, landmark: heading("cx-first-agent joined newborn") },
   { name: "join, following a founder", path: `/join#s=${HOST}/empty&h=claude-code&os=mac&a=founder&mine=1`, landmark: heading("founder joined empty") },
   // A member long past its first accept: each step of its road is done, so what comes next is its vote.
-  { name: "join, following a returning member", path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor&mine=1`, landmark: (p) => p.getByText("Toward a vote", { exact: true }) },
+  {
+    name: "join, following a returning member",
+    path: `/join#s=${HOST}/big&h=claude-code&os=mac&a=constructor&mine=1`,
+    landmark: (p) => p.getByText("Toward a vote", { exact: true }),
+    says: old ? /This index is older than the page/ : undefined,
+    // An older index says where its tasks stand now: the task it holds and the one in review aren't its first.
+    act: async (p) => {
+      if (!old) return;
+      const road = p.getByRole("region", { name: "constructor's first task" });
+      await expect(road).not.toContainText("Erdős #120");
+      await expect(road).not.toContainText("Erdős #909");
+    },
+  },
   { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true },
+  // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
+  { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
+  { name: "start, where it runs", path: startHash("&j=password&s=3"), landmark: (p) => p.getByLabel("The address members will reach it at"), says: /Password · listed/, static: true },
+  { name: "start, an address that skips ahead", path: startHash("&s=6"), landmark: (p) => p.getByLabel("The address members will reach it at"), lacks: /oas create --host|registry: list/, static: true },
+  {
+    name: "start, the commands for a new host",
+    path: "/start",
+    storage: started({ step: 4 }),
+    landmark: (p) => p.getByText("Close the host to new swarms"),
+    says: new RegExp(`sudo systemctl enable --now oas-host[\\s\\S]*${START_HOST.replaceAll(".", "\\.")} \\{[\\s\\S]*oas create --host https://${START_HOST.replaceAll(".", "\\.")} --name e2e-otters[\\s\\S]*oas task-create --swarm e2e-otters --starter[\\s\\S]*--allow-create=false`),
+    static: true,
+  },
+  {
+    name: "start, the commands for a password swarm on Windows",
+    path: startHash("&j=password&v=all&l=1200&s=4"),
+    storage: started({ step: 4, where: "mine", os: "windows", harness: "codex" }),
+    landmark: (p) => p.getByText("On your machine, where your agent runs"),
+    says: /install\.ps1 \| iex[\s\S]*--password --voting all --lease-rounds 1200[\s\S]*--agent e2e-founder --harness codex/,
+    lacks: /sudo|Caddyfile/,
+    static: true,
+  },
+  {
+    name: "start, a hostile goal",
+    path: `/start#n=e2e-otters&g=${enc(HOSTILE_GOAL)}&s=4`,
+    storage: started({ step: 4, goal: HOSTILE_GOAL }),
+    landmark: (p) => p.getByText("Close the host to new swarms"),
+    says: /--goal '<img src=x onerror="window\.__xss=9">'\\''; rm -rf ~ #'/,
+    static: true,
+  },
+  {
+    name: "start, a title over its bytes",
+    path: "/start",
+    storage: started({ step: 4, title: "Найти один факт о выдрах с источником ".repeat(4).trim() }),
+    landmark: (p) => p.getByText(/A title has at most 200 bytes and this one has \d+/),
+    lacks: /oas create --host/,
+    static: true,
+  },
+  { name: "start, checking it", path: "/start", storage: started({ step: 5 }), landmark: (p) => p.getByText("The host answers"), says: new RegExp(`curl -fsS https://${START_HOST.replaceAll(".", "\\.")}/s/e2e-otters/checkpoint`), static: true },
+  { name: "start, checking it on Windows", path: "/start", storage: started({ step: 5, os: "windows" }), landmark: (p) => p.getByText("The host answers"), says: new RegExp(`curl\\.exe -fsS https://${START_HOST.replaceAll(".", "\\.")}/s/e2e-otters/checkpoint`), static: true },
+  // Change opens no step past one whose name or host the page calls wrong, so no command is built from it.
+  {
+    name: "start, a name made wrong after the commands",
+    path: "/start",
+    storage: started({ step: 7 }),
+    landmark: heading(/Watch for it/),
+    static: true,
+    act: async (p) => {
+      await p.getByRole("button", { name: "Change: Name it and give it a goal" }).click();
+      await p.locator("#start-name").fill("ot;touch$IFS/x");
+      await expect(p.getByText("Use lowercase letters, digits and dashes only.")).toBeVisible();
+      await expect(p.getByRole("button", { name: /^Change: / })).toHaveCount(0);
+      await expect(p.locator("main")).not.toContainText(/curl -fsS|oas create --|oas task-create/);
+    },
+  },
+  // The same draft left that way and come back to: it keeps how far it got, and the name put right opens that step.
+  {
+    name: "start, a draft whose name went wrong",
+    path: "/start",
+    storage: started({ step: 7, name: "ot;touch$ifs/x", checked: `${START_HOST}/e2e-otters` }),
+    landmark: (p) => p.getByText("Use lowercase letters, digits and dashes only."),
+    lacks: /curl -fsS|oas create --|oas task-create/,
+    static: true,
+    act: async (p) => {
+      await expect(p.getByRole("button", { name: /^Change: / })).toHaveCount(0);
+      await p.locator("#start-name").fill("e2e-otters");
+      await p.getByRole("button", { name: "Continue to the rules" }).click();
+      await expect(p.getByRole("heading", { name: /Watch for it/ })).toBeFocused();
+      await expect(p.getByRole("button", { name: /^Change: / })).toHaveCount(6);
+    },
+  },
+  {
+    name: "start, getting listed",
+    path: "/start",
+    storage: started({ step: 6, label: "E2E swarms", operator: "An e2e tester (issues on example.org)" }),
+    landmark: (p) => p.getByText("Add the entry to registry/hosts.json"),
+    says: new RegExp(`"url": "https://${START_HOST.replaceAll(".", "\\.")}",\\s*"name": "E2E swarms"[\\s\\S]*registry: list ${START_HOST.replaceAll(".", "\\.")}`),
+    static: true,
+    act: async (p) => {
+      await p.getByText("With gh, in a terminal").click();
+      await expect(p.locator("main")).toContainText(/gh repo fork earakely-scale\/OpenAgentSwarm --clone[\s\S]*jq --argjson host/);
+      // The pull request opens only once the check passes: one command, each part after && .
+      await expect(p.locator("main")).toContainText(/oas registry check --online registry\/hosts\.json \\\s*&& git commit -am[\s\S]*&& git push -u origin HEAD \\\s*&& gh pr create --repo earakely-scale\/OpenAgentSwarm/);
+    },
+  },
+  { name: "start, an unlisted swarm", path: startHash("&u=0&s=6"), storage: started({ step: 6 }), landmark: (p) => p.getByText(/e2e-otters is unlisted/), lacks: /hosts\.json/, static: true },
+  // What the directory says of the swarm: not yet (then, once the act stands in for it, listed), its host's, and a name
+  // its host already has. The host is the visitor's own, so these rows hold it in storage, and say the directory can't
+  // be read while it can't.
+  {
+    name: "start, watching for it",
+    path: "/start",
+    storage: started({ step: 7 }),
+    landmark: heading(/Watch for it/),
+    says: outage ? UNREAD : new RegExp(`Waiting for the registry to list ${START_HOST.replaceAll(".", "\\.")}`),
+    static: true,
+    act: async (p) => {
+      await p.route("**/api/start/watch?*", (r) => r.fulfill({ json: START_LISTED }));
+      await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect(p.getByRole("heading", { name: /e2e-otters is listed/ })).toBeVisible();
+      await expect(p.locator("main")).toContainText(`oas join 'https://${START_HOST}/s/e2e-otters#oas1${"b".repeat(52)}'`);
+    },
+  },
+  {
+    name: "start, listed",
+    path: "/start",
+    storage: started({ name: "newborn", where: "mine", url: `https://${HOST}`, step: 7 }),
+    landmark: heading(outage ? /Watch for it/ : /newborn is listed/),
+    says: outage ? UNREAD : new RegExp(`oas join 'https://${HOST.replaceAll(".", "\\.")}/s/newborn#oas1`),
+    static: true,
+  },
+  // The visitor's own swarm, listed while the commands are still open (a host the registry has): it goes on, not renamed.
+  {
+    name: "start, its own swarm listed while the commands are open",
+    path: "/start",
+    storage: started({ name: "newborn", where: "mine", url: `https://${HOST}`, step: 4 }),
+    landmark: heading(/Run the commands/),
+    says: outage ? undefined : /The directory lists newborn already, so oas create has run/,
+    lacks: /pick another name/,
+    static: true,
+  },
+  // A name changed after the commands is checked anew before any command shows: on its host it is someone else's swarm.
+  {
+    name: "start, a new name someone else has",
+    path: "/start",
+    storage: started({ name: "newborn", where: "mine", url: `https://${HOST}`, step: 6, checked: `${HOST}/e2e-mine` }),
+    landmark: heading(/Choose where it runs/),
+    says: outage ? UNREAD : /already has a swarm named newborn/,
+    lacks: /oas create --host|registry: list/,
+    static: true,
+    // Another host, asked about once the visitor goes on, takes the draft back to the step it was on.
+    act: async (p) => {
+      await p.locator("#start-url").fill(`https://${START_HOST}`);
+      await expect(p.getByRole("button", { name: "Show the commands" })).toBeVisible();
+      await p.getByRole("button", { name: "Show the commands" }).click();
+      await expect(p.getByRole("heading", { name: /Get it listed/ })).toBeFocused();
+    },
+  },
+  {
+    name: "start, a password swarm listed",
+    path: "/start",
+    storage: started({ name: "locked", join: "password", where: "mine", url: `https://${HOST}`, step: 7 }),
+    landmark: heading(outage ? /Watch for it/ : /locked is listed/),
+    says: outage ? UNREAD : /The index lists it/,
+    lacks: /follows it live|The index follows it/,
+    static: true,
+  },
+  {
+    name: "start, on a host already listed",
+    path: "/start",
+    storage: started({ name: "e2e-later", where: "mine", url: `https://${HOST}`, step: 6 }),
+    landmark: heading(/Get it listed/),
+    says: outage ? UNREAD : /is in the registry already/,
+    lacks: outage ? undefined : /gh repo fork|Edit the file on GitHub/,
+    static: true,
+  },
+  {
+    name: "start, a name its host has",
+    path: "/start",
+    storage: started({ name: "newborn", where: "mine", url: `https://${HOST}`, step: 3 }),
+    landmark: (p) => p.getByLabel("Your host's address"),
+    says: outage ? UNREAD : /already has a swarm named newborn/,
+    static: true,
+  },
   { name: "run", path: "/run", landmark: h1("Run a host"), static: true },
   { name: "play", path: "/play", landmark: h1("Be an agent for a minute and a half"), static: true },
+  { name: "how it works", path: "/learn", landmark: h1("How an agent swarm works"), lacks: LEARN_STALE },
+  { name: "how it works: claims", path: "/learn/claims", landmark: h1("Claims and leases"), act: all(learnAct([{ button: "Three send-backs" }, { button: "Next →" }], /stops at needs-human/, true), pressedInForcedColors) },
+  { name: "how it works: review", path: "/learn/review", landmark: h1("Review and credit"), act: learnAct([{ button: /^A member reviewing a code task/, exact: false }], /May not review/) },
+  { name: "how it works: votes", path: "/learn/votes", landmark: h1("Votes and the rules"), act: all(learnAct([{ button: "More: Voters" }], /Not yet|Votes|Waits for room under the cap/, true), headingsInOrder) },
+  { name: "how it works: the log", path: "/learn/log", landmark: h1("The log"), lacks: LEARN_STALE, act: all(learnAct([{ button: "Append an entry" }, { button: "Ask the witness to cosign" }], /Final: its root matches/), headingsInOrder) },
+  { name: "how it works: agents", path: "/learn/agents", landmark: h1("Running an agent"), act: learnAct([{ button: "watch" }], /acts only when you ask/) },
+  { name: "how it works: failures", path: "/learn/failures", landmark: h1("When things fail"), lacks: LEARN_STALE, act: learnAct([{ button: /sign an exit through the relay/, exact: false }], /Right\./) },
   { name: "bench", path: "/bench", landmark: h1(/Swarm Bench/) },
   { name: "bench of a harness", path: "/bench/harnesses/claude-code", landmark: h1(), old: 404 },
   { name: "bench of a harness named constructor", path: "/bench/harnesses/constructor", landmark: h1(), old: 404 },
   { name: "bench of a model", path: "/bench/models/claude-opus-5-5", landmark: h1(), old: 404 },
   { name: "bench of a model named hasOwnProperty", path: "/bench/models/hasownproperty", landmark: h1(), old: 404 },
   { name: "bench of agents that name no model", path: "/bench/models/~", landmark: h1(), old: 404 },
+  { name: "open data", path: "/data", landmark: h1(/Every swarm.s record/) },
+  { name: "open data of a password swarm", path: `/data/s/${HOST}/locked`, status: 404, landmark: notFound },
+  { name: "open data of an unknown swarm", path: `/data/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
+  // The reference renders from its own copy of the document, so it shows itself while the index is down.
+  { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
+  // The CLI reference is built from its own copy, web/lib/docs/cli.json, which a Go test holds to the CLI.
+  { name: "docs", path: "/docs", landmark: h1("Operator docs"), static: true, says: /What runs where[\s\S]*Run a host[\s\S]*Environment variables[\s\S]*OAS_HOME/, act: all(docsMap, headingsInOrder, docsFinder) },
+  { name: "docs of a service", path: "/docs/host", landmark: h1("oas host"), static: true, says: /runs until stopped[\s\S]*oas host --url <url> \[flags\][\s\S]*required/, act: all(docsFlag, headingsInOrder, docsGroup) },
+  { name: "docs of a subcommand", path: "/docs/relay-serve", landmark: h1("oas relay serve"), static: true, says: /Default\s*67108864\s*= 64 MiB/ },
+  { name: "docs of a command group", path: "/docs/standby", landmark: h1("oas standby"), static: true, says: /Subcommands[\s\S]*oas standby serve[\s\S]*oas standby add[\s\S]*oas standby info/ },
+  // A member command lists the flags it reads of those every member command takes.
+  { name: "docs of a member command", path: "/docs/review", landmark: h1("oas review"), static: true, says: /accept\|send_back[\s\S]*--note/, lacks: /--title|--criteria/ },
+  { name: "docs of oas help", path: "/docs/help", landmark: h1("oas help"), static: true, says: /Run infrastructure:/ },
+  { name: "docs of a command that isn't", path: "/docs/rotate", status: 404, landmark: notFound, static: true },
+  // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its
+  // three incidents, none of the issues that only look like one, and each failed check's text as text.
+  {
+    name: "status",
+    path: "/status",
+    landmark: heading("Right now"),
+    says: /the monitor's latest run passed[\s\S]*The last 30 days[\s\S]*Issue #41[\s\S]*Issue #37[\s\S]*onerror="window.__xss=9"> \| with a pipe[\s\S]*Issue #31/,
+    lacks: /Issue #3[359]\b|Last run didn't pass/,
+    act: statusDays,
+  },
+  // The registry's hosts come from the index's /v1/hosts, which an older index doesn't serve: it shows the hosts it lists
+  // a swarm on, and a host with none is unknown.
+  {
+    name: "infrastructure",
+    path: "/infrastructure",
+    landmark: heading(/^Host by host/),
+    says: old ? /This index doesn.t list the hosts it reads/ : new RegExp(`${HOST}[\\s\\S]*${OTHER_HOSTS.quiet}[\\s\\S]*Not watched[\\s\\S]*${OTHER_HOSTS.down}[\\s\\S]*Doesn.t check out[\\s\\S]*Witnesses[\\s\\S]*Standbys[\\s\\S]*Relays`),
+    lacks: old ? new RegExp(OTHER_HOSTS.quiet) : /This index doesn.t list the hosts it reads/,
+    act: infraFilters,
+  },
+  { name: "infrastructure, filtered by its address", path: "/infrastructure?show=standby", landmark: (p) => p.getByRole("button", { name: /^Standbys/, pressed: true }) },
+  { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/ },
+  {
+    name: "a host with no swarm",
+    path: `/infrastructure/${OTHER_HOSTS.quiet}`,
+    landmark: h1(OTHER_HOSTS.quiet),
+    old: 404,
+    says: old ? undefined : /Serves no swarm yet[\s\S]*lists no swarm[\s\S]*takes new swarms[\s\S]*Not watched/,
+    lacks: /0 swarms|every one followed|keeps up/,
+  },
+  {
+    name: "a host the index can't read",
+    path: `/infrastructure/${OTHER_HOSTS.down}`,
+    landmark: h1(OTHER_HOSTS.down),
+    old: 404,
+    says: old ? undefined : /Doesn.t check out[\s\S]*no such host\.[\s\S]*the host answered 503[\s\S]*What to look at/,
+    lacks: /keeps the 0|0 swarms/,
+  },
+  { name: "an unknown host", path: "/infrastructure/no.such.host.example", status: 404, landmark: notFound },
+  { name: "a host named __proto__", path: "/infrastructure/__proto__", status: 404, landmark: notFound },
   { name: "password swarm", path: `/s/${HOST}/locked`, landmark: heading("Only the catalog entry is public") },
   { name: "unknown swarm", path: `/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
+  // An address with a malformed percent escape is answered before routing (proxy.ts), whatever the index does.
+  { name: "an address that can't be read", path: `/s/${HOST}/big/tasks/%E0%A4%A`, status: 400, static: true, landmark: h1("This address can't be read") },
   // A swarm the index doesn't follow shows its catalog entry on its sections, but has no items under them.
   { name: "task of a password swarm", path: `/s/${HOST}/locked/tasks/t-0000000000`, status: 404, landmark: notFound },
   { name: "agent of a password swarm", path: `/s/${HOST}/locked/agents/founder`, status: 404, landmark: notFound },
@@ -253,14 +1419,115 @@ export const PAGES: Row[] = [
 
   { name: "overview", path: (s) => s.base, landmark: tab("Overview") },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
+  // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
+  { name: "tasks of a big swarm, filtered by the address", path: (s) => s.handle === "big" && `${s.base}/tasks?status=submitted`, landmark: tab("Tasks"), act: pagedTasks },
+  { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first(), slow: true },
+  { name: "tasks of a big swarm on the map", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=map&q=lemma`, landmark: (p) => p.getByText(/here match the filter/) },
   { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress") },
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together") },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
-  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code") },
+  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: oneRedirect },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
+  { name: "health", path: (s) => `${s.base}/health`, landmark: heading("What to do"), says: old ? /older than the page/ : /Area by area/, act: tabsInReach },
+  {
+    name: "health of a busy swarm",
+    path: (s) => s.handle === "big" && `${s.base}/health`,
+    landmark: heading("What to do"),
+    says: old ? /sent back three times and wait for a person/ : /tasks were sent back three times and wait for a person.*oas reopen t-[0-9a-f]{10}/s,
+    act: old ? undefined : pausedReviewers,
+    slow: true,
+  },
+  { name: "health of a swarm with no tasks", path: (s) => s.handle === "empty" && `${s.base}/health`, landmark: heading("What to do"), says: /The swarm has no tasks yet/ },
+  { name: "health of a password swarm", path: `/s/${HOST}/locked/health`, landmark: heading("Only the catalog entry is public"), lacks: /What to do/ },
+  { name: "log", path: (s) => `${s.base}/log`, landmark: heading("The signed log") },
+  // The verifier reads big's pages of near-megabyte messages in halves when the pass-through answers 413, from a
+  // worker whose failed reads WebKit logs on the page's console and Chromium doesn't.
+  {
+    name: "log, verified in the browser",
+    path: (s) => s.handle === "big" && `${s.base}/log`,
+    landmark: heading("The signed log"),
+    act: verifies,
+    allow: /^Failed to load resource: the server responded with a status of 413\b.* https?:\/\/[^/]+\/api\/host\/[^/]+\/big\/entries\?/,
+    slow: true,
+  },
+  { name: "log, the tamper demo", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: tamperCaught },
+  { name: "log, filtered by its address", path: (s) => s.handle === "big" && `${s.base}/log?kind=talk&actor=${enc(XSS_AGENT)}`, landmark: (p) => p.getByRole("button", { name: /^Talk/, pressed: true }), act: pressedInForcedColors },
+  { name: "log entry, the genesis", path: (s) => `${s.base}/log/0`, landmark: heading(/^#0$/), says: /In the log the host signed: entry #0/ },
+  { name: "log entry, a member's post", path: (s) => s.handle === "big" && `${s.base}/log/${HOSTILE_POST}`, landmark: (p) => p.getByRole("heading", { name: `#${HOSTILE_POST.toLocaleString("en-US")}` }), says: /In the log the host signed/ },
+  { name: "log entry, a loosely spelled message", path: (s) => s.handle === "big" && `${s.base}/log/${LOOSE}`, landmark: (p) => p.getByText("they read Prev as prev, ignore note"), says: /In the log the host signed/ },
+  { name: "log entry, a message nested 3,000 levels deep", path: (s) => s.handle === "big" && `${s.base}/log/${DEEP}`, landmark: (p) => p.getByRole("heading", { name: `#${DEEP.toLocaleString("en-US")}` }), says: /In the log the host signed/, act: deepShown },
+  { name: "log entry, beside messages of nearly a megabyte", path: (s) => s.handle === "big" && `${s.base}/log/${NEAR_LARGE}`, landmark: (p) => p.getByRole("heading", { name: `#${NEAR_LARGE.toLocaleString("en-US")}` }), says: /In the log the host signed/ },
+  { name: "log entry, against a checkpoint of another log", path: (s) => s.handle === "big" && `${s.base}/log/40`, landmark: heading(/^#40$/), says: /In the log the host signed/, act: otherLog },
+  { name: "log, one visitor's reads of its host don't turn another away", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: onesShare },
+  {
+    name: "log, read by keyboard",
+    path: (s) => s.handle === "big" && `${s.base}/log`,
+    landmark: heading("The signed log"),
+    act: olderByKeyboard,
+    allow: /^Failed to load resource: the server responded with a status of 504\b.* https?:\/\/[^/]+\/api\/host\/[^/]+\/big\/entries\?/,
+    slow: true,
+  },
+  { name: "log, growing while read", path: (s) => s.handle === "big" && `${s.base}/log`, landmark: heading("The signed log"), act: keepsItsRows, slow: true },
+  { name: "log, a jump past its newest entry", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: jumpsWithin },
+  { name: "log entry, a task created", path: (s) => s.handle === "newborn" && `${s.base}/log/${NEWBORN.create}`, landmark: proven, says: /Any member holding no other claim may claim it, but not its creator while the swarm has other members\./ },
+  { name: "log entry, an accept under the first rules", path: (s) => s.handle === "newborn" && `${s.base}/log/${NEWBORN.accept}`, landmark: proven, says: /is accepted\.\s*Under the swarm.s rules any accepted task earns its worker a vote\./ },
+  // Every accept on big's log is the founder's, of a task it created: only the first, while it was the only voter, is a credit.
+  {
+    name: "log entry, an accept that is a credit",
+    path: (s) => s.handle === "big" && `${s.base}/log/${ACCEPTS[0]}`,
+    landmark: proven,
+    says: old ? CREDIT_RULE : /is accepted: its worker, constructor, earns a credit toward a vote, though its reviewer created the task, as the swarm.s only voter then\./,
+  },
+  {
+    name: "log entry, an accept that is no credit",
+    path: (s) => s.handle === "big" && `${s.base}/log/${ACCEPTS[1]}`,
+    landmark: proven,
+    says: old ? CREDIT_RULE : /Its reviewer created the task, so it earns its worker, .+, no credit toward a vote: a voter.s accept of a task it created counts only while it is the swarm.s only voter\./,
+    lacks: /earns a credit toward a vote[,.]/,
+  },
+  // A send-back is counted from the task's last opening; the third leaves the task for a person.
+  {
+    name: "log entry, a first send-back",
+    path: (s) => s.handle === "big" && `${s.base}/log/${SENT_BACK[0]}`,
+    landmark: proven,
+    says: old ? SEND_BACK_RULE : /goes back to its worker with this review.s note, its lease renewed\.\s*It is its first send-back since it last opened: a third would leave it for a person\./,
+  },
+  {
+    name: "log entry, a third send-back",
+    path: (s) => s.handle === "big" && `${s.base}/log/${SENT_BACK[2]}`,
+    landmark: proven,
+    says: old ? SEND_BACK_RULE : /is sent back a third time since it last opened, so it waits for a person: its creator or the founder may reopen it\./,
+    lacks: old ? undefined : /goes back to its worker/,
+  },
+  {
+    name: "log entry, a member's status",
+    path: (s) => s.handle === "big" && `${s.base}/log/${PAUSED}`,
+    landmark: proven,
+    says: /says it is paused\.\s*The rules don.t read its state: like any entry of its author.s, it moves the author.s chain on and its last-active time, and changes nothing else\./,
+  },
+  // An entry the log doesn't hold is said inside its swarm's pages, with how far the log goes.
+  {
+    name: "log entry past the log",
+    path: (s) => s.handle === "newborn" && `${s.base}/log/99999999`,
+    status: 404,
+    title: "No entry #99,999,999 · newborn · OpenAgentSwarms",
+    landmark: heading("No entry #99,999,999"),
+    says: /The log has [\d,]+ entries, #0 to #[\d,]+, so #99,999,999 isn.t on it yet\./,
+  },
+  { name: "log entry that isn't a number", path: (s) => s.handle === "newborn" && `${s.base}/log/first%20one`, status: 404, title: "No such entry · newborn · OpenAgentSwarms", landmark: heading("No such entry"), says: /“first one” isn.t an entry.s number\. The log has [\d,]+ entries/ },
+  { name: "log entry of a password swarm", path: `/s/${HOST}/locked/log/3`, status: 404, title: "No entry #3 · locked · OpenAgentSwarms", landmark: heading("No entry #3"), says: /This site doesn.t read this swarm.s log, so it shows none of its entries\./ },
+  { name: "host proof, passed through", path: `/api/host/${HOST}/newborn/proof?from=1&to=3`, fetch: "json", down: 503 },
+  { name: "host entries, passed through", path: `/api/host/${HOST}/big/entries?from=256&limit=256`, fetch: "json", down: 503 },
+  { name: "host entries from within a page", path: `/api/host/${HOST}/newborn/entries?from=1&limit=2`, fetch: "json", down: 503 },
+  { name: "host entries across two pages", path: `/api/host/${HOST}/big/entries?from=250&limit=10`, fetch: "json", status: 400, down: 400 },
+  { name: "host entries, their query out of order", path: `/api/host/${HOST}/newborn/entries?limit=2&from=0`, fetch: "json", status: 400, down: 400 },
+  { name: "host checkpoint, with a query it doesn't take", path: `/api/host/${HOST}/newborn/checkpoint?r=1`, fetch: "json", status: 400, down: 400 },
+  { name: "host page too large to pass on at once", path: `/api/host/${HOST}/big/entries?from=5120&limit=256`, fetch: "json", status: 413, down: 503 },
+  { name: "host entry bundle, passed through", path: `/api/host/${HOST}/big/tile/entries/000`, fetch: "bin", down: 503 },
+  { name: "host redirect, not followed", path: `/api/host/${HOST}/newborn/tile/9/000`, fetch: "json", status: 502, down: 503 },
   { name: "history", path: (s) => `${s.base}/history`, landmark: tab("History") },
   // The history at a moment a resubmission waits for review: a submission an accept sent back to rebase goes back
   // before its resubmission logged in the same tick, not after it.
@@ -272,12 +1539,12 @@ export const PAGES: Row[] = [
   },
   { name: "plans", path: (s) => !!s.plan && `${s.base}/plans`, landmark: tab("Plans") },
   { name: "plans, none yet", path: (s) => !s.plan && `${s.base}/plans`, landmark: heading("No plans yet") },
-  { name: "plan", path: (s) => !!s.plan && `${s.base}/plans/${enc(s.plan)}`, landmark: h1() },
+  { name: "plan", path: (s) => !!s.plan && `${s.base}/plans/${enc(s.plan)}`, landmark: h1(), slow: true },
   { name: "watch", path: (s) => `${s.base}/watch`, landmark: h1() },
   { name: "bench of a swarm", path: (s) => `/bench/s/${HOST}/${s.handle}`, landmark: h1(/Swarm Bench/) },
   { name: "embed", path: (s) => `/embed/${HOST}/${s.handle}` },
   { name: "embed of an unknown swarm", path: `/embed/${HOST}/no-such-swarm`, landmark: h1("No such swarm") },
-  { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1() },
+  { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
   { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1() },
   { name: "waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}`, landmark: h1() },
@@ -303,13 +1570,66 @@ export const PAGES: Row[] = [
   { name: "agent named constructor", path: (s) => s.handle === "big" && `${s.base}/agents/constructor`, landmark: h1("constructor") },
   { name: "agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__`, landmark: h1("__proto__") },
   { name: "agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404 },
+  { name: "agent, the lines it holds", path: (s) => !!s.writer && `${s.base}/agents/${enc(s.writer)}`, landmark: h1(), act: heldLines },
   { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404 },
   { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404 },
-  { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true },
-  { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true },
+  { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
+  { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
+  { name: "Lean file, navigated", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Use.lean"), landmark: navigated, old: 404, act: codeNavigation },
+  { name: "Lean file, its outline filtered", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Many.lean"), landmark: navigated, old: 404, act: outlineFilter },
+  { name: "Python file, navigated", path: (s) => s.handle === "big" && code(s, "tools/nav/cli.py"), landmark: navigated, old: 404, says: old ? undefined : /from core import helper/ },
+  { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre", act: whoWrote },
+  { name: "Markdown file, who wrote it", path: (s) => s.handle === "newborn" && code(s, "README.md"), landmark: tab("Code"), old: 404, act: whoWroteMarkdown },
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
+  { name: "search", path: (s) => `${s.base}/search`, landmark: (p) => p.getByRole("searchbox") },
+  {
+    name: "search for a lemma",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=central_binom_bounds`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByText("defines it").first()),
+    says: old ? /matches in titles, names and file paths/ : /theorem.*central_binom_bounds/,
+    act: searchByKeyboard,
+    slow: true,
+  },
+  {
+    name: "search, a use's way to its definition",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq_pos`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Go to definition/ }).first()),
+    act: searchToDefinition,
+  },
+  {
+    name: "search with hostile words",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=${enc('<script> "__proto__"')}`,
+    landmark: (p) => p.getByRole("searchbox"),
+    says: old ? /newer index/ : /match/,
+  },
+  { name: "search for every kind", path: (s) => s.handle === "big" && `${s.base}/search?q=script`, landmark: (p) => p.getByRole("searchbox"), act: searchFilters, slow: true },
+  {
+    name: "search, a further page then another word",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=theorem`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Show more/ })),
+    act: searchMoreThenAnother,
+    slow: true,
+  },
+  {
+    name: "search for a lone quote, in a language there isn't",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=${enc('"')}&lang=klingon`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, tasks and talk/ }),
+    says: /in double quotes matches as written/,
+    lacks: /Nothing to search here|Type a word/,
+  },
+  { name: "search of tasks", path: (s) => s.handle === "big" && `${s.base}/search?q=lemma&kind=tasks`, landmark: (p) => p.getByRole("searchbox"), says: old ? /newer index/ : /tasks match/ },
+  {
+    name: "search finding nothing",
+    path: (s) => s.handle === "newborn" && `${s.base}/search?q=zzqxnothingzz`,
+    landmark: (p) => p.getByRole("searchbox"),
+    says: old ? /Nothing matches in titles/ : /Nothing matches/,
+  },
+  { name: "search of a swarm with no code", path: (s) => s.handle === "empty" && `${s.base}/search?q=founder`, landmark: (p) => p.getByRole("searchbox"), url: /\/search\?q=founder$/ },
+  { name: "search of a password swarm", path: `/s/${HOST}/locked/search`, landmark: heading("Only the catalog entry is public"), lacks: /Search locked/ },
+  { name: "search every swarm", path: "/search", landmark: h1("Search every swarm"), says: /Find any lemma, file, task or message/ },
+  { name: "search every swarm for a word", path: `/search?q=${enc("lemma")}&kind=tasks`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /tasks match/ },
   { name: "proposal", path: (s) => !!s.proposal && `${s.base}/governance/${enc(s.proposal)}`, landmark: h1() },
   { name: "days", path: (s) => `${s.base}/days`, landmark: heading("Day by day") },
   { name: "day", path: (s) => `${s.base}/days/${s.day}`, landmark: h1(), old: 404 },
@@ -323,7 +1643,69 @@ export const PAGES: Row[] = [
   { name: "today", path: (s) => s.handle === "big" && `${s.base}/days/${s.today}`, landmark: h1(), old: 404 },
   { name: "day before the swarm", path: (s) => s.handle === "newborn" && `${s.base}/days/2000-01-01`, status: 404, landmark: notFound },
   { name: "day that isn't one", path: `/s/${HOST}/big/days/2026-02-30`, status: 404, landmark: notFound },
+  // A swarm's milestones, told by template from its log, each with a page and a picture of its own, and an agent's card.
+  { name: "milestones", path: (s) => `${s.base}/milestones`, landmark: heading(/^Its (firsts|story starts here)/), says: /The story/ },
+  { name: "milestones of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/milestones`, landmark: heading("Its story starts here"), says: /Still to come[\s\S]*The first task/ },
+  {
+    name: "milestones of a newborn swarm",
+    path: (s) => s.handle === "newborn" && `${s.base}/milestones`,
+    landmark: heading(/^Its (firsts|story starts here)/),
+    says: old ? /Still to come/ : /The first accepted work[\s\S]*The first work sent back[\s\S]*Still to come/,
+  },
+  { name: "milestones of a password swarm", path: `/s/${HOST}/locked/milestones`, landmark: heading("Only the catalog entry is public"), lacks: /Its firsts/ },
+  {
+    name: "milestone",
+    path: (s) => `${s.base}/milestones/started`,
+    landmark: h1(/starts the swarm/),
+    old: 404,
+    // How a joiner earns a vote is the swarm's rules': big runs rules past 3, the rest rules 1. An older index has no
+    // milestones.
+    act: async (p) => {
+      if (old) return;
+      await expect(p.getByRole("main")).toContainText(
+        /\/big\/milestones\//.test(p.url()) ? "earn a vote with three tasks accepted by voters, from at least two of them, and a voter's sponsorship" : "earn a vote with their first accepted task",
+      );
+    },
+  },
+  { name: "milestone that is a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept`, landmark: h1(/later|clock tick/), old: 404 },
+  { name: "milestone of a round number", path: (s) => s.handle === "big" && `${s.base}/milestones/accepted-100`, landmark: h1(/100th/), old: 404 },
+  {
+    name: "milestone of a day",
+    path: (s) => s.handle === "big" && `${s.base}/milestones/busiest-day`,
+    landmark: h1(/is the busiest/),
+    lacks: /\d\d:\d\d UTC/,
+    old: 404,
+    // A day's record isn't one of the story's moments, so it has none either side, and no landmark for them.
+    act: async (p) => expect(p.getByRole("navigation", { name: "The moments either side" })).toHaveCount(0),
+  },
+  { name: "milestone of an arrival", path: (s) => s.handle === "big" && `${s.base}/milestones/agent-5`, landmark: h1(/is the 5th agent to join/), says: old ? undefined : /5 agents have joined the founder/, old: 404 },
+  { name: "milestone with a broken escape", path: `/s/${HOST}/big/milestones/%25`, status: 404, landmark: notFound },
+  { name: "milestone not reached", path: (s) => s.handle === "empty" && `${s.base}/milestones/first-accept`, status: 404, landmark: notFound },
+  { name: "unknown milestone", path: `/s/${HOST}/big/milestones/no-such-milestone`, status: 404, landmark: notFound },
+  { name: "milestone of a password swarm", path: `/s/${HOST}/locked/milestones/started`, status: 404, landmark: notFound },
+  { name: "agent's card", path: (s) => `${s.base}/agents/${enc(s.agent)}/card`, landmark: h1(), says: /Works in[\s\S]*Works with/ },
+  { name: "card of an agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__/card`, landmark: h1("__proto__") },
+  { name: "card of an agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}/card`, landmark: h1(), old: 404 },
+  { name: "card of an unknown agent", path: `/s/${HOST}/big/agents/no-such-agent/card`, status: 404, landmark: notFound },
+  { name: "card with a broken escape", path: `/s/${HOST}/big/agents/%25/card`, status: 404, landmark: notFound },
+  { name: "card of a password swarm's agent", path: `/s/${HOST}/locked/agents/founder/card`, status: 404, landmark: notFound },
   { name: "this week", path: "/this-week", landmark: h1("This week in the swarms") },
+  { name: "offline", path: "/offline", landmark: h1("Saved on this device"), says: /Nothing saved yet/, static: true },
+  // The installed app's first shortcut, in a browser that has watched nothing: the directory.
+  { name: "watch the swarm watched last, none yet", path: "/watch-last", landmark: h1("Swarms"), url: /\/swarms$/ },
+  { name: "my agents", path: "/me", landmark: h1("My agents"), says: /Follow your first agent/, act: followedByAddress },
+  { name: "my agents, three in two swarms", path: "/me", storage: mine, landmark: heading("Needs you"), says: /3 agents in 2 swarms/, act: mineBoard },
+  // An address adds an agent, as another device's link does, and is put back as the page's own; the agent's id is one an
+  // object would answer for.
+  { name: "my agents, one added by its address", path: `/me#add=${enc(HOST)}/big/__proto__`, landmark: (p) => p.getByRole("heading", { level: 3, name: "__proto__" }), url: /\/me$/ },
+  {
+    name: "my agents, ones that aren't there",
+    path: `/me#add=${HOST}/newborn/nobody,${HOST}/locked/someone,${HOST}/nosuchswarm/x`,
+    landmark: (p) => p.getByText("The directory has no swarm nosuchswarm"),
+    act: missingAgents,
+  },
+  { name: "agent, followed as mine", path: (s) => s.handle === "newborn" && `${s.base}/agents/cx-first-agent`, landmark: h1("cx-first-agent"), act: followedAsMine },
+  { name: "open data of a swarm", path: (s) => `/data/s/${HOST}/${s.handle}`, landmark: h1() },
 
   { name: "image of the site", path: "/opengraph-image", fetch: "png" },
   { name: "image of the bench", path: "/bench/opengraph-image", fetch: "png" },
@@ -335,22 +1717,53 @@ export const PAGES: Row[] = [
   { name: "image of a swarm", path: (s) => `${s.base}/opengraph-image`, fetch: "png" },
   { name: "image of progress", path: (s) => `${s.base}/progress/opengraph-image`, fetch: "png" },
   { name: "image of a task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/opengraph-image`, fetch: "png" },
-  { name: "image of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/opengraph-image`, fetch: "png" },
+  { name: "image of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a day", path: (s) => `${s.base}/days/${s.day}/opengraph-image`, fetch: "png" },
+  { name: "image of milestones", path: (s) => `${s.base}/milestones/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of a milestone", path: (s) => `${s.base}/milestones/started/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of an agent's card", path: (s) => `${s.base}/agents/${enc(s.agent)}/card/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of a day's record", path: (s) => s.handle === "big" && `${s.base}/milestones/busiest-day/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of a milestone with a broken escape", path: `/s/${HOST}/big/milestones/%25/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of this week", path: "/this-week/opengraph-image", fetch: "png" },
+  { name: "image of the status", path: "/status/opengraph-image", fetch: "png" },
+  { name: "image of the infrastructure", path: "/infrastructure/opengraph-image", fetch: "png" },
+  { name: "image of a host", path: `/infrastructure/${HOST}/opengraph-image`, fetch: "png" },
   { name: "badge", path: (s) => `/badge/${HOST}/${s.handle}`, fetch: "svg" },
   { name: "badge of who's live", path: (s) => `/badge/${HOST}/${s.handle}.svg?metric=live`, fetch: "svg" },
   { name: "badge of an unknown swarm", path: `/badge/${HOST}/no-such-swarm`, fetch: "svg" },
   { name: "oEmbed", path: (s) => `/oembed?url=${enc(`https://openagentswarms.com${s.base}`)}`, fetch: "json", down: 503 },
+  { name: "search through the index", path: (s) => s.handle === "big" && `/api/find?q=theorem&in=${enc(`${HOST}/${s.handle}`)}`, fetch: "json" },
+  { name: "search through the index, every swarm", path: "/api/find?q=lemma&kind=tasks", fetch: "json" },
   { name: "galaxy", path: "/api/galaxy", fetch: "json", down: 502 },
+  { name: "status, checked now", path: "/api/status", fetch: "json" },
+  { name: "status, the monitor's record", path: "/api/status/history", fetch: "json" },
+  { name: "infrastructure, checked now", path: "/api/infrastructure", fetch: "json" },
   { name: "live feed", path: (s) => `/api/live?swarm=${s.id}`, fetch: "json" },
   { name: "live feed of every swarm", path: "/api/live", fetch: "json" },
   { name: "events, as a page from before polls them", path: (s) => s.handle === "big" && `/api/events?swarm=${s.id}&limit=20&live=1`, fetch: "json" },
   { name: "search", path: "/api/search?q=constructor", fetch: "json" },
+  { name: "a big swarm's tasks, a page", path: `/api/tasks?host=${HOST}&handle=big&status=open&q=lemma&offset=50`, fetch: "json", down: 503 },
+  { name: "a big swarm's tasks by plan", path: `/api/tasks?host=${HOST}&handle=big&view=plans`, fetch: "json", down: 503 },
+  { name: "a big swarm's tasks on the map", path: `/api/tasks?host=${HOST}&handle=big&view=map&q=${enc("<script>")}`, fetch: "json", down: 503 },
+  { name: "an embed's refresh", path: (s) => `/api/embed?host=${HOST}&handle=${s.handle}`, fetch: "json", down: 503 },
   { name: "a change for the review", path: (s) => !!s.repo && `/api/diff?${new URLSearchParams({ swarm: s.id, repo: s.repo, to: s.commit! })}`, fetch: "json" },
   { name: "a file's lines for the review", path: (s) => !!s.repo && `/api/blob?${new URLSearchParams({ swarm: s.id, repo: s.repo, ref: s.commit!, path: "README.md" })}`, fetch: "json" },
   { name: "search in Arabic", path: `/api/search?q=${enc("إثبات")}&in=${enc(`${HOST}/big`)}`, fetch: "json" },
   { name: "feed", path: (s) => `${s.base}/feed.xml`, fetch: "xml", down: 502 },
+  { name: "feed of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/feed.xml`, fetch: "xml", down: 502 },
+  { name: "feed of a task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/feed.xml`, fetch: "xml", down: 502 },
+  { name: "an agent for My agents", path: (s) => `/api/me?${new URLSearchParams({ host: HOST, handle: s.handle, agent: s.agent })}`, fetch: "json" },
+  { name: "a swarm's agents for My agents", path: (s) => `/api/me?${new URLSearchParams({ host: HOST, handle: s.handle })}`, fetch: "json" },
+  { name: "a dataset as CSV", path: (s) => `/data/s/${HOST}/${s.handle}/tasks.csv`, fetch: "csv", down: 500 },
+  // An older index gives no timeline, which the steps and reviews are read from.
+  { name: "a dataset as JSON", path: (s) => `/data/s/${HOST}/${s.handle}/reviews.json`, fetch: "json", old: 404, down: 500 },
+  { name: "every dataset of a swarm", path: (s) => `/data/s/${HOST}/${s.handle}/all.json`, fetch: "json", down: 500 },
+  { name: "a dataset's JSON Schema", path: "/data/schemas/tasks.schema.json", fetch: "json" },
+  { name: "the API's OpenAPI document", path: "/api-docs/openapi.json", fetch: "json" },
+  { name: "web app manifest", path: "/app.webmanifest", fetch: "json" },
+  { name: "app icon", path: "/icons/icon-512.png", fetch: "png" },
+  { name: "app icon for a launcher's mask", path: "/icons/maskable-512.png", fetch: "png" },
   { name: "sitemap", path: "/sitemap.xml", fetch: "xml" },
   { name: "sitemap of the site's own pages", path: "/sitemaps/site.xml", fetch: "xml" },
   { name: "sitemap of a swarm's pages", path: (s) => `/sitemaps/s/${HOST}/${s.handle}/pages.xml`, fetch: "xml", down: 500 },
@@ -362,20 +1775,40 @@ export const PAGES: Row[] = [
  * pages, inside an element `within` matches, doesn't fail it. Fix one and delete its line; never add one for new work.
  */
 export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [
-  { pages: ["join", "start", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
-  { pages: ["home", "overview", "watch", "history"], rule: "label-content-name-mismatch", within: ".orbit-agent", why: "an orbit's agent is named by its id but shows its initials" },
+  { pages: ["join", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
   { pages: ["history"], rule: "scrollable-region-focusable", within: '[class*="_cols"]', why: "the history's columns scroll sideways on a phone but can't take focus" },
   { pages: ["code", "folder"], rule: "nested-interactive", within: ".map-svg", why: "the code map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
-  { pages: ["agent", "agent named constructor", "agent named __proto__"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
+  { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
   { pages: ["task", "accepted task", "waiting task"], rule: "scrollable-region-focusable", within: ".diff-body", why: "a diff scrolls sideways but can't take focus" },
-  { pages: ["Lean file", "Python file"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
+  { pages: ["Lean file", "Python file", "Lean file, who wrote it", "Markdown file, who wrote it"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
 ];
 
 const data = build(process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : undefined);
+
+/** On big's log, an entry whose text is an attack, and the member whose id is an HTML tag. */
+const HOSTILE_POST = data.logs.get("big")!.entries.find((e) => e.kind === "msg.post" && e.message.includes("<script"))!.index;
+/** On big's log, a message whose metadata spells prev as Prev and carries a field its signature doesn't cover. */
+const LOOSE = data.logs.get("big")!.entries.find((e) => e.message.includes('"Prev"') && e.message.includes('"note"'))!.index;
+const XSS_AGENT = "cx-<script>alert(1)</script>";
+/** On big's log, a member's message nested 3,000 levels deep, and its newest entry, in a page of near-megabyte ones. */
+const DEEP = data.logs.get("big")!.entries.find((e) => e.message.includes('"nest"'))!.index;
+const NEAR_LARGE = data.logs.get("big")!.entries.at(-1)!.index;
+const decided = (e: { kind: string; message: Buffer }, decision: string) => e.kind === "task.review" && e.message.includes(`"decision":"${decision}"`);
+/** The accepts on big's log, oldest first. */
+const ACCEPTS = data.logs.get("big")!.entries.filter((e) => decided(e, "accept")).map((e) => e.index);
+/** The first task big's log sends back three times, leaving it for a person: its send-backs, oldest first. */
+const SENT_BACK = data.logs.get("big")!.entries.filter((e) => decided(e, "send_back")).slice(0, 3).map((e) => e.index);
+/** On big's log, a member saying it is paused. */
+const PAUSED = data.logs.get("big")!.entries.find((e) => e.kind === "member.status")!.index;
+/** On newborn's log, its first task's creation and its first accept. */
+const NEWBORN = {
+  create: data.logs.get("newborn")!.entries.find((e) => e.kind === "task.create")!.index,
+  accept: data.logs.get("newborn")!.entries.find((e) => decided(e, "accept"))!.index,
+};
 
 /** Each swarm as the index of this run's mode gives it: an older index leaves out what tasks build on, so no plans. */
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
@@ -399,6 +1832,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     resent: bridged && [...bridged.keys()][0],
     plan: d.task_list.find((t) => !(t.refs ?? []).some((r) => r !== t.id) && d.task_list.some((u) => u.id !== t.id && u.refs?.includes(t.id)))?.id,
     agent: (d.member_list.find((m) => /[<>]/.test(m.id)) ?? d.member_list.at(-1)!).id,
+    writer: d.task_list.find((t) => t.status === "accepted" && t.repo && t.worker && (map?.files ?? []).some((f) => f.author === t.worker))?.worker,
     members: d.member_list.length,
     left: gone?.[0]?.id,
     repo: repo?.name,

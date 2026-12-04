@@ -23,6 +23,9 @@ export const MAX_MEMBERS = 24;
 export const MAX_NAMED = 16;
 export const MAX_OPEN = 120;
 export const MAX_ACCEPTED = 500;
+/** The work an agent holds, and waits on review for, that the orbit draws around it: two rings, and four rows at the gate. */
+export const MAX_HELD = 24;
+export const MAX_WAITING = 12;
 
 export const TONE: Record<OrbitState, string> = {
   none: "transparent",
@@ -178,17 +181,21 @@ export function layout(members: OrbitMember[], snap: Snap, phase: number, big = 
     else m.set(k, [id]);
   };
   const human: string[] = [];
+  const core: [string, number][] = [];
   for (const [id, t] of snap.tasks) {
     if (t.s === "human") human.push(id);
     else if (t.s === "open") open.push(id);
     else if (t.s === "claimed") add(held, t.who, id);
     else if (t.s === "submitted") add(waiting, t.who, id);
-    else if (t.s === "accepted") {
-      const k = t.order ?? 0;
-      const r = Math.min(coreR - 8, step * Math.sqrt(k + 0.6));
-      const th = k * 2.39996 + phase * 0.05;
-      at(id, CX + r * Math.cos(th), CY + r * Math.sin(th));
-    }
+    else if (t.s === "accepted") core.push([id, t.order ?? 0]);
+  }
+  // Past MAX_ACCEPTED the core draws the newest: each keeps its angle, and its distance counts from the oldest drawn.
+  const drawn = core.length > MAX_ACCEPTED ? core.sort((a, b) => b[1] - a[1]).slice(0, MAX_ACCEPTED) : core;
+  const from = core.length > MAX_ACCEPTED ? drawn[drawn.length - 1][1] : 0;
+  for (const [id, k] of drawn) {
+    const r = Math.min(coreR - 8, step * Math.sqrt(k - from + 0.6));
+    const th = k * 2.39996 + phase * 0.05;
+    at(id, CX + r * Math.cos(th), CY + r * Math.sin(th));
   }
   // The outer ring: work waiting for a person first, so a crowded ring leaves out open work before it.
   const ring = [...human.sort(), ...open.sort()];
@@ -199,7 +206,8 @@ export function layout(members: OrbitMember[], snap: Snap, phase: number, big = 
   // Held work circles its agent, a second ring taking what the first can't; `reach` is how far the slot's work goes.
   const dot = 6.6 * Math.min(big, 1.35);
   let reach = elsewhere.r + 16 + dot;
-  for (const [who, ids] of held) {
+  for (const [who, all] of held) {
+    const ids = all.slice(0, MAX_HELD);
     const o = agent.get(who) ?? elsewhere;
     let k = 0;
     for (let ring = 0; k < ids.length; ring++) {
@@ -212,7 +220,8 @@ export function layout(members: OrbitMember[], snap: Snap, phase: number, big = 
       if (o === elsewhere) reach = R + dot;
     }
   }
-  for (const [who, ids] of waiting) {
+  for (const [who, all] of waiting) {
+    const ids = all.slice(0, MAX_WAITING);
     const o = agent.get(who) ?? elsewhere;
     const dx = o.x - CX;
     const dy = o.y - CY;

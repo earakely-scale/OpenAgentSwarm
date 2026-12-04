@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { SINCE_ACCEPTED } from "@/lib/liveProps";
 import type { Day } from "@/lib/types";
 
 type Done = { id: string; title: string; at: string };
@@ -58,8 +59,10 @@ export function SinceLastVisit({ swarm, base, hours, days, accepted }: { swarm: 
   const span = hours.length && Date.parse(hours[0].day + ":00:00Z") <= since ? hours : days;
   const sum = (k: keyof Omit<Day, "day">) => span.filter(after).reduce((n, d) => n + d[k], 0);
   const done = accepted.filter((a) => Date.parse(a.at) > since).sort((a, b) => b.at.localeCompare(a.at));
+  // A page sends the newest SINCE_ACCEPTED accepts: when every one is since the visit, the counts say how many in all.
+  const all = accepted.length >= SINCE_ACCEPTED && done.length === accepted.length ? Math.max(done.length, sum("accepted")) : done.length;
   const parts = [
-    done.length && plural(done.length, "task") + " accepted",
+    all && plural(all, "task") + " accepted",
     sum("submitted") && plural(sum("submitted"), "submission"),
     sum("created") && plural(sum("created"), "new task"),
     sum("messages") && plural(sum("messages"), "message"),

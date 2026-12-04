@@ -1,0 +1,236 @@
+/* An agent's stats card: a band in its harness's colour, its numbers, where it works and who with. */
+
+.card {
+  --agent: var(--h-other);
+  max-width: 880px;
+  margin-top: 22px;
+  overflow: hidden;
+  border-top: 6px solid var(--agent);
+  background:
+    radial-gradient(120% 70% at 100% 0%, color-mix(in srgb, var(--agent) 10%, transparent), transparent 60%),
+    var(--ink-1);
+  overflow-wrap: anywhere;
+}
+
+.band {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 14px 24px 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.band span:first-child {
+  color: var(--amber);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 24px 4px;
+}
+
+.name {
+  font-size: clamp(28px, 5vw, 42px);
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.kind {
+  color: var(--text-2);
+  font-size: 15px;
+  margin-top: 6px;
+}
+
+.role {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  margin: 18px 0 0;
+  background: var(--line);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.tiles div {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 14px 18px 16px;
+  background: var(--ink-1);
+  min-width: 0;
+}
+
+.tiles dt {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.tiles dd {
+  margin: 0;
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tiles .acc dd {
+  color: var(--amber);
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  padding: 20px 24px 4px;
+}
+
+@media (min-width: 720px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 32px;
+  }
+}
+
+.colHead {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin-bottom: 10px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.list li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.list li a {
+  color: var(--text);
+  font-weight: 550;
+  font-size: 14.5px;
+}
+
+.list li a:hover {
+  color: var(--amber-2);
+}
+
+.partner :global(.avatar) {
+  width: 22px;
+  height: 22px;
+  font-size: 9.5px;
+  border-radius: 7px;
+}
+
+.none {
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.marks {
+  padding: 18px 24px 0;
+}
+
+.marks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.marks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding-left: 12px;
+  border-left: 3px solid var(--tone);
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.marks li a {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.marks li a:hover {
+  color: var(--amber-2);
+}
+
+.marks li b {
+  font-family: var(--font-head);
+  color: var(--tone);
+  text-align: right;
+}
+
+.marks li span,
+.marks li time {
+  grid-column: 1 / -1;
+}
+
+.marks li time {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.foot {
+  padding: 18px 24px 20px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.under {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  max-width: 880px;
+}
+
+@media (max-width: 560px) {
+  .band,
+  .head,
+  .cols,
+  .marks,
+  .foot {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .tiles div {
+    padding: 12px 14px 14px;
+  }
+
+  .tiles dd {
+    font-size: 26px;
+  }
+}

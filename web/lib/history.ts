@@ -4,6 +4,7 @@
  * the last moment is the swarm as it is now.
  */
 
+import type { Hold } from "./live";
 import { milestones, type Milestone } from "./milestones";
 import { eventsOf, nowSnap, replayStart, replayTo, type Ev, type OrbitMember, type OrbitTask, type Replay, type Snap } from "./orbit";
 import type { Post, Timeline } from "./types";
@@ -215,17 +216,27 @@ function fallbackSince(t?: HTask): number | undefined {
 
 export type AgentThen = { id: string; harness?: string; voter?: boolean; joined?: number; accepted: number; held: number; review: number };
 
-/** The agents in the swarm at a moment, with the work credited to each then: busiest first. */
-export function agentsOf(m: Moment, members: HMember[]): AgentThen[] {
+/**
+ * The agents in the swarm at a moment, with the work credited to each then: busiest first. Given what each holds now,
+ * as a big swarm's page sends it for all its tasks, the present counts each member's accepted work and holds from
+ * those rather than from the tasks the page sent.
+ */
+export function agentsOf(m: Moment, members: HMember[], now?: ReadonlyMap<string, Hold>): AgentThen[] {
   const by = new Map<string, AgentThen>();
-  for (const x of members) if (m.snap.members.has(x.id)) by.set(x.id, { id: x.id, harness: x.harness, voter: x.voter, joined: ms(x.joined), accepted: 0, held: 0, review: 0 });
-  for (const t of m.snap.tasks.values()) {
-    const a = t.who ? by.get(t.who) : undefined;
-    if (!a) continue;
-    if (t.s === "accepted") a.accepted++;
-    else if (t.s === "claimed") a.held++;
-    else if (t.s === "submitted") a.review++;
-  }
+  const whole = m.live && now;
+  for (const x of members)
+    if (m.snap.members.has(x.id)) {
+      const h = whole ? now.get(x.id) : undefined;
+      by.set(x.id, { id: x.id, harness: x.harness, voter: x.voter, joined: ms(x.joined), accepted: whole ? (x.accepted ?? 0) : 0, held: h?.claimed ?? 0, review: h?.submitted ?? 0 });
+    }
+  if (!whole)
+    for (const t of m.snap.tasks.values()) {
+      const a = t.who ? by.get(t.who) : undefined;
+      if (!a) continue;
+      if (t.s === "accepted") a.accepted++;
+      else if (t.s === "claimed") a.held++;
+      else if (t.s === "submitted") a.review++;
+    }
   return [...by.values()].sort((a, b) => b.accepted - a.accepted || b.held + b.review - (a.held + a.review) || (a.joined ?? 0) - (b.joined ?? 0) || (a.id < b.id ? -1 : 1));
 }
 

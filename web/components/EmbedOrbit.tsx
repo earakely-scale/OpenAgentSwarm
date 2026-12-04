@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ago, clip } from "@/lib/format";
-import { embedData, type EmbedData } from "@/lib/embed";
+import type { EmbedData } from "@/lib/embed";
+import type { Counts as Whole } from "@/lib/live";
 import { MAX_MEMBERS, nowSnap, rankMembers, ringInitials, ringOrder, TALL, WIDE, type OrbitMember, type OrbitTask, type Snap } from "@/lib/orbit";
 import { INK, loadFonts, OrbitMotion, pageFonts, paintOrbit, type Fonts, type Spark } from "@/lib/orbitCanvas";
 import { historyOf, Replayer } from "@/lib/timelapse";
-import type { Detail, Timeline } from "@/lib/types";
+import type { Timeline } from "@/lib/types";
 import { AutoRefresh } from "./AutoRefresh";
 import { useSandboxed } from "./EmbedDocument";
 import { Logo } from "./Logo";
@@ -16,6 +17,8 @@ const REPLAY_S = 20;
 const REFRESH_S = 30;
 
 type Counts = { accepted: number; review: number; progress: number; open: number; human: number };
+
+const countsOfWhole = (c: Whole): Counts => ({ accepted: c.accepted, review: c.submitted, progress: c.claimed, open: c.open, human: c.needs_human });
 
 function countsOf(snap: Snap): Counts {
   const c = { accepted: 0, review: 0, progress: 0, open: 0, human: 0 };
@@ -34,7 +37,7 @@ const activeNow = (iso?: string) => !!iso && Date.now() - Date.parse(iso) < 15 *
 
 /**
  * The embed: the swarm's name, its orbit and its counts. It refreshes through the router where it can; in a sandbox that
- * can't, from the index's API, which any origin may read.
+ * can't, from /api/embed, which any origin may read.
  */
 export function EmbedSwarm({ initial, site, href }: { initial: EmbedData; site: string; href: string }) {
   const boxed = useSandboxed();
@@ -50,9 +53,8 @@ export function EmbedSwarm({ initial, site, href }: { initial: EmbedData; site: 
     const id = setInterval(async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        const res = await fetch(`/v1/lookup?${q}`);
-        const d = res.ok ? ((await res.json()) as Detail) : undefined;
-        if (d?.followed) setData(embedData(d));
+        const res = await fetch(`/api/embed?${q}`);
+        if (res.ok) setData((await res.json()) as EmbedData);
       } catch {}
     }, REFRESH_S * 1000);
     return () => clearInterval(id);
@@ -78,7 +80,7 @@ export function EmbedSwarm({ initial, site, href }: { initial: EmbedData; site: 
           </span>
         )}
       </div>
-      <EmbedOrbit name={name} href={href} timelineUrl={`/v1/swarms/${encodeURIComponent(data.id)}/timeline`} members={data.members} tasks={data.tasks} />
+      <EmbedOrbit name={name} href={href} timelineUrl={`/v1/swarms/${encodeURIComponent(data.id)}/timeline`} members={data.members} tasks={data.tasks} whole={data.counts} />
     </div>
   );
 }
@@ -87,7 +89,7 @@ export function EmbedSwarm({ initial, site, href }: { initial: EmbedData; site: 
  * The embed's orbit on a canvas that fills whatever frame it is given: the swarm now, its work drifting as on the site,
  * and its history replayed in twenty seconds on request. Agents keep their seats and dots their places across refreshes.
  */
-function EmbedOrbit({ name, href, timelineUrl, members, tasks }: { name: string; href: string; timelineUrl: string; members: OrbitMember[]; tasks: OrbitTask[] }) {
+function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: string; href: string; timelineUrl: string; members: OrbitMember[]; tasks: OrbitTask[]; whole?: Whole }) {
   const ring = useRef<string[] | undefined>(undefined);
   const order = useMemo(() => ringOrder(rankMembers(members, tasks), ring.current), [members, tasks]);
   useEffect(() => {
@@ -97,7 +99,11 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks }: { name: string;
   const [placed, setPlaced] = useState<Map<string, number>>();
   const live = useMemo(() => nowSnap(tasks, members, placed), [tasks, members, placed]);
   const marks = useMemo(() => ringInitials(order.slice(0, MAX_MEMBERS).map((m) => m.id)), [order]);
-  const [counts, setCounts] = useState<Counts>(() => countsOf(live));
+  // Live, a big swarm's numbers are all its tasks', not only those its orbit draws; the animation loop reads them too.
+  const wholeRef = useRef(whole);
+  wholeRef.current = whole;
+  const liveCounts = (snap: Snap) => (wholeRef.current ? countsOfWhole(wholeRef.current) : countsOf(snap));
+  const [counts, setCounts] = useState<Counts>(() => liveCounts(live));
   const [mode, setMode] = useState<"live" | "loading" | "replay" | "error">("live");
   const canvas = useRef<HTMLCanvasElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
@@ -116,7 +122,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks }: { name: string;
     st.live = live;
     if (st.replay) return;
     st.snap = live;
-    setCounts(countsOf(live));
+    setCounts(liveCounts(live));
     if (was) {
       const t = performance.now() / 1000;
       for (const x of tasks) {
@@ -127,7 +133,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks }: { name: string;
       st.sparks = st.sparks.slice(-8);
     }
     st.kick();
-  }, [live, tasks]);
+  }, [live, tasks, whole]);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -188,7 +194,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks }: { name: string;
           st.replay = undefined;
           st.snap = st.live;
           setMode("live");
-          setCounts(countsOf(st.live));
+          setCounts(liveCounts(st.live));
         }
       }
       const still = reduce.matches;
@@ -201,7 +207,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks }: { name: string;
       ctx.setTransform(k, 0, 0, k, (el.width - g.w * k) / 2, (el.height - g.h * k) / 2);
       st.sparks = st.sparks.filter((x) => t - x.at < 1.6);
       const px = k / Math.min(2, window.devicePixelRatio || 1);
-      paintOrbit(ctx, { view, motion, snap: st.snap, marks: st.marks, t, sparks: still && !st.replay ? [] : st.sparks, fonts, still, coreLabel: true, px });
+      paintOrbit(ctx, { view, motion, snap: st.snap, marks: st.marks, t, sparks: still && !st.replay ? [] : st.sparks, fonts, still, coreLabel: true, accepted: st.replay ? undefined : wholeRef.current?.accepted, px });
       // Under reduced motion the orbit is drawn once per change, unless a replay someone asked for is playing.
       if (still && !st.replay) return;
       raf = requestAnimationFrame(frame);
@@ -242,7 +248,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks }: { name: string;
       st.replay = undefined;
       st.snap = st.live;
       setMode("live");
-      setCounts(countsOf(st.live));
+      setCounts(liveCounts(st.live));
       st.kick();
       return;
     }
