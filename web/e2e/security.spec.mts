@@ -14,7 +14,7 @@ test.describe("the site's own defences", () => {
     server(info.project.name);
     const static_ = (await (await request.get("/")).text()).match(/\/_next\/static\/[^"']+\.js/)?.[0];
     expect(static_, "the home page names a script").toBeTruthy();
-    for (const path of ["/", "/learn", BIG, `${BIG}/tasks`, "/api/live", `/badge/${HOST}/big`, "/.well-known/security.txt", "/sitemap.xml", static_!, EMBED, "/no/such/page"]) {
+    for (const path of ["/", "/learn", BIG, `${BIG}/tasks`, "/api/live", "/v1/swarms", `/badge/${HOST}/big`, "/.well-known/security.txt", "/sitemap.xml", static_!, EMBED, "/no/such/page"]) {
       const res = await request.get(path);
       const h = res.headers();
       const embed = path.startsWith("/embed/");
@@ -27,7 +27,7 @@ test.describe("the site's own defences", () => {
         continue;
       }
       const policy = h["content-security-policy"] ?? "";
-      for (const d of ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", `frame-ancestors ${embed ? "*" : "'none'"}`])
+      for (const d of ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "img-src 'self'", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", `frame-ancestors ${embed ? "*" : "'none'"}`])
         expect(policy.split("; "), `${path} enforces ${d}`).toContain(d);
       expect(policy, `${path} allows no eval and nothing from another origin`).not.toMatch(/unsafe-eval|https?:|\*(?!$)/);
       expect(h["x-frame-options"], path).toBe(embed ? undefined : "DENY");
@@ -57,9 +57,39 @@ test.describe("the site's own defences", () => {
       expect(await res.text(), path).toContain("This address can't be read");
       expect(res.headers()["content-security-policy"], path).toContain("default-src 'none'");
     }
-    for (const path of [`${BIG}/tasks/%25E0%25A4%25A`, `/s/%25E0%25A4%25A/big`, `${BIG}/agents/%25FF`, `/badge/%25E0/big`]) {
+  });
+
+  test("an address encoded twice names what one decode spells, never what a second would, wherever it's read", async ({ request }, info) => {
+    server(info.project.name);
+    // `bi%2567` is `bi%67` once decoded, which is no swarm; decoded again it would be big.
+    const twice = `/s/${HOST}/bi%2567`;
+    for (const path of [`${BIG}/tasks/%25E0%25A4%25A`, `/s/%25E0%25A4%25A/big`, `${BIG}/agents/%25FF`, twice, `${twice}/tasks`, `${twice}/feed.xml`, `${twice}/opengraph-image`, `/data/s/${HOST}/bi%2567`, `/data/s/${HOST}/bi%2567/tasks.csv`, `/sitemaps/s/${HOST}/bi%2567/tasks.xml`, `/bench/s/${HOST}/bi%2567`, `/api/host/${HOST}/bi%2567/checkpoint`, `/v1/lookup?host=${HOST}&handle=bi%2567`]) {
       const res = await request.get(path);
-      expect([200, 404], `${path} answered ${res.status()}`).toContain(res.status());
+      expect(res.status(), path).toBe(404);
+      if (/html/.test(res.headers()["content-type"] ?? "")) expect((await res.text()).split("</head>")[0], `${path}'s head names no swarm`).not.toMatch(/<title>[^<]*\bbig\b/);
+    }
+    for (const path of [`/badge/${HOST}/bi%2567`, `/badge/%25E0/big`]) {
+      const res = await request.get(path);
+      expect(res.status(), path).toBe(200);
+      expect(await res.text(), `${path} is the badge of no swarm`).toMatch(/aria-label="[^"]*: unknown"/);
+    }
+    const embed = await (await request.get(`/embed/${HOST}/bi%2567`)).text();
+    expect(embed, "an embed encoded twice shows no swarm").toContain("No such swarm");
+    expect(embed.split("</head>")[0]).not.toMatch(/<title>[^<]*\bbig\b/);
+  });
+
+  test("the Index API at the site's address passes documented reads on, open to any origin, and nothing else", async ({ request }, info) => {
+    server(info.project.name);
+    const list = await request.get("/v1/swarms");
+    expect(list.status()).toBe(200);
+    expect(list.headers()["access-control-allow-origin"]).toBe("*");
+    expect(list.headers()["content-type"]).toMatch(/^application\/json/);
+    const big = ((await list.json()) as { id: string; handle: string }[]).find((s) => s.handle === "big")!;
+    expect((await request.get(`/v1/swarms/${big.id}/timeline`)).status()).toBe(200);
+    for (const path of ["/v1/admin", "/v1/swarms/oas1nope/timeline", `/v1/swarms/${big.id}/nothing`, `/v1/lookup?host=${HOST}&handle=nope`]) {
+      const res = await request.get(path);
+      expect(res.status(), path).toBe(404);
+      expect(res.headers()["content-type"], path).toMatch(/^text\/plain/);
     }
   });
 });

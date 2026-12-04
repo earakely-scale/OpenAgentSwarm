@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
  * Hostile requests against a production build of the site on the fake index (e2e/fake-index.mjs and its fake host):
- * every /api route, the host pass-through and the other route handlers (badges, oEmbed, feeds, sitemaps, open data,
- * security.txt), with values too large, in other scripts, with path traversal, encoded slashes and malformed percent
- * escapes, numbers out of range, parameters repeated and left out, the wrong methods and odd headers, and some pages
- * with hostile addresses. Each answer must be one of the statuses its route documents (README's inventory), never a
- * 500, within its time and size, typed, nosniff, and never an HTML, SVG or XML body holding a hostile value as it was
- * sent. It also proves the limits: one visitor past its share, and every visitor past the route's, are told to wait.
+ * every /api route, the Index API (/v1), the host pass-through and the other route handlers (badges, oEmbed, feeds,
+ * sitemaps, open data, cards, security.txt), with values too large, in other scripts, with path traversal, encoded
+ * slashes, malformed percent escapes and addresses encoded twice, numbers out of range, parameters repeated and left
+ * out, the wrong methods (TRACE among them) and odd headers, and pages with hostile addresses. Each answer must be one
+ * of the statuses its route documents (README's inventory), never a 500 (but the TRACE that Next itself refuses, which
+ * the README names), within its time and size, typed, nosniff, and never an HTML, SVG or XML body holding a hostile
+ * value as it was sent. It also proves the limits: one visitor past its share, and every visitor past the route's, are
+ * told to wait; made-up members, commits and paths of a listed swarm cost the index no more reads than their budget;
+ * and the proxy's matcher catches exactly the addresses decodeURIComponent refuses.
  *
  *   node scripts/fuzz.mjs [--build]            (from web/; builds when there's no build against the fake index)
  *
@@ -226,6 +229,23 @@ async function main() {
     { name: "sitemaps", ok: [200], path: true, vary: (v) => [`/sitemaps/s/${enc(HOST)}/big/${v}`, `/sitemaps/s/${v}/${v}/tasks.xml`] },
     { name: "open data", ok: [200], path: true, vary: (v) => [`/data/s/${enc(HOST)}/big/${v}`, `/data/s/${v}/big/tasks.csv`, `/data/schemas/${v}`] },
     { name: "pages", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}`, `${B}/agents/${v}`, `/s/${v}/${v}`, `${B}/code/${enc(repo)}/${v}`, `/search${q([["q", v]])}`, `/embed/${enc(HOST)}/${v}`] },
+    { name: "cards", ok: [200], path: true, vary: (v) => [`${B}/agents/${v}/opengraph-image`, `${B}/tasks/${v}/opengraph-image`, `/s/${enc(HOST)}/${v}/opengraph-image`, `${B}/days/${v}/opengraph-image`] },
+    {
+      name: "/v1",
+      ok: [200, 400, 404, 414, 429, 502, 503, 504],
+      path: true,
+      vary: (v) => [
+        `/v1/swarms/${id}/search${q([["q", v]])}`,
+        `/v1/lookup${q([["host", v], ["handle", "big"]])}`,
+        `/v1/swarms/${v}/timeline`,
+        `/v1/swarms/${id}/repos/${v}/paths`,
+        `/v1/swarms/${id}/repos/${enc(repo)}/files${q([["ref", v], ["path", v]])}`,
+        `/v1/swarms/${id}/repos/${enc(repo)}/commits/${v}`,
+        `/v1/swarms/${id}/discussion${q([["limit", v], ["before", v], ["all", v]])}`,
+        `/v1/swarms/${id}/members/${v}`,
+        `/v1/${v}`,
+      ],
+    },
   ];
 
   const cases = [];
@@ -243,16 +263,32 @@ async function main() {
     add(r, { path: first.replace(/\?.*$/, ""), ok });
   }
   // Malformed and hostile path segments, everywhere a dynamic segment is.
-  const at = (s) => [`${B}/tasks/${s}`, `${B}/agents/${s}`, `/s/${s}/big`, `/s/${HOST}/${s}/tasks`, `${B}/code/${enc(repo)}/${head}/${s}`, `${B}/milestones/${s}`, `/badge/${s}/big`, `/api/host/${s}/big/checkpoint`, `/api/host/${enc(HOST)}/big/tile/${s}`, `${B}/tasks/${s}/feed.xml`, `/data/s/${s}/big/tasks.csv`, `/sitemaps/s/${s}/big/tasks.xml`, `/embed/${s}/big`, `/${s}`, `/learn/${s}`];
+  const at = (s) => [`${B}/tasks/${s}`, `${B}/agents/${s}`, `/s/${s}/big`, `/s/${HOST}/${s}/tasks`, `${B}/code/${enc(repo)}/${head}/${s}`, `${B}/milestones/${s}`, `/badge/${s}/big`, `/api/host/${s}/big/checkpoint`, `/api/host/${enc(HOST)}/big/tile/${s}`, `${B}/tasks/${s}/feed.xml`, `/data/s/${s}/big/tasks.csv`, `/sitemaps/s/${s}/big/tasks.xml`, `/embed/${s}/big`, `/${s}`, `/learn/${s}`, `/v1/swarms/${s}/timeline`, `/v1/swarms/${id}/repos/${s}/files`, `${B}/agents/${s}/opengraph-image`];
   for (const s of RAW_SEGMENTS) for (const path of at(s)) add({ name: "path segments", ok: [200, 308, 400, 404] }, { path });
+  // An address encoded twice names what its one decode spells (`bi%67`), never what a second would (`big`), wherever
+  // it's read: pages, metadata, route handlers and cards are each handed it spelled their own way.
+  const twice = HOST.replace(/o/g, "%256F");
+  const agentTwice = `%25${agent.charCodeAt(0).toString(16)}${enc(agent.slice(1))}`;
+  const S2 = `/s/${HOST}/bi%2567`;
+  for (const path of [S2, `/s/${twice}/big`, `${B}/agents/${agentTwice}`, `${S2}/feed.xml`, `${S2}/opengraph-image`, `${B}/agents/${agentTwice}/feed.xml`, `${B}/agents/${agentTwice}/opengraph-image`, `/data/s/${HOST}/bi%2567/tasks.csv`, `/sitemaps/s/${HOST}/bi%2567/tasks.xml`, `/api/host/${HOST}/bi%2567/checkpoint`, `/v1/lookup?host=${HOST}&handle=bi%2567`, `/data/s/${HOST}/bi%2567`, `/bench/s/${HOST}/bi%2567`])
+    add({ name: "encoded twice", ok: [404] }, { path });
+  add({ name: "encoded twice", ok: [200], says: "swarm: unknown" }, { path: `/badge/${HOST}/bi%2567` });
+  add({ name: "encoded twice", ok: [200], says: "No such swarm" }, { path: `/embed/${HOST}/bi%2567` });
   // The wrong methods, and the right ones with odd headers.
-  const getters = ["/api/live", "/api/events", "/api/find?q=lemma", "/api/galaxy", `/api/host/${enc(HOST)}/big/checkpoint`, "/api/status", "/badge/x/big", "/oembed", "/.well-known/security.txt", `${B}/feed.xml`];
+  const getters = ["/api/live", "/api/events", "/api/find?q=lemma", "/api/galaxy", `/api/host/${enc(HOST)}/big/checkpoint`, "/api/status", "/badge/x/big", "/oembed", "/.well-known/security.txt", `${B}/feed.xml`, "/v1/swarms", `/v1/swarms/${id}/timeline`];
   for (const path of getters) {
     for (const method of ["POST", "PUT", "DELETE", "PATCH"]) add({ name: "wrong methods", ok: [400, 405] }, { method, path, body: "{}" });
     add({ name: "wrong methods", ok: [200, 204, 404, 405, 429] }, { method: "OPTIONS", path });
     add({ name: "wrong methods", ok: [200, 404, 429] }, { method: "HEAD", path, head: true });
     add({ name: "odd headers", ok: [200, 206, 304, 404, 412, 416, 429] }, { path, headers: { Range: "bytes=0-1", "If-None-Match": "*", Accept: "text/html", "Accept-Encoding": "br, gzip, x-nonsense", "X-Forwarded-For": "1.1.1.1, <script>", "X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "javascript", Origin: "https://evil.example", Cookie: "a=" + "b".repeat(2000), "User-Agent": XSS[0] } });
   }
+  // TRACE: a page answers as it does, its name in another script or escaped included (none of those runs the proxy);
+  // a route handler, or an address the proxy turns away, is a 500 from Next itself, which builds a Request (and fetch's
+  // Request refuses TRACE) before any of the site's code runs. The README names it.
+  for (const path of ["/learn", "/lear%6E", B, `${B}/agents/${enc(agent)}`, `${B}/agents/${enc("Доказать")}`, `${B}/tasks/%D9%88%D9%83`, "/s/" + enc(HOST) + "/big/code"])
+    add({ name: "TRACE", ok: [200, 307, 404, 405] }, { method: "TRACE", path });
+  for (const path of ["/api/live", "/v1/swarms", `${B}/feed.xml`, `${B}/tasks/%E0%A4%A`, "/%FF"]) add({ name: "TRACE" }, { method: "TRACE", path, ok: [500], known: true });
+
   for (const path of ["/api/client-error", "/api/vitals"]) {
     const ok = [204, 400, 403, 413, 429];
     for (const method of ["GET", "PUT", "DELETE"]) add({ name: path, ok: [405] }, { method, path });
@@ -293,7 +329,62 @@ async function main() {
   if (!crowd.some((r) => r.status === 429)) failures.push("200 visitors' searches at once never met the overall limit");
   const page = await send({ path: `/api/host/${enc(HOST)}/big/entries?from=0&limit=256`, headers: { "x-real-ip": "10.202.0.1" } });
   if (![200, 413].includes(page.status)) failures.push(`a whole page of entries answered ${page.status}`);
-  const sent = cases.length + one.length + crowd.length + 1;
+
+  // The Index API: a query or an address made up to miss the CDN spends the visitor's share, then everyone's, of the
+  // reads that cost the index most (a search, a commit).
+  const reads = async (name) => (await (await fetch(`${INDEX}/_count`)).json()).endpoints[name] ?? 0;
+  const hex = () => Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+  const heavyReads = async () => (await reads("/v1/swarms/:id/search")) + (await reads("/v1/swarms/:id/repos/:repo/commits/:x"));
+  const searched = await heavyReads();
+  const t0v1 = performance.now();
+  const v1one = await Promise.all(Array.from({ length: 80 }, (_, i) => send({ path: `/v1/swarms/${id}/search?q=lemma&bust=${i}`, headers: { "x-real-ip": "10.203.0.1" } })));
+  if (!v1one.some((r) => r.status === 429 && /^\d+$/.test(r.headers["retry-after"] ?? ""))) failures.push("one visitor's 80 searches of /v1 at once were never told to wait");
+  const v1crowd = await Promise.all(Array.from({ length: 300 }, (_, i) => send({ path: `/v1/swarms/${id}/repos/${enc(repo)}/commits/${hex()}`, headers: { "x-real-ip": `10.204.${i >> 8}.${i & 255}` } })));
+  if (!v1crowd.some((r) => r.status === 429)) failures.push("300 visitors' made-up commits of /v1 at once never met the overall limit");
+  const passed = (await heavyReads()) - searched;
+  const [, heavyRate, heavyBurst] = /HEAVY = upstreamGate\(\{ rate: \d+, burst: \d+ \}, \{ rate: (\d+), burst: (\d+) \}\)/.exec(readFileSync(join(WEB, "app", "v1", "[...path]", "route.ts"), "utf8")).map(Number);
+  const v1allowed = heavyBurst + Math.ceil(((performance.now() - t0v1) / 1000) * heavyRate) + 2;
+  if (passed > v1allowed) failures.push(`380 heavy reads of /v1 at once reached the index ${passed} times, past the ${v1allowed} its buckets allow`);
+  console.log(`\nfuzz: 380 heavy reads of /v1 at once reached the index ${passed} times (its buckets allowed ${v1allowed})`);
+
+  // Made-up members, commits and paths of a listed swarm: read only within their shared budget.
+  const unnamed = async () => (await reads("/v1/swarms/:id/members/:x")) + (await reads("/v1/swarms/:id/repos/:repo/commits/:x")) + (await reads("/v1/swarms/:id/repos/:repo/files"));
+  const before = await unnamed();
+  const t1 = performance.now();
+  const madeUp = Array.from({ length: 150 }, (_, i) => [`${B}/agents/made-up-${i}`, `${B}/code/${enc(repo)}/commit/${hex()}`, `${B}/code/${enc(repo)}/${hex()}/x${i}.lean`][i % 3]);
+  const answered = [];
+  for (let i = 0; i < madeUp.length; i += PARALLEL) answered.push(...(await Promise.all(madeUp.slice(i, i + PARALLEL).map((path) => send({ path, headers: { "x-real-ip": "10.205.0.1" } })))));
+  const spent = (await unnamed()) - before;
+  const [, rate, burst] = /UNNAMED = \{ rate: (\d+), burst: (\d+) \}/.exec(readFileSync(join(WEB, "lib", "unnamed.ts"), "utf8")).map(Number);
+  const allowed = burst + Math.ceil(((performance.now() - t1) / 1000) * rate) + 2;
+  if (answered.some((r) => r.status !== 404)) failures.push(`a made-up member, commit or path answered ${[...new Set(answered.map((r) => r.status))].join(", ")}`);
+  if (spent > allowed) failures.push(`150 made-up members, commits and paths cost the index ${spent} reads, past the ${allowed} their budget allows`);
+  console.log(`fuzz: 150 made-up members, commits and paths cost the index ${spent} reads (their budget allowed ${allowed})`);
+
+  // The proxy's matcher against decodeURIComponent, on paths made of every kind of escape.
+  const matcher = new RegExp(`^${JSON.parse(/matcher: ("[^\n]+"),/.exec(readFileSync(join(WEB, "proxy.ts"), "utf8"))[1])}$`);
+  const pieces = ["a/", "%", "%41", "%2F", "%e0", "%E0%A4", "%E0%A4%A4", "%C0%AF", "%C3%A9", "%c3%a9", "%ED%A0%80", "%ED%9F%BF", "%F0%9F%98%80", "%F4%90%80%80", "%F4%8F%BF%BF", "%80", "%FF", "%A", "%zz", "x"];
+  let mismatched = 0;
+  const sample = [];
+  for (let i = 0; i < 50_000; i++) {
+    let p = "/";
+    for (let j = 1 + (i % 6); j > 0; j--) p += pieces[Math.floor(Math.random() * pieces.length)];
+    let refused = false;
+    try {
+      decodeURIComponent(p);
+    } catch {
+      refused = true;
+    }
+    if (matcher.test(p) !== refused) mismatched++, failures.length < 200 && failures.push(`the proxy's matcher ${refused ? "misses" : "takes"} ${p}`);
+    if (i < 120) sample.push(p);
+  }
+  // Ended by a letter, so Next's redirect of a trailing slash (which runs before the proxy) doesn't answer first.
+  for (const path of sample.map((p) => `/learn${p}x`)) {
+    const r = await send({ path, headers: { "x-real-ip": "10.206.0.1" } });
+    if (matcher.test(path) !== (r.status === 400)) failures.push(`${path} answered ${r.status}`);
+  }
+  console.log(`fuzz: the proxy's matcher agreed with decodeURIComponent on 50,000 paths (${mismatched} not), and the site on ${sample.length}`);
+  const sent = cases.length + one.length + crowd.length + 1 + v1one.length + v1crowd.length + madeUp.length + sample.length;
 
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   console.log(`\n${"route".padEnd(18)} ${"requests".padStart(8)}  ${"slowest".padStart(8)}  ${"largest".padStart(9)}  statuses`);
@@ -303,7 +394,7 @@ async function main() {
   // NUL: it says so and answers all the same (the statuses above), and Vercel keeps that cache elsewhere.
   const lines = log.split("\n");
   const unkept = lines.filter((l) => l.startsWith("Failed to update prerender cache")).length;
-  const errors = lines.filter((l) => /⨯|Error:|Internal Server Error/.test(l) && !l.startsWith("Failed to update prerender cache"));
+  const errors = lines.filter((l) => /⨯|Error:|Internal Server Error/.test(l) && !l.startsWith("Failed to update prerender cache") && !l.includes("'TRACE' HTTP method is unsupported"));
   if (errors.length) failures.push(`the server logged ${errors.length} errors, the first: ${errors.slice(0, 3).join(" | ")}`);
   if (unkept) console.log(`\n(next start's file cache couldn't keep ${unkept} answers for addresses too long, or holding a NUL, to name a file after)`);
   server.kill("SIGTERM");
@@ -313,7 +404,8 @@ async function main() {
     console.log(`\nfuzz: ${failures.length} problems in ${secs}s:\n${failures.slice(0, 200).join("\n")}${failures.length > 200 ? `\n… and ${failures.length - 200} more` : ""}`);
     process.exit(1);
   }
-  console.log(`\nfuzz: all ${sent} requests answered as documented in ${secs}s`);
+  const known = cases.filter((c) => c.known).length;
+  console.log(`\nfuzz: all ${sent} requests answered as documented in ${secs}s, with no 500 but the ${known} TRACEs Next itself refuses`);
   process.exit(0);
 }
 
@@ -323,6 +415,8 @@ function problems(c, r) {
   // A head past Node's limit may be cut off with the connection as Node refuses it, before an answer is read.
   if (r.error) return c.refused && /ECONNRESET|EPIPE/.test(r.error) ? [] : [`no answer: ${r.error}`];
   const out = [];
+  if (c.says && !r.body.toString("utf8").includes(c.says)) out.push(`doesn't say ${JSON.stringify(c.says)}`);
+  if (c.known) return c.ok.includes(r.status) ? out : [`answered ${r.status}, not ${c.ok.join(" or ")}`];
   // Past Node's 16 KiB of request head, the server refuses a request before the site sees it.
   if (!c.ok.includes(r.status) && r.status !== 431 && r.status !== 414) out.push(`answered ${r.status}, not ${c.ok.join(" or ")}`);
   if (r.ms > MAX_MS) out.push(`took ${Math.round(r.ms)}ms`);

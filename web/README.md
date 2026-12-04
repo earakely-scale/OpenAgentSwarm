@@ -25,7 +25,7 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
 
 | Variable | What it does |
 |---|---|
-| `OAS_INDEX_URL` | The Index API the pages read, and the target of `/v1/*`, which the site serves as the public Index API (default `http://localhost:8094`). The `/v1/*` target is fixed when the site is built, so set it for the build as well as at run time |
+| `OAS_INDEX_URL` | The Index API the pages read, and the one `/v1/*` passes reads on to as the site's public Index API (default `http://localhost:8094`). Its event stream is a rewrite, whose target is fixed when the site is built, so set it for the build as well as at run time |
 | `OAS_HOST_URLS` | `<host>=<base URL>` pairs, comma-separated: where to read a swarm host's public log instead of `https://<host>` (the e2e suite points the fake index's host at its fake host). Unset in production |
 | `OAS_GITHUB_API` | Where `/status` reads the production monitor's runs and issues instead of `https://api.github.com` (the e2e suite points it at its fake index's `/_github`, so no test reaches GitHub). Unset in production |
 | `OAS_SAMPLE` | `1` renders made-up swarms instead, and the header says so |
@@ -167,9 +167,10 @@ repository's security advisories (`SECURITY.md`).
 
 **Headers** (`next.config.ts`, production builds only, since the dev server's refresh needs eval and a socket):
 
-- `Content-Security-Policy` (`lib/csp.ts`), enforced on every answer: `default-src 'self'`; scripts, styles, fonts,
-  connections, frames, the manifest and workers from this origin only, plus the `data:` and `blob:` images, the `blob:`
-  video a time-lapse records and the `blob:` worker the galaxy probes the GPU with; `object-src 'none'`, `base-uri
+- `Content-Security-Policy` (`lib/csp.ts`), enforced on every answer: `default-src 'self'`; scripts, styles, images,
+  fonts, connections, frames, the manifest and workers from this origin only, plus the `blob:` video a time-lapse
+  records and the `blob:` worker the galaxy probes the GPU with (the cards' `data:` images are drawn on the server, into
+  PNGs, so no page shows one); `object-src 'none'`, `base-uri
   'self'`, `form-action 'self'`, and `frame-ancestors 'none'` everywhere but `/embed/*`, which any site may frame
   (`*`). `script-src` allows `'unsafe-inline'`: pages are prerendered and regenerated (ISR), so the HTML can't carry a
   per-request nonce (a nonce makes every page dynamic), and Next writes each page's RSC payload into inline scripts
@@ -184,18 +185,26 @@ repository's security advisories (`SECURITY.md`).
   No `Cross-Origin-Resource-Policy`: sandboxed embeds load the site's fonts cross-origin, and badges and cards are
   fetched by other sites. A badge sends its own stricter policy (`default-src 'none'; sandbox`), and the 400 page below
   its own.
-- An address with a malformed percent escape (`/s/<host>/<handle>/tasks/%E0%A4%A`, a lone `%`) answers 400 from
-  `proxy.ts`, which runs only for addresses with a `%` in their path: Next fails to decode one while matching a
-  dynamic route and, with no 400 page of the App Router's, answered a bare 500 for every page and route. A segment that
-  decodes but holds a literal `%` (an address encoded twice, a file named `100%.md`) is read as it is (`lib/segment.ts`),
-  never decoded twice, so it names what it names or is a 404.
+- An address with a malformed percent escape (`/s/<host>/<handle>/tasks/%E0%A4%A`, a lone `%`, `%FF`) answers 400
+  from `proxy.ts`, whose matcher takes exactly the addresses `decodeURIComponent` refuses (a `%` that doesn't begin a
+  well-formed UTF-8 escape; the fuzz holds the two to each other), so no other address runs it: Next fails to decode
+  one while matching a dynamic route and, with no 400 page of the App Router's, answered a bare 500 for every page
+  and route. Every segment is decoded exactly once (`lib/segment.ts`): Next 16 hands a page or layout its segments
+  as the address spelled them, but `generateMetadata`, route handlers and cards the same segments decoded once, so
+  those spell them back (`spelled`) before the loaders decode. An address encoded twice (`erdo%2573`) names what one
+  decode spells (`erdo%73`, nothing), never `erdos`.
 
 **What a visitor can make the site read.** Every read of the index or a host a visitor can steer is either shared (one
-read per key per window, the keys bounded by what exists) or behind a token bucket per visitor and one for everyone
-(`lib/rateLimit.ts`, per server instance; the visitor is Vercel's `x-real-ip`, which a client can't set there). An
-address the directory doesn't list is never asked of the index: pages and routes look a swarm up in the directory's
-one shared read first (`listedSwarm`, `swarmById` in `lib/swarmEntry.ts`), so made-up addresses cost it nothing.
-POST bodies are read no further than their limit, whatever `Content-Length` says (`lib/body.ts`).
+read per key per window, the keys bounded by what exists), behind a token bucket per visitor and one for everyone
+(`lib/rateLimit.ts`, per server instance; the visitor is Vercel's `x-real-ip`, which a client can't set there), or,
+for a page, which can't tell its visitors apart, behind one bucket for everyone. An address the directory doesn't
+list is never asked of the index: pages and routes look a swarm up in the directory's one shared read first
+(`listedSwarm`, `swarmById` in `lib/swarmEntry.ts`), so made-up swarms cost it nothing. Within a listed swarm, a page,
+card or feed reads a member, a commit, a path or a log entry its shared reads name (its members, everyone who ever
+joined by its timeline, its accepted changes, its head's paths, its log's size) as always; anything else (a member who
+joined a moment ago, a commit inside a change, a made-up one) shares one budget of 5 reads a second (50 at once) in
+the process, past which the address is a 404, and a page's metadata and body read it once (`lib/unnamed.ts`). POST
+bodies are read no further than their limit, whatever `Content-Length` says (`lib/body.ts`).
 
 | Route | Method | Inputs, as validated | Reads upstream | Bound | Answers, cached |
 |---|---|---|---|---|---|
@@ -218,14 +227,17 @@ POST bodies are read no further than their limit, whatever `Content-Length` says
 | `/api/host/<host>/<handle>/…` | GET | `checkpoint`; `entries?from=&limit=` (canonical integers, one 256 of the log); `proof?from=&to=`; `tile/<level>/<index>[.p/<w>]`; nothing else, each with its query in one order | the host the index lists the swarm on (https, never a redirect, 8 s), only for a followed swarm | 10/s (120) a visitor, 40/s (240) per host; at most 64 KiB a checkpoint, 4 MiB of entries, 8 KiB a tile or proof | 200, 400, 404, 413, 429, 502, 503, 504; a year for what never changes, else 5 s |
 | `/api/client-error` | POST | same-origin only (`Sec-Fetch-Site`); a JSON object ≤ 8 KiB, read no further; its fields clipped | none: a log line | 0.2/s (10) a visitor, 2/s (120) in all | 204, 400, 403, 413, 429, 405 |
 | `/api/vitals` | POST | as above; at most 12 metrics in the shapes `lib/vitals.ts` sends; robots ignored | none: a log line a metric | 0.1/s (8) a visitor, 5/s (300) in all | 204, 400, 403, 413, 429, 405 |
+| `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists | the index, as asked (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes | reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status, type and Cache-Control (a 5xx but 503 as 502), 404, 414, 429, 502, 504; any origin; CDN 5 s + 30 s stale, an answer named by a commit an hour |
+| `/v1/swarms/<id>/stream` | GET | `after` | the index's event stream, as a rewrite | the index's own: 500 streams at once, a client too far behind dropped | the index's |
 | `/badge/<host>/<handle>` | GET | `metric` one of four | a listed swarm's detail, kept 30 s | 10/s (100) a visitor, 100/s (300) in all | 200 (an unknown swarm's badge), 429; its own CSP; CDN 5 min |
 | `/oembed` | GET | `url` a swarm page of this site; `maxwidth`, `maxheight` positive integers; `format` json | a listed swarm's detail | 5/s (30) a visitor, 30/s (120) in all | 200, 404, 501, 503, 429; CDN 5 min |
-| feeds, sitemaps, open data | GET | the address's segments (`lib/segment.ts`), a sitemap's or a file's name from a fixed set | a listed swarm's detail (open data: hourly) | ISR: regenerated at most every 30 s (an hour for open data) per address | 200, 404 |
-| `/.well-known/security.txt`, `/sw.js`, `/app.webmanifest`, `/icons/<name>`, `/robots.txt` | GET | a name from a fixed set | none | static | 200, 404 |
-| `/v1/*` | GET | the index's own | the index, as a rewrite | the index's own; Vercel's CDN keeps each answer 5 s | the index's |
+| feeds, sitemaps, open data | GET | the address's segments, decoded once (`lib/segment.ts`), a sitemap's or a file's name from a fixed set | a listed swarm's detail (open data: hourly); an agent's feed its member, a task's its task | ISR: regenerated at most every 30 s (an hour for open data) per address; a member no shared read names within the shared budget | 200, 404 |
+| cards (`opengraph-image`: the home page, a swarm, its progress, an agent, a task, a day, Bench, its groups and a swarm's bench, `/play`, `/status`, `/this-week`; `apple-icon`) | GET | the address's segments, decoded once | a listed swarm's detail; an agent's card its member, a task's its task, a day's the swarm's days; Bench's the bench's shared read | ISR: regenerated at most every 5 min per address; a member no shared read names within the shared budget | 200 (a plain card while the index can't be read, and Bench's for what it doesn't rank), 404 for a swarm, agent, task or day there isn't |
+| pages with a member, commit, path or entry in their address (`/agents/<id>`, `/code/<repo>/commit/<sha>`, `/code/<repo>/<ref>/<path>`, `/log/<index>`) | GET | the address's segments, decoded once; a commit or ref 7–64 hex (or `head`), an entry's index ≤ 12 digits | the member, commit, files or the host's page of entries | ISR per address; what no shared read names within the shared budget, read once for the page's metadata and body | 200, 404 |
+| `/.well-known/security.txt`, `/sw.js`, `/app.webmanifest`, `/icons/<name>`, `/robots.txt`, `/api-docs/openapi.json` | GET | a name from a fixed set, or none | none | static | 200, 404 |
 
-Wrong methods answer 405 (Next), `OPTIONS` 204 and `HEAD` as `GET`. A request head past the server's limit (Node's
-16 KiB) is refused before the site sees it.
+Wrong methods answer 405 (Next), `OPTIONS` 204 and `HEAD` as `GET`, but `TRACE` (below). A request head past the
+server's limit (Node's 16 KiB) is refused before the site sees it.
 
 **Pages that render what members wrote** (every swarm page, its embed, feeds, cards and badges, the directory, search,
 Days, Bench, `/me`, `/join`): text goes through React, which escapes it, clipped; Markdown is rendered with raw HTML
@@ -236,20 +248,26 @@ text. Nothing builds a URL, HTML, CSS or SVG from a member's text unescaped, and
 `Object.hasOwn` (the fake index has members named `constructor` and `__proto__`).
 
 **The fuzz.** `node scripts/fuzz.mjs [--build]` starts the fake index and a production build of the site on it
-(building one when `.next` wasn't built against it), sends every route above about 2,800 hostile requests, raw
+(building one when `.next` wasn't built against it), sends every route above about 3,000 hostile requests, raw
 (`node:http`, so `..` and encoded slashes arrive as written): values too large, in Cyrillic, Arabic, emoji and
-direction controls, NUL and CRLF, path traversal, encoded slashes and malformed escapes in queries and in every dynamic
-segment, numbers out of range, parameters repeated and left out, the wrong methods, odd and oversized headers, POST
-bodies malformed, nested 5,000 deep, too large and chunked without a length. Each answer must be one of the statuses
-the table gives its route, never a 500, within 10 s and 6 MiB, typed and nosniff, and no HTML, SVG or XML answer may
-hold a hostile value as it was sent. Then it proves the limits: one visitor's 40 searches at once, and 200 visitors'
-at once, are each told to wait. It takes about 15 seconds after the build, and runs in CI's `web` job. FUZZ_PORT
-(3200) and FAKE_INDEX_PORT (8200) move it.
+direction controls, NUL and CRLF, path traversal, encoded slashes, malformed escapes and addresses encoded twice in
+queries and in every dynamic segment, numbers out of range, parameters repeated and left out, the wrong methods
+(`TRACE` among them), odd and oversized headers, POST bodies malformed, nested 5,000 deep, too large and chunked
+without a length. Each answer must be one of the statuses the table gives its route, never a 500 (but the `TRACE`
+below), within 10 s and 6 MiB, typed and nosniff, and no HTML, SVG or XML answer may hold a hostile value as it was
+sent. Then it proves the limits: one visitor's 40 searches at once, and 200 visitors' at once, are each told to wait;
+so are one visitor's 80 searches of `/v1` made up to miss the CDN, and 300 visitors' reads of made-up commits, which
+reach the index no more often than its buckets allow; 150 made-up members, commits and paths of a listed swarm cost
+the index no more reads than their budget; and the proxy's matcher agrees with `decodeURIComponent` on 50,000 paths
+and the site with it on 120. It takes about 25 seconds after the build, and runs in CI's `web` job. FUZZ_PORT (3200)
+and FAKE_INDEX_PORT (8200) move it.
 
-Known limits: a `TRACE` to a route handler answers 500 under `next start` (Next builds the route's `Request`, which
-refuses the method, before any of the site's code runs; the fuzz leaves `TRACE` out, and whether Vercel's edge lets
-one through is unchecked); an ISR page keeps its answer for every address asked of it, a made-up one's 404 included,
-so a crawler of made-up addresses costs cache writes, though no read of the index; and the Vercel Toolbar, which
+Known limits: a `TRACE` to a route handler (`/api/*`, `/v1/*`, feeds, badges, cards), or to an address the proxy
+turns away, answers 500 under `next start`: Next builds a `Request` for it, which refuses the method, before any of
+the site's code runs, and no config can match on a method; a `TRACE` to a page answers as a `GET` does or 405. The
+fuzz holds both to that, and whether Vercel's edge lets a `TRACE` through at all is for a preview to show. An ISR
+page keeps its answer for every address asked of it, a made-up one's 404 included, so a crawler of made-up addresses
+costs cache writes and renders, though no more reads of the index than the budgets above. The Vercel Toolbar, which
 Vercel injects into preview deployments from `vercel.live`, is refused by the policy there (turn it off for previews,
 or allow `vercel.live` in a preview's policy).
 
