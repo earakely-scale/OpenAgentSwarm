@@ -447,7 +447,8 @@ async function fileLife(p: Tab) {
   await expect(player.getByRole("img", { name: /^Its lines by who wrote them: / }), "who holds the file's lines").toBeVisible();
   await player.getByRole("button", { name: "The change before" }).press("ArrowLeft");
   await expect(lifeStep(p, 23, 24), "← steps back").toBeVisible();
-  await expect(p, "the address names the step").toHaveURL(/#life-[0-9a-f]{7}$/);
+  const sha = await lifeStep(p, 23, 24).getByRole("link", { name: /^[0-9a-f]{7}$/ }).textContent();
+  await expect(p, "the address names the step by its commit").toHaveURL(new RegExp(`#life-${sha}$`));
   const link = p.url();
   const scrub = player.getByRole("slider", { name: "Step of Growth.lean's life" });
   await scrub.fill("0");
