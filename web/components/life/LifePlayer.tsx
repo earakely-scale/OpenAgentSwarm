@@ -36,6 +36,8 @@ const DWELL = 2600;
 const SPEEDS = [1, 2, 4];
 /** Lines a paired old and new line may have for the words that changed between them to be marked. */
 const WORDS_MAX = 400;
+/** How long, in ms, the player waits on a step before it reads it, so a scrubber passing over steps reads none of them. */
+const REST = 140;
 /** The rows of a step drawn coming in one after another; the rest come in with the last of them. */
 const STAGGER = 36;
 
@@ -262,16 +264,20 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   );
 
   // The step shown and the one before it, then the one after; and its blame where the steps read can't say who wrote it.
+  // A scrubber dragged across the steps reads where it comes to rest, not every step it passes.
   useEffect(() => {
-    want(at);
-    want(at - 1);
-    want(at + 1);
-    if (noBlame || asked.current.blames.has(at) || (at > 0 && derivable(at - 1))) return;
-    asked.current.blames.add(at);
-    readBlame(host, handle, repo, path, steps[at].sha).then((b) => {
-      if (b === "old") return setNoBlame(true);
-      setBlames((m) => new Map(m).set(at, b));
-    });
+    const t = setTimeout(() => {
+      want(at);
+      want(at - 1);
+      want(at + 1);
+      if (noBlame || asked.current.blames.has(at) || (at > 0 && derivable(at - 1))) return;
+      asked.current.blames.add(at);
+      readBlame(host, handle, repo, path, steps[at].sha).then((b) => {
+        if (b === "old") return setNoBlame(true);
+        setBlames((m) => new Map(m).set(at, b));
+      });
+    }, REST);
+    return () => clearTimeout(t);
   }, [at, want, derivable, noBlame, host, handle, repo, path, steps]);
 
   const lines = useCallback((i: number) => {
@@ -400,9 +406,15 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     [n, reduced],
   );
 
-  // The address names the step, so a link to it opens here.
+  // The address names the step, so a link to it opens here: once the step stays, as Safari refuses an address changed
+  // a hundred times in a few seconds.
   useEffect(() => {
-    history.replaceState(history.state, "", location.pathname + location.search + lifeAnchor(steps[at].sha));
+    const t = setTimeout(() => {
+      try {
+        history.replaceState(history.state, "", location.pathname + location.search + lifeAnchor(steps[at].sha));
+      } catch {}
+    }, REST * 2);
+    return () => clearTimeout(t);
   }, [at, steps]);
 
   // While it plays, a step that is drawn stays a while, then the next comes; at the last, it stops.
