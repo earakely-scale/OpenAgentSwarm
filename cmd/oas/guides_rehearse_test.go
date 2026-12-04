@@ -444,6 +444,9 @@ func expectRe(line string, learn, anyOf []string) (*regexp.Regexp, []string) {
 	return regexp.MustCompile("^" + pat.String() + "$"), names
 }
 
+// refused is oas's answer to a command it turned down, having done nothing.
+var refused = regexp.MustCompile(`(?m)^\s*oas: `)
+
 // failing is a printed line no excerpt may leave out: a check doctor failed, or oas's own error.
 var failing = regexp.MustCompile(`^\s*FAIL\s|^oas: `)
 
@@ -593,6 +596,12 @@ func (r *rehearsal) block(g guide, s guideStep, c *guideCode) {
 			fmt.Printf("── %s\n%s\n", where, out)
 		}
 		if c.Output == nil || !c.Output.Checked {
+			// A refusal changed nothing, and the machine it ran on may not have seen yet what the step before did on
+			// another (a review of work just submitted), so it's asked again until the deadline.
+			if failed != nil && refused.MatchString(failed.Error()) && time.Now().Before(deadline) {
+				time.Sleep(500 * time.Millisecond)
+				continue
+			}
 			if failed != nil {
 				t.Errorf("%s: %v", where, failed)
 			}
