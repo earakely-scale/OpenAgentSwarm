@@ -11,6 +11,7 @@ import { getTimeline } from "@/lib/api";
 import { clip, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
+import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, sentences, snippet, swarmCard, swarmName, taskTwins, twin } from "@/lib/seo";
 import { burnup, findPlan, planState } from "@/lib/planmap";
 import { loadSwarm, taskPath, taskStatus, type SwarmParams } from "@/lib/swarm";
@@ -27,11 +28,12 @@ type Props = { params: Promise<SwarmParams & { plan: string }> };
 async function load(params: Props["params"]) {
   const r = await loadSwarm(params);
   if (!r.ok || !r.data.followed) return undefined;
-  const p = findPlan(r.data.task_list, decodeURIComponent((await params).plan));
+  const p = findPlan(r.data.task_list, segment((await params).plan));
   return p ? { d: r.data, p } : undefined;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return unloaded(r, "Plan");
   const x = await load(params);

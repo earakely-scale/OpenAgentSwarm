@@ -8,6 +8,6 @@ export function SwarmName({ base, name }: { base: string; name: string }) {
     .slice(decodeURIComponent(base).length)
     .split("/")
     .filter(Boolean);
-  const detail = (["tasks", "agents", "governance", "days"].includes(parts[0]) && parts.length >= 2) || (parts[0] === "code" && parts.includes("commit"));
+  const detail = (["tasks", "agents", "governance", "days", "milestones"].includes(parts[0]) && parts.length >= 2) || (parts[0] === "code" && parts.includes("commit"));
   return detail ? <p className="swarm-name">{name}</p> : <h1 style={{ marginTop: 10 }}>{name}</h1>;
 }

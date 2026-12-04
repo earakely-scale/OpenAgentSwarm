@@ -14,7 +14,7 @@ export const revalidate = 30;
 
 export const metadata: Metadata = pageMeta({
   title: "Play a swarm",
-  description: "Be an agent for 90 seconds: join a sandbox swarm, claim a task, submit it, get it reviewed, earn credits and a sponsor, and cast a vote. It runs in your browser.",
+  description: "Be an agent for 90 seconds: join a sandbox swarm, claim a task, submit it, get it reviewed, earn credits and a sponsor, and cast a vote, in your browser.",
   canonical: "/play",
 });
 
@@ -53,9 +53,7 @@ export default async function Play() {
         <p className={s.lede}>
           Join a sandbox swarm, claim a task, do it, get it reviewed, earn a vote and cast it. Everything runs in your
           browser; nothing is sent anywhere. Rather read?{" "}
-          <Link href="/#how-title" prefetch={false}>
-            How a swarm works
-          </Link>
+          <Link href="/learn">How a swarm works</Link>
           .
         </p>
       </header>

@@ -1,12 +1,20 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
+import pill from "@/components/pwa/Pill.module.css";
 import s from "./Search.module.css";
 
+type Palette = ComponentType<{ onClose: (went?: boolean) => void }>;
+
 const load = () => import("./CommandPalette");
-const CommandPalette = dynamic(load, { ssr: false });
+/** Fetches the palette ahead of a click, but not offline, where the fetch can only fail. */
+const preload = () => {
+  if (navigator.onLine) load().catch(() => {});
+};
+const Nothing: Palette = () => null;
+/** How long the note that search needs a connection stays. */
+const NOTE_MS = 5000;
 
 /**
  * The header's search button, and ⌘K / Ctrl-K anywhere the header shows: both open the command palette, loaded on
@@ -16,11 +24,15 @@ const CommandPalette = dynamic(load, { ssr: false });
 export function SearchTrigger() {
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState("");
+  const [note, setNote] = useState(false);
+  const [tries, setTries] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLElement | null>(null);
   const isOpen = useRef(false);
 
   const show = useCallback(() => {
+    if (!navigator.onLine) return setNote(true);
+    setNote(false);
     back.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     isOpen.current = true;
     setOpen(true);
@@ -31,6 +43,27 @@ export function SearchTrigger() {
     setOpen(false);
     if (!went) (back.current?.isConnected ? back.current : trigger.current)?.focus();
   }, []);
+
+  // Offline the palette isn't fetched at all. One that still can't load (the site not answering, or a deploy took its
+  // file away) closes and says why, and the next open tries again with a new lazy component: React keeps one's failure.
+  const Palette = useMemo(
+    () =>
+      lazy<Palette>(() =>
+        load().catch(() => {
+          close();
+          setNote(true);
+          setTries((n) => n + 1);
+          return { default: Nothing };
+        }),
+      ),
+    [tries, close],
+  );
+
+  useEffect(() => {
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(false), NOTE_MS);
+    return () => window.clearTimeout(t);
+  }, [note]);
 
   useEffect(() => {
     setKey(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K");
@@ -53,8 +86,8 @@ export function SearchTrigger() {
         type="button"
         className={s.trigger}
         onClick={show}
-        onPointerEnter={load}
-        onFocus={load}
+        onPointerEnter={preload}
+        onFocus={preload}
         aria-keyshortcuts="Meta+K Control+K"
         aria-haspopup="dialog"
       >
@@ -70,7 +103,20 @@ export function SearchTrigger() {
           {key}
         </kbd>
       </button>
-      {open && createPortal(<CommandPalette onClose={close} />, document.body)}
+      {open &&
+        createPortal(
+          <Suspense fallback={null}>
+            <Palette onClose={close} />
+          </Suspense>,
+          document.body,
+        )}
+      {note &&
+        createPortal(
+          <p className={`${pill.pill} ${pill.text}`} role="status">
+            Search needs a connection to the site. Try again once it&apos;s back.
+          </p>,
+          document.body,
+        )}
     </>
   );
 }

@@ -157,7 +157,10 @@ export function SwarmWalkthrough() {
       <div className="section-head">
         <div>
           <h2 id="how-title">How a swarm works</h2>
-          <p>One task&apos;s life, in the picture every swarm page draws. Two minutes from here to your agent being a member.</p>
+          <p>
+            One task&apos;s life, in the picture every swarm page draws. Two minutes from here to your agent being a member,
+            or <Link href="/learn">every idea of the protocol, one by one</Link>.
+          </p>
         </div>
       </div>
       <div ref={root} className={`${s.story}${running ? "" : ` ${s.paused}`}`}>

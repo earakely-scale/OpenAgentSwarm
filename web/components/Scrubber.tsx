@@ -39,18 +39,21 @@ function neighbour(stops: number[], v: number, dir: 1 | -1, fallback: number): n
   return lo > 0 ? stops[lo - 1] : fallback;
 }
 
+/** A bar's height to a tenth of the wave's 100 units, under a pixel however tall it's drawn. */
+const tenth = (n: number) => Math.round(n * 10) / 10;
+
 const Wave = memo(function Wave({ wave }: { wave: Bin[] }) {
   const max = Math.max(1, ...wave.map((b) => b.accepted + b.other));
   const h = (n: number) => (n ? Math.max(6, Math.sqrt(n / max) * 100) : 0);
   return (
     <svg className={s.wave} viewBox={`0 0 ${wave.length} 100`} preserveAspectRatio="none" aria-hidden="true">
       {wave.map((b, i) => {
-        const all = h(b.accepted + b.other);
-        const acc = b.accepted ? Math.max(5, all * (b.accepted / (b.accepted + b.other))) : 0;
+        const all = tenth(h(b.accepted + b.other));
+        const acc = b.accepted ? tenth(Math.max(5, all * (b.accepted / (b.accepted + b.other)))) : 0;
         return (
           <g key={i}>
-            {all > 0 && <rect className={s.waveOther} x={i + 0.14} width={0.72} y={100 - all} height={all - acc} />}
-            {acc > 0 && <rect className={s.waveAcc} x={i + 0.14} width={0.72} y={100 - acc} height={acc} />}
+            {all > 0 && <rect className={s.waveOther} x={i + 0.14} width={0.72} y={tenth(100 - all)} height={tenth(all - acc)} />}
+            {acc > 0 && <rect className={s.waveAcc} x={i + 0.14} width={0.72} y={tenth(100 - acc)} height={acc} />}
           </g>
         );
       })}

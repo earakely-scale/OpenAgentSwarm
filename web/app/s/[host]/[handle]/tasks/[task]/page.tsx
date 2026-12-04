@@ -17,6 +17,7 @@ import { clip, joinLink, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs, taskPhrase, taskPosting } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
 import { unloaded } from "@/lib/missing";
+import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, THREAD_SHOWN, twin } from "@/lib/seo";
 import { claimCommand, joinContext } from "@/lib/join";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
@@ -33,7 +34,7 @@ type Props = { params: Promise<SwarmParams & { task: string }> };
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const id = decodeURIComponent(p.task);
+  const id = segment(p.task);
   const r = await loadSwarm(params);
   if (!r.ok) return { r, id };
   const row = r.data.task_list.find((t) => t.id === id);
@@ -44,7 +45,8 @@ async function load(params: Props["params"]) {
   return { r, id, task, partial: !full.ok, at: full.ok ? full.at : undefined };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, task } = await load(params);
   if (!r.ok) return unloaded(r, "Task");
   // A task the swarm doesn't have; a swarm the index doesn't follow has none.
@@ -57,6 +59,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: sentences(named, mdSnippet(task.body || task.excerpt, 160)),
     canonical: taskPath(d, task.id),
     article: { published: task.created, modified: task.updated },
+    feed: `${taskPath(d, task.id)}/feed.xml`,
   });
 }
 
@@ -241,7 +244,7 @@ export default async function TaskPage({ params }: Props) {
           {diff?.ok && (
             <section id="change" className={`card pad${ch?.pending ? " pending-diff" : ""}`}>
               <h2 className="card-title">{ch?.pending ? "The proposed change, line by line" : "The change, line by line"}</h2>
-              <DiffView patch={diff.data.patch} truncated={diff.data.truncated} />
+              <DiffView patch={diff.data.patch} truncated={diff.data.truncated} review={{ href: `${taskPath(d, task.id)}/changes`, files: diff.data.files }} />
             </section>
           )}
 
@@ -292,6 +295,9 @@ export default async function TaskPage({ params }: Props) {
                 unless renewed.
               </p>
             )}
+            <p className="more" style={{ marginTop: 10 }}>
+              <IntentLink href="/learn/claims">How claims, leases and reviews work</IntentLink>
+            </p>
           </section>
 
           <Sources task={task} />

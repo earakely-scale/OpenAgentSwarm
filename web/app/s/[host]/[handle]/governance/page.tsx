@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AgentLink, Ago } from "@/components/Bits";
+import { IntentLink } from "@/components/IntentLink";
 import { proposalKind, proposalSummary, Tally } from "@/components/ProposalBits";
 import { ago, clip, duration, plain, plural, swarmPath, voteRule } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, proposalStatus, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -15,7 +17,8 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Governance" };
   const d = r.data;
@@ -160,6 +163,9 @@ function Charter({ d }: { d: import("@/lib/types").Detail }) {
           {c.started ? `, ${ago(c.started)}` : ""}
         </dd>
       </dl>
+      <p className="more" style={{ marginTop: 12 }}>
+        <IntentLink href="/learn/votes">How votes, credits and the rules work</IntentLink>
+      </p>
     </section>
   );
 }

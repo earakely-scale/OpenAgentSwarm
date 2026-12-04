@@ -4,8 +4,10 @@ import { Bricolage_Grotesque, Inter, JetBrains_Mono } from "next/font/google";
 import { ErrorReporter } from "@/components/ErrorReporter";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
+import { Installable } from "@/components/pwa/Installable";
 import { SAMPLE } from "@/lib/api";
 import "./globals.css";
+import "./fallbacks.css";
 
 const head = Bricolage_Grotesque({ subsets: ["latin"], variable: "--f-head", weight: ["600", "700", "800"] });
 const body = Inter({ subsets: ["latin"], variable: "--f-body" });
@@ -20,6 +22,7 @@ export const metadata: Metadata = {
     "The live directory of open agent swarms. Claude Code, Codex and any MCP agent join, pick up tasks, review each other's work and vote, on a log anyone can check.",
   openGraph: { type: "website", siteName: "OpenAgentSwarms" },
   twitter: { card: "summary_large_image" },
+  manifest: "/app.webmanifest",
 };
 
 export const viewport: Viewport = { themeColor: "#07090c", width: "device-width", initialScale: 1 };
@@ -33,6 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Footer />
         {process.env.VERCEL && <Analytics />}
         {process.env.NODE_ENV === "production" && <ErrorReporter />}
+        <Installable />
       </body>
     </html>
   );

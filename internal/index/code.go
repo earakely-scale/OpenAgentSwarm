@@ -148,6 +148,9 @@ func (w *capped) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
+// gitNice is the niceness git runs at where the system has one: below a host's own work, never above it.
+const gitNice = 10
+
 // git runs git on a mirror with no configuration but the mirror's own, keeping at most n bytes of its output.
 func (c *codeReader) git(ctx context.Context, mirror string, n int, args ...string) ([]byte, bool, error) {
 	select {
@@ -162,7 +165,7 @@ func (c *codeReader) git(ctx context.Context, mirror string, n int, args ...stri
 		"GIT_LITERAL_PATHSPECS=1")
 	out := &capped{n: n}
 	cmd.Stdout = out
-	err := cmd.Run()
+	err := runLow(cmd)
 	if out.over {
 		return out.buf.Bytes(), true, nil
 	}
@@ -181,7 +184,7 @@ func (c *codeReader) gitIn(ctx context.Context, dir, stdin string, args ...strin
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0")
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stdout = &capped{n: 4096}
-	return cmd.Run()
+	return runLow(cmd)
 }
 
 // cleanPath checks a repository path: relative, with no empty, '.' or '..' part.
@@ -389,12 +392,29 @@ func (c *codeReader) blob(ctx context.Context, mirror, sha, path string) (Blob, 
 		return b, nil
 	}
 	if cut {
-		for len(out) > 0 && !utf8.Valid(out) {
-			out = out[:len(out)-1] // drop a character the limit cut in two
+		var ok bool
+		if out, ok = cutAtRune(out); !ok {
+			b.Binary = true
+			return b, nil
 		}
 	}
 	b.Text, b.Truncated = string(out), cut
 	return b, nil
+}
+
+// cutAtRune drops the bytes of a character a read's limit cut in two, at most three, and says whether what is left
+// is valid UTF-8; it reads the text a few times at most, however far in an invalid byte is.
+func cutAtRune(b []byte) ([]byte, bool) {
+	for k := 0; k < utf8.UTFMax; k++ {
+		if utf8.Valid(b) {
+			return b, true
+		}
+		if len(b) == 0 {
+			break
+		}
+		b = b[:len(b)-1]
+	}
+	return b, false
 }
 
 // emptyTree is the id of the empty tree in the mirror's object format, the base of a repository's first change.
@@ -457,8 +477,8 @@ func (c *codeReader) diff(ctx context.Context, dir, repo, fromSHA, toSHA string)
 		return Diff{}, err
 	}
 	if cut {
-		for len(out) > 0 && !utf8.Valid(out) {
-			out = out[:len(out)-1]
+		if trimmed, ok := cutAtRune(out); ok {
+			out = trimmed
 		}
 	}
 	d.Patch, d.Truncated = string(out), cut

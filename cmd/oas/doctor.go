@@ -81,7 +81,7 @@ func alarmSeverity(a string) string {
 }
 
 func runDoctor(args []string) error {
-	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
+	fs := newFlagSet("doctor", flag.ExitOnError)
 	sw := fs.String("swarm", "", "swarm name")
 	ag := fs.String("agent", "", "agent id")
 	jsonOut := fs.Bool("json", false, "print JSON")

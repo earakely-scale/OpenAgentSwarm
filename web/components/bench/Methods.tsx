@@ -90,6 +90,9 @@ export function Methods({ scope }: { scope: Scope }) {
               </li>
             ))}
           </ul>
+          <p className="faint" style={{ fontSize: 13.5, marginTop: 10 }}>
+            <Link href="/data">Download the data</Link> · <Link href="/data#cite-bench">Cite the bench</Link> · <Link href="/api-docs">Index API</Link>
+          </p>
         </div>
       </div>
     </section>

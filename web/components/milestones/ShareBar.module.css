@@ -1,0 +1,12 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.note {
+  font-size: 13px;
+  color: var(--ok);
+  min-width: 1px;
+}

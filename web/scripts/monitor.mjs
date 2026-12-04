@@ -55,13 +55,21 @@ async function settle(path, check) {
   return { path, ...last, tries: TRIES };
 }
 
+/** The addresses a sitemap lists, following a sitemap index into its first few sitemaps. */
+async function listed(url, depth = 0) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const text = await res.text();
+  const locs = [...text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  if (depth > 0 || !/<sitemapindex\b/.test(text)) return locs.map((l) => new URL(l).pathname);
+  const pages = await Promise.all(locs.slice(0, 6).map((l) => listed(l, depth + 1).catch(() => [])));
+  return pages.flat();
+}
+
 /** A swarm, one of its days, tasks and agents, as the sitemap lists them, so the check follows whatever is live. */
 async function discover() {
   const out = { swarm: undefined, day: undefined, task: undefined, agent: undefined };
   try {
-    const res = await fetch(`${BASE}/sitemap.xml`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-    const text = await res.text();
-    const locs = [...text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
+    const locs = await listed(`${BASE}/sitemap.xml`);
     out.swarm = locs.find((p) => /^\/s\/[^/]+\/[^/]+$/.test(p));
     if (out.swarm) {
       out.day = locs.find((p) => p.startsWith(`${out.swarm}/days/`) && p.split("/").length === 6);
@@ -82,6 +90,11 @@ const pages = [
   ["/this-week", html],
   ["/sitemap.xml", xml],
   ["/robots.txt", (b) => (b.includes("Sitemap") ? "" : "has no Sitemap line")],
+  ["/sw.js", (b) => (b.includes("service worker") ? "" : "isn't the service worker")],
+  ["/app.webmanifest", json],
+  ["/watch-last", html],
+  ["/status", html],
+  ["/api/status", json],
   ["/api/galaxy", json],
   ["/api/live", json],
   ["/opengraph-image", image],

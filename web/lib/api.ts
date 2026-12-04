@@ -1,4 +1,5 @@
 import "server-only";
+import { keptRead } from "./indexCache";
 import { sample } from "./sample";
 import type { CommitView, Detail, Diff, FileCommit, Event, Files, MemberDetail, Post, ProposalDetail, Read, RepoMap, Stats, Summary, TaskDetail, Timeline } from "./types";
 
@@ -39,7 +40,7 @@ export function getSwarms(): Promise<Read<Summary[]>> {
 
 export async function getSwarm(host: string, handle: string): Promise<Read<Detail>> {
   if (SAMPLE) return missing(sample.detail(host, handle));
-  return get<Detail>(`/v1/lookup?host=${encodeURIComponent(host)}&handle=${encodeURIComponent(handle)}`);
+  return keptRead<Detail>(`/v1/lookup?host=${encodeURIComponent(host)}&handle=${encodeURIComponent(handle)}`, REVALIDATE);
 }
 
 /** Pages read events at their own pace (30 s); the live feed's route reads them every few seconds. */
@@ -111,11 +112,11 @@ export function getFileLog(id: string, repo: string, path: string): Promise<Read
 
 export function getTimeline(id: string): Promise<Read<Timeline>> {
   if (SAMPLE) return Promise.resolve({ ok: false, error: "not found" });
-  return get<Timeline>(`${swarm(id)}/timeline`);
+  return keptRead<Timeline>(`${swarm(id)}/timeline`, REVALIDATE);
 }
 
 /** A repository's map: every file at its head, who last changed it, and a Lean file's imports. */
 export function getMap(id: string, repo: string): Promise<Read<RepoMap>> {
   if (SAMPLE) return Promise.resolve(missing(sample.map(id, repo)));
-  return get<RepoMap>(`${swarm(id)}/repos/${encodeURIComponent(repo)}/map`, 120);
+  return keptRead<RepoMap>(`${swarm(id)}/repos/${encodeURIComponent(repo)}/map`, 120);
 }

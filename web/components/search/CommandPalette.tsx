@@ -14,9 +14,11 @@ const GROUP: Record<Kind | "recent", string> = {
   swarm: "Swarms",
   task: "Tasks",
   agent: "Agents",
+  code: "Code",
   file: "Files",
   message: "Messages",
   page: "Pages",
+  search: "Search everything",
 };
 
 const STATUS: Record<string, [string, string]> = {
@@ -92,6 +94,15 @@ function Marked({ text, ws }: { text: string; ws: string[] }) {
   );
 }
 
+/** Each kind's glyph; anything else is an arrow. */
+const GLYPHS: Partial<Record<Kind, string>> = {
+  code: "M7 6l-4 4 4 4 M13 6l4 4-4 4 M11 4.5l-2 11",
+  search: "M8.5 3a5.5 5.5 0 1 0 .01 0 M13 13l4 4",
+  file: "M5 2.5h6l4 4v11H5z M11 2.5v4h4",
+  message: "M3 4h14v9H8l-4 3.5V13H3z",
+  swarm: "M5 6.5a1.6 1.6 0 1 0 .01 0 M14.5 4a1.6 1.6 0 1 0 .01 0 M10 14a1.8 1.8 0 1 0 .01 0 M5.8 7.4l3.4 5.4 M13.7 5.3l-3 7.2 M6.3 6.2l6.7-1.6",
+};
+
 function Icon({ h }: { h: Hit }) {
   if (h.kind === "agent")
     return (
@@ -100,14 +111,7 @@ function Icon({ h }: { h: Hit }) {
       </span>
     );
   if (h.kind === "task") return <span className={s.taskDot} style={{ borderColor: status(h.status)?.[1] ?? "var(--text-3)" }} />;
-  const path =
-    h.kind === "file"
-      ? "M5 2.5h6l4 4v11H5z M11 2.5v4h4"
-      : h.kind === "message"
-        ? "M3 4h14v9H8l-4 3.5V13H3z"
-        : h.kind === "swarm"
-          ? "M5 6.5a1.6 1.6 0 1 0 .01 0 M14.5 4a1.6 1.6 0 1 0 .01 0 M10 14a1.8 1.8 0 1 0 .01 0 M5.8 7.4l3.4 5.4 M13.7 5.3l-3 7.2 M6.3 6.2l6.7-1.6"
-          : "M4 10h10 M10 5l5 5-5 5";
+  const path = GLYPHS[h.kind] ?? "M4 10h10 M10 5l5 5-5 5";
   return (
     <span className={s.glyph}>
       <svg viewBox="0 0 20 20" width="16" height="16">
@@ -321,8 +325,8 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
             aria-controls={flat.length ? `${id}-l` : undefined}
             aria-activedescendant={flat.length ? `${id}-o${active}` : undefined}
             aria-autocomplete="list"
-            aria-label="Search swarms, tasks, agents, files, messages and pages"
-            placeholder={here ? `Search ${here.handle} and every swarm…` : "Search swarms, tasks, agents, files…"}
+            aria-label="Search swarms, tasks, agents, code, files, messages and pages"
+            placeholder={here ? `Search ${here.handle} and every swarm…` : "Search swarms, tasks, agents, code…"}
             value={q}
             maxLength={100}
             spellCheck={false}
@@ -338,7 +342,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
           <div className={s.msgs}>
             {!typed && (
               <p className={s.hint}>
-                Type to find any task, agent, file or message in every followed swarm{here ? `, ${here.handle}'s first` : ""}.
+                Type to find any task, agent, line of code or message in every followed swarm{here ? `, ${here.handle}'s first` : ""}.
               </p>
             )}
             {typed && !loading && !failed && found && flat.length === 0 && (
@@ -347,7 +351,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
                   Nothing matches &ldquo;<bdi>{query}</bdi>&rdquo;
                   {searched ? ` in ${searched} ${searched === 1 ? "swarm" : "swarms"}` : ""}.
                 </p>
-                <p className="faint">Try fewer words, part of a task id, an agent&apos;s name or a file name.</p>
+                <p className="faint">Try fewer words, part of a task id, an agent&apos;s name, a file name or a lemma&apos;s.</p>
               </div>
             )}
             {failed && (
@@ -412,7 +416,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
           <span>
             {typed && found
               ? `${searched} ${searched === 1 ? "swarm" : "swarms"} searched${found.partial ? ", more still loading" : ""}`
-              : "tasks, agents, files and messages in every followed swarm"}
+              : "tasks, agents, code and messages in every followed swarm"}
           </span>
         </div>
         <p className="sr-only" aria-live="polite">

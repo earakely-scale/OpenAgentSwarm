@@ -1,0 +1,213 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { hostApi, logPath } from "@/lib/logPaths";
+import { utcStamp } from "@/lib/utc";
+import { hex } from "@/lib/verify/bytes";
+import type { EntryCheck } from "@/lib/verify/entry";
+import { standing, type Standing } from "@/lib/verify/standing";
+import s from "./Entry.module.css";
+
+type Props = {
+  host: string;
+  handle: string;
+  swarm: string;
+  index: number;
+  id: string;
+  /** The entry's message and the swarm's genesis, exactly as logged. */
+  message: string;
+  genesis: string;
+  witnesses?: string[];
+};
+
+const fmt = (n: number) => n.toLocaleString("en-US");
+const cut = (h: string, n = 10) => `${h.slice(0, n)}…`;
+const range = (a: number, b: number) => (b - a === 1 ? `#${fmt(a)}` : `#${fmt(a)}–#${fmt(b - 1)}`);
+const when = (t: number) => utcStamp(t * 1000, true);
+
+/** The headline for what the check found, and its tone. */
+function headline(st: Standing, c: EntryCheck, index: number): [string, "good" | "bad" | "neutral"] {
+  const cp = c.checkpoint;
+  const n = cp ? fmt(cp.size) : "";
+  const hostSeal = c.seals.find((x) => x.role === "host");
+  switch (st) {
+    case "error":
+      return [`The check couldn't finish: ${c.error}`, "neutral"];
+    case "origin":
+      return [`The host's checkpoint is for another log, ${cp && cp.origin.length > 72 ? cut(cp.origin, 72) : cp?.origin}, not this swarm's.`, "bad"];
+    case "ahead":
+      return [`Logged after the host's latest checkpoint, at ${n} entries: the next one will cover it. Checking again shortly.`, "neutral"];
+    case "entry":
+      return ["This entry doesn't check out against the host's log.", "bad"];
+    case "genesis":
+      return ["The swarm's first entry doesn't hash to its id, so the host key it names isn't this swarm's.", "bad"];
+    case "host":
+      return [
+        hostSeal?.present
+          ? `Its path reaches the root of the host's checkpoint of ${n} entries, but the host's signature on that checkpoint doesn't verify.`
+          : `Its path reaches the root of the host's checkpoint of ${n} entries, but the checkpoint isn't signed with the key the genesis names.`,
+        "bad",
+      ];
+    case "witness":
+      return [`In the log the host signed as entry #${fmt(index)} of ${n}, but a witness's seal on that checkpoint doesn't verify.`, "bad"];
+    case "moved":
+      return [`Its path reaches the root of the host's checkpoint of ${n} entries. The host's signature is checked by verifying the whole log.`, "neutral"];
+    case "signed":
+      return [`In the log the host signed: entry #${fmt(index)} of ${n}.`, "good"];
+  }
+}
+
+function Mark({ ok, pending }: { ok?: boolean; pending?: boolean }) {
+  return <span className={`${s.mark} ${pending ? s.wait : ok ? s.yes : s.no}`} role="img" aria-label={pending ? "checking" : ok ? "checks out" : "fails"} />;
+}
+
+/**
+ * The entry checked in this browser: its bytes against its id, its author's signature, then its audit path read from
+ * the host's tiles, drawn as the climb from the entry to the root of the host's latest checkpoint, each step the
+ * hash of the stretch of the log beside it, and the checkpoint's signatures.
+ */
+export function EntryProof({ host, handle, swarm, index, id, message, genesis, witnesses }: Props) {
+  const [c, setC] = useState<EntryCheck | undefined>();
+  const [failed, setFailed] = useState("");
+  const [round, setRound] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    Promise.all([import("@/lib/verify/entry"), import("@/lib/verify/source")])
+      .then(([E, S]) => {
+        const enc = new TextEncoder();
+        return E.checkEntry(S.proxySource(hostApi({ host, handle })), { swarm, index, id, message: enc.encode(message), genesis: enc.encode(genesis), witnesses });
+      })
+      .then((r) => live && setC(r))
+      .catch((e) => live && setFailed(String(e)));
+    return () => {
+      live = false;
+    };
+  }, [host, handle, swarm, index, id, message, genesis, witnesses, round]);
+
+  useEffect(() => {
+    if (!c?.ahead) return;
+    const t = setTimeout(() => setRound((r) => r + 1), 10_000);
+    return () => clearTimeout(t);
+  }, [c]);
+
+  const cp = c?.checkpoint;
+  const steps = c?.steps ?? [];
+  const st = c && standing(c);
+  const [said, tone] = c && st ? headline(st, c, index) : [failed ? `The check couldn't run: ${failed}` : "Checking this entry in your browser…", "neutral" as const];
+  const witnessed = !!c && c.seals.some((x) => x.role === "witness") && c.seals.every((x) => x.ok);
+  return (
+    <div className={s.proof}>
+      <p className={`${s.proofHead} ${tone === "good" ? s.good : tone === "bad" ? s.badHead : s.neutral}`} role="status">
+        {said}
+      </p>
+
+      <ul className={s.checks}>
+        <li>
+          <Mark ok={c?.idOk} pending={!c} />
+          <span>
+            Its bytes hash to its id
+            {c && <code className={s.h}> {cut(c.leaf, 16)}</code>}
+          </span>
+        </li>
+        <li>
+          <Mark ok={c?.signature} pending={!c} />
+          <span>{c?.problem ? `Its message ${c.problem}` : "Its author's Ed25519 signature verifies"}</span>
+        </li>
+        {c && c.checkpoint && !c.originOk && (
+          <li>
+            <Mark ok={false} />
+            <span>The host&apos;s checkpoint names another log than this swarm&apos;s</span>
+          </li>
+        )}
+        {c && c.originOk && !c.ahead && !c.error && (
+          <li>
+            <Mark ok={c.rootOk} />
+            <span>
+              Its path of {steps.length} {steps.length === 1 ? "hash" : "hashes"} up the tree, from {c.tiles.length} of the host&apos;s tiles, reaches the checkpoint&apos;s root
+            </span>
+          </li>
+        )}
+        {c?.seals.map((x) => (
+          <li key={`${x.role}-${x.name}`}>
+            <Mark ok={x.ok} />
+            <span>
+              {x.role === "host"
+                ? x.ok
+                  ? `Signed by the host, ${x.name}, with the key the genesis names`
+                  : x.present
+                    ? `The signature of the host, ${x.name}, doesn't verify under the key the genesis names`
+                    : `Not signed by the host, ${x.name}, with the key the genesis names`
+                : x.ok
+                  ? `Cosigned by the witness ${x.name}${x.time ? ` at ${when(x.time)}` : ""}`
+                  : x.present
+                    ? `The cosignature of ${x.name} doesn't verify`
+                    : `Not cosigned by ${x.name} yet`}
+            </span>
+          </li>
+        ))}
+        {c && !c.genesisOk && (
+          <li>
+            <Mark ok={false} />
+            <span>The swarm&apos;s first entry doesn&apos;t hash to its id</span>
+          </li>
+        )}
+        {c && cp && c.originOk && cp.tenure > 0 && (
+          <li>
+            <Mark pending />
+            <span>
+              The swarm has moved host since its genesis; <a href={logPath({ host, handle })}>verifying the whole log</a> checks the new host&apos;s key.
+            </span>
+          </li>
+        )}
+      </ul>
+
+      {c && cp && c.originOk && !c.ahead && !c.error && (
+        <ol className={`${s.ladder}${c.rootOk ? ` ${s.lit}` : ` ${s.broke}`}`} aria-label={`The audit path from entry ${index} up to the root`}>
+          <li className={s.end} style={{ "--k": steps.length + 1 } as React.CSSProperties}>
+            <span className={s.knot} />
+            <span>
+              <b>root</b> <code className={s.h}>{cut(cp.root, 14)}</code>
+            </span>
+            <span className={s.note}>
+              {!c.rootOk
+                ? "not the root of the host's checkpoint"
+                : st === "signed"
+                  ? witnessed
+                    ? "the root the host signed and its witness cosigned"
+                    : "the root the host signed"
+                  : "the root of the host's checkpoint"}
+            </span>
+          </li>
+          {[...steps].reverse().map((st, k) => {
+            const sib = (
+              <span className={`${s.sib} ${st.side === "left" ? s.fromLeft : s.fromRight}`}>
+                <span className={s.sibRange}>{range(st.from, st.to)}</span>
+                <span className={s.note}>
+                  {fmt(st.to - st.from)} {st.to - st.from === 1 ? "entry" : "entries"} · <code>{cut(hex(st.hash), 8)}</code>
+                </span>
+              </span>
+            );
+            return (
+              <li key={k} className={s.rung} style={{ "--k": steps.length - k } as React.CSSProperties}>
+                <span className={s.left}>{st.side === "left" && sib}</span>
+                <span className={s.spine}>
+                  <span className={`${s.knot} ${s.small}`} />
+                  <code className={s.node}>{cut(hex(st.node), 6)}</code>
+                </span>
+                <span className={s.right}>{st.side === "right" && sib}</span>
+              </li>
+            );
+          })}
+          <li className={s.end} style={{ "--k": 0 } as React.CSSProperties}>
+            <span className={s.knot} />
+            <span>
+              <b>entry #{fmt(index)}</b> <code className={s.h}>{cut(c.record, 14)}</code>
+            </span>
+            <span className={s.note}>its leaf: SHA-256 of 0x00 and its id</span>
+          </li>
+        </ol>
+      )}
+    </div>
+  );
+}

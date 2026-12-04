@@ -9,6 +9,7 @@ import { clip, plural, swarmPath } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -22,7 +23,8 @@ type Props = { params: Promise<SwarmParams> };
  * accept, a round hundred, the most work in a day yet, a big plan done. */
 const NEWS = 85;
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Days" };
   const d = r.data;

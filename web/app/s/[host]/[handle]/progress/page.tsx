@@ -16,6 +16,7 @@ import { sectionMeta, swarmName } from "@/lib/seo";
 import { shareOf } from "@/lib/share";
 import { activitySeries, loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -25,7 +26,8 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Progress" };
   const d = r.data;
@@ -82,7 +84,10 @@ export default async function ProgressPage({ params }: Props) {
             <div className="section-title">
               <h2>The story so far</h2>
               <span className="faint" style={{ fontSize: 13.5 }}>
-                its moments, from the log: arrivals, bursts of work, firsts and round numbers
+                its moments, from the log: arrivals, bursts of work, firsts and round numbers ·{" "}
+                <Link href={`${swarmPath(d)}/milestones`} style={{ color: "var(--text-2)", textDecoration: "underline" }}>
+                  every milestone and record →
+                </Link>
               </span>
             </div>
             <div className="card pad">

@@ -1,0 +1,1153 @@
+/* /docs: the oas CLI's reference. The index (the map of what runs where, a finder, the groups by task and the
+   variables) and a page per command (synopsis, flags with anchors, variables, examples), beside a list of them all. */
+
+.page {
+  padding-top: 40px;
+  padding-bottom: 24px;
+}
+
+.head {
+  max-width: 880px;
+}
+
+.title {
+  font-size: clamp(34px, 5.4vw, 56px);
+  font-weight: 800;
+  margin-top: 10px;
+  letter-spacing: -0.03em;
+}
+
+.lede {
+  color: var(--text-2);
+  font-size: clamp(16px, 1.8vw, 18.5px);
+  max-width: 46em;
+  margin-top: 14px;
+}
+
+.lede a,
+.prose a,
+.groupSum a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.lede a:hover,
+.prose a:hover,
+.groupSum a:hover {
+  color: var(--amber-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 24px 0 0;
+}
+
+@media (min-width: 860px) {
+  .facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.fact {
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px 13px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fact dt {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.fact dd {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.fact dd.small {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.45;
+  padding-top: 6px;
+}
+
+.install {
+  margin-top: 22px;
+  display: grid;
+  gap: 8px;
+  max-width: 760px;
+}
+
+.install p {
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+/* The map: what runs where, each piece its command's page. Wide above 760px, tall below. */
+
+.map {
+  margin: 44px 0 0;
+  padding: 18px 18px 12px;
+}
+
+.mapHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.mapHead h2 {
+  font-size: 21px;
+}
+
+.mapHead p {
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+.mapSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.mapWide {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  .mapWide {
+    display: block;
+  }
+
+  .mapTall {
+    display: none;
+  }
+}
+
+.zone {
+  fill: color-mix(in srgb, var(--ink-2) 55%, transparent);
+  stroke: var(--line);
+  stroke-dasharray: 4 5;
+}
+
+.zoneLabel {
+  fill: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.edge {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+}
+
+.edge.hot {
+  stroke: color-mix(in srgb, var(--amber) 60%, var(--line-2));
+}
+
+.edge.warn {
+  stroke: color-mix(in srgb, var(--warn) 45%, var(--line-2));
+  stroke-dasharray: 5 5;
+}
+
+.edgeLabel {
+  fill: var(--text-3);
+  font-size: 12px;
+}
+
+.arrow {
+  fill: var(--line-2);
+}
+
+.arrowHot {
+  fill: color-mix(in srgb, var(--amber) 60%, var(--line-2));
+}
+
+.node rect {
+  fill: var(--ink-2);
+  stroke: var(--line-2);
+  stroke-width: 1.2;
+  transition: stroke 0.15s, fill 0.15s;
+}
+
+.node.host rect {
+  stroke: color-mix(in srgb, var(--amber) 70%, var(--line-2));
+  fill: color-mix(in srgb, var(--amber) 7%, var(--ink-2));
+}
+
+.node.plain rect {
+  fill: transparent;
+  stroke-dasharray: 3 4;
+}
+
+.nodeName {
+  fill: var(--text);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+.nodeName .oas {
+  fill: var(--text-3);
+}
+
+.nodeCap {
+  fill: var(--text-3);
+  font-size: 12px;
+}
+
+a.node:hover rect,
+a.node:focus-visible rect {
+  stroke: var(--amber);
+  fill: color-mix(in srgb, var(--amber) 10%, var(--ink-2));
+}
+
+a.node:focus-visible {
+  outline: none;
+}
+
+a.node:focus-visible rect {
+  stroke-width: 2.4;
+}
+
+a.node:hover .nodeName,
+a.node:focus-visible .nodeName {
+  fill: var(--amber-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node rect {
+    transition: none;
+  }
+}
+
+/* The finder */
+
+.finder {
+  margin-top: 40px;
+  max-width: 880px;
+}
+
+.finder label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.finderBox {
+  position: relative;
+}
+
+.finder input {
+  --field-font: 16px;
+  width: 100%;
+  height: 48px;
+  padding: 0 44px 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-1);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.finder input::placeholder {
+  color: var(--text-3);
+}
+
+.finder input:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.clear {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.clear:hover {
+  color: var(--text);
+  background: var(--ink-2);
+}
+
+.found {
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.results {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-1);
+  overflow: hidden;
+}
+
+.results li + li {
+  border-top: 1px solid var(--line);
+}
+
+.results a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 10px 14px;
+}
+
+.results a:hover,
+.results a:focus-visible {
+  background: var(--ink-2);
+}
+
+.resultHead {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.resultKind {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  color: var(--text-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 6px;
+}
+
+.resultSub {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.results mark {
+  background: none;
+  color: var(--amber-2);
+}
+
+/* The groups */
+
+.groups {
+  margin-top: 40px;
+}
+
+@media (min-width: 920px) {
+  .groups {
+    columns: 2;
+    column-gap: 14px;
+  }
+}
+
+.group {
+  padding: 18px 18px 16px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+  margin-bottom: 14px;
+  break-inside: avoid;
+  scroll-margin-top: 80px;
+}
+
+.group:target {
+  border-color: color-mix(in srgb, var(--amber) 55%, var(--line));
+}
+
+.groupTop {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.groupNum {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--amber);
+}
+
+.group h2 {
+  font-size: 22px;
+}
+
+.group h2 a:hover {
+  color: var(--amber-2);
+}
+
+.groupSum {
+  color: var(--text-2);
+  font-size: 14.5px;
+}
+
+.cmdList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.cmdList li {
+  border-bottom: 1px solid var(--line);
+}
+
+.cmdRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 8px 2px;
+}
+
+@media (min-width: 560px) {
+  .cmdRow {
+    grid-template-columns: minmax(0, 14.5em) minmax(0, 1fr);
+    gap: 14px;
+    align-items: baseline;
+  }
+}
+
+.cmdRow:hover .cmdName,
+.cmdRow:focus-visible .cmdName {
+  color: var(--amber-2);
+}
+
+.cmdName {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.oas {
+  color: var(--text-3);
+}
+
+.cmdSum {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.svc {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);
+}
+
+.also {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: baseline;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.chip {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 1px 7px;
+}
+
+a.chip:hover {
+  color: var(--amber-2);
+  border-color: var(--line-2);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 13.5px;
+}
+
+.links a {
+  color: var(--text-2);
+}
+
+.links a::before {
+  content: "→ ";
+  color: var(--text-3);
+}
+
+.links a:hover {
+  color: var(--amber-2);
+}
+
+.legend {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-3);
+  margin-top: 14px;
+}
+
+/* Sections below the groups, and the command page's */
+
+.section {
+  margin-top: 52px;
+  scroll-margin-top: 80px;
+}
+
+.section > h2 {
+  font-size: clamp(22px, 2.6vw, 28px);
+  margin-bottom: 6px;
+}
+
+.section > p {
+  color: var(--text-2);
+  max-width: 46em;
+}
+
+.envList {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.envList > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 80px;
+}
+
+@media (min-width: 760px) {
+  .envList > li {
+    grid-template-columns: minmax(0, 15em) minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+.envList > li:target {
+  background: color-mix(in srgb, var(--amber) 6%, transparent);
+  box-shadow: inset 2px 0 0 var(--amber);
+}
+
+.envName {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.envAbout {
+  color: var(--text-2);
+  font-size: 14.5px;
+}
+
+.envBy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.starts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+
+@media (min-width: 760px) {
+  .starts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.start {
+  padding: 14px 16px;
+  display: grid;
+  gap: 4px;
+}
+
+.start b {
+  font-weight: 650;
+}
+
+.start span {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.start:hover b {
+  color: var(--amber-2);
+}
+
+/* A command's page: the list of every command beside it */
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+
+@media (min-width: 1040px) {
+  .layout {
+    grid-template-columns: 236px minmax(0, 1fr);
+    gap: 44px;
+  }
+
+  .layout > .main {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .layout > .side {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+
+.side {
+  display: none;
+  font-size: 13.5px;
+}
+
+@media (min-width: 1040px) {
+  .side {
+    display: block;
+    position: sticky;
+    top: 76px;
+    align-self: start;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    padding: 0 6px 16px 0;
+    scrollbar-width: thin;
+  }
+
+  .sidePhone {
+    display: none;
+  }
+}
+
+.sidePhone {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-1);
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.sidePhone summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 11px 0;
+}
+
+.sidePhone > nav {
+  padding-bottom: 12px;
+}
+
+.sideLabel {
+  display: block;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 14px 0 4px;
+}
+
+.sideLabel:hover {
+  color: var(--amber-2);
+}
+
+.sideTop {
+  display: block;
+  font-weight: 600;
+  padding: 2px 8px;
+  margin-top: 2px;
+}
+
+.sideList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.sideList a {
+  display: block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.sideList a:hover {
+  color: var(--text);
+  background: var(--ink-2);
+}
+
+.sideList a[aria-current="page"] {
+  color: var(--amber-2);
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
+}
+
+.sideList .sub {
+  padding-left: 20px;
+}
+
+.main {
+  min-width: 0;
+}
+
+.crumbs {
+  font-size: 13.5px;
+  color: var(--text-3);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.crumbs a:hover {
+  color: var(--amber-2);
+}
+
+.cmdHead {
+  margin-top: 16px;
+  max-width: 880px;
+}
+
+.kind {
+  display: flex;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.cmdTitle {
+  font-family: var(--font-mono);
+  font-size: clamp(28px, 4.4vw, 44px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.cmdTitle .oas {
+  font-weight: 400;
+}
+
+.synopsis {
+  margin-top: 20px;
+  max-width: 880px;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 14px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.meta a {
+  color: var(--text-2);
+}
+
+.meta a:hover {
+  color: var(--amber-2);
+}
+
+.meta code {
+  font-size: 12.5px;
+}
+
+.prose {
+  margin-top: 26px;
+  max-width: 46em;
+  display: grid;
+  gap: 12px;
+}
+
+.prose p {
+  color: var(--text-2);
+  font-size: 16px;
+}
+
+.tok {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+a.tok {
+  color: var(--amber-2);
+  text-decoration: none;
+}
+
+a.tok:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Subcommands */
+
+.subs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+}
+
+@media (min-width: 720px) {
+  .subs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.subCard {
+  padding: 14px 16px;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+
+.subCard:hover .cmdName {
+  color: var(--amber-2);
+}
+
+.subCard p {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+/* Arguments and flags */
+
+.rows {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px 10px 13px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 80px;
+  position: relative;
+}
+
+@media (min-width: 760px) {
+  .row {
+    grid-template-columns: minmax(0, 17em) minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+
+.row:target {
+  background: color-mix(in srgb, var(--amber) 7%, transparent);
+  box-shadow: inset 2px 0 0 var(--amber);
+}
+
+.rowName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.flagLink {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* An argument's choices wrap between choices, never inside one. */
+.argName {
+  overflow-wrap: break-word;
+}
+
+.flagLink .vt {
+  color: var(--text-3);
+}
+
+.flagLink:hover {
+  color: var(--amber-2);
+}
+
+.badge {
+  font-size: 11.5px;
+  border-radius: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.badge.req {
+  color: var(--amber-2);
+  border-color: color-mix(in srgb, var(--amber) 50%, var(--line));
+}
+
+.rowBody {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.usage {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.note {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.dflt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.dflt code {
+  color: var(--text-2);
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rowsHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+
+.rowsHead h2 {
+  font-size: clamp(22px, 2.6vw, 28px);
+}
+
+.rowsHead p {
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+.flagSection {
+  margin-top: 26px;
+}
+
+.flagSection h3 {
+  font-size: 17px;
+  font-family: var(--font-body);
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+
+.flagSection .rows {
+  margin-top: 10px;
+}
+
+/* Examples */
+
+.examples {
+  display: grid;
+  gap: 16px;
+  margin-top: 14px;
+  max-width: 880px;
+}
+
+.example {
+  display: grid;
+  gap: 6px;
+}
+
+.example p {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+/* See also, and the way on */
+
+.seeList {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+@media (min-width: 720px) {
+  .seeList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.seeList a {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-1);
+  min-width: 0;
+  height: 100%;
+}
+
+.seeList a:hover {
+  border-color: var(--line-2);
+}
+
+.seeList a:hover .cmdName {
+  color: var(--amber-2);
+}
+
+.seeList p {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.pager {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 52px;
+}
+
+.pager a {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.pager a:hover {
+  border-color: var(--line-2);
+}
+
+.pager a:hover .cmdName {
+  color: var(--amber-2);
+}
+
+.pager .next {
+  grid-column: 2;
+  text-align: right;
+  justify-items: end;
+}
+
+.pager span {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.made {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--text-3);
+  max-width: 880px;
+}
+
+.made a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.made a:hover {
+  color: var(--amber-2);
+}
+
+.usageText {
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--ink-1);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre;
+  overflow-x: auto;
+  color: var(--text-2);
+}
+
+/* A command breaks between its words, and inside one only when it is longer than the line. */
+.line .word {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
