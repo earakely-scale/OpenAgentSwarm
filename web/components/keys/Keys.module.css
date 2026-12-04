@@ -317,6 +317,7 @@
 
 .switch input {
   position: absolute;
+  z-index: 1;
   left: 0;
   width: 40px;
   height: 24px;

@@ -231,7 +231,7 @@ export default function Keyboard() {
       {/* At the end of the body, not in the footer, which a page may hide (Watch does). */}
       {createPortal(
         <>
-          <p className="sr-only" role="status">
+          <p className="sr-only" role="status" data-keys-said="">
             {shown ?? (pending ? "Go to: press a letter" : "")}
           </p>
           {shown && (

@@ -99,7 +99,9 @@ export function ShortcutList({ list, lit }: { list: Listed[]; lit?: Set<string> 
           <dt>
             <Caps keys={x.keys} />
           </dt>
-          <dd>{x.does}</dd>
+          <dd>
+            <bdi>{x.does}</bdi>
+          </dd>
         </div>
       ))}
     </dl>
