@@ -1,6 +1,7 @@
 import "server-only";
 import { getMap, getPaths, getSwarm, getSwarms } from "./api";
 import { groupPath, groupRows, loadScope } from "./bench";
+import { docsPaths } from "./docs/cli";
 import { swarmPath } from "./format";
 import { hostPath } from "./infra/model";
 import { findPlans } from "./planmap";
@@ -46,6 +47,7 @@ export async function siteEntries(list: Summary[]): Promise<Entry[]> {
     for (const by of ["harness", "model"] as const)
       // The agents that name none are a group the bench shows, but not a page anyone looks for.
       for (const g of groupRows(scope.data.agents, by)) if (g.key) out.push({ path: groupPath(by, g.key) });
+  for (const path of docsPaths()) out.push({ path });
   for (const s of list) out.push({ path: swarmPath(s), lastmod: s.last_active });
   for (const host of new Set(list.map((s) => s.host))) out.push({ path: hostPath(host) });
   return out;

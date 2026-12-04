@@ -33,6 +33,7 @@ export const SITE: Section[] = [
   { path: "/me", label: "My agents", also: "my agents mine follow operator dashboard status paused needs" },
   { path: "/learn", label: "How it works", also: "learn how it works protocol claims leases review votes log merkle checkpoint witness failures" },
   { path: "/data", label: "Open data", also: "data download csv json dataset cite" },
+  { path: "/docs", label: "Operator docs", also: "docs cli oas reference commands flags options environment variables host witness standby relay registry index worker bridge doctor governance" },
   { path: "/api-docs", label: "Index API", also: "api openapi docs reference endpoints" },
   { path: "/status", label: "Status", also: "status uptime health incidents outage monitor down" },
   { path: "/infrastructure", label: "Infrastructure", also: "infrastructure hosts witnesses standbys relays servers who runs lagging" },

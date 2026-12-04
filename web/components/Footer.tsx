@@ -57,6 +57,9 @@ export function Footer() {
               <a href={`${REPO}/blob/main/registry/README.md`}>Get a host listed</a>
             </li>
             <li>
+              <Link href="/docs">Operator docs</Link>
+            </li>
+            <li>
               <Link href="/api-docs">Index API</Link>
             </li>
             <li>
