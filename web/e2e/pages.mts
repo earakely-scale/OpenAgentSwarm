@@ -1193,27 +1193,39 @@ const keysHelp = (p: Tab) => p.getByRole("dialog", { name: "Keyboard shortcuts" 
 const focusedHref = (p: Tab) => p.evaluate(() => document.activeElement?.getAttribute("href") ?? null);
 const pathOf = (href: string) => new URL(href, "http://x").pathname;
 
+/** The help's list of shortcuts, which has focus when it opens so that the keyboard scrolls it. */
+const keysList = (p: Tab) => keysHelp(p).getByRole("region", { name: "The shortcuts" });
+
 /**
  * ? opens the help as a modal dialog that takes focus, keeps Tab inside, lists what this page's keys do and lights a
  * key pressed in it without doing it; Escape closes it. Its switch turns the single keys off, which the page says and
- * remembers across a reload, until the footer's button opens the help to turn them on again.
+ * remembers across a reload, until the footer's button opens the help to turn them on again. On a touch screen the
+ * footer's line is a screen reader's alone, and keeps no room.
  */
 async function keysHelpAndOff(p: Tab) {
   await keysUp(p);
+  const hint = p.locator("footer").getByRole("button", { name: /keyboard shortcuts/i });
+  const touch = await p.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches);
+  const room = await hint.evaluate((b) => {
+    const column = b.closest("footer > div > div")!;
+    return column.lastElementChild!.getBoundingClientRect().bottom - column.querySelector("p")!.getBoundingClientRect().bottom;
+  });
+  if (touch) expect(room, "on a touch screen the footer keeps no room for its line").toBeLessThan(1);
+  else expect(room, "elsewhere it shows below the footer's words").toBeGreaterThanOrEqual(40);
   await p.keyboard.press("?");
   const help = keysHelp(p);
   await expect(help, "? opens the help").toBeVisible();
-  await expect(help, "which takes focus").toBeFocused();
+  await expect(keysList(p), "whose list takes focus").toBeFocused();
   await expect(help.getByRole("heading", { name: "Go to" }), "it lists the keys that go somewhere").toBeVisible();
   await expect(help.getByText("The tasks of newborn"), "the swarm's own among them").toBeVisible();
   const close = help.getByRole("button", { name: "Close the shortcuts" });
   const flip = help.getByRole("switch", { name: "Single-key shortcuts" });
   await p.keyboard.press(nextKey(p));
-  await expect(close, "Tab goes to its close button").toBeFocused();
+  await expect(flip, "Tab goes to its switch").toBeFocused();
   await p.keyboard.press(nextKey(p));
-  await expect(flip, "then its switch").toBeFocused();
+  await expect(close, "then its close button").toBeFocused();
   await p.keyboard.press(nextKey(p));
-  await expect(close, "and stays inside").toBeFocused();
+  await expect(keysList(p), "and stays inside").toBeFocused();
   await p.keyboard.press("g");
   await p.keyboard.press("t");
   await expect(help.locator("[data-lit]").filter({ hasText: "The tasks of newborn" }), "a key pressed in the help lights its row").toHaveCount(1);
@@ -1224,7 +1236,6 @@ async function keysHelpAndOff(p: Tab) {
   await p.keyboard.press("?");
   await flip.uncheck();
   await p.keyboard.press("Escape");
-  const hint = p.locator("footer").getByRole("button", { name: /keyboard shortcuts/i });
   await expect(hint, "the footer says they're off").toHaveText("Keyboard shortcuts are off");
   await expect(hint).not.toHaveAttribute("aria-keyshortcuts", /./);
   await expect(p.locator(".site-head").getByRole("button", { name: /^Search/ }), "the search button no longer names /").toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
@@ -1350,6 +1361,12 @@ async function keysTheme(p: Tab) {
   await p.keyboard.press("t");
   await expect.poll(theme, "then the other scheme").toEqual({ shown: other, kept: other });
   await p.keyboard.press("Control+k");
+  if (!old) {
+    await box.fill("the");
+    const options = palette.getByRole("option");
+    await expect(options.filter({ hasText: /^Theme: follow the system/ }), "the start of a command's word offers it").toHaveCount(1);
+    await expect(options.first(), "after what the search found, so Enter on a query opens a result").not.toContainText(/^Theme/);
+  }
   await box.fill("theme");
   await expect(palette.getByRole("option").filter({ hasText: /^Theme: follow the system/ }), "every theme is offered").toHaveCount(1);
   await expect(palette.getByRole("option").filter({ hasText: new RegExp(`^Theme: ${other}\\s*in use$`) }), "the kept one marked").toHaveCount(1);
@@ -1399,6 +1416,75 @@ async function keysThroughResults(p: Tab) {
   await expect(keysHelp(p).getByText("Search in the box above"), "the help lists the page's own /").toBeVisible();
   await expect(keysHelp(p).getByText("Search swarms, tasks, agents, code and pages"), "in place of the site's").toHaveCount(0);
   await p.keyboard.press("Escape");
+  await expect(p.locator(".site-head").getByRole("button", { name: /^Search/ }), "so the header's search doesn't say / is its key").toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  await keysPastMore(p, /^Show more \(/);
+}
+
+/** The items j and k walk on this page, and the one in focus among them. */
+const keyed = (p: Tab) =>
+  p.evaluate(() => {
+    const list = [...document.querySelectorAll("[data-keys-item]")].filter((el) => el.getClientRects().length > 0);
+    return { n: list.length, at: list.indexOf(document.activeElement!) };
+  });
+
+/** j past a list's last item goes to the button that shows more; what it shows, j goes on with from the first, and k
+ * goes back to the one before. */
+async function keysPastMore(p: Tab, name: RegExp) {
+  await p.locator("[data-keys-item]").last().focus();
+  await p.keyboard.press("j");
+  const more = p.getByRole("button", { name });
+  await expect(more, "j past the last goes to the button that shows more").toBeFocused();
+  const { n } = await keyed(p);
+  await p.keyboard.press("Enter");
+  await expect.poll(async () => (await keyed(p)).n, "which shows more").toBeGreaterThan(n);
+  await expect(more, "and keeps focus").toBeFocused();
+  await p.keyboard.press("j");
+  await expect.poll(async () => (await keyed(p)).at, "j goes on with the first it showed").toBe(n);
+  await p.keyboard.press("k");
+  await expect.poll(async () => (await keyed(p)).at, "k back to the one before").toBe(n - 1);
+}
+
+/** On a long log, j and k go on past "Show older entries". */
+async function keysPastOlder(p: Tab) {
+  await keysUp(p);
+  await keysPastMore(p, /^Show older entries$/);
+}
+
+/**
+ * The help lists the keys of each part of a page, the network map's here, the space bar by name; its rows stay inside
+ * its list, which the keyboard scrolls, and Tab stays inside it.
+ */
+async function keysHelpOfParts(p: Tab) {
+  await keysUp(p);
+  await p.keyboard.press("?");
+  const help = keysHelp(p);
+  const list = keysList(p);
+  await expect(list, "the help's list has focus").toBeFocused();
+  await expect(help.getByRole("heading", { name: "In the network, with the map focused" }), "it lists the map's keys").toBeAttached();
+  const picked = help.locator("dl > div").filter({ hasText: "Open the agent picked" });
+  await expect(picked.locator("kbd"), "Enter or the space bar, each named").toHaveText([/Enter/, /Space/]);
+  const box = () =>
+    list.evaluate((b) => {
+      const r = b.getBoundingClientRect();
+      const out = [...b.querySelectorAll("dl > div")].filter((row) => {
+        const q = row.getBoundingClientRect();
+        return q.left < r.left - 1 || q.right > r.right + 1;
+      });
+      return { wide: b.scrollWidth - b.clientWidth, out: out.length, top: b.scrollTop, room: b.scrollHeight - b.clientHeight };
+    });
+  const at = await box();
+  expect(at.wide, "the list never runs sideways").toBeLessThanOrEqual(1);
+  expect(at.out, "and every row is inside it").toBe(0);
+  if (at.room > 1) {
+    await p.keyboard.press("End");
+    await expect.poll(async () => (await box()).top, "End scrolls the list to its end").toBeGreaterThan(at.room - 2);
+    await p.keyboard.press("Home");
+    await expect.poll(async () => (await box()).top, "Home to its start").toBeLessThan(2);
+  }
+  await p.keyboard.press(nextKey(p));
+  await expect(help.getByRole("switch", { name: "Single-key shortcuts" }), "Tab goes on to its switch").toBeFocused();
+  await p.keyboard.press("Escape");
+  await expect(help, "Escape closes it").toHaveCount(0);
 }
 
 /** Watch's keys are in the help, m turns its sound on, and g o leaves for the swarm's overview. */
@@ -2106,7 +2192,8 @@ export const PAGES: Row[] = [
   { name: "sitemap", path: "/sitemap.xml", fetch: "xml" },
   { name: "sitemap of the site's own pages", path: "/sitemaps/site.xml", fetch: "xml" },
   { name: "sitemap of a swarm's pages", path: (s) => `/sitemaps/s/${HOST}/${s.handle}/pages.xml`, fetch: "xml", down: 500 },
-  { name: "sitemap of a swarm's tasks", path: (s) => !!s.task && `/sitemaps/s/${HOST}/${s.handle}/tasks.xml`, fetch: "xml", down: 500 },  // The keyboard layer, in each engine and scheme: its help, its switch, and its keys on the pages they walk.
+  { name: "sitemap of a swarm's tasks", path: (s) => !!s.task && `/sitemaps/s/${HOST}/${s.handle}/tasks.xml`, fetch: "xml", down: 500 },
+  // The keyboard layer, in each engine and scheme: its help, its switch, and its keys on the pages they walk.
   { name: "keys, the help and its switch", path: (s) => s.handle === "newborn" && s.base, landmark: tab("Overview"), act: keysHelpAndOff },
   { name: "keys, through the tasks and from one to the next", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: keysThroughTasks, slow: true },
   { name: "keys, g to go", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), act: keysGo, slow: true },
@@ -2114,6 +2201,8 @@ export const PAGES: Row[] = [
   { name: "keys, through the log and from one entry to the next", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: keysThroughLog },
   { name: "keys, through search results", path: (s) => s.handle === "big" && `${s.base}/search?q=lemma`, landmark: (p) => p.getByRole("searchbox"), act: keysThroughResults },
   { name: "keys, on Watch", path: (s) => s.handle === "big" && `${s.base}/watch`, landmark: h1(), act: keysOnWatch },
+  { name: "keys, the help with a part's own", path: (s) => s.handle === "big" && `${s.base}/network`, landmark: heading("How its agents work together"), act: keysHelpOfParts },
+  { name: "keys, on past the log's older entries", path: (s) => s.handle === "big" && `${s.base}/log`, landmark: heading("The signed log"), act: keysPastOlder, slow: true },
 ];
 
 /**

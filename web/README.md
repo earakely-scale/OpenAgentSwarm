@@ -90,13 +90,14 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   `g` then h, s, m, o, t, a, c, l, d or w goes home, to the swarms, to My agents or to a section of the swarm in the
   address, or outside one of the swarm the reader was in last (`oas:keys:swarm`); `j` and `k` move a visible focus
   through a page's main list (tasks, agents, the log, days, search's results, the directory: what carries
-  `data-keys-item`, then its Show more, `data-keys-more`) and Enter opens; `[` and `]` go to the item either side of a
-  task, agent, day, milestone or log entry, in its list's order (`lib/neighbours.ts`); `t` cycles the theme (the
-  scheme the system isn't in, then the one it is, then the system's), as the palette's Theme commands keep one. The
-  code's, the change review's, Watch's, Who wrote this's, the file's life's and the network map's keys are declared
-  there too. No key answers in a field, a widget that takes keys or a dialog, or with Ctrl, Cmd or Alt (AltGr aside);
-  the help's switch turns the single keys off for good (`oas:keys`), and what a key activates says so in
-  `aria-keyshortcuts` while it does.
+  `data-keys-item`, then its Show more, `data-keys-more`, past which they go on with what it showed) and Enter opens;
+  `[` and `]` go to the item either side of a task, agent, day, milestone or log entry, in its list's order
+  (`lib/neighbours.ts`); `t` cycles the theme (the scheme the system isn't in, then the one it is, then the system's),
+  as the palette's Theme commands keep one. The code's, the change review's, Watch's, search's results', Who wrote
+  this's, the file's life's and the network map's keys are declared there too; a slider's, a calendar's or a set of
+  tabs' usual keys aren't, and the help says so. No key answers in a field, a widget that takes keys or a dialog, or
+  with Ctrl, Cmd or Alt (AltGr aside); the help's switch turns the single keys off for good (`oas:keys`), and what a
+  key activates says so in `aria-keyshortcuts` while it does.
 - A Lean or Python file's page is navigable code once the index answers its code navigation (its `/symbols`,
   `/definition` and `/references`, read through `/api/intel`, a cached route handler, so the page stays static): its
   names link to where they are declared, a card on hover or keyboard focus says what each means (kind, full name,
