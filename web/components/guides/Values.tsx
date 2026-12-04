@@ -52,7 +52,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function Field({ v, id, value, onChange }: { v: GuideVar; id: string; value: string; onChange: (s: string) => void }) {
   const bad = !!value.trim() && !fits(v, value.trim());
   return (
-    <div className={`${g.field} ${v.kind === "printed" ? g.wide : ""}`}>
+    <div className={`${g.field} ${v.value.length > 30 ? g.wide : ""}`}>
       <label htmlFor={id}>{cap(v.label)}</label>
       <input
         id={id}

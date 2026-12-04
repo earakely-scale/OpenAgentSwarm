@@ -674,12 +674,12 @@ async function guideValues(p: Tab) {
 /** A value an earlier step prints stays marked in every command until the reader gives theirs, and a name is rewritten
  * where it stands as one, in commands and the terms of the text, never inside the words of a goal or a fact. */
 async function guidePrinted(p: Tab) {
-  const claim = p.locator("figure").filter({ hasText: "oas claim t-5d1e08b2f4" });
-  await expect(claim.locator("mark"), "the example task id is marked").toHaveText("t-5d1e08b2f4");
+  const claim = p.locator("#first-task figure").filter({ hasText: "oas claim" });
+  await expect(claim.locator("pre mark"), "the example task id is marked").toHaveText("t-5d1e08b2f4");
   await expect(claim.getByText(/^Put yours in place of the/), "and the block says whose it is").toContainText("the starter task's id");
   await p.getByLabel("The starter task's id, as oas tasks prints it").fill("t-0a1b2c3d4e");
   await expect(claim, "the reader's id takes its place").toContainText("oas claim t-0a1b2c3d4e");
-  await expect(claim.locator("mark"), "unmarked").toHaveCount(0);
+  await expect(claim.locator("mark"), "unmarked, and the block no longer asks").toHaveCount(0);
   await p.getByLabel("The swarm's name").fill("lean-lemmas");
   const join = p.locator("pre").filter({ hasText: "--agent cx-otter" }).first();
   await expect(join, "a name is rewritten in the link").toContainText("/s/lean-lemmas#");
