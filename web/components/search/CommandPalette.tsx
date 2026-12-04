@@ -15,6 +15,7 @@ const GROUP: Record<Kind | "recent", string> = {
   task: "Tasks",
   agent: "Agents",
   code: "Code",
+  decl: "Declarations",
   file: "Files",
   message: "Messages",
   page: "Pages",
@@ -97,6 +98,7 @@ function Marked({ text, ws }: { text: string; ws: string[] }) {
 /** Each kind's glyph; anything else is an arrow. */
 const GLYPHS: Partial<Record<Kind, string>> = {
   code: "M7 6l-4 4 4 4 M13 6l4 4-4 4 M11 4.5l-2 11",
+  decl: "M8 3.5L6.5 16.5 M13.5 3.5L12 16.5 M4 7.5h12 M3.5 12.5h12",
   search: "M8.5 3a5.5 5.5 0 1 0 .01 0 M13 13l4 4",
   file: "M5 2.5h6l4 4v11H5z M11 2.5v4h4",
   message: "M3 4h14v9H8l-4 3.5V13H3z",
@@ -193,8 +195,10 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   }, []);
 
   const query = q.trim().slice(0, 100);
+  /** A # alone asks for declarations, by the name still to come. */
+  const hashOnly = /^#+$/.test(query);
   useEffect(() => {
-    if (!words(query).length) {
+    if (!words(query).length || hashOnly) {
       setFound(null);
       setLoading(false);
       setFailed("");
@@ -244,9 +248,9 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
       clearTimeout(t);
       ctl.abort();
     };
-  }, [query, here?.key]);
+  }, [query, here?.key, hashOnly]);
 
-  const typed = words(query).length > 0;
+  const typed = words(query).length > 0 && !hashOnly;
   const groups = useMemo((): { key: string; label: string; hits: Hit[]; compact?: boolean }[] => {
     const page = (x: Section, base = "", sub?: string): Hit => ({ kind: "page", title: x.label, sub, href: base + x.path });
     const site = SITE.map((x) => ({ x, hit: page(x) }));
@@ -257,12 +261,13 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
       const pages = [...sections, ...site].filter(({ x, hit }) => ws.every((w) => fold(`${x.label} ${x.also} ${hit.sub ?? ""}`).includes(w)));
       return failed && pages.length ? [{ key: "page", label: GROUP.page, hits: pages.map((p) => p.hit) }] : [];
     }
+    if (hashOnly) return [];
     return [
       ...(recent.length ? [{ key: "recent", label: GROUP.recent, hits: recent }] : []),
       ...(here && sections.length ? [{ key: "here", label: `In ${here.handle}`, compact: true, hits: sections.map((p) => ({ ...p.hit, sub: undefined })) }] : []),
       { key: "page", label: GROUP.page, compact: true, hits: site.map((p) => p.hit) },
     ];
-  }, [typed, found, failed, query, recent, here]);
+  }, [typed, found, failed, query, recent, here, hashOnly]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
   useEffect(() => setActive(0), [groups]);
@@ -326,7 +331,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
             aria-activedescendant={flat.length ? `${id}-o${active}` : undefined}
             aria-autocomplete="list"
             aria-label="Search swarms, tasks, agents, code, files, messages and pages"
-            placeholder={here ? `Search ${here.handle} and every swarm…` : "Search swarms, tasks, agents, code…"}
+            placeholder={here ? `Search ${here.handle} and every swarm, # for declarations…` : "Search swarms, tasks, agents, code, # for declarations…"}
             value={q}
             maxLength={100}
             spellCheck={false}
@@ -338,13 +343,20 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
             esc
           </button>
         </div>
-        {(!typed || failed || (found && !loading && flat.length === 0)) && (
+        {(!typed || failed || found?.note || (found && !loading && flat.length === 0)) && (
           <div className={s.msgs}>
-            {!typed && (
+            {!typed && !hashOnly && (
               <p className={s.hint}>
-                Type to find any task, agent, line of code or message in every followed swarm{here ? `, ${here.handle}'s first` : ""}.
+                Type to find any task, agent, line of code or message in every followed swarm{here ? `, ${here.handle}'s first` : ""}. Start with <kbd>#</kbd> to find a
+                declaration by name.
               </p>
             )}
+            {hashOnly && (
+              <p className={s.hint}>
+                Now a name: a theorem, lemma, definition or namespace{here ? ` in ${here.handle} and every swarm` : ""}, whole, its start, or the starts of its parts (cardLeH).
+              </p>
+            )}
+            {typed && found?.note && <p className={s.hint}>{found.note}</p>}
             {typed && !loading && !failed && found && flat.length === 0 && (
               <div className={s.none}>
                 <p>

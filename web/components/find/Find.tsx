@@ -1,14 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import { ago, clip, harness, initials, plural } from "@/lib/format";
-import { tokenStyle } from "@/lib/codeColour";
-import type { FindAnswer, SearchHit, SearchKind, SearchResults, SnippetLine, SwarmRef } from "@/lib/findTypes";
-import { hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
-import { fileHref, postHref, refFor, searchHref, taskHref } from "@/lib/findPaths";
-import type { Hit } from "@/lib/search";
+import { clip, plural } from "@/lib/format";
+import type { FindAnswer, SearchHit, SearchKind, SearchResults, SwarmRef } from "@/lib/findTypes";
+import { countOf, hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
+import { fileHref, refFor, searchHref } from "@/lib/findPaths";
+import { Code, Marked } from "./Lines";
 import s from "./Find.module.css";
 
 /** The swarm a search is in, or none for every followed swarm. */
@@ -16,42 +15,49 @@ type Scope = SwarmRef & { repos: string[] };
 
 /** A code hit's way to its name's declaration, loaded once a hit needs it. */
 const GoToDefinition = dynamic(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition), { ssr: false });
+/** Declarations and their filters, loaded once a search asks for them. */
+const declParts = () => import("./DeclHit");
+const DeclHit = dynamic(() => declParts().then((m) => m.DeclHit), { ssr: false });
+const DeclFilters = dynamic(() => declParts().then((m) => m.DeclFilters), { ssr: false });
+const NoDecls = dynamic(() => declParts().then((m) => m.NoDecls), { ssr: false });
+/** Task and talk hits, and an older index's fallback, loaded once a search asks for them. */
+const itemParts = () => import("./Items");
+const TaskHit = dynamic(() => itemParts().then((m) => m.TaskHit), { ssr: false });
+const TalkHit = dynamic(() => itemParts().then((m) => m.TalkHit), { ssr: false });
+const Fallback = dynamic(() => itemParts().then((m) => m.Fallback), { ssr: false });
 
 const DEBOUNCE_MS = 250;
-const KIND_LABEL: Record<SearchKind, string> = { code: "Code", tasks: "Tasks", talk: "Talk" };
-const NOUN: Record<SearchKind, [string, string]> = { code: ["file", "files"], tasks: ["task", "tasks"], talk: ["post", "posts"] };
+/** How long a page whose declarations' uses the index hadn't counted waits to ask again, and how many times. */
+const USES_AGAIN_MS = 1500;
+const USES_TRIES = 3;
+const KIND_LABEL: Record<SearchKind, string> = { code: "Code", decls: "Declarations", tasks: "Tasks", talk: "Talk" };
+const NOUN: Record<SearchKind, [string, string]> = { code: ["file", "files"], decls: ["declaration", "declarations"], tasks: ["task", "tasks"], talk: ["post", "posts"] };
 const langLabel = (l: string) => (Object.hasOwn(LANG_LABEL, l) ? LANG_LABEL[l] : l);
-const STATUS: Record<string, [string, string]> = {
-  open: ["open", "var(--text-3)"],
-  claimed: ["in progress", "var(--h-codex)"],
-  submitted: ["in review", "var(--h-hermes)"],
-  accepted: ["accepted", "var(--amber)"],
-  "needs-human": ["needs a person", "var(--bad)"],
-};
-const statusOf = (k?: string) => (k && Object.hasOwn(STATUS, k) ? STATUS[k] : undefined);
-const POSTED: Record<string, string> = {
-  "msg.post": "wrote",
-  "task.submit": "submitted",
-  "proposal.create": "proposed",
-  "vote.cast": "voted",
-  "task.release": "let go",
-};
-const posted = (h: SearchHit) =>
-  h.post_kind === "task.review" ? (h.decision === "accept" ? "accepted it" : "sent it back") : h.post_kind && Object.hasOwn(POSTED, h.post_kind) ? POSTED[h.post_kind] : "wrote";
+type Filters = { q: string; kind: SearchKind; repo: string; path: string; lang: string; declKind: string; holder: string };
+const EMPTY: Filters = { q: "", kind: "code", repo: "", path: "", lang: "", declKind: "", holder: "" };
 
-type Filters = { q: string; kind: SearchKind; repo: string; path: string; lang: string };
-const EMPTY: Filters = { q: "", kind: "code", repo: "", path: "", lang: "" };
+/** A query that starts with # asks for declarations: its words after the #. */
+const hashed = (q: string) => {
+  const m = /^#+/.exec(q.trim());
+  return m && hasWord(q.trim().slice(m[0].length)) ? q.trim().slice(m[0].length).trim().slice(0, 100) : undefined;
+};
 
 function fromAddress(fallback: SearchKind): Filters {
   const p = new URLSearchParams(location.search);
   const kind = p.get("kind");
   const lang = p.get("lang") ?? "";
+  const declKind = p.get("decl_kind") ?? "";
+  const q = (p.get("q") ?? "").slice(0, 100);
+  const names = hashed(q);
   return {
-    q: (p.get("q") ?? "").slice(0, 100),
-    kind: kind === "tasks" || kind === "talk" || kind === "code" ? kind : fallback,
+    q: names ?? q,
+    kind: names ? "decls" : kind === "tasks" || kind === "talk" || kind === "code" || kind === "decls" ? kind : fallback,
     repo: p.get("repo")?.slice(0, 100) ?? "",
     path: p.get("path")?.slice(0, 300) ?? "",
     lang: Object.hasOwn(LANG_LABEL, lang) ? lang : "",
+    // A kind the index doesn't name is one it refuses, and the page says so.
+    declKind: /^[a-z_]{1,20}$/.test(declKind) ? declKind : "",
+    holder: p.get("holder")?.slice(0, 200) ?? "",
   };
 }
 
@@ -59,10 +65,14 @@ function toAddress(f: Filters, fallback: SearchKind) {
   const p = new URLSearchParams();
   if (f.q) p.set("q", f.q);
   if (f.kind !== fallback) p.set("kind", f.kind);
-  if (f.kind === "code") {
+  if (f.kind === "code" || f.kind === "decls") {
     if (f.repo) p.set("repo", f.repo);
     if (f.path) p.set("path", f.path);
-    if (f.lang) p.set("lang", f.lang);
+  }
+  if (f.kind === "code" && f.lang) p.set("lang", f.lang);
+  if (f.kind === "decls") {
+    if (f.declKind) p.set("decl_kind", f.declKind);
+    if (f.holder) p.set("holder", f.holder);
   }
   const qs = p.toString();
   const next = `${location.pathname}${qs ? `?${qs}` : ""}`;
@@ -83,55 +93,8 @@ async function ask(url: string, signal: AbortSignal): Promise<FindAnswer> {
   }
 }
 
-const hitKey = (h: SearchHit) => `${h.swarm?.host ?? ""}/${h.swarm?.handle ?? ""}/${h.kind}/${h.repo ?? ""}/${h.path ?? ""}/${h.task ?? ""}/${h.post ?? ""}`;
-
-/** Text with the ranges the index matched marked, in UTF-16 code units as a JavaScript string counts them. */
-function Marked({ text, ranges }: { text: string; ranges?: [number, number][] }) {
-  if (!ranges?.length) return <>{text}</>;
-  const out: ReactNode[] = [];
-  let at = 0;
-  for (const [a, b] of ranges) {
-    if (a < at || b <= a || a >= text.length) continue;
-    if (a > at) out.push(text.slice(at, a));
-    out.push(<mark key={a}>{text.slice(a, Math.min(b, text.length))}</mark>);
-    at = Math.min(b, text.length);
-  }
-  if (at < text.length) out.push(text.slice(at));
-  return <>{out}</>;
-}
-
-/** A line of code in its colours, the matches marked over them in the text's own colour, which reads on the mark. */
-function Code({ line }: { line: SnippetLine }) {
-  const tokens = line.tokens?.length ? line.tokens : [[line.text] as [string, string?]];
-  const ranges = line.ranges ?? [];
-  const out: ReactNode[] = [];
-  let pos = 0;
-  for (const [text, color] of tokens) {
-    const style = tokenStyle(color);
-    for (let i = 0; i < text.length; ) {
-      const at = pos + i;
-      const inside = ranges.some(([a, b]) => a <= at && at < b);
-      let next = pos + text.length;
-      for (const [a, b] of ranges) {
-        if (a > at && a < next) next = a;
-        if (b > at && b < next) next = b;
-      }
-      const piece = text.slice(i, next - pos);
-      out.push(
-        inside ? (
-          <mark key={at}>{piece}</mark>
-        ) : (
-          <span key={at} style={style}>
-            {piece}
-          </span>
-        ),
-      );
-      i = next - pos;
-    }
-    pos += text.length;
-  }
-  return <>{out}</>;
-}
+const hitKey = (h: SearchHit) =>
+  `${h.swarm?.host ?? ""}/${h.swarm?.handle ?? ""}/${h.kind}/${h.repo ?? ""}/${h.path ?? ""}/${h.task ?? ""}/${h.post ?? ""}/${h.symbol ? `${h.symbol.kind}:${h.symbol.full}:${h.symbol.head}` : ""}`;
 
 /** A declaration's namespaces, its last two kept when they run long. */
 const namespace = (ns: string) => {
@@ -203,103 +166,6 @@ function CodeHit({ h, w, refOf, i }: { h: SearchHit; w: SwarmRef; refOf: (repo: 
   );
 }
 
-function TaskHit({ h, w, i }: { h: SearchHit; w: SwarmRef; i: number }) {
-  const st = statusOf(h.status);
-  return (
-    <article className={`${s.hit} ${s.item}`} aria-labelledby={`hit-${i}`}>
-      <header className={s.hitHead}>
-        <IntentLink href={taskHref(w, h.task ?? "")} className={s.title} id={`hit-${i}`} data-hit={i}>
-          <i className={s.dot} style={{ background: st?.[1] ?? "var(--text-3)" }} aria-hidden="true" />
-          <span className={s.titleText}>
-            <Marked text={h.title ?? h.task ?? ""} ranges={h.title_ranges} />
-          </span>
-        </IntentLink>
-        <span className={s.meta}>
-          {h.swarm && <span className={s.swarmTag}>{clip(h.swarm.name, 30)}</span>}
-          <span className="mono">{h.task}</span>
-          {st && <span>{st[0]}</span>}
-        </span>
-      </header>
-      {(h.snippets ?? []).map((sn, k) => (
-        <p key={k} className={s.excerpt}>
-          {sn.field && <span className={s.field}>{sn.field}</span>}
-          {sn.lines.map((l, j) => (
-            <span key={j}>
-              <Marked text={l.text} ranges={l.ranges} />
-            </span>
-          ))}
-        </p>
-      ))}
-    </article>
-  );
-}
-
-function TalkHit({ h, w, i }: { h: SearchHit; w: SwarmRef; i: number }) {
-  const who = harness(h.harness);
-  return (
-    <article className={`${s.hit} ${s.item}`} aria-labelledby={`hit-${i}`}>
-      <header className={s.hitHead}>
-        <span className={s.face} style={{ background: who.color }} aria-hidden="true">
-          {initials(h.actor ?? "?")}
-        </span>
-        <IntentLink href={postHref(w, h)} className={s.who} id={`hit-${i}`} data-hit={i}>
-          <bdi className={s.actor}>{clip(h.actor ?? "", 40)}</bdi> {posted(h)}
-          {h.title ? (
-            <>
-              {" "}
-              on <bdi className={s.on}>{clip(h.title, 90)}</bdi>
-            </>
-          ) : h.proposal ? (
-            " on a proposal"
-          ) : (
-            " to the swarm"
-          )}
-        </IntentLink>
-        <span className={s.meta}>
-          {h.swarm && <span className={s.swarmTag}>{clip(h.swarm.name, 30)}</span>}
-          {h.time && (
-            <time dateTime={h.time} title={new Date(h.time).toUTCString()} suppressHydrationWarning>
-              {ago(h.time)}
-            </time>
-          )}
-        </span>
-      </header>
-      {(h.snippets ?? []).map((sn, k) => (
-        <blockquote key={k} className={s.quote}>
-          {sn.lines.map((l, j) => (
-            <span key={j}>
-              <Marked text={l.text} ranges={l.ranges} />
-            </span>
-          ))}
-        </blockquote>
-      ))}
-    </article>
-  );
-}
-
-const FALLBACK: Record<string, string> = { task: "Tasks", file: "Files", agent: "Agents", message: "Messages", swarm: "Swarms", page: "Pages", code: "Code" };
-
-function Fallback({ groups }: { groups: { kind: string; hits: Hit[] }[] }) {
-  if (!groups.length) return <p className={s.none}>Nothing matches in titles, names or file paths either.</p>;
-  return (
-    <div className={s.fallback}>
-      {groups.map((g) => (
-        <section key={g.kind}>
-          <h3>{Object.hasOwn(FALLBACK, g.kind) ? FALLBACK[g.kind] : g.kind}</h3>
-          <ul>
-            {g.hits.map((h) => (
-              <li key={h.href}>
-                <IntentLink href={h.href}>{h.title}</IntentLink>
-                {h.sub && <span className="faint"> · {h.sub}</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
-  );
-}
-
 /**
  * The search of a swarm's code, tasks and talk, or of every followed swarm's: the query and filters live in the page's
  * address, read here in the browser, so the page itself stays one the CDN keeps. Arrow keys move between hits and /
@@ -334,11 +200,22 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     return () => window.removeEventListener("popstate", read);
   }, [fallback]);
 
+  /** Takes what was typed: a # before a name asks for declarations, and leaves the box with the name alone. */
+  const take = useCallback((raw: string) => {
+    const names = hashed(raw);
+    if (names !== undefined) {
+      setTyped(names);
+      setF((x) => ({ ...x, q: names, kind: "decls" }));
+      return;
+    }
+    setF((x) => (x.q === raw.trim() ? x : { ...x, q: raw.trim().slice(0, 100) }));
+  }, []);
+
   useEffect(() => {
     if (!ready) return;
-    const t = setTimeout(() => setF((x) => (x.q === typed.trim() ? x : { ...x, q: typed.trim().slice(0, 100) })), DEBOUNCE_MS);
+    const t = setTimeout(() => take(typed), DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [typed, ready]);
+  }, [typed, ready, take]);
 
   // The page refreshes itself, handing in a new scope each time: what to search is its address, which doesn't change.
   const where = scope ? `${scope.host}/${scope.handle}` : "";
@@ -346,7 +223,12 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     (x: Filters, next?: string) => {
       const p = new URLSearchParams({ q: x.q, kind: x.kind });
       if (where) p.set("in", where);
-      if (x.kind === "code") for (const k of ["repo", "path", "lang"] as const) if (x[k]) p.set(k, x[k]);
+      if (x.kind === "code" || x.kind === "decls") for (const k of ["repo", "path"] as const) if (x[k]) p.set(k, x[k]);
+      if (x.kind === "code" && x.lang) p.set("lang", x.lang);
+      if (x.kind === "decls") {
+        if (x.declKind) p.set("decl_kind", x.declKind);
+        if (x.holder) p.set("holder", x.holder);
+      }
       if (next) p.set("cursor", next);
       return `/api/find?${p}`;
     },
@@ -356,6 +238,8 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   useEffect(() => {
     if (!ready) return;
     toAddress(f, fallback);
+    if (f.kind === "decls") declParts().catch(() => {});
+    if (f.kind === "tasks" || f.kind === "talk") itemParts().catch(() => {});
     // A page asked for the query before belongs to it, not to this one.
     page.current?.abort();
     setPaging(false);
@@ -378,11 +262,23 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     setLoading(true);
     (async () => {
       try {
-        const body = await ask(url, ctl.signal);
-        if (body.state === "ok" || body.state === "old") answers.set(url, body);
-        if (answers.size > 60) answers.delete(answers.keys().next().value!);
+        let body = await ask(url, ctl.signal);
         setAnswer(body);
         setCursor(body.state === "ok" ? body.results.cursor : undefined);
+        setLoading(false);
+        // Declarations whose uses the index hadn't counted in its time: it goes on from what it read when asked again.
+        for (let tries = 0; body.state === "ok" && body.results.uses_left && tries < USES_TRIES; tries++) {
+          await new Promise((done, stop) => {
+            const t = setTimeout(done, USES_AGAIN_MS);
+            ctl.signal.addEventListener("abort", () => (clearTimeout(t), stop(new DOMException("aborted", "AbortError"))), { once: true });
+          });
+          const again = await ask(`${url}&again=${tries + 1}`, ctl.signal);
+          if (again.state !== "ok") break;
+          body = again;
+          setAnswer(body);
+        }
+        if (body.state === "ok" || body.state === "old" || body.state === "nodecls") answers.set(url, body);
+        if (answers.size > 60) answers.delete(answers.keys().next().value!);
       } catch (e) {
         if ((e as Error).name !== "AbortError") setAnswer({ state: "down" });
       } finally {
@@ -451,9 +347,13 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   const hits = useMemo(() => [...(res?.hits ?? []), ...more], [res, more]);
   const refOf = useCallback((repo: string) => refFor(res?.repos ?? [], repo), [res]);
   const building = res?.repos.filter((r) => r.building) ?? [];
+  const counting = f.kind === "decls" && !!res?.repos.some((r) => r.holders === "counting");
+  const countingUses = f.kind === "decls" && !!res?.uses_left;
+  const counts = res?.counts ?? (answer?.state === "nodecls" ? answer.counts : undefined);
+  const many = (n: number) => (n >= MAX_HITS ? `${MAX_HITS.toLocaleString("en-US")}+` : n.toLocaleString("en-US"));
   const count = (k: SearchKind) => {
-    const n = res?.counts[k] ?? 0;
-    return n >= MAX_HITS ? `${MAX_HITS.toLocaleString("en-US")}+` : n.toLocaleString("en-US");
+    const n = counts ? countOf(counts, k) : 0;
+    return n === undefined ? "" : many(n);
   };
   const langs = res ? Object.entries(res.langs).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) : [];
   if (f.lang && !langs.some(([l]) => l === f.lang)) langs.push([f.lang, 0]);
@@ -474,12 +374,14 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           ? "Search is busy; try again in a moment."
           : answer?.state === "old"
             ? "Searching titles, names and file paths."
-            : answer?.state === "bad"
-              ? "Type a word or a name to find."
-              : res
+            : answer?.state === "nodecls"
+              ? "Declarations can't be searched by this index."
+              : answer?.state === "bad"
+                ? "Type a word or a name to find."
+                : res
                 ? res.total === 1
                   ? `1 ${NOUN[f.kind][0]} matches`
-                  : `${count(f.kind)} ${NOUN[f.kind][1]} match`
+                  : `${many(res.total)} ${NOUN[f.kind][1]} match`
                 : "";
 
   return (
@@ -489,7 +391,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         className={s.box}
         onSubmit={(e) => {
           e.preventDefault();
-          set({ q: typed.trim().slice(0, 100) });
+          take(typed);
         }}
       >
         <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
@@ -505,9 +407,9 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           autoComplete="off"
           autoCapitalize="off"
           enterKeyHint="search"
-          aria-label={scope ? `Search ${scope.name}'s code, tasks and talk` : "Search every followed swarm's code, tasks and talk"}
+          aria-label={scope ? `Search ${scope.name}'s code, declarations, tasks and talk` : "Search every followed swarm's code, declarations, tasks and talk"}
           aria-describedby={`${id}-said`}
-          placeholder={scope ? `Search ${clip(scope.name, 30)}: a lemma, a name, a phrase in quotes…` : "Search every swarm: a lemma, a name, a phrase in quotes…"}
+          placeholder={scope ? `Search ${clip(scope.name, 30)}: a lemma, a name, # for declarations…` : "Search every swarm: a lemma, a name, # for declarations…"}
           onChange={(e) => setTyped(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" && hits.length) {
@@ -528,13 +430,13 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
             {KINDS.map((k) => (
               <button key={k} type="button" aria-pressed={f.kind === k} className={s.kind} onClick={() => set({ kind: k })}>
                 {KIND_LABEL[k]}
-                {res && <span>{count(k)}</span>}
+                {counts && count(k) && <span>{count(k)}</span>}
               </button>
             ))}
           </div>
-          {f.kind === "code" && answer?.state === "ok" && (
+          {(f.kind === "code" || f.kind === "decls") && answer?.state === "ok" && (
             <div className={s.filters}>
-              {langs.length > 1 || f.lang ? (
+              {f.kind === "code" && (langs.length > 1 || f.lang) ? (
                 <div className={s.langs} role="group" aria-label="Language">
                   <button type="button" aria-pressed={!f.lang} onClick={() => set({ lang: "" })}>
                     All
@@ -576,6 +478,17 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
               )}
             </div>
           )}
+          {f.kind === "decls" && res && (
+            <DeclFilters
+              kinds={res.decl_kinds ?? {}}
+              holders={res.holders ?? []}
+              kind={f.declKind}
+              holder={f.holder}
+              counting={counting}
+              onKind={(declKind) => set({ declKind })}
+              onHolder={(holder) => set({ holder })}
+            />
+          )}
         </div>
       )}
 
@@ -583,7 +496,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         {said}
         {res && asked && (
           <span className={s.cover}>
-            {f.kind === "code"
+            {f.kind === "code" || f.kind === "decls"
               ? ` in ${plural(res.repos.reduce((n, r) => n + r.files, 0), "file")}${scope && res.repos[0]?.ref ? ` at ${res.repos[0].ref.slice(0, 7)}` : ""}`
               : f.kind === "tasks"
                 ? ` of ${plural(res.tasks, "task")}`
@@ -605,7 +518,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         <nav className={s.swarms} aria-label="Hits by swarm">
           {answer.swarms.slice(0, 12).map((x) => (
             <IntentLink key={`${x.host}/${x.handle}`} href={searchHref(x, f.q, f.kind)}>
-              {clip(x.name, 30)} <span>{x.counts[f.kind].toLocaleString("en-US")}</span>
+              {clip(x.name, 30)} <span>{(countOf(x.counts, f.kind) ?? 0).toLocaleString("en-US")}</span>
             </IntentLink>
           ))}
         </nav>
@@ -620,6 +533,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           <Fallback groups={answer.fallback.groups} />
         </>
       )}
+      {asked && answer?.state === "nodecls" && <NoDecls q={f.q} className={`card empty-state ${s.state}`} onCode={() => set({ kind: "code" })} />}
       {asked && answer?.state === "down" && (
         <div className={`card empty-state ${s.state}`}>
           <h3>Search can&apos;t be read right now</h3>
@@ -636,11 +550,11 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         <div className={`card empty-state ${s.state}`}>
           <h3>Nothing matches &ldquo;{clip(f.q, 60)}&rdquo;</h3>
           <p>
-            {KINDS.some((k) => k !== f.kind && res.counts[k] > 0)
-              ? `Try ${KINDS.filter((k) => k !== f.kind && res.counts[k] > 0)
+            {KINDS.some((k) => k !== f.kind && (countOf(res.counts, k) ?? 0) > 0)
+              ? `Try ${KINDS.filter((k) => k !== f.kind && (countOf(res.counts, k) ?? 0) > 0)
                   .map((k) => `${KIND_LABEL[k]} (${count(k)})`)
                   .join(" or ")}, or fewer words.`
-              : f.lang || f.path || f.repo
+              : f.lang || f.path || f.repo || (f.kind === "decls" && (f.declKind || f.holder))
                 ? "Try without the filters, or fewer words."
                 : "Every word must match. Try fewer words, part of a name, or a phrase in quotes."}
           </p>
@@ -652,7 +566,15 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
             const w = h.swarm ?? scope!;
             return (
               <li key={hitKey(h)}>
-                {h.kind === "code" ? <CodeHit h={h} w={w} refOf={refOf} i={i} /> : h.kind === "task" ? <TaskHit h={h} w={w} i={i} /> : <TalkHit h={h} w={w} i={i} />}
+                {h.kind === "code" ? (
+                  <CodeHit h={h} w={w} refOf={refOf} i={i} />
+                ) : h.kind === "decl" && h.symbol ? (
+                  <DeclHit h={h} w={w} refOf={refOf} i={i} counting={countingUses} />
+                ) : h.kind === "task" ? (
+                  <TaskHit h={h} w={w} i={i} />
+                ) : (
+                  <TalkHit h={h} w={w} i={i} />
+                )}
               </li>
             );
           })}
@@ -661,7 +583,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       {cursor && hits.length > 0 && (
         <div className={s.moreRow}>
           <button type="button" className="btn btn-sm" onClick={showMore} disabled={paging}>
-            {paging ? "Loading…" : `Show more (${hits.length.toLocaleString("en-US")} of ${count(f.kind)})`}
+            {paging ? "Loading…" : `Show more (${hits.length.toLocaleString("en-US")} of ${res ? many(res.total) : ""})`}
           </button>
           {pageBusy && !paging && <span className={s.said}>Search is busy; try again in a moment.</span>}
         </div>
@@ -701,6 +623,12 @@ function Start({ where, examples, onPick }: { where: string; examples: string[];
         <div>
           <dt>A name</dt>
           <dd>finds where it is declared first, written with its namespace or without.</dd>
+        </div>
+        <div>
+          <dt>
+            <kbd>#</kbd> and a name
+          </dt>
+          <dd>finds declarations by name: theorems, lemmas, definitions and namespaces, by part or initials (cardLeH).</dd>
         </div>
         <div>
           <dt>Keys</dt>

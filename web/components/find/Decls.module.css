@@ -1,0 +1,505 @@
+/* A declaration the search found by name, and the declarations' filters. */
+
+.decl {
+  display: grid;
+  min-width: 0;
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.decl:focus-within {
+  border-color: var(--line-2);
+}
+
+.meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.swarmTag {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--amber);
+  letter-spacing: 0.03em;
+}
+
+.python {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.python::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--h-other);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px 8px;
+  min-width: 0;
+}
+
+.name {
+  flex: 1 1 18ch;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+
+.ns {
+  color: var(--text-3);
+}
+
+.own {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.name:hover .own {
+  color: var(--amber-2);
+}
+
+.private {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+
+.sig {
+  margin: 0 14px;
+  padding: 8px 12px;
+  max-height: 9.6em;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--ink-0);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 12.6px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.sig code {
+  display: grid;
+  font-size: inherit;
+}
+
+.sigLine {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc {
+  margin: 8px 14px 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  max-width: 88ch;
+}
+
+.doc code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--text);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--text-3);
+  min-width: 0;
+}
+
+.where {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.wherePath {
+  min-width: 0;
+}
+
+.whereLine {
+  color: var(--text-2);
+}
+
+.where:hover .wherePath,
+.where:hover .whereLine {
+  color: var(--amber-2);
+}
+
+.fact {
+  color: var(--text-2);
+}
+
+.pending {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.usesBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--ink-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.usesBtn:hover {
+  border-color: color-mix(in srgb, var(--amber) 50%, var(--line-2));
+  color: var(--amber-2);
+}
+
+.usesBtn:focus-visible,
+.holderChip:focus-visible,
+.allFiles:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.chev {
+  transition: transform 0.15s ease;
+}
+
+.usesBtn[aria-expanded="true"] .chev {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chev {
+    transition: none;
+  }
+}
+
+.holder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.by {
+  color: var(--text-3);
+}
+
+.agent {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.agent:hover {
+  color: var(--amber-2);
+}
+
+.share {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.face {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ink-0);
+}
+
+.small {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  font-size: 8.5px;
+}
+
+/* Its uses, opened under it */
+
+.uses {
+  padding: 4px 14px 12px;
+  border-top: 1px dashed var(--line);
+  min-width: 0;
+}
+
+.usesNote {
+  padding: 8px 14px 12px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-3);
+  border-top: 1px dashed var(--line);
+}
+
+.useFiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.useFiles > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding-top: 8px;
+  min-width: 0;
+}
+
+.usePath {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.usePath:hover {
+  color: var(--amber-2);
+}
+
+.useCount {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.useLines {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.useLines li {
+  display: grid;
+  grid-template-columns: 3.4em minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.useLine {
+  text-align: right;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.useLine:hover {
+  color: var(--amber-2);
+  text-decoration: underline;
+}
+
+.useText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: inherit;
+}
+
+.maybe {
+  font-family: var(--font-body);
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.allFiles {
+  margin-top: 10px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--amber-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.allFiles:hover {
+  text-decoration: underline;
+}
+
+/* The filters */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chips button {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chips button span {
+  color: var(--text-3);
+  margin-left: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chips button:hover {
+  border-color: var(--line-2);
+  color: var(--text);
+}
+
+.chips button[aria-pressed="true"],
+.holderChip[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--amber) 60%, var(--line-2));
+  color: var(--amber-2);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+}
+
+.chips button:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.filters {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.holders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.holdersLabel {
+  font-size: 12.5px;
+  color: var(--text-3);
+  margin-right: 2px;
+}
+
+.holderChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 26px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  padding: 2px 10px 2px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.holderChip:first-of-type {
+  padding-left: 10px;
+}
+
+.holderChip > span:last-child {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.holderChip:hover {
+  border-color: var(--line-2);
+  color: var(--text);
+}
+
+.more {
+  height: 28px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ink-1);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+}
+
+.countingNote {
+  font-size: 12px;
+  color: var(--text-3);
+  font-style: italic;
+}
+
+@media (max-width: 640px) {
+  .head,
+  .foot {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .sig {
+    margin: 0 12px;
+  }
+  .doc {
+    margin-left: 12px;
+    margin-right: 12px;
+  }
+  .uses {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}

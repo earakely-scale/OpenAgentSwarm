@@ -66,7 +66,7 @@ const NAME = /[A-Za-z_][A-Za-z0-9_'.]*/g;
 const langOf = (p) => (p.endsWith(".lean") ? "lean" : p.endsWith(".py") ? "python" : "");
 
 /** A file's declarations and namespaces, in order, each with its place, signature and doc comment. */
-function outline(path, text) {
+export function outline(path, text) {
   const lang = langOf(path);
   const lines = text.replace(/\n$/, "").split("\n");
   const out = [];

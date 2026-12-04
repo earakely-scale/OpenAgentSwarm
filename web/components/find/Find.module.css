@@ -1,5 +1,6 @@
 .find {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
 }
@@ -97,6 +98,9 @@
 
 .kinds {
   display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 3px;
   gap: 2px;
   border: 1px solid var(--line);
@@ -693,6 +697,9 @@
   }
   .bar {
     align-items: flex-start;
+  }
+  .kind {
+    padding: 6px 10px;
   }
   .prefix input {
     width: 150px;

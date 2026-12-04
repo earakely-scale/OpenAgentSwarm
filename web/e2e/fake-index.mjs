@@ -16,6 +16,9 @@
  * finds it already in. SCRIPTED's newcomers there go further, each to a state of its own: a claim, a submission, an
  * accept, a send-back with the reviewer's note, a lapsed claim or a pause.
  *
+ * Newborn's search answers as an index from before declarations did: it refuses kind=decls as a kind it doesn't know,
+ * and its counts name none.
+ *
  * Big, empty and newborn are on a host it fakes too: under /_host/s/<handle>/ it serves the host's public GETs
  * (checkpoint, entries, tile, proof) for a real signed and witnessed log of each (e2e/fake-host.mjs), whose genesis
  * gives the swarm its id. The site reads them where OAS_HOST_URLS points the host.
@@ -37,7 +40,8 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeGithub, githubAnswer } from "./fake-github.mjs";
-import { intelAnswer, NAV } from "./fake-intel.mjs";
+import { DECL_KINDS, declSearch, holderOf, row as declRow } from "./fake-decls.mjs";
+import { intelAnswer, NAV, outline } from "./fake-intel.mjs";
 import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
 import { blameOf, ownersOf } from "./fake-provenance.mjs";
 import { buildHuge } from "./fake-scale.mjs";
@@ -951,7 +955,7 @@ export function build(now = new Date(), { scale = false } = {}) {
       error: `Get "https://${OTHER_HOSTS.down}/.well-known/ai-catalog.json": dial tcp: lookup ${OTHER_HOSTS.down}: no such host`, swarms: 0, followed: 0,
     },
   ];
-  return { now: NOW, swarms, all, stats, hosts, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs, github: fakeGithub(NOW), searchable: new Map() };
+  return { now: NOW, swarms, all, stats, hosts, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs, github: fakeGithub(NOW), searchable: new Map(), declsAsked: new Set() };
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
@@ -1310,7 +1314,27 @@ function searchable(data, s) {
   });
   const tasks = s.detail.task_list.map((t) => ({ t, title: t.title, body: [t.excerpt ?? "", t.summary ?? ""].join("\n") }));
   const talk = data.discussion(s, 1000, true).filter((p) => p.text);
-  const out = { code, tasks, talk };
+  // The declarations search's rows: a navigation fixture's whole outline, and the declarations of the rest's first screen.
+  const decls = [];
+  const spaces = new Map();
+  for (const f of code) {
+    if (f.lang !== "lean" && f.lang !== "python") continue;
+    const at = { repo: s.repo.name, lines: f.count };
+    if (NAV.has(f.path) && s.summary.handle === "big") {
+      for (const sym of outline(f.path, NAV.get(f.path)).symbols) {
+        if (sym.kind !== "namespace") decls.push({ ...declRow(sym, f.lang), ...at });
+        else if (spaces.has(sym.full)) spaces.get(sym.full).sym.files++;
+        else spaces.set(sym.full, { ...declRow({ ...sym, files: 1 }, f.lang), ...at });
+      }
+      continue;
+    }
+    f.decls.forEach((d, k) => {
+      const end = (f.decls[k + 1]?.line ?? f.count + 1) - 1;
+      const text = f.lines[d.line - 1] ?? "";
+      decls.push({ ...declRow({ kind: d.kind, name: d.name, full: d.full, path: f.path, line: d.line, head: d.line, end, col: text.indexOf(d.name), signature: text.split(" :=")[0] }, f.lang), ...at });
+    });
+  }
+  const out = { code, tasks, talk, decls: [...decls, ...spaces.values()] };
   data.searchable.set(s.id, out);
   return out;
 }
@@ -1338,7 +1362,12 @@ function search(data, s, q) {
   const cursor = q.get("cursor") ?? "";
   const limit = Math.min(Number(q.get("limit")) || 20, 50);
   if (!ts.length) return [400, "q needs a word to find"];
-  if (!["code", "tasks", "talk"].includes(kind)) return [400, "kind is code, tasks or talk"];
+  // Newborn's index is from before declarations, which knew three kinds.
+  const older = s.summary.handle === "newborn";
+  if (!["code", "tasks", "talk", ...(older ? [] : ["decls"])].includes(kind)) return [400, older ? "kind is code, tasks or talk" : "kind is code, tasks, talk or decls"];
+  const declKind = q.get("decl_kind") ?? "";
+  const holder = q.get("holder") ?? "";
+  if (kind === "decls" && declKind && !DECL_KINDS.has(declKind)) return [400, "decl_kind is a kind of declaration"];
   if (cursor && !/^(0|[1-9]\d*)$/.test(cursor)) return [400, "cursor is one a previous page gave"];
   if (q.get("repo") && q.get("repo") !== s.repo?.name) return [404, "not in this index"];
   const { code, tasks, talk } = searchable(data, s);
@@ -1389,6 +1418,45 @@ function search(data, s, q) {
     talkHits.push({ p, key: String(1e9 - p.index), score: ts.length * 3000 + p.index });
   }
   talkHits.sort(order);
+  const repo = s.detail.repositories.find((r) => r.name === s.repo?.name);
+  const read = (p) => {
+    const f = data.files(s, p, "");
+    return f?.type === "blob" && !f.blob.binary ? f.blob.text : undefined;
+  };
+  const blames = (s.blames ??= new Map());
+  const key = [s.id, q.get("q"), kind, declKind, holder, prefix, cursor, limit].join("\n");
+  const fresh = kind === "decls" && !data.declsAsked.has(key);
+  if (fresh) data.declsAsked.add(key);
+  const decls = older
+    ? undefined
+    : declSearch({
+        rows: searchable(data, s).decls,
+        q: q.get("q") ?? "",
+        declKind,
+        holder,
+        prefix,
+        own: new Set(["lean"]),
+        cursor,
+        limit,
+        fresh,
+        holderOf: (path, from, to) => {
+          if (!blames.has(path)) {
+            const f = data.files(s, path, "");
+            blames.set(path, f?.type === "blob" && !f.blob.binary ? blameOf({ repo: s.repo.name, path, ref: f.ref, head: f.head, text: f.blob.text, size: f.blob.size, steps: provSteps(data, s), seed: h(`${s.id}/seed`, 40) }) : undefined);
+          }
+          return holderOf(blames.get(path), from, to);
+        },
+        usesOf: (sym) => {
+          const [status, body] = intelAnswer("references", new URLSearchParams({ repo: repo?.name ?? "", name: sym.full, path: sym.path }), repo, read);
+          return status === 200 ? { files: body.files, total: body.total } : { files: 0, total: 0 };
+        },
+      });
+  const counts = { code: Math.min(codeHits.length, 1000), tasks: taskHits.length, talk: talkHits.length, ...(decls ? { decls: decls.count } : {}) };
+  if (kind === "decls") {
+    const repos = s.repo ? [{ name: s.repo.name, ref: s.repo.head, head: s.repo.head, files: code.length, hits: codeHits.length, holders: "counted" }] : [];
+    const { count, ...rest } = decls;
+    return [200, { query: q.get("q"), kind, terms: ts, ...rest, counts, langs, repos, tasks: tasks.length, posts: talk.length, took_us: 1800 }];
+  }
   const list = { code: codeHits, tasks: taskHits, talk: talkHits }[kind].slice(0, 1000);
   const from = Number(cursor) || 0;
   const page = list.slice(from, from + limit);
@@ -1443,7 +1511,7 @@ function search(data, s, q) {
     return { kind: "talk", score: h.score, match: name[3], matches: 1, post: p.index, post_kind: p.kind, actor: p.actor, ...(p.harness ? { harness: p.harness } : {}), ...(task ? { task: task.id, title: task.title, status: task.status } : {}), ...(p.time ? { time: p.time } : {}), snippets: lines.map((l) => ({ line: 1, lines: [line(l)] })) };
   });
   const repos = s.repo ? [{ name: s.repo.name, ref: s.repo.head, head: s.repo.head, files: code.length, hits: codeHits.length }] : [];
-  const out = { query: q.get("q"), kind, terms: ts, hits, total: list.length, counts: { code: Math.min(codeHits.length, 1000), tasks: taskHits.length, talk: talkHits.length }, langs, repos, tasks: tasks.length, posts: talk.length, took_us: 1200 };
+  const out = { query: q.get("q"), kind, terms: ts, hits, total: list.length, counts, langs, repos, tasks: tasks.length, posts: talk.length, took_us: 1200 };
   if (from + limit < list.length) out.cursor = String(from + limit);
   return [200, out];
 }

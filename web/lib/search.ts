@@ -9,7 +9,7 @@ import { sectionsOf, SITE } from "./sections";
 import { agentPath, codePath, taskPath } from "./swarm";
 import type { Detail, Summary } from "./types";
 
-export type Kind = "swarm" | "task" | "agent" | "code" | "file" | "message" | "page" | "search";
+export type Kind = "swarm" | "task" | "agent" | "code" | "decl" | "file" | "message" | "page" | "search";
 
 /** One result: what it is, how it reads, and where it goes. Every string is member text or made from it. */
 export type Hit = { kind: Kind; title: string; sub?: string; href: string; status?: string; harness?: string; swarm?: string };
@@ -22,10 +22,12 @@ export type Found = {
   searched: number;
   partial: boolean;
   error?: string;
+  /** Why some results can't be had, as an index from before declarations can't find them. */
+  note?: string;
 };
 
 /** Results each group returns at most, and the most swarms the search reads. */
-const CAP: Record<Kind, number> = { swarm: 4, task: 8, agent: 5, code: 6, file: 6, message: 5, page: 4, search: 1 };
+const CAP: Record<Kind, number> = { swarm: 4, task: 8, agent: 5, code: 6, decl: 9, file: 6, message: 5, page: 4, search: 1 };
 const MAX_SWARMS = 200;
 /** Messages read per swarm: the index keeps its latest 1,000 and answers at most 300 at once. */
 const MESSAGES = 300;
@@ -35,7 +37,7 @@ const TALK = 200;
 const BUDGET_MS = 2500;
 const PARALLEL = 6;
 
-const WEIGHT: Record<Kind, number> = { swarm: 1.3, task: 1, agent: 1.15, code: 1, file: 0.9, message: 0.7, page: 1.1, search: 1 };
+const WEIGHT: Record<Kind, number> = { swarm: 1.3, task: 1, agent: 1.15, code: 1, decl: 1, file: 0.9, message: 0.7, page: 1.1, search: 1 };
 /** How a code hit weighs against the rest, by its best match: a declaration's own name ranks with an exact title. */
 const CODE_SCORE: Record<string, number> = { definition: 150, exact: 80, word: 45, partial: 18 };
 /** Swarms whose code the palette searches, the reader's first, and how long it waits for them. */
@@ -256,6 +258,60 @@ async function codeHits(q: string, followed: Summary[], here?: Summary): Promise
   return out;
 }
 
+/** Swarms whose declarations the palette searches after # (the reader's first), how long it waits, and how many
+ * declarations each answers. */
+const DECL_SWARMS = 4;
+const DECL_BUDGET_MS = 1600;
+const DECLS = 9;
+
+/**
+ * Declarations whose names match, after a # in the palette: from the index's search of the reader's swarm and a few
+ * other followed ones, the reader's first, each with where it is and how many files use it.
+ */
+async function declSearch(q: string, followed: Summary[], here?: Summary): Promise<Found> {
+  const ws = [...new Set(words(q, 6))];
+  const list = [...(here ? [here] : []), ...followed.filter((s) => s !== here && s.repos > 0)].slice(0, DECL_SWARMS);
+  const got = new Map<Summary, Awaited<ReturnType<typeof indexSearch>>>();
+  const all = Promise.all(list.map(async (s) => got.set(s, await indexSearch(s.id, { q, kind: "decls" }, DECLS))));
+  const late = await Promise.race([all.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), DECL_BUDGET_MS))]);
+  const read = [...got].map(([s, r]) => ({ s, r }));
+  const hits: { h: Hit; score: number; mine: boolean }[] = [];
+  for (const { s, r } of read) {
+    if (!r.ok) continue;
+    for (const x of r.data.hits) {
+      const sym = x.symbol;
+      if (!sym) continue;
+      const uses = x.uses ? ` · ${x.uses.files ? `used in ${plural(x.uses.files, "file")}` : "no uses yet"}` : sym.kind === "namespace" && sym.files ? ` · opened in ${plural(sym.files, "file")}` : "";
+      hits.push({
+        h: {
+          kind: "decl",
+          title: clip(sym.full, 120),
+          sub: `${sym.kind} · ${clip(x.path ?? "", 70)}:${sym.head}${uses}`,
+          href: fileHref(s, x.repo ?? "", x.path ?? "", sym.head, refFor(r.data.repos, x.repo ?? "")),
+          swarm: clip(s.name, 60),
+        },
+        score: x.score,
+        mine: s === here,
+      });
+    }
+  }
+  hits.sort((a, b) => Number(b.mine) - Number(a.mine) || b.score - a.score);
+  const groups: Found["groups"] = [];
+  if (hits.length) groups.push({ kind: "decl", hits: hits.slice(0, CAP.decl).map((x) => x.h) });
+  groups.push({
+    kind: "search",
+    hits: [{ kind: "search", title: `Search ${here ? clip(here.name, 40) : "every swarm"} for declarations named “${clip(q, 40)}”`, sub: "every one whose name matches, with its uses and who wrote it", href: searchHref(here, q, "decls") }],
+  });
+  const older = read.length > 0 && read.every(({ r }) => !r.ok && (r.error === "nodecls" || r.error === "old"));
+  return {
+    words: ws,
+    groups,
+    searched: read.filter(({ r }) => r.ok).length,
+    partial: late,
+    ...(older ? { note: "Finding declarations by name needs a newer index than the one serving this site." } : {}),
+  };
+}
+
 /** The query, cleaned: control characters dropped, at most 100 characters. */
 export function cleanQuery(q: string): string {
   return q.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, 100);
@@ -263,16 +319,19 @@ export function cleanQuery(q: string): string {
 
 /**
  * Searches every followed swarm's tasks, agents, files and latest messages, every listed swarm, and the site's pages.
- * Results from the swarm the reader is in (`here`, its host and handle) rank higher.
+ * Results from the swarm the reader is in (`here`, its host and handle) rank higher. A query that starts with # finds
+ * declarations by the name after it, and nothing else.
  */
 export async function search(raw: string, here?: string): Promise<Found> {
   const q = cleanQuery(raw);
-  const ws = [...new Set(words(q, 6))];
+  const named = /^#+/.exec(q);
+  const ws = [...new Set(words(named ? q.slice(named[0].length) : q, 6))];
   const empty = { words: ws, groups: [], searched: 0, partial: false };
   if (ws.length === 0) return empty;
   const list = await getSwarms();
   if (!list.ok) return { ...empty, error: list.error };
   const followed = list.data.filter((s) => s.followed).slice(0, MAX_SWARMS);
+  if (named) return declSearch(q.slice(named[0].length).trim(), followed, followed.find((s) => `${s.host}/${s.handle}` === here));
   const stale = followed.filter((s) => {
     const c = cache.get(s.id);
     return !c?.tried || Date.now() - c.tried > REVALIDATE * 1000;
