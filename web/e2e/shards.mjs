@@ -85,7 +85,8 @@ const jsonFiles = (dir) =>
     return statSync(p).isDirectory() ? jsonFiles(p) : f.endsWith(".json") ? [p] : [];
   });
 
-/** Takes each mode the reports cover as they measured it, keeping a test's last duration where it didn't pass. */
+/** Takes each mode the reports cover as they measured it: a test's mean over the runs it passed in, since runners differ
+ * in speed by half, or its last duration where it passed in none. */
 function refresh(dirs) {
   const all = existsSync(DURATIONS) ? JSON.parse(readFileSync(DURATIONS, "utf8")) : {};
   const fresh = new Map();
@@ -95,12 +96,16 @@ function refresh(dirs) {
     const mode = fresh.get(report.mode) ?? new Map();
     for (const [line, s] of Object.entries(report.tests)) {
       const key = testKey(line);
-      const took = s ?? all[report.mode]?.[key];
-      if (took !== undefined) mode.set(key, Math.max(took, mode.get(key) ?? 0));
+      mode.set(key, [...(mode.get(key) ?? []), ...(s === null ? [] : [s])]);
     }
     fresh.set(report.mode, mode);
   }
-  for (const [mode, tests] of fresh) all[mode] = Object.fromEntries([...tests].sort(([a], [b]) => (a < b ? -1 : 1)));
+  for (const [mode, tests] of fresh) {
+    const mean = (xs) => Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10;
+    const known = [...tests].map(([k, xs]) => [k, xs.length ? mean(xs) : all[mode]?.[k]]).filter(([, s]) => s !== undefined);
+    all[mode] = Object.fromEntries(known.sort(([a], [b]) => (a < b ? -1 : 1)));
+    fresh.set(mode, new Map(known));
+  }
   const sorted = Object.fromEntries(Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1)));
   writeFileSync(DURATIONS, `${JSON.stringify(sorted, null, 1)}\n`);
   for (const [mode, tests] of fresh) {
