@@ -232,7 +232,7 @@ You can drill it, ideally on a practice swarm: stop the host while a member has 
 sudo systemctl stop oas-host
 ```
 
-Afterwards `oas doctor` warns that the policy names no standby, since the standby became the host: name another.
+Afterwards `oas doctor` warns that the policy names no standby, since the standby became the host: name another. Start the old host again if you like (`sudo systemctl start oas-host`); it no longer hosts the swarm, and its members' bridges don't go back to it.
 
 ## Move the swarm by vote {#move}
 

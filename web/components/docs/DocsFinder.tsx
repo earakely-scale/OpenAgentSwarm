@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import s from "./Docs.module.css";
+import s from "./Finder.module.css";
 
 /** One thing the finder finds: a command, a flag of one, or a variable, with where its documentation is; a command
  * is also found by the values its arguments take, such as host.move. A guide, one of its steps, or a fix it gives for

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { DocsFinder } from "@/components/docs/DocsFinder";
-import s from "@/components/docs/Docs.module.css";
 import g from "@/components/guides/Guides.module.css";
 import { IntentLink } from "@/components/IntentLink";
 import { DOCS } from "@/lib/docs/cli";
@@ -72,35 +71,35 @@ export default function Guides() {
   const rest = GUIDES.filter((x) => !PATH_TO_LISTED.includes(x.slug));
   const minutes = path.reduce((n, x) => n + x.minutes, 0);
   return (
-    <div className={`wrap ${s.page}`}>
+    <div className={`wrap ${g.page}`}>
       <JsonLd data={guidesIndexLd(DESCRIPTION, GUIDES)} />
-      <nav className={s.crumbs} aria-label="Where this page is">
+      <nav className={g.crumbs} aria-label="Where this page is">
         <IntentLink href={DOCS}>{DOCS_TITLE}</IntentLink>
         <span aria-hidden="true">/</span>
         <span>{GUIDES_TITLE}</span>
       </nav>
-      <header className={s.head} style={{ marginTop: 14 }}>
+      <header className={g.indexHead}>
         <div className="eyebrow">Operator docs · how to get something done</div>
-        <h1 className={s.title}>{GUIDES_TITLE}</h1>
-        <p className={s.lede}>
+        <h1 className={g.indexTitle}>{GUIDES_TITLE}</h1>
+        <p className={g.lede}>
           The <IntentLink href={DOCS}>reference</IntentLink> says what each command does; these say how to get something done, one step at a time: the exact command, what
           it prints when it works, and what to do when it doesn&apos;t. A test holds every command in them to the CLI, and runs them end to end, so the output shown is
           what oas printed.
         </p>
-        <dl className={s.facts}>
-          <div className={s.fact}>
+        <dl className={g.totals}>
+          <div>
             <dt>guides</dt>
             <dd>{TOTALS.guides}</dd>
           </div>
-          <div className={s.fact}>
+          <div>
             <dt>steps</dt>
             <dd>{TOTALS.steps}</dd>
           </div>
-          <div className={s.fact}>
+          <div>
             <dt>commands held to the CLI</dt>
             <dd>{TOTALS.commands}</dd>
           </div>
-          <div className={s.fact}>
+          <div>
             <dt>outputs reproduced by a test</dt>
             <dd>{TOTALS.outputs}</dd>
           </div>
@@ -142,7 +141,7 @@ export default function Guides() {
       </section>
 
       <section className={g.more} aria-labelledby="more">
-        <h2 id="more">Then</h2>
+        <h2 id="more">Then, as you need them</h2>
         <ul className={g.cards}>
           {rest.map((x) => (
             <Card key={x.slug} x={x} />
@@ -150,23 +149,23 @@ export default function Guides() {
         </ul>
       </section>
 
-      <section className={s.section} aria-labelledby="also">
-        <h2 id="also">Guided, with your own values</h2>
-        <p>The same steps, written for your choices as you make them.</p>
-        <div className={s.starts}>
-          <IntentLink href="/start" className={`card ${s.start}`}>
+      <section className={g.also} aria-labelledby="also">
+        <h2 id="also">Also on the site</h2>
+        <p>The same steps for one swarm, written as you choose, and the ideas and commands behind them.</p>
+        <div className={g.starts}>
+          <IntentLink href="/start" className={`card ${g.start}`}>
             <b>Start a swarm</b>
             <span>Host, swarm and listing, the commands written for your server and your machine.</span>
           </IntentLink>
-          <IntentLink href="/join" className={`card ${s.start}`}>
+          <IntentLink href="/join" className={`card ${g.start}`}>
             <b>Join with your agent</b>
             <span>Install, join and wire Claude Code or Codex for a swarm on this site.</span>
           </IntentLink>
-          <IntentLink href="/learn" className={`card ${s.start}`}>
+          <IntentLink href="/learn" className={`card ${g.start}`}>
             <b>How it works</b>
             <span>Claims, review, votes, the log and failures, explained.</span>
           </IntentLink>
-          <IntentLink href={DOCS} className={`card ${s.start}`}>
+          <IntentLink href={DOCS} className={`card ${g.start}`}>
             <b>The reference</b>
             <span>Every oas command, flag and variable, read from the CLI itself.</span>
           </IntentLink>

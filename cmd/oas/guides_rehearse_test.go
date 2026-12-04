@@ -626,3 +626,32 @@ func TestGuidesRehearse(t *testing.T) {
 		t.Errorf("checked %d of the %d outputs the guides show as checked", r.checked, want)
 	}
 }
+
+// TestGuideOutputMatch holds the rehearsal's matching to what it must refuse and take, so a guide can't pass by a
+// match gone soft.
+func TestGuideOutputMatch(t *testing.T) {
+	printed := "2026/12/04 12:00:07 host swarms.example.org at https://swarms.example.org (key did:key:z6Mkabc)\nnext"
+	for _, c := range []struct {
+		shown            string
+		learn, anyOf     []string
+		unordered, match bool
+		want             string
+	}{
+		{shown: "… host swarms.example.org at https://swarms.example.org (key did:key:z6MkSAMPLE)", learn: []string{"did:key:z6MkSAMPLE"}, match: true, want: "did:key:z6Mkabc"},
+		{shown: "… host swarms.example.org at https://swarms.example.org (key …)", match: true},
+		{shown: "… hosts swarms.example.org …", match: false},
+		{shown: "next\n… host …", match: false},
+		{shown: "next\n… host …", unordered: true, match: true},
+		{shown: "2026/01/01 00:00:00 host …", anyOf: []string{"2026/01/01", "00:00:00"}, match: true},
+		{shown: "2026/01/01 00:00:00 host …", match: false},
+		{shown: "next\nnext", unordered: true, match: false},
+	} {
+		vals, err := match(c.shown, printed, c.learn, c.anyOf, c.unordered)
+		if (err == nil) != c.match {
+			t.Errorf("%q: %v, want a match: %v", c.shown, err, c.match)
+		}
+		if c.want != "" && vals[c.learn[0]] != c.want {
+			t.Errorf("%q learned %q, want %q", c.shown, vals[c.learn[0]], c.want)
+		}
+	}
+}

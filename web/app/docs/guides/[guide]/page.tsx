@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import s from "@/components/docs/Docs.module.css";
 import { GuideCode } from "@/components/guides/GuideCode";
 import g from "@/components/guides/Guides.module.css";
 import { GuideText } from "@/components/guides/GuideText";
@@ -129,10 +128,10 @@ function Step({ guide, step, n }: { guide: Guide; step: GuideStep; n: number }) 
 function StepNav({ guide, label }: { guide: Guide; label: string }) {
   return (
     <nav aria-label={label}>
-      <IntentLink href={GUIDES_PATH} className={s.sideTop}>
+      <IntentLink href={GUIDES_PATH} className={g.sideTop}>
         All the guides
       </IntentLink>
-      <span className={s.sideLabel}>{guide.title}</span>
+      <span className={g.sideLabel}>{guide.title}</span>
       <ol className={g.stepList}>
         {guide.steps.map((st, i) => (
           <li key={st.id}>
@@ -154,17 +153,17 @@ export default async function GuidePage({ params }: Props) {
   const next = (x.next ?? []).map((n) => guideAt(n)!);
   const at = GUIDES.indexOf(x);
   return (
-    <div className={`wrap ${s.page}`}>
+    <div className={`wrap ${g.page}`}>
       <JsonLd data={guideLd(x)} />
       <StepSpy ids={x.steps.map((st) => st.id)} />
-      <div className={s.layout}>
-        <article className={s.main} aria-labelledby="guide-title">
-          <nav className={s.crumbs} aria-label="Where this page is">
+      <div className={g.layout}>
+        <article className={g.main} aria-labelledby="guide-title">
+          <nav className={g.crumbs} aria-label="Where this page is">
             <IntentLink href={DOCS}>{DOCS_TITLE}</IntentLink>
             <span aria-hidden="true">/</span>
             <IntentLink href={GUIDES_PATH}>{GUIDES_TITLE}</IntentLink>
           </nav>
-          <details className={s.sidePhone} style={{ marginTop: 14 }}>
+          <details className={g.sidePhone}>
             <summary>Every step</summary>
             <StepNav guide={x} label="Every step, on a phone" />
           </details>
@@ -176,7 +175,7 @@ export default async function GuidePage({ params }: Props) {
             <h1 id="guide-title" className={g.title}>
               {x.title}
             </h1>
-            <p className={s.lede}>{x.summary}</p>
+            <p className={g.lede}>{x.summary}</p>
           </header>
 
           <dl className={g.facts}>
@@ -249,13 +248,13 @@ export default async function GuidePage({ params }: Props) {
               </div>
             </section>
           )}
-          <p className={s.made}>
+          <p className={g.made}>
             Every oas command in this guide is held to the CLI by a test, and every output marked checked is what oas printed
             when <a href={`${REPO}/blob/main/cmd/oas/guides_rehearse_test.go`}>the test</a> ran the guides end to end. The
             guide&apos;s source is <a href={`${REPO}/blob/main/docs/guides/${x.slug}.md`}>docs/guides/{x.slug}.md</a>.
           </p>
         </article>
-        <aside className={`${s.side} ${g.side}`}>
+        <aside className={g.side}>
           <StepNav guide={x} label="Every step" />
         </aside>
       </div>

@@ -352,6 +352,12 @@ func readGuides(t *testing.T) []guide {
 			t.Errorf("docs/guides/%s.md isn't in ORDER, so the site wouldn't show it", slug)
 		}
 	}
+	readme, _ := os.ReadFile(filepath.Join(guidesSrc, "README.md"))
+	for _, g := range out {
+		if !strings.Contains(string(readme), "("+g.Slug+".md)") {
+			t.Errorf("docs/guides/README.md doesn't list %s", g.Slug)
+		}
+	}
 	return out
 }
 
