@@ -496,6 +496,15 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
   stopped serving and a rival log. `TestCommitteeMemberCatchesUpAfterSleeping` stops a member's bridge
   through three tenures or more, an exit among them, and opens it again: it follows the current host and posts.
 
+- A bridge compares a standby's cosigned checkpoint with its replica only when the checkpoint is the host's of the
+  current tenure (`ownTenure`, the origin a `checkpoint.final` must name). A member that takes the swarm over by an
+  exit from a base below the frozen log its copy cosigned as a standby serves that frozen log's checkpoint until its
+  copy cosigns one of its own tenure, and it verifies under the key the member hosts with; bridges compared it with
+  the new tenure's log at the same size, raised `FORK` and exited an honest host, as a witness outage across a handoff
+  did in a soak. `TestCommitteeExitBelowAFrozenLogIsNoFork` runs that end to end, and
+  `TestAStandbysCheckpointIsComparedWithItsOwnTenure` checks that a host that signs two checkpoints of one tenure's
+  log is still a fork.
+
 A committee's relay changes only at a takeover, a new relay takes the swarm up at a later tenure from the follow note of
 the relay before, and members replace a relay that is lost with the policy's backup by an exit the quorum signs:
 [relay-replacement.md](relay-replacement.md).

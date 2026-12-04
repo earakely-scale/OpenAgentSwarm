@@ -2085,7 +2085,11 @@ A conforming member checks everything the host serves:
    syncs. A step that fails raises a `REPO` alarm naming it and its reviewer.
 10. Every 10 seconds, each standby the policy names: its latest checkpoint verifies against the host's `vkey` and
    carries the standby's cosignature, and its root equals the root of the bridge's own entries at that size (a
-   different root is a fork the host signed). The bridge reports how many entries the standby trails by and since
+   different root is a fork the host signed). Only the host's checkpoint of the current tenure is compared, one whose
+   origin names the host, the swarm and the tenure the bridge follows: under a rules-5 committee the host is a standby
+   too and cosigns the hosts before it with the key it hosts with, and its copy may hold the frozen log of the tenure
+   before past the base an exit took the swarm over from, a history the exit left. A checkpoint of another tenure
+   counts as none, as from a standby that has cosigned nothing of this tenure yet. The bridge reports how many entries the standby trails by and since
    when, and raises a `STANDBY` alarm once it has trailed the host's final checkpoints for longer than the member's
    `standby_lag` (an hour by default): voters can replace it with a `policy.set`.
 11. A host checkpoint larger than the entries the bridge holds makes it fetch the missing entries at once, rather
