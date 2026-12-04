@@ -448,12 +448,30 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			then := *was
 			then.Served = id
 			held.Decided, decided, undo = &then, true, func() { held.Decided = was }
+			r.log.Printf("%s: notice %s shows %s served tenure %d", swarm, id, d.Target.Name, d.Tenure)
 		case skip != nil:
 			held.Skip, decided, undo = skip, true, func() { held.Skip = nil }
 			r.log.Printf("%s: tenure %d skips %s for %s at entry %d, by notice %s", swarm, skip.Tenure, d.Target.Name,
 				skip.Target.Name, skip.Base.Size, id)
 		case why != nil:
 			r.log.Printf("%s: notice %s skips no tenure: %v", swarm, id, why)
+		}
+	}
+	if d := held.Decided; r.needsProof(held) && d != nil && d.Notice != id && held.Then == nil && held.Skip == nil &&
+		(!d.Handoff || d.Served != "") {
+		// A notice of the tenure after the decided one, while no post has moved the relay to the decided target's log
+		// yet: it decides that tenure once the relay follows the target, if it is the first that checks, as it is for
+		// the bridges that follow the target. A handoff's winner's tenure counts only once a notice showed it served;
+		// before, a notice of the tenure after it skips the winner (decideSkip).
+		next, why := r.decideNext(*held, swarm, id, meta, m, sub.Proof)
+		switch {
+		case next != nil:
+			was := undo
+			held.Then, decided, undo = next, true, func() { was(); held.Then = nil }
+			r.log.Printf("%s: tenure %d moves to %s at entry %d after tenure %d, by notice %s", swarm, next.Tenure,
+				next.Target.Name, next.Base.Size, d.Tenure, id)
+		case why != nil:
+			r.log.Printf("%s: notice %s decides no tenure after tenure %d: %v", swarm, id, d.Tenure, why)
 		}
 	}
 	if changed || decided || r.trusts[swarm] == nil {

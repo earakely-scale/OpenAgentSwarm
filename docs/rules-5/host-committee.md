@@ -325,7 +325,9 @@ its next turn. Voters drop a member that stays down with `policy.set`; every bri
    witnessed checkpoint of the winner's tenure signed by the winner, shows the winner served: bridges that still hold
    the frozen log then sign no skip and fetch the winner's log up to that notice's base from its target's copy, as
    they fetch up to a base past their replica, and check the next tenure's notices under the key their state names for
-   the winner's tenure; the relay decides no skip after it (`Served`).
+   the winner's tenure; the relay decides no skip after it (`Served`). That notice, or the first after it that checks,
+   is also the first notice of the tenure after the winner's: the relay keeps it (`Then`) and takes it as that tenure's
+   decision once a proof moves it to the winner's log, as the members that follow the winner take it.
 6. **A follower's fallback.** A bridge that followed the winner and finds it failed, or its handoff stalled, posts an
    exit from the winner's log when a standby's copy holds a base there, and otherwise the skip from the frozen log: the
    copies' checkpoint of it, which the host before the winner signed, is a base note it checks as in 4.
@@ -339,6 +341,19 @@ evidence without fetching the winner's log waits on a winner that never serves i
 follower with no standby copy past the frozen log, as when the winner serves every member but no standby, would post
 nothing (`split-fallback-prefix`). With all three, the parties agree on the tenure after the winner's whatever subset
 it serves and whatever order the notices take.
+
+*Why the relay keeps the evidence as the next tenure's notice.* The model has the post of a notice whose base is in
+the winner's log move the relay there first, and the relay then decides the notice as any of the next tenure's. The
+relay moves only on a proof of membership against the winner's log, and a member proves membership under the log
+before until a final checkpoint of the new one covers a tick. A live run, a rules-4 swarm voted onto rules 5 and a
+committee whose first handoff a witness outage held up for twelve minutes, had a member exit the winner a second after
+following it (its last final tick was stale), with its proof still under the genesis host's log: the relay marked the
+winner served and nothing more, and when the members' signatures moved it to the winner's log it held no decision of
+the next tenure. The members followed the exit's target; the relay refused every proof of that log, and then the next
+handoff's move and every exit after it, and the swarm froze for good at the target's term's end. The relay now decides
+a notice of the tenure after a decided one, posted while it still follows the tenure before, as it would once it
+follows the decided target (`Then`): it moves to the target's log only through the decided tenure's, so a winner that
+signs a log not extending the frozen one can't take it further.
 
 *Why the deadline counts from the notice's receipt round.* The relay's signed receipt round is the one time every
 bridge reads alike; when a bridge first sees the notice depends on when it polls. An honest winner takes over within

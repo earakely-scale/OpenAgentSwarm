@@ -101,15 +101,17 @@ type followBody struct {
 	Standbys  []standby    `json:"standbys,omitempty"`
 	Decided   *decision    `json:"decided,omitempty"`
 	Skip      *decision    `json:"skip,omitempty"`
+	Then      *decision    `json:"then,omitempty"`
 	Prior     *prior       `json:"prior,omitempty"`
 	Relays    policyRelays `json:"relays"`
 }
 
 // named is every relay the note's relay found the swarm's policy naming: at its newest tick, and at the base of the
-// next tenure it decided (and of a skip of it), whose takeover applies a voted change waiting there.
+// next tenure it decided (and of a skip of it, or of the tenure after it), whose takeover applies a voted change waiting
+// there.
 func (b followBody) named() policyRelays {
 	all := []*policyRelays{&b.Relays}
-	for _, d := range []*decision{b.Decided, b.Skip} {
+	for _, d := range []*decision{b.Decided, b.Skip, b.Then} {
 		if d != nil && d.Relays != nil {
 			all = append(all, d.Relays)
 		}
@@ -140,7 +142,7 @@ func (r *Relay) Follow(swarm string) (Follow, bool, error) {
 	}
 	body := followBody{Swarm: swarm, Rules: t.rules, Tenure: t.Tenure, Host: t.Host, Base: t.Base, Origin: t.Origin,
 		Newest: t.Newest, Witnesses: t.Witnesses, Quorum: t.Quorum, Standbys: t.Standbys, Decided: t.Decided,
-		Skip: t.Skip, Prior: t.Prior, Relays: t.Relays}
+		Skip: t.Skip, Then: t.Then, Prior: t.Prior, Relays: t.Relays}
 	pedigree := append([]string{}, t.Pedigree...)
 	r.mu.Unlock()
 	canonical, err := proto.Canonical(body)
@@ -231,7 +233,7 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 	}
 	// The relay before's decision is taken over either way, so this relay follows the swarm to where that relay
 	// would have; it decides nothing more (Inherited), or only a replacement that names it (Replacing).
-	t.Decided, t.Skip, t.Prior = body.Decided, body.Skip, body.Prior
+	t.Decided, t.Skip, t.Then, t.Prior = body.Decided, body.Skip, body.Then, body.Prior
 	t.Inherited, t.Replacing = how == "relay", how == "backup"
 	return t, nil
 }

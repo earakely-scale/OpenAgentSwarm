@@ -241,9 +241,12 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 	before := b.relayProofBefore
 	b.mu.Unlock()
 	if status == http.StatusUnauthorized && before != nil {
-		// A relay that hasn't followed the swarm to this tenure yet takes the proof under the host before.
+		// A relay that hasn't followed the swarm to this tenure yet takes the proof under the host before. Should it
+		// refuse that one too, the refusal of this tenure's proof is the one that says which log the relay follows.
 		sub.Proof = b.withBase(m, before)
-		e, _, err = b.submitRelay(ctx, rp, sub, id)
+		if e2, _, err2 := b.submitRelay(ctx, rp, sub, id); err2 == nil {
+			e, err = e2, nil
+		}
 	}
 	return e, err
 }

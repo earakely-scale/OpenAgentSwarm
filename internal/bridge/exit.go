@@ -1071,13 +1071,18 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 		if err != nil {
 			return
 		}
-		if _, err := b.postToRelay(ctx, m); err == nil {
-			b.mu.Lock()
-			b.noticePosted = true
+		_, err = b.postToRelay(ctx, m)
+		b.mu.Lock()
+		if err == nil {
+			b.noticePosted, b.noticeDenied = true, ""
 			b.skipPosted = b.skipPosted || x.Tenure == b.st.Tenure+2 && relay != ""
-			b.mu.Unlock()
 			b.log.Printf("exit: the host failed (%s); proposed leaving it for %s at base %d", kind, sb.Name, size)
+		} else if why := fmt.Sprintf("leaving it for %s at base %d: %v", sb.Name, size, err); why != b.noticeDenied {
+			// Tried again at every poll: said once, and again only when the reason changes.
+			b.noticeDenied = why
+			b.log.Printf("exit: the host failed (%s); the relay didn't take the notice %s", kind, why)
 		}
+		b.mu.Unlock()
 		return
 	}
 }

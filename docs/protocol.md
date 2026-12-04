@@ -1603,8 +1603,12 @@ saying so) until one verifies.
 **Following a change of host.** An exit or a move hands the log to a standby, which signs its checkpoints with its own
 key under the origin `<its name>/s/<swarm id>/<tenure>`. The relay follows the swarm by the notice that decides the next
 tenure for bridges (see Leaving a failed host): the first `host.failure` or `host.move` in its mailbox, for the tenure
-after the one it follows, that it can check when the notice arrives. It checks the notice as a bridge does, from what it
-holds: the author was admitted as a member (a `host.move`, as the standby its statement names, under that standby's
+after the one it follows, that it can check when the notice arrives. A notice of the tenure after one already decided,
+posted before any proof showed the relay the decided target's log, counts too: the relay checks it as it will once it
+follows that target (its base note a final checkpoint of the target's log under the decided tenure's origin, past that
+tenure's base), keeps the first that checks (`then`), and takes it as the next tenure's decision once it follows the
+target, since bridges that follow the target take it as the next tenure's first notice whatever log its author's proof
+was of. It checks the notice as a bridge does, from what it holds: the author was admitted as a member (a `host.move`, as the standby its statement names, under that standby's
 key); the base note is a final checkpoint of the log the relay follows (its host's key, the pinned origin, the witness
 quorum) of the statement's size and root, past the current tenure's base; the target is a standby named by the policy of
 the newest tick the relay verified, counting the notice's own proof; and the state at the base, read from the post's
@@ -1704,9 +1708,9 @@ and members replace a relay that is lost; [rules-5/relay-replacement.md](rules-5
   tenure, and makes the relay `relay`, clearing `next_relay`, and `backup_relay` when it was the backup.
 - **Follow notes.** `GET /relay/v1/{swarm}/follow` answers `{"note", "pedigree"}`: a note signed with the relay's
   receipt key whose text is `oas-relay-follow/v1` and the JCS form of what the relay follows (`swarm`, `rules`, `tenure`,
-  `host`, `base`, `origin`, `newest`, `witnesses`, `quorum`, `standbys`, `decided`, `skip`, `prior` and `relays`, the
-  relays its newest tick's policy names; a decision also records the relays the policy at its base names, from the
-  `base_policy` leaf a notice's post proves there), and the notes the relay took the swarm up from.
+  `host`, `base`, `origin`, `newest`, `witnesses`, `quorum`, `standbys`, `decided`, `skip`, `then` (when set), `prior`
+  and `relays`, the relays its newest tick's policy names; a decision also records the relays the policy at its base
+  names, from the `base_policy` leaf a notice's post proves there), and the notes the relay took the swarm up from.
 - **Bootstrap.** A post may carry `bootstrap: {"notes"}`: a pedigree and the note of the relay before, the first signed
   by the relay the genesis names, each later one by a relay the one before names, the last naming this relay. A relay
   named as the relay or the next relay then follows that relay's decision and decides nothing until it is the relay; one
@@ -1910,7 +1914,8 @@ log its tenure began at, checking the base note under the key of the host at the
 `<name>/s/<swarm>/<tenure>` naming its note key), and follows it the same way. The relay keeps, beside a decided
 `host.move` whose post proved the `handoff` leaf found, the first such skip it can check (`skip`; a skip's post must
 prove `moving`, `electorate` and `handoff`, or it is refused), and a notice not posted by the winner with a base note of
-the winner's tenure first marks the winner served (`served`), after which no skip decides. It follows the winner's log
+the winner's tenure first marks the winner served (`served`), after which no skip decides; that notice, or the first
+after it that checks, decides the tenure after the winner's once the relay follows the winner (`then`). It follows the winner's log
 or the skip's target's (with its certificate), whichever comes first; having followed the winner, the skip still decides
 the next tenure, and a skip posted later decides it if its base note verifies under the host and origin the relay
 followed before (`prior`).
