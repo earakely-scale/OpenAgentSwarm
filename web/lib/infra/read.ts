@@ -105,10 +105,18 @@ function monitorView(snap: Snapshot, listed: Read<Summary[]>, h: MonitorHistory 
   };
 }
 
-/** Where the monitor's record starts: its first run in the window, as /status says, or (when the window holds more runs
- * than one read gives, so that run isn't known) the first day any ran. */
+/**
+ * Where the monitor's record starts: its first run in the window, as /status says, or (when the window holds more runs
+ * than one read gives, so that run isn't known) the first day any ran. Unknown while a day before that is still to be
+ * counted: the record may reach back further.
+ */
 function recordStart(h: Extract<MonitorHistory, { ok: true }>): string | undefined {
-  return h.first ?? h.days.find((d) => (d.runs ?? 0) > 0)?.day;
+  if (h.first) return h.first;
+  for (const d of h.days) {
+    if (d.runs === undefined) return undefined;
+    if (d.runs > 0) return d.day;
+  }
+  return undefined;
 }
 
 /** A failed read of /v1/hosts that isn't an older index's 404: the index serves the list, but not just now. */
