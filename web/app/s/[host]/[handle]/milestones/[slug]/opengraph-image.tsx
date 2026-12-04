@@ -27,7 +27,6 @@ export default async function Image(props: { params: Promise<SwarmParams & { slu
   const d = r.data;
   const told = d.followed ? await storyOf(d).catch(() => undefined) : undefined;
   const m = slug === undefined ? undefined : told?.story.pages.get(slug);
-  if (told && !m) notFound();
   if (!told || !m) return ogCard({ eyebrow: `${d.host} · milestones`, title: d.name, text: d.goal, stats: [{ n: d.tasks.accepted, label: "accepted", color: "#f5b83d" }] });
   const story = told.story;
   const k = keyOf(m.at);
