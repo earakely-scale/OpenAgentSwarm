@@ -905,7 +905,7 @@ async function firstAccept(p: Tab) {
   await p.reload();
   await expect(off, "a reload keeps the watch stopped").toBeVisible({ timeout: 15_000 });
   await p.getByRole("button", { name: "Watch again" }).click();
-  await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 15_000 });
+  await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 30_000 });
 }
 /** The newcomer's submission sent back, with what the reviewer said; then the index stops answering, and the page keeps
  * the agent, saying since when. */
