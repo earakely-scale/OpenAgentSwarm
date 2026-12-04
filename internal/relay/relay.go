@@ -2,6 +2,7 @@
 // refused or didn't log in time, and which every member's bridge reads. The relay stamps each message with the drand
 // round it arrived at in a signed receipt, so a host that leaves an on-time message out of its log is caught by
 // anyone holding the log. It can't forge messages, which members sign, and has no way to change or delete an entry.
+// For a rules-4 swarm it takes a message only from a current member, proven from the swarm's log (membership.go).
 package relay
 
 import (
@@ -34,6 +35,9 @@ const ReceiptHeader = "oas-relay-receipt/v1"
 
 // MaxMessage bounds a relayed message's size.
 const MaxMessage = 64 << 10
+
+// MaxBody bounds a post's body: the message, the swarm's genesis (a message too) and a membership proof.
+const MaxBody = 2*MaxMessage + MaxProof + 4096
 
 // RatePerMinute bounds how many messages one key may relay a minute.
 const RatePerMinute = 60
@@ -104,15 +108,21 @@ type Relay struct {
 	MaxSwarmBytes    int64
 	MaxSwarmEntries  int
 	MaxAuthorEntries int
+	// RequireProofs refuses every post without a membership proof, so swarms on rules 1 to 3, which can't prove
+	// membership, can't use the relay. MaxProofLag is how many rounds a proof's tick may trail the newest tick the
+	// relay verified for the swarm (0: DefaultMaxProofLag).
+	RequireProofs bool
+	MaxProofLag   int
 
 	dir    string
 	signer *tlog.Signer
 	drand  *drand.Client
 	log    *log.Logger
 
-	mu    sync.Mutex
-	boxes map[string]*mailbox // every mailbox on disk, read in when first used
-	total int64               // the bytes of every mailbox file
+	mu     sync.Mutex
+	boxes  map[string]*mailbox // every mailbox on disk, read in when first used
+	total  int64               // the bytes of every mailbox file
+	trusts map[string]*trust   // what the relay verified of each swarm it keeps a mailbox for, read in when first used
 }
 
 type mailbox struct {
@@ -159,7 +169,7 @@ func Open(dir, name, drandURL string) (*Relay, error) {
 		return nil, err
 	}
 	r := &Relay{dir: dir, signer: signer, drand: drand.New(drandURL), log: log.New(os.Stderr, "relay ", log.LstdFlags),
-		boxes: map[string]*mailbox{}}
+		boxes: map[string]*mailbox{}, trusts: map[string]*trust{}}
 	// Counted from disk, so the limits hold across restarts; a mailbox's entries are read in when it is first used.
 	files, err := os.ReadDir(filepath.Join(dir, "swarms"))
 	if err != nil {
@@ -229,6 +239,15 @@ func (r *Relay) box(swarm string) (*mailbox, error) {
 	return b, nil
 }
 
+// lookup returns the index of the entry holding message id, if the mailbox (which may be nil) holds one.
+func (b *mailbox) lookup(id string) (int64, bool) {
+	if b == nil {
+		return 0, false
+	}
+	i, ok := b.ids[id]
+	return i, ok
+}
+
 func (b *mailbox) author(key string) *author {
 	a := b.authors[key]
 	if a == nil {
@@ -287,9 +306,18 @@ func orDefault[T int | int64](v, def T) T {
 	return def
 }
 
-// Post appends a signed message to its swarm's mailbox, or returns the entry that already holds it. It refuses a
-// message that would take the relay past one of its limits with ErrFull or ErrAuthorLimit.
+// Post appends a signed message to its swarm's mailbox, or returns the entry that already holds it, as Submit does
+// for a submission carrying only the message.
 func (r *Relay) Post(ctx context.Context, swarm string, m proto.Message) (Entry, error) {
+	return r.Submit(ctx, swarm, Submission{Message: m})
+}
+
+// Submit appends a submission's signed message to its swarm's mailbox, or returns the entry that already holds it.
+// It refuses a message that would take the relay past one of its limits with ErrFull or ErrAuthorLimit, a swarm it
+// holds no genesis for with ErrNeedGenesis, and for a swarm whose members prove membership a post without a proof
+// the relay takes with ErrNeedProof or ErrForbidden.
+func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry, error) {
+	m := sub.Message
 	if !swarmIDRe.MatchString(swarm) {
 		return Entry{}, errors.New("not a swarm id")
 	}
@@ -307,10 +335,22 @@ func (r *Relay) Post(ctx context.Context, swarm string, m proto.Message) (Entry,
 	if len(canonical) > MaxMessage {
 		return Entry{}, errors.New("message too large")
 	}
-	// Checked before the drand read as well, with the message's length for its line's, so a post the relay won't keep
-	// costs it no more than this.
+	// Checked before the proof and the drand read as well, with the message's length for its line's, so a post the
+	// relay won't keep costs it no more than this.
 	if e, ok, err := r.precheck(swarm, id, meta.Key, int64(len(canonical))); ok || err != nil {
 		return e, err
+	}
+	t, cached, err := r.trustView(swarm, sub.Genesis, meta.Key)
+	if err != nil {
+		return Entry{}, err
+	}
+	kind := ""
+	if a, ok := m.Action(); ok {
+		kind = a.Kind
+	}
+	v, err := r.check(t, cached, swarm, meta, kind, sub.Proof)
+	if err != nil {
+		return Entry{}, err
 	}
 	beacon, err := r.drand.Latest(ctx)
 	if err != nil {
@@ -340,12 +380,46 @@ func (r *Relay) Post(ctx context.Context, swarm string, m proto.Message) (Entry,
 	if err := r.refuseLocked(b, meta.Key, int64(len(line)), now); err != nil {
 		return Entry{}, err
 	}
+	held, err := r.trustLocked(swarm)
+	if err != nil {
+		return Entry{}, err
+	}
+	if held == nil {
+		held = &t // the genesis this post carried, kept once the relay keeps a mailbox for the swarm
+		held.members = map[string]seenKey{}
+	}
+	changed := held.keep(v)
+	decided := false
+	if r.needsProof(held) && held.Decided == nil {
+		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.
+		d, why := r.decide(*held, swarm, id, meta, m, sub.Proof)
+		switch {
+		case d != nil:
+			held.Decided, decided = d, true
+			r.log.Printf("%s: tenure %d moves to %s at entry %d, by notice %s", swarm, d.Tenure, d.Target.Name,
+				d.Base.Size, id)
+		case why != nil:
+			r.log.Printf("%s: notice %s decides no tenure: %v", swarm, id, why)
+		}
+	}
+	if changed || decided || r.trusts[swarm] == nil {
+		if err := r.saveTrustLocked(swarm, held); err != nil {
+			if decided {
+				held.Decided = nil
+			}
+			return Entry{}, err
+		}
+		r.trusts[swarm] = held
+	}
 	if b == nil {
 		b = newMailbox()
 	}
 	a := b.author(meta.Key)
 	a.recent = append(a.recent, now)
 	if err := b.append(filepath.Join(r.dir, "swarms", swarm+".jsonl"), line); err != nil {
+		if decided {
+			held.Decided = nil // the trust file still names it, and a restart drops it with the notice missing
+		}
 		return Entry{}, err
 	}
 	r.boxes[swarm] = b
@@ -354,6 +428,35 @@ func (r *Relay) Post(ctx context.Context, swarm string, m proto.Message) (Entry,
 	b.ids[id] = idx
 	b.entries = append(b.entries, e)
 	return e, nil
+}
+
+// trustView returns a copy of what the relay holds for a swarm, or what the genesis a post carries gives when it
+// holds nothing yet, and the member cache's entry for key. The copy shares no map with the relay's.
+func (r *Relay) trustView(swarm string, genesis *proto.Message, key string) (trust, *seenKey, error) {
+	r.mu.Lock()
+	t, err := r.trustLocked(swarm)
+	if err == nil && t != nil {
+		view := *t
+		view.members = nil
+		var cached *seenKey
+		if c, ok := t.members[key]; ok {
+			cached = &c
+		}
+		r.mu.Unlock()
+		return view, cached, nil
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return trust{}, nil, err
+	}
+	if genesis == nil {
+		return trust{}, nil, ErrNeedGenesis
+	}
+	t, err = trustFromGenesis(swarm, *genesis)
+	if err != nil {
+		return trust{}, nil, fmt.Errorf("%w: %v", ErrNeedGenesis, err)
+	}
+	return *t, nil, nil
 }
 
 // precheck returns the entry that already holds message id, with true, or why the relay won't keep a line of n bytes
@@ -425,14 +528,12 @@ func (r *Relay) Handler() http.Handler {
 		json.NewEncoder(w).Encode(map[string]string{"name": r.Name(), "vkey": r.VKey()})
 	})
 	mux.HandleFunc("POST /relay/v1/{swarm}/messages", func(w http.ResponseWriter, req *http.Request) {
-		var in struct {
-			Message proto.Message `json:"message"`
-		}
-		if err := json.NewDecoder(io.LimitReader(req.Body, MaxMessage+1024)).Decode(&in); err != nil {
+		var in Submission
+		if err := json.NewDecoder(io.LimitReader(req.Body, MaxBody)).Decode(&in); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		e, err := r.Post(req.Context(), req.PathValue("swarm"), in.Message)
+		e, err := r.Submit(req.Context(), req.PathValue("swarm"), in)
 		if err != nil {
 			code := http.StatusUnprocessableEntity
 			switch {
@@ -440,6 +541,12 @@ func (r *Relay) Handler() http.Handler {
 				code = http.StatusInsufficientStorage
 			case errors.Is(err, ErrAuthorLimit):
 				code = http.StatusTooManyRequests
+			case errors.Is(err, ErrNeedGenesis):
+				code = http.StatusPreconditionRequired
+			case errors.Is(err, ErrNeedProof):
+				code = http.StatusUnauthorized
+			case errors.Is(err, ErrForbidden):
+				code = http.StatusForbidden
 			}
 			http.Error(w, err.Error(), code)
 			return

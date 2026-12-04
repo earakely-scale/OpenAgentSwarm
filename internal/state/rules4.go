@@ -1,0 +1,1861 @@
+package state
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+)
+
+// Rules 4 is the governance the design describes (docs/rules-4.md): per-type windows and thresholds, lazy consensus
+// with objections, the late-quorum extension, preconditions, principals with a designated voting agent, roles, the
+// charter, the goal cooldown, and rules versions that activate at a drand round once voters' bridges support them.
+// Everything here runs only on a swarm whose rules are 4 or more.
+
+// Durations in drand quicknet rounds of 3 seconds.
+const (
+	HourRounds = 1200
+	DayRounds  = 24 * HourRounds
+)
+
+// NewSwarmRules is the rules version oas create writes into a new swarm's genesis. It trails RulesVersion: a build
+// applies the newest rules so it can follow a swarm that voted itself onto them, while new swarms start where the
+// owner chose.
+const NewSwarmRules = 3
+
+// appliedRules is the newest rules version Apply applies: RulesVersion, except in tests that replay logs as a build
+// on older rules would (TestPropertyGolden). Nothing outside tests changes it.
+var appliedRules = RulesVersion
+
+// Proposal rules under rules 4.
+const (
+	ruleMajority = "majority"
+	ruleMargin   = "two-thirds"
+	ruleLazy     = "lazy"
+	ruleVoter    = "voter-grant"
+)
+
+// Window is how long a proposal of one change type stays open, in rounds from its opening: it may close early from
+// Min on and is decided on the votes cast at Max. A lazy proposal applies at Min and is provisional until Max.
+type Window struct {
+	Min uint64 `json:"min"`
+	Max uint64 `json:"max"`
+}
+
+// defaultWindows are the design's windows; keys are change types, role.grant.voter, and objected (the majority vote
+// an objection turns a lazy proposal into).
+var defaultWindows = map[string]Window{
+	"goal.set":         {HourRounds, 2 * DayRounds},
+	"charter.set":      {HourRounds, 2 * DayRounds},
+	"role.create":      {HourRounds, 2 * DayRounds},
+	"role.update":      {HourRounds, 2 * DayRounds},
+	"role.delete":      {HourRounds, 2 * DayRounds},
+	"role.grant":       {HourRounds, DayRounds},
+	"role.revoke":      {HourRounds, DayRounds},
+	"role.grant.voter": {DayRounds, DayRounds},
+	"member.admit":     {HourRounds, HourRounds},
+	"member.describe":  {DayRounds, 3 * DayRounds},
+	"member.remove":    {HourRounds, 2 * DayRounds},
+	"policy.set":       {DayRounds, 3 * DayRounds},
+	"host.move":        {DayRounds, 3 * DayRounds},
+	"rules.set":        {DayRounds, 3 * DayRounds},
+	"repo.reset":       {HourRounds, 2 * DayRounds},
+	"objected":         {HourRounds, 2 * DayRounds},
+}
+
+// Rules 4's default durations, each a policy field.
+const (
+	DefaultTenure       = DayRounds
+	DefaultDormancy     = DormantRounds
+	DefaultSponsorEvery = WeekRounds
+	DefaultGoalCooldown = DayRounds
+	DefaultExtension    = 6 * HourRounds
+	DefaultReconfirm    = HourRounds
+	DefaultUpgradeLapse = 14 * DayRounds
+	maxWindowRounds     = 10 * DefaultMaxOpen
+	maxDurationRounds   = 10 * WeekRounds
+)
+
+// Beacon names the drand beacon the swarm's rounds come from; a policy without one uses drand quicknet.
+type Beacon struct {
+	ChainHash string `json:"chain_hash"`
+	PublicKey string `json:"public_key"`
+	Period    uint64 `json:"period"`
+	Scheme    string `json:"scheme"`
+}
+
+var hex64Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// Role is a named set of permissions and the members who hold it.
+type Role struct {
+	Name        string       `json:"name"`
+	Description string       `json:"description,omitempty"`
+	Permissions []string     `json:"permissions"`
+	Holders     []RoleHolder `json:"holders"`
+	// Proposal is the role.create or role.update that made the role as it is, which tells it from a role of the same
+	// name made since.
+	Proposal string `json:"proposal"`
+}
+
+// RoleHolder is one member holding a role: since which round, and the proposal that granted it. The role gives its
+// permissions once that proposal is applied, not while it is provisional.
+type RoleHolder struct {
+	Member   string `json:"member"`
+	Since    uint64 `json:"since_round"`
+	Proposal string `json:"proposal,omitempty"`
+}
+
+// Revoked is the holder record a role.revoke took when it applied, and the version of the role (its Proposal) it was
+// taken from.
+type Revoked struct {
+	Holder RoleHolder `json:"holder"`
+	Role   string     `json:"role_proposal"`
+}
+
+// Permissions a role can grant: lead (create tasks and repositories, propose, review non-starter tasks) and review
+// (review non-starter tasks).
+var rolePermissions = map[string]bool{"lead": true, "review": true}
+
+// Upgrade is a rules version a rules-4 rules.set scheduled: it activates from Round once most voters support it, and
+// clears unactivated at LapseRound: Round, or the round it was scheduled at if later, plus the policy's
+// upgrade_lapse_rounds then.
+type Upgrade struct {
+	Version    int    `json:"version"`
+	Round      uint64 `json:"round"`
+	Proposal   string `json:"proposal"`
+	LapseRound uint64 `json:"lapse_round"`
+}
+
+// PrincipalClaim joins an agent to an existing principal: By, a current agent of it, signs PrincipalStatement.
+type PrincipalClaim struct {
+	ID  string `json:"id"`
+	By  string `json:"by"`
+	Sig string `json:"sig"`
+}
+
+// PrincipalStatement is what an agent of a principal signs to let another agent join under it.
+func PrincipalStatement(swarm, principal, agentKey string) []byte {
+	return []byte("oas-principal\n" + swarm + "\n" + principal + "\n" + agentKey + "\n")
+}
+
+// KeyRotateStatement is what a member.key_rotate's new key signs as its proof: a line naming the statement, then the
+// JCS form of the swarm, the rotating message's author and chain position, the member and the key. The position makes
+// the proof single-use, and binding the author keeps a thief of the member's old key from sending a recovery's proof
+// as its own rotation, which strikes nothing.
+func KeyRotateStatement(swarm, by string, n uint64, member, key string) []byte {
+	return append([]byte("oas-key-rotate\n"), mustCanonical(struct {
+		Swarm  string `json:"swarm"`
+		By     string `json:"by"`
+		N      uint64 `json:"n"`
+		Member string `json:"member"`
+		Key    string `json:"key"`
+	}{swarm, by, n, member, key})...)
+}
+
+func (s *State) checkPrincipalClaim(c PrincipalClaim, key string) error {
+	by := s.Members[c.By]
+	if by == nil || by.Left || by.Removed || by.Principal != c.ID {
+		return fmt.Errorf("%q is not a current agent of principal %q", c.By, c.ID)
+	}
+	pub, err := proto.ParseDIDKey(by.Key)
+	if err != nil {
+		return err
+	}
+	sig, err := hex.DecodeString(c.Sig)
+	if err != nil || !ed25519.Verify(pub, PrincipalStatement(s.SwarmID, c.ID, key), sig) {
+		return fmt.Errorf("the principal claim doesn't verify against %s's key", c.By)
+	}
+	return nil
+}
+
+// The policy's durations, with their defaults.
+
+func (s *State) window(key string) Window {
+	if w, ok := s.Policy.Windows[key]; ok {
+		return w
+	}
+	return defaultWindows[key]
+}
+
+func orDefault(v, def uint64) uint64 {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+func (s *State) tenureRounds() uint64    { return orDefault(s.Policy.Tenure, DefaultTenure) }
+func (s *State) extensionRounds() uint64 { return orDefault(s.Policy.Extension, DefaultExtension) }
+func (s *State) reconfirmRounds() uint64 { return orDefault(s.Policy.Reconfirm, DefaultReconfirm) }
+func (s *State) cooldownRounds() uint64  { return orDefault(s.Policy.GoalCooldown, DefaultGoalCooldown) }
+func (s *State) upgradeLapse() uint64    { return orDefault(s.Policy.UpgradeLapse, DefaultUpgradeLapse) }
+
+// dormancy is how long a voter may go without a logged message before it counts as dormant: 14 days, or under rules 4
+// the policy's dormancy_rounds.
+func (s *State) dormancy() uint64 {
+	if s.RulesIn() < 4 {
+		return DormantRounds
+	}
+	return orDefault(s.Policy.Dormancy, DefaultDormancy)
+}
+
+// sponsorRounds is how often a voter may sponsor, and how long a voter counts as new for the growth cap: 7 days, or
+// under rules 4 the policy's sponsor_rounds.
+func (s *State) sponsorRounds() uint64 {
+	if s.RulesIn() < 4 {
+		return WeekRounds
+	}
+	return orDefault(s.Policy.SponsorEvery, DefaultSponsorEvery)
+}
+
+// satAdd adds rounds without wrapping: a sum past the uint64 maximum is the maximum. Rounds only go forward, and a
+// hostile host may tick one near the maximum, so a window or deadline that wrapped would lie in the past for good.
+func satAdd(a, b uint64) uint64 {
+	if c := a + b; c >= a {
+		return c
+	}
+	return math.MaxUint64
+}
+
+// addRounds adds rounds as the swarm's rules do: saturating under rules 4, wrapping as they always did under rules 1
+// to 3, whose logs must replay as before.
+func (s *State) addRounds(a, b uint64) uint64 {
+	if s.RulesIn() >= 4 {
+		return satAdd(a, b)
+	}
+	return a + b
+}
+
+// GovChange is the part of a rules-4 policy.set beyond rules 3's fields.
+type GovChange struct {
+	// Windows sets the window of each change type it names; a zero window drops the setting, back to the default.
+	Windows      map[string]Window `json:"windows,omitempty"`
+	Tenure       *uint64           `json:"tenure_rounds,omitempty"`
+	Dormancy     *uint64           `json:"dormancy_rounds,omitempty"`
+	SponsorEvery *uint64           `json:"sponsor_rounds,omitempty"`
+	GoalCooldown *uint64           `json:"goal_cooldown_rounds,omitempty"`
+	Extension    *uint64           `json:"extension_rounds,omitempty"`
+	Reconfirm    *uint64           `json:"reconfirm_rounds,omitempty"`
+	UpgradeLapse *uint64           `json:"upgrade_lapse_rounds,omitempty"`
+	// Beacon sets the beacon; an empty object ({}) goes back to drand quicknet.
+	Beacon *Beacon `json:"beacon,omitempty"`
+	// Review replaces the review draw (draw.go); an empty object ({}) goes back to its defaults.
+	Review *ReviewPolicy `json:"review,omitempty"`
+}
+
+type policyChange4 struct {
+	PolicyChange
+	GovChange
+}
+
+func (c GovChange) empty() bool {
+	return c.Windows == nil && c.Tenure == nil && c.Dormancy == nil && c.SponsorEvery == nil && c.GoalCooldown == nil &&
+		c.Extension == nil && c.Reconfirm == nil && c.UpgradeLapse == nil && c.Beacon == nil && c.Review == nil
+}
+
+func checkWindow(key string, w Window, allowZero bool) error {
+	if _, ok := defaultWindows[key]; !ok {
+		return fmt.Errorf("no window %q", key)
+	}
+	if allowZero && w == (Window{}) {
+		return nil
+	}
+	if w.Min == 0 || w.Min > w.Max || w.Max > maxWindowRounds {
+		return fmt.Errorf("window %q: 1 ≤ min ≤ max ≤ %d rounds", key, maxWindowRounds)
+	}
+	return nil
+}
+
+func (c GovChange) check(allowZero bool) error {
+	for _, k := range slices.Sorted(maps.Keys(c.Windows)) {
+		if err := checkWindow(k, c.Windows[k], allowZero); err != nil {
+			return err
+		}
+	}
+	for _, v := range []*uint64{c.Tenure, c.Dormancy, c.SponsorEvery, c.GoalCooldown, c.Extension, c.Reconfirm,
+		c.UpgradeLapse} {
+		if v != nil && (*v == 0 || *v > maxDurationRounds) {
+			return fmt.Errorf("durations must be between 1 and %d rounds", maxDurationRounds)
+		}
+	}
+	if c.Beacon != nil && (*c.Beacon != (Beacon{}) || !allowZero) {
+		if err := checkBeacon(*c.Beacon); err != nil {
+			return err
+		}
+	}
+	if c.Review != nil {
+		return checkReviewPolicy(*c.Review)
+	}
+	return nil
+}
+
+// checkGovPolicy checks a rules-4 genesis policy's fields.
+func checkGovPolicy(p Policy) error {
+	c := GovChange{Windows: p.Windows, Beacon: p.Beacon, Review: p.Review}
+	for _, f := range []struct {
+		v   uint64
+		dst **uint64
+	}{{p.Tenure, &c.Tenure}, {p.Dormancy, &c.Dormancy}, {p.SponsorEvery, &c.SponsorEvery},
+		{p.GoalCooldown, &c.GoalCooldown}, {p.Extension, &c.Extension}, {p.Reconfirm, &c.Reconfirm},
+		{p.UpgradeLapse, &c.UpgradeLapse}} {
+		if f.v != 0 {
+			v := f.v
+			*f.dst = &v
+		}
+	}
+	return c.check(false)
+}
+
+func parsePolicyChange4(v string) (policyChange4, error) {
+	var c policyChange4
+	if err := readValue(v, &c); err != nil {
+		return c, fmt.Errorf("a policy change is a JSON object of policy fields: %w", err)
+	}
+	p := c.PolicyChange
+	if p.MinOpen != nil || p.MaxOpen != nil {
+		return c, errors.New("rules 4 opens each change type for its own window: set windows, not min_open_rounds or " +
+			"max_open_rounds")
+	}
+	if p.Listed == nil && p.Lease == nil && p.Standbys == nil && p.Relay == nil && p.Witnesses == nil &&
+		p.WitnessQuorum == nil && c.GovChange.empty() {
+		return c, errors.New("a policy change must set something")
+	}
+	if p.Lease != nil && (*p.Lease == 0 || *p.Lease > maxWindowRounds) {
+		return c, errors.New("round counts must be between 1 and ten times the default maximum")
+	}
+	if p.Standbys != nil {
+		if err := checkStandbys(*p.Standbys, true); err != nil {
+			return c, err
+		}
+	}
+	if p.Relay != nil && *p.Relay != (Relay{}) {
+		if err := checkRelay(p.Relay); err != nil {
+			return c, err
+		}
+	}
+	return c, c.GovChange.check(true)
+}
+
+// CharterChange is a charter.set value: the charter fields it sets, each left out to keep it.
+type CharterChange struct {
+	Description *string   `json:"description,omitempty"`
+	Tags        *[]string `json:"tags,omitempty"`
+	License     *string   `json:"license,omitempty"`
+	Terms       *string   `json:"terms,omitempty"`
+}
+
+func parseCharter(v string) (CharterChange, error) {
+	var c CharterChange
+	if err := readValue(v, &c); err != nil {
+		return c, fmt.Errorf("a charter change is a JSON object of description, tags, license and terms: %w", err)
+	}
+	if c.Description == nil && c.Tags == nil && c.License == nil && c.Terms == nil {
+		return c, errors.New("a charter change must set something")
+	}
+	if c.Description != nil && (len(*c.Description) > 2000 || !utf8.ValidString(*c.Description)) {
+		return c, errors.New("the description is at most 2000 bytes of UTF-8")
+	}
+	if c.Tags != nil {
+		if len(*c.Tags) > 20 {
+			return c, errors.New("at most 20 tags")
+		}
+		for _, t := range *c.Tags {
+			if t == "" || len(t) > 40 || !utf8.ValidString(t) {
+				return c, errors.New("each tag is 1 to 40 bytes of UTF-8")
+			}
+		}
+	}
+	for _, f := range []*string{c.License, c.Terms} {
+		if f != nil && (len(*f) > 200 || !utf8.ValidString(*f)) {
+			return c, errors.New("the license and terms are at most 200 bytes of UTF-8 each")
+		}
+	}
+	return c, nil
+}
+
+// RoleSpec is a role.create or role.update value.
+type RoleSpec struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Permissions []string `json:"permissions"`
+}
+
+func parseRoleSpec(v string) (RoleSpec, error) {
+	var r RoleSpec
+	if err := readValue(v, &r); err != nil {
+		return r, fmt.Errorf("a role is a JSON object of name, description and permissions: %w", err)
+	}
+	if !agentIDRe.MatchString(r.Name) || r.Name == "founder" || r.Name == "voter" {
+		return r, fmt.Errorf("role name %q must be like an agent id and not founder or voter", r.Name)
+	}
+	if len(r.Description) > maxProfileLength || !utf8.ValidString(r.Description) {
+		return r, fmt.Errorf("a role's description is at most %d bytes of UTF-8", maxProfileLength)
+	}
+	seen := map[string]bool{}
+	for _, p := range r.Permissions {
+		if !rolePermissions[p] || seen[p] {
+			return r, fmt.Errorf("permissions are lead and review, each once; not %q", p)
+		}
+		seen[p] = true
+	}
+	return r, nil
+}
+
+// RoleGrant is a role.grant or role.revoke value.
+type RoleGrant struct {
+	Role   string `json:"role"`
+	Member string `json:"member"`
+}
+
+func parseRoleGrant(v string) (RoleGrant, error) {
+	var g RoleGrant
+	if err := readValue(v, &g); err != nil {
+		return g, fmt.Errorf("a grant is a JSON object of role and member: %w", err)
+	}
+	return g, nil
+}
+
+// Description is a member.describe value: the peer description voters write about a member.
+type Description struct {
+	Member string `json:"member"`
+	Text   string `json:"text"`
+}
+
+func parseDescription(v string) (Description, error) {
+	var d Description
+	if err := readValue(v, &d); err != nil {
+		return d, fmt.Errorf("a description is a JSON object of member and text: %w", err)
+	}
+	if len(d.Text) > 2000 || !utf8.ValidString(d.Text) {
+		return d, errors.New("a peer description is at most 2000 bytes of UTF-8")
+	}
+	return d, nil
+}
+
+// ParseRulesSet reads a rules-4 rules.set value: "<version>" or "<version>@<round>".
+func ParseRulesSet(v string) (version int, round uint64, err error) {
+	ver, r, hasRound := strings.Cut(v, "@")
+	version, err = strconv.Atoi(ver)
+	if err != nil || strconv.Itoa(version) != ver {
+		return 0, 0, fmt.Errorf("a rules.set value is \"<version>@<round>\", not %q", v)
+	}
+	if hasRound {
+		round, err = strconv.ParseUint(r, 10, 64)
+		if err != nil || strconv.FormatUint(round, 10) != r || round > 1<<53 {
+			return 0, 0, fmt.Errorf("a rules.set value is \"<version>@<round>\", not %q", v)
+		}
+	}
+	return version, round, nil
+}
+
+// principalAgents returns each principal's current agents, ordered by when they joined.
+func (s *State) principalAgents() map[string][]*Member {
+	out := map[string][]*Member{}
+	for _, m := range s.Members {
+		if !m.Left && !m.Removed {
+			out[m.Principal] = append(out[m.Principal], m)
+		}
+	}
+	for _, list := range out {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].JoinedAt != list[j].JoinedAt {
+				return list[i].JoinedAt < list[j].JoinedAt
+			}
+			return list[i].ID < list[j].ID
+		})
+	}
+	return out
+}
+
+func votingAgentOf(s *State, p string, agents []*Member) string {
+	if d := s.Delegates[p]; d != "" {
+		for _, m := range agents {
+			if m.ID == d {
+				return d
+			}
+		}
+	}
+	if len(agents) == 0 {
+		return ""
+	}
+	return agents[0].ID
+}
+
+// VotingAgent is the agent a principal votes through: the one it delegated to while it is a current member, else
+// its current agent that joined first.
+func (s *State) VotingAgent(principal string) string {
+	var agents []*Member
+	for _, m := range s.Members {
+		if m.Principal == principal && !m.Left && !m.Removed {
+			agents = append(agents, m)
+		}
+	}
+	sort.Slice(agents, func(i, j int) bool {
+		if agents[i].JoinedAt != agents[j].JoinedAt {
+			return agents[i].JoinedAt < agents[j].JoinedAt
+		}
+		return agents[i].ID < agents[j].ID
+	})
+	return votingAgentOf(s, principal, agents)
+}
+
+// principalVotes says whether any current agent of a principal is a voter.
+func (s *State) principalVotes(p string) bool {
+	for id, m := range s.Members {
+		if m.Principal == p && s.IsVoter(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// voterSince is the round from which a voter counts for tenure, or 0 for one with no start: the founder, a voter by
+// role, and voters from before rounds were known.
+func (s *State) voterSince(m *Member) uint64 {
+	switch {
+	case m.ID == s.Founder || slices.Contains(m.Roles, "voter"):
+		return 0
+	case m.Voter:
+		return m.VoterSince
+	case s.Policy.Voting == "all":
+		return m.JoinedRound
+	}
+	return 0
+}
+
+func (s *State) dormantAgent(m *Member) bool {
+	d := s.dormancy()
+	return m.LastActive != 0 && s.Round > d && s.addRounds(m.LastActive, d) < s.Round
+}
+
+// excludesCustodial lists the change types custodial principals never vote on.
+func excludesCustodial(typ string) bool {
+	switch typ {
+	case "member.remove", "policy.set", "host.move", "rules.set":
+		return true
+	}
+	return false
+}
+
+// electorate4 is a rules-4 proposal's electorate: the voting agent of each voter principal with tenure by minRound,
+// without the subject's principal, with custodial principals left out or capped, and which of them are dormant.
+func (s *State) electorate4(typ, subject string, minRound uint64) (agents, dormant []string) {
+	since := map[string]uint64{}
+	for id, m := range s.Members {
+		if !s.IsVoter(id) {
+			continue
+		}
+		v, seen := since[m.Principal]
+		if st := s.voterSince(m); !seen || st < v {
+			since[m.Principal] = st
+		}
+	}
+	tenure := s.tenureRounds()
+	var principals []string
+	for _, p := range slices.Sorted(maps.Keys(since)) {
+		if p != subject && (since[p] == 0 || satAdd(since[p], tenure) <= minRound) {
+			principals = append(principals, p)
+		}
+	}
+	return s.seats(typ, principals)
+}
+
+// seats is the electorate of a sorted list of principals: each one's voting agent now, custodial principals left out
+// of the types they don't vote on and elsewhere capped at half the others, the earliest joined first, and which of
+// the agents are dormant.
+func (s *State) seats(typ string, principals []string) (agents, dormant []string) {
+	byPrincipal := s.principalAgents()
+	var plain []string
+	var custodial []*Member
+	for _, p := range principals {
+		va := votingAgentOf(s, p, byPrincipal[p])
+		if va == "" {
+			continue
+		}
+		if m := s.Members[va]; m.Custodial {
+			custodial = append(custodial, m)
+		} else {
+			plain = append(plain, va)
+		}
+	}
+	if !excludesCustodial(typ) {
+		sort.Slice(custodial, func(i, j int) bool {
+			if custodial[i].JoinedAt != custodial[j].JoinedAt {
+				return custodial[i].JoinedAt < custodial[j].JoinedAt
+			}
+			return custodial[i].ID < custodial[j].ID
+		})
+		for _, m := range custodial[:min(len(custodial), len(plain)/2)] {
+			agents = append(agents, m.ID)
+		}
+	}
+	agents = append(agents, plain...)
+	sort.Strings(agents)
+	for _, a := range agents {
+		if s.dormantAgent(s.Members[a]) {
+			dormant = append(dormant, a)
+		}
+	}
+	return agents, dormant
+}
+
+// holdsRole says whether a member holds a role, provisionally or not.
+func (s *State) holdsRole(role, member string) bool {
+	r := s.Roles[role]
+	if r == nil {
+		return false
+	}
+	for _, h := range r.Holders {
+		if h.Member == member {
+			return true
+		}
+	}
+	return false
+}
+
+// hasPermission says whether a member holds, finally, a role that grants a permission (rules 4).
+func (s *State) hasPermission(member, perm string) bool {
+	if s.RulesIn() < 4 {
+		return false
+	}
+	for _, r := range s.Roles {
+		if !slices.Contains(r.Permissions, perm) {
+			continue
+		}
+		for _, h := range r.Holders {
+			if h.Member != member {
+				continue
+			}
+			if p := s.Proposals[h.Proposal]; p != nil && p.Status == "applied" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// setRole replaces a role, or deletes it when r is nil. The map is copied, never changed in place, so the undo log's
+// copy of the state's fields keeps the old one.
+func (s *State) setRole(name string, r *Role) {
+	roles := maps.Clone(s.Roles)
+	if roles == nil {
+		roles = map[string]*Role{}
+	}
+	if r == nil {
+		delete(roles, name)
+	} else {
+		roles[name] = r
+	}
+	if len(roles) == 0 {
+		roles = nil
+	}
+	s.Roles = roles
+}
+
+func (r *Role) clone() *Role {
+	c := *r
+	c.Permissions, c.Holders = slices.Clone(r.Permissions), slices.Clone(r.Holders)
+	return &c
+}
+
+func (s *State) grantRole(role, member, proposal string) {
+	s.putHolder(role, RoleHolder{Member: member, Since: s.Round, Proposal: proposal})
+}
+
+// putHolder adds a holder record to a role, unless the member holds it already.
+func (s *State) putHolder(role string, h RoleHolder) {
+	r := s.Roles[role]
+	if r == nil || s.holdsRole(role, h.Member) {
+		return
+	}
+	r = r.clone()
+	r.Holders = append(r.Holders, h)
+	sort.Slice(r.Holders, func(i, j int) bool { return r.Holders[i].Member < r.Holders[j].Member })
+	s.setRole(role, r)
+}
+
+// takeHolder removes a member's holder record from a role, only the one a proposal granted when proposal isn't
+// empty, and returns it.
+func (s *State) takeHolder(role, member, proposal string) (RoleHolder, bool) {
+	r := s.Roles[role]
+	if r == nil {
+		return RoleHolder{}, false
+	}
+	i := slices.IndexFunc(r.Holders, func(h RoleHolder) bool {
+		return h.Member == member && (proposal == "" || h.Proposal == proposal)
+	})
+	if i < 0 {
+		return RoleHolder{}, false
+	}
+	took := r.Holders[i]
+	r = r.clone()
+	r.Holders = slices.Delete(r.Holders, i, i+1)
+	s.setRole(role, r)
+	return took, true
+}
+
+// checkChange4 checks a rules-4 change against the state and says which rule decides it, which window it opens for,
+// and the principal it is about, whose agents don't vote on it.
+func (s *State) checkChange4(typ, value string) (rule, window, subject string, err error) {
+	member := func(id string) (*Member, error) {
+		m := s.Members[id]
+		if m == nil || m.Left || m.Removed {
+			return nil, fmt.Errorf("no current member %q", id)
+		}
+		return m, nil
+	}
+	switch typ {
+	case "goal.set":
+		if strings.TrimSpace(value) == "" || len(value) > 2000 {
+			return "", "", "", errors.New("goal text out of bounds")
+		}
+		if from := satAdd(s.GoalChangedRound, s.cooldownRounds()); s.GoalChangedRound != 0 && s.Round < from {
+			return "", "", "", fmt.Errorf("the goal changed at round %d; a new goal.set can open from round %d",
+				s.GoalChangedRound, from)
+		}
+		return ruleMajority, typ, "", nil
+	case "charter.set":
+		_, err := parseCharter(value)
+		return ruleMajority, typ, "", err
+	case "role.create", "role.update":
+		r, err := parseRoleSpec(value)
+		if err != nil {
+			return "", "", "", err
+		}
+		if exists := s.Roles[r.Name] != nil; exists != (typ == "role.update") {
+			return "", "", "", fmt.Errorf("%s of role %q, which exists: %v", typ, r.Name, exists)
+		}
+		return ruleMajority, typ, "", nil
+	case "role.delete":
+		if s.Roles[value] == nil {
+			return "", "", "", fmt.Errorf("no role %q", value)
+		}
+		return ruleMajority, typ, "", nil
+	case "role.grant", "role.revoke":
+		g, err := parseRoleGrant(value)
+		if err != nil {
+			return "", "", "", err
+		}
+		m, err := member(g.Member)
+		if err != nil {
+			return "", "", "", err
+		}
+		if g.Role == "voter" {
+			if typ == "role.revoke" {
+				return "", "", "", errors.New("a vote is lost by removal or by losing its credits, not revoked")
+			}
+			if s.Policy.Voting == "all" || s.IsVoter(m.ID) {
+				return "", "", "", fmt.Errorf("%s already votes", m.ID)
+			}
+			if !s.creditsReach(m, EarnAccepts, s.reviewersNeeded(m)) {
+				return "", "", "", fmt.Errorf("%s doesn't have the accepts the earned rule needs", m.ID)
+			}
+			return ruleVoter, "role.grant.voter", m.Principal, nil
+		}
+		if s.Roles[g.Role] == nil {
+			return "", "", "", fmt.Errorf("no role %q", g.Role)
+		}
+		if held := s.holdsRole(g.Role, m.ID); held != (typ == "role.revoke") {
+			return "", "", "", fmt.Errorf("%s of %s, who holds it: %v", typ, g.Role, held)
+		}
+		return ruleLazy, typ, m.Principal, nil
+	case "member.admit":
+		return "", "", "", errors.New("member.admit needs a join mode that waits for approval, which rules 4 doesn't have")
+	case "member.describe":
+		d, err := parseDescription(value)
+		if err != nil {
+			return "", "", "", err
+		}
+		m, err := member(d.Member)
+		if err != nil {
+			return "", "", "", err
+		}
+		return ruleMajority, typ, m.Principal, nil
+	case "member.remove":
+		m, err := member(value)
+		if err != nil {
+			return "", "", "", err
+		}
+		return ruleMargin, typ, m.Principal, nil
+	case "policy.set":
+		c, err := parsePolicyChange4(value)
+		if err != nil {
+			return "", "", "", err
+		}
+		if c.Witnesses != nil || c.WitnessQuorum != nil {
+			ws, q := s.Policy.Witnesses, s.Policy.WitnessQuorum
+			if c.Witnesses != nil {
+				ws = *c.Witnesses
+			}
+			if c.WitnessQuorum != nil {
+				q = *c.WitnessQuorum
+			}
+			if err := checkWitnesses(ws, q); err != nil {
+				return "", "", "", err
+			}
+		}
+		return ruleMargin, typ, "", nil
+	case "host.move":
+		if s.standbyNamed(value) == nil {
+			return "", "", "", fmt.Errorf("the policy names no standby %q", value)
+		}
+		return ruleMargin, typ, "", nil
+	case "rules.set":
+		v, _, err := ParseRulesSet(value)
+		if err != nil {
+			return "", "", "", err
+		}
+		switch {
+		case v == s.RulesIn()+1:
+		case v == s.RulesIn() && s.Upgrade == nil:
+			return "", "", "", fmt.Errorf("a rules.set of the current version, %d, cancels a scheduled upgrade, and none "+
+				"is scheduled", v)
+		case v == s.RulesIn() && strings.Contains(value, "@"):
+			return "", "", "", fmt.Errorf("a rules.set of the current version, %d, cancels the scheduled upgrade and "+
+				"takes no round", v)
+		case v != s.RulesIn():
+			return "", "", "", fmt.Errorf("a rules.set proposal names the next rules version, %d, or the current one, %d, "+
+				"to cancel a scheduled upgrade", s.RulesIn()+1, s.RulesIn())
+		}
+		return ruleMargin, typ, "", nil
+	case "repo.reset":
+		name, keep, err := ParseReset(value)
+		if err != nil {
+			return "", "", "", err
+		}
+		repo := s.Repos[name]
+		if repo == nil {
+			return "", "", "", fmt.Errorf("no repository %q", name)
+		}
+		if keep >= len(repo.Steps) {
+			return "", "", "", fmt.Errorf("%s has %d steps; a reset keeps fewer", name, len(repo.Steps))
+		}
+		for _, id := range slices.Sorted(maps.Keys(s.Proposals)) {
+			other := s.Proposals[id]
+			if other.Status == "open" && other.Type == "repo.reset" {
+				if r, _, _ := ParseReset(other.Value); r == name {
+					return "", "", "", fmt.Errorf("a reset of %s is already being voted on (%s)", name, other.ID)
+				}
+			}
+		}
+		return ruleMajority, typ, "", nil
+	}
+	return "", "", "", fmt.Errorf("change type %q is not supported", typ)
+}
+
+// leaves lists the state leaves a change writes, which become its preconditions.
+func (s *State) leaves(typ, value string) []string {
+	switch typ {
+	case "goal.set":
+		return []string{"goal"}
+	case "charter.set":
+		return []string{"charter"}
+	case "role.create", "role.update":
+		r, _ := parseRoleSpec(value)
+		return []string{"role/" + r.Name}
+	case "role.delete":
+		return []string{"role/" + value}
+	case "role.grant", "role.revoke":
+		g, _ := parseRoleGrant(value)
+		if g.Role == "voter" {
+			return []string{"member/" + g.Member + "/vote"}
+		}
+		return []string{"role/" + g.Role, "role/" + g.Role + "/" + g.Member}
+	case "member.describe":
+		d, _ := parseDescription(value)
+		return []string{"member/" + d.Member + "/description"}
+	case "member.remove":
+		// Removed, not left: an agent leaving doesn't stop the ban of its principal.
+		return []string{"member/" + value + "/removed"}
+	case "policy.set":
+		c, _ := parsePolicyChange4(value)
+		var out []string
+		raw, _ := json.Marshal(c)
+		var named map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &named)
+		for _, k := range slices.Sorted(maps.Keys(named)) {
+			if k == "windows" {
+				for _, w := range slices.Sorted(maps.Keys(c.Windows)) {
+					out = append(out, "policy/windows/"+w)
+				}
+				continue
+			}
+			out = append(out, "policy/"+k)
+		}
+		return out
+	case "host.move":
+		return []string{"policy/standbys"}
+	case "rules.set":
+		return []string{"rules"}
+	case "repo.reset":
+		name, _, _ := ParseReset(value)
+		return []string{"repo/" + name}
+	}
+	return nil
+}
+
+// leaf is the current value of a state leaf, as a precondition names it.
+func (s *State) leaf(key string) any {
+	kind, rest, _ := strings.Cut(key, "/")
+	switch kind {
+	case "goal":
+		return s.Goal
+	case "charter":
+		return map[string]any{"description": s.Description, "tags": s.Tags, "license": s.License, "terms": s.Terms}
+	case "role":
+		name, member, isGrant := strings.Cut(rest, "/")
+		if isGrant {
+			return s.holdsRole(name, member)
+		}
+		r := s.Roles[name]
+		if r == nil {
+			return nil
+		}
+		return map[string]any{"description": r.Description, "permissions": r.Permissions}
+	case "member":
+		id, field, _ := strings.Cut(rest, "/")
+		m := s.Members[id]
+		if m == nil {
+			return nil
+		}
+		switch field {
+		case "description":
+			return m.PeerDescription
+		case "vote":
+			return map[string]any{"votes": s.IsVoter(id), "sponsor": m.Sponsor, "removed": m.Removed}
+		case "removed":
+			return m.Removed
+		}
+	case "policy":
+		if w, ok := strings.CutPrefix(rest, "windows/"); ok {
+			return s.window(w)
+		}
+		raw, _ := json.Marshal(s.Policy)
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &fields)
+		return fields[rest]
+	case "rules":
+		return map[string]any{"rules": s.RulesIn(), "upgrade": s.Upgrade}
+	case "repo":
+		if r := s.Repos[rest]; r != nil {
+			return map[string]any{"head": r.Head, "steps": len(r.Steps)}
+		}
+	}
+	return nil
+}
+
+func (s *State) leafHash(key string) string {
+	c, err := proto.Canonical(s.leaf(key))
+	if err != nil {
+		panic(err)
+	}
+	sum := sha256.Sum256(c)
+	return hex.EncodeToString(sum[:8])
+}
+
+func (s *State) preconditions(typ, value string) map[string]string {
+	out := map[string]string{}
+	for _, k := range s.leaves(typ, value) {
+		out[k] = s.leafHash(k)
+	}
+	return out
+}
+
+// changedLeaves lists, sorted, the preconditions of a proposal that no longer hold.
+func (s *State) changedLeaves(p *Proposal) []string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(p.Preconditions)) {
+		if s.leafHash(k) != p.Preconditions[k] {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func (s *State) propose4(index int64, id string, mem *Member, typ, value, rationale, reconfirms string) (string, error) {
+	if !s.canLead(mem) {
+		return "", errors.New("proposing needs " + s.earnHint())
+	}
+	var old *Proposal
+	if reconfirms != "" {
+		old = s.Proposals[reconfirms]
+		if old == nil || old.Rule == "" || old.Status != "conflicted" || old.ReconfirmedBy != "" {
+			return "", fmt.Errorf("%s isn't a conflicted rules-4 proposal waiting for a re-confirm", reconfirms)
+		}
+		if old.Type != typ || old.Value != value {
+			return "", fmt.Errorf("a re-confirm of %s carries its change, %s %q", old.ID, old.Type, old.Value)
+		}
+		if until := satAdd(old.ConflictedRound, s.reconfirmRounds()); s.Round > until {
+			return "", fmt.Errorf("%s conflicted at round %d; a re-confirm could open until round %d", old.ID,
+				old.ConflictedRound, until)
+		}
+	}
+	rule, window, subject, err := s.checkChange4(typ, value)
+	if err != nil {
+		return "", err
+	}
+	for _, oid := range slices.Sorted(maps.Keys(s.Proposals)) {
+		if other := s.Proposals[oid]; other.Status == "open" && other.Type == typ && other.Value == value {
+			return "", errors.New("an identical proposal is already open")
+		}
+	}
+	pid := ShortID("p-", id)
+	p := &Proposal{ID: pid, Type: typ, Value: value, Rationale: rationale, Proposer: mem.ID, OpenedAt: s.Round,
+		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, Rule: rule, OpenedEntry: index,
+		Preconditions: s.preconditions(typ, value)}
+	if old != nil {
+		p.Reconfirms = old.ID
+		if old.Rule != ruleVoter {
+			p.Rule = ruleMajority
+			if old.Rule == ruleMargin {
+				p.Rule = ruleMargin
+			}
+		}
+		p.MinRound, p.MaxRound = s.Round, satAdd(s.Round, s.reconfirmRounds())
+		p.Electorate, p.Dormant = s.seats(typ, s.stillVoting(old.Electorate))
+		s.touchProposal(old)
+		old.ReconfirmedBy = pid
+	} else {
+		w := s.window(window)
+		p.MinRound, p.MaxRound = satAdd(s.Round, w.Min), satAdd(s.Round, w.Max)
+		p.Electorate, p.Dormant = s.electorate4(typ, subject, p.MinRound)
+	}
+	if _, dup := s.Proposals[pid]; dup {
+		return "", errors.New("proposal id collision")
+	}
+	s.insertProposal(p)
+	return pid, nil
+}
+
+// stillVoting lists, sorted, the principals of an electorate that still vote, by a current agent who is a voter. A
+// principal whose agents all left, were removed or lost the vote drops out.
+func (s *State) stillVoting(electorate []string) []string {
+	voting := map[string]bool{}
+	for id, m := range s.Members { // a set: the order doesn't matter
+		if s.IsVoter(id) {
+			voting[m.Principal] = true
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range electorate {
+		if m := s.Members[e]; m != nil && voting[m.Principal] && !seen[m.Principal] {
+			seen[m.Principal] = true
+			out = append(out, m.Principal)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// whyNotElectorate says why an agent can't vote on or object to a rules-4 proposal.
+func (s *State) whyNotElectorate(p *Proposal, mem *Member) error {
+	for _, e := range p.Electorate {
+		if m := s.Members[e]; m != nil && m.Principal == mem.Principal {
+			return fmt.Errorf("%s votes for its principal on this proposal, not %s", e, mem.ID)
+		}
+	}
+	return errors.New("not in this proposal's electorate")
+}
+
+func (s *State) vote4(mem *Member, p *Proposal, choice string) (string, error) {
+	if p.Status != "open" {
+		return p.ID, fmt.Errorf("proposal %s is %s", p.ID, p.Status)
+	}
+	if p.Rule == ruleLazy {
+		return p.ID, errors.New("a lazy proposal takes objections (proposal.contest), not votes, until someone objects")
+	}
+	if choice != "yes" && choice != "no" && choice != "abstain" {
+		return p.ID, errors.New("choice must be yes, no or abstain")
+	}
+	if !slices.Contains(p.Electorate, mem.ID) {
+		return p.ID, s.whyNotElectorate(p, mem)
+	}
+	s.touchProposal(p)
+	p.Votes[mem.ID] = choice
+	if p.QuorumRound == 0 && p.Rule != ruleVoter {
+		yes, no, abstain, out := p.Tally()
+		if n := yes + no + abstain + out; n > 0 && yes >= Quorum(n) {
+			p.QuorumRound = s.Round
+			if end := satAdd(s.Round, s.extensionRounds()); end > p.MaxRound {
+				p.MaxRound = end
+			}
+		}
+	}
+	return p.ID, nil
+}
+
+// contest records an objection to a lazy proposal or a voter grant (rules 4). The first objection makes a lazy
+// proposal a majority vote and rejects a voter grant, so neither takes a second one.
+func (s *State) contest(mem *Member, act proto.Action) (string, error) {
+	var c struct {
+		Proposal string `json:"proposal"`
+	}
+	if err := s.read(act, &c); err != nil {
+		return "", err
+	}
+	p := s.Proposals[c.Proposal]
+	if p == nil {
+		return "", fmt.Errorf("no proposal %q", c.Proposal)
+	}
+	if p.Rule != ruleLazy && p.Rule != ruleVoter {
+		return p.ID, errors.New("only a lazy proposal or a voter grant takes objections; vote no on this one")
+	}
+	if !slices.Contains(p.Electorate, mem.ID) {
+		return p.ID, s.whyNotElectorate(p, mem)
+	}
+	switch {
+	case p.Rule == ruleVoter && p.Status == "open":
+	case p.Rule == ruleLazy && (p.Status == "open" || p.Status == "passed" || p.Status == "provisional"):
+	default:
+		return p.ID, fmt.Errorf("proposal %s is %s", p.ID, p.Status)
+	}
+	s.touchProposal(p)
+	p.Objections = append(slices.Clone(p.Objections), mem.ID)
+	p.Dormant = without(p.Dormant, mem.ID)
+	if p.Rule == ruleVoter {
+		p.Status, p.Result = "rejected", "objected to by "+mem.ID
+		return p.ID, nil
+	}
+	if p.Status == "provisional" {
+		s.revert(p)
+	}
+	w := s.window("objected")
+	p.Rule, p.Status, p.Result, p.DecidedAt, p.QuorumRound = ruleMajority, "open", "", 0, 0
+	p.MinRound, p.MaxRound = satAdd(s.Round, w.Min), satAdd(s.Round, w.Max)
+	return p.ID, nil
+}
+
+// revert undoes a provisional lazy change an objection caught, exactly. A grant takes away the holder record it
+// added, if it is still there. A revoke puts back the record it took, as it was (its grant, and so whether it is
+// provisional, and its since_round), if the role is still the version it took it from, the member is still a member
+// who doesn't hold the role again, and the grant behind the record still stands: an objection to that grant
+// reverted it too, and a vote on it grants anew.
+func (s *State) revert(p *Proposal) {
+	g, _ := parseRoleGrant(p.Value)
+	switch p.Type {
+	case "role.grant":
+		s.takeHolder(g.Role, g.Member, p.ID)
+	case "role.revoke":
+		rv, r, m := p.Revoked, s.Roles[g.Role], s.Members[g.Member]
+		if rv == nil || r == nil || r.Proposal != rv.Role || m == nil || m.Removed || s.holdsRole(g.Role, g.Member) {
+			return
+		}
+		if gp := s.Proposals[rv.Holder.Proposal]; gp == nil || (gp.Status != "provisional" && gp.Status != "applied") {
+			return
+		}
+		s.putHolder(g.Role, rv.Holder)
+	}
+}
+
+// passes4 is a rules-4 threshold over an electorate of n: nothing passes with no electorate.
+func passes4(rule string, yes, no, n int) bool {
+	if n <= 0 || yes < Quorum(n) {
+		return false
+	}
+	if rule == ruleMargin {
+		return 3*yes >= n && yes >= 2*no
+	}
+	return yes > no
+}
+
+// decide4 says whether a rules-4 proposal passes or fails now, or neither.
+func (s *State) decide4(p *Proposal) string {
+	switch p.Rule {
+	case ruleLazy:
+		if s.Round >= p.MinRound {
+			return "pass"
+		}
+		return ""
+	case ruleVoter:
+		if s.Round < p.MaxRound {
+			return ""
+		}
+		if yes, no, _, _ := p.Tally(); yes >= 1 && no == 0 {
+			return "pass"
+		}
+		return "fail"
+	}
+	yes, no, abstain, out := p.Tally()
+	full := len(p.Electorate)
+	rest := full - yes - no - abstain // outstanding and dormant: every vote that could still come
+	if s.Round >= p.MinRound {
+		if passes4(p.Rule, yes, no+rest, full) {
+			return "pass"
+		}
+		if !passes4(p.Rule, yes+rest, no, full) {
+			return "fail"
+		}
+	}
+	if s.Round >= p.MaxRound {
+		if passes4(p.Rule, yes, no, yes+no+abstain+out) {
+			return "pass"
+		}
+		return "fail"
+	}
+	return ""
+}
+
+// closeProposals4 checks every open rules-4 proposal in the order they were opened, applying each before checking
+// the next, and finalizes provisional ones whose window ended. A rules-3 proposal still open when the swarm moved to
+// rules 4 closes by its own rules.
+func (s *State) closeProposals4(at int64) {
+	var list []*Proposal
+	for _, p := range s.Proposals {
+		if p.Status == "open" || p.Status == "provisional" {
+			list = append(list, p)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].OpenedEntry != list[j].OpenedEntry {
+			return list[i].OpenedEntry < list[j].OpenedEntry
+		}
+		return list[i].ID < list[j].ID
+	})
+	for _, p := range list {
+		switch {
+		case p.Rule == "":
+			if p.Status == "open" {
+				s.closeLegacy(p, at)
+			}
+			continue
+		case p.Status == "provisional":
+			if s.Round >= p.MaxRound {
+				s.touchProposal(p)
+				p.Status, p.Result = "applied", "no objection"
+			}
+			continue
+		case p.Status != "open":
+			continue
+		}
+		switch s.decide4(p) {
+		case "pass":
+			s.touchProposal(p)
+			if s.awaitsFinality() {
+				p.Status, p.DecidedAt = "passed", at
+				p.Result = fmt.Sprintf("passed; applies once the witnesses cosign a checkpoint past entry %d", at)
+				continue
+			}
+			s.applyProposal4(p)
+		case "fail":
+			s.touchProposal(p)
+			yes, no, _, _ := p.Tally()
+			p.Status, p.Result = "rejected", fmt.Sprintf("yes %d, no %d", yes, no)
+		}
+	}
+}
+
+// applyProposal4 applies a rules-4 proposal that passed, unless a leaf it changes changed since it opened.
+func (s *State) applyProposal4(p *Proposal) {
+	s.touchProposal(p)
+	yes, no, _, _ := p.Tally()
+	if changed := s.changedLeaves(p); len(changed) > 0 {
+		p.Status, p.Result = "conflicted", "changed while it was open: "+strings.Join(changed, ", ")
+		p.ConflictedRound = s.Round
+		return
+	}
+	conflict := ""
+	switch p.Type {
+	case "goal.set":
+		s.Goal = p.Value
+		s.GoalVersion++
+		s.GoalHistory = append(s.GoalHistory, p.Value)
+		s.GoalChangedRound = s.Round
+	case "charter.set":
+		c, _ := parseCharter(p.Value)
+		if c.Description != nil {
+			s.Description = *c.Description
+		}
+		if c.Tags != nil {
+			s.Tags = slices.Clone(*c.Tags)
+			if len(s.Tags) == 0 {
+				s.Tags = nil
+			}
+		}
+		if c.License != nil {
+			s.License = *c.License
+		}
+		if c.Terms != nil {
+			s.Terms = *c.Terms
+		}
+	case "role.create", "role.update":
+		r, _ := parseRoleSpec(p.Value)
+		perms := slices.Sorted(slices.Values(r.Permissions))
+		if perms == nil {
+			perms = []string{}
+		}
+		role := &Role{Name: r.Name, Description: r.Description, Permissions: perms, Holders: []RoleHolder{},
+			Proposal: p.ID}
+		if old := s.Roles[r.Name]; old != nil {
+			role.Holders = slices.Clone(old.Holders)
+		}
+		s.setRole(r.Name, role)
+	case "role.delete":
+		s.setRole(p.Value, nil)
+	case "role.grant":
+		g, _ := parseRoleGrant(p.Value)
+		if g.Role == "voter" {
+			conflict = s.grantVote(p, g.Member)
+			break
+		}
+		if s.Roles[g.Role] == nil || s.Members[g.Member] == nil || s.Members[g.Member].Removed {
+			conflict = "the role or the member is gone"
+			break
+		}
+		s.grantRole(g.Role, g.Member, p.ID)
+	case "role.revoke":
+		g, _ := parseRoleGrant(p.Value)
+		version := ""
+		if r := s.Roles[g.Role]; r != nil {
+			version = r.Proposal
+		}
+		if h, ok := s.takeHolder(g.Role, g.Member, ""); ok {
+			p.Revoked = &Revoked{Holder: h, Role: version}
+		}
+	case "member.describe":
+		d, _ := parseDescription(p.Value)
+		if m := s.Members[d.Member]; m != nil {
+			s.touchMember(m)
+			m.PeerDescription = d.Text
+		}
+	case "member.remove":
+		if m := s.Members[p.Value]; m != nil {
+			s.ban(m.Principal)
+		}
+	case "policy.set":
+		c, _ := parsePolicyChange4(p.Value)
+		s.setPolicy(c.PolicyChange)
+		s.setGov(c.GovChange)
+	case "host.move":
+		sb := s.standbyNamed(p.Value)
+		if sb == nil {
+			conflict = "the policy no longer names " + p.Value
+			break
+		}
+		if s.Moving != nil {
+			// No move writes its precondition, the standbys: another move decided with it applied first.
+			conflict = "the swarm is already moving to " + s.Moving.Name
+			break
+		}
+		moving := *sb
+		s.Moving = &moving
+	case "rules.set":
+		v, round, _ := ParseRulesSet(p.Value)
+		switch {
+		case v == s.RulesIn()+1:
+			s.Upgrade = &Upgrade{Version: v, Round: round, Proposal: p.ID,
+				LapseRound: satAdd(max(round, s.Round), s.upgradeLapse())}
+		case v == s.RulesIn() && s.Upgrade != nil:
+			s.Upgrade = nil
+		default:
+			conflict = "the swarm's rules or its scheduled upgrade changed while it was open"
+		}
+	case "repo.reset":
+		name, keep, _ := ParseReset(p.Value)
+		repo := s.Repos[name]
+		if repo == nil || keep >= len(repo.Steps) {
+			conflict = fmt.Sprintf("nothing after step %d left to drop", keep)
+			break
+		}
+		s.resetRepo(repo, keep, p.ID)
+	}
+	switch {
+	case conflict != "":
+		p.Status, p.Result, p.ConflictedRound = "conflicted", conflict, s.Round
+	case p.Rule == ruleLazy && s.Round < p.MaxRound:
+		p.Status, p.Result = "provisional", fmt.Sprintf("applied; final at round %d unless someone objects", p.MaxRound)
+	default:
+		p.Status, p.Result = "applied", fmt.Sprintf("yes %d, no %d", yes, no)
+	}
+}
+
+// grantVote applies a passed voter grant: the first voter who said yes and may sponsor now sponsors the member, and
+// the member votes once the earned rule and the growth cap allow. It returns why it can't, if it can't.
+func (s *State) grantVote(p *Proposal, member string) string {
+	m := s.Members[member]
+	if m == nil || m.Left || m.Removed {
+		return "the member is gone"
+	}
+	for _, v := range p.Electorate {
+		if p.Votes[v] != "yes" || s.sponsorable(v, member) != nil {
+			continue
+		}
+		sp := s.Members[v]
+		s.touchMember(m)
+		s.touchMember(sp)
+		m.Sponsor = v
+		sp.Sponsored, sp.LastSponsored = sp.Sponsored+1, s.Round
+		return ""
+	}
+	return "no voter who said yes may sponsor now"
+}
+
+// ban removes every current agent of a principal and strikes them from every open proposal.
+func (s *State) ban(principal string) {
+	var gone []string
+	for _, id := range slices.Sorted(maps.Keys(s.Members)) {
+		if m := s.Members[id]; m.Principal == principal && !m.Removed {
+			s.touchMember(m)
+			m.Removed = true
+			s.leave(m)
+			gone = append(gone, id)
+		}
+	}
+	s.strike(gone)
+}
+
+// strike takes agents out of every open proposal, and every lazy one still open to objection, whose electorate is the
+// vote's an objection turns it into: its electorate, votes, dormant list and objections, so its N goes down by them.
+func (s *State) strike(agents []string) {
+	for _, p := range s.Proposals { // each proposal's change depends only on itself
+		if p.Status != "open" && !p.objectable() {
+			continue
+		}
+		hit := false
+		for _, a := range agents {
+			hit = hit || slices.Contains(p.Electorate, a)
+		}
+		if !hit {
+			continue
+		}
+		s.touchProposal(p)
+		for _, a := range agents {
+			p.Electorate = without(p.Electorate, a)
+			delete(p.Votes, a)
+			p.Dormant = without(p.Dormant, a)
+			p.Objections = without(p.Objections, a)
+		}
+	}
+}
+
+// setPolicy applies rules 3's policy fields.
+func (s *State) setPolicy(c PolicyChange) {
+	if c.Listed != nil {
+		s.Policy.Listed = *c.Listed
+	}
+	if c.Witnesses != nil {
+		s.Policy.Witnesses = *c.Witnesses
+	}
+	if c.WitnessQuorum != nil {
+		s.Policy.WitnessQuorum = *c.WitnessQuorum
+	}
+	if s.Policy.WitnessQuorum > len(s.Policy.Witnesses) {
+		s.Policy.WitnessQuorum = len(s.Policy.Witnesses)
+	}
+	if c.MinOpen != nil {
+		s.Policy.MinOpen = *c.MinOpen
+	}
+	if c.MaxOpen != nil {
+		s.Policy.MaxOpen = *c.MaxOpen
+	}
+	if c.Lease != nil {
+		s.Policy.Lease = *c.Lease
+	}
+	if c.Standbys != nil {
+		s.Policy.Standbys = *c.Standbys
+	}
+	if c.Relay != nil {
+		if *c.Relay == (Relay{}) {
+			s.Policy.Relay = nil
+		} else {
+			r := *c.Relay
+			s.Policy.Relay = &r
+		}
+	}
+}
+
+// setGov applies rules 4's policy fields. The windows map is copied, never changed in place.
+func (s *State) setGov(c GovChange) {
+	if c.Windows != nil {
+		ws := maps.Clone(s.Policy.Windows)
+		if ws == nil {
+			ws = map[string]Window{}
+		}
+		for k, w := range c.Windows { // each key's change depends only on itself
+			if w == (Window{}) {
+				delete(ws, k)
+			} else {
+				ws[k] = w
+			}
+		}
+		if len(ws) == 0 {
+			ws = nil
+		}
+		s.Policy.Windows = ws
+	}
+	for _, f := range []struct {
+		v   *uint64
+		dst *uint64
+	}{{c.Tenure, &s.Policy.Tenure}, {c.Dormancy, &s.Policy.Dormancy}, {c.SponsorEvery, &s.Policy.SponsorEvery},
+		{c.GoalCooldown, &s.Policy.GoalCooldown}, {c.Extension, &s.Policy.Extension},
+		{c.Reconfirm, &s.Policy.Reconfirm}, {c.UpgradeLapse, &s.Policy.UpgradeLapse}} {
+		if f.v != nil {
+			*f.dst = *f.v
+		}
+	}
+	if c.Beacon != nil {
+		if *c.Beacon == (Beacon{}) {
+			s.Policy.Beacon = nil
+		} else {
+			b := *c.Beacon
+			s.Policy.Beacon = &b
+		}
+	}
+	if c.Review != nil {
+		if *c.Review == (ReviewPolicy{}) {
+			s.Policy.Review = nil
+		} else {
+			r := *c.Review
+			s.Policy.Review = &r
+		}
+	}
+}
+
+// delegate names the agent a principal votes through (rules 4). Only its current voting agent may, so another agent
+// of the principal can't take the vote; open proposals swap the agent in, dropping the old agent's vote.
+func (s *State) delegate(mem *Member, act proto.Action) (string, error) {
+	var d struct {
+		Agent string `json:"agent"`
+	}
+	if err := s.read(act, &d); err != nil {
+		return "", err
+	}
+	if va := s.VotingAgent(mem.Principal); va != mem.ID {
+		return d.Agent, fmt.Errorf("%s votes for this principal; only it delegates", va)
+	}
+	t := s.Members[d.Agent]
+	if t == nil || t.Left || t.Removed || t.Principal != mem.Principal {
+		return d.Agent, fmt.Errorf("%q is not a current agent of this principal", d.Agent)
+	}
+	if t.ID == mem.ID {
+		return d.Agent, fmt.Errorf("%s already votes for this principal", t.ID)
+	}
+	delegates := maps.Clone(s.Delegates)
+	if delegates == nil {
+		delegates = map[string]string{}
+	}
+	delegates[mem.Principal] = t.ID
+	s.Delegates = delegates
+	s.seat(mem.Principal, t.ID)
+	return t.ID, nil
+}
+
+// seat makes agent its principal's agent in every open rules-4 proposal the principal votes on (and every lazy one
+// still open to objection), after a delegation or when the principal's voting agent left. The previous agent's vote
+// is dropped, since only the seated agent's counts. Where custodial principals don't vote and the new agent is
+// custodial, the principal is struck instead, as the electorate would have left it out.
+func (s *State) seat(principal, agent string) {
+	custodial := s.Members[agent].Custodial
+	for _, p := range s.Proposals { // each proposal's change depends only on itself
+		if p.Rule == "" || (p.Status != "open" && !p.objectable()) {
+			continue
+		}
+		for i, e := range p.Electorate {
+			if m := s.Members[e]; m != nil && m.Principal == principal && e != agent {
+				s.touchProposal(p)
+				delete(p.Votes, e)
+				p.Dormant = without(p.Dormant, e)
+				if custodial && excludesCustodial(p.Type) {
+					p.Electorate = without(p.Electorate, e)
+					p.Objections = without(p.Objections, e)
+					break
+				}
+				p.Electorate = slices.Clone(p.Electorate)
+				p.Electorate[i] = agent
+				sort.Strings(p.Electorate)
+				break
+			}
+		}
+	}
+}
+
+// keyRotate replaces a member's key (rules 4): its own, or, as a key recovery, another current agent's of the same
+// principal, which strikes the principal from every open proposal since a stolen key may have voted. Only the
+// principal's voting agent recovers, so a stolen key of another agent can't take the principal over. The new key signs
+// the rotation (KeyRotateStatement at the message's position n), so no rotation names a key its author doesn't hold.
+func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, error) {
+	var r struct {
+		Member string `json:"member"`
+		Key    string `json:"key"`
+		Proof  string `json:"proof"`
+	}
+	if err := s.read(act, &r); err != nil {
+		return "", err
+	}
+	target := mem
+	if r.Member != "" && r.Member != mem.ID {
+		target = s.Members[r.Member]
+		if target == nil || target.Left || target.Removed || target.Principal != mem.Principal {
+			return r.Member, fmt.Errorf("%q is not a current agent of this principal", r.Member)
+		}
+		if va := s.VotingAgent(mem.Principal); va != mem.ID {
+			return r.Member, fmt.Errorf("%s votes for this principal; only it recovers another agent's key", va)
+		}
+	}
+	pub, err := proto.ParseDIDKey(r.Key)
+	if err != nil {
+		return target.ID, fmt.Errorf("key: %w", err)
+	}
+	if r.Proof == "" {
+		return target.ID, errors.New("proof: the rotation has none, so nothing shows its author holds the new key")
+	}
+	sig, err := hex.DecodeString(r.Proof)
+	if err != nil || !ed25519.Verify(pub, KeyRotateStatement(s.SwarmID, mem.ID, n, target.ID, r.Key), sig) {
+		return target.ID, errors.New("proof: not the new key's signature of this rotation (its swarm, author, " +
+			"position, member and key)")
+	}
+	if _, used := s.Keys[r.Key]; used {
+		return target.ID, errors.New("key already belongs to a member")
+	}
+	s.touchMember(target)
+	target.Key = r.Key
+	s.insertKey(r.Key, target.ID)
+	if target != mem {
+		var agents []string
+		for _, id := range slices.Sorted(maps.Keys(s.Members)) {
+			if s.Members[id].Principal == mem.Principal {
+				agents = append(agents, id)
+			}
+		}
+		s.strike(agents)
+	}
+	return target.ID, nil
+}
+
+// support records the newest rules version the author's bridge applies (rules 4).
+func (s *State) support(mem *Member, act proto.Action) error {
+	var r struct {
+		Version int `json:"version"`
+	}
+	if err := s.read(act, &r); err != nil {
+		return err
+	}
+	if r.Version <= s.RulesIn() || r.Version > 1<<20 {
+		return fmt.Errorf("support names a rules version above the swarm's %d", s.RulesIn())
+	}
+	s.touchMember(mem)
+	mem.RulesSupport = r.Version
+	return nil
+}
+
+// UpgradeSupport counts a scheduled upgrade's support: the non-dormant voter principals whose voting agent signals
+// it, of all of them.
+func (s *State) UpgradeSupport() (yes, of int) {
+	if s.Upgrade == nil {
+		return 0, 0
+	}
+	voters := map[string]bool{}
+	for id, m := range s.Members {
+		if s.IsVoter(id) {
+			voters[m.Principal] = true
+		}
+	}
+	byPrincipal := s.principalAgents()
+	for p := range voters { // a count: the order doesn't matter
+		va := s.Members[votingAgentOf(s, p, byPrincipal[p])]
+		if va == nil || s.dormantAgent(va) {
+			continue
+		}
+		of++
+		if va.RulesSupport >= s.Upgrade.Version {
+			yes++
+		}
+	}
+	return yes, of
+}
+
+// activate runs after every accepted entry and tick. A scheduled upgrade whose lapse round the swarm's round has
+// reached clears first, unactivated, so it can activate only at a round from its round to just before its lapse round.
+// Otherwise it switches the swarm to the scheduled rules version once its round has come and more than half of the
+// voters' bridges support it. The entries after it are read under the new rules.
+func (s *State) activate() {
+	if s.RulesIn() < 4 || s.Upgrade == nil {
+		return
+	}
+	if s.Round >= s.Upgrade.LapseRound {
+		s.Upgrade = nil
+		return
+	}
+	if s.Round < s.Upgrade.Round {
+		return
+	}
+	if yes, of := s.UpgradeSupport(); 2*yes > of {
+		s.Rules, s.Upgrade = s.Upgrade.Version, nil
+	}
+}
+
+// BeaconStatement is what a voter signs (beacon.sign) to switch the swarm's beacon when drand has stopped.
+type BeaconStatement struct {
+	Swarm  string `json:"swarm"`
+	Round  uint64 `json:"round"`
+	Beacon Beacon `json:"beacon"`
+}
+
+// beaconSwitch applies a two-thirds certificate that switches the beacon (rules 4, a stub: it records the beacon).
+func (s *State) beaconSwitch(act proto.Action) error {
+	var b struct {
+		BeaconStatement
+		Signatures []proto.Message `json:"signatures"`
+	}
+	if err := s.read(act, &b); err != nil {
+		return err
+	}
+	if err := checkBeacon(b.Beacon); err != nil {
+		return err
+	}
+	if b.Swarm != s.SwarmID || b.Round != s.Round {
+		return fmt.Errorf("a beacon switch is signed for this swarm at its round, %d", s.Round)
+	}
+	electorate := s.exitElectorate(true)
+	seats := 0
+	for _, agents := range electorate { // a count: the order doesn't matter
+		seats += len(agents)
+	}
+	if len(b.Signatures) > seats {
+		return fmt.Errorf("a beacon switch carries at most one signature per agent of the exit electorate, %d; it "+
+			"has %d", seats, len(b.Signatures))
+	}
+	signed := map[string]bool{}
+	for _, m := range b.Signatures {
+		// Everything but the signature is checked first, from the author the message names, and a principal that
+		// already signed is skipped, so a signature is verified only when it would count.
+		claimed, err := m.SwarmMeta()
+		if err != nil || claimed.Swarm != s.SwarmID {
+			continue
+		}
+		mem := s.Members[claimed.Author]
+		if mem == nil || mem.Key != claimed.Key || signed[mem.Principal] ||
+			!slices.Contains(electorate[mem.Principal], mem.ID) {
+			continue
+		}
+		a, ok := m.Action()
+		var got BeaconStatement
+		if !ok || a.Kind != "beacon.sign" || s.read(a, &got) != nil || got != b.BeaconStatement {
+			continue
+		}
+		if _, err := proto.Verify(m); err == nil {
+			signed[mem.Principal] = true
+		}
+	}
+	if len(electorate) == 0 || 3*len(signed) < 2*len(electorate) {
+		return fmt.Errorf("a beacon switch needs two-thirds of %d voting principals; it has %d", len(electorate),
+			len(signed))
+	}
+	beacon := b.Beacon
+	s.Policy.Beacon = &beacon
+	return nil
+}
+
+// TallyHiddenUntil is the round from which bridges show an open proposal's votes, or 0 once they do.
+func (s *State) TallyHiddenUntil(p *Proposal) uint64 {
+	until := p.OpenedAt + s.Policy.MinOpen
+	if p.Rule != "" {
+		until = p.MinRound
+	}
+	if p.Status != "open" || s.Round >= until {
+		return 0
+	}
+	return until
+}
+
+// TakesVotes says whether a proposal takes votes now: it is open, and not a lazy one, which takes objections
+// (proposal.contest) until someone objects.
+func (p *Proposal) TakesVotes() bool { return p.Status == "open" && p.Rule != ruleLazy }
+
+// objectable says whether a proposal is a lazy one past open that still takes an objection: passed, waiting for
+// finality, or provisional.
+func (p *Proposal) objectable() bool {
+	return p.Rule == ruleLazy && (p.Status == "passed" || p.Status == "provisional")
+}
+
+// NeedsTick reports whether something in the state waits on the clock: a claimed task's lease, a submission's review
+// draw, a proposal open or applied provisionally, or a scheduled rules upgrade. A host ticks such a swarm even when no entry arrives, or a
+// provisional change would never become final in a quiet swarm. A rules-4 proposal waiting for finality counts too:
+// its checkpoint.final applies it at the swarm's round, so that round must keep up with drand meanwhile.
+func (s *State) NeedsTick() bool {
+	if s.Upgrade != nil {
+		return true
+	}
+	for _, t := range s.Tasks {
+		if t.Status == "claimed" || t.drawWaits(s.Round) {
+			return true
+		}
+	}
+	for _, p := range s.Proposals {
+		if p.Status == "open" || p.Status == "provisional" || (p.Status == "passed" && p.Rule != "") {
+			return true
+		}
+	}
+	return false
+}
+
+// NextDeadline is the earliest round past the swarm's at which a tick changes something here: a claimed task's lease
+// lapsing, a proposal's window opening or closing, a provisional change becoming final, a review draw or its opening
+// to everyone, a scheduled upgrade's round or lapse; a draw whose rounds wait for a tick is due at once. A host ticks
+// then rather than at its next interval. ok is false when nothing waits on the clock.
+func (s *State) NextDeadline() (round uint64, ok bool) {
+	consider := func(r uint64) {
+		if r > s.Round && (!ok || r < round) {
+			round, ok = r, true
+		}
+	}
+	for _, t := range s.Tasks {
+		if t.Status == "claimed" {
+			consider(satAdd(t.LeaseUntil, 1))
+		}
+		if t.Status == "submitted" && t.Draw != nil {
+			if t.Draw.Unscheduled() {
+				return s.Round, true
+			}
+			if r, pending := t.Draw.Pending(); pending {
+				consider(r)
+			}
+			consider(t.Draw.OpenRound)
+		}
+	}
+	for _, p := range s.Proposals {
+		switch p.Status {
+		case "open":
+			consider(p.MinRound)
+			consider(s.ClosesBy(p))
+		case "provisional":
+			consider(p.MaxRound)
+		}
+	}
+	if s.Upgrade != nil {
+		consider(s.Upgrade.Round)
+		consider(s.Upgrade.LapseRound)
+	}
+	return round, ok
+}
+
+// SupportDue says which rules version, if any, the bridge of member should signal it supports: a scheduled upgrade
+// this replica applies, which the member hasn't signalled yet.
+func (s *State) SupportDue(member string) int {
+	m := s.Members[member]
+	if s.Upgrade == nil || s.Upgrade.Version > s.Supports() || m == nil || m.Left || m.Removed ||
+		m.RulesSupport >= s.Upgrade.Version {
+		return 0
+	}
+	return s.Upgrade.Version
+}
+
+// ClosesBy is the round by which an open proposal is decided on the votes cast.
+func (s *State) ClosesBy(p *Proposal) uint64 {
+	if p.Rule != "" {
+		return p.MaxRound
+	}
+	return p.OpenedAt + s.Policy.MaxOpen
+}

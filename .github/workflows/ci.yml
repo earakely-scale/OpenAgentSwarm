@@ -15,7 +15,7 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
+      fail-fast: false # a failed or slow macOS run mustn't cancel Linux's, which runs the steps macOS skips
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
@@ -37,22 +37,32 @@ jobs:
           done
       - name: tests under the race detector
         # -short on macOS, whose runners get 15 minutes: the slowest tests do fewer rounds there, all of them on Linux.
-        run: go test -race -timeout 300s $([ "$RUNNER_OS" = macOS ] && echo -short) ./...
+        # Its runners are slower too, so a package gets 600 s there; the packages run side by side either way.
+        run: go test -race $([ "$RUNNER_OS" = macOS ] && echo "-timeout 600s -short" || echo "-timeout 300s") ./...
       - name: chaos
         run: go test -tags faults -race -timeout 600s -run TestChaos ./internal/e2e/
+      - name: e2e tests the race job skips
+        # Two swarms through tens of tasks, and the exit tests again on rules 4: too slow under -race for its 300 s.
+        # Linux only: with them, the macOS job outlasts the 15 minutes its runners get.
+        if: runner.os == 'Linux'
+        run: go test -count=1 -timeout 600s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove' ./internal/e2e/
       - name: three swarms on one host, 5,000 messages
         if: runner.os == 'Linux'
         run: OAS_HOST_MESSAGES=5000 go test -race -count=1 -timeout 600s -run TestThreeSwarmsOneHost ./internal/e2e/
       - name: state property test
-        # 300 random logs replayed in place and through a copy of the state per entry; without -race, which only
-        # slows it.
-        run: go test -count=1 -timeout 900s -run 'TestProperty|TestRollback' ./internal/state/
+        # 300 random logs replayed in place and through a copy of the state per entry, and 10,000 rules-4 logs
+        # replayed twice (about 45 CPU-minutes), without -race, which only slows it. Linux only: the rules are the
+        # same on every platform, and with it the macOS job outlasts the 15 minutes its runners get.
+        if: runner.os == 'Linux'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then export OAS_PROPERTY_LOGS4=10000; fi
+          go test -count=1 -timeout 1800s -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance' ./internal/state/
       - name: conformance vectors
         # conformance/ must be what this code writes, and the rules must replay its state logs; then an independent
         # checker on the Python standard library passes every wire and log vector, checks each state log's chains,
         # and replays the state logs through its own state machine to the same verdicts and roots.
         run: |
-          go test -count=1 -timeout 300s -run 'TestVectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/
+          go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/
           python3 conformance/python/check.py conformance
       - name: replica memory
         # What a bridge keeps in memory per log entry, on a generated log; it skips under -race, so it runs here.

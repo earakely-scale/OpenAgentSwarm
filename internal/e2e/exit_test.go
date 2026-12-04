@@ -497,11 +497,12 @@ func TestBridgesRefuseAConflictingCertificate(t *testing.T) {
 	}
 	rival := state.ExitStatement{Swarm: id, Tenure: 1, BaseSize: cp.Size,
 		BaseRoot: base64.StdEncoding.EncodeToString(cp.Root[:]), Target: B}
+	genesis := swarmGenesis(t, url) // read while the host still serves it
 	post := func(author string, key ed25519.PrivateKey, action map[string]any) {
 		t.Helper()
 		m, _ := proto.NewMessage(id, action, "")
 		proto.Sign(&m, proto.Meta{Swarm: id, Author: author}, key)
-		body, _ := json.Marshal(map[string]any{"message": m})
+		body, _ := json.Marshal(relay.Submission{Message: m, Genesis: genesis})
 		resp, err := http.Post(relaySrv.URL+"/relay/v1/"+id+"/messages", "application/json", bytes.NewReader(body))
 		if err != nil || resp.StatusCode != http.StatusOK {
 			t.Fatalf("posting to the relay: %v %v", err, resp)

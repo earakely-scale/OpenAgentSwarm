@@ -50,6 +50,7 @@ func (b *Bridge) newState() *state.State {
 	if b.supports != 0 {
 		st.SupportRules(b.supports)
 	}
+	st.KeepTicks(b.keepTicks)
 	return st
 }
 

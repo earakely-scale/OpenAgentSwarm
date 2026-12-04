@@ -41,9 +41,10 @@ type rigMember struct {
 	stop func()
 }
 
-// newExitRig starts the swarm. via names, for an agent ("founder", "alice", "bob") or a standby ("standby-a", ...),
-// the address it reaches the host at, or "" for the host's own.
-func newExitRig(t *testing.T, ctx context.Context, standbys int, via func(who, hostURL string) string) *exitRig {
+// newExitRigRules starts the swarm on rules (oneAccept: one accept earns a vote; 4: every member votes from its join,
+// and the relay takes only posts with a proof of membership from the log). via names, for an agent ("founder",
+// "alice", "bob") or a standby ("standby-a", ...), the address it reaches the host at, or "" for the host's own.
+func newExitRigRules(t *testing.T, ctx context.Context, rules, standbys int, via func(who, hostURL string) string) *exitRig {
 	t.Helper()
 	drandURL := fakeDrand(t)
 	hostCtx, killHost := context.WithCancel(ctx)
@@ -73,8 +74,13 @@ func newExitRig(t *testing.T, ctx context.Context, standbys int, via func(who, h
 		t.Cleanup(stop)
 	}
 	founder := proto.NewKey()
-	rig.url, rig.id = createSwarmPolicy(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000,
-		Standbys: rig.sbs, Relay: &state.Relay{Name: rl.Name(), URL: relaySrv.URL, VKey: rl.VKey()}})
+	policy := state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000, Standbys: rig.sbs,
+		Relay: &state.Relay{Name: rl.Name(), URL: relaySrv.URL, VKey: rl.VKey()}}
+	if rules >= 4 {
+		policy.Beacon, policy.Voting, policy.Tenure = testBeacon(), "all", 1
+		policy.Windows = map[string]state.Window{"host.move": {Min: 1, Max: 6000}}
+	}
+	rig.url, rig.id = createSwarmRules(t, r, founder, policy, rules)
 	handle := rig.url[strings.LastIndex(rig.url, "/s/"):]
 	for i, s := range rig.standbys {
 		if _, err := standby.Add(ctx, s.Dir, at(rig.sbs[i].Name)+handle+"#"+rig.id); err != nil {
@@ -87,6 +93,9 @@ func newExitRig(t *testing.T, ctx context.Context, standbys int, via func(who, h
 	}
 	fb := rig.b("founder")
 	for _, name := range []string{"alice", "bob"} {
+		if rules >= 4 {
+			break
+		}
 		b := rig.b(name)
 		res, err := fb.Send(ctx, map[string]any{"oas": "task.create", "title": "a starter", "starter": true}, "", nil, "")
 		if err != nil {
@@ -138,6 +147,33 @@ func (rig *exitRig) restart(name string) {
 	m := rig.members[name]
 	m.stop()
 	rig.start(name, m.b)
+}
+
+// holdCheckpoint has each named member's bridge verify one of the host's checkpoints, as a bridge that kept up with
+// the host holds, and under rules 4 proves membership with.
+func (rig *exitRig) holdCheckpoint(names ...string) {
+	rig.t.Helper()
+	held := func(b *bridge.Bridge) bool {
+		if _, size := b.FinalCheckpoint(); size == 0 {
+			return false
+		}
+		rs, ok := b.Status()["relay"].(map[string]any)
+		if !ok {
+			return true
+		}
+		p, ok := rs["membership_proof"].(int64)
+		return !ok || p >= 0
+	}
+	for _, name := range names {
+		b := rig.b(name)
+		for i := 0; i < 400 && !held(b); i++ {
+			b.CheckCheckpoint(rig.ctx)
+			time.Sleep(25 * time.Millisecond)
+		}
+		if !held(b) {
+			rig.t.Fatalf("%s never held a checkpoint it can prove membership with", name)
+		}
+	}
 }
 
 // kill stops the host and drops every connection to it.
@@ -214,10 +250,12 @@ func (rig *exitRig) serving() map[string]int64 {
 
 // TestExitAfterBridgesRestart stops the host and then restarts every member's bridge before any of them posted a
 // notice: a restarted bridge holds no checkpoint from the dead host, and must still be able to propose the exit.
-func TestExitAfterBridgesRestart(t *testing.T) {
+func TestExitAfterBridgesRestart(t *testing.T) { testExitAfterBridgesRestart(t, oneAccept) }
+
+func testExitAfterBridgesRestart(t *testing.T, rules int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	rig := newExitRig(t, ctx, 1, func(string, string) string { return "" })
+	rig := newExitRigRules(t, ctx, rules, 1, func(string, string) string { return "" })
 	fb := rig.b("founder")
 	if _, err := fb.Send(ctx, map[string]any{"oas": "msg.post"}, "before the outage", nil, ""); err != nil {
 		t.Fatal(err)
@@ -242,7 +280,7 @@ func TestSendFallsBackToTheRelayWhenTheHostErrs(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var wh *withholder
-	rig := newExitRig(t, ctx, 1, func(who, hostURL string) string {
+	rig := newExitRigRules(t, ctx, oneAccept, 1, func(who, hostURL string) string {
 		if who != "alice" {
 			return ""
 		}
@@ -260,12 +298,14 @@ func TestSendFallsBackToTheRelayWhenTheHostErrs(t *testing.T) {
 // TestExitWhoseBaseFewReplicasHold has the host serve its last entries only to the founder and the standby, then die:
 // the founder proposes an exit at the base the standby cosigned, which alice and bob don't hold. They must still be
 // able to check and sign it, so the exit completes.
-func TestExitWhoseBaseFewReplicasHold(t *testing.T) {
+func TestExitWhoseBaseFewReplicasHold(t *testing.T) { testExitWhoseBaseFewReplicasHold(t, oneAccept) }
+
+func testExitWhoseBaseFewReplicasHold(t *testing.T, rules int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var wh *withholder
 	var whURL string
-	rig := newExitRig(t, ctx, 1, func(who, hostURL string) string {
+	rig := newExitRigRules(t, ctx, rules, 1, func(who, hostURL string) string {
 		if who != "alice" && who != "bob" {
 			return ""
 		}
@@ -275,6 +315,7 @@ func TestExitWhoseBaseFewReplicasHold(t *testing.T) {
 		return whURL
 	})
 	fb := rig.b("founder")
+	rig.holdCheckpoint("alice", "bob")
 	held := rig.b("alice").State().Entries
 	wh.set(held, "")
 	for i := 0; i < 3; i++ {
@@ -299,12 +340,14 @@ func TestExitWhoseBaseFewReplicasHold(t *testing.T) {
 // after alice's vote only to the founder and standby-b, and standby-a's copy frozen a little earlier. Alice and bob,
 // short of the move, find the host dead and propose an exit to standby-a. A move and an exit must not both start the
 // next tenure: at most one standby serves the swarm, and every member follows that one.
-func TestMoveAndExitDontBothTakeOver(t *testing.T) {
+func TestMoveAndExitDontBothTakeOver(t *testing.T) { testMoveAndExitDontBothTakeOver(t, oneAccept) }
+
+func testMoveAndExitDontBothTakeOver(t *testing.T, rules int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var wh, wha *withholder
 	var whURL, whaURL string
-	rig := newExitRig(t, ctx, 2, func(who, hostURL string) string {
+	rig := newExitRigRules(t, ctx, rules, 2, func(who, hostURL string) string {
 		switch who {
 		case "alice", "bob":
 			if wh == nil {
@@ -343,16 +386,7 @@ func TestMoveAndExitDontBothTakeOver(t *testing.T) {
 	for i := 0; i < 200 && fb.State().Entries < alice.State().Entries; i++ {
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Each holds a checkpoint from the host, as a bridge that kept up with it does.
-	for _, b := range []*bridge.Bridge{alice, bob} {
-		for i := 0; i < 200; i++ {
-			b.CheckCheckpoint(ctx)
-			if _, size := b.FinalCheckpoint(); size > 0 {
-				break
-			}
-			time.Sleep(25 * time.Millisecond)
-		}
-	}
+	rig.holdCheckpoint("alice", "bob")
 	wh.set(alice.State().Entries, "")
 	if _, err := fb.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": p, "choice": "yes"}, "", nil,
 		""); err != nil {
@@ -412,9 +446,13 @@ func TestMoveAndExitDontBothTakeOver(t *testing.T) {
 // bridges wrote the new host into their config and before they removed the exit they signed: restarted, they still
 // hold that statement. When standby-a dies in turn, they must sign the exit to standby-b.
 func TestSecondExitAfterACrashWhileRepointing(t *testing.T) {
+	testSecondExitAfterACrashWhileRepointing(t, oneAccept)
+}
+
+func testSecondExitAfterACrashWhileRepointing(t *testing.T, rules int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	rig := newExitRig(t, ctx, 2, func(string, string) string { return "" })
+	rig := newExitRigRules(t, ctx, rules, 2, func(string, string) string { return "" })
 	fb := rig.b("founder")
 	if _, err := fb.Send(ctx, map[string]any{"oas": "msg.post"}, "before the outage", nil, ""); err != nil {
 		t.Fatal(err)
@@ -457,4 +495,25 @@ func TestSecondExitAfterACrashWhileRepointing(t *testing.T) {
 	if s := rig.serving(); s["standby-b"] != 2 {
 		t.Fatalf("standby-b should serve the swarm at tenure 2: %v", s)
 	}
+}
+
+// The same on rules 4, whose relay takes only posts with a proof of membership from the log: a member's notices and
+// signatures, and the move's standby's host.move with a proof that the policy names it. In a second exit they are
+// proven against the first exit's new host, which the relay follows.
+func TestRules4ExitAfterBridgesRestart(t *testing.T) { onRules4(t, testExitAfterBridgesRestart) }
+func TestRules4ExitWhoseBaseFewReplicasHold(t *testing.T) {
+	onRules4(t, testExitWhoseBaseFewReplicasHold)
+}
+func TestRules4MoveAndExitDontBothTakeOver(t *testing.T) {
+	onRules4(t, testMoveAndExitDontBothTakeOver)
+}
+func TestRules4SecondExitAfterACrashWhileRepointing(t *testing.T) {
+	onRules4(t, testSecondExitAfterACrashWhileRepointing)
+}
+
+func onRules4(t *testing.T, test func(*testing.T, int)) {
+	if raceEnabled {
+		t.Skip("the rules-2 run covers this code under the race detector, and CI runs this one without it")
+	}
+	test(t, 4)
 }

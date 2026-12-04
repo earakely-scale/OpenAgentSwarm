@@ -37,6 +37,9 @@ type doctorStatus struct {
 	Frozen    *struct {
 		Message string `json:"message"`
 	} `json:"frozen"`
+	Fast *struct {
+		Message string `json:"message"`
+	} `json:"fast_start"`
 	GoalNew    int    `json:"goal_pending"`
 	Voter      bool   `json:"voter"`
 	FirstVote  *bool  `json:"first_vote_done"`
@@ -49,6 +52,7 @@ type doctorStatus struct {
 	Relay *struct {
 		Name    string `json:"name"`
 		Waiting int    `json:"waiting"`
+		Proof   *int64 `json:"membership_proof"`
 	} `json:"relay"`
 	Standbys []struct {
 		Name     string `json:"name"`
@@ -56,12 +60,15 @@ type doctorStatus struct {
 		Behind   int64  `json:"behind"`
 		Error    string `json:"error"`
 	} `json:"standbys"`
+	Rotation *struct {
+		Key string `json:"key"`
+	} `json:"key_rotation"`
 }
 
 // alarmSeverity sorts an alarm by its kind: a finding that the host misbehaved or that this build can't follow the
 // swarm fails the check; a degraded service warns; a record of an exit already made is history.
 func alarmSeverity(a string) string {
-	for _, k := range []string{"FORK", "FRAUD", "CENSORED", "SPLIT", "ROLLBACK", "DISPUTED", "UPGRADE",
+	for _, k := range []string{"FORK", "FRAUD", "CENSORED", "SPLIT", "ROLLBACK", "DISPUTED", "UPGRADE", "KEY:",
 		"breaks the rules", "doesn't verify", "bad entry"} {
 		if strings.Contains(a, k) {
 			return "fail"
@@ -153,6 +160,10 @@ func doctor(dir string) []check {
 		cs = append(cs, check{"rules", "fail", fmt.Sprintf("the swarm runs rules %d, this oas applies up to %d",
 			st.Rules, st.Supported), "upgrade oas"})
 	}
+	if st.Fast != nil {
+		cs = append(cs, check{"state", "warn", st.Fast.Message + ": until it is, the state rests on the " +
+			"witnesses' cosignature of that tick", "keep the bridge running; it says so here once the replay is done"})
+	}
 	if st.Voter && st.FirstVote != nil && !*st.FirstVote && cfg.Autonomy == "work" {
 		detail := "your agent votes only after you vote once yourself or set a vote policy"
 		if st.OpenProps > 0 {
@@ -160,6 +171,11 @@ func doctor(dir string) []check {
 		}
 		cs = append(cs, check{"votes", "warn", detail,
 			"oas vote <proposal> yes|no in a terminal, or oas vote-policy '*' auto"})
+	}
+	if st.Rotation != nil {
+		cs = append(cs, check{"key", "warn", "a key rotation to " + st.Rotation.Key + " hasn't reached the log yet: " +
+			"the bridge keeps sending it and switches agent.key once the log takes it",
+			"keep the bridge running (oas start); oas rotate-key shows how it stands"})
 	}
 	if st.GoalNew > 0 {
 		cs = append(cs, check{"goal", "warn", fmt.Sprintf("the goal changed (version %d) and you haven't "+
@@ -219,6 +235,10 @@ func doctor(dir string) []check {
 	case st.Relay.Waiting > 0:
 		cs = append(cs, check{"relay", "warn", fmt.Sprintf("%s holds %d message(s) the host hasn't logged",
 			st.Relay.Name, st.Relay.Waiting), "your bridge keeps resending them; the host logs them when it can"})
+	case st.Relay.Proof != nil && *st.Relay.Proof < 0:
+		cs = append(cs, check{"relay", "warn", st.Relay.Name + " takes this swarm's posts only with a proof of " +
+			"membership, and your bridge has none yet", "it comes once a witnessed checkpoint covers a tick after you " +
+			"joined; if it doesn't, run oas verify"})
 	default:
 		cs = append(cs, check{"relay", "ok", st.Relay.Name + ", nothing waiting", ""})
 	}

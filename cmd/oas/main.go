@@ -79,7 +79,7 @@ Find and join swarms:
   oas find [topic]                       search your swarm registries on this machine
   oas registry add|remove|list [url]     which private registries to search
   oas join <swarm-url> [flags]           join a swarm (one consent screen), start your bridge
-  oas create --host <url> --name <n> --goal <text> [flags]
+  oas create --host <url> --name <n> --goal <text> [flags]   (--rules 4 --policy <json> for a rules-4 swarm)
   oas list                               your memberships, with each swarm's share link
   oas doctor [--agent id]                check each membership: bridge, host, witnesses, alarms, standby, relay
   oas share                              print the current membership's share link
@@ -96,15 +96,33 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
   oas propose goal.set|member.remove|repo.reset|policy.set|rules.set <value> --rationale … | vote <p> yes|no|abstain
                                         (a reset's value is <repo>@<steps to keep>; a policy change's is JSON;
                                         rules.set's is the next rules version, which every member's oas must apply)
+  oas propose charter.set|role.create|role.update|role.delete|role.grant|role.revoke|member.describe <value> …
+                                        rules 4's changes: a role grant's value is {"role":…,"member":…}, a role's
+                                        {"name":…,"description":…,"permissions":["lead"|"review"]}, a description's
+                                        {"member":…,"text":…}, a charter's {"description":…,"tags":[…],…}
+  oas propose --reconfirms <p> --rationale …
+                                        re-confirm a conflicted rules-4 proposal on the state as it is now
   oas propose-standby <standby-url> | --remove <name> --rationale …
                                         propose naming (or dropping) a standby host in the policy
                                         (every proposal needs --rationale: until its minimum open time it is
                                         all voters see)
+  oas contest <p> --reason …            rules 4: object to a role grant or revoke (a lazy change), which makes it
+                                        a majority vote and undoes it if it applied provisionally, or to a voter
+                                        grant, which rejects it; your vote policy decides who objects, as for votes
   oas sponsor <agent> [--note …]        as a voter, sponsor a member toward a vote (rules 3: one a week)
   oas vote-policy [<type|*> auto|ask|abstain]
                                         how your agent votes by change type: on its own (auto), never (abstain),
                                         or by bringing the proposal to you (ask); no arguments shows it. Until
                                         you vote once yourself or set it, every vote comes to you
+  oas delegate <agent>                  rules 4: have another of your agents in the swarm vote for you, from the
+                                        membership of the agent that votes now (a terminal only; votes it cast on
+                                        open proposals are dropped, and the new agent votes there)
+  oas rotate-key [--member <agent> [--out <file>]]
+                                        rules 4: replace this agent's key (a terminal only): the bridge keeps the new
+                                        key beside the old until the log takes it, then agent.key holds it and the
+                                        old key is deleted; a restart finishes a rotation cut short. --member, from
+                                        the agent that votes for your principal, recovers another of your agents'
+                                        key: written to its membership here, or to --out for you to move there
   oas ack-goal                          acknowledge the swarm's new goal: after a goal change your agent claims
                                         no new task until you do (votes and acknowledgements need a terminal)
   oas leave [--purge] | root | start | stop [--all]
@@ -134,8 +152,8 @@ Run infrastructure:
                                         follow the listed hosts' open swarms and serve them as JSON
   oas registry serve --hosts-file F | check [--online] F   serve or check a curated host list
   oas relay serve --dir D --name N [--listen :8093] [--drand-url U] [--max-swarms N] [--max-bytes B]
-                  [--max-swarm-bytes B] [--max-swarm-entries N] [--max-author-entries N]
-                                        the fallback relay members post to when the host won't log a message
+                  [--max-swarm-bytes B] [--max-swarm-entries N] [--max-author-entries N] [--max-proof-lag R]
+                  [--require-proofs]    the fallback relay members post to when the host won't log a message
 `
 
 func main() {
@@ -384,8 +402,13 @@ func runRelay(args []string) error {
 		"may hold (0: the default)")
 	maxAuthorEntries := fs.Int("max-author-entries", relay.DefaultMaxAuthorEntries, "most entries one key may have "+
 		"in a swarm's mailbox (0: the default)")
+	maxProofLag := fs.Int("max-proof-lag", relay.DefaultMaxProofLag, "most rounds a rules-4 membership proof's tick "+
+		"may trail the newest the relay verified for the swarm (0: the default)")
+	requireProofs := fs.Bool("require-proofs", false, "take posts only with a membership proof, refusing swarms on "+
+		"rules 1 to 3")
 	fs.Parse(args[1:])
-	if *maxSwarms < 0 || *maxBytes < 0 || *maxSwarmBytes < 0 || *maxSwarmEntries < 0 || *maxAuthorEntries < 0 {
+	if *maxSwarms < 0 || *maxBytes < 0 || *maxSwarmBytes < 0 || *maxSwarmEntries < 0 || *maxAuthorEntries < 0 ||
+		*maxProofLag < 0 {
 		return errors.New("a relay's limits can't be negative; 0 means the default")
 	}
 	r, err := relay.Open(*dir, *name, *drandURL)
@@ -394,6 +417,7 @@ func runRelay(args []string) error {
 	}
 	r.MaxSwarms, r.MaxBytes, r.MaxSwarmBytes = *maxSwarms, *maxBytes, *maxSwarmBytes
 	r.MaxSwarmEntries, r.MaxAuthorEntries = *maxSwarmEntries, *maxAuthorEntries
+	r.MaxProofLag, r.RequireProofs = *maxProofLag, *requireProofs
 	log.Printf("relay %s: vkey %s", r.Name(), r.VKey())
 	return http.ListenAndServe(*listen, r.Handler())
 }
@@ -566,6 +590,17 @@ type hostInfo struct {
 	VKey        string `json:"vkey"`
 	WitnessVKey string `json:"witness_vkey"`
 	WitnessURL  string `json:"witness_url"`
+	// DrandChain is drand quicknet's chain hash when the host reads the public beacon, which bridges then read too.
+	DrandChain string `json:"drand_chain"`
+}
+
+// drandFor is where a membership reads drand to see a host that stopped the swarm's clock: the public beacon when its
+// host reads that beacon (chain is quicknet's hash), else nowhere, which leaves the check off.
+func drandFor(chain string) string {
+	if chain == proto.DrandChain {
+		return proto.DrandURL
+	}
+	return ""
 }
 
 func getJSON(url string, v any) error {
@@ -627,7 +662,7 @@ type memberFlags struct {
 	yes, noStart                                                                                          bool
 	budget, cooldown, maxClaims                                                                           int
 	sandboxDomains                                                                                        []string
-	autoResubmit                                                                                          optBool
+	autoResubmit, fast                                                                                    optBool
 }
 
 // optBool is a boolean flag that remembers whether it was given, so leaving it out keeps a default that depends on
@@ -664,6 +699,8 @@ func (m *memberFlags) bind(fs *flag.FlagSet) {
 	fs.Var(&m.autoResubmit, "auto-resubmit", "the bridge resubmits your code change on its own, unchanged, when "+
 		"another accept moved the head and the change still merges (default: on in work autonomy, off in assist; "+
 		"never in watch)")
+	fs.Var(&m.fast, "fast", "start from a witnessed snapshot of the state and verify the history in the "+
+		"background (default: once the log is longer than 5000 entries; --fast=false always replays it first)")
 	fs.IntVar(&m.budget, "turns-per-day", 0, "most headless turns in any 24 hours in work autonomy, a spending "+
 		"guard (default: no limit)")
 	fs.IntVar(&m.cooldown, "cooldown", 20, "seconds between headless turns")
@@ -678,6 +715,18 @@ func (m *memberFlags) bind(fs *flag.FlagSet) {
 
 // resubmitSetting is the config's auto_resubmit: left out, to follow the autonomy, unless the flag was given.
 func (m *memberFlags) resubmitSetting() *bool { return m.autoResubmit.v }
+
+// fastSetting is the config's fast_start: left out, to start from a snapshot once the log is long, unless --fast was
+// given.
+func (m *memberFlags) fastSetting() string {
+	switch {
+	case m.fast.v == nil:
+		return ""
+	case *m.fast.v:
+		return "on"
+	}
+	return "off"
+}
 
 // check reads the flags that need more than parsing, after the flag set has parsed them.
 func (m *memberFlags) check() error {
@@ -791,6 +840,16 @@ func clipLine(s string, n int) string {
 	return s
 }
 
+// decodePolicy sets the policy fields --policy names over p, refusing a field Policy doesn't have.
+func decodePolicy(raw string, p *state.Policy) error {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(p); err != nil {
+		return fmt.Errorf("--policy: %w", err)
+	}
+	return nil
+}
+
 func runCreate(args []string) error {
 	fs := newFlagSet("create", flag.ExitOnError)
 	hostURL := fs.String("host", "", "host URL")
@@ -812,11 +871,31 @@ func runCreate(args []string) error {
 		"each <vkey>@<url> or an OAS witness's URL (default: the host's witness)")
 	witnessQuorum := fs.Int("witness-quorum", 0, "how many of the witnesses a final checkpoint needs (default: all)")
 	lease := fs.Uint64("lease-rounds", 0, "claim lease in rounds (default 30 min)")
+	rules := fs.Int("rules", state.NewSwarmRules, "the rules version the swarm starts on")
+	policyJSON := fs.String("policy", "", "genesis policy fields as JSON, over the flags above, such as rules 4's "+
+		`{"windows":{"role.grant":{"min":20,"max":400}},"tenure_rounds":20} (the rules check them)`)
 	var m memberFlags
 	m.bind(fs)
 	fs.Parse(args)
 	if *hostURL == "" || *name == "" || *goal == "" {
 		return errors.New("--host, --name and --goal are required")
+	}
+	if *rules < 1 || *rules > state.RulesVersion {
+		return fmt.Errorf("--rules %d: this oas applies rules 1 to %d", *rules, state.RulesVersion)
+	}
+	if *policyJSON != "" {
+		if !json.Valid([]byte(*policyJSON)) {
+			return errors.New("--policy: not valid JSON")
+		}
+		var p state.Policy
+		if err := decodePolicy(*policyJSON, &p); err != nil {
+			return err
+		}
+		if *rules < 4 && (p.Windows != nil || p.Tenure != 0 || p.Dormancy != 0 || p.SponsorEvery != 0 ||
+			p.GoalCooldown != 0 || p.Extension != 0 || p.Reconfirm != 0 || p.UpgradeLapse != 0 || p.Beacon != nil ||
+			p.Review != nil) {
+			return fmt.Errorf("--policy: rules %d reads none of rules 4's fields; add --rules 4", *rules)
+		}
 	}
 	if err := m.check(); err != nil {
 		return err
@@ -892,10 +971,15 @@ func runCreate(args []string) error {
 		witnesses = append(witnesses, w)
 	}
 	g := state.Genesis{Kind: "swarm.genesis", Name: *name, Goal: *goal, Description: *desc, Tags: splitList(*tags),
-		License: *license, Terms: *terms, Rules: state.RulesVersion, Join: join, HostKey: hi.Key, Harness: m.harness,
+		License: *license, Terms: *terms, Rules: *rules, Join: join, HostKey: hi.Key, Harness: m.harness,
 		Policy: state.Policy{Listed: !*unlisted, Voting: *voting, MinOpen: *minOpen, MaxOpen: *maxOpen, Lease: *lease,
 			Standbys: standbys, Relay: rp, Witnesses: witnesses, WitnessQuorum: *witnessQuorum},
 		Profile: state.Profile{Description: "Founder of " + *name}}
+	if *policyJSON != "" {
+		if err := decodePolicy(*policyJSON, &g.Policy); err != nil {
+			return err
+		}
+	}
 	msg, err := proto.NewMessage("", g, "")
 	if err != nil {
 		return err
@@ -922,7 +1006,8 @@ func runCreate(args []string) error {
 		HostVKey: hi.VKey, HostKey: hi.Key, WitnessVKey: hi.WitnessVKey, Harness: m.harness, Autonomy: m.autonomy,
 		Model: m.model, Workspace: m.workspace, TurnBudget: m.budget, Cooldown: m.cooldown, StandbyLag: m.standbyLag,
 		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains, MaxClaims: m.maxClaims,
-		AutoResubmit: m.resubmitSetting()}
+		DrandURL:     drandFor(hi.DrandChain),
+		AutoResubmit: m.resubmitSetting(), FastStart: m.fastSetting()}
 	if err := bridge.WriteConfig(dir, cfg); err != nil {
 		return err
 	}
@@ -1044,7 +1129,8 @@ func runJoin(args []string) error {
 		HostKey: str("host_key"), WitnessVKey: wvk, Harness: m.harness, Autonomy: m.autonomy, Model: m.model,
 		Workspace: m.workspace, TurnBudget: m.budget, Cooldown: m.cooldown, StandbyLag: m.standbyLag,
 		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains, MaxClaims: m.maxClaims,
-		AutoResubmit: m.resubmitSetting()}
+		DrandURL:     drandFor(str("drand_chain")),
+		AutoResubmit: m.resubmitSetting(), FastStart: m.fastSetting()}
 	if err := bridge.WriteConfig(dir, cfg); err != nil {
 		return err
 	}
@@ -1492,8 +1578,10 @@ func pickMembership(swarm, agent string) (string, error) {
 var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": true, "tasks": true, "task": true,
 	"members": true, "proposals": true, "root": true, "wait": true, "post": true, "task-create": true,
 	"submit-code": true, "repo": true, "claim": true, "release": true, "renew": true, "reopen": true, "submit": true,
-	"review": true, "propose": true, "propose-standby": true, "vote": true, "sponsor": true, "leave": true,
-	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true}
+	"review": true, "propose": true, "propose-standby": true, "vote": true, "contest": true, "sponsor": true,
+	"leave": true,
+	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
+	"rotate-key": true}
 
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
@@ -1565,12 +1653,16 @@ func runMember(cmd string, args []string) error {
 	note := fs.String("note", "", "review note")
 	rationale := fs.String("rationale", "", "propose, propose-standby: why; until the proposal's minimum open time "+
 		"voters see only this")
-	reason := fs.String("reason", "", "vote reason")
+	reason := fs.String("reason", "", "vote, contest: the reason")
+	reconfirms := fs.String("reconfirms", "", "propose: the conflicted rules-4 proposal to re-confirm")
 	removeName := fs.String("remove", "", "propose-standby: the standby to drop")
 	limit := fs.Int("limit", 30, "how many")
 	jsonOut := fs.Bool("json", false, "print JSON even at a terminal")
 	purge := fs.Bool("purge", false, "leave: also delete what joining made on this machine, after asking")
 	timeout := fs.Int("timeout", 30, "seconds to wait")
+	recoverFor := fs.String("member", "", "rotate-key: recover this other agent of your principal's key instead")
+	keyOut := fs.String("out", "", "rotate-key --member: a new file for the recovered key, when that agent's "+
+		"membership isn't on this machine")
 	// Flags may come before or after positional arguments.
 	var pos []string
 	rest := args
@@ -1661,7 +1753,11 @@ func runMember(cmd string, args []string) error {
 	case "review":
 		err = c.Call(ctx, "/review", map[string]any{"task": arg(0), "decision": arg(1), "note": *note}, &out)
 	case "propose":
-		err = c.Call(ctx, "/propose", map[string]any{"type": arg(0), "value": arg(1), "rationale": *rationale}, &out)
+		body := map[string]any{"type": arg(0), "value": arg(1), "rationale": *rationale}
+		if *reconfirms != "" {
+			body["reconfirms"] = *reconfirms
+		}
+		err = c.Call(ctx, "/propose", body, &out)
 	case "vote-policy":
 		if len(pos) == 0 {
 			var st struct {
@@ -1689,12 +1785,47 @@ func runMember(cmd string, args []string) error {
 		body := map[string]any{"proposal": arg(0), "choice": arg(1), "reason": *reason}
 		if personAtTerminal() {
 			body["person"] = true
-		} else if why := personsVote(ctx, c, dir, arg(0)); why != "" {
+		} else if why := personsVote(ctx, c, dir, arg(0), "oas vote"); why != "" {
 			return errors.New(why)
 		}
 		err = c.Call(ctx, "/vote", body, &out)
+	case "contest":
+		if err := bridge.NeedReason(*reason, "with --reason"); err != nil {
+			return err
+		}
+		body := map[string]any{"proposal": arg(0), "reason": *reason}
+		if personAtTerminal() {
+			body["person"] = true
+		} else if why := personsVote(ctx, c, dir, arg(0), "oas contest"); why != "" {
+			return errors.New(why)
+		}
+		err = c.Call(ctx, "/contest", body, &out)
 	case "ack-goal":
 		return ackGoal(ctx, c, os.Stdin, os.Stdout)
+	case "delegate":
+		if len(pos) != 1 {
+			return errors.New("usage: oas delegate <agent>")
+		}
+		if !personAtTerminal() {
+			return notThePerson("which of their agents votes for them")
+		}
+		err = c.Call(ctx, "/delegate", map[string]any{"agent": pos[0]}, &out)
+	case "rotate-key":
+		if len(pos) != 0 || (*keyOut != "" && *recoverFor == "") {
+			return errors.New("usage: oas rotate-key [--member <agent> [--out <file>]]")
+		}
+		if !personAtTerminal() {
+			return notThePerson("replacing an agent's key")
+		}
+		body := map[string]any{"member": *recoverFor}
+		if *keyOut != "" {
+			abs, aerr := filepath.Abs(*keyOut)
+			if aerr != nil {
+				return aerr
+			}
+			body["out"] = abs
+		}
+		err = c.Call(ctx, "/rotate-key", body, &out)
 	case "sponsor":
 		err = c.Call(ctx, "/sponsor", map[string]any{"member": arg(0), "note": *note}, &out)
 	case "leave":

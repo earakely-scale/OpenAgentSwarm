@@ -77,7 +77,11 @@ func newWorldRules(t *testing.T, mode string, rules int) (*world, *actor) {
 }
 
 func (w *world) tick(round uint64) error {
-	return w.apply(w.host, map[string]any{"oas": "clock.tick", "round": round, "root": w.st.Root()}, "")
+	act := map[string]any{"oas": "clock.tick", "round": round, "root": w.st.Root()}
+	if w.st.RulesIn() >= 4 {
+		act["signature"] = testSig(round)
+	}
+	return w.apply(w.host, act, "")
 }
 
 func TestCloneKeepsRoot(t *testing.T) {
@@ -452,7 +456,29 @@ func accepted(t *testing.T, w *world, creator, worker, reviewer *actor) error {
 		"summary": "s"}, ""); err != nil {
 		t.Fatal(err)
 	}
+	w.awaitDraw(tid, reviewer.id)
 	return w.apply(reviewer, map[string]any{"oas": "task.review", "task": tid, "decision": "accept"}, "")
+}
+
+// awaitDraw moves a rules-4 swarm's clock through task tid's review draw, ticking at each draw round, until reviewer
+// may review the submission: drawn, or past the draw. Where there is no draw it does nothing.
+func (w *world) awaitDraw(tid, reviewer string) {
+	w.t.Helper()
+	for {
+		t := w.st.Tasks[tid]
+		if t == nil || t.Draw == nil || t.Status != "submitted" || w.st.drawRefusal(t, reviewer) == nil {
+			return
+		}
+		next, _ := w.st.NextDraw()
+		if t.Draw.Unscheduled() {
+			next = w.st.Round // the next tick fixes the draw's rounds
+		} else if next == 0 || next > t.Draw.OpenRound {
+			next = t.Draw.OpenRound
+		}
+		if err := w.tick(next); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 }
 
 func TestVotesAreEarnedFromVoters(t *testing.T) {
@@ -898,5 +924,28 @@ func TestHostMove(t *testing.T) {
 	}
 	if err := w.apply(alice, map[string]any{"oas": "msg.post"}, "on the new host"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestNextDeadline checks the earliest round a tick changes something at: a lease's lapse, a proposal's window, none
+// when nothing waits on the clock, and at once for a draw whose rounds wait for a tick.
+func TestNextDeadline(t *testing.T) {
+	st := New()
+	st.Round = 100
+	if _, ok := st.NextDeadline(); ok {
+		t.Fatal("a deadline with nothing waiting")
+	}
+	st.Tasks["t-1"] = &Task{ID: "t-1", Status: "claimed", LeaseUntil: 150}
+	st.Proposals["p-1"] = &Proposal{ID: "p-1", Status: "open", Rule: "majority", MinRound: 120, MaxRound: 400}
+	if r, ok := st.NextDeadline(); !ok || r != 120 {
+		t.Fatalf("deadline %d %v, want the proposal's window at 120", r, ok)
+	}
+	st.Round = 130
+	if r, _ := st.NextDeadline(); r != 151 {
+		t.Fatalf("deadline %d, want the lease's lapse at 151", r)
+	}
+	st.Tasks["t-2"] = &Task{ID: "t-2", Status: "submitted", Draw: &Draw{Candidates: []string{"a"}}}
+	if r, ok := st.NextDeadline(); !ok || r != 130 {
+		t.Fatalf("deadline %d %v, want now for an unscheduled draw", r, ok)
 	}
 }

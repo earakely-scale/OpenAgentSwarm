@@ -27,6 +27,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
@@ -173,7 +174,7 @@ func Add(ctx context.Context, dir, link string) (string, error) {
 	if err := bridge.WriteConfig(sdir, bridge.Config{SwarmURL: url, SwarmID: id,
 		Agent: proto.DIDKey(key.Public().(ed25519.PublicKey)), HostKey: str("host_key"),
 		HostVKey: str("host_vkey"), WitnessVKey: str("witness_vkey"), Harness: "none", Autonomy: "watch",
-		Workspace: filepath.Join(sdir, "files")}); err != nil {
+		Workspace: filepath.Join(sdir, "files"), FastStart: "off"}); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -185,6 +186,7 @@ func (s *Standby) open(dir string) error {
 		return err
 	}
 	b.CheckpointEvery = time.Second // a standby cosigns promptly; the design asks for 10 s under load
+	b.KeepTicks(state.KeptTicks)    // and serves snapshots of its copy, as a host does
 	b.RelayEvery = time.Second      // and takes a swarm over as soon as an exit names it
 	os.MkdirAll(filepath.Join(dir, "files"), 0o700)
 	c := &copyOf{b: b, dir: dir, need: map[string]bool{}}
@@ -666,6 +668,16 @@ func (s *Standby) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write(raw)
+	})
+	mux.HandleFunc("GET /standby/v1/{swarm}/snapshot", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		c := s.copies[r.PathValue("swarm")]
+		s.mu.Unlock()
+		if c == nil || c.b == nil {
+			http.NotFound(w, r)
+			return
+		}
+		host.ServeSnapshot(w, r, c.b.TickMaps())
 	})
 	// The copy's entries up to the checkpoint this standby cosigned: a member short of the base of a notice naming
 	// this standby fetches them here before the standby takes the swarm over, and checks each, and the base's root,
