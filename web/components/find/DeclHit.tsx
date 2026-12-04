@@ -152,7 +152,7 @@ export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRe
         <IntentLink href={href} className={d.where} tabIndex={-1}>
           <bdi className={d.wherePath}>{h.path}</bdi>
           <span className={d.whereLine}>:{sym.head}</span>
-        </IntentLink>
+        </IntentLink>{" "}
         {sym.kind === "namespace" ? (
           <span className={d.fact}>{sym.files ? `opened in ${plural(sym.files, "file")}` : "a namespace"}</span>
         ) : h.uses ? (
@@ -174,15 +174,14 @@ export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRe
           )
         ) : counting ? (
           <span className={`${d.fact} ${d.pending}`}>counting its uses…</span>
-        ) : null}
+        ) : null}{" "}
         {holder && (
           <span className={d.holder} title={`${holder.lines.toLocaleString("en-US")} of its ${plural(holder.of, "line")} came with ${holder.agent}'s accepted work`}>
-            <Face agent={holder.agent} h={holder.harness} small />
-            <span className={d.by}>by</span>
+            <Face agent={holder.agent} h={holder.harness} small /> <span className={d.by}>by</span>{" "}
             <IntentLink href={`${swarmPath(w)}/agents/${encodeURIComponent(holder.agent)}`} className={d.agent}>
               <bdi>{clip(holder.agent, 40)}</bdi>
             </IntentLink>
-            {held < 100 && <span className={d.share}>{held}%</span>}
+            {held < 100 && <span className={d.share}> {held}%</span>}
           </span>
         )}
       </footer>

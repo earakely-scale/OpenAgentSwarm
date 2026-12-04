@@ -332,3 +332,32 @@ func TestDeclarationsHoldUpAtScale(t *testing.T) {
 		}
 	}
 }
+
+// TestDeclarationNamesReadInTimeOnHostileFiles lists the names of files as many declarations deep as the index reads
+// of one, a Python function holding five thousand and Lean names a namespace and part a line, in milliseconds.
+func TestDeclarationNamesReadInTimeOnHostileFiles(t *testing.T) {
+	var py strings.Builder
+	py.WriteString("def outer():\n")
+	for i := range maxDecls {
+		fmt.Fprintf(&py, "    def inner_%d():\n        pass\n", i)
+	}
+	lean := fill("", "namespace a\ntheorem t : True := trivial\n", "")
+	for name, c := range map[string]struct{ lang, text string }{"nested.py": {"python", py.String()}, "deep.lean": {"lean", lean}} {
+		rs, _ := hostileRepo(name, c.lang, c.text)
+		took, _ := measured(rs.buildNames)
+		t.Logf("%s: %d names in %v", name, len(rs.names), took)
+		if took > hostileSlow()*200*time.Millisecond || len(rs.names) == 0 {
+			t.Errorf("%s: %d names in %v", name, len(rs.names), took)
+		}
+	}
+	rs, _ := hostileRepo("nested", "python", py.String())
+	hidden := 0
+	for _, r := range rs.names {
+		if r.hidden {
+			hidden++
+		}
+	}
+	if hidden != maxDecls-1 {
+		t.Errorf("the functions inside a function are its own: %d of %d hidden", hidden, len(rs.names))
+	}
+}

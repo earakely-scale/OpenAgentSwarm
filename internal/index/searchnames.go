@@ -117,12 +117,25 @@ func (rs *repoSearch) buildNames() {
 		if d.lang != "lean" && d.lang != "python" {
 			continue
 		}
+		// A Python declaration's owner is the latest one before it of the full name it is in, as pyInClass reads it.
+		latest := map[string]int{}
 		for k := range d.decls {
-			if dc := &d.decls[k]; dc.name != "" && dc.full != "" {
+			dc := &d.decls[k]
+			if dc.name != "" && dc.full != "" {
 				r := row(dc.full, dc.name, int32(i), int32(k), symRef{})
-				r.hidden = dc.mods&modPrivate != 0 || (d.lang == "python" &&
-					(strings.HasPrefix(dc.name, "_") || (strings.Contains(dc.full, ".") && !pyInClass(d, k))))
+				r.hidden = dc.mods&modPrivate != 0
+				if d.lang == "python" {
+					owner, inner := "", false
+					if dot := strings.LastIndexByte(dc.full, '.'); dot >= 0 {
+						owner, inner = dc.full[:dot], true
+					}
+					j, known := latest[owner]
+					r.hidden = strings.HasPrefix(dc.name, "_") || (inner && !(known && d.decls[j].kind == "class"))
+				}
 				rs.names = append(rs.names, r)
+			}
+			if d.lang == "python" {
+				latest[dc.full] = k
 			}
 		}
 	}
@@ -147,7 +160,7 @@ func (rs *repoSearch) spaceAt(r symRef) (string, int) {
 	return d.path, d.scopes[k].line
 }
 
-// kind is what a row is: its declaration's kind, or namespace.
+// kindOf is what a row is: its declaration's kind, or namespace.
 func (rs *repoSearch) kindOf(r *nameRow) string {
 	if r.decl < 0 {
 		return "namespace"
