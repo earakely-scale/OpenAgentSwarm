@@ -40,7 +40,8 @@
   color: var(--amber);
 }
 
-.eyebrow > span + span::before {
+/* Each fact's dot ends it, so a fact that wraps to the next line never starts with one. */
+.eyebrow > span:not(:last-child)::after {
   content: "·";
   margin: 0 8px;
   color: var(--line-2);
@@ -361,7 +362,7 @@
 
 .facts > div {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   min-width: 0;
 }

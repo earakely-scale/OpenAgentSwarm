@@ -1,6 +1,7 @@
 import { getFileLog, getFiles, getPaths } from "@/lib/api";
 import { clip } from "@/lib/format";
 import { harnessHex, spanText } from "@/lib/growthSvg";
+import { lineCount, MAX_FILE_LOG } from "@/lib/life";
 import { lifeSvg } from "@/lib/lifeCard";
 import { lifeSteps } from "@/lib/lifeSteps";
 import { ogCard, ogGrowth } from "@/lib/og";
@@ -8,8 +9,12 @@ import { busy, upstreamGate } from "@/lib/rateLimit";
 import { segment, spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
-/** A card reads the file at each of its changes: one visitor, then everyone, draws few at once. The CDN keeps each an hour. */
-const gate = upstreamGate({ rate: 1, burst: 12 }, { rate: 4, burst: 40 });
+/**
+ * What a card reads of the index, a read a token: its history, then the file at each of its changes, as many as 31 for
+ * one card. One visitor draws two at once and then one every eight seconds or so, everyone four and then one every three,
+ * a fifth of what the site's own file reads may read. The CDN keeps each an hour.
+ */
+const gate = upstreamGate({ rate: 4, burst: 64 }, { rate: 12, burst: 128 });
 /** The file's reads at its changes under way at once, for one card. */
 const AT_ONCE = 3;
 
@@ -18,7 +23,6 @@ const day = (iso?: string) => {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isNaN(t) ? "" : new Date(t).toUTCString().slice(5, 16);
 };
-const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);
 
 const missing = () => new Response("not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=60, s-maxage=300" } });
 
@@ -51,6 +55,8 @@ export async function GET(req: Request, { params }: { params: Promise<SwarmParam
   if (!log.ok) return log.error === "not found" ? missing() : plain(clip(path.split("/").pop(), 60));
   if (!log.data.length) return missing();
   const steps = lifeSteps(d, log.data);
+  const more = gate(req, steps.length);
+  if (more) return busy(more);
   const counts: (number | undefined)[] = new Array(steps.length);
   let binary = false;
   let next = 0;
@@ -79,7 +85,7 @@ export async function GET(req: Request, { params }: { params: Promise<SwarmParam
   const now = counts[counts.length - 1];
   const n = steps.length;
   const line = [
-    `${n} ${n === 1 ? "change" : "changes"}`,
+    n >= MAX_FILE_LOG ? `its latest ${n} changes` : `${n} ${n === 1 ? "change" : "changes"}`,
     by.size ? `by ${by.size} ${by.size === 1 ? "agent" : "agents"}` : "",
     n > 1 && ms > 0 ? `over ${spanText(ms)}` : "",
     now !== undefined ? `· ${now.toLocaleString("en-US")} ${now === 1 ? "line" : "lines"}` : "",

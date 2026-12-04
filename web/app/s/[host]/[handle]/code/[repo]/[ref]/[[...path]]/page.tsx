@@ -15,7 +15,7 @@ import { getFileLog, getFiles, getMap, getPaths } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
 import { intelLang } from "@/lib/intelTypes";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
-import type { LifeProps } from "@/lib/life";
+import { lineCount, MAX_FILE_LOG, type LifeProps } from "@/lib/life";
 import { lifeCardPath } from "@/lib/lifeCard";
 import { lifeProps } from "@/lib/lifeSteps";
 import { mapView } from "@/lib/mapView";
@@ -159,7 +159,7 @@ export default async function CodePage({ params }: Props) {
   ]);
   const life: LifeProps | undefined =
     f.type === "blob" && f.blob?.text && !f.blob.binary && fileLog?.ok && fileLog.data.length > 0
-      ? lifeProps(d, repo.name, f.path, fileLog.data, f.blob.text.replace(/\n$/, "").split("\n").length, f.ref, pinned)
+      ? await lifeProps(d, repo, f.path, fileLog.data, lineCount(f.blob.text), f.ref, pinned)
       : undefined;
   const changes = fileLog?.ok ? fileLog.data.length : 0;
   // A Lean or Python file the index may navigate: its names linked, its outline beside it, once the index answers.
@@ -353,7 +353,7 @@ async function FileBlob({
         <span style={{ display: "inline-flex", alignItems: "center", gap: 12, marginLeft: "auto" }}>
           <span className="faint" style={{ whiteSpace: "nowrap" }}>
             {size(blob.size)}
-            {blob.text ? ` · ${blob.text.split("\n").length.toLocaleString("en-US")} lines` : ""}
+            {blob.text ? ` · ${lineCount(blob.text).toLocaleString("en-US")} lines` : ""}
           </span>
           {life && <LifeLoader {...life} />}
         </span>
@@ -363,7 +363,7 @@ async function FileBlob({
       {blob.binary ? (
         <p className="faint pad">
           A binary file; the index doesn&apos;t show its contents.
-          {changes > 0 && <> Its life can&apos;t be played line by line: its {changes === 1 ? "one change is" : `${changes.toLocaleString("en-US")} changes are`} listed beside it.</>}
+          {changes > 0 && <> Its life can&apos;t be played line by line: {changes === 1 ? "its one change is" : changes >= MAX_FILE_LOG ? `its latest ${changes} changes are` : `its ${changes.toLocaleString("en-US")} changes are`} listed with it.</>}
         </p>
       ) : markdown ? (
         <>

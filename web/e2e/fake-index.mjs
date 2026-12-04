@@ -1248,7 +1248,7 @@ function route(data, path, q) {
 }
 
 /** A swarm's accepted changes oldest first, as line provenance credits them, with each one's task and worker. */
-function provSteps(data, s) {
+export function provSteps(data, s) {
   if (s.provSteps) return s.provSteps;
   const tasks = new Map(s.detail.task_list.map((t) => [t.id, t]));
   const harness = new Map(s.detail.member_list.map((m) => [m.id, m.harness]));

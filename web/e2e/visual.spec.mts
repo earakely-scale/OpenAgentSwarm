@@ -109,15 +109,18 @@ const STATES: State[] = [
   },
   {
     name: "file-life",
-    // A file's life opened by a link at its start and stepped to its sixth change, paused there: its growth so far,
-    // the change, who holds the file's lines, and what the change did to the code.
+    // A file's life opened by a link at its start, read there, and moved by its scrubber to its sixth change in one
+    // go, paused: the changes read so far drawn in the growth, the change, who holds the file's lines by the index's
+    // blame, and what the change did to the code. Each step's reads are the same however fast the runner is.
     path: `${code(big, LIFE.growth)}#life`,
-    ready: (p) => p.getByRole("region", { name: /^The life of / }).getByRole("article", { name: "Step 1 of 24" }),
+    ready: (p) => p.getByRole("region", { name: /^The life of / }).getByText(/^It wrote Growth\.lean: /),
     act: async (p) => {
       const player = p.getByRole("region", { name: /^The life of / });
-      for (let i = 0; i < 5; i++) await player.getByRole("button", { name: "The change after" }).click();
-      await expect(player.getByRole("article", { name: "Step 6 of 24" })).toBeVisible();
       await expect(player.getByRole("img", { name: /^Its lines by who wrote them: / })).toBeVisible();
+      await player.getByRole("slider").fill("5");
+      await player.getByRole("slider").blur();
+      await expect(player.getByRole("article", { name: "Step 6 of 24" })).toBeVisible();
+      await expect(player.getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/)).toBeVisible({ timeout: 30_000 });
     },
   },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },

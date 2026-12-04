@@ -54,6 +54,8 @@ export type FakeRun = { id: number; event: string; status: string; conclusion: s
 export type FakeData = { now: Date; swarms: FakeSwarm[]; stats: Stats; hosts: FakeHost[]; logs: Map<string, FakeLog>; github: { runs: FakeRun[]; issues: unknown[] } };
 
 export function build(now?: Date): FakeData;
+/** A swarm's accepted changes oldest first, as line provenance credits them. */
+export function provSteps(data: FakeData, s: FakeSwarm): object[];
 /** A value as an index from before the newer optional fields gives it. */
 export function older<T>(v: T): T;
 export function serve(port: number, host?: string, now?: Date, opts?: { tick?: number }): Promise<{ server: import("node:http").Server; data: FakeData }>;

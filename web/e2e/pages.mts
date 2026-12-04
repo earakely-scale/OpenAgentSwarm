@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
-import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
-import { LIFE } from "./fake-life.mjs";
+import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { LIFE, lifeBetween } from "./fake-life.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -43,6 +43,9 @@ export type Swarm = {
   /** An older commit of its repository, to compare the head with. */
   older?: string;
   proposal?: string;
+  /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
+   * pinned there shows. */
+  lifePinned?: { sha: string; step: number };
   /** A day of its life (on big, one in the middle of it), and today, YYYY-MM-DD in UTC. */
   day: string;
   today: string;
@@ -412,7 +415,7 @@ async function whoWroteMarkdown(p: Tab) {
 }
 
 /** The file view's "Its life", which an older index's file view lacks. */
-const lifeToggle = (p: Tab) => p.getByRole("button", { name: /^Its life [\d,]+ changes?$/ });
+const lifeToggle = (p: Tab) => p.getByRole("button", { name: /^Its life (latest )?[\d,]+ changes?$/ });
 const lifePlayer = (p: Tab) => p.getByRole("region", { name: /^The life of / });
 const lifeStep = (p: Tab, at: number | RegExp, of: number) => lifePlayer(p).getByRole("article", { name: typeof at === "number" ? `Step ${at} of ${of}` : new RegExp(`^Step ${at.source} of ${of}$`) });
 
@@ -475,12 +478,35 @@ async function fileLifeOnce(p: Tab) {
   await expect(lifePlayer(p).getByRole("button", { name: /^Play/ }), "nor anything to play").toHaveCount(0);
 }
 
+/**
+ * A page pinned at a commit that didn't touch the file: "Its life" opens at the change the page shows, the newest before
+ * that commit, paused, and the address names it.
+ */
+async function fileLifePinned(p: Tab) {
+  if (old) return;
+  const pin = SWARMS.find((s) => s.handle === "big")!.lifePinned!;
+  await lifeToggle(p).click();
+  await expect(lifeStep(p, pin.step + 1, 24), "at the change the page shows").toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/), "read").toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByRole("button", { name: "Pause" }), "paused").toHaveCount(0);
+  const sha = await lifeStep(p, pin.step + 1, 24).getByRole("link", { name: /^[0-9a-f]{7}$/ }).textContent();
+  await expect(p, "the address names the step").toHaveURL(new RegExp(`#life-${sha}$`));
+}
+
 /** A life a link opens at its start says where it starts: a move from another path, or the oldest change listed. */
 const lifeStarts = (said: RegExp) => async (p: Tab) => {
   if (old) return;
   await expect(lifePlayer(p).getByText(said), "where its life starts").toBeVisible({ timeout: 30_000 });
   await expect(lifePlayer(p).getByRole("img", { name: /^Its lines by who wrote them: / }), "with who wrote the lines from before").toBeVisible();
 };
+
+/** A history longer than the index lists says so wherever it counts the changes, and plays the latest listed. */
+async function lifeLonger(p: Tab) {
+  if (old) return;
+  await lifeStarts(/^The earliest of the 30 changes the index lists/)(p);
+  await expect(lifeToggle(p), "the latest 30, not the file's every change").toHaveText(/latest 30 changes$/);
+  await expect(lifePlayer(p).getByText("latest 30 changes", { exact: true }), "and so does its head").toBeVisible();
+}
 
 /** An agent's lines still at the head, counted from every file's blame, and what the count read. */
 async function heldLines(p: Tab) {
@@ -1657,9 +1683,10 @@ export const PAGES: Row[] = [
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
   { name: "binary file, its life", path: (s) => s.handle === "big" && !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404, says: old ? undefined : /Its life can.t be played line by line/ },
   { name: "a file's life, played", path: (s) => s.handle === "big" && code(s, LIFE.growth), landmark: tab("Code"), old: 404, act: fileLife, slow: true },
+  { name: "a file's life, pinned between its changes", path: (s) => !!s.lifePinned && `${s.base}/code/${enc(s.repo!)}/${s.lifePinned.sha}/${LIFE.growth}`, landmark: tab("Code"), old: 404, act: fileLifePinned },
   { name: "a file of one change, its life", path: (s) => s.handle === "big" && code(s, LIFE.once), landmark: tab("Code"), old: 404, act: fileLifeOnce },
   { name: "a file's life from where it moved", path: (s) => s.handle === "big" && `${code(s, LIFE.moved)}#life`, landmark: lifePlayer, old: 404, act: lifeStarts(/^Moved here from Life\/Old\.lean, keeping \d+ lines; \d+ lines? its own\./) },
-  { name: "a file's life longer than the index lists", path: (s) => s.handle === "big" && `${code(s, LIFE.long)}#life`, landmark: lifePlayer, old: 404, act: lifeStarts(/^The earliest of the 30 changes the index lists/) },
+  { name: "a file's life longer than the index lists", path: (s) => s.handle === "big" && `${code(s, LIFE.long)}#life`, landmark: lifePlayer, old: 404, act: lifeLonger },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
   { name: "search", path: (s) => `${s.base}/search`, landmark: (p) => p.getByRole("searchbox") },
@@ -1863,7 +1890,7 @@ export const DEBT: { pages: string[]; rule: string; within: string; why: string 
   { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
   { pages: ["task", "accepted task", "waiting task"], rule: "scrollable-region-focusable", within: ".diff-body", why: "a diff scrolls sideways but can't take focus" },
-  { pages: ["Lean file", "Python file", "Lean file, who wrote it", "Markdown file, who wrote it", "a file's life, played", "a file of one change, its life"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
+  { pages: ["Lean file", "Python file", "Lean file, who wrote it", "Markdown file, who wrote it", "a file's life, played", "a file's life, pinned between its changes", "a file of one change, its life"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
 ];
@@ -1893,7 +1920,8 @@ const NEWBORN = {
 
 /** Each swarm as the index of this run's mode gives it: an older index leaves out what tasks build on, so no plans. */
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
-  const { id, detail, map, repo, gone, rebased, bridged } = data.swarms.find((s) => s.summary.handle === handle)!;
+  const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
+  const { id, detail, map, repo, gone, rebased, bridged } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -1926,6 +1954,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     commit: repo?.head,
     older: repo?.commits[5]?.sha,
     proposal: d.proposals[0]?.id,
+    lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),
     resubmitted:

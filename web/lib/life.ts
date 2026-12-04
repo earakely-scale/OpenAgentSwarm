@@ -35,8 +35,10 @@ export type LifeProps = {
   cut: boolean;
   /** The file's lines as its page shows it, the height the growth is drawn to until a step read has more. */
   lines: number;
-  /** The commit the page shows, when it isn't the head: the player opens at it. */
-  at?: string;
+  /** The commit the page shows, whose blame Who wrote this draws: the player colours the file's agents as it does. */
+  commit: string;
+  /** On a page pinned at a commit, the step it shows (the newest at or before it), where the player opens, paused. */
+  at?: number;
 };
 
 /** As many changes as the index lists of a file's history (internal/index/code.go's MaxFileLog). */
@@ -45,109 +47,128 @@ export const MAX_FILE_LOG = 30;
 /** What changed from one text to the next: old lines [a0, a1) became new lines [b0, b1), in order. */
 export type Region = { a0: number; a1: number; b0: number; b1: number };
 
-/** Past this many lines changed between two steps, the part between their common start and end is taken as rewritten. */
-const MAX_EDITS = 800;
+/** What changed between two texts, and whether it is the shortest such list: a rewrite too big to diff in good time
+ * is taken as one region from where the texts part to where they meet again, which counts kept lines as changed. */
+export type LineDiff = { regions: Region[]; exact: boolean };
+
+/** How far a diff may search in all (each diagonal it tries, each kept line it follows), about a twentieth of a
+ * second's work, before the rest is taken as rewritten. */
+const WORK = 20_000_000;
+
+type Walk = { a: Int32Array; b: Int32Array; out: Region[]; work: number; exact: boolean };
+
+function emit(w: Walk, a0: number, a1: number, b0: number, b1: number) {
+  if (a0 === a1 && b0 === b1) return;
+  const last = w.out[w.out.length - 1];
+  if (last && last.a1 === a0 && last.b1 === b0) {
+    last.a1 = a1;
+    last.b1 = b1;
+  } else w.out.push({ a0, a1, b0, b1 });
+}
 
 /**
- * Myers' shortest edit script between two sequences of line ids: 0 a line kept, 1 one of `a` dropped, 2 one of `b`
- * added, in order; undefined past `max` edits.
+ * Where a shortest edit of a[a0, a1) into b[b0, b1) crosses its middle (Myers' middle snake, searched from both ends at
+ * once, in space linear in the lines): a point the edit passes, "none" when the two share no line, undefined past WORK.
  */
-function myers(a: Int32Array, b: Int32Array, max: number): Uint8Array | undefined {
-  const n = a.length;
-  const m = b.length;
-  const off = max + 1;
-  const v = new Int32Array(2 * max + 3).fill(-1);
-  v[off + 1] = 0;
-  const trace: Int32Array[] = [];
-  /** The furthest x diagonal k reaches at step d from the row before, and whether it got there by adding a line. */
-  const reach = (snap: (k: number) => number, k: number, d: number): [number, boolean] => {
-    const down = d === 0 || k < d ? snap(k + 1) : -1;
-    const right = k > -d && snap(k - 1) >= 0 ? snap(k - 1) + 1 : -1;
-    const downOk = down >= 0 && down - k >= 0 && down - k <= m && down <= n;
-    const rightOk = right >= 0 && right <= n && right - k >= 0 && right - k <= m;
-    if (downOk && (!rightOk || down >= right)) return [down, true];
-    return rightOk ? [right, false] : [-1, false];
-  };
-  for (let d = 0; d <= max; d++) {
-    trace.push(v.slice(off - d - 1, off + d + 2));
-    for (let k = -d; k <= d; k += 2) {
-      let [x] = reach((j) => v[off + j], k, d);
-      if (x < 0) {
-        v[off + k] = -1;
-        continue;
-      }
+function middle(w: Walk, a0: number, a1: number, b0: number, b1: number): [number, number] | "none" | undefined {
+  const { a, b } = w;
+  const n = a1 - a0;
+  const m = b1 - b0;
+  const most = Math.ceil((n + m) / 2);
+  const off = most + 1;
+  const size = 2 * most + 3;
+  const fwd = new Int32Array(size).fill(-1);
+  const back = new Int32Array(size).fill(-1);
+  fwd[off + 1] = 0;
+  back[off + 1] = 0;
+  const delta = n - m;
+  const odd = (delta & 1) !== 0;
+  let k1lo = 0;
+  let k1hi = 0;
+  let k2lo = 0;
+  let k2hi = 0;
+  for (let d = 0; d < most; d++) {
+    if (w.work > WORK) return undefined;
+    for (let k = -d + k1lo; k <= d - k1hi; k += 2) {
+      const i = off + k;
+      let x = k === -d || (k !== d && fwd[i - 1] < fwd[i + 1]) ? fwd[i + 1] : fwd[i - 1] + 1;
       let y = x - k;
-      while (x < n && y < m && a[x] === b[y]) {
+      const x0 = x;
+      while (x < n && y < m && a[a0 + x] === b[b0 + y]) {
         x++;
         y++;
       }
-      v[off + k] = x;
-      if (x === n && y === m) {
-        const ops: number[] = [];
-        for (let e = d; e > 0; e--) {
-          const snap = trace[e];
-          const k2 = x - y;
-          const [px, added] = reach((j) => snap[j + e + 1], k2, e);
-          const pk = added ? k2 + 1 : k2 - 1;
-          const from = added ? px : px - 1;
-          const fy = from - pk;
-          while (x > px && y > px - k2) {
-            ops.push(0);
-            x--;
-            y--;
-          }
-          ops.push(added ? 2 : 1);
-          x = from;
-          y = fy;
+      w.work += 1 + x - x0;
+      fwd[i] = x;
+      if (x > n) k1hi += 2;
+      else if (y > m) k1lo += 2;
+      else if (odd) {
+        const j = off + delta - k;
+        if (j >= 0 && j < size && back[j] !== -1 && x >= n - back[j]) return [a0 + x, b0 + y];
+      }
+    }
+    for (let k = -d + k2lo; k <= d - k2hi; k += 2) {
+      const i = off + k;
+      let x = k === -d || (k !== d && back[i - 1] < back[i + 1]) ? back[i + 1] : back[i - 1] + 1;
+      let y = x - k;
+      const x0 = x;
+      while (x < n && y < m && a[a1 - 1 - x] === b[b1 - 1 - y]) {
+        x++;
+        y++;
+      }
+      w.work += 1 + x - x0;
+      back[i] = x;
+      if (x > n) k2hi += 2;
+      else if (y > m) k2lo += 2;
+      else if (!odd) {
+        const j = off + delta - k;
+        if (j >= 0 && j < size && fwd[j] !== -1) {
+          const fx = fwd[j];
+          if (fx >= n - x) return [a0 + fx, b0 + fx - (j - off)];
         }
-        while (x > 0 && y > 0) {
-          ops.push(0);
-          x--;
-          y--;
-        }
-        return Uint8Array.from(ops.reverse());
       }
     }
   }
-  return undefined;
+  return "none";
 }
 
-/** What changed from `a` to `b`, line by line. */
-export function lineDiff(a: readonly string[], b: readonly string[]): Region[] {
-  const n = a.length;
-  const m = b.length;
-  let start = 0;
-  while (start < n && start < m && a[start] === b[start]) start++;
-  let end = 0;
-  while (end < n - start && end < m - start && a[n - 1 - end] === b[m - 1 - end]) end++;
-  const whole: Region = { a0: start, a1: n - end, b0: start, b1: m - end };
-  if (whole.a0 === whole.a1 && whole.b0 === whole.b1) return [];
-  if (whole.a0 === whole.a1 || whole.b0 === whole.b1) return [whole];
+/** The edit of a[a0, a1) into b[b0, b1), its regions emitted in order: what the two share at either end kept, the rest
+ * split where its shortest edit crosses the middle. */
+function walk(w: Walk, a0: number, a1: number, b0: number, b1: number) {
+  while (a0 < a1 && b0 < b1 && w.a[a0] === w.b[b0]) {
+    a0++;
+    b0++;
+  }
+  while (a0 < a1 && b0 < b1 && w.a[a1 - 1] === w.b[b1 - 1]) {
+    a1--;
+    b1--;
+  }
+  if (a0 === a1 || b0 === b1) return emit(w, a0, a1, b0, b1);
+  const mid = middle(w, a0, a1, b0, b1);
+  if (mid === "none") return emit(w, a0, a1, b0, b1);
+  if (!mid || (mid[0] === a0 && mid[1] === b0) || (mid[0] === a1 && mid[1] === b1)) {
+    w.exact = false;
+    return emit(w, a0, a1, b0, b1);
+  }
+  walk(w, a0, mid[0], b0, mid[1]);
+  walk(w, mid[0], a1, mid[1], b1);
+}
+
+/** What changed from `a` to `b`, line by line: the fewest lines dropped and added that make one the other. */
+export function lineDiff(a: readonly string[], b: readonly string[]): LineDiff {
   const ids = new Map<string, number>();
   const id = (s: string) => ids.get(s) ?? (ids.set(s, ids.size), ids.size - 1);
-  const x = Int32Array.from(a.slice(whole.a0, whole.a1), id);
-  const y = Int32Array.from(b.slice(whole.b0, whole.b1), id);
-  const ops = myers(x, y, Math.min(MAX_EDITS, x.length + y.length));
-  if (!ops) return [whole];
-  const out: Region[] = [];
-  let i = whole.a0;
-  let j = whole.b0;
-  let open: Region | undefined;
-  for (const op of ops) {
-    if (op === 0) {
-      if (open) out.push(open);
-      open = undefined;
-      i++;
-      j++;
-      continue;
-    }
-    open ??= { a0: i, a1: i, b0: j, b1: j };
-    if (op === 1) open.a1 = ++i;
-    else open.b1 = ++j;
-  }
-  if (open) out.push(open);
-  return out;
+  const w: Walk = { a: Int32Array.from(a, id), b: Int32Array.from(b, id), out: [], work: 0, exact: true };
+  // Texts that share no line, a whole rewrite, are one region at once: no need to search for what they keep.
+  const kept = new Uint8Array(ids.size);
+  for (const x of w.a) kept[x] = 1;
+  if (w.b.some((y) => kept[y] === 1)) walk(w, 0, a.length, 0, b.length);
+  else emit(w, 0, a.length, 0, b.length);
+  return { regions: w.out, exact: w.exact };
 }
+
+/** A text's lines, as git counts them: a last newline ends the last line rather than starting another. */
+export const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);
 
 /**
  * Who wrote each line: a step's index, UNKNOWN, or an older commit blame credits (ELDER - its index among the
@@ -293,27 +314,6 @@ export function sharesOf(origins: Int32Array, steps: LifeStep[], elders: Elder[]
   for (const [o, n] of by) {
     const { agent } = writerOf(o, steps, elders);
     out.set(agent, (out.get(agent) ?? 0) + n);
-  }
-  return out;
-}
-
-/** Shades of a harness's colour for its second, third and fourth agent of a file, as Who wrote this draws them: mixed
- * toward --shade, lighter in the dark scheme and deeper in the light one. */
-const SHADES = [100, 72, 52, 38];
-
-/**
- * Each agent's colour: its harness's, an agent after the first of a harness a lighter shade of it, in the order the
- * agents first wrote the file, so a colour stays an agent's as the player moves.
- */
-export function agentColours(agents: { agent: string; harness?: string }[], harnessColour: (h?: string) => string): Map<string, string> {
-  const out = new Map<string, string>();
-  const seen = new Map<string, number>();
-  for (const a of agents) {
-    if (!a.agent || out.has(a.agent)) continue;
-    const c = harnessColour(a.harness);
-    const k = seen.get(c) ?? 0;
-    seen.set(c, k + 1);
-    out.set(a.agent, k ? `color-mix(in srgb, ${c} ${SHADES[k % 4]}%, var(--shade))` : c);
   }
   return out;
 }

@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { IntentLink } from "@/components/IntentLink";
 import { tokenStyle } from "@/lib/codeColour";
 import { clip, harness, initials, plural } from "@/lib/format";
+import { inlineDiff, type Ranges } from "@/lib/inline";
 import {
-  agentColours,
   carry,
   ELDER,
   fromBlame,
@@ -18,25 +18,25 @@ import {
   type Elder,
   type LifeProps,
   type LifeStep,
-  type Region,
+  type LineDiff,
   type Row,
 } from "@/lib/life";
 import { lifeAnchor, lifeHash } from "@/lib/lifeLink";
 import { askProv } from "@/lib/provenanceAsk";
+import { summarize } from "@/lib/provenanceRuns";
 import { agentHref, commitHref, taskHref, type Blame } from "@/lib/provenanceTypes";
 import type { FileLines } from "@/lib/reviewTypes";
-import { wordDiff } from "@/lib/worddiff";
+import { agentShades } from "@/lib/shades";
 import s from "./Life.module.css";
 
 type Text = FileLines | { error: string };
 type Props = LifeProps & { id: string; start: number; autoplay: boolean; focus: boolean; onClose: () => void };
-type Origins = { o: Int32Array; full: boolean };
+/** Who wrote each line of a step: all that can be known (`full`), and read from the index's blame at it (`blamed`). */
+type Origins = { o: Int32Array; full: boolean; blamed: boolean };
 
 /** How long a step stays on screen while the life plays, at 1×. */
 const DWELL = 2600;
 const SPEEDS = [1, 2, 4];
-/** Lines a paired old and new line may have for the words that changed between them to be marked. */
-const WORDS_MAX = 400;
 /** How long, in ms, the player waits on a step before it reads it, so a scrubber passing over steps reads none of them. */
 const REST = 140;
 /** Below the site's header and the swarm's tabs, which stay at the top as the page scrolls. */
@@ -90,7 +90,10 @@ function readText(swarm: string, repo: string, path: string, ref: string): Promi
   return p;
 }
 
-/** Who wrote each line at a commit, by the index's blame: none when it can't say, "old" for an index from before it. */
+/**
+ * Who wrote each line at a commit, by the index's blame: none when it can't say, "old" for an index from before it.
+ * Asked as Who wrote this asks it, so the answer either kept is the other's too.
+ */
 async function readBlame(host: string, handle: string, repo: string, path: string, ref: string): Promise<Blame | null | "old"> {
   try {
     const a = await askProv<Blame>(new URLSearchParams({ op: "blame", in: `${host}/${handle}`, repo, path, ref }));
@@ -170,27 +173,6 @@ function paint(text: string, tok: number[] | 0 | undefined, palette: string[], m
   return out;
 }
 
-/** The ranges of each side's words that changed between an old line and the new one it became. */
-function wordMarks(a: string, b: string): { a: [number, number][]; b: [number, number][] } | undefined {
-  if (a.length > WORDS_MAX || b.length > WORDS_MAX) return undefined;
-  const w = wordDiff(a, b);
-  if (!w) return undefined;
-  const out = { a: [] as [number, number][], b: [] as [number, number][] };
-  let i = 0;
-  let j = 0;
-  for (const p of w) {
-    if (p.op !== "add") {
-      if (p.op === "del" && p.text.trim()) out.a.push([i, i + p.text.length]);
-      i += p.text.length;
-    }
-    if (p.op !== "del") {
-      if (p.op === "add" && p.text.trim()) out.b.push([j, j + p.text.length]);
-      j += p.text.length;
-    }
-  }
-  return out.a.length + out.b.length ? out : undefined;
-}
-
 /** An agent as a mark in its colour and its name, linked to its page. */
 function Agent({ id, colour, where }: { id?: string; colour?: string; where: { host: string; handle: string } }) {
   if (!id) return <span className={s.nobody}>an unknown worker</span>;
@@ -207,11 +189,12 @@ function Agent({ id, colour, where }: { id?: string; colour?: string; where: { h
 /**
  * The player: a file's every change oldest first, drawn as its growth (a column of its lines per step, in the colours
  * of who wrote them, the scrubber over it), the step's change with its task, worker, reviewer and time, and its code as
- * the step left it, what the step added, rewrote and dropped coming in as the life plays. It reads a step's text and
- * the one before it as it reaches them, one step ahead while it plays, and the index's blame only where the steps it
- * read can't say who wrote a line: at the first, and where it lands with the step before unread.
+ * the step left it, what the step added, rewrote and dropped coming in as the life plays. It reads a step's text, the
+ * one before it and the one after as it comes to rest on it, and the index's blame at it, so who wrote each line is the
+ * same however the reader got there; while it plays, the next step's blame too. Its agents' colours are Who wrote this's
+ * for the commit the page shows, read as that reads them.
  */
-export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines: headLines, id, start, autoplay, focus, onClose }: Props) {
+export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines: headLines, commit: ref, at: pinned, id, start, autoplay, focus, onClose }: Props) {
   const n = steps.length;
   const where = useMemo(() => ({ host, handle }), [host, handle]);
   const name = path.split("/").pop() ?? path;
@@ -221,6 +204,12 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [got, setGot] = useState<ReadonlyMap<number, Text>>(new Map());
+  // The page's own blame, which Who wrote this draws: the step it shows (a head page's latest) has the same.
+  const shown = useMemo(() => {
+    const own = steps.findIndex((x) => x.sha === ref);
+    return own >= 0 ? own : pinned === undefined ? n - 1 : -1;
+  }, [steps, ref, pinned, n]);
+  const [refBlame, setRefBlame] = useState<Blame | null | "old">();
   const [blames, setBlames] = useState<ReadonlyMap<number, Blame | null>>(new Map());
   const [noBlame, setNoBlame] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -231,7 +220,18 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   const root = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const asked = useRef({ texts: new Set<number>(), blames: new Set<number>() });
-  const diffs = useRef(new Map<number, Region[]>());
+  const diffs = useRef(new Map<number, LineDiff>());
+
+  // Who wrote this has most likely read it already, and the player takes the answer it kept.
+  useEffect(() => {
+    readBlame(host, handle, repo, path, ref).then((b) => {
+      setRefBlame(b);
+      if (b === "old") return setNoBlame(true);
+      if (!b || shown < 0 || asked.current.blames.has(shown)) return;
+      asked.current.blames.add(shown);
+      setBlames((m) => new Map(m).set(shown, b));
+    });
+  }, [host, handle, repo, path, ref, shown]);
 
   // Open, the player takes the file's card but for its head, which it brings up under the tabs when it starts low on
   // the screen; the file's code, its summary and its notes wait, and come back as it closes, the address's step gone.
@@ -271,35 +271,31 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     [n, swarm, repo, path, steps],
   );
 
-  /** Whether who wrote each line of step i will be known from reads already asked for, without a blame of its own. */
-  const derivable = useCallback(
-    (i: number): boolean => {
-      for (let j = i; j >= 0; j--) {
-        if (asked.current.blames.has(j)) return true;
-        if (!asked.current.texts.has(j)) return false;
-        if (j === 0) return !cut;
-      }
-      return false;
+  /** The index's blame at step i, once, in turn with the texts. */
+  const wantBlame = useCallback(
+    (i: number) => {
+      if (noBlame || i < 0 || i >= n || asked.current.blames.has(i)) return;
+      asked.current.blames.add(i);
+      inTurn(() => readBlame(host, handle, repo, path, steps[i].sha)).then((b) => {
+        if (b === "old") return setNoBlame(true);
+        setBlames((m) => new Map(m).set(i, b));
+      });
     },
-    [cut],
+    [noBlame, n, host, handle, repo, path, steps],
   );
 
-  // The step shown and the one before it, then the one after; and its blame where the steps read can't say who wrote it.
-  // A scrubber dragged across the steps reads where it comes to rest, not every step it passes.
+  // The step shown, the one before it and the one after, and its blame; while it plays, the next one's blame too. A
+  // scrubber dragged across the steps reads where it comes to rest, not every step it passes.
   useEffect(() => {
     const t = setTimeout(() => {
       want(at);
       want(at - 1);
       want(at + 1);
-      if (noBlame || asked.current.blames.has(at) || (at > 0 && derivable(at - 1))) return;
-      asked.current.blames.add(at);
-      readBlame(host, handle, repo, path, steps[at].sha).then((b) => {
-        if (b === "old") return setNoBlame(true);
-        setBlames((m) => new Map(m).set(at, b));
-      });
+      wantBlame(at);
+      if (playing) wantBlame(at + 1);
     }, REST);
     return () => clearTimeout(t);
-  }, [at, want, derivable, noBlame, host, handle, repo, path, steps]);
+  }, [at, playing, want, wantBlame]);
 
   const lines = useCallback((i: number) => {
     const t = got.get(i);
@@ -307,7 +303,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   }, [got]);
 
   const diffAt = useCallback(
-    (i: number): Region[] | undefined => {
+    (i: number): LineDiff | undefined => {
       const had = diffs.current.get(i);
       if (had) return had;
       const a = lines(i - 1);
@@ -331,13 +327,13 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
       const t = lines(i);
       let r: Origins | undefined;
       const b = blames.get(i);
-      if (t && b && (b.lines === t.lines.length || t.truncated)) r = { o: fromBlame(b, t.lines.length, bySha, elders, index), full: true };
-      else if (t && i === 0) r = { o: new Int32Array(t.lines.length).fill(cut ? UNKNOWN : 0), full: !cut };
+      if (t && b && (b.lines === t.lines.length || t.truncated)) r = { o: fromBlame(b, t.lines.length, bySha, elders, index), full: true, blamed: true };
+      else if (t && i === 0) r = { o: new Int32Array(t.lines.length).fill(cut ? UNKNOWN : 0), full: !cut, blamed: false };
       else if (t) {
         const d = diffAt(i);
         const before = lines(i - 1);
         const prev = d ? get(i - 1) : undefined;
-        if (d && before) r = prev ? { o: carry(prev.o, d, t.lines.length, i), full: prev.full } : { o: carry(new Int32Array(before.lines.length).fill(UNKNOWN), d, t.lines.length, i), full: false };
+        if (d && before) r = { o: carry(prev?.o ?? new Int32Array(before.lines.length).fill(UNKNOWN), d.regions, t.lines.length, i), full: !!prev?.full, blamed: false };
       }
       origins.set(i, r ?? null);
       return r;
@@ -366,10 +362,17 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     });
   }, [steps, blames]);
 
-  const colours = useMemo(
-    () => agentColours([...credits.map((c) => ({ agent: c.author ?? "", harness: c.harness })), ...model.elders.map((e) => ({ agent: e.author ?? "", harness: e.harness }))], (h) => harness(h).color),
-    [credits, model.elders],
-  );
+  // Who wrote this's agents in its order (most lines at the page's commit first), then the rest as they first wrote it.
+  const colours = useMemo(() => {
+    const seen = new Set<string>();
+    const agents = [
+      ...(refBlame && refBlame !== "old" ? summarize(refBlame).shares : []),
+      ...credits.map((c) => ({ agent: c.author ?? "", harness: c.harness })),
+      ...model.elders.map((e) => ({ agent: e.author ?? "", harness: e.harness })),
+    ].filter((a) => a.agent && !seen.has(a.agent) && !!seen.add(a.agent));
+    const shades = agentShades(agents);
+    return new Map(agents.map((a, i) => [a.agent, shades[i]]));
+  }, [refBlame, credits, model.elders]);
   const colourOf = useCallback((o: number) => {
     const w = writerOf(o, credits, model.elders);
     return w.agent ? colours.get(w.agent) : undefined;
@@ -395,14 +398,22 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     const fail = [at, at - 1].map((i) => got.get(i)).find((x): x is { error: string } => !!x && !isText(x));
     if (!t || (at > 0 && !before)) return { ready: false as const, fail: fail?.error };
     const o = model.origins(at);
-    const regions = at === 0 ? ownRegions(o?.o ?? new Int32Array(t.lines.length), 0) : (diffAt(at) ?? []);
+    const d = at === 0 ? undefined : diffAt(at);
+    const regions = at === 0 ? ownRegions(o?.o ?? new Int32Array(t.lines.length), 0) : (d?.regions ?? []);
     const rows = rowsOf(regions, t.lines.length, open, at === 0);
     const added = regions.reduce((k, r) => k + r.b1 - r.b0, 0);
     const removed = at === 0 ? 0 : regions.reduce((k, r) => k + r.a1 - r.a0, 0);
     const elders = at === 0 && o ? new Set([...o.o].filter((x) => x <= ELDER)) : new Set<number>();
     const from = [...elders].map((x) => model.elders[ELDER - x]?.path).find(Boolean);
-    return { ready: true as const, t, before, o, prev: at > 0 ? model.origins(at - 1) : undefined, rows, added, removed, older: at === 0 ? t.lines.length - added : 0, from };
+    return { ready: true as const, t, before, o, prev: at > 0 ? model.origins(at - 1) : undefined, rows, added, removed, exact: d?.exact ?? true, older: at === 0 ? t.lines.length - added : 0, from };
   }, [at, got, lines, model, diffAt, open]);
+
+  // The lines a step dropped are drawn in their writers' colours, which the blame at the step before says.
+  useEffect(() => {
+    if (!view.ready || !view.removed || view.prev?.blamed) return;
+    const t = setTimeout(() => wantBlame(at - 1), REST);
+    return () => clearTimeout(t);
+  }, [view, at, wantBlame]);
 
   // Where neither the steps read nor the index's blame says who wrote the lines a step kept, the steps before it are
   // read one at a time, from the nearest back, and its colours fill in.
@@ -510,12 +521,12 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   return (
     <div ref={root} id={id} className={`${s.player}${reduced ? "" : ` ${s.motion}`}`} role="region" aria-label={`The life of ${name}`} aria-describedby={`${id}-keys`} onKeyDown={onKey}>
       <p id={`${id}-keys`} className="sr-only">
-        {n > 1 ? `Left and right arrows move between its ${n} changes, Home and End to the first and the latest${playable ? ", Space plays or pauses" : ""}; ` : ""}Escape closes it.
+        {n > 1 ? `Left and right arrows move between its ${cut ? "latest " : ""}${n} changes, Home and End to the first and the latest${playable ? ", Space plays or pauses" : ""}; ` : ""}Escape closes it.
       </p>
       <div className={s.top}>
         <p className={s.eyebrow}>
           <span>Its life</span>
-          <span>{plural(n, "change")}</span>
+          <span>{cut ? `latest ${n} changes` : plural(n, "change")}</span>
           {agents > 0 && <span>{plural(agents, "agent")}</span>}
           {life && n > 1 && <span>over {life}</span>}
         </p>
@@ -675,7 +686,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   );
 }
 
-type View = { ready: true; t: FileLines; before?: FileLines; o?: Origins; prev?: Origins; rows: Row[]; added: number; removed: number; older: number; from?: string };
+type View = { ready: true; t: FileLines; before?: FileLines; o?: Origins; prev?: Origins; rows: Row[]; added: number; removed: number; exact: boolean; older: number; from?: string };
 
 function StepCard({
   credit: c,
@@ -754,6 +765,7 @@ function StepCard({
             <>This commit left the file&apos;s text as it was.</>
           ) : (
             <>
+              {!view.exact && "about "}
               <span className={s.plus}>+{view.added.toLocaleString("en-US")}</span> <span className={s.minus}>−{view.removed.toLocaleString("en-US")}</span> {view.added + view.removed === 1 ? "line" : "lines"}, {plural(view.t.lines.length, "line")} in all
             </>
           )}
@@ -799,8 +811,21 @@ function Legend({ o, credits, elders, colours, where, lines, full, noBlame }: { 
   );
 }
 
+/**
+ * A step's code: its kept lines, what it added and dropped, and a dropped line beside the one that took its place as a
+ * rewrite, its changed words marked, where the two are alike enough for marks to help (as a change's review pairs them).
+ */
 function Code({ view, at, moved, colourOf, open, onOpen }: { view: View; at: number; moved: boolean; colourOf: (o: number) => string | undefined; open: ReadonlySet<string>; onOpen: (id: string) => void }) {
   const { t, before, o, prev, rows } = view;
+  const rewrites = useMemo(() => {
+    const out = new Map<number, [Ranges, Ranges]>();
+    for (const r of rows) {
+      if (r.k !== "add" || r.pair === undefined) continue;
+      const marks = inlineDiff(before?.lines[r.pair] ?? "", t.lines[r.n] ?? "");
+      if (marks) out.set(r.n, marks);
+    }
+    return out;
+  }, [rows, before, t]);
   if (!rows.length) return <p className={s.wait}>Nothing in the file changed at this step.</p>;
   let k = 0;
   return (
@@ -823,8 +848,7 @@ function Code({ view, at, moved, colourOf, open, onOpen }: { view: View; at: num
         const palette = src?.palette ?? [];
         const who = del ? (prev?.o[index] ?? UNKNOWN) : (o?.o[index] ?? UNKNOWN);
         const colour = colourOf(who);
-        const pair = r.k !== "keep" ? r.pair : undefined;
-        const marks = pair !== undefined ? wordMarks(del ? text : (before?.lines[pair] ?? ""), del ? (t.lines[pair] ?? "") : text) : undefined;
+        const marks = r.k === "add" ? rewrites.get(r.n) : r.k === "del" && r.pair !== undefined ? rewrites.get(r.pair) : undefined;
         const changed = r.k !== "keep";
         const stagger = changed ? Math.min(k++, STAGGER) : 0;
         return (
@@ -838,11 +862,11 @@ function Code({ view, at, moved, colourOf, open, onOpen }: { view: View; at: num
               {del ? "" : index + 1}
             </span>
             <span className={s.mk} aria-hidden="true">
-              {r.k === "add" ? (pair !== undefined ? "~" : "+") : del ? "−" : ""}
+              {r.k === "add" ? (marks ? "~" : "+") : del ? "−" : ""}
             </span>
             <span className={s.text}>
-              {changed && <span className="sr-only">{del ? "removed: " : pair !== undefined ? "rewritten: " : "added: "}</span>}
-              {paint(text, tok, palette, del ? marks?.a : marks?.b, del ? s.wordDel : s.wordAdd, s.lead)}
+              {changed && <span className="sr-only">{del ? "removed: " : marks ? "rewritten: " : "added: "}</span>}
+              {paint(text, tok, palette, del ? marks?.[0] : marks?.[1], del ? s.wordDel : s.wordAdd, s.lead)}
             </span>
           </div>
         );

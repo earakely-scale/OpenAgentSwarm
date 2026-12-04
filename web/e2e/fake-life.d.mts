@@ -5,4 +5,5 @@ export const LIFE: { growth: string; once: string; moved: string; long: string }
 export const LIFE_FROM: string;
 export const MAX_FILE_LOG: number;
 export function lifePaths(): string[];
+export function lifeBetween(provSteps: object[], tasks: object[], path: string): { sha: string; step: number } | undefined;
 export function lifeAnswer(op: "files" | "log" | "blame", provSteps: object[], tasks: object[], path: string, ref: string, top: { repo: string; ref: string; head: string }): [number, unknown] | undefined;

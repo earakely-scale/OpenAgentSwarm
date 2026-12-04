@@ -123,12 +123,26 @@ const fixturesOf = (provSteps, tasks) => {
   return cache.get(provSteps);
 };
 
+/**
+ * A commit of the swarm between two of a fixture's changes, the latest such, that didn't touch it, and the change of
+ * its listed history (counted from 0, oldest first) a page pinned there shows.
+ */
+export function lifeBetween(provSteps, tasks, path) {
+  const { steps, fixtures } = fixturesOf(provSteps, tasks);
+  const f = fixtures.get(path);
+  for (let j = f.at.length - 2; j >= f.first; j--) if (f.at[j + 1] > f.at[j] + 1) return { sha: steps[f.at[j] + 1].sha, step: j - f.first };
+  return undefined;
+}
+
 /** The head's paths, with the fixtures. */
 export const lifePaths = () => Object.values(LIFE);
 
-/** Which of a fixture's changes a ref names: one of its own, by a prefix of its id, else the latest at or before it. */
-function changeAt(f, steps, ref) {
-  if (!ref) return f.at.length - 1;
+/**
+ * Which of a fixture's changes a ref names: the latest at the head, one of its own by a prefix of its id, else the
+ * latest accepted at or before it.
+ */
+function changeAt(f, steps, ref, head) {
+  if (!ref || head.startsWith(ref)) return f.at.length - 1;
   const own = f.at.findIndex((k) => steps[k].sha.startsWith(ref));
   if (own >= 0) return own;
   const pos = steps.findIndex((s) => s.sha.startsWith(ref));
@@ -153,11 +167,12 @@ export function lifeAnswer(op, provSteps, tasks, path, ref, top) {
     const listed = f.at.slice(f.first).map((k) => steps[k]);
     return [200, listed.reverse().map((s) => ({ sha: s.sha, subject: s.subject, time: s.submitted, task: s.task, author: s.author }))];
   }
-  const k = changeAt(f, steps, ref);
+  const k = changeAt(f, steps, ref, top.head);
   // Before its first change the file isn't there; before the move it was at the old path.
   if (k < 0 || (f.from && k < f.from)) return [404, "not in this index"];
   const lines = f.texts[k];
-  const at = steps[f.at[k]].sha;
+  // As a real index, the commit asked for, resolved, not the change that last touched the file before it.
+  const at = ref ? (steps.find((s) => s.sha.startsWith(ref))?.sha ?? steps[f.at[k]].sha) : top.ref;
   if (op === "files") {
     const text = textOf(lines);
     return [200, { ...top, ref: at, path, type: "blob", blob: { path, size: Buffer.byteLength(text), text } }];
