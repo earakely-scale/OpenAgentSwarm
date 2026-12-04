@@ -238,6 +238,9 @@ jobs:
       - name: pages
         timeout-minutes: 15
         run: node e2e/run.mjs ${{ matrix.modes }} -- --shard=${{ matrix.shard }}
+      - name: "diagnostic: font files built"
+        if: ${{ !cancelled() }}
+        run: grep -m1 'model name' /proc/cpuinfo; for b in .e2e/build-*; do echo "$b $(cat $b/.next/static/media/*.woff2 | sha256sum | cut -c1-16) $(ls $b/.next/static/media/*.woff2 | wc -l)"; done
       - name: budgets
         if: github.job == 'web-e2e-current' && strategy.job-index == 0 && (success() || failure())
         run: npm run budgets
@@ -387,14 +390,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - name: the compiler's cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            web/.next/cache/turbopack
-            web/.next/cache/.tsbuildinfo
-          key: next-${{ hashFiles('web/package-lock.json') }}-${{ github.sha }}
-          restore-keys: next-${{ hashFiles('web/package-lock.json') }}-
       - name: the run whose baselines main last passed with
         id: last
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -413,6 +408,13 @@ jobs:
           run-id: ${{ steps.last.outputs.run }}
           github-token: ${{ github.token }}
           path: web/e2e/visual
+      - name: "diagnostic: font files Google serves this runner"
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+          for f in "Bricolage+Grotesque:wght@600;700;800" "Inter" "JetBrains+Mono:wght@400;500"; do
+            echo "$f $(curl -s -A "$UA" "https://fonts.googleapis.com/css2?family=$f&display=swap" | grep -o 'https://fonts.gstatic.com/[^)]*' | sort | sha256sum | cut -c1-16)"
+          done
       - name: screenshots
         id: shots
         timeout-minutes: 15
@@ -432,6 +434,9 @@ jobs:
           path: web/e2e/visual/
           retention-days: 90
           if-no-files-found: error
+      - name: "diagnostic: font files built"
+        if: ${{ !cancelled() }}
+        run: cat .e2e/build-visual/.next/static/media/*.woff2 | sha256sum | cut -c1-16
   web-visual:
     # The one check that stands for the visual runs, whichever engines they took.
     name: web-visual
