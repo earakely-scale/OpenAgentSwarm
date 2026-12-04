@@ -390,6 +390,8 @@ Firefox), and passes only when every engine does. Its baselines aren't in the re
 tens of MB with each change to shared styles: they are the screenshots of main's last run that passed, kept as that
 run's artifact `web-visual-baselines-<engine>-playwright-<image tag>` for 90 days, and each run on main that passes
 keeps its own. The runs are in Playwright's own image, whose tag names the baselines, so a new image starts them afresh.
+Each run's log names its runner's CPU, which varies from job to job, so a diff can be read beside the CPU that drew the
+baselines.
 
 - **A diff fails it.** The artifact `web-visual-report-<engine>` holds the report: each state that differs with its
   expected, actual and diff, side by side or with a slider.
