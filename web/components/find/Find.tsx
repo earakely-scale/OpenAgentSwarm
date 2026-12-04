@@ -3,6 +3,8 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
+import { ListKeys } from "@/components/keys/ListKeys";
+import { useKeysOn, useShortcuts } from "@/components/keys/registry";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
 import { tokenStyle } from "@/lib/codeColour";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SnippetLine, SwarmRef } from "@/lib/findTypes";
@@ -152,7 +154,7 @@ function CodeHit({ h, w, refOf, i }: { h: SearchHit; w: SwarmRef; refOf: (repo: 
   return (
     <article className={s.hit} aria-labelledby={`hit-${i}`}>
       <header className={s.hitHead}>
-        <IntentLink href={at()} className={s.path} id={`hit-${i}`} data-hit={i}>
+        <IntentLink href={at()} className={s.path} id={`hit-${i}`} data-hit={i} data-keys-item="">
           {cut >= 0 && (
             <span className={s.dir}>
               <Marked text={path.slice(0, cut + 1)} ranges={dirRanges} />
@@ -208,7 +210,7 @@ function TaskHit({ h, w, i }: { h: SearchHit; w: SwarmRef; i: number }) {
   return (
     <article className={`${s.hit} ${s.item}`} aria-labelledby={`hit-${i}`}>
       <header className={s.hitHead}>
-        <IntentLink href={taskHref(w, h.task ?? "")} className={s.title} id={`hit-${i}`} data-hit={i}>
+        <IntentLink href={taskHref(w, h.task ?? "")} className={s.title} id={`hit-${i}`} data-hit={i} data-keys-item="">
           <i className={s.dot} style={{ background: st?.[1] ?? "var(--text-3)" }} aria-hidden="true" />
           <span className={s.titleText}>
             <Marked text={h.title ?? h.task ?? ""} ranges={h.title_ranges} />
@@ -242,7 +244,7 @@ function TalkHit({ h, w, i }: { h: SearchHit; w: SwarmRef; i: number }) {
         <span className={s.face} style={{ background: who.color }} aria-hidden="true">
           {initials(h.actor ?? "?")}
         </span>
-        <IntentLink href={postHref(w, h)} className={s.who} id={`hit-${i}`} data-hit={i}>
+        <IntentLink href={postHref(w, h)} className={s.who} id={`hit-${i}`} data-hit={i} data-keys-item="">
           <bdi className={s.actor}>{clip(h.actor ?? "", 40)}</bdi> {posted(h)}
           {h.title ? (
             <>
@@ -417,17 +419,17 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     }
   };
 
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      const el = document.activeElement;
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || (el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)))) return;
-      e.preventDefault();
-      input.current?.focus();
-      input.current?.select();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const keysOn = useKeysOn();
+  useShortcuts([
+    {
+      keys: ["/"],
+      does: "Search in the box above",
+      run: () => {
+        input.current?.focus();
+        input.current?.select();
+      },
+    },
+  ]);
 
   const focusHit = (i: number) => list.current?.querySelector<HTMLElement>(`[data-hit="${i}"]`)?.focus();
   const onListKey = (e: KeyboardEvent<HTMLOListElement>) => {
@@ -435,10 +437,10 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     if (at === undefined) return;
     const i = Number(at);
     const n = list.current?.querySelectorAll("[data-hit]").length ?? 0;
-    if (e.key === "ArrowDown" || (e.key === "j" && !e.metaKey && !e.ctrlKey)) {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       if (i + 1 < n) focusHit(i + 1);
-    } else if (e.key === "ArrowUp" || (e.key === "k" && !e.metaKey && !e.ctrlKey)) {
+    } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (i > 0) focusHit(i - 1);
       else input.current?.focus();
@@ -505,6 +507,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           autoComplete="off"
           autoCapitalize="off"
           enterKeyHint="search"
+          aria-keyshortcuts={keysOn ? "/" : undefined}
           aria-label={scope ? `Search ${scope.name}'s code, tasks and talk` : "Search every followed swarm's code, tasks and talk"}
           aria-describedby={`${id}-said`}
           placeholder={scope ? `Search ${clip(scope.name, 30)}: a lemma, a name, a phrase in quotes…` : "Search every swarm: a lemma, a name, a phrase in quotes…"}
@@ -517,9 +520,11 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           }}
         />
         {loading && <span className={s.spin} aria-hidden="true" />}
-        <kbd className={s.kbd} aria-hidden="true">
-          /
-        </kbd>
+        {keysOn && (
+          <kbd className={s.kbd} aria-hidden="true">
+            /
+          </kbd>
+        )}
       </form>
 
       {asked && answer?.state !== "old" && answer?.state !== "bad" && (
@@ -646,6 +651,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           </p>
         </div>
       )}
+      {hits.length > 0 && <ListKeys one="result" rows />}
       {hits.length > 0 && (
         <ol ref={list} className={`${s.hits}${loading ? ` ${s.stale}` : ""}`} onKeyDown={onListKey} aria-label="Hits">
           {hits.map((h, i) => {
@@ -660,7 +666,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       )}
       {cursor && hits.length > 0 && (
         <div className={s.moreRow}>
-          <button type="button" className="btn btn-sm" onClick={showMore} disabled={paging}>
+          <button type="button" className="btn btn-sm" onClick={showMore} disabled={paging} data-keys-more="">
             {paging ? "Loading…" : `Show more (${hits.length.toLocaleString("en-US")} of ${count(f.kind)})`}
           </button>
           {pageBusy && !paging && <span className={s.said}>Search is busy; try again in a moment.</span>}
@@ -674,6 +680,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
 }
 
 function Start({ where, examples, onPick }: { where: string; examples: string[]; onPick: (q: string) => void }) {
+  const keysOn = useKeysOn();
   return (
     <div className={s.start}>
       <p className={s.lead}>
@@ -705,7 +712,15 @@ function Start({ where, examples, onPick }: { where: string; examples: string[];
         <div>
           <dt>Keys</dt>
           <dd>
-            <kbd>/</kbd> to search, <kbd>↑</kbd> <kbd>↓</kbd> between hits, <kbd>↵</kbd> to open.
+            {keysOn ? (
+              <>
+                <kbd>/</kbd> to search, <kbd>j</kbd> <kbd>k</kbd> or <kbd>↑</kbd> <kbd>↓</kbd> between hits, <kbd>↵</kbd> to open; <kbd>?</kbd> for every key.
+              </>
+            ) : (
+              <>
+                <kbd>↑</kbd> <kbd>↓</kbd> between hits, <kbd>↵</kbd> to open.
+              </>
+            )}
           </dd>
         </div>
       </dl>

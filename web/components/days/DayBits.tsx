@@ -79,7 +79,7 @@ export function DateStrip({ d, days, at }: { d: Where; days: Days; at: string })
   const max = Math.max(1, ...dates.map((k) => days.byKey.get(k)?.counts.accepted ?? 0));
   return (
     <nav className={s.strip} aria-label="Days around this one">
-      {prev ? <IntentLink href={dayPath(d, prev)} className={`${s.arrow} ${s.back}`} aria-label={`The day before, ${dateLabel(prev)}`} /> : <span className={`${s.arrow} ${s.back} ${s.off}`} />}
+      {prev ? <IntentLink href={dayPath(d, prev)} className={`${s.arrow} ${s.back}`} aria-label={`The day before, ${dateLabel(prev)}`} data-keys="prev" /> : <span className={`${s.arrow} ${s.back} ${s.off}`} />}
       <ol className={s.stripDays}>
         {dates.map((k) => {
           const f = days.byKey.get(k);
@@ -113,7 +113,7 @@ export function DateStrip({ d, days, at }: { d: Where; days: Days; at: string })
           );
         })}
       </ol>
-      {next ? <IntentLink href={dayPath(d, next)} className={`${s.arrow} ${s.fwd}`} aria-label={`The day after, ${dateLabel(next)}`} /> : <span className={`${s.arrow} ${s.fwd} ${s.off}`} />}
+      {next ? <IntentLink href={dayPath(d, next)} className={`${s.arrow} ${s.fwd}`} aria-label={`The day after, ${dateLabel(next)}`} data-keys="next" /> : <span className={`${s.arrow} ${s.fwd} ${s.off}`} />}
     </nav>
   );
 }

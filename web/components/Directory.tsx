@@ -6,6 +6,7 @@ import { fold, words } from "@/lib/fold";
 import { clip, harness, plural } from "@/lib/format";
 import type { Summary } from "@/lib/types";
 import { DirectoryCard } from "./DirectoryCard";
+import { ListKeys } from "./keys/ListKeys";
 import s from "./Directory.module.css";
 
 /** A swarm as the directory lists it; `started`, when the index gives it, is when its log began. */
@@ -318,6 +319,7 @@ export function Directory({ swarms, now: rendered }: { swarms: Listed[]; now: nu
         </div>
       ) : (
         <>
+          <ListKeys one="swarm" rows />
           <ul className={s.grid}>
             {list.slice(0, limit).map((x) => (
               <DirectoryCard key={x.id} s={x} live={live(x)} now={now} />
@@ -325,7 +327,7 @@ export function Directory({ swarms, now: rendered }: { swarms: Listed[]; now: nu
           </ul>
           {list.length > limit && (
             <div className={s.moreRow}>
-              <button type="button" className="btn" onClick={() => setLimit(limit + PAGE)}>
+              <button type="button" className="btn" onClick={() => setLimit(limit + PAGE)} data-keys-more="">
                 Show {Math.min(PAGE, list.length - limit)} more
               </button>
               <span className="faint">{list.length - limit} not shown yet</span>

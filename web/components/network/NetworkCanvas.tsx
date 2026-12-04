@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useShortcuts } from "@/components/keys/registry";
 import { SIDE, type Agg, type Collab, type Tie } from "@/lib/collab";
 import { GROUP_MIN, type Groups } from "@/lib/collabGroups";
 import { ForceLayout, type Link } from "@/lib/forceLayout";
@@ -87,6 +88,17 @@ const jitter = (i: number, k: number) => {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 };
 
+/** The map's own keys, which answer while it has focus (Engine.key), listed in the help. */
+const ON_MAP = "In the network, with the map focused";
+const MAP_KEYS = [
+  { keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"], does: "The nearest agent that way", where: ON_MAP },
+  { keys: ["Home"], does: "The agent drawn biggest", where: ON_MAP },
+  { keys: ["Enter", " "], does: "Open the agent picked", where: ON_MAP },
+  { keys: ["+", "-"], does: "Zoom in or out", where: ON_MAP },
+  { keys: ["0"], does: "Fit the whole network", where: ON_MAP },
+  { keys: ["Escape"], does: "Pick no one", where: ON_MAP },
+];
+
 /**
  * The network on a canvas: agents laid out by a force simulation that runs only while it settles, is on screen and the
  * tab is visible; drawn at once, without motion, for a reader who asked for less. Keyboard: arrows move between agents
@@ -120,6 +132,7 @@ export default function NetworkCanvas(props: Props) {
   }, [props.agg, props.ties, props.groups, props.bridges, props.selected]);
 
   const key = (ev: KeyboardEvent<HTMLDivElement>) => engine.current?.key(ev);
+  useShortcuts(MAP_KEYS);
   const { selected, idPrefix, describe, c } = props;
   const options = useMemo(
     () =>

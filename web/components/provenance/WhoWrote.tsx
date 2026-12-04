@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useShortcuts } from "@/components/keys/registry";
 import { SheetFrame } from "@/components/SheetFrame";
 import { clockText, dayText } from "@/lib/benchMath";
 import { clip, harness, plural } from "@/lib/format";
@@ -61,6 +62,16 @@ function runAt(tops: number[], y: number) {
  * focus naming its task, worker, reviewer and commit. The gutter is drawn into the code's own box, beside React's
  * nodes, which it never touches.
  */
+/** The gutter's own keys, which answer while one of its runs has focus (onKey below), listed in the help while it shows. */
+const IN_RUNS = "In Who wrote this, on a run of lines";
+const RUN_KEYS = [
+  { keys: ["ArrowUp", "ArrowDown"], does: "The run before or after", where: IN_RUNS },
+  { keys: ["PageUp", "PageDown"], does: "Ten runs back or on", where: IN_RUNS },
+  { keys: ["Home", "End"], does: "The first or the last run", where: IN_RUNS },
+  { keys: ["Enter", " "], does: "Open the run's links", where: IN_RUNS },
+  { keys: ["Escape"], does: "Close them", where: IN_RUNS },
+];
+
 export function WhoWrote({ blame, host, handle, anchor }: Props) {
   const runs = useMemo(() => toRuns(blame), [blame]);
   const sum = useMemo(() => summarize(blame), [blame]);
@@ -73,6 +84,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
   const [active, setActive] = useState(0);
   const [card, setCard] = useState<{ run: number; pinned: boolean }>();
   const [sheet, setSheet] = useState<number>();
+  useShortcuts(on ? RUN_KEYS : []);
   /** The sheet was opened from a run's button, which the keyboard goes back to when it closes. */
   const sheetByKey = useRef(false);
   const cardRef = useRef<HTMLDivElement>(null);

@@ -1,6 +1,7 @@
 "use client";
 
 import { IntentLink } from "../IntentLink";
+import { useKeysOn, useShortcuts } from "@/components/keys/registry";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { LiveBadge, useOrbitData } from "@/components/live/LiveBits";
 import { useLive } from "@/components/live/LiveSwarm";
@@ -294,22 +295,6 @@ export function WatchView({
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setCanFull(!!document.fullscreenEnabled);
-    const toggleFull = () => {
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      else document.documentElement.requestFullscreen().catch(() => {});
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const el = e.target as HTMLElement | null;
-      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-      if (e.key === "f" || e.key === "F") {
-        e.preventDefault();
-        toggleFull();
-      } else if (e.key === "m" || e.key === "M") {
-        e.preventDefault();
-        document.getElementById("watch-sound")?.click();
-      }
-    };
     const onFull = () => setFull(!!document.fullscreenElement);
     let timer = window.setTimeout(() => setIdle(true), IDLE_MS);
     const onMove = () => {
@@ -327,14 +312,12 @@ export function WatchView({
     };
     wake();
     document.addEventListener("visibilitychange", wake);
-    window.addEventListener("keydown", onKey);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerdown", onMove);
     document.addEventListener("fullscreenchange", onFull);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerdown", onMove);
       document.removeEventListener("fullscreenchange", onFull);
@@ -345,6 +328,11 @@ export function WatchView({
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else rootRef.current?.ownerDocument.documentElement.requestFullscreen().catch(() => {});
   };
+  const keysOn = useKeysOn();
+  useShortcuts([
+    { keys: ["m"], does: "Sound on or off", run: toggleSound },
+    ...(canFull ? [{ keys: ["f"], does: "Full screen, or back", run: toggleFull }] : []),
+  ]);
 
   const ms = top?.milestone && spot?.key === top.key;
   return (
@@ -392,13 +380,14 @@ export function WatchView({
               type="button"
               className={styles.ctl}
               aria-pressed={sound}
+              aria-keyshortcuts={keysOn ? "M" : undefined}
               onClick={toggleSound}
               title="Soft tones for claims, submissions, accepts, send-backs and joins (M)"
             >
               <Icon d={sound ? SPEAKER_ON : SPEAKER_OFF} /> {sound ? (audible ? "Sound on" : "Sound on · tap to start") : "Sound off"}
             </button>
             {canFull && (
-              <button type="button" className={styles.ctl} aria-pressed={full} onClick={toggleFull} title="Full screen (F)">
+              <button type="button" className={styles.ctl} aria-pressed={full} aria-keyshortcuts={keysOn ? "F" : undefined} onClick={toggleFull} title="Full screen (F)">
                 <Icon d={full ? SHRINK : EXPAND} /> {full ? "Exit full screen" : "Full screen"}
               </button>
             )}

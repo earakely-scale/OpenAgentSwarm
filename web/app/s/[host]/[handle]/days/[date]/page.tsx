@@ -5,6 +5,7 @@ import { AgentBars, CodeDayView, DateStrip, dayPath, HourBars, Sentence, StuckLi
 import s from "@/components/days/Days.module.css";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
+import { ItemKeys } from "@/components/keys/ItemKeys";
 import { proposalKind } from "@/components/ProposalBits";
 import { dayReads, loadDays, threadsOf } from "@/lib/dayRead";
 import { acts, dateLabel, hhmm, numbersLine, parseKey, stuckAt, stuckNow, textOf, versus, type Accept, type DayFacts } from "@/lib/days";
@@ -394,6 +395,11 @@ export default async function DayPage({ params }: Props) {
         </aside>
       </div>
 
+      <ItemKeys
+        one="day"
+        prev={prev && { href: dayPath(d, prev.key), title: dateLabel(prev.key) }}
+        next={next && { href: dayPath(d, next.key), title: dateLabel(next.key) }}
+      />
       <nav className={s.next} aria-label="The days either side">
         {prev ? <NextCard d={d} f={prev} side="The day before" /> : <span />}
         {next ? <NextCard d={d} f={next} side="The day after" right /> : null}
@@ -407,7 +413,7 @@ export default async function DayPage({ params }: Props) {
 
 function NextCard({ d, f, side, right }: { d: Detail; f: DayFacts; side: string; right?: boolean }) {
   return (
-    <IntentLink href={dayPath(d, f.key)} className={`${s.nextCard}${right ? ` ${s.right}` : ""}`}>
+    <IntentLink href={dayPath(d, f.key)} className={`${s.nextCard}${right ? ` ${s.right}` : ""}`} data-keys={right ? "next" : "prev"}>
       <span>
         {right ? "" : "← "}
         {side} · {dateLabel(f.key)}
