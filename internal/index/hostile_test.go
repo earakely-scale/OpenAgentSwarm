@@ -1,10 +1,13 @@
 package index
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -175,5 +178,201 @@ func TestOutlineReadsNamespacesWithinBounds(t *testing.T) {
 	}
 	if len(ps) != 2 || ps[1].name != "sys" {
 		t.Errorf("an import after one whose comment opens a bracket: %+v", ps)
+	}
+}
+
+// hostileCode are files whose code views cost the old index seconds to minutes and gigabytes: names read under 2,000
+// opens or a 20,000-name variable, declarations under 2,000 opens or 1,000 namespace parts deep, binders that never
+// close, a dotted name of 128,000 parts, quoted parts that never close, and Python's like of them.
+var hostileCode = sync.OnceValue(func() map[string]struct{ lang, text string } {
+	var opens strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&opens, "open N%d\n", i)
+	}
+	var names strings.Builder
+	names.WriteString(opens.String())
+	for i := 0; names.Len() < MaxBlob-20; i++ {
+		fmt.Fprintf(&names, "x%d\n", i)
+	}
+	check := "namespace Foo\ntheorem bar : True := trivial\nend Foo\n" + strings.Repeat("open Foo\n", 2000)
+	check = fill(check, "#check bar\n", "")
+	var decls strings.Builder
+	decls.WriteString(opens.String())
+	for i := 0; decls.Len() < MaxBlob-200; i++ {
+		fmt.Fprintf(&decls, "theorem t%d : a%d b%d c%d := d%d\n", i, i, i, i, i)
+	}
+	var deep strings.Builder
+	for range 4 {
+		deep.WriteString("namespace " + strings.Repeat("a.", 249) + "a\n")
+	}
+	for i := 0; deep.Len() < MaxBlob-200; i++ {
+		fmt.Fprintf(&deep, "theorem t%d : a%d b%d := c%d\n", i, i, i, i)
+	}
+	var vars strings.Builder
+	vars.WriteString("variable (" + strings.Repeat("v ", 20000) + ": Nat)\n")
+	for i := 0; vars.Len() < MaxBlob-20; i++ {
+		fmt.Fprintf(&vars, "open X in\ny%d\n", i)
+	}
+	var py strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&py, "import m%d\n", i)
+	}
+	for i := range 5000 {
+		fmt.Fprintf(&py, "def f%d(): pass\n", i)
+	}
+	for i := 0; py.Len() < MaxBlob-20; i++ {
+		fmt.Fprintf(&py, "x%d\n", i)
+	}
+	by := "theorem t : True := by\n  "
+	return map[string]struct{ lang, text string }{
+		"names under 2,000 opens":          {"lean", names.String()},
+		"uses under 2,000 opens":           {"lean", check},
+		"declarations under 2,000 opens":   {"lean", decls.String()},
+		"declarations 1,000 parts deep":    {"lean", deep.String()},
+		"names under a 20,000-name binder": {"lean", vars.String()},
+		"fun binders that never close":     {"lean", fill(by+"exact ", "fun ", "\n")},
+		"intro on one long line":           {"lean", fill(by, "intro ", "\n")},
+		"obtain on one long line":          {"lean", fill(by, "obtain ", "\n")},
+		"let binders that never close":     {"lean", fill(by, "let f ( ", "\n")},
+		"a name of 128,000 parts":          {"lean", fill("theorem t : True := ", "a.", "b\n")},
+		"quoted parts that never close":    {"lean", fill("theorem t : True := ", "«a ", "")},
+		"python names under 2,000 imports": {"python", py.String()},
+		"python for loops that never end":  {"python", fill("def f():\n  x = [", "for ", "]\n")},
+	}
+})
+
+func hostileRepo(name, lang, text string) (*repoSearch, string) {
+	p := strings.NewReplacer(" ", "_", ",", "").Replace(name) + map[string]string{"lean": ".lean", "python": ".py"}[lang]
+	d := &sdoc{text: text, starts: lineStarts(text), lang: lang, repo: "lib", path: p}
+	d.decls, d.scopes = outline(lang, d.text, d.starts)
+	rs := &repoSearch{name: "lib", head: "h", c: buildCorpus([]*sdoc{d})}
+	rs.defs = defsOf(rs.c.docs)
+	rs.buildIntel()
+	return rs, p
+}
+
+// TestCodeViewsHoldUpOnHostileFiles answers each hostile file's outline and links, a definition on its longest line
+// and its first declaration's references, each in a fraction of a second and a bounded allocation, and the file's
+// answer a second time from what the first kept.
+func TestCodeViewsHoldUpOnHostileFiles(t *testing.T) {
+	if testing.Short() {
+		t.Skip("reads a dozen large files")
+	}
+	for name, c := range hostileCode() {
+		rs, p := hostileRepo(name, c.lang, c.text)
+		x := &Index{}
+		var s Symbols
+		var err error
+		took, alloc := measured(func() { s, err = x.symbolsIn(context.Background(), "s", "lib", rs, false, p) })
+		t.Logf("%s: %v, %d MiB allocated, %d uses, truncated %v", name, took, alloc>>20, len(s.Uses), s.Truncated)
+		if err != nil || took > hostileSlow()*time.Second || alloc > hostileFat()*512<<20 {
+			t.Errorf("%s: %v in %v, %d bytes allocated", name, err, took, alloc)
+		}
+		again, err := x.symbolsIn(context.Background(), "s", "lib", rs, false, p)
+		if err != nil || !reflect.DeepEqual(again, s) {
+			t.Errorf("%s: the second answer differs: %v", name, err)
+		}
+		d := rs.c.docs[0]
+		longest, at := 0, 1
+		for k := 1; k <= d.lineCount(); k++ {
+			if l, _ := d.line(k); len(l) > longest {
+				longest, at = len(l), k
+			}
+		}
+		took, alloc = measured(func() {
+			_, err = x.definitionIn(context.Background(), "lib", rs, false, "a", p, at)
+		})
+		if err != nil || took > hostileSlow()*time.Second || alloc > hostileFat()*512<<20 {
+			t.Errorf("%s: a definition on line %d: %v in %v, %d bytes allocated", name, at, err, took, alloc)
+		}
+		if len(d.decls) > 0 && d.decls[0].full != "" {
+			took, alloc = measured(func() {
+				_, err = x.referencesIn(context.Background(), "s", "lib", rs, false, d.decls[0].full, "", 0, 10)
+			})
+			if err != nil || took > hostileSlow()*time.Second || alloc > hostileFat()*512<<20 {
+				t.Errorf("%s: references of %s: %v in %v, %d bytes allocated", name, d.decls[0].full, err, took, alloc)
+			}
+		}
+	}
+}
+
+// TestSymbolsGiveUpAtTheirDeadline stops reading a file's names as soon as the request ends, keeps nothing of what it
+// read, and answers in full the next request that waits long enough.
+func TestSymbolsGiveUpAtTheirDeadline(t *testing.T) {
+	c := hostileCode()["intro on one long line"]
+	rs, p := hostileRepo("intro", c.lang, c.text)
+	x := &Index{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := x.symbolsIn(ctx, "s", "lib", rs, false, p)
+		done <- err
+	}()
+	time.Sleep(hostileSlow() * 50 * time.Millisecond) // into its read, which takes some six times that
+	cancel()
+	ended := time.Now()
+	if err := <-done; !errors.Is(err, context.Canceled) || time.Since(ended) > hostileSlow()*100*time.Millisecond {
+		t.Fatalf("a request that ends: %v %v after", err, time.Since(ended))
+	}
+	if n := len(x.searcher().intel.items); n != 0 {
+		t.Errorf("%d answers kept from a read its request gave up", n)
+	}
+	s, err := x.symbolsIn(context.Background(), "s", "lib", rs, false, p)
+	if err != nil || !s.Truncated {
+		t.Errorf("the next request: %v, truncated %v", err, s.Truncated)
+	}
+}
+
+// TestSymbolsShareOneRead answers requests for a file being read from that one read: six at once allocate about what
+// one does. A request still waiting when the one reading gives up reads the file itself.
+func TestSymbolsShareOneRead(t *testing.T) {
+	c := hostileCode()["names under 2,000 opens"]
+	rs, p := hostileRepo("names", c.lang, c.text)
+	var one Symbols
+	_, alone := measured(func() { one, _ = (&Index{}).symbolsIn(context.Background(), "s", "lib", rs, false, p) })
+	x := &Index{}
+	answers := make([]Symbols, 6)
+	errs := make([]error, 6)
+	_, together := measured(func() {
+		var wg sync.WaitGroup
+		for i := range answers {
+			wg.Go(func() { answers[i], errs[i] = x.symbolsIn(context.Background(), "s", "lib", rs, false, p) })
+		}
+		wg.Wait()
+	})
+	t.Logf("one request allocates %d MiB, six at once %d MiB", alone>>20, together>>20)
+	for i := range answers {
+		if errs[i] != nil || !reflect.DeepEqual(answers[i], one) {
+			t.Fatalf("request %d: %v", i, errs[i])
+		}
+	}
+	if together > 2*alone {
+		t.Errorf("six requests at once allocate %d bytes, one alone %d", together, alone)
+	}
+
+	x = &Index{}
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := x.symbolsIn(short, "s", "lib", rs, false, p)
+		done <- err
+	}()
+	s := x.searcher()
+	for waited := 0; ; waited++ {
+		s.flightMu.Lock()
+		n := len(s.flights)
+		s.flightMu.Unlock()
+		if n > 0 || waited > 1000 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	got, err := x.symbolsIn(context.Background(), "s", "lib", rs, false, p)
+	if err != nil || !reflect.DeepEqual(got, one) {
+		t.Errorf("the request left waiting: %v", err)
+	}
+	if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the request that gave up: %v", err)
 	}
 }

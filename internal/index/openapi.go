@@ -554,7 +554,7 @@ var fieldDocs = map[string]string{
 	"Symbols.elsewhere": "The symbols of other files its names mean.",
 	"Symbols.resolved":  "What its names mean, each meaning once; uses point into it.",
 	"Symbols.uses":      "Each name the index resolved, in order: [line from 1, column and length in UTF-16 code units, the entry of resolved]. A dotted name's parts link apart: Erdos30.card_le_h's Erdos30 to its namespace and card_le_h to the theorem.",
-	"Symbols.truncated": "It names more than the 20,000 an answer resolves.",
+	"Symbols.truncated": "Its uses stop short: it names more than the 20,000 an answer resolves, or reading what its names mean takes more work than the index gives one file.",
 
 	"Symbol.kind":      "In Lean: theorem, lemma, def, abbrev, instance, structure, class, inductive, axiom, opaque, example, irreducible_def, alias or namespace; in Python def or class; in Markdown heading; or module, a file a name imports.",
 	"Symbol.name":      "Its name as written where it is declared; empty for an anonymous instance or example.",

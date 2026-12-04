@@ -35,7 +35,48 @@ const (
 	intelCacheBytes = 32 << 20
 	// maxTargets is how many declarations one name can mean that an answer lists.
 	maxTargets = 20
+	// maxIntelWork bounds the work the code views spend reading what one file's names mean, counted about in the
+	// bytes they build and keep and the steps their loops take: past it, the file's answer holds the names read so
+	// far and says it is truncated, the same answer each time.
+	maxIntelWork = 1 << 26
 )
+
+// errIntelWork says a file's names took more work to read than maxIntelWork.
+var errIntelWork = errors.New("index: the file's names take more work to read than the index gives one file")
+
+// meter counts the work the code views spend on one file, and stops it past maxIntelWork or once the answer is no
+// longer wanted.
+type meter struct {
+	ctx  context.Context
+	left int
+	poll int // work until ctx is looked at again
+	err  error
+}
+
+func newMeter(ctx context.Context) *meter { return &meter{ctx: ctx, left: maxIntelWork} }
+
+// spend takes n of the work left and reports whether the work may go on.
+func (m *meter) spend(n int) bool {
+	if m.err != nil {
+		return false
+	}
+	m.left -= n
+	if m.poll -= n; m.poll < 0 {
+		m.poll = 1 << 14
+		if err := m.ctx.Err(); err != nil {
+			m.err = err
+			return false
+		}
+	}
+	if m.left < 0 {
+		m.err = errIntelWork
+		return false
+	}
+	return true
+}
+
+// out reports whether the work stopped.
+func (m *meter) out() bool { return m.err != nil }
 
 // Symbols is one file's outline and the names its code uses that the index resolves, for an editor's links and
 // hover cards.
@@ -248,6 +289,7 @@ type intelFile struct {
 	rs     *repoSearch
 	di     int32
 	d      *sdoc
+	m      *meter
 	toks   []tok
 	inner  []int32                      // by line, from 1: the innermost declaration it is in, or -1
 	parent []int32                      // by declaration: the one it is in, or -1
@@ -256,11 +298,14 @@ type intelFile struct {
 	pyL    map[int32]map[string]bool
 	memo   map[string]*resolved
 	ctxs   map[[2]int]leanCtx
+	cuts   []int              // the lines where a scope starts or stops holding, from which names read anew
+	opens  []int32            // the file's opens, as its scopes number them
+	vars   map[string][]int32 // the variables that bind each name, likewise
 }
 
-func (rs *repoSearch) file(di int32) *intelFile {
+func (rs *repoSearch) file(di int32, m *meter) *intelFile {
 	d := rs.c.docs[di]
-	f := &intelFile{rs: rs, di: di, d: d, toks: codeTokens(d.lang, d.text), leanL: map[int32]map[string]local{},
+	f := &intelFile{rs: rs, di: di, d: d, m: m, toks: codeTokens(d.lang, d.text), leanL: map[int32]map[string]local{},
 		pyL: map[int32]map[string]bool{}, memo: map[string]*resolved{}}
 	n := d.lineCount()
 	f.inner = make([]int32, n+2)
@@ -300,6 +345,36 @@ func (f *intelFile) declAt(line int) int32 {
 	return f.inner[line]
 }
 
+// stretch is which stretch of the file a line is in, between the lines where a scope starts or stops holding: every
+// line of one reads names outside a declaration alike.
+func (f *intelFile) stretch(line int) int {
+	if f.cuts == nil {
+		f.cuts = make([]int, 0, 2*len(f.d.scopes))
+		for i := range f.d.scopes {
+			f.cuts = append(f.cuts, f.d.scopes[i].line+1, f.d.scopes[i].end+1)
+		}
+		slices.Sort(f.cuts)
+		f.cuts = slices.Compact(f.cuts)
+		f.m.spend(4 * len(f.cuts))
+	}
+	n, _ := slices.BinarySearch(f.cuts, line+1)
+	return n
+}
+
+// scopesOn are the scopes written on a line, which the file's scopes hold in the order of their lines.
+func (f *intelFile) scopesOn(line int) []scope {
+	s := f.d.scopes
+	i := sort.Search(len(s), func(i int) bool { return s[i].line >= line })
+	j := i
+	for j < len(s) && s[j].line == line {
+		j++
+	}
+	return s[i:j]
+}
+
+// holds reports whether a scope holds at a line: written above it, and not ended before it.
+func holds(s *scope, line int) bool { return s.line < line && line <= s.end }
+
 // region is a declaration's tokens, from its header's line to its end.
 func (f *intelFile) region(k int32) []tok {
 	dc := f.d.decls[k]
@@ -324,7 +399,7 @@ func (f *intelFile) leanLocals(k int32) map[string]local {
 	} else {
 		_, nameEnd = f.d.line(dc.head)
 	}
-	l := leanLocals(f.d.text, f.region(k), nameEnd)
+	l := leanLocals(f.m, f.d.text, f.region(k), nameEnd)
 	f.leanL[k] = l
 	return l
 }
@@ -333,7 +408,7 @@ func (f *intelFile) pyLocals(k int32) map[string]bool {
 	if l, ok := f.pyL[k]; ok {
 		return l
 	}
-	l := pyLocals(f.d.text, f.region(k))
+	l := pyLocals(f.m, f.d.text, f.region(k))
 	f.pyL[k] = l
 	return l
 }
@@ -342,7 +417,11 @@ func (f *intelFile) pyLocals(k int32) map[string]bool {
 // only in its own file, and a protected one only by more than its last part.
 func (f *intelFile) declsFull(full string, atomic bool) []symRef {
 	var out []symRef
-	for _, e := range f.rs.declsNamed(foldString(full)) {
+	es := f.rs.declsNamed(foldString(full))
+	if !f.m.spend(32 + 2*len(full) + 4*len(es)) {
+		return nil
+	}
+	for _, e := range es {
 		d := f.rs.c.docs[e.ref.doc]
 		dc := &d.decls[e.ref.decl]
 		if d.lang != f.d.lang || dc.full != full || (dc.mods&modPrivate != 0 && int32(e.ref.doc) != f.di) ||
@@ -396,22 +475,40 @@ func joinParts(ps []namePart) string {
 }
 
 // leanCtx is what a place in a Lean file reads names in: the namespace's parts (with a declaration's own prefix, as
-// Lean reads theorem Foo.bar's body in Foo), the opens in force, and the variables.
+// Lean reads theorem Foo.bar's body in Foo), and a line of the stretch it is in, where the same opens and variables
+// hold.
 type leanCtx struct {
-	ns    []string
-	opens []*scope
-	vars  map[string]bool
+	ns   []string
+	line int
 }
 
+// leanCtx is the context of a line, read once for each declaration and for each stretch outside them, whatever its
+// length: a declaration's is its header's stretch's with its own prefix.
 func (f *intelFile) leanCtx(line int, k int32) leanCtx {
+	if k >= 0 {
+		line = f.d.decls[k].head
+	}
 	key := [2]int{int(k), -1}
 	if k < 0 {
-		key[1] = line
+		key[1] = f.stretch(line)
 	}
 	if c, ok := f.ctxs[key]; ok {
 		return c
 	}
-	c := f.readCtx(line, k)
+	var c leanCtx
+	if k < 0 {
+		c = f.readCtx(line)
+	} else {
+		c = f.leanCtx(line, -1)
+		if dc := f.d.decls[k]; dc.name != "" && !strings.HasPrefix(dc.name, "_root_.") {
+			if parts := nameParts(dc.name); len(parts) > 1 {
+				c.ns = slices.Clip(c.ns)
+				for _, p := range parts[:len(parts)-1] {
+					c.ns = append(c.ns, p.text)
+				}
+			}
+		}
+	}
 	if f.ctxs == nil {
 		f.ctxs = map[[2]int]leanCtx{}
 	}
@@ -419,54 +516,75 @@ func (f *intelFile) leanCtx(line int, k int32) leanCtx {
 	return c
 }
 
-func (f *intelFile) readCtx(line int, k int32) leanCtx {
-	if k >= 0 {
-		line = f.d.decls[k].head
-	}
-	var c leanCtx
-	best := -1
-	for i := range f.d.scopes {
-		s := &f.d.scopes[i]
-		if s.line >= line || line > s.end {
-			continue
+// readCtx reads the namespace a line outside any declaration is in: the innermost holding there, the last written.
+func (f *intelFile) readCtx(line int) leanCtx {
+	c := leanCtx{line: line}
+	s := f.d.scopes
+	for i := sort.Search(len(s), func(i int) bool { return s[i].line >= line }) - 1; i >= 0; i-- {
+		if !f.m.spend(1) {
+			break
 		}
-		switch s.kind {
-		case scopeNamespace:
-			if best < 0 || s.line > f.d.scopes[best].line {
-				best = i
-			}
-		case scopeOpen:
-			c.opens = append(c.opens, s)
-		case scopeVariable:
-			for _, n := range s.names {
-				if c.vars == nil {
-					c.vars = map[string]bool{}
-				}
-				c.vars[n] = true
-			}
-		}
-	}
-	if best >= 0 {
-		c.ns = strings.Split(f.d.scopes[best].name, ".")
-	}
-	if k >= 0 {
-		if dc := f.d.decls[k]; dc.name != "" && !strings.HasPrefix(dc.name, "_root_.") {
-			if parts := nameParts(dc.name); len(parts) > 1 {
-				for _, p := range parts[:len(parts)-1] {
-					c.ns = append(c.ns, p.text)
-				}
-			}
+		if s[i].kind == scopeNamespace && holds(&s[i], line) {
+			c.ns = strings.Split(s[i].name, ".")
+			break
 		}
 	}
 	return c
 }
 
+// isVar reports whether a variable holding where a context is binds a name.
+func (f *intelFile) isVar(c leanCtx, name string) bool {
+	if f.vars == nil {
+		f.vars = map[string][]int32{}
+		for i := range f.d.scopes {
+			if s := &f.d.scopes[i]; s.kind == scopeVariable {
+				f.m.spend(len(s.names))
+				for _, n := range s.names {
+					f.vars[n] = append(f.vars[n], int32(i))
+				}
+			}
+		}
+	}
+	vs := f.vars[name]
+	f.m.spend(len(vs))
+	for _, i := range vs {
+		if holds(&f.d.scopes[i], c.line) {
+			return true
+		}
+	}
+	return false
+}
+
+// opensAt are the opens a context reads names through, in the order they are written.
+func (f *intelFile) opensAt(c leanCtx) []*scope {
+	if f.opens == nil {
+		f.opens = []int32{}
+		for i := range f.d.scopes {
+			if f.d.scopes[i].kind == scopeOpen {
+				f.opens = append(f.opens, int32(i))
+			}
+		}
+	}
+	var out []*scope
+	for _, i := range f.opens {
+		o := &f.d.scopes[i]
+		if o.line >= c.line || !f.m.spend(1) {
+			break
+		}
+		if holds(o, c.line) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // openSpaces are the namespaces an open may name: the name as written read from each namespace around it, the
 // innermost first, then from the root.
-func openSpaces(o *scope) []string {
+func (f *intelFile) openSpaces(o *scope) []string {
 	var out []string
 	if o.ns != "" {
 		parts := strings.Split(o.ns, ".")
+		f.m.spend(len(parts) * (len(o.ns) + len(o.name)))
 		for i := len(parts); i >= 1; i-- {
 			out = append(out, strings.Join(parts[:i], ".")+"."+o.name)
 		}
@@ -490,7 +608,10 @@ func (f *intelFile) lookupLean(id string, c leanCtx, root bool) []symRef {
 	found = append(found, f.declsFull(id, atomic)...)
 	if !root {
 		first := nameParts(id)[0].text
-		for _, o := range c.opens {
+		for _, o := range f.opensAt(c) {
+			if !f.m.spend(len(o.names)) {
+				break
+			}
 			switch o.mode {
 			case 'o':
 				if !slices.Contains(o.names, id) {
@@ -503,18 +624,19 @@ func (f *intelFile) lookupLean(id string, c leanCtx, root bool) []symRef {
 			case 'r':
 				for p := 0; p+1 < len(o.names); p += 2 {
 					if o.names[p+1] == id {
-						for _, sp := range openSpaces(o) {
+						for _, sp := range f.openSpaces(o) {
 							found = append(found, f.declsFull(sp+"."+o.names[p], false)...)
 						}
 					}
 				}
 				continue
 			}
-			for _, sp := range openSpaces(o) {
+			for _, sp := range f.openSpaces(o) {
 				found = append(found, f.declsFull(sp+"."+id, atomic)...)
 			}
 		}
 	}
+	f.m.spend(len(found))
 	return dedupe(found)
 }
 
@@ -537,7 +659,11 @@ func dedupe(l []symRef) []symRef {
 // of the language whose last part is the field's and that a namespace holds, or in Python a class.
 func (f *intelFile) fieldGuess(field string) []symRef {
 	var out []symRef
-	for _, e := range f.rs.declsNamed(foldString(field)) {
+	es := f.rs.declsNamed(foldString(field))
+	if !f.m.spend(32 + 2*len(field) + 4*len(es)) {
+		return nil
+	}
+	for _, e := range es {
 		d := f.rs.c.docs[e.ref.doc]
 		dc := &d.decls[e.ref.decl]
 		if d.lang != f.d.lang || !strings.HasSuffix(dc.full, "."+field) || (dc.mods&modPrivate != 0 && int32(e.ref.doc) != f.di) ||
@@ -568,6 +694,9 @@ func (f *intelFile) remember(key string, compute func() *resolved) *resolved {
 	}
 	r := compute()
 	f.memo[key] = r
+	if f.m.spend(64 + len(key)); r != nil {
+		f.m.spend(48 + 16*len(r.targets))
+	}
 	return r
 }
 
@@ -618,6 +747,9 @@ func (f *intelFile) mk(t tok, p namePart, res *resolved) link {
 func (f *intelFile) leanLinks(i int) []link {
 	t := f.toks[i]
 	text := tokText(f.d.text, t)
+	if len(text) > maxIntelName {
+		return nil // longer than any name the code views take
+	}
 	parts := nameParts(text)
 	if len(parts) == 1 && leanReserved[text] {
 		return nil
@@ -631,11 +763,9 @@ func (f *intelFile) leanLinks(i int) []link {
 	if l, _ := f.d.line(t.line); leanCommandLine.MatchString(l) {
 		return nil
 	}
-	for si := range f.d.scopes {
-		s := &f.d.scopes[si]
-		if s.line != t.line {
-			continue
-		}
+	on := f.scopesOn(t.line)
+	for si := range on {
+		s := &on[si]
 		switch s.kind {
 		case scopeImport:
 			if t.at != s.at {
@@ -650,13 +780,13 @@ func (f *intelFile) leanLinks(i int) []link {
 				continue
 			}
 			var found []symRef
-			for _, sp := range openSpaces(s) {
+			for _, sp := range f.openSpaces(s) {
 				found = append(found, f.rs.spaces[sp]...)
 				if len(found) > 0 {
 					break
 				}
 			}
-			if len(found) == 0 {
+			if len(found) == 0 || !f.m.spend(len(found)) {
 				return nil
 			}
 			return []link{{at: t.at, end: t.end, line: t.line, res: &resolved{name: text, targets: f.rankSpaces(dedupe(found)), sure: true, how: "namespace"}}}
@@ -679,7 +809,7 @@ func (f *intelFile) leanLinks(i int) []link {
 		}
 	}
 	c := f.leanCtx(t.line, k)
-	if c.vars[first] {
+	if f.isVar(c, first) {
 		return f.leanField(t, parts, 1, "", k)
 	}
 	root := first == "_root_"
@@ -689,7 +819,7 @@ func (f *intelFile) leanLinks(i int) []link {
 	}
 	for upto := len(parts); upto > start; upto-- {
 		id := joinParts(parts[start:upto])
-		key := strconv.Itoa(int(k)) + "\x00" + strconv.Itoa(t.line) + "\x00" + id
+		key := strconv.Itoa(int(k)) + "\x00" + strconv.Itoa(f.stretch(t.line)) + "\x00" + id
 		if k >= 0 {
 			key = strconv.Itoa(int(k)) + "\x00" + id
 		}
@@ -713,6 +843,9 @@ func (f *intelFile) leanLinks(i int) []link {
 			off := len(fparts) - (upto - start)
 			for p := start; p < upto-1 && off >= 0; p++ {
 				space := strings.Join(fparts[:off+p-start+1], ".")
+				if !f.m.spend(len(space) + len(f.rs.spaces[space])) {
+					break
+				}
 				if sp := f.rs.spaces[space]; len(sp) > 0 {
 					out = append(out, f.mk(t, parts[p], &resolved{targets: f.rankSpaces(dedupe(slices.Clone(sp))), sure: true, how: "namespace"}))
 				} else if ds := f.declsFull(space, false); len(ds) > 0 {
@@ -816,6 +949,7 @@ func (f *intelFile) moduleDoc(mod string) (int32, bool) {
 		return di, true
 	}
 	var found []int32
+	f.m.spend(len(f.rs.c.docs))
 	for i, d := range f.rs.c.docs {
 		if strings.HasSuffix(d.path, "/"+rel) && strings.Count(d.path, "/") == strings.Count(rel, "/")+1 {
 			found = append(found, int32(i))
@@ -860,6 +994,7 @@ func (f *intelFile) pyModules(mod string) []int32 {
 		return out
 	}
 	var found []int32
+	f.m.spend(len(f.rs.c.docs))
 	for i, d := range f.rs.c.docs {
 		if d.lang == "python" && (strings.HasSuffix(d.path, "/"+rel+".py") || strings.HasSuffix(d.path, "/"+rel+"/__init__.py")) {
 			found = append(found, int32(i))
@@ -873,9 +1008,13 @@ func (f *intelFile) pyModules(mod string) []int32 {
 
 // pyTop are the declarations of a Python file at its top named so, following an import that file makes of the name,
 // a few deep.
-func (rs *repoSearch) pyTop(di int32, name string, depth int) []symRef {
+func (f *intelFile) pyTop(di int32, name string, depth int) []symRef {
+	rs := f.rs
 	d := rs.c.docs[di]
 	var out []symRef
+	if !f.m.spend(len(d.decls) + len(d.scopes)) {
+		return nil
+	}
 	for k, dc := range d.decls {
 		if dc.full == name {
 			out = append(out, symRef{di, 'd', int32(k)})
@@ -884,17 +1023,17 @@ func (rs *repoSearch) pyTop(di int32, name string, depth int) []symRef {
 	if len(out) > 0 || depth >= 3 {
 		return out
 	}
-	f := &intelFile{rs: rs, di: di, d: d}
+	from := &intelFile{rs: rs, di: di, d: d, m: f.m}
 	for i := range d.scopes {
 		s := &d.scopes[i]
 		if s.kind != scopeImport || s.names[1] != name || s.end != d.lineCount() {
 			continue
 		}
-		for _, m := range f.pyModules(s.name) {
+		for _, m := range from.pyModules(s.name) {
 			if s.names[0] == "" {
 				out = append(out, symRef{m, 'm', 0})
 			} else {
-				out = append(out, rs.pyTop(m, s.names[0], depth+1)...)
+				out = append(out, f.pyTop(m, s.names[0], depth+1)...)
 			}
 		}
 	}
@@ -906,6 +1045,9 @@ func (f *intelFile) pyMember(r symRef, name string, depth int) []symRef {
 	d := f.rs.c.docs[r.doc]
 	dc := d.decls[r.i]
 	var out []symRef
+	if !f.m.spend(len(d.decls) * (1 + len(dc.full) + len(name)) / 8) {
+		return nil
+	}
 	for k, x := range d.decls {
 		if x.full == dc.full+"."+name {
 			out = append(out, symRef{r.doc, 'd', int32(k)})
@@ -921,7 +1063,7 @@ func (f *intelFile) pyMember(r symRef, name string, depth int) []symRef {
 	if open < 0 || shut < open {
 		return nil
 	}
-	bf := &intelFile{rs: f.rs, di: r.doc, d: d}
+	bf := &intelFile{rs: f.rs, di: r.doc, d: d, m: f.m}
 	for _, base := range strings.Split(head[open+1:shut], ",") {
 		base = strings.TrimSpace(base)
 		if base == "" || strings.ContainsAny(base, "=()[] ") {
@@ -949,7 +1091,7 @@ func (f *intelFile) pyName(name string, line int, k int32) []symRef {
 		r := cur[0]
 		switch {
 		case r.kind == 'm':
-			cur = f.rs.pyTop(r.doc, p, 0)
+			cur = f.pyTop(r.doc, p, 0)
 			if len(cur) == 0 {
 				for _, m := range f.pyModules(moduleName(f.rs.c.docs[r.doc]) + "." + p) {
 					cur = append(cur, symRef{m, 'm', 0})
@@ -969,7 +1111,7 @@ func (f *intelFile) pyName(name string, line int, k int32) []symRef {
 // function, whose names that function doesn't see, nor a class on its own header, whose bases its outside reads.
 func (f *intelFile) pyScopes(k int32, line int) []int32 {
 	var out []int32
-	for kk := k; kk >= 0; kk = f.parent[kk] {
+	for kk := k; kk >= 0 && f.m.spend(1); kk = f.parent[kk] {
 		dc := &f.d.decls[kk]
 		if dc.kind == "def" || (kk == k && line != dc.head) {
 			out = append(out, kk)
@@ -991,12 +1133,15 @@ func (f *intelFile) pyFirst(parts []string, line int, k int32) ([]symRef, []stri
 			return cur, parts[1:]
 		}
 	}
-	if cur := f.rs.pyTop(f.di, first, 3); len(cur) > 0 {
+	if cur := f.pyTop(f.di, first, 3); len(cur) > 0 {
 		return cur, parts[1:]
 	}
 	n := f.d.lineCount()
 	var cur []symRef
 	rest := parts[1:]
+	if !f.m.spend(len(f.d.scopes)) {
+		return nil, nil
+	}
 	for i := range f.d.scopes {
 		s := &f.d.scopes[i]
 		inForce := line <= s.end && (s.line < line || (k >= 0 && s.end == n))
@@ -1006,7 +1151,7 @@ func (f *intelFile) pyFirst(parts []string, line int, k int32) ([]symRef, []stri
 		switch {
 		case s.names[0] == "*":
 			for _, m := range f.pyModules(s.name) {
-				cur = append(cur, f.rs.pyTop(m, first, 0)...)
+				cur = append(cur, f.pyTop(m, first, 0)...)
 			}
 		case s.names[1] != first:
 		case s.names[0] == "" && s.names[1] == strings.Split(s.name, ".")[0]:
@@ -1028,7 +1173,7 @@ func (f *intelFile) pyFirst(parts []string, line int, k int32) ([]symRef, []stri
 			}
 		default:
 			for _, m := range f.pyModules(s.name) {
-				cur = append(cur, f.rs.pyTop(m, s.names[0], 0)...)
+				cur = append(cur, f.pyTop(m, s.names[0], 0)...)
 			}
 			if len(cur) == 0 {
 				sub := strings.TrimSuffix(s.name, ".") + "." + s.names[0]
@@ -1047,7 +1192,7 @@ func (f *intelFile) pyFirst(parts []string, line int, k int32) ([]symRef, []stri
 func (f *intelFile) pyLinks(i int) []link {
 	t := f.toks[i]
 	text := tokText(f.d.text, t)
-	if pyKeywords[text] {
+	if pyKeywords[text] || len(text) > maxIntelName {
 		return nil
 	}
 	if i > 0 {
@@ -1071,7 +1216,7 @@ func (f *intelFile) pyLinks(i int) []link {
 	k := f.declAt(t.line)
 	// The innermost function it is in, and the class that holds that one.
 	fn := int32(-1)
-	for kk := k; kk >= 0; kk = f.parent[kk] {
+	for kk := k; kk >= 0 && f.m.spend(1); kk = f.parent[kk] {
 		if f.d.decls[kk].kind == "def" {
 			fn = kk
 			break
@@ -1108,7 +1253,7 @@ func (f *intelFile) pyLinks(i int) []link {
 		id := joinParts(parts[:upto])
 		key := strconv.Itoa(int(k)) + "\x00" + id
 		if k < 0 {
-			key += "\x00" + strconv.Itoa(t.line)
+			key += "\x00" + strconv.Itoa(f.stretch(t.line))
 		}
 		return f.remember(key, func() *resolved {
 			found := f.pyName(id, t.line, k)
@@ -1169,9 +1314,10 @@ func (f *intelFile) lineStartsWith(t tok, word string) bool {
 // pyImportLinks link an import's module to its file and the names it takes to their declarations.
 func (f *intelFile) pyImportLinks(t tok) []link {
 	text := tokText(f.d.text, t)
-	for i := range f.d.scopes {
-		s := &f.d.scopes[i]
-		if s.kind != scopeImport || s.line != t.line {
+	on := f.scopesOn(t.line)
+	for i := range on {
+		s := &on[i]
+		if s.kind != scopeImport {
 			continue
 		}
 		mod := strings.TrimLeft(s.name, ".")
@@ -1184,7 +1330,7 @@ func (f *intelFile) pyImportLinks(t tok) []link {
 		case s.names[0] != "" && text == s.names[0]:
 			var found []symRef
 			for _, m := range f.pyModules(s.name) {
-				found = append(found, f.rs.pyTop(m, s.names[0], 0)...)
+				found = append(found, f.pyTop(m, s.names[0], 0)...)
 			}
 			if len(found) == 0 {
 				for _, m := range f.pyModules(strings.TrimSuffix(s.name, ".") + "." + s.names[0]) {
@@ -1200,21 +1346,81 @@ func (f *intelFile) pyImportLinks(t tok) []link {
 	return nil
 }
 
-// intel is what a file's code says, every name that resolves, read once for a repository's head and kept a while.
-func (x *Index) fileIntel(id, repo string, rs *repoSearch, di int32) *fileIntel {
+// intelFlight is a file's names being read for the code views, which every request for them waits on.
+type intelFlight struct {
+	done chan struct{}
+	fi   *fileIntel
+	err  error // why the read left no answer to keep: the end of the request that read it
+}
+
+// errIntelLeft says a read of a file's names ended without an answer.
+var errIntelLeft = errors.New("index: the read of a file's names was left unfinished")
+
+// fileIntel is what a file's code says, every name that resolves, read once for a repository's head and kept a
+// while. Requests for a file being read wait for that read rather than read it again; when the request reading it
+// ends first, the read stops, and a request still waiting reads it in its place.
+func (x *Index) fileIntel(ctx context.Context, id, repo string, rs *repoSearch, di int32) (*fileIntel, error) {
 	key := "file\x00" + id + "\x00" + repo + "\x00" + rs.head + "\x00" + rs.c.docs[di].path
-	cache := &x.searcher().intel
-	if v, ok := cache.get(key); ok {
-		return v.(*fileIntel)
+	s := x.searcher()
+	for {
+		s.flightMu.Lock()
+		if v, ok := s.intel.get(key); ok {
+			s.flightMu.Unlock()
+			return v.(*fileIntel), nil
+		}
+		fl := s.flights[key]
+		if fl == nil {
+			fl = &intelFlight{done: make(chan struct{}), err: errIntelLeft}
+			s.flights[key] = fl
+			s.flightMu.Unlock()
+			func() {
+				defer func() {
+					s.flightMu.Lock()
+					if fl.err == nil {
+						s.intel.put(key, fl.fi, fl.fi.size())
+					}
+					delete(s.flights, key)
+					s.flightMu.Unlock()
+					close(fl.done)
+				}()
+				fl.fi, fl.err = readIntel(ctx, rs, di)
+			}()
+			return fl.fi, fl.err
+		}
+		s.flightMu.Unlock()
+		select {
+		case <-fl.done:
+			if fl.err == nil {
+				return fl.fi, nil
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
-	f := rs.file(di)
+}
+
+// readIntel reads every name of a file that resolves, in order: past MaxSymbolUses of them or maxIntelWork, those
+// read so far, truncated; nothing but why when ctx ends first.
+func readIntel(ctx context.Context, rs *repoSearch, di int32) (*fileIntel, error) {
+	m := newMeter(ctx)
+	f := rs.file(di, m)
 	fi := &fileIntel{}
 toks:
 	for i, t := range f.toks {
 		if t.kind != tokName {
 			continue
 		}
-		for _, l := range f.links(i) {
+		if !m.spend(16 + t.end - t.at) {
+			break
+		}
+		ls := f.links(i)
+		if m.out() {
+			break // its links may be cut short
+		}
+		for _, l := range ls {
 			if l.res == nil || l.res.how == "local" {
 				continue
 			}
@@ -1225,8 +1431,14 @@ toks:
 			fi.links = append(fi.links, l)
 		}
 	}
-	cache.put(key, fi, fi.size())
-	return fi
+	if errors.Is(m.err, errIntelWork) {
+		fi.truncated = true
+		return fi, nil
+	}
+	if m.err != nil {
+		return nil, m.err
+	}
+	return fi, nil
 }
 
 // symbol is a symbol of the repository as the answers show it; withText adds its signature and doc comment.
@@ -1397,7 +1609,10 @@ func (x *Index) symbolsIn(ctx context.Context, id, repo string, rs *repoSearch, 
 	if d.lang != "lean" && d.lang != "python" {
 		return out, nil
 	}
-	fi := x.fileIntel(id, repo, rs, di)
+	fi, err := x.fileIntel(ctx, id, repo, rs, di)
+	if err != nil {
+		return Symbols{}, err
+	}
 	out.Truncated = fi.truncated
 	elsewhere := map[symRef]int{}
 	resIndex := map[string]int{}
@@ -1500,7 +1715,9 @@ func (x *Index) definitionIn(ctx context.Context, repo string, rs *repoSearch, b
 		if line > d.lineCount() {
 			return Definition{}, badSearch("line is a line of the file")
 		}
-		res = x.resolveAt(rs, di, line, name)
+		if res, err = resolveAt(ctx, rs, di, line, name); err != nil {
+			return Definition{}, err
+		}
 	} else {
 		res = rs.resolveGlobal(name)
 	}
@@ -1515,34 +1732,47 @@ func (x *Index) definitionIn(ctx context.Context, repo string, rs *repoSearch, b
 
 // resolveAt is what a name written on a line of a file means there: the name itself, or the end of a dotted name
 // it is written in, read as the file's links read it; a declaration's own name means that declaration, and a name
-// bound there is local.
-func (x *Index) resolveAt(rs *repoSearch, di int32, line int, name string) *resolved {
-	f := rs.file(di)
+// bound there is local. Past maxIntelWork, it is what was read so far.
+func resolveAt(ctx context.Context, rs *repoSearch, di int32, line int, name string) (*resolved, error) {
+	m := newMeter(ctx)
+	f := rs.file(di, m)
 	want := lastPart(name)
 	for k, dc := range f.d.decls {
 		if dc.head == line && dc.name != "" && (dc.name == name || lastPart(dc.name) == want) {
-			return &resolved{name: want, targets: []symRef{{di, 'd', int32(k)}}, sure: true, how: "scope"}
+			return &resolved{name: want, targets: []symRef{{di, 'd', int32(k)}}, sure: true, how: "scope"}, nil
 		}
 	}
 	var best *resolved
-	for i, t := range f.toks {
-		if t.line != line || t.kind != tokName {
+	for i := sort.Search(len(f.toks), func(i int) bool { return f.toks[i].line >= line }); i < len(f.toks) && f.toks[i].line == line; i++ {
+		t := f.toks[i]
+		if t.kind != tokName {
 			continue
 		}
 		text := tokText(f.d.text, t)
 		if text != name && !strings.HasSuffix(text, "."+name) && !strings.HasPrefix(text, name+".") && !strings.Contains(text, "."+name+".") {
 			continue
 		}
-		for _, l := range f.links(i) {
+		ls := f.links(i)
+		if m.out() {
+			break
+		}
+		for _, l := range ls {
 			if l.res != nil && l.res.name == want {
-				return l.res
+				return l.res, nil
 			}
 		}
-		if f.isLocal(i, nameParts(name)[0].text) {
+		local := f.isLocal(i, nameParts(name)[0].text)
+		if m.out() {
+			break
+		}
+		if local {
 			best = &resolved{name: want, how: "local"}
 		}
 	}
-	return best
+	if m.err != nil && !errors.Is(m.err, errIntelWork) {
+		return nil, m.err
+	}
+	return best, nil
 }
 
 // isLocal reports whether a name at token i's place is bound there.
@@ -1556,9 +1786,9 @@ func (f *intelFile) isLocal(i int, first string) bool {
 				return true
 			}
 		}
-		return f.leanCtx(t.line, k).vars[first]
+		return f.isVar(f.leanCtx(t.line, k), first)
 	case "python":
-		for kk := k; kk >= 0; kk = f.parent[kk] {
+		for kk := k; kk >= 0 && f.m.spend(1); kk = f.parent[kk] {
 			if f.d.decls[kk].kind == "def" && f.pyLocals(kk)[first] {
 				return true
 			}
@@ -1738,7 +1968,11 @@ func (x *Index) findReferences(ctx context.Context, id, repo string, rs *repoSea
 			found.truncated = true
 			break
 		}
-		fi := x.fileIntel(id, repo, rs, di)
+		fi, err := x.fileIntel(ctx, id, repo, rs, di)
+		if err != nil {
+			found.truncated = true
+			break
+		}
 		sureIn, maybeIn := false, false
 		for _, l := range fi.links {
 			hit := false

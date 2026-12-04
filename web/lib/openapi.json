@@ -4082,7 +4082,7 @@
           },
           "truncated": {
             "type": "boolean",
-            "description": "It names more than the 20,000 an answer resolves."
+            "description": "Its uses stop short: it names more than the 20,000 an answer resolves, or reading what its names mean takes more work than the index gives one file."
           }
         },
         "required": [

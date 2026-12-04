@@ -662,6 +662,9 @@ type searcher struct {
 	sem    chan struct{}
 	reads  chan struct{}
 	intel  intelCache
+	// flightMu guards flights, the files whose names are being read for the code views, by their key in intel.
+	flightMu sync.Mutex
+	flights  map[string]*intelFlight
 }
 
 // MaxSearches is how many searches the index runs at once; more wait. MaxSearchReads is how many repositories it
@@ -674,7 +677,7 @@ const (
 func (x *Index) searcher() *searcher {
 	x.searchOnce.Do(func() {
 		x.searchR = &searcher{swarms: map[string]*swarmSearch{}, sem: make(chan struct{}, MaxSearches),
-			reads: make(chan struct{}, MaxSearchReads)}
+			reads: make(chan struct{}, MaxSearchReads), flights: map[string]*intelFlight{}}
 	})
 	return x.searchR
 }

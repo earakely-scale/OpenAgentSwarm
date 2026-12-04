@@ -69,6 +69,19 @@ func codeTokens(lang, text string) []tok {
 func leanTokens(text string) []tok {
 	var out []tok
 	line, attr := 1, 0
+	// Where the next » and the next line break are, from where each was last looked for, so that a file of «
+	// without them is read once: -1 for none left.
+	closeAt, breakAt := -2, -2
+	ahead := func(at *int, from int, s string) int {
+		if *at != -1 && *at < from {
+			if e := strings.Index(text[from:], s); e >= 0 {
+				*at = from + e
+			} else {
+				*at = -1
+			}
+		}
+		return *at
+	}
 	for i := 0; i < len(text); {
 		c := text[i]
 		switch {
@@ -130,11 +143,11 @@ func leanTokens(text string) []tok {
 				at := i
 				for {
 					if text[i] == "«"[0] && strings.HasPrefix(text[i:], "«") {
-						e := strings.Index(text[i:], "»")
-						if e < 0 || strings.ContainsAny(text[i:i+e], "\n") {
+						// A quoted part runs to its », on its line.
+						if e, nl := ahead(&closeAt, i, "»"), ahead(&breakAt, i, "\n"); e < 0 || (nl >= 0 && nl < e) {
 							i += len("«")
 						} else {
-							i += e + len("»")
+							i = e + len("»")
 						}
 					} else {
 						for i < len(text) {
@@ -404,8 +417,8 @@ var leanQuantifiers = setOf("∀", "∃", "∃!", "Π", "Σ", "∑", "∏", "⋃
 // leanLocals are the names a Lean declaration binds and where each first does: its header's binders, and in its body
 // fun, ∀ and ∃ binders, match arms, set-builder braces and the names tactics such as intro, obtain, rcases, have and
 // set give. A name bound in one branch is taken as bound for the rest of the declaration, so a link is never drawn
-// to a declaration a local name hides. name is where the header's name ends.
-func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
+// to a declaration a local name hides. name is where the header's name ends. Each token read is a step of m's.
+func leanLocals(m *meter, text string, toks []tok, nameEnd int) map[string]local {
 	out := map[string]local{}
 	word := func(i int) string {
 		if i >= 0 && i < len(toks) && toks[i].kind == tokName && !toks[i].dot {
@@ -430,7 +443,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 	}
 	// typeHead is the name a type starting at token i heads, as Finset in Finset ℕ.
 	typeHead := func(i int) string {
-		for ; i < len(toks); i++ {
+		for ; i < len(toks) && m.spend(4); i++ {
 			if s := sym(i); s == "(" || s == "@" || s == "↑" {
 				continue
 			}
@@ -442,18 +455,24 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 	shut := func(s string) bool { return s == ")" || s == "}" || s == "]" || s == "⦄" || s == "⟩" }
 	// names binds the names of binders from token i until stop: every name but those in a group's type, after its
 	// colon, and those after a binder predicate (∈, ≤) at the top.
+	var typed []bool // by depth, whether the group open there is past its colon
 	names := func(i int, stop func(j, depth int) bool, quant bool) int {
 		depth := 0
-		typed := map[int]bool{}
+		typed = append(typed[:0], false)
 		done := false
 		for ; i < len(toks); i++ {
+			if !m.spend(4) {
+				return len(toks)
+			}
 			s := sym(i)
 			if stop(i, depth) {
 				return i
 			}
 			switch {
 			case open(s):
-				depth++
+				if depth++; depth == len(typed) {
+					typed = append(typed, false)
+				}
 				typed[depth] = false
 			case shut(s):
 				typed[depth] = false
@@ -465,7 +484,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 			case toks[i].kind == tokName && !typed[depth] && !(depth == 0 && done):
 				typ := ""
 				if j := i + 1; depth > 0 {
-					for j < len(toks) && word(j) != "" {
+					for j < len(toks) && word(j) != "" && m.spend(4) {
 						j++
 					}
 					if sym(j) == ":" {
@@ -486,7 +505,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 		}
 	}
 	afterWith := func(i int) {
-		for j := i + 1; j < len(toks) && toks[j].line == toks[i].line; j++ {
+		for j := i + 1; j < len(toks) && toks[j].line == toks[i].line && m.spend(4); j++ {
 			if word(j) == "with" {
 				names(j+1, func(k, depth int) bool { return toks[k].line != toks[i].line || sym(k) == ";" || sym(k) == "<;>" }, false)
 				return
@@ -498,7 +517,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 	for i < len(toks) && toks[i].end <= nameEnd {
 		i++
 	}
-	for depth := 0; i < len(toks); i++ {
+	for depth := 0; i < len(toks) && m.spend(4); i++ {
 		s := sym(i)
 		if depth == 0 && (s == ":" || s == ":=" || s == "|" || word(i) == "where") {
 			break
@@ -506,7 +525,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 		if open(s) {
 			if depth == 0 {
 				j := i + 1
-				for word(j) != "" {
+				for word(j) != "" && m.spend(4) {
 					j++
 				}
 				if j > i+1 && (sym(j) == ":" || shut(sym(j))) {
@@ -524,7 +543,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 			depth = max(depth-1, 0)
 		}
 	}
-	for i := 0; i < len(toks); i++ {
+	for i := 0; i < len(toks) && m.spend(4); i++ {
 		w, s := word(i), sym(i)
 		switch {
 		case w == "fun" || s == "λ":
@@ -549,7 +568,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 			if sym(i+2) == ":" {
 				bind(i+1, "")
 			}
-			for j := i + 1; j < len(toks) && toks[j].line == toks[i].line; j++ {
+			for j := i + 1; j < len(toks) && toks[j].line == toks[i].line && m.spend(4); j++ {
 				if sym(j) == "=" {
 					bind(j+1, "")
 				}
@@ -580,7 +599,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 			// A match arm: | succ n ih => binds n and ih; a constructor applied to more is no name it binds.
 			first := i + 1
 			skipFirst := word(first) != "" && (word(first+1) != "" || open(sym(first+1)) || sym(first+1) == "_")
-			for j := first; j < len(toks); j++ {
+			for j := first; j < len(toks) && m.spend(4); j++ {
 				if sym(j) == "=>" || (toks[j].line != toks[i].line && j > first) {
 					break
 				}
@@ -599,7 +618,7 @@ func leanLocals(text string, toks []tok, nameEnd int) map[string]local {
 // pyLocals are the names a Python function binds, which hide the file's declarations and imports everywhere in it:
 // its parameters, the targets of its assignments, for loops, with and except, lambda's parameters and :=, but those
 // its global statements name.
-func pyLocals(text string, toks []tok) map[string]bool {
+func pyLocals(m *meter, text string, toks []tok) map[string]bool {
 	out := map[string]bool{}
 	global := map[string]bool{}
 	word := func(i int) string {
@@ -651,6 +670,9 @@ func pyLocals(text string, toks []tok) map[string]bool {
 		for end < len(toks) && toks[end].kind != tokNewline {
 			end++
 		}
+		if !m.spend(3 * (end - start + 1)) {
+			break
+		}
 		first := word(start)
 		if first != "import" && first != "from" && first != "def" && first != "class" {
 			lastEq, colon, d := -1, -1, 0
@@ -683,7 +705,7 @@ func pyLocals(text string, toks []tok) map[string]bool {
 		for j := start; j < end; j++ {
 			switch word(j) {
 			case "for":
-				for k := j + 1; k < end && word(k) != "in"; k++ {
+				for k := j + 1; k < end && word(k) != "in" && m.spend(4); k++ {
 					if plain(k) {
 						out[word(k)] = true
 					}
@@ -693,7 +715,7 @@ func pyLocals(text string, toks []tok) map[string]bool {
 					out[word(j+1)] = true
 				}
 			case "lambda":
-				for k, def := j+1, false; k < end && sym(k) != ":"; k++ {
+				for k, def := j+1, false; k < end && sym(k) != ":" && m.spend(4); k++ {
 					switch {
 					case sym(k) == ",":
 						def = false
@@ -704,7 +726,7 @@ func pyLocals(text string, toks []tok) map[string]bool {
 					}
 				}
 			case "global":
-				for k := j + 1; k < end; k++ {
+				for k := j + 1; k < end && m.spend(4); k++ {
 					if w := word(k); w != "" {
 						global[w] = true
 					}
