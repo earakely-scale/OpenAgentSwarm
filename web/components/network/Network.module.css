@@ -240,7 +240,7 @@
   border: 1px solid var(--line-2);
   border-radius: 14px;
   padding: 14px;
-  box-shadow: 0 14px 40px rgb(0 0 0 / 45%);
+  box-shadow: 0 14px 40px color-mix(in srgb, var(--shadow) 45%, transparent);
   backdrop-filter: blur(6px);
   display: grid;
   gap: 10px;

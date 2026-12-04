@@ -47,6 +47,7 @@ export type ReviewChange = {
   from?: string;
   to: string;
   files: ReviewFile[];
+  /** The colours the lines' runs index, each one of lib/codeColour.ts's pairs. */
   palette: string[];
   added: number;
   removed: number;

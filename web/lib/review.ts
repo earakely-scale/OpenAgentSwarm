@@ -1,4 +1,5 @@
 import "server-only";
+import { colourPair } from "./codeColour";
 import { langOfPath, tokenLines, type Token } from "./highlight";
 import type { FileLines, Hunk, ReviewChange, ReviewFile } from "./reviewTypes";
 import type { Diff } from "./types";
@@ -367,7 +368,8 @@ function runs(tokens: Token[] | undefined, palette: Map<string, number>): number
   const out: number[] = [];
   for (const t of tokens) {
     if (!t.content) continue;
-    const c = t.color ? (palette.get(t.color) ?? palette.set(t.color, palette.size).get(t.color)!) : -1;
+    const k = colourPair(t.color, t.light);
+    const c = k ? (palette.get(k) ?? palette.set(k, palette.size).get(k)!) : -1;
     if (out.length && out[out.length - 1] === c) out[out.length - 2] += t.content.length;
     else out.push(t.content.length, c);
   }
