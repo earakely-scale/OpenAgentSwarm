@@ -430,7 +430,7 @@
   width: 20px;
   height: 20px;
   border-radius: 6px;
-  color: var(--ink-0);
+  color: var(--fill-ink);
   font: 700 9.5px/1 var(--font-mono);
 }
 

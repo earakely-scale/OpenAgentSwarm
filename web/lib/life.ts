@@ -33,7 +33,7 @@ export type LifeProps = {
   steps: LifeStep[];
   /** The index lists a file's latest changes only (30): a file with that many may have older ones its life starts after. */
   cut: boolean;
-  /** The file's lines at the head, which the growth chart is drawn to until the steps it reads say more. */
+  /** The file's lines as its page shows it, the height the growth is drawn to until a step read has more. */
   lines: number;
   /** The commit the page shows, when it isn't the head: the player opens at it. */
   at?: string;
@@ -297,7 +297,8 @@ export function sharesOf(origins: Int32Array, steps: LifeStep[], elders: Elder[]
   return out;
 }
 
-/** Shades of a harness's colour for its second, third and fourth agent of a file, as Who wrote this draws them. */
+/** Shades of a harness's colour for its second, third and fourth agent of a file, as Who wrote this draws them: mixed
+ * toward --shade, lighter in the dark scheme and deeper in the light one. */
 const SHADES = [100, 72, 52, 38];
 
 /**
@@ -312,7 +313,7 @@ export function agentColours(agents: { agent: string; harness?: string }[], harn
     const c = harnessColour(a.harness);
     const k = seen.get(c) ?? 0;
     seen.set(c, k + 1);
-    out.set(a.agent, k ? `color-mix(in srgb, ${c} ${SHADES[k % 4]}%, #ffffff)` : c);
+    out.set(a.agent, k ? `color-mix(in srgb, ${c} ${SHADES[k % 4]}%, var(--shade))` : c);
   }
   return out;
 }

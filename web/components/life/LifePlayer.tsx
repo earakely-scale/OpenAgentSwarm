@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
+import { tokenStyle } from "@/lib/codeColour";
 import { clip, harness, initials, plural } from "@/lib/format";
 import {
   agentColours,
@@ -20,7 +21,7 @@ import {
   type Region,
   type Row,
 } from "@/lib/life";
-import { lifeAnchor } from "@/lib/lifeLink";
+import { lifeAnchor, lifeHash } from "@/lib/lifeLink";
 import { askProv } from "@/lib/provenanceAsk";
 import { agentHref, commitHref, taskHref, type Blame } from "@/lib/provenanceTypes";
 import type { FileLines } from "@/lib/reviewTypes";
@@ -38,6 +39,8 @@ const SPEEDS = [1, 2, 4];
 const WORDS_MAX = 400;
 /** How long, in ms, the player waits on a step before it reads it, so a scrubber passing over steps reads none of them. */
 const REST = 140;
+/** Below the site's header and the swarm's tabs, which stay at the top as the page scrolls. */
+const BELOW_TABS = 132;
 /** The rows of a step drawn coming in one after another; the rest come in with the last of them. */
 const STAGGER = 36;
 
@@ -150,7 +153,7 @@ function paint(text: string, tok: number[] | 0 | undefined, palette: string[], m
   for (let i = 0; i < runs.length && pos < text.length; i += 2) {
     const end = Math.min(text.length, pos + runs[i]);
     const c = runs[i + 1];
-    const style = c >= 0 && palette[c] ? { color: palette[c] } : undefined;
+    const style = c >= 0 ? tokenStyle(palette[c]) : undefined;
     while (pos < end) {
       while (marks && h < marks.length && marks[h][1] <= pos) h++;
       const on = !!marks && h < marks.length && marks[h][0] <= pos;
@@ -229,6 +232,24 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   const pane = useRef<HTMLDivElement>(null);
   const asked = useRef({ texts: new Set<number>(), blames: new Set<number>() });
   const diffs = useRef(new Map<number, Region[]>());
+
+  // Open, the player takes the file's card but for its head, which it brings up under the tabs when it starts low on
+  // the screen; the file's code, its summary and its notes wait, and come back as it closes, the address's step gone.
+  useEffect(() => {
+    const el = root.current;
+    const section = el?.closest("section");
+    if (!el || !section) return;
+    const kept = [...section.children].filter((c): c is HTMLElement => c instanceof HTMLElement && !c.contains(el) && !c.classList.contains("file-head") && c.style.display !== "none");
+    for (const c of kept) c.style.display = "none";
+    const top = section.getBoundingClientRect().top;
+    if (top < BELOW_TABS - 8 || top > innerHeight * 0.3) scrollTo({ top: scrollY + top - BELOW_TABS, behavior: matchMedia(REDUCE).matches ? "auto" : "smooth" });
+    return () => {
+      for (const c of kept) c.style.display = "";
+      try {
+        if (lifeHash(location.hash)) history.replaceState(history.state, "", location.pathname + location.search);
+      } catch {}
+    };
+  }, []);
 
   useEffect(() => {
     if (autoplay && n > 1 && !matchMedia(REDUCE).matches) setPlaying(true);
