@@ -293,7 +293,8 @@ async function codeNavigation(p: Tab) {
   await expect(p.locator('[id="L10"][data-line-target]'), "the declaration's line is marked").toBeVisible();
   const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
   if (wide(p)) await expect(own, "the keyboard goes on from the declaration's name").toBeFocused();
-  await own.click();
+  // A phone taps: a name a touch focused shows no card of its own, which would cover the Outline button below.
+  await (wide(p) ? own.click() : own.tap());
   await expect(p.getByText(/8 uses in 2 files/), "its name lists every use").toBeVisible();
   if (wide(p)) {
     await p.getByRole("button", { name: "Close the references" }).press("Enter");
