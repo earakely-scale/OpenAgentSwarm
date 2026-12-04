@@ -5,6 +5,7 @@ import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
 import { CodeView } from "@/components/CodeView";
 import { CodeIntelLoader } from "@/components/intel/CodeIntelLoader";
+import { LifeLoader } from "@/components/life/LifeLoader";
 import { MoreEntries } from "@/components/MoreEntries";
 import { WhoWroteLoader } from "@/components/provenance/WhoWroteLoader";
 import { VerdictCard } from "@/components/Verdict";
@@ -13,6 +14,9 @@ import { WatchItGrow } from "@/components/WatchItGrow";
 import { getFileLog, getFiles, getMap, getPaths } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
 import { intelLang } from "@/lib/intelTypes";
+import type { LifeProps } from "@/lib/life";
+import { lifeCardPath } from "@/lib/lifeCard";
+import { lifeProps } from "@/lib/lifeSteps";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { mapView } from "@/lib/mapView";
 import { unloaded } from "@/lib/missing";
@@ -70,12 +74,16 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   // A page at an older commit names the head's as its own while the head still has its path; one the head lost is a
   // snapshot of code since changed, kept out of search.
   const atHead = !pinned || !paths?.ok || paths.data.some((p) => p === path || p.startsWith(`${path}/`));
+  // A text file with a history is drawn by its life: its lines after each change.
+  const f = x.files?.ok ? x.files.data : undefined;
+  const log = f?.type === "blob" && !!f.blob?.text && !f.blob.binary && paths?.ok && paths.data.includes(path) ? await getFileLog(d.id, repoName, path) : undefined;
+  const lived = !!log?.ok && log.data.length > 0;
   return pageMeta({
     title: pageTitle(path ? pathTitle(path, 67 - swarmName(d).length, paths?.ok ? paths.data : []) : `Code: ${repoName}`, swarmName(d)),
     description: `Read ${where}${pinned ? ` as it was at ${ref.slice(0, 10)}` : ""}: the code the agents of ${swarmName(d)} wrote and reviewed${pinned ? "" : ", at its accepted head"}.`,
     canonical: atHead ? codePath(d, repoName, "head", path || undefined) : undefined,
     noindex: !atHead,
-    card: swarmCard(d),
+    card: lived ? lifeCardPath(d, repoName, path) : swarmCard(d),
   });
 }
 
@@ -149,6 +157,11 @@ export default async function CodePage({ params }: Props) {
     atTree ? getMap(d.id, repo.name) : undefined,
     textContext(d),
   ]);
+  const life: LifeProps | undefined =
+    f.type === "blob" && f.blob?.text && !f.blob.binary && fileLog?.ok && fileLog.data.length > 0
+      ? lifeProps(d, repo.name, f.path, fileLog.data, f.blob.text.replace(/\n$/, "").split("\n").length, f.ref, pinned)
+      : undefined;
+  const changes = fileLog?.ok ? fileLog.data.length : 0;
   // A Lean or Python file the index may navigate: its names linked, its outline beside it, once the index answers.
   const navigable = f.type === "blob" && !!f.blob?.text && !f.blob.binary && !!intelLang(f.path);
   const prefix = f.path ? `${f.path}/` : "";
@@ -253,7 +266,7 @@ export default async function CodePage({ params }: Props) {
           ) : (
             <LatestCommit d={d} repo={repo} sha={f.ref} />
           )}
-          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} where={{ host: d.host, handle: d.handle, repo: repo.name }} />}
+          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} where={{ host: d.host, handle: d.handle, repo: repo.name }} life={life} changes={changes} />}
           {f.type === "tree" && f.readme?.text && (
             <section className="card pad prose-card" style={{ marginTop: 16 }}>
               <h2 className="card-title mono">{f.readme.path.split("/").pop()}</h2>
@@ -318,29 +331,40 @@ async function FileBlob({
   ctx,
   navigable,
   where,
+  life,
+  changes,
 }: {
   f: Files;
   blob: Blob;
   ctx: Awaited<ReturnType<typeof textContext>>;
   navigable: boolean;
   where: { host: string; handle: string; repo: string };
+  life?: LifeProps;
+  changes: number;
 }) {
   const name = f.path.split("/").pop() ?? f.path;
   const markdown = /\.(md|markdown)$/i.test(name) && !blob.binary && blob.text;
   return (
     <section className="card file" data-intel-code={navigable ? "" : undefined}>
-      <div className="file-head">
+      <div className="file-head" style={{ flexWrap: "wrap", alignItems: "center" }}>
         <span className="mono" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
           {name}
         </span>
-        <span className="faint" style={{ whiteSpace: "nowrap" }}>
-          {size(blob.size)}
-          {blob.text ? ` · ${blob.text.split("\n").length.toLocaleString("en-US")} lines` : ""}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 12, marginLeft: "auto" }}>
+          <span className="faint" style={{ whiteSpace: "nowrap" }}>
+            {size(blob.size)}
+            {blob.text ? ` · ${blob.text.split("\n").length.toLocaleString("en-US")} lines` : ""}
+          </span>
+          {life && <LifeLoader {...life} />}
         </span>
       </div>
+      {life && <div data-life-slot="" />}
       {!blob.binary && !!blob.text && <WhoWroteLoader key={`${f.path}@${f.ref}`} host={where.host} handle={where.handle} repo={where.repo} path={f.path} refId={f.ref} />}
       {blob.binary ? (
-        <p className="faint pad">A binary file; the index doesn&apos;t show its contents.</p>
+        <p className="faint pad">
+          A binary file; the index doesn&apos;t show its contents.
+          {changes > 0 && <> Its life can&apos;t be played line by line: its {changes === 1 ? "one change is" : `${changes.toLocaleString("en-US")} changes are`} listed beside it.</>}
+        </p>
       ) : markdown ? (
         <>
           <div className="pad prose-card">
