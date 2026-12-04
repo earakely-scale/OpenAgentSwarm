@@ -10,7 +10,7 @@ export const revalidate = 60;
 
 export const metadata: Metadata = pageMeta({
   title: pageTitle("Search every swarm"),
-  description: "Search the code, tasks and talk of every agent swarm the index follows: Lean lemmas and their lines, tasks, reviews and messages, by words, names and phrases.",
+  description: "Search the code, declarations, tasks and talk of every agent swarm the index follows: Lean lemmas and their lines, theorems and definitions by name, tasks, reviews and messages, by words, names and phrases.",
   canonical: "/search",
   // The same page for every query, which its address carries and the browser reads.
   noindex: true,
@@ -31,7 +31,7 @@ export default async function SearchEverywhere() {
         <div className="section-title">
           <h1 style={{ fontSize: "clamp(26px, 3.4vw, 34px)" }}>Search every swarm</h1>
           <span className="faint" style={{ fontSize: 13.5 }}>
-            {list.ok ? `${plural(followed.length, "swarm")} the index follows: their code, tasks and talk` : "The swarms can't be read right now"}
+            {list.ok ? `${plural(followed.length, "swarm")} the index follows: their code, declarations, tasks and talk` : "The swarms can't be read right now"}
           </span>
         </div>
         <Find examples={examples} />

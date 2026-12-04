@@ -211,7 +211,7 @@ const enc = encodeURIComponent;
  * its file with that line marked. An older index has no search to move through. */
 async function searchByKeyboard(p: Tab) {
   if (old) return;
-  const box = p.getByRole("searchbox", { name: /code, tasks and talk/ });
+  const box = p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ });
   await p.locator("h2").first().click();
   await p.keyboard.press("/");
   await expect(box, "/ comes back to the search box").toBeFocused();
@@ -250,7 +250,7 @@ async function searchMoreThenAnother(p: Tab) {
     await r.continue();
   });
   await p.getByRole("button", { name: /^Show more/ }).click();
-  await p.getByRole("searchbox", { name: /code, tasks and talk/ }).fill("central_binom_bounds");
+  await p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }).fill("central_binom_bounds");
   await p.waitForURL(/q=central_binom_bounds/);
   const said = p.locator("p[aria-live=polite][id$=said]");
   await expect(said).toHaveText(/match/);
@@ -259,6 +259,103 @@ async function searchMoreThenAnother(p: Tab) {
   await p.waitForTimeout(500);
   await expect(p.locator("article"), "only the new word's first page").toHaveCount(Math.min(total, 20));
   await p.unroute(/\/api\/find\?.*cursor=/);
+}
+
+/**
+ * Declarations by name on big: the best first with its signature, its kind and holder filters each kept in the
+ * address, then its uses opened under it, one of which opens its file at the line. An older index has no
+ * declarations to find.
+ */
+async function declarations(p: Tab) {
+  if (old) return;
+  const first = p.locator("article").first();
+  await expect(first.getByRole("link", { name: "Swarm.Nav.sq", exact: true }), "the whole name first").toBeVisible();
+  await expect(first.locator("pre"), "with its signature").toContainText("def sq (n : ℕ) : ℕ");
+  await p.getByRole("group", { name: "Kind of declaration" }).getByRole("button", { name: /^Theorem/ }).click();
+  await p.waitForURL(/decl_kind=theorem/);
+  await expect(p.getByText(/^4 declarations match/), "the theorems alone").toBeVisible();
+  await p.getByRole("group", { name: "Who holds its lines" }).getByRole("button", { name: /cl-agent-44/ }).click();
+  await p.waitForURL(/holder=cl-agent-44/);
+  await expect(p.getByText(/^2 declarations match/), "the theorems cl-agent-44 holds").toBeVisible();
+  await expect(p.locator("article").first(), "each says who holds it").toContainText("by cl-agent-44");
+  await p.getByRole("group", { name: "Who holds its lines" }).getByRole("button", { name: "anyone" }).click();
+  await p.getByRole("group", { name: "Kind of declaration" }).getByRole("button", { name: /^All/ }).click();
+  await expect(p.getByText(/^5 declarations match/)).toBeVisible();
+  await expect(p.getByRole("group", { name: "What to find" }).getByRole("button", { name: /^Talk/ }), "every kind in sight, on a phone too").toBeInViewport({ ratio: 1 });
+  const sq = p.locator("article").first();
+  const usedIn = sq.getByRole("button", { name: /^used in 2 files/ });
+  await usedIn.click();
+  await expect(p.locator(`[id="${await usedIn.getAttribute("aria-controls")}"]`), "the button names the list it opened").toHaveCount(1);
+  const files = sq.getByRole("list", { name: "Files that use sq" });
+  await expect(files.locator(":scope > li"), "the two files that use it").toHaveCount(2);
+  await files.getByRole("link", { name: /^Line \d+ of Swarm\/Nav\/Use\.lean$/ }).first().click();
+  await p.waitForURL(/Swarm\/Nav\/Use\.lean#L\d+$/);
+  await expect(p.locator("[data-line-target]"), "the use's line is marked in its file").toBeVisible();
+}
+
+/** The palette's #: a lone # asks for a name, a name finds its declarations, and Enter opens the best at its line. */
+async function paletteDeclarations(p: Tab) {
+  await p.getByRole("button", { name: /^Search swarms, tasks, agents/ }).click();
+  const box = p.getByRole("combobox");
+  await box.fill("#");
+  await expect(p.getByText(/^Now a name/), "a lone # asks for a name").toBeVisible();
+  await box.fill("#sq_pos");
+  if (old) {
+    await expect(p.getByText(/needs a newer index/).first(), "an older index can't find declarations").toBeVisible();
+    await expect(p.getByRole("option"), "nor offer a page of them").toHaveCount(0);
+    return;
+  }
+  await expect(p.getByRole("group", { name: "Declarations" }).getByRole("option").first()).toBeVisible();
+  await box.fill("#zzqxq");
+  await expect(p.getByText(/^No declaration's name matches “zzqxq”/), "a name nothing has says so").toBeVisible();
+  await box.fill("#sq_pos");
+  const found = p.getByRole("group", { name: "Declarations" }).getByRole("option");
+  await expect(found.first(), "the declaration named so first").toContainText("Swarm.Nav.sq_pos");
+  await expect(found.first()).toContainText("theorem · Swarm/Nav/Basic.lean:13");
+  await box.press("Enter");
+  await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
+}
+
+/**
+ * A further page of declarations whose uses the index hadn't counted in its time: they say they are counting, and the
+ * page asks again until each has them.
+ */
+async function declarationsMore(p: Tab) {
+  if (old) return;
+  let left = 0;
+  await p.route(/\/api\/find\?.*cursor=20(&|$)/, async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    if (!/again=/.test(r.request().url()) && body.state === "ok") {
+      for (const h of body.results.hits.slice(3)) delete h.uses;
+      left = body.results.uses_left = body.results.hits.filter((h: { uses?: unknown }) => !h.uses).length;
+    }
+    await r.fulfill({ response: res, json: body });
+  });
+  await p.getByRole("button", { name: /^Show more/ }).click();
+  const later = p.locator("article").nth(39);
+  await expect(later, "a further page's hit waits for its uses").toContainText("counting its uses…");
+  await expect(later, "and has them once the index counted them").toContainText(/used in|no uses yet/, { timeout: 15_000 });
+  await expect(p.getByText("counting its uses…"), "none is left waiting").toHaveCount(0);
+  expect(left, "the page asked had uses left to count").toBeGreaterThan(0);
+  await p.unroute(/\/api\/find\?.*cursor=20(&|$)/);
+}
+
+/** Filters that leave none of the declarations that match: the page says how many do without them, and clears them. */
+async function declarationsFiltered(p: Tab) {
+  if (old) return;
+  await p.getByRole("button", { name: "Show every declaration" }).click();
+  await p.waitForURL(/\/search\?q=sq&kind=decls$/);
+  await expect(p.getByText(/^5 declarations match/)).toBeVisible();
+}
+
+/** An index from before declarations: the kind says so, and offers the code's search instead with its counts. */
+async function noDeclarations(p: Tab) {
+  if (old) return;
+  await expect(p.getByRole("button", { name: /^Code\s?1$/ }), "the other kinds keep their counts").toBeVisible();
+  await p.getByRole("button", { name: /^Search the code for/ }).click();
+  await p.waitForURL(/\/search\?q=readme$/);
+  await expect(p.getByText(/^1 file matches/)).toBeVisible();
 }
 
 /** A file whose names the index navigates: its outline beside it on a wide screen, behind a button on a phone. */
@@ -2042,11 +2139,55 @@ export const PAGES: Row[] = [
   {
     name: "search for a lone quote, in a language there isn't",
     path: (s) => s.handle === "big" && `${s.base}/search?q=${enc('"')}&lang=klingon`,
-    landmark: (p) => p.getByRole("searchbox", { name: /code, tasks and talk/ }),
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
     says: /in double quotes matches as written/,
     lacks: /Nothing to search here|Type a word/,
   },
   { name: "search of tasks", path: (s) => s.handle === "big" && `${s.base}/search?q=lemma&kind=tasks`, landmark: (p) => p.getByRole("searchbox"), says: old ? /newer index/ : /tasks match/ },
+  {
+    name: "search for declarations",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("group", { name: "Kind of declaration" })),
+    says: old ? /matches in titles, names and file paths/ : /used in 2 files/,
+    act: declarations,
+    slow: true,
+  },
+  {
+    name: "search for declarations, a further page's uses",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=central_binom_bounds&kind=decls`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Show more/ })),
+    act: declarationsMore,
+    slow: true,
+  },
+  {
+    name: "search for declarations, filters that leave none",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls&holder=constructor&decl_kind=theorem`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    says: old ? /newer index/ : /5 declarations match without the filters/,
+    act: declarationsFiltered,
+  },
+  {
+    name: "search for declarations, a kind there isn't",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls&decl_kind=heading`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    url: /\/search\?q=sq&kind=decls$/,
+    says: old ? /newer index/ : /5 declarations match/,
+  },
+  {
+    name: "search, # before a name",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=${enc("#sq_pos")}`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    url: /\/search\?q=sq_pos&kind=decls$/,
+    says: old ? /newer index/ : /Swarm\.Nav\.sq_pos/,
+  },
+  { name: "search, the palette's #", path: (s) => s.handle === "big" && `${s.base}/search`, landmark: (p) => p.getByRole("searchbox"), act: paletteDeclarations },
+  {
+    name: "search for declarations, an index from before them",
+    path: (s) => s.handle === "newborn" && `${s.base}/search?q=readme&kind=decls`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("heading", { name: "Declarations need a newer index" })),
+    act: noDeclarations,
+  },
+  { name: "search every swarm for declarations", path: `/search?q=sq&kind=decls`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /declarations match/ },
   {
     name: "search finding nothing",
     path: (s) => s.handle === "newborn" && `${s.base}/search?q=zzqxnothingzz`,

@@ -395,6 +395,15 @@
   padding: 10px 10px 2px;
 }
 
+.hint kbd {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+  border: 1px solid var(--line-2);
+  border-radius: 5px;
+  padding: 0 5px;
+}
+
 .compact {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

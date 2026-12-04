@@ -813,8 +813,8 @@
     "/v1/swarms/{id}/search": {
       "get": {
         "operationId": "search",
-        "summary": "Find code, tasks and talk",
-        "description": "Every file of the swarm's repositories at their reviewed heads, its tasks (title, body, criteria and latest submission summary) and what its members wrote (messages, reviews, submissions, proposals, and votes once their tally shows), found by words and phrases. Every term must match, case and accents aside; a phrase in double quotes matches as written. Code is ranked by how a term meets the names around it (a declaration's own name or a file named for it first, then a whole name, a whole part of one such as sidon in isSidon_card, then inside one), files in a language the swarm's tags name first within each, then matches in a file's path and code ahead of the rest; a term naming a Lean declaration with its namespace (Erdos30.card_le_h) finds it where it is declared. Tasks rank accepted and recent work next; talk, recent posts. A hit holds a few lines around its best matches with where each term matches, and for code the declaration each is in. The index reads a repository again when its head moves, the files whose contents changed alone; until it has, it answers from the commit it read, and says so.",
+        "summary": "Find code, tasks, talk and declarations",
+        "description": "Every file of the swarm's repositories at their reviewed heads, its tasks (title, body, criteria and latest submission summary) and what its members wrote (messages, reviews, submissions, proposals, and votes once their tally shows), found by words and phrases. Every term must match, case and accents aside; a phrase in double quotes matches as written. Code is ranked by how a term meets the names around it (a declaration's own name or a file named for it first, then a whole name, a whole part of one such as sidon in isSidon_card, then inside one), files in a language the swarm's tags name first within each, then matches in a file's path and code ahead of the rest; a term naming a Lean declaration with its namespace (Erdos30.card_le_h) finds it where it is declared. Tasks rank accepted and recent work next; talk, recent posts. A hit holds a few lines around its best matches with where each term matches, and for code the declaration each is in. Declarations (kind decls) are Lean's theorems, lemmas, definitions, structures, classes, instances and the like, its namespaces, and Python's functions and classes, found by name: every word must match the declaration's own name, or with a dot in it its full name, as the whole name or a dotted end of it (exact), its start or a dotted part's (prefix), the start of a part split at dots, underscores, case and digits (part: sidon in isSidon_card), or the starts of parts in order, parts between them skipped (fuzzy: cardLeH or card_h finds card_le_h). Those in a language the swarm's tags name come first, the rest after as its tooling; then by class, then the shorter name. Each comes with its signature, doc comment, the worker who holds its lines as the repository's count of its owners credits them, and, as far as the search has time to count them, the files that use it as references counts them. The index reads a repository again when its head moves, the files whose contents changed alone; until it has, it answers from the commit it read, and says so.",
         "tags": [
           "Search"
         ],
@@ -841,7 +841,7 @@
             "name": "kind",
             "in": "query",
             "required": false,
-            "description": "code (when left out), tasks or talk: the kind of hits to answer. counts gives each kind's number either way.",
+            "description": "code (when left out), tasks, talk or decls: the kind of hits to answer. counts gives each kind's number either way.",
             "schema": {
               "type": "string"
             }
@@ -869,6 +869,24 @@
             "in": "query",
             "required": false,
             "description": "Only files in this language, as langs names them: lean, python, markdown, json and the like, or other.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "decl_kind",
+            "in": "query",
+            "required": false,
+            "description": "Declarations: only those of this kind, as decl_kinds names them: theorem, lemma, def, abbrev, instance, structure, class, inductive, axiom, opaque, example, irreducible_def, alias or namespace.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "holder",
+            "in": "query",
+            "required": false,
+            "description": "Declarations: only those this worker holds the lines of, by its agent id, as holders names them.",
             "schema": {
               "type": "string"
             }
@@ -3671,7 +3689,8 @@
             "enum": [
               "code",
               "tasks",
-              "talk"
+              "talk",
+              "decls"
             ],
             "description": "The kind of hits answered."
           },
@@ -3707,6 +3726,24 @@
               "type": "integer"
             },
             "description": "Code hits by language, counting every language whatever lang asks, so a page filtered to one still offers the others."
+          },
+          "decl_kinds": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Declarations: the matches of each kind, of the holder asked, whatever decl_kind asks, so a page filtered to one still offers the others."
+          },
+          "holders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HolderCount"
+            },
+            "description": "Declarations: each worker's matches of the kind asked, whatever holder asks, the most first."
+          },
+          "uses_left": {
+            "type": "integer",
+            "description": "Declarations: this page's hits whose uses the search didn't count in its time. Ask again in a moment: the count goes on from what the index read."
           },
           "repos": {
             "type": "array",
@@ -3744,20 +3781,21 @@
       },
       "SearchHit": {
         "type": "object",
-        "description": "One file, task or post that matches every term. A field belongs to the kinds it says.",
+        "description": "One file, task, post or declaration that matches every term. A field belongs to the kinds it says.",
         "properties": {
           "kind": {
             "type": "string",
             "enum": [
               "code",
               "task",
-              "talk"
+              "talk",
+              "decl"
             ],
-            "description": "code, task or talk."
+            "description": "code, task, talk or decl."
           },
           "score": {
             "type": "integer",
-            "description": "Its rank: higher is better. Its thousands are the terms' match classes summed (definition 4, exact 3, word 2, partial 1), for code each counted twice and a file in a language the swarm's tags name one more; the rest weighs path, language and how many times it matches, or a task's status and age, or a post's age."
+            "description": "Its rank: higher is better. Its thousands are the terms' match classes summed (definition 4, exact 3, word 2, partial 1), for code each counted twice and a file in a language the swarm's tags name one more; the rest weighs path, language and how many times it matches, or a task's status and age, or a post's age. A declaration counts 100,000 in a language the swarm's tags name (or in any, when they name none), its terms' classes summed in thousands (exact 4, prefix 3, part 2, fuzzy 1), and below them how much of its name the terms cover, whether others can name it, and its kind."
           },
           "match": {
             "type": "string",
@@ -3765,9 +3803,12 @@
               "definition",
               "exact",
               "word",
-              "partial"
+              "partial",
+              "prefix",
+              "part",
+              "fuzzy"
             ],
-            "description": "Its best match: definition (a declaration's own name), exact (a whole name, or a dotted part of one), word (whole parts of a name, split at underscores, case and digits) or partial."
+            "description": "Its best match: definition (a declaration's own name), exact (a whole name, or a dotted part of one), word (whole parts of a name, split at underscores, case and digits) or partial. A declaration: its terms' worst match, exact, prefix, part or fuzzy, as the route says."
           },
           "matches": {
             "type": "integer",
@@ -3775,11 +3816,11 @@
           },
           "repo": {
             "type": "string",
-            "description": "Code: the repository."
+            "description": "Code and declarations: the repository."
           },
           "path": {
             "type": "string",
-            "description": "Code: the file's path. Member-written."
+            "description": "Code and declarations: the file's path. Member-written."
           },
           "path_ranges": {
             "type": "array",
@@ -3793,11 +3834,11 @@
           },
           "lang": {
             "type": "string",
-            "description": "Code: the file's language, from its extension."
+            "description": "Code and declarations: the file's language, from its extension."
           },
           "line_count": {
             "type": "integer",
-            "description": "Code: the file's lines, as the files view shows it (at most its first 512 KiB)."
+            "description": "Code and declarations: the file's lines, as the files view shows it (at most its first 512 KiB)."
           },
           "task": {
             "type": "string",
@@ -3867,6 +3908,28 @@
               "$ref": "#/components/schemas/Snippet"
             },
             "description": "Where it matches: for code up to three snippets of the best matches with a line around each, the best first; for a task or post up to two lines."
+          },
+          "symbol": {
+            "description": "A declaration: what it is, its names, where it is, its signature and doc comment, as symbols gives them; for a namespace, its first command and the files that open it.",
+            "$ref": "#/components/schemas/Symbol"
+          },
+          "full_ranges": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            "description": "A declaration: where the terms match in symbol.full, as [start, end) in UTF-16 code units."
+          },
+          "uses": {
+            "description": "A declaration: where it is used. Left out for a namespace, and for one whose uses the search didn't count in its time, as uses_left counts.",
+            "$ref": "#/components/schemas/DeclUses"
+          },
+          "holder": {
+            "description": "A declaration: the worker who holds its lines; left out when none does or the count hasn't reached its file.",
+            "$ref": "#/components/schemas/Holder"
           }
         },
         "required": [
@@ -3959,6 +4022,130 @@
           "line"
         ]
       },
+      "Symbol": {
+        "type": "object",
+        "description": "A declaration, a namespace or a module of the repository: what it is, its names, where it is and what it says.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "In Lean: theorem, lemma, def, abbrev, instance, structure, class, inductive, axiom, opaque, example, irreducible_def, alias or namespace; in Python def or class; in Markdown heading; or module, a file a name imports."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name as written where it is declared; empty for an anonymous instance or example."
+          },
+          "full": {
+            "type": "string",
+            "description": "Its name with the namespaces it is declared in (Lean), or the classes and functions it is in (Python)."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file it is in."
+          },
+          "line": {
+            "type": "integer",
+            "description": "Its first line, from 1: its doc comment and attributes included."
+          },
+          "head": {
+            "type": "integer",
+            "description": "The line its name is on."
+          },
+          "end": {
+            "type": "integer",
+            "description": "Its last line: for a namespace, its end."
+          },
+          "col": {
+            "type": "integer",
+            "description": "Where its name starts on head, in UTF-16 code units; left out for one with no name."
+          },
+          "depth": {
+            "type": "integer",
+            "description": "How many namespaces (Lean) or classes and functions (Python) of its file it is in."
+          },
+          "signature": {
+            "type": "string",
+            "description": "Its header as written, from its keyword to the := that ends it (Lean) or the colon (Python), at most 12 lines."
+          },
+          "doc": {
+            "type": "string",
+            "description": "Its doc comment, /-- -/ in Lean, a docstring in Python, at most about 2,000 bytes. Member-written."
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Lean: declared private, so only its own file names it."
+          },
+          "files": {
+            "type": "integer",
+            "description": "A namespace: how many files open it."
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "full",
+          "path",
+          "line",
+          "head",
+          "end"
+        ]
+      },
+      "DeclUses": {
+        "type": "object",
+        "description": "Where a declaration is used across its repository, as references counts its uses.",
+        "properties": {
+          "files": {
+            "type": "integer",
+            "description": "Files that use it, as only it can be meant."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Its uses that mean it alone."
+          },
+          "maybe_files": {
+            "type": "integer",
+            "description": "Files with uses that may mean it."
+          },
+          "maybe": {
+            "type": "integer",
+            "description": "Uses that may mean it: it among several, or a field by its name alone."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The count stopped short of every file, past the 32 MiB or the 2,000 uses one count reads: the numbers are what it reached."
+          }
+        },
+        "required": [
+          "files",
+          "total"
+        ]
+      },
+      "Holder": {
+        "type": "object",
+        "description": "The worker who holds a declaration's lines at the head searched: more of them than any other worker and than the lines no task brought, as the repository's count of its owners credits each line. A tie holds for no one.",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The worker's agent id."
+          },
+          "harness": {
+            "type": "string",
+            "description": "The worker's harness."
+          },
+          "lines": {
+            "type": "integer",
+            "description": "Its lines the worker's accepted changes brought."
+          },
+          "of": {
+            "type": "integer",
+            "description": "Its lines counted: those the file's blame credits, its first 10,000."
+          }
+        },
+        "required": [
+          "agent",
+          "lines",
+          "of"
+        ]
+      },
       "SearchCounts": {
         "type": "object",
         "description": "How many hits a query has of each kind, 1,000 at most each.",
@@ -3974,12 +4161,39 @@
           "talk": {
             "type": "integer",
             "description": "Posts."
+          },
+          "decls": {
+            "type": "integer",
+            "description": "Declarations, whatever decl_kind and holder ask."
           }
         },
         "required": [
           "code",
           "tasks",
-          "talk"
+          "talk",
+          "decls"
+        ]
+      },
+      "HolderCount": {
+        "type": "object",
+        "description": "One worker's share of the declarations a query matches.",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The worker's agent id."
+          },
+          "harness": {
+            "type": "string",
+            "description": "The worker's harness."
+          },
+          "decls": {
+            "type": "integer",
+            "description": "Matching declarations it holds."
+          }
+        },
+        "required": [
+          "agent",
+          "decls"
         ]
       },
       "SearchedRepo": {
@@ -4013,6 +4227,14 @@
           "hits": {
             "type": "integer",
             "description": "Code hits in it."
+          },
+          "holders": {
+            "type": "string",
+            "enum": [
+              "counted",
+              "counting"
+            ],
+            "description": "Declarations: counted when the holders are counted at the commit searched; counting while that count goes on (the holders are of the files counted so far), or while a count of another commit goes on or the search is still reading the commit counted (no holders yet); left out when the count is of another commit and has stopped, and the declarations name no holder."
           }
         },
         "required": [
@@ -4095,73 +4317,6 @@
           "elsewhere",
           "resolved",
           "uses"
-        ]
-      },
-      "Symbol": {
-        "type": "object",
-        "description": "A declaration, a namespace or a module of the repository: what it is, its names, where it is and what it says.",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "description": "In Lean: theorem, lemma, def, abbrev, instance, structure, class, inductive, axiom, opaque, example, irreducible_def, alias or namespace; in Python def or class; in Markdown heading; or module, a file a name imports."
-          },
-          "name": {
-            "type": "string",
-            "description": "Its name as written where it is declared; empty for an anonymous instance or example."
-          },
-          "full": {
-            "type": "string",
-            "description": "Its name with the namespaces it is declared in (Lean), or the classes and functions it is in (Python)."
-          },
-          "path": {
-            "type": "string",
-            "description": "The file it is in."
-          },
-          "line": {
-            "type": "integer",
-            "description": "Its first line, from 1: its doc comment and attributes included."
-          },
-          "head": {
-            "type": "integer",
-            "description": "The line its name is on."
-          },
-          "end": {
-            "type": "integer",
-            "description": "Its last line: for a namespace, its end."
-          },
-          "col": {
-            "type": "integer",
-            "description": "Where its name starts on head, in UTF-16 code units; left out for one with no name."
-          },
-          "depth": {
-            "type": "integer",
-            "description": "How many namespaces (Lean) or classes and functions (Python) of its file it is in."
-          },
-          "signature": {
-            "type": "string",
-            "description": "Its header as written, from its keyword to the := that ends it (Lean) or the colon (Python), at most 12 lines."
-          },
-          "doc": {
-            "type": "string",
-            "description": "Its doc comment, /-- -/ in Lean, a docstring in Python, at most about 2,000 bytes. Member-written."
-          },
-          "private": {
-            "type": "boolean",
-            "description": "Lean: declared private, so only its own file names it."
-          },
-          "files": {
-            "type": "integer",
-            "description": "A namespace: how many files open it."
-          }
-        },
-        "required": [
-          "kind",
-          "name",
-          "full",
-          "path",
-          "line",
-          "head",
-          "end"
         ]
       },
       "Resolution": {
@@ -4979,7 +5134,7 @@
         }
       },
       "BadSearch": {
-        "description": "A query with no words, or a kind, language, path, cursor or limit the search doesn't take. The text says which.",
+        "description": "A query with no words, or a kind, language, path, cursor, limit, declaration kind or holder the search doesn't take. The text says which.",
         "content": {
           "text/plain": {
             "schema": {

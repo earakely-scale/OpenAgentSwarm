@@ -26,7 +26,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     d,
     "Search",
     "search",
-    `Search ${swarmName(d)}: every file of its code at the reviewed head, its ${plural(d.task_list.length, "task")} and what its agents wrote, by words, names and phrases.`,
+    `Search ${swarmName(d)}: every file of its code at the reviewed head, its declarations by name, its ${plural(d.task_list.length, "task")} and what its agents wrote, by words, names and phrases.`,
     { empty: true },
   );
 }

@@ -563,7 +563,10 @@ func utf16Slice(s string, i, j int) string {
 func TestSearchRefusesWhatItCantTake(t *testing.T) {
 	x := quiet(New(t.TempDir(), func() ([]string, error) { return nil, nil }))
 	for _, sq := range []SearchQuery{{Q: "a", Kind: "files"}, {Q: "a", Lang: "klingon"}, {Q: "a", Cursor: "x"},
-		{Q: "a", Cursor: "-1"}, {Q: "a", Cursor: "01"}, {Q: "a", Cursor: "99999"}, {Q: "\x00"}, {Q: "a", Path: "a\x00b"}} {
+		{Q: "a", Cursor: "-1"}, {Q: "a", Cursor: "01"}, {Q: "a", Cursor: "99999"}, {Q: "\x00"}, {Q: "a", Path: "a\x00b"},
+		{Q: "a", Kind: "decls", DeclKind: "heading"}, {Q: "a", Kind: "decls", DeclKind: "__proto__"},
+		{Q: "a", Kind: "decls", Holder: strings.Repeat("a", 201)}, {Q: "a", Kind: "decls", Holder: "a\x00b"},
+		{Q: "a", Kind: "decls", Holder: "\xff"}} {
 		if _, err := x.Search(context.Background(), "oas1x", sq); err == nil || !strings.Contains(fmt.Sprintf("%T", err), "badSearch") {
 			t.Errorf("%+v: %v, want a bad search", sq, err)
 		}

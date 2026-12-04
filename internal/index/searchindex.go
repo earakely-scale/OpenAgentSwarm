@@ -296,6 +296,7 @@ type repoSearch struct {
 	byPath     map[string]int32    // each file by its path, for the code views
 	spaces     map[string][]symRef // each Lean namespace by its full name, with the commands that open it
 	prefixes   []nsPrefix          // the namespaces dotted commands open on the way, as spaces' 'p' entries name them
+	names      []nameRow           // each named declaration and namespace, for the declarations search
 	files      int
 	skipped    int
 	held       int64 // of the swarm's MaxSearchBytes
@@ -479,15 +480,22 @@ func (x *Index) buildRepo(ctx context.Context, id, name string, prev *repoSearch
 }
 
 // held is about how many bytes the search keeps for a file: its text, where its lines start, its declarations with
-// their names, folded, in the table of names, and the commands that scope its names. corpusBuilder.add adds what its
-// tokens cost.
+// their names, folded, in the table of names and the declarations search's, and the commands that scope its names.
+// corpusBuilder.add adds what its tokens cost.
 func (d *sdoc) held() int64 {
 	n := int64(len(d.text)) + 4*int64(len(d.starts)) + 48 + int64(len(d.path))
+	named := d.lang == "lean" || d.lang == "python"
 	for _, dc := range d.decls {
 		n += 80 + 2*int64(len(dc.full)) + 32*int64(1+strings.Count(dc.full, "."))
+		if named && dc.name != "" {
+			n += 64 + int64(len(dc.full))
+		}
 	}
 	for i := range d.scopes {
 		n += d.scopes[i].held()
+		if d.scopes[i].kind == scopeNamespace {
+			n += 64 + 2*int64(len(d.scopes[i].name))
+		}
 	}
 	return n
 }

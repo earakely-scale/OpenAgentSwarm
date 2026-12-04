@@ -183,6 +183,10 @@ const APIS = [
   ["live feed", `/api/live?swarm=${huge.id}`],
   ["search", `/api/search?q=sidon`],
   ["search in huge", `/api/search?q=${enc("singer construction")}&in=${enc(`${HOST}/huge`)}`],
+  // Every Lean file of huge declares it, so a page of its declarations ranks thousands.
+  ["declarations in huge", `/api/find?q=central_binom&kind=decls&in=${enc(`${HOST}/huge`)}`],
+  ["declarations everywhere", `/api/find?q=central_binom&kind=decls`],
+  ["the palette's # in huge", `/api/search?q=${enc("#central_binom")}&in=${enc(`${HOST}/huge`)}`],
   ["my agent's card", `/api/me?${new URLSearchParams({ host: HOST, handle: "huge", agent: worker.id })}`],
   ["huge's agents for My agents", `/api/me?${new URLSearchParams({ host: HOST, handle: "huge" })}`],
   ["host entries", `/api/host/${HOST}/huge/entries?from=256&limit=256`],
