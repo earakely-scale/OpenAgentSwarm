@@ -325,33 +325,17 @@ func (r *rehearsal) oas(machine string, args []string) step {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	var cmd *exec.Cmd
-	switch {
-	case name == "join":
-		cmd = exec.CommandContext(ctx, r.bin, args...)
-		cmd.Stdin = strings.NewReader("y\n")
-	case runtime.GOOS == "darwin":
-		cmd = exec.CommandContext(ctx, "script", append([]string{"-q", "/dev/null", r.bin}, args...)...)
-	default:
-		quoted := []string{shellQuote(r.bin)}
-		for _, a := range args {
-			quoted = append(quoted, shellQuote(a))
-		}
-		cmd = exec.CommandContext(ctx, "script", "-qec", strings.Join(quoted, " "), "/dev/null")
+	again := readOnly[name] && !slices.Contains(args, "--apply")
+	if name != "join" {
+		out, err := runAtTerminal(ctx, r.env(machine), r.cwd[machine], append([]string{r.bin}, args...))
+		return step{ran: true, again: again, out: out, err: err}
 	}
-	if cmd.Stdin == nil {
-		pr, pw, err := os.Pipe() // open until the command ends, so script sends it no end of input
-		if err != nil {
-			return step{ran: true, err: err}
-		}
-		defer pr.Close()
-		defer pw.Close()
-		cmd.Stdin = pr
-	}
+	cmd := exec.CommandContext(ctx, r.bin, args...)
+	cmd.Stdin = strings.NewReader("y\n")
 	cmd.Env = r.env(machine)
 	cmd.Dir = r.cwd[machine]
 	out, err := cmd.CombinedOutput()
-	return step{ran: true, again: readOnly[name] && !slices.Contains(args, "--apply"), out: string(out), err: err}
+	return step{ran: true, again: again, out: string(out), err: err}
 }
 
 // startUnit (re)starts the command a unit's ExecStart names, with the rehearsal's flags, and waits until it listens.
@@ -600,8 +584,8 @@ func TestGuidesRehearse(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the rehearsal runs every guide's services and commands; it isn't short")
 	}
-	if _, err := exec.LookPath("script"); err != nil {
-		t.Skip("the rehearsal runs commands at a terminal through script(1), which this machine lacks")
+	if _, err := exec.LookPath("script"); err != nil && runtime.GOOS == "darwin" {
+		t.Skip("the rehearsal runs commands at a terminal through script(1) on macOS, and this machine lacks it")
 	}
 	guides := readGuides(t)
 	r := newRehearsal(t)
