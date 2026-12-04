@@ -984,8 +984,12 @@ async function keepsItsRows(p: Tab) {
   await row.focus();
   const showing = p.getByText(/^Showing #/);
   const from = (await showing.textContent())?.match(/^Showing (#[\d,]+)/)?.[1];
-  await p.clock.fastForward(21_000);
-  await expect(p.locator("main ol > li").first(), "the new entries are on top").toContainText(`#${(log.size + 11).toLocaleString("en-US")}`);
+  // The refresh's timer starts once the page has hydrated, which on a slow runner can be after the rows are read: the
+  // clock moves on again until a refresh has run.
+  await expect(async () => {
+    await p.clock.fastForward(21_000);
+    await expect(p.locator("main ol > li").first()).toContainText(`#${(log.size + 11).toLocaleString("en-US")}`, { timeout: 2_000 });
+  }, "the new entries are on top").toPass({ timeout: 30_000 });
   await expect(showing, "the oldest row shown stays").toContainText(`Showing ${from} to`);
   expect(await p.evaluate(() => document.activeElement?.textContent), "the row a reader is on keeps focus").toBe(name);
   await p.unrouteAll({ behavior: "ignoreErrors" });

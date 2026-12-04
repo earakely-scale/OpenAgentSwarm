@@ -11,66 +11,92 @@ on:
         default: false
 permissions:
   contents: read
+# A pull request's run gives way to the run of its next push, which needs the same runners; a run on main or by hand
+# always finishes.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+# The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, and the visual runs start once web
+# has ended. More shards would wait for a runner about as long as they'd save.
 jobs:
-  test:
-    runs-on: ${{ matrix.os }}
+  # The Go checks on a runner per part: the race detector's (with chaos), the state property test's and the builds'
+  # (every platform, the release build's smoke, crash, the npm packages), so that a run takes the longest part rather
+  # than their sum. Each leg names the steps it runs; test (ubuntu-latest) and test (macos-latest) pass when every leg of
+  # theirs does.
+  go-linux:
+    name: go (ubuntu-latest, ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
+        include:
+          - { part: race, run: [lint, race, chaos, swarms, memory] }
+          - { part: property, run: [property, conformance] }
+          - { part: builds, run: [platforms, release, crash] }
+    steps: &go
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: gofmt
+        if: contains(matrix.run, 'lint')
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - name: leak check
+        if: contains(matrix.run, 'lint')
         run: bash scripts/leak-check.sh
-      - run: go vet ./...
+      - if: contains(matrix.run, 'lint')
+        run: go vet ./...
       - name: every platform builds
-        if: runner.os == 'Linux'
+        if: contains(matrix.run, 'platforms')
         run: |
           for t in windows/amd64 windows/arm64 linux/arm64 darwin/amd64 darwin/arm64 freebsd/amd64; do
             GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/... || { echo "$t doesn't build"; exit 1; }
             GOOS=${t%/*} GOARCH=${t#*/} go vet ./... || { echo "$t doesn't vet"; exit 1; }
           done
       - name: tests under the race detector
-        # -short on macOS, whose runners get 15 minutes: the slowest tests do fewer rounds there, all of them on Linux.
+        if: contains(matrix.run, 'race')
+        # -short on macOS, whose runners are slower: the slowest tests do fewer rounds there, all of them on Linux.
         run: go test -race -timeout 300s $([ "$RUNNER_OS" = macOS ] && echo -short) ./...
       - name: chaos
+        if: contains(matrix.run, 'chaos')
         run: go test -tags faults -race -timeout 600s -run TestChaos ./internal/e2e/
       - name: three swarms on one host, 5,000 messages
-        if: runner.os == 'Linux'
+        if: contains(matrix.run, 'swarms')
         run: OAS_HOST_MESSAGES=5000 go test -race -count=1 -timeout 600s -run TestThreeSwarmsOneHost ./internal/e2e/
+      - name: replica memory
+        # What a bridge keeps in memory per log entry, on a generated log; it skips under -race, so it runs here.
+        if: contains(matrix.run, 'memory')
+        run: go test -count=1 -timeout 600s -run 'TestReplicaMemoryPerEntry$' -v ./internal/bridge/
       - name: state property test
         # 300 random logs replayed in place and through a copy of the state per entry; without -race, which only
         # slows it.
+        if: contains(matrix.run, 'property')
         run: go test -count=1 -timeout 900s -run 'TestProperty|TestRollback' ./internal/state/
       - name: conformance vectors
         # conformance/ must be what this code writes, and the rules must replay its state logs; then an independent
         # checker on the Python standard library passes every wire and log vector, checks each state log's chains,
         # and replays the state logs through its own state machine to the same verdicts and roots.
+        if: contains(matrix.run, 'conformance')
         run: |
           go test -count=1 -timeout 300s -run 'TestVectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/
           python3 conformance/python/check.py conformance
-      - name: replica memory
-        # What a bridge keeps in memory per log entry, on a generated log; it skips under -race, so it runs here.
-        if: runner.os == 'Linux'
-        run: go test -count=1 -timeout 600s -run 'TestReplicaMemoryPerEntry$' -v ./internal/bridge/
       - name: no fault modes in a release build
+        if: contains(matrix.run, 'release')
         run: |
           go build -tags faults -o oas-faults ./cmd/oas
           grep -aq OAS_FAULT_CENSOR_FILE oas-faults
           go build -o oas ./cmd/oas
           if grep -aq OAS_FAULT_CENSOR_FILE oas; then echo "a release build has fault modes"; exit 1; fi
       - name: smoke
+        if: contains(matrix.run, 'release')
         run: go build -o oas ./cmd/oas && bash scripts/smoke.sh ./oas
       - name: shared repositories
+        if: contains(matrix.run, 'release')
         run: bash scripts/repo-smoke.sh ./oas
       - name: crash
         # Real oas processes killed at random (the seed is the run number, so a failure reproduces), then a full disk.
-        if: runner.os == 'Linux'
+        if: contains(matrix.run, 'crash')
         env:
           OAS_BIN: ${{ github.workspace }}/oas
           OAS_CRASH_SEED: ${{ github.run_number }}
@@ -82,10 +108,13 @@ jobs:
           OAS_CRASH_TMPFS=$FS OAS_CRASH_FULL_ROUNDS=2 go test -tags crash -count=1 -timeout 600s -run 'TestDiskFull$' ./internal/crash/
       - name: harness isolation
         # Skips each harness that isn't installed; with claude or codex on the runner it checks the worker's session.
+        if: contains(matrix.run, 'release')
         run: bash scripts/harness-isolation.sh
       - name: plugin launcher
+        if: contains(matrix.run, 'release')
         run: bash scripts/plugin-launcher-test.sh ./oas
       - name: npm packages
+        if: contains(matrix.run, 'release')
         run: |
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
             CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -o "npm-bins/oas-${target%/*}-${target#*/}" ./cmd/oas
@@ -93,7 +122,37 @@ jobs:
           bash scripts/npm-pack.sh 0.0.0-ci npm-bins npm-out
           bash scripts/npm-launcher-test.sh npm-out 0.0.0-ci
       - name: registry hosts
+        if: contains(matrix.run, 'release')
         run: ./oas registry check registry/hosts.json
+  go-macos:
+    name: go (macos-latest, ${{ matrix.part }})
+    # The same steps but those that need Linux: every platform's build, the replica's memory, the crash test's tmpfs and
+    # the three swarms' 5,000 messages.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: race, run: [lint, race, chaos, conformance] }
+          - { part: property, run: [property, release] }
+    steps: *go
+  test-linux:
+    name: test (ubuntu-latest)
+    needs: go-linux
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: every leg passed
+        run: test "${{ needs.go-linux.result }}" = success
+  test-macos:
+    name: test (macos-latest)
+    needs: go-macos
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: every leg passed
+        run: test "${{ needs.go-macos.result }}" = success
   windows:
     # A native Windows build that starts: the cross-compile above proves it links, this proves the binary runs.
     runs-on: windows-latest
@@ -136,62 +195,32 @@ jobs:
         # About 2,800 hostile requests (web/README.md, Security): no 500, only the statuses each route documents.
         timeout-minutes: 10
         run: node scripts/fuzz.mjs --build
-  web-e2e:
-    # Production builds of the site against web/e2e/fake-index.mjs: every key page on a big, an empty and a newborn
-    # swarm at desktop and phone sizes, on an older index and on one answering 503 or none, each its own runner (the
-    # current index's run is web-e2e-current, in shards). The report, traces and server logs are kept when it fails, a
-    # run past the pages step's own timeout included. Chromium and its system packages come in Playwright's own image,
-    # as for the other engines, so no run waits on an Ubuntu mirror.
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
-      options: --user 1001
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        modes: ["old", "503 down"]
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: typecheck the suite
-        run: npx tsc --noEmit -p e2e
-      - name: pages
-        timeout-minutes: 18
-        run: node e2e/run.mjs ${{ matrix.modes }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() || cancelled()
-        with:
-          name: web-e2e-report-${{ strategy.job-index }}
-          path: |
-            web/playwright-report/
-            web/test-results/
-          retention-days: 14
   web-e2e-current:
     name: web-e2e (current ${{ matrix.shard }})
-    # The suite on a current index, the longest of the modes, split into shards that each build the site and run a third
-    # of the pages; the first also checks the JavaScript and CSS budgets. web-e2e (current) passes when every shard does.
+    # Production builds of the site against web/e2e/fake-index.mjs: every key page on a big, an empty and a newborn swarm
+    # at desktop and phone sizes. Each group of modes runs in shards that e2e/run.mjs deals by how long each test takes
+    # (e2e/shards.mjs, e2e/durations.json), each shard building the site for its modes: the current index's (this job,
+    # whose first shard also checks the JavaScript and CSS budgets), an older index's, one answering 503 and none
+    # (web-e2e-index), and WebKit's, Firefox's and the light scheme's (web-e2e-browsers). Each shard keeps how long its
+    # tests took and what it was dealt, which its group's check compares across the shards, and its report, traces and
+    # server logs when it fails, a run past the pages step's own timeout included. Chromium and its system packages come
+    # in Playwright's own image, as for the other engines, so no run waits on an Ubuntu mirror. The compiler's cache is
+    # the one main's first push of the day kept, grown from the day before's and started afresh each week: a build
+    # compiles what changed since, and the cache is one entry a day that grows for a week at most.
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --user 1001
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
+        modes: [current]
         shard: ["1/3", "2/3", "3/3"]
     defaults:
       run:
         working-directory: web
-    steps:
+    steps: &e2e
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -201,16 +230,47 @@ jobs:
       - run: npm ci
       - name: typecheck the suite
         run: npx tsc --noEmit -p e2e
+      - name: the week and the day
+        id: day
+        run: |
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: the compiler's cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            web/.next/cache/turbopack
+            web/.next/cache/.tsbuildinfo
+          key: next-${{ hashFiles('web/package-lock.json') }}-${{ steps.day.outputs.week }}-${{ steps.day.outputs.day }}
+          restore-keys: next-${{ hashFiles('web/package-lock.json') }}-${{ steps.day.outputs.week }}-
       - name: pages
-        timeout-minutes: 18
-        run: node e2e/run.mjs current -- --shard=${{ matrix.shard }}
+        timeout-minutes: 15
+        run: node e2e/run.mjs ${{ matrix.modes }} -- --shard=${{ matrix.shard }}
       - name: budgets
-        if: matrix.shard == '1/3' && (success() || failure())
+        if: github.job == 'web-e2e-current' && strategy.job-index == 0 && (success() || failure())
         run: npm run budgets
+      - name: keep the compiler's cache
+        # Main's first push of the day only: a pull request's run reads main's and keeps none of its own.
+        if: github.event_name == 'push' && github.job == 'web-e2e-current' && strategy.job-index == 0 && steps.cache.outputs.cache-hit != 'true' && !cancelled()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            web/.next/cache/turbopack
+            web/.next/cache/.tsbuildinfo
+          key: next-${{ hashFiles('web/package-lock.json') }}-${{ steps.day.outputs.week }}-${{ steps.day.outputs.day }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ github.job }}-durations-${{ strategy.job-index }}
+          path: |
+            web/test-results/durations/
+            web/test-results/plans/
+          retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() || cancelled()
         with:
-          name: web-e2e-current-report-${{ strategy.job-index }}
+          name: ${{ github.job }}-report-${{ strategy.job-index }}
           path: |
             web/playwright-report/
             web/test-results/
@@ -221,18 +281,56 @@ jobs:
     needs: web-e2e-current
     if: always()
     runs-on: ubuntu-latest
-    steps:
+    env:
+      SHARDS: web-e2e-current
+    steps: &shards
       - name: every shard passed
-        run: test "${{ needs.web-e2e-current.result }}" = success
+        run: test "${{ join(needs.*.result, '') }}" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: web/e2e/shards.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ env.SHARDS }}-durations-*
+          merge-multiple: true
+          path: shards
+      - name: the shards ran each test once
+        run: node web/e2e/shards.mjs --check shards
+  web-e2e-index:
+    name: web-e2e (old 503 down ${{ matrix.shard }})
+    # The pages on an older index, desktop only, then on one answering 503 and on none at both sizes, each shard a part of
+    # each mode: an older index's build and the outage's, and three servers.
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --user 1001
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        modes: ["old 503 down"]
+        shard: ["1/3", "2/3", "3/3"]
+    defaults:
+      run:
+        working-directory: web
+    steps: *e2e
+  web-e2e-index-all:
+    # The one check that stands for the older index's, the 503's and the outage's runs, whichever shards they took.
+    name: web-e2e (old 503 down)
+    needs: web-e2e-index
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      SHARDS: web-e2e-index
+    steps: *shards
   web-e2e-browsers:
-    name: web-e2e (${{ matrix.browser }} ${{ matrix.shard }})
+    name: web-e2e (${{ matrix.modes }} ${{ matrix.shard }})
     # The pages and the app in the engines visitors bring besides Chromium, on a current index: WebKit as Safari on an
-    # iPhone 15 (touch, less motion) and Firefox on a desktop (e2e/run.mjs's webkit and firefox modes). Each shard builds
-    # the site and runs its part of one engine's tests, beside the Chromium runs rather than in them: WebKit in halves,
-    # Firefox, the slower, in thirds; and every page again in the light scheme (the light mode, Chromium at both sizes),
-    # in thirds. web-e2e (browsers) passes when every shard does. The engines and their system
-    # packages come in Playwright's own image, the version web/package-lock.json pins (raise both together), so no run
-    # waits on an Ubuntu mirror: WebKit's 151 MB of packages once took one 32 minutes.
+    # iPhone 15 (touch, less motion) and Firefox on a desktop (e2e/run.mjs's webkit and firefox modes), and every page
+    # again in the light scheme (the light mode, Chromium at both sizes), in shards of their own beside the dark Chromium
+    # runs. The engines and their system packages come in Playwright's own image, the version web/package-lock.json pins
+    # (raise both together), so no run waits on an Ubuntu mirror: WebKit's 151 MB of packages once took one 32 minutes.
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
@@ -242,45 +340,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { browser: webkit, shard: "1/2" }
-          - { browser: webkit, shard: "2/2" }
-          - { browser: firefox, shard: "1/3" }
-          - { browser: firefox, shard: "2/3" }
-          - { browser: firefox, shard: "3/3" }
-          - { browser: light, shard: "1/3" }
-          - { browser: light, shard: "2/3" }
-          - { browser: light, shard: "3/3" }
+          - { modes: webkit, shard: "1/2" }
+          - { modes: webkit, shard: "2/2" }
+          - { modes: firefox, shard: "1/2" }
+          - { modes: firefox, shard: "2/2" }
+          - { modes: light, shard: "1/3" }
+          - { modes: light, shard: "2/3" }
+          - { modes: light, shard: "3/3" }
     defaults:
       run:
         working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: pages
-        timeout-minutes: 15
-        run: node e2e/run.mjs ${{ matrix.browser }} -- --shard=${{ matrix.shard }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() || cancelled()
-        with:
-          name: web-e2e-browsers-report-${{ strategy.job-index }}
-          path: |
-            web/playwright-report/
-            web/test-results/
-          retention-days: 14
+    steps: *e2e
   web-e2e-browsers-all:
-    # The one check that stands for the WebKit and Firefox runs, whichever shards they took.
+    # The one check that stands for the WebKit, Firefox and light runs, whichever shards they took.
     name: web-e2e (browsers)
     needs: web-e2e-browsers
     if: always()
     runs-on: ubuntu-latest
-    steps:
-      - name: every shard passed
-        run: test "${{ needs.web-e2e-browsers.result }}" = success
+    env:
+      SHARDS: web-e2e-browsers
+    steps: *shards
   web-visual-engines:
     name: web-visual (${{ matrix.engine }})
     # Key page states as screenshots (e2e/run.mjs's visual mode, whose site, browser and fake index share one stopped
@@ -290,7 +369,10 @@ jobs:
     # job and keeps the report (expected, actual and diff of each state); running the workflow by hand with
     # accept_visual takes what the pages look like now as the baselines. A state with no baseline gets one. It runs in
     # Playwright's own image, whose tag names the baselines, so a new image (raised with web/package-lock.json's
-    # Playwright) starts them afresh.
+    # Playwright) starts them afresh. They start once web has ended, whatever its verdict, so that a run's first jobs fit
+    # the runners it gets.
+    needs: web
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
@@ -337,6 +419,10 @@ jobs:
           run-id: ${{ steps.last.outputs.run }}
           github-token: ${{ github.token }}
           path: web/e2e/visual
+      - name: the runner's CPU
+        # Hosted runners come with different CPUs from one job to the next, on which Chromium can set a page's text a
+        # pixel apart: a diff to read beside the CPU that drew the baselines.
+        run: grep -m1 'model name' /proc/cpuinfo
       - name: screenshots
         id: shots
         timeout-minutes: 15
