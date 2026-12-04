@@ -1,0 +1,11 @@
+.head {
+  --f-head: "Bricolage Grotesque", "Bricolage Grotesque Fallback";
+}
+
+.body {
+  --f-body: "Inter", "Inter Fallback";
+}
+
+.mono {
+  --f-mono: "JetBrains Mono", "JetBrains Mono Fallback";
+}
