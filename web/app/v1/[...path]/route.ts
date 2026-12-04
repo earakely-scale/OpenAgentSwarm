@@ -34,7 +34,7 @@ const WHOLE_MS = 30_000;
 /** Ten times erdos's detail is 8 MB. */
 const MAX_BYTES = 16 << 20;
 
-const CORS = { "Access-Control-Allow-Origin": "*" };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Retry-After" };
 const plain = (status: number, text: string) =>
   new Response(`${text}\n`, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...CORS } });
 
@@ -94,13 +94,18 @@ export async function GET(req: Request) {
     await res.body?.cancel();
     return plain(502, length > MAX_BYTES ? "the index's answer is too large to pass on" : "the index couldn't answer this read");
   }
+  // A 503 (the index still reading a repository, or out of time) is kept nowhere, and says when to ask again as the
+  // index did; an answer that will stand a while is kept as the index says, five seconds when it says nothing.
+  const lasting = [200, 400, 404].includes(res.status);
   const kept = res.headers.get("cache-control");
-  const cdn = [200, 400, 404].includes(res.status) ? (res.status === 200 && kept === "public, max-age=3600" ? "max-age=3600" : "max-age=5, stale-while-revalidate=30") : undefined;
+  const cdn = lasting ? (res.status === 200 && kept === "public, max-age=3600" ? "max-age=3600" : "max-age=5, stale-while-revalidate=30") : undefined;
+  const retry = res.headers.get("retry-after");
   return new Response(res.body?.pipeThrough(capped(MAX_BYTES, () => clearTimeout(whole))) ?? null, {
     status: res.status,
     headers: {
       "Content-Type": res.headers.get("content-type") ?? "text/plain; charset=utf-8",
-      "Cache-Control": kept ?? "public, max-age=5",
+      "Cache-Control": lasting ? (kept ?? "public, max-age=5") : "no-store",
+      ...(retry && /^\d{1,6}$/.test(retry) ? { "Retry-After": retry } : {}),
       ...CORS,
       ...(cdn ? { "Vercel-CDN-Cache-Control": cdn } : {}),
     },

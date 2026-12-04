@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 import { listen } from "./checks.mts";
-import { HOST } from "./fake-index.mjs";
+import { HOST, OUT_OF_TIME } from "./fake-index.mjs";
 
 const BIG = `/s/${HOST}/big`;
 const EMBED = `/embed/${HOST}/big`;
@@ -91,6 +91,14 @@ test.describe("the site's own defences", () => {
       expect(res.status(), path).toBe(404);
       expect(res.headers()["content-type"], path).toMatch(/^text\/plain/);
     }
+    // A read the index can't finish in time says when to ask again, to any origin, and is kept nowhere.
+    const repo = ((await (await request.get(`/v1/swarms/${big.id}`)).json()) as { repositories: { name: string }[] }).repositories[0].name;
+    const late = await request.get(`/v1/swarms/${big.id}/repos/${encodeURIComponent(repo)}/blame?path=${encodeURIComponent(OUT_OF_TIME)}`);
+    expect(late.status()).toBe(503);
+    expect(late.headers()["retry-after"], "the index's Retry-After").toBe("10");
+    expect(late.headers()["access-control-expose-headers"], "another origin may read it").toMatch(/Retry-After/i);
+    expect(late.headers()["cache-control"]).toBe("no-store");
+    expect(late.headers()["vercel-cdn-cache-control"]).toBeUndefined();
   });
 });
 
