@@ -5,7 +5,7 @@ import { IntentLink } from "@/components/IntentLink";
 import s from "@/components/log/Entry.module.css";
 import { EntryProof } from "@/components/log/EntryProof";
 import { SignedJson } from "@/components/log/SignedJson";
-import { getLogEntry, type LogEntry } from "@/lib/hostlog";
+import { getLogEntry } from "@/lib/hostlog";
 import { JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { entryEffects } from "@/lib/logEffects";
 import { entryLine, kindName } from "@/lib/logEntry";
@@ -26,9 +26,6 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams & { index: string }> };
 
-/** An entry past the log's size as the index last read it, once the reads of those are spent. */
-const MISSING: LogEntry = { ok: false, error: "no such entry", missing: true };
-
 async function load(params: Props["params"]) {
   const p = await params;
   if (!/^(0|[1-9]\d{0,11})$/.test(p.index)) notFound();
@@ -36,7 +33,7 @@ async function load(params: Props["params"]) {
   if (!r.ok) return { r, e: undefined, index: Number(p.index) };
   if (!r.data.followed) notFound();
   const index = Number(p.index);
-  const e = await readNamed(`entry ${r.data.id} ${index}`, index < r.data.entries, () => getLogEntry(r.data, index), MISSING);
+  const e = await readNamed(`entry ${r.data.id} ${index}`, index < r.data.entries, () => getLogEntry(r.data, index));
   if (!e.ok && e.missing) notFound();
   return { r, e, index };
 }

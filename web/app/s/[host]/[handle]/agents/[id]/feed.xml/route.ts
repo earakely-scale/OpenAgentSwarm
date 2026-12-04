@@ -3,10 +3,16 @@ import { getEvents } from "@/lib/api";
 import { clip, plain, swarmPath } from "@/lib/format";
 import { segment, spelled } from "@/lib/segment";
 import { agentPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
+import { busy, limiter, visitorOf } from "@/lib/rateLimit";
 import type { Detail, Event } from "@/lib/types";
-import { readMember } from "@/lib/unnamed";
+import { Busy, readMember } from "@/lib/unnamed";
 
-export const revalidate = 300;
+/** Read on each request the CDN doesn't hold (FEED_HEADERS keep a feed five minutes), so a member no shared read names
+ * is read within its visitor's budget first. */
+export const dynamic = "force-dynamic";
+
+/** Members no shared read names, a second and at once, for one visitor, before everyone's budget (lib/unnamed.ts). */
+const mine = limiter(1, 10);
 
 /** How many entries the feed holds, newest first. */
 const ENTRIES = 60;
@@ -66,14 +72,23 @@ function reviewed(d: Detail, e: Event): Entry | undefined {
  * never how it voted) and what reviewers did with its work, accepts and send-backs with their notes. An index without
  * the member view gives the agent's tasks' latest steps instead.
  */
-export async function GET(_req: Request, { params }: { params: Promise<SwarmParams & { id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<SwarmParams & { id: string }> }) {
   const p = spelled(params);
   const id = segment((await p).id);
   const r = await loadSwarm(p);
   if (!r.ok) return r.error === "not found" ? feedMissing() : feedDown();
   const d = r.data;
   const row = d.member_list.find((m) => m.id === id);
-  const [m, swarmEvents] = await Promise.all([readMember(d, id), getEvents(300, d.id)]);
+  const events = getEvents(300, d.id);
+  let m: Awaited<ReturnType<typeof readMember>>;
+  try {
+    m = await readMember(d, id, () => mine(visitorOf(req)));
+  } catch (e) {
+    if (!(e instanceof Busy)) throw e;
+    // Its own share spent, a visitor waits; everyone's, the feed isn't answered just now. Neither is kept anywhere.
+    return e.own ? busy(e.wait) : unread(e.wait);
+  }
+  const swarmEvents = await events;
   if (!m.ok && (m.error !== "not found" || !row)) return m.error === "not found" ? feedMissing() : feedDown();
   const mineTask = new Set(d.task_list.filter((t) => t.worker === id || t.claimant === id).map((t) => t.id));
   const recent = swarmEvents.ok ? swarmEvents.data : [];
@@ -108,3 +123,9 @@ export async function GET(_req: Request, { params }: { params: Promise<SwarmPara
   });
   return new Response(body, { headers: FEED_HEADERS });
 }
+
+const unread = (wait: number) =>
+  new Response("too many feeds of agents the swarm's lists don't name are being read; try again shortly", {
+    status: 503,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Retry-After": String(wait), "Cache-Control": "no-store" },
+  });

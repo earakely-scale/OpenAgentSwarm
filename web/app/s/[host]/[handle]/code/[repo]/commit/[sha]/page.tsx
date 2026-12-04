@@ -11,7 +11,7 @@ import { unloaded } from "@/lib/missing";
 import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, snippet, swarmCard, swarmName, twin } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
-import { commitNamed, NOT_FOUND, readNamed } from "@/lib/unnamed";
+import { commitNamed, readNamed } from "@/lib/unnamed";
 
 export const revalidate = 3600;
 
@@ -30,7 +30,7 @@ async function load(params: Props["params"]) {
   const repo = r.data.repositories.find((x) => x.name === repoName);
   if (!repo) return { r };
   const named = await commitNamed(r.data, repo, sha);
-  return { r, repo, c: await readNamed(`commit ${r.data.id} ${repo.name} ${sha}`, named, () => getCommit(r.data.id, repo.name, sha), NOT_FOUND) };
+  return { r, repo, c: await readNamed(`commit ${r.data.id} ${repo.name} ${sha}`, named, () => getCommit(r.data.id, repo.name, sha)) };
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {

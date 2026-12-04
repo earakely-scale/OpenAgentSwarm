@@ -19,8 +19,8 @@ import { unloaded } from "@/lib/missing";
 import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
-import { commitNamed, NOT_FOUND, readNamed } from "@/lib/unnamed";
-import type { Blob, Detail, FileCommit, Files, Repo } from "@/lib/types";
+import { commitNamed, readNamed } from "@/lib/unnamed";
+import type { Blob, Detail, FileCommit, Files, Read, Repo } from "@/lib/types";
 
 export const revalidate = 30;
 
@@ -41,8 +41,11 @@ async function load(params: Props["params"]) {
   if (!repo || (ref !== "head" && !/^[0-9a-f]{7,64}$/.test(ref))) return { r, repoName, ref, path };
   const d = r.data;
   const [atNamed, paths] = await Promise.all([ref === "head" || commitNamed(d, repo, ref), path ? getPaths(d.id, repo.name) : undefined]);
+  // The head's paths unread just now (the index rebuilding, or not answering) say nothing of the path: the page shows
+  // that state, as a read of the file would, rather than spend the budget on what may well be there.
+  if (paths && !paths.ok && paths.error !== "not found") return { r, repo, repoName, ref, path, files: paths as Read<Files> };
   const named = atNamed && (!paths || (paths.ok && paths.data.some((p) => p === path || p.startsWith(`${path}/`))));
-  const files = await readNamed(`files ${d.id} ${repo.name} ${ref} ${path}`, named, () => getFiles(d.id, repo.name, ref === "head" ? "" : ref, path), NOT_FOUND);
+  const files = await readNamed(`files ${d.id} ${repo.name} ${ref} ${path}`, named, () => getFiles(d.id, repo.name, ref === "head" ? "" : ref, path));
   return { r, repo, repoName, ref, path, files };
 }
 
