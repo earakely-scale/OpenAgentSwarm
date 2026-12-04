@@ -121,13 +121,16 @@ test.describe("the light and dark schemes", () => {
   test("a page not found, which Next serves as a shell its client renders, is in the kept scheme or the system's from its first render", async ({ page }) => {
     await page.addInitScript(firstContent);
     const { problems } = listen(page, () => page.url(), /status of 404/);
-    for (const [system, kept, shows] of [
+    const rounds = [
       ["light", null, "light"],
       ["dark", "light", "light"],
       ["light", "dark", "dark"],
-    ] as const) {
+    ] as const;
+    for (const [visit, [system, kept, shows]] of rounds.entries()) {
       await page.emulateMedia({ colorScheme: system });
-      await page.goto("/learn", { waitUntil: "load" });
+      // A page Firefox has seen comes from its cache, which it then revalidates as a navigation of its own that Playwright
+      // waits on; that one lands during the next one on a slow runner and is never done. A new address each time.
+      await page.goto(`/learn?visit=${visit}`, { waitUntil: "load" });
       await page.evaluate((k) => (k ? localStorage.setItem("oas:theme", k) : localStorage.removeItem("oas:theme")), kept);
       const res = await page.goto(`/s/${HOST}/no-such-swarm`, { waitUntil: "load" });
       expect(res?.status()).toBe(404);
