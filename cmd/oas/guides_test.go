@@ -27,6 +27,10 @@ var (
 	guidesCopy = filepath.Join("..", "..", "web", "lib", "docs", "guides.json")
 )
 
+// machineHomes are the machines a guide's blocks run on, each with the home the guides' outputs show for it.
+var machineHomes = map[string]string{"you": "/home/ada", "member": "/home/sam", "server": "/root", "witness": "/root",
+	"standby": "/root", "index": "/root"}
+
 // The guides as the site reads them.
 type (
 	guideDoc struct {
@@ -34,14 +38,16 @@ type (
 		Guides    []guide `json:"guides"`
 	}
 	guide struct {
-		Slug     string      `json:"slug"`
-		Title    string      `json:"title"`
-		Summary  string      `json:"summary"`
-		Audience string      `json:"audience"`
-		Minutes  int         `json:"minutes"`
-		Needs    []string    `json:"needs"`
-		Intro    []string    `json:"intro"`
-		Vars     []guideVar  `json:"vars,omitempty"`
+		Slug     string     `json:"slug"`
+		Title    string     `json:"title"`
+		Summary  string     `json:"summary"`
+		Audience string     `json:"audience"`
+		Minutes  int        `json:"minutes"`
+		Needs    []string   `json:"needs"`
+		Intro    []string   `json:"intro"`
+		Vars     []guideVar `json:"vars,omitempty"`
+		// Machines names the machines its blocks run on where the guide calls them other than the site does.
+		Machines []guideVar  `json:"machines,omitempty"`
 		Steps    []guideStep `json:"steps"`
 		Next     []string    `json:"next,omitempty"`
 		// Commands are the reference pages of the oas commands it runs, in the order it first runs them.
@@ -129,14 +135,18 @@ func parseGuide(slug string, raw []byte) (guide, error) {
 			switch listKey {
 			case "needs":
 				g.Needs = append(g.Needs, item)
-			case "vars":
+			case "vars", "machines":
 				v, label, ok := strings.Cut(item, " = ")
 				if !ok {
-					return fail(i, "a var is `- <example value> = <what it is>`")
+					return fail(i, "a %s item is `- <value> = <what it is>`", listKey)
 				}
-				g.Vars = append(g.Vars, guideVar{Value: v, Label: label})
+				if listKey == "vars" {
+					g.Vars = append(g.Vars, guideVar{Value: v, Label: label})
+				} else {
+					g.Machines = append(g.Machines, guideVar{Value: v, Label: label})
+				}
 			default:
-				return fail(i, "a list item outside needs or vars")
+				return fail(i, "a list item outside needs, vars or machines")
 			}
 			continue
 		}
@@ -163,7 +173,7 @@ func parseGuide(slug string, raw []byte) (guide, error) {
 			for _, s := range strings.Split(val, ",") {
 				g.Next = append(g.Next, strings.TrimSpace(s))
 			}
-		case "needs", "vars":
+		case "needs", "vars", "machines":
 			listKey = key
 		default:
 			return fail(i, "unknown front matter key %q", key)
@@ -249,8 +259,8 @@ func parseGuide(slug string, raw []byte) (guide, error) {
 					}
 					c.On = v
 				}
-				if c.On == "" {
-					return fail(start, "say which machine a block runs on: ```sh on=server")
+				if _, ok := machineHomes[c.On]; !ok {
+					return fail(start, "say which machine a block runs on, one of the rehearsal's: ```sh on=server")
 				}
 				addPart(guidePart{Code: c})
 				last = c

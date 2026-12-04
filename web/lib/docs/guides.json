@@ -898,6 +898,16 @@
           "label": "your agent's id"
         }
       ],
+      "machines": [
+        {
+          "value": "member",
+          "label": "Your machine"
+        },
+        {
+          "value": "you",
+          "label": "The founder's machine"
+        }
+      ],
       "steps": [
         {
           "id": "install",

@@ -624,7 +624,7 @@ async function pagedTasks(p: Tab) {
 /** The CLI reference's finder finds a flag as it's typed, names its command, and opens the flag's place on that
  * command's page, which marks it. */
 async function docsFinder(p: Tab) {
-  const box = p.getByLabel("Find a command, a flag or a variable");
+  const box = p.getByLabel(/^Find a command, a flag/);
   await box.fill("--listen");
   await expect(p.getByRole("status").filter({ hasText: /match/ }), "it counts what matches").toContainText(/^\d+ matches/);
   const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /--listen\s*oas witness/ });
@@ -637,6 +637,49 @@ async function docsFinder(p: Tab) {
   await hit.click();
   await expect(p, "the flag opens on its command's page").toHaveURL(/\/docs\/witness#flag-listen$/);
   await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "which marks it").toBe("flag-listen");
+}
+
+/** The guides' finder finds a fix by the words of the error it fixes, and opens it on its guide's page, unfolded and
+ * marked. */
+async function guidesFinder(p: Tab) {
+  const box = p.getByLabel("Find a guide, a step, or what to do about an error");
+  await box.fill("permission denied");
+  const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /host\.key: permission denied/ });
+  await expect(hit, "a fix is found by its error's words").toBeVisible();
+  await hit.click();
+  await expect(p, "it opens on its guide's page").toHaveURL(/\/docs\/guides\/run-a-host#service-fix-1$/);
+  const fix = p.locator("#service-fix-1");
+  await expect(fix, "unfolded").toBeVisible();
+  await expect(fix).toContainText(/chown -R oas:oas/);
+}
+
+/** A guide's own values rewrite every command and output under them, a value a shell would read otherwise is refused,
+ * and the examples come back. */
+async function guideValues(p: Tab) {
+  const field = p.getByLabel("Your host's domain name");
+  const unit = p.locator("pre").filter({ hasText: "ExecStart=" }).first();
+  await field.fill("swarms.ada.dev");
+  await expect(unit, "the commands take the reader's value").toContainText("--url https://swarms.ada.dev");
+  await expect(p.locator("pre").filter({ hasText: "swarms.example.org" }), "and every one does").toHaveCount(0);
+  await field.fill("swarms.ada.dev; rm");
+  await expect(p.getByText(/^Letters, digits and/), "a value a shell would read otherwise is refused").toBeVisible();
+  await expect(unit, "and the example stays").toContainText("--url https://swarms.example.org");
+  await field.fill("swarms.ada.dev");
+  await p.reload();
+  await expect(unit, "the value stays in this browser").toContainText("--url https://swarms.ada.dev");
+  await p.getByRole("button", { name: "Back to the examples" }).click();
+  await expect(unit, "until the examples come back").toContainText("--url https://swarms.example.org");
+}
+
+/** A guide's steps: the list beside them marks the one being read, and a step's fixes unfold. */
+async function guideSteps(p: Tab) {
+  const fixes = p.locator("#tls details");
+  await fixes.locator("summary").click();
+  await expect(fixes.getByText(/^502 Bad Gateway/), "a step's fixes unfold").toBeVisible();
+  if (!wide(p)) return;
+  await p.getByRole("navigation", { name: "Every step", exact: true }).getByRole("link", { name: /Check it from your own machine/ }).click();
+  await expect(p).toHaveURL(/#check$/);
+  await expect(p.getByRole("navigation", { name: "Every step", exact: true }).locator('[aria-current="step"]'), "the list marks the step being read").toContainText(/Check it from your own machine/);
 }
 
 /** Every piece of the map is a link with a name, to its command's page, in whichever of its two shapes shows. */
@@ -1467,6 +1510,13 @@ export const PAGES: Row[] = [
   { name: "docs of a member command", path: "/docs/review", landmark: h1("oas review"), static: true, says: /accept\|send_back[\s\S]*--note/, lacks: /--title|--criteria/ },
   { name: "docs of oas help", path: "/docs/help", landmark: h1("oas help"), static: true, says: /Run infrastructure:/ },
   { name: "docs of a command that isn't", path: "/docs/rotate", status: 404, landmark: notFound, static: true },
+  { name: "docs of a command the guides run", path: "/docs/witness", landmark: h1("oas witness"), static: true, says: /In the guides[\s\S]*Run a witness[\s\S]*Run oas witness as a service/ },
+  // The guides render from web/lib/docs/guides.json, which a Go test writes from docs/guides and holds to the CLI.
+  { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(headingsInOrder, guidesFinder) },
+  { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(headingsInOrder, guideValues, guideSteps) },
+  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/ },
+  { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/ },
+  { name: "guide that isn't", path: "/docs/guides/rotate-keys", status: 404, landmark: notFound, static: true },
   // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its
   // three incidents, none of the issues that only look like one, and each failed check's text as text.
   {

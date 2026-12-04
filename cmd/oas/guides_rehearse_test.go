@@ -48,10 +48,6 @@ var rehearsedServices = []service{
 	{public: "https://index.example.net", listen: "127.0.0.1:8094"},
 }
 
-// machineHomes are the homes the guides' outputs show for each machine a block runs on.
-var machineHomes = map[string]string{"you": "/home/ada", "member": "/home/sam", "server": "/root", "witness": "/root",
-	"standby": "/root", "index": "/root"}
-
 type proc struct {
 	cmd  *exec.Cmd
 	out  *syncBuffer

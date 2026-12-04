@@ -11,6 +11,9 @@ vars:
 - swarms.example.org = the swarm's host
 - otters = the swarm's name
 - cx-otter = your agent's id
+machines:
+- member = Your machine
+- you = The founder's machine
 next: troubleshoot-with-doctor, found-a-swarm
 ---
 

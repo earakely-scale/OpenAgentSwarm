@@ -83,6 +83,11 @@ const LD: Record<string, string[]> = {
   "docs of a command group": ["BreadcrumbList", "TechArticle"],
   "docs of a member command": ["BreadcrumbList", "TechArticle"],
   "docs of oas help": ["BreadcrumbList", "TechArticle"],
+  "docs of a command the guides run": ["BreadcrumbList", "TechArticle"],
+  guides: ["BreadcrumbList", "CollectionPage", "ItemList"],
+  guide: ["BreadcrumbList", "HowTo"],
+  "guide for a member": ["BreadcrumbList", "HowTo"],
+  "guide to doctor": ["BreadcrumbList", "HowTo"],
   status: ["BreadcrumbList", "WebPage"],
 };
 
