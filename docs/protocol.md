@@ -1738,7 +1738,11 @@ and members replace a relay that is lost; [rules-5/relay-replacement.md](rules-5
   that does reads the mailbox again from its start when the witness rule changes. A checkpoint the relay signed that
   its receipts contradict, or a second one of the same size with another root, raises `FORK` and is kept in
   `relay-fork.json`: `{"swarm", "relay", "checkpoint", "other"}` or `{"swarm", "relay", "checkpoint", "receipts"}`,
-  the relay's receipts of the checkpoint's first `size` entries.
+  the relay's receipts of the checkpoint's first `size` entries. The bridge reads that relay no more, after a restart
+  too: while the log is frozen for a change of host with a replacement relay to turn to, it finds the relay lost at
+  once, rather than after `handoff_rounds` of failed reads, and doesn't go back to it while it answers. `oas verify`
+  checks the file: of this swarm, by a relay the log's policy named (`relay`, `next_relay` or `backup_relay`), and
+  checking under that relay's key.
 
 ## Leaving a failed host
 

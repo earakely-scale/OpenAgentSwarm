@@ -331,6 +331,12 @@ acts on the relay's order reads one history of it.
   replacement took effect. This is what the model already does: its `Lost` is for good, and finding a relay lost is
   abstracted from the time it takes, so the change needs no new configuration. `TestAForkedRelayStaysLost` covers it,
   across a restart, beside a proof that doesn't check, which leaves the relay as before.
+- *Checking a proof.* `oas verify` checks the membership's `relay-fork.json`, or a proof `--relay-fork` names (one
+  another member sent): of this swarm, against a relay the replayed log's policy named as `relay`, `next_relay` or
+  `backup_relay`, and checking under that relay's key (`Fork.Check` takes the key from the proof, so a proof against
+  a key the swarm never named proves nothing about its relay). A proof that checks is reported as the relay's fork,
+  which is no fault of the log; any other file is a problem. `TestVerifyChecksARelayForkProof` checks a valid proof, a
+  forged one, one by a relay the log never named, one of another swarm, and a file that isn't a proof.
 - *Witnesses learn the relay's logs* from its log list, `GET /witness/logs` on the relay, which names each mailbox
   whose swarm names witnesses. A witness run with `--follow-standbys` finds it through a host's `/witness/lists`, which
   now names the lists of the relay, the next relay and the backup relay of every witnessed swarm the host serves, as it
@@ -472,6 +478,5 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 
 - `oas create --backup-relay` names the backup at the start; a status line naming the backup and the relay a staged
   change will make next is a refinement.
-- `oas verify` could check a `relay-fork.json`; `relay.Fork.Check` is the check.
 - A follow note could carry the mailbox's witnessed checkpoint, so a relay taken up from it checks the decision it
   inherits against the witnessed first notice rather than trusting the relay before for it.

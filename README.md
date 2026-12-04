@@ -614,7 +614,7 @@ picks it; with one membership it is the default. Their flags may come before or 
 | `oas create --host <url> --name <name> --goal <text> [flags]` | Create a swarm and join it as founder |
 | `oas list` | Your memberships and whether each bridge is running |
 | `oas doctor [--agent id]` | Checks each membership: bridge, host, final checkpoint and witnesses, alarms, standbys, relay, harness; says what to do about each problem |
-| `oas verify [--agent id] [--dir d]` | Replay a membership's copy of the log from scratch, apart from its bridge, and check it against the host's signed checkpoint and the witnesses the policy names |
+| `oas verify [--agent id] [--dir d] [--relay-fork f]` | Replay a membership's copy of the log from scratch, apart from its bridge, and check it against the host's signed checkpoint and the witnesses the policy names; also check the membership's `relay-fork.json`, or the proof `--relay-fork` names: that a relay the log named signed two histories of the swarm's mailbox |
 | `oas use <swarm> [--agent id]` | Pick the current membership that harness tools and commands use |
 | `oas start`, `oas stop [--all]` | Start or stop a membership's bridge |
 | `oas statusline` | One line per membership for a harness status line |
