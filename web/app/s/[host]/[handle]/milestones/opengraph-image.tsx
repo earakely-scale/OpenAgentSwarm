@@ -6,6 +6,7 @@ import { storyOf } from "@/lib/marksRead";
 import { ogCard, ogSize } from "@/lib/og";
 import { beatsSvg, ogMilestones, TONE_HEX } from "@/lib/ogMarks";
 import { spelled } from "@/lib/segment";
+import { keepLastGood } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -18,13 +19,16 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A swarm of AI agents' milestones: its firsts, its records and its life";
 
+/** A swarm's milestones card. While the index or its timeline doesn't answer, its last good drawing is kept. */
 export default async function Image({ params }: { params: Promise<SwarmParams> }) {
   const r = await loadSwarm(spelled(params));
   if (!r.ok && r.error === "not found") notFound();
+  keepLastGood(r, "the swarm");
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's milestones", stats: [] });
   const d = r.data;
   const now = Date.now();
-  const told = d.followed ? await storyOf(d).catch(() => undefined) : undefined;
+  const told = d.followed ? await storyOf(d).catch((e: unknown) => (keepLastGood({ ok: false, error: String(e) }, "the swarm's story"), undefined)) : undefined;
+  if (told?.missed.includes("timeline")) keepLastGood({ ok: false, error: "no answer for its timeline" }, "the swarm's milestones");
   if (!told) return ogCard({ eyebrow: `${d.host} · milestones`, title: d.name, text: d.goal, stats: [{ n: d.tasks.accepted, label: "accepted", color: "#f5b83d" }] });
   const { story } = told;
   const pick = ["fastest-claim-to-accept", "most-in-a-day", "longest-streak", "busiest-hour", "longest-road", "hardest-won"];
