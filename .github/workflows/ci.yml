@@ -16,9 +16,8 @@ permissions:
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
-# The account's runners take 20 jobs at once, five of them on macOS: a run starts 21, the last waiting for windows, done
-# within a minute, and the visual runs start once web has ended. More shards would wait for a runner about as long as
-# they'd save.
+# The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, and the visual runs start once web
+# has ended. More shards would wait for a runner about as long as they'd save.
 jobs:
   # The Go checks on a runner per part: the race detector's (with chaos), the state property test's and the builds'
   # (every platform, the release build's smoke, crash, the npm packages), so that a run takes the longest part rather
@@ -202,11 +201,12 @@ jobs:
     # at desktop and phone sizes. Each group of modes runs in shards that e2e/run.mjs deals by how long each test takes
     # (e2e/shards.mjs, e2e/durations.json), each shard building the site for its modes: the current index's (this job,
     # whose first shard also checks the JavaScript and CSS budgets), an older index's, one answering 503 and none
-    # (web-e2e-index), and WebKit's and Firefox's (web-e2e-browsers). Each shard keeps how long its tests took and what it
-    # was dealt, which its group's check compares across the shards, and its report, traces and server logs when it
-    # fails, a run past the pages step's own timeout included. Chromium and its system packages come in Playwright's own
-    # image, as for the other engines, so no run waits on an Ubuntu mirror. The compiler's cache is the last run's, so a
-    # build compiles what changed.
+    # (web-e2e-index), and WebKit's, Firefox's and the light scheme's (web-e2e-browsers). Each shard keeps how long its
+    # tests took and what it was dealt, which its group's check compares across the shards, and its report, traces and
+    # server logs when it fails, a run past the pages step's own timeout included. Chromium and its system packages come
+    # in Playwright's own image, as for the other engines, so no run waits on an Ubuntu mirror. The compiler's cache is
+    # the one main's first push of the day kept, grown from the day before's and started afresh each week: a build
+    # compiles what changed since, and the cache is one entry a day that grows for a week at most.
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
@@ -230,14 +230,20 @@ jobs:
       - run: npm ci
       - name: typecheck the suite
         run: npx tsc --noEmit -p e2e
+      - name: the week and the day
+        id: day
+        run: |
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - name: the compiler's cache
+        id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             web/.next/cache/turbopack
             web/.next/cache/.tsbuildinfo
-          key: next-${{ hashFiles('web/package-lock.json') }}-${{ github.sha }}
-          restore-keys: next-${{ hashFiles('web/package-lock.json') }}-
+          key: next-${{ hashFiles('web/package-lock.json') }}-${{ steps.day.outputs.week }}-${{ steps.day.outputs.day }}
+          restore-keys: next-${{ hashFiles('web/package-lock.json') }}-${{ steps.day.outputs.week }}-
       - name: pages
         timeout-minutes: 15
         run: node e2e/run.mjs ${{ matrix.modes }} -- --shard=${{ matrix.shard }}
@@ -245,13 +251,14 @@ jobs:
         if: github.job == 'web-e2e-current' && strategy.job-index == 0 && (success() || failure())
         run: npm run budgets
       - name: keep the compiler's cache
-        if: github.job == 'web-e2e-current' && strategy.job-index == 0 && !cancelled()
+        # Main's first push of the day only: a pull request's run reads main's and keeps none of its own.
+        if: github.event_name == 'push' && github.job == 'web-e2e-current' && strategy.job-index == 0 && steps.cache.outputs.cache-hit != 'true' && !cancelled()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             web/.next/cache/turbopack
             web/.next/cache/.tsbuildinfo
-          key: next-${{ hashFiles('web/package-lock.json') }}-${{ github.sha }}
+          key: next-${{ hashFiles('web/package-lock.json') }}-${{ steps.day.outputs.week }}-${{ steps.day.outputs.day }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

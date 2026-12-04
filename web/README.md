@@ -575,6 +575,7 @@ CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/c
 build the site for their modes: the current index's with the budgets (`web-e2e (current)`), the older index's, 503's and
 none's (`web-e2e (old 503 down)`), and WebKit's, Firefox's and the light scheme's (`web-e2e (browsers)`), each keeping
 its report, traces and server log when it fails, and the visual mode as `web-visual`, a runner per engine. A shard's
-tests are dealt by how long each took on CI, so a group's shards end together, and its check fails unless they ran every
-test once. When a change moves where the time goes and the shards drift apart, refresh `e2e/durations.json` from a run's
-artifacts (`e2e/shards.mjs` says how). Deployment settings live outside this repository.
+tests are dealt by how long each took on CI, so a mode's shards end at about the same time, and its group's check fails
+unless they ran every test once. When a change moves where the time goes and a mode's shards drift apart, refresh
+`e2e/durations.json` from the artifacts of a run whose shards all reported (`e2e/shards.mjs` says how; it leaves a mode
+as it was when one didn't). Deployment settings live outside this repository.

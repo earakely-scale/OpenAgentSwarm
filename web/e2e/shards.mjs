@@ -12,7 +12,8 @@
  *
  * durations.json holds each mode's tests by a digest of their test-list lines, the moments a title names taken out.
  * Each run writes how long its tests took to test-results/durations/ (e2e/durations.mjs), which CI keeps as the
- * artifact <job>-durations-<shard>. When a change moves where the time goes, refresh it from a run that passed:
+ * artifact <job>-durations-<shard>, with its plan. When a change moves where the time goes, refresh it from runs whose
+ * shards all reported, a directory per run:
  *
  *   gh run download <run id> -p '*-durations-*' -D /tmp/durations && node e2e/shards.mjs /tmp/durations
  */
@@ -85,20 +86,38 @@ const jsonFiles = (dir) =>
     return statSync(p).isDirectory() ? jsonFiles(p) : f.endsWith(".json") ? [p] : [];
   });
 
-/** Takes each mode the reports cover as they measured it: a test's mean over the runs it passed in, since runners differ
- * in speed by half, or its last duration where it passed in none. */
+/**
+ * Takes each mode the runs cover as they measured it: a test's mean over the runs it passed in, since runners differ in
+ * speed by half, or its last duration where it passed in none. Each directory is one run's artifacts, and a mode is
+ * taken from a run only when every shard its plans name reported every test it was dealt: a shard stopped past its
+ * timeout writes no report, and a mode taken from the rest would forget the tests it ran.
+ */
 function refresh(dirs) {
   const all = existsSync(DURATIONS) ? JSON.parse(readFileSync(DURATIONS, "utf8")) : {};
   const fresh = new Map();
-  for (const file of dirs.flatMap(jsonFiles)) {
-    const report = JSON.parse(readFileSync(file, "utf8"));
-    if (!report.tests) continue;
-    const mode = fresh.get(report.mode) ?? new Map();
-    for (const [line, s] of Object.entries(report.tests)) {
-      const key = testKey(line);
-      mode.set(key, [...(mode.get(key) ?? []), ...(s === null ? [] : [s])]);
+  for (const dir of dirs) {
+    const plans = new Map();
+    const reports = new Map();
+    for (const file of jsonFiles(dir)) {
+      const j = JSON.parse(readFileSync(file, "utf8"));
+      const into = j.fingerprint !== undefined ? plans : j.tests ? reports : undefined;
+      into?.set(j.mode, [...(into.get(j.mode) ?? []), j]);
     }
-    fresh.set(report.mode, mode);
+    for (const [name, got] of reports) {
+      const [plan] = plans.get(name) ?? [];
+      const ran = got.reduce((a, r) => a + Object.keys(r.tests).length, 0);
+      if (!plan || got.length !== plan.of || ran !== plan.total) {
+        const why = plan ? `${got.length} of its ${plan.of} shards reported, ${ran} of its ${plan.total} tests` : "it has no shard's plan";
+        console.error(`${dir}: ${name} left as it was, as ${why}`);
+        continue;
+      }
+      const mode = fresh.get(name) ?? new Map();
+      for (const [line, s] of got.flatMap((r) => Object.entries(r.tests))) {
+        const key = testKey(line);
+        mode.set(key, [...(mode.get(key) ?? []), ...(s === null ? [] : [s])]);
+      }
+      fresh.set(name, mode);
+    }
   }
   for (const [mode, tests] of fresh) {
     const mean = (xs) => Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10;
