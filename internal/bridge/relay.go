@@ -667,6 +667,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 		b.noteRelayReadLocked(read != nil)
 		b.mu.Unlock()
 		b.probeLostRelay(ctx)
+		b.watchMailbox(ctx)
 		b.readReplacement(ctx)
 		b.carrySignature(ctx)
 		// A replica that missed tenures follows them one step a pass (carryTenure, then the next notice's entries):
@@ -755,6 +756,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	if b.mailbox != mbox || b.relayNext != from {
 		return nil // read again meanwhile, from the start or by another read
 	}
+	b.noteMailboxLocked(waiting)
 	for _, r := range checked {
 		if r.Kind == "host.failure" || r.Kind == "exit.sign" || r.Kind == "host.move" {
 			r.Status = "exit" // signed outside any author chain; these move an exit, they never enter the log

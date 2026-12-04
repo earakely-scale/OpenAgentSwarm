@@ -145,9 +145,10 @@ Harness wiring:
 Run infrastructure:
   oas host --dir D --name N --url U [--listen :8080] [--allow-create=false] [--witness-url W --witness-vkey K]
   oas registry serve --hosts u1,u2 [--listen :8090]
-  oas witness --dir D --name N [--listen :8091] [--log-list L,...] [--follow-standbys]
+  oas witness --dir D --name N [--listen :8091] [--log-list L,...] [--follow-lists=false]
                                         a c2sp.org/tlog-witness witness for the logs its lists name: hosts' swarm
-                                        logs, and relays' mailboxes (<relay url>/witness/logs)
+                                        logs, and relays' mailboxes (<relay url>/witness/logs); by default it also
+                                        reads the standbys' and relays' lists a listed host names
   oas standby serve --dir D --name N --url U [--listen :8092] [--witness-url W --witness-vkey K]
                                         keep a full copy of swarms and cosign their checkpoints
   oas standby add --dir D <swarm-link>   start keeping a copy of a swarm
@@ -297,9 +298,10 @@ func runWitness(args []string) error {
 	listen := fs.String("listen", ":8091", "listen address")
 	lists := fs.String("log-list", "", "log lists to learn logs from, comma-separated URLs or files in the witness "+
 		"network logs/v0 format, such as a host's or a relay's <url>/witness/logs")
-	follow := fs.Bool("follow-standbys", false, "also read the lists of the standbys and relays a listed host's swarms "+
+	follow := fs.Bool("follow-lists", true, "also read the lists of the standbys and relays a listed host's swarms "+
 		"name (<host>/witness/lists), so swarms stay witnessed after moving to a standby, and their relays' mailboxes "+
-		"are witnessed")
+		"are witnessed, which a rules-5 committee's handoffs wait for; =false reads only the lists given")
+	fs.Bool("follow-standbys", true, "the old name of --follow-lists, now the default; accepted and ignored")
 	fs.Parse(args)
 	key, err := loadOrMakeKey(filepath.Join(*dir, "witness.key"))
 	if err != nil {
@@ -313,7 +315,7 @@ func runWitness(args []string) error {
 	if err := os.WriteFile(filepath.Join(*dir, "vkey"), []byte(w.VKey()+"\n"), 0o644); err != nil {
 		return err
 	}
-	w.FollowStandbys = *follow
+	w.FollowLists = *follow
 	ctx := context.Background()
 	if *lists == "" {
 		log.Printf("witness %s: no --log-list, so it learns no new logs: it cosigns only logs it already knows. "+
@@ -1753,6 +1755,8 @@ func runMember(cmd string, args []string) error {
 	reason := fs.String("reason", "", "vote, contest: the reason")
 	reconfirms := fs.String("reconfirms", "", "propose: the conflicted rules-4 proposal to re-confirm")
 	removeName := fs.String("remove", "", "propose-standby: the standby to drop")
+	force := fs.Bool("force", false, "propose, vote: send a committee change whose relay mailbox the policy's "+
+		"witnesses won't cosign, which the bridge refuses otherwise (a person's call, in a terminal)")
 	limit := fs.Int("limit", 30, "how many")
 	jsonOut := fs.Bool("json", false, "print JSON even at a terminal")
 	purge := fs.Bool("purge", false, "leave: also delete what joining made on this machine, after asking")
@@ -1854,6 +1858,12 @@ func runMember(cmd string, args []string) error {
 		if *reconfirms != "" {
 			body["reconfirms"] = *reconfirms
 		}
+		if *force {
+			if !personAtTerminal() {
+				return notThePerson("sending a committee change its relay's witnesses won't cosign")
+			}
+			body["force"] = true
+		}
 		err = c.Call(ctx, "/propose", body, &out)
 	case "vote-policy":
 		if len(pos) == 0 {
@@ -1880,6 +1890,12 @@ func runMember(cmd string, args []string) error {
 			"rationale": *rationale}, &out)
 	case "vote":
 		body := map[string]any{"proposal": arg(0), "choice": arg(1), "reason": *reason}
+		if *force {
+			if !personAtTerminal() {
+				return notThePerson("voting for a committee change its relay's witnesses won't cosign")
+			}
+			body["force"] = true
+		}
 		if personAtTerminal() {
 			body["person"] = true
 		} else if why := personsVote(ctx, c, dir, arg(0), "oas vote"); why != "" {
@@ -1949,6 +1965,12 @@ func runMember(cmd string, args []string) error {
 	}
 	if err != nil {
 		return err
+	}
+	var warned struct {
+		Warning string `json:"warning"`
+	}
+	if json.Unmarshal(out, &warned) == nil && warned.Warning != "" {
+		fmt.Fprintf(os.Stderr, "oas: warning: %s\n", clean(warned.Warning))
 	}
 	if !*jsonOut && isTerminal(os.Stdout) && printText(os.Stdout, cmd, out) {
 		return nil

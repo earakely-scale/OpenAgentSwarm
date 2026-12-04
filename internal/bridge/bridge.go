@@ -313,6 +313,16 @@ type Bridge struct {
 	// forked holds the note keys of the relays this bridge holds a fork proof against (replace.go): it reads none of
 	// them again, and finds such a relay lost at once, and for good, whenever the log is frozen for a change of host.
 	forked map[string]bool
+	// The witnessing of the relay's mailbox (witnessing.go): how many entries read wait for a witnessed checkpoint and
+	// since when, what the witnesses said when last asked, and the alarm raised from it.
+	mailboxWaiting int
+	mailboxMove    bool // the host.move of the member the log is frozen for is among the entries waiting
+	mailboxSince   time.Time
+	mailboxProbed  time.Time
+	mailboxHolds   []WitnessHold
+	mailboxAlarm   string
+	handoffBlame   string // what the open handoff alarm blames: "member", "exit" or "witnesses"
+	witnessedAt    uint64 // the drand round the mailbox was witnessed again after the handoff alarm blamed the witnesses
 	// relayFailedAt is the drand round this bridge's reads of the relay began failing (0 while they succeed), and
 	// relayLost the tenure + 1 whose relay it found lost (replace.go).
 	relayFailedAt uint64
@@ -1931,6 +1941,9 @@ type Result struct {
 	// Sealed says, for a rules-5 review the bridge sealed, that the log holds only its commitment and the bridge
 	// reveals it on its own.
 	Sealed string `json:"sealed,omitempty"`
+	// Warning is what the bridge couldn't confirm before sending, such as a committee's relay mailbox being witnessed
+	// (committeeGuard).
+	Warning string `json:"warning,omitempty"`
 }
 
 // Send signs and sends one action and waits until the replica has replayed it.
@@ -2173,6 +2186,9 @@ func (b *Bridge) Status() map[string]any {
 			if p := b.relayProofLocked(); p != nil {
 				rs["membership_proof"] = p.Tick.Index
 			}
+		}
+		if mb := b.mailboxStatusLocked(); mb != nil {
+			rs["mailbox"] = mb
 		}
 		out["relay"] = rs
 	}

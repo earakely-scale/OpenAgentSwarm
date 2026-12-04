@@ -193,9 +193,9 @@ status 400 with `{"error": "…"}`. A bridge frozen on newer rules (`frozen.go`)
 | `POST /claim`, `/renew`, `/release`, `/reopen` | `task` | `task.claim`, `task.renew`, `task.release`, `task.reopen` |
 | `POST /submit` | `task`, `summary`, `files` (workspace paths, uploaded first) | `task.submit` |
 | `POST /review` | `task`, `decision`, `note` | `task.review`; under rules 5, of a drawn submission, sealed (below) |
-| `POST /propose` | `type`, `value`, `rationale` (refused if blank: until the minimum open time it is all voters see), `reconfirms` (rules 4; fills in the type and value) | `proposal.create` |
+| `POST /propose` | `type`, `value`, `rationale` (refused if blank: until the minimum open time it is all voters see), `reconfirms` (rules 4; fills in the type and value), `force` (sends a committee change the mailbox guard refuses; `witnessing.go`) | `proposal.create` |
 | `POST /propose-standby` | `url` or `remove`, `rationale` (as for `/propose`) | `proposal.create` (`policy.set`) |
-| `POST /vote` | `proposal`, `choice`, `reason` | `vote.cast` |
+| `POST /vote` | `proposal`, `choice`, `reason`, `force` (as on `/propose`, for a yes) | `vote.cast` |
 | `POST /contest` | `proposal`, `reason` (refused if blank), `person` (rules 4) | `proposal.contest` |
 | `POST /delegate` | `agent` (rules 4) | `principal.delegate` |
 | `GET /vouch-card` | `member`: what the log holds of it (its key's fingerprint, principal, join, vouchers) and of its own words, the vouches this member's principal has left, and why the rules would refuse the vouch now | |

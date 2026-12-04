@@ -1392,7 +1392,11 @@ publishes its logs at `GET /witness/logs` as a witness network log list: the lin
 whose checkpoints go to a witness, `vkey <the host's vkey>` and `origin <the swarm's origin>`. A witness reads it to
 add the logs it doesn't know: litewitness with `witnessctl pull-logs -db <db> -source <host URL>/witness/logs` from
 cron, and `oas witness` with `--log-list <host URL>/witness/logs`. Reading a list adds new logs only; it never changes
-the keys of a log the witness knows. The list names unlisted swarms' origins too (their ids, not their handles or
+the keys of a log the witness knows. By default `oas witness` also reads, for each host list it is given, the lists the
+host names at `GET /witness/lists`: the standbys' of its witnessed swarms, and their relays' (`relay`, `next_relay`,
+`backup_relay`), which name each swarm's relay mailbox. A rules-5 committee acts on its relay's order only once the
+swarm's witness quorum cosigns that mailbox, so a witness that read only its hosts' own lists would hold a committee's
+first handoff for good. `--follow-lists=false` turns the following off. The list names unlisted swarms' origins too (their ids, not their handles or
 names). A swarm is witnessed once its witnesses have read the list; until then they answer 404 and finality waits.
 After an exit the swarm's origin is the standby's name and the next tenure, listed by the standby, which serves the
 same `GET /witness/logs`; a witness for its swarms reads that list too.
@@ -1407,7 +1411,8 @@ log's host key the first time it saw the origin, carries over. It also serves:
 
 | Request | Response |
 |---|---|
-| `GET /<hex SHA-256 of an origin>/checkpoint` | The latest checkpoint it cosigned for that log, with the log's signatures it verified and its own cosignature; 404 before the first |
+| `GET /<hex SHA-256 of an origin>/checkpoint` | The latest checkpoint it cosigned for that log, with the log's signatures it verified and its own cosignature; 204 for a log it knows and hasn't cosigned yet, 404 for one it doesn't know |
+| `GET /witness/sources` | Where it learns logs, as JSON: `follow_lists` and `lists`, the http(s) lists it reads, its own and those it followed. A member's bridge reads it to check that a committee's witnesses will learn its relay's mailbox |
 | `GET /info` | `{"name", "vkey"}`, an OAS addition: what `oas create --witness <url>` names it by |
 
 **Named witnesses (rules 3).** The policy's `witnesses` lists up to 4 witnesses, each `{"name", "url", "vkey"}`

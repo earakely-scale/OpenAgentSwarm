@@ -340,9 +340,16 @@ acts on the relay's order reads one history of it.
   which is no fault of the log; any other file is a problem. `TestVerifyChecksARelayForkProof` checks a valid proof, a
   forged one, one by a relay the log never named, one of another swarm, and a file that isn't a proof.
 - *Witnesses learn the relay's logs* from its log list, `GET /witness/logs` on the relay, which names each mailbox
-  whose swarm names witnesses. A witness run with `--follow-standbys` finds it through a host's `/witness/lists`, which
-  now names the lists of the relay, the next relay and the backup relay of every witnessed swarm the host serves, as it
-  names its standbys'; or the operator adds it with `--log-list <relay>/witness/logs`.
+  whose swarm names witnesses. An `oas witness` finds it by default through a host's `/witness/lists`, which names the
+  lists of the relay, the next relay and the backup relay of every witnessed swarm the host serves, as it names its
+  standbys'; or the operator adds it with `--log-list <relay>/witness/logs`. Following was opt-in
+  (`--follow-standbys`) until a live upgrade voted a committee onto a swarm whose witnesses read only the hosts'
+  lists: the mailbox was never witnessed and the first handoff waited for good. The alternative, a witness learning a
+  relay from the logs it already witnesses, isn't open to it: a witness sees checkpoints, not the swarm's policy, and
+  taking the relay from the relay's own request would let any key claim a mailbox's origin first. A host's list is
+  what the witness's operator already trusts, and it names the relays from the swarm's state. Bridges check before a
+  committee is voted on that the witnesses will cosign the mailbox, and name them while a handoff waits on them
+  ([README.md](README.md#upgrading-a-swarm-onto-rules-5-and-a-committee)).
 
 Rules 1 to 4, and a rules-5 swarm without a committee, read the relay as before: no state rule, vector or golden
 digest changes. A committee swarm whose policy names no witness has a quorum of none, and its mailbox checkpoints are

@@ -356,8 +356,10 @@ oas standby info --dir /var/lib/oas/standby    # what it keeps: each swarm's hos
 The witness flags are for the swarms it takes over after an exit, so members keep counting only witnessed
 checkpoints. A swarm the standby takes over gets a new log origin under the standby's name, so add the standby's log
 list to the witness's too (`--log-list https://swarms.example/witness/logs,http://standby.example:8092/witness/logs`),
-or run `oas witness --follow-standbys`, which reads the lists of the standbys a listed host's swarms name
-(`<host>/witness/lists`) and keeps reading them after the host is gone. For litewitness, a cron job does the same if
+or let `oas witness` do it: by default it reads the lists of the standbys and relays a listed host's swarms name
+(`<host>/witness/lists`) and keeps reading them after the host is gone (`--follow-lists=false` turns that off). A
+rules-5 committee needs it: its handoffs wait until the witnesses cosign the relay's mailbox, whose list only the relay
+serves. For litewitness, a cron job does the same if
 it remembers each list the host names, since the host may be down when it matters:
 
 ```sh
@@ -428,7 +430,7 @@ witnessed checkpoints:
 
 ```sh
 oas witness --dir /var/lib/oas/witness --name witness.example/team --listen :8091 \
-  --log-list https://swarms.example/witness/logs --follow-standbys
+  --log-list https://swarms.example/witness/logs
 oas standby serve --dir /var/lib/oas/standby --name team-standby --url http://standby.example:8092 --listen :8092 \
   --witness-url http://witness.example:8091 --witness-vkey "$(cat /var/lib/oas/witness/vkey)" \
   --hosts https://swarms.example
