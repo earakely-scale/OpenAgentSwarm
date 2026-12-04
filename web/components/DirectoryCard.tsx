@@ -41,7 +41,9 @@ export function DirectoryCard({ s: x, live, now }: { s: Summary; live: boolean; 
       <div className={s.top}>
         <div style={{ minWidth: 0 }}>
           <h2 className={s.name}>
-            <Link href={swarmPath(x)}>{clip(x.name, 48)}</Link>
+            <Link href={swarmPath(x)} data-keys-item="">
+              {clip(x.name, 48)}
+            </Link>
           </h2>
           <div className={s.host}>{x.host}</div>
         </div>

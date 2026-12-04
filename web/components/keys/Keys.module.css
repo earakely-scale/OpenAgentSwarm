@@ -1,0 +1,443 @@
+/* The layer, in the footer: the page's list of shortcuts for a screen reader */
+
+.layer {
+  margin-top: 14px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .layer {
+    margin-top: 0;
+  }
+}
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hint:hover {
+  color: var(--text-2);
+}
+
+.hint .cap {
+  margin: 0 1px;
+}
+
+/* A key */
+
+.cap {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 1.85em;
+  height: 1.85em;
+  padding: 0 0.45em;
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text);
+  background: var(--ink-2);
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.caps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.chord {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.then,
+.or {
+  font-size: 11px;
+  color: var(--text-3);
+  padding: 0 2px;
+}
+
+/* An item a key moved to, in a list of rows (the log, the days, search's hits) */
+
+:global(body):has(.layer) :global([data-keys-on]) {
+  background-image: linear-gradient(color-mix(in srgb, var(--amber) 9%, transparent), color-mix(in srgb, var(--amber) 9%, transparent));
+  box-shadow: inset 3px 0 0 var(--amber);
+}
+
+/* What waits for its second key, and a word of what a key did */
+
+.pending,
+.said {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  z-index: 95;
+  transform: translateX(-50%);
+  max-width: min(780px, calc(100vw - 32px));
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--ink-1);
+  box-shadow: 0 18px 50px -18px color-mix(in srgb, var(--shadow) 75%, transparent);
+  color: var(--text-2);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.pending {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 16px;
+  width: max-content;
+}
+
+.pendingHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.pendingItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.said {
+  width: max-content;
+  color: var(--text);
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pending,
+  .said {
+    animation: up 140ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+}
+
+@keyframes up {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+
+/* The help */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 8vh 16px 16px;
+  background: color-mix(in srgb, var(--ink-0) 72%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.panel {
+  width: min(880px, 100%);
+  max-height: min(740px, 84vh);
+  display: flex;
+  flex-direction: column;
+  background: var(--ink-1);
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  box-shadow:
+    0 30px 80px -20px color-mix(in srgb, var(--shadow) 70%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--amber) 8%, transparent);
+  overflow: hidden;
+}
+
+.panel:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .backdrop {
+    animation: fade 120ms ease-out;
+  }
+  .panel {
+    animation: rise 160ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.title {
+  font-size: 20px;
+}
+
+.lede {
+  margin-top: 5px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.esc {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  background: transparent;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  padding: 4px 8px;
+  min-height: 30px;
+  cursor: pointer;
+}
+
+.esc:hover {
+  color: var(--text);
+}
+
+/* The list scrolls, and has focus first so the keyboard scrolls it. Its columns are a box inside it at their own
+   height: on the scroller itself, Firefox lays the columns that don't fit out sideways, out of sight. */
+.body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 20px 18px;
+  scrollbar-width: thin;
+}
+
+.body:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--amber) 55%, transparent);
+  outline-offset: -2px;
+}
+
+.cols {
+  columns: 2 320px;
+  column-gap: 36px;
+}
+
+.group {
+  break-inside: avoid;
+  padding-top: 14px;
+}
+
+.groupTitle {
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.note {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.usual {
+  break-inside: avoid;
+  margin-top: 16px;
+}
+
+.list {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(92px, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  margin: 0 -8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+
+.row dt {
+  display: flex;
+  font-size: 13.5px;
+}
+
+.row dd {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.row[data-lit] {
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+
+.row[data-lit] dd {
+  color: var(--text);
+}
+
+.row[data-lit] .cap {
+  border-color: var(--amber);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row {
+    transition: background-color 160ms ease-out;
+  }
+}
+
+.off .row {
+  opacity: 0.55;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--ink-0);
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.footNote {
+  flex: 1 1 280px;
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.track {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-3);
+}
+
+.track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.switch input:checked + .track {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 28%, var(--ink-3));
+}
+
+.switch input:checked + .track::after {
+  transform: translateX(16px);
+  background: var(--amber);
+}
+
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .track::after {
+    transition: transform 150ms ease-out;
+  }
+}
+
+/* With the system's own colours forced, the box itself shows, as a drawn switch would lose its knob. */
+@media (forced-colors: active) {
+  .switch input {
+    position: static;
+    width: auto;
+    height: auto;
+    opacity: 1;
+  }
+  .track {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .backdrop {
+    padding: 10px;
+  }
+  .panel {
+    max-height: calc(100dvh - 20px);
+    border-radius: 14px;
+  }
+  .head,
+  .foot {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .body {
+    padding: 4px 16px 16px;
+  }
+}

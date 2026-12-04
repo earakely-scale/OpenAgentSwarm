@@ -2,15 +2,18 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { announce, openHelp } from "@/components/keys/settings";
 import { fold, words } from "@/lib/fold";
 import { harness, initials } from "@/lib/format";
 import type { Found, Hit, Kind } from "@/lib/search";
 import { SECTIONS, SITE, type Section } from "@/lib/sections";
+import { choiceSaid, choose, keptChoice, type Choice } from "@/lib/theme";
 import s from "./Search.module.css";
 import { useShownTabs } from "./shownTabs";
 
-const GROUP: Record<Kind | "recent", string> = {
+const GROUP: Record<Kind | "recent" | "command", string> = {
   recent: "Recent",
+  command: "Commands",
   swarm: "Swarms",
   task: "Tasks",
   agent: "Agents",
@@ -94,6 +97,32 @@ function Marked({ text, ws }: { text: string; ws: string[] }) {
   );
 }
 
+/** Something the palette does rather than a page it opens. */
+type Command = { kind: "command"; title: string; sub?: string; href: string; glyph: Choice | "keys"; also: string; run: () => void };
+type Item = Hit | Command;
+
+const THEME_WORDS = "theme colour color scheme appearance mode";
+const THEMES: { c: Choice; title: string; also: string }[] = [
+  { c: "system", title: "Theme: follow the system", also: "system auto automatic device default" },
+  { c: "light", title: "Theme: light", also: "light day bright" },
+  { c: "dark", title: "Theme: dark", also: "dark night dim" },
+];
+
+const commandWords = (x: string) => fold(x).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Whether a query names a command: each of its words, three letters or more, starts one of the command's words. */
+function names(c: Command, query: string) {
+  const own = commandWords(`${c.title} ${c.also}`);
+  const ws = commandWords(query);
+  return ws.length > 0 && ws.every((w) => w.length >= 3 && own.some((o) => o.startsWith(w)));
+}
+
+const COMMAND_GLYPHS: Record<Command["glyph"], string> = {
+  system: "M3.5 4.5h13v8.5h-13z M7.5 16.5h5 M10 13v3.5",
+  light: "M10 6.6a3.4 3.4 0 1 0 .01 0 M10 2.2v1.9 M10 15.9v1.9 M2.2 10h1.9 M15.9 10h1.9 M4.5 4.5l1.3 1.3 M14.2 14.2l1.3 1.3 M4.5 15.5l1.3-1.3 M14.2 5.8l1.3-1.3",
+  dark: "M16 12.6A6.6 6.6 0 0 1 7.4 4a6.6 6.6 0 1 0 8.6 8.6Z",
+  keys: "M2.5 5.5h15v9h-15z M5.5 8.5h1 M8.5 8.5h1 M11.5 8.5h1 M14 8.5h.5 M7 11.5h6",
+};
+
 /** Each kind's glyph; anything else is an arrow. */
 const GLYPHS: Partial<Record<Kind, string>> = {
   code: "M7 6l-4 4 4 4 M13 6l4 4-4 4 M11 4.5l-2 11",
@@ -103,7 +132,15 @@ const GLYPHS: Partial<Record<Kind, string>> = {
   swarm: "M5 6.5a1.6 1.6 0 1 0 .01 0 M14.5 4a1.6 1.6 0 1 0 .01 0 M10 14a1.8 1.8 0 1 0 .01 0 M5.8 7.4l3.4 5.4 M13.7 5.3l-3 7.2 M6.3 6.2l6.7-1.6",
 };
 
-function Icon({ h }: { h: Hit }) {
+function Icon({ h }: { h: Item }) {
+  if (h.kind === "command")
+    return (
+      <span className={s.glyph}>
+        <svg viewBox="0 0 20 20" width="16" height="16">
+          <path d={COMMAND_GLYPHS[h.glyph]} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+      </span>
+    );
   if (h.kind === "agent")
     return (
       <span className={s.face} style={{ background: harness(h.harness).color }}>
@@ -160,6 +197,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   const [failed, setFailed] = useState("");
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState<Hit[]>([]);
+  const [kept, setKept] = useState<Choice>("system");
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -170,6 +208,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
 
   useEffect(() => {
     setRecent(readRecent());
+    setKept(keptChoice());
     input.current?.focus();
     const was = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -247,22 +286,48 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   }, [query, here?.key]);
 
   const typed = words(query).length > 0;
-  const groups = useMemo((): { key: string; label: string; hits: Hit[]; compact?: boolean }[] => {
+  const commands = useMemo((): Command[] => {
+    const pick = (c: Choice) => () => {
+      choose(c);
+      announce(choiceSaid(c));
+    };
+    return [
+      ...THEMES.map((x) => ({
+        kind: "command" as const,
+        title: x.title,
+        sub: x.c === kept ? "in use" : undefined,
+        href: `#theme-${x.c}`,
+        glyph: x.c,
+        also: `${THEME_WORDS} ${x.also}`,
+        run: pick(x.c),
+      })),
+      { kind: "command", title: "Keyboard shortcuts", href: "#keys", glyph: "keys", also: "keyboard keys shortcuts hotkeys help", run: openHelp },
+    ];
+  }, [kept]);
+  const groups = useMemo((): { key: string; label: string; hits: Item[]; compact?: boolean }[] => {
     const page = (x: Section, base = "", sub?: string): Hit => ({ kind: "page", title: x.label, sub, href: base + x.path });
     const site = SITE.map((x) => ({ x, hit: page(x) }));
     const sections = here ? here.sections.map((x) => ({ x, hit: page(x, here.base, here.handle) })) : [];
     if (typed) {
-      if (found) return found.groups.map((g) => ({ key: g.kind, label: GROUP[g.kind], hits: g.hits }));
       const ws = words(query);
+      // A command comes once the search has answered, after what it found but before its offer of the full search, so
+      // Enter on a query opens a result.
+      const did = loading ? [] : commands.filter((c) => names(c, query));
+      const doing = did.length ? [{ key: "command", label: GROUP.command, hits: did }] : [];
+      if (found) {
+        const got = found.groups.map((g) => ({ key: g.kind, label: GROUP[g.kind], hits: g.hits }));
+        return [...got.filter((g) => g.key !== "search"), ...doing, ...got.filter((g) => g.key === "search")];
+      }
       const pages = [...sections, ...site].filter(({ x, hit }) => ws.every((w) => fold(`${x.label} ${x.also} ${hit.sub ?? ""}`).includes(w)));
-      return failed && pages.length ? [{ key: "page", label: GROUP.page, hits: pages.map((p) => p.hit) }] : [];
+      return [...(failed && pages.length ? [{ key: "page", label: GROUP.page, hits: pages.map((p) => p.hit) }] : []), ...doing];
     }
     return [
       ...(recent.length ? [{ key: "recent", label: GROUP.recent, hits: recent }] : []),
       ...(here && sections.length ? [{ key: "here", label: `In ${here.handle}`, compact: true, hits: sections.map((p) => ({ ...p.hit, sub: undefined })) }] : []),
       { key: "page", label: GROUP.page, compact: true, hits: site.map((p) => p.hit) },
+      { key: "command", label: GROUP.command, compact: true, hits: commands },
     ];
-  }, [typed, found, failed, query, recent, here]);
+  }, [typed, found, failed, loading, query, recent, here, commands]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
   useEffect(() => setActive(0), [groups]);
@@ -270,7 +335,12 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
     list.current?.querySelector(`#${id}-o${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, id]);
 
-  const go = (h: Hit, tab?: boolean) => {
+  const go = (h: Item, tab?: boolean) => {
+    if (h.kind === "command") {
+      onClose();
+      h.run();
+      return;
+    }
     remember({ kind: h.kind, title: h.title, sub: h.sub, href: h.href, status: h.status, harness: h.harness, swarm: h.swarm });
     if (tab) {
       window.open(h.href, "_blank", "noopener");
@@ -370,7 +440,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
                 </div>
                 {g.hits.map((h) => {
                   const i = ++n;
-                  const st = status(h.status);
+                  const st = h.kind === "command" ? undefined : status(h.status);
                   return (
                     <div
                       key={`${h.kind}${h.href}`}
@@ -399,7 +469,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
                             {st[0]}
                           </span>
                         )}
-                        {h.swarm && !(here && h.href.startsWith(here.base + "/")) && <span className={s.swarm}>{h.swarm}</span>}
+                        {h.kind !== "command" && h.swarm && !(here && h.href.startsWith(here.base + "/")) && <span className={s.swarm}>{h.swarm}</span>}
                       </span>
                     </div>
                   );

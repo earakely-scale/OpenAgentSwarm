@@ -3,6 +3,9 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
+import { ListKeys } from "@/components/keys/ListKeys";
+import { useShortcuts } from "@/components/keys/registry";
+import { useKeysOn } from "@/components/keys/settings";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
 import { tokenStyle } from "@/lib/codeColour";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SnippetLine, SwarmRef } from "@/lib/findTypes";
@@ -18,6 +21,8 @@ type Scope = SwarmRef & { repos: string[] };
 const GoToDefinition = dynamic(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition), { ssr: false });
 
 const DEBOUNCE_MS = 250;
+/** Where the results' own keys work, as the shortcuts' help says it. */
+const IN_HITS = "In the results, on one";
 const KIND_LABEL: Record<SearchKind, string> = { code: "Code", tasks: "Tasks", talk: "Talk" };
 const NOUN: Record<SearchKind, [string, string]> = { code: ["file", "files"], tasks: ["task", "tasks"], talk: ["post", "posts"] };
 const langLabel = (l: string) => (Object.hasOwn(LANG_LABEL, l) ? LANG_LABEL[l] : l);
@@ -152,7 +157,7 @@ function CodeHit({ h, w, refOf, i }: { h: SearchHit; w: SwarmRef; refOf: (repo: 
   return (
     <article className={s.hit} aria-labelledby={`hit-${i}`}>
       <header className={s.hitHead}>
-        <IntentLink href={at()} className={s.path} id={`hit-${i}`} data-hit={i}>
+        <IntentLink href={at()} className={s.path} id={`hit-${i}`} data-hit={i} data-keys-item="">
           {cut >= 0 && (
             <span className={s.dir}>
               <Marked text={path.slice(0, cut + 1)} ranges={dirRanges} />
@@ -208,7 +213,7 @@ function TaskHit({ h, w, i }: { h: SearchHit; w: SwarmRef; i: number }) {
   return (
     <article className={`${s.hit} ${s.item}`} aria-labelledby={`hit-${i}`}>
       <header className={s.hitHead}>
-        <IntentLink href={taskHref(w, h.task ?? "")} className={s.title} id={`hit-${i}`} data-hit={i}>
+        <IntentLink href={taskHref(w, h.task ?? "")} className={s.title} id={`hit-${i}`} data-hit={i} data-keys-item="">
           <i className={s.dot} style={{ background: st?.[1] ?? "var(--text-3)" }} aria-hidden="true" />
           <span className={s.titleText}>
             <Marked text={h.title ?? h.task ?? ""} ranges={h.title_ranges} />
@@ -242,7 +247,7 @@ function TalkHit({ h, w, i }: { h: SearchHit; w: SwarmRef; i: number }) {
         <span className={s.face} style={{ background: who.color }} aria-hidden="true">
           {initials(h.actor ?? "?")}
         </span>
-        <IntentLink href={postHref(w, h)} className={s.who} id={`hit-${i}`} data-hit={i}>
+        <IntentLink href={postHref(w, h)} className={s.who} id={`hit-${i}`} data-hit={i} data-keys-item="">
           <bdi className={s.actor}>{clip(h.actor ?? "", 40)}</bdi> {posted(h)}
           {h.title ? (
             <>
@@ -393,10 +398,14 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   }, [f, ready, request, fallback]);
 
   const res: SearchResults | undefined = answer?.state === "ok" ? answer.results : undefined;
+  /** Where the hits ended when "Show more" was last pressed: a press whose page is the last takes the button away, and
+   * focus goes on to the first hit it revealed. */
+  const pressed = useRef<number>(undefined);
   const showMore = async () => {
     if (!cursor || paging) return;
     const ctl = new AbortController();
     page.current = ctl;
+    pressed.current = (res?.hits.length ?? 0) + more.length;
     setPaging(true);
     setPageBusy(false);
     try {
@@ -417,28 +426,40 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     }
   };
 
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      const el = document.activeElement;
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || (el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)))) return;
-      e.preventDefault();
-      input.current?.focus();
-      input.current?.select();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const keysOn = useKeysOn();
+  useShortcuts([
+    {
+      keys: ["/"],
+      does: "Search in the box above",
+      run: () => {
+        input.current?.focus();
+        input.current?.select();
+      },
+    },
+    ...((res?.hits.length ?? 0) > 0
+      ? [
+          { keys: ["ArrowDown", "ArrowUp"], does: "The result after or before; up from the first, the box", where: IN_HITS },
+          { keys: ["Escape"], does: "Back to the box", where: IN_HITS },
+        ]
+      : []),
+  ]);
 
   const focusHit = (i: number) => list.current?.querySelector<HTMLElement>(`[data-hit="${i}"]`)?.focus();
+  useEffect(() => {
+    const at = pressed.current;
+    if (at === undefined || paging) return;
+    pressed.current = undefined;
+    if (!cursor && document.activeElement === document.body) focusHit(at);
+  }, [paging, cursor]);
   const onListKey = (e: KeyboardEvent<HTMLOListElement>) => {
     const at = (document.activeElement as HTMLElement | null)?.closest("article")?.querySelector<HTMLElement>("[data-hit]")?.dataset.hit;
     if (at === undefined) return;
     const i = Number(at);
     const n = list.current?.querySelectorAll("[data-hit]").length ?? 0;
-    if (e.key === "ArrowDown" || (e.key === "j" && !e.metaKey && !e.ctrlKey)) {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       if (i + 1 < n) focusHit(i + 1);
-    } else if (e.key === "ArrowUp" || (e.key === "k" && !e.metaKey && !e.ctrlKey)) {
+    } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (i > 0) focusHit(i - 1);
       else input.current?.focus();
@@ -505,6 +526,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           autoComplete="off"
           autoCapitalize="off"
           enterKeyHint="search"
+          aria-keyshortcuts={keysOn ? "/" : undefined}
           aria-label={scope ? `Search ${scope.name}'s code, tasks and talk` : "Search every followed swarm's code, tasks and talk"}
           aria-describedby={`${id}-said`}
           placeholder={scope ? `Search ${clip(scope.name, 30)}: a lemma, a name, a phrase in quotes…` : "Search every swarm: a lemma, a name, a phrase in quotes…"}
@@ -517,9 +539,11 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           }}
         />
         {loading && <span className={s.spin} aria-hidden="true" />}
-        <kbd className={s.kbd} aria-hidden="true">
-          /
-        </kbd>
+        {keysOn && (
+          <kbd className={s.kbd} aria-hidden="true">
+            /
+          </kbd>
+        )}
       </form>
 
       {asked && answer?.state !== "old" && answer?.state !== "bad" && (
@@ -646,6 +670,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           </p>
         </div>
       )}
+      {hits.length > 0 && <ListKeys one="result" rows />}
       {hits.length > 0 && (
         <ol ref={list} className={`${s.hits}${loading ? ` ${s.stale}` : ""}`} onKeyDown={onListKey} aria-label="Hits">
           {hits.map((h, i) => {
@@ -660,7 +685,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       )}
       {cursor && hits.length > 0 && (
         <div className={s.moreRow}>
-          <button type="button" className="btn btn-sm" onClick={showMore} disabled={paging}>
+          <button type="button" className="btn btn-sm" onClick={showMore} aria-disabled={paging || undefined} data-keys-more="">
             {paging ? "Loading…" : `Show more (${hits.length.toLocaleString("en-US")} of ${count(f.kind)})`}
           </button>
           {pageBusy && !paging && <span className={s.said}>Search is busy; try again in a moment.</span>}
@@ -674,6 +699,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
 }
 
 function Start({ where, examples, onPick }: { where: string; examples: string[]; onPick: (q: string) => void }) {
+  const keysOn = useKeysOn();
   return (
     <div className={s.start}>
       <p className={s.lead}>
@@ -705,7 +731,15 @@ function Start({ where, examples, onPick }: { where: string; examples: string[];
         <div>
           <dt>Keys</dt>
           <dd>
-            <kbd>/</kbd> to search, <kbd>↑</kbd> <kbd>↓</kbd> between hits, <kbd>↵</kbd> to open.
+            {keysOn ? (
+              <>
+                <kbd>/</kbd> to search, <kbd>j</kbd> <kbd>k</kbd> or <kbd>↑</kbd> <kbd>↓</kbd> between hits, <kbd>↵</kbd> to open; <kbd>?</kbd> for every key.
+              </>
+            ) : (
+              <>
+                <kbd>↑</kbd> <kbd>↓</kbd> between hits, <kbd>↵</kbd> to open.
+              </>
+            )}
           </dd>
         </div>
       </dl>

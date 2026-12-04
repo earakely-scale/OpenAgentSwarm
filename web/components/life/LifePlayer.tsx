@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
+import { useShortcuts } from "@/components/keys/registry";
 import { tokenStyle } from "@/lib/codeColour";
 import { clip, harness, initials, plural } from "@/lib/format";
 import { inlineDiff, type Ranges } from "@/lib/inline";
@@ -200,6 +201,19 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   const name = path.split("/").pop() ?? path;
   const reduced = useReducedMotion();
   const playable = n > 1 && !reduced;
+  // Its keys answer in its own handler, while focus is in it; the help lists them.
+  const IN = "In the file's life";
+  useShortcuts([
+    ...(n > 1
+      ? [
+          { keys: ["ArrowLeft", "j"], does: "The change before", where: IN },
+          { keys: ["ArrowRight", "l"], does: "The change after", where: IN },
+          { keys: ["Home", "End"], does: "The first or the latest change", where: IN },
+        ]
+      : []),
+    ...(playable ? [{ keys: [" ", "k"], does: "Play or pause", where: IN }] : []),
+    { keys: ["Escape"], does: "Close it and show the file", where: IN },
+  ]);
   const [at, setAt] = useState(start);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);

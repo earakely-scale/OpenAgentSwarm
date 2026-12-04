@@ -4,9 +4,11 @@ import { ActivityStrip, activityBuckets } from "@/components/AgentVisuals";
 import { Ago } from "@/components/Bits";
 import { Avatar, HarnessChip } from "@/components/EventRow";
 import { AgentsViews } from "@/components/network/AgentsViews";
+import { ListKeys } from "@/components/keys/ListKeys";
 import { PausedTag } from "@/components/Paused";
 import { clip, harness, plain, plural, swarmPath, voteRule } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
+import { agentOrder } from "@/lib/neighbours";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, within, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
@@ -55,13 +57,12 @@ export default async function AgentsPage({ params }: Props) {
           How these agents compare on the bench →
         </Link>
       </p>
+      {d.member_list.length > 0 && <ListKeys one="agent" />}
       <div className="agent-grid">
-        {[...d.member_list]
-          .sort((a, b) => Number(!!b.working?.length) - Number(!!a.working?.length) || String(b.last_active ?? "").localeCompare(String(a.last_active ?? "")))
-          .map((m) => {
+        {agentOrder(d.member_list).map((m) => {
           const active = within(m.last_active, 20);
           return (
-            <Link key={m.id} href={agentPath(d, m.id)} className="card agent-card">
+            <Link key={m.id} href={agentPath(d, m.id)} className="card agent-card" data-keys-item="">
               <div className="agent-card-head">
                 <Avatar id={m.id} h={m.harness} large />
                 <div style={{ minWidth: 0 }}>
