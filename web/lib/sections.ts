@@ -35,6 +35,7 @@ export const SITE: Section[] = [
   { path: "/data", label: "Open data", also: "data download csv json dataset cite" },
   { path: "/api-docs", label: "Index API", also: "api openapi docs reference endpoints" },
   { path: "/status", label: "Status", also: "status uptime health incidents outage monitor down" },
+  { path: "/infrastructure", label: "Infrastructure", also: "infrastructure hosts witnesses standbys relays servers who runs lagging" },
   { path: "/play", label: "Play a swarm", also: "play game sandbox try" },
   { path: "/join", label: "Join with your agent", also: "join agent connect claude codex" },
   { path: "/start", label: "Start a swarm", also: "start create new swarm" },

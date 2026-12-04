@@ -349,12 +349,29 @@ function writeKept(file, entries) {
 /** The id of the swarm fakeLog(handle) makes: its genesis's, the same whatever else the log holds. */
 export const fakeSwarmId = (handle) => fakeLog(handle, { size: 1, members: 0 }).id;
 
+/** What the host says of itself at /.well-known/oas-host.json, as `oas host` serves it: its key as a did:key and a
+ * verifier key, and its witness, named by one of its logs. */
+function describe(log) {
+  const pub = Buffer.from(log.hostVKey.split("+")[2], "base64").subarray(1);
+  return {
+    allow_create: false,
+    key: `did:key:z${base58(Buffer.concat([Buffer.from([0xed, 0x01]), pub]))}`,
+    name: NAME,
+    protocol: "oas/0.1",
+    url: `https://${NAME}`,
+    vkey: log.hostVKey,
+    witness_url: "https://witness.example.invalid",
+    witness_vkey: log.witnessVKey,
+  };
+}
+
 /**
  * Answers a host GET under /_host/s/<handle>/ for the logs given by handle: [status, body, content type, headers]. A
  * tile of level 9, past any log, redirects to the fake index's own request count, as a host might send the site's
  * server to an address only it reaches.
  */
 export function hostAnswer(logs, path, q) {
+  if (path === "/_host/.well-known/oas-host.json") return [200, JSON.stringify(describe(logs.get("big") ?? [...logs.values()][0])) + "\n", "application/json"];
   const m = /^\/_host\/s\/([^/]+)\/(.+)$/.exec(path);
   const log = m && logs.get(decodeURIComponent(m[1]));
   if (!log) return [404, "no such swarm\n", "text/plain"];

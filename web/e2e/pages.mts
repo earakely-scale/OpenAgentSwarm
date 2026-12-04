@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
-import { ARRIVAL, build, HOST, older, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -883,6 +883,29 @@ async function statusDays(p: Tab) {
   await expect(days, "Home goes to the first day").toHaveAttribute("aria-valuenow", "0");
 }
 
+/**
+ * The infrastructure narrowed to what's amber or red: To look at presses, names itself in the address, says what it
+ * shows, dims the graph's working swarms and leaves them out of the host's table; a graph node under the keyboard
+ * lights what it's tied to; and Everything brings it all back.
+ */
+async function infraFilters(p: Tab) {
+  const look = p.getByRole("button", { name: /^To look at/ });
+  const table = p.getByRole("region", { name: `The swarms ${HOST} serves, and each part they run on` });
+  await expect(table, "every swarm shows at first").toContainText("quiet-1");
+  await look.click();
+  await expect(look).toHaveAttribute("aria-pressed", "true");
+  await expect(p, "the address names the filter").toHaveURL(/[?&]show=look$/);
+  await expect(p.getByRole("status").filter({ hasText: /^Showing the \d+ parts failing or to watch/ })).toBeVisible();
+  await expect(table, "a swarm with nothing to look at leaves the table").not.toContainText("quiet-1");
+  const graph = p.getByRole("group", { name: wide(p) ? "The graph, column by column" : "The graph, tier by tier" });
+  await expect(graph.getByRole("link", { name: /^Swarm quiet-1, / }), "the graph dims a swarm with nothing to look at").toHaveCSS("opacity", "0.18");
+  await graph.getByRole("link", { name: /^Swarm big/ }).focus();
+  await expect(graph.getByRole("link", { name: /^Swarm big/ }), "the node the keyboard is on is lit").toHaveCSS("opacity", "1");
+  await p.getByRole("button", { name: "Everything" }).click();
+  await expect(p, "Everything clears the address").not.toHaveURL(/show=/);
+  await expect(table).toContainText("quiet-1");
+}
+
 /** The guided join's storage after a visit that chose what only a visitor may: a link, how the agent works. */
 const joined = (hash: string, chose: { link?: string; turns?: number; shown?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
 /** When a returning visitor's commands first showed: before any scripted newcomer of this run joined, so each is theirs. */
@@ -1290,6 +1313,36 @@ export const PAGES: Row[] = [
     lacks: /Issue #3[359]\b|Last run didn't pass/,
     act: statusDays,
   },
+  // The registry's hosts come from the index's /v1/hosts, which an older index doesn't serve: it shows the hosts it lists
+  // a swarm on, and a host with none is unknown.
+  {
+    name: "infrastructure",
+    path: "/infrastructure",
+    landmark: heading(/^Host by host/),
+    says: old ? /This index doesn.t list the hosts it reads/ : new RegExp(`${HOST}[\\s\\S]*${OTHER_HOSTS.quiet}[\\s\\S]*Not watched[\\s\\S]*${OTHER_HOSTS.down}[\\s\\S]*Doesn.t check out[\\s\\S]*Witnesses[\\s\\S]*Standbys[\\s\\S]*Relays`),
+    lacks: old ? new RegExp(OTHER_HOSTS.quiet) : /This index doesn.t list the hosts it reads/,
+    act: infraFilters,
+  },
+  { name: "infrastructure, filtered by its address", path: "/infrastructure?show=standby", landmark: (p) => p.getByRole("button", { name: /^Standbys/, pressed: true }) },
+  { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/ },
+  {
+    name: "a host with no swarm",
+    path: `/infrastructure/${OTHER_HOSTS.quiet}`,
+    landmark: h1(OTHER_HOSTS.quiet),
+    old: 404,
+    says: old ? undefined : /Serves no swarm yet[\s\S]*lists no swarm[\s\S]*takes new swarms[\s\S]*Not watched/,
+    lacks: /0 swarms|every one followed|keeps up/,
+  },
+  {
+    name: "a host the index can't read",
+    path: `/infrastructure/${OTHER_HOSTS.down}`,
+    landmark: h1(OTHER_HOSTS.down),
+    old: 404,
+    says: old ? undefined : /Doesn.t check out[\s\S]*no such host\.[\s\S]*the host answered 503[\s\S]*What to look at/,
+    lacks: /keeps the 0|0 swarms/,
+  },
+  { name: "an unknown host", path: "/infrastructure/no.such.host.example", status: 404, landmark: notFound },
+  { name: "a host named __proto__", path: "/infrastructure/__proto__", status: 404, landmark: notFound },
   { name: "password swarm", path: `/s/${HOST}/locked`, landmark: heading("Only the catalog entry is public") },
   { name: "unknown swarm", path: `/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // A swarm the index doesn't follow shows its catalog entry on its sections, but has no items under them.
@@ -1590,6 +1643,8 @@ export const PAGES: Row[] = [
   { name: "image of a milestone with a broken escape", path: `/s/${HOST}/big/milestones/%25/opengraph-image`, fetch: "png" },
   { name: "image of this week", path: "/this-week/opengraph-image", fetch: "png" },
   { name: "image of the status", path: "/status/opengraph-image", fetch: "png" },
+  { name: "image of the infrastructure", path: "/infrastructure/opengraph-image", fetch: "png" },
+  { name: "image of a host", path: `/infrastructure/${HOST}/opengraph-image`, fetch: "png" },
   { name: "badge", path: (s) => `/badge/${HOST}/${s.handle}`, fetch: "svg" },
   { name: "badge of who's live", path: (s) => `/badge/${HOST}/${s.handle}.svg?metric=live`, fetch: "svg" },
   { name: "badge of an unknown swarm", path: `/badge/${HOST}/no-such-swarm`, fetch: "svg" },
@@ -1599,6 +1654,7 @@ export const PAGES: Row[] = [
   { name: "galaxy", path: "/api/galaxy", fetch: "json", down: 502 },
   { name: "status, checked now", path: "/api/status", fetch: "json" },
   { name: "status, the monitor's record", path: "/api/status/history", fetch: "json" },
+  { name: "infrastructure, checked now", path: "/api/infrastructure", fetch: "json" },
   { name: "live feed", path: (s) => `/api/live?swarm=${s.id}`, fetch: "json" },
   { name: "live feed of every swarm", path: "/api/live", fetch: "json" },
   { name: "events, as a page from before polls them", path: (s) => s.handle === "big" && `/api/events?swarm=${s.id}&limit=20&live=1`, fetch: "json" },

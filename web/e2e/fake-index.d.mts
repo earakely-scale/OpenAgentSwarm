@@ -1,6 +1,10 @@
 import type { Detail, Member, Repo, RepoMap, Stats, Summary } from "../lib/types";
 
 export const HOST: string;
+/** Hosts the registry lists past HOST, with no swarm: one whose catalog lists none, one the index can't reach. */
+export const OTHER_HOSTS: { quiet: string; down: string };
+/** A host as the index's /v1/hosts lists it. */
+export type FakeHost = { url: string; host: string; name?: string; operator?: string; added?: string; notes?: string; read?: string; ok: boolean; error?: string; swarms: number; followed: number };
 export const XSS: string[];
 /** Money, math, an inequality and code in a big task's Markdown body. */
 export const MATH: string;
@@ -46,7 +50,7 @@ export type FakeLog = {
 };
 /** A run of the production monitor's workflow as GitHub's API gives it (e2e/fake-github.mjs). */
 export type FakeRun = { id: number; event: string; status: string; conclusion: string | null; created_at: string; run_started_at: string };
-export type FakeData = { now: Date; swarms: FakeSwarm[]; stats: Stats; logs: Map<string, FakeLog>; github: { runs: FakeRun[]; issues: unknown[] } };
+export type FakeData = { now: Date; swarms: FakeSwarm[]; stats: Stats; hosts: FakeHost[]; logs: Map<string, FakeLog>; github: { runs: FakeRun[]; issues: unknown[] } };
 
 export function build(now?: Date): FakeData;
 /** A value as an index from before the newer optional fields gives it. */

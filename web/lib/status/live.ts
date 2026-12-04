@@ -218,12 +218,12 @@ async function witnessChecks(s: Summary, path: string, h: HostView, d: Detail | 
       const line = sigs.some((l) => l.name === w);
       const verified = seals ? seals.some((x) => x.ok) : undefined;
       const sawIndex = d?.integrity.signers?.includes(w);
-      return { w, line, verified, sawIndex, when: h.ok ? cosignedAt(h.note, w) : undefined };
+      return { w, id: key && key.vkey.split("+", 2).join("+"), line, verified, sawIndex, when: h.ok ? cosignedAt(h.note, w) : undefined };
     }),
   );
   const cosigned = rows.filter((r) => r.line && r.verified !== false).length;
   return rows.map((r): Check => {
-    const c = { id: `witness ${s.id} ${r.w}`, kind: "witness" as const, name: "Witness", who: clip(r.w, 40), checked: h.at, link };
+    const c = { id: `witness ${s.id} ${r.w}`, kind: "witness" as const, name: "Witness", who: clip(r.w, 40), ref: r.id ?? r.w, checked: h.at, link };
     const size = h.ok ? fmt(h.size) : "";
     if (!h.ok)
       return r.sawIndex
@@ -287,6 +287,7 @@ function standbyCheck(s: Summary, path: string, sb: StandbyCheck, size: number |
     kind: "standby" as const,
     name: "Standby",
     who: clip(sb.name || sb.url, 40),
+    ref: sb.url,
     visitors: standbyVisitors(hostUp),
     link: { href: `${path}/integrity`, label: "Its integrity" },
   };
@@ -351,8 +352,8 @@ function standbyChecks(s: Summary, path: string, d: Detail | undefined, at: stri
 }
 
 function relayCheck(s: Summary, path: string, d: Detail | undefined, at: string | undefined): Check {
-  const c = { id: `relay ${s.id}`, kind: "relay" as const, checked: at, link: { href: `${path}/integrity`, label: "Its integrity" } };
   const relay = d?.charter?.relay;
+  const c = { id: `relay ${s.id}`, kind: "relay" as const, ref: relay, checked: at, link: { href: `${path}/integrity`, label: "Its integrity" } };
   const name = "Relay";
   const who = relay ? clip(relay, 40) : undefined;
   if (!d) return { ...c, name, who, tone: "none", state: "Can't be read", value: ["the index didn't give this swarm's view"], agents: "Unknown from here.", visitors: "Unknown from here." };
