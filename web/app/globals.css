@@ -4619,32 +4619,30 @@ a.stat:hover {
     gap: 8px;
   }
 
-  .site-head .brand {
-    min-width: 44px;
-    min-height: 44px;
-    justify-content: center;
-  }
-
   .nav {
     gap: 0;
   }
 
-  .nav a {
+  .site-head .brand,
+  .nav a,
+  .site-foot li a,
+  a.more,
+  p.more a {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
     min-width: 44px;
     min-height: 44px;
   }
 
-  .btn-sm,
-  .toggle {
-    height: 44px;
+  .site-head .brand,
+  .nav a {
+    justify-content: center;
   }
 
+  .btn-sm,
+  .toggle,
   .head-compact .swarm-head .btn {
     height: 44px;
-    padding: 0 12px;
   }
 
   .site-foot ul {
@@ -4652,34 +4650,16 @@ a.stat:hover {
     gap: 0 12px;
   }
 
-  .site-foot li a {
-    display: inline-flex;
-    align-items: center;
-    min-width: 44px;
-    min-height: 44px;
-  }
-
   .crumbs a {
     padding: 14px 11px;
     margin-inline: -11px;
   }
 
-  .agent-link {
-    padding-block: 11px;
-    margin-block: -11px;
-  }
-
-  a.more,
-  p.more a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-
+  .agent-link,
   .post-head .who,
   .post-head .task-link {
-    padding-block: 10px;
-    margin-block: -10px;
+    padding-block: 11px;
+    margin-block: -11px;
   }
 
   .file-stats li {
@@ -4703,10 +4683,10 @@ a.stat:hover {
     max-height: none;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+    font-size: 14px;
   }
 
-  .head-compact .swarm-head h1,
-  .head-compact .swarm-head .swarm-name {
+  .head-compact .swarm-head :is(h1, .swarm-name) {
     font-size: 24px;
     display: -webkit-box;
     -webkit-line-clamp: 2;
