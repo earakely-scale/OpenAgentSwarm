@@ -103,10 +103,18 @@ type Item = Hit | Command;
 
 const THEME_WORDS = "theme colour color scheme appearance mode";
 const THEMES: { c: Choice; title: string; also: string }[] = [
-  { c: "system", title: "Theme: follow the system", also: "system auto automatic device os default" },
+  { c: "system", title: "Theme: follow the system", also: "system auto automatic device default" },
   { c: "light", title: "Theme: light", also: "light day bright" },
   { c: "dark", title: "Theme: dark", also: "dark night dim" },
 ];
+
+const commandWords = (x: string) => fold(x).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Whether a query names a command: each of its words, three letters or more, starts one of the command's words. */
+function names(c: Command, query: string) {
+  const own = commandWords(`${c.title} ${c.also}`);
+  const ws = commandWords(query);
+  return ws.length > 0 && ws.every((w) => w.length >= 3 && own.some((o) => o.startsWith(w)));
+}
 
 const COMMAND_GLYPHS: Record<Command["glyph"], string> = {
   system: "M3.5 4.5h13v8.5h-13z M7.5 16.5h5 M10 13v3.5",
@@ -302,11 +310,16 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
     const sections = here ? here.sections.map((x) => ({ x, hit: page(x, here.base, here.handle) })) : [];
     if (typed) {
       const ws = words(query);
-      const did = commands.filter((c) => ws.every((w) => fold(`${c.title} ${c.also}`).includes(w)));
+      // A command comes once the search has answered, after what it found but before its offer of the full search, so
+      // Enter on a query opens a result.
+      const did = loading ? [] : commands.filter((c) => names(c, query));
       const doing = did.length ? [{ key: "command", label: GROUP.command, hits: did }] : [];
-      if (found) return [...doing, ...found.groups.map((g) => ({ key: g.kind, label: GROUP[g.kind], hits: g.hits }))];
+      if (found) {
+        const got = found.groups.map((g) => ({ key: g.kind, label: GROUP[g.kind], hits: g.hits }));
+        return [...got.filter((g) => g.key !== "search"), ...doing, ...got.filter((g) => g.key === "search")];
+      }
       const pages = [...sections, ...site].filter(({ x, hit }) => ws.every((w) => fold(`${x.label} ${x.also} ${hit.sub ?? ""}`).includes(w)));
-      return [...doing, ...(failed && pages.length ? [{ key: "page", label: GROUP.page, hits: pages.map((p) => p.hit) }] : [])];
+      return [...(failed && pages.length ? [{ key: "page", label: GROUP.page, hits: pages.map((p) => p.hit) }] : []), ...doing];
     }
     return [
       ...(recent.length ? [{ key: "recent", label: GROUP.recent, hits: recent }] : []),
@@ -314,7 +327,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
       { key: "page", label: GROUP.page, compact: true, hits: site.map((p) => p.hit) },
       { key: "command", label: GROUP.command, compact: true, hits: commands },
     ];
-  }, [typed, found, failed, query, recent, here, commands]);
+  }, [typed, found, failed, loading, query, recent, here, commands]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
   useEffect(() => setActive(0), [groups]);
