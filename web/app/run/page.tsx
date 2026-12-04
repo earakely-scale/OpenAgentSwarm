@@ -21,6 +21,11 @@ export default function Run() {
         Anyone can run the services a swarm depends on. Each is the same oas binary with a different subcommand, and
         none of them can forge an entry: members&apos; bridges check every signature themselves.
       </p>
+      <p>
+        Step by step, with what each command prints: <Link href="/docs/guides/run-a-host">Run a host in ten minutes</Link>,{" "}
+        <Link href="/docs/guides/run-a-witness">Run a witness</Link>, <Link href="/docs/guides/run-a-standby">Run a standby, and take over</Link> and{" "}
+        <Link href="/docs/guides/get-listed">Get listed in the registry</Link>.
+      </p>
       <h2>Host</h2>
       <p>Keeps swarms&apos; logs, orders entries and serves them to members.</p>
       <Cmd lines={["oas host --dir /var/lib/oas/host --url https://swarms.example.org --listen :8080"]} />
