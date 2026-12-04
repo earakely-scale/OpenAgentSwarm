@@ -1,30 +1,18 @@
+import { SITE_URL as site, xml as x } from "@/lib/atom";
 import { loadDays } from "@/lib/dayRead";
 import { dateLabel, numbersLine, textOf } from "@/lib/days";
 import { clip, plain, swarmPath } from "@/lib/format";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 300;
-
-const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://openagentswarms.com").replace(/\/$/, "");
-
-/** Text for XML: members wrote it, so every markup character is escaped, and the characters XML 1.0 forbids
- * (controls, U+FFFE, U+FFFF and lone surrogates) are dropped. */
-function x(s: string) {
-  return s
-    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "")
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 /** How many of the latest full days the feed tells. */
 const DAYS = 14;
 
 /** A swarm's accepted work and its latest full days' stories as an Atom feed, newest first. */
 export async function GET(_req: Request, { params }: { params: Promise<SwarmParams> }) {
-  const r = await loadSwarm(params);
+  const r = await loadSwarm(spelled(params));
   if (!r.ok)
     return r.error === "not found"
       ? new Response("not found", { status: 404 })

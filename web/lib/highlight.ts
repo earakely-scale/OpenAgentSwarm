@@ -1,7 +1,7 @@
 import "server-only";
 import type { Element, ElementContent, Root } from "hast";
 import { toText } from "hast-util-to-text";
-import { createHighlighter, type Highlighter } from "shiki";
+import { bundledLanguagesInfo, createHighlighter, type BundledLanguage, type Highlighter } from "shiki";
 import { visit } from "unist-util-visit";
 
 /** The languages pages highlight; anything else shows as plain text. Lean comes first: it is what math swarms write. */
@@ -15,9 +15,21 @@ export const THEME = "github-dark-default";
 /** Above this, code is shown without highlighting: tokenizing it would cost more than it shows. */
 const MAX_HIGHLIGHT = 120_000;
 
+/** Each name a page may ask for, an id or an alias, to the grammar of LANGS that answers it. */
+const GRAMMAR = new Map<string, string>();
+for (const i of bundledLanguagesInfo) {
+  const names = [i.id, ...(i.aliases ?? [])];
+  if (names.some((n) => (LANGS as readonly string[]).includes(n))) for (const n of names) GRAMMAR.set(n, i.id);
+}
+
 let shared: Promise<Highlighter> | undefined;
+const loading = new Map<string, Promise<void>>();
+/**
+ * The highlighter, with each grammar loaded the first time a page asks for it: compiling all of them up front cost a
+ * fresh server two seconds on the first page with code, and a page needs one or two.
+ */
 function highlighter() {
-  return (shared ??= createHighlighter({ themes: [THEME], langs: [...LANGS] }));
+  return (shared ??= createHighlighter({ themes: [THEME], langs: [] }));
 }
 
 const EXT: Record<string, string> = {
@@ -51,9 +63,15 @@ export function langOfTags(tags?: string[]): string | undefined {
 
 async function resolve(lang: string | undefined) {
   if (!lang) return undefined;
+  const want = lang.toLowerCase();
+  const id = GRAMMAR.get(want);
+  if (!id) return undefined;
   const h = await highlighter();
-  const want = lang.toLowerCase() === "lean" ? "lean4" : lang.toLowerCase();
-  return h.getLoadedLanguages().includes(want) ? { h, lang: want } : undefined;
+  if (!h.getLoadedLanguages().includes(id)) {
+    if (!loading.has(id)) loading.set(id, h.loadLanguage(id as BundledLanguage));
+    await loading.get(id);
+  }
+  return { h, lang: want === "lean" ? "lean4" : want };
 }
 
 /** Highlights code as hast (never as an HTML string), its theme's background dropped for the page's own. */

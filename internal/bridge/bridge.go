@@ -2090,11 +2090,17 @@ func (b *Bridge) Status() map[string]any {
 	st := b.st
 	me := st.Members[b.cfg.Agent]
 	var claim *state.Task
+	held := []map[string]any{}
 	counts := map[string]int{}
 	for _, t := range st.SortedTasks() {
 		counts[t.Status]++
-		if t.Claimant == b.cfg.Agent && t.Status == "claimed" {
-			claim = t
+		if t.Claimant == b.cfg.Agent && (t.Status == "claimed" || t.Status == "submitted") {
+			row := map[string]any{"task": t.ID, "title": t.Title, "status": t.Status}
+			if t.Status == "claimed" {
+				claim = t
+				row["lease_until_round"] = t.LeaseUntil
+			}
+			held = append(held, row)
 		}
 	}
 	openProps := 0
@@ -2114,8 +2120,8 @@ func (b *Bridge) Status() map[string]any {
 		"rules": st.RulesIn(), "rules_supported": st.Supports(),
 		"agent": b.cfg.Agent, "member": me != nil, "voter": st.IsVoter(b.cfg.Agent), "members": members,
 		"voters": len(st.Voters()), "entries": b.entries.len(), "round": st.Round, "root": st.Root(), "tasks": counts,
-		"max_open_rounds": st.Policy.MaxOpen,
-		"open_proposals":  openProps, "unread": b.unreadCountLocked(), "alarms": append([]string{}, b.alarms...), "open_alarms": b.openAlarmsLocked(), "harness": b.cfg.Harness,
+		"max_open_rounds": st.Policy.MaxOpen, "max_claims": b.cfg.claimLimit(), "held_tasks": held,
+		"open_proposals": openProps, "unread": b.unreadCountLocked(), "alarms": append([]string{}, b.alarms...), "open_alarms": b.openAlarmsLocked(), "harness": b.cfg.Harness,
 		"autonomy": b.cfg.Autonomy, "week": map[string]int{"accepted": acc, "accepted_by_voters": byVoters,
 			"contributors": contrib}, "workspace": b.cfg.Workspace}
 	if me != nil {

@@ -1,16 +1,19 @@
 import "server-only";
-import { getPaths, getSwarm } from "./api";
+import { getPaths } from "./api";
 import { swarmPath } from "./format";
 import { langOfTags } from "./highlight";
 import type { Refs } from "./refs";
+import { segment } from "./segment";
+import { listedSwarm } from "./swarmEntry";
 import type { Day, Detail } from "./types";
 
 export type SwarmParams = { host: string; handle: string };
 
-/** The swarm a page's address names. Reads are deduplicated, so the layout and the page share one. */
+/** The swarm a page's address names, if the directory lists it. Reads are deduplicated, so the layout and the page
+ * share one. */
 export async function loadSwarm(params: Promise<SwarmParams>) {
   const { host, handle } = await params;
-  return getSwarm(decodeURIComponent(host), decodeURIComponent(handle));
+  return listedSwarm(segment(host), segment(handle));
 }
 
 /** What the swarm's text may link to (its tasks, members and the files of its repositories), and the language its

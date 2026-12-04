@@ -1,0 +1,795 @@
+/* A swarm's milestones: its story, its records, each month's leader and what is still to come. */
+
+.faint {
+  color: var(--text-3);
+}
+
+.tStart,
+.tAccept,
+.tCount {
+  --tone: var(--amber);
+}
+
+.tJoin {
+  --tone: var(--h-other);
+}
+
+.tWork {
+  --tone: var(--text-2);
+}
+
+.tBack {
+  --tone: var(--bad);
+}
+
+.tVote {
+  --tone: var(--ok);
+}
+
+.tRecord {
+  --tone: var(--h-hermes);
+}
+
+/* The page's head: what it is, how much it holds, and the swarm's life with its moments pinned on it */
+
+.hero {
+  margin-top: 26px;
+  border-top: 3px double var(--line-2);
+  border-bottom: 1px solid var(--line);
+  padding: 16px 0 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.dateline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.dateline b {
+  color: var(--amber);
+  font-weight: 500;
+}
+
+.title {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: clamp(28px, 4.4vw, 46px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  margin: 0;
+  max-width: 24em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.title a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber) 55%, transparent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.12em;
+}
+
+.title a:hover {
+  color: var(--amber-2);
+}
+
+.dek {
+  font-size: 17px;
+  color: var(--text-2);
+  max-width: 50em;
+  overflow-wrap: anywhere;
+}
+
+.dek a {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 0;
+}
+
+.numbers div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.numbers dt {
+  order: 2;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.numbers dd {
+  margin: 0;
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+/* The ribbon: each day's accepted work as a bar, the swarm's moments as pins above it */
+
+.ribbon {
+  position: relative;
+  margin-top: 6px;
+  padding-top: 34px;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  height: 56px;
+  border-bottom: 2px solid var(--ink-3);
+}
+
+.bars span {
+  flex: 1 1 0;
+  min-width: 0;
+  background: var(--amber);
+  border-radius: 2px 2px 0 0;
+  opacity: 0.85;
+}
+
+.bars span.none {
+  background: transparent;
+}
+
+.bars span.dayStart {
+  box-shadow: -1px 0 0 var(--line);
+}
+
+.bars.spanned span {
+  opacity: 0.3;
+}
+
+.bars.spanned span.hit {
+  background: var(--tone, var(--amber));
+  opacity: 1;
+}
+
+.pins {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 34px;
+}
+
+.pin {
+  position: absolute;
+  bottom: -2px;
+  width: 0;
+  height: 100%;
+}
+
+.pin::before {
+  content: "";
+  position: absolute;
+  left: -0.5px;
+  bottom: 0;
+  width: 1px;
+  height: calc(100% - 6px);
+  background: color-mix(in srgb, var(--tone) 45%, transparent);
+}
+
+.pin::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: var(--lift, 0px);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 3px var(--ink-0);
+}
+
+.pin.big::after {
+  left: -6px;
+  width: 12px;
+  height: 12px;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 5px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -1px;
+  background: var(--tone);
+}
+
+.legend .barKey {
+  border-radius: 2px;
+  background: var(--amber);
+}
+
+/* Sections */
+
+.grid {
+  display: grid;
+  gap: 28px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 8px;
+}
+
+@media (min-width: 1000px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) 330px;
+  }
+}
+
+.side {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  margin-top: 30px;
+  min-width: 0;
+}
+
+.main {
+  min-width: 0;
+}
+
+.section {
+  margin-top: 30px;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 12px;
+}
+
+.sectionHead h2 {
+  font-size: 21px;
+}
+
+.sectionHead h2 span {
+  color: var(--text-3);
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 15px;
+  margin-left: 8px;
+}
+
+.sectionHead p {
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+.cardTitle {
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+
+/* Records: a card each, its figure large */
+
+.records {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.record {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 16px 18px 15px;
+  border-top: 3px solid var(--tone);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.recordLabel {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.recordLabel a:hover {
+  color: var(--amber-2);
+}
+
+.value {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 34px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.measure {
+  font-size: 13px;
+  color: var(--text-3);
+  margin-top: -2px;
+}
+
+.recordText {
+  font-size: 14.5px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.recordText a,
+.text a,
+.echo a,
+.month a {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.recordText a:hover,
+.text a:hover,
+.echo a:hover,
+.month a:hover {
+  color: var(--amber-2);
+}
+
+.when {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.share {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.share:hover {
+  color: var(--amber-2);
+}
+
+/* The story: a chapter per day, a line per moment */
+
+.story {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chapter {
+  position: relative;
+  padding: 0 0 6px 0;
+}
+
+.chapterHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 18px 0 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+
+.chapterHead h3 {
+  font-size: 17px;
+}
+
+.chapterHead h3 a:hover {
+  color: var(--amber-2);
+}
+
+.chapterHead span {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.chapterHead p {
+  flex-basis: 100%;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.moments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: relative;
+}
+
+.moments::before {
+  content: "";
+  position: absolute;
+  left: 63px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  background: var(--line);
+  border-radius: 1px;
+}
+
+.moment {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px 30px minmax(0, 1fr);
+  align-items: start;
+  padding: 9px 0;
+  scroll-margin-top: 140px;
+}
+
+.moment:target .text {
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
+  border-radius: 8px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--amber) 9%, transparent);
+}
+
+.moment time {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text-3);
+  padding-top: 3px;
+}
+
+.dot {
+  justify-self: center;
+  margin-top: 6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 4px var(--ink-0);
+  position: relative;
+}
+
+.major .dot {
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  box-shadow:
+    0 0 0 4px var(--ink-0),
+    0 0 0 6px color-mix(in srgb, var(--tone) 35%, transparent);
+}
+
+.minor .dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 8px;
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 15.5px;
+  color: var(--text);
+}
+
+.minor .text {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tone);
+  margin-bottom: 2px;
+}
+
+.kind a {
+  color: inherit;
+  font-weight: 500;
+}
+
+.kind a:hover {
+  color: var(--amber-2);
+}
+
+.badge {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--tone) 50%, var(--line));
+  border-radius: 999px;
+  padding: 0 8px;
+}
+
+.more {
+  display: block;
+  font-size: 14px;
+  color: var(--text-3);
+  margin-top: 3px;
+}
+
+.who {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.who a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 550;
+}
+
+.who a:hover {
+  color: var(--amber-2);
+}
+
+.who > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.at {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.who :global(.avatar) {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+  border-radius: 6px;
+}
+
+@media (max-width: 560px) {
+  /* The dot's column holds a major moment's dot with its rings, 28px across, clear of the time and the text. */
+  .moments::before {
+    left: 55px;
+  }
+
+  .record {
+    padding: 13px 15px 12px;
+    gap: 4px;
+  }
+
+  .value {
+    font-size: 29px;
+  }
+
+  .moment {
+    grid-template-columns: 40px 32px minmax(0, 1fr);
+  }
+
+  .text {
+    font-size: 15px;
+  }
+}
+
+/* On this day, the months' leaders, what is still to come */
+
+.today {
+  border-top: 3px solid var(--amber);
+}
+
+.todayDate {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.todayN {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 4px 0 10px;
+}
+
+.echoes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.echo {
+  font-size: 14.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  border-left: 2px solid var(--line-2);
+  padding-left: 12px;
+}
+
+.echo b {
+  display: block;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 2px;
+}
+
+.echo b a {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.months {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.month {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.monthTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.monthTop b {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.monthTop b a {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.monthTop span {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.meter {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ink-3);
+  overflow: hidden;
+  display: flex;
+}
+
+.meter i {
+  background: var(--amber);
+}
+
+.meter i + i {
+  background: color-mix(in srgb, var(--amber) 35%, var(--ink-3));
+}
+
+.toCome {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.toCome li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.toCome li::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  border: 2px dashed var(--text-3);
+}
+
+.toCome b {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.empty {
+  padding: 22px 20px;
+  color: var(--text-2);
+}
+
+.empty h3 {
+  font-size: 18px;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+
+.note {
+  font-size: 13px;
+  color: var(--text-3);
+  margin-top: 18px;
+  max-width: 60em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .moment:target .text {
+    transition: background 0.4s;
+  }
+}

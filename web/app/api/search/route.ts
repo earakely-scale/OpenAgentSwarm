@@ -1,9 +1,8 @@
-import { limiter } from "@/lib/rateLimit";
+import { upstreamGate } from "@/lib/rateLimit";
 import { search } from "@/lib/search";
 
 /** What one visitor may ask of this process (a fast typist's pace, with room for a burst), and what all may at once. */
-const perVisitor = limiter(3, 10);
-const overall = limiter(30, 60);
+const gate = upstreamGate({ rate: 3, burst: 10 }, { rate: 30, burst: 60 });
 
 /**
  * The palette's search: ?q= the words (the first 100 characters count), &in= the host/handle of the swarm the reader is
@@ -12,8 +11,7 @@ const overall = limiter(30, 60);
  * answer's `error`, still a 200, so the browser logs no failed request for it.
  */
 export async function GET(req: Request) {
-  const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
-  const wait = perVisitor(visitor) || overall("");
+  const wait = gate(req);
   if (wait) return Response.json({ error: "busy", retry: wait }, { status: 429, headers: { "Retry-After": String(wait), "Cache-Control": "no-store" } });
   const url = new URL(req.url);
   const r = await search((url.searchParams.get("q") ?? "").slice(0, 200), url.searchParams.get("in")?.slice(0, 200));

@@ -1,0 +1,1014 @@
+/* /learn: the pages that explain the protocol, their diagrams and their notes. */
+
+.page {
+  padding-top: 40px;
+  padding-bottom: 24px;
+}
+
+.crumbs {
+  font-size: 13.5px;
+  color: var(--text-3);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.crumbs a:hover {
+  color: var(--amber-2);
+}
+
+.head {
+  margin-top: 18px;
+  max-width: 860px;
+}
+
+.head h1 {
+  margin-top: 10px;
+  font-size: clamp(32px, 5vw, 50px);
+  font-weight: 800;
+}
+
+.lede {
+  margin-top: 14px;
+  font-size: 17.5px;
+  color: var(--text-2);
+  max-width: 44em;
+}
+
+.layout {
+  display: grid;
+  gap: 32px;
+  margin-top: 28px;
+  align-items: start;
+}
+
+@media (min-width: 1100px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 232px;
+  }
+}
+
+.main {
+  min-width: 0;
+}
+
+.side {
+  display: none;
+}
+
+@media (min-width: 1100px) {
+  .side {
+    display: block;
+    position: sticky;
+    top: 84px;
+  }
+}
+
+.sideList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  counter-reset: idea;
+}
+
+.sideList a {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.sideList a:hover {
+  background: var(--ink-2);
+  color: var(--text);
+}
+
+.sideList a[aria-current="page"] {
+  background: color-mix(in srgb, var(--amber) 10%, var(--ink-1));
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--amber);
+}
+
+.sideNum {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  padding-top: 2px;
+}
+
+.sideTitle {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 0 10px 8px;
+}
+
+/* The example's source: live from the index, or the fixed copy. */
+
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  padding: 5px 12px 5px 10px;
+  background: var(--ink-1);
+  max-width: 100%;
+}
+
+.source a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.liveDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent);
+  animation: live 2.4s ease-out infinite;
+}
+
+.fixedDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+@keyframes live {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+/* Sections and prose */
+
+.section {
+  margin-top: 44px;
+}
+
+.section:first-child {
+  margin-top: 0;
+}
+
+.section h2 {
+  font-size: clamp(22px, 2.6vw, 28px);
+}
+
+.section h3 {
+  font-size: 18px;
+  margin-top: 26px;
+}
+
+.prose {
+  max-width: 46em;
+  color: var(--text-2);
+  font-size: 16.5px;
+}
+
+.prose p {
+  margin-top: 12px;
+}
+
+.prose strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.prose code {
+  color: var(--text);
+}
+
+.prose ul,
+.prose ol {
+  margin: 12px 0 0;
+  padding-left: 22px;
+}
+
+.prose li {
+  margin-top: 6px;
+}
+
+.prose a {
+  color: var(--amber-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber) 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.cite {
+  font-size: 0.68em;
+  line-height: 0;
+  margin-left: 1px;
+  vertical-align: super;
+}
+
+.cite a {
+  font-family: var(--font-mono);
+  color: var(--text-3);
+  text-decoration: none;
+  padding: 0 1px;
+}
+
+.cite a:hover {
+  color: var(--amber-2);
+}
+
+/* The real example, set apart from the explanation. */
+
+.example {
+  margin-top: 18px;
+  border: 1px solid color-mix(in srgb, var(--amber) 26%, var(--line));
+  border-radius: var(--radius);
+  background:
+    radial-gradient(600px 200px at 0% 0%, color-mix(in srgb, var(--amber) 7%, transparent), transparent 70%),
+    var(--ink-1);
+  padding: 16px 20px 18px;
+  max-width: 52em;
+}
+
+.exampleHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.example p {
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.example p.faintLine {
+  color: var(--text-3);
+  font-size: 14px;
+}
+
+.example a {
+  color: var(--amber-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber) 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.links a {
+  font-size: 13.5px;
+  color: var(--text-2);
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  padding: 4px 12px;
+  text-decoration: none;
+  background: var(--ink-2);
+}
+
+.links a:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+/* Diagrams */
+
+.fig {
+  margin: 20px 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background:
+    radial-gradient(900px 300px at 0% 0%, color-mix(in srgb, var(--h-codex) 5%, transparent), transparent 70%),
+    radial-gradient(700px 280px at 100% 100%, color-mix(in srgb, var(--amber) 4%, transparent), transparent 70%),
+    var(--ink-1);
+  overflow: hidden;
+}
+
+.figHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px 0;
+}
+
+.figTitle {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 0;
+  font-weight: 500;
+}
+
+.figBody {
+  padding: 8px 18px 18px;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.svg text {
+  font-family: var(--font-body);
+  fill: var(--text-2);
+  font-size: 13px;
+}
+
+.svg .mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.cap {
+  font-family: var(--font-mono) !important;
+  font-size: 10.5px !important;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  fill: var(--text-3) !important;
+}
+
+.caption {
+  margin-top: 12px;
+  min-height: 3.2em;
+  font-size: 15px;
+  color: var(--text);
+  max-width: 46em;
+}
+
+.caption .faint {
+  color: var(--text-3);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--text-3);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn[aria-pressed="true"] {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, var(--ink-2));
+}
+
+.btnPrimary {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+
+.btnPrimary:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--amber-2);
+  border-color: var(--amber-2);
+}
+
+.btnBad {
+  border-color: color-mix(in srgb, var(--bad) 50%, var(--line-2));
+}
+
+.btnBad[aria-pressed="true"] {
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 16%, var(--ink-2));
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--text-2);
+  background: transparent;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.chip:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.chip[aria-pressed="true"] {
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-color: var(--amber);
+}
+
+/* Forced colours drop the fill that marks a choice pressed: mark it with the system's highlight. */
+@media (forced-colors: active) {
+  .chip[aria-pressed="true"],
+  .btn[aria-pressed="true"],
+  .option[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+}
+
+.stepCount {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text-3);
+  margin-left: auto;
+}
+
+.range {
+  width: 100%;
+  accent-color: var(--amber);
+  margin: 6px 0 0;
+}
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  margin: 12px 0 0;
+}
+
+.readout div {
+  display: flex;
+  flex-direction: column-reverse;
+  min-width: 0;
+}
+
+.readout dt {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.readout dd {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 14.5px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-2);
+}
+
+.verdict::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: none;
+}
+
+.ok::before {
+  background: var(--ok);
+}
+
+.warn::before {
+  background: var(--warn);
+}
+
+.bad::before {
+  background: var(--bad);
+}
+
+.amber::before {
+  background: var(--amber);
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-2);
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.toggle input {
+  accent-color: var(--amber);
+  width: 16px;
+  height: 16px;
+}
+
+.grid2 {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+@media (min-width: 760px) {
+  .grid2 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink-0) 35%, var(--ink-1));
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.panel h3 {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: inherit;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.fieldRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.stepper button {
+  width: 34px;
+  height: 32px;
+  border: 0;
+  background: var(--ink-2);
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.stepper button:disabled,
+.stepper button[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stepper output {
+  min-width: 36px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* Tables of a real swarm */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin-top: 12px;
+}
+
+.table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-3);
+  font-size: 12.5px;
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.table td {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.table td:first-child {
+  color: var(--text);
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+/* The notes: which part of the code each claim comes from. */
+
+.notes {
+  margin-top: 56px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+
+.notes h2 {
+  font-size: 15px;
+  font-family: var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.notes ol {
+  margin: 10px 0 0;
+  padding-left: 26px;
+  display: grid;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.notes li {
+  scroll-margin-top: 90px;
+}
+
+.notes li:target {
+  color: var(--text);
+}
+
+.notes a {
+  color: var(--text-2);
+}
+
+.notes a:hover {
+  color: var(--amber-2);
+}
+
+.notes code {
+  font-size: 12.5px;
+}
+
+/* Next and previous */
+
+.pager {
+  display: grid;
+  gap: 12px;
+  margin-top: 40px;
+}
+
+@media (min-width: 640px) {
+  .pager {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.pager a {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--ink-1);
+}
+
+.pager a:hover {
+  border-color: var(--line-2);
+  color: inherit;
+}
+
+.pager .next {
+  text-align: right;
+}
+
+.pagerLabel {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.pagerTitle {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-head);
+  font-weight: 650;
+  font-size: 18px;
+  color: var(--text);
+}
+
+/* The quiz on the failures page */
+
+.predict {
+  margin-top: 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.predict p {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.options {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.option {
+  text-align: left;
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--text-2);
+  background: var(--ink-2);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+
+.option:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--text-3);
+  color: var(--text);
+}
+
+.option:disabled,
+.option[aria-disabled="true"] {
+  cursor: default;
+}
+
+.right {
+  border-color: var(--ok);
+  color: var(--text);
+  background: color-mix(in srgb, var(--ok) 10%, var(--ink-2));
+}
+
+.wrong {
+  border-color: color-mix(in srgb, var(--bad) 60%, var(--line-2));
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 520px) {
+  .page {
+    padding-top: 28px;
+  }
+
+  .figHead {
+    padding: 12px 12px 0;
+  }
+
+  .figBody {
+    padding: 8px 12px 14px;
+  }
+
+  .example {
+    padding: 14px 14px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveDot {
+    animation: none;
+  }
+}
+
+/* Diagrams drawn twice, wide and tall: CSS shows the one that fits. */
+
+.wide {
+  display: block;
+}
+
+.tall {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .wide {
+    display: none;
+  }
+
+  .tall {
+    display: block;
+  }
+}
+
+/* The state graph */
+
+.node rect {
+  fill: var(--ink-2);
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  transition:
+    fill 0.3s,
+    stroke 0.3s;
+}
+
+.node .dot {
+  transition: r 0.3s;
+}
+
+.node .name {
+  fill: var(--text);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.node .sub {
+  fill: var(--text-3);
+  font-size: 11.5px;
+}
+
+.node.on rect {
+  stroke: var(--c, var(--amber));
+  stroke-width: 2.2;
+  fill: color-mix(in srgb, var(--c, var(--amber)) 14%, var(--ink-2));
+}
+
+.node.on .name {
+  fill: var(--text);
+}
+
+.node.dim {
+  opacity: 0.55;
+}
+
+.edge path {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.6;
+  transition:
+    stroke 0.3s,
+    stroke-width 0.3s;
+}
+
+.edge.dashed path {
+  stroke-dasharray: 4 4;
+}
+
+.edge text {
+  fill: var(--text-3);
+  font-size: 12px;
+}
+
+.edge.on path {
+  stroke: var(--amber);
+  stroke-width: 2.6;
+}
+
+.edge.on text {
+  fill: var(--amber-2);
+  font-weight: 600;
+}
+
+.arrow {
+  fill: var(--line-2);
+}
+
+.arrowOn {
+  fill: var(--amber);
+}
+
+.pulse {
+  fill: var(--amber);
+}
+
+.ruleLine {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.ruleLine a {
+  color: var(--text-3);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.ruleLine a:hover {
+  color: var(--amber-2);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.facts b {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node rect,
+  .edge path {
+    transition: none;
+  }
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 6px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.keyItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

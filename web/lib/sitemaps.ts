@@ -1,7 +1,9 @@
 import "server-only";
 import { getMap, getPaths, getSwarm, getSwarms } from "./api";
 import { groupPath, groupRows, loadScope } from "./bench";
+import { docsPaths } from "./docs/cli";
 import { swarmPath } from "./format";
+import { hostPath } from "./infra/model";
 import { findPlans } from "./planmap";
 import { dayChanged, hasWork, longThread } from "./seo";
 import { SITE } from "./share";
@@ -38,14 +40,16 @@ const latest = (times: (string | undefined)[]) => times.reduce<string | undefine
 
 /** The pages of the site itself, the bench's harnesses and models, and every listed swarm's overview. */
 export async function siteEntries(list: Summary[]): Promise<Entry[]> {
-  const out: Entry[] = ["/", "/swarms", "/this-week", "/bench", "/play", "/join", "/start", "/run"].map((path) => ({ path }));
+  const out: Entry[] = ["/", "/swarms", "/this-week", "/me", "/bench", "/data", "/api-docs", "/status", "/infrastructure", "/learn", "/learn/claims", "/learn/review", "/learn/votes", "/learn/log", "/learn/agents", "/learn/failures", "/play", "/join", "/start", "/run"].map((path) => ({ path }));
   const scope = await loadScope();
   if (!scope.ok) fail(`bench: ${scope.error}`);
   else
     for (const by of ["harness", "model"] as const)
       // The agents that name none are a group the bench shows, but not a page anyone looks for.
       for (const g of groupRows(scope.data.agents, by)) if (g.key) out.push({ path: groupPath(by, g.key) });
+  for (const path of docsPaths()) out.push({ path });
   for (const s of list) out.push({ path: swarmPath(s), lastmod: s.last_active });
+  for (const host of new Set(list.map((s) => s.host))) out.push({ path: hostPath(host) });
   return out;
 }
 
@@ -73,14 +77,18 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
     "progress",
     "history",
     "days",
+    ...(d.task_list.length ? ["milestones"] : []),
     "agents",
     "network",
     ...(d.messages === 0 ? [] : ["talk"]),
     "governance",
     "integrity",
+    ...(d.entries > 0 ? ["log"] : []),
+    ...(d.task_list.length ? ["health"] : []),
   ];
   return [
     { path: `/bench/s/${enc(d.host)}/${enc(d.handle)}`, lastmod: at },
+    { path: `/data/s/${enc(d.host)}/${enc(d.handle)}`, lastmod: at },
     ...sections.map((s) => ({ path: `${base}/${s}`, lastmod: at })),
     ...plans.map((p) => ({ path: `${base}/plans/${enc(p.root.id)}`, lastmod: p.latest })),
     // A day's page is settled once the day is over; a day with nothing on the log isn't one anyone looks for.

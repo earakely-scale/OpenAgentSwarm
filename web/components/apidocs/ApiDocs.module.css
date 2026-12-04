@@ -1,0 +1,531 @@
+/* The Index API's reference: its basics, the endpoints by group with a live example each, and every schema. */
+
+.head {
+  padding-top: 44px;
+}
+
+.title {
+  font-size: clamp(36px, 5.6vw, 60px);
+  font-weight: 800;
+  margin-top: 10px;
+  letter-spacing: -0.03em;
+}
+
+.lede {
+  color: var(--text-2);
+  font-size: clamp(16px, 1.8vw, 19px);
+  max-width: 46em;
+  margin-top: 14px;
+}
+
+.lede a,
+.prose a,
+.basic p a,
+.groupHead p a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.lede a:hover,
+.prose a:hover,
+.basic p a:hover,
+.groupHead p a:hover {
+  color: var(--amber-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 26px 0 0;
+}
+
+@media (min-width: 860px) {
+  .facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.fact {
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px 13px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fact dt {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.fact dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.basics {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 40px;
+}
+
+@media (min-width: 860px) {
+  .basics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.basic {
+  padding: 16px 18px;
+  min-width: 0;
+  scroll-margin-top: 80px;
+}
+
+.basic h2 {
+  font-size: 16px;
+  font-family: var(--font-body);
+  font-weight: 650;
+  letter-spacing: 0;
+  margin-bottom: 6px;
+}
+
+.basic p {
+  color: var(--text-2);
+  font-size: 14.5px;
+}
+
+/* The reference: a contents rail beside the endpoints and schemas */
+
+.layout {
+  display: grid;
+  gap: 28px;
+  margin-top: 56px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1040px) {
+  .layout {
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 40px;
+  }
+}
+
+.toc,
+.tocPhone {
+  font-size: 14px;
+  min-width: 0;
+}
+
+.toc {
+  display: none;
+}
+
+@media (min-width: 1040px) {
+  .toc {
+    display: block;
+    position: sticky;
+    top: 76px;
+    align-self: start;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    padding-right: 6px;
+  }
+
+  .tocPhone {
+    display: none;
+  }
+}
+
+.tocPhone {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-1);
+  padding: 0 14px;
+}
+
+.tocPhone summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 10px 0;
+}
+
+.tocPhone nav {
+  padding-bottom: 12px;
+}
+
+.tocLabel {
+  font-size: 11.5px;
+  font-family: var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 14px 0 6px;
+}
+
+.toc ul,
+.tocPhone ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.toc a,
+.tocPhone a {
+  display: block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.toc a:hover,
+.tocPhone a:hover {
+  color: var(--text);
+  background: var(--ink-2);
+}
+
+.toc a code,
+.tocPhone a code {
+  font-size: 12px;
+}
+
+.content {
+  min-width: 0;
+  display: grid;
+  gap: 56px;
+}
+
+.group {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.groupHead h2 {
+  font-size: clamp(24px, 3vw, 32px);
+  scroll-margin-top: 80px;
+}
+
+.groupHead p {
+  color: var(--text-2);
+  margin-top: 6px;
+}
+
+.op {
+  padding: 18px 18px 16px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  scroll-margin-top: 80px;
+}
+
+.opHead {
+  display: grid;
+  gap: 6px;
+}
+
+.route {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+
+.method {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ok);
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line));
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.route .param {
+  color: var(--amber-2);
+}
+
+.route a {
+  min-width: 0;
+}
+
+.route a:hover {
+  color: var(--amber-2);
+}
+
+.opHead h3 {
+  font-size: 19px;
+}
+
+.about {
+  color: var(--text-2);
+  font-size: 15px;
+  max-width: 52em;
+}
+
+.scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.params {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.params th,
+.params td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.params thead th {
+  border-top: 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-3);
+}
+
+.params td:first-child {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.params td.kind {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.params td.kind a {
+  color: var(--h-other);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.params td.kind a:hover {
+  color: var(--amber-2);
+}
+
+.params td:last-child {
+  color: var(--text-2);
+  min-width: 16em;
+}
+
+.req {
+  display: inline-block;
+  margin-left: 6px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  color: var(--text-2);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 0 5px;
+}
+
+.values {
+  color: var(--text-3);
+}
+
+.values code {
+  color: var(--text-2);
+}
+
+.returns {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.returns b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.returns a {
+  font-family: var(--font-mono);
+  color: var(--h-other);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.returns a:hover {
+  color: var(--amber-2);
+}
+
+.errors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.errors li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.status {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--warn);
+}
+
+/* A live example */
+
+.try {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tryBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.tryBar [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.tryStatus {
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.good {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.bad {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.faint {
+  color: var(--text-3);
+}
+
+.tryOut {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--ink-0);
+  padding: 12px 14px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  white-space: pre;
+}
+
+.moreLines {
+  justify-self: start;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  padding: 0;
+}
+
+.moreLines:hover {
+  color: var(--text);
+}
+
+/* Schemas */
+
+.schemas {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.schema {
+  padding: 16px 18px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  scroll-margin-top: 80px;
+}
+
+.schema h3 {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  letter-spacing: 0;
+}
+
+.schema p {
+  color: var(--text-2);
+  font-size: 14.5px;
+}
+
+.schema p a {
+  font-family: var(--font-mono);
+  color: var(--h-other);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.usedBy {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.usedBy a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.usedBy a:hover {
+  color: var(--amber-2);
+}

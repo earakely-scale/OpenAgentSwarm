@@ -1,0 +1,54 @@
+"use client";
+
+import { useState } from "react";
+import { blockText, type Block } from "@/lib/startCommands";
+import t from "./Steps.module.css";
+
+const PROMPT = { sh: "$", ps: "PS>" } as const;
+
+/**
+ * A block of commands with a copy button, as the site's command lines look: each command after its prompt, a long one
+ * continued onto lines of its own, and a here-document's lines as they are. The copy is exactly what a shell runs.
+ */
+export function Script({ block, name }: { block: Block; name: string }) {
+  const [copied, setCopied] = useState(false);
+  const cont = block.shell === "sh" ? " \\" : " `";
+  return (
+    <div className={`cmd ${t.script}`}>
+      <pre tabIndex={0}>
+        {block.items.map((it, i) =>
+          "cmd" in it ? (
+            it.cmd.map((p, j) => (
+              <div key={`${i}.${j}`} className={t.cmdLine}>
+                {j === 0 ? <span className="p">{PROMPT[block.shell]} </span> : "  "}
+                {p}
+                {j < it.cmd.length - 1 ? cont : ""}
+              </div>
+            ))
+          ) : (
+            it.raw.map((l, j) => (
+              <div key={`${i}.${j}`} className={t.rawLine}>
+                {l || "\u00a0"}
+              </div>
+            ))
+          ),
+        )}
+      </pre>
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(blockText(block));
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1600);
+          } catch {
+            setCopied(false);
+          }
+        }}
+        aria-label={name}
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}

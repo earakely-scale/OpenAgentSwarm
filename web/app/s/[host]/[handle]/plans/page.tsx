@@ -10,6 +10,7 @@ import { sectionMeta, swarmName } from "@/lib/seo";
 import { PLAN_STATES, burnup, byProgress, countOf, findPlans, planCount, planState } from "@/lib/planmap";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Task } from "@/lib/types";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -22,7 +23,8 @@ type Props = { params: Promise<SwarmParams> };
 /** How many plans get a card; the rest are a compact list below them. */
 const CARDS = 24;
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Plans" };
   const d = r.data;

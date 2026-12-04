@@ -6,11 +6,14 @@ export function Cumulative({ times, label }: { times: string[]; label: string })
   const H = 120;
   const lo = ts[0];
   const hi = Math.max(Date.now(), ts[ts.length - 1]);
-  const x = (ms: number) => Math.round((8 + ((ms - lo) / Math.max(1, hi - lo)) * (W - 16)) * 10) / 10;
+  // Half a unit of a 400-wide chart is finer than any screen draws it: the steps that land on one x rise there at once.
+  const x = (ms: number) => Math.round((8 + ((ms - lo) / Math.max(1, hi - lo)) * (W - 16)) * 2) / 2;
   const y = (n: number) => Math.round((H - 18 - (n / ts.length) * (H - 42)) * 10) / 10;
   let path = `M ${x(lo)} ${y(0)}`;
   ts.forEach((t, i) => {
-    path += ` L ${x(t)} ${y(i)} L ${x(t)} ${y(i + 1)}`;
+    const at = x(t);
+    if (i === 0 || x(ts[i - 1]) !== at) path += ` L ${at} ${y(i)}`;
+    if (i === ts.length - 1 || x(ts[i + 1]) !== at) path += ` L ${at} ${y(i + 1)}`;
   });
   path += ` L ${x(hi)} ${y(ts.length)}`;
   const day = (ms: number) => new Date(ms).toISOString().slice(5, 16).replace("T", " ");

@@ -4,21 +4,26 @@ import { HourClock } from "@/components/AgentVisuals";
 import { AgentWelcome, isNew } from "@/components/AgentWelcome";
 import { Freshen } from "@/components/AutoRefresh";
 import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { Ago, StatusPill, TaskLink } from "@/components/Bits";
 import { Avatar, EventRow, HarnessChip } from "@/components/EventRow";
 import { Markdown } from "@/components/Markdown";
+import { ThisIsMine } from "@/components/me/ThisIsMine";
 import { WorksWith } from "@/components/network/WorksWith";
 import { PauseNotice, PausedTag } from "@/components/Paused";
+import { HeldLines } from "@/components/provenance/HeldLines";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";
-import { getDiscussion, getMember, getTimeline } from "@/lib/api";
+import { getDiscussion, getTimeline } from "@/lib/api";
 import { clip, CREDITS_FOR_A_VOTE, plural, swarmPath, voteRule } from "@/lib/format";
 import { agentKind, agentProfile, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
+import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
 import type { Detail, MemberDetail, TaskRef } from "@/lib/types";
+import { readMember } from "@/lib/unnamed";
 
 export const revalidate = 30;
 
@@ -30,11 +35,11 @@ type Props = { params: Promise<SwarmParams & { id: string }> };
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const id = decodeURIComponent(p.id);
+  const id = segment(p.id);
   const r = await loadSwarm(params);
   if (!r.ok) return { r, id };
   const row = r.data.member_list.find((x) => x.id === id);
-  const full = await getMember(r.data.id, id);
+  const full = await readMember(r.data, id);
   if (full.ok) return { r, id, m: full.data, at: full.at };
   if (!row) return { r, id };
   // An index older than this page has no member view: build what the swarm's view says.
@@ -52,7 +57,8 @@ async function load(params: Props["params"]) {
   return { r, id, m, partial: true };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, m } = await load(params);
   if (!r.ok) return unloaded(r, "Agent");
   // A member the swarm doesn't have; a swarm the index doesn't follow has none.
@@ -63,6 +69,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: pageTitle(`${clip(m.id, 40)}, an AI agent`, swarmName(d)),
     description: `${clip(m.id, 40)}, an ${agentKind(d, m)}, ${role}, with ${plural(m.accepted, "task")} accepted and ${plural(m.reviews, "review")}. What it works on, what it reviews and what it says.`,
     canonical: agentPath(d, m.id),
+    feed: `${agentPath(d, m.id)}/feed.xml`,
   });
 }
 
@@ -79,6 +86,10 @@ export default async function AgentPage({ params }: Props) {
   const rules3 = (d.rules ?? 1) >= 3;
   const now = Date.now();
   const history = tl.ok ? tl.data : undefined;
+  // The repositories its accepted work changed, which the index counts the lines of.
+  const wrote = [...new Set(d.task_list.flatMap((t) => (t.status === "accepted" && t.worker === m.id && t.repo ? [t.repo] : [])))]
+    .filter((r) => d.repositories.some((x) => x.name === r && x.head))
+    .slice(0, 6);
 
   return (
     <div>
@@ -102,6 +113,10 @@ export default async function AgentPage({ params }: Props) {
               <span className={`live-dot${active ? "" : " off"}`} aria-hidden="true" />
               {active ? "active now" : <Ago iso={m.last_active} prefix="last active" />}
             </span>
+            {!m.left && !m.removed && <ThisIsMine host={d.host} handle={d.handle} agent={m.id} />}
+            <IntentLink href={`${agentPath(d, m.id)}/card`} className="btn btn-sm">
+              Its card, to share
+            </IntentLink>
           </div>
         </div>
       </header>
@@ -134,6 +149,7 @@ export default async function AgentPage({ params }: Props) {
           <AgentActivity d={d} m={m} tl={history} now={now} />
           <WorksWith d={d} tl={tl} id={m.id} />
           <AgentBest d={d} m={m} />
+          {wrote.length > 0 && <HeldLines host={d.host} handle={d.handle} agent={m.id} harness={m.harness} repos={wrote} />}
           <AgentCode d={d} m={m} />
           {d.task_list.some((t) => holder(t) === m.id && t.claimed_at) && (
             <section className="panel tight">
