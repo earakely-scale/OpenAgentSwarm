@@ -304,8 +304,8 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
       : failed
         ? failed
         : flat.length
-          ? `${flat.length} results`
-          : "No results";
+          ? `${flat.length} ${flat.length === 1 ? "result" : "results"}${found?.note ? `. ${found.note}` : ""}`
+          : (found?.note ?? "No results");
   let n = -1;
 
   return (
@@ -357,7 +357,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
               </p>
             )}
             {typed && found?.note && <p className={s.hint}>{found.note}</p>}
-            {typed && !loading && !failed && found && flat.length === 0 && (
+            {typed && !loading && !failed && found && flat.length === 0 && !found.note && (
               <div className={s.none}>
                 <p>
                   Nothing matches &ldquo;<bdi>{query}</bdi>&rdquo;

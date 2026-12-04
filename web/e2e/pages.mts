@@ -277,8 +277,11 @@ async function declarations(p: Tab) {
   await p.getByRole("group", { name: "Who holds its lines" }).getByRole("button", { name: "anyone" }).click();
   await p.getByRole("group", { name: "Kind of declaration" }).getByRole("button", { name: /^All/ }).click();
   await expect(p.getByText(/^5 declarations match/)).toBeVisible();
+  await expect(p.getByRole("group", { name: "What to find" }).getByRole("button", { name: /^Talk/ }), "every kind in sight, on a phone too").toBeInViewport({ ratio: 1 });
   const sq = p.locator("article").first();
-  await sq.getByRole("button", { name: /^used in 2 files/ }).click();
+  const usedIn = sq.getByRole("button", { name: /^used in 2 files/ });
+  await usedIn.click();
+  await expect(p.locator(`[id="${await usedIn.getAttribute("aria-controls")}"]`), "the button names the list it opened").toHaveCount(1);
   const files = sq.getByRole("list", { name: "Files that use sq" });
   await expect(files.locator(":scope > li"), "the two files that use it").toHaveCount(2);
   await files.getByRole("link", { name: /^Line \d+ of Swarm\/Nav\/Use\.lean$/ }).first().click();
@@ -294,14 +297,52 @@ async function paletteDeclarations(p: Tab) {
   await expect(p.getByText(/^Now a name/), "a lone # asks for a name").toBeVisible();
   await box.fill("#sq_pos");
   if (old) {
-    await expect(p.getByText(/needs a newer index/), "an older index can't find declarations").toBeVisible();
+    await expect(p.getByText(/needs a newer index/).first(), "an older index can't find declarations").toBeVisible();
+    await expect(p.getByRole("option"), "nor offer a page of them").toHaveCount(0);
     return;
   }
+  await expect(p.getByRole("group", { name: "Declarations" }).getByRole("option").first()).toBeVisible();
+  await box.fill("#zzqxq");
+  await expect(p.getByText(/^No declaration's name matches “zzqxq”/), "a name nothing has says so").toBeVisible();
+  await box.fill("#sq_pos");
   const found = p.getByRole("group", { name: "Declarations" }).getByRole("option");
   await expect(found.first(), "the declaration named so first").toContainText("Swarm.Nav.sq_pos");
   await expect(found.first()).toContainText("theorem · Swarm/Nav/Basic.lean:13");
   await box.press("Enter");
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
+}
+
+/**
+ * A further page of declarations whose uses the index hadn't counted in its time: they say they are counting, and the
+ * page asks again until each has them.
+ */
+async function declarationsMore(p: Tab) {
+  if (old) return;
+  let left = 0;
+  await p.route(/\/api\/find\?.*cursor=20(&|$)/, async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    if (!/again=/.test(r.request().url()) && body.state === "ok") {
+      for (const h of body.results.hits.slice(3)) delete h.uses;
+      left = body.results.uses_left = body.results.hits.filter((h: { uses?: unknown }) => !h.uses).length;
+    }
+    await r.fulfill({ response: res, json: body });
+  });
+  await p.getByRole("button", { name: /^Show more/ }).click();
+  const later = p.locator("article").nth(39);
+  await expect(later, "a further page's hit waits for its uses").toContainText("counting its uses…");
+  await expect(later, "and has them once the index counted them").toContainText(/used in|no uses yet/, { timeout: 15_000 });
+  await expect(p.getByText("counting its uses…"), "none is left waiting").toHaveCount(0);
+  expect(left, "the page asked had uses left to count").toBeGreaterThan(0);
+  await p.unroute(/\/api\/find\?.*cursor=20(&|$)/);
+}
+
+/** Filters that leave none of the declarations that match: the page says how many do without them, and clears them. */
+async function declarationsFiltered(p: Tab) {
+  if (old) return;
+  await p.getByRole("button", { name: "Show every declaration" }).click();
+  await p.waitForURL(/\/search\?q=sq&kind=decls$/);
+  await expect(p.getByText(/^5 declarations match/)).toBeVisible();
 }
 
 /** An index from before declarations: the kind says so, and offers the code's search instead with its counts. */
@@ -1685,6 +1726,27 @@ export const PAGES: Row[] = [
     says: old ? /matches in titles, names and file paths/ : /used in 2 files/,
     act: declarations,
     slow: true,
+  },
+  {
+    name: "search for declarations, a further page's uses",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=central_binom_bounds&kind=decls`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Show more/ })),
+    act: declarationsMore,
+    slow: true,
+  },
+  {
+    name: "search for declarations, filters that leave none",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls&holder=constructor&decl_kind=theorem`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    says: old ? /newer index/ : /5 declarations match without the filters/,
+    act: declarationsFiltered,
+  },
+  {
+    name: "search for declarations, a kind there isn't",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls&decl_kind=heading`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    url: /\/search\?q=sq&kind=decls$/,
+    says: old ? /newer index/ : /5 declarations match/,
   },
   {
     name: "search, # before a name",

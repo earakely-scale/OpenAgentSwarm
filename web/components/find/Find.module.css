@@ -698,8 +698,15 @@
   .bar {
     align-items: flex-start;
   }
+  .kinds {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
   .kind {
-    padding: 6px 10px;
+    display: flex;
+    justify-content: space-between;
+    padding: 7px 10px;
   }
   .prefix input {
     width: 150px;

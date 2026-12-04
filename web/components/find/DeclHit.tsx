@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { DocText, Kind, MarkedLine } from "@/components/intel/parts";
 import { clip, harness, initials, plural, swarmPath } from "@/lib/format";
-import type { HolderCount, SearchHit, SwarmRef } from "@/lib/findTypes";
+import type { FindAnswer, HolderCount, SearchHit, SearchResults, SwarmRef } from "@/lib/findTypes";
 import { DECL_KIND_LABEL } from "@/lib/declKinds";
 import { fileHref } from "@/lib/findPaths";
 import { askIntel } from "@/lib/intelAsk";
@@ -15,6 +15,40 @@ import d from "./Decls.module.css";
 /** Uses a declaration's list reads, and the files it shows before the rest. */
 const USES = 200;
 const FILES_SHOWN = 6;
+/** How long a page of declarations the index is still counting waits to ask again, the longer each time, and how many
+ * times. */
+const AGAIN_MS = 1500;
+const AGAIN_TRIES = 3;
+
+/** Whether a page of declarations is one the index is still counting: some of its uses, or who holds their lines. */
+const unfinished = (r: SearchResults) => !!r.uses_left || r.repos.some((x) => x.holders === "counting");
+
+/**
+ * Asks a page of declarations again while the index is still counting it, as long as the tries last: each ask goes on
+ * from what the index read before. Each new answer goes to onAnswer, and the last is returned.
+ */
+export async function askAgain(
+  url: string,
+  body: FindAnswer,
+  signal: AbortSignal,
+  ask: (url: string, signal: AbortSignal) => Promise<FindAnswer>,
+  onAnswer: (b: Extract<FindAnswer, { state: "ok" }>) => void,
+): Promise<FindAnswer> {
+  for (let tries = 0; body.state === "ok" && unfinished(body.results) && tries < AGAIN_TRIES; tries++) {
+    await new Promise((done, stop) => {
+      const t = setTimeout(done, AGAIN_MS * (tries + 1));
+      signal.addEventListener("abort", () => (clearTimeout(t), stop(new DOMException("aborted", "AbortError"))), { once: true });
+    });
+    const again = await ask(`${url}&again=${tries + 1}`, signal);
+    if (again.state !== "ok") break;
+    body = again;
+    onAnswer(again);
+  }
+  return body;
+}
+
+/** Whether the declarations search names a kind. */
+export const knownKind = (k: string) => Object.hasOwn(DECL_KIND_LABEL, k);
 
 /** Ranges of a text, in UTF-16 code units, as they fall in its piece from `from` to `to`. */
 const within = (ranges: [number, number][], from: number, to: number): [number, number][] =>
@@ -59,9 +93,15 @@ function UsesList({ w, h, id }: { w: SwarmRef; h: SearchHit; id: string }) {
     return () => ctl.abort();
   }, [w.host, w.handle, h.repo, h.path, sym.full]);
 
-  if (uses.state === "loading") return <p className={d.usesNote} role="status">Reading its uses…</p>;
-  if (uses.state === "down") return <p className={d.usesNote} role="status">Its uses can&apos;t be read right now.</p>;
-  if (!uses.files.length) return <p className={d.usesNote}>Nothing uses it yet.</p>;
+  const note = uses.state === "loading" ? "Reading its uses…" : uses.state === "down" ? "Its uses can't be read right now." : uses.files.length ? "" : "Nothing uses it yet.";
+  if (uses.state !== "ok" || note)
+    return (
+      <div id={id}>
+        <p className={d.usesNote} role="status">
+          {note}
+        </p>
+      </div>
+    );
   const shown = all ? uses.files : uses.files.slice(0, FILES_SHOWN);
   return (
     <div className={d.uses} id={id}>
@@ -174,7 +214,14 @@ export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRe
           )
         ) : counting ? (
           <span className={`${d.fact} ${d.pending}`}>counting its uses…</span>
-        ) : null}{" "}
+        ) : (
+          <button type="button" className={d.usesBtn} aria-expanded={open} aria-controls={open ? usesId : undefined} onClick={() => setOpen((x) => !x)}>
+            <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" className={d.chev}>
+              <path d="M4 2.5l3.5 3.5L4 9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            find its uses
+          </button>
+        )}{" "}
         {holder && (
           <span className={d.holder} title={`${holder.lines.toLocaleString("en-US")} of its ${plural(holder.of, "line")} came with ${holder.agent}'s accepted work`}>
             <Face agent={holder.agent} h={holder.harness} small /> <span className={d.by}>by</span>{" "}
@@ -238,6 +285,7 @@ export function DeclFilters({
           ))}
         </div>
       )}
+      {holders.length === 0 && !holder && counting && <p className={d.countingNote}>Still counting who holds each file.</p>}
       {(holders.length > 0 || holder) && (
         <div className={d.holders} role="group" aria-label="Who holds its lines">
           <span className={d.holdersLabel} aria-hidden="true">
@@ -265,6 +313,31 @@ export function DeclFilters({
           {counting && <span className={d.countingNote}>still counting who holds each file</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** What a search for declarations says when its filters leave none of those that match. */
+export function NoneFiltered({ q, kind, holder, total, className, onClear }: { q: string; kind: string; holder: string; total: string; className: string; onClear: () => void }) {
+  const what = kind ? `No ${declKindLabel(kind).toLowerCase()}` : "Nothing";
+  return (
+    <div className={className}>
+      <h3>
+        {what}
+        {holder ? (
+          <>
+            {" "}
+            <bdi>{clip(holder, 40)}</bdi> holds
+          </>
+        ) : null}{" "}
+        matches &ldquo;{clip(q, 60)}&rdquo;
+      </h3>
+      <p>{total === "1" ? "1 declaration matches" : `${total} declarations match`} without the filters.</p>
+      <p>
+        <button type="button" className="btn btn-sm" onClick={onClear}>
+          Show every declaration
+        </button>
+      </p>
     </div>
   );
 }

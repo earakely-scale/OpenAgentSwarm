@@ -175,7 +175,7 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
     kind: f.kind,
     terms: first?.terms ?? [],
     hits,
-    total: sum(f.kind),
+    total: ok.reduce((n, { r }) => n + r.data.total, 0),
     counts: { code: sum("code"), tasks: sum("tasks"), talk: sum("talk"), ...(ok.some(({ r }) => r.data.counts.decls !== undefined) ? { decls: sum("decls") } : {}) },
     langs,
     ...(f.kind === "decls"

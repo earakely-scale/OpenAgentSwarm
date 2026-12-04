@@ -296,20 +296,22 @@ async function declSearch(q: string, followed: Summary[], here?: Summary): Promi
     }
   }
   hits.sort((a, b) => Number(b.mine) - Number(a.mine) || b.score - a.score);
+  const older = read.length > 0 && read.every(({ r }) => !r.ok && (r.error === "nodecls" || r.error === "old"));
+  const searched = read.filter(({ r }) => r.ok).length;
   const groups: Found["groups"] = [];
   if (hits.length) groups.push({ kind: "decl", hits: hits.slice(0, CAP.decl).map((x) => x.h) });
-  groups.push({
-    kind: "search",
-    hits: [{ kind: "search", title: `Search ${here ? clip(here.name, 40) : "every swarm"} for declarations named “${clip(q, 40)}”`, sub: "every one whose name matches, with its uses and who wrote it", href: searchHref(here, q, "decls") }],
-  });
-  const older = read.length > 0 && read.every(({ r }) => !r.ok && (r.error === "nodecls" || r.error === "old"));
-  return {
-    words: ws,
-    groups,
-    searched: read.filter(({ r }) => r.ok).length,
-    partial: late,
-    ...(older ? { note: "Finding declarations by name needs a newer index than the one serving this site." } : {}),
-  };
+  // An index from before declarations has no page of them to offer.
+  if (!older)
+    groups.push({
+      kind: "search",
+      hits: [{ kind: "search", title: `Search ${here ? clip(here.name, 40) : "every swarm"} for declarations named “${clip(q, 40)}”`, sub: "every one whose name matches, with its uses and who wrote it", href: searchHref(here, q, "decls") }],
+    });
+  const note = older
+    ? "Finding declarations by name needs a newer index than the one serving this site."
+    : !hits.length && searched
+      ? `No declaration's name matches “${clip(q, 40)}” in ${searched === 1 ? "the swarm" : `the ${searched} swarms`} searched${late ? " so far" : ""}.`
+      : undefined;
+  return { words: ws, groups, searched, partial: late, ...(note ? { note } : {}) };
 }
 
 /** The query, cleaned: control characters dropped, at most 100 characters. */

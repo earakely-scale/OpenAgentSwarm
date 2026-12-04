@@ -20,6 +20,7 @@ const declParts = () => import("./DeclHit");
 const DeclHit = dynamic(() => declParts().then((m) => m.DeclHit), { ssr: false });
 const DeclFilters = dynamic(() => declParts().then((m) => m.DeclFilters), { ssr: false });
 const NoDecls = dynamic(() => declParts().then((m) => m.NoDecls), { ssr: false });
+const NoneFiltered = dynamic(() => declParts().then((m) => m.NoneFiltered), { ssr: false });
 /** Task and talk hits, and an older index's fallback, loaded once a search asks for them. */
 const itemParts = () => import("./Items");
 const TaskHit = dynamic(() => itemParts().then((m) => m.TaskHit), { ssr: false });
@@ -27,9 +28,6 @@ const TalkHit = dynamic(() => itemParts().then((m) => m.TalkHit), { ssr: false }
 const Fallback = dynamic(() => itemParts().then((m) => m.Fallback), { ssr: false });
 
 const DEBOUNCE_MS = 250;
-/** How long a page whose declarations' uses the index hadn't counted waits to ask again, and how many times. */
-const USES_AGAIN_MS = 1500;
-const USES_TRIES = 3;
 const KIND_LABEL: Record<SearchKind, string> = { code: "Code", decls: "Declarations", tasks: "Tasks", talk: "Talk" };
 const NOUN: Record<SearchKind, [string, string]> = { code: ["file", "files"], decls: ["declaration", "declarations"], tasks: ["task", "tasks"], talk: ["post", "posts"] };
 const langLabel = (l: string) => (Object.hasOwn(LANG_LABEL, l) ? LANG_LABEL[l] : l);
@@ -55,7 +53,7 @@ function fromAddress(fallback: SearchKind): Filters {
     repo: p.get("repo")?.slice(0, 100) ?? "",
     path: p.get("path")?.slice(0, 300) ?? "",
     lang: Object.hasOwn(LANG_LABEL, lang) ? lang : "",
-    // A kind the index doesn't name is one it refuses, and the page says so.
+    // A kind the search doesn't name is dropped once the declarations' parts are here to say which it names.
     declKind: /^[a-z_]{1,20}$/.test(declKind) ? declKind : "",
     holder: p.get("holder")?.slice(0, 200) ?? "",
   };
@@ -81,15 +79,19 @@ function toAddress(f: Filters, fallback: SearchKind) {
 
 const answers = new Map<string, FindAnswer>();
 
+/** Waits, unless the signal aborts first. */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise((done, stop) => {
+    const t = setTimeout(done, ms);
+    signal.addEventListener("abort", () => (clearTimeout(t), stop(new DOMException("aborted", "AbortError"))), { once: true });
+  });
+
 /** An answer from /api/find, asked again (twice at most) after the wait it gives while it is busy. */
 async function ask(url: string, signal: AbortSignal): Promise<FindAnswer> {
   for (let tries = 0; ; tries++) {
     const body = (await (await fetch(url, { signal })).json()) as FindAnswer;
     if (body.state !== "busy" || tries === 2) return body;
-    await new Promise((done, stop) => {
-      const t = setTimeout(done, Math.min(10, body.retry || 2) * 1000);
-      signal.addEventListener("abort", () => (clearTimeout(t), stop(new DOMException("aborted", "AbortError"))), { once: true });
-    });
+    await pause(Math.min(10, body.retry || 2) * 1000, signal);
   }
 }
 
@@ -182,9 +184,11 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   const [loading, setLoading] = useState(false);
   const [paging, setPaging] = useState(false);
   const [pageBusy, setPageBusy] = useState(false);
+  const [waiting, setWaiting] = useState<ReadonlySet<string>>(() => new Set());
   const [ready, setReady] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const page = useRef<AbortController | null>(null);
+  /** What the query in the box asks, aborted when it changes: its first page and every page after. */
+  const query = useRef<AbortController | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
 
@@ -236,20 +240,37 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     [where],
   );
 
+  /** Marks a page's hits as waiting for their uses, or no longer. */
+  const wait = useCallback((keys: string[], on: boolean) => {
+    if (!keys.length) return;
+    setWaiting((w) => {
+      const next = new Set(w);
+      for (const k of keys) {
+        if (on) next.add(k);
+        else next.delete(k);
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     if (!ready) return;
     toAddress(f, fallback);
-    if (f.kind === "decls") declParts().catch(() => {});
+    if (f.kind === "decls")
+      declParts()
+        .then((m) => f.declKind && !m.knownKind(f.declKind) && setF((x) => ({ ...x, declKind: "" })))
+        .catch(() => {});
     if (f.kind === "tasks" || f.kind === "talk") itemParts().catch(() => {});
-    // A page asked for the query before belongs to it, not to this one.
-    page.current?.abort();
+    const ctl = new AbortController();
+    query.current = ctl;
     setPaging(false);
     setPageBusy(false);
     setMore([]);
+    setWaiting(new Set());
     if (!hasWord(f.q)) {
       setAnswer(null);
       setLoading(false);
-      return;
+      return () => ctl.abort();
     }
     const url = request(f);
     const known = answers.get(url);
@@ -257,60 +278,74 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       setAnswer(known);
       setCursor(known.state === "ok" ? known.results.cursor : undefined);
       setLoading(false);
-      return;
+      return () => ctl.abort();
     }
-    const ctl = new AbortController();
     setLoading(true);
     (async () => {
+      let keys: string[] = [];
       try {
-        let body = await ask(url, ctl.signal);
-        setAnswer(body);
-        setCursor(body.state === "ok" ? body.results.cursor : undefined);
+        const first = await ask(url, ctl.signal);
+        setAnswer(first);
+        setCursor(first.state === "ok" ? first.results.cursor : undefined);
         setLoading(false);
-        // Declarations whose uses the index hadn't counted in its time: it goes on from what it read when asked again.
-        for (let tries = 0; body.state === "ok" && body.results.uses_left && tries < USES_TRIES; tries++) {
-          await new Promise((done, stop) => {
-            const t = setTimeout(done, USES_AGAIN_MS);
-            ctl.signal.addEventListener("abort", () => (clearTimeout(t), stop(new DOMException("aborted", "AbortError"))), { once: true });
-          });
-          const again = await ask(`${url}&again=${tries + 1}`, ctl.signal);
-          if (again.state !== "ok") break;
-          body = again;
-          setAnswer(body);
+        let body = first;
+        const parts = first.state === "ok" && f.kind === "decls" ? await declParts().catch(() => undefined) : undefined;
+        if (parts && first.state === "ok") {
+          keys = first.results.uses_left ? first.results.hits.map(hitKey) : [];
+          wait(keys, true);
+          body = await parts.askAgain(url, first, ctl.signal, ask, setAnswer);
         }
         if (body.state === "ok" || body.state === "old" || body.state === "nodecls") answers.set(url, body);
         if (answers.size > 60) answers.delete(answers.keys().next().value!);
       } catch (e) {
         if ((e as Error).name !== "AbortError") setAnswer({ state: "down" });
       } finally {
-        if (!ctl.signal.aborted) setLoading(false);
+        if (!ctl.signal.aborted) {
+          setLoading(false);
+          wait(keys, false);
+        }
       }
     })();
     return () => ctl.abort();
-  }, [f, ready, request, fallback]);
+  }, [f, ready, request, fallback, wait]);
 
   const res: SearchResults | undefined = answer?.state === "ok" ? answer.results : undefined;
   const showMore = async () => {
-    if (!cursor || paging) return;
-    const ctl = new AbortController();
-    page.current = ctl;
+    const ctl = query.current;
+    if (!cursor || paging || !ctl) return;
     setPaging(true);
     setPageBusy(false);
+    const url = request(f, cursor);
+    let keys: string[] = [];
+    let shown = false;
     try {
-      const body = await ask(request(f, cursor), ctl.signal);
+      const body = await ask(url, ctl.signal);
       if (ctl.signal.aborted) return;
-      if (body.state === "ok") {
-        // A page read after the index moved on may repeat a hit an earlier page showed.
-        setMore((m) => {
-          const seen = new Set([...(res?.hits ?? []), ...m].map(hitKey));
-          return [...m, ...body.results.hits.filter((h) => !seen.has(hitKey(h)))];
-        });
-        setCursor(body.results.cursor);
-      } else setPageBusy(true);
+      if (body.state !== "ok") return setPageBusy(true);
+      // A page read after the index moved on may repeat a hit an earlier page showed.
+      setMore((m) => {
+        const seen = new Set([...(res?.hits ?? []), ...m].map(hitKey));
+        return [...m, ...body.results.hits.filter((h) => !seen.has(hitKey(h)))];
+      });
+      setCursor(body.results.cursor);
+      setPaging(false);
+      shown = true;
+      const parts = f.kind === "decls" ? await declParts().catch(() => undefined) : undefined;
+      if (!parts) return;
+      keys = body.results.uses_left ? body.results.hits.map(hitKey) : [];
+      wait(keys, true);
+      // The page's uses the index hadn't counted, each hit put in its place as they come.
+      await parts.askAgain(url, body, ctl.signal, ask, (b) => {
+        const by = new Map(b.results.hits.map((h) => [hitKey(h), h]));
+        setMore((m) => m.map((h) => by.get(hitKey(h)) ?? h));
+      });
     } catch {
-      if (!ctl.signal.aborted) setPageBusy(true);
+      if (!ctl.signal.aborted && !shown) setPageBusy(true);
     } finally {
-      if (page.current === ctl) setPaging(false);
+      if (!ctl.signal.aborted) {
+        if (!shown) setPaging(false);
+        wait(keys, false);
+      }
     }
   };
 
@@ -349,7 +384,8 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   const refOf = useCallback((repo: string) => refFor(res?.repos ?? [], repo), [res]);
   const building = res?.repos.filter((r) => r.building) ?? [];
   const counting = f.kind === "decls" && !!res?.repos.some((r) => r.holders === "counting");
-  const countingUses = f.kind === "decls" && !!res?.uses_left;
+  /** Declarations match, but none of the kind or holder asked. */
+  const filtered = f.kind === "decls" && !!(f.declKind || f.holder) && (res?.counts.decls ?? 0) > 0;
   const counts = res?.counts ?? (answer?.state === "nodecls" ? answer.counts : undefined);
   const many = (n: number) => (n >= MAX_HITS ? `${MAX_HITS.toLocaleString("en-US")}+` : n.toLocaleString("en-US"));
   const count = (k: SearchKind) => {
@@ -547,7 +583,10 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           <p>The index doesn&apos;t follow this swarm, so its code and talk can&apos;t be searched.</p>
         </div>
       )}
-      {asked && res && hits.length === 0 && !loading && (
+      {asked && res && hits.length === 0 && !loading && filtered && (
+        <NoneFiltered q={f.q} kind={f.declKind} holder={f.holder} total={many(res.counts.decls ?? 0)} className={`card empty-state ${s.state}`} onClear={() => set({ declKind: "", holder: "" })} />
+      )}
+      {asked && res && hits.length === 0 && !loading && !filtered && (
         <div className={`card empty-state ${s.state}`}>
           <h3>Nothing matches &ldquo;{clip(f.q, 60)}&rdquo;</h3>
           <p>
@@ -555,7 +594,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
               ? `Try ${KINDS.filter((k) => k !== f.kind && (countOf(res.counts, k) ?? 0) > 0)
                   .map((k) => `${KIND_LABEL[k]} (${count(k)})`)
                   .join(" or ")}, or fewer words.`
-              : f.lang || f.path || f.repo || (f.kind === "decls" && (f.declKind || f.holder))
+              : f.lang || f.path || f.repo
                 ? "Try without the filters, or fewer words."
                 : "Every word must match. Try fewer words, part of a name, or a phrase in quotes."}
           </p>
@@ -570,7 +609,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
                 {h.kind === "code" ? (
                   <CodeHit h={h} w={w} refOf={refOf} i={i} />
                 ) : h.kind === "decl" && h.symbol ? (
-                  <DeclHit h={h} w={w} refOf={refOf} i={i} counting={countingUses} />
+                  <DeclHit h={h} w={w} refOf={refOf} i={i} counting={!h.uses && waiting.has(hitKey(h))} />
                 ) : h.kind === "task" ? (
                   <TaskHit h={h} w={w} i={i} />
                 ) : (
@@ -629,7 +668,7 @@ function Start({ where, examples, onPick }: { where: string; examples: string[];
           <dt>
             <kbd>#</kbd> and a name
           </dt>
-          <dd>finds declarations by name: theorems, lemmas, definitions and namespaces, by part or initials (cardLeH).</dd>
+          <dd>finds declarations by name: theorems, lemmas, definitions and namespaces, by its start, a part, or the starts of its parts (cardLeH, card_h).</dd>
         </div>
         <div>
           <dt>Keys</dt>
