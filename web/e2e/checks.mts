@@ -28,9 +28,12 @@ const explain = (text: string) => {
   return code && REACT.has(code) ? `${text.slice(0, 120)}… (${REACT.get(code)})` : text;
 };
 
-/** WebKit's word for a fetch it refused, which it says of each fetch a page still has open (the router's prefetches)
- * once the page leaves for another document, as an uncaught error of the page it leaves. */
-const REFUSED = / due to access control checks\.$/;
+/** WebKit's word for a fetch it refused, which it says, as an uncaught error of the page it leaves, of each fetch a page
+ * still has open (the router's prefetches) once the page leaves for another document and of each the leaving page starts
+ * after (a live feed's next read), sometimes once the next document is in place. A fetch of the page's own origin has no
+ * access control to fail, and the policy's refusals are watched apart, so such a refusal is always a leaving page's. The
+ * stack's first line is the whole message, with the address. */
+const REFUSED = /^Fetch API cannot load (\S+) due to access control checks\.$/m;
 
 type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
 
@@ -80,18 +83,8 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
   const dialogs: string[] = [];
   watchPolicy(page, problems);
   const documents = new Set<string>();
-  let leaving = false;
-  // WebKit refuses a fetch the leaving page starts as soon as the navigation begins, and can say so before the
-  // navigation's request is seen: a refusal just before the page leaves is the leaving page's too.
-  const refused: { at: number; problem: string }[] = [];
   page.on("request", (r) => {
-    if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) return;
-    for (const f of refused.splice(0)) if (Date.now() - f.at < 2_000) problems.splice(problems.indexOf(f.problem), 1);
-    documents.add(r.url());
-    leaving = true;
-  });
-  page.on("framenavigated", (f) => {
-    if (f === page.mainFrame()) leaving = false;
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) documents.add(r.url());
   });
   page.on("console", (m) => {
     if (m.type() !== "error" && !(m.type() === "warning" && /hydrat/i.test(m.text()))) return;
@@ -101,10 +94,9 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
     problems.push(`console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`);
   });
   page.on("pageerror", (e) => {
-    if (leaving && REFUSED.test(e.message)) return;
-    const problem = `uncaught: ${explain(e.message)}`;
-    problems.push(problem);
-    if (REFUSED.test(e.message)) refused.push({ at: Date.now(), problem });
+    const refused = REFUSED.exec(e.stack ?? "")?.[1];
+    if (refused && URL.canParse(refused) && URL.canParse(page.url()) && new URL(refused).origin === new URL(page.url()).origin) return;
+    problems.push(`uncaught: ${explain(e.message)}`);
   });
   page.on("dialog", (d) => {
     dialogs.push(`${d.type()}: ${d.message()}`);
