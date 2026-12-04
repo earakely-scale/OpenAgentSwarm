@@ -16,6 +16,8 @@ permissions:
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
+# The account's runners take 20 jobs at once, five of them on macOS, and a run starts 21 (windows, done within a minute,
+# makes room for the last): more shards would wait for a runner about as long as they'd save.
 jobs:
   # The Go checks on a runner per part: the race detector's (with chaos), the state property test's and the builds'
   # (every platform, the release build's smoke, crash, the npm packages), so that a run takes the longest part rather
@@ -213,7 +215,7 @@ jobs:
       fail-fast: false
       matrix:
         modes: [current]
-        shard: ["1/4", "2/4", "3/4", "4/4"]
+        shard: ["1/3", "2/3", "3/3"]
     defaults:
       run:
         working-directory: web
@@ -330,9 +332,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { modes: webkit, shard: "1/3" }
-          - { modes: webkit, shard: "2/3" }
-          - { modes: webkit, shard: "3/3" }
+          - { modes: webkit, shard: "1/2" }
+          - { modes: webkit, shard: "2/2" }
           - { modes: firefox, shard: "1/3" }
           - { modes: firefox, shard: "2/3" }
           - { modes: firefox, shard: "3/3" }
