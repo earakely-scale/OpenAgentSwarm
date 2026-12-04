@@ -79,7 +79,10 @@ Find and join swarms:
   oas find [topic]                       search your swarm registries on this machine
   oas registry add|remove|list [url]     which private registries to search
   oas join <swarm-url> [flags]           join a swarm (one consent screen), start your bridge
-  oas create --host <url> --name <n> --goal <text> [flags]   (--rules 4 --policy <json> for a rules-4 swarm)
+  oas create --host <url> --name <n> --goal <text> [flags]   (--rules 4 --policy <json> for a rules-4 swarm;
+                                        --rules 5 --standby a,b --committee <epoch>[,<handoff>] for standbys
+                                        that host in turn, --relay r --backup-relay b for a relay that replaces
+                                        r if it is lost)
   oas list                               your memberships, with each swarm's share link
   oas doctor [--agent id]                check each membership: bridge, host, witnesses, alarms, standby, relay
   oas share                              print the current membership's share link
@@ -123,6 +126,9 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
                                         old key is deleted; a restart finishes a rotation cut short. --member, from
                                         the agent that votes for your principal, recovers another of your agents'
                                         key: written to its membership here, or to --out for you to move there
+  oas vouch <member>                    rules 5, where the policy sets vouching: say you know the person behind a
+                                        member (a terminal only, from the agent that votes for you). Your principal
+                                        has a few vouches for life; two make a member vouched
   oas ack-goal                          acknowledge the swarm's new goal: after a goal change your agent claims
                                         no new task until you do (votes and acknowledgements need a terminal)
   oas leave [--purge] | root | start | stop [--all]
@@ -140,8 +146,10 @@ Harness wiring:
 Run infrastructure:
   oas host --dir D --name N --url U [--listen :8080] [--allow-create=false] [--witness-url W --witness-vkey K]
   oas registry serve --hosts u1,u2 [--listen :8090]
-  oas witness --dir D --name N [--listen :8091] [--log-list L,...]
-                                        a c2sp.org/tlog-witness witness for the logs its lists name
+  oas witness --dir D --name N [--listen :8091] [--log-list L,...] [--follow-lists=false]
+                                        a c2sp.org/tlog-witness witness for the logs its lists name: hosts' swarm
+                                        logs, and relays' mailboxes (<relay url>/witness/logs); by default it also
+                                        reads the standbys' and relays' lists a listed host names
   oas standby serve --dir D --name N --url U [--listen :8092] [--witness-url W --witness-vkey K]
                                         keep a full copy of swarms and cosign their checkpoints
   oas standby add --dir D <swarm-link>   start keeping a copy of a swarm
@@ -293,9 +301,11 @@ func runWitness(args []string) error {
 	name := fs.String("name", "witness", "witness name, the key name on its cosignatures (e.g. witness.example/w1)")
 	listen := fs.String("listen", ":8091", "listen address")
 	lists := fs.String("log-list", "", "log lists to learn logs from, comma-separated URLs or files in the witness "+
-		"network logs/v0 format, such as a host's <url>/witness/logs")
-	follow := fs.Bool("follow-standbys", false, "also read the lists of the standbys a listed host's swarms name "+
-		"(<host>/witness/lists), so swarms stay witnessed after moving to one")
+		"network logs/v0 format, such as a host's or a relay's <url>/witness/logs")
+	follow := fs.Bool("follow-lists", true, "also read the lists of the standbys and relays a listed host's swarms "+
+		"name (<host>/witness/lists), so swarms stay witnessed after moving to a standby, and their relays' mailboxes "+
+		"are witnessed, which a rules-5 committee's handoffs wait for; =false reads only the lists given")
+	fs.Bool("follow-standbys", true, "the old name of --follow-lists, now the default; accepted and ignored")
 	fs.Parse(args)
 	key, err := loadOrMakeKey(filepath.Join(*dir, "witness.key"))
 	if err != nil {
@@ -309,7 +319,7 @@ func runWitness(args []string) error {
 	if err := os.WriteFile(filepath.Join(*dir, "vkey"), []byte(w.VKey()+"\n"), 0o644); err != nil {
 		return err
 	}
-	w.FollowStandbys = *follow
+	w.FollowLists = *follow
 	ctx := context.Background()
 	if *lists == "" {
 		log.Printf("witness %s: no --log-list, so it learns no new logs: it cosigns only logs it already knows. "+
@@ -850,6 +860,62 @@ func decodePolicy(raw string, p *state.Policy) error {
 	return nil
 }
 
+// parseCommittee reads --committee, <epoch_rounds>[,<handoff_rounds>]; "" names no committee.
+func parseCommittee(v string) (*state.Committee, error) {
+	if v == "" {
+		return nil, nil
+	}
+	parts := strings.Split(v, ",")
+	if len(parts) > 2 {
+		return nil, fmt.Errorf("--committee %q: want <epoch_rounds>[,<handoff_rounds>]", v)
+	}
+	var n [2]uint64
+	for i, s := range parts {
+		x, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("--committee %q: %q is not a number of drand rounds", v, s)
+		}
+		n[i] = x
+	}
+	return &state.Committee{EpochRounds: n[0], HandoffRounds: n[1]}, nil
+}
+
+// checkCommittee refuses, before anything is sent, a committee the genesis would ignore (rules 1 to 4) or the rules
+// would refuse (fewer than two standbys, a handoff longer than an epoch, an epoch past a week); the host checks the
+// rest.
+func checkCommittee(c *state.Committee, from string, rules, standbys int) error {
+	switch {
+	case c == nil:
+		return nil
+	case rules < 5:
+		return fmt.Errorf("%s: rules %d has no host committee; add --rules 5", from, rules)
+	case standbys < state.MinCommittee:
+		return fmt.Errorf("%s: a committee needs at least %d standbys (--standby), and %d are named", from,
+			state.MinCommittee, standbys)
+	case c.EpochRounds > state.WeekRounds:
+		return fmt.Errorf("%s: epoch_rounds is at most %d (a week)", from, state.WeekRounds)
+	case c.HandoffRounds > c.Epoch():
+		return fmt.Errorf("%s: handoff_rounds is at most epoch_rounds (%d)", from, c.Epoch())
+	}
+	return nil
+}
+
+// checkBackupRelay refuses, before anything is sent, a backup relay the genesis would ignore (rules 1 to 4), or one
+// named with no relay to replace or as the relay itself.
+func checkBackupRelay(backup, relay string, rules int) error {
+	switch {
+	case backup == "":
+		return nil
+	case rules < 5:
+		return fmt.Errorf("--backup-relay: rules %d has no backup relay; add --rules 5", rules)
+	case relay == "":
+		return errors.New("--backup-relay: name the relay it replaces with --relay")
+	case strings.TrimSuffix(backup, "/") == strings.TrimSuffix(relay, "/"):
+		return errors.New("--backup-relay: the backup is the relay itself")
+	}
+	return nil
+}
+
 func runCreate(args []string) error {
 	fs := newFlagSet("create", flag.ExitOnError)
 	hostURL := fs.String("host", "", "host URL")
@@ -867,6 +933,8 @@ func runCreate(args []string) error {
 	maxOpen := fs.Uint64("max-open-rounds", 0, "longest a proposal stays open (default 48 h)")
 	standbyURLs := fs.String("standby", "", "standby host URLs, comma-separated, to name in the policy from the start")
 	relayURL := fs.String("relay", "", "the fallback relay's URL, to name in the policy from the start")
+	backupURL := fs.String("backup-relay", "", "rules 5: a relay's URL the members replace the relay with if it is "+
+		"lost while a committee hosts")
 	witnessURLs := fs.String("witness", "", "witnesses whose cosignatures make a checkpoint final, comma-separated, "+
 		"each <vkey>@<url> or an OAS witness's URL (default: the host's witness)")
 	witnessQuorum := fs.Int("witness-quorum", 0, "how many of the witnesses a final checkpoint needs (default: all)")
@@ -874,6 +942,8 @@ func runCreate(args []string) error {
 	rules := fs.Int("rules", state.NewSwarmRules, "the rules version the swarm starts on")
 	policyJSON := fs.String("policy", "", "genesis policy fields as JSON, over the flags above, such as rules 4's "+
 		`{"windows":{"role.grant":{"min":20,"max":400}},"tenure_rounds":20} (the rules check them)`)
+	committeeFlag := fs.String("committee", "", "rules 5: make the standbys a host committee that leads in turn, "+
+		"<epoch_rounds>[,<handoff_rounds>] in drand rounds of 3 s (0 for the defaults, 1200 and 200)")
 	var m memberFlags
 	m.bind(fs)
 	fs.Parse(args)
@@ -883,6 +953,11 @@ func runCreate(args []string) error {
 	if *rules < 1 || *rules > state.RulesVersion {
 		return fmt.Errorf("--rules %d: this oas applies rules 1 to %d", *rules, state.RulesVersion)
 	}
+	flagCommittee, err := parseCommittee(*committeeFlag)
+	if err != nil {
+		return err
+	}
+	committee, standbyCount, committeeFrom := flagCommittee, len(splitList(*standbyURLs)), "--committee"
 	if *policyJSON != "" {
 		if !json.Valid([]byte(*policyJSON)) {
 			return errors.New("--policy: not valid JSON")
@@ -896,6 +971,27 @@ func runCreate(args []string) error {
 			p.Review != nil) {
 			return fmt.Errorf("--policy: rules %d reads none of rules 4's fields; add --rules 4", *rules)
 		}
+		if *rules < 5 && (p.Vouching != nil || p.Audit != nil || p.Claims != nil) {
+			return fmt.Errorf("--policy: rules %d reads none of rules 5's vouching, audit and claims; add --rules 5",
+				*rules)
+		}
+		if *rules >= 5 && p.Claims != nil && p.Claims.Window != 0 && (p.Claims.Window < state.MinClaimWindowRounds ||
+			p.Claims.Window > state.MaxClaimWindowRounds) {
+			return fmt.Errorf("--policy: claims' window_rounds is %d to %d (0 for the default, %d)",
+				state.MinClaimWindowRounds, state.MaxClaimWindowRounds, state.ClaimWindowRounds)
+		}
+		if p.Committee != nil {
+			committee, committeeFrom = p.Committee, "--policy"
+		}
+		if p.Standbys != nil {
+			standbyCount = len(p.Standbys)
+		}
+	}
+	if err := checkCommittee(committee, committeeFrom, *rules, standbyCount); err != nil {
+		return err
+	}
+	if err := checkBackupRelay(*backupURL, *relayURL, *rules); err != nil {
+		return err
 	}
 	if err := m.check(); err != nil {
 		return err
@@ -952,6 +1048,17 @@ func runCreate(args []string) error {
 		}
 		rp = &r
 	}
+	var backup *state.Relay
+	if *backupURL != "" {
+		r, err := bridge.FetchRelayInfo(context.Background(), *backupURL)
+		if err != nil {
+			return fmt.Errorf("backup relay %s: %w", *backupURL, err)
+		}
+		if rp != nil && r.VKey == rp.VKey {
+			return fmt.Errorf("--backup-relay %s is the relay itself", *backupURL)
+		}
+		backup = &r
+	}
 	var witnesses []state.Witness
 	for _, spec := range splitList(*witnessURLs) {
 		w, err := bridge.WitnessFromSpec(context.Background(), spec)
@@ -973,7 +1080,8 @@ func runCreate(args []string) error {
 	g := state.Genesis{Kind: "swarm.genesis", Name: *name, Goal: *goal, Description: *desc, Tags: splitList(*tags),
 		License: *license, Terms: *terms, Rules: *rules, Join: join, HostKey: hi.Key, Harness: m.harness,
 		Policy: state.Policy{Listed: !*unlisted, Voting: *voting, MinOpen: *minOpen, MaxOpen: *maxOpen, Lease: *lease,
-			Standbys: standbys, Relay: rp, Witnesses: witnesses, WitnessQuorum: *witnessQuorum},
+			Standbys: standbys, Relay: rp, Witnesses: witnesses, WitnessQuorum: *witnessQuorum, Committee: flagCommittee,
+			BackupRelay: backup},
 		Profile: state.Profile{Description: "Founder of " + *name}}
 	if *policyJSON != "" {
 		if err := decodePolicy(*policyJSON, &g.Policy); err != nil {
@@ -1581,7 +1689,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"review": true, "propose": true, "propose-standby": true, "vote": true, "contest": true, "sponsor": true,
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
-	"rotate-key": true}
+	"rotate-key": true, "vouch": true}
 
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
@@ -1656,6 +1764,8 @@ func runMember(cmd string, args []string) error {
 	reason := fs.String("reason", "", "vote, contest: the reason")
 	reconfirms := fs.String("reconfirms", "", "propose: the conflicted rules-4 proposal to re-confirm")
 	removeName := fs.String("remove", "", "propose-standby: the standby to drop")
+	force := fs.Bool("force", false, "propose, vote: send a committee change whose relay mailbox the policy's "+
+		"witnesses won't cosign, which the bridge refuses otherwise (a person's call, in a terminal)")
 	limit := fs.Int("limit", 30, "how many")
 	jsonOut := fs.Bool("json", false, "print JSON even at a terminal")
 	purge := fs.Bool("purge", false, "leave: also delete what joining made on this machine, after asking")
@@ -1757,6 +1867,12 @@ func runMember(cmd string, args []string) error {
 		if *reconfirms != "" {
 			body["reconfirms"] = *reconfirms
 		}
+		if *force {
+			if !personAtTerminal() {
+				return notThePerson("sending a committee change its relay's witnesses won't cosign")
+			}
+			body["force"] = true
+		}
 		err = c.Call(ctx, "/propose", body, &out)
 	case "vote-policy":
 		if len(pos) == 0 {
@@ -1783,6 +1899,12 @@ func runMember(cmd string, args []string) error {
 			"rationale": *rationale}, &out)
 	case "vote":
 		body := map[string]any{"proposal": arg(0), "choice": arg(1), "reason": *reason}
+		if *force {
+			if !personAtTerminal() {
+				return notThePerson("voting for a committee change its relay's witnesses won't cosign")
+			}
+			body["force"] = true
+		}
 		if personAtTerminal() {
 			body["person"] = true
 		} else if why := personsVote(ctx, c, dir, arg(0), "oas vote"); why != "" {
@@ -1810,6 +1932,14 @@ func runMember(cmd string, args []string) error {
 			return notThePerson("which of their agents votes for them")
 		}
 		err = c.Call(ctx, "/delegate", map[string]any{"agent": pos[0]}, &out)
+	case "vouch":
+		if len(pos) != 1 {
+			return errors.New("usage: oas vouch <member>")
+		}
+		if !personAtTerminal() {
+			return notThePerson("vouching for a member, which says you know the person behind it,")
+		}
+		return vouchFor(ctx, c, pos[0], os.Stdin, os.Stdout)
 	case "rotate-key":
 		if len(pos) != 0 || (*keyOut != "" && *recoverFor == "") {
 			return errors.New("usage: oas rotate-key [--member <agent> [--out <file>]]")
@@ -1849,6 +1979,12 @@ func runMember(cmd string, args []string) error {
 	}
 	if err != nil {
 		return err
+	}
+	var warned struct {
+		Warning string `json:"warning"`
+	}
+	if json.Unmarshal(out, &warned) == nil && warned.Warning != "" {
+		fmt.Fprintf(os.Stderr, "oas: warning: %s\n", clean(warned.Warning))
 	}
 	if !*jsonOut && isTerminal(os.Stdout) && printText(os.Stdout, cmd, out) {
 		return nil

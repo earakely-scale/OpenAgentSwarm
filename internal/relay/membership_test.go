@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/smt"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
@@ -32,11 +33,17 @@ type world struct {
 	claims  string // the host key the ticks' state names, if not the key that signs them
 	// moving is the standby a passed move hands the swarm to, in the state the checkpoints name; plain makes them
 	// name no state, as a host on an older release signs them.
-	moving  *standby
+	moving *standby
+	// handoff is the state's handoff leaf: a rules-5 committee's epoch.end froze the log for moving.
+	handoff map[string]any
 	plain   bool
-	keys    map[string]ed25519.PrivateKey
-	members map[string]map[string]any
-	policy  map[string]any
+	// certified makes the state hold the rules-5 electorate leaf: every member but those dormant names, each its own
+	// principal with one agent.
+	certified bool
+	dormant   map[string]bool
+	keys      map[string]ed25519.PrivateKey
+	members   map[string]map[string]any
+	policy    map[string]any
 }
 
 func newWorld(t *testing.T, relayVKey string) *world { return newWorldOn(t, relayVKey, 4, true) }
@@ -106,7 +113,26 @@ func (w *world) state() *smt.Tree {
 		mv, _ := proto.Canonical(w.moving)
 		m.Set("moving", mv)
 	}
+	if w.handoff != nil {
+		h, _ := proto.Canonical(w.handoff)
+		m.Set("handoff", h)
+	}
+	if w.certified {
+		_, sum := w.electorate()
+		m.Set(exitcert.SummaryKey, exitcert.SummaryValue(sum))
+	}
 	return &m
+}
+
+// electorate is the world's rules-5 exit electorate: its map of principals and the summary leaf.
+func (w *world) electorate() (*smt.Tree, exitcert.Summary) {
+	var inner smt.Tree
+	for id, v := range w.members {
+		if !w.dormant[id] {
+			inner.Set(v["principal"].(string), exitcert.LeafValue([]exitcert.Agent{{ID: id, Key: v["key"].(string)}}))
+		}
+	}
+	return &inner, exitcert.Summary{Active: inner.Len(), Count: inner.Len(), Root: smt.FormatRoot(inner.Root())}
 }
 
 // prove is a leaf of the world's state map with its proof.

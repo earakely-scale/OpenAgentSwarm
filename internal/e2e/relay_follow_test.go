@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -200,6 +201,11 @@ func TestRules4RelayRefusesAnExitPastAPassedMove(t *testing.T) {
 		t.Fatal("alice holds no proof of membership")
 	}
 	proof.Moving = &relay.Leaf{Key: moving.Key, Found: moving.Found, Value: moving.Value, Proof: moving.Proof}
+	el, err := alice.ProveLeafAt(exitcert.SummaryKey, size)
+	if err != nil || el.Found {
+		t.Fatalf("alice's replica of a rules-4 swarm proves an electorate leaf at the base: %+v %v", el, err)
+	}
+	proof.Electorate = &relay.Leaf{Key: el.Key, Found: el.Found, Value: el.Value, Proof: el.Proof}
 	body, _ := json.Marshal(relay.Submission{Message: notice, Genesis: genesis, Proof: proof})
 	resp, err = http.Post(rig.relayURL+"/relay/v1/"+rig.id+"/messages", "application/json", bytes.NewReader(body))
 	if err != nil {

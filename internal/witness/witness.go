@@ -53,12 +53,15 @@ type Witness struct {
 
 	pullMu sync.Mutex
 	lists  []string
-	// FollowStandbys has the witness also read, beside each host list (<host>/witness/logs), the lists the host names
-	// at <host>/witness/lists: its swarms' standbys', which name the origin a swarm goes on under after an exit.
-	FollowStandbys bool
-	followed       []string  // standby lists found that way, read from then on even with their host down
-	lastPull       time.Time // when the last read of the lists started
-	lastDemand     time.Time // when the last read for an unknown log started
+	// FollowLists, on unless the operator turns it off, has the witness also read, beside each host list
+	// (<host>/witness/logs), the lists the host names at <host>/witness/lists: its witnessed swarms' standbys', which
+	// name the origin a swarm goes on under after an exit, and their relays', which name each swarm's mailbox. A
+	// rules-5 committee acts on its relay's order only once the swarm's witnesses cosign the mailbox, so a witness that
+	// read only its hosts' lists would hold the swarm at its first handoff.
+	FollowLists bool
+	followed    []string  // lists found that way, read from then on even with their host down
+	lastPull    time.Time // when the last read of the lists started
+	lastDemand  time.Time // when the last read for an unknown log started
 }
 
 type logState struct {
@@ -78,7 +81,8 @@ func New(dir, name string, key ed25519.PrivateKey) (*Witness, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Witness{dir: dir, cosigner: c, logs: map[string]*logState{}, client: &http.Client{Timeout: 10 * time.Second}}
+	w := &Witness{dir: dir, cosigner: c, logs: map[string]*logState{}, client: &http.Client{Timeout: 10 * time.Second},
+		FollowLists: true}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -187,12 +191,12 @@ func (w *Witness) pullSince(ctx context.Context, since time.Time) {
 	w.pullLocked(ctx)
 }
 
-// maxFollowed caps how many standby lists one host may point a witness at.
+// maxFollowed caps how many lists one host may point a witness at.
 const maxFollowed = 32
 
 func (w *Witness) pullLocked(ctx context.Context) {
 	w.lastPull = time.Now()
-	if w.FollowStandbys {
+	if w.FollowLists {
 		seen := map[string]bool{}
 		for _, u := range w.followed {
 			seen[u] = true
@@ -267,6 +271,27 @@ func (w *Witness) read(ctx context.Context, src string) ([]byte, error) {
 		return nil, fmt.Errorf("%s", resp.Status)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+}
+
+// Sources is what a witness says of where it learns logs (GET /witness/sources): whether it follows the lists its
+// hosts name, and the lists it reads, its own and those it followed, by URL. A member checks there that the swarm's
+// witnesses will learn its relay's mailbox before voting a committee on (bridge.MailboxWitnessing).
+type Sources struct {
+	FollowLists bool     `json:"follow_lists"`
+	Lists       []string `json:"lists"`
+}
+
+// Sources says where the witness learns logs. Lists read from files aren't named.
+func (w *Witness) Sources() Sources {
+	w.pullMu.Lock()
+	defer w.pullMu.Unlock()
+	out := Sources{FollowLists: w.FollowLists, Lists: []string{}}
+	for _, src := range append(append([]string(nil), w.lists...), w.followed...) {
+		if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
+			out.Lists = append(out.Lists, src)
+		}
+	}
+	return out
 }
 
 // Run rereads the log lists every PullEvery until ctx ends.
@@ -484,6 +509,10 @@ func (w *Witness) Handler() http.Handler {
 			rw.Write(out)
 		}
 	})
+	mux.HandleFunc("GET /witness/sources", func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(rw).Encode(w.Sources())
+	})
 	mux.HandleFunc("GET /{hash}/checkpoint", func(rw http.ResponseWriter, req *http.Request) {
 		want := req.PathValue("hash")
 		var found []byte
@@ -495,7 +524,19 @@ func (w *Witness) Handler() http.Handler {
 		}
 		w.mu.Unlock()
 		if len(found) == 0 {
-			http.Error(rw, "this witness hasn't cosigned a checkpoint of that log", http.StatusNotFound)
+			w.mu.Lock()
+			known := false
+			for origin := range w.logs {
+				if sum := sha256.Sum256([]byte(origin)); hex.EncodeToString(sum[:]) == want {
+					known = true
+				}
+			}
+			w.mu.Unlock()
+			if known {
+				rw.WriteHeader(http.StatusNoContent) // it knows the log and has cosigned none of it yet
+				return
+			}
+			http.Error(rw, "this witness doesn't know that log", http.StatusNotFound)
 			return
 		}
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")

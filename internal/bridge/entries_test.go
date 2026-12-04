@@ -674,7 +674,12 @@ func TestViewsShowWhatDecodingWholeShowed(t *testing.T) {
 	if shown == 0 {
 		t.Fatal("no vote's reason was hidden, so that path wasn't compared")
 	}
-	if got, err := b.NamedFiles(0, int64(len(log))); err != nil || !slices.Equal(got, files) || len(files) == 0 {
+	named, err := b.NamedFiles(0, int64(len(log)))
+	var got []string
+	for _, f := range named {
+		got = append(got, f.Digest)
+	}
+	if err != nil || !slices.Equal(got, files) || len(files) == 0 {
 		t.Fatalf("NamedFiles: %d files (%v), decoding whole named %d", len(got), err, len(files))
 	}
 	all, err := collect(b.EntriesUpTo(int64(len(log))))

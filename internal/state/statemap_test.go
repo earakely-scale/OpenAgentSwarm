@@ -109,7 +109,7 @@ func TestPropertyStateMap(t *testing.T) {
 					}
 					var before map[string][]byte
 					if kindOf(e) == "clock.tick" {
-						before = jsonLeaves(mustCanonical(st))
+						before = mapLeaves(st, mustCanonical(st))
 					}
 					_, err := st.ApplyTx(int64(i), e.id, e.m)
 					if got, want := st.Root(), freshRoot(st); got != want {
@@ -319,7 +319,7 @@ func TestFrozenMapsProveAtTheirSize(t *testing.T) {
 				t.Fatalf("seed %d, entry %d: froze size %d root %s, the state's root is %s", seed, i, m.Size, m.Root,
 					st.Root())
 			}
-			frozen = append(frozen, at{m, jsonLeaves(mustCanonical(st))})
+			frozen = append(frozen, at{m, mapLeaves(st, mustCanonical(st))})
 		}
 		if len(frozen) == 0 {
 			t.Fatalf("seed %d: nothing frozen", seed)

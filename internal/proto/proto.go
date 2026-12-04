@@ -120,6 +120,14 @@ func DIDKey(pub ed25519.PublicKey) string {
 	return "did:key:z" + base58.Encode(append([]byte{0xed, 0x01}, pub...))
 }
 
+// Fingerprint is a did:key's short form for people to compare out of band, say before one vouches for the other: the
+// first 8 bytes of the SHA-256 of the did:key's text, as four groups of four hex digits.
+func Fingerprint(did string) string {
+	sum := sha256.Sum256([]byte(did))
+	h := hex.EncodeToString(sum[:8])
+	return h[0:4] + " " + h[4:8] + " " + h[8:12] + " " + h[12:16]
+}
+
 // ParseDIDKey returns the Ed25519 public key in a did:key.
 func ParseDIDKey(did string) (ed25519.PublicKey, error) {
 	if !strings.HasPrefix(did, "did:key:z") {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,12 +57,14 @@ func TestOneBridgePerFolder(t *testing.T) {
 // it free for the next.
 func TestFolderLockGoesWithTheProcess(t *testing.T) {
 	if dir := os.Getenv("OAS_TEST_HOLD_FOLDER"); dir != "" {
-		if _, err := Open(dir); err != nil {
+		b, err := Open(dir)
+		if err != nil {
 			fmt.Println("error:", err)
 			os.Exit(1)
 		}
 		fmt.Println("holding")
 		time.Sleep(time.Minute)
+		runtime.KeepAlive(b) // a collected bridge's lock file is closed, and the lock with it
 		os.Exit(0)
 	}
 	path, g := genLog(t, 50, 0.5)

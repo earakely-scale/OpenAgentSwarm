@@ -32,6 +32,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -39,11 +40,13 @@ import (
 var hexDigestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Fault hooks, set only in a build with the faults tag (faults.go), so the chaos suite can make the host misbehave:
-// refuse an author's messages with a rules error the rules don't make, stall a swarm, or alter the entries it serves.
+// refuse an author's messages with a rules error the rules don't make, stall a swarm, alter the entries it serves, or
+// log no clock.tick.
 var (
 	faultRefuse func(s *Swarm, author string) bool
 	faultStall  func(s *Swarm) bool
 	faultServe  func(s *Swarm, out []Entry) []Entry
+	faultNoTick func(s *Swarm) bool
 )
 
 // Config configures a host.
@@ -60,6 +63,9 @@ type Config struct {
 	WitnessURL   string // optional: a witness that cosigns each checkpoint
 	WitnessVKey  string
 	DisableTicks bool
+	// HoldLoaded holds every swarm the host loads at start, logging nothing in it until Release: a standby restarted
+	// while it hosted a swarm first has its copy read the relay, which may show the members left that tenure.
+	HoldLoaded bool
 	// Rules, if set, is the newest rules version this host applies instead of state.RulesVersion, so a test can run
 	// a host of another release beside this build's bridges.
 	Rules int
@@ -107,6 +113,8 @@ type Swarm struct {
 	relayNext int64
 	relayAt   string
 	relayDown time.Time
+	retired   atomic.Bool // the host handed the swarm on (Retire): its event streams end
+	held      atomic.Bool // loaded at start under Config.HoldLoaded and not yet released: nothing is logged
 }
 
 var handleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
@@ -138,10 +146,31 @@ func New(cfg Config) (*Host, error) {
 			return nil, fmt.Errorf("swarm %s: %w", e.Name(), err)
 		}
 		if s != nil {
+			s.held.Store(cfg.HoldLoaded)
 			h.swarms[s.Handle] = s
 		}
 	}
 	return h, nil
+}
+
+// errHeld is what a held swarm (Config.HoldLoaded) answers a member's message with until it is released.
+var errHeld = errors.New("this host restarted and is checking with the relay that the swarm didn't move on " +
+	"meanwhile: send again in a moment")
+
+// Held says whether the host holds the swarm it serves at handle (Config.HoldLoaded), logging nothing in it.
+func (h *Host) Held(handle string) bool {
+	s := h.swarm(handle)
+	return s != nil && s.held.Load()
+}
+
+// Release lets the host log in a swarm it held since it started.
+func (h *Host) Release(handle string) {
+	if s := h.swarm(handle); s != nil && s.held.Swap(false) {
+		select {
+		case h.poke <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // HostKey is the host's did:key, which signs clock ticks.
@@ -284,7 +313,29 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 	}
 	s.ID = s.st.SwarmID
 	s.mu.Lock()
+	// The forced messages are on the relay that ordered this takeover: the one the base names, or the relay a
+	// replacement names, which the takeover makes the swarm's (docs/rules-5/relay-replacement.md).
+	ordered := s.st.Policy.Relay
+	below := s.st.Round + 1 // the forced messages are those the relay received by the clock the old host left
+	if s.st.Handoff != nil {
+		below = s.st.Handoff.Round + 1
+	}
 	_, _, err = s.appendLocked(exit)
+	if err == nil && base.Relay != "" {
+		ordered = s.st.Policy.Relay
+	}
+	if err == nil && s.st.RulesIn() >= 5 {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err = s.drainForced(ctx, ordered, below)
+		if r := s.st.ReplacementRelay(); err != nil && r != nil && (ordered == nil || *r != *ordered) {
+			// The relay that ordered the takeover is gone, as when the members carried an exit's signatures past a lost
+			// relay to its replacement: the messages sent since they found it lost are there, and those it held reach
+			// the log again from their authors' bridges, which resend what the new host hasn't logged.
+			log.Printf("swarm %s: %v; reading the replacement relay %s instead", handle, err, r.Name)
+			err = s.drainForced(ctx, r, below)
+		}
+		cancel()
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return fail(fmt.Errorf("the exit certificate: %w", err))
@@ -325,6 +376,9 @@ func (s *Swarm) Origin() string {
 
 // append validates m against the replica and appends it. It is the only way into the log.
 func (s *Swarm) append(m proto.Message) (int64, string, error) {
+	if s.held.Load() {
+		return 0, "", errHeld
+	}
 	s.freshen()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -355,6 +409,13 @@ func (s *Swarm) freshen() {
 	}
 }
 
+// missingFile is the refusal of an entry naming a file this host doesn't hold.
+type missingFile string
+
+func (d missingFile) Error() string {
+	return fmt.Sprintf("this host doesn't hold %s: upload the file before naming it", string(d))
+}
+
 func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 	id, canonical, err := proto.ID(m)
 	if err != nil {
@@ -377,7 +438,7 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 			return 0, "", fmt.Errorf("bad file digest %q", d)
 		}
 		if _, err := os.Stat(filepath.Join(s.dir, "files", hexd)); err != nil {
-			return 0, "", fmt.Errorf("this host doesn't hold %s: upload the file before naming it", d)
+			return 0, "", missingFile(d)
 		}
 	}
 	// The entry is applied tentatively and kept only once it is on disk: an entry the rules refuse, or one a full disk
@@ -518,7 +579,7 @@ func (s *Swarm) Tick(ctx context.Context, force bool) error { return s.tick(ctx,
 // doesn't have each wake log its last round again.
 func (s *Swarm) tick(ctx context.Context, force bool, by uint64) error {
 	s.mu.Lock()
-	if s.st.Moving != nil || (faultStall != nil && faultStall(s)) {
+	if s.st.Moving != nil || s.held.Load() || (faultStall != nil && faultStall(s)) {
 		s.mu.Unlock()
 		return nil // a passed host.move froze the log; the standby it names hosts from here
 	}
@@ -531,17 +592,27 @@ func (s *Swarm) tick(ctx context.Context, force bool, by uint64) error {
 		return nil // the swarm voted itself onto rules this build doesn't apply; it hosts again once upgraded
 	}
 	need := force || s.sinceTick > 0 || s.st.NeedsTick()
+	_, committee := s.st.TermEnd()
 	s.mu.Unlock()
-	if !need {
+	if !need && !committee {
 		return nil
 	}
+	// A committee host reads drand every interval even with nothing to tick for: its term ends at a round, quiet or
+	// not.
 	b, err := s.h.drand.Latest(ctx)
 	if err != nil || b.Round < by {
 		return err
 	}
 	s.mu.Lock()
 	at := s.st.TickRound(b.Round)
+	ends := s.st.EndsTerm(at)
 	s.mu.Unlock()
+	if ends {
+		return s.endTerm(ctx, b)
+	}
+	if !need || (faultNoTick != nil && faultNoTick(s)) {
+		return nil
+	}
 	if at < b.Round {
 		if b, err = s.h.drand.Round(ctx, at); err != nil {
 			return err
@@ -574,6 +645,173 @@ func (s *Swarm) tickAt(b drand.Beacon) error {
 	return nil
 }
 
+// endTerm logs epoch.end once drand passes the host's term under a rules-5 committee: at drand's latest round when
+// another member leads its epoch, else at the term's end. The relay's messages go in first, as before a tick: the log
+// is frozen after it.
+func (s *Swarm) endTerm(ctx context.Context, latest drand.Beacon) error {
+	s.DrainRelay(ctx)
+	s.mu.Lock()
+	round, ok := s.st.EpochEndRound(latest.Round)
+	s.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	b := latest
+	if round != latest.Round {
+		var err error
+		if b, err = s.h.drand.Round(ctx, round); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.st.EpochEndRound(latest.Round); !ok || r != round {
+		return nil // the swarm moved on meanwhile
+	}
+	id := s.st.SwarmID
+	m, err := proto.NewMessage(id, map[string]any{"oas": "epoch.end", "round": b.Round, "signature": b.Signature}, "")
+	if err != nil {
+		return err
+	}
+	if err := proto.Sign(&m, proto.Meta{Swarm: id, Author: "host", N: s.st.HostN + 1, Prev: s.st.HostLast}, s.h.cfg.Key); err != nil {
+		return err
+	}
+	if _, _, err := s.appendLocked(m); err != nil {
+		return err
+	}
+	s.sinceTick, s.tickTry = 0, time.Now()
+	log.Printf("swarm %s: term over at round %d; handing the log to %s", s.Handle, b.Round, s.st.Moving.Name)
+	return nil
+}
+
+// Beacon is drand's latest beacon as this host reads it, for a standby that names the round it takes a swarm over at.
+func (h *Host) Beacon(ctx context.Context) (drand.Beacon, error) { return h.drand.Latest(ctx) }
+
+// Retire stops serving a swarm this host handed on to another committee member: it leaves the host's list and its
+// folder is kept aside as .retired-<handle> (replacing an older one), so the host can take it over again at a later
+// turn. Its event streams end at their next keepalive, and its log closes a minute later, after reads in flight.
+func (h *Host) Retire(handle string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.swarms[handle]
+	if s == nil {
+		return nil
+	}
+	swarms := filepath.Join(h.cfg.Dir, "swarms")
+	aside := filepath.Join(swarms, ".retired-"+handle)
+	os.RemoveAll(aside)
+	if err := os.Rename(s.dir, aside); err != nil {
+		return err
+	}
+	if err := durable.SyncDir(swarms); err != nil {
+		return err
+	}
+	delete(h.swarms, handle)
+	s.retired.Store(true)
+	time.AfterFunc(time.Minute, func() { s.log.Close() })
+	return nil
+}
+
+// drainForced logs, right after a rules-5 takeover's host.exit and before anything else, the members' messages the
+// swarm's relay holds that the log lacks and the rules take, in the relay's order: the messages the old host left out
+// land at the clock it left, and bridges hold a new host that skips one as a censor. A host that can't read the relay
+// doesn't take the swarm over yet. Call with s.mu held, before the swarm is served.
+func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64) error {
+	if rel == nil || rel.URL == "" {
+		return nil
+	}
+	entries, err := s.forcedEntries(ctx, *rel, below)
+	if err != nil {
+		return err
+	}
+	from := int64(0)
+	for _, e := range entries {
+		var m proto.Message
+		// A committee's mailbox is mostly its handoffs' notices, one a turn for the swarm's life, and every takeover
+		// reads it whole: they are passed over before any signature is checked.
+		if json.Unmarshal(e.Message, &m) == nil {
+			if a, _ := m.Action(); !exitKind(a.Kind) {
+				meta, verr := proto.Verify(m)
+				refused := faultRefuse != nil && faultRefuse(s, meta.Author)
+				if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !refused {
+					var missing missingFile
+					if _, _, err := s.appendLocked(m); errors.As(err, &missing) {
+						// The relay carries no files: its author's bridge uploads the file here and sends it again.
+						log.Printf("swarm %s: relay entry %d, %s's %s, names %s, which this host doesn't hold yet",
+							s.Handle, e.Index, meta.Author, a.Kind, string(missing))
+					}
+				}
+			}
+		}
+		from = max(from, e.Index+1)
+	}
+	s.relayAt, s.relayNext = rel.Name+" "+rel.URL, from
+	return nil
+}
+
+// forcedEntries reads the relay's mailbox whole for a takeover's forced messages. Under a rules-5 committee it returns
+// only the entries a checkpoint of the mailbox that the policy's witness quorum cosigned covers, as the bridges that
+// check the takeover take them (docs/rules-5/relay-replacement.md), and waits until ctx ends while one the relay
+// received before round below, which the new host owes, isn't covered yet.
+func (s *Swarm) forcedEntries(ctx context.Context, rel state.Relay, below uint64) ([]relay.Entry, error) {
+	var taken []relay.Entry
+	w := relay.NewWitnessed(s.st.SwarmID, rel.VKey)
+	ws, quorum := s.st.Policy.WitnessRule()
+	var urls []string
+	for _, x := range s.st.Policy.Witnesses {
+		urls = append(urls, x.URL)
+	}
+	for {
+		var read []relay.Entry
+		for {
+			page, err := relay.FetchEntries(ctx, relayClient, rel.URL, s.st.SwarmID, int64(len(taken)+len(read)))
+			if err != nil {
+				return nil, fmt.Errorf("reading relay %s before the first entry: %w", rel.Name, err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			read = append(read, page...)
+		}
+		if s.st.CommitteeOn() == nil {
+			return read, nil
+		}
+		prove := relay.FetchConsistency(ctx, relayClient, rel.URL, s.st.SwarmID)
+		cp, _ := relay.FetchCheckpoint(ctx, relayClient, rel.URL, s.st.SwarmID)
+		n, err := w.Take(read, cp, ws, quorum, prove)
+		if err == nil && n < len(read) && len(urls) > 0 {
+			if alt := relay.FetchFromWitnesses(ctx, relayClient, rel.VKey, s.st.SwarmID, urls); alt != nil {
+				var more int
+				more, err = w.Take(read[n:], alt, ws, quorum, prove)
+				n += more
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("relay %s's mailbox: %w", rel.Name, err)
+		}
+		taken = append(taken, read[:n]...)
+		owed := false
+		for _, e := range read[n:] {
+			if rec, err := relay.OpenReceipt(e.Receipt, rel.VKey); err == nil && rec.Round < below {
+				owed = true
+			}
+		}
+		if !owed {
+			return taken, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("relay %s's mailbox isn't witnessed past entry %d, short of messages the new host "+
+				"owes", rel.Name, len(taken))
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
+func exitKind(kind string) bool {
+	return kind == "host.failure" || kind == "exit.sign" || kind == "host.move"
+}
+
 // Finalize logs a checkpoint.final once a passed proposal waits for one and the policy's witnesses have cosigned the
 // latest checkpoint, so the proposal takes effect. With a witness down it waits, and tries again next time.
 func (s *Swarm) Finalize() error {
@@ -585,7 +823,8 @@ func (s *Swarm) Finalize() error {
 		}
 	}
 	vkeys, quorum := s.st.Policy.WitnessRule()
-	frozen := s.st.Moving != nil || (faultStall != nil && faultStall(s)) || s.st.RulesIn() > s.st.Supports()
+	frozen := s.st.Moving != nil || s.held.Load() || (faultStall != nil && faultStall(s)) ||
+		s.st.RulesIn() > s.st.Supports()
 	s.mu.Unlock()
 	if !wait || frozen || len(vkeys) == 0 {
 		return nil
@@ -1359,9 +1598,10 @@ func (h *Host) WitnessLogs() []byte {
 	return b.Bytes()
 }
 
-// witnessLists names, one per line, the log lists of the standbys this host's witnessed swarms name: a swarm a
-// standby takes over goes on under the standby's own origin, which only the standby's list names, so a witness that
-// reads them (oas witness --follow-standbys) keeps cosigning a swarm after an exit.
+// witnessLists names, one per line, the log lists of the standbys and relays this host's witnessed swarms name: a swarm
+// a standby takes over goes on under the standby's own origin, which only the standby's list names, so a witness that
+// reads them (oas witness does by default) keeps cosigning a swarm after an exit; and a relay's mailbox of a swarm is
+// a log the swarm's witnesses cosign, which only the relay's list names.
 func (h *Host) witnessLists(w http.ResponseWriter, r *http.Request) {
 	h.mu.RLock()
 	list := make([]*Swarm, 0, len(h.swarms))
@@ -1376,14 +1616,23 @@ func (h *Host) witnessLists(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		s.mu.Lock()
+		var at []string
 		for _, sb := range s.st.Policy.Standbys {
-			u := strings.TrimSuffix(sb.URL, "/") + "/witness/logs"
+			at = append(at, sb.URL)
+		}
+		for _, r := range []*state.Relay{s.st.Policy.Relay, s.st.Policy.NextRelay, s.st.Policy.BackupRelay} {
+			if r != nil {
+				at = append(at, r.URL) // the relay's mailbox is a log the swarm's witnesses cosign too
+			}
+		}
+		s.mu.Unlock()
+		for _, base := range at {
+			u := strings.TrimSuffix(base, "/") + "/witness/logs"
 			if !seen[u] && (strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")) {
 				seen[u] = true
 				urls = append(urls, u)
 			}
 		}
-		s.mu.Unlock()
 	}
 	sort.Strings(urls)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -1558,6 +1807,9 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 				last, pending = time.Now(), 0
 			}
 		case <-keepalive.C:
+			if s.retired.Load() {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
 				return
 			}

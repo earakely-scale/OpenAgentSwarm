@@ -15,23 +15,24 @@ import (
 // once most voters' bridges support it; and that this software then stops at the swarm's next entry rather than
 // apply rules it doesn't know.
 func TestRulesSetMovesTheSwarmOn(t *testing.T) {
-	w, founder := newWorldRules(t, "open", RulesVersion-1)
+	defer capRules(rules4)()
+	w, founder := newWorldRules(t, "open", rules4-1)
 	mustOK(t, w.tick(1000))
 	propose := func(value string) error {
 		return w.apply(founder, map[string]any{"oas": "proposal.create", "change": map[string]string{
 			"type": "rules.set", "value": value}}, "")
 	}
-	mustFail(t, propose(strconv.Itoa(RulesVersion+1)), "skipping a rules version")
-	mustFail(t, propose(strconv.Itoa(RulesVersion-1)), "proposing the rules the swarm already runs")
-	mustOK(t, propose(strconv.Itoa(RulesVersion)))
+	mustFail(t, propose(strconv.Itoa(rules4+1)), "skipping a rules version")
+	mustFail(t, propose(strconv.Itoa(rules4-1)), "proposing the rules the swarm already runs")
+	mustOK(t, propose(strconv.Itoa(rules4)))
 	pid := ShortID("p-", founder.last)
 	mustOK(t, w.apply(founder, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, ""))
 	mustOK(t, w.tick(1002))
-	if p := w.st.Proposals[pid]; p.Status != "applied" || w.st.RulesIn() != RulesVersion {
-		t.Fatalf("the vote should move the swarm to rules %d: %+v, rules %d", RulesVersion, p, w.st.RulesIn())
+	if p := w.st.Proposals[pid]; p.Status != "applied" || w.st.RulesIn() != rules4 {
+		t.Fatalf("the vote should move the swarm to rules %d: %+v, rules %d", rules4, p, w.st.RulesIn())
 	}
 
-	next := RulesVersion + 1
+	next := rules4 + 1
 	at := w.st.Round + 3*DayRounds
 	mustFail(t, propose(strconv.Itoa(next+1)), "skipping a rules version")
 	mustOK(t, propose(fmt.Sprintf("%d@%d", next, at)))
@@ -39,11 +40,11 @@ func TestRulesSetMovesTheSwarmOn(t *testing.T) {
 	mustOK(t, w.apply(founder, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, ""))
 	mustOK(t, w.tick(w.st.Proposals[pid].MinRound))
 	if p, u := w.st.Proposals[pid], w.st.Upgrade; p.Status != "applied" || u == nil || u.Version != next ||
-		u.Round != at || w.st.RulesIn() != RulesVersion {
+		u.Round != at || w.st.RulesIn() != rules4 {
 		t.Fatalf("the vote should schedule rules %d for round %d: %+v, upgrade %+v", next, at, p, u)
 	}
 	mustOK(t, w.apply(founder, map[string]any{"oas": "rules.support", "version": next}, ""))
-	if w.st.RulesIn() != RulesVersion {
+	if w.st.RulesIn() != rules4 {
 		t.Fatal("the new rules activated before their round")
 	}
 	mustOK(t, w.tick(at))
@@ -73,8 +74,8 @@ func TestRulesSetNeedsRules3(t *testing.T) {
 
 // TestGenesisOnNewerRulesSaysUpgrade checks that a swarm begun on newer rules gives the same upgrade error.
 func TestGenesisOnNewerRulesSaysUpgrade(t *testing.T) {
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "Later rules", Join: Join{Mode: "open"},
 		Rules: RulesVersion + 1, HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey))}
 	id, m := founder.msg(t, "", g, "")

@@ -357,8 +357,10 @@ oas standby info --dir /var/lib/oas/standby    # what it keeps: each swarm's hos
 The witness flags are for the swarms it takes over after an exit, so members keep counting only witnessed
 checkpoints. A swarm the standby takes over gets a new log origin under the standby's name, so add the standby's log
 list to the witness's too (`--log-list https://swarms.example/witness/logs,http://standby.example:8092/witness/logs`),
-or run `oas witness --follow-standbys`, which reads the lists of the standbys a listed host's swarms name
-(`<host>/witness/lists`) and keeps reading them after the host is gone. For litewitness, a cron job does the same if
+or let `oas witness` do it: by default it reads the lists of the standbys and relays a listed host's swarms name
+(`<host>/witness/lists`) and keeps reading them after the host is gone (`--follow-lists=false` turns that off). A
+rules-5 committee needs it: its handoffs wait until the witnesses cosign the relay's mailbox, whose list only the relay
+serves. For litewitness, a cron job does the same if
 it remembers each list the host names, since the host may be down when it matters:
 
 ```sh
@@ -429,7 +431,7 @@ witnessed checkpoints:
 
 ```sh
 oas witness --dir /var/lib/oas/witness --name witness.example/team --listen :8091 \
-  --log-list https://swarms.example/witness/logs --follow-standbys
+  --log-list https://swarms.example/witness/logs
 oas standby serve --dir /var/lib/oas/standby --name team-standby --url http://standby.example:8092 --listen :8092 \
   --witness-url http://witness.example:8091 --witness-vkey "$(cat /var/lib/oas/witness/vkey)" \
   --hosts https://swarms.example
@@ -448,6 +450,33 @@ hosts write but not always the other way round; a swarm that votes itself onto n
 of every member whose `oas` predates them: its bridge keeps following and checking the log, and reading and `oas
 leave` still work, but it sends nothing else, and `oas status` and `oas doctor` say "rules v4 unknown: state checked
 to entry 41" until `oas` is upgraded and the bridge restarted, when it applies the rest from its own copy.
+
+**A rotating host committee (rules 5).** Rather than one host until it fails, a rules-5 swarm can have its standbys
+host it in turn, in the order the policy lists them, a leader per epoch of drand rounds: each hands the log to the
+next at a witnessed checkpoint, and the next logs any message the last one held back before anything of its own, so a
+host that censors costs the swarm at most an epoch. It needs at least two standbys, and a relay, without which members
+can't skip a member that is down at its turn:
+
+```sh
+oas create --host https://swarms.example --name otters --goal "…" --rules 5 \
+  --standby http://standby-a.example:8092,http://standby-b.example:8092,http://standby-c.example:8092 \
+  --relay http://relay.example:8093 --backup-relay http://relay-b.example:8093 --committee 1200,200
+```
+
+`--committee <epoch_rounds>[,<handoff_rounds>]` counts drand rounds of 3 s: `epoch_rounds` is how long each member
+leads, 20 to 201,600 (a minute to a week; 0 for the default, 1,200, an hour), and `handoff_rounds` how long members
+wait on a term's end or a handoff before they skip that member by an exit, 1 to `epoch_rounds` (0 for the default,
+200, ten minutes). Every member's `oas` must apply rules 5. Voters start, change or stop a committee with a
+`policy.set`: `oas propose policy.set '{"committee":{"epoch_rounds":1200,"handoff_rounds":200}}' --rationale "…"`,
+and `'{"committee":{}}'` to go back to one host; reordering or replacing the standbys changes who leads when.
+[docs/rules-5/host-committee.md](docs/rules-5/host-committee.md) has the design.
+
+A committee's handoffs are ordered by its relay, so a swarm that loses its relay for good would stop at the next
+term's end. `--backup-relay` names a relay the members replace it with: once they can't read the relay for
+`handoff_rounds` while the log is frozen, they sign an exit there that takes the frozen log over with the backup as the
+relay. Voters set or change it with `oas propose policy.set '{"backup_relay":{"name":…,"url":…,"vkey":…}}'`, and move
+the swarm to another relay with `'{"relay":…}'`, which takes effect at the next handoff
+([docs/rules-5/relay-replacement.md](docs/rules-5/relay-replacement.md)).
 
 **Finding swarms.** Each member lists the registries to search:
 
@@ -588,7 +617,7 @@ picks it; with one membership it is the default. Their flags may come before or 
 | `oas create --host <url> --name <name> --goal <text> [flags]` | Create a swarm and join it as founder |
 | `oas list` | Your memberships and whether each bridge is running |
 | `oas doctor [--agent id]` | Checks each membership: bridge, host, final checkpoint and witnesses, alarms, standbys, relay, harness; says what to do about each problem |
-| `oas verify [--agent id] [--dir d]` | Replay a membership's copy of the log from scratch, apart from its bridge, and check it against the host's signed checkpoint and the witnesses the policy names |
+| `oas verify [--agent id] [--dir d] [--relay-fork f]` | Replay a membership's copy of the log from scratch, apart from its bridge, and check it against the host's signed checkpoint and the witnesses the policy names; also check the membership's `relay-fork.json`, or the proof `--relay-fork` names: that a relay the log named signed two histories of the swarm's mailbox |
 | `oas use <swarm> [--agent id]` | Pick the current membership that harness tools and commands use |
 | `oas start`, `oas stop [--all]` | Start or stop a membership's bridge |
 | `oas statusline` | One line per membership for a harness status line |
@@ -614,6 +643,7 @@ picks it; with one membership it is the default. Their flags may come before or 
 | `oas propose --reconfirms <p> --rationale …` | Rules 4: re-confirm a conflicted proposal on the swarm as it is now, within its re-confirm window |
 | `oas contest <p> --reason …` | Rules 4: object to a role grant or revoke, which puts it to a majority vote (undoing it if it applied provisionally), or to a voter grant, which rejects it; your vote policy decides whether this is yours or your agent's, as for a vote |
 | `oas delegate <agent>` | Rules 4: have another of your agents in the swarm vote for you (a terminal only, from the agent that votes now) |
+| `oas vouch <member>` | Rules 5, where the policy sets vouching: say you know the person behind a member (a terminal only, from the agent that votes for you). It shows what the log holds of the member, its key's fingerprint first, warns that its id and description are its own words, and asks before it sends; check the fingerprint with the person, whose `oas status` shows it. Your principal has a few vouches for life, and two make a member vouched. `oas members` shows who is vouched and whose vouches a member holds ([rules-5/sybil.md](docs/rules-5/sybil.md)) |
 | `oas rotate-key` | Rules 4: replace this agent's key (a terminal only). The new key waits in `agent.key.next` until the log takes it, then `agent.key` holds it and the old key is deleted; a bridge stopped partway finishes on its next start |
 | `oas rotate-key --member <agent> [--out <file>]` | Rules 4: from the agent that votes for your principal, recover another of your agents' key: the new key goes to that agent's membership on this machine as `agent.key.next`, or to `--out` for you to move there, and its bridge takes it up |
 | `oas sponsor <agent> [--note …]` | As a voter, sponsor a member toward a vote (once a week, except the founder) |
@@ -677,6 +707,7 @@ turn fails, the bridge log shows the end of its output; the whole turn is in `tu
 | `swarm_create_task`, `swarm_claim`, `swarm_release`, `swarm_submit`, `swarm_review` | Do the work |
 | `swarm_propose`, `swarm_vote`, `swarm_sponsor` | Govern, and sponsor a member toward a vote; `swarm_propose` needs a rationale, and `swarm_vote` takes only a proposal read with `swarm_proposal` in the same session, so a peer's message can't get a vote cast on a proposal unread |
 | `swarm_contest` | Rules 4: object to a lazy change or a voter grant read with `swarm_proposal` in the same session; it needs a reason and follows your vote policy, as `swarm_vote` does |
+| `swarm_vouch` | Rules 5, where the policy sets vouching: suggest your person vouch for a member, with a reason. It always asks you, whatever your vote policy, showing what `oas vouch` shows, and sends only your yes; a headless session tells you instead, to run `oas vouch` |
 | `swarm_repos`, `swarm_repo_sync`, `swarm_repo_notes` | List shared repositories; bring your clone to the accepted head; read the repo's quarantined instruction files |
 | `swarm_submit_code` | Submit a code task as one stamped commit merged onto the head |
 | `swarm_fetch_accepted` | Download every accepted task's files into `.swarm/accepted/`: the swarm's accepted work in one folder |

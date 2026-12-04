@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/smt"
 )
@@ -25,9 +26,10 @@ import (
 
 // mapFields are the state's keyed maps, whose entries are leaves of their own.
 var mapFields = map[string]bool{"members": true, "keys": true, "tasks": true, "proposals": true, "repos": true,
-	"roles": true, "delegates": true}
+	"roles": true, "delegates": true, "records": true}
 
-var kindField = [nKinds]string{byMember: "members", byTask: "tasks", byProposal: "proposals", byRepo: "repos"}
+var kindField = [nKinds]string{byMember: "members", byTask: "tasks", byProposal: "proposals", byRepo: "repos",
+	byRecord: "records"}
 
 // stateMap is the map behind a rules-4 root, kept between Roots in the root cache.
 type stateMap struct {
@@ -36,6 +38,8 @@ type stateMap struct {
 	keysDirty bool
 	keys      map[string]string   // State.Keys as the tree holds it
 	small     map[string]smt.Hash // every other leaf the tree holds, by its value's hash
+	elect     *electorate         // under rules 5, the exit electorate behind the electorate leaf (electorate.go)
+	electHash smt.Hash            // the electorate leaf's value hash; zero while the tree holds none
 }
 
 // tickMap is the map as the latest rules-4 tick's root committed to it, for proofs against that root. It lives in an
@@ -172,9 +176,16 @@ func (s *State) mapRoot() string {
 		syncAll(&m.tree, "tasks/", s.Tasks)
 		syncAll(&m.tree, "proposals/", s.Proposals)
 		syncAll(&m.tree, "repos/", s.Repos)
+		syncAll(&m.tree, "records/", s.Records)
 		m.keysDirty = true
 		c.smap = m
+		if s.certified() {
+			m.elect = s.buildElectorate()
+		}
 	} else {
+		if s.certified() {
+			m.elect = s.settleElectorate(m.elect, m.dirty[byMember])
+		}
 		for id := range m.dirty[byMember] {
 			if mem, ok := s.Members[id]; ok {
 				setMember(&m.tree, id, mem)
@@ -187,6 +198,7 @@ func (s *State) mapRoot() string {
 		syncDirty(&m.tree, m.dirty[byTask], "tasks/", s.Tasks)
 		syncDirty(&m.tree, m.dirty[byProposal], "proposals/", s.Proposals)
 		syncDirty(&m.tree, m.dirty[byRepo], "repos/", s.Repos)
+		syncDirty(&m.tree, m.dirty[byRecord], "records/", s.Records)
 	}
 	if m.keysDirty {
 		for k, v := range s.Keys {
@@ -216,6 +228,17 @@ func (s *State) mapRoot() string {
 			m.tree.Delete(k)
 			delete(m.small, k)
 		}
+	}
+	switch {
+	case m.elect != nil && s.certified():
+		v := exitcert.SummaryValue(m.elect.summary())
+		if h := smt.ValueHash(v); h != m.electHash {
+			m.tree.Set(exitcert.SummaryKey, v)
+			m.electHash = h
+		}
+	case m.electHash != smt.Empty:
+		m.tree.Delete(exitcert.SummaryKey)
+		m.elect, m.electHash = nil, smt.Empty
 	}
 	return smt.FormatRoot(m.tree.Root())
 }

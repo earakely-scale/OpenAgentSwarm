@@ -226,7 +226,7 @@ func TestRules4ExitPostsThroughTheRelayWithProofs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.FollowStandbys = true
+	w.FollowLists = true
 	wsrv := httptest.NewServer(w.Handler())
 	t.Cleanup(wsrv.Close)
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,

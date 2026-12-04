@@ -871,12 +871,16 @@ func (t *tracked) event(st *state.State, idx int64, id, author string, a proto.A
 	case "task.submit":
 		task(f.Task)
 		e.Text = "submitted work"
-	case "task.review":
+	case "task.review", "task.reveal":
 		task(f.Task)
 		e.Detail = clip(f.Note, 200)
-		e.Text = "accepted a submission"
-		if f.Decision == "send_back" {
+		switch {
+		case f.Decision == "": // rules 5: a sealed verdict, revealed by a task.reveal once every reviewer is drawn
+			e.Text = "gave a sealed verdict"
+		case f.Decision == "send_back":
 			e.Text = "sent a submission back"
+		default:
+			e.Text = "accepted a submission"
 		}
 	case "task.reopen":
 		task(f.Task)

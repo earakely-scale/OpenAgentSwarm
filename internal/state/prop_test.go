@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/smt"
 )
@@ -140,13 +141,23 @@ func kindOf(e genEntry) string {
 
 // freshRoot is the root computed the slow, obviously correct way: from the state's JSON, and under rules 4 from the
 // leaves read off that JSON into a map built from scratch.
+// mapLeaves are the leaves of a rules-4 state's map, from its JCS form c: the JSON's, and under rules 5 the electorate
+// leaf as the exit rule's own code gives it (referenceElectorate), so every root checked against them checks it too.
+func mapLeaves(s *State, c []byte) map[string][]byte {
+	leaves := jsonLeaves(c)
+	if s.certified() {
+		leaves[exitcert.SummaryKey] = exitcert.SummaryValue(referenceElectorate(s).summary)
+	}
+	return leaves
+}
+
 func freshRoot(s *State) string {
 	c, err := proto.Canonical(s)
 	if err != nil {
 		panic(err)
 	}
 	if s.mapped() {
-		return smt.FormatRoot(smt.RootOf(jsonLeaves(c)))
+		return smt.FormatRoot(smt.RootOf(mapLeaves(s, c)))
 	}
 	sum := sha256.Sum256(c)
 	return "sha256:" + hex.EncodeToString(sum[:])
@@ -274,7 +285,7 @@ func TestPropertyGolden(t *testing.T) {
 	for _, c := range []struct {
 		cap    int
 		golden string
-	}{{3, goldenRoots}, {RulesVersion, goldenRoots4}} {
+	}{{3, goldenRoots}, {rules4, goldenRoots4}} {
 		restore := capRules(c.cap)
 		copies := goldenDigest(func(l []genEntry) []step { return replayCopies(l, true) })
 		inPlace := goldenDigest(func(l []genEntry) []step {
@@ -401,9 +412,71 @@ func TestRootOfHandMadeStates(t *testing.T) {
 // 100, which also replays the slow way, on a fresh copy of the state per entry (TestPropertyInPlaceMatchesCopies's
 // four ways). OAS_PROPERTY_LOGS4 sets how many logs (default 300, 8 with the race detector; CI runs 10,000 on
 // Linux) and OAS_PROPERTY_ENTRIES4 their length (default 120).
-func TestPropertyRules4(t *testing.T) {
-	logs, entries := envInt("OAS_PROPERTY_LOGS4", 300), envInt("OAS_PROPERTY_ENTRIES4", 120)
-	if raceEnabled && os.Getenv("OAS_PROPERTY_LOGS4") == "" {
+func TestPropertyRules4(t *testing.T) { propertyLogs(t, 4, "4", randomLog4, reached4) }
+
+// TestPropertyRules5Review is TestPropertyRules4 over logs of swarms born on rules 5 (randomLog5), whose reviews wait
+// for audit draws, are audited, decided by a third reviewer or lapse, and move records, with the slow replay of one
+// log in 100 and a coverage line of rules 5's review stages; TestPropertyRules5 replays the same logs for the
+// electorate. OAS_PROPERTY_LOGS5R and OAS_PROPERTY_ENTRIES5R set how many logs and how long.
+func TestPropertyRules5Review(t *testing.T) { propertyLogs(t, 5, "5R", randomLog5, reached5) }
+
+// reached5 is reached4 with rules 5's review stages.
+func reached5(g *gen) map[string]bool {
+	found := reached4(g)
+	for _, t := range g.st.Tasks {
+		d := t.Draw
+		if d == nil {
+			continue
+		}
+		revealed, accepts := 0, 0
+		for _, v := range d.Verdicts {
+			if v.Decision != "" {
+				revealed++
+			}
+			if v.Decision == "accept" {
+				accepts++
+			}
+			if v.Disclosed {
+				found["verdict disclosed early"] = true
+			}
+		}
+		settled := t.Status != "submitted"
+		switch {
+		case settled && len(d.Verdicts) == 1:
+			found["verdict settled unaudited or its audit lapsed"] = true
+		case settled && revealed >= 2 && (accepts == 0 || accepts == revealed):
+			found["audit agreed"] = true
+		case settled && revealed == 3:
+			found["panel split, its majority decided"] = true
+		case settled && revealed == 2:
+			found["revealed verdicts tied, sent back"] = true
+		}
+		if len(d.Withheld) > 0 {
+			found["drawn afresh after no verdict was revealed"] = true
+		}
+		if t.Rebase && len(d.Verdicts) > 0 {
+			found["accept on a moved head sent back to rebase"] = true
+		}
+	}
+	for _, r := range g.st.Records {
+		if r.Score < 0 {
+			found["score below zero"] = true
+		}
+		if r.Score > 0 {
+			found["score above zero"] = true
+		}
+		if r.Withheld > 0 {
+			found["a sealed verdict never revealed"] = true
+		}
+	}
+	return found
+}
+
+func propertyLogs(t *testing.T, rules int, env string, randomLog func(seed uint64, n int) *gen,
+	reached func(*gen) map[string]bool) {
+	logsVar, entriesVar := "OAS_PROPERTY_LOGS"+env, "OAS_PROPERTY_ENTRIES"+env
+	logs, entries := envInt(logsVar, 300), envInt(entriesVar, 120)
+	if raceEnabled && os.Getenv(logsVar) == "" {
 		logs = 8
 	}
 	var next, total, rejected, slow atomic.Int64
@@ -427,7 +500,7 @@ func TestPropertyRules4(t *testing.T) {
 				if seed > uint64(logs) {
 					return
 				}
-				g := randomLog4(seed, entries)
+				g := randomLog(seed, entries)
 				plain, _ := replayFast(g.log, false, seed)
 				shuffled, problem := replayFast(g.log, true, seed)
 				if problem != "" {
@@ -453,7 +526,7 @@ func TestPropertyRules4(t *testing.T) {
 						}
 					}
 				}
-				found := reached4(g)
+				found := reached(g)
 				mu.Lock()
 				for k := range found {
 					seen[k]++
@@ -476,8 +549,8 @@ func TestPropertyRules4(t *testing.T) {
 	for _, k := range sortedKeys(seen) {
 		kinds = append(kinds, fmt.Sprintf("%s %d", k, seen[k]))
 	}
-	t.Logf("%d rules-4 logs, %d entries (%d rejected), each replayed twice, %d of them also the slow way; logs "+
-		"reaching: %s", logs, total.Load(), rejected.Load(), slow.Load(), strings.Join(kinds, ", "))
+	t.Logf("%d rules-%d logs, %d entries (%d rejected), each replayed twice, %d of them also the slow way; logs "+
+		"reaching: %s", logs, rules, total.Load(), rejected.Load(), slow.Load(), strings.Join(kinds, ", "))
 }
 
 // replayFast replays a log in place with ApplyTx, and with shuffle first applies and undoes each entry the rules
@@ -589,6 +662,7 @@ func TestPropertyGoldenRules4(t *testing.T) {
 	if testing.Short() || raceEnabled {
 		t.Skip("replays 100 logs")
 	}
+	defer capRules(rules4)()
 	h := sha256.New()
 	for seed := uint64(1); seed <= 100; seed++ {
 		for i, s := range replayCopies(randomLog4(seed, 200).log, true) {

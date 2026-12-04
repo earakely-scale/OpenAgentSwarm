@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -115,6 +116,7 @@ func TestTicksLag(t *testing.T) {
 func TestTicksLagOnlyForLiveTicks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log.jsonl")
 	g := newLoadLog(t, path, 3)
+	g.rules = 4 // rules 5 holds a submission until its claim window closes
 	g.genesis(4)
 	g.grow(600, 0.2)
 	var entries []host.Entry
@@ -256,9 +258,8 @@ func TestANewHostIsntFrozenBeforeItsFirstTick(t *testing.T) {
 	x := state.ExitStatement{Swarm: g.st.SwarmID, Tenure: 1, BaseSize: g.n, BaseRoot: "unchecked", Target: sb}
 	var sigs []proto.Message
 	for _, a := range []*loadActor{founder, worker} {
-		sig, _ := proto.NewMessage(g.st.SwarmID, map[string]any{"oas": "exit.sign", "swarm": x.Swarm,
-			"tenure": x.Tenure, "base_size": x.BaseSize, "base_root": x.BaseRoot, "target": x.Target}, "")
-		if err := proto.Sign(&sig, proto.Meta{Swarm: g.st.SwarmID, Author: a.id}, a.key); err != nil {
+		sig, err := exitcert.Sign(x, a.id, a.key) // the form rules 5 counts
+		if err != nil {
 			t.Fatal(err)
 		}
 		sigs = append(sigs, sig)
@@ -307,5 +308,245 @@ func TestANewHostIsntFrozenBeforeItsFirstTick(t *testing.T) {
 			t.Errorf("%s, a stall after this bridge first read drand with no tick: finding %q", c.name, f)
 		}
 		b.Close()
+	}
+}
+
+// TestAStaleDrandReadDoesntStartAHandoffsDeadline checks that a drand read which began before the bridge applied an
+// epoch.end, and so returns a round from before the handoff's, doesn't start the handoff's deadline: measured from it,
+// the next read would find a timely handoff stalled and post an exit, as trace validation of the committee model found
+// when drand moved a whole epoch at once.
+func TestAStaleDrandReadDoesntStartAHandoffsDeadline(t *testing.T) {
+	chain := beacon.NewSigner([]byte("stale drand read"))
+	var latest atomic.Uint64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := latest.Load()
+		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%s"}`, n, hex.EncodeToString(chain.Sign(n)))
+	}))
+	defer srv.Close()
+	a := state.Standby{Name: "member-a", Key: "did:key:a"}
+	c := state.Standby{Name: "member-b", Key: "did:key:b"}
+	st := state.New()
+	st.Rules, st.HostKey, st.Round, st.TermRound = 5, a.Key, 330, 320
+	st.Policy = state.Policy{Voting: "all", Standbys: []state.Standby{a, c},
+		Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40},
+		Beacon:    &state.Beacon{PublicKey: chain.PublicKeyHex(), Period: 3, Scheme: beacon.Scheme}}
+	st.Moving, st.Handoff = &c, &state.Handoff{Round: 400, From: a.Key}
+	b := &Bridge{st: st, cfg: Config{Agent: "alice", DrandURL: srv.URL}, frozenAt: 400}
+	poll := func(round uint64) string {
+		latest.Store(round)
+		b.drandAt, b.drand = time.Time{}, nil
+		b.pollDrand(context.Background())
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.committeeFailureLocked()
+	}
+	for _, c := range []struct {
+		round uint64
+		want  string
+	}{{330, ""}, {400, ""}, {440, ""}, {441, "handoff"}} {
+		if got := poll(c.round); got != c.want {
+			t.Fatalf("drand at %d (the handoff at 400, handoff_rounds 40): finding %q, want %q", c.round, got, c.want)
+		}
+		if c.round == 330 && b.finalDrand != 0 {
+			t.Fatalf("the stale read set the round the frozen log was final at: %d", b.finalDrand)
+		}
+	}
+	if b.finalDrand != 400 {
+		t.Fatalf("the frozen log was final at round %d, want 400, the first read since the handoff", b.finalDrand)
+	}
+}
+
+// TestAMessageDuringAHandoffGoesToTheRelay checks that a member's message sent while a committee's handoff holds the
+// log frozen counts as one the replica takes, so a host's refusal sends it to the relay, which the next host logs from
+// before its first tick, as the committee model has members do; the frozen log refuses it only until the takeover. A
+// message the rules refuse anyway is still refused.
+func TestAMessageDuringAHandoffGoesToTheRelay(t *testing.T) {
+	g := newLoadLog(t, filepath.Join(t.TempDir(), "log.jsonl"), 9)
+	var sbs []state.Standby
+	for _, name := range []string{"member-a", "member-b"} {
+		k := g.key()
+		vkey, err := sumdbnote.NewEd25519VerifierKey(name, k.Public().(ed25519.PublicKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sbs = append(sbs, state.Standby{Name: name, URL: "https://" + name + ".example",
+			Key: proto.DIDKey(k.Public().(ed25519.PublicKey)), VKey: vkey})
+	}
+	founder := &loadActor{id: "founder", key: g.key()}
+	gen := state.Genesis{Kind: "swarm.genesis", Name: "handoff", Goal: "Hand the log on", Join: state.Join{Mode: "open"},
+		HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: 5,
+		Policy: state.Policy{Voting: "all", Standbys: sbs, Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40},
+			Beacon: &state.Beacon{ChainHash: strings.Repeat("0b", 32), PublicKey: g.chain.PublicKeyHex(), Period: 3,
+				Scheme: beacon.Scheme}}}
+	if !g.send(founder, gen, "", nil) {
+		t.Fatal("genesis refused")
+	}
+	g.tickAt(100) // the term runs to round 160, which member-a's epoch starts
+	post := func(n uint64) proto.Message {
+		m, err := proto.NewMessage(g.st.SwarmID, map[string]any{"oas": "msg.post"}, "sent during the handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := proto.Sign(&m, proto.Meta{Swarm: g.st.SwarmID, Author: founder.id, N: n, Prev: founder.last},
+			founder.key); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if (&Bridge{st: g.st.Clone()}).replicaRejects(post(founder.n + 1)) {
+		t.Fatal("the replica refuses a post before the handoff")
+	}
+	if !g.send(g.host, map[string]any{"oas": "epoch.end", "round": 160,
+		"signature": hex.EncodeToString(g.chain.Sign(160))}, "", nil) {
+		t.Fatal("epoch.end refused")
+	}
+	if g.st.Moving == nil || g.st.Moving.Name != "member-a" {
+		t.Fatalf("the log isn't frozen for member-a: moving %v", g.st.Moving)
+	}
+	b := &Bridge{st: g.st.Clone()}
+	if b.replicaRejects(post(founder.n + 1)) {
+		t.Fatal("the replica refuses a post during the handoff: it would never reach the relay")
+	}
+	if b.st.Moving == nil {
+		t.Fatal("checking the post unfroze the replica")
+	}
+	if !b.replicaRejects(post(founder.n + 2)) {
+		t.Fatal("the replica takes a post that skips a chain position")
+	}
+
+	// A second post during the handoff follows the first, which the relay holds: the replica takes it after the first,
+	// and the bridge keeps both, in order, across a restart.
+	first := post(founder.n + 1)
+	firstID, _, _ := proto.ID(first)
+	second, err := proto.NewMessage(g.st.SwarmID, map[string]any{"oas": "msg.post"}, "the second during the handoff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Sign(&second, proto.Meta{Swarm: g.st.SwarmID, Author: founder.id, N: founder.n + 2,
+		Prev: firstID}, founder.key); err != nil {
+		t.Fatal(err)
+	}
+	secondID, _, _ := proto.ID(second)
+	b.Dir = t.TempDir()
+	if err := b.holdPending(&pendingMsg{m: first, id: firstID, relayIndex: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if b.replicaRejects(first) || b.replicaRejects(second) {
+		t.Fatal("the replica refuses the posts the relay holds, or the one after them")
+	}
+	if err := b.holdPending(&pendingMsg{m: second, id: secondID, relayIndex: 8}); err != nil {
+		t.Fatal(err)
+	}
+	again := &Bridge{Dir: b.Dir}
+	again.loadPending()
+	if got := again.pendingChainLocked(); len(got) != 2 || got[0].id != firstID || got[1].id != secondID ||
+		got[1].relayIndex != 8 {
+		t.Fatalf("after a restart the bridge holds %d messages, want the two in order", len(got))
+	}
+	b.popPending(firstID)
+	if got := b.pendingChainLocked(); len(got) != 1 || got[0].id != secondID {
+		t.Fatalf("with the first logged, the bridge holds %d messages, want the second", len(got))
+	}
+}
+
+// TestALateTakeoverIsNotFoundFailedBeforeADrandRead checks that a bridge that applied the host.exit of a tenure whose
+// term was over before the takeover (a handoff a witness outage held up) doesn't find that host failed on drand's round
+// as it read it before the takeover: the host logs its epoch.end at once, and a bridge that found it failed first
+// posted an exit skipping a healthy tenure. It waits for its first read in the tenure, then gives the host
+// handoff_rounds from it.
+func TestALateTakeoverIsNotFoundFailedBeforeADrandRead(t *testing.T) {
+	a := state.Standby{Name: "member-a", Key: "did:key:a"}
+	c := state.Standby{Name: "member-b", Key: "did:key:b"}
+	st := state.New()
+	st.Rules, st.HostKey, st.Round, st.TermRound = 5, c.Key, 400, 320
+	st.Tenure = 2
+	st.Policy = state.Policy{Voting: "all", Standbys: []state.Standby{a, c},
+		Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40}}
+	b := &Bridge{st: st, drandRound: 600, untickedTenure: true}
+	if got := b.committeeFailureLocked(); got != "" {
+		t.Fatalf("no drand read in the tenure yet, its term long over: finding %q, want none", got)
+	}
+	b.tenureDrand = 600
+	for _, c := range []struct {
+		round uint64
+		want  string
+	}{{600, ""}, {640, ""}, {641, "handoff"}} {
+		b.drandRound = c.round
+		if got := b.committeeFailureLocked(); got != c.want {
+			t.Fatalf("first read in the tenure at 600, drand at %d: finding %q, want %q", c.round, got, c.want)
+		}
+	}
+}
+
+// TestAnExitNoticeKeepsAStalledHandoffFound checks that a bridge that finds a committee's handoff stalled still finds it
+// once the relay's first notice of the next tenure is the members' exit: it signs only on its own finding, so a bridge
+// whose first try to sign failed (its replica short of the base, the relay unreachable) would never sign again, and
+// with every voter needed the exit would never complete, as trace validation of the committee model found. A host.move
+// first decides the handoff.
+func TestAnExitNoticeKeepsAStalledHandoffFound(t *testing.T) {
+	a := state.Standby{Name: "member-a", Key: "did:key:a"}
+	c := state.Standby{Name: "member-b", Key: "did:key:b"}
+	st := state.New()
+	st.Rules, st.HostKey, st.Round, st.TermRound = 5, a.Key, 330, 320
+	st.Policy = state.Policy{Voting: "all", Standbys: []state.Standby{a, c},
+		Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40}}
+	st.Moving, st.Handoff = &c, &state.Handoff{Round: 400, From: a.Key}
+	b := &Bridge{st: st, frozenAt: 400, handoffDrand: 400, drandRound: 441}
+	for _, n := range []struct {
+		first *exitNotice
+		want  string
+	}{{nil, "handoff"}, {&exitNotice{Kind: "handoff"}, "handoff"}, {&exitNotice{Move: true}, ""}} {
+		b.firstNotice = n.first
+		if got := b.committeeFailureLocked(); got != n.want {
+			t.Fatalf("first notice %+v: finding %q, want %q", n.first, got, n.want)
+		}
+	}
+}
+
+// TestATenureTakenOverEndsItsExit checks that a bridge drops the exit it worked on (the notice it posted, its host.move,
+// the certificate) once its replica has taken the next tenure over, even when it caught up with that tenure on its own
+// rather than moving to a new host (tryRepoint): a committee's hand-back serves the next tenure at the address the
+// membership follows, and a kept certificate held every later exit up, as trace validation of the committee model
+// found when a two-member committee's down member had its turn twice.
+func TestATenureTakenOverEndsItsExit(t *testing.T) {
+	st := state.New()
+	st.Tenure = 1
+	b := &Bridge{st: st}
+	b.exitForTenureLocked()
+	b.noticePosted, b.moveClaimed = true, true
+	b.exitCert = &ExitCert{Statement: state.ExitStatement{Tenure: 2}}
+	b.exitForTenureLocked()
+	if !b.noticePosted || !b.moveClaimed || b.exitCert == nil {
+		t.Fatal("the exit for the next tenure was dropped before the replica took it over")
+	}
+	st.Tenure = 2 // the replica applied the hand-back's host.exit, caught up from the host it follows
+	b.exitForTenureLocked()
+	if b.noticePosted || b.moveClaimed || b.exitCert != nil {
+		t.Fatalf("tenure 2 holds tenure 2's exit: notice posted %v, move claimed %v, certificate %v", b.noticePosted,
+			b.moveClaimed, b.exitCert)
+	}
+}
+
+// TestAStallCountsFromTheWait checks that a bridge counts the host stalled only once a message has waited stall_after
+// with no new final checkpoint, not as soon as one waits in a swarm whose checkpoint is older than that: a quiet swarm's
+// host that a member couldn't reach for a moment would otherwise be exited before its next relay read, as a probe of
+// the committee model's mapping found (the model gives the host until the next epoch).
+func TestAStallCountsFromTheWait(t *testing.T) {
+	b := &Bridge{st: state.New(), cfg: Config{Agent: "alice", StallAfter: "300ms"}}
+	b.lastAdvance = time.Now().Add(-time.Minute)
+	if f := b.failureLocked(); f != "" {
+		t.Fatalf("nothing waits: finding %q", f)
+	}
+	b.relayed = []*RelayedEntry{{Status: "waiting"}}
+	if f := b.failureLocked(); f != "" {
+		t.Fatalf("a message that just began to wait, the last checkpoint a minute old: finding %q", f)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if f := b.failureLocked(); f != "stall" {
+		t.Fatalf("a message that waited past stall_after: finding %q", f)
+	}
+	b.relayed[0].Status = "logged"
+	if f := b.failureLocked(); f != "" || !b.waitingSince.IsZero() {
+		t.Fatalf("the message logged: finding %q, waiting since %v", f, b.waitingSince)
 	}
 }

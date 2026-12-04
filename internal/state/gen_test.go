@@ -2,6 +2,8 @@ package state
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -9,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -64,7 +67,16 @@ type gen struct {
 	rejected  int
 	names     int
 	vc        voterCache
-	reached   map[string]bool // rules-4 situations the log reached that the final state doesn't show
+	reached   map[string]bool   // rules-4 situations the log reached that the final state doesn't show
+	seals     map[string]*gSeal // rules 5: what members' bridges keep of their sealed verdicts, by commitment
+}
+
+// gSeal is what a generated member's bridge keeps of a sealed rules-5 verdict until it reveals it.
+type gSeal struct {
+	by                   *gActor
+	task                 string
+	entry                int64
+	decision, note, salt string
 }
 
 type voterCache struct {
@@ -172,9 +184,77 @@ func (g *gen) push(a *gActor, id string, m proto.Message) error {
 }
 
 func (g *gen) send(a *gActor, action any, text string) error {
+	action, seal := g.sealReview(a, action)
 	ctx := g.st.SwarmID
 	id, m := g.message(a, ctx, action, text)
-	return g.push(a, id, m)
+	err := g.push(a, id, m)
+	if err == nil && seal != nil {
+		if g.seals == nil {
+			g.seals = map[string]*gSeal{}
+		}
+		g.seals[action.(map[string]any)["commitment"].(string)] = seal
+	}
+	return err
+}
+
+// sealReview turns a rules-5 review of a drawn submission that names its decision into the sealed review a bridge
+// sends, and returns what the bridge keeps to reveal it; one time in 20 it sends the decision as it is, which the rules
+// refuse. Only in a log born on rules 5: a rules-4 log that moves to rules 5 keeps the steps it took before, so that the
+// rules-4 golden digest, whose replay stops at the move, still pins the same logs.
+func (g *gen) sealReview(a *gActor, action any) (any, *gSeal) {
+	act, ok := action.(map[string]any)
+	if !ok || act["oas"] != "task.review" || g.cfg.rules < 5 || g.st.RulesIn() < 5 || act["commitment"] != nil {
+		return action, nil
+	}
+	tid, _ := act["task"].(string)
+	decision, _ := act["decision"].(string)
+	t := g.st.Tasks[tid]
+	if t == nil || t.Draw == nil || t.Status != "submitted" || t.Submission == nil || g.chance(0.05) {
+		return action, nil
+	}
+	note, _ := act["note"].(string)
+	h := sha256.Sum256([]byte(fmt.Sprintf("gen salt\n%s\n%s\n%d", tid, a.id, len(g.log))))
+	seal := &gSeal{by: a, task: tid, entry: t.Submission.Entry, decision: decision, note: note,
+		salt: hex.EncodeToString(h[:])}
+	out := map[string]any{}
+	for k, v := range act {
+		if k != "decision" && k != "note" {
+			out[k] = v
+		}
+	}
+	out["commitment"] = VerdictCommitment(tid, seal.entry, a.id, decision, seal.salt, note)
+	return out, seal
+}
+
+// randomReveal has a member's bridge reveal a sealed rules-5 verdict once its submission's verdicts are being
+// revealed, most of the time; now and then it reveals one that doesn't match, which the rules refuse, or one early,
+// which strikes it; and a verdict left sealed lapses at the reveal round.
+func (g *gen) randomReveal() {
+	for _, t := range g.st.SortedTasks() {
+		d := t.Draw
+		if t.Status != "submitted" || d == nil {
+			continue
+		}
+		for _, v := range d.Verdicts {
+			sv := g.seals[v.Commitment]
+			if sv == nil || !v.sealed() {
+				continue
+			}
+			decision := sv.decision
+			switch {
+			case d.Stage == 2 && g.chance(0.85):
+			case d.Stage == 2 && g.chance(0.3):
+				decision = map[string]string{"accept": "send_back", "send_back": "accept"}[decision]
+			case d.Stage < 2 && g.chance(0.04):
+				g.reached["verdict disclosed early"] = true
+			default:
+				continue
+			}
+			_ = g.send(sv.by, map[string]any{"oas": "task.reveal", "task": sv.task, "submission": sv.entry,
+				"decision": decision, "note": sv.note, "salt": sv.salt}, "")
+			return
+		}
+	}
 }
 
 func (g *gen) genesis() {
@@ -197,6 +277,10 @@ func (g *gen) genesis() {
 		p.Windows, p.Tenure, p.Dormancy, p.SponsorEvery = gv.Windows, gv.Tenure, gv.Dormancy, gv.SponsorEvery
 		p.GoalCooldown, p.Extension, p.Reconfirm, p.UpgradeLapse = gv.GoalCooldown, gv.Extension, gv.Reconfirm,
 			gv.UpgradeLapse
+		p.Vouching = gv.Vouching
+		if g.cfg.rules >= 5 {
+			p.Audit, p.Review = gv.Audit, gv.Review
+		}
 	}
 	for i := 0; i < g.cfg.standbys; i++ {
 		p.Standbys = append(p.Standbys, g.standby(i))
@@ -447,6 +531,7 @@ func (g *gen) bigWork(active []string) []string {
 		if g.chance(0.1) {
 			d = "send_back"
 		}
+		d = g.disagree(t, d)
 		if err := g.send(best, map[string]any{"oas": "task.review", "task": t.ID, "decision": d}, ""); err != nil {
 			panic(err)
 		}
@@ -641,9 +726,13 @@ func (g *gen) randomStep() {
 			}
 		}
 		_ = g.send(a, map[string]any{"oas": "task.create", "title": title, "body": g.randomText(),
-			"starter": g.chance(0.4), "needs": []string{"go"}, "repo": repo}, "")
+			"starter": g.chance(0.4), "needs": g.randomNeeds(), "repo": repo}, "")
 	case k == 8 || k == 9:
-		_ = g.send(a, map[string]any{"oas": "task.claim", "task": g.randomTask("open")}, "")
+		id := g.randomTask("open")
+		if g.cfg.rules >= 5 && g.chance(0.4) {
+			id = g.randomTask("claimed") // a contest, within the claim window or not
+		}
+		_ = g.send(a, map[string]any{"oas": "task.claim", "task": id}, "")
 	case k == 10:
 		kind := []string{"task.renew", "task.release"}[g.r.IntN(2)]
 		id := g.randomTask("claimed")
@@ -838,6 +927,7 @@ func (g *gen) progress() {
 			if g.chance(0.35) {
 				d = "send_back"
 			}
+			d = g.disagree(t, d)
 			_ = g.send(pick(g, ok), map[string]any{"oas": "task.review", "task": t.ID, "decision": d}, "")
 		}
 	case "needs-human":
@@ -944,9 +1034,35 @@ func (g *gen) randomPolicyChange() string {
 	return string(raw)
 }
 
+// randomNeeds is a new task's needs: a string the rules don't read before rules 5; in a log that starts on rules 5 none
+// half the time, else one or two tasks, and now and then a task that doesn't exist. A log that starts on earlier rules
+// keeps sending the string after moving to rules 5, so the golden digests, which pin the generator, stay put.
+func (g *gen) randomNeeds() []string {
+	if g.cfg.rules < 5 {
+		return []string{"go"}
+	}
+	ids := sortedKeys(g.st.Tasks)
+	if len(ids) == 0 || g.chance(0.5) {
+		return nil
+	}
+	needs := []string{pick(g, ids)}
+	if g.chance(0.4) {
+		needs = append(needs, pick(g, ids))
+	}
+	if g.chance(0.05) {
+		needs = append(needs, "t-nope")
+	}
+	return needs
+}
+
 func (g *gen) randomTick() {
-	// Under rules 4 a tick may not pass a review draw's round: mostly tick at it, sometimes try to pass it.
-	if next, _ := g.st.NextDraw(); next > 0 && g.chance(0.7) {
+	// Under rules 4 a tick may not pass a review draw's round, nor under rules 5 a claim window's: mostly tick at it,
+	// sometimes try to pass it.
+	next, _ := g.st.NextDraw()
+	if r, w := g.st.NextWindowRound(); g.cfg.rules >= 5 && w != "" && (next == 0 || r < next) {
+		next = r
+	}
+	if next > 0 && g.chance(0.7) {
 		_ = g.tick(next - g.st.Round)
 		return
 	}
@@ -1037,6 +1153,15 @@ func (g *gen) randomExit() {
 	if g.st.Moving == nil {
 		for _, v := range g.voters() {
 			if g.chance(0.8) {
+				if g.st.RulesIn() >= 5 && g.st.Supports() >= 5 {
+					g.msgs++                                // as messageAt does, so later messages keep their ids
+					m, err := exitcert.Sign(x, v.id, v.key) // the one form rules 5 counts
+					if err != nil {
+						panic(err)
+					}
+					sigs = append(sigs, m)
+					continue
+				}
 				act := map[string]any{"oas": "exit.sign", "swarm": x.Swarm, "tenure": x.Tenure, "base_size": x.BaseSize,
 					"base_root": x.BaseRoot, "target": x.Target}
 				_, m := g.messageAt(v, v.key, x.Swarm, act, "", 1, "")
@@ -1097,4 +1222,20 @@ func (g *gen) brokenMessage() {
 		_ = g.send(a, Genesis{Kind: "swarm.genesis", Name: "again", Goal: "again", Join: Join{Mode: "open"},
 			HostKey: did(g.host.key)}, "")
 	}
+}
+
+// disagree has a rules-5 swarm's auditor or third reviewer often give the other verdict than the first's, so
+// disagreements, third reviews and overturned verdicts happen within a log. Rules 1 to 4 logs draw nothing more.
+func (g *gen) disagree(t *Task, d string) string {
+	if g.cfg.rules < 5 || t.Draw == nil || t.Draw.Stage == 0 || len(t.Draw.Verdicts) == 0 || !g.chance(0.5) {
+		return d
+	}
+	first := t.Draw.Verdicts[0].Decision
+	if sv := g.seals[t.Draw.Verdicts[0].Commitment]; sv != nil {
+		first = sv.decision
+	}
+	if first == "accept" {
+		return "send_back"
+	}
+	return "accept"
 }

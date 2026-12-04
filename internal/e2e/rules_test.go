@@ -163,12 +163,14 @@ func TestBridgeOnOlderRulesKeepsChecking(t *testing.T) {
 	post := send(fb, map[string]any{"oas": "msg.post"}, "still with us?", "old")
 	send(fb, map[string]any{"oas": "task.create", "title": "made on the newer rules"}, "")
 	waitFor(t, "the older bridge to follow", func() bool { return old.EntryCount() >= fb.EntryCount() })
-	if err := old.CheckCheckpoint(ctx); err != nil {
-		t.Fatalf("checking the host's checkpoint past the move: %v", err)
-	}
-	if cp, _ := old.Status()["checkpoint"].(map[string]any); cp == nil || cp["size"].(int64) <= at+1 {
-		t.Fatalf("the older bridge verified no checkpoint past entry %d: %v", at, cp)
-	}
+	// The host publishes its checkpoints on its own schedule, so the one past the move may come a little after.
+	waitFor(t, fmt.Sprintf("the older bridge to verify a checkpoint past entry %d", at), func() bool {
+		if err := old.CheckCheckpoint(ctx); err != nil {
+			t.Fatalf("checking the host's checkpoint past the move: %v", err)
+		}
+		cp, _ := old.Status()["checkpoint"].(map[string]any)
+		return cp != nil && cp["size"].(int64) > at+1
+	})
 	for _, a := range alarms(old) {
 		if !strings.Contains(a, "UPGRADE") {
 			t.Fatalf("an honest log raised an alarm on the older bridge: %v", alarms(old))

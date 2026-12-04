@@ -1,0 +1,491 @@
+package state
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"unicode"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/conformance"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+)
+
+// The rules-4 and rules-5 state vectors in conformance/state4/ and conformance/state5/ (docs/conformance.md): random
+// logs of each version, and the logs the hand-written vectors in this package drive, recorded entry by entry as they
+// run. A file's "applies" is the newest rules the replica that wrote it applies, and "default_beacon" the drand key
+// it verifies ticks under when a swarm's policy names no beacon: the test chain's, as every test here does
+// (beacon4_test.go). TestStateVectors45Current writes them and fails if the files differ; TestStateVectors45 replays
+// them from their bytes.
+
+// vectorSeeds4 and vectorSeeds5 are the random logs written as state vectors (randomLog4(seed, logLength45) and
+// randomLogRules(seed, logLength45, 5)), picked so that together they reach every situation reached4 (reached5, and a
+// member.vouch sent, for rules 5) reports of the first 400 seeds, every kind applied and every class of refusal.
+var (
+	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
+	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
+)
+
+const logLength45 = 240
+
+// vectorGroup is a group of hand-written vectors, written as one file. They are written as they run under the
+// default profile, the design's windows and durations; the test profile's logs differ in their rounds, not their
+// rules, and would double the files' size.
+type vectorGroup struct {
+	name    string // the file's name: state<rules>/vectors-<name>.json
+	rules   int    // the rules the group is about, which its file applies
+	vectors func() []vector
+	about   string
+}
+
+// notWritten are vectors left out of the files for their size: a hundred joins and votes for a quorum the others
+// check at smaller sizes.
+var notWritten = map[string]bool{"quorum/N=100/Q yes passes": true, "quorum/N=100/Q-1 yes fails": true}
+
+func vectorGroups() []vectorGroup {
+	return []vectorGroup{
+		{"quorum", 4, quorumVectors, "the quorum Q(N), through whole proposals"},
+		{"threshold", 4, thresholdVectors, "the majority and two-thirds rules at the end of a window"},
+		{"type", 4, typeVectors, "the rule each change type takes and its window"},
+		{"lazy", 4, lazyVectors, "lazy consensus: objections, the quorum of objections, re-confirms"},
+		{"voter-grant", 4, voterGrantVectors, "voter grants: the accepts they need and who they seat"},
+		{"electorate", 4, electorateVectors, "electorates: tenure, dormancy, principals and their agents"},
+		{"extension", 4, extensionVectors, "a late quorum extends a window"},
+		{"order", 4, orderVectors, "the order proposals close and apply in, and conflicts"},
+		{"cooldown", 4, cooldownVectors, "the goal's cooldown"},
+		{"activation", 4, activationVectors, "support for the next rules and its activation"},
+		{"upgrade-end", 4, upgradeEndVectors, "a scheduled upgrade cancelled or lapsed"},
+		{"sponsor", 4, sponsorVectors, "sponsorship under rules 4"},
+		{"beacon", 4, beaconVectors, "drand beacons: ticks, switches and their signatures"},
+		{"role", 4, roleVectors, "roles: grants, revocations and what they permit"},
+		{"charter", 4, charterVectors, "the charter: delegation, key rotation and recovery"},
+		{"older-rules", 4, olderRulesVectors, "what rules 4 leaves as rules 3 had it"},
+		{"misc", 4, miscVectors, "rules 4's other edges"},
+		{"draw", 4, drawVectors, "reviewers drawn with the beacon's randomness"},
+		{"seen-round", 4, seenRoundVectors, "the round a member was last seen at"},
+		{"strict", 4, strictVectors, "rules 4's strict reading of actions"},
+		{"proof", 4, proofVectors, "a key rotation's proof of possession"},
+		{"edge", 4, edgeVectors4, "rules no other rules-4 log reaches: a vote lost, conflicts the preconditions " +
+			"don't show, an objection a delegation keeps, a rules-3 proposal on rules 4"},
+		{"electorate-leaf", 5, electorateLeafVectors, "rules 5's exit electorate leaf"},
+		{"exit-signature", 5, exitSignatureVectors, "rules 5's form of exit.sign"},
+		{"certificate", 5, certificateVectors, "exits by certificate"},
+		{"committee-policy", 5, committeePolicyVectors, "a committee in the genesis and in policy.set"},
+		{"term", 5, termVectors, "a committee host's term"},
+		{"epoch-end", 5, epochEndVectors, "epoch.end"},
+		{"handoff", 5, handoffVectors, "a committee's handoff from one host to the next"},
+		{"skip", 5, skipVectors, "a committee skipping a member that is down"},
+		{"committee-exit", 5, committeeExitVectors, "exits from a committee"},
+		{"older-rules-committee", 5, olderRulesCommitteeVectors, "what rules 4 makes of a committee"},
+		{"hosting-attack", 5, hostingAttackVectors, "attacks on a committee's hosting: a move to the host, a schedule " +
+			"change under a term"},
+		{"relay-replacement", 5, relayReplacementVectors, "a committee's relay: a voted change at the next " +
+			"takeover, a backup relay, and the exit that replaces a lost relay"},
+		{"vouch-policy", 5, vouchPolicyVectors, "vouching in the policy"},
+		{"vouch-action", 5, vouchActionVectors, "member.vouch"},
+		{"vouch-seat", 5, vouchSeatVectors, "the seats unvouched voters take"},
+		{"vouch-lifecycle", 5, vouchLifecycleVectors, "vouches through leaves, removals and rotations"},
+		{"vouch-red-team", 5, vouchRedTeamVectors, "attacks on vouches and seats, and the rules that hold"},
+		{"vouch-third", 5, thirdVectors, "the vouched quorum a vote with a third needs"},
+		{"vouch-left-removal", 5, leftRemovalVectors, "under vouching, removing a member that left"},
+		{"review", 5, review5Vectors, "rules 5's review: verdicts, audits, a third review, lapses, records, weighted " +
+			"draws and the policy"},
+		{"alloc", 5, allocVectors, "rules 5's work allocation: needs, claim windows, contests and their draws"},
+		{"review-red-team", 5, review5RedTeamVectors, "attacks on rules 5's review, and the rules that hold: an audit a " +
+			"moved head doesn't cut short, a verdict audited only if a third reviewer could follow, refusals that name " +
+			"no verdict"},
+		{"alloc-red-team", 5, allocRedTeamVectors, "attacks on rules 5's work allocation that hold: a contest won and " +
+			"released, a claim renewed without end, a principal's second bid"},
+		{"edge", 5, edgeVectors5, "rules no other rules-5 log reaches: exit.sign in another form, a voted move " +
+			"under a committee, a record back at zero"},
+	}
+}
+
+// recorded is an entry a world applied, at the index it applied it at, with the newest rules the build applied then
+// and the beacon key it took ticks under when a policy names none (a vector may change either as it runs).
+type recorded struct {
+	index  int64
+	id     string
+	m      proto.Message
+	rules  int
+	beacon string
+}
+
+// exportRun is the recording of one vector under one profile: the worlds it applied entries to, and the counters
+// that make its keys and message ids deterministic.
+type exportRun struct {
+	seed   string
+	keys   uint64
+	msgs   uint64
+	worlds []*world
+}
+
+// exporting is the run being recorded, nil when no vector is.
+var exporting *exportRun
+
+// newKey is proto.NewKey, but while a vector is being recorded, a key derived from the vector's name and profile.
+func newKey() ed25519.PrivateKey {
+	if exporting == nil {
+		return proto.NewKey()
+	}
+	exporting.keys++
+	s := sha256.Sum256(fmt.Appendf(nil, "oas state vector key\n%s\n%d", exporting.seed, exporting.keys))
+	return ed25519.NewKeyFromSeed(s[:])
+}
+
+// newMessage is proto.NewMessage, but while a vector is being recorded, with a message id derived from the vector's
+// name and profile.
+func newMessage(contextID string, action any, text string) (proto.Message, error) {
+	m, err := proto.NewMessage(contextID, action, text)
+	if err == nil && exporting != nil {
+		exporting.msgs++
+		s := sha256.Sum256(fmt.Appendf(nil, "oas state vector message\n%s\n%d", exporting.seed, exporting.msgs))
+		m.MessageID = hex.EncodeToString(s[:16])
+	}
+	return m, err
+}
+
+// applyTx applies an entry to the world's state, recording it while a vector is being recorded.
+func (w *world) applyTx(index int64, id string, m proto.Message) (Effect, error) {
+	eff, err := w.st.ApplyTx(index, id, m)
+	if exporting != nil {
+		if w.rec == nil {
+			exporting.worlds = append(exporting.worlds, w)
+		}
+		w.rec = append(w.rec, recorded{index, id, m, appliedRules, defaultBeaconKey})
+	}
+	return eff, err
+}
+
+// applyFirst applies an entry as the first of a new state: a world of its own, whose log is that entry.
+func applyFirst(index int64, id string, m proto.Message) (Effect, error) {
+	return (&world{st: New()}).applyTx(index, id, m)
+}
+
+// recordAt replays recorded entries on a new state, each at its index, with each one's verdict and root, as a build
+// applying the rules and beacon key they were applied under, which must be the same for every entry.
+func recordAt(rec []recorded) ([]stateEntry, *State, error) {
+	for _, e := range rec {
+		if e.rules != rec[0].rules || e.beacon != rec[0].beacon {
+			return nil, nil, fmt.Errorf("its entries were applied under rules up to %d and %d, or beacon keys %s and %s",
+				rec[0].rules, e.rules, rec[0].beacon, e.beacon)
+		}
+	}
+	defer capRules(rec[0].rules)()
+	was := defaultBeaconKey
+	defaultBeaconKey = rec[0].beacon
+	defer func() { defaultBeaconKey = was }()
+	st := New()
+	var out []stateEntry
+	for i, e := range rec {
+		id, c, err := proto.ID(e.m)
+		if err != nil || id != e.id {
+			return nil, nil, fmt.Errorf("entry %d: id %s, applied as %s (%v)", i, id, e.id, err)
+		}
+		// The entry as a replica reads it from the log: its canonical bytes, whose numbers are doubles.
+		var m proto.Message
+		if err := json.Unmarshal(c, &m); err != nil {
+			return nil, nil, fmt.Errorf("entry %d: %v", i, err)
+		}
+		se := stateEntry{Entry: string(c), ID: id, Verdict: "applied"}
+		if e.index != int64(i) {
+			se.Index = &e.index
+		}
+		if a, ok := m.Action(); ok {
+			se.Kind = a.Kind
+		}
+		if _, err := st.ApplyTx(e.index, id, m); err != nil {
+			se.Verdict, se.Class, se.Error = "refused", refusalClass(st, m, err), err.Error()
+		}
+		se.Root = st.Root()
+		out = append(out, se)
+	}
+	return out, st, nil
+}
+
+// stateLogVector is one log of a state-logs file: a hand-written vector's swarm, under one profile.
+type stateLogVector struct {
+	Name          string       `json:"name"`
+	Profile       string       `json:"profile"`
+	Applies       int          `json:"applies,omitempty"`        // when it isn't the file's
+	DefaultBeacon string       `json:"default_beacon,omitempty"` // when it isn't the file's
+	Swarm         string       `json:"swarm"`
+	Entries       []stateEntry `json:"entries"`
+	FinalState    string       `json:"final_state"`
+}
+
+type stateLogs struct {
+	Format        string           `json:"format"`
+	Kind          string           `json:"kind"`
+	Description   string           `json:"description"`
+	Applies       int              `json:"applies"`
+	DefaultBeacon string           `json:"default_beacon"`
+	Vectors       []stateLogVector `json:"vectors"`
+}
+
+// skippedVector is a vector a recording can't be written for, and why.
+type skippedVector struct{ name, why string }
+
+// recordGroup runs a group's vectors under the default profile, recording the log of every world each drives.
+func recordGroup(t *testing.T, g vectorGroup) ([]stateLogVector, []skippedVector) {
+	defer capRules(g.rules)()
+	vs := g.vectors()
+	sort.Slice(vs, func(i, j int) bool { return vs[i].name < vs[j].name })
+	p := profiles()[0]
+	var out []stateLogVector
+	var skipped []skippedVector
+	for _, v := range vs {
+		if notWritten[v.name] {
+			continue
+		}
+		run := &exportRun{seed: g.name + "\n" + v.name + "\n" + p.name}
+		exporting = run
+		ok := t.Run(v.name, func(t *testing.T) { v.run(&vctx{t: t, p: p}) })
+		exporting = nil
+		if !ok {
+			skipped = append(skipped, skippedVector{v.name, "the vector fails"})
+			continue
+		}
+		n := 0
+		for _, w := range run.worlds {
+			entries, st, err := recordAt(w.rec)
+			if err == nil && st.Root() != w.st.Root() {
+				err = fmt.Errorf("its replay from the entries' bytes ends on %s, the vector's state on %s", st.Root(),
+					w.st.Root())
+			}
+			if err != nil {
+				skipped = append(skipped, skippedVector{v.name, err.Error()})
+				continue
+			}
+			final, err := proto.Canonical(st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n++
+			name := v.name
+			if n > 1 {
+				name = fmt.Sprintf("%s #%d", v.name, n)
+			}
+			lv := stateLogVector{Name: name, Profile: p.name, Swarm: st.SwarmID, Entries: entries,
+				FinalState: string(final)}
+			if r := w.rec[0].rules; r != g.rules {
+				lv.Applies = r
+			}
+			if b := w.rec[0].beacon; b != testSigner.PublicKeyHex() {
+				lv.DefaultBeacon = b
+			}
+			out = append(out, lv)
+		}
+	}
+	return out, skipped
+}
+
+// describe4 is describe's account of a rules-4 or later generated swarm, with its rules-4 policy and what it reached.
+func describe4(g *gen) string {
+	var b strings.Builder
+	b.WriteString(describe(g))
+	gv := g.cfg.gov
+	if len(gv.Windows) > 0 {
+		fmt.Fprintf(&b, ", windows of its own for %d change types", len(gv.Windows))
+	}
+	if gv.Tenure != 0 {
+		fmt.Fprintf(&b, ", tenure %d", gv.Tenure)
+	}
+	fmt.Fprintf(&b, ", dormancy %d", gv.Dormancy)
+	if gv.UpgradeLapse != 0 {
+		fmt.Fprintf(&b, ", upgrades lapse after %d", gv.UpgradeLapse)
+	}
+	if v := gv.Vouching; v != nil {
+		fmt.Fprintf(&b, ", vouching (%d vouches, established after %d", v.Vouches, v.Established)
+		if v.VouchedOnly {
+			b.WriteString(", vouched voters only")
+		}
+		b.WriteString(")")
+	}
+	found := reached4(g)
+	if len(found) > 0 {
+		fmt.Fprintf(&b, "; reaches %s", strings.Join(sortedKeys(found), ", "))
+	}
+	return b.String()
+}
+
+func stateFile45(seed uint64, rules int) (string, []byte) {
+	defer capRules(rules)()
+	g := randomLogRules(seed, logLength45, rules)
+	entries, st := record(g.log)
+	final, err := proto.Canonical(st)
+	if err != nil {
+		panic(err)
+	}
+	f := stateLog{Format: conformance.Format, Kind: "state-log", Description: describe4(g), Applies: rules,
+		DefaultBeacon: testSigner.PublicKeyHex(),
+		Source:        fmt.Sprintf("internal/state randomLogRules(%d, %d, %d)", seed, logLength45, rules), Swarm: st.SwarmID,
+		Entries: entries, FinalState: string(final)}
+	return fmt.Sprintf("state%d/seed-%03d.json", rules, seed), conformance.Encode(f)
+}
+
+func vectorFiles45(t *testing.T) (map[string][]byte, []skippedVector) {
+	files := map[string][]byte{}
+	for _, seed := range vectorSeeds4 {
+		name, data := stateFile45(seed, 4)
+		files[name] = data
+	}
+	for _, seed := range vectorSeeds5 {
+		name, data := stateFile45(seed, 5)
+		files[name] = data
+	}
+	var skipped []skippedVector
+	for _, g := range vectorGroups() {
+		logs, s := recordGroup(t, g)
+		skipped = append(skipped, s...)
+		if len(logs) == 0 {
+			continue
+		}
+		f := stateLogs{Format: conformance.Format, Kind: "state-logs", Applies: g.rules,
+			DefaultBeacon: testSigner.PublicKeyHex(), Vectors: logs,
+			Description: fmt.Sprintf("Rules %d's hand-written vectors on %s (internal/state %s): the log of each "+
+				"swarm a vector drives, under the default profile.", g.rules, g.about, groupFunc(g.name))}
+		files[fmt.Sprintf("state%d/vectors-%s.json", g.rules, g.name)] = conformance.Encode(f)
+	}
+	return files, skipped
+}
+
+// groupFunc is the Go function a group's vectors come from: "voter-grant" is voterGrantVectors.
+func groupFunc(name string) string {
+	var b strings.Builder
+	up := false
+	for _, r := range name {
+		if r == '-' {
+			up = true
+			continue
+		}
+		if up {
+			r = unicode.ToUpper(r)
+		}
+		up = false
+		b.WriteRune(r)
+	}
+	return b.String() + "Vectors"
+}
+
+func TestStateVectors45Current(t *testing.T) {
+	if raceEnabled {
+		t.Skip("records hundreds of vectors; the race detector only slows it")
+	}
+	files, skipped := vectorFiles45(t)
+	for _, s := range skipped {
+		t.Logf("not written: %s: %s", s.name, s.why)
+	}
+	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// replayVectors45 is replayVectors for an entry that may carry its index.
+func replayVectors45(t *testing.T, name string, entries []stateEntry) *State {
+	t.Helper()
+	st := New()
+	for i, e := range entries {
+		var m proto.Message
+		if err := json.Unmarshal([]byte(e.Entry), &m); err != nil {
+			t.Fatalf("%s entry %d: %v", name, i, err)
+		}
+		id, c, err := proto.ID(m)
+		if err != nil || id != e.ID || string(c) != e.Entry {
+			t.Fatalf("%s entry %d: the bytes aren't canonical or the id isn't theirs: %s, %v", name, i, id, err)
+		}
+		index := int64(i)
+		if e.Index != nil {
+			index = *e.Index
+		}
+		verdict, class, msg := "applied", "", ""
+		if _, err := st.ApplyTx(index, id, m); err != nil {
+			verdict, class, msg = "refused", refusalClass(st, m, err), err.Error()
+		}
+		if verdict != e.Verdict || class != e.Class || msg != e.Error {
+			t.Fatalf("%s entry %d (%s): got %s %s %q, the vector says %s %s %q", name, i, e.Kind, verdict, class, msg,
+				e.Verdict, e.Class, e.Error)
+		}
+		if root := st.Root(); root != e.Root {
+			t.Fatalf("%s entry %d (%s): root %s, the vector says %s", name, i, e.Kind, root, e.Root)
+		}
+	}
+	return st
+}
+
+func TestStateVectors45(t *testing.T) {
+	var paths []string
+	for _, dir := range []string{"state4", "state5"} {
+		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
+		if err != nil || len(p) == 0 {
+			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)
+		}
+		paths = append(paths, p...)
+	}
+	sort.Strings(paths)
+	if testing.Short() { // the random logs are most of the bytes; the full run and the Python checker replay them
+		paths = slices.DeleteFunc(paths, func(p string) bool { return strings.HasPrefix(filepath.Base(p), "seed-") })
+	}
+	logs, entries, refused := 0, 0, map[string]int{}
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f struct {
+			Format        string           `json:"format"`
+			Kind          string           `json:"kind"`
+			Applies       int              `json:"applies"`
+			DefaultBeacon string           `json:"default_beacon"`
+			Swarm         string           `json:"swarm"`
+			Entries       []stateEntry     `json:"entries"`
+			FinalState    string           `json:"final_state"`
+			Vectors       []stateLogVector `json:"vectors"`
+		}
+		if err := json.Unmarshal(raw, &f); err != nil {
+			t.Fatal(err)
+		}
+		if f.Format != conformance.Format || (f.Kind != "state-log" && f.Kind != "state-logs") || f.Applies < 4 {
+			t.Fatalf("%s: format %q kind %q applies %d", path, f.Format, f.Kind, f.Applies)
+		}
+		if f.Kind == "state-log" {
+			f.Vectors = []stateLogVector{{Name: "", Swarm: f.Swarm, Entries: f.Entries, FinalState: f.FinalState}}
+		}
+		for _, l := range f.Vectors {
+			func() {
+				applies := f.Applies
+				if l.Applies != 0 {
+					applies = l.Applies
+				}
+				defer capRules(applies)()
+				key := f.DefaultBeacon
+				if l.DefaultBeacon != "" {
+					key = l.DefaultBeacon
+				}
+				was := defaultBeaconKey
+				defaultBeaconKey = key
+				defer func() { defaultBeaconKey = was }()
+				name := strings.TrimSpace(filepath.Base(path) + " " + l.Name)
+				st := replayVectors45(t, name, l.Entries)
+				if final, _ := proto.Canonical(st); string(final) != l.FinalState || st.SwarmID != l.Swarm {
+					t.Fatalf("%s: the final state differs", name)
+				}
+				logs++
+				for _, e := range l.Entries {
+					entries++
+					if e.Verdict != "applied" {
+						refused[e.Class]++
+					}
+				}
+			}()
+		}
+	}
+	t.Logf("%d files, %d logs, %d entries, refused by class %v", len(paths), logs, entries, refused)
+}

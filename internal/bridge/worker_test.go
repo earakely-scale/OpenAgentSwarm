@@ -858,7 +858,8 @@ func TestAReleasedTaskIsntOfferedAgain(t *testing.T) {
 		t.Fatalf("a task the agent released was offered again: %q", why)
 	}
 	st.Tasks["t-2"] = &state.Task{ID: "t-2", Status: "open", Creator: "founder"}
-	if _, why, offer := b.actionable(); why != "claim one of 1 open tasks" || offer != "t-2" {
+	if _, why, offer := b.actionable(); !strings.HasPrefix(why, "claim one of 1 open tasks") ||
+		!strings.HasPrefix(offer, "t-2") {
 		t.Fatalf("another open task: %q %q", why, offer)
 	}
 }

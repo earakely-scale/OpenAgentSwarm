@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/mod/sumdb/note"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -39,8 +40,9 @@ const (
 	// voters, none on a task the reviewer created, plus a voter's sponsorship, and new voters join at a capped rate.
 	// Version 4: the design's governance (docs/rules-4.md): per-type windows and thresholds, lazy consensus with
 	// objections, preconditions, principals with a designated voting agent, roles, and rules versions that activate
-	// at a drand round once voters' bridges support them.
-	RulesVersion = 4
+	// at a drand round once voters' bridges support them. Version 5 (docs/rules-5/, on its branch): rules 4 so far;
+	// its tracks add a rotating host committee, exit certificates a relay can check, and review that is hard to game.
+	RulesVersion = 5
 	// EarnAccepts is how many tasks accepted by voters a member needs for a vote under rules 3.
 	EarnAccepts      = 3
 	DefaultMinOpen   = 1200  // 1 hour
@@ -107,6 +109,50 @@ type Policy struct {
 	Beacon       *Beacon           `json:"beacon,omitempty"`
 	// Review is the review draw (draw.go): when a submission's reviewer is drawn, and how often again.
 	Review *ReviewPolicy `json:"review,omitempty"`
+	// Audit is rules 5's audits, records and draw weights (review5.go, audit.go).
+	Audit *AuditPolicy `json:"audit,omitempty"`
+	// Committee makes the standbys a rotating host committee (rules 5, rules5.go).
+	Committee *Committee `json:"committee,omitempty"`
+	// Vouching seats principals by who vouched for them (rules 5, vouch5.go).
+	Vouching *Vouching `json:"vouching,omitempty"`
+	// Claims is how long a claim window takes contests (rules 5, alloc.go).
+	Claims *ClaimsPolicy `json:"claims,omitempty"`
+	// Under rules 5 (relay5.go): NextRelay is a relay change voted while a committee hosts, which the next takeover
+	// applies, so that one relay orders each tenure (an empty one removes the relay); BackupRelay is the relay a quorum
+	// of the exit electorate may replace a lost relay with.
+	NextRelay   *Relay `json:"next_relay,omitempty"`
+	BackupRelay *Relay `json:"backup_relay,omitempty"`
+}
+
+// policy4 is Policy as rules 4 reads it, without rules 5's fields.
+type policy4 struct {
+	Listed        bool              `json:"listed"`
+	Voting        string            `json:"voting"`
+	MinOpen       uint64            `json:"min_open_rounds"`
+	MaxOpen       uint64            `json:"max_open_rounds"`
+	Lease         uint64            `json:"lease_rounds"`
+	Standbys      []Standby         `json:"standbys,omitempty"`
+	Relay         *Relay            `json:"relay,omitempty"`
+	Witnesses     []Witness         `json:"witnesses,omitempty"`
+	WitnessQuorum int               `json:"witness_quorum,omitempty"`
+	Windows       map[string]Window `json:"windows,omitempty"`
+	Tenure        uint64            `json:"tenure_rounds,omitempty"`
+	Dormancy      uint64            `json:"dormancy_rounds,omitempty"`
+	SponsorEvery  uint64            `json:"sponsor_rounds,omitempty"`
+	GoalCooldown  uint64            `json:"goal_cooldown_rounds,omitempty"`
+	Extension     uint64            `json:"extension_rounds,omitempty"`
+	Reconfirm     uint64            `json:"reconfirm_rounds,omitempty"`
+	UpgradeLapse  uint64            `json:"upgrade_lapse_rounds,omitempty"`
+	Beacon        *Beacon           `json:"beacon,omitempty"`
+	Review        *ReviewPolicy     `json:"review,omitempty"`
+}
+
+func (p policy4) policy() Policy {
+	return Policy{Listed: p.Listed, Voting: p.Voting, MinOpen: p.MinOpen, MaxOpen: p.MaxOpen, Lease: p.Lease,
+		Standbys: p.Standbys, Relay: p.Relay, Witnesses: p.Witnesses, WitnessQuorum: p.WitnessQuorum,
+		Windows: p.Windows, Tenure: p.Tenure, Dormancy: p.Dormancy, SponsorEvery: p.SponsorEvery,
+		GoalCooldown: p.GoalCooldown, Extension: p.Extension, Reconfirm: p.Reconfirm, UpgradeLapse: p.UpgradeLapse,
+		Beacon: p.Beacon, Review: p.Review}
 }
 
 // policy3 is Policy as rules 1 to 3 read it, without rules 4's fields.
@@ -123,7 +169,8 @@ type policy3 struct {
 }
 
 // DecodeGenesis reads a swarm.genesis action. It reads the policy's rules-4 fields only for a genesis on rules 4 or
-// later: software before rules 4 didn't know them, so on older rules a field of that name, of any type, means nothing.
+// later, and rules 5's only on rules 5 or later: software before a version didn't know its fields, so on older rules
+// a field of that name, of any type, means nothing.
 // A genesis on rules 4 is read by exact names (readAction), once its rules are read as older rules read them.
 func DecodeGenesis(a proto.Action) (Genesis, error) {
 	var old struct {
@@ -139,9 +186,19 @@ func DecodeGenesis(a proto.Action) (Genesis, error) {
 		}
 		old.Rules = r.Rules
 	}
-	if old.Rules >= 4 {
+	if old.Rules >= 5 {
 		var g Genesis
 		err := readAction(a, &g)
+		return g, err
+	}
+	if old.Rules == 4 {
+		var g4 struct {
+			Genesis
+			Policy policy4 `json:"policy"`
+		}
+		err := readAction(a, &g4)
+		g := g4.Genesis
+		g.Policy = g4.Policy.policy()
 		return g, err
 	}
 	g, p := old.Genesis, old.Policy
@@ -213,13 +270,7 @@ const DormantRounds = 14 * 24 * 1200
 
 // ExitStatement is what a voter signs to leave a failed host: the swarm, the tenure the exit starts, the base it
 // keeps (the last final checkpoint, by size and root) and the standby it moves to.
-type ExitStatement struct {
-	Swarm    string  `json:"swarm"`
-	Tenure   int     `json:"tenure"`
-	BaseSize int64   `json:"base_size"`
-	BaseRoot string  `json:"base_root"`
-	Target   Standby `json:"target"`
-}
+type ExitStatement = exitcert.Statement
 
 // ExitElectorate is the principals whose voters an exit from this state counts, each with its voting agents: voters
 // who haven't left or been removed and aren't dormant.
@@ -236,8 +287,8 @@ func (s *State) exitElectorate(early bool) map[string][]string {
 		if s.Round > dormant && s.addRounds(m.LastActive, dormant) < s.Round && !(early && m.LastActive == 0) {
 			continue
 		}
-		if s.RulesIn() >= 4 && m.Custodial {
-			continue // custodial principals never count toward an exit
+		if (s.RulesIn() >= 4 && m.Custodial) || s.unvouched(m) {
+			continue // custodial principals, and under vouching unvouched ones, never count toward an exit
 		}
 		out[m.Principal] = append(out[m.Principal], id)
 	}
@@ -291,8 +342,13 @@ func (s *State) exitSigners(x ExitStatement, sigs []proto.Message, electorate ma
 		}
 		a, ok := m.Action()
 		var got ExitStatement
-		if !ok || a.Kind != "exit.sign" || s.read(a, &got) != nil || got != x {
+		if !ok || a.Kind != "exit.sign" || s.readStatement(a, &got) != nil || got != x {
 			continue
+		}
+		if s.RulesIn() >= 5 {
+			if _, canonical := exitcert.Signature(m, x); !canonical {
+				continue // under rules 5 only the form a certificate carries counts
+			}
 		}
 		mem := s.Members[meta.Author]
 		if mem == nil || mem.Key != meta.Key || electorate[mem.Principal] == nil {
@@ -312,14 +368,12 @@ func (s *State) exitSigners(x ExitStatement, sigs []proto.Message, electorate ma
 // hostExit applies an exit certificate: signed by the standby it names, logged as the first entry after its base,
 // carrying exit.sign messages from two-thirds of the exit electorate's principals. The standby becomes the host.
 func (s *State) hostExit(index int64, id string, meta proto.Meta, act proto.Action) error {
-	var x struct {
-		ExitStatement
-		Signatures []proto.Message `json:"signatures"`
-	}
-	if err := s.read(act, &x); err != nil {
+	x, err := s.readExit(act)
+	if err != nil {
 		return err
 	}
-	if x.Swarm != s.SwarmID || x.Tenure != s.Tenure+1 {
+	committee := s.CommitteeOn() != nil
+	if x.Swarm != s.SwarmID || (x.Tenure != s.Tenure+1 && !committee) {
 		return fmt.Errorf("an exit from tenure %d must start tenure %d", s.Tenure, s.Tenure+1)
 	}
 	if index != x.BaseSize {
@@ -334,6 +388,17 @@ func (s *State) hostExit(index int64, id string, meta proto.Meta, act proto.Acti
 	}
 	if meta.Key != x.Target.Key || meta.N != 1 || meta.Prev != "" {
 		return errors.New("the new host signs its exit certificate as the first entry of its chain")
+	}
+	if committee {
+		// The committee keeps every member: the old host stays a standby, to lead again at its turn.
+		if err := s.committeeExit(x.ExitStatement, act, x.Signatures); err != nil {
+			return err
+		}
+		s.HostKey, s.HostN, s.HostLast = x.Target.Key, 1, id
+		return nil
+	}
+	if x.Relay != "" {
+		return errors.New("an exit names a relay only while a committee hosts the swarm (rules 5)")
 	}
 	switch {
 	case s.Moving != nil:
@@ -357,6 +422,50 @@ func (s *State) hostExit(index int64, id string, meta proto.Meta, act proto.Acti
 	}
 	s.Policy.Standbys = rest // the standby is the host now; voters name another with a policy.set
 	return nil
+}
+
+// exitAction is a host.exit's action: its statement and the exit.sign messages that carry it.
+type exitAction struct {
+	ExitStatement
+	Signatures []proto.Message `json:"signatures"`
+}
+
+// statement4 is an exit statement as rules 1 to 4 read it, without rules 5's relay.
+type statement4 struct {
+	Swarm    string  `json:"swarm"`
+	Tenure   int     `json:"tenure"`
+	BaseSize int64   `json:"base_size"`
+	BaseRoot string  `json:"base_root"`
+	Target   Standby `json:"target"`
+}
+
+func (x statement4) statement() ExitStatement {
+	return ExitStatement{Swarm: x.Swarm, Tenure: x.Tenure, BaseSize: x.BaseSize, BaseRoot: x.BaseRoot, Target: x.Target}
+}
+
+// readExit reads a host.exit; rules 1 to 4 read no relay in its statement, as their software didn't.
+func (s *State) readExit(act proto.Action) (exitAction, error) {
+	var x exitAction
+	if s.RulesIn() >= 5 {
+		return x, s.read(act, &x)
+	}
+	var old struct {
+		statement4
+		Signatures []proto.Message `json:"signatures"`
+	}
+	err := s.read(act, &old)
+	return exitAction{ExitStatement: old.statement(), Signatures: old.Signatures}, err
+}
+
+// readStatement reads an exit.sign's statement as readExit reads a host.exit's.
+func (s *State) readStatement(act proto.Action, x *ExitStatement) error {
+	if s.RulesIn() >= 5 {
+		return s.read(act, x)
+	}
+	var old statement4
+	err := s.read(act, &old)
+	*x = old.statement()
+	return err
 }
 
 func (s *State) standbyNamed(name string) *Standby {
@@ -390,12 +499,7 @@ func checkRelay(r *Relay) error {
 }
 
 // Standby names a standby host: where it serves, the key it reads with and the note key it cosigns with.
-type Standby struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
-	Key  string `json:"key"`
-	VKey string `json:"vkey"`
-}
+type Standby = exitcert.Standby
 
 // MaxStandbys bounds the standby list.
 const MaxStandbys = 4
@@ -542,6 +646,13 @@ type Member struct {
 	JoinedRound     uint64 `json:"joined_round,omitempty"`
 	RulesSupport    int    `json:"rules_support,omitempty"`
 	PeerDescription string `json:"peer_description,omitempty"`
+	// Under rules 5's vouching (vouch5.go): whether and from which round its principal is vouched, the agents whose
+	// vouches it holds, the vouches it gave, and whether a bond took the rest of its principal's.
+	Vouched      bool     `json:"vouched,omitempty"`
+	VouchedRound uint64   `json:"vouched_round,omitempty"`
+	Vouchers     []string `json:"vouchers,omitempty"`
+	VouchesGiven int      `json:"vouches_given,omitempty"`
+	VouchForfeit bool     `json:"vouch_forfeit,omitempty"`
 }
 
 // Credit is an accept that counts toward a vote under rules 3: the task and the voter who accepted it.
@@ -574,6 +685,11 @@ type Task struct {
 	Rebase bool `json:"rebase,omitempty"`
 	// Draw is how a rules-4 submission's reviewer is drawn (draw.go).
 	Draw *Draw `json:"draw,omitempty"`
+	// Window is a rules-5 claim that may still change hands (alloc.go).
+	Window *ClaimWindow `json:"window,omitempty"`
+	// RunnersUp are the other bids of the rules-5 draw that gave the claim, in the draw's order, until it is submitted
+	// or passes on: a claim given up goes to the first still free (alloc.go). Replaced, never changed in place.
+	RunnersUp []Bid `json:"runners_up,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -660,6 +776,10 @@ type Proposal struct {
 	// ConflictedRound is the round a rules-4 proposal ended conflicted, from which a re-confirm may open for
 	// reconfirm_rounds.
 	ConflictedRound uint64 `json:"conflicted_round,omitempty"`
+	// Third is the agents of a rules-5 electorate under vouching seated for principals nobody vouched for, sorted. A
+	// vote with a third passes only if the yes of the others, the vouched, also meets the quorum their seats alone
+	// would need (sybil.md, "Seats").
+	Third []string `json:"third,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.
@@ -679,7 +799,11 @@ type State struct {
 	FinalSize int64  `json:"final_size,omitempty"`
 	FinalRoot string `json:"final_root,omitempty"`
 	// Moving is the standby a passed host.move hands the swarm to; until its host.exit, nothing else is logged.
-	Moving      *Standby             `json:"moving,omitempty"`
+	Moving *Standby `json:"moving,omitempty"`
+	// Under a rules-5 committee: the round whose epoch the host's term began in, and the epoch.end that froze the log
+	// for the member Moving names (rules5.go).
+	TermRound   uint64               `json:"term_round,omitempty"`
+	Handoff     *Handoff             `json:"handoff,omitempty"`
 	Join        Join                 `json:"join"`
 	Policy      Policy               `json:"policy"`
 	HostKey     string               `json:"host_key"`
@@ -701,10 +825,17 @@ type State struct {
 	Delegates        map[string]string `json:"delegates,omitempty"`
 	GoalChangedRound uint64            `json:"goal_changed_round,omitempty"`
 	Upgrade          *Upgrade          `json:"upgrade,omitempty"`
+	// Records are rules 5's records of each principal's audited verdicts and settled work (audit.go), by principal.
+	Records map[string]*ReviewRecord `json:"records,omitempty"`
 
+	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
 	drawn     []string          // tasks whose reviewer the entry being applied drew; not part of the state
 	scheduled []string          // tasks whose draw rounds the tick being applied fixed; not part of the state
+	windows   []string          // tasks whose claim window rounds the tick being applied fixed; not part of the state
+	assigned  []string          // tasks whose contested claim the tick being applied drew; not part of the state
+	handed    []string          // tasks whose drawn claim the entry being applied handed to a runner-up; not state
+	blocked   []string          // tasks the entry being applied made wait for a need it reopened; not part of the state
 	undone    map[string]string // tasks whose accepted change a reset dropped, to their worker; not part of the state
 	undo      *undo             // what ApplyTx needs to undo the entry being applied (change.go)
 	cache     *rootCache        // encodings Root keeps until Apply changes them (root.go)
@@ -736,8 +867,15 @@ type Effect struct {
 	Undone map[string]string
 	// Drawn lists the tasks whose next reviewer this tick drew (rules 4).
 	Drawn []string
-	// Scheduled lists the tasks whose draw rounds this tick fixed (rules 4).
+	// Scheduled lists the tasks whose draw rounds this tick fixed (rules 4), or an audit's or a reveal's (rules 5).
 	Scheduled []string
+	// Settled lists the tasks whose submission this entry accepted or sent back after its sealed verdicts waited for
+	// their audit draw and their reveal (rules 5).
+	Settled []string
+	// Windows lists the tasks whose claim window rounds this tick fixed, Assigned those whose contested claim it drew,
+	// Blocked those waiting for a need the entry reopened, and Handed those whose drawn claim the entry handed to a
+	// runner-up of its draw (rules 5).
+	Windows, Assigned, Blocked, Handed []string
 }
 
 // New returns an empty state; the genesis entry fills it.
@@ -938,9 +1076,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	defer func() {
 		s.Entries = index + 1
 		if err == nil {
-			eff.Requeued, eff.Undone, eff.Drawn, eff.Scheduled = s.requeued, s.undone, s.drawn, s.scheduled
+			eff.Requeued, eff.Undone, eff.Drawn, eff.Scheduled, eff.Settled = s.requeued, s.undone, s.drawn,
+				s.scheduled, s.settled
+			eff.Windows, eff.Assigned, eff.Blocked, eff.Handed = s.windows, s.assigned, s.blocked, s.handed
 		}
-		s.requeued, s.undone, s.drawn, s.scheduled = nil, nil, nil, nil
+		s.requeued, s.undone, s.drawn, s.scheduled, s.settled = nil, nil, nil, nil, nil
+		s.windows, s.assigned, s.blocked, s.handed = nil, nil, nil, nil
 	}()
 	meta, err := proto.Verify(m)
 	if err != nil {
@@ -971,6 +1112,9 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	}
 	if act.Kind == "checkpoint.final" {
 		return eff, s.final(index, id, meta, act)
+	}
+	if act.Kind == "epoch.end" && s.RulesIn() >= 5 {
+		return eff, s.epochEnd(id, meta, act)
 	}
 	if s.Moving != nil {
 		return eff, fmt.Errorf("the swarm is moving to %s; only its host.exit may follow", s.Moving.Name)
@@ -1020,6 +1164,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		eff.Task, err = s.review(mem, act)
 	case "task.reopen":
 		eff.Task, err = s.reopen(mem, act)
+	case "task.reveal":
+		if s.RulesIn() >= 5 {
+			eff.Task, err = s.reveal(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case "repo.create":
 		err = s.createRepo(mem, act)
 	case "proposal.create":
@@ -1049,6 +1199,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case "beacon.switch":
 		if s.RulesIn() >= 4 {
 			err = s.beaconSwitch(act)
+		}
+	case "member.vouch":
+		if s.RulesIn() >= 5 {
+			eff.Summary, err = s.vouch(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
 		}
 	default:
 		// Unknown kinds are kept and shown but not interpreted, so newer agents never break older ones.
@@ -1133,6 +1289,25 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 			return err
 		}
 	}
+	if g.Policy.Audit != nil {
+		if err := checkAuditPolicy(*g.Policy.Audit); err != nil {
+			return err
+		}
+	}
+	if g.Rules >= 5 {
+		if err := checkCommittee(g.Policy.Committee, g.Policy.Standbys); err != nil {
+			return err
+		}
+		if err := checkRelays5(g.Policy); err != nil {
+			return err
+		}
+		if err := checkVouching(g.Policy.Vouching); err != nil {
+			return err
+		}
+		if err := checkClaimsPolicy(g.Policy.Claims); err != nil {
+			return err
+		}
+	}
 	if err := checkWitnesses(g.Policy.Witnesses, g.Policy.WitnessQuorum); err != nil {
 		return err
 	}
@@ -1144,7 +1319,8 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 	s.Rules = g.Rules
 	s.Founder = meta.Author
 	s.insertMember(&Member{ID: meta.Author, Key: meta.Key, Principal: principalFor(id), Harness: g.Harness,
-		Profile: clipProfile(g.Profile, g.Rules), Roles: []string{"founder", "voter"}, JoinedAt: index, N: 1, Last: id})
+		Profile: clipProfile(g.Profile, g.Rules), Roles: []string{"founder", "voter"}, JoinedAt: index, N: 1, Last: id,
+		Vouched: s.VouchingOn() != nil})
 	s.insertKey(meta.Key, meta.Author)
 	return nil
 }
@@ -1190,10 +1366,16 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	if t.Round < s.Round {
 		return fmt.Errorf("tick round %d goes back from %d", t.Round, s.Round)
 	}
+	if err := s.committeeTick(t.Round); err != nil {
+		return err
+	}
 	if root := s.Root(); t.Root != root {
 		return fmt.Errorf("tick claims state root %s, replay gives %s", t.Root, root)
 	}
 	if err := s.checkDrawTick(t.Round, t.Sig); err != nil {
+		return err
+	}
+	if err := s.checkWindowTick(t.Round); err != nil {
 		return err
 	}
 	if s.RulesIn() >= 4 {
@@ -1202,17 +1384,23 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 		}
 	}
 	s.snapTick(index, id, t.Round, t.Root)
+	if s.Round == 0 && s.CommitteeOn() != nil {
+		s.TermRound = t.Round // the swarm's first tick starts its host's term
+	}
 	s.Round = t.Round
 	s.HostN, s.HostLast = meta.N, id
-	if !s.makeDraws(t.Sig) {
+	drew := s.makeDraws(t.Sig)
+	if s.settleWindows(t.Sig) {
+		drew = true
+	}
+	if !drew {
 		s.scheduleDraws()
+		s.scheduleWindows()
 	}
-	for _, tk := range s.Tasks { // each task's change depends only on itself, so the order doesn't matter
-		if tk.Status == "claimed" && tk.LeaseUntil < s.Round {
-			s.touchTask(tk)
-			tk.Status, tk.Claimant, tk.Claim, tk.LeaseUntil = "open", "", 0, 0
-		}
+	if s.RulesIn() >= 5 {
+		s.lapseStages()
 	}
+	s.lapseClaims()
 	cut := 0
 	for cut < len(s.AcceptedLog) && s.Round >= WeekRounds && s.AcceptedLog[cut].Round < s.Round-WeekRounds {
 		cut++
@@ -1276,6 +1464,7 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 				return err
 			}
 			mem.Principal = j4.Principal.ID
+			s.joinVouched(mem, j4.Principal.By)
 		}
 	}
 	s.insertMember(mem)
@@ -1315,9 +1504,14 @@ func (s *State) update(mem *Member, act proto.Action) error {
 func (s *State) leave(mem *Member) {
 	s.touchMember(mem)
 	mem.Left = true
-	for _, tk := range s.Tasks { // each task's change depends only on itself, so the order doesn't matter
+	s.withdrawAll(mem.ID)
+	for _, tk := range s.sortedTasks() { // in task order: a claim handed on takes its runner-up out of the others
 		if tk.Claimant == mem.ID && tk.Status == "claimed" {
 			s.touchTask(tk)
+			if s.RulesIn() >= 5 {
+				s.handOn(tk, nil)
+				continue
+			}
 			tk.Status, tk.Claimant, tk.Claim, tk.LeaseUntil = "open", "", 0, 0
 		}
 	}
@@ -1415,6 +1609,11 @@ func (s *State) createTask(index int64, id string, m proto.Message, mem *Member,
 	if c.Repo != "" && s.Repos[c.Repo] == nil {
 		return "", fmt.Errorf("no repository %q", c.Repo)
 	}
+	if s.RulesIn() >= 5 {
+		if err := s.checkNeeds(c.Needs); err != nil {
+			return "", err
+		}
+	}
 	if strings.TrimSpace(c.Title) == "" || len(c.Title) > MaxTitle || len(c.Body) > MaxBody || len(c.Criteria) > MaxBody {
 		return "", errors.New("task title or body out of bounds")
 	}
@@ -1468,6 +1667,9 @@ func (s *State) claim(index int64, mem *Member, act proto.Action) (string, error
 	if err != nil {
 		return "", err
 	}
+	if s.RulesIn() >= 5 {
+		return t.ID, s.claim5(index, mem, t)
+	}
 	s.touchTask(t)
 	if t.Status == "claimed" && t.LeaseUntil < s.Round {
 		t.Status, t.Claimant = "open", ""
@@ -1503,6 +1705,9 @@ func (s *State) release(mem *Member, act proto.Action) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if s.release5(mem, t) {
+		return t.ID, nil
+	}
 	if t.Status != "claimed" || t.Claimant != mem.ID {
 		return t.ID, errors.New("not your claim")
 	}
@@ -1528,6 +1733,9 @@ func (s *State) submit(index int64, m proto.Message, mem *Member, act proto.Acti
 	}
 	if t.Status != "claimed" || t.Claimant != mem.ID {
 		return t.ID, errors.New("submit needs your live claim")
+	}
+	if err := s.submitRefusal5(t); err != nil {
+		return t.ID, err
 	}
 	if sub.Claim != t.Claim {
 		return t.ID, fmt.Errorf("stale claim %d; the live claim is %d", sub.Claim, t.Claim)
@@ -1566,7 +1774,7 @@ func (s *State) submit(index int64, m proto.Message, mem *Member, act proto.Acti
 		}
 	}
 	s.touchTask(t)
-	t.Status, t.Rebase = "submitted", false
+	t.Status, t.Rebase, t.RunnersUp = "submitted", false, nil
 	t.Submission = &Submitted{By: mem.ID, Entry: index, Summary: summary, Artifacts: sub.Artifacts, Git: sub.Git}
 	if s.RulesIn() >= 4 {
 		s.startDraw(t, seen.Round)
@@ -1601,23 +1809,68 @@ func (s *State) review(mem *Member, act proto.Action) (string, error) {
 		return t.ID, err
 	}
 	worker := s.Members[t.Submission.By]
-	if r.Decision != "accept" && r.Decision != "send_back" {
+	// Rules 5: a review of a drawn submission is sealed, a commitment to the decision and note that its author reveals
+	// once every stage of the review is drawn (task.reveal).
+	var sealed struct {
+		Commitment string `json:"commitment"`
+	}
+	if s.RulesIn() >= 5 && t.Draw != nil {
+		if err := s.read(act, &sealed); err != nil {
+			return t.ID, err
+		}
+		if r.Decision != "" || r.Note != "" || !hex64Re.MatchString(sealed.Commitment) {
+			return t.ID, fmt.Errorf("a review of %s's drawn submission is sealed (rules 5): it carries the commitment "+
+				"to its decision and note, 32 bytes of SHA-256 in lowercase hex, and neither, which its author reveals "+
+				"once every reviewer of the submission is drawn", t.ID)
+		}
+	} else if r.Decision != "accept" && r.Decision != "send_back" {
 		return t.ID, fmt.Errorf("decision must be accept or send_back, not %q", r.Decision)
+	}
+	// Rules 5: the drand round the reviewer last read, which bounds its audit draw's rounds as a submission's
+	// seen_round bounds its draw's. Older rules don't read it.
+	var seen struct {
+		Round uint64 `json:"seen_round"`
+		Sig   string `json:"seen_signature"`
+	}
+	if s.RulesIn() >= 5 {
+		if err := s.read(act, &seen); err != nil {
+			return t.ID, fmt.Errorf("seen_round: %w", err)
+		}
+		if err := s.checkSeenRound(seen.Round, seen.Sig); err != nil {
+			return t.ID, err
+		}
 	}
 	s.touchTask(t)
 	s.touchMember(mem)
 	if worker != nil {
 		s.touchMember(worker)
 	}
+	// An audit or a third review judges the change its first verdict judged, on the head it built on, even if
+	// another change has landed since (rules 5): an accept that settles on an old head goes back to rebase.
+	if r.Decision == "accept" && t.Repo != "" && !s.verdictsWait(t) && s.staleBase(t) {
+		return t.ID, fmt.Errorf("the submission builds on an old head of %s; send it back to rebase", t.Repo)
+	}
+	mem.Reviews++
+	if s.RulesIn() >= 5 && t.Draw != nil {
+		s.seal(t, mem, sealed.Commitment, seen.Round)
+		return t.ID, nil
+	}
 	s.endDraw(t)
-	switch r.Decision {
+	s.decide(t, mem, r.Decision)
+	if s.RulesIn() >= 5 && worker != nil {
+		p := s.auditPolicy()
+		s.setRecord(worker.Principal, p.Worked(s.Record(worker.Principal), r.Decision == "accept"))
+	}
+	return t.ID, nil
+}
+
+// decide applies a review's decision on t's submission, by rev: under rules 1 to 4 the review itself, under rules 5
+// the outcome its verdicts settled on.
+func (s *State) decide(t *Task, rev *Member, decision string) {
+	worker := s.Members[t.Submission.By]
+	mem := rev
+	switch decision {
 	case "accept":
-		if t.Repo != "" {
-			repo := s.Repos[t.Repo]
-			if t.Submission.Git == nil || repo == nil || t.Submission.Git.Base != repo.Head {
-				return t.ID, fmt.Errorf("the submission builds on an old head of %s; send it back to rebase", t.Repo)
-			}
-		}
 		t.Status, t.Reviewer = "accepted", mem.ID
 		if t.Repo != "" {
 			s.advance(t)
@@ -1644,11 +1897,7 @@ func (s *State) review(mem *Member, act proto.Action) (string, error) {
 		} else {
 			t.Status, t.LeaseUntil = "claimed", s.addRounds(s.Round, s.Policy.Lease)
 		}
-	default:
-		return t.ID, fmt.Errorf("decision must be accept or send_back, not %q", r.Decision)
 	}
-	mem.Reviews++
-	return t.ID, nil
 }
 
 var commitRe = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -1692,18 +1941,41 @@ func (s *State) requeueStale(repo *Repo) {
 		if other.Repo != repo.Name || other.Status != "submitted" || other.Submission == nil {
 			continue
 		}
-		if other.Submission.Git != nil && other.Submission.Git.Base != repo.Head {
+		if other.Submission.Git != nil && other.Submission.Git.Base != repo.Head && !s.verdictsWait(other) {
 			stale = append(stale, other)
 		}
 	}
 	sort.Slice(stale, func(i, j int) bool { return stale[i].ID < stale[j].ID })
 	for _, other := range stale {
 		s.touchTask(other)
-		other.Status, other.Rebase, other.LeaseUntil = "claimed", true, s.addRounds(s.Round, s.Policy.Lease)
-		other.Claimant = other.Submission.By
-		s.endDraw(other)
-		s.requeued = append(s.requeued, other.ID)
+		s.toRebase(other)
 	}
+}
+
+// toRebase sends t's submission back to its worker to rebase onto the repository's new head, which isn't a send
+// back and isn't counted. Call after touchTask.
+func (s *State) toRebase(t *Task) {
+	t.Status, t.Rebase, t.LeaseUntil = "claimed", true, s.addRounds(s.Round, s.Policy.Lease)
+	t.Claimant = t.Submission.By
+	s.endDraw(t)
+	s.requeued = append(s.requeued, t.ID)
+}
+
+// staleBase says whether t's code submission builds on another head than its repository's.
+func (s *State) staleBase(t *Task) bool {
+	repo := s.Repos[t.Repo]
+	return t.Submission.Git == nil || repo == nil || t.Submission.Git.Base != repo.Head
+}
+
+// verdictsWait says whether t's rules-5 submission has a sealed verdict waiting for its audit or its reveal. Such a
+// submission isn't sent back to rebase when its repository's head moves: it settles first, so a change landing
+// meanwhile can't cut its audit short and spare an overturned accept its score (docs/rules-5/red-team-review.md).
+func (s *State) verdictsWait(t *Task) bool { return s.RulesIn() >= 5 && t.VerdictsWait() }
+
+// VerdictsWait says whether t's submission has a verdict waiting for its audit or its reveal, which only rules 5
+// gives.
+func (t *Task) VerdictsWait() bool {
+	return t.Status == "submitted" && t.Draw != nil && len(t.Draw.Verdicts) > 0
 }
 
 // ParseReset reads a repo.reset proposal's value, "<repo>@<steps to keep>".
@@ -1724,6 +1996,11 @@ func ParseReset(v string) (repo string, keep int, err error) {
 func (s *State) resetRepo(repo *Repo, keep int, proposal string) {
 	s.touchRepo(repo)
 	dropped := append([]RepoStep{}, repo.Steps[keep:]...)
+	if s.RulesIn() >= 5 && len(dropped) > 0 {
+		if t := s.Tasks[dropped[0].Task]; t != nil && t.Status == "accepted" && t.Submission != nil {
+			s.revertRecords(t)
+		}
+	}
 	repo.Resets = append(repo.Resets, RepoReset{Proposal: proposal, Round: s.Round, From: repo.Head, Kept: keep,
 		Dropped: dropped})
 	repo.Steps = repo.Steps[:keep]
@@ -1754,6 +2031,7 @@ func (s *State) resetRepo(repo *Repo, keep int, proposal string) {
 		t.Draw = nil
 	}
 	s.requeueStale(repo)
+	s.holdDependents(s.undone)
 }
 
 func (s *State) createRepo(mem *Member, act proto.Action) error {
@@ -2248,7 +2526,13 @@ func (s *State) Progress(id string) (p VoteProgress, ok bool) {
 
 // Tally counts a proposal's votes. Under rules 4 a dormant agent who hasn't voted isn't outstanding: it counts once it
 // votes or objects. The dormant list is read into a set first, so a tally is linear in the electorate.
-func (p *Proposal) Tally() (yes, no, abstain, outstanding int) {
+func (p *Proposal) Tally() (yes, no, abstain, outstanding int) { return p.tally(nil) }
+
+// VouchedTally is Tally over the electorate less its third (rules 5's vouching): the vouched seats' votes.
+func (p *Proposal) VouchedTally() (yes, no, abstain, outstanding int) { return p.tally(p.Third) }
+
+// tally is Tally over the electorate less the agents in skip, which is sorted.
+func (p *Proposal) tally(skip []string) (yes, no, abstain, outstanding int) {
 	var dormant map[string]bool
 	if len(p.Dormant) > 0 {
 		dormant = make(map[string]bool, len(p.Dormant))
@@ -2257,6 +2541,9 @@ func (p *Proposal) Tally() (yes, no, abstain, outstanding int) {
 		}
 	}
 	for _, e := range p.Electorate {
+		if _, in := slices.BinarySearch(skip, e); in {
+			continue
+		}
 		switch p.Votes[e] {
 		case "yes":
 			yes++

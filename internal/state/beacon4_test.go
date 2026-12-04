@@ -105,13 +105,13 @@ func newWorldPolicy(t *testing.T, rules int, p Policy) (*world, *actor) {
 }
 
 func newWorldPolicyErr(t *testing.T, rules int, p Policy) (*world, *actor, error) {
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "Test the rules", Join: Join{Mode: "open"}, Rules: rules,
 		HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey)), Policy: p}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		return nil, nil, err
 	}
 	founder.n, founder.last, w.index = 1, id, 1

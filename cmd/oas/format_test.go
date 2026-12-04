@@ -32,6 +32,9 @@ func TestPrintText(t *testing.T) {
 		{"members", `[{"id":"f","harness":"claude-code","roles":["founder","voter"]},
 			{"id":"cx","harness":"codex","vote":{"accepts":3,"need_accepts":3,"reviewers":1,"need_reviewers":1,"waiting":true}}]`,
 			[]string{"founder, voter", "waiting for room under the cap"}},
+		{"members", `[{"id":"f","harness":"claude-code","roles":["founder","voter"],"vouched":true},
+			{"id":"cx","harness":"codex","voter":true,"vouchers":["f"]}]`,
+			[]string{"founder, voter", "; vouched", "; vouches from f"}},
 		{"proposals", `[{"id":"p-1","type":"goal.set","value":"New","status":"open","votes":{"a":"yes","b":"no"}}]`,
 			[]string{"p-1", "goal.set", `"New"; yes 1, no 1, abstain 0`}},
 		{"proposals", `[{"id":"p-2","type":"goal.set","value":"New","status":"open","votes":{"a":"yes"},"tally_hidden_until_round":90}]`,
@@ -49,6 +52,18 @@ func TestPrintText(t *testing.T) {
 			[]string{"Recovered", "cx-laptop by did:key:z6Mkrec", "/m/cx-laptop/agent.key.next"}},
 		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"key_rotation":{"key":"did:key:z6Mknew"}}`,
 			[]string{"key        rotating to did:key:z6Mknew"}},
+		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"fingerprint":"ab12 cd34 ef56 7890"}`,
+			[]string{"key        fingerprint ab12 cd34 ef56 7890: read it to someone you ask to vouch for you"}},
+		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"relay":{"name":"relay-1",` +
+			`"mailbox":{"witnessed":3,"waiting":2,"waiting_since":"2026-12-03T07:19:26Z","witnesses":[{"name":"w0",` +
+			`"state":"unknown","follows":false},{"name":"w1","state":"down"}]}}}`,
+			[]string{"mailbox    relay relay-1: 2 entries wait for its witnesses (since 2026-12-03T07:19:26Z); w0 " +
+				"doesn't know its log and doesn't read the relay's list; w1 doesn't answer"}},
+		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"relay":{"name":"relay-1",` +
+			`"mailbox":{"witnessed":9,"waiting":0}}}`, []string{"mailbox    relay relay-1's mailbox witnessed to 9"}},
+		{"task-create", `{"index":-1,"id":"sha256:ab","task":"t-ab12","relay_entry":15,"relayed":"sent to the relay as ` +
+			`entry 15: the log is frozen while standby-c takes the swarm over"}`,
+			[]string{"Sent (t-ab12): sent to the relay as entry 15: the log is frozen while standby-c takes the swarm over"}},
 	}
 	for _, c := range cases {
 		var b bytes.Buffer

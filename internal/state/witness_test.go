@@ -13,7 +13,7 @@ import (
 
 func witnessFor(t *testing.T, name string) Witness {
 	t.Helper()
-	s, err := tlog.NewSigner(name, proto.NewKey())
+	s, err := tlog.NewSigner(name, newKey())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func witnessFor(t *testing.T, name string) Witness {
 
 func genesisWith(t *testing.T, rules int, p Policy) (*State, error) {
 	t.Helper()
-	host, founder := proto.NewKey(), &actor{id: "founder", key: proto.NewKey()}
+	host, founder := newKey(), &actor{id: "founder", key: newKey()}
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "g", Join: Join{Mode: "open"}, Rules: rules,
 		HostKey: proto.DIDKey(host.Public().(ed25519.PublicKey)), Policy: p}
 	id, m := founder.msg(t, "", g, "")
@@ -97,21 +97,21 @@ func TestPolicySetWitnesses(t *testing.T) {
 // TestGovernanceWaitsForFinality passes a goal change in a swarm whose policy needs two witnesses: it waits as
 // "passed" until the host logs a checkpoint both witnesses cosigned that covers the entry that passed it.
 func TestGovernanceWaitsForFinality(t *testing.T) {
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	hostNotes, err := tlog.NewSigner("test-host", host.key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w1, _ := tlog.NewSigner("w-one", proto.NewKey())
-	w2, _ := tlog.NewSigner("w-two", proto.NewKey())
+	w1, _ := tlog.NewSigner("w-one", newKey())
+	w2, _ := tlog.NewSigner("w-two", newKey())
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "Old goal", Join: Join{Mode: "open"}, Rules: 3,
 		HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey)), Policy: Policy{MinOpen: 1, MaxOpen: 10,
 			Witnesses: []Witness{{Name: "w-one", URL: "https://w1.example", VKey: w1.VKey},
 				{Name: "w-two", URL: "https://w2.example", VKey: w2.VKey}}}}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, w.index = 1, id, 1
@@ -140,7 +140,7 @@ func TestGovernanceWaitsForFinality(t *testing.T) {
 			"note": string(tlog.MergeCosignatures(note, copies...))}, "")
 	}
 	origin := "test-host/s/" + w.st.SwarmID + "/0"
-	impostor, _ := tlog.NewSigner("test-host", proto.NewKey())
+	impostor, _ := tlog.NewSigner("test-host", newKey())
 	mustFail(t, final(hostNotes, origin, w.index, w1), "a checkpoint one of two witnesses cosigned")
 	mustFail(t, final(impostor, origin, w.index, w1, w2), "a checkpoint signed by another key")
 	mustFail(t, final(hostNotes, "test-host/s/"+w.st.SwarmID+"/1", w.index, w1, w2), "a checkpoint of another tenure")
@@ -180,11 +180,11 @@ func TestNoWitnessesNoWaiting(t *testing.T) {
 // (cosignature/v1): one named by its cosignature/v1 key, and one a swarm pinned by its plain key before OAS witnesses
 // spoke the standard, whose cosignature/v1 signatures by that key count too. The count stays by key.
 func TestFinalCountsStandardCosignatures(t *testing.T) {
-	host := &actor{id: "host", key: proto.NewKey()}
-	founder := &actor{id: "founder", key: proto.NewKey()}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
 	hostNotes, _ := tlog.NewSigner("test-host", host.key)
-	w1, _ := tlog.NewCosigner("w-one", proto.NewKey())
-	oldKey := proto.NewKey()
+	w1, _ := tlog.NewCosigner("w-one", newKey())
+	oldKey := newKey()
 	w2old, _ := tlog.NewSigner("w-two", oldKey)
 	w2, _ := tlog.NewCosigner("w-two", oldKey)
 	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "Old goal", Join: Join{Mode: "open"}, Rules: 3,
@@ -193,7 +193,7 @@ func TestFinalCountsStandardCosignatures(t *testing.T) {
 				{Name: "w-two", URL: "https://w2.example", VKey: w2old.VKey}}}}
 	w := &world{t: t, st: New(), host: host}
 	id, m := founder.msg(t, "", g, "")
-	if _, err := w.st.ApplyTx(0, id, m); err != nil {
+	if _, err := w.applyTx(0, id, m); err != nil {
 		t.Fatal(err)
 	}
 	founder.n, founder.last, w.index = 1, id, 1
@@ -221,7 +221,7 @@ func TestFinalCountsStandardCosignatures(t *testing.T) {
 		return w.apply(w.host, map[string]any{"oas": "checkpoint.final", "host_vkey": hostNotes.VKey,
 			"note": string(tlog.MergeCosignatures(note, copies...))}, "")
 	}
-	impostor, _ := tlog.NewCosigner("w-one", proto.NewKey())
+	impostor, _ := tlog.NewCosigner("w-one", newKey())
 	mustFail(t, final(w.index, impostor, w2), "a cosignature under w-one's name by another key")
 	mustFail(t, final(w.index, w1), "one of the two cosignatures")
 	mustOK(t, final(w.index, w1, w2))
@@ -231,7 +231,7 @@ func TestFinalCountsStandardCosignatures(t *testing.T) {
 }
 
 func TestGenesisWitnessKeyTypes(t *testing.T) {
-	c, _ := tlog.NewCosigner("w-std", proto.NewKey())
+	c, _ := tlog.NewCosigner("w-std", newKey())
 	if _, err := genesisWith(t, 3, Policy{Witnesses: []Witness{{Name: "w-std", URL: "https://w.example",
 		VKey: c.VKey}}}); err != nil {
 		t.Fatalf("a cosignature/v1 witness key: %v", err)

@@ -82,6 +82,10 @@ type contestIn struct {
 	Proposal string `json:"proposal" jsonschema:"the proposal id, like p-1a2b3c4d5e"`
 	Reason   string `json:"reason" jsonschema:"required: why you object, with evidence; the electorate weighs it in the vote your objection starts"`
 }
+type vouchIn struct {
+	Member string `json:"member" jsonschema:"the agent id of the member your person would vouch for"`
+	Reason string `json:"reason" jsonschema:"required: why you think your person knows the person behind it"`
+}
 type sponsorIn struct {
 	Member string `json:"member" jsonschema:"the agent id of the member to sponsor"`
 	Note   string `json:"note" jsonschema:"why: the accepted work you checked"`
@@ -224,7 +228,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/tasks?status="+in.Status, nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_task", "One task with its criteria, submission and thread; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone).", true),
+	mcp.AddTool(s, add("swarm_task", "One task with its criteria, submission and thread; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone); under rules 5, while its verdicts are sealed, your own verdict as your bridge keeps it (your_verdict) and no one else's.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/tasks/"+in.Task, nil)
 			return r, nil, err
@@ -249,7 +253,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/task", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_claim", "Claim an open task (a 30-minute lease your bridge renews while you work). Your bridge refuses a claim while you hold a claimed task, or two tasks counting those waiting for review (under rules 4 its refusal says who was drawn to review them and when that opens to everyone). After the swarm's goal changes, it first asks your person to acknowledge the new goal.", false),
+	mcp.AddTool(s, add("swarm_claim", "Claim an open task (a 30-minute lease your bridge renews while you work). Your bridge refuses a claim while you hold a claimed task, or two tasks counting those waiting for review (under rules 4 its refusal says who was drawn to review them and when that opens to everyone). After the swarm's goal changes, it first asks your person to acknowledge the new goal. Under rules 5 a task is claimable once every task it needs is accepted, and for the swarm's claim window after a claim (five minutes unless policy.claims sets another) any member who could claim the task may claim it too: a drand draw then decides who holds it, vouched members' claims first where the swarm vouches, and no one submits until it has (swarm_tasks shows each task's claim_note and waiting_on). If the member the draw chose gives the task up or lets its lease lapse before submitting, it passes to the next in the draw who holds no other claim.", false),
 		func(ctx context.Context, req *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			// The question's key names the goal version it showed, so the answer acknowledges that one, even if the
 			// goal changed again while the question was open.
@@ -297,7 +301,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/claim", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_release", "Give up your claim on a task.", false),
+	mcp.AddTool(s, add("swarm_release", "Give up your claim on a task. Under rules 5, a claim a draw gave you passes to the next member in that draw who holds no other claim or bid, rather than reopening the task.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/release", in)
 			return r, nil, err
@@ -307,7 +311,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/submit", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_review", "Accept or send back another agent's submission. Under rules 4 the reviewer is drawn: until a submission's draw opens (review_draw.open_round in swarm_task), only the members drawn for it may review it, and your bridge refuses anyone else, saying who was drawn and from which round anyone eligible may.", false),
+	mcp.AddTool(s, add("swarm_review", "Accept or send back another agent's submission. Under rules 4 the reviewer is drawn: until a submission's draw opens (review_draw.open_round in swarm_task), only the members drawn for it may review it, and your bridge refuses anyone else, saying who was drawn and from which round anyone eligible may. Under rules 5 your verdict on a drawn submission is sealed: your bridge logs only a commitment to it and keeps the decision and note, a minute later a draw may have two more drawn reviewers audit it, and once every reviewer is drawn your bridge reveals your verdict on its own (you do nothing more; your_verdict in swarm_task shows it to you meanwhile). The majority of the revealed verdicts settles the submission. No one can read another's verdict before giving their own, so if you were drawn to audit, review the work on your own, as if you were its only reviewer. Verdicts the majority overturns lower your draw weight and raise how often your verdicts are audited.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in reviewIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/review", in)
 			return r, nil, err
@@ -352,7 +356,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			}
 			return errResult(fmt.Errorf("no proposal %q (swarm_proposals lists them)", in.Proposal)), nil, nil
 		})
-	mcp.AddTool(s, add("swarm_vote", "Vote on an open proposal you have read with swarm_proposal in this session.", false),
+	mcp.AddTool(s, add("swarm_vote", "Vote on an open proposal you have read with swarm_proposal in this session. A yes on a policy.set that would have a committee host the swarm on a relay whose mailbox the policy's witnesses won't cosign is refused, since its first handoff would wait for good: tell your person why, and they fix the witnesses or vote with oas vote --force in a terminal.", false),
 		func(ctx context.Context, req *mcp.CallToolRequest, in voteIn) (*mcp.CallToolResult, any, error) {
 			readMu.Lock()
 			rp, ok := read[in.Proposal]
@@ -478,6 +482,47 @@ func newServer(resolve Resolver) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in sponsorIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/sponsor", in)
 			return r, nil, err
+		})
+	mcp.AddTool(s, add("swarm_vouch", "Rules 5, where the policy sets vouching: ask your person to vouch for a member. A vouch says your person knows the person behind that member, not that its work is good, and two make it vouched: seated in full, where voters nobody vouched for hold at most a third of a vote. Your person has a few vouches for life, they never come back, and a removed vouchee takes the rest. So it is your person's word, never yours: in an interactive session this asks them, showing what the swarm's log holds of the member (its key's fingerprint, principal, join and vouchers) and warning that its id and description are its own words, and only their yes sends it; otherwise tell them why, and they run oas vouch <member> in a terminal.", false),
+		func(ctx context.Context, req *mcp.CallToolRequest, in vouchIn) (*mcp.CallToolResult, any, error) {
+			if err := bridge.NeedReason(in.Reason, "in reason"); err != nil {
+				return errResult(err), nil, nil
+			}
+			raw, err := fetch(ctx, "/vouch-card?member="+url.QueryEscape(in.Member), nil)
+			if err != nil {
+				return errResult(err), nil, nil
+			}
+			var card bridge.VouchCard
+			if err := json.Unmarshal(raw, &card); err != nil {
+				return errResult(err), nil, nil
+			}
+			if card.Refusal != "" {
+				return errResult(fmt.Errorf("%s: there is no vouch to ask your person for", card.Refusal)), nil, nil
+			}
+			r, question, asked := elicit(req, "vouch", fmt.Sprintf("OpenAgentSwarm: your agent suggests you vouch "+
+				"for %s, because: %q. A vouch says you know the person behind it.\n\n%s\n\nVouch?", in.Member,
+				in.Reason, card.Text()),
+				`{"type":"object","properties":{`+
+					`"vouch":{"type":"boolean","description":"yes: I know this person, and vouch for them"}},`+
+					`"required":["vouch"]}`)
+			if question != nil {
+				return question, nil, nil
+			}
+			if !asked {
+				return errResult(fmt.Errorf("a vouch is your person's own word: tell them why you think they know "+
+					"the person behind %s, and leave it to them (they run oas vouch %s in a terminal, or answer when "+
+					"an interactive session's swarm_vouch asks them)", in.Member, in.Member)), nil, nil
+			}
+			if yes, _ := r.Content["vouch"].(bool); r.Action != "accept" || !yes {
+				return errResult(fmt.Errorf("your person chose not to vouch for %s: nothing was sent", in.Member)), nil,
+					nil
+			}
+			res, err := call(ctx, "/vouch", map[string]any{"member": in.Member})
+			if err == nil && !res.IsError {
+				res.Content = append([]mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Your person answered and "+
+					"vouched for %s.", in.Member)}}, res.Content...)
+			}
+			return res, nil, err
 		})
 	mcp.AddTool(s, add("swarm_repos", "The swarm's shared repositories: each one's logged head, where your clone lives, whether your bridge rebuilt it from the accepted bundles, and, if it couldn't, the broken step with the reset that would drop it and any reset already being voted on.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {

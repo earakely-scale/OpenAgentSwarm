@@ -4,8 +4,9 @@
 ticks (an honest host, one late on what it owes, or an adversary within the rules), submissions whose review draws the
 next tick schedules, the draws and fallback draws, the open round, reviews by drawn or open reviewers, a lazy proposal
 with an objection and finality, and one bridge that applies the log and raises FROZEN CLOCK and TICKS LAG
-([docs/rules-4.md](../../docs/rules-4.md), "Drawn reviewers"). TLC checks it at small bounds with `check.sh`. Each
-counterexample it found in the code is kept reachable under a `PreFix…` flag, as `formal/exit` does.
+([docs/rules-4.md](../../docs/rules-4.md), "Drawn reviewers"). With `Audit` it also models rules 5's sealed review
+("Rules 5's sealed review" below). TLC checks it at small bounds with `check.sh`. Each counterexample it found in the
+code is kept reachable under a `PreFix…` flag, as `formal/exit` does.
 
 ## What is modelled
 
@@ -67,8 +68,13 @@ Liveness, under weak fairness for drand, an honest host and the bridge:
 
 Three members, `m1` the worker; delay 2, window 2 and two draws (the late host's configs: delay 1, one draw; the
 adversary's: one draw), `lagSlack` 1, the interval 2 rounds, `FreshLag` 2, the lazy window 2 to 4 rounds and the
-objected one 1 to 2; drand to round 12 (an adversary's to 8, `frozen`'s to 7, with at most 7 and 5 log entries). TLC
-v1.8.0 on a 16-core Linux VM, 8 workers, shared with other jobs, so the times are rough.
+objected one 1 to 2; drand to round 12 (an adversary's to 8, `frozen`'s to 7, with at most 7 and 5 log entries). The
+audit configs take the settings of the config they extend: `audit-honest` and `audit-seen` `honest`'s, `audit-panel`
+too but with four members, drand to 14 and no proposal, `audit-late` `late`'s with drand to 9 and submissions by
+round 3, `audit-withhold` `audit-adversary`'s with an honest host, four members and drand to 16, and the adversary ones
+`adversary`'s with drand to 7 and at most 8 log entries (`audit-collude`'s drand to 6, the task sent at round 1);
+`prefix-reveal` is `audit-late`'s host with delay 2 and drand to 16. TLC v1.8.0 on a 16-core Linux VM, 8 workers (the
+audit rows: TLC v1.7.4, 6 workers), shared with other jobs, so the times are rough.
 
 | Config | Host | What runs | Flag | Checks | Result | Distinct states (generated) | Depth | Time |
 |---|---|---|---|---|---|---|---|---|
@@ -88,12 +94,26 @@ v1.8.0 on a 16-core Linux VM, 8 workers, shared with other jobs, so the times ar
 | `seen-adversary` | adversary | a task | `SeenRound` | `Safety`, `LagDetected`, `ChoiceBlind`, `HostWaited` | pass | 11,644,450 (54,549,428) | 20 | 73 s |
 | `seen-collude` | adversary, the author naming any round it read | a task | `SeenRound`, `LieLow` | `Safety`, `LagDetected`, `ChoiceBlind` | pass | 16,931,596 (79,180,187) | 20 | 119 s |
 | `unseen` | adversary | a task | | `HostWaited` | violated, 6 steps | 1,562 when found | | 0 s |
+| `audit-honest` | on time | a task, the proposal and an objection, a member leaving; sealed review | `Audit` | `Safety`, `SubmitterBlind`, `HostBlind`, `LazyWindowReal`, `HonestNoAlarm`, `ChoiceBlind`, `ReviewerBlind`, `HostBlindAudit`, `SealedBeforeDrawn`, `RevealDueAhead`, `RevealWindowReal`; `OnlyDrawnAudit`, `DrawnWhileSealed`; `ReviewOpens`, `ProposalSettles`, `QuietEventually`, `AuditSettles`, `RevealResolves` | pass | 162,179 (251,156) | 28 | 65 s |
+| `audit-seen` | on time | as `audit-honest`; authors name any round they read | `Audit`, `SeenRound`, `LieLow` | as `audit-honest` | pass | 927,098 (1,764,062) | 28 | 635 s |
+| `audit-late` | a round late | two tasks; sealed review | `Audit` | `Safety`, `SubmitterBlind`, `HostBlind`, `HonestNoAlarm`, `ReviewerBlind`, `HostBlindAudit`, `SealedBeforeDrawn`, `RevealDueAhead`, `RevealWindowReal`; `OnlyDrawnAudit`, `DrawnWhileSealed`; `ReviewOpens`, `QuietEventually`, `AuditSettles`, `RevealResolves` | pass | 72,711 (127,212) | 27 | 59 s |
+| `audit-panel` | on time | four members, a task, a member leaving; the panel of two | `Audit` | `Safety`, `SubmitterBlind`, `HostBlind`, `HonestNoAlarm`, `ChoiceBlind`, `ReviewerBlind`, `HostBlindAudit`, `SealedBeforeDrawn`, `RevealDueAhead`, `RevealWindowReal`; `OnlyDrawnAudit`, `DrawnWhileSealed`; `ReviewOpens`, `QuietEventually`, `AuditSettles`, `RevealResolves` | pass | 48,671 (106,952) | 30 | 13 s |
+| `audit-withhold` | on time | four members, a task; reviewers withhold, or reveal early | `Audit`, `Withhold` | `Safety`, `SubmitterBlind`, `HostBlind`, `HonestNoAlarm`, `ChoiceBlind`, `ReviewerBlind`, `HostBlindAudit`, `SealedBeforeDrawn`, `RevealDueAhead`, `RevealWindowReal`; `OnlyDrawnAudit`, `DrawnWhileSealed`; `QuietEventually`, `AuditSettles`, `RevealResolves`, `ReviewOpensOrExhausted` | pass | 68,333 (119,520) | 32 | 14 s |
+| `audit-adversary` | adversary | a task; sealed review | `Audit` | `Safety`, `LagDetected`, `ChoiceBlind`, `SealedBeforeDrawn`, `RevealDueAhead`; `OnlyDrawnAudit`, `DrawnWhileSealed` | pass | 28,656,157 (121,342,773) | 20 | 421 s |
+| `audit-seen-adversary` | adversary | a task; sealed review, the authors naming drand's latest | `Audit`, `SeenRound` | `Safety`, `LagDetected`, `ChoiceBlind`, `HostWaited`, `ReviewerBlind`, `SealedBeforeDrawn`, `RevealDueAhead`; `OnlyDrawnAudit`, `DrawnWhileSealed` | pass | 29,058,266 (122,351,532) | 20 | 401 s |
+| `audit-collude` | adversary, the authors naming any round they read | a task; sealed review | `Audit`, `SeenRound`, `LieLow` | `Safety`, `LagDetected`, `ChoiceBlind`, `SealedBeforeDrawn`, `RevealDueAhead`; `OnlyDrawnAudit`, `DrawnWhileSealed` | pass | 19,941,845 (82,246,544) | 19 | 262 s |
+| `audit-withhold-adversary` | adversary | a task; reviewers withhold, or reveal early | `Audit`, `Withhold` | `Safety`, `LagDetected`, `ChoiceBlind`, `SealedBeforeDrawn`, `RevealDueAhead`; `OnlyDrawnAudit`, `DrawnWhileSealed` | pass | 40,017,507 (168,212,243) | 20 | 532 s |
+| `prefix-reveal` | a round late | two tasks; a reviewer slow to reveal | `Audit`, `Withhold`, `PreFixReveal` | `RevealWindowReal` | violated, 18 steps | 16,434 when found |  | 3 s |
 
-`Safety` is `TypeOK`, `DrawAfterSubmission`, `OnlyDrawnBeforeOpen`, `NoTickPassesDraw` and `LazyFinal`; they hold
-in every config that checks them. Every counterexample is from the weak side of a property the
+`Safety` is `TypeOK`, `DrawAfterSubmission`, `OnlyDrawnBeforeOpen`, `NoTickPassesDraw`, `LazyFinal`,
+`AuditAfterVerdict` and `NoTickPassesAudit` (the last two say nothing with `Audit` off); they hold in every config that
+checks them. Every config adds the two constants `Withhold` and `PreFixReveal`; with `Audit` off they change nothing,
+and each such config reaches the states it did before them. Every counterexample is from the weak side of a property the
 fixed configs pass: `late` and `prefix-schedule` differ only in the flag, as do `witness` and `prefix-passed`,
 `adversary` and `prefix-measure` or `prefix-slack`, and `seen-adversary` and `unseen` in `SeenRound`. Every config
-before `seen-honest` runs with `SeenRound` and `LieLow` off.
+before `seen-honest` runs with `SeenRound` and `LieLow` off, and every config before `audit-honest` with `Audit` off;
+`Withhold` is on only in `audit-withhold`, `audit-withhold-adversary` and `prefix-reveal`, and `PreFixReveal` only in
+`prefix-reveal`.
 
 ## What TLC found
 
@@ -202,6 +222,104 @@ off from its host while running measures, once it catches up, the ticks logged m
 can flag an honest host's. Measuring a tick from the bridge's last answered checkpoint check that didn't hold it,
 rather than from its receipt, would keep that out; a host would then gain as many rounds as it fails those checks.
 
+## Rules 5's sealed review
+
+Under rules 5 a verdict on a submission with a draw, an accept or a send back, is sealed: its reviewer logs a
+commitment, and reveals the verdict only once no later reviewer of the submission can be drawn
+([docs/rules-5/review.md](../../docs/rules-5/review.md)). The first verdict opens an audit stage, whose rounds the clock
+fixes as it fixes a submission's draws; if the coin audits it, a panel of two is drawn; then every verdict is revealed,
+by a deadline the clock fixes. `Audit` turns it on; the configs from `audit-honest` on run with it, and every other
+config runs with it off and reaches the same states as before it (`honest`'s 85,041, `late`'s 1,500,119, …).
+`Withhold` lets reviewers keep a verdict sealed or reveal it early; `PreFixReveal` also fixes a reveal's deadline at a
+tick that makes a draw, which the code doesn't.
+
+| Action | Go |
+|---|---|
+| `Review(t, m)` | `seal`: a sealed verdict on a submission with a draw opens the audit stage, its rounds not yet fixed, naming `seen_round` as a submission does (with `SeenRound` drand's latest, with `LieLow` any round its author read); it is late unless it is the first drawn member's (a fallback reviewer's, or one in the open round). A member who withheld a verdict on the submission may not review it (`withheldRefusal`). A verdict on a submission with no draw settles it, as under rules 4 |
+| `DoTick(r)` | `scheduleDraws`: the first tick after the verdict that makes no draw fixes the audit's coin round at the later of `r` and the verdict's `seen_round`, plus `Delay`, then a round every `Window`, `Draws` in all, and its lapse round a window after the last; and the first tick after the reveal begins that makes no draw fixes its deadline at the later of `r` and the verdicts' latest `seen_round`, plus `Window`. `drawStage`: the tick at the coin round decides whether the verdict is audited (always, for a late verdict); with fewer than two candidates left who gave and withheld no verdict, it isn't (`panelLeft`); not audited, the draw moves to its reveal; audited, the tick draws the panel, two of those left. Each later round draws one more. `lapseStages`: the first tick at or past the audit's lapse moves it to its reveal with the verdicts given, and the first at or past the reveal's deadline resolves it |
+| `StageVerdict(t, m)` | `stageRefusal`, then `seal`: a sealed verdict by a member drawn in the audit, the only ones it takes, one each; the panel's second moves the draw to its reveal |
+| `Reveal(t, m)` | `reveal`: in the reveal, the author of a sealed verdict opens it; the last one resolves the submission at once |
+| `Disclose(t, m)` | `reveal` before the reveal: the verdict is struck, and counts as withheld (only with `Withhold`) |
+| `Resolve` | `resolve`: with a verdict revealed the submission settles (the majority decides which way, which isn't modelled); with none it is drawn afresh, back to an unscheduled draw, every verdict's author added to the withholders its draws pass over |
+| `Advance`, `Leave` | without `Withhold` and with an honest host, a bridge reveals its member's sealed verdict within the round its reveal begins (drand doesn't move on before), and a member doesn't leave with a verdict sealed, which would withhold it |
+
+The rest is rules 4's, extended: no tick passes an audit's pending round (`TickOK`, as `checkDrawTick`); a reveal's
+deadline is a deadline but no forced round, so a tick may pass it; an audit or a reveal needs ticks (`NeedsTick`);
+`NextDeadline` is the swarm's round while an audit's rounds or a reveal's deadline are unfixed; an audit's pending and
+lapse rounds and a reveal's deadline are deadlines; an honest host owes the tick that fixes either from drand's round
+when it began; and the bridge measures a tick that fixed an audit's rounds as one that fixed draws, at the earliest
+first round the tick fixed. A tick that fixes only a reveal's deadline fixes no round whose randomness anyone reads,
+and the bridge doesn't measure it.
+
+Abstractions: whether the coin audits, whom a draw picks among the candidates left and which way a verdict goes are
+choices, and an outcome is "settled"; the audit rate, the scores and the weighted draws are `internal/sim/review`'s. A
+verdict is logged as its author signs it: a host holding it gains what holding the tick that fixes its stage gains,
+which is modelled. Members are their own principals, so passing over a withholder's principal is passing over it. For
+an honest host's liveness a first verdict is given only while drand + 3 × `HostLag` + `Delay` + the audit's span (`Draws`
+× `Window`, where a panel can be drawn) + `Window` ≤ `MaxDrand`, plus 2 × `HostLag` + `Delay` + `Draws` × `Window` with
+`Withhold` for a fresh draw's open round, so whatever it starts ends before drand stops, as `Object` is bounded; the
+adversary's verdicts aren't bounded. With three members no panel can be drawn (one candidate is left after the first
+verdict's), so the coin round moves every verdict to its reveal, as the code does; `audit-panel` and `audit-withhold`
+have four members, so panels are drawn.
+
+Properties, beside rules 4's, which hold in every audit config that checks them:
+
+- `AuditAfterVerdict` (in `Safety`): every audit's first round is after the swarm's round at the verdict that opened it.
+- `ReviewerBlind`, `HostBlindAudit`: the coin round wasn't published when the reviewer signed its verdict, nor when the
+  host logged the tick that fixed it, so neither knew whether the verdict is audited (a late verdict always is) or who
+  audits.
+- `NoTickPassesAudit` (in `Safety`): every audit round the clock reached was acted on at that round.
+- `OnlyDrawnAudit`: a verdict in a stage is from a member drawn in it (an action property).
+- `SealedBeforeDrawn`: a revealed verdict is one of a submission in its reveal, which draws no one, or settled; and
+  `DrawnWhileSealed` (an action property): no member is drawn for a submission while a verdict on it is revealed, and a
+  fresh draw follows only a review that revealed nothing. So no drawn reviewer can have read a revealed verdict of the
+  review it is drawn into; a verdict revealed early is struck before anyone is drawn after it.
+- `RevealDueAhead`: a reveal's deadline is a window past the round of the tick that fixed it and past every verdict's
+  `seen_round`. `RevealWindowReal`: by an honest host, a window past drand when it was fixed, so every bridge has the
+  window to reveal in.
+- `LagDetected`, `ChoiceBlind` and `HostWaited` cover an audit's first round as they cover a submission's first draw.
+- `AuditSettles`, under the same fairness: every audit and reveal ends with its submission settled or, with nothing
+  revealed, drawn afresh; `RevealResolves`, the same for every reveal.
+- `ReviewOpensOrExhausted` (with `Withhold`): every submission is settled, or some member may review it, or every
+  member who could review it has withheld a verdict on it.
+
+Each path is reached, as TLC shows by violating its negation (`reach/run.sh`, with `reach/Reach.tla`): in
+`audit-honest` a coin that moves the verdict to its reveal (13 steps), a reveal's deadline fixed (13) and a revealed
+verdict settling (13); in `audit-panel` a panel drawn (12), its two verdicts (14), a fallback draw (15), an audit that
+lapses with one panel verdict (19), a reveal's deadline fixed (14) and a settled reveal (13); in `audit-late` two stages at once
+(10 steps), an audit beside a pending draw (10), the coin and a fixed deadline (11 each) and a reveal beside a pending
+draw (13); and in `audit-withhold` an early reveal struck (10), the panel's verdicts (15), a
+review settled by its deadline with a verdict withheld (17), a fresh draw (17), and every candidate withheld (19); in
+`audit-adversary` a reveal's deadline fixed and a revealed verdict settling (13 each); and in
+`audit-withhold-adversary` an early reveal struck (9) and a reveal's deadline fixed (13), its bounds (drand to 7, eight
+entries) leaving no room for a fresh draw, which `audit-withhold` reaches. In `audit-panel`, where bridges reveal, no
+review settles with a verdict withheld.
+
+**The deadline's liveness.** A reveal always resolves (`RevealResolves`): the last reveal resolves it at once, and
+otherwise the first tick at or past its deadline does, which an honest host owes as it owes any deadline; withholding
+can delay a submission by a window, never stall it. A review that revealed nothing is drawn afresh, and each fresh
+draw passes over every member that sealed a verdict in it, at least one, so the fresh draws of a submission are at most
+its candidates in number. Once every member who could review has withheld, no one may review it and it waits, as a
+rules-4 submission no one reviews waits; `ReviewOpensOrExhausted` holds, and `ReviewOpens` doesn't with `Withhold`.
+With bridges that reveal, a submission is never drawn afresh, and `ReviewOpens` holds as before.
+
+**Fixing a deadline at a tick that makes a draw.** `prefix-reveal` lets a tick that makes a draw also fix a waiting
+reveal's deadline, as `PreFixSchedule` does for draws. A host a round late ticks at a draw round drand has passed, and
+the deadline counted from it gives bridges less than the window (`RevealWindowReal` fails in 18 steps). The code fixes
+it only at a tick that makes no draw, as it fixes an audit's rounds, and every honest audit config holds it.
+
+The coin round is fixed as a first draw round is, and the TICKS LAG argument is the same. An adversary that ticks at a
+stale round fixes a coin round drand has published and knows whether the verdict it logged is audited, and by whom,
+before it logs the tick; without `seen_round` on the verdict, a reviewer colluding with it knows as well. TICKS LAG
+catches every such tick once the bridge holds it (`LagDetected`) and stays quiet only for a tick that trailed drand by
+less than the delay, whose coin round wasn't published (`ChoiceBlind`), even when the reviewer names any older round
+it read (`audit-collude`). With `seen_round` on verdicts an honest reviewer can't see its coin round whatever the host
+does (`ReviewerBlind` holds in `audit-seen-adversary`), and a host that knew it when it fixed it had held the verdict,
+or the tick, the delay after it was signed (`HostWaited`). An adversary can fix a reveal's deadline from a stale round,
+or censor a reveal until the deadline passes; what bounds it from the reviewers' side is their `seen_round`
+(`RevealDueAhead`), and the rest is censorship, which exits answer (`audit-withhold-adversary` checks the sealing
+properties against such a host and withholding reviewers).
+
 ## What is not modelled
 
 - Leases (claimed tasks), rules upgrades, re-confirms, the voter grant, early close by votes, the electorate
@@ -214,15 +332,19 @@ rather than from its receipt, would keep that out; a host would then gain as man
 - Real time: the host's interval, `stall_after` and the honest host's lateness are counted in rounds, and the bridge
   measures drand exactly at receipt.
 - An honest host's lateness is bounded by `HostLag`; the configs use 0 and 1.
+- Rules 5's audit rate, scores and weighted draws, the verdicts' decisions and the majority; the commitment's hash
+  (a reveal is the author's alone, as the hash binds it); panels only with four members (`audit-panel`,
+  `audit-withhold`).
 
 ## Running
 
 ```sh
 formal/clock/check.sh                 # every config
 formal/clock/check.sh honest late     # some
+formal/clock/reach/run.sh audit-panel R_Panel R_Lapse   # paths a config reaches: each must be violated
 ```
 
-It needs Java (checked with OpenJDK 21) and curl, and uses tla2tools.jar from TLA+ v1.7.4 with the SHA-256 the GitHub
-release publishes, `df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469`, downloaded to `TLA2TOOLS`
+It needs Java (checked with OpenJDK 21) and curl, and uses tla2tools.jar from TLA+ v1.7.4 (a release whose jar doesn't change, unlike the rolling v1.8.0) with the SHA-256 the GitHub
+release publishes, `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`, downloaded to `TLA2TOOLS`
 (default `~/.cache/tlaplus/v1.7.4/tla2tools.jar`) if missing. Each config must pass, or fail with the error the script
 names; `TLC_OUT` keeps TLC's logs and traces, `TLC_WORKERS` sets its workers.

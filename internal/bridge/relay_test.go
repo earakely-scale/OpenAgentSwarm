@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -63,10 +64,75 @@ func TestRelayEntriesAreLookedForInWhatWasLoggedSince(t *testing.T) {
 	}
 }
 
-// TestARelayedMessageNamingAFileIsNoOmission: a relayed message that names a file is never an omission. The relay
-// carries no files, so a host that took the swarm over, or any host its author didn't upload the file to, can't log
-// it from the relay, and leaving it out proves nothing against that host. A message naming no file is still omitted
-// once the grace has passed.
+// A relayed message whose author's chain is past this replica's, which lacks the author's earlier messages (the host
+// didn't serve them, or didn't log them), waits until the replica catches up: it counts toward the host's stall, and
+// once the replica holds the earlier messages it is checked as any other. It used to count as superseded for good, so
+// a member short of the log never found a dead host failed from another member's relayed message, never signed the
+// exit, and an exit that needed its signature never completed (trace validation of formal/exit, internal/e2e).
+func TestARelayedMessageAheadOfTheReplicaWaits(t *testing.T) {
+	path, g := genLog(t, 400, 0.5)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g, 300)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	var r *RelayedEntry
+	at := 0
+	for i := 300; i < len(log) && r == nil; i++ {
+		var m proto.Message
+		if json.Unmarshal(log[i].Message, &m) != nil {
+			continue
+		}
+		meta, err := m.SwarmMeta()
+		if mem := b.State().Members[meta.Author]; err == nil && mem != nil && meta.N > mem.N+1 {
+			// Received after every tick in the log, so no grace has passed.
+			r = &RelayedEntry{ID: log[i].ID, Author: meta.Author, Round: 1 << 40, Status: "waiting", m: m, n: meta.N}
+			at = i
+		}
+	}
+	if r == nil {
+		t.Fatal("no message past 300 whose author has an earlier one past 300")
+	}
+	check := func() string {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.relayed = []*RelayedEntry{r}
+		b.checkRelayedLocked("relay-1")
+		return r.Status
+	}
+	if s := check(); s != "waiting" {
+		t.Fatalf("entry %d's message, its author's earlier ones not held: %s", at, s)
+	}
+	b.mu.Lock()
+	b.lastAdvance, b.waitingSince = time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)
+	finding := b.failureLocked()
+	b.mu.Unlock()
+	if finding != "stall" {
+		t.Fatalf("a replica behind a relayed message that has waited an hour finds %q", finding)
+	}
+	for _, e := range log[300:at] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := check(); s != "waiting" {
+		t.Fatalf("entry %d's message, the replica just short of it: %s", at, s)
+	}
+	if err := b.applyEntry(log[at], 0); err != nil {
+		t.Fatal(err)
+	}
+	if s := check(); s != "logged" {
+		t.Fatalf("entry %d's message once logged: %s", at, s)
+	}
+}
+
+// A relayed message that names a file is never an omission: the relay carries no files, so a host that took the swarm
+// over, or any host its author didn't upload the file to, can't log it from the relay, and leaving it out proves
+// nothing against that host. Its author's bridge uploads the file and sends it again. A live soak had every bridge
+// raise CENSORED against a committee's new host, and exit from it, over a task.submit sent during the handoff, whose
+// bundle only the outgoing host held. A message naming no file is omitted as before.
 func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
 	// Rules 3, whose tasks are submitted as soon as they are claimed, without rules 5's claim windows.
 	path := filepath.Join(t.TempDir(), "log.jsonl")
@@ -107,7 +173,7 @@ func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			// Received at round 0, so the grace has long passed at the log's last tick.
-			r := &RelayedEntry{ID: log[i].ID, Author: meta.Author, Kind: kind, Status: "waiting", m: m}
+			r := &RelayedEntry{ID: log[i].ID, Author: meta.Author, Kind: kind, Status: "waiting", m: m, n: meta.N}
 			b.relayed = []*RelayedEntry{r}
 			b.tickRounds = []tickAt{{index: int64(i - 1), round: b.st.Round}}
 			b.checkRelayedLocked("relay-1")
