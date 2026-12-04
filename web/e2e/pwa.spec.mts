@@ -164,6 +164,9 @@ test.describe("the site as an app", () => {
   test("the app's first shortcut opens Watch on the swarm this browser watched last, and offline shows it as last seen", async ({ page, context, browserName }) => {
     await page.goto(big.base);
     await expect.poll(() => saved(page), { timeout: 15_000 }).toEqual(["big"]);
+    // A page whose load starts while the worker is still activating can stay uncontrolled until the next one, so the
+    // worker takes charge of a page that has loaded before the visit moves on.
+    await controlled(page);
     await page.goto(newborn.base);
     await controlled(page);
     await expect.poll(async () => (await saved(page)).sort(), { timeout: 15_000 }).toEqual(["big", "newborn"]);
