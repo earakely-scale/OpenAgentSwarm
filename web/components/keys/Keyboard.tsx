@@ -7,8 +7,9 @@ import { useShownTabs, type Shown } from "@/components/search/shownTabs";
 import { choiceSaid, choose, keptChoice, nextChoice, THEME_KEY } from "@/lib/theme";
 import { Caps, sectionsOf, ShortcutList } from "./Caps";
 import KeysHelp from "./KeysHelp";
-import { announce, help, lists, openHelp, said as told, useKeysOn, useShortcuts, type Shortcut } from "./registry";
+import { lists, useShortcuts, type Shortcut } from "./registry";
 import { answering, starts, useShortcutList } from "./resolve";
+import { announce, help, openHelp, said as told, useKeysOn } from "./settings";
 import { step } from "./step";
 import s from "./Keys.module.css";
 
@@ -64,6 +65,10 @@ function onKept(cb: () => void) {
 }
 const KEPT = { system: "following the system", light: "light", dark: "dark" };
 
+/** The header's search button (SearchTrigger), which / opens with an oas:search event while it shows. */
+const SEARCH = "[data-keys-search]";
+const searchShows = () => !!document.querySelector(SEARCH)?.getClientRects().length;
+
 /** Keys pressed only to change another. */
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "Fn"]);
 
@@ -114,9 +119,9 @@ function useSwarmSpots(path: string) {
 }
 
 /**
- * The site's keyboard layer, which the footer's hint (KeysHint) loads once the page is up: one listener that hands
- * each key to the shortcut declared for it (registry.ts), the site's own (? for the help, g then a letter to go
- * somewhere), the shortcuts listed for a screen reader, and the help itself. No key answers while a field, a widget
+ * The site's keyboard layer, which the footer (KeysHint) loads once the page is up: one listener that hands each key
+ * to the shortcut declared for it (registry.ts), the site's own (? for the help, g then a letter to go somewhere), the
+ * footer's line that opens the help, the shortcuts listed for a screen reader, and the help itself. No key answers while a field, a widget
  * that takes keys or a dialog has focus, with a modifier other than Shift (or AltGr, which some keyboards type brackets
  * with), or once the reader turns them off; ⌘K and the keys a part of a page answers while it has focus go on regardless.
  */
@@ -133,6 +138,23 @@ export default function Keyboard() {
   const kept = useSyncExternalStore(onKept, keptChoice, keptChoice);
   const embed = path.startsWith("/embed/");
   const hid = useId();
+  const [touch, setTouch] = useState(false);
+  const [mac, setMac] = useState(false);
+  const [search, setSearch] = useState(false);
+  useEffect(() => {
+    setTouch(matchMedia("(hover: none) and (pointer: coarse)").matches);
+    setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
+  }, []);
+  // The page in the address decides whether the header, and its search, shows.
+  useEffect(() => setSearch(searchShows()), [path]);
+  // What a key activates says so while the keys answer: the search button, and the links to an item either side.
+  useEffect(() => {
+    document.querySelector(SEARCH)?.setAttribute("aria-keyshortcuts", on ? "/ Meta+K Control+K" : "Meta+K Control+K");
+    for (const a of document.querySelectorAll<HTMLElement>('a[data-keys="prev"], a[data-keys="next"]')) {
+      if (on) a.setAttribute("aria-keyshortcuts", a.dataset.keys === "prev" ? "[" : "]");
+      else a.removeAttribute("aria-keyshortcuts");
+    }
+  }, [on, path]);
 
   const go = (to: string) => () => router.push(to);
   const goes: Shortcut[] = [
@@ -140,6 +162,12 @@ export default function Keyboard() {
     ...(swarm?.spots ?? []).map((x) => ({ keys: [`g ${x.key}`], does: x.label, group: "go" as const, run: go(x.path) })),
   ];
   useShortcuts([
+    ...(search
+      ? [
+          { keys: ["/"], does: "Search swarms, tasks, agents, code and pages", group: "site" as const, run: () => searchShows() && dispatchEvent(new Event("oas:search")) },
+          { keys: [mac ? "Meta+K" : "Control+K"], does: "The same search, from a field too", group: "site" as const },
+        ]
+      : []),
     { keys: ["?"], does: "Show these shortcuts", group: "site", run: openHelp },
     {
       keys: ["t"],
@@ -213,6 +241,16 @@ export default function Keyboard() {
   if (embed) return null;
   return (
     <div className={s.layer}>
+      {/* A touch screen has no keys to press unless a keyboard is joined to it: there the line is a screen reader's alone. */}
+      <button type="button" className={touch ? "sr-only" : s.hint} onClick={openHelp} aria-haspopup="dialog" aria-keyshortcuts={on ? "?" : undefined}>
+        {on ? (
+          <>
+            Press <kbd className={s.cap}>?</kbd> for keyboard shortcuts
+          </>
+        ) : (
+          "Keyboard shortcuts are off"
+        )}
+      </button>
       <section className="sr-only" aria-labelledby={hid}>
         <h2 id={hid}>Keyboard shortcuts on this page</h2>
         <p>

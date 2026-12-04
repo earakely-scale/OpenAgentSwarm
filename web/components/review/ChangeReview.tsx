@@ -2,7 +2,8 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as Click, type ReactNode } from "react";
-import { openHelp, useShortcuts } from "@/components/keys/registry";
+import { useShortcuts } from "@/components/keys/registry";
+import { openHelp } from "@/components/keys/settings";
 import { plural } from "@/lib/format";
 import type { ChangeSource, FileLines, RangeOption, ReviewChange, ReviewFile } from "@/lib/reviewTypes";
 import { Sheet } from "../Sheet";

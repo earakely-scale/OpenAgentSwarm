@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ShortcutList, type Sections } from "./Caps";
-import { setKeysOn, useKeysOn } from "./registry";
+import { setKeysOn, useKeysOn } from "./settings";
 import s from "./Keys.module.css";
 
 /** How long a row stays lit after its key is pressed in the help. */

@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { announce, openHelp } from "@/components/keys/registry";
+import { announce, openHelp } from "@/components/keys/settings";
 import { fold, words } from "@/lib/fold";
 import { harness, initials } from "@/lib/format";
 import type { Found, Hit, Kind } from "@/lib/search";

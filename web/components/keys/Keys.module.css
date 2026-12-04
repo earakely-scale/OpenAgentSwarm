@@ -4,6 +4,28 @@
   display: contents;
 }
 
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hint:hover {
+  color: var(--text-2);
+}
+
+.hint .cap {
+  margin: 0 1px;
+}
+
 /* A key */
 
 .cap {

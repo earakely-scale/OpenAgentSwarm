@@ -1,9 +1,7 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
-import { useKeysOn, useShortcuts } from "@/components/keys/registry";
 import pill from "@/components/pwa/Pill.module.css";
 import s from "./Search.module.css";
 
@@ -19,21 +17,18 @@ const Nothing: Palette = () => null;
 const NOTE_MS = 5000;
 
 /**
- * The header's search button, and ⌘K / Ctrl-K or / anywhere the header shows: each opens the command palette, loaded
- * on first use and drawn at the end of the body, above everything the page draws. Where the header is hidden (Watch,
- * an embed) the keys are left to the browser; a page with a search box of its own takes / for it.
+ * The header's search button, and ⌘K / Ctrl-K anywhere the header shows: both open the command palette, loaded on
+ * first use and drawn at the end of the body, above everything the page draws. Where the header is hidden (Watch, an
+ * embed) the shortcut is left to the browser. The keyboard layer's / opens it too, with an oas:search event.
  */
 export function SearchTrigger() {
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState("");
   const [note, setNote] = useState(false);
   const [tries, setTries] = useState(0);
-  const [shown, setShown] = useState(true);
   const trigger = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLElement | null>(null);
   const isOpen = useRef(false);
-  const path = usePathname();
-  const on = useKeysOn();
 
   const show = useCallback(() => {
     if (!navigator.onLine) return setNote(true);
@@ -70,16 +65,6 @@ export function SearchTrigger() {
     return () => window.clearTimeout(t);
   }, [note]);
 
-  useEffect(() => setShown(!!trigger.current?.getClientRects().length), [path]);
-  useShortcuts(
-    shown
-      ? [
-          { keys: ["/"], does: "Search swarms, tasks, agents, code and pages", group: "site", run: () => (trigger.current?.getClientRects().length ? show() : false) },
-          { keys: [key === "⌘K" ? "Meta+K" : "Control+K"], does: "The same search, from a field too", group: "site" },
-        ]
-      : [],
-  );
-
   useEffect(() => {
     setKey(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K");
     const onKey = (e: KeyboardEvent) => {
@@ -91,7 +76,11 @@ export function SearchTrigger() {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    addEventListener("oas:search", show);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      removeEventListener("oas:search", show);
+    };
   }, [show, close]);
 
   return (
@@ -103,8 +92,9 @@ export function SearchTrigger() {
         onClick={show}
         onPointerEnter={preload}
         onFocus={preload}
-        aria-keyshortcuts={on ? "/ Meta+K Control+K" : "Meta+K Control+K"}
+        aria-keyshortcuts="Meta+K Control+K"
         aria-haspopup="dialog"
+        data-keys-search=""
       >
         <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
           <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
