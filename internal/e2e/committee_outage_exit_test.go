@@ -88,8 +88,9 @@ func startOutageExit(t *testing.T, ctx context.Context, during func(o *outageExi
 	carol.Close()
 	o.carol = carol
 
-	// At the start of a term, once the target's copy has cosigned the founder's post, the hosts lose the witness: what
-	// the founder logs next and the term's epoch.end stay unwitnessed, and that copy holds less than the frozen log.
+	// Five seconds before a term ends, once the target's copy has cosigned the founder's post, the hosts lose the
+	// witness: what the founder logs next and the term's epoch.end stay unwitnessed, and that copy holds less than the
+	// frozen log.
 	t0 := o.fb.State().Tenure
 	o.until("a term to start", 90*time.Second, func() bool {
 		st := o.fb.State()
@@ -113,6 +114,9 @@ func startOutageExit(t *testing.T, ctx context.Context, during func(o *outageExi
 	o.until(o.name+"'s copy cosigning the founder's post", 20*time.Second, func() bool {
 		return standbyCosigned(t, o.c.urls[o.target], o.c.id) >= witnessed
 	})
+	o.until("five seconds before the term's end", 60*time.Second, func() bool {
+		return drandNow(o.c.drandURL)+50 >= end
+	})
 	o.wr.logsDown[0].Store(true)
 	during(o)
 	if now := o.fb.State(); now.Tenure != o.frozen || now.Moving != nil {
@@ -127,6 +131,20 @@ func startOutageExit(t *testing.T, ctx context.Context, during func(o *outageExi
 		t.Fatalf("the exit's base %d isn't below the frozen log's %d entries", o.base, o.size)
 	}
 	return o
+}
+
+// drandNow is the round the fake drand at url is at.
+func drandNow(url string) uint64 {
+	resp, err := http.Get(url + "/public/latest")
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	var b struct {
+		Round uint64 `json:"round"`
+	}
+	json.NewDecoder(resp.Body).Decode(&b)
+	return b.Round
 }
 
 func (o *outageExit) start(b *bridge.Bridge) *bridge.Bridge {
@@ -281,8 +299,8 @@ func TestCommitteeExitBelowAFrozenLogIsNoFork(t *testing.T) {
 		}
 	}
 	// The log grows past the frozen size: no FORK, and every copy keeps cosigning.
-	for o.fb.EntryCount() <= o.size+2 {
-		sendThrough(t, ctx, o.fb, map[string]any{"oas": "msg.post"}, "on "+o.name)
+	for i := 0; o.fb.EntryCount() <= o.size+2; i++ {
+		sendThrough(t, ctx, []*bridge.Bridge{o.fb, o.carol}[i%2], map[string]any{"oas": "msg.post"}, "on "+o.name)
 	}
 	o.until("both members counting every copy past the frozen log's size", 60*time.Second, func() bool {
 		return o.counted(o.size)
