@@ -636,6 +636,16 @@ a.chip:hover {
     grid-template-columns: 236px minmax(0, 1fr);
     gap: 44px;
   }
+
+  .layout > .main {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .layout > .side {
+    grid-column: 1;
+    grid-row: 1;
+  }
 }
 
 .side {
@@ -902,6 +912,11 @@ a.tok:hover {
   font-size: 14px;
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+/* An argument's choices wrap between choices, never inside one. */
+.argName {
+  overflow-wrap: break-word;
 }
 
 .flagLink .vt {

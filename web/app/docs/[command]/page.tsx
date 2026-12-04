@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Fragment } from "react";
 import { CommandLine } from "@/components/docs/CommandLine";
 import { CommandNav } from "@/components/docs/CommandNav";
 import { SideList } from "@/components/docs/SideList";
@@ -109,7 +110,20 @@ function Arg({ a }: { a: DocArg }) {
   return (
     <li className={s.row}>
       <div className={s.rowName}>
-        <span className={s.flagLink}>{a.choices ? a.choices.join("|") : `<${a.name}>`}</span>
+        <span className={`${s.flagLink} ${s.argName}`}>
+          {a.choices
+            ? a.choices.map((v, i) => (
+                <Fragment key={v}>
+                  {i > 0 && (
+                    <>
+                      |<wbr />
+                    </>
+                  )}
+                  {v}
+                </Fragment>
+              ))
+            : `<${a.name}>`}
+        </span>
         {a.optional && <span className={s.badge}>optional</span>}
         {a.repeat && <span className={s.badge}>one or more</span>}
       </div>
@@ -147,14 +161,11 @@ export default async function CommandPage({ params }: Props) {
     <div className={`wrap ${s.page}`}>
       <JsonLd data={commandLd(c)} />
       <div className={s.layout}>
-        <SideList className={s.side}>
-          <CommandNav current={c.name} label="Every command" />
-        </SideList>
         <article className={s.main} aria-labelledby="command-title">
           <nav className={s.crumbs} aria-label="Where this page is">
             <IntentLink href={DOCS}>{DOCS_TITLE}</IntentLink>
             <span aria-hidden="true">/</span>
-            <IntentLink href={`${DOCS}#${groupAnchor(group.id)}`}>{group.title}</IntentLink>
+            <a href={`${DOCS}#${groupAnchor(group.id)}`}>{group.title}</a>
             {parent && (
               <>
                 <span aria-hidden="true">/</span>
@@ -348,9 +359,9 @@ export default async function CommandPage({ params }: Props) {
                     </IntentLink>
                   ))}
                   {others.map((g) => (
-                    <IntentLink key={g.id} href={`${DOCS}#${groupAnchor(g.id)}`}>
+                    <a key={g.id} href={`${DOCS}#${groupAnchor(g.id)}`}>
                       {g.title}
-                    </IntentLink>
+                    </a>
                   ))}
                 </div>
               )}
@@ -376,6 +387,9 @@ export default async function CommandPage({ params }: Props) {
             <a href={`${REPO}/blob/main/cmd/oas/docs_test.go`}>a test</a> fails when this page and the code disagree.
           </p>
         </article>
+        <SideList className={s.side}>
+          <CommandNav current={c.name} label="Every command" />
+        </SideList>
       </div>
     </div>
   );

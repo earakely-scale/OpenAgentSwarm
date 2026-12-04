@@ -12,9 +12,9 @@ export function CommandNav({ current, label }: { current: string; label: string 
       </IntentLink>
       {CLI.groups.map((g) => (
         <div key={g.id}>
-          <IntentLink href={`${DOCS}#${groupAnchor(g.id)}`} className={s.sideLabel}>
+          <a href={`${DOCS}#${groupAnchor(g.id)}`} className={s.sideLabel}>
             {g.title}
-          </IntentLink>
+          </a>
           <ul className={s.sideList}>
             {g.commands.map((n) => {
               const c = commandNamed(n)!;

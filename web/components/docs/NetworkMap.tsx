@@ -119,7 +119,7 @@ export function NetworkMap() {
     <figure className={`card ${s.map}`} aria-labelledby="map-title">
       <figcaption className={s.mapHead}>
         <h2 id="map-title">What runs where</h2>
-        <p>Every piece is the same oas binary. Pick one to read its command.</p>
+        <p>Every piece but the harness is the same oas binary. Pick one to read its command.</p>
       </figcaption>
       <svg className={`${s.mapSvg} ${s.mapWide}`} viewBox="0 0 1040 414">
         <Markers id="wide" />

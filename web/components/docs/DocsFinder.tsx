@@ -4,27 +4,33 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import s from "./Docs.module.css";
 
-/** One thing the finder finds: a command, a flag of one, or a variable, with where its documentation is. */
-export type Findable = { kind: "command" | "flag" | "variable"; name: string; of?: string; about: string; href: string };
+/** One thing the finder finds: a command, a flag of one, or a variable, with where its documentation is; a command
+ * is also found by the values its arguments take, such as host.move. */
+export type Findable = { kind: "command" | "flag" | "variable"; name: string; of?: string; about: string; takes?: string; href: string };
 
 const SHOWN = 24;
 
 const fold = (t: string) => t.toLowerCase();
 
-/** How well an item matches every word: its name first, then what it belongs to, then what it says. */
+/** How well an item matches every word: its name first, then what it belongs to, then what it says. A name that holds
+ * every word, as --witness-url holds "witness url", outranks one that is a single word of them. */
 function score(it: Findable, words: string[]): number {
   const name = fold(it.name);
   const of = fold(it.of ?? "");
   const about = fold(it.about);
+  const takes = fold(it.takes ?? "");
   let total = 0;
+  let inName = 0;
   for (const w of words) {
     const bare = w.replace(/^-+/, "");
     if (name === w || name === `--${bare}` || name === bare) total += 100;
     else if (name.includes(bare)) total += name.startsWith(bare) || name.startsWith(`--${bare}`) ? 60 : 40;
     else if (of.includes(bare)) total += 20;
-    else if (about.includes(bare)) total += 8;
+    else if (about.includes(bare) || takes.includes(bare)) total += 8;
     else return 0;
+    if (name.includes(bare)) inName++;
   }
+  if (words.length > 1 && inName === words.length) total += 50;
   return total + (it.kind === "command" ? 5 : it.kind === "variable" ? 2 : 0);
 }
 

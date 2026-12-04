@@ -3,9 +3,6 @@ import { abs, crumbs, publisher, type Node } from "@/lib/jsonld";
 import { snippet } from "@/lib/seo";
 import { CLI, DOCS, docsPath, groupOf, type DocCommand } from "./cli";
 
-/** When the reference was first published; it changes with the CLI, and each page names no date it can't vouch for. */
-const PUBLISHED = "2026-12-03T00:00:00Z";
-
 export const DOCS_TITLE = "Operator docs";
 
 /** The oas binary every page documents, which schema.org calls a SoftwareApplication; its code is on GitHub. */
@@ -48,7 +45,6 @@ export function commandLd(c: DocCommand): Node[] {
       description: c.summary,
       url,
       mainEntityOfPage: url,
-      datePublished: PUBLISHED,
       inLanguage: "en",
       author: publisher,
       publisher: { "@id": publisher["@id"] },

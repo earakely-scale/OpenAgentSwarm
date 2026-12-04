@@ -12,7 +12,7 @@ import { JsonLd } from "@/lib/jsonld";
 import { pageMeta } from "@/lib/seo";
 
 const DESCRIPTION =
-  "Every oas command and flag, read from the CLI itself: run a host, a witness, a standby, a relay, a registry or an index, found a swarm, run a worker, check it all.";
+  "Every oas command and flag, from the CLI itself: run a host, a witness, a standby, a relay, a registry or an index, found a swarm, run a worker, check it all.";
 
 export const metadata: Metadata = pageMeta({
   title: `${DOCS_TITLE}: every oas command and flag`,
@@ -25,7 +25,8 @@ export const metadata: Metadata = pageMeta({
 function findables(): Findable[] {
   const out: Findable[] = [];
   for (const c of CLI.commands) {
-    out.push({ kind: "command", name: `oas ${c.name}`, about: c.summary, href: docsPath(c) });
+    const takes = c.args?.flatMap((a) => a.choices ?? []).join(" ");
+    out.push({ kind: "command", name: `oas ${c.name}`, about: c.summary, ...(takes && { takes }), href: docsPath(c) });
     for (const f of c.flags ?? []) out.push({ kind: "flag", name: `--${f.name}`, of: `oas ${c.name}`, about: clip(f.usage, 110), href: `${docsPath(c)}#${flagAnchor(f.name)}` });
   }
   for (const e of CLI.env) out.push({ kind: "variable", name: e.name, about: clip(e.about, 110), href: `#${envAnchor(e.name)}` });
@@ -39,7 +40,12 @@ function Name({ c }: { c: DocCommand }) {
         <span className={s.oas}>oas </span>
         {c.name}
       </span>
-      {c.service && <span className={s.svc} title="Runs until stopped" />}
+      {c.service && (
+        <>
+          <span className={s.svc} aria-hidden="true" />
+          <span className="sr-only">(runs until stopped)</span>
+        </>
+      )}
     </span>
   );
 }

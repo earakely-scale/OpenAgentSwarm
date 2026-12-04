@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 )
 
 var update = flag.Bool("update", false, "rewrite the site's CLI reference, web/lib/docs/cli.json, from the commands as they are")
@@ -618,6 +621,21 @@ func buildDocs(t *testing.T) docRef {
 		if !slices.Equal(words, documented) {
 			t.Errorf("%s tells apart %q for oas %s, and cmdDocs documents %q as its subcommands and choices", r, words,
 				head, documented)
+		}
+	}
+	// A choice runMember hands the bridge unread is one the bridge takes.
+	for _, h := range []struct {
+		cmd, arg string
+		takes    map[string]bool
+	}{{"propose", "type", bridge.ChangeTypes}, {"vote-policy", "mode", bridge.VoteModes}} {
+		var documented []string
+		for _, a := range byName[h.cmd].args {
+			if a.name == h.arg {
+				documented = slices.Sorted(slices.Values(a.choices))
+			}
+		}
+		if takes := slices.Sorted(maps.Keys(h.takes)); !slices.Equal(takes, documented) {
+			t.Errorf("the bridge takes %q as oas %s's %s, and cmdDocs documents %q", takes, h.cmd, h.arg, documented)
 		}
 	}
 

@@ -486,6 +486,8 @@ async function docsFinder(p: Tab) {
   await expect(p.getByRole("status").filter({ hasText: /match/ }), "it counts what matches").toContainText(/^\d+ matches/);
   const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /--listen\s*oas witness/ });
   await expect(hit, "a flag is listed with its command").toBeVisible();
+  await box.fill("witness url");
+  await expect(p.getByRole("list", { name: "What matches" }).getByRole("link").first(), "a name holding every word comes first").toHaveAccessibleName(/^--witness-url\s*oas/);
   await box.fill("no such thing at all");
   await expect(p.getByRole("status").filter({ hasText: /Nothing/ }), "and says when nothing does").toBeVisible();
   await box.fill("listen witness");
@@ -510,6 +512,21 @@ async function docsFlag(p: Tab) {
   await expect(p).toHaveURL(/#flag-allow-create$/);
   await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "the flag is the page's target").toBe("flag-allow-create");
   await expect(p.getByRole("button", { name: /^Copy example \d of oas host$/ }), "each example has its copy button").toHaveCount(3);
+  for (const text of await p.locator('a[href="#flag-allow-create"]').allTextContents())
+    expect(text, "a flag named in the text links the flag and its value, not the sentence's stop").toMatch(/^--allow-create(=false)?$/);
+}
+
+/** A command's page reads the command before the list of every other, and its group's link opens the group marked. */
+async function docsGroup(p: Tab) {
+  const first = await p.evaluate(() => {
+    const article = document.querySelector("main article");
+    const list = document.querySelector('main aside nav[aria-label="Every command"]');
+    return !!article && !!list && !!(article.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(first, "the command comes before the list of every command").toBe(true);
+  await p.getByRole("navigation", { name: "Where this page is" }).getByRole("link", { name: "Run a host" }).click();
+  await expect(p).toHaveURL(/\/docs#group-host$/);
+  await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "the group is the page's target").toBe("group-host");
 }
 
 /** The reference's live example fetches what the endpoint answers now, through the site, and shows it; by keyboard,
@@ -1256,7 +1273,7 @@ export const PAGES: Row[] = [
   { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
   // The CLI reference is built from its own copy, web/lib/docs/cli.json, which a Go test holds to the CLI.
   { name: "docs", path: "/docs", landmark: h1("Operator docs"), static: true, says: /What runs where[\s\S]*Run a host[\s\S]*Environment variables[\s\S]*OAS_HOME/, act: all(docsMap, headingsInOrder, docsFinder) },
-  { name: "docs of a service", path: "/docs/host", landmark: h1("oas host"), static: true, says: /runs until stopped[\s\S]*oas host --url <url> \[flags\][\s\S]*required/, act: all(docsFlag, headingsInOrder) },
+  { name: "docs of a service", path: "/docs/host", landmark: h1("oas host"), static: true, says: /runs until stopped[\s\S]*oas host --url <url> \[flags\][\s\S]*required/, act: all(docsFlag, headingsInOrder, docsGroup) },
   { name: "docs of a subcommand", path: "/docs/relay-serve", landmark: h1("oas relay serve"), static: true, says: /Default\s*67108864\s*= 64 MiB/ },
   { name: "docs of a command group", path: "/docs/standby", landmark: h1("oas standby"), static: true, says: /Subcommands[\s\S]*oas standby serve[\s\S]*oas standby add[\s\S]*oas standby info/ },
   // A member command lists the flags it reads of those every member command takes.

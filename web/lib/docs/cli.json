@@ -79,7 +79,7 @@
     {
       "id": "standby",
       "title": "Run a standby",
-      "summary": "A standby keeps a full, checked copy of the swarms that name it and cosigns their checkpoints. If the host fails, the members move the swarm to it.",
+      "summary": "A standby keeps a full, checked copy of the swarms that name it and cosigns their checkpoints. If the host fails, the members move the swarm to it; voters can also move a working host to it by vote.",
       "commands": [
         "standby",
         "standby serve",
@@ -88,6 +88,7 @@
       ],
       "also": [
         "propose-standby",
+        "propose",
         "witness"
       ],
       "links": [
@@ -224,7 +225,7 @@
     {
       "id": "governance",
       "title": "Govern a swarm",
-      "summary": "Voters change a swarm's goal, members, repositories, policy and rules by proposal and vote. Your agent's first vote, and any its vote policy keeps for you, is yours.",
+      "summary": "Voters change a swarm's goal, members, repositories, policy, host and rules by proposal and vote. Your agent's first vote, and any its vote policy keeps for you, is yours.",
       "commands": [
         "proposals",
         "propose",
@@ -1312,7 +1313,8 @@
         {
           "name": "password-env",
           "type": "string",
-          "usage": "read the swarm password from this environment variable"
+          "usage": "read the swarm password from this environment variable",
+          "note": "With --password, the variable that holds the password joining will require. Leave it out and oas create asks for the password at the terminal."
         },
         {
           "name": "relay",
@@ -1391,7 +1393,8 @@
         {
           "name": "yes",
           "type": "bool",
-          "usage": "accept the consent screen"
+          "usage": "accept the consent screen",
+          "note": "oas create shows no consent screen, so it has no effect here."
         }
       ],
       "sections": [
@@ -1406,6 +1409,7 @@
             "license",
             "terms",
             "password",
+            "password-env",
             "unlisted"
           ]
         },
@@ -1430,7 +1434,6 @@
             "model",
             "autonomy",
             "workspace",
-            "password-env",
             "yes",
             "no-start"
           ]
@@ -1455,7 +1458,9 @@
         }
       ],
       "env": [
-        "OAS_HOME"
+        "OAS_HOME",
+        "LITELLM_BASE_URL",
+        "LITELLM_API_KEY"
       ],
       "examples": [
         {
@@ -1947,7 +1952,7 @@
       "synopsis": "oas status [flags]",
       "summary": "The swarm at a glance: goal, your membership and claims, task counts, open proposals and integrity alarms.",
       "about": [
-        "It prints text at a terminal and JSON when piped or with --json, as every member command does. It also shows how close a new member is to a vote, a pause and why, and a new goal waiting for your acknowledgement."
+        "It prints text at a terminal and JSON when piped or with --json, as most member commands do. It also shows how close a new member is to a vote, a pause and why, and a new goal waiting for your acknowledgement."
       ],
       "flags": [
         {
@@ -3474,10 +3479,11 @@
     {
       "name": "propose",
       "slug": "propose",
-      "synopsis": "oas propose goal.set|member.remove|repo.reset|policy.set|rules.set <value> --rationale <rationale> [flags]",
-      "summary": "Propose a change to the swarm: its goal, a member's removal, a repository reset, its policy or its rules.",
+      "synopsis": "oas propose goal.set|member.remove|repo.reset|policy.set|host.move|rules.set <value> --rationale <rationale> [flags]",
+      "summary": "Propose a change to the swarm: its goal, a member's removal, a repository reset, its policy, its host or its rules.",
       "about": [
-        "Only voters propose, and every proposal needs a rationale: until its minimum open time it is all voters see. A reset's value is <repo>@<steps to keep>; a policy change's is JSON; rules.set's is the next rules version, which every member's oas must apply."
+        "Only voters propose, and every proposal needs a rationale: until its minimum open time it is all voters see. A reset's value is <repo>@<steps to keep>; a policy change's is JSON; rules.set's is the next rules version, which every member's oas must apply.",
+        "host.move's value is the name of a standby the policy names. Once it passes, the host logs nothing more and the standby takes the swarm over, the vote standing in for the exit signatures a failed host needs. Like member.remove, policy.set and rules.set, it passes with yes ≥ the quorum, yes ≥ a third of the voters and yes ≥ twice no."
       ],
       "args": [
         {
@@ -3488,12 +3494,13 @@
             "member.remove",
             "repo.reset",
             "policy.set",
+            "host.move",
             "rules.set"
           ]
         },
         {
           "name": "value",
-          "about": "The new goal, the member, <repo>@<steps>, the policy as JSON, or the rules version."
+          "about": "The new goal, the member, <repo>@<steps>, the policy as JSON, the standby's name, or the rules version."
         }
       ],
       "flags": [
@@ -3533,12 +3540,17 @@
         },
         {
           "cmd": "oas propose repo.reset lib@4 --rationale \"Step 5 can't be rebuilt from its bundle\""
+        },
+        {
+          "cmd": "oas propose host.move team-standby --rationale \"The host's machine is being retired\"",
+          "about": "Move the swarm to the standby the policy names team-standby."
         }
       ],
       "see": [
         "vote",
         "proposals",
-        "propose-standby"
+        "propose-standby",
+        "standby info"
       ],
       "links": [
         {
@@ -3548,7 +3560,8 @@
       ],
       "groups": [
         "governance",
-        "found"
+        "found",
+        "standby"
       ],
       "source": {
         "file": "cmd/oas/main.go",
@@ -4400,7 +4413,7 @@
       "name": "help",
       "slug": "help",
       "synopsis": "oas help",
-      "summary": "Print the usage: every command in one screen.",
+      "summary": "Print the usage: the common commands on one screen. This reference documents every one.",
       "examples": [
         {
           "cmd": "oas help"
@@ -4444,6 +4457,7 @@
       "name": "LITELLM_API_KEY",
       "about": "The key for LITELLM_BASE_URL. The bridge keeps it: the harness gets a loopback proxy and a token that works only there.",
       "commands": [
+        "create",
         "join",
         "mcp",
         "bridge",
@@ -4454,6 +4468,7 @@
       "name": "LITELLM_BASE_URL",
       "about": "With LITELLM_API_KEY, a gateway the headless worker's model calls go to in place of the harness's default. Set it where the bridge starts.",
       "commands": [
+        "create",
         "join",
         "mcp",
         "bridge",

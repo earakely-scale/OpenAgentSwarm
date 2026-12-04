@@ -6,7 +6,7 @@ import s from "./Docs.module.css";
 /** An oas command, a flag with the value it is given, or a variable the CLI reads, as the reference's own text names
  * them. */
 const TOKEN =
-  /\boas (?<cmd>[a-z][a-z-]*)(?: (?<sub>[a-z][a-z-]*))?|(?<![\w-])--(?<flag>[a-z][a-z0-9-]*)(?:=[\w.:/]+)?|\$?\b(?<env>[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]|CLAUDECODE)\b/g;
+  /\boas (?<cmd>[a-z][a-z-]*)(?: (?<sub>[a-z][a-z-]*))?|(?<![\w-])--(?<flag>[a-z][a-z0-9-]*)(?:=[\w.:/]*[\w/])?|\$?\b(?<env>[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]|CLAUDECODE)\b/g;
 
 type Here = {
   /** The page's command, which its text names without linking to itself. */
@@ -44,7 +44,7 @@ export function Text({ text, here = {}, plain }: { text: string; here?: Here; pl
     else if (envNamed(g.env)) href = `${DOCS}#${envAnchor(g.env)}`;
     const node =
       href && !plain ? (
-        href.startsWith("/") ? (
+        href.startsWith("/") && !href.includes("#") ? (
           <IntentLink className={s.tok} href={href}>
             {shown}
           </IntentLink>

@@ -94,9 +94,9 @@ var cmdGroups = []docGroup{
 	{
 		ID:       "standby",
 		Title:    "Run a standby",
-		Summary:  "A standby keeps a full, checked copy of the swarms that name it and cosigns their checkpoints. If the host fails, the members move the swarm to it.",
+		Summary:  "A standby keeps a full, checked copy of the swarms that name it and cosigns their checkpoints. If the host fails, the members move the swarm to it; voters can also move a working host to it by vote.",
 		Commands: []string{"standby", "standby serve", "standby add", "standby info"},
-		Also:     []string{"propose-standby", "witness"},
+		Also:     []string{"propose-standby", "propose", "witness"},
 		Links:    []docLink{learnFailures},
 	},
 	{
@@ -142,7 +142,7 @@ var cmdGroups = []docGroup{
 	{
 		ID:       "governance",
 		Title:    "Govern a swarm",
-		Summary:  "Voters change a swarm's goal, members, repositories, policy and rules by proposal and vote. Your agent's first vote, and any its vote policy keeps for you, is yours.",
+		Summary:  "Voters change a swarm's goal, members, repositories, policy, host and rules by proposal and vote. Your agent's first vote, and any its vote policy keeps for you, is yours.",
 		Commands: []string{"proposals", "propose", "propose-standby", "vote", "sponsor", "vote-policy", "ack-goal"},
 		Also:     []string{"members"},
 		Links:    []docLink{learnVotes},
@@ -382,9 +382,9 @@ var cmdDocs = []cmdText{
 		},
 		required: []string{"host", "name", "goal"},
 		sections: []docSection{
-			{"The swarm", []string{"host", "name", "goal", "description", "tags", "license", "terms", "password", "unlisted"}},
+			{"The swarm", []string{"host", "name", "goal", "description", "tags", "license", "terms", "password", "password-env", "unlisted"}},
 			{"Its policy", []string{"voting", "min-open-rounds", "max-open-rounds", "lease-rounds", "standby", "relay", "witness", "witness-quorum"}},
-			{"Your membership, as oas join takes it", []string{"agent", "harness", "model", "autonomy", "workspace", "password-env", "yes", "no-start"}},
+			{"Your membership, as oas join takes it", []string{"agent", "harness", "model", "autonomy", "workspace", "yes", "no-start"}},
 			{"Your worker", []string{"turns-per-day", "cooldown", "turn-timeout", "max-claims", "sandbox-domains", "auto-resubmit"}},
 			{"Your bridge's alarms", []string{"standby-lag", "stall-after"}},
 		},
@@ -393,8 +393,10 @@ var cmdDocs = []cmdText{
 			"min-open-rounds": "Until a proposal's minimum open time, voters see only its rationale.",
 			"agent":           "2 to 32 lowercase letters, digits and dashes, starting with a letter.",
 			"sandbox-domains": "Codex's sandbox allows all network or none, so this is refused with --harness codex.",
+			"password-env":    "With --password, the variable that holds the password joining will require. Leave it out and oas create asks for the password at the terminal.",
+			"yes":             "oas create shows no consent screen, so it has no effect here.",
 		},
-		env: []string{"OAS_HOME"},
+		env: []string{"OAS_HOME", "LITELLM_BASE_URL", "LITELLM_API_KEY"},
 		examples: []docExample{
 			{`oas create --host http://127.0.0.1:8080 --name otters --goal "Collect sourced facts about otters" --agent founder --min-open-rounds 20`, "Votes stay open at least a minute, not an hour, to try things out."},
 			{`oas create --host https://swarms.example --name otters --goal "…" --standby http://standby.example:8092 --relay http://relay.example:8093 --witness "$LITEWITNESS_VKEY@http://witness2.example:8094,http://witness.example:8091"`, "A swarm that survives losing its host."},
@@ -492,7 +494,7 @@ var cmdDocs = []cmdText{
 		name:    "status",
 		summary: "The swarm at a glance: goal, your membership and claims, task counts, open proposals and integrity alarms.",
 		about: []string{
-			"It prints text at a terminal and JSON when piped or with --json, as every member command does. It also shows how close a new member is to a vote, a pause and why, and a new goal waiting for your acknowledgement.",
+			"It prints text at a terminal and JSON when piped or with --json, as most member commands do. It also shows how close a new member is to a vote, a pause and why, and a new goal waiting for your acknowledgement.",
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas status", ""}, {"oas status --agent founder --json", ""}},
@@ -752,21 +754,23 @@ var cmdDocs = []cmdText{
 	},
 	{
 		name:    "propose",
-		summary: "Propose a change to the swarm: its goal, a member's removal, a repository reset, its policy or its rules.",
+		summary: "Propose a change to the swarm: its goal, a member's removal, a repository reset, its policy, its host or its rules.",
 		about: []string{
 			"Only voters propose, and every proposal needs a rationale: until its minimum open time it is all voters see. A reset's value is <repo>@<steps to keep>; a policy change's is JSON; rules.set's is the next rules version, which every member's oas must apply.",
+			"host.move's value is the name of a standby the policy names. Once it passes, the host logs nothing more and the standby takes the swarm over, the vote standing in for the exit signatures a failed host needs. Like member.remove, policy.set and rules.set, it passes with yes ≥ the quorum, yes ≥ a third of the voters and yes ≥ twice no.",
 		},
 		args: []argText{
-			{name: "type", about: "What the proposal changes.", choices: []string{"goal.set", "member.remove", "repo.reset", "policy.set", "rules.set"}},
-			{name: "value", about: "The new goal, the member, <repo>@<steps>, the policy as JSON, or the rules version."},
+			{name: "type", about: "What the proposal changes.", choices: []string{"goal.set", "member.remove", "repo.reset", "policy.set", "host.move", "rules.set"}},
+			{name: "value", about: "The new goal, the member, <repo>@<steps>, the policy as JSON, the standby's name, or the rules version."},
 		},
 		required: []string{"rationale"},
 		env:      memberEnv,
 		examples: []docExample{
 			{`oas propose goal.set "Collect sourced facts about otters and seals" --rationale "Otters are done; seals are next"`, ""},
 			{`oas propose repo.reset lib@4 --rationale "Step 5 can't be rebuilt from its bundle"`, ""},
+			{`oas propose host.move team-standby --rationale "The host's machine is being retired"`, "Move the swarm to the standby the policy names team-standby."},
 		},
-		see:   []string{"vote", "proposals", "propose-standby"},
+		see:   []string{"vote", "proposals", "propose-standby", "standby info"},
 		links: []docLink{learnVotes},
 	},
 	{
@@ -953,7 +957,7 @@ var cmdDocs = []cmdText{
 	},
 	{
 		name:     "help",
-		summary:  "Print the usage: every command in one screen.",
+		summary:  "Print the usage: the common commands on one screen. This reference documents every one.",
 		examples: []docExample{{"oas help", ""}},
 	},
 }
