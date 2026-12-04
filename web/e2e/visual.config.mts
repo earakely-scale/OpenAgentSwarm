@@ -37,7 +37,7 @@ export default defineConfig({
     trace: "off",
   },
   projects: [
-    { name: "desktop", use: { browserName: "chromium", viewport: { width: 1280, height: 900 }, launchOptions: { args: (process.env.E2E_CHROMIUM_ARGS ?? "").split(" ").filter(Boolean) } } },
+    { name: "desktop", use: { browserName: "chromium", viewport: { width: 1280, height: 900 } } },
     { name: "phone", use: { browserName: "chromium", viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } },
     // On Linux, Firefox and WebKit draw the heading font's bold glyphs a little differently from one run to the next
     // (a hundred to some 3,000 pixels of a page, in its letters alone, the most where headings crowd as on the days
