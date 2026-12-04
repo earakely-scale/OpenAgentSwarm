@@ -1,0 +1,1284 @@
+/* /docs/guides: the index (the path to a listed swarm, then the rest) and a page per guide (its steps down a rail, each
+   block of commands with the machine it runs on and what it prints, the fixes folded under each step). */
+
+/* The page: the guides' own copy of the reference's layout, so neither page loads the other's styles */
+
+.page {
+  padding-top: 40px;
+  padding-bottom: 24px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+
+@media (min-width: 1040px) {
+  .layout {
+    grid-template-columns: 236px minmax(0, 1fr);
+    gap: 44px;
+  }
+
+  .layout > .main {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .layout > .side {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+
+.main {
+  min-width: 0;
+}
+
+.side {
+  display: none;
+  font-size: 13.5px;
+}
+
+@media (min-width: 1040px) {
+  .side {
+    display: block;
+    position: sticky;
+    top: 76px;
+    align-self: start;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    padding: 2px 6px 16px 0;
+    scrollbar-width: thin;
+  }
+
+  .sidePhone {
+    display: none;
+  }
+}
+
+.sidePhone {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-1);
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.sidePhone summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 11px 0;
+}
+
+.sidePhone > nav {
+  padding-bottom: 12px;
+}
+
+.sideTop {
+  display: block;
+  font-weight: 600;
+  padding: 2px 8px;
+  margin-top: 2px;
+}
+
+.sideTop:hover {
+  color: var(--amber-2);
+}
+
+.sideLabel {
+  display: block;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 14px 8px 4px;
+}
+
+.crumbs {
+  font-size: 13.5px;
+  color: var(--text-3);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.crumbs a:hover {
+  color: var(--amber-2);
+}
+
+.lede {
+  color: var(--text-2);
+  font-size: clamp(16px, 1.8vw, 18.5px);
+  max-width: 46em;
+  margin-top: 14px;
+}
+
+.lede a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.lede a:hover {
+  color: var(--amber-2);
+}
+
+.made {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--text-3);
+  max-width: 880px;
+}
+
+.made a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.made a:hover {
+  color: var(--amber-2);
+}
+
+/* The index's header */
+
+.indexHead {
+  margin-top: 14px;
+  max-width: 880px;
+}
+
+.indexTitle {
+  font-size: clamp(34px, 5.4vw, 56px);
+  font-weight: 800;
+  margin-top: 10px;
+  letter-spacing: -0.03em;
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 24px 0 0;
+}
+
+@media (min-width: 860px) {
+  .totals {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.totals > div {
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px 13px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+}
+
+.totals dt {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.totals dd {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.also {
+  margin-top: 52px;
+}
+
+.also > h2 {
+  font-size: clamp(22px, 2.6vw, 28px);
+  margin-bottom: 6px;
+}
+
+.also > p {
+  color: var(--text-2);
+  max-width: 46em;
+}
+
+.starts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+
+@media (min-width: 760px) {
+  .starts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.start {
+  padding: 14px 16px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.start b {
+  font-weight: 650;
+}
+
+.start span {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.start:hover b {
+  color: var(--amber-2);
+}
+
+/* A guide's header and facts */
+
+.head {
+  margin-top: 16px;
+  max-width: 880px;
+}
+
+.title {
+  font-size: clamp(30px, 4.8vw, 50px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin-top: 10px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 22px 0 0;
+  max-width: 880px;
+}
+
+@media (min-width: 860px) {
+  .facts {
+    grid-template-columns: 0.8fr 0.6fr 1.6fr 1.2fr;
+  }
+}
+
+.facts > div {
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 11px 14px 12px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.facts dt {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.facts dd {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.facts dd.small {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  padding-top: 5px;
+}
+
+.facts dd.on {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  letter-spacing: 0;
+  padding-top: 3px;
+}
+
+.needs {
+  margin-top: 22px;
+  padding: 16px 18px 14px;
+  max-width: 880px;
+}
+
+.needs h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.needs ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 14.5px;
+}
+
+.intro {
+  margin-top: 24px;
+  max-width: 46em;
+  display: grid;
+  gap: 12px;
+}
+
+.intro p {
+  color: var(--text-2);
+  font-size: 16px;
+}
+
+.intro a,
+.p a,
+.note a,
+.list a,
+.fix a,
+.needs a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.intro a:hover,
+.p a:hover,
+.note a:hover,
+.list a:hover,
+.fix a:hover,
+.needs a:hover {
+  color: var(--amber-2);
+}
+
+.inline {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  color: var(--text);
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.short {
+  white-space: nowrap;
+}
+
+a.cmdLink,
+.inline a.cmdLink {
+  color: var(--amber-2);
+  text-decoration: none;
+}
+
+a.cmdLink:hover {
+  text-decoration: underline;
+}
+
+/* Your values */
+
+.values {
+  margin-top: 28px;
+  padding: 16px 18px 18px;
+  max-width: 880px;
+  border-color: color-mix(in srgb, var(--amber) 35%, var(--line));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 6%, var(--ink-1)), var(--ink-1) 120px);
+}
+
+.valuesHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+}
+
+.valuesHead h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.valuesHead p {
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.fields {
+  display: grid;
+  gap: 10px 14px;
+  margin-top: 12px;
+}
+
+@media (min-width: 720px) {
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.field input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-0);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 16px;
+}
+
+.field input::placeholder {
+  color: var(--text-3);
+}
+
+.field input:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.field input[aria-invalid] {
+  border-color: var(--bad);
+}
+
+.bad {
+  font-size: 12.5px;
+  color: var(--bad);
+}
+
+.field.wide {
+  grid-column: 1 / -1;
+}
+
+.printed {
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px dashed var(--line-2);
+  min-width: 0;
+}
+
+.printed legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.printedNote {
+  clear: both;
+  padding-top: 2px;
+  font-size: 13.5px;
+  color: var(--text-3);
+  max-width: 62em;
+}
+
+/* An example only the reader's own run knows, until they give theirs */
+.todo {
+  color: inherit;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border-bottom: 1px dashed var(--warn);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.todoNote {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--warn) 6%, var(--ink-1));
+}
+
+.todoNote a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.reset {
+  margin-top: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-2);
+  color: var(--text-2);
+  border-radius: 9px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.reset:hover {
+  color: var(--text);
+}
+
+/* The steps, down a rail */
+
+.steps {
+  list-style: none;
+  margin: 40px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 44px;
+  scroll-margin-top: 80px;
+}
+
+@media (min-width: 720px) {
+  .step {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 0 18px;
+  }
+
+  .step::before {
+    content: "";
+    position: absolute;
+    left: 21px;
+    top: 44px;
+    bottom: 6px;
+    width: 2px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, var(--line-2), var(--line) 70%, transparent);
+  }
+
+  .steps > li:last-child .step::before {
+    display: none;
+  }
+}
+
+.stepHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .stepHead {
+    display: contents;
+  }
+
+  .stepHead h2 {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 6px;
+  }
+
+  .stepNum {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: start;
+  }
+}
+
+.stepNum {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--amber-2);
+  background: var(--ink-1);
+  border: 1.5px solid color-mix(in srgb, var(--amber) 55%, var(--line-2));
+}
+
+.step:target .stepNum {
+  background: color-mix(in srgb, var(--amber) 16%, var(--ink-1));
+}
+
+.stepHead h2 {
+  font-size: clamp(20px, 2.4vw, 25px);
+  letter-spacing: -0.02em;
+  min-width: 0;
+}
+
+.stepHead h2 a:hover {
+  color: var(--amber-2);
+}
+
+.stepBody {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  max-width: 880px;
+}
+
+@media (min-width: 720px) {
+  .stepBody {
+    grid-column: 2;
+    margin-top: 10px;
+  }
+}
+
+.p {
+  color: var(--text-2);
+  font-size: 16px;
+  max-width: 46em;
+}
+
+.note {
+  max-width: 46em;
+  font-size: 14.5px;
+  color: var(--text-2);
+  border-left: 3px solid color-mix(in srgb, var(--amber) 60%, var(--line));
+  padding: 4px 0 4px 14px;
+}
+
+.list {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 7px;
+  max-width: 46em;
+  color: var(--text-2);
+  font-size: 15.5px;
+}
+
+.list strong,
+.p strong {
+  color: var(--text);
+}
+
+/* A block of commands, and what it prints */
+
+.code {
+  margin: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--ink-1);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.codeHead {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink-2) 60%, var(--ink-1));
+  min-width: 0;
+}
+
+.machine {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.machine::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--h-none);
+}
+
+.machine[data-on="server"]::before {
+  background: var(--amber);
+}
+
+.machine[data-on="you"]::before {
+  background: var(--h-other);
+}
+
+.machine[data-on="member"]::before {
+  background: var(--h-codex);
+}
+
+.machine[data-on="witness"]::before {
+  background: var(--h-hermes);
+}
+
+.machine[data-on="standby"]::before {
+  background: var(--ok);
+}
+
+.machine[data-on="index"]::before {
+  background: var(--h-claude);
+}
+
+.facts .machine {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 2px 8px 2px 7px;
+  font-weight: 500;
+}
+
+.shell {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
+  margin-right: auto;
+}
+
+.copy {
+  border: 1px solid var(--line-2);
+  background: var(--ink-2);
+  color: var(--text-2);
+  border-radius: 8px;
+  padding: 4px 12px;
+  min-height: 30px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.copy:hover {
+  color: var(--text);
+}
+
+.pre {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: normal;
+}
+
+.pre:focus-visible,
+.outPre:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
+}
+
+.cmd,
+.cont,
+.comment {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+
+.cont {
+  padding-left: 4ch;
+  text-indent: 0;
+}
+
+.comment {
+  color: var(--text-3);
+}
+
+/* A file's lines, as a here-document writes them: a long one wraps under itself, indented, so a unit's ExecStart reads
+   whole without scrolling; the copy is the line as it is. */
+.raw {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  padding-left: 3ch;
+  text-indent: -3ch;
+  color: var(--text-2);
+}
+
+.prompt {
+  color: var(--text-3);
+  user-select: none;
+}
+
+/* A word a line keeps whole when it wraps: a flag, a short path, a piece of a long one. An atomic inline, since WebKit
+   draws a nowrap inline at a line's end twice, on both lines. */
+.whole {
+  display: inline-block;
+  white-space: nowrap;
+  text-indent: 0;
+}
+
+.out {
+  border-top: 1px dashed var(--line-2);
+  background: var(--ink-0);
+}
+
+.outHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 14px 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.checked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.sample {
+  font-style: italic;
+}
+
+.outPre {
+  margin: 0;
+  padding: 6px 14px 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.outPre.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* If it doesn't work */
+
+.fixes {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-1);
+}
+
+.fixes summary {
+  cursor: pointer;
+  padding: 10px 14px;
+  font-weight: 600;
+  font-size: 14.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+
+.fixes summary::-webkit-details-marker {
+  display: none;
+}
+
+.fixes summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--text-3);
+  border-bottom: 2px solid var(--text-3);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+  margin-right: 2px;
+}
+
+.fixes[open] summary::before {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fixes summary::before {
+    transition: none;
+  }
+}
+
+.fixes summary:hover {
+  color: var(--amber-2);
+}
+
+.count {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 7px;
+}
+
+.fixes dl {
+  margin: 0;
+  padding: 0 14px 12px;
+  display: grid;
+  gap: 0;
+}
+
+.fix {
+  display: grid;
+  gap: 3px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 90px;
+}
+
+.fix:target {
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 45%, transparent);
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.fix dt {
+  font-weight: 600;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.fix dd {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+/* The commands a step runs, each its reference page */
+
+.refs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.refs > span {
+  margin-right: 2px;
+}
+
+.ref {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 1px 7px;
+}
+
+.ref:hover,
+.ref:focus-visible {
+  color: var(--amber-2);
+  border-color: var(--line-2);
+}
+
+/* The list of a guide's steps, beside it */
+
+.stepList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.stepList a {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.stepList a span {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
+  padding-top: 1px;
+}
+
+.stepList a:hover {
+  color: var(--text);
+  background: var(--ink-2);
+}
+
+.stepList a[aria-current] {
+  color: var(--amber-2);
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
+}
+
+.stepList a[aria-current] span {
+  color: var(--amber-2);
+}
+
+/* What to read next */
+
+.nextBox {
+  margin-top: 16px;
+  max-width: 880px;
+}
+
+.nextBox h2 {
+  font-size: 22px;
+}
+
+.nextList {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+@media (min-width: 720px) {
+  .nextList {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+}
+
+.nextCard {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 14px 16px;
+}
+
+.nextCard:hover b {
+  color: var(--amber-2);
+}
+
+.nextCard > span:last-child {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.nextFor {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* The index: the path, then the rest */
+
+.path {
+  margin-top: 44px;
+}
+
+.pathHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.pathHead h2 {
+  font-size: clamp(22px, 2.8vw, 28px);
+}
+
+.pathHead p {
+  color: var(--text-3);
+  font-size: 14px;
+}
+
+.pathList {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  counter-reset: path;
+}
+
+@media (min-width: 900px) {
+  .pathList {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 28px;
+  }
+
+  .pathList > li {
+    position: relative;
+  }
+
+  .pathList > li + li::before {
+    content: "";
+    position: absolute;
+    left: -24px;
+    top: 34px;
+    width: 20px;
+    height: 2px;
+    background: color-mix(in srgb, var(--amber) 55%, var(--line-2));
+  }
+
+  .pathList > li + li::after {
+    content: "";
+    position: absolute;
+    left: -9px;
+    top: 30px;
+    border: 5px solid transparent;
+    border-left: 6px solid color-mix(in srgb, var(--amber) 55%, var(--line-2));
+  }
+}
+
+.pathCard {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px 16px 14px;
+  height: 100%;
+  border-color: color-mix(in srgb, var(--amber) 30%, var(--line));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--amber) 7%, var(--ink-1)), var(--ink-1) 60%);
+}
+
+.pathCard:hover {
+  border-color: color-mix(in srgb, var(--amber) 55%, var(--line));
+}
+
+.pathCard:hover b {
+  color: var(--amber-2);
+}
+
+.pathNum {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-head);
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--amber-ink);
+  background: var(--amber);
+}
+
+.pathText {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+
+.pathText b {
+  font-size: 17.5px;
+  letter-spacing: -0.01em;
+}
+
+.pathText > span:nth-child(2) {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.more {
+  margin-top: 48px;
+}
+
+.more h2 {
+  font-size: clamp(22px, 2.8vw, 28px);
+}
+
+.cards {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.card {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  height: 100%;
+  padding: 16px 16px 14px;
+}
+
+.card:hover {
+  border-color: var(--line-2);
+}
+
+.card:hover .cardTitle {
+  color: var(--amber-2);
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cardTime {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.cardTitle {
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+
+.cardSum {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.cardFoot {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.bar {
+  display: flex;
+  gap: 3px;
+  max-width: 220px;
+}
+
+.bar span {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--amber) 55%, var(--line-2));
+}

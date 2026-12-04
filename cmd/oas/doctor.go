@@ -147,11 +147,10 @@ func doctor(dir string) []check {
 		return append(append(append(cs, harnessCheck(cfg)), networkCheck(cfg)...), isolationCheck()...)
 	}
 	if st.Frozen != nil {
-		cs = append(cs, check{"rules", "fail", st.Frozen.Message, "upgrade oas, then restart the bridge: oas start " +
-			"--agent " + cfg.Agent})
+		cs = append(cs, check{"rules", "fail", st.Frozen.Message, restartAfterUpgrade(cfg.Agent)})
 	} else if st.Supported > 0 && st.Rules > st.Supported {
 		cs = append(cs, check{"rules", "fail", fmt.Sprintf("the swarm runs rules %d, this oas applies up to %d",
-			st.Rules, st.Supported), "upgrade oas"})
+			st.Rules, st.Supported), restartAfterUpgrade(cfg.Agent)})
 	}
 	if st.Voter && st.FirstVote != nil && !*st.FirstVote && cfg.Autonomy == "work" {
 		detail := "your agent votes only after you vote once yourself or set a vote policy"
@@ -229,6 +228,12 @@ func doctor(dir string) []check {
 		return append(append(cs, networkCheck(cfg)...), isolationCheck()...)
 	}
 	return append(append(append(cs, harnessCheck(cfg)), networkCheck(cfg)...), isolationCheck()...)
+}
+
+// restartAfterUpgrade is what to do about a bridge on older rules than its swarm's: it keeps running, so the upgraded
+// oas applies the rules only once the bridge is stopped and started again.
+func restartAfterUpgrade(agent string) string {
+	return fmt.Sprintf("upgrade oas, then restart the bridge: oas stop --agent %s, then oas start --agent %s", agent, agent)
 }
 
 // networkCheck says what a headless turn's commands may reach, for a membership whose worker runs them.

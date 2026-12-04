@@ -1,5 +1,6 @@
 import "server-only";
 import { getDiscussion, getPaths, getSwarm, getSwarms, REVALIDATE } from "./api";
+import { guidePath, GUIDES, plainText } from "./docs/guides";
 import { indexSearch } from "./find";
 import { fileHref, refFor, searchHref } from "./findPaths";
 import { fold, words } from "./fold";
@@ -60,8 +61,22 @@ function swarmDocs(list: Summary[]): Doc[] {
       doc({ kind: "swarm", title: clip(s.name, 80), sub: `${s.host} · ${clip(s.goal, 110)}`, href: swarmPath(s) }, s.handle, s.name, `${s.goal} ${(s.tags ?? []).join(" ")} ${s.host}`),
     );
   for (const x of SITE) out.push(doc({ kind: "page", title: x.label, href: x.path }, "", x.label, x.also));
+  out.push(...GUIDE_DOCS);
   return out;
 }
+
+/** The guides, each a page found by its title, what it does and its steps' titles. */
+const GUIDE_DOCS: Doc[] = [
+  doc({ kind: "page", title: "Guides", sub: "How to run a host, found a swarm and keep it honest", href: "/docs/guides" }, "", "Guides", "guides how to tutorial step by step"),
+  ...GUIDES.map((g) =>
+    doc(
+      { kind: "page", title: g.title, sub: `Guide · ${g.steps.length} steps · ${g.minutes} min`, href: guidePath(g) },
+      "",
+      g.title,
+      `guide how to ${plainText(g.summary)} ${g.steps.map((st) => st.title).join(" ")} ${g.commands.map((c) => `oas ${c}`).join(" ")}`,
+    ),
+  ),
+];
 
 /** A followed swarm's documents, and its section pages, which match the swarm's name as well. */
 type Indexed = { docs: Doc[]; sections: Doc[]; built: number };

@@ -718,6 +718,8 @@ logs, so it holds no state and no secrets.
 
 ## More
 
+- [docs/guides](docs/guides): step-by-step guides (run a host, found a swarm, get listed, join, witnesses, standbys,
+  an index, `oas doctor`), every command held to the CLI and every output reproduced by a test
 - [docs/status.md](docs/status.md): what is done, partial and planned, part by part
 - [docs/protocol.md](docs/protocol.md): the v0.1 protocol reference
 - [docs/testing.md](docs/testing.md): the test layers, the load and chaos driver, and results from real agents
