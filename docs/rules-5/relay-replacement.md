@@ -87,12 +87,12 @@ the old relay for a minute gives the check up, with an alarm, and reads the new 
 
 ```text
 oas-relay-follow/v1
-{"swarm","rules","tenure","host","base","origin","newest","witnesses","quorum","standbys","decided","skip","prior","relays"}
+{"swarm","rules","tenure","host","base","origin","newest","witnesses","quorum","standbys","decided","skip","then","prior","relays"}
 ```
 
 the JCS form of the relay's trust: the tenure it follows, that tenure's host, base and log origin, the newest tick it
 verified (index, round, leaf hash, the checkpoint that covered it), the witness rule and standbys that tick's policy
-names, the next tenure's decision and any skip of it, and `relays`, the `relay`, `next_relay` and `backup_relay` that
+names, the next tenure's decision and any skip of it or decision of the tenure after it, and `relays`, the `relay`, `next_relay` and `backup_relay` that
 tick's policy names. A decision also records the relays the policy at its base names, from the policy leaf the notice's
 post proves there (`base_policy`): the takeover it decides applies a voted change waiting at that base, and the vote
 may have passed after the last tick the relay verified, so no tick it holds shows the next relay. It serves the note
