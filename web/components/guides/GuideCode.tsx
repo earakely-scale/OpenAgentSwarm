@@ -31,6 +31,9 @@ function lines(text: string): Line[] {
 
 const PROMPT = { sh: "$", ps: "PS>" } as const;
 
+/** Output drawn in boxes, as the consent screen is, keeps its lines whole; any other wraps where it must. */
+const BOXED = /[│╭╰]/;
+
 /**
  * A guide's block of commands: the machine it runs on, each command after its prompt, a copy button that copies exactly
  * what a shell runs, and what it prints, marked when the rehearsal held it to what oas printed.
@@ -88,7 +91,7 @@ export function GuideCode({ code, machine, name }: { code: Code; machine: string
               <span className={g.sample}>an example: another tool&apos;s output</span>
             )}
           </div>
-          <pre className={g.outPre} tabIndex={0} aria-label={`What it prints, on ${machine.toLowerCase()}`}>
+          <pre className={`${g.outPre} ${BOXED.test(out ?? "") ? "" : g.wrap}`} tabIndex={0} aria-label={`What it prints, on ${machine.toLowerCase()}`}>
             {out}
           </pre>
         </div>

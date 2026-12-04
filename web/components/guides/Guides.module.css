@@ -755,12 +755,15 @@ a.cmdLink:hover {
   color: var(--text-3);
 }
 
+/* A file's lines, as a here-document writes them: a long one wraps under itself, indented, so a unit's ExecStart reads
+   whole without scrolling; the copy is the line as it is. */
 .raw {
   display: block;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 4;
-  width: max-content;
-  min-width: 100%;
+  padding-left: 3ch;
+  text-indent: -3ch;
   color: var(--text-2);
 }
 
@@ -805,6 +808,11 @@ a.cmdLink:hover {
   color: var(--text-2);
   white-space: pre;
   overflow-x: auto;
+}
+
+.outPre.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* If it doesn't work */
