@@ -433,6 +433,15 @@
   text-overflow: ellipsis;
 }
 
+/* In light the tiles are whole, so their names read white on the deep harness colours; a hover deepens them. */
+:global([data-theme="light"]) .file {
+  opacity: 1;
+}
+
+:global([data-theme="light"]) .file:hover {
+  filter: brightness(0.88);
+}
+
 .folders {
   list-style: none;
   margin: 12px 0 0;

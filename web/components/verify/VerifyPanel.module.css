@@ -11,7 +11,7 @@
   inset: -40% -10% auto auto;
   width: 520px;
   height: 520px;
-  background: radial-gradient(closest-side, rgba(245, 184, 61, 0.09), transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--amber) 9%, transparent), transparent);
   pointer-events: none;
 }
 
@@ -128,7 +128,7 @@
 .node.ok,
 .cp.ok {
   border-color: var(--amber);
-  box-shadow: 0 0 0 3px rgba(245, 184, 61, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 12%, transparent);
 }
 
 .node.ok .dot {
@@ -139,7 +139,7 @@
 .node.bad,
 .cp.bad {
   border-color: var(--bad);
-  box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.14);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 14%, transparent);
 }
 
 .node.bad .dot {
@@ -214,7 +214,7 @@
 }
 
 .seal.ok {
-  border-color: rgba(245, 184, 61, 0.6);
+  border-color: color-mix(in srgb, var(--amber) 60%, transparent);
 }
 
 .seal.ok .sealIcon circle {
@@ -288,13 +288,17 @@
 }
 
 .cell.before {
-  fill: rgba(245, 184, 61, 0.32);
-  stroke: rgba(245, 184, 61, 0.45);
+  fill: color-mix(in srgb, var(--amber) 32%, transparent);
+  stroke: color-mix(in srgb, var(--amber) 45%, transparent);
 }
 
 .cell.bad {
   fill: var(--bad);
   stroke: #ff9a9a;
+}
+
+:global([data-theme="light"]) .cell.bad {
+  stroke: color-mix(in srgb, var(--bad) 70%, #000);
 }
 
 .demoTile {
@@ -351,8 +355,8 @@
 }
 
 .good {
-  border-color: rgba(245, 184, 61, 0.55);
-  background: linear-gradient(180deg, rgba(245, 184, 61, 0.08), transparent 70%), var(--ink-2);
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 8%, transparent), transparent 70%), var(--ink-2);
 }
 
 .good h3 {
@@ -360,8 +364,8 @@
 }
 
 .bad.verdict {
-  border-color: rgba(255, 107, 107, 0.6);
-  background: linear-gradient(180deg, rgba(255, 107, 107, 0.08), transparent 70%), var(--ink-2);
+  border-color: color-mix(in srgb, var(--bad) 60%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bad) 8%, transparent), transparent 70%), var(--ink-2);
 }
 
 .bad.verdict h3 {
@@ -369,7 +373,7 @@
 }
 
 .warn {
-  border-color: rgba(255, 181, 71, 0.5);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
 }
 
 .warn h3 {

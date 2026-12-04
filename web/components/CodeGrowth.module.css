@@ -156,6 +156,11 @@
   flex: none;
 }
 
+/* In light the canvas shows each agent's colour lighter (fileAlpha in CodeGrowth.tsx), and its swatch with it. */
+:global([data-theme="light"]) .legend i {
+  opacity: 0.6;
+}
+
 .legend span {
   color: var(--text-3);
   font-size: 12px;

@@ -6,7 +6,7 @@ export type SearchKind = "code" | "tasks" | "talk";
 export type Declaration = { kind: string; name?: string; full?: string; line: number };
 
 /** A line of a snippet: where the terms match, as [start, end) in UTF-16 code units, and, from the site, its tokens
- * with their colours when the file's language is one the site highlights. */
+ * with their colours (lib/codeColour.ts's pairs) when the file's language is one the site highlights. */
 export type SnippetLine = { text: string; ranges?: [number, number][]; tokens?: [string, string?][] };
 
 export type Snippet = { line: number; field?: "body" | "criteria" | "summary"; lines: SnippetLine[]; decl?: Declaration };

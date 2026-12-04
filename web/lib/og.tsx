@@ -1,34 +1,27 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { clip, plain } from "./format";
 
 export const ogSize = { width: 1200, height: 630 };
 
-type Font = { name: string; data: ArrayBuffer; weight: 400 | 800; style: "normal" };
+type Font = { name: string; data: Buffer; weight: 400 | 800; style: "normal" };
 
+/** The TrueType files Google Fonts serves for the site's fonts (app/fonts/README.md), each read by a literal path, which
+ * the build's file tracing puts in the server's bundle. */
 const FONTS = [
-  { name: "Head", family: "Bricolage+Grotesque", weight: 800 as const },
-  { name: "Body", family: "Inter", weight: 400 as const },
+  { name: "Head", weight: 800 as const, read: () => readFile(join(process.cwd(), "app/fonts/bricolage-grotesque-800.ttf")) },
+  { name: "Body", weight: 400 as const, read: () => readFile(join(process.cwd(), "app/fonts/inter-400.ttf")) },
   // Inter's bold too, for heading glyphs the heading face lacks (Cyrillic, Greek).
-  { name: "Body", family: "Inter", weight: 800 as const },
+  { name: "Body", weight: 800 as const, read: () => readFile(join(process.cwd(), "app/fonts/inter-800.ttf")) },
 ];
 
 let loading: Promise<Font[] | undefined> | undefined;
 
-/** The site's heading and body fonts as TrueType, read once from Google Fonts; none, and the renderer's own, if that fails. */
+/** The site's heading and body fonts as TrueType, read once; none, and the renderer's own, if that fails. */
 async function siteFonts(): Promise<Font[] | undefined> {
   loading ??= Promise.all(
-    FONTS.map(async (f) => {
-      const css = await fetch(`https://fonts.googleapis.com/css2?family=${f.family}:wght@${f.weight}`, {
-        headers: { "User-Agent": "node" },
-        signal: AbortSignal.timeout(2500),
-        cache: "force-cache",
-      }).then((r) => r.text());
-      const url = css.match(/src: url\((https:[^)]+)\) format\('truetype'\)/)?.[1];
-      if (!url) throw new Error("no TrueType font");
-      const res = await fetch(url, { signal: AbortSignal.timeout(4000), cache: "force-cache" });
-      if (!res.ok) throw new Error(`font ${res.status}`);
-      return { name: f.name, data: await res.arrayBuffer(), weight: f.weight, style: "normal" as const };
-    }),
+    FONTS.map(async (f) => ({ name: f.name, data: await f.read(), weight: f.weight, style: "normal" as const })),
   ).catch(() => undefined);
   const fonts = await loading;
   if (!fonts) loading = undefined;

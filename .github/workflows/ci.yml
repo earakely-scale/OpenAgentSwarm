@@ -238,7 +238,8 @@ jobs:
     # The pages and the app in the engines visitors bring besides Chromium, on a current index: WebKit as Safari on an
     # iPhone 15 (touch, less motion) and Firefox on a desktop (e2e/run.mjs's webkit and firefox modes). Each shard builds
     # the site and runs its part of one engine's tests, beside the Chromium runs rather than in them: WebKit in halves,
-    # Firefox, the slower, in thirds. web-e2e (browsers) passes when every shard does. The engines and their system
+    # Firefox, the slower, in thirds; and every page again in the light scheme (the light mode, Chromium at both sizes),
+    # in thirds. web-e2e (browsers) passes when every shard does. The engines and their system
     # packages come in Playwright's own image, the version web/package-lock.json pins (raise both together), so no run
     # waits on an Ubuntu mirror: WebKit's 151 MB of packages once took one 32 minutes.
     runs-on: ubuntu-latest
@@ -255,6 +256,9 @@ jobs:
           - { browser: firefox, shard: "1/3" }
           - { browser: firefox, shard: "2/3" }
           - { browser: firefox, shard: "3/3" }
+          - { browser: light, shard: "1/3" }
+          - { browser: light, shard: "2/3" }
+          - { browser: light, shard: "3/3" }
     defaults:
       run:
         working-directory: web

@@ -11,6 +11,27 @@
   pointer-events: auto;
 }
 
+/* On a light page the galaxy keeps its night sky, as a dark panel of its own with no fade into the page. */
+:global([data-theme="light"]) .stage:not(.explore) {
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--ink-0);
+}
+
+:global([data-theme="light"]) .stage:not(.explore) :is(.fadeTop, .fadeLeft, .fadeRight, .fadeBottom) {
+  display: none;
+}
+
+:global([data-theme="light"]) .stage:not(.explore) .head {
+  padding: 12px 14px 8px;
+}
+
+:global([data-theme="light"]) .stage:not(.explore) .list {
+  left: 9px;
+  right: 9px;
+  bottom: 9px;
+}
+
 .stage:focus {
   outline: none;
 }

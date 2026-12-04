@@ -74,7 +74,7 @@
 }
 
 .initials {
-  fill: #0b0e12;
+  fill: var(--fill-ink);
   font: 700 15px var(--font-mono);
 }
 

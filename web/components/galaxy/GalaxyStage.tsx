@@ -16,6 +16,8 @@ import {
 } from "react";
 import { ago, clip, harness, plural } from "@/lib/format";
 import type { GalaxySystem } from "@/lib/galaxy";
+import { schemeNow } from "@/lib/theme";
+import { useScheme } from "@/lib/useScheme";
 import { GalaxyEngine, type Palette, type Projection } from "./engine";
 import { hardware } from "./gpu";
 import { isLive } from "./plan";
@@ -47,8 +49,9 @@ const CHIP_GAP = 8;
  */
 type Box = { left: number; top: number; right: number; w: number; span: number; h: number; head: number; foot: number };
 
-function palette(): Palette {
-  const cs = getComputedStyle(document.documentElement);
+/** The stage's colours: the dark scheme's in either, the stage being night sky (data-theme="dark"). */
+function palette(el: Element): Palette {
+  const cs = getComputedStyle(el);
   const v = (name: string) => cs.getPropertyValue(name).trim();
   const tokens = new Map([
     ["claude-code", v("--h-claude")],
@@ -131,17 +134,19 @@ export default function GalaxyStage({ systems: initial, more, shown, onReady, on
     const vw = document.documentElement.clientWidth;
     const wide = vw >= WIDE;
     const full = exploreRef.current;
+    // On a light page the sky is a dark panel in the stage's own box, not one that bleeds into the page's margins.
+    const framed = full || schemeNow() === "light";
     const b: Box = {
-      left: full ? 0 : wide ? Math.min(48, r.left) : r.left,
-      right: full ? 0 : Math.max(0, vw - r.right),
-      top: full ? 0 : wide ? Math.max(0, Math.min(r.top + window.scrollY, 220)) : 0,
+      left: framed ? 0 : wide ? Math.min(48, r.left) : r.left,
+      right: framed ? 0 : Math.max(0, vw - r.right),
+      top: framed ? 0 : wide ? Math.max(0, Math.min(r.top + window.scrollY, 220)) : 0,
       w: r.width,
       span: r.width,
       h: r.height,
       head: headRef.current?.offsetHeight ?? 0,
       foot: footRef.current?.offsetHeight ?? 0,
     };
-    if (wide && !full && b.right > 140) b.span += Math.min(b.right - 24, r.width * 0.7);
+    if (wide && !framed && b.right > 140) b.span += Math.min(b.right - 24, r.width * 0.7);
     box.current = b;
     hitRef.current?.style.setProperty("right", `${b.w - b.span}px`);
     namesRef.current?.style.setProperty("right", `${b.w - b.span}px`);
@@ -155,6 +160,8 @@ export default function GalaxyStage({ systems: initial, more, shown, onReady, on
     const fh = Math.max(120, b.h - b.head - b.foot);
     e.setLayout(b.w + b.left + b.right, b.h + b.top, { x: b.left + b.span / 2, y: b.top + b.head + fh / 2, w: b.span, h: fh });
   }, []);
+  const scheme = useScheme();
+  useEffect(layout, [scheme, layout]);
 
   // Once a frame: the card beside the system it describes, on whichever side has room; then each name beside its
   // system, as a star map labels its stars, where it meets neither the card nor another name. Sizes are measured once.
@@ -284,7 +291,7 @@ export default function GalaxyStage({ systems: initial, more, shown, onReady, on
       if (ok === false) return ready.current.onFail();
       sky.prepend(canvas);
       try {
-        e = new GalaxyEngine(canvas, { lite: lite(), palette: palette(), onFail: () => ready.current.onFail() });
+        e = new GalaxyEngine(canvas, { lite: lite(), palette: palette(sky), onFail: () => ready.current.onFail() });
       } catch {
         canvas.remove();
         return ready.current.onFail();
@@ -558,6 +565,7 @@ export default function GalaxyStage({ systems: initial, more, shown, onReady, on
   return (
     <div
       ref={stageRef}
+      data-theme="dark"
       className={`${styles.stage}${shown ? ` ${styles.shown}` : ""}${flying ? ` ${styles.flying}` : ""}${explore ? ` ${styles.explore}` : ""}`}
       role={explore ? "dialog" : "group"}
       aria-modal={explore || undefined}
