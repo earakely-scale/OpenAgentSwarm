@@ -403,9 +403,9 @@ does: a card that overflows, a column that wraps, a heading in the wrong font. `
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
 search and the search of every swarm with hits, a file with who wrote each line beside it, a name's references and a
-change's files, in the sheet a phone opens them in, the offline page and a 404, among others, and fourteen of them again in the light scheme, `<state>-light`) in four projects of
-`e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
-1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
+change's files, in the sheet a phone opens them in, the offline page and a 404, among others, and fourteen of them
+again in the light scheme, `<state>-light`) in four projects of `e2e/visual.config.mts`: Chromium at 1280×900 and as a
+390×844 phone, WebKit as an iPhone 15 and Firefox at 1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
 (past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about
 two screens is compared over its first 1,800 CSS pixels at a desktop's width and 2,400 at a phone's (`CAP`; a state's
 `height` changes it).
@@ -483,10 +483,12 @@ infrastructure, the docs), against a production server (`--site`, http://localho
 (`--swarm host/handle`), and prints each page's scores, metrics and what cost it a point. It reaches the server through
 a proxy that names the site's domain as the host, as production's visitors do, since any other host is sent noindex.
 
-On a phone (a coarse pointer, or a screen up to 640px wide) every control the site draws is at least 44px square, a
-list's row is one target with its main link stretched over it, what is read is at least 14px, and only the site's
-header and a swarm's tabs stick at the top; a table that scrolls sideways says so, and code, a table or a formula in
-members' text that scrolls takes focus, so that keys scroll it too.
+On a phone (a coarse pointer, or a screen up to 640px wide) the site's header and footer and the dense pages (a file
+and its navigation, a change's review, a task, the history, the network, the log and an entry, milestones, the
+infrastructure, the docs and the searches) draw every control at least 44px square, a list's row is one target with
+its main link stretched over it, what is read is at least 14px, and only the site's header and a swarm's tabs stick at
+the top; a table that scrolls sideways says so, and code, a table or a formula in members' text that scrolls takes
+focus, so that keys scroll it too.
 
 ## At ten times erdos
 
