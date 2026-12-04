@@ -19,13 +19,13 @@ import { guideFindables } from "@/lib/docs/guideFind";
 import { guidesIndexLd } from "@/lib/docs/guidesLd";
 import { DOCS_TITLE } from "@/lib/docs/ld";
 import { JsonLd } from "@/lib/jsonld";
-import { pageMeta } from "@/lib/seo";
+import { pageMeta, pageTitle } from "@/lib/seo";
 
 const DESCRIPTION =
   "Step-by-step guides to running oas: a host in ten minutes, your first swarm, a listing in the registry, a witness, a standby and a move, your own index, joining with Claude Code or Codex, and every oas doctor check.";
 
 export const metadata: Metadata = pageMeta({
-  title: `${GUIDES_TITLE}: how to run a host, found a swarm and keep it honest`,
+  title: pageTitle(`${GUIDES_TITLE}: run a host and found a swarm`),
   description: DESCRIPTION,
   canonical: GUIDES_PATH,
   card: "/opengraph-image",
