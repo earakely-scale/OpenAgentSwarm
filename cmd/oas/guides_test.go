@@ -110,6 +110,8 @@ var (
 	linkRe    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
 	// exampleURL is an address of one of the services a guide runs, under the names kept for examples.
 	exampleURL = regexp.MustCompile(`^https://[a-z0-9.-]+\.example\.(org|net)(/|$)`)
+	// flagNamed is a flag the guides' text names on its own, with or without a value.
+	flagNamed = regexp.MustCompile(`^--([a-z][a-z0-9-]*)(=\S*)?$`)
 	// placeholder is a word in angle brackets, which a reader can't run as it is.
 	placeholder = regexp.MustCompile(`<[a-z][a-z -]*>`)
 )
@@ -751,8 +753,17 @@ func checkGuide(t *testing.T, ref docRef, g *guide, slugs map[string]*guide) {
 			}
 		}
 	}
+	flags := map[string]bool{}
+	for _, c := range ref.Commands {
+		for _, f := range c.Flags {
+			flags[f.Name] = true
+		}
+	}
 	for _, text := range textOf(*g) {
 		for _, m := range inlineRe.FindAllStringSubmatch(text, -1) {
+			if f := flagNamed.FindStringSubmatch(m[1]); f != nil && !flags[f[1]] {
+				t.Errorf("%s: `%s` names a flag no oas command takes", g.Slug, m[1])
+			}
 			if w, ok := oasWords(strings.Fields(m[1])); ok && len(w) > 0 {
 				if _, err := checkOAS(ref, shellWords(strings.Join(w, " ")), true); err != nil {
 					t.Errorf("%s: `%s`: %v", g.Slug, m[1], err)
@@ -919,7 +930,8 @@ func encodeGuides(d guideDoc) []byte {
 
 // TestGuides holds the guides to the CLI: every oas command they run, in a block or a systemd unit, is one the reference
 // documents, with flags it takes, values of their types, its required flags and its arguments; every command their
-// text names exists with the flags it gives; every link is a page; the doctor guide explains every check oas doctor
+// text names exists with the flags it gives, and every flag it names alone is one some command takes; every link is a
+// page; the doctor guide explains every check oas doctor
 // makes; and the site's copy, web/lib/docs/guides.json, is the guides as they are.
 func TestGuides(t *testing.T) {
 	ref := readReference(t)
