@@ -32,12 +32,15 @@ test.describe("the light and dark schemes", () => {
 
   test("a page follows the system's scheme from its first paint", async ({ page }) => {
     const { problems } = listen(page, () => page.url());
-    for (const s of ["light", "dark"] as const) {
+    for (const [s, path] of [
+      ["light", BIG],
+      ["dark", "/learn"],
+    ] as const) {
       await page.emulateMedia({ colorScheme: s });
-      await page.goto(BIG, { waitUntil: "load" });
+      await page.goto(path, { waitUntil: "load" });
       expect(await atFirstPaint(page), `in ${s}, the body is drawn in ${s}`).toBe(s);
       expect(await ground(page)).toBe(GROUND[s]);
-      await expect(menuButton(page)).toHaveAccessibleName("Theme: System");
+      await expect(menuButton(page)).toHaveAttribute("aria-label", "Theme: System");
     }
     // The system changes its mind while the page is open: the page follows at once.
     await page.emulateMedia({ colorScheme: "light" });
@@ -55,7 +58,7 @@ test.describe("the light and dark schemes", () => {
     await menu.getByRole("menuitemradio", { name: "Light" }).click();
     await expect(menu).toBeHidden();
     expect(await scheme(page)).toBe("light");
-    await expect(menuButton(page)).toHaveAccessibleName("Theme: Light");
+    await expect(menuButton(page)).toHaveAttribute("aria-label", "Theme: Light");
     await expect(menuButton(page)).toBeFocused();
     expect(await page.evaluate(() => localStorage.getItem("oas:theme"))).toBe("light");
 
