@@ -30,3 +30,12 @@ Each family is under the SIL Open Font License 1.1, in its `*-OFL.txt` (from goo
 | `jetbrains-mono-vietnamese.woff2` | 5,872 | https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx_cwgknk-6nFg.woff2 |
 | `jetbrains-mono-latin-ext.woff2` | 11,596 | https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx7cwgknk-6nFg.woff2 |
 | `jetbrains-mono-latin.woff2` | 31,340 | https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwgknk-4.woff2 |
+
+`lib/og.tsx` draws the link previews with the TrueType files Google Fonts serves a user agent it doesn't know (the
+renderer reads no WOFF2), whole fonts of one weight each:
+
+| File | Bytes | Source |
+|---|---|---|
+| `bricolage-grotesque-800.ttf` | 82,332 | `css2?family=Bricolage+Grotesque:wght@800`: https://fonts.gstatic.com/s/bricolagegrotesque/v9/3y9U6as8bTXq_nANBjzKo3IeZx8z6up5BeSl5jBNz_19PpbpMXuECpwUxJBOm_OJWiaaD30YfKfjZZoLvZvlyM0.ttf |
+| `inter-400.ttf` | 324,820 | `css2?family=Inter:wght@400`: https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfMZg.ttf |
+| `inter-800.ttf` | 327,324 | `css2?family=Inter:wght@800`: https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuDyYMZg.ttf |
