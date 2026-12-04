@@ -21,7 +21,9 @@ import (
 // checkpoint, which verifies under the target's key, since it cosigned it as a standby with the key it now hosts with.
 // Every bridge compared it with the new tenure's log at the frozen size, raised FORK and exited an honest host, as in a
 // soak. A checkpoint is compared only with its own tenure's log: no FORK, and the target counts as having cosigned
-// nothing of its tenure until its copy cosigns a checkpoint of it.
+// nothing of its tenure until its copy cosigns a checkpoint of it. Nor did the incoming member, which couldn't claim
+// the frozen log, do anything wrong: the handoff alarm names the missing final checkpoint, then the exit, never the
+// member.
 func TestCommitteeExitBelowAFrozenLogIsNoFork(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
@@ -105,6 +107,14 @@ func TestCommitteeExitBelowAFrozenLogIsNoFork(t *testing.T) {
 	if base >= size {
 		t.Fatalf("the exit's base %d isn't below the frozen log's %d entries", base, size)
 	}
+	until("the handoff alarm on the frozen log's checkpoint", 10*time.Second, func() bool {
+		for _, a := range openAlarms(fb) {
+			if strings.Contains(a, "HANDOFF: the log froze for "+in.Name) && strings.Contains(a, "no final checkpoint") {
+				return true
+			}
+		}
+		return false
+	})
 
 	// The witness is back: it cosigns the frozen log, and the target's copy cosigns it as well.
 	wr.logsDown[0].Store(false)
@@ -179,6 +189,11 @@ func TestCommitteeExitBelowAFrozenLogIsNoFork(t *testing.T) {
 		return true
 	})
 	noFork()
+	for _, a := range alarms(fb) {
+		if strings.Contains(a, "STANDBY "+in.Name) {
+			t.Fatalf("the founder blamed %s for a frozen log it couldn't claim: %s", in.Name, a)
+		}
+	}
 	t.Logf("tenure %d froze at %d entries, unwitnessed; %s took tenure %d over from entry %d, its copy holding the "+
 		"frozen log at %d, and logged past it with no FORK", frozen, size, name, frozen+1, base, held)
 }

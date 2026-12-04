@@ -512,6 +512,73 @@ func TestCommitteeOfTwoHandsTheLogBack(t *testing.T) {
 		exit.Target.Name, frozen+1, took.Round(100*time.Millisecond), len(exit.Signatures))
 }
 
+// TestCommitteeBlamesTheRelayForAHandoffItHoldsUp takes the swarm's only relay down before a term ends, as a soak's
+// chaos did with the backup relay that had replaced a lost one. The incoming member can't post its host.move, and no
+// bridge can read a notice: every bridge finds the handoff stalled, and its alarm names the relay, not the member,
+// with no advice to drop it. Once the relay is back the handoff goes on, and no bridge ever named the member.
+func TestCommitteeBlamesTheRelayForAHandoffItHoldsUp(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommittee(t, ctx, true)
+	fb := c.founderMember(t)
+	fb.RelayEvery, fb.CheckpointEvery, fb.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
+	until := func(what string, d time.Duration, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s; founder's alarms %v", what, alarms(fb))
+	}
+	until("the first leader", 60*time.Second, func() bool { st := fb.State(); return st.Tenure >= 1 && st.Moving == nil })
+	st := fb.State()
+	end, _ := st.TermEnd()
+	next, frozen := st.LeaderOf(st.EpochOf(end)), st.Tenure
+	c.relayGone.Store(true)
+	until("the term to end", 60*time.Second, func() bool { return fb.State().Moving != nil })
+	var held string
+	until("the handoff alarm", 30*time.Second, func() bool {
+		for _, a := range openAlarms(fb) {
+			if strings.Contains(a, "HANDOFF: the log froze for "+next.Name) {
+				held = a
+			}
+		}
+		return held != ""
+	})
+	if !strings.Contains(held, "relay "+c.relay.Name()+" hasn't answered this bridge") ||
+		!strings.Contains(held, "the handoff waits on the relay, not on "+next.Name) || strings.Contains(held, "--remove") {
+		t.Fatalf("the handoff alarm while the relay is down: %s", held)
+	}
+	if now := fb.State(); now.Tenure != frozen || now.Moving == nil {
+		t.Fatalf("tenure %d moved on with the relay down", frozen)
+	}
+	c.relayGone.Store(false)
+	until("the handoff to go on", 60*time.Second, func() bool {
+		st := fb.State()
+		return st.Tenure > frozen && st.Moving == nil
+	})
+	until("the handoff alarm to resolve", 10*time.Second, func() bool {
+		for _, a := range openAlarms(fb) {
+			if strings.Contains(a, "HANDOFF") {
+				return false
+			}
+		}
+		return true
+	})
+	for _, a := range alarms(fb) {
+		if strings.Contains(a, "STANDBY "+next.Name) {
+			t.Fatalf("the bridge blamed %s for a handoff the relay held up: %s", next.Name, a)
+		}
+	}
+	t.Logf("tenure %d waited on the relay; tenure %d is %s's; alarms %v", frozen+1, fb.State().Tenure,
+		hostOf(fb), alarms(fb))
+}
+
 // committeeHost is the index of the committee member hosting the swarm b follows, or -1.
 func (c *committeeRig) committeeHost(b *bridge.Bridge) int {
 	key := b.State().HostKey
