@@ -1592,8 +1592,25 @@ export const PAGES: Row[] = [
     says: old ? /Still to come/ : /The first accepted work[\s\S]*The first work sent back[\s\S]*Still to come/,
   },
   { name: "milestones of a password swarm", path: `/s/${HOST}/locked/milestones`, landmark: heading("Only the catalog entry is public"), lacks: /Its firsts/ },
-  { name: "milestone", path: (s) => `${s.base}/milestones/started`, landmark: h1(/starts the swarm/), old: 404 },
-  { name: "milestone that is a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept`, landmark: h1(/later|clock tick/), old: 404 },
+  {
+    name: "milestone",
+    path: (s) => `${s.base}/milestones/started`,
+    landmark: h1(/starts the swarm/),
+    old: 404,
+    // How a joiner earns a vote is the swarm's rules': big runs rules past 3, the rest rules 1.
+    act: async (p) =>
+      expect(p.getByRole("main")).toContainText(
+        /\/big\/milestones\//.test(p.url()) ? "earn a vote with three tasks accepted by voters, from at least two of them, and a voter's sponsorship" : "earn a vote with their first accepted task",
+      ),
+  },
+  {
+    name: "milestone that is a record",
+    path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept`,
+    landmark: h1(/later|clock tick/),
+    old: 404,
+    // A record has no moments either side, so it has no landmark for them.
+    act: async (p) => expect(p.getByRole("navigation", { name: "The moments either side" })).toHaveCount(0),
+  },
   { name: "milestone of a round number", path: (s) => s.handle === "big" && `${s.base}/milestones/accepted-100`, landmark: h1(/100th/), old: 404 },
   { name: "milestone of a day", path: (s) => s.handle === "big" && `${s.base}/milestones/busiest-day`, landmark: h1(/is the busiest/), lacks: /\d\d:\d\d UTC/, old: 404 },
   { name: "milestone of an arrival", path: (s) => s.handle === "big" && `${s.base}/milestones/agent-5`, landmark: h1(/is the 5th agent to join/), says: old ? undefined : /5 agents have joined the founder/, old: 404 },

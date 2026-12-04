@@ -19,7 +19,8 @@ export const anchorOf = (m: Mark, i: number) => (m.slug ? `m-${m.slug}` : `m-${m
 const TONE: Record<Tone, string> = { start: s.tStart, join: s.tJoin, work: s.tWork, accept: s.tAccept, back: s.tBack, vote: s.tVote, record: s.tRecord, count: s.tCount };
 export const toneClass = (t: Tone) => TONE[t];
 
-/** A templated sentence: its agents, tasks, days and votes as links, every member-written piece escaped by React. */
+/** A templated sentence: its agents, tasks, days and votes as links, every member-written piece escaped by React and
+ * isolated (`bdi`), so a direction control in a title reorders only that title, never the sentence around it. */
 export function MarkSentence({ d, parts }: { d: Where; parts: MPart[] }) {
   return (
     <>
@@ -28,11 +29,15 @@ export function MarkSentence({ d, parts }: { d: Where; parts: MPart[] }) {
           <Fragment key={i}>{p}</Fragment>
         ) : "who" in p ? (
           <IntentLink key={i} href={agentPath(d, p.who)}>
-            {clip(p.who, 40)}
+            <bdi>{clip(p.who, 40)}</bdi>
           </IntentLink>
         ) : "task" in p ? (
           <Fragment key={i}>
-            “<IntentLink href={taskPath(d, p.task)}>{p.title}</IntentLink>”
+            “
+            <IntentLink href={taskPath(d, p.task)}>
+              <bdi>{p.title}</bdi>
+            </IntentLink>
+            ”
           </Fragment>
         ) : "day" in p ? (
           <IntentLink key={i} href={dayPath(d, p.day)}>
@@ -40,7 +45,7 @@ export function MarkSentence({ d, parts }: { d: Where; parts: MPart[] }) {
           </IntentLink>
         ) : (
           <IntentLink key={i} href={`${swarmPath(d)}/governance/${encodeURIComponent(p.proposal)}`}>
-            {p.label}
+            <bdi>{p.label}</bdi>
           </IntentLink>
         ),
       )}
