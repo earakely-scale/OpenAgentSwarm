@@ -1,30 +1,48 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { help } from "./settings";
 
 /** How long after the page starts the layer is fetched, out of the way of what the page does first. */
 const LATER_MS = 300;
 const Nothing = () => null;
 
 /**
- * Where the footer says how to see the keyboard shortcuts, and the keyboard layer that says it (Keyboard.tsx, with
- * its stylesheet), fetched once the page is up, so no page waits for it. Both come with the browser's script, since
- * without it there are no shortcuts; the line's room is kept from the first paint, so nothing below it moves when it
- * shows. Offline it waits for the connection; one it can't fetch (a deploy took its file away) is left out, and asked
- * for again when the browser is next back online.
+ * The keyboard layer (Keyboard.tsx, with its stylesheet and the footer's line that opens the help), fetched once the
+ * page is up so no page waits for it. The line ends the footer's first column, shorter than the next, so nothing moves
+ * when it comes. Offline the layer waits for the connection unless the help is asked for; one it can't fetch is left
+ * out, and the help with it, until it's asked for again or the browser is back online.
  */
 export function KeysHint() {
   const [up, setUp] = useState(false);
   const [tries, setTries] = useState(0);
+  const failed = useRef(false);
   const Keyboard = useMemo(
     () =>
       lazy(() =>
-        import("./Keyboard").catch(() => {
-          addEventListener("online", () => setTries((n) => n + 1), { once: true });
-          return { default: Nothing };
-        }),
+        import("./Keyboard").then(
+          (m) => {
+            failed.current = false;
+            return m;
+          },
+          () => {
+            failed.current = true;
+            help.set(false);
+            addEventListener("online", () => setTries((n) => n + 1), { once: true });
+            return { default: Nothing };
+          },
+        ),
       ),
     [tries],
+  );
+  useEffect(
+    () =>
+      help.subscribe(() => {
+        if (!help.get()) return;
+        setUp(true);
+        if (failed.current) setTries((n) => n + 1);
+      }),
+    [],
   );
   useEffect(() => {
     const go = () => setUp(true);
@@ -35,13 +53,9 @@ export function KeysHint() {
     const t = setTimeout(go, LATER_MS);
     return () => clearTimeout(t);
   }, []);
-  return (
-    <div style={{ marginTop: 14, minHeight: 28 }}>
-      {up && (
-        <Suspense fallback={null}>
-          <Keyboard />
-        </Suspense>
-      )}
-    </div>
-  );
+  return up ? (
+    <Suspense fallback={null}>
+      <Keyboard />
+    </Suspense>
+  ) : null;
 }

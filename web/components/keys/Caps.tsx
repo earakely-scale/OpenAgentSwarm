@@ -42,9 +42,9 @@ function Cap({ k }: { k: string }) {
   );
 }
 
-/** One way of pressing it: a key, keys held together ("Meta+K"), or keys in turn ("g t"). */
+/** One way of pressing it: a key, keys held together ("Meta+K"), or keys in turn ("g t"); " " alone is the space bar. */
 function Chord({ keys }: { keys: string }) {
-  const steps = keys.split(" ").filter(Boolean);
+  const steps = keys === " " ? [keys] : keys.split(" ").filter(Boolean);
   const turn = (step: string) => (step.length > 1 && step.includes("+") ? step.split("+") : [step]);
   return (
     <span className={s.chord}>

@@ -10,12 +10,14 @@ const LIT_MS = 700;
 
 /**
  * The shortcuts that answer on this page, in a modal dialog: Escape or ? closes it and focus goes back where it was;
- * Tab stays inside. A key pressed while it's open does nothing but light the rows it answers, so a reader can try the
- * keys before using them. Its switch turns the single-key shortcuts off for good, or on again.
+ * Tab stays inside. Focus starts on the list, so the arrow and page keys scroll it. A key pressed while it's open does
+ * nothing but light the rows it answers, so a reader can try the keys before using them. Its switch turns the
+ * single-key shortcuts off for good, or on again.
  */
 export default function KeysHelp({ sections, onClose }: { sections: Sections; onClose: () => void }) {
   const on = useKeysOn();
   const panel = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const back = useRef<Element | null>(null);
   const downOnBackdrop = useRef(false);
   const [lit, setLit] = useState<{ ids: Set<string>; first?: string }>({ ids: new Set() });
@@ -25,7 +27,7 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
 
   useEffect(() => {
     back.current = document.activeElement;
-    panel.current?.focus();
+    body.current?.focus();
     const was = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -48,12 +50,14 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
       e.preventDefault();
       e.stopPropagation();
       if (e.key !== "Tab") return closeRef.current();
-      const els = [...(panel.current?.querySelectorAll<HTMLElement>("button, input") ?? [])];
+      const els = [...(panel.current?.querySelectorAll<HTMLElement>("button, input, [data-keys-list]") ?? [])];
       const i = els.indexOf(document.activeElement as HTMLElement);
       els[i < 0 ? (e.shiftKey ? els.length - 1 : 0) : (i + (e.shiftKey ? els.length - 1 : 1)) % els.length]?.focus();
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || e.key.length > 1) return;
+    // On the switch or the close button, Space presses it rather than lighting a row.
+    if (e.key === " " && e.target instanceof Element && e.target.closest("button, input")) return;
     const seq = lit.first ? `${lit.first} ${e.key}` : e.key;
     const hit = all.filter((x) => x.keys.includes(seq));
     const opens = all.filter((x) => x.keys.some((k) => k.startsWith(`${e.key} `)));
@@ -92,17 +96,22 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
             esc
           </button>
         </header>
-        <div className={`${s.body}${on ? "" : ` ${s.off}`}`}>
-          {sections.map((g, i) => (
-            <section key={g.title} className={s.group} aria-labelledby={`${id}-g${i}`}>
-              <h3 id={`${id}-g${i}`} className={s.groupTitle}>
-                {g.title}
-              </h3>
-              {g.note && <p className={s.note}>{g.note}</p>}
-              <ShortcutList list={g.list} lit={lit.ids} />
-            </section>
-          ))}
-          {!ownKeys && <p className={s.note}>This page has no keys of its own.</p>}
+        <div ref={body} className={`${s.body}${on ? "" : ` ${s.off}`}`} tabIndex={0} role="region" aria-label="The shortcuts" data-keys-list="">
+          <div className={s.cols}>
+            {sections.map((g, i) => (
+              <section key={g.title} className={s.group} aria-labelledby={`${id}-g${i}`}>
+                <h3 id={`${id}-g${i}`} className={s.groupTitle}>
+                  {g.title}
+                </h3>
+                {g.note && <p className={s.note}>{g.note}</p>}
+                <ShortcutList list={g.list} lit={lit.ids} />
+              </section>
+            ))}
+            <p className={`${s.note} ${s.usual}`}>
+              {ownKeys ? "" : "This page has no shortcuts of its own. "}
+              A slider, a calendar, a set of tabs or a menu takes the keys it usually does while it has focus: the arrows, Home and End.
+            </p>
+          </div>
         </div>
         <footer className={s.foot}>
           <label className={s.switch}>

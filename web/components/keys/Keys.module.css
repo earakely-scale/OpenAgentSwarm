@@ -1,7 +1,13 @@
 /* The layer, in the footer: the page's list of shortcuts for a screen reader */
 
 .layer {
-  display: contents;
+  margin-top: 14px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .layer {
+    margin-top: 0;
+  }
 }
 
 .hint {
@@ -229,13 +235,23 @@
   color: var(--text);
 }
 
+/* The list scrolls, and has focus first so the keyboard scrolls it. Its columns are a box inside it at their own
+   height: on the scroller itself, Firefox lays the columns that don't fit out sideways, out of sight. */
 .body {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px 20px 18px;
+  scrollbar-width: thin;
+}
+
+.body:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--amber) 55%, transparent);
+  outline-offset: -2px;
+}
+
+.cols {
   columns: 2 320px;
   column-gap: 36px;
-  scrollbar-width: thin;
 }
 
 .group {
@@ -257,6 +273,11 @@
   margin: 0 0 6px;
   font-size: 12.5px;
   color: var(--text-3);
+}
+
+.usual {
+  break-inside: avoid;
+  margin-top: 16px;
 }
 
 .list {
