@@ -310,6 +310,9 @@ type Bridge struct {
 	relayRule string
 	mailbox   *relay.Witnessed
 	follow    *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
+	// forked holds the note keys of the relays this bridge holds a fork proof against (replace.go): it reads none of
+	// them again, and finds such a relay lost at once, and for good, whenever the log is frozen for a change of host.
+	forked map[string]bool
 	// relayFailedAt is the drand round this bridge's reads of the relay began failing (0 while they succeed), and
 	// relayLost the tenure + 1 whose relay it found lost (replace.go).
 	relayFailedAt uint64
@@ -585,6 +588,7 @@ func Open(dir string) (*Bridge, error) {
 	b.loadExitSigned()
 	b.loadPending()
 	b.loadFollow()
+	b.loadFork()
 	b.loadFetched()
 	return b, nil
 }

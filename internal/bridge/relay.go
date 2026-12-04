@@ -659,7 +659,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 			b.sendMu.Unlock()
 		}
 		read := b.ReadRelay(ctx)
-		if read != nil {
+		if read != nil && !errors.Is(read, errRelayForked) {
 			b.log.Printf("relay: %v", read)
 		}
 		b.pollDrand(ctx)
@@ -715,9 +715,13 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	}
 	from, mbox := b.relayNext, b.mailbox
 	forced, below := b.forcedState, b.forcedBelow
+	forked := b.forkedLocked(rp)
 	b.mu.Unlock()
 	if rp == nil {
 		return nil
+	}
+	if forked {
+		return errRelayForked
 	}
 	entries, err := relay.FetchEntries(ctx, b.client, rp.URL, b.cfg.SwarmID, from)
 	if err != nil {
@@ -853,9 +857,8 @@ func (b *Bridge) witnessedPrefix(ctx context.Context, rp state.Relay, rule mailb
 	}
 	var fork *relay.Fork
 	if errors.As(err, &fork) {
-		raw, _ := json.MarshalIndent(fork, "", " ")
 		b.mu.Lock()
-		if werr := durable.WriteFile(filepath.Join(b.Dir, "relay-fork.json"), raw, 0o600); werr != nil {
+		if werr := b.keepForkLocked(fork); werr != nil {
 			b.log.Printf("relay: can't keep the proof of the relay's fork: %v", werr)
 		}
 		b.alarm(fmt.Sprintf("FORK: relay %s showed this bridge a mailbox that a checkpoint it signed contradicts: %v. "+

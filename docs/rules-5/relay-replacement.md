@@ -322,6 +322,15 @@ acts on the relay's order reads one history of it.
   `handoff_rounds` of them find it lost, and the members replace it with the backup relay as for a relay that doesn't
   answer (naming `moving`, the host the handoff gives). Otherwise voters replace it. A relay that only withholds
   witnessing, short of a fork, holds the handoff as a witness outage does.
+- *A forked relay stays lost.* A bridge holding a proof against the relay finds it lost at once, the first time it
+  would read it while the log is frozen for a change of host with a replacement relay to turn to, not after
+  `handoff_rounds` of failed reads, and never goes back to it because its `/relay/v1/info` answers (`probeLostRelay`
+  goes back only to a relay it holds no proof against). It reads the proof back from `relay-fork.json` when it starts,
+  checked under the key it names, so a restart doesn't read the forked relay again. A bridge that went back would read
+  the forked relay, fail, find it lost again after `handoff_rounds`, and flip between the two relays until the
+  replacement took effect. This is what the model already does: its `Lost` is for good, and finding a relay lost is
+  abstracted from the time it takes, so the change needs no new configuration. `TestAForkedRelayStaysLost` covers it,
+  across a restart, beside a proof that doesn't check, which leaves the relay as before.
 - *Witnesses learn the relay's logs* from its log list, `GET /witness/logs` on the relay, which names each mailbox
   whose swarm names witnesses. A witness run with `--follow-standbys` finds it through a host's `/witness/lists`, which
   now names the lists of the relay, the next relay and the backup relay of every witnessed swarm the host serves, as it
@@ -463,9 +472,6 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 
 - `oas create --backup-relay` names the backup at the start; a status line naming the backup and the relay a staged
   change will make next is a refinement.
-- A bridge that holds a fork proof against the relay finds it lost only after `handoff_rounds` of failed reads, and
-  goes back to it while its `/relay/v1/info` answers (`probeLostRelay`), so it can turn between the two relays until
-  the replacement takes effect; it could count a forked relay lost at once and for good.
 - `oas verify` could check a `relay-fork.json`; `relay.Fork.Check` is the check.
 - A follow note could carry the mailbox's witnessed checkpoint, so a relay taken up from it checks the decision it
   inherits against the witnessed first notice rather than trusting the relay before for it.
