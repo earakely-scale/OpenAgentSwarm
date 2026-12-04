@@ -299,6 +299,15 @@
   white-space: nowrap;
 }
 
+/* A tick at the scrubber's start reads from its mark rather than across it, so its label isn't cut at the panel's edge. */
+.ticks .early {
+  transform: none;
+}
+
+.ticks .early::before {
+  left: 0;
+}
+
 .ticks span::before {
   content: "";
   position: absolute;
@@ -921,6 +930,21 @@
   .cardTitle,
   .postText {
     font-size: 14px;
+  }
+
+  /* The scrubber that stays in view under the header is as short as a thumb's drag allows, for the 12px its controls
+     gained. */
+  .track {
+    height: 46px;
+  }
+
+  .waveBox {
+    top: 12px;
+    height: 22px;
+  }
+
+  .rail {
+    top: 38px;
   }
 
   .cardMeta,

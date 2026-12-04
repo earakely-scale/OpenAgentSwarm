@@ -4695,11 +4695,26 @@ a.stat:hover {
   }
 }
 
-/* Phones: code in members' text wraps under itself, in the page's own scroll, rather than in a box of its own. */
+/* Phones: code in members' text wraps under itself, in the page's own scroll, rather than in a box of its own; and a
+   swarm's head over its other pages takes two lines for its name and one row for its buttons, so that the page's own
+   content starts on the first screen. */
 @media (max-width: 640px) {
   .md pre {
     max-height: none;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .head-compact .swarm-head h1,
+  .head-compact .swarm-head .swarm-name {
+    font-size: 24px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .head-compact .swarm-head .btn {
+    padding: 0 10px;
   }
 }

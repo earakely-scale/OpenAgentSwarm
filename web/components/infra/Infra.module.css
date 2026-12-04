@@ -1061,6 +1061,11 @@
     font-size: 14px;
   }
 
+  /* As wide as a desktop's, so that its words at 14px wrap no more than they did at 13px. */
+  .matrix {
+    min-width: 940px;
+  }
+
   .rowMeta,
   .tileDetail,
   .checkWho {
