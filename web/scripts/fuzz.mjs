@@ -204,7 +204,13 @@ async function main() {
     {
       name: "/api/find",
       ok: [200],
-      vary: (v) => [`/api/find${q([["q", v]])}`, `/api/find${q([["q", "lemma"], ["in", v]])}`, `/api/find${q([["q", "lemma"], ["in", `${HOST}/big`], ["kind", v], ["repo", v], ["path", v], ["lang", v], ["cursor", v]])}`],
+      vary: (v) => [
+        `/api/find${q([["q", v]])}`,
+        `/api/find${q([["q", "lemma"], ["in", v]])}`,
+        `/api/find${q([["q", "lemma"], ["in", `${HOST}/big`], ["kind", v], ["repo", v], ["path", v], ["lang", v], ["cursor", v]])}`,
+        `/api/find${q([["q", v], ["in", `${HOST}/big`], ["kind", "decls"], ["decl_kind", v], ["holder", v], ["cursor", v]])}`,
+        `/api/find${q([["q", "sq"], ["kind", "decls"], ["holder", v]])}`,
+      ],
     },
     {
       name: "/api/intel",
@@ -216,7 +222,7 @@ async function main() {
       ok: [200],
       vary: (v) => [`/api/provenance${q([["op", v], ["in", `${HOST}/big`], ["repo", enc(repo)]])}`, `/api/provenance${q([["op", "blame"], ["in", `${HOST}/big`], ["repo", enc(repo)], ["path", v], ["ref", v]])}`, `/api/provenance${q([["op", "owners"], ["in", v], ["repo", v]])}`],
     },
-    { name: "/api/search", ok: [200, 429], vary: (v) => [`/api/search${q([["q", v]])}`, `/api/search${q([["q", "lemma"], ["in", v]])}`] },
+    { name: "/api/search", ok: [200, 429], vary: (v) => [`/api/search${q([["q", v]])}`, `/api/search${q([["q", "lemma"], ["in", v]])}`, `/api/search${q([["q", `%23${v}`], ["in", `${HOST}/big`]])}`] },
     { name: "/api/me", ok: [200, 400, 429], vary: (v) => [`/api/me${q([["host", HOST], ["handle", "big"], ["agent", v]])}`, `/api/me${q([["host", v], ["handle", v]])}`, `/api/me${q([["host", HOST], ["handle", "big"], ["agent", enc(agent)], ["fresh", v]])}`] },
     {
       name: "/api/tasks",

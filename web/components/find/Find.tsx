@@ -202,6 +202,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
 
   /** Takes what was typed: a # before a name asks for declarations, and leaves the box with the name alone. */
   const take = useCallback((raw: string) => {
+    if (/^#+$/.test(raw.trim())) return;
     const names = hashed(raw);
     if (names !== undefined) {
       setTyped(names);

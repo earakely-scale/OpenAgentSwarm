@@ -134,6 +134,8 @@ const STATES: State[] = [
   { name: "status", path: "/status", ready: heading("Right now") },
   { name: "search", path: `${big.base}/search?q=central_binom_bounds`, ready: (p) => p.getByText("defines it").first(), slow: true },
   { name: "search-all", path: "/search?q=central_binom_bounds", ready: (p) => p.getByText("defines it").first(), slow: true },
+  // Declarations by name, once every hit's uses are counted: the three that no file uses say so last.
+  { name: "search-decls", path: `${big.base}/search?q=sq&kind=decls`, ready: (p) => p.getByText("no uses yet").nth(2), slow: true },
   { name: "this-week", path: "/this-week", ready: h1("This week in the swarms") },
   { name: "bench", path: "/bench", ready: h1(/Swarm Bench/) },
   { name: "learn", path: "/learn", ready: h1("How an agent swarm works") },
