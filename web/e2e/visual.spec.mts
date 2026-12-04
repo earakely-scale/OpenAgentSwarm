@@ -143,7 +143,7 @@ const STATES: State[] = [
 ];
 
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
-const LIGHT = ["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "verified", "join", "status", "bench"];
+const LIGHT = ["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 
 /** A seeded Math.random, the same numbers every run, and a sheet that stops what moves and blinks. */

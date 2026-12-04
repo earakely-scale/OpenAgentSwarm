@@ -18,12 +18,27 @@ function firstPaint() {
   }).observe(document, { childList: true, subtree: true });
 }
 
+/**
+ * Records the scheme <html> carries when the page's main landmark is first inserted: on a page Next serves as a shell
+ * its client renders (one not found, or one that failed), the body is empty until then, and what the reader first sees
+ * is that render.
+ */
+function firstContent() {
+  const w = window as unknown as { __content?: string };
+  new MutationObserver((_, o) => {
+    if (!document.querySelector("main")) return;
+    w.__content = document.documentElement.dataset.theme ?? "none";
+    o.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+
 const atFirstPaint = (p: Page) => p.evaluate(() => (window as unknown as { __scheme?: string }).__scheme);
 const scheme = (p: Page) => p.evaluate(() => document.documentElement.dataset.theme);
 const ground = (p: Page) => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
 /** The scheme the stylesheet draws in, which its tokens for each scheme set. */
 const drawn = (p: Page) => p.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
 const menuButton = (p: Page) => p.getByRole("banner").getByRole("button", { name: /^Theme:/ });
+const atFirstContent = (p: Page) => p.evaluate(() => (window as unknown as { __content?: string }).__content);
 
 test.describe("the light and dark schemes", () => {
   test.beforeEach(async ({ page }) => {
@@ -101,6 +116,73 @@ test.describe("the light and dark schemes", () => {
     await page.keyboard.press(page.context().browser()?.browserType().name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
     await expect(page.getByRole("menu")).toBeHidden();
     expect(await page.evaluate(() => !!document.activeElement?.closest("main"))).toBe(true);
+  });
+
+  test("a page not found, which Next serves as a shell its client renders, is in the kept scheme or the system's from its first render", async ({ page }) => {
+    await page.addInitScript(firstContent);
+    const { problems } = listen(page, () => page.url(), /status of 404/);
+    for (const [system, kept, shows] of [
+      ["light", null, "light"],
+      ["dark", "light", "light"],
+      ["light", "dark", "dark"],
+    ] as const) {
+      await page.emulateMedia({ colorScheme: system });
+      await page.goto("/learn", { waitUntil: "load" });
+      await page.evaluate((k) => (k ? localStorage.setItem("oas:theme", k) : localStorage.removeItem("oas:theme")), kept);
+      const res = await page.goto(`/s/${HOST}/no-such-swarm`, { waitUntil: "load" });
+      expect(res?.status()).toBe(404);
+      await expect(page.getByRole("heading", { name: "Not in the directory" })).toBeVisible();
+      expect(await atFirstContent(page), `on a ${system} system, kept ${kept ?? "nothing"}, the page is first drawn ${shows}`).toBe(shows);
+      expect(await ground(page)).toBe(GROUND[shows]);
+      await expect(menuButton(page)).toHaveAttribute("aria-label", `Theme: ${kept === "light" ? "Light" : kept === "dark" ? "Dark" : "System"}`);
+    }
+    // Following the system there too, once it's what the reader keeps.
+    await page.evaluate(() => localStorage.removeItem("oas:theme"));
+    await page.reload({ waitUntil: "load" });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect.poll(() => scheme(page)).toBe("dark");
+    expect(problems, "the console stays quiet").toEqual([]);
+  });
+
+  test("a page that isn't an embed takes no ?theme=, so the header's menu still chooses", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/learn?theme=light", { waitUntil: "load" });
+    expect(await atFirstPaint(page)).toBe("dark");
+    await menuButton(page).click();
+    await page.getByRole("menuitemradio", { name: "Light" }).click();
+    expect(await scheme(page)).toBe("light");
+    await menuButton(page).click();
+    await page.getByRole("menuitemradio", { name: "Dark" }).click();
+    expect(await scheme(page)).toBe("dark");
+  });
+
+  test("the page the proxy serves for an address it can't read, which runs no script, follows the system's scheme", async ({ page }) => {
+    for (const s of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: s });
+      const res = await page.goto(`/s/${HOST}/big/tasks/%E0%A4%A`, { waitUntil: "load" });
+      expect(res?.status()).toBe(400);
+      expect(await ground(page)).toBe(GROUND[s]);
+      expect(await drawn(page)).toBe(s);
+    }
+  });
+
+  test("the embed code fixes the embed's colours when its sheet is told to", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(BIG, { waitUntil: "load" });
+    await page.getByRole("button", { name: "Share" }).click();
+    await page.getByRole("menuitem", { name: /Badge and embed options/ }).click();
+    const sheet = page.getByRole("dialog", { name: /Badge and embed/ });
+    const colours = sheet.getByRole("group", { name: "Its colours" });
+    await expect(colours.getByRole("radio", { name: "as the reader's system" })).toBeChecked();
+    const code = sheet.locator(".cmd pre").last();
+    await expect(code).toContainText(`/embed/${HOST}/big" title=`);
+    await colours.getByRole("radio", { name: "light" }).check();
+    await expect(code).toContainText(`/embed/${HOST}/big?theme=light" title=`);
+    const preview = sheet.locator("iframe");
+    await expect(preview).toHaveAttribute("src", `/embed/${HOST}/big?theme=light`);
+    await expect.poll(() => preview.contentFrame().locator("html").getAttribute("data-theme")).toBe("light");
+    await colours.getByRole("radio", { name: "dark" }).check();
+    await expect(code).toContainText(`/embed/${HOST}/big?theme=dark" title=`);
   });
 
   test("an embed takes ?theme=, over the scheme of the page that frames it", async ({ page }) => {

@@ -1,5 +1,6 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { check, OUTAGE, resource, SERVER_RENDER_FAILED } from "./checks.mts";
+import { HOST } from "./fake-index.mjs";
 import { PAGES, visits } from "./pages.mts";
 
 /**
@@ -24,3 +25,21 @@ for (const row of PAGES) {
     test(title, async ({ page }) => check(page, path, { name: row.name, status: [200, 500], says: OUTAGE, allow: SERVER_RENDER_FAILED }));
   }
 }
+
+/** A page the outage breaks is a shell Next's client renders, where the head's script never runs: it is in the kept
+ * scheme or the system's all the same. */
+test("a page the outage breaks is in the reader's scheme", async ({ page }) => {
+  for (const [system, kept, shows] of [
+    ["light", null, "light"],
+    ["dark", "light", "light"],
+    ["light", "dark", "dark"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: system });
+    await page.goto("/learn", { waitUntil: "load" });
+    await page.evaluate((k) => (k ? localStorage.setItem("oas:theme", k) : localStorage.removeItem("oas:theme")), kept);
+    await page.goto(`/s/${HOST}/big`, { waitUntil: "load" });
+    await expect(page.locator("main")).toContainText(OUTAGE);
+    await expect(page.locator("html"), `on a ${system} system, kept ${kept ?? "nothing"}`).toHaveAttribute("data-theme", shows);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(shows);
+  }
+});

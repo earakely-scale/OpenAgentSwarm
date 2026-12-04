@@ -68,6 +68,8 @@ export type Row = {
   /** It reads nothing from the index, so it shows itself as usual while the index is down; every other page says the
    * index isn't answering then (OUTAGE in checks.mts). */
   static?: true;
+  /** As checks.mts's Expect: served whole by the proxy, with no script, so it carries no data-theme. */
+  bare?: true;
   /** Fetched, not opened: an image, a badge, JSON, XML or bytes, which must answer `status` (200) and hold what it says. */
   fetch?: "png" | "svg" | "json" | "xml" | "csv" | "bin";
   /** The status a fetched row answers while the index is down, when not 200. */
@@ -1406,7 +1408,7 @@ export const PAGES: Row[] = [
   { name: "password swarm", path: `/s/${HOST}/locked`, landmark: heading("Only the catalog entry is public") },
   { name: "unknown swarm", path: `/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // An address with a malformed percent escape is answered before routing (proxy.ts), whatever the index does.
-  { name: "an address that can't be read", path: `/s/${HOST}/big/tasks/%E0%A4%A`, status: 400, static: true, landmark: h1("This address can't be read") },
+  { name: "an address that can't be read", path: `/s/${HOST}/big/tasks/%E0%A4%A`, status: 400, static: true, bare: true, landmark: h1("This address can't be read") },
   // A swarm the index doesn't follow shows its catalog entry on its sections, but has no items under them.
   { name: "task of a password swarm", path: `/s/${HOST}/locked/tasks/t-0000000000`, status: 404, landmark: notFound },
   { name: "agent of a password swarm", path: `/s/${HOST}/locked/agents/founder`, status: 404, landmark: notFound },
