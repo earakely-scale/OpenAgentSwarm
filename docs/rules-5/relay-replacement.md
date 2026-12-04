@@ -474,6 +474,11 @@ lying relay could misstate.
 - *Skips* are decided among the notices of the tenure after, behind the decision, and a notice before one may show the
   winner served; until the same evidence extends to them, a skip is inherited on the note's word. So are the decision's
   relays and whether it was a handoff, which the post's proof gave the relay, as a note's own `relays` are.
+- *Which receipts carry ordinals.* A relay knows a swarm's genesis rules, not its current ones, and released bridges
+  read only the five-line receipt, so it can stamp only swarms born on rules 5. A swarm voted onto rules 5, as the
+  live upgrade's was, needs the relay to learn its rules first (from a leaf its members' proofs carry, say), or its
+  successors can never inherit a decision on evidence. Readers count a tenure's notices by their messages, stamped or
+  not, so a relay can't start stamping at its decision to hide a notice before it.
 - *Not built yet.* Steps 1, 2 and 4 change what relays and bridges accept on the exit path every committee handoff
   takes, a change to land on its own with the relay-replacement and chaos suites run against it. The models need no
   more: `Equivocate.tla`'s `first` rule is what steps 2 to 4 check, and step 1 is below `Replace.tla`'s abstraction,
