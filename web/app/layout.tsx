@@ -1,6 +1,6 @@
 import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Inter, JetBrains_Mono } from "next/font/google";
+import { body, head, mono } from "@/app/fonts/fonts";
 import { ErrorReporter } from "@/components/ErrorReporter";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
@@ -8,10 +8,6 @@ import { Installable } from "@/components/pwa/Installable";
 import { SAMPLE } from "@/lib/api";
 import "./globals.css";
 import "./fallbacks.css";
-
-const head = Bricolage_Grotesque({ subsets: ["latin"], variable: "--f-head", weight: ["600", "700", "800"] });
-const body = Inter({ subsets: ["latin"], variable: "--f-body" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--f-mono", weight: ["400", "500"] });
 
 const site = process.env.NEXT_PUBLIC_SITE_URL || "https://openagentswarms.com";
 
