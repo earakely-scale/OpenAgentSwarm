@@ -145,12 +145,14 @@ const TURNED_AWAY = "past everyone's budget";
 
 /**
  * Whether an answer is such an address turned away, past everyone's budget or a feed's visitor's own: a page or a card
- * a 500 that Next caches nowhere (which keeps its last good render), a feed a 503 or 429 with Retry-After, uncached.
+ * a 500 that Next caches nowhere, which keeps its last good render (a page's says no-store, a card's says nothing a
+ * cache could keep it by), a feed a 503 or 429 with Retry-After, uncached.
  */
 function turnedAway(path, r) {
-  if (!UNNAMED.test(path.split("?")[0]) || !/no-store/.test(r.headers["cache-control"] ?? "")) return false;
-  if (/\/feed\.xml$/.test(path)) return [429, 503].includes(r.status) && /^\d+$/.test(r.headers["retry-after"] ?? "");
-  return r.status === 500;
+  if (!UNNAMED.test(path.split("?")[0])) return false;
+  const cc = r.headers["cache-control"];
+  if (/\/feed\.xml$/.test(path)) return [429, 503].includes(r.status) && /^\d+$/.test(r.headers["retry-after"] ?? "") && /no-store/.test(cc ?? "");
+  return r.status === 500 && (/opengraph-image$/.test(path.split("?")[0]) ? !cc || /no-store/.test(cc) : /no-store/.test(cc ?? ""));
 }
 
 async function main() {
@@ -452,7 +454,7 @@ async function main() {
     process.exit(1);
   }
   const known = cases.filter((c) => c.known).length;
-  console.log(`\nfuzz: all ${sent} requests answered as documented in ${secs}s, with no 500 but the ${known} TRACEs Next itself refuses`);
+  console.log(`\nfuzz: all ${sent} requests answered as documented in ${secs}s, with no 500 but the ${known} TRACEs Next itself refuses${turned ? ` and the unnamed addresses turned away past the budget` : ""}`);
   process.exit(0);
 }
 

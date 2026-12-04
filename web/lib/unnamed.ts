@@ -8,7 +8,10 @@ import type { Detail, MemberDetail, Read, Repo } from "./types";
 
 /** Reads of what no shared read names, a second and at once, for every page, card and feed in this process. */
 export const UNNAMED = { rate: 5, burst: 50 };
-const take = limiter(UNNAMED.rate, UNNAMED.burst);
+/** One bucket for the process: Next bundles pages, cards and route handlers apart, each with its own copy of this
+ * module, so the bucket is kept where they all find the same one. */
+const shared = globalThis as { oasUnnamed?: ReturnType<typeof limiter> };
+const take = (shared.oasUnnamed ??= limiter(UNNAMED.rate, UNNAMED.burst));
 
 const memo = cache(() => new Map<string, Promise<unknown>>());
 
