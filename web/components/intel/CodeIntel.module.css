@@ -199,6 +199,11 @@
   color: var(--text-3);
 }
 
+/* On the marked row's tinted ground the dim tone falls short of the small text's contrast. */
+.item[aria-current] .space {
+  color: var(--text-2);
+}
+
 .showAll {
   display: block;
   margin: 6px 16px 4px;
