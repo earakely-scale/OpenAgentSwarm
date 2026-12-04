@@ -287,15 +287,22 @@ export async function check(page: Page, path: string, row: Expect) {
   const titled = (await page.title()) !== "";
   expect(found.filter((v) => !(titled && v.startsWith("document-title "))), "no serious or critical accessibility violations").toEqual([]);
   if (row.act) await row.act(page);
-  // Firefox lays out MathML as it parses, so a network chunk that ends inside a fraction reports the fraction as
-  // invalid for that moment; it counts only if a fraction in the finished page really is.
-  const fractions = problems.filter((p) => MFRAC.test(p));
-  if (fractions.length && (await page.evaluate(() => [...document.querySelectorAll("mfrac")].every((f) => f.children.length === 2))))
-    problems.splice(0, problems.length, ...problems.filter((p) => !MFRAC.test(p)));
+  // Firefox lays out MathML as it parses, so a network chunk that ends inside a fraction or a script reports it as
+  // invalid for that moment; it counts only if an element of its kind in the finished page really is.
+  const midParse = (p: string) => {
+    const tag = MATHML.exec(p)?.[1];
+    return tag !== undefined && Object.hasOwn(CHILDREN, tag) ? tag : undefined;
+  };
+  const tags = [...new Set(problems.map(midParse).filter((t) => t !== undefined))];
+  const want = Object.fromEntries(tags.map((t) => [t, CHILDREN[t as keyof typeof CHILDREN]]));
+  if (tags.length && (await page.evaluate((w) => Object.entries(w).every(([t, n]) => [...document.querySelectorAll(t)].every((e) => e.children.length === n)), want)))
+    problems.splice(0, problems.length, ...problems.filter((p) => midParse(p) === undefined));
   expect(problems, "the console stays quiet").toEqual([]);
 }
 
-const MFRAC = /Invalid markup: Incorrect number of children for <mfrac\/> tag/;
+const MATHML = /Invalid markup: Incorrect number of children for <(\w+)\/> tag/;
+/** How many children each MathML element Firefox checks this way holds. */
+const CHILDREN = { mfrac: 2, mroot: 2, msub: 2, msup: 2, munder: 2, mover: 2, msubsup: 3, munderover: 3 };
 
 const TYPES = {
   png: /^image\/png/,
