@@ -331,8 +331,9 @@ is one line in `PAGES`; the accessibility debt the suite found on main is `DEBT`
 inside one kind of element, to shrink, never grow. Each mode's server writes to `test-results/<mode>-server.log`, whose
 end is printed when the mode fails.
 
-`node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `E2E_SKIP_BUILD=1` reuses the last
-builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. The fake index runs alone too:
+`node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `-- --shard=2/4` the second of four
+shards of each mode's tests, dealt by how long each test takes on CI (`e2e/durations.json`) rather than cut by count,
+`E2E_SKIP_BUILD=1` reuses the last builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. The fake index runs alone too:
 `node e2e/fake-index.mjs 8100`, then `OAS_INDEX_URL=http://127.0.0.1:8100 npm run dev` (or `/503`, `/old`). On its
 newborn swarm, the newcomers `SCRIPTED` names join a moment after a page first asks for them and work through their
 first task over its next few polls, each to a state the guided join shows (accepted, sent back with the reviewer's
@@ -546,7 +547,10 @@ interaction, the one that shifted most). `node scripts/vitals.mjs <log export> [
 in any of its forms and gives each route's 75th percentile and share rated good for every metric, as Chrome's field data
 does, and what the slow loads had in common.
 
-CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`: runners at once for the current
-index in shards with the budgets (`web-e2e (current)`), the older one, 503 with none, and WebKit and Firefox in shards
-of their own (`web-e2e (browsers)`), each keeping its report, traces and server log when it fails, and the visual
-mode as `web-visual`, a runner per engine. Deployment settings live outside this repository.
+CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`, in shards at once that each
+build the site for their modes: the current index's with the budgets (`web-e2e (current)`), the older index's, 503's
+and none's (`web-e2e (old 503 down)`), and WebKit's and Firefox's (`web-e2e (browsers)`), each keeping its report,
+traces and server log when it fails, and the visual mode as `web-visual`, a runner per engine. A shard's tests are
+dealt by how long each took on CI, so a group's shards end together, and its check fails unless they ran every test
+once. When a change moves where the time goes and the shards drift apart, refresh `e2e/durations.json` from a run's
+artifacts (`e2e/shards.mjs` says how). Deployment settings live outside this repository.

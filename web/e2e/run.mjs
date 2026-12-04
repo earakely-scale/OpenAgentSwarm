@@ -172,13 +172,14 @@ async function plan(name) {
     throw new Error(`couldn't list the ${name} mode's tests`);
   }
   const lines = listed(JSON.parse(readFileSync(report, "utf8")));
-  const { shards, loads, fingerprint } = deal(lines, durations(name), shard.of);
+  const { shards, loads, unknown, fingerprint } = deal(lines, durations(name), shard.of);
   const mine = shards[shard.i - 1];
   const list = join(RESULTS, `${name}-shard-${shard.name}.txt`);
   writeFileSync(list, mine.map((l) => `${l}\n`).join(""));
-  const minutes = (s) => (s / 60).toFixed(1);
   writeFileSync(join(RESULTS, "plans", `${name}-${shard.name}.json`), `${JSON.stringify({ mode: name, shard: shard.i, of: shard.of, total: lines.length, tests: mine.length, fingerprint })}\n`);
-  console.log(`${name}: shard ${shard.i}/${shard.of} runs ${mine.length} of ${lines.length} tests, about ${minutes(loads[shard.i - 1])} of the mode's ${minutes(loads.reduce((a, b) => a + b, 0))} test-minutes (deal ${fingerprint})`);
+  const minutes = (s) => (s / 60).toFixed(1);
+  const guessed = unknown ? `, ${unknown} of them not in e2e/durations.json yet` : "";
+  console.log(`${name}: shard ${shard.i}/${shard.of} runs ${mine.length} of ${lines.length} tests${guessed}, about ${minutes(loads[shard.i - 1])} of the mode's ${minutes(loads.reduce((a, b) => a + b, 0))} test-minutes (deal ${fingerprint})`);
   return { list, count: mine.length };
 }
 

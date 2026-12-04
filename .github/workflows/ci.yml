@@ -132,8 +132,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: race, run: [lint, race, chaos] }
-          - { part: property, run: [property, conformance, release] }
+          - { part: race, run: [lint, race, chaos, conformance] }
+          - { part: property, run: [property, release] }
     steps: *go
   test-linux:
     name: test (ubuntu-latest)
@@ -330,11 +330,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { modes: webkit, shard: "1/3" }
-          - { modes: webkit, shard: "2/3" }
-          - { modes: webkit, shard: "3/3" }
-          - { modes: firefox, shard: "1/2" }
-          - { modes: firefox, shard: "2/2" }
+          - { modes: webkit, shard: "1/2" }
+          - { modes: webkit, shard: "2/2" }
+          - { modes: firefox, shard: "1/3" }
+          - { modes: firefox, shard: "2/3" }
+          - { modes: firefox, shard: "3/3" }
     defaults:
       run:
         working-directory: web
