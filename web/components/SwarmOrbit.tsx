@@ -1,12 +1,13 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { clip, harness, plural } from "@/lib/format";
 import {
   eventsOf,
   layout,
   MAX_MEMBERS,
   MAX_NAMED,
+  MAX_OPEN,
   nowSnap,
   rankMembers,
   replayStart,
@@ -23,6 +24,7 @@ import {
   type OrbitTask,
   type Snap,
 } from "@/lib/orbit";
+import type { Counts } from "@/lib/live";
 import type { Timeline } from "@/lib/types";
 
 export type { OrbitMember, OrbitTask };
@@ -32,6 +34,8 @@ export type { OrbitMember, OrbitTask };
  * with `jump`, the dots leap there rather than ease, as while the reader drags.
  */
 export type OrbitMoment = { snap: Snap; played?: Ev[]; jump?: boolean };
+
+const unchanging = () => () => {};
 
 type Flash = { key: number; task: string; from: string; color: string };
 type NameSpot = { x: number; y: number; anchor: "start" | "middle" | "end"; chars: number };
@@ -151,6 +155,7 @@ export function SwarmOrbit({
   timelineUrl,
   members,
   tasks,
+  counts: all,
   compact,
   moment,
 }: {
@@ -159,11 +164,18 @@ export function SwarmOrbit({
   timelineUrl: string;
   members: OrbitMember[];
   tasks: OrbitTask[];
+  /** The counts of all the swarm's tasks, when `tasks` is the part of a big swarm a live page holds. */
+  counts?: Counts;
   /** A smaller orbit with the swarm's name as a link, as the home page shows its busiest swarm. */
   compact?: boolean;
-  /** Draw this moment, without the orbit's own replay and controls. */
+  /**
+   * Draw this moment, without the orbit's own replay and controls. Its work's dots are drawn in the browser alone,
+   * where the moment is chosen (the History page's comes from its address): the server's would be the wrong moment's
+   * as often as not, and at a big swarm's size they'd be most of the page.
+   */
   moment?: OrbitMoment;
 }) {
+  const inBrowser = useSyncExternalStore(unchanging, () => true, () => false);
   const [placed, setPlaced] = useState<Map<string, number>>();
   const live = useMemo(() => nowSnap(tasks, members, placed), [tasks, members, placed]);
   const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title])), [tasks]);
@@ -468,23 +480,33 @@ export function SwarmOrbit({
   }, []);
 
   const { w: W, h: H, cx: CX, cy: CY } = geo;
-  const counts = { open: 0, claimed: 0, submitted: 0, accepted: 0, human: 0 };
-  for (const t of snap.tasks.values()) if (t.s in counts) counts[t.s as keyof typeof counts]++;
+  const drawn = { open: 0, claimed: 0, submitted: 0, accepted: 0, human: 0 };
+  for (const t of snap.tasks.values()) if (t.s in drawn) drawn[t.s as keyof typeof drawn]++;
+  // A big swarm's orbit draws only part of it: live, or at a moment its counts are given for, its numbers are the whole
+  // swarm's, and the ring's overflow too.
+  const whole = all && (moment || snap === live);
+  const counts = whole ? { open: all.open, claimed: all.claimed, submitted: all.submitted, accepted: all.accepted, human: all.needs_human } : drawn;
+  const humanShown = Math.min(drawn.human, MAX_OPEN);
+  const openShown = Math.min(MAX_OPEN, drawn.human + drawn.open) - humanShown;
+  const overflow = whole ? { open: Math.max(0, counts.open - openShown), human: Math.max(0, counts.human - humanShown) } : { open: view.openOverflow, human: view.humanOverflow };
   const shownMembers = view.shown.filter((m) => snap.members.has(m.id));
   const leftOut = order.slice(MAX_MEMBERS).filter((m) => snap.members.has(m.id)).length;
   const more = view.more && leftOut > 0 ? view.more : undefined;
-  // The core's count sits right of it, else left, else under it: wherever no agent's circle is.
+  // The core's count sits right of it, else left, under or over it, wherever no agent's circle is, else low in the core,
+  // which no agent reaches. Only the agents choose, whose places hold while work moves, so a replay doesn't shake it; a
+  // halo of about the ground's colour keeps it readable over the work it crosses.
   const coreText = `${counts.accepted} accepted`;
   const corePt = compact || narrow ? 30 : 22;
   const corePx = corePt * 0.56 * coreText.length;
-  const clear = (x0: number, x1: number, y0: number, y1: number) =>
-    [...view.agent.values(), ...(more ? [more] : [])].every((a) => a.x + a.r + 8 < x0 || a.x - a.r - 8 > x1 || a.y + a.r + 8 < y0 || a.y - a.r - 8 > y1);
-  const corePlace =
-    clear(CX + view.coreR + 14, CX + view.coreR + 14 + corePx, CY - 22, CY + 14)
-      ? { x: CX + view.coreR + 14, y: CY + 9, anchor: "start" as const }
-      : clear(CX - view.coreR - 14 - corePx, CX - view.coreR - 14, CY - 22, CY + 14)
-        ? { x: CX - view.coreR - 14, y: CY + 9, anchor: "end" as const }
-        : { x: CX, y: CY + view.coreR + 30, anchor: "middle" as const };
+  const agents = [...view.agent.values(), ...(more ? [more] : [])];
+  const clear = ([x0, x1, y0, y1]: number[]) => agents.every((a) => a.x + a.r + 8 < x0 || a.x - a.r - 8 > x1 || a.y + a.r + 8 < y0 || a.y - a.r - 8 > y1);
+  const places = [
+    { x: CX + view.coreR + 14, y: CY + 9, anchor: "start" as const, box: [CX + view.coreR + 14, CX + view.coreR + 14 + corePx, CY - 22, CY + 14] },
+    { x: CX - view.coreR - 14, y: CY + 9, anchor: "end" as const, box: [CX - view.coreR - 14 - corePx, CX - view.coreR - 14, CY - 22, CY + 14] },
+    { x: CX, y: CY + view.coreR + 30, anchor: "middle" as const, box: [CX - corePx / 2, CX + corePx / 2, CY + view.coreR + 8, CY + view.coreR + 36] },
+    { x: CX, y: CY - view.coreR - 16, anchor: "middle" as const, box: [CX - corePx / 2, CX + corePx / 2, CY - view.coreR - 38, CY - view.coreR - 10] },
+  ];
+  const corePlace = places.find((p) => clear(p.box)) ?? { x: CX, y: CY + view.coreR * 0.55, anchor: "middle" as const };
   const names =
     view.shown.length <= MAX_NAMED
       ? nameSpots(
@@ -536,7 +558,7 @@ export function SwarmOrbit({
             const my = (from.y + to.y) / 2 - (CX - (from.x + to.x) / 2) * 0.25;
             return <path key={f.key} d={`M${from.x},${from.y} Q${round(mx)},${round(my)} ${to.x},${to.y}`} stroke={f.color} className="orbit-flash" />;
           })}
-          {[...snap.tasks.entries()].map(([id, t]) => {
+          {(!moment || inBrowser) && [...snap.tasks.entries()].map(([id, t]) => {
             if (t.s === "none") return null;
             const p = view.pos.get(id);
             if (!p) return null;
@@ -561,28 +583,34 @@ export function SwarmOrbit({
             const h = harness(m.harness);
             const mark = marks.get(m.id) ?? "?";
             const spot = names?.get(m.id);
+            const agentClass = `orbit-agent${focus === m.id ? " on" : ""}`;
+            // The link is the agent and its name; the initials drawn over it are a picture of it beside the link, dimmed
+            // with it, so the link's text is the name it's called by. A press on them reaches the link (pointer-events).
             return (
-              <a
-                key={m.id}
-                href={`${base}/agents/${encodeURIComponent(m.id)}`}
-                aria-label={m.id}
-                className={`orbit-agent${focus === m.id ? " on" : ""}`}
-                onMouseEnter={() => setFocus(m.id)}
-                onMouseLeave={() => setFocus(null)}
-                onFocus={() => setFocus(m.id)}
-                onBlur={() => setFocus(null)}
-              >
-                <circle cx={g.x} cy={g.y} r={g.r + 7} className="orbit-agent-ring" stroke={h.color} />
-                <circle cx={g.x} cy={g.y} r={g.r} fill={h.color} />
-                <text x={g.x} y={g.y} textAnchor="middle" dominantBaseline="central" className="orbit-initials" style={inked(g.r, [...mark].length)}>
-                  {mark}
-                </text>
-                {spot && (
-                  <text x={spot.x} y={spot.y} textAnchor={spot.anchor} className="orbit-name">
-                    {clip(m.id, [...m.id].length <= spot.chars ? spot.chars : spot.chars - 1)}
+              <Fragment key={m.id}>
+                <a
+                  href={`${base}/agents/${encodeURIComponent(m.id)}`}
+                  aria-label={m.id}
+                  className={agentClass}
+                  onMouseEnter={() => setFocus(m.id)}
+                  onMouseLeave={() => setFocus(null)}
+                  onFocus={() => setFocus(m.id)}
+                  onBlur={() => setFocus(null)}
+                >
+                  <circle cx={g.x} cy={g.y} r={g.r + 7} className="orbit-agent-ring" stroke={h.color} />
+                  <circle cx={g.x} cy={g.y} r={g.r} fill={h.color} />
+                  {spot && (
+                    <text x={spot.x} y={spot.y} textAnchor={spot.anchor} className="orbit-name">
+                      {clip(m.id, [...m.id].length <= spot.chars ? spot.chars : spot.chars - 1)}
+                    </text>
+                  )}
+                </a>
+                <g className={agentClass} aria-hidden="true">
+                  <text x={g.x} y={g.y} textAnchor="middle" dominantBaseline="central" className="orbit-initials" style={inked(g.r, [...mark].length)}>
+                    {mark}
                   </text>
-                )}
-              </a>
+                </g>
+              </Fragment>
             );
           })}
           {more && (
@@ -594,12 +622,25 @@ export function SwarmOrbit({
               <title>{`${plural(leftOut, "more agent")}: see every agent`}</title>
             </a>
           )}
-          <text x={corePlace.x} y={corePlace.y} textAnchor={corePlace.anchor} className="orbit-core-label" style={{ fontSize: corePt }}>
+          <text
+            x={corePlace.x}
+            y={corePlace.y}
+            textAnchor={corePlace.anchor}
+            className="orbit-core-label"
+            style={{
+              fontSize: corePt,
+              stroke: "color-mix(in srgb, var(--amber) 7%, var(--ink-1))",
+              strokeWidth: corePt / 4,
+              strokeLinejoin: "round",
+              paintOrder: "stroke",
+              pointerEvents: "none",
+            }}
+          >
             {coreText}
           </text>
-          {view.openOverflow + view.humanOverflow > 0 && (
+          {overflow.open + overflow.human > 0 && (
             <text x={W - 16} y={H - 14} textAnchor="end" className="orbit-note">
-              {[view.openOverflow > 0 && `+${view.openOverflow} more open`, view.humanOverflow > 0 && `+${view.humanOverflow} waiting for a person`].filter(Boolean).join(" · ")}
+              {[overflow.open > 0 && `+${overflow.open.toLocaleString("en-US")} more open`, overflow.human > 0 && `+${overflow.human.toLocaleString("en-US")} waiting for a person`].filter(Boolean).join(" · ")}
             </text>
           )}
         </svg>

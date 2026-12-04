@@ -4,16 +4,23 @@ import { notFound } from "next/navigation";
 import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
 import { CodeView } from "@/components/CodeView";
+import { CodeIntelLoader } from "@/components/intel/CodeIntelLoader";
+import { MoreEntries } from "@/components/MoreEntries";
+import { WhoWroteLoader } from "@/components/provenance/WhoWroteLoader";
 import { VerdictCard } from "@/components/Verdict";
 import { Markdown } from "@/components/Markdown";
 import { WatchItGrow } from "@/components/WatchItGrow";
 import { getFileLog, getFiles, getMap, getPaths } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
+import { intelLang } from "@/lib/intelTypes";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
+import { mapView } from "@/lib/mapView";
 import { unloaded } from "@/lib/missing";
+import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
-import type { Blob, Detail, FileCommit, Files, Repo } from "@/lib/types";
+import { commitNamed, readNamed } from "@/lib/unnamed";
+import type { Blob, Detail, FileCommit, Files, Read, Repo } from "@/lib/types";
 
 export const revalidate = 30;
 
@@ -25,14 +32,20 @@ type Props = { params: Promise<SwarmParams & { repo: string; ref: string; path?:
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const repoName = decodeURIComponent(p.repo);
-  const ref = decodeURIComponent(p.ref);
-  const path = (p.path ?? []).map(decodeURIComponent).join("/");
+  const repoName = segment(p.repo);
+  const ref = segment(p.ref);
+  const path = (p.path ?? []).map(segment).join("/");
   const r = await loadSwarm(params);
   if (!r.ok) return { r, repoName, ref, path };
   const repo = r.data.repositories.find((x) => x.name === repoName);
   if (!repo || (ref !== "head" && !/^[0-9a-f]{7,64}$/.test(ref))) return { r, repoName, ref, path };
-  const files = await getFiles(r.data.id, repo.name, ref === "head" ? "" : ref, path);
+  const d = r.data;
+  const [atNamed, paths] = await Promise.all([ref === "head" || commitNamed(d, repo, ref), path ? getPaths(d.id, repo.name) : undefined]);
+  // The head's paths unread just now (the index rebuilding, or not answering) say nothing of the path: the page shows
+  // that state, as a read of the file would, rather than spend the budget on what may well be there.
+  if (paths && !paths.ok && paths.error !== "not found") return { r, repo, repoName, ref, path, files: paths as Read<Files> };
+  const named = atNamed && (!paths || (paths.ok && paths.data.some((p) => p === path || p.startsWith(`${path}/`))));
+  const files = await readNamed(`files ${d.id} ${repo.name} ${ref} ${path}`, named, () => getFiles(d.id, repo.name, ref === "head" ? "" : ref, path));
   return { r, repo, repoName, ref, path, files };
 }
 
@@ -44,7 +57,8 @@ const gone = (x: Awaited<ReturnType<typeof load>>) =>
   !x.files ||
   (!x.files.ok && (x.files.error === "bad request" || (x.files.error === "not found" && (x.ref !== "head" || !!x.path))));
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const x = await load(params);
   const { r, repo, repoName, ref, path } = x;
   if (!r.ok) return unloaded(r, repoName);
@@ -135,8 +149,11 @@ export default async function CodePage({ params }: Props) {
     atTree ? getMap(d.id, repo.name) : undefined,
     textContext(d),
   ]);
+  // A Lean or Python file the index may navigate: its names linked, its outline beside it, once the index answers.
+  const navigable = f.type === "blob" && !!f.blob?.text && !f.blob.binary && !!intelLang(f.path);
   const prefix = f.path ? `${f.path}/` : "";
-  const mapFiles = map?.ok ? map.data.files.filter((x) => x.path.startsWith(prefix)).map((x) => ({ ...x, path: x.path.slice(prefix.length) })) : [];
+  const drawn = mapView(map?.ok ? map.data.files.filter((x) => x.path.startsWith(prefix)).map((x) => ({ ...x, path: x.path.slice(prefix.length) })) : []);
+  const mapFiles = drawn.files;
   const titles: Record<string, string> = {};
   if (mapFiles.length) {
     const used = new Set(mapFiles.map((x) => x.task).filter(Boolean));
@@ -225,6 +242,7 @@ export default async function CodePage({ params }: Props) {
           members={d.member_list.map((m) => ({ id: m.id, harness: m.harness }))}
           titles={titles}
           truncated={map?.ok ? map.data.truncated : false}
+          whole={drawn.whole}
         />
       )}
 
@@ -235,7 +253,7 @@ export default async function CodePage({ params }: Props) {
           ) : (
             <LatestCommit d={d} repo={repo} sha={f.ref} />
           )}
-          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} />}
+          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} where={{ host: d.host, handle: d.handle, repo: repo.name }} />}
           {f.type === "tree" && f.readme?.text && (
             <section className="card pad prose-card" style={{ marginTop: 16 }}>
               <h2 className="card-title mono">{f.readme.path.split("/").pop()}</h2>
@@ -244,6 +262,7 @@ export default async function CodePage({ params }: Props) {
           )}
         </div>
         <aside className="col-side">
+          {navigable && <CodeIntelLoader key={`${f.path}@${f.ref}`} host={d.host} handle={d.handle} repo={repo.name} path={f.path} refId={f.ref} atHead={!pinned} />}
           {fileLog?.ok && fileLog.data.length > 0 && <FileHistory d={d} repo={repo} name={f.path.split("/").pop() ?? f.path} list={fileLog.data} />}
           <History d={d} repo={repo} />
         </aside>
@@ -252,9 +271,13 @@ export default async function CodePage({ params }: Props) {
   );
 }
 
+/** The entries a folder's page lists; past them a button reads the rest from the index. */
+const TREE_SHOWN = 300;
+
 function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg: string }) {
-  const entries = f.entries ?? [];
-  if (entries.length === 0) return <p className="faint card pad">This folder is empty.</p>;
+  const all = f.entries ?? [];
+  if (all.length === 0) return <p className="faint card pad">This folder is empty.</p>;
+  const entries = all.slice(0, TREE_SHOWN);
   return (
     <ul className="tree card">
       {f.path && (
@@ -282,15 +305,30 @@ function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg:
           {e.type === "blob" && e.size !== undefined && <span className="faint size">{size(e.size)}</span>}
         </li>
       ))}
+      {all.length > entries.length && (
+        <MoreEntries swarm={d.id} repo={repo.name} path={f.path} refId={refSeg === "head" ? "" : refSeg} from={entries.length} total={all.length} href={codePath(d, repo.name, refSeg)} />
+      )}
     </ul>
   );
 }
 
-async function FileBlob({ f, blob, ctx }: { f: Files; blob: Blob; ctx: Awaited<ReturnType<typeof textContext>> }) {
+async function FileBlob({
+  f,
+  blob,
+  ctx,
+  navigable,
+  where,
+}: {
+  f: Files;
+  blob: Blob;
+  ctx: Awaited<ReturnType<typeof textContext>>;
+  navigable: boolean;
+  where: { host: string; handle: string; repo: string };
+}) {
   const name = f.path.split("/").pop() ?? f.path;
   const markdown = /\.(md|markdown)$/i.test(name) && !blob.binary && blob.text;
   return (
-    <section className="card file">
+    <section className="card file" data-intel-code={navigable ? "" : undefined}>
       <div className="file-head">
         <span className="mono" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
           {name}
@@ -300,6 +338,7 @@ async function FileBlob({ f, blob, ctx }: { f: Files; blob: Blob; ctx: Awaited<R
           {blob.text ? ` · ${blob.text.split("\n").length.toLocaleString("en-US")} lines` : ""}
         </span>
       </div>
+      {!blob.binary && !!blob.text && <WhoWroteLoader key={`${f.path}@${f.ref}`} host={where.host} handle={where.handle} repo={where.repo} path={f.path} refId={f.ref} />}
       {blob.binary ? (
         <p className="faint pad">A binary file; the index doesn&apos;t show its contents.</p>
       ) : markdown ? (

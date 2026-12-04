@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { LiveSwarm } from "@/components/live/LiveSwarm";
+import { KeepOffline } from "@/components/pwa/KeepOffline";
 import { Qr } from "@/components/watch/Qr";
 import { WatchView } from "@/components/watch/WatchView";
 import { getEvents } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
-import { liveMembers, liveTasks } from "@/lib/liveProps";
+import { liveHolds, liveMembers, liveTasks } from "@/lib/liveProps";
 import { planSteps } from "@/lib/planmap";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -16,7 +18,8 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Watch" };
   return {
@@ -35,10 +38,14 @@ export default async function Watch({ params }: Props) {
   const d = r.data;
   const events = await getEvents(60, d.id, 30);
   const link = SITE + swarmPath(d);
-  const trees = planSteps(d.task_list).map((p) => ({ root: p.root.id, title: p.root.title, ids: p.steps.map((t) => t.id) }));
+  // Only a plan with steps still to do can have one accepted while the page is open.
+  const trees = planSteps(d.task_list)
+    .map((p) => ({ root: p.root.id, title: p.root.title, ids: p.steps.map((t) => t.id), done: p.steps.filter((t) => t.status === "accepted").length }))
+    .filter((p) => p.done < p.ids.length);
   const now = new Date();
   return (
-    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={liveTasks(d)} members={liveMembers(d)} steady>
+    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={liveTasks(d)} counts={d.tasks} holds={liveHolds(d)} members={liveMembers(d)} steady>
+      <KeepOffline swarm={{ id: d.id, host: d.host, handle: d.handle, name: clip(d.name, 60), goal: clip(d.goal, 220) }} />
       <WatchView
         name={clip(d.name, 60)}
         goal={clip(d.goal, 220)}

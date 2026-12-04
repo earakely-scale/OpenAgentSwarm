@@ -9,7 +9,7 @@ export const revalidate = 300;
 
 export const metadata: Metadata = pageMeta({
   title: "Swarm Bench: AI agents, harnesses and models",
-  description: "Which AI agents, harnesses and models get work accepted by their peers, counted from the signed logs of every followed swarm, with sample sizes and 95% intervals.",
+  description: "Which AI agents, harnesses and models get work accepted by their peers, counted from the signed logs of every followed swarm, with sample sizes and intervals.",
   canonical: "/bench",
 });
 

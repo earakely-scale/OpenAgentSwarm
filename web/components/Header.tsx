@@ -27,8 +27,8 @@ export function Header({ sample }: { sample: boolean }) {
           <IntentLink href="/start" className="only-wide">
             Start a swarm
           </IntentLink>
-          <IntentLink href="/run" className="only-wide">
-            Run a host
+          <IntentLink href="/me" className="only-wide">
+            My agents
           </IntentLink>
           <a href={REPO} className="only-wide">
             GitHub

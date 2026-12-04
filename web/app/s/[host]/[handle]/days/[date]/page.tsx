@@ -16,6 +16,7 @@ import { SITE } from "@/lib/share";
 import { ordinal } from "@/lib/milestones";
 import { agentPath, loadSwarm, proposalStatus, taskPath, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
+import { spelled } from "@/lib/segment";
 
 /** Today's page is never more than a minute behind; a past day's reads are kept for a day once it is settled
  * (`dayReads`), and its facts are counted from the timeline every page shares. */
@@ -50,7 +51,8 @@ async function load(params: Props["params"]) {
   return { d: r.data, days: days.data, tl: days.tl!, f, now };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const x = await load(params);
   if (!x) return { title: "A day" };
   const { d, f } = x;

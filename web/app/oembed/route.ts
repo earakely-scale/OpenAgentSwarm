@@ -1,6 +1,10 @@
-import { getSwarm } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
+import { upstreamGate } from "@/lib/rateLimit";
 import { EMBED, oembedHTML, SITE } from "@/lib/share";
+import { listedSwarm } from "@/lib/swarmEntry";
+
+/** A CMS asks once for a pasted link, and the CDN keeps each answer five minutes. */
+const gate = upstreamGate({ rate: 5, burst: 30 }, { rate: 30, burst: 120 });
 
 const headers = { "Cache-Control": "public, max-age=300, s-maxage=300, stale-while-revalidate=600", "Access-Control-Allow-Origin": "*" };
 const fail = (status: number, error: string) =>
@@ -30,14 +34,17 @@ const dimension = (v: string | null) => {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 };
 
-/** oEmbed for swarm pages: a rich embed of the swarm's live orbit, as blogs and CMSs ask for it from a pasted link. */
+/** oEmbed for swarm pages: a rich embed of the swarm's live orbit, as blogs and CMSs ask for it from a pasted link. Only
+ * a swarm the directory lists is read. */
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const format = q.get("format") ?? "json";
   if (format !== "json") return fail(501, "only format=json is served");
   const at = swarmOf(q.get("url") ?? "", req);
   if (!at) return fail(404, "not a swarm page on this site");
-  const r = await getSwarm(at.host, at.handle);
+  const wait = gate(req);
+  if (wait) return Response.json({ error: "busy" }, { status: 429, headers: { ...headers, "Cache-Control": "no-store", "Retry-After": String(wait) } });
+  const r = await listedSwarm(at.host, at.handle);
   if (!r.ok) return fail(r.error === "not found" ? 404 : 503, r.error);
   const d = r.data;
   const maxW = dimension(q.get("maxwidth"));

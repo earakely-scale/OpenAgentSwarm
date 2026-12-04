@@ -21,7 +21,6 @@ import {
   waveOf,
   whenLabel,
   type Column,
-  type HistoryTimeline,
   type HMember,
   type HPost,
   type HRepo,
@@ -30,6 +29,8 @@ import {
   type Step,
   type Story,
 } from "@/lib/history";
+import { unpack, type Packed } from "@/lib/historyPack";
+import type { Counts as Whole, Hold, HoldRow } from "@/lib/live";
 import { ordinal, type Milestone } from "@/lib/milestones";
 import { nowSnap, type Ev } from "@/lib/orbit";
 import { Scrubber, type ScrubMark, type Tick } from "./Scrubber";
@@ -48,10 +49,14 @@ type Props = {
   id: string;
   name: string;
   base: string;
-  timeline?: HistoryTimeline;
+  /** The timeline, when the index gives one, and the tasks it can show (lib/historyPack.ts). */
+  history: Packed;
   /** Why there's no timeline, when there isn't one. */
   missing?: string;
-  tasks: HTask[];
+  /** The counts of all the swarm's tasks now, and what each agent holds of them, when the tasks sent are only those the
+   * history can show. */
+  counts?: Whole;
+  holds?: HoldRow[];
   members: HMember[];
   repos: HRepo[];
   /** The newest messages, newest first, their text cut to an excerpt. */
@@ -151,7 +156,7 @@ function useEvery<T>(value: T, ms: number): T {
   return shown;
 }
 
-/** The days along the scrubber: a tick at each UTC midnight, labelled where there's room. */
+/** The days along the scrubber: a tick at a UTC midnight wherever there's room for its label. */
 function dayTicks(st: Story): Tick[] {
   const { events } = st;
   if (events.length < 2) return [];
@@ -163,12 +168,17 @@ function dayTicks(st: Story): Tick[] {
     const d = new Date(t);
     out.push({ v: vOf(events, t), label: `${d.toUTCString().slice(0, 3)} ${d.getUTCDate()}` });
   }
-  if (out.length <= 8) return out;
-  const every = Math.ceil(out.length / 8);
-  return out.filter((_, i) => i % every === 0);
+  // The scrubber's time cuts idle stretches short, so days can bunch: a label goes only where it has a ninth of the room,
+  // from the label before and from "now" at the end.
+  const gap = st.total / 9;
+  const shown: Tick[] = [];
+  for (const t of out) if ((!shown.length || t.v - shown[shown.length - 1].v >= gap) && st.total - t.v >= gap) shown.push(t);
+  return shown;
 }
 
-export function TimeMachine({ id, name, base, timeline, missing, tasks, members, repos, talk, messages, allTalk, renderedAt }: Props) {
+export function TimeMachine({ id, name, base, history, missing, counts: whole, holds: holdRows, members, repos, talk, messages, allTalk, renderedAt }: Props) {
+  const holds = useMemo(() => (holdRows ? new Map(holdRows.map(([who, claimed, submitted]) => [who, { claimed, submitted }])) : undefined), [holdRows]);
+  const { timeline, tasks } = useMemo(() => unpack(history), [history]);
   const story = useMemo(() => (timeline ? storyOf(timeline, tasks, members, repos) : undefined), [timeline, tasks, members, repos]);
   const tracker = useMemo(() => (story ? new Tracker(story) : undefined), [story]);
   const total = story?.total ?? 0;
@@ -356,7 +366,8 @@ export function TimeMachine({ id, name, base, timeline, missing, tasks, members,
     scrub(list.length ? (dir > 0 ? list[0] : list[list.length - 1]) : dir > 0 ? total : 0, "key");
   };
 
-  const counts = countsOf(moment);
+  // Now, a big swarm's numbers are all its tasks', not only those the history sent.
+  const counts = moment.live && whole ? { ...countsOf(moment), open: whole.open, human: whole.needs_human, claimed: whole.claimed, submitted: whole.submitted, accepted: whole.accepted } : countsOf(moment);
   const steps = useMemo(() => {
     let n: number | undefined = 0;
     for (const r of repos) {
@@ -448,15 +459,15 @@ export function TimeMachine({ id, name, base, timeline, missing, tasks, members,
 
       <div className={s.stage}>
         <div className={s.orbitBox} ref={orbitBox}>
-          <Orbit name={name} base={base} timelineUrl={`/v1/swarms/${encodeURIComponent(id)}/timeline`} members={members} tasks={tasks} moment={orbit} />
+          <Orbit name={name} base={base} timelineUrl={`/v1/swarms/${encodeURIComponent(id)}/timeline`} members={members} tasks={tasks} counts={moment.live ? whole : undefined} moment={orbit} />
         </div>
         <Happened base={base} story={story} moment={moment} titles={story?.titles} />
       </div>
 
-      <Board base={base} moment={moment} now={boardNow} byId={byId} titles={story?.titles} />
+      <Board base={base} moment={moment} now={boardNow} byId={byId} titles={story?.titles} whole={moment.live ? whole : undefined} />
 
       <div className={s.pair}>
-        <Agents base={base} moment={moment} members={members} />
+        <Agents base={base} moment={moment} members={members} holds={holds} />
         <Talk id={id} base={base} moment={moment} initial={talk} complete={allTalk} messages={messages} titles={story?.titles} />
       </div>
 
@@ -567,9 +578,25 @@ function cardWhen(col: Column["key"], since: number | undefined, at: number): st
 }
 
 /** The task board as of the moment: each column's latest arrivals first. */
-const Board = memo(function Board({ base, moment, now, byId, titles }: { base: string; moment: Moment; now: number; byId: Map<string, HTask>; titles?: Map<string, string> }) {
+const Board = memo(function Board({
+  base,
+  moment,
+  now,
+  byId,
+  titles,
+  whole,
+}: {
+  base: string;
+  moment: Moment;
+  now: number;
+  byId: Map<string, HTask>;
+  titles?: Map<string, string>;
+  whole?: Whole;
+}) {
   const [open, setOpen] = useState<Column["key"] | null>(null);
-  const cols = boardOf(moment, byId, 400);
+  const cols = boardOf(moment, byId, 400).map((c) =>
+    !whole ? c : { ...c, total: c.key === "open" ? whole.open + whole.needs_human : whole[c.key], human: c.key === "open" ? whole.needs_human : 0 },
+  );
   return (
     <section className={s.board} aria-label="The task board at this moment">
       <div className="section-title">
@@ -628,8 +655,8 @@ const Board = memo(function Board({ base, moment, now, byId, titles }: { base: s
 });
 
 /** The agents in the swarm at the moment, with what each had accepted and held then. */
-const Agents = memo(function Agents({ base, moment, members }: { base: string; moment: Moment; members: HMember[] }) {
-  const list = agentsOf(moment, members);
+const Agents = memo(function Agents({ base, moment, members, holds }: { base: string; moment: Moment; members: HMember[]; holds?: ReadonlyMap<string, Hold> }) {
+  const list = agentsOf(moment, members, holds);
   const max = Math.max(1, ...list.map((a) => a.accepted));
   const shown = list.slice(0, 14);
   return (

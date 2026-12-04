@@ -59,7 +59,7 @@ type verifyFork struct {
 // runVerify replays a membership's copy of the log from scratch, apart from its bridge, and checks it against the
 // host's signed checkpoint: anyone holding a copy can check the swarm's history themselves.
 func runVerify(args []string) error {
-	fs := flag.NewFlagSet("verify", flag.ExitOnError)
+	fs := newFlagSet("verify", flag.ExitOnError)
 	sw := fs.String("swarm", "", "swarm name")
 	ag := fs.String("agent", "", "agent id")
 	dirFlag := fs.String("dir", "", "membership folder")

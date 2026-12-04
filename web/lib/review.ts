@@ -334,9 +334,16 @@ function treeOrder(a: string, b: string): number {
   return x.length - y.length;
 }
 
+const pathOf = (r: Raw) => (r.deleted ? (r.a ?? r.hdr) : (r.b ?? r.a ?? r.hdr));
+
+/** A patch's files in its order, each with the path it names, decoded as git quotes it, and its hunks. */
+export function patchFiles(patch: string): { path: string; binary: boolean; hunks: Hunk[] }[] {
+  return parsePatch(patch).map((r) => ({ path: pathOf(r), binary: r.binary, hunks: r.hunks }));
+}
+
 /** A file's status and paths from what its patch says. */
 function fileOf(r: Raw): Work {
-  const path = r.deleted ? (r.a ?? r.hdr) : (r.b ?? r.a ?? r.hdr);
+  const path = pathOf(r);
   let added = 0;
   let removed = 0;
   let size = 0;
@@ -397,14 +404,11 @@ async function colour(f: ReviewFile, palette: Map<string, number>, left: { chars
   });
 }
 
-/**
- * A change ready to review: every file the index counted, in its order, with the patch's hunks for those it holds,
- * moves paired, and the lines coloured. Past `inline` characters, files carry no lines and are marked `later`.
- */
-export async function prepareChange(diff: Diff, inline = INLINE_CHARS): Promise<ReviewChange> {
-  const raws = parsePatch(diff.patch, diff.truncated);
+/** Every file the index counted, in the review's order, with the patch's hunks for those it holds, moves paired, and
+ * each with its section's anchor. */
+function reviewFiles(diff: Pick<Diff, "patch" | "truncated" | "files">): Work[] {
   const patched = new Map<string, Work>();
-  for (const r of raws) {
+  for (const r of parsePatch(diff.patch, diff.truncated)) {
     const f = fileOf(r);
     if (!patched.has(f.path)) patched.set(f.path, f);
   }
@@ -426,13 +430,34 @@ export async function prepareChange(diff: Diff, inline = INLINE_CHARS): Promise<
 
   const paired = pairMoves(files).sort((p, q) => treeOrder(p.path, q.path));
   const ids = new Set<string>();
-  let chars = 0;
   for (const f of paired) {
     let id = anchor(f.path);
     while (ids.has(id)) id += "x";
     ids.add(id);
     f.id = id;
     delete f.blobs;
+  }
+  return paired;
+}
+
+/** The review's section for each path a change's patch names: a move's for both the path it left and the one it took. */
+export function reviewSections(diff: Pick<Diff, "patch" | "truncated" | "files">): Map<string, ReviewFile> {
+  const at = new Map<string, ReviewFile>();
+  for (const f of reviewFiles(diff)) {
+    at.set(f.path, f);
+    if (f.from) at.set(f.from, f);
+  }
+  return at;
+}
+
+/**
+ * A change ready to review: every file the index counted, in its order, with the patch's hunks for those it holds,
+ * moves paired, and the lines coloured. Past `inline` characters, files carry no lines and are marked `later`.
+ */
+export async function prepareChange(diff: Diff, inline = INLINE_CHARS): Promise<ReviewChange> {
+  const paired = reviewFiles(diff);
+  let chars = 0;
+  for (const f of paired) {
     if (!f.hunks?.length) continue;
     chars += f.hunks.reduce((n, h) => n + h.lines.reduce((m, l) => m + l.length + 1, 0), 0);
     if (chars > inline) {

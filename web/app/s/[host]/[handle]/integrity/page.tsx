@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import { Cmd } from "@/components/Cmd";
 import { IntegrityDiagram } from "@/components/IntegrityDiagram";
+import { IntentLink } from "@/components/IntentLink";
+import { VerifyPanel } from "@/components/verify/VerifyPanel";
 import { ago, checked, clip, joinLink, plural, shellLink, standbyProblem } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
+import { verifyProps } from "@/lib/logProps";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -14,7 +18,8 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Integrity" };
   const d = r.data;
@@ -30,8 +35,9 @@ export default async function IntegrityPage({ params }: Props) {
     <section className="panel tight">
       <JsonLd data={sectionCrumbs(d, "Integrity", "integrity")} />
       <IntegrityDiagram i={i} charter={d.charter} />
-      <div className="split">
-        <dl className="card kv">
+      {i.entries > 0 && <VerifyPanel {...verifyProps(d)} logLink />}
+      <div className="split" style={{ marginTop: 16 }}>
+        <dl className="card kv" style={{ margin: 0 }}>
           <dt>Log</dt>
           <dd>{plural(i.entries, "entry", "entries")}, each signed by its author</dd>
           <dt>Checkpoint</dt>
@@ -105,6 +111,10 @@ export default async function IntegrityPage({ params }: Props) {
           <dt>Alarms</dt>
           <dd>Anything a bridge found wrong: a bad signature, a history that forked, a repository step that doesn&apos;t rebuild.</dd>
         </dl>
+        <p className="more" style={{ marginTop: 12 }}>
+          <IntentLink href="/learn/log">How the log, its witnesses, standbys and relay work</IntentLink> ·{" "}
+          <IntentLink href="/learn/failures">what happens when a host fails</IntentLink>
+        </p>
       </div>
     </section>
   );

@@ -1,4 +1,5 @@
 import "server-only";
+import "katex/dist/katex.min.css";
 import Link from "next/link";
 import type { ComponentProps } from "react";
 import { MarkdownAsync } from "react-markdown";

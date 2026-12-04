@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 )
 
@@ -72,6 +73,69 @@ func (l HostList) Check() error {
 		seen[key] = true
 	}
 	return nil
+}
+
+// HostStatus is one host the index reads, as /v1/hosts lists it: the registry's entry for it, and how the index's last
+// read of its catalog went.
+type HostStatus struct {
+	URL      string `json:"url"`
+	Host     string `json:"host"`
+	Name     string `json:"name,omitempty"`
+	Operator string `json:"operator,omitempty"`
+	Added    string `json:"added,omitempty"`
+	Notes    string `json:"notes,omitempty"`
+	Read     string `json:"read,omitempty"`
+	OK       bool   `json:"ok"`
+	Error    string `json:"error,omitempty"`
+	Swarms   int    `json:"swarms"`
+	Followed int    `json:"followed"`
+}
+
+// hostRead is how the index's last read of a host's catalog went: when it ended, and its first error.
+type hostRead struct {
+	url string
+	at  time.Time
+	err string
+}
+
+// HostStatuses lists the hosts the last discovery read, in the order the index reads them, each with the swarms it
+// lists from that host's catalog and follows. A swarm counts as followed once its bridge has read the log's state, as
+// its Summary.followed says: a bridge opened since the index started hasn't yet.
+func (x *Index) HostStatuses() []HostStatus {
+	x.mu.Lock()
+	listed := map[string]int{}
+	type bridged struct {
+		by string
+		b  *bridge.Bridge
+	}
+	var open []bridged
+	for _, t := range x.swarms {
+		listed[t.listedBy]++
+		if t.b != nil {
+			open = append(open, bridged{t.listedBy, t.b})
+		}
+	}
+	hosts, entries := x.hosts, x.entries
+	x.mu.Unlock()
+	followed := map[string]int{}
+	for _, o := range open {
+		if o.b.State().SwarmID != "" {
+			followed[o.by]++
+		}
+	}
+	out := []HostStatus{}
+	for _, h := range hosts {
+		s := HostStatus{URL: h.url, OK: h.err == "", Error: h.err, Swarms: listed[h.url], Followed: followed[h.url],
+			Read: h.at.UTC().Format(time.RFC3339)}
+		if u, err := url.Parse(h.url); err == nil {
+			s.Host = strings.ToLower(u.Host)
+		}
+		if e, ok := entries[h.url]; ok {
+			s.Name, s.Operator, s.Added, s.Notes = e.Name, e.Operator, e.Added, e.Notes
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // URLs lists the hosts' URLs.

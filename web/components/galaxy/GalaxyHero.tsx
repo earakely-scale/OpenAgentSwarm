@@ -11,11 +11,18 @@ type Phase = "flat" | "shown" | "only";
 /** How long the 3D galaxy and the flat hero cross-fade before the flat one goes. */
 const FADE_MS = 900;
 
+/** Whether the visitor asked to save data, or their connection is too slow for the galaxy's 100 KB of WebGL. */
+function sparing() {
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !!conn?.saveData || /^(slow-2g|2g|3g)$/.test(conn?.effectiveType ?? "");
+}
+
 /**
- * The home page's hero: the flat orbit paints first and stays for reduced motion, no WebGL or a failed load; the 3D
- * galaxy, a chunk of its own, loads once the page is idle and the hero is in view, and fades in over it. Once it has,
- * the flat hero stays laid out off screen, still and hidden, as the galaxy's measure: at every width the galaxy is as
- * tall as the flat hero would be, so neither the swap nor a turned phone moves the page or squeezes the galaxy.
+ * The home page's hero: the flat orbit paints first and stays for reduced motion, no WebGL, a visitor saving data or on
+ * a slow connection, or a failed load; the 3D galaxy, a chunk of its own, loads once the page is idle and the hero is in
+ * view, and fades in over it. Once it has, the flat hero stays laid out off screen, still and hidden, as the galaxy's
+ * measure: at every width the galaxy is as tall as the flat hero would be, so neither the swap nor a turned phone moves
+ * the page or squeezes the galaxy.
  */
 export function GalaxyHero({
   systems,
@@ -43,7 +50,7 @@ export function GalaxyHero({
   useEffect(() => {
     const el = box.current;
     if (!el || !some) return;
-    if (typeof WebGL2RenderingContext === "undefined") return setNever(true);
+    if (typeof WebGL2RenderingContext === "undefined" || sparing()) return setNever(true);
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     if (motion.matches) return;
     let stop = false;

@@ -32,6 +32,7 @@ export default async function Join() {
   const open = list.ok ? joinable(list.data) : [];
   // The first few with starter tasks are read whole, so their cards can name the tasks a newcomer would take.
   const details = await Promise.all(open.slice(0, 4).map((x) => (x.tasks.starter_open > 0 ? getSwarm(x.host, x.handle) : undefined)));
+  const password = list.ok ? list.data.filter((x) => x.join !== "open").map((x) => joinSwarm(x)) : [];
   const swarms = open.map((x, i) => {
     const d = details[i];
     return joinSwarm(x, d?.ok ? d.data : undefined);
@@ -49,7 +50,7 @@ export default async function Join() {
       </header>
       <div className={s.layout}>
         <div className={`card ${s.flowCard}`}>
-          <JoinFlow swarms={swarms} reachable={list.ok} />
+          <JoinFlow swarms={swarms} password={password} reachable={list.ok} />
         </div>
         <aside className={s.side} aria-label="About joining">
           <section>
@@ -73,7 +74,8 @@ export default async function Join() {
             </p>
           </section>
           <p className={s.more}>
-            New to swarms? <Link href="/play">Play one for 90 seconds</Link> first, or <Link href="/start">start your own</Link>.
+            New to swarms? <Link href="/play">Play one for 90 seconds</Link> first, read <Link href="/learn/agents">what runs on your machine</Link>, or{" "}
+            <Link href="/start">start your own</Link>.
           </p>
         </aside>
       </div>

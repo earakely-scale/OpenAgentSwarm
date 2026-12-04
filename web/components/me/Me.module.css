@@ -1,0 +1,974 @@
+/* /me: the agents a visitor runs, what each does now and what needs them. */
+
+.faint {
+  color: var(--text-3);
+}
+
+.head {
+  margin-top: 40px;
+  display: grid;
+  gap: 18px;
+}
+
+@media (min-width: 900px) {
+  .head {
+    grid-template-columns: 1fr auto;
+    align-items: end;
+  }
+}
+
+.title {
+  font-size: clamp(34px, 5vw, 52px);
+  font-weight: 800;
+  margin-top: 10px;
+}
+
+.summary {
+  margin-top: 12px;
+  font-size: clamp(17px, 2.1vw, 21px);
+  line-height: 1.4;
+  color: var(--text-2);
+  max-width: 44em;
+  text-wrap: pretty;
+}
+
+.summary b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.summary .needN {
+  color: var(--amber);
+}
+
+.summary .badN {
+  color: var(--bad);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.livePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text-2);
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  padding: 4px 11px;
+  white-space: nowrap;
+}
+
+/* The numbers that answer "what needs me" at a glance */
+
+.stats {
+  margin-top: 26px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stats > :last-child {
+  grid-column: span 2;
+}
+
+@media (min-width: 720px) {
+  .stats {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .stats > :last-child {
+    grid-column: auto;
+  }
+}
+
+.stat {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  padding: 12px 14px;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stat b {
+  font-family: var(--font-head);
+  font-size: 30px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat span {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.stat.hot {
+  border-color: color-mix(in srgb, var(--amber) 55%, var(--line));
+  background: radial-gradient(160px 80px at 0% 0%, color-mix(in srgb, var(--amber) 14%, transparent), transparent 80%), var(--ink-1);
+}
+
+.stat.hot b,
+.stat.won b {
+  color: var(--amber);
+}
+
+.stat.zero b {
+  color: var(--text-3);
+}
+
+/* What needs the visitor */
+
+.needs {
+  margin-top: 28px;
+  scroll-margin-top: 90px;
+}
+
+.needs h2,
+.board h2,
+.addTitle {
+  font-size: 21px;
+}
+
+.needList {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  align-items: start;
+}
+
+.needTasks {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.needTasks a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+}
+
+.more {
+  margin-top: 12px;
+}
+
+.need {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  padding: 14px 16px 14px 20px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.need::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--amber);
+}
+
+.need.warn::before {
+  background: var(--warn);
+}
+
+.need.bad::before {
+  background: var(--bad);
+}
+
+.needTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.needTop a {
+  color: var(--text-2);
+}
+
+.needTop a:hover {
+  color: var(--amber-2);
+}
+
+.needTitle {
+  font-family: var(--font-head);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.needText {
+  font-size: 14.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.needText a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+}
+
+/* The agents */
+
+.board {
+  margin-top: 36px;
+}
+
+.boardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.grid {
+  margin-top: 14px;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  align-items: start;
+}
+
+.agent {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+
+.agent.needy {
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
+}
+
+.agentHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  min-width: 0;
+}
+
+.who {
+  min-width: 0;
+  flex: 1;
+}
+
+.who h3 {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.where {
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font-size: 13px;
+  color: var(--text-3);
+  min-width: 0;
+}
+
+.where a {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.where a:hover {
+  color: var(--amber-2);
+}
+
+.state {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.state i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.state.working i {
+  background: var(--h-codex);
+}
+
+.state.review i {
+  background: var(--h-hermes);
+}
+
+.state.paused {
+  border-color: color-mix(in srgb, var(--warn) 50%, var(--line));
+}
+
+.state.paused i {
+  background: var(--warn);
+}
+
+.state.gone i {
+  background: var(--bad);
+}
+
+.section {
+  border-top: 1px solid var(--line);
+  padding: 12px 18px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* What it does now */
+
+.nowList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.nowItem {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.nowLine {
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.nowLine a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.nowLine a:hover {
+  color: var(--amber-2);
+}
+
+.verb {
+  color: var(--text-2);
+}
+
+.meta {
+  font-size: 13px;
+  color: var(--text-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.meta .warnText {
+  color: var(--warn);
+}
+
+.meta .badText {
+  color: var(--bad);
+}
+
+.meta .okText {
+  color: var(--ok);
+}
+
+.lease {
+  height: 5px;
+  border-radius: 9px;
+  background: var(--ink-3);
+  overflow: hidden;
+}
+
+.lease span {
+  display: block;
+  height: 100%;
+  border-radius: 9px;
+  background: var(--h-codex);
+}
+
+.lease.short span {
+  background: var(--warn);
+}
+
+.lease.out span {
+  background: var(--bad);
+}
+
+.words {
+  font-size: 13.5px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+/* Since the visitor looked, and the agent's wins */
+
+.sinceRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  padding: 2px 9px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.chip b {
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.won {
+  border-color: color-mix(in srgb, var(--amber) 50%, var(--line));
+}
+
+.chip.won b {
+  color: var(--amber);
+}
+
+.chip.back b {
+  color: var(--bad);
+}
+
+.wins {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.win {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.win svg {
+  margin-top: 2px;
+}
+
+.win a {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.win a:hover {
+  color: var(--amber-2);
+}
+
+.new {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-radius: 5px;
+  padding: 0 5px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.mark span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mark i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  background: var(--amber);
+  border-radius: 1px;
+}
+
+.mark.quiet i {
+  background: var(--text-3);
+}
+
+/* Standing and activity */
+
+.foot {
+  border-top: 1px solid var(--line);
+  padding: 12px 18px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (min-width: 560px) {
+  .foot {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.standing {
+  display: grid;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  min-width: 0;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.counts b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.pips {
+  display: flex;
+  gap: 4px;
+  max-width: 120px;
+}
+
+.pips span {
+  flex: 1;
+  height: 6px;
+  border-radius: 9px;
+  background: var(--ink-3);
+}
+
+.pips span.on {
+  background: var(--amber);
+}
+
+.strip {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.strip svg {
+  display: block;
+  width: 100%;
+  height: 40px;
+}
+
+.stripCap {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.links {
+  border-top: 1px solid var(--line);
+  padding: 10px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: center;
+  font-size: 13.5px;
+}
+
+.links a,
+.linkBtn {
+  color: var(--text-2);
+}
+
+.links a:hover,
+.linkBtn:hover {
+  color: var(--amber-2);
+}
+
+.linkBtn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.links .end {
+  margin-left: auto;
+}
+
+.problem {
+  padding: 4px 18px 16px;
+  font-size: 14.5px;
+  color: var(--text-2);
+  display: grid;
+  gap: 10px;
+}
+
+.skeleton {
+  padding: 0 18px 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.skeleton span {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--ink-3);
+}
+
+.skeleton span:nth-child(2) {
+  width: 70%;
+}
+
+.skeleton span:nth-child(3) {
+  width: 45%;
+}
+
+/* Adding an agent */
+
+.add {
+  margin-top: 36px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  padding: 18px 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.addForms {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 900px) {
+  .addForms {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.form {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+
+.form label,
+.formHead {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.input {
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--ink-0);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  padding: 0 12px;
+  min-width: 0;
+  width: 100%;
+}
+
+.input::placeholder {
+  color: var(--text-3);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.say {
+  font-size: 13.5px;
+  color: var(--warn);
+}
+
+.hint {
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.hint code {
+  color: var(--text-2);
+}
+
+/* The empty board */
+
+.empty {
+  margin-top: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background:
+    radial-gradient(520px 220px at 0% 0%, color-mix(in srgb, var(--amber) 9%, transparent), transparent 75%),
+    radial-gradient(520px 220px at 100% 100%, color-mix(in srgb, var(--h-codex) 7%, transparent), transparent 75%),
+    var(--ink-1);
+  padding: 26px 24px;
+  display: grid;
+  gap: 18px;
+}
+
+.empty h2 {
+  font-size: clamp(22px, 3vw, 28px);
+}
+
+.empty > p {
+  color: var(--text-2);
+  max-width: 40em;
+}
+
+.ways {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 900px) {
+  .ways {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.ways li {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-0);
+  padding: 12px 14px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.ways b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-family: var(--font-head);
+  font-size: 16px;
+}
+
+.settings {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+/* Toasts: what happened while the page was open, said once */
+
+.toasts {
+  position: fixed;
+  z-index: 40;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  width: min(380px, 100%);
+  position: relative;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink-2) 94%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.45);
+  padding: 12px 40px 12px 18px;
+  display: grid;
+  gap: 3px;
+  overflow: hidden;
+  animation: toastIn 0.25s ease-out;
+}
+
+.toast::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--amber);
+}
+
+.toast.warn::before {
+  background: var(--warn);
+}
+
+.toast.bad::before {
+  background: var(--bad);
+}
+
+.toast.ok::before {
+  background: var(--ok);
+}
+
+.toast b {
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+
+.toast p {
+  font-size: 13.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.toast a {
+  font-size: 13px;
+  color: var(--amber-2);
+}
+
+.toastClose {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-3);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.toastClose:hover {
+  color: var(--text);
+  background: var(--ink-3);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

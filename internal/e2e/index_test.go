@@ -168,6 +168,11 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	if sum.ID != id || sum.Handle != "integrity" || !sum.Followed || sum.Members != 2 || sum.Join != "open" {
 		t.Fatalf("summary: %+v", sum)
 	}
+	var hosts []index.HostStatus
+	get("/v1/hosts", &hosts)
+	if len(hosts) != 1 || !hosts[0].OK || hosts[0].Swarms != 1 || hosts[0].Followed != 1 {
+		t.Fatalf("the host counts its followed swarm as the summary does: %+v", hosts)
+	}
 	if sum.Tasks.Accepted != 2 || sum.Tasks.StarterOpen != 1 || sum.Week.Accepted != 2 || sum.Repos != 1 ||
 		sum.Tasks.Submitted != 1 {
 		t.Fatalf("summary counts: %+v", sum)
@@ -329,6 +334,36 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	get("/v1/swarms/"+id+"/repos/lib/paths", &paths)
 	if len(paths) != 1 || paths[0] != "add.py" {
 		t.Fatalf("the repository's paths at its head: %v", paths)
+	}
+	// The repository's search index builds in the background once its head moves: ask until it has.
+	var found index.SearchResults
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		found = index.SearchResults{}
+		get("/v1/swarms/"+id+"/search?q=add", &found)
+		if len(found.Repos) == 1 && !found.Repos[0].Building && found.Repos[0].Ref == task.Change.Head {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the repository's search index never finished building at the reviewed head: %+v", found.Repos)
+		}
+	}
+	if len(found.Hits) != 1 || found.Hits[0].Path != "add.py" || found.Hits[0].Match != "definition" ||
+		len(found.Hits[0].Snippets) == 0 || found.Hits[0].Snippets[0].Decl == nil || found.Hits[0].Snippets[0].Decl.Name != "add" ||
+		found.Hits[0].Snippets[0].Lines[0].Text != "def add(a, b):" || len(found.Repos) != 1 || found.Repos[0].Ref != task.Change.Head {
+		t.Fatalf("code search finds add's definition at the reviewed head: %+v", found)
+	}
+	get("/v1/swarms/"+id+"/search?kind=tasks&q=haiku", &found)
+	if len(found.Hits) != 1 || found.Hits[0].Task != plain || found.Hits[0].Status != "accepted" || found.Counts.Code != 0 {
+		t.Fatalf("task search: %+v", found)
+	}
+	get("/v1/swarms/"+id+"/search?kind=talk&q="+url.QueryEscape(`"shared lib"`), &found)
+	if len(found.Hits) != 1 || found.Hits[0].Actor != "founder" || found.Hits[0].PostKind != "msg.post" || found.Hits[0].Time == "" {
+		t.Fatalf("talk search: %+v", found)
+	}
+	for q, status := range map[string]int{"?q=": 400, "?q=a&kind=files": 400, "?q=a&repo=nope": 404, "?q=a&limit=x": 400} {
+		if resp, err := http.Get(api.URL + "/v1/swarms/" + id + "/search" + q); err != nil || resp.StatusCode != status {
+			t.Errorf("search%s: %v %v, want %d", q, resp.Status, err, status)
+		}
 	}
 	var hist []index.FileCommit
 	get("/v1/swarms/"+id+"/repos/lib/log?path=add.py", &hist)

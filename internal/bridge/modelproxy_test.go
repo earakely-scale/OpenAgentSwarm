@@ -31,17 +31,22 @@ func TestModelProxyKeepsTheKey(t *testing.T) {
 	if !strings.HasPrefix(p.URL, "http://127.0.0.1:") {
 		t.Fatalf("the proxy should listen on loopback: %s", p.URL)
 	}
+	client := &http.Client{Transport: &http.Transport{}} // not the default one, which other tests' servers flush
+	defer client.CloseIdleConnections()
 	call := func(header, value string) (int, string) {
 		req, _ := http.NewRequest(http.MethodPost, p.URL+"/v1/messages", strings.NewReader("{}"))
 		if header != "" {
 			req.Header.Set(header, value)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("reading the answer after %q: %v", body, err)
+		}
 		return resp.StatusCode, string(body)
 	}
 	if code, _ := call("Authorization", "Bearer sk-real"); code != http.StatusUnauthorized {

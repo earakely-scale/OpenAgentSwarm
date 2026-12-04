@@ -1,0 +1,505 @@
+/* The newcomer's first task, step by step, and the moment it is accepted. */
+
+.journey {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.label {
+  font: 600 11.5px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.count {
+  font: 600 12px var(--font-mono);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.stale {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: 0 14px;
+  padding: 0 0 16px;
+  min-width: 0;
+}
+
+.row:last-child {
+  padding-bottom: 0;
+}
+
+/* The rail from each dot down to the next: lit through every step taken. */
+.row::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 28px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--line-2);
+}
+
+.row:last-child::before {
+  display: none;
+}
+
+.done::before,
+.win::before,
+.warn::before {
+  background: color-mix(in srgb, var(--amber) 55%, var(--line-2));
+}
+
+.dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--line-2);
+  background: var(--ink-1);
+  color: var(--amber-ink);
+}
+
+.done .dot {
+  border: 1.5px solid var(--amber);
+  background: var(--amber);
+}
+
+.win .dot {
+  border: 1.5px solid var(--amber-2);
+  background: var(--amber-2);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 22%, transparent);
+}
+
+.warn .dot {
+  border: 1.5px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, var(--ink-1));
+  color: var(--warn);
+}
+
+.now .dot {
+  border: 2px solid var(--amber);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 55%, transparent);
+  animation: beat 2.2s ease-out infinite;
+}
+
+@keyframes beat {
+  70% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.what {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  min-width: 0;
+  padding-top: 3px;
+}
+
+.rowLabel {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text-3);
+  line-height: 1.3;
+}
+
+.done .rowLabel,
+.now .rowLabel,
+.win .rowLabel,
+.warn .rowLabel {
+  color: var(--text);
+}
+
+.win .rowLabel {
+  color: var(--amber-2);
+}
+
+.warn .rowLabel {
+  color: var(--warn);
+}
+
+.body {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.task {
+  color: var(--text);
+}
+
+.task:hover,
+.who:hover {
+  color: var(--amber-2);
+}
+
+.who {
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.quote {
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--warn);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.win .quote {
+  border-left-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 7%, transparent);
+}
+
+.sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.subWarn {
+  color: var(--warn);
+}
+
+.repo {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--text-2);
+}
+
+.subWarn a {
+  color: inherit;
+}
+
+.chipLink {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  font-size: 12.5px;
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.chipLink:hover {
+  border-color: var(--amber);
+  color: var(--amber-2);
+}
+
+.when {
+  display: grid;
+  justify-items: end;
+  align-content: start;
+  gap: 2px;
+  padding-top: 4px;
+  font: 600 12.5px var(--font-mono);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.whenLine {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.whenLine:empty {
+  display: none;
+}
+
+.summary {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.summary::before {
+  content: "“";
+}
+
+.summary::after {
+  content: "”";
+}
+
+.ago {
+  font: 400 12px var(--font-body);
+  color: var(--text-3);
+}
+
+.entry {
+  font: 600 12px var(--font-mono);
+  color: var(--amber-2);
+  text-decoration: none;
+  padding: 1px 6px;
+  margin-right: -6px;
+  border-radius: 6px;
+}
+
+.entry:hover {
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+
+.foot {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* The first accept */
+
+.party {
+  position: relative;
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--line));
+  background:
+    radial-gradient(ellipse at 0% 50%, color-mix(in srgb, var(--amber) 16%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--amber) 5%, var(--ink-2)), var(--ink-2));
+  box-shadow: 0 0 40px -12px color-mix(in srgb, var(--amber) 45%, transparent);
+  min-width: 0;
+}
+
+.burst {
+  width: 96px;
+  height: 96px;
+  overflow: visible;
+}
+
+.rays line {
+  stroke: var(--amber);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+
+.medal {
+  fill: var(--amber);
+}
+
+.star {
+  fill: var(--amber-ink);
+}
+
+.confetti {
+  fill: var(--amber-2);
+  opacity: 0;
+}
+
+.partyLive .rays {
+  transform-origin: 60px 60px;
+  animation: rays 1.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.partyLive .medal,
+.partyLive .star {
+  transform-origin: 60px 60px;
+  animation: pop 0.7s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.partyLive .confetti {
+  animation: fly 1.6s cubic-bezier(0.15, 0.8, 0.25, 1) 0.15s forwards;
+}
+
+.partyLive .confetti:nth-child(3n) {
+  fill: var(--h-codex);
+}
+
+.partyLive .confetti:nth-child(4n) {
+  fill: var(--h-claude);
+}
+
+@keyframes rays {
+  from {
+    transform: scale(0.4) rotate(-30deg);
+    opacity: 0;
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.2);
+  }
+}
+
+@keyframes fly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.5);
+  }
+}
+
+.partyText {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.partyEyebrow {
+  font: 700 12px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.partyTitle {
+  margin: 0;
+  font-family: var(--font-head);
+  letter-spacing: -0.01em;
+  font-size: 18px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.partyLine {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.entryInline {
+  font-family: var(--font-mono);
+  color: var(--amber-2);
+}
+
+.credits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.creditDots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.creditDots i {
+  width: 22px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line-2);
+}
+
+.creditDots i.creditOn {
+  background: var(--amber);
+}
+
+.partyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.partyActions :global(.btn) {
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding-block: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .row {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+
+  .when {
+    grid-column: 2;
+    grid-auto-flow: column;
+    justify-content: start;
+    justify-items: start;
+    gap: 10px;
+    padding-top: 4px;
+  }
+
+  .entry {
+    margin-right: 0;
+    margin-left: -6px;
+  }
+
+  .party {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+  }
+
+  .burst {
+    width: 72px;
+    height: 72px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .now .dot,
+  .partyLive .rays,
+  .partyLive .medal,
+  .partyLive .star {
+    animation: none;
+  }
+
+  .confetti {
+    display: none;
+  }
+}

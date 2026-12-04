@@ -385,15 +385,16 @@ func (s *Swarm) append(m proto.Message) (int64, string, error) {
 	return s.appendLocked(m)
 }
 
-// freshen ticks a rules-4 swarm whose clock has stood still for two intervals before a member's entry is logged: the
-// host ticks a quiet swarm only once something waits on the clock, and an entry that opens a window (a proposal, an
-// objection) counts it from the swarm's round, so a window counted from a stale round could be over when it opens.
+// freshen ticks a swarm whose clock has stood still for two intervals before a member's entry is logged: the host
+// ticks a quiet swarm only once something waits on the clock, and an entry that starts a lease or opens a window (a
+// proposal, an objection) counts it from the swarm's round, so a claim made after a quiet half hour would lapse at the
+// very next tick, and a window counted from a stale round could be over when it opens.
 func (s *Swarm) freshen() {
 	if s.h.cfg.DisableTicks {
 		return
 	}
 	s.mu.Lock()
-	stale := s.st.RulesIn() >= 4 && time.Since(s.tickTry) > 2*s.h.cfg.TickEvery
+	stale := s.st.SwarmID != "" && time.Since(s.tickTry) > 2*s.h.cfg.TickEvery
 	if stale {
 		s.tickTry = time.Now() // once per two intervals, so a drand that doesn't answer doesn't hold up every entry
 	}
@@ -1599,7 +1600,7 @@ func (h *Host) WitnessLogs() []byte {
 
 // witnessLists names, one per line, the log lists of the standbys and relays this host's witnessed swarms name: a swarm
 // a standby takes over goes on under the standby's own origin, which only the standby's list names, so a witness that
-// reads them (oas witness --follow-standbys) keeps cosigning a swarm after an exit; and a relay's mailbox of a swarm is
+// reads them (oas witness does by default) keeps cosigning a swarm after an exit; and a relay's mailbox of a swarm is
 // a log the swarm's witnesses cosign, which only the relay's list names.
 func (h *Host) witnessLists(w http.ResponseWriter, r *http.Request) {
 	h.mu.RLock()

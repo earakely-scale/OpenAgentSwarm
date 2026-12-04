@@ -5,9 +5,23 @@ import { useEffect, useId } from "react";
 
 /** When the page last read the index again, whichever part of it asked: each refresh puts off the next scheduled one. */
 let refreshedAt = 0;
+/** How many mounted parts hold refreshes off. */
+let held = 0;
+
+/**
+ * Holds refresh off until the returned function is called: a not-found page inside a swarm's layout answers its own
+ * read with a 404, which Next takes for a reason to load the whole document again.
+ */
+export function holdRefresh() {
+  held++;
+  return () => {
+    held--;
+  };
+}
 
 /** Reads the page's data again, as router.refresh does, and counts it toward AutoRefresh's schedule. */
 export function refresh(router: { refresh: () => void }) {
+  if (held) return;
   refreshedAt = Date.now();
   router.refresh();
 }

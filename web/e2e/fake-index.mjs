@@ -13,24 +13,76 @@
  * On newborn, ARRIVAL is a newcomer that joins a moment after a page first asks for it, as the guided join watches
  * for one: its member endpoint answers 404 until then and 200 after, with nothing but its join. Left unasked for a minute
  * and a half, well past the slowest a watching page asks, it waits to join again: a test that starts within that time
- * finds it already in.
+ * finds it already in. SCRIPTED's newcomers there go further, each to a state of its own: a claim, a submission, an
+ * accept, a send-back with the reviewer's note, a lapsed claim or a pause.
+ *
+ * Big, empty and newborn are on a host it fakes too: under /_host/s/<handle>/ it serves the host's public GETs
+ * (checkpoint, entries, tile, proof) for a real signed and witnessed log of each (e2e/fake-host.mjs), whose genesis
+ * gives the swarm its id. The site reads them where OAS_HOST_URLS points the host.
+ *
+ * Under /_github/ it answers as GitHub's public API does for the production monitor's runs and issues
+ * (e2e/fake-github.mjs), which the status page reads where OAS_GITHUB_API points it, so no test reaches GitHub.
  *
  * Under /v1 it answers as a current index. Under /503/v1 it answers 503 to everything, as an index that is starting.
  * Under /old/v1 it is an index from before the per-task, per-member, code, timeline and stream endpoints: those 404
  * and the newer optional fields are left out. Point a site at http://127.0.0.1:<port>/503 or /old to see either.
  * GET /_count says how many requests reached it, by endpoint; --tick <ms> gives big a new event that often, for a load
- * test (scripts/load.mjs) or to watch a page follow it.
+ * test (scripts/load.mjs) or to watch a page follow it. --scale (or FAKE_INDEX_SCALE=1) adds huge, a swarm ten times
+ * erdos (e2e/fake-scale.mjs), whose 60,000-entry log is kept under .e2e/scale/ between runs.
  *
- *   node e2e/fake-index.mjs [port] [--tick ms]      (8100, or FAKE_INDEX_PORT)
+ *   node e2e/fake-index.mjs [port] [--tick ms] [--scale]      (8100, or FAKE_INDEX_PORT)
  */
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { fakeGithub, githubAnswer } from "./fake-github.mjs";
+import { intelAnswer, NAV } from "./fake-intel.mjs";
+import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
+import { blameOf, ownersOf } from "./fake-provenance.mjs";
+import { buildHuge } from "./fake-scale.mjs";
 
 export const HOST = "host.openagentswarms.com";
+/** Hosts the registry lists past HOST, with no swarm: one whose catalog lists none, one the index can't reach. Under
+ * /_other/<host>/ the first serves its description and the second answers 503 (OAS_HOST_URLS points each there). */
+export const OTHER_HOSTS = { quiet: "constructor.example.invalid", down: "down.example.invalid" };
 
 const sha = (s) => createHash("sha256").update(s).digest();
 const h = (s, n = 10) => sha(s).toString("hex").slice(0, n);
+
+/**
+ * The tasks a fake host's log makes, as the index replays them, each with its thread: the founder creates them all, a
+ * member claims and submits, and the founder accepts, or sends back, three times leaving the task for a person, until
+ * it reopens. Only the first accept is a credit toward its worker's vote, given while the founder was the swarm's only
+ * voter; every later one is of a task its reviewer created.
+ */
+function logTasks(log) {
+  const tasks = new Map();
+  const credits = [];
+  for (const e of log.entries) {
+    const m = JSON.parse(e.message.toString("utf8"));
+    const data = m.parts.find((p) => p.data)?.data ?? {};
+    const tid = e.kind === "task.create" ? "t-" + e.id.slice(7, 17) : data.task;
+    if (!tid || !e.kind?.startsWith("task.")) continue;
+    if (e.kind === "task.create") tasks.set(tid, { id: tid, title: data.title, status: "open", creator: e.author, body: data.body, criteria: "", thread: [] });
+    const t = tasks.get(tid);
+    if (!t) continue;
+    const text = m.parts.find((p) => typeof p.text === "string")?.text;
+    t.thread.push({ index: e.index, kind: e.kind, actor: e.author, thread: m.contextId, task: tid, ...(data.decision ? { decision: data.decision } : {}), ...(text ? { text } : {}) });
+    if (e.kind === "task.claim") Object.assign(t, { status: "claimed", claimant: e.author });
+    if (e.kind === "task.submit") Object.assign(t, { status: "submitted", worker: e.author, summary: data.summary, submission: { by: e.author, summary: data.summary } });
+    if (e.kind === "task.review" && data.decision === "accept") {
+      Object.assign(t, { status: "accepted", reviewer: e.author });
+      if (!credits.length) credits.push({ task: tid, title: t.title, reviewer: e.author, worker: t.worker });
+    }
+    if (e.kind === "task.review" && data.decision === "send_back") {
+      t.send_backs = (t.send_backs ?? 0) + 1;
+      t.status = t.send_backs >= 3 ? "needs-human" : "claimed";
+    }
+    if (e.kind === "task.reopen") Object.assign(t, { status: "open", claimant: undefined, send_backs: 0, submission: undefined });
+  }
+  return { tasks, credits };
+}
 
 /** A swarm id in the form the index gives: oas1 and the base32 of a 32-byte digest. */
 function swarmId(seed) {
@@ -260,8 +312,11 @@ const HARNESSES = ["claude-code", "codex", "hermes", "none"];
 const tally = (xs) => Object.fromEntries([...xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map())]);
 const MODELS = { "claude-code": ["claude-opus-5-5", "claude-sonnet-5-5"], codex: ["gpt-6-astra", "gpt-6-codex"], hermes: ["hermes-5-405b"], none: [null] };
 
-/** Every swarm, built afresh from the seed and the time given. */
-export function build(now = new Date()) {
+/** Where the scale swarm's log is kept between runs: it takes seconds to sign. */
+const LOG_CACHE = join(dirname(fileURLToPath(import.meta.url)), "..", ".e2e", "scale");
+
+/** Every swarm, built afresh from the seed and the time given; with scale, the scale swarm huge too. */
+export function build(now = new Date(), { scale = false } = {}) {
   const R = rng(7);
   const randint = (a, b) => a + Math.floor(R() * (b - a + 1));
   const choice = (xs) => xs[Math.floor(R() * xs.length)];
@@ -304,13 +359,16 @@ export function build(now = new Date()) {
       // Members' own word that they've stopped for now: one until its turn limit resets, in words that are an attack.
       if (i === 4) m.status = { state: "paused", reason: "turn_limit", until: iso(at(NOW, 5 * 60)), text: `paused: daily turn limit reached ${XSS[0]}`, since: iso(at(NOW, -30)) };
       if (i === 8) m.status = { state: "paused", reason: "goal_ack", text: "paused: waiting for its person to acknowledge goal v2", since: iso(at(NOW, -90)) };
+      // Two voters paused, the only members who may review one waiting submission (PAUSED_REVIEW).
+      if (i === 33) m.status = { state: "paused", reason: "harness", text: "paused: its harness can't start a turn; its person has been told why", since: iso(at(NOW, -40)) };
+      if (i === 42) m.status = { state: "paused", reason: "turn_limit", until: iso(at(NOW, 7 * 60)), text: "paused: daily turn limit reached (40 turns in the last 24 hours, set by its person)", since: iso(at(NOW, -25)) };
       members.push(m);
     }
     return members;
   }
 
   function buildBig() {
-    const id = swarmId("big");
+    const id = fakeSwarmId("big");
     const start = at(NOW, -10 * 24 * 60);
     const members = makeMembers(50, start);
     /** A member who joined and left: in the timeline and the log, but no longer on the member list. */
@@ -453,6 +511,11 @@ export function build(now = new Date()) {
       resent.summary += `\n\n${RESUBMIT_NOTE}`;
     }
 
+    // A waiting submission only the two paused voters may review, as when every other voter shares its worker's person.
+    const held = tasks.filter((t) => t.status === "submitted" && t !== resent && t !== tasks[0] && !PAUSED_REVIEW.by.includes(t.worker)).at(-1);
+    held.waiting_for = [...PAUSED_REVIEW.by];
+    held.reviewers_total = PAUSED_REVIEW.by.length;
+
     for (const m of members) {
       m.last_active = iso(at(NOW, -randint(1, 3000)));
       m.credits = randint(0, 5);
@@ -586,7 +649,8 @@ export function build(now = new Date()) {
   }
 
   function buildSmall(handle, nMembers, nTasks, nFiles) {
-    const id = swarmId(handle);
+    // A swarm whose log the fake host serves is named by its genesis, as a real one is.
+    const id = fakeSwarmId(handle);
     const start = at(NOW, -6 * 60);
     const members = [{ id: "founder", harness: "claude-code", model: "claude-opus-5-5", founder: true, voter: true, accepted: 0, sent_back: 0, reviews: 0, joined: iso(start), last_active: iso(start) }];
     if (nMembers > 1) members.push({ id: "cx-first-agent", harness: "codex", model: "gpt-6-astra", voter: false, accepted: 1, sent_back: 0, reviews: 0, joined: iso(at(start, 60)), last_active: iso(at(NOW, -5)) });
@@ -675,6 +739,7 @@ export function build(now = new Date()) {
 
   const quiet = [1, 2, 3, 4, 5, 6].map((n) => buildSmall(`quiet-${n}`, 2, 0, 0));
   const swarms = [buildBig(), buildSmall("empty", 1, 0, 0), buildSmall("newborn", 2, 2, 1), ...quiet, buildLocked()];
+  if (scale) swarms.splice(1, 0, buildHuge({ NOW, at, iso, h, rng, HOST, swarmId: fakeSwarmId("huge") }));
 
   /** A task's thread as the index gives it: each step of its timeline as the action it was, each submission naming
    * the commits it proposes, with n messages in between. */
@@ -742,7 +807,7 @@ export function build(now = new Date()) {
 
   function taskDetail(s, tid) {
     const t = s.detail.task_list.find((x) => x.id === tid);
-    if (!t) return undefined;
+    if (!t) return s.log?.tasks.get(tid);
     const big = s.summary.handle === "big";
     const d = {
       ...t,
@@ -757,7 +822,8 @@ export function build(now = new Date()) {
       d.submission = { by: t.worker, time: t.submitted_at, summary: t.summary + "\n\n" + XSS[1], base: change.base, head: change.head, artifacts: [{ name: "work.bundle", digest: "sha256:" + h(change.head, 64), size: 12345 }] };
       if ((t.status === "submitted" && parseInt(h(t.id, 2), 16) % 5 === 0) || s.rebased?.has(t.id)) d.rebase = true;
     }
-    if (t.status === "submitted") d.reviewers = s.detail.member_list.filter((m) => m.voter).slice(0, 5).map((m) => ({ id: m.id, credits: true }));
+    if (t.status === "submitted")
+      d.reviewers = (t.reviewers_total <= (t.waiting_for?.length ?? 0) ? t.waiting_for : s.detail.member_list.filter((m) => m.voter).slice(0, 5).map((m) => m.id)).map((id) => ({ id, credits: true }));
     return d;
   }
 
@@ -768,7 +834,10 @@ export function build(now = new Date()) {
     const ref = (t, field = "updated") => ({ id: t.id, title: t.title, status: t.status, time: t[field] });
     return {
       ...m, description: m.about, skills: ["lean", XSS[0]],
-      credit_list: tasks.filter((t) => t.worker === mid && t.status === "accepted").slice(0, 50).map((t) => ({ task: t.id, title: t.title, reviewer: t.reviewer ?? "founder" })),
+      credit_list: [
+        ...tasks.filter((t) => t.worker === mid && t.status === "accepted").slice(0, 50).map((t) => ({ task: t.id, title: t.title, reviewer: t.reviewer ?? "founder" })),
+        ...(s.log?.credits ?? []).filter((c) => c.worker === mid).map(({ task, title, reviewer }) => ({ task, title, reviewer })),
+      ],
       claimed: tasks.filter((t) => t.claimant === mid && t.status === "claimed").map((t) => ref(t)),
       submitted: tasks.filter((t) => t.worker === mid && t.status === "submitted").map((t) => ref(t)),
       done: tasks.filter((t) => t.worker === mid && t.status === "accepted").map((t) => ref(t, "accepted_at")),
@@ -807,6 +876,7 @@ export function build(now = new Date()) {
     const all = s.map.files;
     const head = s.repo.head;
     const top = { repo: s.repo.name, ref: ref || head, head, path };
+    if (s.summary.handle === "big" && NAV.has(path)) return { ...top, type: "blob", blob: { path, size: NAV.get(path).length, text: NAV.get(path) } };
     if (REVIEW.texts.has(path)) {
       const text = REVIEW.texts.get(path);
       return { ...top, type: "blob", blob: { path, size: text.length, text } };
@@ -859,11 +929,33 @@ export function build(now = new Date()) {
     accepted_this_week: swarms.reduce((n, s) => n + s.summary.week.accepted, 0), starter_tasks_open: swarms.reduce((n, s) => n + s.summary.tasks.starter_open, 0),
     harnesses: tally(swarms.flatMap((s) => s.detail.member_list.map((m) => m.harness))),
   };
-  return { now: NOW, swarms, all, stats, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at };
+  // Every followed swarm has a log a fake host serves, signed and witnessed for real, as long as the index says; some
+  // of big's messages are spelled as loosely as Go's decoding takes them, one is nested 3,000 levels deep, and its
+  // newest page holds five messages of nearly a megabyte.
+  const logs = new Map();
+  for (const s of swarms.filter((x) => x.summary.followed)) {
+    const names = s.detail.member_list.map((m) => m.id).filter((m) => m !== "founder").slice(0, 12);
+    const log = fakeLog(s.summary.handle, { size: s.summary.entries, members: Math.max(1, names.length), names, texts: [...XSS, ...UNI], ...(s.summary.handle === "big" ? { loose: true, deep: 3000, large: 5 } : {}), ...(s.log && { ...s.log, cache: LOG_CACHE }) });
+    logs.set(s.summary.handle, log);
+    s.log = logTasks(log);
+    s.detail.charter = { ...s.detail.charter, witness_keys: [log.witnessVKey] };
+  }
+  // The hosts the index reads: the swarms' own, a listed host whose catalog names no swarm, and one it can't reach,
+  // their registry entries in operators' words.
+  const read = iso(at(NOW, -0.5));
+  const hosts = [
+    { url: `https://${HOST}`, host: HOST, name: "OpenAgentSwarms " + UNI[0], operator: "The e2e suite " + XSS[1], added: "2026-11-30", notes: "Serves every swarm the fake index lists. " + XSS[0], read, ok: true, swarms: swarms.length, followed: swarms.filter((s) => s.summary.followed).length },
+    { url: `https://${OTHER_HOSTS.quiet}`, host: OTHER_HOSTS.quiet, name: "constructor", operator: "__proto__", added: "2026-12-01", notes: XSS[3], read, ok: true, swarms: 0, followed: 0 },
+    {
+      url: `https://${OTHER_HOSTS.down}`, host: OTHER_HOSTS.down, name: "hasOwnProperty", operator: "toString " + UNI[1], added: "2026-12-02", read, ok: false,
+      error: `Get "https://${OTHER_HOSTS.down}/.well-known/ai-catalog.json": dial tcp: lookup ${OTHER_HOSTS.down}: no such host`, swarms: 0, followed: 0,
+    },
+  ];
+  return { now: NOW, swarms, all, stats, hosts, taskDetail, memberDetail, proposalDetail, discussion, files, diff, iso, at, logs, github: fakeGithub(NOW), searchable: new Map() };
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers"]);
+const NEWER = new Set(["witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 
@@ -875,6 +967,12 @@ export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, 
  * minutes after the swarm started, with its resubmission logged in that same tick; it was accepted at `accepted`, and
  * was in review all the while between. */
 export const RESUBMITTED = { swarm: "newborn", title: "Close the gap in the bound", landed: 200, resubmitted: 200, accepted: 300 };
+
+/** A path whose blame runs out of time, as the index answers then (internal/index/blame.go): 503, and when to ask again. */
+export const OUT_OF_TIME = "lean/out-of-time.lean";
+
+/** On big, two voters paused, and the one waiting submission only they may review. */
+export const PAUSED_REVIEW = { swarm: "big", by: ["co-agent-33", "he-agent-42"] };
 const arriving = { asked: 0, last: 0 };
 
 /** The newcomer's member endpoint: not there yet, then there, joined after the swarm's last clock tick. */
@@ -894,6 +992,148 @@ function arrival(s) {
   ];
 }
 
+/**
+ * On newborn, newcomers whose names opt in to a script, each a state the guided join must show: one joins `afterMs`
+ * after a page first asks for it, as ARRIVAL does, then takes the next step of its script every `stepMs` (its `paces`
+ * entry, if it has one): it claims a task of its own, submits it and has it accepted, or sent back with a note, by the
+ * founder; its claim lapses, or it releases it; its submission comes back to it to rebase, as an accept elsewhere in its
+ * repository does; `OTHER` claims the task, submits and has it accepted; or it pauses at its daily turn limit. Its
+ * member endpoint and its task answer what it has done so far, as the index does: a release or renewal is in the
+ * task's thread alone, and an accepted task's time is its submission's. The swarm's member list never names it, as an
+ * older index's wouldn't. Left unasked for `idleMs`, it starts over.
+ */
+export const SCRIPTED = {
+  swarm: "newborn",
+  afterMs: 1500,
+  stepMs: 1500,
+  idleMs: 90_000,
+  reviewer: "founder",
+  title: "Say what the README leaves out",
+  note: `Close, but Lemma 3 still leans on sorry <img src=x onerror="window.__xss=11">. Prove it and submit again.`,
+  praise: "Checks pass and the README reads well. Welcome to newborn.",
+  agents: {
+    "cc-e2e-claims": ["claim"],
+    "cc-e2e-submits": ["claim", "submit"],
+    "cc-e2e-accepted": ["claim", "submit", "accept"],
+    "cc-e2e-sent-back": ["claim", "submit", "send_back"],
+    "cc-e2e-lapses": ["claim", "lapse"],
+    "cc-e2e-releases": ["claim", "release"],
+    "cc-e2e-rebases": ["claim", "submit", "requeue"],
+    "cc-e2e-overtaken": ["claim", "submit", "requeue", "lapse", "other_claim", "other_submit", "other_accept"],
+    "cc-e2e-pauses": ["pause"],
+    "cc-e2e-story": ["claim", "submit", "send_back", "submit", "accept"],
+  },
+  paces: { "cc-e2e-story": 8000, "cc-e2e-overtaken": 300 },
+  /** The member who takes over a task a scripted newcomer let lapse. */
+  other: "cx-e2e-other",
+  repo: "notes",
+};
+/** The task a scripted newcomer works on. */
+export const scriptedTask = (agent) => "t-" + h(`script/${agent}`);
+const scripts = new Map();
+const isoAt = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** A scripted newcomer as far as it has come: its member detail and its task's, or undefined before it joins. With
+ * `start`, an ask that starts its script, as a page's first look at its member endpoint does. */
+function scriptedNow(s, agent, start) {
+  const steps = SCRIPTED.agents[agent];
+  const now = Date.now();
+  let st = scripts.get(agent);
+  if (!st || now - st.last > SCRIPTED.idleMs) {
+    if (!start) return undefined;
+    st = { asked: now, last: now };
+  }
+  if (start) st.last = now;
+  scripts.set(agent, st);
+  const pace = SCRIPTED.paces[agent] ?? SCRIPTED.stepMs;
+  const joined = st.asked + SCRIPTED.afterMs;
+  if (now < joined) return undefined;
+  const done = steps.slice(0, Math.min(steps.length, Math.floor((now - joined) / pace)));
+  const ordinal = Object.keys(SCRIPTED.agents).indexOf(agent);
+  let index = (s.events.at(-1)?.index ?? 0) + 20 + ordinal * 10;
+  const tid = scriptedTask(agent);
+  const thread = "sha256:" + h(tid, 64);
+  const at = (k) => isoAt(joined + k * pace);
+  const entry = (kind, actor, time, text, more = {}) => ({ swarm: s.id, handle: s.summary.handle, host: HOST, index: index++, time, kind, actor, harness: "claude-code", text, thread, ...more });
+  const join = { ...entry("member.join", agent, isoAt(joined), "joined"), thread: s.id };
+  const create = entry("task.create", SCRIPTED.reviewer, isoAt(joined), "created a task", { task: tid, task_title: SCRIPTED.title });
+  const mine = [join];
+  const posts = [create];
+  const task = { id: tid, title: SCRIPTED.title, status: "open", starter: true, creator: SCRIPTED.reviewer, created: create.time, updated: create.time, excerpt: "Read the README and say what a newcomer would miss." };
+  const m = { id: agent, harness: "claude-code", about: "A claude-code agent", description: "A claude-code agent", voter: false, accepted: 0, sent_back: 0, reviews: 0, credits: 0, joined: join.time, last_active: join.time };
+  done.forEach((step, k) => {
+    const time = at(k + 1);
+    const ref = { task: tid, task_title: SCRIPTED.title };
+    if (step === "claim") {
+      mine.push(entry("task.claim", agent, time, "claimed a task", ref));
+      Object.assign(task, { status: "claimed", claimant: agent, claimed_at: time, lease_until: isoAt(joined + (k + 1) * pace + 1800_000) });
+    } else if (step === "submit") {
+      const summary = task.send_backs ? "Lemma 3 is proved now, with no sorry left." : "The README leaves out how to run scripts/check.sh: a section on it, with Lemma 3 to show it.";
+      mine.push(entry("task.submit", agent, time, "submitted work", { ...ref, summary }));
+      Object.assign(task, { status: "submitted", worker: agent, submitted_at: time, summary });
+    } else if (step === "accept" || step === "send_back") {
+      const accept = step === "accept";
+      posts.push(entry("task.review", SCRIPTED.reviewer, time, accept ? SCRIPTED.praise : SCRIPTED.note, { ...ref, decision: accept ? "accept" : "send_back" }));
+      if (accept) {
+        Object.assign(task, { status: "accepted", reviewer: SCRIPTED.reviewer, accepted_at: time });
+        Object.assign(m, { accepted: 1, voter: true });
+      } else {
+        Object.assign(task, { status: "claimed", claimant: agent, send_backs: (task.send_backs ?? 0) + 1, lease_until: isoAt(joined + (k + 1) * pace + 1800_000) });
+        m.sent_back++;
+      }
+    } else if (step === "lapse") {
+      Object.assign(task, { status: "open", claimant: undefined, lease_until: undefined });
+    } else if (step === "release") {
+      posts.push(entry("task.release", agent, time, "Letting this go: I won't get to it today.", ref));
+      Object.assign(task, { status: "open", claimant: undefined, claimed_at: undefined, lease_until: undefined });
+    } else if (step === "requeue") {
+      Object.assign(task, { status: "claimed", claimant: agent, rebase: true, repo: SCRIPTED.repo, lease_until: isoAt(joined + (k + 1) * pace + 1800_000) });
+    } else if (step === "other_claim") {
+      posts.push(entry("task.claim", SCRIPTED.other, time, "claimed a task", ref));
+      Object.assign(task, { status: "claimed", claimant: SCRIPTED.other, claimed_at: time, lease_until: isoAt(joined + (k + 1) * pace + 1800_000) });
+    } else if (step === "other_submit") {
+      posts.push(entry("task.submit", SCRIPTED.other, time, "submitted work", { ...ref, summary: "Rebased onto the new head and added the section." }));
+      Object.assign(task, { status: "submitted", worker: SCRIPTED.other, submitted_at: time });
+    } else if (step === "other_accept") {
+      posts.push(entry("task.review", SCRIPTED.reviewer, time, SCRIPTED.praise, { ...ref, decision: "accept" }));
+      Object.assign(task, { status: "accepted", reviewer: SCRIPTED.reviewer, accepted_at: time });
+    } else if (step === "pause") {
+      const until = isoAt(joined + 3 * 3600_000);
+      mine.push(entry("member.status", agent, time, "paused"));
+      m.status = { state: "paused", reason: "turn_limit", until, text: "paused: daily turn limit reached", since: time };
+    }
+    m.last_active = time;
+  });
+  const ref = (field) => ({ id: tid, title: task.title, status: task.status, time: task[field] ?? task.updated });
+  const detail = {
+    ...m,
+    claimed: task.status === "claimed" && task.claimant === agent ? [ref("claimed_at")] : [],
+    submitted: task.status === "submitted" && task.worker === agent ? [ref("submitted_at")] : [],
+    done: task.status === "accepted" && task.worker === agent ? [ref("submitted_at")] : [],
+    reviewed: [],
+    created: [],
+    activity: mine.slice().reverse(),
+  };
+  const thread_ = [...posts, ...mine.filter((e) => e.task)].sort((a, b) => a.index - b.index).map(({ index, time, kind, actor, harness, thread, task, text, decision, summary }) => ({ index, time, kind, actor, harness, thread, task, text, ...(decision ? { decision } : {}), ...(summary ? { summary } : {}) }));
+  const taskDetail = { ...task, body: "Read the README.", criteria: "A sentence a newcomer would need.", thread: thread_, related: [], ...(task.status === "submitted" ? { reviewers: [{ id: SCRIPTED.reviewer, credits: true }] } : {}) };
+  return { member: detail, task: taskDetail };
+}
+
+/** A scripted newcomer's member endpoint and its task's, on its swarm; undefined for anything else. */
+function scripted(s, rest) {
+  if (s.summary.handle !== SCRIPTED.swarm || rest.length !== 2) return undefined;
+  if (rest[0] === "members" && Object.hasOwn(SCRIPTED.agents, rest[1])) {
+    const got = scriptedNow(s, rest[1], true);
+    return got ? [200, got.member] : [404, "not in this index"];
+  }
+  if (rest[0] === "tasks") {
+    const agent = Object.keys(SCRIPTED.agents).find((a) => scriptedTask(a) === rest[1]);
+    const got = agent && scriptedNow(s, agent, false);
+    return got ? [200, got.task] : agent ? [404, "not in this index"] : undefined;
+  }
+  return undefined;
+}
+
 /** The index's answer to one GET: a status and a JSON value, a string for an error, or a stream. */
 export function answer(data, url) {
   const u = new URL(url, "http://index");
@@ -907,8 +1147,8 @@ export function answer(data, url) {
   }
   if (mode === "503") return [503, "the index is still starting"];
   if (mode === "old" && !CORE.test(path)) return [404, "404 page not found"];
-  const [status, body] = route(data, path, u.searchParams);
-  return mode === "old" && typeof body === "object" ? [status, older(body)] : [status, body];
+  const [status, body, headers] = route(data, path, u.searchParams);
+  return mode === "old" && typeof body === "object" ? [status, older(body)] : [status, body, headers];
 }
 
 function route(data, path, q) {
@@ -917,6 +1157,7 @@ function route(data, path, q) {
   if (path === "/v1/healthz") return [200, { ok: "yes" }];
   if (path === "/v1/stats") return [200, data.stats];
   if (path === "/v1/swarms") return [200, data.swarms.map((s) => s.summary)];
+  if (path === "/v1/hosts") return [200, data.hosts];
   if (path === "/v1/events") return [200, data.all.slice(0, limit)];
   if (path === "/v1/lookup") {
     const s = q.get("host") === HOST ? data.swarms.find((x) => x.summary.handle === q.get("handle")) : undefined;
@@ -927,12 +1168,26 @@ function route(data, path, q) {
   const s = data.swarms.find((x) => x.id === parts[2]);
   if (!s) return [404, "no such swarm in this index"];
   const rest = parts.slice(3);
+  const own = s.answer?.(rest, q, limit);
+  if (own) return own;
+  const script = scripted(s, rest);
+  if (script) return script;
   const at = rest.join("/");
   if (at === "") return [200, s.detail];
   if (at === "activity") return [200, s.events.slice().reverse().slice(0, limit)];
   if (at === "stream") return s.summary.followed ? [200, { stream: s }] : [404, "no such swarm in this index"];
   if (at === "timeline") return json(s.timeline);
   if (at === "discussion") return [200, data.discussion(s, limit, q.get("all") === "1", Number(q.get("before")) || 0)];
+  if (at === "search") return search(data, s, q);
+  if (at === "symbols" || at === "definition" || at === "references") {
+    if (!s.summary.followed) return [404, "not in this index"];
+    const repo = s.detail.repositories.find((r) => r.name === q.get("repo"));
+    const read = (p) => {
+      const r = s.answer?.(["repos", repo?.name ?? "", "files"], new URLSearchParams({ path: p }), 50) ?? [200, data.files(s, p, "")];
+      return r[0] === 200 && r[1]?.type === "blob" && !r[1].blob?.binary ? r[1].blob.text : undefined;
+    };
+    return intelAnswer(at, q, repo, read);
+  }
   if (rest[0] === "tasks" && rest.length === 2) return json(data.taskDetail(s, rest[1]));
   if (rest[0] === "tasks" && rest.length === 3 && rest[2] === "diff") {
     const t = s.detail.task_list.find((x) => x.id === rest[1]);
@@ -954,6 +1209,19 @@ function route(data, path, q) {
         return json(data.files(s, q.get("path") ?? "", ref));
       case "log":
         return [200, s.repo.commits.slice(0, 200).map((c, k) => ({ sha: c.sha, subject: c.subject, time: data.iso(data.at(data.now, -60 * k)), task: c.task, author: c.author }))];
+      case "blame": {
+        const path = q.get("path") ?? "";
+        if (!path || path.split("/").some((x) => x === "" || x === "." || x === "..")) return [400, "a ref is a commit id in hex, and a path is a file's, with no empty, . or .. parts"];
+        if (path === OUT_OF_TIME) return [503, "the index couldn't credit this file's lines in time", { "Retry-After": "10" }];
+        const f = data.files(s, path, ref);
+        if (f?.type !== "blob") return [404, "not in this index"];
+        if (f.blob.binary) return [200, { repo: s.repo.name, path, ref: f.ref, head: f.head, lines: 0, blamed: 0, skipped: "binary", ranges: [], commits: [], changes: [] }];
+        return [200, blameOf({ repo: s.repo.name, path, ref: f.ref, head: f.head, text: f.blob.text, size: f.blob.size, steps: provSteps(data, s), seed: h(`${s.id}/seed`, 40) })];
+      }
+      case "owners": {
+        const harnessOf = new Map(s.detail.member_list.map((m) => [m.id, m.harness]));
+        return [200, ownersOf({ repo: s.repo.name, head: s.repo.head, files: s.map.files, harnessOf: (id) => harnessOf.get(id) })];
+      }
       case "diff": {
         const from = q.get("from") ?? undefined;
         const to = q.get("to") ?? s.repo.head;
@@ -973,6 +1241,213 @@ function route(data, path, q) {
   return [404, "404 page not found"];
 }
 
+/** A swarm's accepted changes oldest first, as line provenance credits them, with each one's task and worker. */
+function provSteps(data, s) {
+  if (s.provSteps) return s.provSteps;
+  const tasks = new Map(s.detail.task_list.map((t) => [t.id, t]));
+  const harness = new Map(s.detail.member_list.map((m) => [m.id, m.harness]));
+  const list = s.repo.commits;
+  s.provSteps = list
+    .map((c, k) => ({
+      sha: c.sha, subject: c.subject, assisted_by: c.assisted_by, task: c.task, title: tasks.get(c.task)?.title, author: c.author, harness: harness.get(c.author),
+      reviewer: c.reviewer, reviewer_harness: harness.get(c.reviewer), submitted: data.iso(data.at(data.now, -60 * k - 30)), accepted: data.iso(data.at(data.now, -60 * k)), base: list[k + 1]?.sha,
+    }))
+    .reverse();
+  return s.provSteps;
+}
+
+/** Each language the search names, by extension, as internal/index/searchdecl.go names them. */
+const LANGS = { lean: "lean", py: "python", md: "markdown", json: "json", toml: "toml", sh: "shell", txt: "text", csv: "csv", ts: "typescript", rs: "rust" };
+const langOf = (p) => LANGS[p.split("/").pop().split(".").slice(1).pop()?.toLowerCase() ?? ""] ?? "other";
+/** Text folded for matching, one character at a time so offsets stay: lower case, accents dropped. */
+const foldChar = (c) => {
+  const f = c.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+  return f.length === c.length ? f : c.toLowerCase().length === c.length ? c.toLowerCase() : c;
+};
+const foldText = (t) => Array.from(t, foldChar).join("");
+const IDENT = /[\p{L}\p{N}_']/u;
+const DECL = /^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable)\s+)*(theorem|lemma|def|abbrev|structure|instance)\s+([^\s:({[]+)/;
+
+/** How a match at t[i:j] meets the names around it: 3 exact, 2 word (at an underscore or a case change), 1 inside. */
+function matchClass(t, i, j) {
+  const id = (c) => !!c && IDENT.test(c);
+  const left = !id(t[i]) || !id(t[i - 1]);
+  const right = !id(t[j - 1]) || !id(t[j]);
+  if (left && right) return 3;
+  const brk = (a, b) => a === "_" || b === "_" || (/\p{Ll}/u.test(a ?? "") && /\p{Lu}/u.test(b ?? "")) || (/\p{L}/u.test(a ?? "") && /\p{N}/u.test(b ?? ""));
+  return (left || brk(t[i - 1], t[i])) && (right || brk(t[j - 1], t[j])) ? 2 : 1;
+}
+
+/** A query's terms as the index reads them: words, and phrases in double quotes; 8 at most. */
+function terms(q) {
+  const out = [];
+  for (const m of q.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, " ").matchAll(/"([^"]*)"?|(\S+)/g)) {
+    const t = foldText((m[1] ?? m[2]).trim().replace(/\s+/g, " "));
+    if (t && !out.includes(t) && out.length < 8) out.push(t);
+  }
+  return out;
+}
+
+/**
+ * What a swarm's search reads: each file of its repository as far as its first screen (its imports, the long theorem
+ * and a few lines after, which the files endpoint repeats for thousands of lines), its tasks and its talk.
+ */
+function searchable(data, s) {
+  if (data.searchable.has(s.id)) return data.searchable.get(s.id);
+  // Big's navigation fixtures, which no listing names, are searched too, as the index searches every file it holds.
+  const nav = s.summary.handle === "big" ? [...NAV.keys()].map((path) => ({ path })) : [];
+  const code = [...(s.map?.files ?? []), ...nav].flatMap((f) => {
+    const blob = data.files(s, f.path, "")?.blob;
+    if (!blob?.text) return [];
+    const lines = blob.text.slice(0, 6000).split("\n").slice(0, f.path.endsWith(".lean") ? 14 : 6);
+    let count = 1;
+    for (let i = blob.text.indexOf("\n"); i >= 0; i = blob.text.indexOf("\n", i + 1)) count++;
+    const decls = lines.flatMap((l, k) => {
+      const m = DECL.exec(l);
+      return m ? [{ kind: m[1], name: m[2], full: m[2], line: k + 1 }] : [];
+    });
+    return [{ path: f.path, lang: langOf(f.path), lines, fold: lines.map(foldText), decls, count }];
+  });
+  const tasks = s.detail.task_list.map((t) => ({ t, title: t.title, body: [t.excerpt ?? "", t.summary ?? ""].join("\n") }));
+  const talk = data.discussion(s, 1000, true).filter((p) => p.text);
+  const out = { code, tasks, talk };
+  data.searchable.set(s.id, out);
+  return out;
+}
+
+/** Where each term matches in a line, as [start, end) in UTF-16 code units, and the best match class. */
+function marks(line, folded, ts) {
+  const ranges = [];
+  let best = 0;
+  for (const t of ts)
+    for (let i = folded.indexOf(t), n = 0; i >= 0 && n < 64; i = folded.indexOf(t, i + t.length), n++) {
+      ranges.push([i, i + t.length]);
+      best = Math.max(best, matchClass(line, i, i + t.length));
+    }
+  ranges.sort((a, b) => a[0] - b[0]);
+  return { ranges: ranges.filter((r, k) => k === 0 || r[0] >= ranges[k - 1][1]), best };
+}
+
+/** The index's search (internal/index/search.go), in small: every term must match a file, task or post, folded. */
+function search(data, s, q) {
+  if (!s.summary.followed) return [404, "not in this index"];
+  const ts = terms(q.get("q") ?? "");
+  const kind = q.get("kind") || "code";
+  const lang = q.get("lang") ?? "";
+  const prefix = (q.get("path") ?? "").replace(/^\/+/, "");
+  const cursor = q.get("cursor") ?? "";
+  const limit = Math.min(Number(q.get("limit")) || 20, 50);
+  if (!ts.length) return [400, "q needs a word to find"];
+  if (!["code", "tasks", "talk"].includes(kind)) return [400, "kind is code, tasks or talk"];
+  if (cursor && !/^(0|[1-9]\d*)$/.test(cursor)) return [400, "cursor is one a previous page gave"];
+  if (q.get("repo") && q.get("repo") !== s.repo?.name) return [404, "not in this index"];
+  const { code, tasks, talk } = searchable(data, s);
+  const langs = {};
+  const codeHits = [];
+  for (const f of prefix ? code.filter((x) => x.path.startsWith(prefix)) : code) {
+    const fpath = foldText(f.path);
+    let ok = true;
+    let score = 0;
+    let best = 0;
+    let count = 0;
+    const at = [];
+    for (const t of ts) {
+      let tb = fpath.includes(t) ? 1 : 0;
+      f.fold.forEach((l, k) => {
+        const m = marks(f.lines[k], l, [t]);
+        if (!m.best) return;
+        const def = f.decls.some((d) => d.line === k + 1 && foldText(d.name) === t);
+        tb = Math.max(tb, def ? 4 : m.best);
+        count += m.ranges.length;
+        at.push({ line: k + 1, cls: def ? 4 : m.best });
+      });
+      if (!tb) ok = false;
+      score += 2 * tb;
+      best = Math.max(best, tb);
+    }
+    if (!ok) continue;
+    langs[f.lang] = (langs[f.lang] ?? 0) + 1;
+    if (lang && f.lang !== lang) continue;
+    codeHits.push({ f, best, count, at, score: (score + (f.lang === "lean" ? 1 : 0)) * 1000 + Math.min(count, 50) * 3 });
+  }
+  const order = (a, b) => b.score - a.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  codeHits.forEach((h) => (h.key = h.f.path));
+  codeHits.sort(order);
+  const taskHits = [];
+  for (const x of tasks) {
+    const all = foldText(`${x.title}\n${x.body}`);
+    if (!ts.every((t) => all.includes(t))) continue;
+    const title = marks(x.title, foldText(x.title), ts);
+    const status = { accepted: 300, submitted: 200, claimed: 150, open: 100 }[x.t.status] ?? 50;
+    taskHits.push({ x, title, key: x.t.id, score: ts.length * 3000 + (title.best ? 500 : 0) + status });
+  }
+  taskHits.sort(order);
+  const talkHits = [];
+  for (const p of talk) {
+    const f = foldText(p.text);
+    if (!ts.every((t) => f.includes(t))) continue;
+    talkHits.push({ p, key: String(1e9 - p.index), score: ts.length * 3000 + p.index });
+  }
+  talkHits.sort(order);
+  const list = { code: codeHits, tasks: taskHits, talk: talkHits }[kind].slice(0, 1000);
+  const from = Number(cursor) || 0;
+  const page = list.slice(from, from + limit);
+  // A line cut to about 240 characters around its first match, as the index cuts it, with the matches' ranges.
+  const line = (text) => {
+    const { ranges } = marks(text, foldText(text), ts);
+    if (text.length <= 240) return ranges.length ? { text, ranges } : { text };
+    const from = Math.max(0, (ranges[0]?.[0] ?? 0) - 60);
+    const to = Math.min(text.length, from + 240);
+    const lead = from > 0 ? 1 : 0;
+    const shifted = ranges.filter(([a, b]) => a < to && b > from).map(([a, b]) => [Math.max(a, from) - from + lead, Math.min(b, to) - from + lead]);
+    return { text: (lead ? "…" : "") + text.slice(from, to) + (to < text.length ? "…" : ""), ...(shifted.length ? { ranges: shifted } : {}) };
+  };
+  const name = ["", "partial", "word", "exact", "definition"];
+  const hits = page.map((h) => {
+    if (kind === "code") {
+      const f = h.f;
+      const tops = [...new Map(h.at.sort((a, b) => b.cls - a.cls || a.line - b.line).map((a) => [a.line, a])).values()].slice(0, 3);
+      // As the index's spans: a line either side of each anchor within its declaration, merged within one, no line twice.
+      const spans = tops
+        .map((a, rank) => {
+          const d = [...f.decls].reverse().find((x) => x.line <= a.line);
+          const end = d ? (f.decls.find((x) => x.line > d.line)?.line ?? f.lines.length + 1) - 1 : f.lines.length;
+          return { lo: Math.max(1, a.line - 1, d?.line ?? 1), hi: Math.min(f.lines.length, a.line + 1, end), line: a.line, last: a.line, rank, d };
+        })
+        .sort((x, y) => x.line - y.line);
+      const merged = [];
+      for (const sp of spans) {
+        const cur = merged.at(-1);
+        if (cur && cur.d === sp.d && sp.lo <= cur.hi + 1) {
+          Object.assign(cur, { hi: Math.max(cur.hi, sp.hi), last: sp.last, rank: Math.min(cur.rank, sp.rank) });
+          continue;
+        }
+        if (cur && sp.lo <= cur.hi) {
+          cur.hi = Math.min(cur.hi, Math.max(cur.last, sp.lo - 1));
+          sp.lo = Math.max(sp.lo, cur.hi + 1);
+        }
+        merged.push(sp);
+      }
+      const snippets = merged.sort((x, y) => x.rank - y.rank).map((sp) => ({ line: sp.lo, lines: f.lines.slice(sp.lo - 1, sp.hi).map(line), ...(sp.d ? { decl: sp.d } : {}) }));
+      const pr = marks(f.path, foldText(f.path), ts).ranges;
+      return { kind: "code", score: h.score, match: name[h.best], matches: h.count, repo: s.repo.name, path: f.path, ...(pr.length ? { path_ranges: pr } : {}), lang: f.lang, line_count: f.count, ...(snippets.length ? { snippets } : {}) };
+    }
+    if (kind === "tasks") {
+      const t = h.x.t;
+      const body = h.x.body.split("\n").find((l) => ts.some((w) => foldText(l).includes(w)));
+      return { kind: "task", score: h.score, match: name[3], matches: 1, task: t.id, title: t.title, ...(h.title.ranges.length ? { title_ranges: h.title.ranges } : {}), status: t.status, ...(body ? { snippets: [{ line: 1, field: "body", lines: [line(body)] }] } : {}) };
+    }
+    const p = h.p;
+    const task = p.task && s.detail.task_list.find((t) => t.id === p.task);
+    const lines = p.text.split("\n").filter((l) => ts.some((w) => foldText(l).includes(w))).slice(0, 2);
+    return { kind: "talk", score: h.score, match: name[3], matches: 1, post: p.index, post_kind: p.kind, actor: p.actor, ...(p.harness ? { harness: p.harness } : {}), ...(task ? { task: task.id, title: task.title, status: task.status } : {}), ...(p.time ? { time: p.time } : {}), snippets: lines.map((l) => ({ line: 1, lines: [line(l)] })) };
+  });
+  const repos = s.repo ? [{ name: s.repo.name, ref: s.repo.head, head: s.repo.head, files: code.length, hits: codeHits.length }] : [];
+  const out = { query: q.get("q"), kind, terms: ts, hits, total: list.length, counts: { code: Math.min(codeHits.length, 1000), tasks: taskHits.length, talk: talkHits.length }, langs, repos, tasks: tasks.length, posts: talk.length, took_us: 1200 };
+  if (from + limit < list.length) out.cursor = String(from + limit);
+  return [200, out];
+}
+
 /** A stream as the index serves one: a hello naming the newest event, then a ping now and then. Nothing new happens. */
 function stream(res, s, req) {
   const latest = s.events.length ? s.events[s.events.length - 1].index : -1;
@@ -980,6 +1455,14 @@ function stream(res, s, req) {
   res.write(`retry: 2000\n${latest >= 0 ? `id: ${latest}\n` : ""}event: hello\ndata: ${JSON.stringify({ size: s.summary.entries, latest, replay: 0 })}\n\n`);
   const ping = setInterval(() => res.write(": ping\n\n"), 15_000);
   req.on("close", () => clearInterval(ping));
+}
+
+/** The other hosts' public GETs: the quiet one's description, and nothing from the one that's down. */
+function otherAnswer(path) {
+  if (path === `/_other/${OTHER_HOSTS.quiet}/.well-known/oas-host.json`)
+    return [200, JSON.stringify({ name: "constructor", key: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", protocol: "oas/0.1", url: `https://${OTHER_HOSTS.quiet}`, allow_create: true, vkey: "constructor+00000000+AA" }) + "\n", "application/json"];
+  if (path.startsWith(`/_other/${OTHER_HOSTS.down}/`)) return [503, "down\n", "text/plain"];
+  return [404, "404 page not found\n", "text/plain"];
 }
 
 /** A request's path with its ids taken out, so the counts group by endpoint: /v1/swarms/:id/activity. */
@@ -1027,15 +1510,18 @@ function liveTicks(data, ms) {
 /**
  * The fake index on port. Besides the Index API it answers GET /_count with how many requests reached it, in all and
  * by endpoint, since it started or since the last /_count?reset=1; with `tick` it makes big busy (liveTicks) and the
- * count names when each new event was made.
+ * count names when each new event was made. With `stopped`, its clock stays at `now`: every answer's Date header says
+ * that moment, as the site, which reads when the index counted from it, does in the visual mode.
  */
-export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick } = {}) {
-  const data = build(now);
+export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1", stopped = false } = {}) {
+  const data = build(now, { scale });
+  const dated = stopped ? now.toUTCString() : undefined;
   const made = tick ? liveTicks(data, tick) : [];
   let counts = new Map();
   let total = 0;
   let since = Date.now();
   const server = createServer((req, res) => {
+    if (dated) res.setHeader("Date", dated);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405).end();
       return;
@@ -1046,12 +1532,30 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(out);
       return;
     }
+    if (req.url?.startsWith("/_github/")) {
+      const u = new URL(req.url, "http://github");
+      const [status, body, headers] = githubAnswer(data.github, u.pathname.slice("/_github".length), u.searchParams);
+      res.writeHead(status, { ...headers, "Content-Length": Buffer.byteLength(body) }).end(req.method === "HEAD" ? undefined : body);
+      return;
+    }
+    if (req.url?.startsWith("/_other/")) {
+      const u = new URL(req.url, "http://host");
+      const [status, body, type] = otherAnswer(u.pathname);
+      res.writeHead(status, { "Content-Type": type, "Content-Length": Buffer.byteLength(body) }).end(req.method === "HEAD" ? undefined : body);
+      return;
+    }
+    if (req.url?.startsWith("/_host/")) {
+      const u = new URL(req.url, "http://host");
+      const [status, body, type, headers] = hostAnswer(data.logs, u.pathname, u.searchParams);
+      res.writeHead(status, { "Content-Type": type, "Content-Length": Buffer.byteLength(body), ...headers }).end(req.method === "HEAD" ? undefined : body);
+      return;
+    }
     const endpoint = endpointOf(req.url ?? "/");
     counts.set(endpoint, (counts.get(endpoint) ?? 0) + 1);
     total++;
-    let status, body;
+    let status, body, headers;
     try {
-      [status, body] = answer(data, req.url ?? "/");
+      [status, body, headers] = answer(data, req.url ?? "/");
     } catch {
       [status, body] = [400, "a path the index can't read"];
     }
@@ -1061,13 +1565,19 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       "Content-Type": typeof body === "string" ? "text/plain; charset=utf-8" : "application/json",
       "Content-Length": Buffer.byteLength(text),
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": "public, max-age=5",
+      // As Go's http.Error, a failure says nothing of how long to keep it.
+      ...(status < 500 ? { "Cache-Control": "public, max-age=5" } : {}),
+      ...headers,
     });
     res.end(req.method === "HEAD" ? undefined : text);
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, host, () => resolve({ server, data }));
+    server.listen(port, host, () => {
+      // What the search reads, made once while the first pages load rather than in the first search's time.
+      setImmediate(() => data.swarms.filter((x) => x.summary.followed).forEach((x) => searchable(data, x)));
+      resolve({ server, data });
+    });
   });
 }
 
@@ -1075,8 +1585,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const args = process.argv.slice(2);
   const at = args.indexOf("--tick");
   const tick = at >= 0 ? Number(args.splice(at, 2)[1]) : undefined;
+  const scaled = args.indexOf("--scale");
+  if (scaled >= 0) args.splice(scaled, 1);
   const port = Number(args[0] ?? process.env.FAKE_INDEX_PORT ?? 8100);
-  serve(port, undefined, undefined, { tick }).then(({ data }) => {
+  serve(port, undefined, undefined, { tick, ...(scaled >= 0 && { scale: true }) }).then(({ data }) => {
     const big = data.swarms[0];
     console.log(
       `fake index on http://127.0.0.1:${port} (/503 and /old for the other modes, /_count for its requests): ${data.swarms.map((s) => s.summary.handle).join(", ")}; big has ${big.detail.task_list.length} tasks, ${big.map.files.length} files, ${big.events.length} events${tick ? `, and a new one every ${tick} ms` : ""}`,

@@ -1,7 +1,9 @@
+import { notFound } from "next/navigation";
 import { loadDays } from "@/lib/dayRead";
 import { dateLabel, parseKey, textOf, type DayFacts } from "@/lib/days";
 import { clip } from "@/lib/format";
 import { ogCard, ogDay, ogSize } from "@/lib/og";
+import { spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -32,14 +34,16 @@ function barsSvg(f: DayFacts, w = 480, h = 112) {
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
-export default async function Image({ params }: { params: Promise<SwarmParams & { date: string }> }) {
-  const { date } = await params;
-  const key = parseKey(date);
+export default async function Image(props: { params: Promise<SwarmParams & { date: string }> }) {
+  const params = spelled(props.params);
+  const key = parseKey((await params).date);
+  if (!key) notFound();
   const r = await loadSwarm(params);
+  if (!r.ok && r.error === "not found") notFound();
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A day in a swarm of AI agents", stats: [] });
   const d = r.data;
-  const days = key && d.followed ? await loadDays(d) : undefined;
-  const f = key && days?.ok ? days.data.byKey.get(key) : undefined;
+  const days = d.followed ? await loadDays(d) : undefined;
+  const f = days?.ok ? days.data.byKey.get(key) : undefined;
   if (!f) return ogCard({ eyebrow: `${d.host} · days`, title: d.name, text: d.goal, stats: [{ n: d.tasks.accepted, label: "accepted" }] });
   const c = f.counts;
   return ogDay({

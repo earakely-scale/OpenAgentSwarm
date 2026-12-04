@@ -13,9 +13,15 @@ export function Clamp({ lines = 6, children }: { lines?: number; children: React
     if (!el) return;
     const check = () => setOver(el.scrollHeight > el.clientHeight + 4);
     check();
+    // The box keeps its height while the text inside reflows as the fonts arrive, so they're a reason to look again.
     const ro = new ResizeObserver(check);
     ro.observe(el);
-    return () => ro.disconnect();
+    document.fonts.addEventListener("loadingdone", check);
+    void document.fonts.ready.then(check);
+    return () => {
+      ro.disconnect();
+      document.fonts.removeEventListener("loadingdone", check);
+    };
   }, []);
   return (
     <div className={s.clampBox}>

@@ -26,7 +26,11 @@ export type Line = {
  * The work a task is part of: the target at the root of the tree of tasks that build toward it, and every task in that
  * tree. A tree's order says nothing about which step comes when, so the play-by-play counts tasks, never ranks them.
  */
-export type Effort = { root: string; title: string; ids: string[] };
+/** A plan a task is a step of: its root, its steps, and how many of them were accepted at the page's read. */
+export type Effort = { root: string; title: string; ids: string[]; done: number };
+
+/** How many of a plan's steps are accepted in the world, `also` with them: those the read counted and those since. */
+export const doneOf = (p: Effort, w: World, also?: string) => p.done + p.ids.filter((id) => w.accepted.has(id) || id === also).length;
 
 const COUNTS = new Set([1, 5, 10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 5000, 10000]);
 const AGENT_COUNTS = new Set([2, 3, 5, 10, 25, 50, 100, 250, 500, 1000]);
@@ -77,13 +81,12 @@ export function narrate(e: LiveEvent, before: World, efforts: Map<string, Effort
       const parts: Part[] = [who(e.actor), " accepted ", task(e.task, title), ...(worker ? [" by ", who(worker)] : [])];
       let milestone: string | undefined;
       if (effort && exact) {
-        const done = effort.ids.filter((id) => id === e.task || before.tasks.get(id)?.status === "accepted").length;
+        const done = doneOf(effort, before, e.task);
         parts.push(`, ${done} of ${effort.ids.length} done`, ...toward(effort));
         if (done === effort.ids.length && effort.ids.length > 1) milestone = `Every task toward “${clip(effort.title, 48)}” is done`;
       }
       if (exact && !milestone) {
-        let n = 1;
-        for (const x of before.tasks.values()) if (x.status === "accepted" && x.id !== e.task) n++;
+        const n = before.counts.accepted + 1;
         if (COUNTS.has(n)) milestone = n === 1 ? "The swarm's first accepted task" : `The ${ordinal(n)} accepted task`;
         else if (worker && before.members.get(worker)?.accepted === 0) milestone = `${clip(worker, 30)}'s first accepted work`;
       }

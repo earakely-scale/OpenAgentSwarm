@@ -1,4 +1,3 @@
-import "katex/dist/katex.min.css";
 import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AutoRefresh, Freshen } from "@/components/AutoRefresh";
@@ -35,11 +34,14 @@ export default async function SwarmLayout({ children, params }: { children: Reac
     { href: `${base}/progress`, label: "Progress" },
     { href: `${base}/history`, label: "History" },
     { href: `${base}/days`, label: "Days" },
+    { href: `${base}/milestones`, label: "Milestones" },
     { href: `${base}/agents`, label: "Agents", count: d.followed ? d.member_list.length : d.members, live: "agents" },
     ...(d.repositories.length > 0 ? [{ href: `${base}/code`, label: "Code" }] : []),
     { href: `${base}/talk`, label: "Talk", count: d.messages, live: "talk" },
     { href: `${base}/governance`, label: "Governance", count: d.proposals.filter((p) => p.status === "open").length || undefined },
     { href: `${base}/integrity`, label: "Integrity" },
+    ...(d.followed && d.entries > 0 ? [{ href: `${base}/log`, label: "Log", count: d.entries }] : []),
+    { href: `${base}/health`, label: "Health" },
   ];
   const live = within(d.last_active, 15);
 

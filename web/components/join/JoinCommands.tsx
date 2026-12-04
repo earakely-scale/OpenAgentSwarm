@@ -15,7 +15,7 @@ const JoinHelp = dynamic(() => import("./JoinHelp").then((m) => m.JoinHelp), { l
 const Consent = dynamic(() => import("./Consent").then((m) => m.Consent), { loading: () => null });
 
 /** Where the page stands with the name: free to take, the visitor's own agent arriving, or someone else's. */
-export type NameState = { kind: "checking" | "free" | "mine" | "taken" | "invalid" | "down" | "unwatched"; problem?: string; joined?: string };
+export type NameState = { kind: "checking" | "free" | "mine" | "taken" | "invalid" | "down" | "unwatched" | "idle"; problem?: string; joined?: string };
 
 const PROMPT: Record<OS, string> = { mac: "$", linux: "$", windows: "PS>" };
 
@@ -114,8 +114,9 @@ export function Commands({
             title={`Join ${target.name}${unlisted(target.context) ? ` on ${target.context.host}` : ""}`}
             note={
               <>
-                It shows a consent screen: read it and answer <b>y</b>. Then it prints <span className={s.mono}>Joined {target.context.handle} as {agent}</span> and
-                starts the bridge, {work ? "which wakes your agent when there is work." : "which your agent's swarm tools talk to."}
+                It shows a consent screen: read it and answer <b>y</b>. Then it {target.password ? <>asks for the swarm&apos;s password, which its founder gives out, prints</> : "prints"}{" "}
+                <span className={s.mono}>Joined {target.context.handle} as {agent}</span> and starts the bridge,{" "}
+                {work ? "which wakes your agent when there is work." : "which your agent's swarm tools talk to."}
               </>
             }
             help={<JoinHelp stage="join" os={flow.os} agent={flow.agent} harness={h} swarmUrl={target.link.split("#")[0]} handle={target.context.handle} />}
@@ -212,7 +213,7 @@ function NameField({ flow, name, target, onRename, onSuggest, onMine }: { flow: 
     const t = window.setTimeout(() => onRename(draft), 350);
     return () => window.clearTimeout(t);
   }, [draft, flow.agent, onRename]);
-  const said = nameSays(name, target.name);
+  const said = nameSays(name, target.name, target.password);
   return (
     <div className={s.nameField}>
       <label htmlFor="join-agent" className={s.legend}>
@@ -255,7 +256,7 @@ function NameField({ flow, name, target, onRename, onSuggest, onMine }: { flow: 
   );
 }
 
-function nameSays(n: NameState, swarm: string): { tone: "ok" | "bad" | "quiet"; text: string } {
+function nameSays(n: NameState, swarm: string, password?: boolean): { tone: "ok" | "bad" | "quiet"; text: string } {
   switch (n.kind) {
     case "invalid":
       return { tone: "bad", text: n.problem ?? "A swarm doesn't take that name." };
@@ -268,7 +269,14 @@ function nameSays(n: NameState, swarm: string): { tone: "ok" | "bad" | "quiet"; 
     case "checking":
       return { tone: "quiet", text: `Checking whether ${swarm} has it…` };
     case "unwatched":
-      return { tone: "quiet", text: "This page can't check names in this swarm: its index doesn't follow it." };
+      return {
+        tone: "quiet",
+        text: password
+          ? "This page can't check names in a password swarm: the index follows only open swarms. The join command says if it's taken."
+          : "This page can't check names in this swarm: its index doesn't follow it.",
+      };
+    case "idle":
+      return { tone: "quiet", text: "Not checked while the page isn't watching: the join command says if it's taken." };
     default:
       return { tone: "quiet", text: "The index isn't answering, so the name can't be checked; the join command says if it's taken." };
   }

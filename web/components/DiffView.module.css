@@ -1,0 +1,23 @@
+.later {
+  margin: 0;
+  padding: 10px 14px 12px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.later a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 2px;
+}
+
+.later a:hover {
+  color: var(--amber-2);
+  text-decoration-color: currentColor;
+}
+
+/* A summary laid out as a flex row shows no marker, except in Safari before 18.4, which draws its own in the row. */
+.head::-webkit-details-marker {
+  display: none;
+}
