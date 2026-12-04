@@ -674,7 +674,7 @@ function StepCard({
         {t && <time dateTime={t}>{when(t)}</time>}
         {since && <span>{since} after its first change</span>}
       </p>
-      <h3 className={s.stepTitle}>
+      <h2 className={s.stepTitle}>
         {c.task ? (
           <IntentLink href={taskHref(where, c.task)}>
             <bdi>{clip(title, 180)}</bdi>
@@ -682,7 +682,7 @@ function StepCard({
         ) : (
           <bdi>{clip(title, 180)}</bdi>
         )}
-      </h3>
+      </h2>
       <dl className={s.facts}>
         <div>
           <dt>Written by</dt>
@@ -783,7 +783,7 @@ function Code({ view, at, moved, colourOf, open, onOpen }: { view: View; at: num
         const index = del ? r.o : r.n;
         const src = del ? before : t;
         const text = src?.lines[index] ?? "";
-        const tok = src?.tok?.[index];
+        const tok = del ? undefined : src?.tok?.[index];
         const palette = src?.palette ?? [];
         const who = del ? (prev?.o[index] ?? UNKNOWN) : (o?.o[index] ?? UNKNOWN);
         const colour = colourOf(who);

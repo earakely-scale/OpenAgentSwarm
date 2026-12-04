@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { build, HOST, RESUBMITTED } from "./fake-index.mjs";
+import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
 
 /**
@@ -103,6 +104,19 @@ const STATES: State[] = [
     // (the same page shot again locally is exact); the "file" state holds that text, so here it's the gutter alone.
     mask: (p) => [...outline(p), ...(p.viewportSize()!.width < 1000 ? [p.locator("pre.shiki")] : [])],
     slow: true,
+  },
+  {
+    name: "file-life",
+    // A file's life opened by a link at its start and stepped to its sixth change, paused there: its growth so far,
+    // the change, who holds the file's lines, and what the change did to the code.
+    path: `${code(big, LIFE.growth)}#life`,
+    ready: (p) => p.getByRole("region", { name: /^The life of / }).getByRole("article", { name: "Step 1 of 24" }),
+    act: async (p) => {
+      const player = p.getByRole("region", { name: /^The life of / });
+      for (let i = 0; i < 5; i++) await player.getByRole("button", { name: "The change after" }).click();
+      await expect(player.getByRole("article", { name: "Step 6 of 24" })).toBeVisible();
+      await expect(player.getByRole("img", { name: /^Its lines by who wrote them: / })).toBeVisible();
+    },
   },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
   { name: "talk", path: `${big.base}/talk`, ready: h1() },

@@ -94,8 +94,8 @@ export function LifeLoader(props: LifeProps) {
         <svg viewBox="0 0 16 16" aria-hidden="true" width="15" height="15" style={{ color: "var(--amber)", flex: "none" }}>
           <path d="M2 13.5h12M3.5 11V8M6.5 11V5.5M9.5 11V7M12.5 11V3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" fill="none" />
         </svg>
-        Its life
-        <span style={{ color: "var(--text-3)", fontWeight: 500 }}>{plural(steps.length, "change")}</span>
+        Its life{" "}
+        <span style={{ color: open ? "var(--text-2)" : "var(--text-3)", fontWeight: 500 }}>{plural(steps.length, "change")}</span>
       </button>
       {open && slot && createPortal(<LifePlayer key={`${open.at}:${open.play}`} {...props} id={id} start={open.at} autoplay={open.play} focus={open.focus} onClose={close} />, slot)}
     </>

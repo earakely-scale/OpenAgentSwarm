@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { LIFE } from "./fake-life.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -407,6 +408,76 @@ async function whoWroteMarkdown(p: Tab) {
   await expect(p.locator("details.source"), "asking who wrote it opens it").toHaveAttribute("open", "");
   await expect(p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first()).toBeVisible();
 }
+
+/** The file view's "Its life", which an older index's file view lacks. */
+const lifeToggle = (p: Tab) => p.getByRole("button", { name: /^Its life [\d,]+ changes?$/ });
+const lifePlayer = (p: Tab) => p.getByRole("region", { name: /^The life of / });
+const lifeStep = (p: Tab, at: number | RegExp, of: number) => lifePlayer(p).getByRole("article", { name: typeof at === "number" ? `Step ${at} of ${of}` : new RegExp(`^Step ${at.source} of ${of}$`) });
+
+/**
+ * A file's life: "Its life" opens the player in place of the file's code at its first change and plays it, or, for a
+ * reader who asked for less motion, steps through it at their hand alone; the step buttons, the arrow keys and the
+ * scrubber move between changes, each with its writer, reviewer and what it did to the file; the address names the
+ * step, and a link to it opens there, paused; Escape gives the file back, with the keyboard on the control.
+ */
+async function fileLife(p: Tab) {
+  if (old) {
+    await expect(lifeToggle(p), "an older index's file view is as it was").toHaveCount(0);
+    return;
+  }
+  await lifeToggle(p).click();
+  await expect(lifeToggle(p)).toHaveAttribute("aria-expanded", "true");
+  const player = lifePlayer(p);
+  await expect(player.getByText(/^It wrote Growth\.lean: \d+ lines\.$/), "its first change wrote the file").toBeVisible({ timeout: 30_000 });
+  await expect(p.locator(".code-file"), "the player takes the place of the file's code").toBeHidden();
+  const reduced = await p.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  if (reduced) {
+    await expect(player.getByRole("button", { name: /^Play/ }), "less motion: no playing on its own").toHaveCount(0);
+    await expect(player.getByRole("button", { name: "The change after" }), "the keyboard is on the next step").toBeFocused();
+  } else {
+    await expect(player.getByRole("button", { name: "Pause" }), "it plays").toBeFocused();
+    await expect(lifeStep(p, /([2-9]|1\d|2[0-4])/, 24), "and moves on by itself").toBeVisible({ timeout: 30_000 });
+    await player.getByRole("button", { name: "Pause" }).click();
+  }
+  await player.getByRole("button", { name: "The latest change" }).click();
+  await expect(lifeStep(p, 24, 24), "the latest change").toBeVisible({ timeout: 30_000 });
+  await expect(player.getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/), "what it did to the file").toBeVisible({ timeout: 30_000 });
+  await expect(player.getByRole("img", { name: /^Its lines by who wrote them: / }), "who holds the file's lines").toBeVisible();
+  await player.getByRole("button", { name: "The change before" }).press("ArrowLeft");
+  await expect(lifeStep(p, 23, 24), "← steps back").toBeVisible();
+  await expect(p, "the address names the step").toHaveURL(/#life-[0-9a-f]{7}$/);
+  const link = p.url();
+  const scrub = player.getByRole("slider", { name: "Step of Growth.lean's life" });
+  await scrub.fill("0");
+  await expect(lifeStep(p, 1, 24), "the scrubber's start is the first change").toBeVisible();
+  await expect(scrub).toHaveAttribute("aria-valuetext", /^Step 1 of 24: /);
+  await scrub.press("Escape");
+  await expect(player, "Escape closes it").toHaveCount(0);
+  await expect(p.locator(".code-file"), "and gives the file back").toBeVisible();
+  await expect(lifeToggle(p), "with the keyboard on the control").toBeFocused();
+  await expect(p, "and the address without a step").not.toHaveURL(/#life/);
+  await p.goto(link);
+  await expect(lifeStep(p, 23, 24), "a link to a step opens there").toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByRole("button", { name: "Pause" }), "paused").toHaveCount(0);
+}
+
+/** A file of one change: its life is that change, with nothing to play or scrub. */
+async function fileLifeOnce(p: Tab) {
+  if (old) return;
+  await expect(lifeToggle(p)).toHaveText(/1 change$/);
+  await lifeToggle(p).click();
+  await expect(lifeStep(p, 1, 1)).toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByText(/^It wrote Once\.lean: \d+ lines\.$/)).toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByRole("slider"), "no scrubber for one change").toHaveCount(0);
+  await expect(lifePlayer(p).getByRole("button", { name: /^Play/ }), "nor anything to play").toHaveCount(0);
+}
+
+/** A life a link opens at its start says where it starts: a move from another path, or the oldest change listed. */
+const lifeStarts = (said: RegExp) => async (p: Tab) => {
+  if (old) return;
+  await expect(lifePlayer(p).getByText(said), "where its life starts").toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByRole("img", { name: /^Its lines by who wrote them: / }), "with who wrote the lines from before").toBeVisible();
+};
 
 /** An agent's lines still at the head, counted from every file's blame, and what the count read. */
 async function heldLines(p: Tab) {
@@ -1581,6 +1652,11 @@ export const PAGES: Row[] = [
   { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre", act: whoWrote },
   { name: "Markdown file, who wrote it", path: (s) => s.handle === "newborn" && code(s, "README.md"), landmark: tab("Code"), old: 404, act: whoWroteMarkdown },
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
+  { name: "binary file, its life", path: (s) => s.handle === "big" && !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404, says: old ? undefined : /Its life can.t be played line by line/ },
+  { name: "a file's life, played", path: (s) => s.handle === "big" && code(s, LIFE.growth), landmark: tab("Code"), old: 404, act: fileLife, slow: true },
+  { name: "a file of one change, its life", path: (s) => s.handle === "big" && code(s, LIFE.once), landmark: tab("Code"), old: 404, act: fileLifeOnce },
+  { name: "a file's life from where it moved", path: (s) => s.handle === "big" && `${code(s, LIFE.moved)}#life`, landmark: lifePlayer, old: 404, act: lifeStarts(/^Moved here from Life\/Old\.lean, keeping \d+ lines; \d+ lines? its own\./) },
+  { name: "a file's life longer than the index lists", path: (s) => s.handle === "big" && `${code(s, LIFE.long)}#life`, landmark: lifePlayer, old: 404, act: lifeStarts(/^The earliest of the 30 changes the index lists/) },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
   { name: "search", path: (s) => `${s.base}/search`, landmark: (p) => p.getByRole("searchbox") },
@@ -1719,6 +1795,8 @@ export const PAGES: Row[] = [
   { name: "image of a task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/opengraph-image`, fetch: "png" },
   { name: "image of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a day", path: (s) => `${s.base}/days/${s.day}/opengraph-image`, fetch: "png" },
+  { name: "image of a file's life", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/${LIFE.growth}`, fetch: "png", old: 404 },
+  { name: "image of a life the head hasn't", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/no/such.lean`, fetch: "png", status: 404, old: 404 },
   { name: "image of milestones", path: (s) => `${s.base}/milestones/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a milestone", path: (s) => `${s.base}/milestones/started/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept/opengraph-image`, fetch: "png", down: 500 },
@@ -1782,7 +1860,7 @@ export const DEBT: { pages: string[]; rule: string; within: string; why: string 
   { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
   { pages: ["task", "accepted task", "waiting task"], rule: "scrollable-region-focusable", within: ".diff-body", why: "a diff scrolls sideways but can't take focus" },
-  { pages: ["Lean file", "Python file", "Lean file, who wrote it", "Markdown file, who wrote it"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
+  { pages: ["Lean file", "Python file", "Lean file, who wrote it", "Markdown file, who wrote it", "a file's life, played", "a file of one change, its life"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
 ];

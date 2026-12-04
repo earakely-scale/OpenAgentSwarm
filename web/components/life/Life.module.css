@@ -587,6 +587,11 @@
   font-weight: 700;
 }
 
+.add .ln,
+.del .ln {
+  color: var(--text-2);
+}
+
 .del {
   background: color-mix(in srgb, var(--bad) 8%, transparent);
 }
@@ -600,7 +605,7 @@
 }
 
 .del .text {
-  opacity: 0.72;
+  color: var(--text-2);
 }
 
 .del .text > span:not(.lead) {
@@ -695,7 +700,7 @@
 
 @keyframes strike {
   0% {
-    opacity: 1;
+    color: var(--text);
     text-decoration-color: transparent;
   }
 }
