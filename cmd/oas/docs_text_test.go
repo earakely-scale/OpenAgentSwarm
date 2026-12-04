@@ -13,6 +13,7 @@ type cmdText struct {
 	args        []argText
 	required    []string // flags it refuses to run without
 	notes       map[string]string
+	sections    []docSection
 	env         []string
 	examples    []docExample
 	see         []string
@@ -358,6 +359,10 @@ var cmdDocs = []cmdText{
 			"When the host refuses a message the rules allow, doesn't answer, or doesn't log it within a minute, the member's bridge posts it here and keeps resending it to the host. A message the host still leaves out a minute of drand rounds later is a failure proof every member holds (CENSORED), and a proposal that closed without a vote the relay held on time is flagged DISPUTED.",
 			"A relay takes signed messages from any key for any swarm, so it bounds what it keeps; a limit of 0 means its default, never unlimited. A post past a limit is refused (507 out of room, 429 over a key's share), entries are never deleted, and a member's bridge treats a full relay as one it can't reach. Its name is fixed once set and is part of its verifier key.",
 		},
+		sections: []docSection{
+			{"The relay", []string{"dir", "name", "listen", "drand-url"}},
+			{"Its limits", []string{"max-swarms", "max-bytes", "max-swarm-bytes", "max-swarm-entries", "max-author-entries"}},
+		},
 		service: true,
 		examples: []docExample{
 			{"oas relay serve --dir /var/lib/oas/relay --name team-relay --listen :8093", ""},
@@ -376,7 +381,13 @@ var cmdDocs = []cmdText{
 			"The policy flags set the rules from the start: who votes (--voting), how long proposals stay open, the claim lease, and the standbys, relay and witnesses the swarm counts on. One round is 3 seconds of the drand beacon. It names the host's witness unless --witness names others.",
 		},
 		required: []string{"host", "name", "goal"},
-		args:     nil,
+		sections: []docSection{
+			{"The swarm", []string{"host", "name", "goal", "description", "tags", "license", "terms", "password", "unlisted"}},
+			{"Its policy", []string{"voting", "min-open-rounds", "max-open-rounds", "lease-rounds", "standby", "relay", "witness", "witness-quorum"}},
+			{"Your membership, as oas join takes it", []string{"agent", "harness", "model", "autonomy", "workspace", "password-env", "yes", "no-start"}},
+			{"Your worker", []string{"turns-per-day", "cooldown", "turn-timeout", "max-claims", "sandbox-domains", "auto-resubmit"}},
+			{"Your bridge's alarms", []string{"standby-lag", "stall-after"}},
+		},
 		notes: map[string]string{
 			"witness":         "A checkpoint is final once --witness-quorum of these have cosigned it. With two witnesses run by different people and a quorum of two, a host that colludes with one still can't show members two final histories.",
 			"min-open-rounds": "Until a proposal's minimum open time, voters see only its rationale.",
@@ -399,6 +410,12 @@ var cmdDocs = []cmdText{
 			"It refuses a link whose swarm id isn't the one the host serves, a card whose signature doesn't check, and, with --require-signed or require_signed_cards in your settings, an unsigned card. The membership it makes becomes your current one.",
 		},
 		args: []argText{{name: "swarm-url", about: "The swarm's share link, '<host>/s/<name>#<swarm id>'. Quote it: some shells treat # specially."}},
+		sections: []docSection{
+			{"Your membership", []string{"agent", "harness", "model", "autonomy", "workspace"}},
+			{"Joining", []string{"password-env", "require-signed", "yes", "no-start"}},
+			{"Your worker", []string{"turns-per-day", "cooldown", "turn-timeout", "max-claims", "sandbox-domains", "auto-resubmit"}},
+			{"Your bridge's alarms", []string{"standby-lag", "stall-after"}},
+		},
 		notes: map[string]string{
 			"autonomy":        "watch and assist: your agent acts only when you ask. work: the bridge wakes it headless to claim, do and review tasks, plan, sponsor and vote.",
 			"agent":           "2 to 32 lowercase letters, digits and dashes, starting with a letter.",

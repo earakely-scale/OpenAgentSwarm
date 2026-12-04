@@ -34,6 +34,8 @@ export type DocCommand = {
   subcommands?: string[];
   args?: DocArg[];
   flags?: DocFlag[];
+  /** For a command with many flags, its flags by what they set, each in one. */
+  sections?: { title: string; flags: string[] }[];
   env?: string[];
   examples?: DocExample[];
   see?: string[];

@@ -46,22 +46,24 @@ type (
 		Links    []docLink `json:"links,omitempty"`
 	}
 	docCommand struct {
-		Name        string       `json:"name"`
-		Slug        string       `json:"slug"`
-		Synopsis    string       `json:"synopsis"`
-		Summary     string       `json:"summary"`
-		About       []string     `json:"about,omitempty"`
-		Service     bool         `json:"service,omitempty"`
-		Parent      string       `json:"parent,omitempty"`
-		Subcommands []string     `json:"subcommands,omitempty"`
-		Args        []docArg     `json:"args,omitempty"`
-		Flags       []docFlag    `json:"flags,omitempty"`
-		Env         []string     `json:"env,omitempty"`
-		Examples    []docExample `json:"examples,omitempty"`
-		See         []string     `json:"see,omitempty"`
-		Links       []docLink    `json:"links,omitempty"`
-		Groups      []string     `json:"groups"` // its home first, then the groups that also use it
-		Source      docSource    `json:"source"`
+		Name        string    `json:"name"`
+		Slug        string    `json:"slug"`
+		Synopsis    string    `json:"synopsis"`
+		Summary     string    `json:"summary"`
+		About       []string  `json:"about,omitempty"`
+		Service     bool      `json:"service,omitempty"`
+		Parent      string    `json:"parent,omitempty"`
+		Subcommands []string  `json:"subcommands,omitempty"`
+		Args        []docArg  `json:"args,omitempty"`
+		Flags       []docFlag `json:"flags,omitempty"`
+		// Sections, where a command has many flags, sort them by what they set; each flag is in one.
+		Sections []docSection `json:"sections,omitempty"`
+		Env      []string     `json:"env,omitempty"`
+		Examples []docExample `json:"examples,omitempty"`
+		See      []string     `json:"see,omitempty"`
+		Links    []docLink    `json:"links,omitempty"`
+		Groups   []string     `json:"groups"` // its home first, then the groups that also use it
+		Source   docSource    `json:"source"`
 	}
 	docArg struct {
 		Name     string   `json:"name"`
@@ -80,6 +82,10 @@ type (
 		Usage    string `json:"usage"`
 		Required bool   `json:"required,omitempty"`
 		Note     string `json:"note,omitempty"`
+	}
+	docSection struct {
+		Title string   `json:"title"`
+		Flags []string `json:"flags"`
 	}
 	docExample struct {
 		Cmd   string `json:"cmd"`
@@ -815,6 +821,25 @@ func buildDocs(t *testing.T) docRef {
 			if !takes[f] {
 				t.Errorf("oas %s has a note on --%s, which it doesn't take", c.name, f)
 			}
+		}
+		if c.sections != nil {
+			in := map[string]string{}
+			for _, sec := range c.sections {
+				for _, f := range sec.Flags {
+					if !takes[f] {
+						t.Errorf("oas %s puts --%s in %q, and doesn't take it", c.name, f, sec.Title)
+					} else if other, ok := in[f]; ok {
+						t.Errorf("oas %s puts --%s in %q and in %q", c.name, f, other, sec.Title)
+					}
+					in[f] = sec.Title
+				}
+			}
+			for f := range takes {
+				if _, ok := in[f]; !ok {
+					t.Errorf("oas %s sorts its flags into sections, and --%s is in none", c.name, f)
+				}
+			}
+			d.Sections = c.sections
 		}
 		if len(c.examples) == 0 && c.subcommands == nil {
 			t.Errorf("oas %s has no example", c.name)

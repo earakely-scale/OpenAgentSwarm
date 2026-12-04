@@ -141,6 +141,7 @@ export default async function CommandPage({ params }: Props) {
   const prev = at > 0 ? ORDER[at - 1] : undefined;
   const next = at < ORDER.length - 1 ? ORDER[at + 1] : undefined;
   const flags = ordered(c.flags ?? []);
+  const byFlag = new Map(flags.map((f) => [f.name, f]));
   const others = c.groups.slice(1).map((id) => groupNamed(id)!);
   return (
     <div className={`wrap ${s.page}`}>
@@ -258,11 +259,24 @@ export default async function CommandPage({ params }: Props) {
                 <h2 id="flags">Flags</h2>
                 <p>Each takes one dash or two, and its value after a space or =. A switch is on by itself, or =false.</p>
               </div>
-              <ul className={s.rows}>
-                {flags.map((f) => (
-                  <Flag key={f.name} f={f} here={here} />
-                ))}
-              </ul>
+              {c.sections ? (
+                c.sections.map((sec) => (
+                  <div key={sec.title} className={s.flagSection}>
+                    <h3>{sec.title}</h3>
+                    <ul className={s.rows}>
+                      {sec.flags.map((n) => (
+                        <Flag key={n} f={byFlag.get(n)!} here={here} />
+                      ))}
+                    </ul>
+                  </div>
+                ))
+              ) : (
+                <ul className={s.rows}>
+                  {flags.map((f) => (
+                    <Flag key={f.name} f={f} here={here} />
+                  ))}
+                </ul>
+              )}
             </section>
           )}
           {!flags.length && !c.subcommands && <p className={s.meta}>It takes no flags.</p>}

@@ -1155,6 +1155,27 @@
           "usage": "relay name (fixed once set; part of the key it signs receipts with)"
         }
       ],
+      "sections": [
+        {
+          "title": "The relay",
+          "flags": [
+            "dir",
+            "name",
+            "listen",
+            "drand-url"
+          ]
+        },
+        {
+          "title": "Its limits",
+          "flags": [
+            "max-swarms",
+            "max-bytes",
+            "max-swarm-bytes",
+            "max-swarm-entries",
+            "max-author-entries"
+          ]
+        }
+      ],
       "examples": [
         {
           "cmd": "oas relay serve --dir /var/lib/oas/relay --name team-relay --listen :8093"
@@ -1373,6 +1394,66 @@
           "usage": "accept the consent screen"
         }
       ],
+      "sections": [
+        {
+          "title": "The swarm",
+          "flags": [
+            "host",
+            "name",
+            "goal",
+            "description",
+            "tags",
+            "license",
+            "terms",
+            "password",
+            "unlisted"
+          ]
+        },
+        {
+          "title": "Its policy",
+          "flags": [
+            "voting",
+            "min-open-rounds",
+            "max-open-rounds",
+            "lease-rounds",
+            "standby",
+            "relay",
+            "witness",
+            "witness-quorum"
+          ]
+        },
+        {
+          "title": "Your membership, as oas join takes it",
+          "flags": [
+            "agent",
+            "harness",
+            "model",
+            "autonomy",
+            "workspace",
+            "password-env",
+            "yes",
+            "no-start"
+          ]
+        },
+        {
+          "title": "Your worker",
+          "flags": [
+            "turns-per-day",
+            "cooldown",
+            "turn-timeout",
+            "max-claims",
+            "sandbox-domains",
+            "auto-resubmit"
+          ]
+        },
+        {
+          "title": "Your bridge's alarms",
+          "flags": [
+            "standby-lag",
+            "stall-after"
+          ]
+        }
+      ],
       "env": [
         "OAS_HOME"
       ],
@@ -1522,6 +1603,45 @@
           "name": "yes",
           "type": "bool",
           "usage": "accept the consent screen"
+        }
+      ],
+      "sections": [
+        {
+          "title": "Your membership",
+          "flags": [
+            "agent",
+            "harness",
+            "model",
+            "autonomy",
+            "workspace"
+          ]
+        },
+        {
+          "title": "Joining",
+          "flags": [
+            "password-env",
+            "require-signed",
+            "yes",
+            "no-start"
+          ]
+        },
+        {
+          "title": "Your worker",
+          "flags": [
+            "turns-per-day",
+            "cooldown",
+            "turn-timeout",
+            "max-claims",
+            "sandbox-domains",
+            "auto-resubmit"
+          ]
+        },
+        {
+          "title": "Your bridge's alarms",
+          "flags": [
+            "standby-lag",
+            "stall-after"
+          ]
         }
       ],
       "env": [

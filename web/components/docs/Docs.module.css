@@ -985,6 +985,22 @@ a.tok:hover {
   font-size: 13.5px;
 }
 
+.flagSection {
+  margin-top: 26px;
+}
+
+.flagSection h3 {
+  font-size: 17px;
+  font-family: var(--font-body);
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+
+.flagSection .rows {
+  margin-top: 10px;
+}
+
 /* Examples */
 
 .examples {
