@@ -2,6 +2,7 @@ import { REPO } from "@/lib/format";
 import { IntentLink } from "./IntentLink";
 import { Logo } from "./Logo";
 import { SearchTrigger } from "./search/SearchTrigger";
+import { ThemeControl } from "./theme/ThemeControl";
 
 export function Header({ sample }: { sample: boolean }) {
   return (
@@ -33,6 +34,7 @@ export function Header({ sample }: { sample: boolean }) {
           <a href={REPO} className="only-wide">
             GitHub
           </a>
+          <ThemeControl />
         </nav>
       </div>
     </header>

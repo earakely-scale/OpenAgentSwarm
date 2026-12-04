@@ -1205,7 +1205,7 @@
     z-index: 5;
     box-shadow:
       0 0 0 8px var(--ink-0),
-      0 16px 22px -4px rgba(0, 0, 0, 0.85);
+      0 16px 22px -4px color-mix(in srgb, var(--shadow) 85%, transparent);
   }
 }
 

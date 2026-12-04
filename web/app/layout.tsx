@@ -6,6 +6,7 @@ import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { Installable } from "@/components/pwa/Installable";
 import { SAMPLE } from "@/lib/api";
+import { GROUND, THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 import "./fallbacks.css";
 
@@ -25,11 +26,22 @@ export const metadata: Metadata = {
   manifest: "/app.webmanifest",
 };
 
-export const viewport: Viewport = { themeColor: "#07090c", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: GROUND.light },
+    { media: "(prefers-color-scheme: dark)", color: GROUND.dark },
+  ],
+  width: "device-width",
+  initialScale: 1,
+};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${head.variable} ${body.variable} ${mono.variable}`}>
+    // The head's script sets data-theme before the first paint, which the server's HTML can't know.
+    <html lang="en" className={`${head.variable} ${body.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
         <Header sample={SAMPLE} />
         <main>{children}</main>

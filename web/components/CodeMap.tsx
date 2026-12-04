@@ -67,7 +67,7 @@ function palette(authors: { id: string; harness?: string }[]) {
     seen.set(h, i + 1);
     const c = harness(a.harness).color;
     if (out.size >= TOP) {
-      out.set(a.id, `color-mix(in srgb, ${c} 38%, #3a4350)`);
+      out.set(a.id, `color-mix(in srgb, ${c} 38%, var(--quiet))`);
       continue;
     }
     const s = shade[i % shade.length];
@@ -283,7 +283,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
               {rest.length > 0 && (
                 <li>
                   <button className={focus === OTHERS ? "on" : focus ? "off" : ""} aria-pressed={focus === OTHERS} onClick={() => setFocus(focus === OTHERS ? null : OTHERS)}>
-                    <i style={{ background: "color-mix(in srgb, var(--text-3) 60%, #3a4350)" }} />
+                    <i style={{ background: "color-mix(in srgb, var(--text-3) 60%, var(--quiet))" }} />
                     {rest.length} more {rest.length === 1 ? "agent" : "agents"}
                     <span>{Math.round((100 * restSize) / Math.max(total, 1))}%</span>
                   </button>

@@ -77,7 +77,7 @@
   border: 1px solid var(--line-2);
   border-radius: 16px;
   box-shadow:
-    0 30px 80px -20px rgb(0 0 0 / 0.7),
+    0 30px 80px -20px color-mix(in srgb, var(--shadow) 70%, transparent),
     0 0 0 1px color-mix(in srgb, var(--amber) 8%, transparent);
   overflow: hidden;
 }

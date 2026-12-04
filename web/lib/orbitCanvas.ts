@@ -2,6 +2,8 @@
 
 import { layout, MAX_MEMBERS, MAX_NAMED, type Geo, type OrbitMember, type OrbitState, type Snap } from "./orbit";
 
+/** The site's dark tokens, which the time-lapse video is drawn in whatever the page's scheme, and the orbit's own: its
+ * core, the core's edge, and the initials on an agent. */
 export const INK = {
   ink0: "#07090c",
   ink1: "#0c0f14",
@@ -17,24 +19,51 @@ export const INK = {
   bad: "#ff6b6b",
   codex: "#3ec7b6",
   hermes: "#b48cff",
+  claude: "#f08a5d",
+  none: "#8d99ab",
+  other: "#6aa8ff",
+  core: "#1c1910",
+  coreEdge: "rgba(245,184,61,0.55)",
+  initials: "#0b0e12",
+};
+export type Ink = typeof INK;
+
+/** The light tokens (app/globals.css), for an embed on a light page. */
+export const INK_LIGHT: Ink = {
+  ink0: "#f5f6f8",
+  ink1: "#ffffff",
+  ink2: "#eff2f5",
+  ink3: "#e4e8ee",
+  line: "#dde2e9",
+  line2: "#c6ced8",
+  text: "#0f1620",
+  text2: "#3a4554",
+  text3: "#566173",
+  amber: "#936000",
+  amber2: "#774d00",
+  bad: "#c22a2e",
+  codex: "#08766a",
+  hermes: "#7344cf",
+  claude: "#b0461b",
+  none: "#5d6979",
+  other: "#2361c4",
+  core: "#fbf2de",
+  coreEdge: "rgba(147,96,0,0.5)",
+  initials: "#ffffff",
 };
 
-const HARNESS = new Map([
-  ["claude-code", "#f08a5d"],
-  ["codex", "#3ec7b6"],
-  ["hermes", "#b48cff"],
-  ["none", "#8d99ab"],
-]);
-export const harnessColor = (h?: string) => (h && HARNESS.get(h)) || "#6aa8ff";
+export function harnessColor(h?: string, ink: Ink = INK) {
+  return h === "claude-code" ? ink.claude : h === "codex" ? ink.codex : h === "hermes" ? ink.hermes : h === "none" ? ink.none : ink.other;
+}
 
-const DOT: Record<OrbitState, string> = {
+const dotOf = (ink: Ink): Record<OrbitState, string> => ({
   none: "transparent",
-  open: INK.text3,
-  claimed: INK.codex,
-  submitted: INK.hermes,
-  accepted: INK.amber,
-  human: INK.bad,
-};
+  open: ink.text3,
+  claimed: ink.codex,
+  submitted: ink.hermes,
+  accepted: ink.amber,
+  human: ink.bad,
+});
 
 export type Fonts = { head: string; body: string; mono: string };
 
@@ -163,11 +192,15 @@ export type Paint = {
   px?: number;
   /** How much of the agents' names and the core's count shows, for fading them out under a card. */
   text?: number;
+  /** The colours, the dark ones (INK) unless given. */
+  ink?: Ink;
 };
 
 /** Draws the orbit in the geometry's own units; the caller's transform puts it on the canvas. */
 export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
   const { view, motion, snap, t, fonts } = p;
+  const ink = p.ink ?? INK;
+  const dot = dotOf(ink);
   const g = motion.geo;
   const big = motion.big;
   const { cx: CX, cy: CY } = g;
@@ -176,13 +209,13 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
   const base = ctx.globalAlpha;
 
   ctx.lineCap = "butt";
-  ctx.strokeStyle = INK.line;
+  ctx.strokeStyle = ink.line;
   ctx.lineWidth = 1.4;
   ctx.setLineDash([2, 9]);
   ctx.beginPath();
   ctx.ellipse(CX, CY, g.orx, g.ory, 0, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = INK.line2;
+  ctx.strokeStyle = ink.line2;
   ctx.globalAlpha = base * 0.7;
   ctx.setLineDash([1, 6]);
   ctx.beginPath();
@@ -222,8 +255,8 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
   ctx.arc(CX, CY, hr, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = base;
-  ctx.fillStyle = "#1c1910";
-  ctx.strokeStyle = "rgba(245,184,61,0.55)";
+  ctx.fillStyle = ink.core;
+  ctx.strokeStyle = ink.coreEdge;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.arc(CX, CY, view.coreR, 0, Math.PI * 2);
@@ -260,7 +293,7 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
     if (!pos) continue;
     const r = (task.s === "accepted" ? 4.6 : task.s === "open" ? 4.4 : 6.6) * scale * ease((t - (motion.born.get(id) ?? -Infinity)) / POP_S);
     if (r <= 0.1) continue;
-    const color = DOT[task.s];
+    const color = dot[task.s];
     if (task.s === "claimed" || task.s === "submitted") {
       ctx.globalAlpha = base;
       ctx.drawImage(glow(color), pos.x - r * 2.8, pos.y - r * 2.8, r * 5.6, r * 5.6);
@@ -281,7 +314,7 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
   for (const m of shown) {
     const a = view.agent.get(m.id)!;
     const k = grow(m.id);
-    const color = harnessColor(m.harness);
+    const color = harnessColor(m.harness, ink);
     const since = t - (motion.joined.get(m.id) ?? -Infinity);
     if (since < 0.9) {
       ctx.globalAlpha = base * 0.8 * (1 - since / 0.9);
@@ -304,13 +337,13 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
     ctx.fill();
     const mark = p.marks.get(m.id) ?? "?";
     const s = Math.min(1, a.r / (24 * big)) * ([...mark].length > 2 ? 0.78 : 1);
-    ctx.fillStyle = "#0b0e12";
+    ctx.fillStyle = ink.initials;
     ctx.font = `700 ${(big > 1 ? 26 : 20) * s * k}px ${fonts.mono}`;
     if (k > 0.3 && 20 * s * px >= 5) ctx.fillText(mark, a.x, a.y + 1);
     const spot = labels?.get(m.id);
     if (spot && k > 0.6) {
       ctx.globalAlpha = base * text * Math.min(1, (k - 0.6) / 0.4);
-      ctx.fillStyle = INK.text2;
+      ctx.fillStyle = ink.text2;
       ctx.font = `500 ${fs}px ${fonts.body}`;
       ctx.textAlign = spot.anchor;
       ctx.fillText(fit(ctx, m.id, spot.room), spot.x, spot.y);
@@ -319,8 +352,8 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
   }
   if (more) {
     ctx.globalAlpha = base;
-    ctx.fillStyle = INK.ink1;
-    ctx.strokeStyle = INK.line2;
+    ctx.fillStyle = ink.ink1;
+    ctx.strokeStyle = ink.line2;
     ctx.lineWidth = 1.6;
     ctx.setLineDash([3, 4]);
     ctx.beginPath();
@@ -329,7 +362,7 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
     ctx.stroke();
     ctx.setLineDash([]);
     const n = `+${leftOut}`;
-    ctx.fillStyle = INK.text2;
+    ctx.fillStyle = ink.text2;
     ctx.font = `600 ${(big > 1 ? 26 : 21) * Math.min(1, more.r / (24 * big)) * (n.length > 2 ? 0.78 : 1)}px ${fonts.mono}`;
     ctx.fillText(n, more.x, more.y + 1);
   }
@@ -353,7 +386,7 @@ export function paintOrbit(ctx: CanvasRenderingContext2D, p: Paint) {
         : undefined;
     if (spot) {
       ctx.globalAlpha = base * text;
-      ctx.fillStyle = INK.amber;
+      ctx.fillStyle = ink.amber;
       ctx.textAlign = spot[1];
       ctx.fillText(says, spot[0], CY);
     }

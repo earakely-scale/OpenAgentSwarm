@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { ago, clip, harness, initials, plural } from "@/lib/format";
+import { tokenStyle } from "@/lib/codeColour";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SnippetLine, SwarmRef } from "@/lib/findTypes";
 import { hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
 import { fileHref, postHref, refFor, searchHref, taskHref } from "@/lib/findPaths";
@@ -37,7 +38,6 @@ const POSTED: Record<string, string> = {
 };
 const posted = (h: SearchHit) =>
   h.post_kind === "task.review" ? (h.decision === "accept" ? "accepted it" : "sent it back") : h.post_kind && Object.hasOwn(POSTED, h.post_kind) ? POSTED[h.post_kind] : "wrote";
-const COLOR = /^#[0-9a-f]{3,8}$/i;
 
 type Filters = { q: string; kind: SearchKind; repo: string; path: string; lang: string };
 const EMPTY: Filters = { q: "", kind: "code", repo: "", path: "", lang: "" };
@@ -107,7 +107,7 @@ function Code({ line }: { line: SnippetLine }) {
   const out: ReactNode[] = [];
   let pos = 0;
   for (const [text, color] of tokens) {
-    const style = color && COLOR.test(color) ? { color } : undefined;
+    const style = tokenStyle(color);
     for (let i = 0; i < text.length; ) {
       const at = pos + i;
       const inside = ranges.some(([a, b]) => a <= at && at < b);

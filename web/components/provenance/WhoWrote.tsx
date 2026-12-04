@@ -474,13 +474,13 @@ function Summary({ blame, sum, on, toggle, where }: { blame: Blame; sum: ReturnT
   const total = blame.ranges.reduce((n, r) => n + r[1], 0);
   const agents = sum.shares.filter((x) => x.agent);
   const one = agents.length === 1 ? agents[0] : undefined;
-  // Agents of one harness share its colour: each after the first a lighter shade of it, so the bar tells them apart.
+  // Agents of one harness share its colour: each after the first a shade of it, so the bar tells them apart.
   const seen = new Map<string, number>();
   const shade = agents.map((a) => {
     const c = harness(a.harness).color;
     const k = seen.get(c) ?? 0;
     seen.set(c, k + 1);
-    return k ? `color-mix(in srgb, ${c} ${[100, 72, 52, 38][k % 4]}%, #ffffff)` : c;
+    return k ? `color-mix(in srgb, ${c} ${[100, 72, 52, 38][k % 4]}%, var(--shade))` : c;
   });
   return (
     <div className={s.summary}>

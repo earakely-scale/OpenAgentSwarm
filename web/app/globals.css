@@ -1,4 +1,20 @@
 :root {
+  --radius: 14px;
+  --gutter: 16px;
+  --max: 1180px;
+  --font-body: var(--f-body), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: var(--f-head), var(--font-body);
+  --font-mono: var(--f-mono), ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* The two schemes. <html> carries the one the page shows (lib/theme.ts); a part that stays dark in either, as the galaxy's
+   night sky, carries data-theme="dark" itself, and its text takes its scheme's colour. --shadow is what a shadow's
+   colour is mixed from, --scrim what darkens the page behind a sheet, --fill-ink the text on a dot or badge filled
+   with a harness's or a state's colour, and --shade what a harness's colour is mixed toward to tell its agents apart:
+   lighter in dark, deeper in light, so that text on them keeps reading; --quiet is what the agents a map's legend
+   doesn't name fade toward, near the ground. */
+:root,
+[data-theme="dark"] {
   --ink-0: #07090c;
   --ink-1: #0c0f14;
   --ink-2: #121720;
@@ -19,13 +35,47 @@
   --h-hermes: #b48cff;
   --h-none: #8d99ab;
   --h-other: #6aa8ff;
-  --radius: 14px;
-  --gutter: 16px;
-  --max: 1180px;
-  --font-body: var(--f-body), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-head: var(--f-head), var(--font-body);
-  --font-mono: var(--f-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  --shadow: #000;
+  --scrim: rgb(3 5 8);
+  --fill-ink: #0b0e12;
+  --shade: #ffffff;
+  --quiet: #3a4350;
   color-scheme: dark;
+}
+
+/* Light: the same ink and lines, inverted, and every colour that marks something deepened until it reads as text on
+   any surface (WCAG AA on --ink-3), amber still the colour of accepted work. */
+[data-theme="light"] {
+  --ink-0: #f5f6f8;
+  --ink-1: #ffffff;
+  --ink-2: #eff2f5;
+  --ink-3: #e4e8ee;
+  --line: #dde2e9;
+  --line-2: #c6ced8;
+  --text: #0f1620;
+  --text-2: #3a4554;
+  --text-3: #566173;
+  --amber: #936000;
+  --amber-2: #774d00;
+  --amber-ink: #ffffff;
+  --ok: #11773f;
+  --warn: #975300;
+  --bad: #c22a2e;
+  --h-claude: #b0461b;
+  --h-codex: #08766a;
+  --h-hermes: #7344cf;
+  --h-none: #5d6979;
+  --h-other: #2361c4;
+  --shadow: rgb(16 24 40 / 0.3);
+  --scrim: rgb(20 26 36 / 0.6);
+  --fill-ink: #ffffff;
+  --shade: #000000;
+  --quiet: #cdd3dc;
+  color-scheme: light;
+}
+
+[data-theme] {
+  color: var(--text);
 }
 
 * {
@@ -1075,7 +1125,7 @@ select.toggle {
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(3, 5, 8, 0.72);
+  background: color-mix(in srgb, var(--scrim) 72%, transparent);
   z-index: 50;
   display: flex;
   justify-content: center;
@@ -2196,6 +2246,12 @@ select.toggle {
 .md pre {
   max-height: 640px;
   overflow-y: auto;
+}
+
+/* Highlighted code carries each token's light colour beside its dark one (lib/highlight.ts, lib/codeColour.ts). With
+   no specificity, so that a part that gives code another colour (a changed word, a search match) still does. */
+:where([data-theme="light"] [style*="--shiki-light"]) {
+  color: var(--shiki-light) !important;
 }
 
 .thread-gap {
@@ -3414,7 +3470,7 @@ a.stat:hover {
 }
 
 .orbit-initials {
-  fill: #0b0e12;
+  fill: var(--fill-ink);
   font: 700 calc(20px * var(--s, 1)) var(--font-mono);
   pointer-events: none;
 }
@@ -3466,7 +3522,7 @@ a.stat:hover {
   pointer-events: none;
   display: grid;
   gap: 2px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--shadow) 45%, transparent);
   z-index: 2;
 }
 
