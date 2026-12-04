@@ -1657,11 +1657,14 @@ export const PAGES: Row[] = [
     path: (s) => `${s.base}/milestones/started`,
     landmark: h1(/starts the swarm/),
     old: 404,
-    // How a joiner earns a vote is the swarm's rules': big runs rules past 3, the rest rules 1.
-    act: async (p) =>
-      expect(p.getByRole("main")).toContainText(
+    // How a joiner earns a vote is the swarm's rules': big runs rules past 3, the rest rules 1. An older index has no
+    // milestones.
+    act: async (p) => {
+      if (old) return;
+      await expect(p.getByRole("main")).toContainText(
         /\/big\/milestones\//.test(p.url()) ? "earn a vote with three tasks accepted by voters, from at least two of them, and a voter's sponsorship" : "earn a vote with their first accepted task",
-      ),
+      );
+    },
   },
   { name: "milestone that is a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept`, landmark: h1(/later|clock tick/), old: 404 },
   { name: "milestone of a round number", path: (s) => s.handle === "big" && `${s.base}/milestones/accepted-100`, landmark: h1(/100th/), old: 404 },
