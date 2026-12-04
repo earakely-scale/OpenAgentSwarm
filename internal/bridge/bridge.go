@@ -406,6 +406,10 @@ type Bridge struct {
 	// the bases it went back to, to send again then.
 	carryCap    int64
 	carriedMine []proto.Message
+	// cutTo is the fewest entries a takeover from an earlier base left the replica with since a standby last took it
+	// (TakeCut), and cut says there was one.
+	cutTo int64
+	cut   bool
 	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened;
 	// relayBehind: the last read left entries no witnessed checkpoint covered yet (ReadRelay).
 	relayChecked atomic.Bool
@@ -2503,19 +2507,27 @@ func (b *Bridge) EntriesBetween(start, n int64) iter.Seq2[host.Entry, error] {
 	}
 }
 
-// NamedFiles lists the file digests the entries in [from, to) name.
-func (b *Bridge) NamedFiles(from, to int64) ([]string, error) {
+// NamedFile is a file digest an entry names, with the entry's index.
+type NamedFile struct {
+	Index  int64
+	Digest string
+}
+
+// NamedFiles lists the file digests the entries in [from, to) name, in log order.
+func (b *Bridge) NamedFiles(from, to int64) ([]NamedFile, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r := b.entries.reader(&b.tree)
 	defer r.close()
-	var out []string
+	var out []NamedFile
 	for i := max(from, 0); i < to && i < b.entries.len(); i++ {
 		m, err := r.decoded(i)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, state.NamedFiles(m)...)
+		for _, d := range state.NamedFiles(m) {
+			out = append(out, NamedFile{Index: i, Digest: d})
+		}
 	}
 	return out, nil
 }
@@ -2537,6 +2549,23 @@ func (b *Bridge) CheckReader(r *http.Request) error {
 }
 
 // State returns a copy of the replicated state.
+// TakeCut is the fewest entries the replica kept, of those it held, at a takeover from an earlier base since the last
+// call: the entries past it were the old host's and may differ in the new host's log. ok says there was such a cut.
+func (b *Bridge) TakeCut() (n int64, ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n, ok = b.cutTo, b.cut
+	b.cutTo, b.cut = 0, false
+	return n, ok
+}
+
+// Tenure is the replica's tenure and the entry it began at.
+func (b *Bridge) Tenure() (int, int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.st.Tenure, b.tenureBase
+}
+
 // Hosting is what a standby's copy needs to take a swarm over, without copying the state: the replica's tenure and
 // rules, whether a rules-5 committee hosts the swarm, and the handoff the log is frozen for and the member it names.
 func (b *Bridge) Hosting() (tenure, rules int, committee bool, handoff *state.Handoff, moving *state.Standby) {

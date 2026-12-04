@@ -1402,6 +1402,9 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 	b.mu.Lock()
 	b.persistLocked() // the rebuild replays entries.jsonl
 	n = min(n, b.entries.len())
+	if n < b.entries.len() && (!b.cut || n < b.cutTo) {
+		b.cutTo, b.cut = n, true
+	}
 	if b.st.RulesIn() >= 5 && n == b.entries.len() && b.entries.missing == 0 && b.entries.stored() >= n &&
 		b.fast == nil {
 		// The replica holds exactly the base, as it does for an epoch.end's or a move's frozen log: its state is the

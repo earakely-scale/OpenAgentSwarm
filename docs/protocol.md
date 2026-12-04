@@ -1438,6 +1438,12 @@ under the standby's `vkey`, not a witness's cosignature/v1; it means what a C2SP
 extended to bodies and files. The swarm never waits on a
 standby: finality still needs only the witnesses.
 
+It cosigns each tenure's checkpoints in growing size, and never two of one tenure at one size. A takeover from a base
+below the checkpoint it cosigned cuts its copy back to that base: the entries past it were the old host's, and the new
+host's log may differ there. The standby then serves no checkpoint past the base, forgets the files only the old
+host's entries named, scans the new host's entries from the base for the files they name, and cosigns the new
+tenure's checkpoints from there.
+
 | Request | Response |
 |---|---|
 | `GET /standby/v1/info` | `{"name", "url", "key", "vkey", "swarms"}`: what a policy names it by, and the swarms it keeps |

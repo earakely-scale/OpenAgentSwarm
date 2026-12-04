@@ -62,9 +62,9 @@ type Standby struct {
 type copyOf struct {
 	b        *bridge.Bridge
 	dir      string
-	scanned  int64           // entries whose named files are known
-	need     map[string]bool // named files not held yet
-	cosigned []byte          // the latest checkpoint with this standby's cosignature
+	scanned  int64            // entries whose named files are known
+	need     map[string]int64 // named files not held yet, each with the first entry naming it
+	cosigned []byte           // the latest checkpoint with this standby's cosignature
 	size     int64
 	signedAt time.Time // when it wrote that cosignature
 	caughtUp time.Time // when the copy last held every entry of the host's latest checkpoint
@@ -73,6 +73,10 @@ type copyOf struct {
 	promoted int64     // the tenure this standby last took the swarm over for, 0 for none
 	hosting  bool      // its host serves the swarm
 	opened   time.Time // when the copy was opened: its host holds a swarm it serves (holdFor) until the relay is read
+	// signedTenure and signedSize are the tenure and size of the last checkpoint it cosigned, even one a takeover
+	// from an earlier base dropped: it cosigns only past them, never two checkpoints of one tenure at one size.
+	signedTenure int
+	signedSize   int64
 }
 
 // Info is what a standby tells a founder or voter who wants to name it in a swarm's policy.
@@ -195,7 +199,7 @@ func (s *Standby) open(dir string) error {
 	b.KeepTicks(state.KeptTicks)    // and serves snapshots of its copy, as a host does
 	b.RelayEvery = time.Second      // and takes a swarm over as soon as an exit names it
 	os.MkdirAll(filepath.Join(dir, "files"), 0o700)
-	c := &copyOf{b: b, dir: dir, need: map[string]bool{}, opened: time.Now()}
+	c := &copyOf{b: b, dir: dir, need: map[string]int64{}, opened: time.Now(), signedTenure: -1}
 	if raw, err := os.ReadFile(filepath.Join(dir, "promoted")); err == nil {
 		c.promoted, c.hosting = 1, true
 		if t, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil && t > 0 {
@@ -203,10 +207,19 @@ func (s *Standby) open(dir string) error {
 		}
 	}
 	if raw, err := os.ReadFile(filepath.Join(dir, "cosigned")); err == nil {
+		text, _, _ := strings.Cut(string(raw), "\n\n")
+		if cp, err := tlog.ParseCheckpointText(text + "\n"); err == nil {
+			c.signedTenure, c.signedSize = noteTenure(raw), cp.Size
+		}
 		if cp, err := tlog.ParseCheckpoint(raw, b.Config().HostVKey); err == nil {
 			c.cosigned, c.size = raw, cp.Size
 			if fi, err := os.Stat(filepath.Join(dir, "cosigned")); err == nil {
 				c.signedAt = fi.ModTime()
+			}
+			// Cosigned before a takeover from an earlier base, past that base: the replica holds the new tenure's
+			// entries there now.
+			if tenure, base := b.Tenure(); c.signedTenure < tenure && c.size > base {
+				c.cutTo(base)
 			}
 		}
 	}
@@ -354,9 +367,15 @@ func (s *Standby) keep(ctx context.Context, c *copyOf) {
 }
 
 func (s *Standby) step(ctx context.Context, c *copyOf) {
+	if n, ok := c.b.TakeCut(); ok {
+		s.mu.Lock()
+		c.cutTo(n)
+		s.mu.Unlock()
+	}
 	raw, size := c.b.FinalCheckpoint()
+	tenure := noteTenure([]byte(raw))
 	s.mu.Lock()
-	done := size == 0 || size <= c.size
+	done := !c.signs(tenure, size)
 	from := c.scanned
 	s.mu.Unlock()
 	if done {
@@ -368,10 +387,12 @@ func (s *Standby) step(ctx context.Context, c *copyOf) {
 		return
 	}
 	s.mu.Lock()
-	for _, d := range named {
-		c.need[d] = true
+	for _, f := range named {
+		if at, ok := c.need[f.Digest]; !ok || f.Index < at {
+			c.need[f.Digest] = f.Index
+		}
 	}
-	c.scanned = size
+	c.scanned = max(c.scanned, size)
 	need := make([]string, 0, len(c.need))
 	for d := range c.need {
 		need = append(need, d)
@@ -415,7 +436,43 @@ func (s *Standby) step(ctx context.Context, c *copyOf) {
 	}
 	s.mu.Lock()
 	c.cosigned, c.size, c.signedAt = cos, size, time.Now()
+	c.signedTenure, c.signedSize = tenure, size
 	s.mu.Unlock()
+}
+
+// signs says whether the copy may cosign a checkpoint of tenure at size: past the last one it cosigned of that tenure,
+// or of a later tenure. It never cosigns two checkpoints of one tenure at one size.
+func (c *copyOf) signs(tenure int, size int64) bool {
+	return size > 0 && (tenure > c.signedTenure || tenure == c.signedTenure && size > c.signedSize)
+}
+
+// cutTo forgets what the copy held past n entries, which a takeover from an earlier base took from its replica: the
+// old host's entries there may differ from the new host's. It scans the new tenure's entries from n, needs no file only
+// the old host's entries named, and serves no cosigned checkpoint past n until it cosigns one of the new tenure.
+func (c *copyOf) cutTo(n int64) {
+	c.scanned = min(c.scanned, n)
+	for d, at := range c.need {
+		if at >= n {
+			delete(c.need, d)
+		}
+	}
+	if c.size > n {
+		c.cosigned, c.size = nil, n
+	}
+}
+
+// noteTenure is the tenure a checkpoint's origin names (<host>/s/<swarm>/<tenure>), or -1.
+func noteTenure(raw []byte) int {
+	origin, _, _ := strings.Cut(string(raw), "\n")
+	i := strings.LastIndex(origin, "/")
+	if i < 0 || !strings.Contains(origin[:i], "/s/") {
+		return -1
+	}
+	n, err := strconv.Atoi(origin[i+1:])
+	if err != nil || n < 0 {
+		return -1
+	}
+	return n
 }
 
 // holdFor is the longest a restarted standby's host holds a swarm it serves while its copy can't read the relay.
@@ -492,6 +549,9 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 			s.mu.Lock()
 			held, note := c.size, c.cosigned // read from disk after a restart: the old host needn't answer
 			s.mu.Unlock()
+			if note == nil {
+				held = 0 // a takeover from an earlier base dropped its checkpoint: it claims once it cosigns again
+			}
 			if x, ok := c.b.ClaimMove(ctx, move.Statement, held, note); ok {
 				if faultSilent != nil && faultSilent(s) {
 					return nil

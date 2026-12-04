@@ -504,6 +504,13 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
   did in a soak. `TestCommitteeExitBelowAFrozenLogIsNoFork` runs that end to end, and
   `TestAStandbysCheckpointIsComparedWithItsOwnTenure` checks that a host that signs two checkpoints of one tenure's
   log is still a fork.
+- A standby's copy that such a takeover cut back (`Bridge.TakeCut`, `copyOf.cutTo`) cosigns the new tenure from its
+  base rather than once its log passes the size the copy cosigned before (until then no copy could be an exit's
+  target), scans the new tenure's entries from the base for the files they name (it skipped those below the old size
+  and cosigned without them), and drops the files only the old host's entries past the base named (a file no host of
+  the new tenure holds kept it from cosigning for good). It cosigns a tenure's checkpoints in growing size only, never
+  two of one tenure at one size. `TestCommitteeExitBelowAFrozenLogIsNoFork` checks the first two,
+  `TestCommitteeCopyDropsFilesOnlyALeftLogNamed` the third.
 
 A committee's relay changes only at a takeover, a new relay takes the swarm up at a later tenure from the follow note of
 the relay before, and members replace a relay that is lost with the policy's backup by an exit the quorum signs:
