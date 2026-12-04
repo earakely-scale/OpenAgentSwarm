@@ -104,3 +104,36 @@ func TestRelayTakesTheNextTenuresNoticeFromBeforeItFollowedTheExit(t *testing.T)
 	}
 	following(t, r, c, w, 1009)
 }
+
+// The same after a skip: members skipped a silent winner, and the first notice of the tenure after the skip's, an exit
+// from the skip's target's log, came before any post proved that log to the relay. It decides that tenure once the
+// relay follows the skip's target.
+func TestRelayTakesTheNextTenuresNoticeFromBeforeItFollowedASkip(t *testing.T) {
+	r := newRig(t, func(*Relay) {}).open()
+	w, win, winKey, next, nextKey := committeeWorld(t, r)
+	alice, bob := w.keys["alice"], w.keys["bob"]
+	if err := w.announce(r, w.frozenNotice("host.failure", "alice", alice, w.tenure+2, next),
+		w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
+		t.Fatalf("alice's skip: %v", err)
+	}
+	c, cert := w.skipTo(next, nextKey)
+	c.tick(1004, "alice")
+	if err := c.announce(r, c.frozenNotice("host.failure", "bob", bob, c.tenure+1, win),
+		c.withLeaves(w.fork().tick(1005, "bob"))); err != nil {
+		t.Fatalf("bob's exit from the skip's target's log, with his proof of the frozen log: %v", err)
+	}
+	after := c.certify(win, []string{"founder", "alice"}, nil)
+	d := c.fork()
+	d.exitTo(win, winKey)
+	p := c.tick(1010, "alice")
+	p.Exit = cert
+	if err := c.say(r, "alice", alice, p); err != nil {
+		t.Fatalf("the skip's target's log with its certificate: %v", err)
+	}
+	p = d.tick(1011, "alice")
+	p.Exit = after
+	if err := d.say(r, "alice", alice, p); err != nil {
+		t.Fatalf("the log of the tenure after the skip's, with its certificate: %v", err)
+	}
+	following(t, r, d, c, 1012)
+}

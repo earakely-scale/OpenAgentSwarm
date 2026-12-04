@@ -425,7 +425,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		held = &t
 		held.members = map[string]seenKey{}
 	}
-	changed := held.keep(v, r.VKey())
+	changed := held.keep(v, swarm, r.VKey())
 	decided, undo := false, func() {}
 	if r.needsProof(held) && held.Decided == nil {
 		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.
@@ -457,21 +457,26 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			r.log.Printf("%s: notice %s skips no tenure: %v", swarm, id, why)
 		}
 	}
-	if d := held.Decided; r.needsProof(held) && d != nil && d.Notice != id && held.Then == nil && held.Skip == nil &&
-		(!d.Handoff || d.Served != "") {
-		// A notice of the tenure after the decided one, while no post has moved the relay to the decided target's log
+	prev := held.Decided
+	if held.Skip != nil {
+		prev = held.Skip
+	}
+	if r.needsProof(held) && prev != nil && prev.Notice != id && held.Then == nil &&
+		(prev == held.Skip || !prev.Handoff || prev.Served != "") {
+		// A notice of the tenure after a decided one, while no post has moved the relay to the decided target's log
 		// yet: it decides that tenure once the relay follows the target, if it is the first that checks, as it is for
-		// the bridges that follow the target. A handoff's winner's tenure counts only once a notice showed it served;
-		// before, a notice of the tenure after it skips the winner (decideSkip).
-		next, why := r.decideNext(*held, swarm, id, meta, m, sub.Proof)
+		// the bridges that follow the target. After a handoff's winner it counts only once a notice showed the winner
+		// served; before, a notice of the tenure after the winner's skips the winner (decideSkip), and once one did,
+		// the tenure after the skip's is the one to decide.
+		next, why := r.decideNext(*held, prev, swarm, id, meta, m, sub.Proof)
 		switch {
 		case next != nil:
 			was := undo
 			held.Then, decided, undo = next, true, func() { was(); held.Then = nil }
 			r.log.Printf("%s: tenure %d moves to %s at entry %d after tenure %d, by notice %s", swarm, next.Tenure,
-				next.Target.Name, next.Base.Size, d.Tenure, id)
+				next.Target.Name, next.Base.Size, prev.Tenure, id)
 		case why != nil:
-			r.log.Printf("%s: notice %s decides no tenure after tenure %d: %v", swarm, id, d.Tenure, why)
+			r.log.Printf("%s: notice %s decides no tenure after tenure %d: %v", swarm, id, prev.Tenure, why)
 		}
 	}
 	if changed || decided || r.trusts[swarm] == nil {

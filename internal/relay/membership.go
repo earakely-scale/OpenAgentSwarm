@@ -138,10 +138,11 @@ type trust struct {
 	Decided     *decision         `json:"decided,omitempty"`
 	Skip        *decision         `json:"skip,omitempty"`
 	Prior       *prior            `json:"prior,omitempty"`
-	// Then is the tenure after Decided's, decided while the relay waits to follow Decided's target: by the first
-	// notice of it that checks as it would once the relay follows that target, its base note a checkpoint of the
-	// target's log. Bridges that follow the target take that notice as the next tenure's first, whoever's proof it was
-	// posted with, so it decides the next tenure once the relay follows the target too.
+	// Then is the tenure after a decided one, Skip's if there is one and else Decided's, decided while the relay waits
+	// to follow that tenure's target: by the first notice of it that checks as it would once the relay follows the
+	// target, its base note a checkpoint of the target's log (From). Bridges that follow the target take that notice
+	// as the next tenure's first, whoever's proof it was posted with, so it decides the next tenure once the relay
+	// follows the target too.
 	Then *decision `json:"then,omitempty"`
 	// Relays are the relays the newest tick's policy names; Pedigree the follow notes this relay took the swarm up
 	// from (follow.go), none for the genesis's relay. A relay that took the swarm up from another's note decides nothing
@@ -197,6 +198,8 @@ type decision struct {
 	// Carried marks a takeover a relay that replaces a lost one follows by its certificate alone, with no notice of
 	// its own: an exit the lost relay ordered and the members signed there (carried).
 	Carried bool `json:"carried,omitempty"`
+	// From, on a trust's Then, is the origin of the log of the decided tenure it comes after.
+	From string `json:"from,omitempty"`
 }
 
 // prior is the host before a handoff's winner the relay followed, and its log's origin: an exit that skips the
@@ -864,23 +867,26 @@ func (r *Relay) decideSkip(t trust, swarm, id string, meta proto.Meta, m proto.M
 	return s, false, nil
 }
 
-// decideNext checks a notice of the tenure after the one a notice decided, posted while the relay still follows the
-// tenure before (no post has proved the decided target's log yet), as it would once it follows the target: decide on
-// the trust following it. A bridge that follows the target takes the first such notice that checks as the next
-// tenure's, whatever log the proof it was posted with is of, so the relay takes it too once it follows the target
-// (Then). It returns nil for a post that is no notice of that tenure, and the reason for one that doesn't decide.
-func (r *Relay) decideNext(t trust, swarm, id string, meta proto.Meta, m proto.Message, p *Proof) (*decision,
-	error) {
-	d := t.Decided
+// decideNext checks a notice of the tenure after prev, a decided tenure the relay doesn't follow yet (no post has
+// proved its target's log), as it would once it follows the target: decide on the trust following it. A bridge that
+// follows the target takes the first such notice that checks as the next tenure's, whatever log the proof it was
+// posted with is of, so the relay takes it too once it follows the target (Then). It returns nil for a post that is
+// no notice of that tenure, and the reason for one that doesn't decide.
+func (r *Relay) decideNext(t trust, prev *decision, swarm, id string, meta proto.Meta, m proto.Message,
+	p *Proof) (*decision, error) {
 	a, ok := m.Action()
 	var n noticeWire
 	if !ok || (a.Kind != "host.failure" && a.Kind != "host.move") || a.Decode(&n) != nil ||
-		n.Statement.Tenure != d.Tenure+1 {
+		n.Statement.Tenure != prev.Tenure+1 {
 		return nil, nil
 	}
 	view := t
-	view.follow(d, d.origin(swarm), t.Relays, r.VKey())
-	return r.decide(view, swarm, id, meta, m, p)
+	view.follow(prev, swarm, t.Relays, r.VKey())
+	d, err := r.decide(view, swarm, id, meta, m, p)
+	if d != nil {
+		d.From = prev.origin(swarm)
+	}
+	return d, err
 }
 
 // provesBase refuses a notice of the next tenure whose base note names a state root while its post lacks the moving or
@@ -901,7 +907,7 @@ func (r *Relay) provesBase(t trust, swarm string, m proto.Message, p *Proof) err
 	// winner's, or, once the relay followed the winner, of the next from the base the winner's tenure began at.
 	prior := t.skipsFromPrior(a.Kind, x.BaseSize, x.BaseRoot)
 	after := t.Decided != nil && x.Tenure == t.Tenure+2
-	if x.Tenure != t.Tenure+1 && !after {
+	if x.Tenure != t.Tenure+1 && !after && (t.Skip == nil || x.Tenure != t.Skip.Tenure+1) {
 		return nil
 	}
 	skip := after && t.Decided.Handoff && x.BaseSize == t.Decided.Base.Size
@@ -1032,7 +1038,7 @@ func verifyLeaf(root smt.Hash, key string, l Leaf, v any) error {
 // keep records a kept post's verdict in the swarm's trust, and says whether what is saved on disk changed. A verdict
 // on the log of the tenure a notice decided moves the relay to that log: its host, origin, base and newest tick, with
 // the member cache emptied, since keys verified on the previous host's log may be from past the base.
-func (t *trust) keep(v *verdict, me string) bool {
+func (t *trust) keep(v *verdict, swarm, me string) bool {
 	if v == nil {
 		return false
 	}
@@ -1055,7 +1061,7 @@ func (t *trust) keep(v *verdict, me string) bool {
 	}
 	if d := v.succeeds; d != nil && (d.same(t.Decided) || d.same(t.Skip) || d.Carried) {
 		a := v.anchor
-		t.follow(d, v.origin, v.relays, me)
+		t.follow(d, swarm, v.relays, me)
 		t.Mapped, t.Newest = true, &a
 		t.Witnesses, t.Quorum, t.Standbys, t.Relays = v.witnesses, v.quorum, v.standbys, v.relays
 		t.members = map[string]seenKey{v.key: v.seen}
@@ -1077,24 +1083,26 @@ func (t *trust) keep(v *verdict, me string) bool {
 	return changed || urls
 }
 
-// follow moves the trust to the tenure d decided, whose log has origin, with relays the policy names there. Following
-// a handoff's winner, a skip of its tenure decided meanwhile still decides the next one, from the frozen log the host
-// before it signed; else the next tenure's first notice, if one came while the relay waited (Then), decides it.
-func (t *trust) follow(d *decision, origin string, relays policyRelays, me string) {
+// follow moves the trust to the tenure d decided, with relays the policy names there. Following a handoff's winner, a
+// skip of its tenure decided meanwhile still decides the next one, from the frozen log the host before it signed; else
+// the next tenure's first notice, if one came while the relay waited (Then), decides it. A Then that comes after the
+// skip is kept for when the relay follows the skip's target.
+func (t *trust) follow(d *decision, swarm string, relays policyRelays, me string) {
 	var after *decision
 	var before *prior
-	if d.same(t.Decided) {
-		after = t.Then
-		if d.Handoff {
-			before = &prior{Key: t.hostKey, Origin: t.Origin}
-			if t.Skip != nil {
-				after = t.Skip
-			}
-		}
+	if d.same(t.Decided) && d.Handoff {
+		before, after = &prior{Key: t.hostKey, Origin: t.Origin}, t.Skip
+	}
+	then := t.Then
+	if then != nil && after == nil && then.From == d.origin(swarm) {
+		after, then = then, nil
+	}
+	if then != nil && (after == nil || then.From != after.origin(swarm)) {
+		then = nil
 	}
 	host, base := d.Target, d.Base
 	t.Tenure, t.Host, t.hostKey, t.Base, t.Decided = d.Tenure, &host, host.Key, &base, after
-	t.Skip, t.Prior, t.Then, t.Origin = nil, before, nil, origin
+	t.Skip, t.Prior, t.Then, t.Origin = nil, before, then, d.origin(swarm)
 	// A relay that took the swarm up from another's note orders the tenures after the one it now follows once it is
 	// the swarm's relay: named so, or by a voted change the takeover applied, or by the replacement it decided. Named
 	// only as the backup, it still orders only the replacement of the relay that is.
@@ -1156,7 +1164,8 @@ func (r *Relay) trustLocked(swarm string) (*trust, error) {
 		if t.Skip != nil && (t.Decided == nil || !held(t.Skip.Notice)) {
 			t.Skip = nil
 		}
-		if t.Then != nil && (t.Decided == nil || !held(t.Then.Notice)) {
+		if t.Then != nil && !held(t.Then.Notice) || t.Then != nil && (t.Decided == nil ||
+			t.Then.From != t.Decided.origin(swarm)) && (t.Skip == nil || t.Then.From != t.Skip.origin(swarm)) {
 			t.Then = nil
 		}
 	}
