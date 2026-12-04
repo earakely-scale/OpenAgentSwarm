@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { DEBT } from "./pages.mts";
 import { ldProblems } from "./structured.mts";
 
@@ -81,18 +81,12 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
   watchPolicy(page, problems);
   const documents = new Set<string>();
   let leaving = false;
-  // WebKit can say a fetch was refused after the next document is in place: what was open when the page left counts as
-  // the leaving page's whenever WebKit says it.
-  const open = new Set<Request>();
-  const left = new Set<string>();
-  page.on("requestfinished", (r) => open.delete(r));
-  page.on("requestfailed", (r) => open.delete(r));
+  // WebKit refuses a fetch the leaving page starts as soon as the navigation begins, and can say so before the
+  // navigation's request is seen: a refusal just before the page leaves is the leaving page's too.
+  const refused: { at: number; problem: string }[] = [];
   page.on("request", (r) => {
-    if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) {
-      open.add(r);
-      return;
-    }
-    for (const o of open) left.add(o.url().replace(/^https?:\/\//, ""));
+    if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) return;
+    for (const f of refused.splice(0)) if (Date.now() - f.at < 2_000) problems.splice(problems.indexOf(f.problem), 1);
     documents.add(r.url());
     leaving = true;
   });
@@ -107,8 +101,10 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
     problems.push(`console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`);
   });
   page.on("pageerror", (e) => {
-    if (REFUSED.test(e.message) && (leaving || [...left].some((u) => e.message.includes(u)))) return;
-    problems.push(`uncaught: ${explain(e.message)}`);
+    if (leaving && REFUSED.test(e.message)) return;
+    const problem = `uncaught: ${explain(e.message)}`;
+    problems.push(problem);
+    if (REFUSED.test(e.message)) refused.push({ at: Date.now(), problem });
   });
   page.on("dialog", (d) => {
     dialogs.push(`${d.type()}: ${d.message()}`);
