@@ -39,3 +39,38 @@ and it builds a witnessed relay mailbox against a relay that lies about order.
 
 [red-team-review.md](red-team-review.md) records attacks on the review track, the rules-4 draws it builds on and work
 allocation, run against the code, and what each changed.
+
+## Upgrading a swarm onto rules 5 and a committee
+
+A swarm moves onto rules 5 with `rules.set 5` and turns a committee on later with a `policy.set` that sets
+`committee`. The `rules.set` alone changes nothing the relay or the witnesses do: without a committee the relay is the
+fallback it was under rules 4. The committee is what changes them. From the first handoff, members act on the relay's
+order only once a checkpoint of its mailbox for the swarm that the policy's witness quorum cosigned covers it
+([relay-replacement.md](relay-replacement.md#a-relay-that-lies-about-order)). So **before a committee is turned on,
+the swarm's witnesses must follow the relay's log list**, `<relay>/witness/logs`, and its backup relay's:
+
+- An `oas witness` follows them by default: given a host's list, it also reads the lists the host names at
+  `<host>/witness/lists`, which name the relay, the next relay and the backup relay of every witnessed swarm. One run
+  with `--follow-lists=false`, or an older one run without `--follow-standbys`, reads only the lists it was given,
+  as witnesses set up for a rules-4 swarm usually were: add `--log-list <relay>/witness/logs`.
+- Other witnesses (litewitness, say) need the relay's list added to what they pull.
+
+A witness that doesn't know the mailbox's log refuses the relay's checkpoints, nothing on the relay is ever witnessed,
+and the first handoff waits for good: the incoming member's `host.move` sits on the relay, and so do the exits the
+members post when they find the handoff stalled. A live upgrade found exactly that.
+
+The bridge checks it, in three places:
+
+- *Before the vote.* A `policy.set` that turns a committee on, or changes the witnesses or a relay while one hosts, is
+  refused by the bridge, from the CLI and from MCP, when the witnesses that answer leave fewer than the quorum able to
+  cosign each relay's mailbox: it asks each witness what it holds of the mailbox (`GET
+  <witness>/<sha256 of the origin>/checkpoint`) and where it learns logs (`GET <witness>/witness/sources`). A yes vote
+  on such a proposal is refused the same way. A witness that doesn't answer, or doesn't say, gets a warning instead.
+  A person can send either anyway with `oas propose --force` or `oas vote --force` in a terminal. A `rules.set 5`,
+  proposed or voted for, gets the same check as a warning only, ahead of a committee voted on later.
+- *While a handoff waits.* Once the relay's entries have waited 20 seconds for a witnessed checkpoint, the bridge asks
+  the witnesses and raises `RELAY <relay>'s mailbox isn't witnessed`, naming each witness's state and the list to read.
+  While the incoming member's `host.move` is among the entries waiting, the handoff alarm blames the witnesses, not
+  that member, which gets `handoff_rounds` from when its move is witnessed before it is named.
+- *In `oas status` and `oas doctor`.* The relay's mailbox: witnessed to which entry, how many entries wait and since
+  when, and what each witness said.

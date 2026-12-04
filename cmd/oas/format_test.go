@@ -54,6 +54,13 @@ func TestPrintText(t *testing.T) {
 			[]string{"key        rotating to did:key:z6Mknew"}},
 		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"fingerprint":"ab12 cd34 ef56 7890"}`,
 			[]string{"key        fingerprint ab12 cd34 ef56 7890: read it to someone you ask to vouch for you"}},
+		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"relay":{"name":"relay-1",` +
+			`"mailbox":{"witnessed":3,"waiting":2,"waiting_since":"2026-12-03T07:19:26Z","witnesses":[{"name":"w0",` +
+			`"state":"unknown","follows":false},{"name":"w1","state":"down"}]}}}`,
+			[]string{"mailbox    relay relay-1: 2 entries wait for its witnesses (since 2026-12-03T07:19:26Z); w0 " +
+				"doesn't know its log and doesn't read the relay's list; w1 doesn't answer"}},
+		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"relay":{"name":"relay-1",` +
+			`"mailbox":{"witnessed":9,"waiting":0}}}`, []string{"mailbox    relay relay-1's mailbox witnessed to 9"}},
 		{"task-create", `{"index":-1,"id":"sha256:ab","task":"t-ab12","relay_entry":15,"relayed":"sent to the relay as ` +
 			`entry 15: the log is frozen while standby-c takes the swarm over"}`,
 			[]string{"Sent (t-ab12): sent to the relay as entry 15: the log is frozen while standby-c takes the swarm over"}},

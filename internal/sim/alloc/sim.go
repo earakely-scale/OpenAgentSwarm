@@ -97,6 +97,21 @@ type Config struct {
 	// releases it after renewing, rather than only when it releases within its first lease: the claim passes to the
 	// first runner-up still free, which starts on it afresh, and with none free the task reopens.
 	LapseHandOn bool
+	// FirstLease: the lease a draw or a hand-on gives a drawn claim, in rounds, rather than a full one (0). An honest
+	// holder's bridge renews within its two-minute check, so it keeps the claim; one that doesn't renew loses it sooner.
+	// Progress checkpoints that the rules can't check come to the same: a holder that posts nothing loses the claim at
+	// the first one missed, and one willing to post renews.
+	FirstLease float64
+	// SquatHold: with Squat, the ring renews what it wins and holds it this many rounds before it releases it; 0
+	// holds it, without renewing, until its first lease lapses.
+	SquatHold float64
+	// Cooldown: rounds a member that let a drawn claim lapse, or released it unsubmitted, with runners-up waiting, may
+	// not claim or bid.
+	Cooldown float64
+	// RunnersWork: honest runners-up of a draw keep working on its task while its winner hasn't renewed, rather than
+	// stop at the draw; they stop at the winner's first renewal or submission, and the first of them takes a claim
+	// handed on with its work so far. A bridge strategy, not a rule.
+	RunnersWork bool
 	// Vouching: a contest's draw picks among the vouched members' bids when any bid is vouched. Honest members are
 	// vouched, and the first RingVouched members of the ring; the rest of the ring is a farm nobody vouched for.
 	Vouching    bool
@@ -139,6 +154,7 @@ type Result struct {
 	Contests       int     // claims that were drawn among several members
 	Griefed        int     // contested claims a griefing ring won and released at once
 	HandedOn       int     // LapseHandOn: claims a squatting winner let lapse that passed to a runner-up
+	Held           float64 // member-rounds the ring spent holding claims it won without working on them
 	Lost           float64 // rounds of work members did on claims they lost
 	Claims         int
 	// Honest members' high-value share of their accepted tasks, the fastest-reacting half and the slowest.
@@ -178,6 +194,7 @@ type task struct {
 	drawn      bool  // the claim is settled: uncontested at the close, or drawn
 	blocked    bool  // the claim was made while a need wasn't accepted
 	runners    []int // RunnerUp: the draw's other bidders, in its order, while a squatting winner holds the claim
+	working    []int // RunnersWork: honest runners-up still working on the task while its winner hasn't renewed
 }
 
 type member struct {
@@ -191,6 +208,7 @@ type member struct {
 	workStart    float64
 	finished     bool // its work on its task is done, waiting for the claim to settle or submitted
 	doneAt       float64
+	coolUntil    float64 // Cooldown: it may not claim or bid before this round
 }
 
 type event struct {
@@ -212,6 +230,7 @@ const (
 	evArrive
 	evReset
 	evLapse
+	evRenew
 )
 
 // lease is the rounds a claim lasts unless renewed: rules 4's 30 minutes.
@@ -589,11 +608,25 @@ func (s *sim) handle(e *event) {
 			return
 		}
 		m.task, m.gen, m.finished = -1, m.gen+1, false
-		runners := t.runners
-		t.status, t.claimant, t.drawn, t.bids, t.runners = open, -1, false, nil, nil
+		if s.c.Cooldown > 0 && len(t.runners) > 0 {
+			m.coolUntil = s.now + s.c.Cooldown
+		}
+		runners, working := t.runners, t.working
+		t.status, t.claimant, t.drawn, t.bids, t.runners, t.working = open, -1, false, nil, nil, nil
 		if s.c.LapseHandOn {
 			for _, i := range runners {
-				if s.members[i].task < 0 {
+				r := s.members[i]
+				if r.task == t.id && slices.Contains(working, i) {
+					// It kept working: it takes the claim with its work so far.
+					s.res.HandedOn++
+					working = slices.DeleteFunc(working, func(j int) bool { return j == i })
+					t.status, t.claimant, t.drawn = claimed, i, true
+					if r.finished {
+						s.submit(t)
+					}
+					break
+				}
+				if r.task < 0 {
 					s.res.HandedOn++
 					t.status, t.claimant, t.drawn = claimed, i, true
 					s.startWork(i, t, s.duration(i, t))
@@ -601,8 +634,47 @@ func (s *sim) handle(e *event) {
 				}
 			}
 		}
+		for _, j := range working {
+			s.drop(j)
+		}
 		s.wakeAll()
+	case evRenew:
+		if t := s.tasks[e.t]; t.claimant == e.m && s.members[e.m].gen == e.gen {
+			s.stopRunners(t)
+		}
 	}
+}
+
+// renewDelay is how long after a draw its winner's bridge first renews the claim: once less than half a lease is
+// left, at its next two-minute check.
+func (s *sim) renewDelay() float64 {
+	first := float64(lease)
+	if s.c.FirstLease > 0 {
+		first = s.c.FirstLease
+	}
+	return max(0, first-lease/2) + 40*s.r.Float64()
+}
+
+// keepOrDrop settles a draw's other bidders: with RunnersWork its honest runners-up keep working on t, and the rest
+// stop, their work lost.
+func (s *sim) keepOrDrop(t *task, others []int) {
+	for _, i := range others {
+		if s.c.RunnersWork && !s.members[i].ring {
+			t.working = append(t.working, i)
+			continue
+		}
+		s.drop(i)
+	}
+}
+
+// stopRunners stops the runners-up still working on t: its winner renewed or submitted.
+func (s *sim) stopRunners(t *task) {
+	for _, i := range t.working {
+		if s.members[i].task == t.id {
+			s.drop(i)
+		}
+	}
+	t.working = nil
 }
 
 func (s *sim) duration(i int, t *task) float64 {
@@ -619,6 +691,11 @@ func (s *sim) settled(t *task) bool {
 // worker matched it to (Follow), or one of the first three offered.
 func (s *sim) decide(i int) {
 	m := s.members[i]
+	if s.now < m.coolUntil {
+		m.pending = true
+		s.push(m.coolUntil, evDecide, i, -1, m.gen)
+		return
+	}
 	if m.ring && s.c.Grief {
 		for _, t := range s.contestable(i) {
 			if !s.members[t.claimant].ring {
@@ -802,7 +879,7 @@ func (s *sim) awardInOrder(t *task, order []int) {
 	if s.c.Grief && s.members[win].ring && honest {
 		s.res.Griefed++
 		if s.c.Squat {
-			s.squat(t, win)
+			s.squat(t, win, true)
 			t.runners = order[1:]
 			return
 		}
@@ -810,14 +887,18 @@ func (s *sim) awardInOrder(t *task, order []int) {
 		for _, i := range order[:k] {
 			m := s.members[i] // releases at once, its work moot
 			m.task, m.gen, m.finished = -1, m.gen+1, false
+			if s.c.Cooldown > 0 {
+				m.coolUntil = s.now + s.c.Cooldown
+			}
 			s.wake(i)
 		}
 		win, order = order[k], order[k:]
 	}
-	for _, i := range order[1:] {
-		s.drop(i)
-	}
+	s.keepOrDrop(t, order[1:])
 	t.status, t.claimant, t.drawn, t.bids = claimed, win, true, nil
+	if len(t.working) > 0 {
+		s.push(s.now+s.renewDelay(), evRenew, win, t.id, s.members[win].gen)
+	}
 	if s.members[win].finished {
 		s.submit(t)
 	}
@@ -826,17 +907,37 @@ func (s *sim) awardInOrder(t *task, order []int) {
 	}
 }
 
-// squat has ring member win hold t without working until its lease lapses; the other bidders lose their work.
-func (s *sim) squat(t *task, win int) {
+// squat has ring member win hold t without working until its lease lapses, or, with SquatHold, renew it and hold it
+// that long; the other bidders lose their work, or with keep and RunnersWork the honest ones keep working.
+func (s *sim) squat(t *task, win int, keep bool) {
+	var others []int
 	for _, b := range t.bids {
 		if b.m != win {
-			s.drop(b.m)
+			others = append(others, b.m)
+		}
+	}
+	if keep {
+		s.keepOrDrop(t, others)
+	} else {
+		for _, i := range others {
+			s.drop(i)
 		}
 	}
 	m := s.members[win]
 	m.gen, m.finished = m.gen+1, false
 	t.status, t.claimant, t.drawn, t.bids = claimed, win, true, nil
-	s.push(s.now+lease, evLapse, win, t.id, m.gen)
+	hold := float64(lease)
+	if s.c.FirstLease > 0 {
+		hold = s.c.FirstLease
+	}
+	if s.c.SquatHold > 0 {
+		hold = s.c.SquatHold
+		if len(t.working) > 0 {
+			s.push(s.now+min(hold, s.renewDelay()), evRenew, win, t.id, m.gen)
+		}
+	}
+	s.res.Held += hold
+	s.push(s.now+hold, evLapse, win, t.id, m.gen)
 }
 
 // award gives t to win among its bids; the others go free, their work lost, and the winner submits if its work is
@@ -845,7 +946,7 @@ func (s *sim) award(t *task, win int) {
 	honest := slices.ContainsFunc(t.bids, func(b bid) bool { return !s.members[b.m].ring })
 	if s.c.Grief && s.c.Squat && s.members[win].ring && honest {
 		s.res.Griefed++
-		s.squat(t, win)
+		s.squat(t, win, false)
 		return
 	}
 	for _, b := range t.bids {
@@ -891,6 +992,7 @@ func (s *sim) tick() {
 }
 
 func (s *sim) submit(t *task) {
+	s.stopRunners(t)
 	t.status = submitted
 	s.push(s.now+s.exp(s.c.Review), evReviewed, -1, t.id, 0)
 }
@@ -969,6 +1071,7 @@ func (s *sim) reset(t *task, by int) {
 			continue
 		}
 		s.res.Released++
+		s.stopRunners(d)
 		for _, b := range d.bids {
 			if b.m != d.claimant {
 				s.drop(b.m)

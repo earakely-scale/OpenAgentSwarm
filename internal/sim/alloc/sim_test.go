@@ -97,3 +97,49 @@ func TestVouchedBidsFirst(t *testing.T) {
 			first.RingShare())
 	}
 }
+
+// TestNoLeaseRuleBoundsAHold checks the claims decision 15 of docs/rules-5/allocation.md rests on (Table R7 of
+// red-team-review.md): a ring that holds what it wins hurts the swarm the more the longer it holds, at a cost to its own
+// share of the work; a shorter first lease for a drawn claim shortens only a hold that isn't renewed, and a ring that
+// renews once is where it was under rules 5 as built; and runners-up that work on until the winner renews cost honest
+// work against honest winners.
+func TestNoLeaseRuleBoundsAHold(t *testing.T) {
+	const runs = 200
+	squat := func(set func(*Config)) Result {
+		c := Rules5(Default())
+		c.Grief, c.RunnerUp, c.LapseHandOn, c.Squat = true, true, true, true
+		if set != nil {
+			set(&c)
+		}
+		return Pool(c, runs)
+	}
+	built := squat(nil)
+	twice := squat(func(c *Config) { c.SquatHold = 2 * lease })
+	short := squat(func(c *Config) { c.FirstLease = 200 })
+	renewed := squat(func(c *Config) { c.FirstLease, c.SquatHold = 200, lease })
+	t.Logf("as built %.2f h, ring %.3f of the work; two leases %.2f h, %.3f; first lease 10 minutes %.2f h, renewed "+
+		"once %.2f h", built.Hours(), built.RingAllShare(), twice.Hours(), twice.RingAllShare(), short.Hours(),
+		renewed.Hours())
+	if twice.Hours() < built.Hours()+0.5 || twice.RingAllShare() > built.RingAllShare()-0.02 {
+		t.Errorf("holding two leases: %.2f h and %.3f of the work, one lease %.2f h and %.3f", twice.Hours(),
+			twice.RingAllShare(), built.Hours(), built.RingAllShare())
+	}
+	if short.Hours() > built.Hours()-0.2 {
+		t.Errorf("a 10-minute first lease against a hold that isn't renewed: %.2f h, as built %.2f h", short.Hours(),
+			built.Hours())
+	}
+	if renewed != built {
+		t.Errorf("a ring that renews once under a 10-minute first lease: %+v, as built %+v", renewed, built)
+	}
+	c := Rules5(Default())
+	c.RunnerUp, c.LapseHandOn = true, true
+	plain := Pool(c, runs)
+	c.RunnersWork = true
+	working := Pool(c, runs)
+	t.Logf("no griefing: %.1f min lost a task, %.1f with runners-up working on", plain.LostPerTask(),
+		working.LostPerTask())
+	if working.LostPerTask() < 2*plain.LostPerTask() {
+		t.Errorf("runners-up working on until honest winners renew: %.1f min lost a task, against %.1f",
+			working.LostPerTask(), plain.LostPerTask())
+	}
+}

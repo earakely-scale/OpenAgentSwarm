@@ -356,7 +356,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			}
 			return errResult(fmt.Errorf("no proposal %q (swarm_proposals lists them)", in.Proposal)), nil, nil
 		})
-	mcp.AddTool(s, add("swarm_vote", "Vote on an open proposal you have read with swarm_proposal in this session.", false),
+	mcp.AddTool(s, add("swarm_vote", "Vote on an open proposal you have read with swarm_proposal in this session. A yes on a policy.set that would have a committee host the swarm on a relay whose mailbox the policy's witnesses won't cosign is refused, since its first handoff would wait for good: tell your person why, and they fix the witnesses or vote with oas vote --force in a terminal.", false),
 		func(ctx context.Context, req *mcp.CallToolRequest, in voteIn) (*mcp.CallToolResult, any, error) {
 			readMu.Lock()
 			rp, ok := read[in.Proposal]

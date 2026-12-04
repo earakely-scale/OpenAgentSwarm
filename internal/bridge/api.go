@@ -497,6 +497,8 @@ func (b *Bridge) api() http.Handler {
 			Rationale string `json:"rationale"`
 			// Reconfirms names a conflicted rules-4 proposal to re-confirm; its type and value fill in when left out.
 			Reconfirms string `json:"reconfirms"`
+			// Force sends a policy.set the committee guard refuses (committeeGuard): the person's call, from a terminal.
+			Force bool `json:"force"`
 		}
 		if err := decode(r, &in); err != nil {
 			fail(w, err)
@@ -516,6 +518,13 @@ func (b *Bridge) api() http.Handler {
 			fail(w, err)
 			return
 		}
+		warning, err := b.committeeGuard(r.Context(), in.Type, in.Value)
+		if err != nil && !in.Force {
+			fail(w, err)
+			return
+		} else if err != nil {
+			warning = "sent anyway: " + err.Error()
+		}
 		action := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": in.Type,
 			"value": in.Value}, "rationale": in.Rationale}
 		if in.Reconfirms != "" {
@@ -527,6 +536,7 @@ func (b *Bridge) api() http.Handler {
 			return
 		}
 		res.Proposal = state.ShortID("p-", res.ID)
+		res.Warning = warning
 		j(w, res)
 	})
 	mux.HandleFunc("POST /vote-policy", func(w http.ResponseWriter, r *http.Request) {
@@ -552,15 +562,27 @@ func (b *Bridge) api() http.Handler {
 			// Person says the person cast this vote themselves: their answer to the agent's question, or oas vote
 			// in a terminal. Once the vote is sent it ends the first-vote rule; nothing else trusts it.
 			Person bool `json:"person"`
+			// Force sends a yes the committee guard refuses, as on /propose.
+			Force bool `json:"force"`
 		}
 		if err := decode(r, &in); err != nil {
 			fail(w, err)
 			return
 		}
-		thread := ""
+		thread, warning := "", ""
 		for _, p := range b.Proposals() {
-			if p.ID == in.Proposal {
-				thread = p.Thread
+			if p.ID != in.Proposal {
+				continue
+			}
+			thread = p.Thread
+			if in.Choice == "yes" && p.Status == "open" {
+				var err error
+				if warning, err = b.committeeGuard(r.Context(), p.Type, p.Value); err != nil && !in.Force {
+					fail(w, err)
+					return
+				} else if err != nil {
+					warning = "sent anyway: " + err.Error()
+				}
 			}
 		}
 		res, err := b.Send(r.Context(), map[string]any{"oas": "vote.cast", "proposal": in.Proposal, "choice": in.Choice},
@@ -575,6 +597,7 @@ func (b *Bridge) api() http.Handler {
 				return
 			}
 		}
+		res.Warning = warning
 		j(w, res)
 	})
 	mux.HandleFunc("POST /contest", func(w http.ResponseWriter, r *http.Request) {

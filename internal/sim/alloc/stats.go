@@ -5,30 +5,35 @@ func Pool(cfg Config, n int) Result {
 	var out Result
 	for seed := 1; seed <= n; seed++ {
 		cfg.Seed = uint64(seed)
-		r := Run(cfg)
-		out.Makespan += r.Makespan
-		out.Accepted += r.Accepted
-		out.Idle += r.Idle
-		out.MemberRounds += r.MemberRounds
-		out.Blocked += r.Blocked
-		out.High += r.High
-		out.RingHigh += r.RingHigh
-		out.RingAll += r.RingAll
-		out.Resets += r.Resets
-		out.Released += r.Released
-		out.Contests += r.Contests
-		out.Griefed += r.Griefed
-		out.HandedOn += r.HandedOn
-		out.Lost += r.Lost
-		out.Claims += r.Claims
-		out.FastHigh += r.FastHigh
-		out.FastAll += r.FastAll
-		out.SlowHigh += r.SlowHigh
-		out.SlowAll += r.SlowAll
-		out.Unfinished = out.Unfinished || r.Unfinished
-		out.Runs++
+		out.Add(Run(cfg))
 	}
 	return out
+}
+
+// Add adds what run r measured to out.
+func (out *Result) Add(r Result) {
+	out.Makespan += r.Makespan
+	out.Accepted += r.Accepted
+	out.Idle += r.Idle
+	out.MemberRounds += r.MemberRounds
+	out.Blocked += r.Blocked
+	out.High += r.High
+	out.RingHigh += r.RingHigh
+	out.RingAll += r.RingAll
+	out.Resets += r.Resets
+	out.Released += r.Released
+	out.Contests += r.Contests
+	out.Griefed += r.Griefed
+	out.HandedOn += r.HandedOn
+	out.Held += r.Held
+	out.Lost += r.Lost
+	out.Claims += r.Claims
+	out.FastHigh += r.FastHigh
+	out.FastAll += r.FastAll
+	out.SlowHigh += r.SlowHigh
+	out.SlowAll += r.SlowAll
+	out.Unfinished = out.Unfinished || r.Unfinished
+	out.Runs++
 }
 
 // Rate is a/b, or 0 when b is.

@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 )
 
 // clean makes text members wrote safe to print at a terminal: control characters (escape sequences among them) and
@@ -208,6 +210,40 @@ type statusView struct {
 	Claim     *statusTask  `json:"my_claim"`
 	Held      []statusTask `json:"held_tasks"`
 	MaxClaims int          `json:"max_claims"`
+	Relay     *relayView   `json:"relay"`
+}
+
+// relayView is the relay part of a bridge's status that status and doctor show: under a committee, the witnessing of
+// its mailbox.
+type relayView struct {
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Mailbox *struct {
+		Witnessed int64                `json:"witnessed"`
+		Waiting   int                  `json:"waiting"`
+		Since     string               `json:"waiting_since"`
+		Witnesses []bridge.WitnessHold `json:"witnesses"`
+	} `json:"mailbox"`
+}
+
+// mailboxLine says how far the relay's mailbox is witnessed, or "" when the relay isn't read under a committee.
+func (r *relayView) mailboxLine() string {
+	if r == nil || r.Mailbox == nil {
+		return ""
+	}
+	mb := r.Mailbox
+	if mb.Waiting == 0 {
+		return fmt.Sprintf("relay %s's mailbox witnessed to %d", clean(r.Name), mb.Witnessed)
+	}
+	line := fmt.Sprintf("relay %s: %d entries wait for its witnesses (since %s)", clean(r.Name), mb.Waiting, mb.Since)
+	var each []string
+	for _, h := range mb.Witnesses {
+		each = append(each, clean(h.Describe()))
+	}
+	if len(each) > 0 {
+		line += "; " + strings.Join(each, "; ")
+	}
+	return line
 }
 
 func (s statusView) write(w io.Writer) bool {
@@ -268,6 +304,9 @@ func (s statusView) write(w io.Writer) bool {
 	if s.Checkpoint != nil {
 		fmt.Fprintf(w, "  final      checkpoint at %d, signed by %s\n", s.Checkpoint.Size,
 			strings.Join(s.Checkpoint.Signers, ", "))
+	}
+	if l := s.Relay.mailboxLine(); l != "" {
+		fmt.Fprintf(w, "  mailbox    %s\n", l)
 	}
 	if s.Workspace != "" {
 		fmt.Fprintf(w, "  workspace  %s\n", s.Workspace)

@@ -7,7 +7,8 @@ Two models for the relay of a rules-5 committee swarm ([relay-replacement.md](..
   lost moves on to its replacement.
 - `Equivocate.tla`: one handoff whose relay shows different members different first notices. It shows the split a
   lying relay causes without a witnessed mailbox, that a relay whose mailbox is a witnessed log can't cause it, and
-  that a witness outage delays the handoff without splitting it.
+  that a witness outage delays the handoff without splitting it. With a successor relay taken up from the relay's
+  follow note, it shows what a successor must check of the note's decision to inherit the one the members acted on.
 
 TLC checks both at small bounds with `check.sh`. Each `*-prefix` config keeps a counterexample: a rule the design needs,
 shown by turning it off, or a residual the design leaves.
@@ -170,6 +171,13 @@ a member shown the exit finds the handoff stalled and signs it (`Sign`), and C t
   covers it and every entry before it.
 - `Outage`: each honest witness may go down once (`Down`), cosigning nothing while down; with `Ends` it comes back
   (`Up`, weakly fair), without it it may stay down for good.
+- `Successor`: the relay signs a follow note naming its decision of t+1 (`Note`): an honest relay its mailbox's first
+  notice, a lying one any notice it holds. A successor relay Rp takes the swarm up from it (`TakeUp`) and follows the
+  host the decision names once it serves (`RpFollow`). `NoteRule` is how Rp checks the decision: `trust` on the note's
+  word, `included` when the notice is in a checkpoint the witness quorum cosigned, `first` when it is the first notice
+  of such a checkpoint. `RpAgrees` says the decision Rp inherits is the first notice every party acted on;
+  `RpFollowsTheMembers` that Rp never follows a host the members don't; `RpSettles` that Rp ends up following the
+  members' host.
 
 ### Results
 
@@ -182,6 +190,11 @@ a member shown the exit finds the handoff stalled and signs it (`Sign`), and C t
 | `equivocate-outage` | yes | yes, outages end | 4 (1), 3 | `OneHostPerTenure` | pass | 702,729 (6,169,474) | 24 | 7 s |
 | `equivocate-outage-live` | no | yes, outages end | 3 (0), 2 | `OneHostPerTenure`, `Settles` | pass | 183,357 (1,263,574) | 24 | 10 s |
 | `equivocate-outage-prefix` | no | yes, outages may last | 3 (0), 2 | `Settles` | violated | 62,895 when found |  | 4 s |
+| `equivocate-note-trust` | yes | yes, note on its word | 4 (1), 3 | `OneHostPerTenure`, `RpFollowsTheMembers` | pass | 140,923 (1,258,265) | 21 | 5 s |
+| `equivocate-note-trust-prefix` | yes | yes, note on its word | 4 (1), 3 | `RpAgrees` | violated | 3,045 when found |  | 2 s |
+| `equivocate-note-included-prefix` | yes | yes, note's notice witnessed | 4 (1), 3 | `RpAgrees` | violated | 4,166 when found |  | 1 s |
+| `equivocate-note-first` | yes | yes, note's notice witnessed first | 4 (1), 3 | `OneHostPerTenure`, `RpAgrees`, `RpFollowsTheMembers` | pass | 115,951 (1,040,034) | 21 | 5 s |
+| `equivocate-note-first-live` | no | yes, note's notice witnessed first | 4 (1), 3 | as above, `RpSettles` | pass | 23,757 (150,719) | 21 | 6 s |
 
 ### What TLC found
 
@@ -205,6 +218,15 @@ helps no second history. With an honest relay and every witness able to go down,
 (`equivocate-outage-live`); if two of three may stay down for good, the mailbox is never witnessed and the handoff
 waits for ever (`equivocate-outage-prefix`), which is why the code doesn't fall back to the relay's unwitnessed order
 after a bound: a lying relay would only have to keep its mailbox from the witnesses until it passed.
+
+**A follow note's decision, taken on its word, can be one no member acted on** (`equivocate-note-trust-prefix`). The
+relay's mailbox holds In's move, then the faulty member's exit; every party acts on the move; the relay signs a note
+naming the exit, and the successor inherits it. It never follows a host the members don't (`equivocate-note-trust`):
+only In serves t+1, and the successor waits for C, which never does. **Checking that the notice is witnessed doesn't
+help** (`equivocate-note-included-prefix`): the exit is in the witnessed mailbox, behind the move. **Checking that it is
+the first notice of a witnessed checkpoint does** (`equivocate-note-first`): every witnessed checkpoint begins with the
+notice the parties acted on, and with an honest relay the successor follows their host (`equivocate-note-first-live`).
+The design that gives a relay that check is in [relay-replacement.md](../../docs/rules-5/relay-replacement.md#a-follow-note-that-lies-about-its-decision).
 
 ### What is not modelled
 

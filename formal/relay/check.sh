@@ -58,6 +58,11 @@ expect=(
   "equivocate-outage pass"
   "equivocate-outage-live pass"
   "equivocate-outage-prefix Temporal property Settles was violated"
+  "equivocate-note-trust pass"
+  "equivocate-note-trust-prefix Invariant RpAgrees is violated"
+  "equivocate-note-included-prefix Invariant RpAgrees is violated"
+  "equivocate-note-first pass"
+  "equivocate-note-first-live pass"
 )
 
 deep=" replace-slowin "
