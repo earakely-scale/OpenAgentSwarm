@@ -261,7 +261,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
       </div>
 
       {view === "files" ? (
-        <ul className="map-legend" aria-label={colour === "agent" ? "Agents by the bytes they last changed" : "Kinds of file by bytes"}>
+        <ul className="map-legend" data-colour={colour} aria-label={colour === "agent" ? "Agents by the bytes they last changed" : "Kinds of file by bytes"}>
           {colour === "agent" ? (
             <>
               {authors.slice(0, TOP).map((a) => (

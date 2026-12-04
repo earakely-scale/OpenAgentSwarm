@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { choose, keptChoice, THEME_KEY, type Choice } from "@/lib/theme";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { applyTheme, choose, keptChoice, startTheme, THEME_KEY, type Choice } from "@/lib/theme";
 import s from "./Theme.module.css";
 
 const CHOICES: { value: Choice; label: string }[] = [
@@ -50,7 +50,8 @@ function Icon({ of }: { of: Choice }) {
 /**
  * The header's theme menu: follow the system's scheme, or keep light or dark. Its button shows the scheme the page is
  * in, from <html data-theme> in CSS, so it's right at the first paint; the menu marks the kept choice, which only the
- * browser knows.
+ * browser knows. A page that fails or isn't found comes as an empty shell its client renders, where the head's script
+ * never runs (a script React inserts doesn't): there the control starts the scheme itself, before the first paint.
  */
 export function ThemeControl() {
   const kept = useSyncExternalStore(onKept, keptChoice, () => "system" as Choice);
@@ -58,6 +59,10 @@ export function ThemeControl() {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
+
+  useLayoutEffect(() => {
+    if (!document.documentElement.dataset.theme) startTheme(applyTheme);
+  }, []);
 
   const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
   const close = (refocus: boolean) => {

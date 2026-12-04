@@ -67,10 +67,15 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   A message is checked however deep a member nests it, up to the depth a bridge decodes.
 - When the index can't be read, pages say so rather than showing zeros.
 - The site is light or dark as the system is, unless the reader picks one in the header's theme menu (System, Light,
-  Dark), which `localStorage` keeps (`oas:theme`); an embed takes `?theme=light` or `?theme=dark`, or follows the
-  scheme of the page that frames it. `<html data-theme>` says which: a script of a few hundred bytes in the head
+  Dark), which `localStorage` keeps (`oas:theme`). An embed is light or dark as its reader's system is (Firefox alone
+  follows a framing page that declares its own `color-scheme`), unless its code names `?theme=light` or `?theme=dark`,
+  which the Badge and embed sheet offers; only an embed reads `?theme=`, so the header's menu works on every other
+  page. `<html data-theme>` says which: a script of a few hundred bytes in the head
   (`lib/theme.ts`, which the policy's `'unsafe-inline'` allows) sets it before the body is parsed, so the first paint
-  is in the right scheme, and again when the system's scheme or another tab's choice changes. Each colour token in
+  is in the right scheme, and again when the system's scheme or another tab's choice changes. A page that isn't found
+  or fails comes from Next as a shell its client renders, where that script never runs; the header's control starts
+  the scheme there, before the first paint. A reader who runs no script gets the dark scheme, and the 400 page the
+  proxy serves for an unreadable address, which runs none, follows the system's in its own style. Each colour token in
   `app/globals.css` has a light value, every colour that marks something deepened to WCAG AA as text on any surface
   (amber is still accepted work); styles mix shadows, scrims and tints from the tokens, and a part that needs to know
   the scheme says `:global([data-theme="light"])`. Highlighted code carries each token's light colour beside its dark
@@ -334,8 +339,11 @@ again, in WebKit as Safari on an iPhone 15 (touch, less motion) and in Firefox a
 reader, the vitals endpoint and the status record are served is the server's, the same in every browser, so those
 specs run in Chromium alone (the vitals spec's one page test expects CLS too, which only Chromium measures). The suite
 reads every page in the dark scheme; the `light` mode opens them all again in light at both sizes (`desktop-light`,
-`phone-light`), where axe checks every text's contrast, and `e2e/theme.spec.mts` (in every engine) checks the scheme
-is right from the first paint, the header's menu by pointer and keyboard, a kept choice and an embed's `?theme=`. The
+`phone-light`), where axe checks every text's contrast, and each page's check holds it to the scheme its project asks
+for (`<html data-theme>` and the stylesheet's `color-scheme`). `e2e/theme.spec.mts` (in every engine) checks the scheme
+is right from the first paint, on a page not found too, the header's menu by pointer and keyboard, a kept choice, an
+embed's `?theme=` (which no other page takes), the colours the embed code fixes and the proxy's 400 page; the outage
+spec checks a page the outage breaks is in the reader's scheme. The
 oldest browsers the site works in are `browserslist` in `package.json`, which Next compiles for: Chrome and Edge 111
 (`color-mix()`), Safari 16.4 and Firefox 121, the first Firefox with `:has()`, which the talk filter, the bench's
 metric switch and the embeds' and Watch's hidden site chrome need. Where Playwright can't drive a browser as a visitor would, the suite says so beside the step it skips or the
@@ -357,11 +365,11 @@ note, in review, a lapsed or released claim, a submission back to rebase, a task
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 54
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 56
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
 search and the search of every swarm with hits, a file with who wrote each line beside it, the offline page and a 404,
-among others, and twelve of them again in the light scheme, `<state>-light`) in four projects of
+among others, and fourteen of them again in the light scheme, `<state>-light`) in four projects of
 `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
 1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
 (past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about

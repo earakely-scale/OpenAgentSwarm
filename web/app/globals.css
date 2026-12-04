@@ -55,14 +55,14 @@
   --text: #0f1620;
   --text-2: #3a4554;
   --text-3: #566173;
-  --amber: #936000;
+  --amber: #8c5b00;
   --amber-2: #774d00;
   --amber-ink: #ffffff;
   --ok: #11773f;
   --warn: #975300;
   --bad: #c22a2e;
   --h-claude: #b0461b;
-  --h-codex: #08766a;
+  --h-codex: #077266;
   --h-hermes: #7344cf;
   --h-none: #5d6979;
   --h-other: #2361c4;
@@ -4181,6 +4181,15 @@ a.stat:hover {
 
 [data-theme="light"] .map-svg[data-colour="agent"] .map-file:is(:hover, :focus-visible) rect {
   fill-opacity: 0.75;
+}
+
+/* Its legend's swatches are drawn as its tiles are. */
+[data-theme="light"] .map-legend[data-colour="agent"] button i {
+  opacity: 0.6;
+}
+
+[data-theme="light"] .map-legend[data-colour="agent"] button.off i {
+  opacity: 0.24;
 }
 
 .map-file:focus-visible {

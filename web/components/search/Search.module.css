@@ -267,6 +267,11 @@
   border-radius: 3px;
 }
 
+/* In light a lighter tint, so the match still reads as text on the selected row's --ink-3. */
+:global([data-theme="light"]) :is(.title, .sub) mark {
+  background: color-mix(in srgb, var(--amber) 18%, transparent);
+}
+
 .aside {
   display: flex;
   align-items: center;
