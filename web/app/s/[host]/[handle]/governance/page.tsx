@@ -7,6 +7,7 @@ import { ago, clip, duration, plain, plural, swarmPath, voteRule } from "@/lib/f
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, proposalStatus, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -16,7 +17,8 @@ export async function generateStaticParams() {
 
 type Props = { params: Promise<SwarmParams> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Governance" };
   const d = r.data;

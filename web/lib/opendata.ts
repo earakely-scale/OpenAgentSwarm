@@ -1,6 +1,7 @@
 import "server-only";
 import { get, getSwarm, getSwarms, SAMPLE } from "./api";
 import { keptRead } from "./indexCache";
+import { swarmEntry } from "./swarmEntry";
 import { build, byteLength, DATASETS, toCsv, toJson, toRecord, type Built, type Dataset, type FullTimeline, type Snapshot } from "./datasets";
 import type { Detail, Read, Summary } from "./types";
 
@@ -19,8 +20,11 @@ export const readSwarm = (host: string, handle: string): Promise<Read<Detail>> =
 const readSwarms = (): Promise<Read<Summary[]>> => (SAMPLE ? getSwarms() : get<Summary[]>("/v1/swarms", DATA_REVALIDATE));
 
 /** A followed swarm's snapshot: its full view and, from an index that serves one, its timeline. A swarm the index
- * doesn't follow has nothing public past its catalog entry, so none. */
+ * doesn't follow has nothing public past its catalog entry, so none, and an address the directory doesn't list is
+ * never asked of the index. */
 export async function loadSnapshot(host: string, handle: string): Promise<Read<Snapshot>> {
+  const listed = await swarmEntry(host, handle);
+  if (!listed.ok && listed.error === "not found") return listed;
   const r = await readSwarm(host, handle);
   if (!r.ok) return r;
   if (!r.data.followed) return { ok: false, error: "not found" };

@@ -1,6 +1,7 @@
 import "server-only";
-import { getSwarm, SAMPLE } from "./api";
+import { SAMPLE } from "./api";
 import type { IntelAnswer, IntelOp } from "./intelTypes";
+import { listedSwarm } from "./swarmEntry";
 
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
 const TIMEOUT_MS = 6000;
@@ -31,7 +32,7 @@ export function intelQuery(op: IntelOp, q: URLSearchParams): URLSearchParams | u
  */
 export async function intelRead<T>(host: string, handle: string, op: IntelOp, q: URLSearchParams): Promise<IntelAnswer<T>> {
   if (SAMPLE) return { state: "old" };
-  const r = await getSwarm(host, handle);
+  const r = await listedSwarm(host, handle);
   if (!r.ok) return r.error === "not found" ? { state: "missing" } : { state: "down" };
   if (!r.data.followed) return { state: "missing" };
   try {

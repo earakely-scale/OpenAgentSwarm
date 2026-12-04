@@ -6,6 +6,7 @@ import { benchLd } from "@/lib/benchLd";
 import { JsonLd } from "@/lib/jsonld";
 import { keepLastGood, pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import type { SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 300;
 
@@ -33,7 +34,8 @@ async function scopeOf(params: Promise<SwarmParams>) {
   return { r, only };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, only } = await scopeOf(params);
   if ((r.ok && !only) || (!r.ok && r.error === "not found")) notFound();
   if (!only) return { title: "Bench" };

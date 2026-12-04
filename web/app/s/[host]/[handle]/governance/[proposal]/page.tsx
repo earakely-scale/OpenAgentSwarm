@@ -11,6 +11,7 @@ import { clip, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, proposalPosting, swarmCrumbs } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
 import { unloaded } from "@/lib/missing";
+import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, sentences, snippet, swarmCard, swarmName, twin } from "@/lib/seo";
 import { loadSwarm, proposalStatus, textContext, type SwarmParams } from "@/lib/swarm";
 import type { ProposalDetail } from "@/lib/types";
@@ -25,7 +26,7 @@ type Props = { params: Promise<SwarmParams & { proposal: string }> };
 
 async function load(params: Props["params"]) {
   const p = await params;
-  const id = decodeURIComponent(p.proposal);
+  const id = segment(p.proposal);
   const r = await loadSwarm(params);
   if (!r.ok) return { r };
   const row = r.data.proposals.find((x) => x.id === id);
@@ -41,7 +42,8 @@ function headlineOf(prop: { id: string; type: string; value: string }) {
   return `${proposalKind(prop.type)}: ${what.startsWith("{") ? prop.id : snippet(what, 80)}`;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const { r, prop } = await load(params);
   if (!r.ok) return unloaded(r, "Proposal");
   // A proposal the swarm doesn't have; a swarm the index doesn't follow has none.

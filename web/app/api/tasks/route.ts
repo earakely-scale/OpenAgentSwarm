@@ -1,10 +1,9 @@
-import { getSwarm } from "@/lib/api";
-import { limiter } from "@/lib/rateLimit";
+import { upstreamGate } from "@/lib/rateLimit";
+import { listedSwarm } from "@/lib/swarmEntry";
 import { LIST_MAX, listPage, mapPage, PAGE, plansPage, type Filter } from "@/lib/taskPage";
 
 /** What one visitor may ask of this process (a reader filtering as they type, with room for a burst), and all at once. */
-const perVisitor = limiter(6, 20);
-const overall = limiter(60, 120);
+const gate = upstreamGate({ rate: 6, burst: 20 }, { rate: 60, burst: 120 });
 
 const INT = /^(0|[1-9]\d{0,6})$/;
 
@@ -12,11 +11,10 @@ const INT = /^(0|[1-9]\d{0,6})$/;
  * A big swarm's tasks page, a part at a time (lib/taskPage.ts): ?host= and &handle= name the swarm, &status=, &starter=1
  * and &q= (its first 200 characters) filter, and &view= asks for the list (&limit= rows from &offset=, at most 500), the
  * plan view or the map. The CDN keeps an answer 15 seconds, the swarm's pages' own pace, so a filter costs one read
- * however many readers ask it.
+ * however many readers ask it. A swarm the directory doesn't list is a 404 at no cost to the index.
  */
 export async function GET(req: Request) {
-  const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
-  const wait = perVisitor(visitor) || overall("");
+  const wait = gate(req);
   if (wait) return Response.json({ error: "busy", retry: wait }, { status: 429, headers: { "Retry-After": String(wait), "Cache-Control": "no-store" } });
   const q = new URL(req.url).searchParams;
   const offset = q.get("offset") ?? "0";
@@ -24,7 +22,7 @@ export async function GET(req: Request) {
   const view = q.get("view") ?? "list";
   if (!INT.test(offset) || !INT.test(limit) || Number(limit) < 1 || Number(limit) > LIST_MAX || !["list", "plans", "map"].includes(view))
     return Response.json({ error: "bad request" }, { status: 400 });
-  const r = await getSwarm(q.get("host") ?? "", q.get("handle") ?? "");
+  const r = await listedSwarm(q.get("host") ?? "", q.get("handle") ?? "");
   if (!r.ok || !r.data.followed) {
     const missing = !r.ok && r.error === "not found";
     return Response.json({ error: missing || r.ok ? "no such swarm" : "the index isn't answering" }, { status: missing || r.ok ? 404 : 503, headers: { "Cache-Control": "no-store" } });

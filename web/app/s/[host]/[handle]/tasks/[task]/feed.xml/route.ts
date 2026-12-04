@@ -1,6 +1,7 @@
 import { atom, entryId, feedDown, feedMissing, FEED_HEADERS, SITE_URL, type Entry } from "@/lib/atom";
 import { getTask } from "@/lib/api";
 import { clip, namesText, plain } from "@/lib/format";
+import { segment, spelled } from "@/lib/segment";
 import { loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 import type { Post, Task } from "@/lib/types";
 
@@ -52,8 +53,9 @@ const anchored = (p: Post) => !!(p.kind === "task.submit" ? p.summary : p.text) 
  * steps the swarm's view keeps.
  */
 export async function GET(_req: Request, { params }: { params: Promise<SwarmParams & { task: string }> }) {
-  const id = decodeURIComponent((await params).task);
-  const r = await loadSwarm(params);
+  const p = spelled(params);
+  const id = segment((await p).task);
+  const r = await loadSwarm(p);
   if (!r.ok) return r.error === "not found" ? feedMissing() : feedDown();
   const d = r.data;
   const row = d.task_list.find((t) => t.id === id);

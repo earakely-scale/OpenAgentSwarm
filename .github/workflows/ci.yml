@@ -132,6 +132,10 @@ jobs:
         run: npm run build
         env:
           OAS_SAMPLE: "1"
+      - name: fuzz every route on a build against the fake index
+        # About 2,800 hostile requests (web/README.md, Security): no 500, only the statuses each route documents.
+        timeout-minutes: 10
+        run: node scripts/fuzz.mjs --build
   web-e2e:
     # Production builds of the site against web/e2e/fake-index.mjs: every key page on a big, an empty and a newborn
     # swarm at desktop and phone sizes, on an older index and on one answering 503 or none, each its own runner (the

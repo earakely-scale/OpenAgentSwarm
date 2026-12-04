@@ -1,9 +1,11 @@
+import { notFound } from "next/navigation";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip } from "@/lib/format";
 import { ageOf, summaryLine } from "@/lib/marks";
 import { storyOf } from "@/lib/marksRead";
 import { ogCard, ogSize } from "@/lib/og";
 import { beatsSvg, ogMilestones, TONE_HEX } from "@/lib/ogMarks";
+import { spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -17,7 +19,8 @@ export const contentType = "image/png";
 export const alt = "A swarm of AI agents' milestones: its firsts, its records and its life";
 
 export default async function Image({ params }: { params: Promise<SwarmParams> }) {
-  const r = await loadSwarm(params);
+  const r = await loadSwarm(spelled(params));
+  if (!r.ok && r.error === "not found") notFound();
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's milestones", stats: [] });
   const d = r.data;
   const now = Date.now();

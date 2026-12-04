@@ -14,6 +14,7 @@ import { decodedParam, isoOf, markText, spanOf, whenOf, type Mark } from "@/lib/
 import { storyOf } from "@/lib/marksRead";
 import { keepLastGood, pageMeta, pageTitle, sentences, snippet, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 60;
 
@@ -46,7 +47,8 @@ async function load(params: Props["params"]) {
   return { d: r.data, m, now, ...told };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const x = await load(params);
   if (!x) return { title: "A milestone" };
   const { d, m } = x;

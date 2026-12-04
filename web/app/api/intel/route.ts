@@ -1,10 +1,9 @@
 import { intelQuery, intelRead } from "@/lib/intel";
 import type { IntelAnswer, IntelOp } from "@/lib/intelTypes";
-import { limiter } from "@/lib/rateLimit";
+import { upstreamGate } from "@/lib/rateLimit";
 
 /** What one visitor may ask of this process (a file's names, then a few references), and what all may. */
-const perVisitor = limiter(6, 30);
-const overall = limiter(60, 120);
+const gate = upstreamGate({ rate: 6, burst: 30 }, { rate: 60, burst: 120 });
 
 const ADDRESS = /^([^/]{1,253})\/([^/]{1,64})$/;
 const OPS = new Set<IntelOp>(["symbols", "definition", "references"]);
@@ -16,8 +15,7 @@ const OPS = new Set<IntelOp>(["symbols", "definition", "references"]);
  * while the index is still reading the repository, and five minutes the answer of an index from before navigation.
  */
 export async function GET(req: Request) {
-  const visitor = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
-  const wait = perVisitor(visitor) || overall("");
+  const wait = gate(req);
   const none = { "Cache-Control": "no-store" };
   if (wait) return Response.json({ state: "busy", retry: wait } satisfies IntelAnswer<never>, { headers: { ...none, "Retry-After": String(wait) } });
   const u = new URL(req.url);

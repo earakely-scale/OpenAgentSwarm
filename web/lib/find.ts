@@ -1,10 +1,11 @@
 import "server-only";
-import { getSwarm, getSwarms, SAMPLE } from "./api";
+import { getSwarms, SAMPLE } from "./api";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SwarmCount } from "./findTypes";
 import type { Detail } from "./types";
 import { hasWord, KINDS, LANG_LABEL } from "./findTypes";
 import { langOfPath, tokenLines } from "./highlight";
 import { cleanQuery, search } from "./search";
+import { listedSwarm } from "./swarmEntry";
 
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
 const TIMEOUT_MS = 4000;
@@ -77,7 +78,7 @@ async function fallback(q: string, here?: string): Promise<FindAnswer> {
 
 /** A search of one swarm, by its host and handle. */
 export async function findIn(host: string, handle: string, f: FindQuery, limit = PAGE): Promise<FindAnswer> {
-  const r = await getSwarm(host, handle);
+  const r = await listedSwarm(host, handle);
   if (!r.ok) return r.error === "not found" ? { state: "missing" } : { state: "down" };
   if (!r.data.followed) return { state: "missing" };
   const got = await indexSearch(r.data.id, f, limit);
