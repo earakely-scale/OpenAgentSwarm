@@ -15,7 +15,7 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
+      fail-fast: false # a failed or slow macOS run mustn't cancel Linux's, which runs the steps macOS skips
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
@@ -37,7 +37,8 @@ jobs:
           done
       - name: tests under the race detector
         # -short on macOS, whose runners get 15 minutes: the slowest tests do fewer rounds there, all of them on Linux.
-        run: go test -race -timeout 300s $([ "$RUNNER_OS" = macOS ] && echo -short) ./...
+        # Its runners are slower too, so a package gets 600 s there; the packages run side by side either way.
+        run: go test -race $([ "$RUNNER_OS" = macOS ] && echo "-timeout 600s -short" || echo "-timeout 300s") ./...
       - name: chaos
         run: go test -tags faults -race -timeout 600s -run TestChaos ./internal/e2e/
       - name: e2e tests the race job skips
