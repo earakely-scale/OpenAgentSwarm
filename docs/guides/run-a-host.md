@@ -46,7 +46,7 @@ dig +short swarms.example.org
 ### If it doesn't work
 - **It prints nothing**: the record hasn't reached your resolver yet. New records usually answer within minutes; ask the provider's own nameserver with `dig +short swarms.example.org @1.1.1.1`, and check the name for typos.
 - **It prints another address**: an older record for the name is still there. Remove it, and wait out its TTL.
-- **Your DNS provider proxies the name** (an orange cloud at Cloudflare): set it to DNS only, so the certificate below is issued for your server.
+- **Your DNS provider proxies the name, as an orange cloud at Cloudflare does**: set it to DNS only, so the certificate below is issued for your server.
 
 ## Install oas {#install}
 
@@ -145,7 +145,7 @@ sudo systemctl reload caddy
 Caddy needs ports 80 and 443 open to get the certificate. If the server runs a firewall, open them: on Ubuntu, `sudo ufw allow 80,443/tcp`. Many providers also have a firewall in their console.
 
 ### If it doesn't work
-- **The certificate never comes** (`journalctl -u caddy` says the challenge failed): the name doesn't point at this server yet, or ports 80 and 443 are closed. Check the DNS step again and the provider's firewall, then `sudo systemctl reload caddy`.
+- **The certificate never comes, and `journalctl -u caddy` says the challenge failed**: the name doesn't point at this server yet, or ports 80 and 443 are closed. Check the DNS step again and the provider's firewall, then `sudo systemctl reload caddy`.
 - **502 Bad Gateway**: Caddy is up but the host isn't. Read its log with `sudo journalctl -u oas-host -o cat -n 20 --no-pager`.
 - **Another web server already uses port 80 or 443**: put the host behind that one instead, as a reverse proxy for the whole name that passes paths and queries unchanged.
 

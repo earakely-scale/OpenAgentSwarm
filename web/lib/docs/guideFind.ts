@@ -11,7 +11,7 @@ export function guideFindables({ fixes = true } = {}): Findable[] {
       out.push({ kind: "step", name: s.title, of: x.title, about: clip(stepGist(s), 140), href: `${guidePath(x)}#${s.id}` });
       if (fixes)
         s.fixes?.forEach((f, i) =>
-          out.push({ kind: "fix", name: plainText(f.when), of: `${x.title}, ${s.title.toLowerCase()}`, about: clip(plainText(f.do), 140), href: `${guidePath(x)}#${s.id}-fix-${i + 1}` }),
+          out.push({ kind: "fix", name: plainText(f.when), of: `${x.title} · ${s.title}`, about: clip(plainText(f.do), 140), href: `${guidePath(x)}#${s.id}-fix-${i + 1}` }),
         );
     }
   }

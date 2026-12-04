@@ -123,7 +123,7 @@ export function DocsFinder({
           {found.slice(0, SHOWN).map((it) => (
             <li key={`${it.kind} ${it.of ?? ""} ${it.name}`}>
               <Go href={it.href}>
-                <span className={s.resultHead}>
+                <span className={s.resultHead} data-kind={it.kind}>
                   <span>
                     <Marked text={it.name} words={words} />
                   </span>{" "}

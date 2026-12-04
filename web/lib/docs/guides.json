@@ -85,8 +85,8 @@
               "do": "an older record for the name is still there. Remove it, and wait out its TTL."
             },
             {
-              "when": "Your DNS provider proxies the name",
-              "do": "(an orange cloud at Cloudflare): set it to DNS only, so the certificate below is issued for your server."
+              "when": "Your DNS provider proxies the name, as an orange cloud at Cloudflare does",
+              "do": "set it to DNS only, so the certificate below is issued for your server."
             }
           ]
         },
@@ -230,8 +230,8 @@
           ],
           "fixes": [
             {
-              "when": "The certificate never comes",
-              "do": "(`journalctl -u caddy` says the challenge failed): the name doesn't point at this server yet, or ports 80 and 443 are closed. Check the DNS step again and the provider's firewall, then `sudo systemctl reload caddy`."
+              "when": "The certificate never comes, and `journalctl -u caddy` says the challenge failed",
+              "do": "the name doesn't point at this server yet, or ports 80 and 443 are closed. Check the DNS step again and the provider's firewall, then `sudo systemctl reload caddy`."
             },
             {
               "when": "502 Bad Gateway",

@@ -103,7 +103,7 @@ type (
 var (
 	stepHead  = regexp.MustCompile(`^## (.+?) \{#([a-z0-9]+(?:-[a-z0-9]+)*)\}$`)
 	fixHead   = "### If it doesn't work"
-	fixItem   = regexp.MustCompile(`^- \*\*(.+?)\*\*:? (.+)$`)
+	fixItem   = regexp.MustCompile(`^- \*\*([^*]+)\*\*: (.+)$`)
 	directive = regexp.MustCompile(`^<!-- rehearse: (.+) -->$`)
 	slugRe    = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	inlineRe  = regexp.MustCompile("`([^`]+)`")

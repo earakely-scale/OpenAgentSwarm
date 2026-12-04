@@ -99,6 +99,21 @@
   overflow-wrap: anywhere;
 }
 
+.resultHead[data-kind="guide"],
+.resultHead[data-kind="step"],
+.resultHead[data-kind="fix"] {
+  font-family: var(--font-body);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.resultHead[data-kind="guide"] .oas,
+.resultHead[data-kind="step"] .oas,
+.resultHead[data-kind="fix"] .oas {
+  font-weight: 400;
+  font-size: 13px;
+}
+
 .resultKind {
   font-family: var(--font-body);
   font-size: 11.5px;
