@@ -140,9 +140,13 @@ jobs:
     # Production builds of the site against web/e2e/fake-index.mjs: every key page on a big, an empty and a newborn
     # swarm at desktop and phone sizes, on an older index and on one answering 503 or none, each its own runner (the
     # current index's run is web-e2e-current, in shards). The report, traces and server logs are kept when it fails, a
-    # run past the pages step's own timeout included.
+    # run past the pages step's own timeout included. Chromium and its system packages come in Playwright's own image,
+    # as for the other engines, so no run waits on an Ubuntu mirror.
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --user 1001
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -160,10 +164,6 @@ jobs:
       - run: npm ci
       - name: typecheck the suite
         run: npx tsc --noEmit -p e2e
-      - uses: ./.github/actions/playwright
-        with:
-          browsers: --only-shell chromium
-          key: chromium
       - name: pages
         timeout-minutes: 18
         run: node e2e/run.mjs ${{ matrix.modes }}
@@ -180,7 +180,10 @@ jobs:
     # The suite on a current index, the longest of the modes, split into shards that each build the site and run a third
     # of the pages; the first also checks the JavaScript and CSS budgets. web-e2e (current) passes when every shard does.
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --user 1001
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -198,10 +201,6 @@ jobs:
       - run: npm ci
       - name: typecheck the suite
         run: npx tsc --noEmit -p e2e
-      - uses: ./.github/actions/playwright
-        with:
-          browsers: --only-shell chromium
-          key: chromium
       - name: pages
         timeout-minutes: 18
         run: node e2e/run.mjs current -- --shard=${{ matrix.shard }}
