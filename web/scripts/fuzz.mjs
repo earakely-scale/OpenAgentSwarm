@@ -8,8 +8,10 @@
  * of the statuses its route documents (README's inventory), never a 500 (but the TRACE that Next itself refuses, which
  * the README names), within its time and size, typed, nosniff, and never an HTML, SVG or XML body holding a hostile
  * value as it was sent. It also proves the limits: one visitor past its share, and every visitor past the route's, are
- * told to wait; made-up members, commits and paths of a listed swarm cost the index no more reads than their budget;
- * and the proxy's matcher catches exactly the addresses decodeURIComponent refuses.
+ * told to wait; made-up members, commits and paths of a listed swarm cost the index no more reads than their budget,
+ * and past it are turned away uncached (never a 404), so a real one renders once the budget has a read again; one
+ * visitor past its share of agents' feeds is told to wait; and the proxy's matcher catches exactly the addresses
+ * decodeURIComponent refuses.
  *
  *   node scripts/fuzz.mjs [--build]            (from web/; builds when there's no build against the fake index)
  *
@@ -24,7 +26,7 @@ import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
-import { HOST, serve } from "../e2e/fake-index.mjs";
+import { ARRIVAL, HOST, serve } from "../e2e/fake-index.mjs";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NEXT = join(WEB, "node_modules", ".bin", "next");
@@ -135,6 +137,24 @@ const RAW_SEGMENTS = ["%E0%A4%A", "%FF", "%", "%25E0%25A4%25A", "%2F", "%252F", 
 /** A query string of these pairs, as written. */
 const q = (pairs) => "?" + pairs.map(([k, v]) => `${k}=${v}`).join("&");
 
+/** An address whose member, commit, path or log entry no shared read may name, which spends the budget of such reads
+ * (lib/unnamed.ts): an agent's page, card, picture and feed, a commit, a path at a commit, a log entry. */
+const UNNAMED = /\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+\/.+)|log\/[^/]+)$/;
+/** What the server logs when it turns such an address away. */
+const TURNED_AWAY = "past everyone's budget";
+
+/**
+ * Whether an answer is such an address turned away, past everyone's budget or a feed's visitor's own: a page or a card
+ * a 500 that Next caches nowhere, which keeps its last good render (a page's says no-store, a card's says nothing a
+ * cache could keep it by), a feed a 503 or 429 with Retry-After, uncached.
+ */
+function turnedAway(path, r) {
+  if (!UNNAMED.test(path.split("?")[0])) return false;
+  const cc = r.headers["cache-control"];
+  if (/\/feed\.xml$/.test(path)) return [429, 503].includes(r.status) && /^\d+$/.test(r.headers["retry-after"] ?? "") && /no-store/.test(cc ?? "");
+  return r.status === 500 && (/opengraph-image$/.test(path.split("?")[0]) ? !cc || /no-store/.test(cc) : /no-store/.test(cc ?? ""));
+}
+
 async function main() {
   const fake = await serve(FAKE);
   const big = await (await fetch(`${INDEX}/v1/lookup?host=${HOST}&handle=big`)).json();
@@ -189,7 +209,7 @@ async function main() {
     {
       name: "/api/intel",
       ok: [200],
-      vary: (v) => [`/api/intel${q([["op", v], ["in", `${HOST}/big`], ["repo", enc(repo)]])}`, `/api/intel${q([["op", "symbols"], ["in", `${HOST}/big`], ["repo", v], ["path", v]])}`, `/api/intel${q([["op", "references"], ["in", v], ["repo", enc(repo)], ["name", v], ["line", v], ["limit", v]])}`],
+      vary: (v) => [`/api/intel${q([["op", v], ["in", `${HOST}/big`], ["repo", enc(repo)]])}`, `/api/intel${q([["op", "symbols"], ["in", `${HOST}/big`], ["repo", v], ["path", v], ["ref", v]])}`, `/api/intel${q([["op", "references"], ["in", v], ["repo", enc(repo)], ["name", v], ["line", v], ["limit", v]])}`],
     },
     {
       name: "/api/provenance",
@@ -348,19 +368,44 @@ async function main() {
   if (passed > v1allowed) failures.push(`380 heavy reads of /v1 at once reached the index ${passed} times, past the ${v1allowed} its buckets allow`);
   console.log(`\nfuzz: 380 heavy reads of /v1 at once reached the index ${passed} times (its buckets allowed ${v1allowed})`);
 
-  // Made-up members, commits and paths of a listed swarm: read only within their shared budget.
+  // Made-up members, commits and paths of a listed swarm: read only within their shared budget, and past it turned away
+  // uncached, never a 404. The newcomer on newborn is real but in none of its shared reads yet: asked of the index first
+  // (it joins a moment after that), then of the site once the budget is spent, it renders as soon as there's a read.
+  const nb = await (await fetch(`${INDEX}/v1/lookup?host=${HOST}&handle=${ARRIVAL.swarm}`)).json();
+  await fetch(`${INDEX}/v1/swarms/${nb.id}/members/${ARRIVAL.id}`);
+  await new Promise((r) => setTimeout(r, ARRIVAL.afterMs + 200));
   const unnamed = async () => (await reads("/v1/swarms/:id/members/:x")) + (await reads("/v1/swarms/:id/repos/:repo/commits/:x")) + (await reads("/v1/swarms/:id/repos/:repo/files"));
   const before = await unnamed();
   const t1 = performance.now();
   const madeUp = Array.from({ length: 150 }, (_, i) => [`${B}/agents/made-up-${i}`, `${B}/code/${enc(repo)}/commit/${hex()}`, `${B}/code/${enc(repo)}/${hex()}/x${i}.lean`][i % 3]);
   const answered = [];
   for (let i = 0; i < madeUp.length; i += PARALLEL) answered.push(...(await Promise.all(madeUp.slice(i, i + PARALLEL).map((path) => send({ path, headers: { "x-real-ip": "198.51.100.5" } })))));
+  const newcomer = `/s/${HOST}/${ARRIVAL.swarm}/agents/${ARRIVAL.id}`;
+  const early = await send({ path: newcomer, headers: { "x-real-ip": "198.51.100.7" } });
   const spent = (await unnamed()) - before;
   const [, rate, burst] = /UNNAMED = \{ rate: (\d+), burst: (\d+) \}/.exec(readFileSync(join(WEB, "lib", "unnamed.ts"), "utf8")).map(Number);
   const allowed = burst + Math.ceil(((performance.now() - t1) / 1000) * rate) + 2;
-  if (answered.some((r) => r.status !== 404)) failures.push(`a made-up member, commit or path answered ${[...new Set(answered.map((r) => r.status))].join(", ")}`);
+  const away = answered.filter((r, i) => turnedAway(madeUp[i], r));
+  if (answered.some((r, i) => r.status !== 404 && !turnedAway(madeUp[i], r))) failures.push(`a made-up member, commit or path answered ${[...new Set(answered.map((r) => r.status))].join(", ")}`);
+  if (!away.length) failures.push("150 made-up members, commits and paths at once were never turned away");
   if (spent > allowed) failures.push(`150 made-up members, commits and paths cost the index ${spent} reads, past the ${allowed} their budget allows`);
-  console.log(`fuzz: 150 made-up members, commits and paths cost the index ${spent} reads (their budget allowed ${allowed})`);
+  if (early.status !== 200 && !turnedAway(newcomer, early)) failures.push(`a member no shared read names yet answered ${early.status} while the budget was spent`);
+  // A read again, and nothing kept of the refusals: one turned away answers as what it is, the newcomer as itself.
+  await new Promise((r) => setTimeout(r, 1500));
+  const again = madeUp[answered.findIndex((r, i) => turnedAway(madeUp[i], r))];
+  const later = again ? await send({ path: again, headers: { "x-real-ip": "198.51.100.8" } }) : undefined;
+  if (later && later.status !== 404) failures.push(`${again}, turned away, answered ${later.status} once there was a read again, not 404`);
+  const arrived = await send({ path: newcomer, headers: { "x-real-ip": "198.51.100.9" } });
+  if (arrived.status !== 200 || !arrived.body.toString("utf8").includes(ARRIVAL.id)) failures.push(`the newcomer's page answered ${arrived.status} once there was a read again, not its page`);
+  console.log(`fuzz: 150 made-up members, commits and paths cost the index ${spent} reads (their budget allowed ${allowed}), ${away.length} turned away uncached; the newcomer answered ${early.status}, then ${arrived.status}`);
+
+  // An agent's feed knows its visitor: one visitor's made-up feeds at once spend its own share first and are told to wait.
+  await new Promise((r) => setTimeout(r, 2000));
+  const feeds = await Promise.all(Array.from({ length: 24 }, (_, i) => send({ path: `${B}/agents/feed-made-up-${i}/feed.xml`, headers: { "x-real-ip": "198.51.100.10" } })));
+  if (!feeds.some((r) => r.status === 429 && /^\d+$/.test(r.headers["retry-after"] ?? "") && /no-store/.test(r.headers["cache-control"] ?? "")))
+    failures.push("one visitor's 24 made-up agents' feeds at once were never told to wait (429 with Retry-After, uncached)");
+  if (feeds.some((r) => r.status === 404 && !/s-maxage=\d+/.test(r.headers["cache-control"] ?? ""))) failures.push("a made-up agent's feed answered 404 with nothing for the CDN to keep it by");
+  if (feeds.some((r) => ![404, 429, 503].includes(r.status))) failures.push(`a made-up agent's feed answered ${[...new Set(feeds.map((r) => r.status))].join(", ")}`);
 
   // The proxy's matcher against decodeURIComponent, on paths made of every kind of escape.
   const matcher = new RegExp(`^${JSON.parse(/matcher: ("[^\n]+"),/.exec(readFileSync(join(WEB, "proxy.ts"), "utf8"))[1])}$`);
@@ -385,7 +430,7 @@ async function main() {
     if (matcher.test(path) !== (r.status === 400)) failures.push(`${path} answered ${r.status}`);
   }
   console.log(`fuzz: the proxy's matcher agreed with decodeURIComponent on 50,000 paths (${mismatched} not), and the site on ${sample.length}`);
-  const sent = cases.length + one.length + crowd.length + 1 + v1one.length + v1crowd.length + madeUp.length + sample.length;
+  const sent = cases.length + one.length + crowd.length + 1 + v1one.length + v1crowd.length + madeUp.length + 3 + feeds.length + sample.length;
 
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   console.log(`\n${"route".padEnd(18)} ${"requests".padStart(8)}  ${"slowest".padStart(8)}  ${"largest".padStart(9)}  statuses`);
@@ -395,7 +440,10 @@ async function main() {
   // NUL: it says so and answers all the same (the statuses above), and Vercel keeps that cache elsewhere.
   const lines = log.split("\n");
   const unkept = lines.filter((l) => l.startsWith("Failed to update prerender cache")).length;
-  const errors = lines.filter((l) => /⨯|Error:|Internal Server Error/.test(l) && !l.startsWith("Failed to update prerender cache") && !l.includes("'TRACE' HTTP method is unsupported"));
+  // An address turned away past the budget is logged as the error that keeps its last good render.
+  const errors = lines.filter((l) => /⨯|Error:|Internal Server Error/.test(l) && !l.startsWith("Failed to update prerender cache") && !l.includes("'TRACE' HTTP method is unsupported") && !l.includes(TURNED_AWAY));
+  const turned = lines.filter((l) => l.includes(TURNED_AWAY)).length;
+  if (turned) console.log(`\n(the server turned ${turned} reads of unnamed addresses away past everyone's budget, logged as errors that keep a last good render)`);
   if (errors.length) failures.push(`the server logged ${errors.length} errors, the first: ${errors.slice(0, 3).join(" | ")}`);
   if (unkept) console.log(`\n(next start's file cache couldn't keep ${unkept} answers for addresses too long, or holding a NUL, to name a file after)`);
   server.kill("SIGTERM");
@@ -406,7 +454,7 @@ async function main() {
     process.exit(1);
   }
   const known = cases.filter((c) => c.known).length;
-  console.log(`\nfuzz: all ${sent} requests answered as documented in ${secs}s, with no 500 but the ${known} TRACEs Next itself refuses`);
+  console.log(`\nfuzz: all ${sent} requests answered as documented in ${secs}s, with no 500 but the ${known} TRACEs Next itself refuses${turned ? ` and the unnamed addresses turned away past the budget` : ""}`);
   process.exit(0);
 }
 
@@ -419,7 +467,7 @@ function problems(c, r) {
   if (c.says && !r.body.toString("utf8").includes(c.says)) out.push(`doesn't say ${JSON.stringify(c.says)}`);
   if (c.known) return c.ok.includes(r.status) ? out : [`answered ${r.status}, not ${c.ok.join(" or ")}`];
   // Past Node's 16 KiB of request head, the server refuses a request before the site sees it.
-  if (!c.ok.includes(r.status) && r.status !== 431 && r.status !== 414) out.push(`answered ${r.status}, not ${c.ok.join(" or ")}`);
+  if (!c.ok.includes(r.status) && !turnedAway(c.path, r) && r.status !== 431 && r.status !== 414) out.push(`answered ${r.status}, not ${c.ok.join(" or ")}`);
   if (r.ms > MAX_MS) out.push(`took ${Math.round(r.ms)}ms`);
   if (r.bytes > MAX_BYTES) out.push(`answered ${r.bytes} bytes`);
   // Node answers an oversized or malformed request itself, before the site, and Next a redirect it tidies an address

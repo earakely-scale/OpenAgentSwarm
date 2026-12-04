@@ -98,10 +98,25 @@ function monitorView(snap: Snapshot, listed: Read<Summary[]>, h: MonitorHistory 
   return {
     latest: snap.monitor,
     since: h?.ok ? h.since : undefined,
+    first: h?.ok ? recordStart(h) : undefined,
     error: h && !h.ok ? h.error : h?.ok ? h.stale : undefined,
     watched: first && { host: first.host.toLowerCase(), name: clip(first.name || first.handle, 60), path: swarmPath(first) },
     blind: blind && { number: blind.number, url: blind.url },
   };
+}
+
+/**
+ * Where the monitor's record starts: its first run in the window, as /status says, or (when the window holds more runs
+ * than one read gives, so that run isn't known) the first day any ran. Unknown while a day before that is still to be
+ * counted: the record may reach back further.
+ */
+function recordStart(h: Extract<MonitorHistory, { ok: true }>): string | undefined {
+  if (h.first) return h.first;
+  for (const d of h.days) {
+    if (d.runs === undefined) return undefined;
+    if (d.runs > 0) return d.day;
+  }
+  return undefined;
 }
 
 /** A failed read of /v1/hosts that isn't an older index's 404: the index serves the list, but not just now. */

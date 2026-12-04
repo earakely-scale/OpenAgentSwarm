@@ -184,10 +184,13 @@ export default async function MarkPage({ params }: Props) {
         )}
       </div>
 
-      <nav className={p.next} aria-label="The moments either side">
-        {prev ? <Side d={d} m={prev} i={story.marks.indexOf(prev)} side="Before" /> : <span />}
-        {next ? <Side d={d} m={next} i={story.marks.indexOf(next)} side="After" right /> : null}
-      </nav>
+      {/* A record isn't one of the story's moments, so it has none either side, and no landmark leads nowhere. */}
+      {(prev || next) && (
+        <nav className={p.next} aria-label="The moments either side">
+          {prev ? <Side d={d} m={prev} i={story.marks.indexOf(prev)} side="Before" /> : <span />}
+          {next ? <Side d={d} m={next} i={story.marks.indexOf(next)} side="After" right /> : null}
+        </nav>
+      )}
       <p className={s.note}>
         <IntentLink href={base} className={s.share}>
           Every milestone of {clip(d.name, 40)}

@@ -968,6 +968,9 @@ export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, 
  * was in review all the while between. */
 export const RESUBMITTED = { swarm: "newborn", title: "Close the gap in the bound", landed: 200, resubmitted: 200, accepted: 300 };
 
+/** A path whose blame runs out of time, as the index answers then (internal/index/blame.go): 503, and when to ask again. */
+export const OUT_OF_TIME = "lean/out-of-time.lean";
+
 /** On big, two voters paused, and the one waiting submission only they may review. */
 export const PAUSED_REVIEW = { swarm: "big", by: ["co-agent-33", "he-agent-42"] };
 const arriving = { asked: 0, last: 0 };
@@ -1144,8 +1147,8 @@ export function answer(data, url) {
   }
   if (mode === "503") return [503, "the index is still starting"];
   if (mode === "old" && !CORE.test(path)) return [404, "404 page not found"];
-  const [status, body] = route(data, path, u.searchParams);
-  return mode === "old" && typeof body === "object" ? [status, older(body)] : [status, body];
+  const [status, body, headers] = route(data, path, u.searchParams);
+  return mode === "old" && typeof body === "object" ? [status, older(body)] : [status, body, headers];
 }
 
 function route(data, path, q) {
@@ -1209,6 +1212,7 @@ function route(data, path, q) {
       case "blame": {
         const path = q.get("path") ?? "";
         if (!path || path.split("/").some((x) => x === "" || x === "." || x === "..")) return [400, "a ref is a commit id in hex, and a path is a file's, with no empty, . or .. parts"];
+        if (path === OUT_OF_TIME) return [503, "the index couldn't credit this file's lines in time", { "Retry-After": "10" }];
         const f = data.files(s, path, ref);
         if (f?.type !== "blob") return [404, "not in this index"];
         if (f.blob.binary) return [200, { repo: s.repo.name, path, ref: f.ref, head: f.head, lines: 0, blamed: 0, skipped: "binary", ranges: [], commits: [], changes: [] }];
@@ -1549,9 +1553,9 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
     const endpoint = endpointOf(req.url ?? "/");
     counts.set(endpoint, (counts.get(endpoint) ?? 0) + 1);
     total++;
-    let status, body;
+    let status, body, headers;
     try {
-      [status, body] = answer(data, req.url ?? "/");
+      [status, body, headers] = answer(data, req.url ?? "/");
     } catch {
       [status, body] = [400, "a path the index can't read"];
     }
@@ -1561,7 +1565,9 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       "Content-Type": typeof body === "string" ? "text/plain; charset=utf-8" : "application/json",
       "Content-Length": Buffer.byteLength(text),
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": "public, max-age=5",
+      // As Go's http.Error, a failure says nothing of how long to keep it.
+      ...(status < 500 ? { "Cache-Control": "public, max-age=5" } : {}),
+      ...headers,
     });
     res.end(req.method === "HEAD" ? undefined : text);
   });

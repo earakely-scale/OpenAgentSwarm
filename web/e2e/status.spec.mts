@@ -44,4 +44,19 @@ test.describe("the monitor's record", () => {
     expect(skipped.length, "the fake skips one run and cancels another").toBe(2);
     expect(h.latest.map((r) => r.at).filter((at) => skipped.includes(at)), "the newest runs leave out those that checked nothing").toEqual([]);
   });
+
+  test("infrastructure says the record starts where the monitor first ran, not where the window does", async ({ request }) => {
+    const first = runs.map(day).sort()[0];
+    let m: { since?: string; first?: string } = {};
+    await expect
+      .poll(
+        async () => {
+          m = ((await (await request.get("/api/infrastructure")).json()) as { monitor: typeof m }).monitor;
+          return m.first;
+        },
+        { message: "once every day is counted, the record's first day is the fake monitor's", timeout: 120_000, intervals: [3000] },
+      )
+      .toBe(first);
+    expect(m.first! > m.since!, "the fake's monitor starts after the window does").toBe(true);
+  });
 });

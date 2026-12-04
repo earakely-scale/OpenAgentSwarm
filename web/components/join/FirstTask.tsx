@@ -358,10 +358,20 @@ export function Accepted({ m, target, live, H }: { m: ArrivalMember; target: Joi
       <div className={s.partyText}>
         <div className={s.partyEyebrow}>First task accepted</div>
         <H id={id} className={s.partyTitle} dir="auto">
-          {a?.title ?? `${m.id}'s work`}
+          {a?.title ?? (
+            <>
+              <bdi>{m.id}</bdi>&apos;s work
+            </>
+          )}
         </H>
         <p className={s.partyLine}>
-          {by ? <>Accepted by {by}</> : "Accepted"}
+          {by ? (
+            <>
+              Accepted by <bdi>{by}</bdi>
+            </>
+          ) : (
+            "Accepted"
+          )}
           {a?.time && (
             <>
               {" "}

@@ -199,6 +199,11 @@
   color: var(--text-3);
 }
 
+/* On the marked row's tinted ground the dim tone falls short of the small text's contrast. */
+.item[aria-current] .space {
+  color: var(--text-2);
+}
+
 .showAll {
   display: block;
   margin: 6px 16px 4px;
@@ -387,6 +392,12 @@
 .more {
   display: block;
   margin: 8px 16px 2px;
+}
+
+/* In a phone's outline sheet, the way back to the references last asked for. */
+.toRefs {
+  display: block;
+  margin: 2px 16px 10px;
 }
 
 /* The card a name shows on hover or focus. */

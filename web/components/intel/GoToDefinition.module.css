@@ -43,7 +43,7 @@
   outline-offset: 2px;
 }
 
-.go:disabled {
+.go[aria-disabled="true"] {
   opacity: 0.6;
   cursor: progress;
 }

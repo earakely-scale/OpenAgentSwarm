@@ -277,8 +277,10 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
     };
   }, [card, code, hide]);
 
+  // Escape closes any card, one the pointer opened too (WCAG 1.4.13), and gives focus back to its run if it was in
+  // the card; a click away closes a pinned one.
   useEffect(() => {
-    if (!card?.pinned) return;
+    if (!card) return;
     const away = (e: PointerEvent) => {
       const t = e.target as Node;
       if (!cardRef.current?.contains(t) && !bar.current?.querySelector(`[data-run="${card.run}"]`)?.contains(t)) hide();
@@ -289,7 +291,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
       hide();
       if (inside) focusRun(card.run);
     };
-    document.addEventListener("pointerdown", away);
+    if (card.pinned) document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
     return () => {
       document.removeEventListener("pointerdown", away);
@@ -324,7 +326,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
               className={`${s.gutter}${narrow ? ` ${s.narrow}` : ""}`}
               role="toolbar"
               aria-orientation="vertical"
-              aria-label={`Who wrote each of the file's ${plural(runs.length, "run")} of lines. Arrow keys move between runs; Enter opens one's links.`}
+              aria-label={`Who wrote each of the file's ${plural(runs.length, "run")} of lines. Arrow keys move between runs; Enter opens one's links; Escape closes them.`}
               onClick={narrow ? tapStrip : undefined}
             >
               {drawn.map((i) => {
@@ -402,6 +404,16 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
           const to = e.relatedTarget as Node | null;
           if (to && !cardRef.current?.contains(to) && !bar.current?.contains(to)) hide();
         }}
+        onKeyDown={(e) => {
+          // A pinned card sits at the end of the page: Tab off either end of it goes back to its run, not on to the
+          // address bar and the top of the page.
+          if (!card.pinned || e.key !== "Tab") return;
+          const all = [...e.currentTarget.querySelectorAll<HTMLElement>("a[href], button")].filter((el) => el.tabIndex >= 0);
+          if (document.activeElement !== (e.shiftKey ? all[0] : all[all.length - 1])) return;
+          e.preventDefault();
+          hide();
+          focusRun(card.run);
+        }}
       >
         <BlameCard blame={blame} run={runs[card.run]} where={where} />
       </div>,
@@ -426,8 +438,16 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
               {[-1, 1].map((d) => {
                 const r = runs[sheet + d];
                 const label = r ? linesLabel(r.start, r.count) : d < 0 ? "None above" : "None below";
+                // At either end the button stays focusable, only saying it can't step, so focus never drops out of the sheet.
                 return (
-                  <button key={d} type="button" className="btn" disabled={!r} onClick={() => stepSheet(sheet + d)} aria-label={r ? `The run ${d < 0 ? "above" : "below"}: ${label}` : undefined}>
+                  <button
+                    key={d}
+                    type="button"
+                    className="btn"
+                    aria-disabled={!r || undefined}
+                    onClick={() => r && stepSheet(sheet + d)}
+                    aria-label={r ? `The run ${d < 0 ? "above" : "below"}: ${label}` : undefined}
+                  >
                     {d < 0 && <span aria-hidden="true">↑</span>}
                     <span className={s.stepText}>{label}</span>
                     {d > 0 && <span aria-hidden="true">↓</span>}

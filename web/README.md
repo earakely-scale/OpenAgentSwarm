@@ -73,7 +73,12 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   the repository by file, and the outline beside the code marks the declaration being read (a sheet on a phone). The
   links go into a copy of the server-rendered code shown in its place (`lib/intelDom.ts`); React's own nodes stay,
   hidden, so a refresh that patches them can't break. With an older index, or a page at a commit the index doesn't
-  hold, the page is as it was. Search's code hits that use a name get Go to definition.
+  hold, the page is as it was. A page at the head asks for that head's names, and while the index is still on another
+  (an accept a moment ago, which the page or the index hasn't caught up with) it asks again for a minute or two, never
+  pairing one head's code with another's names. Its keys are the keyboard's and a screen reader's alike: the arrow keys
+  between names, Enter to what one means, R for its uses, Escape to close any card, one the pointer opened too; Tab
+  off a pinned card's end goes back to its name, and closing the uses gives the keyboard back to the name that asked.
+  Search's code hits that use a name get Go to definition.
 - A swarm far past erdos's size costs a page about what erdos's does. The index's answers that outgrow Next's data
   cache, 2 MB a read (a swarm's detail passes it at a few thousand tasks, its timeline and code maps soon after), are
   kept in the process instead (`lib/indexCache.ts`): one read shared while it's in flight, fresh for the page's own
@@ -203,8 +208,12 @@ list is never asked of the index: pages and routes look a swarm up in the direct
 card or feed reads a member, a commit, a path or a log entry its shared reads name (its members, everyone who ever
 joined by its timeline, its accepted changes, its head's paths, its log's size) as always; anything else (a member who
 joined a moment ago, a commit inside a change, a made-up one) shares one budget of 5 reads a second (50 at once) in
-the process, past which the address is a 404, and a page's metadata and body read it once (`lib/unnamed.ts`). POST
-bodies are read no further than their limit, whatever `Content-Length` says (`lib/body.ts`).
+the process, which an agent's feed, knowing its visitor, reaches only through the visitor's own (1 a second, 10 at
+once), and a page's metadata and body read it once (`lib/unnamed.ts`). Past a budget the address is turned away, never
+called missing, since it may name something real and a cached 404 would hide it from everyone: a page or a card throws,
+so Next keeps the address's last good render and caches no answer for it (a 500 its error boundary calls busy, which
+tries again in five seconds), and a feed answers 429 (its visitor's share) or 503 (everyone's) with `Retry-After`,
+uncached. POST bodies are read no further than their limit, whatever `Content-Length` says (`lib/body.ts`).
 
 | Route | Method | Inputs, as validated | Reads upstream | Bound | Answers, cached |
 |---|---|---|---|---|---|
@@ -216,7 +225,7 @@ bodies are read no further than their limit, whatever `Content-Length` says (`li
 | `/api/embed` | GET | `host`, `handle` | a listed swarm's detail, kept 30 s in the process | 5/s (60) a visitor, 60/s (240) in all | 200, 404, 503, 429, any origin may read; CDN 15 s |
 | `/api/galaxy` | GET | none | the directory | one read per 10 s (5 s failed) whatever the traffic | 200, 502; CDN 30 s |
 | `/api/find` | GET | `q` (100 characters count, a word at least), `in` host/handle, `kind`, `repo` ≤ 100, `path` ≤ 300, `lang` one the index names, `cursor` ≤ 4 digits | the index's search, of a listed swarm or every followed one | 3/s (12) a visitor, 30/s (60) in all | 200 naming the state (busy with `Retry-After`); CDN 30 s, 2 s while partial |
-| `/api/intel` | GET | `op` symbols, definition or references; `in`; the index's own parameters ≤ 1024, no NUL, `repo` required | code navigation, of a listed swarm | 6/s (30) a visitor, 60/s (120) in all | 200 naming the state; CDN 3 s – 5 min by state |
+| `/api/intel` | GET | `op` symbols, definition or references; `in`; the index's own parameters ≤ 1024, no NUL, `repo` required; for symbols, `ref` the head the page shows, which keys the CDN and isn't sent on | code navigation, of a listed swarm | 6/s (30) a visitor, 60/s (120) in all | 200 naming the state (symbols for another head than `ref`: building); CDN 3 s – 5 min by state |
 | `/api/provenance` | GET | `op` blame or owners; `in`; `repo` ≤ 200, `path` ≤ 1024, `ref` a commit | line provenance, of a listed swarm | 4/s (24) a visitor, 40/s (120) in all | 200 naming the state; CDN 5 s – 1 h by state |
 | `/api/search` | GET | `q` (first 200 characters, six words), `in` ≤ 200 | the directory and each followed swarm's detail, at most every 30 s, shared by every query | 3/s (10) a visitor, 30/s (60) in all | 200, 429; CDN 1 min |
 | `/api/me` | GET | `host`, `handle` as the directory spells them; `agent` ≤ 200, no control characters; `fresh` | a listed swarm's detail, the member, its timeline, three task threads, four proposals | each read shared 10 s (2 s fresh); 4/s (60) a visitor, 60/s (200) in all | 200 (`error` in it), 400, 429; CDN 10 s, 2 s fresh |
@@ -228,13 +237,13 @@ bodies are read no further than their limit, whatever `Content-Length` says (`li
 | `/api/host/<host>/<handle>/…` | GET | `checkpoint`; `entries?from=&limit=` (canonical integers, one 256 of the log); `proof?from=&to=`; `tile/<level>/<index>[.p/<w>]`; nothing else, each with its query in one order | the host the index lists the swarm on (https, never a redirect, 8 s), only for a followed swarm | 10/s (120) a visitor, 40/s (240) per host; at most 64 KiB a checkpoint, 4 MiB of entries, 8 KiB a tile or proof | 200, 400, 404, 413, 429, 502, 503, 504; a year for what never changes, else 5 s |
 | `/api/client-error` | POST | same-origin only (`Sec-Fetch-Site`); a JSON object ≤ 8 KiB, read no further; its fields clipped | none: a log line | 0.2/s (10) a visitor, 2/s (120) in all | 204, 400, 403, 413, 429, 405 |
 | `/api/vitals` | POST | as above; at most 12 metrics in the shapes `lib/vitals.ts` sends; robots ignored | none: a log line a metric | 0.1/s (8) a visitor, 5/s (300) in all | 204, 400, 403, 413, 429, 405 |
-| `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists | the index, as asked (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes | reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status, type and Cache-Control (a 5xx but 503 as 502), 404, 414, 429, 502, 504; any origin; CDN 5 s + 30 s stale, an answer named by a commit an hour |
+| `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists | the index, as asked (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes | reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status, type and Cache-Control (a 5xx but 503 as 502; a 503 with the index's `Retry-After`, kept nowhere), 404, 414, 429, 502, 504; any origin, which may read `Retry-After`; CDN 5 s + 30 s stale, an answer named by a commit an hour |
 | `/v1/swarms/<id>/stream` | GET | `after` | the index's event stream, as a rewrite | the index's own: 500 streams at once, a client too far behind dropped | the index's |
 | `/badge/<host>/<handle>` | GET | `metric` one of four | a listed swarm's detail, kept 30 s | 10/s (100) a visitor, 100/s (300) in all | 200 (an unknown swarm's badge), 429; its own CSP; CDN 5 min |
 | `/oembed` | GET | `url` a swarm page of this site; `maxwidth`, `maxheight` positive integers; `format` json | a listed swarm's detail | 5/s (30) a visitor, 30/s (120) in all | 200, 404, 501, 503, 429; CDN 5 min |
-| feeds, sitemaps, open data | GET | the address's segments, decoded once (`lib/segment.ts`), a sitemap's or a file's name from a fixed set | a listed swarm's detail (open data: hourly); an agent's feed its member, a task's its task | ISR: regenerated at most every 30 s (an hour for open data) per address; a member no shared read names within the shared budget | 200, 404 |
-| cards (`opengraph-image`: the home page, a swarm, its progress, its milestones and each, an agent and its stats card, a task, a day, Bench, its groups and a swarm's bench, `/play`, `/status`, `/this-week`, infrastructure and a host's; `apple-icon`) | GET | the address's segments, decoded once | a listed swarm's detail; an agent's card its member, a task's its task, a day's the swarm's days, a milestone's the swarm's story; Bench's and infrastructure's their shared reads | ISR: regenerated at most every 5 min per address; a member no shared read names within the shared budget | 200 (a plain card while the index can't be read, and Bench's and a milestone's for what they don't name, which costs no read of its own), 404 for a swarm, agent, task, day or host there isn't |
-| pages with a member, commit, path or entry in their address (`/agents/<id>` and its `/card`, `/code/<repo>/commit/<sha>`, `/code/<repo>/<ref>/<path>`, `/log/<index>`) | GET | the address's segments, decoded once; a commit or ref 7–64 hex (or `head`), an entry's index ≤ 12 digits | the member, commit, files or the host's page of entries | ISR per address; what no shared read names within the shared budget, read once for the page's metadata and body | 200, 404 |
+| feeds, sitemaps, open data | GET | the address's segments, decoded once (`lib/segment.ts`), a sitemap's or a file's name from a fixed set | a listed swarm's detail (open data: hourly); an agent's feed its member, a task's its task | ISR: regenerated at most every 30 s (an hour for open data) per address; an agent's feed read on each CDN miss, a member no shared read names within its visitor's budget, then the shared one | 200, 404 (a feed's kept a minute), 429 and 503 an agent's feed past its visitor's or everyone's budget, with `Retry-After`, uncached |
+| cards (`opengraph-image`: the home page, a swarm, its progress, its milestones and each, an agent and its stats card, a task, a day, Bench, its groups and a swarm's bench, `/play`, `/status`, `/this-week`, infrastructure and a host's; `apple-icon`) | GET | the address's segments, decoded once | a listed swarm's detail; an agent's card its member, a task's its task, a day's the swarm's days, a milestone's the swarm's story; Bench's and infrastructure's their shared reads | ISR: regenerated at most every 5 min per address; a member no shared read names within the shared budget | 200 (a plain card while the index can't be read, and Bench's and a milestone's for what they don't name, which costs no read of its own; an agent's, its card's and the milestones' keep their last good drawing instead, a 500 uncached when there is none, since a site that scraped one keeps it for days), 404 for a swarm, agent, task, day or host there isn't; 500, uncached, an agent's past the shared budget |
+| pages with a member, commit, path or entry in their address (`/agents/<id>` and its `/card`, `/code/<repo>/commit/<sha>`, `/code/<repo>/<ref>/<path>`, `/log/<index>`) | GET | the address's segments, decoded once; a commit or ref 7–64 hex (or `head`), an entry's index ≤ 12 digits | the member, commit, files or the host's page of entries | ISR per address; what no shared read names within the shared budget, read once for the page's metadata and body | 200, 404; 500 past the budget, uncached, the last good render kept (the error boundary says busy) |
 | `/.well-known/security.txt`, `/sw.js`, `/app.webmanifest`, `/icons/<name>`, `/robots.txt`, `/api-docs/openapi.json` | GET | a name from a fixed set, or none | none | static | 200, 404 |
 
 Wrong methods answer 405 (Next), `OPTIONS` 204 and `HEAD` as `GET`, but `TRACE` (below). A request head past the
@@ -255,11 +264,13 @@ direction controls, NUL and CRLF, path traversal, encoded slashes, malformed esc
 queries and in every dynamic segment, numbers out of range, parameters repeated and left out, the wrong methods
 (`TRACE` among them), odd and oversized headers, POST bodies malformed, nested 5,000 deep, too large and chunked
 without a length. Each answer must be one of the statuses the table gives its route, never a 500 (but the `TRACE`
-below), within 10 s and 6 MiB, typed and nosniff, and no HTML, SVG or XML answer may hold a hostile value as it was
-sent. Then it proves the limits: one visitor's 40 searches at once, and 200 visitors' at once, are each told to wait;
+below, and a page or card turned away past the shared budget, which the server logs as that and caches nowhere),
+within 10 s and 6 MiB, typed and nosniff, and no HTML, SVG or XML answer may hold a hostile value as it was sent. Then it proves the limits: one visitor's 40 searches at once, and 200 visitors' at once, are each told to wait;
 so are one visitor's 80 searches of `/v1` made up to miss the CDN, and 300 visitors' reads of made-up commits, which
 reach the index no more often than its buckets allow; 150 made-up members, commits and paths of a listed swarm cost
-the index no more reads than their budget; and the proxy's matcher agrees with `decodeURIComponent` on 50,000 paths
+the index no more reads than their budget, and past it are turned away uncached, never a 404: one turned away answers
+404 once there's a read again, and a member no shared read names yet (the fake's newcomer) renders; one visitor's
+made-up agents' feeds at once are told to wait; and the proxy's matcher agrees with `decodeURIComponent` on 50,000 paths
 and the site with it on 120. It takes about 25 seconds after the build, and runs in CI's `web` job. FUZZ_PORT (3200)
 and FAKE_INDEX_PORT (8200) move it.
 
@@ -268,7 +279,12 @@ turns away, answers 500 under `next start`: Next builds a `Request` for it, whic
 the site's code runs, and no config can match on a method; a `TRACE` to a page answers as a `GET` does or 405. The
 fuzz holds both to that, and whether Vercel's edge lets a `TRACE` through at all is for a preview to show. An ISR
 page keeps its answer for every address asked of it, a made-up one's 404 included, so a crawler of made-up addresses
-costs cache writes and renders, though no more reads of the index than the budgets above. The Vercel Toolbar, which
+costs cache writes and renders, though no more reads of the index than the budgets above. A page can't tell its
+visitors apart (Next gives an ISR render no request, and only the proxy, which would then run before the CDN on every
+agent, code and log page, sees one), so one visitor asking made-up addresses past everyone's budget can keep a page
+nobody has asked for yet, a member's who joined a moment ago say, busy for as long as it keeps asking: uncached, so
+the next request after it stops renders, and every page already rendered keeps its last good render. A per-visitor
+limit on those addresses belongs to the platform's firewall. The Vercel Toolbar, which
 Vercel injects into preview deployments from `vercel.live`, is refused by the policy there (turn it off for previews,
 or allow `vercel.live` in a preview's policy).
 

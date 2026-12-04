@@ -52,7 +52,7 @@ export function BlameCard({ blame, run, where, inSheet }: { blame: Blame; run: R
         <>
           {!inSheet && (
             <IntentLink href={taskHref(where, ch.task)} className={s.cardTitle}>
-              {clip(ch.title || ch.task, 180)}
+              <bdi>{clip(ch.title || ch.task, 180)}</bdi>
             </IntentLink>
           )}
           <dl className={s.facts}>
@@ -108,7 +108,7 @@ function Commits({ blame, list, where }: { blame: Blame; list: Blame["commits"];
           <IntentLink href={commitHref(where, blame.repo, c.sha)} className={`sha ${s.sha}`}>
             {c.sha.slice(0, 7)}
           </IntentLink>
-          <span className={s.subject}>{clip(c.subject, 140)}</span>
+          <bdi className={s.subject}>{clip(c.subject, 140)}</bdi>
           {c.path && <span className={s.quiet}>written as {clip(c.path, 80)}</span>}
         </li>
       ))}

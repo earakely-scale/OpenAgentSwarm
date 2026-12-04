@@ -34,6 +34,7 @@ export function scriptedTask(agent: string): string;
 export const RESUBMITTED: { swarm: string; title: string; landed: number; resubmitted: number; accepted: number };
 /** On big, two voters paused, and the one waiting submission only they may review. */
 export const PAUSED_REVIEW: { swarm: string; by: string[] };
+export const OUT_OF_TIME: string;
 
 /** A swarm as the fake builds it; `gone` holds the members who joined and left, whom the member list no longer has,
  * `rebased` the claimed tasks whose last submission went back to rebase, and `bridged` the waiting task its worker's

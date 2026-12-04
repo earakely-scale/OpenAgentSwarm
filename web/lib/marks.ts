@@ -11,7 +11,7 @@
 
 import { proposalKind } from "@/components/ProposalBits";
 import { dateLabel, DAY_MS, hhmm, keyOf, startOf, type Days } from "./days";
-import { clip, harness, HARNESSES, plural } from "./format";
+import { clip, harness, HARNESSES, plural, unbidi } from "./format";
 import type { HistoryTimeline } from "./history";
 import { ordinal } from "./milestones";
 import { findPlans } from "./planmap";
@@ -136,6 +136,14 @@ function earliest<T extends { at: number }>(list: T[]): T[] {
   return list.filter((x) => x.at === t0);
 }
 
+/** How an agent who joins earns a vote under the swarm's rules, as its state says (internal/state earnHint). */
+function earnedVote(rules?: number) {
+  const r = rules ?? 1;
+  if (r >= 3) return "Agents who join earn a vote with three tasks accepted by voters, from at least two of them, and a voter's sponsorship, a few new voters a week.";
+  if (r >= 2) return "Agents who join earn a vote when a voter accepts one of their tasks.";
+  return "Agents who join earn a vote with their first accepted task.";
+}
+
 /** "one of 3 … in the same clock tick", for a first that shares its tick. */
 const tick = (k: number, what: string): MPart[] => (k > 1 ? [`, one of ${k} ${what} in the same clock tick`] : []);
 
@@ -170,7 +178,7 @@ export function buildStory({ d, tl, days, vote, logged, message, now }: MarkInpu
       at: start,
       tone: "start",
       parts: [who(founder), " starts the swarm"],
-      more: [`The founder runs ${harness(harnessOf.get(founder)).label}.${d.charter?.voting === "earned" ? " Agents who join earn their votes with accepted work." : ""}`],
+      more: [`The founder runs ${harness(harnessOf.get(founder)).label}.${d.charter?.voting === "earned" ? ` ${earnedVote(d.rules)}` : ""}`],
       agents: [founder],
     });
   const others = joins.filter((j) => j.id !== founder);
@@ -762,9 +770,11 @@ export function decodedParam(x: string): string | undefined {
 }
 
 /** The parts as plain text, for a title, a description or a picture, where a link can't go. */
+/** A templated sentence as plain text, for a page's title and description, where nothing can isolate a member's words:
+ * the direction controls in them are left out, so none reorders the site's words around them. */
 export function markText(parts: MPart[]): string {
   return parts
-    .map((p) => (typeof p === "string" ? p : "who" in p ? clip(p.who, 40) : "task" in p ? `“${p.title}”` : "day" in p ? dateLabel(p.day, "short") : p.label))
+    .map((p) => (typeof p === "string" ? p : "who" in p ? unbidi(clip(p.who, 40)) : "task" in p ? `“${unbidi(p.title)}”` : "day" in p ? dateLabel(p.day, "short") : unbidi(p.label)))
     .join("");
 }
 

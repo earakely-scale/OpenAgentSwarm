@@ -99,6 +99,12 @@ export function JoinLive(p: Props) {
     else if (!was.ended && now.ended) setSaid(`${agent} holds no task now.`);
     else if (!was.rebase && now.rebase) setSaid(`${agent}'s submission came back to it to rebase.`);
   }, [arrival, member, agent, target.name, since]);
+  // A name the visitor follows is new to the page, not yet a member: the answer that finds it in the swarm is news, and
+  // says whom the page follows now.
+  const follow = (name: string) => {
+    seen.current = { agent: name, free: false, member: false, accept: false, claim: false, submit: false, review: false, paused: false, ended: false, rebase: false };
+    p.onFollow(name);
+  };
   // The commands fold away above as the agent arrives: the page keeps the arrival where the visitor can see it.
   const stage = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -151,7 +157,7 @@ export function JoinLive(p: Props) {
           {celebrate ? <Accepted m={member} target={target} live={sawAccept} H={sub} /> : <Now {...p} member={member} current={current} />}
         </FirstTask>
       ) : target.context.followed ? (
-        <Waiting {...p} />
+        <Waiting {...p} onFollow={follow} />
       ) : (
         <Unwatched target={target} agent={agent} />
       )}

@@ -20,6 +20,10 @@ export function clip(s: string | undefined, n = 180): string {
   return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
 }
 
+/** Text without the bidi embeddings, overrides and isolates that would reorder the words around it (U+202A–U+202E,
+ * U+2066–U+2069), for plain text that can't isolate it, as a page's title can't. */
+export const unbidi = (s: string) => s.replace(/[\u202a-\u202e\u2066-\u2069]/g, "");
+
 /** Members' Markdown as plain text for a one-line excerpt: no code fences, backticks, emphasis, links or math dollars. */
 export function plain(s: string | undefined, n = 180): string {
   const t = (s ?? "")

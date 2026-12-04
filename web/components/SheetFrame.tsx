@@ -6,7 +6,8 @@ import { createPortal } from "react-dom";
 
 /**
  * A modal sheet as the join sheet draws it: from the bottom on a phone, centred on a wider screen. Tab stays inside,
- * Escape and the backdrop close it, and focus goes back where it came from. While `cancel` is given, work is under way
+ * Escape and the backdrop close it, and focus goes back where it came from (`returnTo`, when what opened it is gone by
+ * the time it opens, else what had focus then). While `cancel` is given, work is under way
  * that closing would throw away: Escape calls it instead and the backdrop does nothing. It is drawn at the end of the
  * body, above every stacking context the button that opened it sits in.
  *
@@ -19,6 +20,7 @@ export function SheetFrame({
   onClose,
   cancel,
   wide,
+  returnTo,
   classes: c,
   children,
 }: {
@@ -26,6 +28,7 @@ export function SheetFrame({
   title: string;
   onClose: () => void;
   cancel?: () => void;
+  returnTo?: HTMLElement;
   wide?: boolean;
   classes: { sheet: string; head: string; line: string; wide?: string };
   children: ReactNode;
@@ -37,6 +40,7 @@ export function SheetFrame({
   const busy = useRef(cancel);
   busy.current = cancel;
   const id = useId();
+  const backTo = useRef(returnTo);
   // A page change from outside the sheet (the command palette, Back) ends it, as leaving the page would.
   const path = usePathname();
   const at = useRef(path);
@@ -48,7 +52,7 @@ export function SheetFrame({
     }
   }, [path]);
   useEffect(() => {
-    const back = document.activeElement as HTMLElement | null;
+    const back = backTo.current ?? (document.activeElement as HTMLElement | null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") (busy.current ?? done.current)();
       if (e.key !== "Tab" || !sheet.current) return;

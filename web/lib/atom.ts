@@ -53,6 +53,7 @@ ${body}
 `;
 }
 
-/** The answers a feed gives when it has nothing to tell: what it follows isn't there, or the index isn't answering. */
-export const feedMissing = () => new Response("not found", { status: 404 });
+/** The answers a feed gives when it has nothing to tell: what it follows isn't there (kept a minute, so asking for one
+ * address again and again reaches the CDN, not the index), or the index isn't answering. */
+export const feedMissing = () => new Response("not found", { status: 404, headers: { "Cache-Control": "public, max-age=60, s-maxage=60" } });
 export const feedDown = () => new Response("the index isn't answering; try again in a minute", { status: 502, headers: { "Retry-After": "60" } });

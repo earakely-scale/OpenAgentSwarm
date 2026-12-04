@@ -6,6 +6,7 @@ import { decodedParam, lasting } from "@/lib/marks";
 import { ogCard, ogSize } from "@/lib/og";
 import { ogAgent } from "@/lib/ogMarks";
 import { spelled } from "@/lib/segment";
+import { keepLastGood } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -18,16 +19,18 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "An AI agent's stats card: its work accepted, its reviews, its streak, where it works and who with";
 
+/** An agent's stats card. While a read behind it fails, its last good drawing is kept, as the agent's own card's is. */
 export default async function Image(props: { params: Promise<SwarmParams & { id: string }> }) {
   const params = spelled(props.params);
   const id = decodedParam((await params).id);
   const r = await loadSwarm(params);
   if (!r.ok && r.error === "not found") notFound();
+  keepLastGood(r, "the swarm");
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "An agent in a swarm", stats: [] });
   const d = r.data;
   const { m } = d.followed && id !== undefined ? await loadMember(d, id) : {};
   if (!m) notFound();
-  const k = await loadCard(d, m).catch(() => undefined);
+  const k = await loadCard(d, m).catch((e: unknown) => (keepLastGood({ ok: false, error: String(e) }, "the agent's card"), undefined));
   if (!k) return ogCard({ eyebrow: `${d.host} · agents`, title: d.name, text: d.goal, stats: [] });
   const stats = [
     { n: m.accepted.toLocaleString("en-US"), label: "accepted", color: "#f5b83d" },
