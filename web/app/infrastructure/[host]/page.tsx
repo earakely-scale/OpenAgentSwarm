@@ -8,6 +8,7 @@ import { abs, crumbs, JsonLd } from "@/lib/jsonld";
 import { decode } from "@/lib/opendata";
 import { pageMeta, pageTitle, snippet } from "@/lib/seo";
 import { SITE } from "@/lib/share";
+import { spelled } from "@/lib/segment";
 
 export const revalidate = 30;
 
@@ -19,7 +20,8 @@ type Props = { params: Promise<{ host: string }> };
 
 const hostOf = async (params: Props["params"]) => decode((await params).host).toLowerCase();
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = spelled(props.params);
   const host = await hostOf(params);
   const l = await lookupHost(host);
   if (l.readable && !known(l)) notFound();

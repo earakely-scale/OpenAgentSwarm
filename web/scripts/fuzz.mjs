@@ -206,6 +206,7 @@ async function main() {
     { name: "/api/start/watch", ok: [200], vary: (v) => [`/api/start/watch${q([["host", v], ["handle", v]])}`] },
     { name: "/api/status", ok: [200], vary: (v) => [`/api/status${q([["x", v]])}`] },
     { name: "/api/status/history", ok: [200], vary: (v) => [`/api/status/history${q([["x", v]])}`] },
+    { name: "/api/infrastructure", ok: [200], vary: (v) => [`/api/infrastructure${q([["x", v]])}`] },
     {
       name: "/api/host",
       ok: [200, 400, 404, 413, 429],
@@ -229,7 +230,7 @@ async function main() {
     { name: "sitemaps", ok: [200], path: true, vary: (v) => [`/sitemaps/s/${enc(HOST)}/big/${v}`, `/sitemaps/s/${v}/${v}/tasks.xml`] },
     { name: "open data", ok: [200], path: true, vary: (v) => [`/data/s/${enc(HOST)}/big/${v}`, `/data/s/${v}/big/tasks.csv`, `/data/schemas/${v}`] },
     { name: "pages", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}`, `${B}/agents/${v}`, `/s/${v}/${v}`, `${B}/code/${enc(repo)}/${v}`, `/search${q([["q", v]])}`, `/embed/${enc(HOST)}/${v}`] },
-    { name: "cards", ok: [200], path: true, vary: (v) => [`${B}/agents/${v}/opengraph-image`, `${B}/tasks/${v}/opengraph-image`, `/s/${enc(HOST)}/${v}/opengraph-image`, `${B}/days/${v}/opengraph-image`] },
+    { name: "cards", ok: [200], path: true, vary: (v) => [`${B}/agents/${v}/opengraph-image`, `${B}/agents/${v}/card/opengraph-image`, `${B}/tasks/${v}/opengraph-image`, `/s/${enc(HOST)}/${v}/opengraph-image`, `${B}/days/${v}/opengraph-image`, `${B}/milestones/${v}/opengraph-image`, `/infrastructure/${v}/opengraph-image`] },
     {
       name: "/v1",
       ok: [200, 400, 404, 414, 429, 502, 503, 504],
@@ -270,7 +271,7 @@ async function main() {
   const twice = HOST.replace(/o/g, "%256F");
   const agentTwice = `%25${agent.charCodeAt(0).toString(16)}${enc(agent.slice(1))}`;
   const S2 = `/s/${HOST}/bi%2567`;
-  for (const path of [S2, `/s/${twice}/big`, `${B}/agents/${agentTwice}`, `${S2}/feed.xml`, `${S2}/opengraph-image`, `${B}/agents/${agentTwice}/feed.xml`, `${B}/agents/${agentTwice}/opengraph-image`, `/data/s/${HOST}/bi%2567/tasks.csv`, `/sitemaps/s/${HOST}/bi%2567/tasks.xml`, `/api/host/${HOST}/bi%2567/checkpoint`, `/v1/lookup?host=${HOST}&handle=bi%2567`, `/data/s/${HOST}/bi%2567`, `/bench/s/${HOST}/bi%2567`])
+  for (const path of [S2, `/s/${twice}/big`, `${B}/agents/${agentTwice}`, `${S2}/feed.xml`, `${S2}/opengraph-image`, `${S2}/milestones`, `${S2}/milestones/opengraph-image`, `${B}/agents/${agentTwice}/feed.xml`, `${B}/agents/${agentTwice}/opengraph-image`, `${B}/agents/${agentTwice}/card`, `${B}/agents/${agentTwice}/card/opengraph-image`, `/infrastructure/${twice}`, `/infrastructure/${twice}/opengraph-image`, `/data/s/${HOST}/bi%2567/tasks.csv`, `/sitemaps/s/${HOST}/bi%2567/tasks.xml`, `/api/host/${HOST}/bi%2567/checkpoint`, `/v1/lookup?host=${HOST}&handle=bi%2567`, `/data/s/${HOST}/bi%2567`, `/bench/s/${HOST}/bi%2567`])
     add({ name: "encoded twice", ok: [404] }, { path });
   add({ name: "encoded twice", ok: [200], says: "swarm: unknown" }, { path: `/badge/${HOST}/bi%2567` });
   add({ name: "encoded twice", ok: [200], says: "No such swarm" }, { path: `/embed/${HOST}/bi%2567` });

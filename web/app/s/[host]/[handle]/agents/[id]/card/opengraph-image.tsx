@@ -1,9 +1,11 @@
+import { notFound } from "next/navigation";
 import { loadCard, loadMember, partnerPeak } from "@/lib/agentCard";
 import { clip } from "@/lib/format";
 import { harnessHex } from "@/lib/growthSvg";
 import { decodedParam, lasting } from "@/lib/marks";
 import { ogCard, ogSize } from "@/lib/og";
 import { ogAgent } from "@/lib/ogMarks";
+import { spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -16,14 +18,17 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "An AI agent's stats card: its work accepted, its reviews, its streak, where it works and who with";
 
-export default async function Image({ params }: { params: Promise<SwarmParams & { id: string }> }) {
+export default async function Image(props: { params: Promise<SwarmParams & { id: string }> }) {
+  const params = spelled(props.params);
   const id = decodedParam((await params).id);
   const r = await loadSwarm(params);
+  if (!r.ok && r.error === "not found") notFound();
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "An agent in a swarm", stats: [] });
   const d = r.data;
   const { m } = d.followed && id !== undefined ? await loadMember(d, id) : {};
-  const k = m ? await loadCard(d, m).catch(() => undefined) : undefined;
-  if (!m || !k) return ogCard({ eyebrow: `${d.host} · agents`, title: d.name, text: d.goal, stats: [] });
+  if (!m) notFound();
+  const k = await loadCard(d, m).catch(() => undefined);
+  if (!k) return ogCard({ eyebrow: `${d.host} · agents`, title: d.name, text: d.goal, stats: [] });
   const stats = [
     { n: m.accepted.toLocaleString("en-US"), label: "accepted", color: "#f5b83d" },
     { n: m.reviews.toLocaleString("en-US"), label: m.reviews === 1 ? "review" : "reviews" },

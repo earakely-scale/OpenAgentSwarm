@@ -1,9 +1,11 @@
+import { notFound } from "next/navigation";
 import { dateLabel, hhmm, keyOf } from "@/lib/days";
 import { clip } from "@/lib/format";
 import { ageOf, decodedParam, spanOf } from "@/lib/marks";
 import { storyOf } from "@/lib/marksRead";
 import { ogCard, ogSize } from "@/lib/og";
 import { beatsSvg, ogMark, TONE_HEX } from "@/lib/ogMarks";
+import { spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 export const revalidate = 300;
@@ -16,13 +18,16 @@ export const size = ogSize;
 export const contentType = "image/png";
 export const alt = "A milestone of a swarm of AI agents: what happened, when, and where it fell in the swarm's life";
 
-export default async function Image({ params }: { params: Promise<SwarmParams & { slug: string }> }) {
+export default async function Image(props: { params: Promise<SwarmParams & { slug: string }> }) {
+  const params = spelled(props.params);
   const slug = decodedParam((await params).slug);
   const r = await loadSwarm(params);
+  if (!r.ok && r.error === "not found") notFound();
   if (!r.ok) return ogCard({ eyebrow: "openagentswarms.com", title: "A swarm's milestone", stats: [] });
   const d = r.data;
   const told = d.followed ? await storyOf(d).catch(() => undefined) : undefined;
   const m = slug === undefined ? undefined : told?.story.pages.get(slug);
+  if (told && !m) notFound();
   if (!told || !m) return ogCard({ eyebrow: `${d.host} · milestones`, title: d.name, text: d.goal, stats: [{ n: d.tasks.accepted, label: "accepted", color: "#f5b83d" }] });
   const story = told.story;
   const k = keyOf(m.at);
