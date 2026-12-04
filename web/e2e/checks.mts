@@ -277,8 +277,15 @@ export async function check(page: Page, path: string, row: Expect) {
   await page.waitForFunction(() => document.title !== "", null, { timeout: 15_000 }).catch(() => {});
   expect(await violations(page, row.name, row.axeSkips), "no serious or critical accessibility violations").toEqual([]);
   if (row.act) await row.act(page);
+  // Firefox lays out MathML as it parses, so a network chunk that ends inside a fraction reports the fraction as
+  // invalid for that moment; it counts only if a fraction in the finished page really is.
+  const fractions = problems.filter((p) => MFRAC.test(p));
+  if (fractions.length && (await page.evaluate(() => [...document.querySelectorAll("mfrac")].every((f) => f.children.length === 2))))
+    problems.splice(0, problems.length, ...problems.filter((p) => !MFRAC.test(p)));
   expect(problems, "the console stays quiet").toEqual([]);
 }
+
+const MFRAC = /Invalid markup: Incorrect number of children for <mfrac\/> tag/;
 
 const TYPES = {
   png: /^image\/png/,
