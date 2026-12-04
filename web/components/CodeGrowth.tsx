@@ -76,8 +76,9 @@ function tokenColor(h?: string): string {
 }
 
 /** What the canvas draws around and over the tiles, in the page's scheme: the folders' ground, edge and names, each
- * file's edge, and the names on the files, which in light are white on the deeper harness colours. */
-type Ink = { dirFill: string; dirStroke: string; dirText: string; edge: string; fileText: string };
+ * file's edge, and how much of its agent's colour a file shows: in light, whose harness colours are deep, a lighter
+ * tone of it, as the code map shows it, that the names read on. */
+type Ink = { dirFill: string; dirStroke: string; dirText: string; edge: string; fileAlpha: number };
 function inkOf(scheme: Scheme): Ink {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string) => css.getPropertyValue(name).trim();
@@ -86,7 +87,7 @@ function inkOf(scheme: Scheme): Ink {
     dirStroke: v("--line-2"),
     dirText: v("--text-2"),
     edge: v("--ink-1"),
-    fileText: scheme === "light" ? "#ffffff" : "#0b0f14",
+    fileAlpha: scheme === "light" ? 0.6 : 0.86,
   };
 }
 
@@ -527,7 +528,7 @@ function paint(ctx: CanvasRenderingContext2D, d: Drawn, w: number, h: number, dp
   const byColour = new Map<string, FileTile[]>();
   for (const t of d.files.values()) {
     if (t.w < 0.5 || t.h < 0.5) continue;
-    const k = `rgba(${t.c[0]},${t.c[1]},${t.c[2]},0.86)`;
+    const k = `rgba(${t.c[0]},${t.c[1]},${t.c[2]},${ink.fileAlpha})`;
     const list = byColour.get(k);
     if (list) list.push(t);
     else byColour.set(k, [t]);
@@ -540,7 +541,7 @@ function paint(ctx: CanvasRenderingContext2D, d: Drawn, w: number, h: number, dp
     ctx.fill();
     ctx.stroke();
   }
-  ctx.fillStyle = ink.fileText;
+  ctx.fillStyle = "#0b0f14";
   for (const t of d.files.values()) {
     const chars = Math.floor((t.w - 10) / 6.6);
     if (t.w <= 40 || t.h <= 20 || chars <= 3) continue;

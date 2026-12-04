@@ -79,7 +79,6 @@ export function ThemeControl() {
 
   const pick = (c: Choice) => {
     choose(c);
-    dispatchEvent(new Event("oas:theme"));
     close(true);
   };
 
@@ -92,7 +91,8 @@ export function ThemeControl() {
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(list.length - 1);
     else if (e.key === "Escape") close(true);
-    else if (e.key === "Tab") return setOpen(false);
+    // Tab goes on from the button, the menu closing under it.
+    else if (e.key === "Tab") return close(true);
     else return;
     e.preventDefault();
   };

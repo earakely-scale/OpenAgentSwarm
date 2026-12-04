@@ -70,7 +70,7 @@
   --scrim: rgb(20 26 36 / 0.6);
   --fill-ink: #ffffff;
   --shade: #000000;
-  --quiet: #cdd3dc;
+  --quiet: #aab3bf;
   color-scheme: light;
 }
 
@@ -211,7 +211,8 @@ code,
   display: none;
 }
 
-@media (min-width: 1040px) {
+/* From where the whole nav and the theme menu fit beside the brand and the search. */
+@media (min-width: 1100px) {
   .nav .only-wide {
     display: inline-block;
   }
@@ -4170,6 +4171,16 @@ a.stat:hover {
   fill-opacity: 0.95;
   stroke: var(--text);
   stroke-width: 1.5;
+}
+
+/* In light the agents' colours are deep: a map coloured by agent shows them lighter, so its names read dark on them, as
+   the code's growth draws them. */
+[data-theme="light"] .map-svg[data-colour="agent"] .map-file rect {
+  fill-opacity: 0.6;
+}
+
+[data-theme="light"] .map-svg[data-colour="agent"] .map-file:is(:hover, :focus-visible) rect {
+  fill-opacity: 0.75;
 }
 
 .map-file:focus-visible {

@@ -41,11 +41,12 @@ export function keptChoice(): Choice {
   }
 }
 
-/** Keeps a choice and shows it. */
+/** Keeps a choice, shows it, and says so to this tab with an oas:theme event (other tabs hear of it from storage). */
 export function choose(c: Choice) {
   try {
     if (c === "system") localStorage.removeItem(THEME_KEY);
     else localStorage.setItem(THEME_KEY, c);
   } catch {}
   applyTheme();
+  dispatchEvent(new Event("oas:theme"));
 }

@@ -66,6 +66,17 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   before the host's, so no one reader can turn the rest away, and a read turned away waits the `Retry-After` it names.
   A message is checked however deep a member nests it, up to the depth a bridge decodes.
 - When the index can't be read, pages say so rather than showing zeros.
+- The site is light or dark as the system is, unless the reader picks one in the header's theme menu (System, Light,
+  Dark), which `localStorage` keeps (`oas:theme`); an embed takes `?theme=light` or `?theme=dark`, or follows the
+  scheme of the page that frames it. `<html data-theme>` says which: a script of a few hundred bytes in the head
+  (`lib/theme.ts`, which the policy's `'unsafe-inline'` allows) sets it before the body is parsed, so the first paint
+  is in the right scheme, and again when the system's scheme or another tab's choice changes. Each colour token in
+  `app/globals.css` has a light value, every colour that marks something deepened to WCAG AA as text on any surface
+  (amber is still accepted work); styles mix shadows, scrims and tints from the tokens, and a part that needs to know
+  the scheme says `:global([data-theme="light"])`. Highlighted code carries each token's light colour beside its dark
+  one (`--shiki-light`, GitHub's light theme with its greys and reds deepened). Canvases read the scheme
+  (`lib/useScheme.ts`) and draw in it; the galaxy stays night sky, a dark panel on a light page (`data-theme="dark"`
+  on the stage), and the time-lapse video, the link previews and the badges are the same in either.
 - A Lean or Python file's page is navigable code once the index answers its code navigation (its `/symbols`,
   `/definition` and `/references`, read through `/api/intel`, a cached route handler, so the page stays static): its
   names link to where they are declared, a card on hover or keyboard focus says what each means (kind, full name,
@@ -321,7 +332,10 @@ endpoints (desktop only), on one answering 503 and on none (for the server and t
 index must say it isn't answering. The `webkit` and `firefox` modes open the pages and the app on the current index
 again, in WebKit as Safari on an iPhone 15 (touch, less motion) and in Firefox at 1280×900; what a crawler, a feed
 reader, the vitals endpoint and the status record are served is the server's, the same in every browser, so those
-specs run in Chromium alone (the vitals spec's one page test expects CLS too, which only Chromium measures). The
+specs run in Chromium alone (the vitals spec's one page test expects CLS too, which only Chromium measures). The suite
+reads every page in the dark scheme; the `light` mode opens them all again in light at both sizes (`desktop-light`,
+`phone-light`), where axe checks every text's contrast, and `e2e/theme.spec.mts` (in every engine) checks the scheme
+is right from the first paint, the header's menu by pointer and keyboard, a kept choice and an embed's `?theme=`. The
 oldest browsers the site works in are `browserslist` in `package.json`, which Next compiles for: Chrome and Edge 111
 (`color-mix()`), Safari 16.4 and Firefox 121, the first Firefox with `:has()`, which the talk filter, the bench's
 metric switch and the embeds' and Watch's hidden site chrome need. Where Playwright can't drive a browser as a visitor would, the suite says so beside the step it skips or the
@@ -343,11 +357,11 @@ note, in review, a lapsed or released claim, a submission back to rebase, a task
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 42
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 54
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
 search and the search of every swarm with hits, a file with who wrote each line beside it, the offline page and a 404,
-among others) in four projects of
+among others, and twelve of them again in the light scheme, `<state>-light`) in four projects of
 `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
 1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
 (past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about

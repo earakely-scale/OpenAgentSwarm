@@ -446,6 +446,11 @@
   color: color-mix(in srgb, var(--amber-ink) 70%, transparent);
 }
 
+/* White on the deep amber has no room to fade. */
+:global([data-theme="light"] .btn-primary) .size {
+  color: var(--amber-ink);
+}
+
 .spark {
   display: block;
   width: 100%;

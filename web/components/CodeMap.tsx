@@ -222,7 +222,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
         onPointerLeave={() => setTip(null)}
       >
         {view === "files" ? (
-          <svg viewBox={`0 0 ${W} ${H}`} className="map-svg" role="img" aria-label={`Treemap of ${repo}: each file a tile sized by its bytes, coloured by ${colour === "agent" ? "the agent whose accepted change last touched it" : "its kind"}`}>
+          <svg viewBox={`0 0 ${W} ${H}`} className="map-svg" data-colour={colour} role="img" aria-label={`Treemap of ${repo}: each file a tile sized by its bytes, coloured by ${colour === "agent" ? "the agent whose accepted change last touched it" : "its kind"}`}>
             {tiles.map((t, i) => (t.dir ? <DirTile key={`d${i}`} t={t} base={base} /> : null))}
             {tiles.map((t, i) =>
               t.file ? (
