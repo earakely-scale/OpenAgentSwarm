@@ -262,7 +262,7 @@ export default async function CodePage({ params }: Props) {
           )}
         </div>
         <aside className="col-side">
-          {navigable && <CodeIntelLoader key={`${f.path}@${f.ref}`} host={d.host} handle={d.handle} repo={repo.name} path={f.path} refId={f.ref} />}
+          {navigable && <CodeIntelLoader key={`${f.path}@${f.ref}`} host={d.host} handle={d.handle} repo={repo.name} path={f.path} refId={f.ref} atHead={!pinned} />}
           {fileLog?.ok && fileLog.data.length > 0 && <FileHistory d={d} repo={repo} name={f.path.split("/").pop() ?? f.path} list={fileLog.data} />}
           <History d={d} repo={repo} />
         </aside>

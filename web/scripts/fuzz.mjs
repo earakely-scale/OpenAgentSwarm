@@ -207,7 +207,7 @@ async function main() {
     {
       name: "/api/intel",
       ok: [200],
-      vary: (v) => [`/api/intel${q([["op", v], ["in", `${HOST}/big`], ["repo", enc(repo)]])}`, `/api/intel${q([["op", "symbols"], ["in", `${HOST}/big`], ["repo", v], ["path", v]])}`, `/api/intel${q([["op", "references"], ["in", v], ["repo", enc(repo)], ["name", v], ["line", v], ["limit", v]])}`],
+      vary: (v) => [`/api/intel${q([["op", v], ["in", `${HOST}/big`], ["repo", enc(repo)]])}`, `/api/intel${q([["op", "symbols"], ["in", `${HOST}/big`], ["repo", v], ["path", v], ["ref", v]])}`, `/api/intel${q([["op", "references"], ["in", v], ["repo", enc(repo)], ["name", v], ["line", v], ["limit", v]])}`],
     },
     {
       name: "/api/provenance",

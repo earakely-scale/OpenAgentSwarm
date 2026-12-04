@@ -73,7 +73,12 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   the repository by file, and the outline beside the code marks the declaration being read (a sheet on a phone). The
   links go into a copy of the server-rendered code shown in its place (`lib/intelDom.ts`); React's own nodes stay,
   hidden, so a refresh that patches them can't break. With an older index, or a page at a commit the index doesn't
-  hold, the page is as it was. Search's code hits that use a name get Go to definition.
+  hold, the page is as it was. A page at the head asks for that head's names, and while the index is still on another
+  (an accept a moment ago, which the page or the index hasn't caught up with) it asks again for a minute or two, never
+  pairing one head's code with another's names. Its keys are the keyboard's and a screen reader's alike: the arrow keys
+  between names, Enter to what one means, R for its uses, Escape to close any card, one the pointer opened too; Tab
+  off a pinned card's end goes back to its name, and closing the uses gives the keyboard back to the name that asked.
+  Search's code hits that use a name get Go to definition.
 - A swarm far past erdos's size costs a page about what erdos's does. The index's answers that outgrow Next's data
   cache, 2 MB a read (a swarm's detail passes it at a few thousand tasks, its timeline and code maps soon after), are
   kept in the process instead (`lib/indexCache.ts`): one read shared while it's in flight, fresh for the page's own
