@@ -84,7 +84,10 @@ export default async function ProgressPage({ params }: Props) {
             <div className="section-title">
               <h2>The story so far</h2>
               <span className="faint" style={{ fontSize: 13.5 }}>
-                its moments, from the log: arrivals, bursts of work, firsts and round numbers
+                its moments, from the log: arrivals, bursts of work, firsts and round numbers ·{" "}
+                <Link href={`${swarmPath(d)}/milestones`} style={{ color: "var(--text-2)", textDecoration: "underline" }}>
+                  every milestone and record →
+                </Link>
               </span>
             </div>
             <div className="card pad">

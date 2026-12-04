@@ -104,6 +104,9 @@ var routes = []route{
 	{path: "/v1/swarms", id: "swarms", tag: "Directory", summary: "Every listed swarm",
 		about: "The directory: one summary per swarm on the registry's hosts, the swarms the index follows first, then by work accepted by voters this week, contributors and members.",
 		body:  reflect.TypeFor[[]Summary]()},
+	{path: "/v1/hosts", id: "hosts", tag: "Directory", summary: "Every host the index reads",
+		about: "Each host whose catalog the index reads for swarms, in the order it reads them: its entry in the registry's list, when it was last read, whether that read found everything as a host's should be, and how many of its swarms the index lists and follows. Empty until the index's first read ends.",
+		body:  reflect.TypeFor[[]HostStatus]()},
 	{path: "/v1/lookup", id: "lookup", tag: "Directory", summary: "A swarm by its address",
 		about: "One swarm's full view, found by the host and handle of its address (https://{host}/s/{handle}) rather than its id.",
 		params: []param{{name: "host", in: "query", typ: "string", required: true, about: "The host's name, as in the swarm's address."},
@@ -246,6 +249,7 @@ var rfc3339 = map[string]bool{
 	"Submission.time": true, "TaskRef.time": true, "Vote.time": true, "CommitView.time": true, "FileCommit.time": true,
 	"BlameCommit.time": true, "BlameChange.submitted": true, "BlameChange.accepted": true,
 	"StepLife.at": true, "StepLife.dropped": true, "SearchHit.time": true, "Step.at": true, "MemberLife.joined": true, "StandbyCheck.checked": true,
+	"HostStatus.read": true,
 }
 
 var enums = map[string][]string{
@@ -474,6 +478,7 @@ func (b *specBuilder) fields(t reflect.Type, about string) *object {
 var typeDocs = map[string]string{
 	"Health":         "The index is up.",
 	"Stats":          "Counters across every swarm the index lists.",
+	"HostStatus":     "One host the index reads: the registry's entry for it, when the index reads the registry's list, and how the index's last read of its catalog went.",
 	"Summary":        "A swarm's directory entry. For a swarm the index doesn't follow (one that takes a password), only what its host's catalog claims.",
 	"TaskCounts":     "A swarm's tasks by status.",
 	"Week":           "The last seven days' accepted work, measured back from now.",
@@ -610,6 +615,18 @@ var fieldDocs = map[string]string{
 	"Stats.accepted_this_week": "Tasks accepted in the followed swarms over the last seven days.",
 	"Stats.starter_tasks_open": "Open tasks marked for newcomers, in the followed swarms.",
 	"Stats.harnesses":          "Members of the followed swarms by harness.",
+
+	"HostStatus.url":      "The host's address, as the index reads it: https and a bare host name.",
+	"HostStatus.host":     "Its name in lowercase, as the addresses of its swarms carry it (Summary.host).",
+	"HostStatus.name":     "Its name in the registry's list. Operator-written.",
+	"HostStatus.operator": "Who runs it, as the registry's list says. Operator-written.",
+	"HostStatus.added":    "When the registry listed it, 2006-01-02.",
+	"HostStatus.notes":    "What the registry's list says of it. Operator-written.",
+	"HostStatus.read":     "When the index last finished reading its catalog.",
+	"HostStatus.ok":       "That read found the catalog and every card it lists as a host's should be. A host whose read failed keeps the swarms the index listed from it until a read succeeds.",
+	"HostStatus.error":    "What went wrong with that read, at most 300 bytes: the host didn't answer, or its catalog or a card it lists didn't check out.",
+	"HostStatus.swarms":   "Swarms the index lists from its catalog, followed or not.",
+	"HostStatus.followed": "Of those, the ones the index follows and checks, counted as Summary.followed is: an open swarm counts once the index has read its log, which after a restart takes a moment.",
 
 	"Summary.id":          "The swarm's id: oas1 and the base32 of its genesis entry's digest. It never changes.",
 	"Summary.host":        "The host that serves the swarm's log, by its name in lowercase.",

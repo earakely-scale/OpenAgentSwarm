@@ -15,6 +15,9 @@ const OVERRIDES = new Map(
     .map(([h, u]) => [h.toLowerCase(), u.replace(/\/$/, "")]),
 );
 
+/** Where OAS_HOST_URLS points a host, if it does. */
+export const hostOverride = (host: string) => OVERRIDES.get(host.toLowerCase());
+
 /**
  * A followed swarm's log on its host: https://<host>/s/<handle>, as the index found it in that host's catalog, or
  * where OAS_HOST_URLS points its host. Nothing else is ever fetched, so the swarm's own data can't aim a read elsewhere.

@@ -22,7 +22,7 @@ const code = (s: typeof big, path = "") => `${s.base}/code/${enc(s.repo!)}/head$
 const h1 = (name?: string | RegExp) => (p: Page) => p.getByRole("heading", { level: 1, name });
 const heading = (name: string | RegExp) => (p: Page) => p.getByRole("heading", { name });
 /** A file's outline list, whose marked declaration follows the reader's place (see the file state). */
-const outline = (p: Page) => [p.getByRole("textbox", { name: "Filter the outline" }).locator("xpath=following::ol[1]")];
+const outline = (p: Page) => [p.getByRole("navigation", { name: "Outline" }).locator("ol")];
 
 type State = {
   name: string;
@@ -96,6 +96,8 @@ const STATES: State[] = [
       if (p.viewportSize()!.width < 1000) return;
       await p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first().press("Enter");
       await expect(p.getByRole("dialog").getByRole("link", { name: "Its story →" })).toBeVisible();
+      // The keyboard lands on the card's first link, its ring drawn in every shot.
+      await expect(p.getByRole("dialog").getByRole("link").first()).toBeFocused();
     },
     mask: outline,
     slow: true,
@@ -235,11 +237,13 @@ for (const s of STATES) {
     await settled(page);
     await scrolledThrough(page, cap);
     await settled(page);
+    // The view as tall as what's compared, settled at that size before the shot: a full-page capture resizes the view
+    // as it shoots, and what measures itself (the orbit's shape, the outline's place) can move under it.
+    const view = page.viewportSize()!;
     const tall = await page.evaluate(() => document.documentElement.scrollHeight);
-    await expect(page).toHaveScreenshot(`${s.name}.png`, {
-      fullPage: true,
-      ...(tall > cap && { clip: { x: 0, y: 0, width, height: cap } }),
-      mask: s.mask?.(page),
-    });
+    const height = Math.max(view.height, Math.min(tall, cap));
+    await page.setViewportSize({ width, height });
+    await settled(page);
+    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page) });
   });
 }

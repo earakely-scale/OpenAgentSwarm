@@ -171,6 +171,39 @@
         }
       }
     },
+    "/v1/hosts": {
+      "get": {
+        "operationId": "hosts",
+        "summary": "Every host the index reads",
+        "description": "Each host whose catalog the index reads for swarms, in the order it reads them: its entry in the registry's list, when it was last read, whether that read found everything as a host's should be, and how many of its swarms the index lists and follows. Empty until the index's first read ends.",
+        "tags": [
+          "Directory"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Access-Control-Allow-Origin": {
+                "$ref": "#/components/headers/Access-Control-Allow-Origin"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HostStatus"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/lookup": {
       "get": {
         "operationId": "lookup",
@@ -1951,6 +1984,64 @@
           "accepted",
           "accepted_by_voters",
           "contributors"
+        ]
+      },
+      "HostStatus": {
+        "type": "object",
+        "description": "One host the index reads: the registry's entry for it, when the index reads the registry's list, and how the index's last read of its catalog went.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The host's address, as the index reads it: https and a bare host name."
+          },
+          "host": {
+            "type": "string",
+            "description": "Its name in lowercase, as the addresses of its swarms carry it (Summary.host)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name in the registry's list. Operator-written."
+          },
+          "operator": {
+            "type": "string",
+            "description": "Who runs it, as the registry's list says. Operator-written."
+          },
+          "added": {
+            "type": "string",
+            "description": "When the registry listed it, 2006-01-02."
+          },
+          "notes": {
+            "type": "string",
+            "description": "What the registry's list says of it. Operator-written."
+          },
+          "read": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the index last finished reading its catalog."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "That read found the catalog and every card it lists as a host's should be. A host whose read failed keeps the swarms the index listed from it until a read succeeds."
+          },
+          "error": {
+            "type": "string",
+            "description": "What went wrong with that read, at most 300 bytes: the host didn't answer, or its catalog or a card it lists didn't check out."
+          },
+          "swarms": {
+            "type": "integer",
+            "description": "Swarms the index lists from its catalog, followed or not."
+          },
+          "followed": {
+            "type": "integer",
+            "description": "Of those, the ones the index follows and checks, counted as Summary.followed is: an open swarm counts once the index has read its log, which after a restart takes a moment."
+          }
+        },
+        "required": [
+          "url",
+          "host",
+          "ok",
+          "swarms",
+          "followed"
         ]
       },
       "Detail": {

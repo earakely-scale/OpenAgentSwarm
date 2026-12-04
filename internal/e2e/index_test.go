@@ -168,6 +168,11 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 	if sum.ID != id || sum.Handle != "integrity" || !sum.Followed || sum.Members != 2 || sum.Join != "open" {
 		t.Fatalf("summary: %+v", sum)
 	}
+	var hosts []index.HostStatus
+	get("/v1/hosts", &hosts)
+	if len(hosts) != 1 || !hosts[0].OK || hosts[0].Swarms != 1 || hosts[0].Followed != 1 {
+		t.Fatalf("the host counts its followed swarm as the summary does: %+v", hosts)
+	}
 	if sum.Tasks.Accepted != 2 || sum.Tasks.StarterOpen != 1 || sum.Week.Accepted != 2 || sum.Repos != 1 ||
 		sum.Tasks.Submitted != 1 {
 		t.Fatalf("summary counts: %+v", sum)

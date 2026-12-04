@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +50,9 @@ type Index struct {
 	Dir string
 	// Hosts lists the host URLs to index; it is called at every refresh, so a changed hosts.json takes effect.
 	Hosts func() ([]string, error)
+	// Registry, when set, gives the registry's entries for those hosts, read at every refresh too: /v1/hosts names
+	// each host's name, operator and date added from it.
+	Registry func() (HostList, error)
 	// Refresh is how often catalogs are read again (default a minute).
 	Refresh time.Duration
 	// CheckpointEvery is passed to each bridge (default 5 s).
@@ -61,10 +65,17 @@ type Index struct {
 	// stream sends a comment, so proxies and clients keep the connection (default 15 s).
 	MaxStreams int
 	StreamPing time.Duration
+	// OwnersRest is the longest a background count of who holds a repository's lines rests after each file, resting as
+	// long as the file took up to it, so the count holds half a core at most beside a host; zero rests not at all.
+	OwnersRest time.Duration
 
 	mu      sync.Mutex
 	swarms  map[string]*tracked
 	streams atomic.Int64
+	// hosts are the host URLs the last discovery read, in order, each with how its catalog read went; entries are the
+	// registry's for them.
+	hosts   []hostRead
+	entries map[string]Host
 
 	codeOnce sync.Once
 	codeR    *codeReader
@@ -139,10 +150,21 @@ func (x *Index) Discover(ctx context.Context) {
 		x.Log.Printf("hosts: %v", err)
 		return
 	}
+	var entries map[string]Host
+	if x.Registry != nil {
+		if l, err := x.Registry(); err == nil {
+			entries = map[string]Host{}
+			for _, h := range l.Hosts {
+				entries[strings.TrimSuffix(h.URL, "/")] = h
+			}
+		}
+	}
 	type read struct {
 		host  string
 		found []discover.Swarm
 		ok    bool
+		at    time.Time
+		err   string
 	}
 	reads := make([]read, len(urls))
 	var wg sync.WaitGroup
@@ -157,10 +179,25 @@ func (x *Index) Discover(ctx context.Context) {
 			for _, e := range errs {
 				x.Log.Printf("catalog %s: %v", h, e)
 			}
-			reads[i] = read{host: h, found: found, ok: len(errs) == 0}
+			reads[i] = read{host: h, found: found, ok: len(errs) == 0, at: time.Now()}
+			if len(errs) > 0 {
+				reads[i].err = clip(errs[0].Error(), 300)
+			}
 		}()
 	}
 	wg.Wait()
+	hosts := make([]hostRead, 0, len(reads))
+	for _, r := range reads {
+		if !slices.ContainsFunc(hosts, func(h hostRead) bool { return h.url == r.host }) {
+			hosts = append(hosts, hostRead{url: r.host, at: r.at, err: r.err})
+		}
+	}
+	x.mu.Lock()
+	x.hosts = hosts
+	if entries != nil {
+		x.entries = entries
+	}
+	x.mu.Unlock()
 	listed, clean, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, r := range reads {
 		listed[r.host], clean[r.host] = true, r.ok
@@ -985,6 +1022,7 @@ func (x *Index) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/stats", func(w http.ResponseWriter, r *http.Request) { write(w, x.Stats()) })
 	mux.HandleFunc("GET /v1/swarms", func(w http.ResponseWriter, r *http.Request) { write(w, x.Swarms()) })
+	mux.HandleFunc("GET /v1/hosts", func(w http.ResponseWriter, r *http.Request) { write(w, x.HostStatuses()) })
 	mux.HandleFunc("GET /v1/swarms/{id}", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := x.Detail(r.PathValue("id"))
 		if !ok {

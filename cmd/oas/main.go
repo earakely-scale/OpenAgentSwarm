@@ -405,6 +405,7 @@ func runIndex(args []string) error {
 	hosts := fs.String("hosts", "", "comma-separated host URLs, in addition to the file")
 	listen := fs.String("listen", ":8094", "listen address")
 	refresh := fs.Duration("refresh", time.Minute, "how often to read the hosts' catalogs again")
+	ownersRest := fs.Duration("owners-rest", 2*time.Second, "the longest the count of who holds a repository's lines rests after a file, resting as long as the file took (0: none)")
 	fs.Parse(args[1:])
 	if *hostsFile == "" && *hosts == "" {
 		return errors.New("give --hosts-file or --hosts")
@@ -421,7 +422,11 @@ func runIndex(args []string) error {
 		}
 		return urls, nil
 	})
+	if *hostsFile != "" {
+		x.Registry = func() (index.HostList, error) { return index.LoadHosts(*hostsFile) }
+	}
 	x.Refresh = *refresh
+	x.OwnersRest = *ownersRest
 	go x.Run(context.Background())
 	log.Printf("index in %s serving on %s", *dir, *listen)
 	srv := &http.Server{Addr: *listen, Handler: x.Handler(), ReadHeaderTimeout: 10 * time.Second,

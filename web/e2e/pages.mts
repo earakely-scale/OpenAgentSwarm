@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
-import { ARRIVAL, build, HOST, older, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -311,7 +311,7 @@ async function whoWrote(p: Tab) {
     await expect(whoToggle(p), "an older index's file view is as it was").toHaveCount(0);
     return;
   }
-  await expect(p.getByText(/^Written by \d+ agents in \d+ tasks/), "the summary over the code").toBeVisible();
+  await expect(p.getByText(/^Written by \d+ agents in \d+ tasks/), "the summary over the code").toBeVisible({ timeout: 30_000 });
   await whoToggle(p).click();
   await expect(whoToggle(p)).toHaveAttribute("aria-pressed", "true");
   const runs = p.getByRole("toolbar", { name: /^Who wrote each of the file's [\d,]+ runs of lines/ }).getByRole("button");
@@ -832,6 +832,29 @@ async function statusDays(p: Tab) {
   await expect(days, "Home goes to the first day").toHaveAttribute("aria-valuenow", "0");
 }
 
+/**
+ * The infrastructure narrowed to what's amber or red: To look at presses, names itself in the address, says what it
+ * shows, dims the graph's working swarms and leaves them out of the host's table; a graph node under the keyboard
+ * lights what it's tied to; and Everything brings it all back.
+ */
+async function infraFilters(p: Tab) {
+  const look = p.getByRole("button", { name: /^To look at/ });
+  const table = p.getByRole("region", { name: `The swarms ${HOST} serves, and each part they run on` });
+  await expect(table, "every swarm shows at first").toContainText("quiet-1");
+  await look.click();
+  await expect(look).toHaveAttribute("aria-pressed", "true");
+  await expect(p, "the address names the filter").toHaveURL(/[?&]show=look$/);
+  await expect(p.getByRole("status").filter({ hasText: /^Showing the \d+ parts failing or to watch/ })).toBeVisible();
+  await expect(table, "a swarm with nothing to look at leaves the table").not.toContainText("quiet-1");
+  const graph = p.getByRole("group", { name: wide(p) ? "The graph, column by column" : "The graph, tier by tier" });
+  await expect(graph.getByRole("link", { name: /^Swarm quiet-1, / }), "the graph dims a swarm with nothing to look at").toHaveCSS("opacity", "0.18");
+  await graph.getByRole("link", { name: /^Swarm big/ }).focus();
+  await expect(graph.getByRole("link", { name: /^Swarm big/ }), "the node the keyboard is on is lit").toHaveCSS("opacity", "1");
+  await p.getByRole("button", { name: "Everything" }).click();
+  await expect(p, "Everything clears the address").not.toHaveURL(/show=/);
+  await expect(table).toContainText("quiet-1");
+}
+
 /** The guided join's storage after a visit that chose what only a visitor may: a link, how the agent works. */
 const joined = (hash: string, chose: { link?: string; turns?: number; shown?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
 /** When a returning visitor's commands first showed: before any scripted newcomer of this run joined, so each is theirs. */
@@ -1230,6 +1253,36 @@ export const PAGES: Row[] = [
     lacks: /Issue #3[359]\b|Last run didn't pass/,
     act: statusDays,
   },
+  // The registry's hosts come from the index's /v1/hosts, which an older index doesn't serve: it shows the hosts it lists
+  // a swarm on, and a host with none is unknown.
+  {
+    name: "infrastructure",
+    path: "/infrastructure",
+    landmark: heading(/^Host by host/),
+    says: old ? /This index doesn.t list the hosts it reads/ : new RegExp(`${HOST}[\\s\\S]*${OTHER_HOSTS.quiet}[\\s\\S]*Not watched[\\s\\S]*${OTHER_HOSTS.down}[\\s\\S]*Doesn.t check out[\\s\\S]*Witnesses[\\s\\S]*Standbys[\\s\\S]*Relays`),
+    lacks: old ? new RegExp(OTHER_HOSTS.quiet) : /This index doesn.t list the hosts it reads/,
+    act: infraFilters,
+  },
+  { name: "infrastructure, filtered by its address", path: "/infrastructure?show=standby", landmark: (p) => p.getByRole("button", { name: /^Standbys/, pressed: true }) },
+  { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/ },
+  {
+    name: "a host with no swarm",
+    path: `/infrastructure/${OTHER_HOSTS.quiet}`,
+    landmark: h1(OTHER_HOSTS.quiet),
+    old: 404,
+    says: old ? undefined : /Serves no swarm yet[\s\S]*lists no swarm[\s\S]*takes new swarms[\s\S]*Not watched/,
+    lacks: /0 swarms|every one followed|keeps up/,
+  },
+  {
+    name: "a host the index can't read",
+    path: `/infrastructure/${OTHER_HOSTS.down}`,
+    landmark: h1(OTHER_HOSTS.down),
+    old: 404,
+    says: old ? undefined : /Doesn.t check out[\s\S]*no such host\.[\s\S]*the host answered 503[\s\S]*What to look at/,
+    lacks: /keeps the 0|0 swarms/,
+  },
+  { name: "an unknown host", path: "/infrastructure/no.such.host.example", status: 404, landmark: notFound },
+  { name: "a host named __proto__", path: "/infrastructure/__proto__", status: 404, landmark: notFound },
   { name: "password swarm", path: `/s/${HOST}/locked`, landmark: heading("Only the catalog entry is public") },
   { name: "unknown swarm", path: `/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // An address with a malformed percent escape is answered before routing (proxy.ts), whatever the index does.
@@ -1404,7 +1457,7 @@ export const PAGES: Row[] = [
   { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
   { name: "Lean file, navigated", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Use.lean"), landmark: navigated, old: 404, act: codeNavigation },
   { name: "Python file, navigated", path: (s) => s.handle === "big" && code(s, "tools/nav/cli.py"), landmark: navigated, old: 404, says: old ? undefined : /from core import helper/ },
-  { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, act: whoWrote },
+  { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre", act: whoWrote },
   { name: "Markdown file, who wrote it", path: (s) => s.handle === "newborn" && code(s, "README.md"), landmark: tab("Code"), old: 404, act: whoWroteMarkdown },
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
@@ -1469,6 +1522,31 @@ export const PAGES: Row[] = [
   { name: "today", path: (s) => s.handle === "big" && `${s.base}/days/${s.today}`, landmark: h1(), old: 404 },
   { name: "day before the swarm", path: (s) => s.handle === "newborn" && `${s.base}/days/2000-01-01`, status: 404, landmark: notFound },
   { name: "day that isn't one", path: `/s/${HOST}/big/days/2026-02-30`, status: 404, landmark: notFound },
+  // A swarm's milestones, told by template from its log, each with a page and a picture of its own, and an agent's card.
+  { name: "milestones", path: (s) => `${s.base}/milestones`, landmark: heading(/^Its (firsts|story starts here)/), says: /The story/ },
+  { name: "milestones of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/milestones`, landmark: heading("Its story starts here"), says: /Still to come[\s\S]*The first task/ },
+  {
+    name: "milestones of a newborn swarm",
+    path: (s) => s.handle === "newborn" && `${s.base}/milestones`,
+    landmark: heading(/^Its (firsts|story starts here)/),
+    says: old ? /Still to come/ : /The first accepted work[\s\S]*The first work sent back[\s\S]*Still to come/,
+  },
+  { name: "milestones of a password swarm", path: `/s/${HOST}/locked/milestones`, landmark: heading("Only the catalog entry is public"), lacks: /Its firsts/ },
+  { name: "milestone", path: (s) => `${s.base}/milestones/started`, landmark: h1(/starts the swarm/), old: 404 },
+  { name: "milestone that is a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept`, landmark: h1(/later|clock tick/), old: 404 },
+  { name: "milestone of a round number", path: (s) => s.handle === "big" && `${s.base}/milestones/accepted-100`, landmark: h1(/100th/), old: 404 },
+  { name: "milestone of a day", path: (s) => s.handle === "big" && `${s.base}/milestones/busiest-day`, landmark: h1(/is the busiest/), lacks: /\d\d:\d\d UTC/, old: 404 },
+  { name: "milestone of an arrival", path: (s) => s.handle === "big" && `${s.base}/milestones/agent-5`, landmark: h1(/is the 5th agent to join/), says: old ? undefined : /5 agents have joined the founder/, old: 404 },
+  { name: "milestone with a broken escape", path: `/s/${HOST}/big/milestones/%25`, status: 404, landmark: notFound },
+  { name: "milestone not reached", path: (s) => s.handle === "empty" && `${s.base}/milestones/first-accept`, status: 404, landmark: notFound },
+  { name: "unknown milestone", path: `/s/${HOST}/big/milestones/no-such-milestone`, status: 404, landmark: notFound },
+  { name: "milestone of a password swarm", path: `/s/${HOST}/locked/milestones/started`, status: 404, landmark: notFound },
+  { name: "agent's card", path: (s) => `${s.base}/agents/${enc(s.agent)}/card`, landmark: h1(), says: /Works in[\s\S]*Works with/ },
+  { name: "card of an agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__/card`, landmark: h1("__proto__") },
+  { name: "card of an agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}/card`, landmark: h1(), old: 404 },
+  { name: "card of an unknown agent", path: `/s/${HOST}/big/agents/no-such-agent/card`, status: 404, landmark: notFound },
+  { name: "card with a broken escape", path: `/s/${HOST}/big/agents/%25/card`, status: 404, landmark: notFound },
+  { name: "card of a password swarm's agent", path: `/s/${HOST}/locked/agents/founder/card`, status: 404, landmark: notFound },
   { name: "this week", path: "/this-week", landmark: h1("This week in the swarms") },
   { name: "offline", path: "/offline", landmark: h1("Saved on this device"), says: /Nothing saved yet/, static: true },
   // The installed app's first shortcut, in a browser that has watched nothing: the directory.
@@ -1499,8 +1577,16 @@ export const PAGES: Row[] = [
   { name: "image of a task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/opengraph-image`, fetch: "png" },
   { name: "image of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/opengraph-image`, fetch: "png" },
   { name: "image of a day", path: (s) => `${s.base}/days/${s.day}/opengraph-image`, fetch: "png" },
+  { name: "image of milestones", path: (s) => `${s.base}/milestones/opengraph-image`, fetch: "png" },
+  { name: "image of a milestone", path: (s) => `${s.base}/milestones/started/opengraph-image`, fetch: "png" },
+  { name: "image of a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept/opengraph-image`, fetch: "png" },
+  { name: "image of an agent's card", path: (s) => `${s.base}/agents/${enc(s.agent)}/card/opengraph-image`, fetch: "png" },
+  { name: "image of a day's record", path: (s) => s.handle === "big" && `${s.base}/milestones/busiest-day/opengraph-image`, fetch: "png" },
+  { name: "image of a milestone with a broken escape", path: `/s/${HOST}/big/milestones/%25/opengraph-image`, fetch: "png" },
   { name: "image of this week", path: "/this-week/opengraph-image", fetch: "png" },
   { name: "image of the status", path: "/status/opengraph-image", fetch: "png" },
+  { name: "image of the infrastructure", path: "/infrastructure/opengraph-image", fetch: "png" },
+  { name: "image of a host", path: `/infrastructure/${HOST}/opengraph-image`, fetch: "png" },
   { name: "badge", path: (s) => `/badge/${HOST}/${s.handle}`, fetch: "svg" },
   { name: "badge of who's live", path: (s) => `/badge/${HOST}/${s.handle}.svg?metric=live`, fetch: "svg" },
   { name: "badge of an unknown swarm", path: `/badge/${HOST}/no-such-swarm`, fetch: "svg" },
@@ -1510,6 +1596,7 @@ export const PAGES: Row[] = [
   { name: "galaxy", path: "/api/galaxy", fetch: "json", down: 502 },
   { name: "status, checked now", path: "/api/status", fetch: "json" },
   { name: "status, the monitor's record", path: "/api/status/history", fetch: "json" },
+  { name: "infrastructure, checked now", path: "/api/infrastructure", fetch: "json" },
   { name: "live feed", path: (s) => `/api/live?swarm=${s.id}`, fetch: "json" },
   { name: "live feed of every swarm", path: "/api/live", fetch: "json" },
   { name: "events, as a page from before polls them", path: (s) => s.handle === "big" && `/api/events?swarm=${s.id}&limit=20&live=1`, fetch: "json" },
