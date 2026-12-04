@@ -324,8 +324,10 @@ its next turn. Voters drop a member that stays down with `policy.set`; every bri
 5. **Evidence that the winner served.** A notice before any skip, posted by anyone but the winner, whose base note is a
    witnessed checkpoint of the winner's tenure signed by the winner, shows the winner served: bridges that still hold
    the frozen log then sign no skip and fetch the winner's log up to that notice's base from its target's copy, as
-   they fetch up to a base past their replica, and check the next tenure's notices under the key their state names for
-   the winner's tenure; the relay decides no skip after it (`Served`). That notice, or the first after it that checks,
+   they fetch up to a base past their replica, check the next tenure's notices under the key their state names for
+   the winner's tenure, and follow the winner where it serves, as its followers do (a standby's copy that didn't would
+   never cosign the winner's log, which an exit from it needs of its target); the relay decides no skip after it
+   (`Served`). That notice, or the first after it that checks,
    is also the first notice of the tenure after the winner's: the relay keeps it (`Then`) and takes it as that tenure's
    decision once a proof moves it to the winner's log, as the members that follow the winner take it.
 6. **A follower's fallback.** A bridge that followed the winner and finds it failed, or its handoff stalled, posts an

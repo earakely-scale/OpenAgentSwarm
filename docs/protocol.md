@@ -1914,7 +1914,7 @@ move whose base is its whole replica it keeps the replica rather than replay the
 `handoff_rounds` past its receipt round while the bridge still holds the frozen log, the winner is silent, unless a
 notice after the winner's, before any skip and not the winner's own, has a base note that is a witnessed checkpoint of
 the winner's tenure signed by the winner: then the bridge fetches the winner's log up to that notice's base from its
-target and checks the next tenure's notices under the key its state names. The bridge then signs the first
+target, checks the next tenure's notices under the key its state names, and follows the winner where it serves. The bridge then signs the first
 `host.failure` of tenure + 2 after the winner's notice that checks out (base the frozen log, base note the host's
 checkpoint of it, target neither that host nor the winner), or posts one naming the first such member in rotation that
 holds the base, and follows its target once two-thirds signed, as for any exit; it still follows the winner should it
