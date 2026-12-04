@@ -8,7 +8,6 @@ import {
   carry,
   ELDER,
   fromBlame,
-  lifeAnchor,
   lineDiff,
   ownRegions,
   rowsOf,
@@ -21,6 +20,7 @@ import {
   type Region,
   type Row,
 } from "@/lib/life";
+import { lifeAnchor } from "@/lib/lifeLink";
 import { askProv } from "@/lib/provenanceAsk";
 import { agentHref, commitHref, taskHref, type Blame } from "@/lib/provenanceTypes";
 import type { FileLines } from "@/lib/reviewTypes";
@@ -111,15 +111,15 @@ function useReducedMotion() {
   return on;
 }
 
-const when = (iso?: string) => {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (Number.isNaN(t)) return "";
-  return new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A moment in UTC as every engine writes it alike: "2 Dec", and with `full` "2 Dec 2026, 02:21 UTC". */
+const day = (iso?: string, full = false) => {
+  const t = iso ? new Date(iso) : undefined;
+  if (!t || Number.isNaN(t.getTime())) return "";
+  const d = `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]}`;
+  return full ? `${d} ${t.getUTCFullYear()}, ${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")} UTC` : d;
 };
-const day = (iso?: string) => {
-  const t = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? "" : new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-};
+const when = (iso?: string) => day(iso, true);
 
 /** How long from one moment to a later one, in a few words. */
 function span(from?: string, to?: string) {
@@ -377,6 +377,18 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     return { ready: true as const, t, before, o, prev: at > 0 ? model.origins(at - 1) : undefined, rows, added, removed, older: at === 0 ? t.lines.length - added : 0, from };
   }, [at, got, lines, model, diffAt, open]);
 
+  // Where neither the steps read nor the index's blame says who wrote the lines a step kept, the steps before it are
+  // read one at a time, from the nearest back, and its colours fill in.
+  useEffect(() => {
+    const o = model.origins(at);
+    if (!view.ready || !o || o.full || !(noBlame || blames.get(at) === null)) return;
+    let j = at - 2;
+    while (j >= 0 && asked.current.texts.has(j)) j--;
+    if (j < 0) return;
+    const t = setTimeout(() => want(j), 450);
+    return () => clearTimeout(t);
+  }, [at, view.ready, model, noBlame, blames, want, got]);
+
   const go = useCallback(
     (i: number, how: "user" | "play" = "user") => {
       const next = Math.max(0, Math.min(n - 1, i));
@@ -530,7 +542,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
               />
             )}
             {hover !== undefined && hover !== at && (
-              <span className={s.peek} style={{ left: col(hover) }} aria-hidden="true">
+              <span className={`${s.peek}${hover < n * 0.15 ? ` ${s.peekStart}` : hover > n * 0.85 ? ` ${s.peekEnd}` : ""}`} style={{ left: col(hover) }} aria-hidden="true">
                 {hover + 1} · {clip(credits[hover].author || credits[hover].subject, 24)}
               </span>
             )}

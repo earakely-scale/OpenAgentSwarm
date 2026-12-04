@@ -1,31 +1,5 @@
-/* A file's life: the control in its card's head, and the player it opens in place of the file's code. */
+/* A file's life: the player its card's "Its life" opens in place of the file's code. */
 
-.toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  height: 30px;
-  padding: 0 11px 0 9px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  background: var(--ink-2);
-  color: var(--text);
-  font: 600 13px/1 var(--font-body);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.toggle:hover {
-  border-color: color-mix(in srgb, var(--amber) 60%, var(--line-2));
-}
-
-.toggle[aria-expanded="true"] {
-  border-color: var(--amber);
-  background: color-mix(in srgb, var(--amber) 14%, var(--ink-2));
-}
-
-.toggle:focus-visible,
 .btn:focus-visible,
 .quiet:focus-visible,
 .close:focus-visible,
@@ -34,22 +8,6 @@
 .pane:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 2px;
-}
-
-.toggleIcon {
-  width: 15px;
-  height: 15px;
-  color: var(--amber);
-}
-
-.toggleCount {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
-/* While the player is open, the card holds it and its head alone: the code, its summary and its notes wait. */
-.living > :not(:first-child):not([data-life-slot]) {
-  display: none !important;
 }
 
 .player {
@@ -264,6 +222,14 @@
   white-space: nowrap;
   pointer-events: none;
   z-index: 2;
+}
+
+.peekStart {
+  transform: translate(-9px, -100%);
+}
+
+.peekEnd {
+  transform: translate(calc(-100% + 9px), -100%);
 }
 
 .axis {

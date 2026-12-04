@@ -89,7 +89,7 @@ export async function GET(req: Request, { params }: { params: Promise<SwarmParam
   const chart = `data:image/svg+xml;base64,${Buffer.from(lifeSvg(steps.map((s, i) => ({ lines: counts[i], harness: s.harness })), { w: 742, h: 300 })).toString("base64")}`;
   const read = counts.every((c) => c !== undefined);
   const res = await ogGrowth({
-    eyebrow: `${clip(d.name, 24)} · ${clip(repo.name, 20)} · its life`,
+    eyebrow: `${clip(d.name, 24)}${repo.name === d.name ? "" : ` · ${clip(repo.name, 20)}`} · its life`,
     title: name,
     line,
     leaders: leaders.length ? leaders : [{ id: "no agent named", n, color: "#6aa8ff" }],
