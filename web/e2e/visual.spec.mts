@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { build, HOST, RESUBMITTED } from "./fake-index.mjs";
+import { build, HOST, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
 
@@ -24,10 +24,13 @@ const h1 = (name?: string | RegExp) => (p: Page) => p.getByRole("heading", { lev
 const heading = (name: string | RegExp) => (p: Page) => p.getByRole("heading", { name });
 /** A file's outline list, whose marked declaration follows the reader's place (see the file state). */
 const outline = (p: Page) => [p.getByRole("navigation", { name: "Outline" }).locator("ol")];
+const wide = (p: Page) => p.viewportSize()!.width >= 1000;
 
 type State = {
   name: string;
   path: string;
+  /** What the state needs before the page opens. */
+  before?: (p: Page) => Promise<void>;
   /** What shows once the page is the state to compare. */
   ready?: (p: Page) => Locator;
   /** What makes the state, after `ready`. */
@@ -43,6 +46,9 @@ type State = {
   tolerate?: number;
   /** A page taller than this many CSS pixels is compared down to it (the default is two screens: CAP). */
   height?: number;
+  /** Where it holds, only the screen the state is made in is compared, the view neither scrolled nor resized: a card
+   * or a sheet over the page, placed in the view, which a scroll closes or moves and a taller view moves. */
+  screen?: (p: Page) => boolean;
   slow?: true;
   /** The scheme the browser asks for; the config's dark when not given. */
   scheme?: "light";
@@ -53,6 +59,11 @@ type State = {
  * a list goes on as it began, and the baselines stay a few hundred kilobytes each.
  */
 const CAP = { wide: 1800, narrow: 2400 };
+
+/** The guided join watching one of the fake index's scripted newcomers, whose commands showed ten minutes before now. */
+const ACCEPTED = "cc-e2e-accepted";
+const watching = `s=${HOST}/${SCRIPTED.swarm}&h=claude-code&os=mac&a=${ACCEPTED}`;
+const scripted = SWARMS.find((s) => s.handle === SCRIPTED.swarm)!;
 
 /** On /me: three agents in two swarms, followed before a visit nine hours before now. */
 const before = now - 9 * 3_600_000;
@@ -76,6 +87,9 @@ const STATES: State[] = [
   { name: "changes", path: `${big.base}/tasks/${enc(big.done!)}/changes`, ready: h1(), slow: true },
   { name: "agents", path: `${big.base}/agents`, ready: h1() },
   { name: "agent", path: `${big.base}/agents/founder`, ready: h1("founder") },
+  { name: "agent-card", path: `${big.base}/agents/${enc(big.writer!)}/card`, ready: h1(big.writer) },
+  { name: "milestones", path: `${big.base}/milestones`, ready: heading(/^Its firsts/) },
+  { name: "milestone", path: `${big.base}/milestones/fastest-claim-to-accept`, ready: h1(/later/) },
   { name: "network", path: `${big.base}/network`, ready: heading("How its agents work together") },
   { name: "days", path: `${big.base}/days`, ready: heading("Day by day") },
   { name: "day", path: `${big.base}/days/${big.day}`, ready: h1() },
@@ -129,6 +143,41 @@ const STATES: State[] = [
     // anti-aliases a shade apart from one CI run to the next (11 pixels seen); a bar a pixel taller is some 40.
     tolerate: 20,
   },
+  {
+    name: "file-hover",
+    // A name's card: on a desktop the pointer on a use of a declaration Basic.lean makes, whose doc comment's markup
+    // is text; a phone has no pointer, and a tap opens the card as a sheet, Go to definition in it.
+    path: code(big, "Swarm/Nav/Use.lean"),
+    ready: (p) => p.locator("pre[data-intel] a[data-ci]").first(),
+    act: async (p) => {
+      const name = p.locator("pre[data-intel] a[data-ci]", { hasText: /^sq_pos$/ }).first();
+      if (wide(p)) {
+        // In the middle of the view, where the card has room below its name, over none of the lines around it.
+        await name.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await name.hover();
+        await expect(p.getByRole("tooltip")).toContainText("</textarea><img");
+      } else {
+        await name.tap();
+        await expect(p.getByRole("dialog", { name: /What sq_pos means/ }).getByRole("link", { name: "Go to definition" })).toBeVisible();
+      }
+    },
+    // The card is placed in the view by its name and closes once the name scrolls off; the sheet is fixed to the view.
+    screen: () => true,
+  },
+  {
+    name: "file-references",
+    // A declaration's uses, listed from its own name at the line a link marked: beside the code on a desktop, in a sheet
+    // on a phone. The outline marks the declaration of the marked line, which stays in view as the page is scrolled
+    // through, so it needs no mask.
+    path: `${code(big, "Swarm/Nav/Basic.lean")}#L10`,
+    ready: (p) => p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }),
+    act: async (p) => {
+      const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+      await (wide(p) ? own.click() : own.tap());
+      await expect(p.getByText(/8 uses in 2 files/)).toBeVisible();
+    },
+    screen: (p) => !wide(p),
+  },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
   { name: "talk", path: `${big.base}/talk`, ready: h1() },
   { name: "governance", path: `${big.base}/governance`, ready: h1() },
@@ -153,8 +202,25 @@ const STATES: State[] = [
   },
   { name: "me", path: "/me", storage: mine, ready: heading("Needs you") },
   { name: "join", path: `/join#s=${HOST}/newborn`, ready: (p) => p.getByText("Your agent runs in") },
+  {
+    name: "join-accepted",
+    // Step 4 following a newcomer to its first task accepted, celebrated. The fake index plays the newcomer's script on
+    // its own clock, and times its entries by the stopped one: the page opens once the accept is in, so it finds the
+    // same accept on every run rather than one it saw happen.
+    path: `/join#${watching}`,
+    storage: { "oas.join": JSON.stringify({ hash: watching, named: true, shown: now - 10 * 60_000 }) },
+    before: async (p) => {
+      const accepted = async () => ((await (await p.request.get(`/api/arrival?swarm=${scripted.id}&agent=${ACCEPTED}`)).json()) as { member?: { first?: { accept?: unknown } } }).member?.first?.accept !== undefined;
+      await expect.poll(accepted, { timeout: 30_000 }).toBe(true);
+    },
+    ready: (p) => p.getByRole("region", { name: SCRIPTED.title }),
+  },
   { name: "start", path: `/start#n=e2e-otters&g=${enc("Collect sourced facts about otters.")}&s=2`, ready: heading(/Set its rules/) },
   { name: "status", path: "/status", ready: heading("Right now") },
+  { name: "infrastructure", path: "/infrastructure", ready: heading(/^Host by host/) },
+  { name: "host", path: `/infrastructure/${HOST}`, ready: h1(HOST) },
+  { name: "docs", path: "/docs", ready: h1("Operator docs") },
+  { name: "docs-command", path: "/docs/host", ready: h1("oas host") },
   { name: "search", path: `${big.base}/search?q=central_binom_bounds`, ready: (p) => p.getByText("defines it").first(), slow: true },
   { name: "search-all", path: "/search?q=central_binom_bounds", ready: (p) => p.getByText("defines it").first(), slow: true },
   // Declarations by name, once every hit's uses are counted: the three that no file uses say so last.
@@ -166,11 +232,26 @@ const STATES: State[] = [
   { name: "data", path: "/data", ready: h1(/Every swarm.s record/) },
   { name: "api-docs", path: "/api-docs", ready: h1("The Index API"), slow: true },
   { name: "offline", path: "/offline", ready: h1("Saved on this device") },
+  {
+    name: "keys",
+    // The keyboard layer's help, opened by ?, its list holding the keyboard: what every page's keys do, and the tasks
+    // list's own.
+    path: `${big.base}/tasks`,
+    ready: (p) => p.locator("footer section[aria-labelledby]"),
+    act: async (p) => {
+      await p.keyboard.press("?");
+      await expect(p.getByRole("dialog", { name: "Keyboard shortcuts" }).getByRole("region", { name: "The shortcuts" })).toBeFocused();
+    },
+    screen: () => true,
+  },
   { name: "not-found", path: `/s/${HOST}/no-such-swarm`, ready: heading("Not in the directory") },
 ];
 
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
-const LIGHT = ["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"];
+const LIGHT = [
+  ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
+  ...["file-hover", "file-references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command", "keys"],
+];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 
 /** A seeded Math.random, the same numbers every run, and a sheet that stops what moves and blinks. */
@@ -253,8 +334,6 @@ async function settled(page: Page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
-/** Chromium's projects compare exactly, so a state's tolerance applies there; the others' ratio already allows more. */
-const exact = () => test.info().project.use.browserName === "chromium";
 
 for (const s of STATES) {
   test(s.name, async ({ page }) => {
@@ -266,9 +345,15 @@ for (const s of STATES) {
       await page.addInitScript((entries) => {
         for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
       }, s.storage);
+    if (s.before) await s.before(page);
     await page.goto(s.path, { waitUntil: "load" });
     if (s.ready) await expect(s.ready(page).first()).toBeVisible({ timeout: 30_000 });
     if (s.act) await s.act(page);
+    if (s.screen?.(page)) {
+      await settled(page);
+      await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: s.mask?.(page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
+      return;
+    }
     const width = page.viewportSize()!.width;
     const cap = s.height ?? (width >= 1000 ? CAP.wide : CAP.narrow);
     await settled(page);
@@ -281,6 +366,6 @@ for (const s of STATES) {
     const height = Math.max(view.height, Math.min(tall, cap));
     await page.setViewportSize({ width, height });
     await settled(page);
-    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page), ...(s.tolerate && exact() ? { maxDiffPixels: s.tolerate } : {}) });
+    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
   });
 }
