@@ -21,12 +21,14 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/witness"
 )
 
-// witnessRig is a set of c2sp.org/tlog-witness witnesses, each behind switches: down refuses every request, and
-// mailboxDown only the relay's requests to cosign a swarm's mailbox, as for a relay cut off from them.
+// witnessRig is a set of c2sp.org/tlog-witness witnesses, each behind switches: down refuses every request,
+// mailboxDown only the relay's requests to cosign a swarm's mailbox, as for a relay cut off from them, and logsDown
+// every other request to cosign, the hosts', as for hosts cut off from them.
 type witnessRig struct {
 	urls, vkeys []string
 	down        []*atomic.Bool
 	mailboxDown []*atomic.Bool
+	logsDown    []*atomic.Bool
 	ws          []*witness.Witness
 }
 
@@ -38,16 +40,17 @@ func startWitnessRig(t *testing.T, n int) *witnessRig {
 		if err != nil {
 			t.Fatal(err)
 		}
-		down, mailboxDown := &atomic.Bool{}, &atomic.Bool{}
+		down, mailboxDown, logsDown := &atomic.Bool{}, &atomic.Bool{}, &atomic.Bool{}
 		h := w.Handler()
 		srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 			if down.Load() {
 				http.Error(rw, "down", http.StatusServiceUnavailable)
 				return
 			}
-			if mailboxDown.Load() && req.Method == http.MethodPost {
+			if (mailboxDown.Load() || logsDown.Load()) && req.Method == http.MethodPost {
 				body, _ := io.ReadAll(req.Body)
-				if bytes.Contains(body, []byte(relay.MailboxInfix)) {
+				if mailbox := bytes.Contains(body, []byte(relay.MailboxInfix)); mailbox && mailboxDown.Load() ||
+					!mailbox && logsDown.Load() {
 					http.Error(rw, "down", http.StatusServiceUnavailable)
 					return
 				}
@@ -57,7 +60,9 @@ func startWitnessRig(t *testing.T, n int) *witnessRig {
 		}))
 		t.Cleanup(srv.Close)
 		wr.urls, wr.vkeys = append(wr.urls, srv.URL), append(wr.vkeys, w.VKey())
-		wr.down, wr.mailboxDown, wr.ws = append(wr.down, down), append(wr.mailboxDown, mailboxDown), append(wr.ws, w)
+		wr.down, wr.mailboxDown, wr.logsDown = append(wr.down, down), append(wr.mailboxDown, mailboxDown),
+			append(wr.logsDown, logsDown)
+		wr.ws = append(wr.ws, w)
 	}
 	return wr
 }

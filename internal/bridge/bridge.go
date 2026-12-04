@@ -1784,7 +1784,9 @@ func (b *Bridge) pruneCpSeenLocked() {
 }
 
 // fetchStandby reads a standby's cosigned checkpoint and checks it: the host signed it, the standby cosigned it, and
-// its root matches this replica's entries. A different root at a size the host also signed here is a fork.
+// its root matches this replica's entries. A different root at a size the host also signed here is a fork. Only the
+// host's checkpoint of the tenure this replica follows is compared: a checkpoint of another tenure's log counts as
+// none, as from a standby that has cosigned nothing of this tenure yet.
 func (b *Bridge) fetchStandby(ctx context.Context, sb state.Standby) (int64, error) {
 	size, _, err := b.fetchStandbyNote(ctx, sb)
 	return size, err
@@ -1824,12 +1826,16 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	cp, err := tlog.ParseCheckpoint(raw, b.hostVKey(), sb.VKey)
-	if err != nil {
+	// A checkpoint that verifies under the host's key may still be of another tenure's log. Under a rules-5 committee
+	// the host is a standby too, and cosigns the hosts before it with the key it hosts with: its copy may hold the
+	// frozen log of the tenure before past the base an exit took it over from, a history the exit left by design.
+	other := err == nil && !b.ownTenure(cp)
+	if err != nil || other {
 		// Under a rules-5 committee a standby may hold no checkpoint of a host that took a handoff over and failed
 		// before one was cosigned, only the frozen log the host before it signed: the base of a skip of its tenure.
 		if k, base := b.frozenBaseKey(raw); k != "" {
 			if prior, perr := tlog.ParseCheckpoint(raw, k, sb.VKey); perr == nil && prior.Size == base {
-				cp, err = prior, nil
+				cp, err, other = prior, nil, false
 			}
 		}
 	}
@@ -1843,6 +1849,9 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 	if !cosigned {
 		return 0, nil, errors.New("its checkpoint lacks its cosignature")
 	}
+	if other {
+		return 0, nil, nil // it has cosigned nothing of this tenure yet
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if cp.Size <= b.tree.Size() {
@@ -1855,6 +1864,15 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 		}
 	}
 	return cp.Size, raw, nil
+}
+
+// ownTenure says whether cp is the host's checkpoint of the tenure this replica follows: its origin names the host, as
+// its note key does, this swarm and that tenure.
+func (b *Bridge) ownTenure(cp *tlog.Checkpoint) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	name, _, _ := strings.Cut(b.cfg.HostVKey, "+")
+	return cp.Origin == name+"/s/"+b.cfg.SwarmID+"/"+strconv.Itoa(b.st.Tenure)
 }
 
 // frozenBaseKey is, under a rules-5 committee whose current tenure a handoff began, the note key a checkpoint raw of
