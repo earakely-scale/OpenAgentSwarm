@@ -324,11 +324,11 @@ async function main() {
   await Promise.all(Array.from({ length: PARALLEL }, worker));
 
   // The limits, proven: one visitor past its share of the search, then a crowd past everyone's.
-  const one = await Promise.all(Array.from({ length: 40 }, (_, i) => send({ path: `/api/search?q=lemma${i}`, headers: { "x-real-ip": "10.200.0.1" } })));
+  const one = await Promise.all(Array.from({ length: 40 }, (_, i) => send({ path: `/api/search?q=lemma${i}`, headers: { "x-real-ip": "198.51.100.0" } })));
   if (!one.some((r) => r.status === 429 && /^\d+$/.test(r.headers["retry-after"] ?? ""))) failures.push("one visitor's 40 searches at once were never told to wait (429 with Retry-After)");
   const crowd = await Promise.all(Array.from({ length: 200 }, (_, i) => send({ path: `/api/search?q=crowd${i}`, headers: { "x-real-ip": `10.201.${i >> 8}.${i & 255}` } })));
   if (!crowd.some((r) => r.status === 429)) failures.push("200 visitors' searches at once never met the overall limit");
-  const page = await send({ path: `/api/host/${enc(HOST)}/big/entries?from=0&limit=256`, headers: { "x-real-ip": "10.202.0.1" } });
+  const page = await send({ path: `/api/host/${enc(HOST)}/big/entries?from=0&limit=256`, headers: { "x-real-ip": "198.51.100.2" } });
   if (![200, 413].includes(page.status)) failures.push(`a whole page of entries answered ${page.status}`);
 
   // The Index API: a query or an address made up to miss the CDN spends the visitor's share, then everyone's, of the
@@ -338,7 +338,7 @@ async function main() {
   const heavyReads = async () => (await reads("/v1/swarms/:id/search")) + (await reads("/v1/swarms/:id/repos/:repo/commits/:x"));
   const searched = await heavyReads();
   const t0v1 = performance.now();
-  const v1one = await Promise.all(Array.from({ length: 80 }, (_, i) => send({ path: `/v1/swarms/${id}/search?q=lemma&bust=${i}`, headers: { "x-real-ip": "10.203.0.1" } })));
+  const v1one = await Promise.all(Array.from({ length: 80 }, (_, i) => send({ path: `/v1/swarms/${id}/search?q=lemma&bust=${i}`, headers: { "x-real-ip": "198.51.100.3" } })));
   if (!v1one.some((r) => r.status === 429 && /^\d+$/.test(r.headers["retry-after"] ?? ""))) failures.push("one visitor's 80 searches of /v1 at once were never told to wait");
   const v1crowd = await Promise.all(Array.from({ length: 300 }, (_, i) => send({ path: `/v1/swarms/${id}/repos/${enc(repo)}/commits/${hex()}`, headers: { "x-real-ip": `10.204.${i >> 8}.${i & 255}` } })));
   if (!v1crowd.some((r) => r.status === 429)) failures.push("300 visitors' made-up commits of /v1 at once never met the overall limit");
@@ -354,7 +354,7 @@ async function main() {
   const t1 = performance.now();
   const madeUp = Array.from({ length: 150 }, (_, i) => [`${B}/agents/made-up-${i}`, `${B}/code/${enc(repo)}/commit/${hex()}`, `${B}/code/${enc(repo)}/${hex()}/x${i}.lean`][i % 3]);
   const answered = [];
-  for (let i = 0; i < madeUp.length; i += PARALLEL) answered.push(...(await Promise.all(madeUp.slice(i, i + PARALLEL).map((path) => send({ path, headers: { "x-real-ip": "10.205.0.1" } })))));
+  for (let i = 0; i < madeUp.length; i += PARALLEL) answered.push(...(await Promise.all(madeUp.slice(i, i + PARALLEL).map((path) => send({ path, headers: { "x-real-ip": "198.51.100.5" } })))));
   const spent = (await unnamed()) - before;
   const [, rate, burst] = /UNNAMED = \{ rate: (\d+), burst: (\d+) \}/.exec(readFileSync(join(WEB, "lib", "unnamed.ts"), "utf8")).map(Number);
   const allowed = burst + Math.ceil(((performance.now() - t1) / 1000) * rate) + 2;
@@ -381,7 +381,7 @@ async function main() {
   }
   // Ended by a letter, so Next's redirect of a trailing slash (which runs before the proxy) doesn't answer first.
   for (const path of sample.map((p) => `/learn${p}x`)) {
-    const r = await send({ path, headers: { "x-real-ip": "10.206.0.1" } });
+    const r = await send({ path, headers: { "x-real-ip": "198.51.100.6" } });
     if (matcher.test(path) !== (r.status === 400)) failures.push(`${path} answered ${r.status}`);
   }
   console.log(`fuzz: the proxy's matcher agreed with decodeURIComponent on 50,000 paths (${mismatched} not), and the site on ${sample.length}`);
