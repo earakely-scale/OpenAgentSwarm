@@ -188,7 +188,11 @@ test.describe("the site as an app", () => {
     await page.goto(newborn.base);
     await expect(page.locator('[title^="Live:"]').first(), "the page is live").toBeVisible({ timeout: 30_000 });
     await expect.poll(() => saved(page), { timeout: 20_000 }).toEqual(["newborn"]);
-    await page.goto("/swarms");
+    // Firefox cancels a page's fetches as a navigation starts, before pagehide, so Next takes a refresh of the swarm's
+    // data in flight then for a failed one and loads the swarm's page again, which cancels the navigation: leave again.
+    await expect(async () => {
+      await page.goto("/swarms");
+    }, "the visitor leaves for the directory").toPass({ timeout: 30_000 });
     await expect.poll(() => saved(page)).toEqual(["newborn"]);
   });
 

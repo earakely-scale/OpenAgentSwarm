@@ -273,9 +273,13 @@ export async function check(page: Page, path: string, row: Expect) {
   expect(await motion(page), "nothing moves for a reader who asked for less motion").toEqual([]);
   expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
   expect(await zooms(page), "no field a phone zooms into as it takes focus").toEqual([]);
-  // A page's title can arrive after its body, as Next streams the metadata a slow read holds up: axe looks once it has.
-  await page.waitForFunction(() => document.title !== "", null, { timeout: 15_000 }).catch(() => {});
-  expect(await violations(page, row.name, row.axeSkips), "no serious or critical accessibility violations").toEqual([]);
+  // A page's title can arrive after its body, as Next streams the metadata a slow read holds up, and a refresh of the
+  // page's data (AutoRefresh, Freshen) writes the head's metadata again, the title gone for that moment: the page must
+  // have its title before axe looks, and axe's word that it has none counts only if it still has none once axe is done.
+  await expect.poll(() => page.title(), { message: "the page has a title", timeout: 15_000 }).not.toBe("");
+  const found = await violations(page, row.name, row.axeSkips);
+  const titled = (await page.title()) !== "";
+  expect(found.filter((v) => !(titled && v.startsWith("document-title "))), "no serious or critical accessibility violations").toEqual([]);
   if (row.act) await row.act(page);
   // Firefox lays out MathML as it parses, so a network chunk that ends inside a fraction reports the fraction as
   // invalid for that moment; it counts only if a fraction in the finished page really is.
