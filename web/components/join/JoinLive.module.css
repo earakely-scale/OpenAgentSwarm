@@ -247,7 +247,7 @@
 }
 
 .seatInitials {
-  fill: #0b0e12;
+  fill: var(--fill-ink);
   font: 800 22px var(--font-mono);
 }
 

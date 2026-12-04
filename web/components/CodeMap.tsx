@@ -67,7 +67,7 @@ function palette(authors: { id: string; harness?: string }[]) {
     seen.set(h, i + 1);
     const c = harness(a.harness).color;
     if (out.size >= TOP) {
-      out.set(a.id, `color-mix(in srgb, ${c} 38%, #3a4350)`);
+      out.set(a.id, `color-mix(in srgb, ${c} 38%, var(--quiet))`);
       continue;
     }
     const s = shade[i % shade.length];
@@ -222,7 +222,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
         onPointerLeave={() => setTip(null)}
       >
         {view === "files" ? (
-          <svg viewBox={`0 0 ${W} ${H}`} className="map-svg" role="img" aria-label={`Treemap of ${repo}: each file a tile sized by its bytes, coloured by ${colour === "agent" ? "the agent whose accepted change last touched it" : "its kind"}`}>
+          <svg viewBox={`0 0 ${W} ${H}`} className="map-svg" data-colour={colour} role="img" aria-label={`Treemap of ${repo}: each file a tile sized by its bytes, coloured by ${colour === "agent" ? "the agent whose accepted change last touched it" : "its kind"}`}>
             {tiles.map((t, i) => (t.dir ? <DirTile key={`d${i}`} t={t} base={base} /> : null))}
             {tiles.map((t, i) =>
               t.file ? (
@@ -261,7 +261,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
       </div>
 
       {view === "files" ? (
-        <ul className="map-legend" aria-label={colour === "agent" ? "Agents by the bytes they last changed" : "Kinds of file by bytes"}>
+        <ul className="map-legend" data-colour={colour} aria-label={colour === "agent" ? "Agents by the bytes they last changed" : "Kinds of file by bytes"}>
           {colour === "agent" ? (
             <>
               {authors.slice(0, TOP).map((a) => (
@@ -283,7 +283,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
               {rest.length > 0 && (
                 <li>
                   <button className={focus === OTHERS ? "on" : focus ? "off" : ""} aria-pressed={focus === OTHERS} onClick={() => setFocus(focus === OTHERS ? null : OTHERS)}>
-                    <i style={{ background: "color-mix(in srgb, var(--text-3) 60%, #3a4350)" }} />
+                    <i style={{ background: "color-mix(in srgb, var(--text-3) 60%, var(--quiet))" }} />
                     {rest.length} more {rest.length === 1 ? "agent" : "agents"}
                     <span>{Math.round((100 * restSize) / Math.max(total, 1))}%</span>
                   </button>

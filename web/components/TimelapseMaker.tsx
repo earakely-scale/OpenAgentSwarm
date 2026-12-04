@@ -232,7 +232,8 @@ export default function TimelapseMaker({ swarm, onClose }: { swarm: ShareSwarm; 
         </p>
       )}
 
-      <div className={s.stage} style={{ aspectRatio: ratio, width: `min(100%, calc(40vh * ${size.w / size.h}))` }}>
+      {/* The video is drawn dark in either scheme, so its frame is too. */}
+      <div className={s.stage} data-theme="dark" style={{ aspectRatio: ratio, width: `min(100%, calc(40vh * ${size.w / size.h}))` }}>
         {phase.at === "made" ? (
           <video className={s.video} src={phase.url} controls playsInline muted loop preload="metadata" aria-label={`The time-lapse of ${swarm.name}`} />
         ) : (

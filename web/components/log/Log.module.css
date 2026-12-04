@@ -46,7 +46,7 @@
 .chip.on {
   border-color: var(--amber);
   color: var(--text);
-  background: rgba(245, 184, 61, 0.1);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
 }
 
 .chip.on span {
@@ -164,7 +164,7 @@
 
 @keyframes arrive {
   from {
-    background: rgba(245, 184, 61, 0.16);
+    background: color-mix(in srgb, var(--amber) 16%, transparent);
   }
 }
 
@@ -196,27 +196,27 @@
 }
 
 .kind.amber {
-  border-color: rgba(245, 184, 61, 0.55);
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
   color: var(--amber-2);
 }
 
 .kind.ok {
-  border-color: rgba(79, 209, 139, 0.5);
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
   color: var(--ok);
 }
 
 .kind.info {
-  border-color: rgba(106, 168, 255, 0.45);
+  border-color: color-mix(in srgb, var(--h-other) 45%, transparent);
   color: var(--h-other);
 }
 
 .kind.violet {
-  border-color: rgba(180, 140, 255, 0.5);
+  border-color: color-mix(in srgb, var(--h-hermes) 50%, transparent);
   color: var(--h-hermes);
 }
 
 .kind.warn {
-  border-color: rgba(255, 181, 71, 0.5);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
   color: var(--warn);
 }
 

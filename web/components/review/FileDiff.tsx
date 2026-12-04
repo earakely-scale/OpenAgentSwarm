@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { tokenStyle } from "@/lib/codeColour";
 import type { Ranges } from "@/lib/inline";
 import type { FileLines, ReviewFile } from "@/lib/reviewTypes";
 import { IntentLink } from "../IntentLink";
@@ -68,7 +69,7 @@ function paint(text: string, tok: number[] | 0 | undefined, palette: string[], h
   for (let i = 0; i < runs.length && pos < text.length; i += 2) {
     const end = Math.min(text.length, pos + runs[i]);
     const c = runs[i + 1];
-    const style = c >= 0 && palette[c] ? { color: palette[c] } : undefined;
+    const style = c >= 0 ? tokenStyle(palette[c]) : undefined;
     while (pos < end) {
       while (hl && h < hl.length && hl[h][1] <= pos) h++;
       const on = !!hl && h < hl.length && hl[h][0] <= pos;

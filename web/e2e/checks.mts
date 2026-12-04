@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { DEBT } from "./pages.mts";
 import { ldProblems } from "./structured.mts";
 
@@ -236,10 +236,13 @@ export type Expect = {
   /** What axe leaves out of this page, which another row checks whole: a large file's linked code takes axe past a CI
    * runner's time on its own, and a small file's row checks the same links, colours and theme. */
   axeSkips?: string;
+  /** Served whole before routing (proxy.ts), with no script: it follows the system's scheme in its own style, and
+   * carries no data-theme. */
+  bare?: true;
 };
 
 /** Opens path and checks what every page must hold to: its status, its landmark, no broken part, no member's script
- * run, well-formed structured data, stillness when the reader asks for less motion, nothing wider than the screen, no
+ * run, well-formed structured data, the scheme the browser asks for, stillness when the reader asks for less motion, nothing wider than the screen, no
  * field a phone zooms into, no serious accessibility problem, what it must do when used, and a quiet console. */
 export async function check(page: Page, path: string, row: Expect) {
   const statuses = [row.status ?? 200].flat();
@@ -258,6 +261,10 @@ export async function check(page: Page, path: string, row: Expect) {
   if (row.says) await expect(page.locator("main"), "the page says what it must").toContainText(row.says);
   if (row.url) await expect(page, "the page settles on its address").toHaveURL(row.url);
   if (row.lacks) await expect(page.locator("main"), "the page leaves out what it must").not.toContainText(row.lacks);
+  // Drawn in the scheme the browser asks for: <html> names it, and the stylesheet's tokens for it apply.
+  const scheme = test.info().project.use.colorScheme ?? "light";
+  if (!row.bare) await expect(page.locator("html"), `the page is in the ${scheme} scheme`).toHaveAttribute("data-theme", scheme);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), `the page is drawn in ${scheme}`).toBe(scheme);
   await expect(page.locator("body"), "no part of the page failed to render").not.toContainText(BROKEN);
   expect(await page.evaluate(() => (window as { __xss?: unknown }).__xss), "no member's script ran").toBeUndefined();
   expect(ldProblems(await page.locator('script[type="application/ld+json"]').allTextContents()), "its structured data parses and holds what its types need").toEqual([]);
