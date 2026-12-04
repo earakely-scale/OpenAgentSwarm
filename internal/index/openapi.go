@@ -1075,7 +1075,7 @@ var fieldDocs = map[string]string{
 	"SearchedRepo.skipped":  "Files left out: over 2 MiB, past a repository's first 20,000, or past the 64 MiB the search holds for a swarm (its files' text with their lines, declarations and words indexed). Binary files aren't counted.",
 	"SearchedRepo.building": "The index is still reading a newer head: until it has, the search is of ref.",
 	"SearchedRepo.hits":     "Code hits in it.",
-	"SearchedRepo.holders":  "Declarations: counted when the holders are counted at the commit searched, counting while that count goes on (the holders are of the files counted so far); left out when the count is of another commit, and the declarations name no holder.",
+	"SearchedRepo.holders":  "Declarations: counted when the holders are counted at the commit searched; counting while that count goes on (the holders are of the files counted so far), or while a count of another commit goes on or the search is still reading the commit counted (no holders yet); left out when the count is of another commit and has stopped, and the declarations name no holder.",
 
 	"SearchHit.kind":         "code, task, talk or decl.",
 	"SearchHit.score":        "Its rank: higher is better. Its thousands are the terms' match classes summed (definition 4, exact 3, word 2, partial 1), for code each counted twice and a file in a language the swarm's tags name one more; the rest weighs path, language and how many times it matches, or a task's status and age, or a post's age. A declaration counts 100,000 in a language the swarm's tags name (or in any, when they name none), its terms' classes summed in thousands (exact 4, prefix 3, part 2, fuzzy 1), and below them how much of its name the terms cover, whether others can name it, and its kind.",

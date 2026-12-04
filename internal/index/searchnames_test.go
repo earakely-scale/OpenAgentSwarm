@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,11 +78,12 @@ func TestDeclarationsRankExactThenPrefixThenPartThenFuzzy(t *testing.T) {
 		want []string
 	}{
 		// The whole name, then its start (the shorter name first), then a part's start; a private one after those
-		// others can name; a heading or a part's inside never.
+		// others can name; a heading or a part's inside never. The tooling's Python counts a class lower: its exact
+		// name after the swarm's own prefixes, before their parts.
 		{"card_le", []string{"exact ErdosSwarm.Erdos30.IsSidon.card_le@theorem", "exact ErdosSwarm.Other.card_le@def",
 			"prefix ErdosSwarm.Erdos30.card_le_h@theorem", "prefix ErdosSwarm.Erdos30.card_le_secret@theorem",
-			"prefix ErdosSwarm.Erdos30.card_le_h_of_translate@theorem", "part ErdosSwarm.Erdos30.min_card_le@theorem",
-			"exact card_le@def", "prefix Checker.card_le_run@def"}},
+			"prefix ErdosSwarm.Erdos30.card_le_h_of_translate@theorem", "exact card_le@def",
+			"part ErdosSwarm.Erdos30.min_card_le@theorem", "prefix Checker.card_le_run@def"}},
 		{"Erdos30.card_le_h", []string{"exact ErdosSwarm.Erdos30.card_le_h@theorem", "prefix ErdosSwarm.Erdos30.card_le_h_of_translate@theorem"}},
 		{"erdos30.card_le_h_of", []string{"prefix ErdosSwarm.Erdos30.card_le_h_of_translate@theorem"}},
 		// Parts at case changes, and their starts in order with parts skipped.
@@ -165,7 +167,7 @@ func TestDeclarationsByKindAndHolder(t *testing.T) {
 			{13, 10, "h3"}}},
 	}}
 	ms := rankNames(context.Background(), rs, nameTerms("card"), "", "", nil)
-	if got := holdNames(ms, run, rs.head, changes); got != "counted" {
+	if got := holdNames(ms, run, rs.head, false, changes); got != "counted" {
 		t.Fatalf("a count of the head searched: %q", got)
 	}
 	held := map[string]string{}
@@ -196,11 +198,72 @@ func TestDeclarationsByKindAndHolder(t *testing.T) {
 	if len(out) != 2 || kinds["def"] != 1 || kinds["theorem"] != 1 || len(holders) != 3 || holders[0].Decls != 2 {
 		t.Errorf("held by __proto__: %d, kinds %v, holders %+v", len(out), kinds, holders)
 	}
-	if got := holdNames(ms, &ownersRun{head: "another"}, rs.head, changes); got != "" {
-		t.Errorf("a count of another head holds nothing: %q", got)
-	}
-	if got := holdNames(ms, &ownersRun{head: rs.head, files: map[string]*fileCount{}}, rs.head, changes); got != "counting" {
+	if got := holdNames(ms, &ownersRun{head: rs.head, files: map[string]*fileCount{}}, rs.head, false, changes); got != "counting" {
 		t.Errorf("a count still going: %q", got)
+	}
+	// A count of another head holds nothing, and says it is counting while that count goes on, or the search is still
+	// reading the head the count is of, as just after a restart or while the head moves.
+	for _, c := range []struct {
+		run      *ownersRun
+		building bool
+		want     string
+	}{
+		{&ownersRun{head: "another", done: true}, false, ""},
+		{&ownersRun{head: "another", running: true}, false, "counting"},
+		{&ownersRun{running: true}, false, "counting"},
+		{&ownersRun{head: "newer", done: true}, true, "counting"},
+		{&ownersRun{}, false, ""},
+	} {
+		held := rankNames(context.Background(), rs, nameTerms("card"), "", "", nil)
+		if got := holdNames(held, c.run, rs.head, c.building, changes); got != c.want ||
+			slices.ContainsFunc(held, func(m nameMatch) bool { return m.holder != nil }) {
+			t.Errorf("a count of %q (running %v, building %v): %q, want %q", c.run.head, c.run.running, c.building, got, c.want)
+		}
+	}
+}
+
+// TestDeclarationsHoldersAreReadOncePerCount reads a query's holders once for each state of the owners count, ranking
+// its names again for a reading the search didn't rank them for, so the code, tasks and talk the query finds never
+// wait on them, and a ranked query keeps a page's worth of each reading.
+func TestDeclarationsHoldersAreReadOncePerCount(t *testing.T) {
+	rs := intelRepo(t, namesLean)
+	x := &Index{}
+	rk := &ranked{}
+	run := x.ownersRun("s", "r")
+	run.head, run.files = rs.head, map[string]*fileCount{}
+	q := declQuery{terms: nameTerms("card")}
+	read := func(kind string, ranked map[string][]nameMatch) *heldDecls {
+		q.ranked = ranked
+		hd, err := x.heldOf(context.Background(), rk, "s", []string{"r"}, []*repoSearch{rs}, []bool{false}, q, kind, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hd
+	}
+	all := len(rankNames(context.Background(), rs, q.terms, "", "", nil))
+	first := read("", map[string][]nameMatch{"r": rankNames(context.Background(), rs, q.terms, "", "", nil)})
+	if first.state["r"] != "counting" || len(first.decls) != all || first.kinds["theorem"] != 5 {
+		t.Fatalf("while counting: %+v", first)
+	}
+	if again := read("", nil); again != first {
+		t.Errorf("the same count's holders are read once")
+	}
+	if defs := read("def", nil); defs == first || len(defs.decls) != 4 {
+		t.Errorf("each kind asked is its own reading, its names ranked again: %d", len(defs.decls))
+	}
+	run.mu.Lock()
+	run.done = true
+	run.mu.Unlock()
+	if done := read("", nil); done == first || done.state["r"] != "counted" || len(done.decls) != all {
+		t.Errorf("a count that moved is read again: %q", done.state["r"])
+	}
+	if len(rk.held) > maxHeldDecls {
+		t.Errorf("%d readings kept", len(rk.held))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := x.heldOf(ctx, rk, "s", []string{"r"}, []*repoSearch{rs}, []bool{false}, q, "lemma", ""); err == nil {
+		t.Errorf("a search that ended keeps no reading")
 	}
 }
 

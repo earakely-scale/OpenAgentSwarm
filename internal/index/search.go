@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -507,19 +508,17 @@ func pageOf[T any](list []T, offset, limit int) ([]T, string) {
 	return page, ""
 }
 
-// ranked is a query's hits of every kind, kept a while for its next page: the declarations of the kind and holder it
-// asks, and as many as match before those filters, with the counts a reader filters by.
+// ranked is a query's hits of every kind, kept a while for its next page: how many declarations match before their
+// filters, and, as each kind and holder was asked, those declarations with who holds them.
 type ranked struct {
 	key               string
 	at                time.Time
 	code, tasks, talk []docMatch
 	langs             map[string]int
 	repoHits          map[string]int
-	decls             []nameMatch
 	declTotal         int
-	declKinds         map[string]int
-	holders           []HolderCount
-	held              map[string]string
+	mu                sync.Mutex
+	held              []*heldDecls
 }
 
 func (ss *swarmSearch) cachedRank(key string) *ranked {
@@ -608,15 +607,15 @@ func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchRe
 	}
 	repos := make([]*repoSearch, len(names))
 	nts := nameTerms(sq.Q)
-	key := strings.Join(out.Terms, "\x00") + "\x01" + sq.Repo + "\x01" + prefix + "\x01" + sq.Lang + "\x01" + sq.DeclKind +
-		"\x01" + sq.Holder
+	key := strings.Join(out.Terms, "\x00") + "\x01" + sq.Repo + "\x01" + prefix + "\x01" + sq.Lang
+	building := make([]bool, len(names))
 	for i, n := range names {
-		rs, building := x.codeIndex(ctx, id, n, searchWait)
-		repos[i] = rs
-		r := SearchedRepo{Name: n, Head: st.Repos[n].Head, Building: building}
+		rs, reading := x.codeIndex(ctx, id, n, searchWait)
+		repos[i], building[i] = rs, reading
+		r := SearchedRepo{Name: n, Head: st.Repos[n].Head, Building: reading}
 		if rs != nil {
 			r.Ref, r.Files, r.Skipped = rs.head, rs.files, rs.skipped
-			key += "\x01" + rs.head + "\x01" + x.heldState(id, n)
+			key += "\x01" + rs.head
 		}
 		out.Repos = append(out.Repos, r)
 	}
@@ -628,11 +627,12 @@ func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchRe
 	key += "\x01" + strconv.FormatInt(ti.version, 10)
 	ss := s.of(id)
 	rk := ss.cachedRank(key)
+	own := swarmLangs(st.Tags)
+	dq := declQuery{terms: nts, prefix: prefix, lang: sq.Lang, own: own}
 	if rk == nil {
-		rk = &ranked{key: key, at: time.Now(), langs: map[string]int{}, repoHits: map[string]int{}, held: map[string]string{}}
-		own := swarmLangs(st.Tags)
+		rk = &ranked{key: key, at: time.Now(), langs: map[string]int{}, repoHits: map[string]int{}}
+		dq.ranked = map[string][]nameMatch{}
 		// The languages count every file that matches, so a page filtered to one still offers the others.
-		var decls []nameMatch
 		for i, rs := range repos {
 			for _, m := range rankCode(ctx, rs, terms, prefix, own) {
 				rk.langs[m.doc.lang]++
@@ -641,14 +641,10 @@ func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchRe
 				}
 			}
 			ms := rankNames(ctx, rs, nts, prefix, sq.Lang, own)
-			if rs != nil {
-				rk.held[names[i]] = x.heldNames(id, names[i], rs, ms)
-			}
-			decls = append(decls, ms...)
+			dq.ranked[names[i]] = ms
+			rk.declTotal += len(ms)
 		}
-		rk.declTotal = min(len(decls), MaxSearchHits)
-		decls, rk.declKinds, rk.holders = filterNames(decls, sq.DeclKind, sq.Holder)
-		rk.decls = sortNames(decls)
+		rk.declTotal = min(rk.declTotal, MaxSearchHits)
 		rk.code = sortMatches(rk.code, func(a, b docMatch) int {
 			return cmp.Or(cmp.Compare(a.doc.repo, b.doc.repo), cmp.Compare(a.doc.path, b.doc.path))
 		})
@@ -673,12 +669,16 @@ func (x *Index) Search(ctx context.Context, id string, sq SearchQuery) (SearchRe
 	out.Counts = SearchCounts{Code: len(rk.code), Tasks: len(rk.tasks), Talk: len(rk.talk), Decls: rk.declTotal}
 	out.Tasks, out.Posts = len(ti.tasks.docs), len(ti.talk.docs)
 	if kind == "decls" {
-		out.DeclKinds, out.Holders = rk.declKinds, rk.holders
-		for i := range out.Repos {
-			out.Repos[i].Holders = rk.held[out.Repos[i].Name]
+		hd, err := x.heldOf(ctx, rk, id, names, repos, building, dq, sq.DeclKind, sq.Holder)
+		if err != nil {
+			return SearchResults{}, err
 		}
-		out.Total = len(rk.decls)
-		page, next := pageOf(rk.decls, offset, limit)
+		out.DeclKinds, out.Holders = hd.kinds, hd.holders
+		for i := range out.Repos {
+			out.Repos[i].Holders = hd.state[out.Repos[i].Name]
+		}
+		out.Total = len(hd.decls)
+		page, next := pageOf(hd.decls, offset, limit)
 		// Each declaration's uses, as long as the search may spend on them: the rest are left to the next ask.
 		uctx, cancel := context.WithDeadline(ctx, began.Add(usesWait))
 		defer cancel()

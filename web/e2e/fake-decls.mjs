@@ -2,7 +2,8 @@
  * The index's declarations search (internal/index/searchnames.go), in small, for the fake index: a swarm's named
  * declarations and namespaces found by name, each term as the whole name or a dotted end of it (exact), its start or a
  * dotted part's (prefix), a part's start (part: at dots, underscores, case and digits), or its parts' starts in order
- * (fuzzy). Declarations in the swarm's languages come first, then by class and how much of the name the terms cover.
+ * (fuzzy). Each term's class leads, a class lower in a language the swarm's tags don't name, then the swarm's own, then
+ * how much of the name the terms cover.
  * A hit names its holder from the fake's blame of its file, and its uses as the fake's references count them; the
  * first ask of a query leaves every hit's uses past the page's third to the next ask, as the index does past its time.
  */
@@ -124,7 +125,8 @@ export function declSearch({ rows, q, declKind, holder, prefix, own, cursor, lim
       spans = spans.concat(sp);
     }
     if (!primary) continue;
-    const score = (own.has(r.lang) ? 100_000 : 0) + primary * 1000 + Math.floor((400 * cover) / ts.length) + (r.sym.private ? 0 : 30) + (KIND_BONUS[r.sym.kind] ?? 0);
+    const classes = own.has(r.lang) ? primary * 100_000 + 20_000 : (primary - ts.length) * 100_000;
+    const score = classes + Math.floor((400 * cover) / ts.length) + (r.sym.private ? 0 : 30) + (KIND_BONUS[r.sym.kind] ?? 0);
     all.push({ r, score, cls, spans, holder: r.sym.kind === "namespace" ? undefined : holderOf(r.sym.path, r.sym.line, r.sym.end) });
   }
   const kinds = {};

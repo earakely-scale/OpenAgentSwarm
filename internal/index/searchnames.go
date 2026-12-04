@@ -43,8 +43,12 @@ var declKinds = map[string]bool{"theorem": true, "lemma": true, "def": true, "ab
 	"structure": true, "class": true, "inductive": true, "axiom": true, "opaque": true, "example": true,
 	"irreducible_def": true, "alias": true, "namespace": true}
 
-// ownName is what a declaration in one of the swarm's own languages counts, past any classes summed.
-const ownName = 100_000
+// classScore is what each term's class counts. A declaration in a language the swarm's tags don't name is its
+// tooling's: each of its terms counts a class lower, and at equal classes ownName puts the swarm's own first.
+const (
+	classScore = 100_000
+	ownName    = 20_000
+)
 
 // kindBonus puts the kinds a reader looks for by name ahead within a class.
 var kindBonus = map[string]int{"theorem": 20, "lemma": 20, "def": 20, "structure": 20, "class": 20, "inductive": 20,
@@ -340,9 +344,10 @@ type nameMatch struct {
 }
 
 // rankNames finds the rows of a repository under prefix, in lang when it names one, whose names match every term.
-// Declarations in the languages the swarm's tags name come first, as its code, before its tooling's (every language
-// is the swarm's own when its tags name none); then each term's class counts a thousand, then how much of the name the
-// terms cover, one others can name, and the kinds a reader looks for by name.
+// Each term's class leads, a class lower for a declaration in a language the swarm's tags don't name (its tooling's:
+// every language is the swarm's own when its tags name none), so an exact name of its tooling's comes after the
+// swarm's own prefixes and before their parts; then the swarm's own, how much of the name the terms cover, one others
+// can name, and the kinds a reader looks for by name.
 func rankNames(ctx context.Context, rs *repoSearch, terms []nameTerm, prefix, lang string, own map[string]bool) []nameMatch {
 	if rs == nil || len(terms) == 0 {
 		return nil
@@ -374,9 +379,11 @@ func rankNames(ctx context.Context, rs *repoSearch, terms []nameTerm, prefix, la
 		if primary == 0 {
 			continue
 		}
-		m.score = primary*1000 + int(400*cover/float64(len(terms)))
+		m.score = int(400 * cover / float64(len(terms)))
 		if len(own) == 0 || own[d.lang] {
-			m.score += ownName
+			m.score += primary*classScore + ownName
+		} else {
+			m.score += (primary - len(terms)) * classScore
 		}
 		if !r.hidden {
 			m.score += 30
@@ -449,12 +456,17 @@ func (fc *fileCount) holder(from, to int, byHead map[string]BlameChange) (*Holde
 }
 
 // holdNames gives each declaration among matches the worker holding its lines, from a repository's count of its
-// owners when that is of the head searched. It says how far the count is: counted, counting, or "" for a count of
-// another head or none.
-func holdNames(ms []nameMatch, run *ownersRun, head string, byHead map[string]BlameChange) string {
+// owners when that is of the head searched. It says how far the count is: counted, counting (also while the count
+// is of another head but going on, or the search is still reading the head the count is of), or "" for a count of
+// another head that has stopped, or none.
+func holdNames(ms []nameMatch, run *ownersRun, head string, building bool, byHead map[string]BlameChange) string {
 	run.mu.Lock()
 	if run.head != head || head == "" {
+		going := head != "" && (run.running || building)
 		run.mu.Unlock()
+		if going {
+			return "counting"
+		}
 		return ""
 	}
 	state := "counting"
@@ -481,7 +493,7 @@ func holdNames(ms []nameMatch, run *ownersRun, head string, byHead map[string]Bl
 
 // heldNames gives matches their holders from the repository's count of its owners, starting the count when there is
 // none, and says how far the count is, as holdNames does.
-func (x *Index) heldNames(id, repo string, rs *repoSearch, ms []nameMatch) string {
+func (x *Index) heldNames(id, repo string, rs *repoSearch, building bool, ms []nameMatch) string {
 	run := x.ownersRun(id, repo)
 	x.countOwners(id, repo, run)
 	changes, _ := x.changes(id, repo)
@@ -491,15 +503,80 @@ func (x *Index) heldNames(id, repo string, rs *repoSearch, ms []nameMatch) strin
 			byHead[ch.Head] = ch
 		}
 	}
-	return holdNames(ms, run, rs.head, byHead)
+	return holdNames(ms, run, rs.head, building, byHead)
 }
 
-// heldState names how far a repository's count of its owners is, for a search's cache key.
+// heldState names how far a repository's count of its owners is, for the cache key of a search's holders.
 func (x *Index) heldState(id, repo string) string {
 	run := x.ownersRun(id, repo)
 	run.mu.Lock()
 	defer run.mu.Unlock()
-	return run.head + "/" + strconv.Itoa(len(run.files)) + "/" + strconv.FormatBool(run.done)
+	return run.head + "/" + strconv.Itoa(len(run.files)) + "/" + strconv.FormatBool(run.done) + "/" +
+		strconv.FormatBool(run.running)
+}
+
+// heldDecls is a ranked query's declarations of a kind and holder, the best MaxSearchHits of them, with who holds each
+// and the counts a reader filters by, as the repositories' owners counts stood when it was read.
+type heldDecls struct {
+	key     string
+	decls   []nameMatch
+	kinds   map[string]int
+	holders []HolderCount
+	state   map[string]string
+}
+
+// maxHeldDecls is how many readings of its holders a ranked query keeps.
+const maxHeldDecls = 4
+
+// declQuery is what a declarations search ranks names by, and each repository's matches when this search ranked them.
+type declQuery struct {
+	terms        []nameTerm
+	prefix, lang string
+	own          map[string]bool
+	ranked       map[string][]nameMatch
+}
+
+// heldOf is a ranked query's declarations of kind and holder, read once for each state of the repositories' owners
+// counts, the names ranked again for a reading the search didn't rank them for: a ranked query keeps no more of them
+// than a page of each reading needs, and the code, tasks and talk it finds don't wait on who holds their lines.
+func (x *Index) heldOf(ctx context.Context, rk *ranked, id string, names []string, repos []*repoSearch, building []bool,
+	q declQuery, kind, holder string) (*heldDecls, error) {
+	key := kind + "\x00" + holder
+	for i, n := range names {
+		if repos[i] != nil {
+			key += "\x00" + x.heldState(id, n)
+		}
+	}
+	rk.mu.Lock()
+	defer rk.mu.Unlock()
+	for _, h := range rk.held {
+		if h.key == key {
+			return h, nil
+		}
+	}
+	hd := &heldDecls{key: key, state: map[string]string{}}
+	var all []nameMatch
+	for i, n := range names {
+		if repos[i] == nil {
+			continue
+		}
+		ms, ok := q.ranked[n]
+		if !ok {
+			ms = rankNames(ctx, repos[i], q.terms, q.prefix, q.lang, q.own)
+		}
+		hd.state[n] = x.heldNames(id, n, repos[i], building[i], ms)
+		all = append(all, ms...)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	all, hd.kinds, hd.holders = filterNames(all, kind, holder)
+	hd.decls = slices.Clone(sortNames(all))
+	rk.held = append(rk.held, hd)
+	if len(rk.held) > maxHeldDecls {
+		rk.held = rk.held[1:]
+	}
+	return hd, nil
 }
 
 // filterNames is the matches of a kind, held by holder, when either names one, and the counts a reader filters by:
