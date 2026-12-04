@@ -59,6 +59,9 @@ type (
 		// Value is the example the guide's commands use, which a reader may replace with their own.
 		Value string `json:"value"`
 		Label string `json:"label"`
+		// Kind is "text" for words that go only inside a here-document, which the front matter quotes, and "printed"
+		// for a value an earlier step prints, which the reader can't choose; a name otherwise.
+		Kind string `json:"kind,omitempty"`
 	}
 	guideStep struct {
 		ID       string      `json:"id"`
@@ -116,7 +119,9 @@ var (
 	placeholder = regexp.MustCompile(`<[a-z][a-z -]*>`)
 )
 
-// parseGuide reads one guide's Markdown: front matter, an introduction, then steps under "## Title {#id}", each of
+// parseGuide reads one guide's Markdown: front matter (with the examples a reader may replace: vars, a quoted one words
+// rather than a name, and printed, the values earlier steps print), an introduction, then steps under
+// "## Title {#id}", each of
 // paragraphs, notes ("> "), lists ("- "), fenced commands ("```sh on=server") each optionally followed by what they
 // print ("```output", or "```output sample" for another tool's), and an "### If it doesn't work" list of
 // "- **When**: what to do".
@@ -137,18 +142,23 @@ func parseGuide(slug string, raw []byte) (guide, error) {
 			switch listKey {
 			case "needs":
 				g.Needs = append(g.Needs, item)
-			case "vars", "machines":
+			case "vars", "printed", "machines":
 				v, label, ok := strings.Cut(item, " = ")
 				if !ok {
 					return fail(i, "a %s item is `- <value> = <what it is>`", listKey)
 				}
-				if listKey == "vars" {
-					g.Vars = append(g.Vars, guideVar{Value: v, Label: label})
-				} else {
+				switch {
+				case listKey == "machines":
 					g.Machines = append(g.Machines, guideVar{Value: v, Label: label})
+				case listKey == "printed":
+					g.Vars = append(g.Vars, guideVar{Value: v, Label: label, Kind: "printed"})
+				case len(v) > 2 && v[0] == '"' && v[len(v)-1] == '"':
+					g.Vars = append(g.Vars, guideVar{Value: v[1 : len(v)-1], Label: label, Kind: "text"})
+				default:
+					g.Vars = append(g.Vars, guideVar{Value: v, Label: label})
 				}
 			default:
-				return fail(i, "a list item outside needs, vars or machines")
+				return fail(i, "a list item outside needs, vars, printed or machines")
 			}
 			continue
 		}
@@ -175,7 +185,7 @@ func parseGuide(slug string, raw []byte) (guide, error) {
 			for _, s := range strings.Split(val, ",") {
 				g.Next = append(g.Next, strings.TrimSpace(s))
 			}
-		case "needs", "vars", "machines":
+		case "needs", "vars", "printed", "machines":
 			listKey = key
 		default:
 			return fail(i, "unknown front matter key %q", key)
@@ -779,16 +789,91 @@ func checkGuide(t *testing.T, ref docRef, g *guide, slugs map[string]*guide) {
 			t.Errorf("%s: next names %q, which isn't another guide", g.Slug, n)
 		}
 	}
+	checkVars(t, *g)
+}
+
+// varWord is a character a var's example can't sit beside: the site rewrites an example only where it stands as a
+// word of its own, so a name inside a longer one, as otters in sea-otters, stays.
+func varWord(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+}
+
+// varSafe is what the site lets a reader type for a name or a printed value: an unquoted shell word.
+var varSafe = regexp.MustCompile(`^[A-Za-z0-9._:@/+-]+$`)
+
+// checkVars holds a guide's examples to how the site rewrites them: each where a reader's value can stand, as a word
+// of its own; a name or a printed value a shell word the site accepts; words only inside a here-document, where the
+// shell reads nothing; and a printed value in a command, since that is where a reader must replace it.
+func checkVars(t *testing.T, g guide) {
+	t.Helper()
 	for _, v := range g.Vars {
-		found := false
+		if v.Kind == "text" && strings.ContainsAny(v.Value, `"\`) {
+			t.Errorf("%s: var %q holds what a JSON string would have to escape", g.Slug, v.Value)
+		}
+		if v.Kind != "text" && !varSafe.MatchString(v.Value) {
+			t.Errorf("%s: var %q isn't a value the site lets a reader type; quote words", g.Slug, v.Value)
+		}
+		inCode, inCmd := false, false
+		var texts []string
 		for _, s := range g.Steps {
 			for _, p := range s.Body {
-				found = found || p.Code != nil && (strings.Contains(p.Code.Text, v.Value) ||
-					p.Code.Output != nil && strings.Contains(p.Code.Output.Text, v.Value))
+				for _, m := range inlineRe.FindAllStringSubmatch(p.P+" "+p.Note+" "+strings.Join(p.List, " "), -1) {
+					texts = append(texts, m[1])
+				}
+				if p.Code == nil {
+					continue
+				}
+				texts = append(texts, p.Code.Text)
+				if p.Code.Output != nil {
+					texts = append(texts, p.Code.Output.Text)
+					inCode = inCode || strings.Contains(p.Code.Output.Text, v.Value)
+				}
+				inCode = inCode || strings.Contains(p.Code.Text, v.Value)
+				until := ""
+				for _, l := range strings.Split(p.Code.Text, "\n") {
+					inCmd = inCmd || strings.Contains(l, v.Value)
+					if until != "" {
+						if l == until {
+							until = ""
+						}
+						continue
+					}
+					if strings.Contains(l, v.Value) {
+						if v.Kind == "text" {
+							t.Errorf("%s.md:%d: var %q, words, is outside a here-document, where a shell would read it",
+								g.Slug, p.Code.line, v.Value)
+						}
+					}
+					if m := heredocEnd.FindStringSubmatch(l); m != nil {
+						until = m[1]
+					}
+				}
+			}
+			for _, f := range s.Fixes {
+				for _, m := range inlineRe.FindAllStringSubmatch(f.When+" "+f.Do, -1) {
+					texts = append(texts, m[1])
+				}
 			}
 		}
-		if !found {
+		if !inCode {
 			t.Errorf("%s: var %q appears in none of its commands and outputs", g.Slug, v.Value)
+		}
+		if v.Kind == "printed" && !inCmd {
+			t.Errorf("%s: printed value %q is in no command, where a reader would have to replace it", g.Slug, v.Value)
+		}
+		for _, text := range texts {
+			for i := 0; ; {
+				k := strings.Index(text[i:], v.Value)
+				if k < 0 {
+					break
+				}
+				at, end := i+k, i+k+len(v.Value)
+				if at > 0 && varWord(text[at-1]) || end < len(text) && varWord(text[end]) {
+					t.Errorf("%s: var %q sits inside a longer word in %q, so the site wouldn't rewrite it there",
+						g.Slug, v.Value, text[max(0, at-12):min(len(text), end+12)])
+				}
+				i = end
+			}
 		}
 	}
 }
@@ -883,8 +968,97 @@ func doctorChecks(t *testing.T) map[string][]string {
 	return out
 }
 
+// leftLit is the first string literal an expression builds its text from: a format's, or a sum's left end.
+func leftLit(e ast.Expr) string {
+	switch e := e.(type) {
+	case *ast.BasicLit:
+		s, _ := lit(e)
+		return s
+	case *ast.BinaryExpr:
+		return leftLit(e.X)
+	case *ast.CallExpr:
+		if len(e.Args) > 0 {
+			return leftLit(e.Args[0])
+		}
+	}
+	return ""
+}
+
+var alarmKind = regexp.MustCompile(`^[A-Z]{2,}(?: [A-Z]{2,})*\b`)
+
+// alarmKinds are the alarms a bridge raises, as the doctor guide must name them: the words doctor's alarmSeverity
+// sorts them by, the capital kind an alarm's text starts with, and, for one with neither, its text up to its first
+// value or colon.
+func alarmKinds(t *testing.T) []string {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "doctor.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var severity []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		if fn, ok := n.(*ast.FuncDecl); ok && fn.Name.Name == "alarmSeverity" {
+			ast.Inspect(fn, func(n ast.Node) bool {
+				if cl, ok := n.(*ast.CompositeLit); ok && severity == nil {
+					for _, e := range cl.Elts {
+						if s, ok := lit(e); ok {
+							severity = append(severity, s)
+						}
+					}
+				}
+				return true
+			})
+		}
+		return true
+	})
+	if len(severity) < 5 {
+		t.Fatalf("read only %q from alarmSeverity", severity)
+	}
+	out := slices.Clone(severity)
+	files, _ := filepath.Glob(filepath.Join("..", "..", "internal", "bridge", "*.go"))
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			arg := -1
+			switch {
+			case ok && sel.Sel.Name == "alarm" && len(call.Args) == 1:
+				arg = 0
+			case ok && sel.Sel.Name == "alarmFor" && len(call.Args) == 2:
+				arg = 1
+			}
+			if arg < 0 {
+				return true
+			}
+			text := leftLit(call.Args[arg])
+			kind := alarmKind.FindString(text)
+			if kind == "" && !slices.ContainsFunc(severity, func(w string) bool { return strings.Contains(text, w) }) {
+				kind = strings.TrimSpace(text[:strings.IndexAny(text+"%", "%:")])
+			}
+			if kind != "" && !slices.Contains(out, kind) {
+				out = append(out, kind)
+			}
+			return true
+		})
+	}
+	if len(out) < len(severity)+5 {
+		t.Fatalf("read only %q from the bridge's alarms", out)
+	}
+	return out
+}
+
 // checkDoctorGuide holds the doctor guide to oas doctor: a step #check-<name> for every check it makes, which says
-// what each status other than ok it can give means.
+// what each status other than ok it can give means, and #check-alarms names every alarm a bridge raises.
 func checkDoctorGuide(t *testing.T, g guide) {
 	t.Helper()
 	checks := doctorChecks(t)
@@ -915,6 +1089,16 @@ func checkDoctorGuide(t *testing.T, g guide) {
 			if _, real := checks[name]; !real {
 				t.Errorf("#%s explains a check oas doctor doesn't make", s.ID)
 			}
+		}
+	}
+	i := slices.IndexFunc(g.Steps, func(s guideStep) bool { return s.ID == "check-alarms" })
+	var text strings.Builder
+	for _, p := range g.Steps[max(i, 0)].Body {
+		text.WriteString(p.P + " " + p.Note + " " + strings.Join(p.List, " ") + " ")
+	}
+	for _, k := range alarmKinds(t) {
+		if !strings.Contains(text.String(), k) {
+			t.Errorf("a bridge raises %q alarms, and #check-alarms doesn't say what they mean", k)
 		}
 	}
 }
@@ -960,7 +1144,7 @@ func TestGuides(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	doc := encodeGuides(guideDoc{Generator: "go test ./cmd/oas -run TestGuides -update", Guides: guides})
+	doc := encodeGuides(guideDoc{Generator: "go test ./cmd/oas -run 'TestGuides$' -update", Guides: guides})
 	if *update {
 		if err := os.WriteFile(guidesCopy, doc, 0o644); err != nil {
 			t.Fatal(err)
@@ -968,7 +1152,8 @@ func TestGuides(t *testing.T) {
 	}
 	have, err := os.ReadFile(guidesCopy)
 	if err != nil || !bytes.Equal(have, doc) {
-		t.Fatalf("%s isn't the guides as they are (%v); run go test ./cmd/oas -run TestGuides -update", guidesCopy, err)
+		t.Fatalf("%s isn't the guides as they are (%v); run go test ./cmd/oas -run 'TestGuides$' -update", guidesCopy,
+			err)
 	}
 }
 

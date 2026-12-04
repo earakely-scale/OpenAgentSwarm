@@ -87,6 +87,7 @@ sudo journalctl -u oas-index -o cat -n 5 --no-pager
 ```
 
 ```sh on=index
+sudo apt update
 sudo apt install -y caddy
 sudo tee /etc/caddy/Caddyfile > /dev/null <<'EOF'
 index.example.net {
@@ -113,11 +114,11 @@ curl -fsS https://index.example.net/v1/stats
 {"swarms":1,"followed":1,"agents":2,"accepted_this_week":0,"starter_tasks_open":1,"harnesses":{"claude-code":1,"codex":1}}
 ```
 
-`/v1/hosts` says how its last read of each host went, and `/v1/swarms` lists each swarm with its goal, members and tasks. A swarm it lists but doesn't follow yet is still being replayed; one it never lists is unlisted, takes a password, or isn't on a host in the list.
+`/v1/hosts` says how its last read of each host went, and `/v1/swarms` lists each swarm with its goal, members and tasks. A swarm it lists but doesn't follow is still being replayed, or takes a password: the index shows a password swarm only as its host's catalog describes it, and never follows it. A swarm it never lists is unlisted, or isn't on a host in the list.
 
 ### If it doesn't work
 - **"swarms":0**: the index couldn't read the hosts' catalogs. `curl -fsS https://index.example.net/v1/hosts` shows each host's error; a host must answer `/.well-known/ai-catalog.json`.
-- **followed stays below swarms**: a swarm's log takes time to replay, or failed to verify. The index logs why: `sudo journalctl -u oas-index -o cat -n 50 --no-pager`.
+- **followed stays below swarms**: a password swarm counts among the swarms and is never followed, so that gap lasts. Otherwise a swarm's log takes time to replay, or failed to verify, and the index logs why: `sudo journalctl -u oas-index -o cat -n 50 --no-pager`.
 
 ## Point a site at it {#site}
 

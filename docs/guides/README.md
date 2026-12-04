@@ -16,16 +16,20 @@ with a box that rewrites every command for your own names.
 ## Writing one
 
 A guide is Markdown with front matter (`title`, `summary`, `audience`, `minutes`, `needs`, and optionally `vars`, the
-example values a reader may replace, `machines` and `next`), an introduction, then steps under `## Title {#id}`. A step
+example names a reader replaces with their own, quoted where they are words that go only inside a here-document,
+`printed`, the values an earlier step prints that later commands use, `machines` and `next`), an introduction, then
+steps under `## Title {#id}`. An example stands as a word of its own wherever it appears, so the site rewrites it there
+and nowhere else: a swarm called `otter-facts` collects facts about otters. A step
 holds paragraphs, notes (`> `), lists, and fenced blocks of commands, `sh on=<machine>` (or `ps`), each optionally
 followed by what it prints, `output`, or `output sample` for another tool's output. A step may end with
 `### If it doesn't work` and a list of `- **When this happens**: what to do`. `ORDER` lists the guides in the order the
 site shows them and the rehearsal plays them.
 
-`go test ./cmd/oas -run TestGuides` holds every oas command in them to the CLI reference, `web/lib/docs/cli.json`;
+`go test ./cmd/oas -run 'TestGuides$'` holds every oas command in them to the CLI reference, `web/lib/docs/cli.json`;
 `-update` writes the site's copy, `web/lib/docs/guides.json`. `go test ./cmd/oas -run TestGuidesRehearse` plays every
 guide, in order, in one world on loopback (each systemd unit a process, each public name a port, a fake drand beacon)
-and holds every `output` to what the commands print. In an output, `…` stands for anything; before a block,
+and holds every `output` to what the commands print, line for line. In an output, `…` stands for anything within a
+line, and a line of `…` alone for any lines, so an excerpt says where it cuts; before a block,
 `<!-- rehearse: learn: <sample> -->` takes the value printed in the sample's place for every later command and output,
 `<!-- rehearse: any: <sample> -->` lets the sample stand for anything, `<!-- rehearse: unordered -->` takes the lines in
 any order, `<!-- rehearse: after: 1h -->` moves the swarm's clock on first, and `<!-- rehearse: skip: <why> -->` leaves

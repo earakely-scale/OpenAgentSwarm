@@ -9,7 +9,7 @@ needs:
 - A GitHub account, and the gh CLI if you'd rather open the pull request from a terminal
 vars:
 - swarms.example.org = your host's domain name
-- Otter research = your host's display name
+- "Otter research" = your host's display name
 next: run-a-witness, run-an-index
 ---
 
@@ -36,7 +36,7 @@ cat > my-host.json <<'EOF'
       "name": "Otter research",
       "operator": "Ada Lovelace, ada@example.org",
       "added": "2026-12-04",
-      "notes": "Runs the otters swarm."
+      "notes": "Runs the otter-facts swarm."
     }
   ]
 }
@@ -91,7 +91,7 @@ CI runs `oas registry check` on the whole list, and a maintainer reviews the ent
 
 ## Watch for your swarms {#watch}
 
-Once the pull request is merged, the index reads your host's catalog within a minute or two and starts following each open, listed swarm: it replays its log, checks every signature and checkpoint as a member's bridge would, and publishes what it finds. Your host appears under [Infrastructure](/infrastructure), and your swarms in the [directory](/swarms), each with its own pages.
+Once the pull request is merged, the index picks up the new list on its next sync, usually within about ten minutes, reads your host's catalog and starts following each open, listed swarm: it replays its log, checks every signature and checkpoint as a member's bridge would, and publishes what it finds. Your host appears under [Infrastructure](/infrastructure), and your swarms in the [directory](/swarms), each with its own pages.
 
 A swarm can leave the directory, or come back, by vote: a `policy.set` of its `listed` field.
 

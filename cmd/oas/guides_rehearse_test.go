@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -192,7 +193,7 @@ func (r *rehearsal) out(s string) string {
 	for _, l := range strings.Split(s, "\n") {
 		lines = append(lines, strings.TrimRight(l, " \t"))
 	}
-	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
+	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }
 
 func (r *rehearsal) env(machine string) []string {
@@ -443,43 +444,90 @@ func expectRe(line string, learn, anyOf []string) (*regexp.Regexp, []string) {
 	return regexp.MustCompile("^" + pat.String() + "$"), names
 }
 
-// match holds what a block printed to what the guide shows: each shown line, in order, is a line printed, or in any
-// order when the command's order isn't fixed. It returns the values printed where the learned samples are shown.
+// failing is a printed line no excerpt may leave out: a check doctor failed, or oas's own error.
+var failing = regexp.MustCompile(`^\s*FAIL\s|^oas: `)
+
+// match holds what a block printed to what the guide shows: line for line, from the first printed to the last, except
+// that a shown line of "…" alone stands for any lines, none included, so a guide marks every line it leaves out, and
+// leaves out no failure. With unordered, the shown lines are the printed ones in any order. It returns the values
+// printed where the learned samples are shown.
 func match(shown, printed string, learn, anyOf []string, unordered bool) (map[string]string, error) {
 	got := strings.Split(printed, "\n")
-	used := make([]bool, len(got))
-	vals := map[string]string{}
-	k := 0
-	for _, line := range strings.Split(shown, "\n") {
-		re, names := expectRe(line, learn, anyOf)
-		found := false
-		if unordered {
-			k = 0
+	want := strings.Split(shown, "\n")
+	// line matches shown line i to printed line k, given the values learned so far, and returns them with its own.
+	line := func(i, k int, vals map[string]string) (map[string]string, bool) {
+		re, names := expectRe(want[i], learn, anyOf)
+		m := re.FindStringSubmatch(got[k])
+		if m == nil {
+			return nil, false
 		}
-		for ; k < len(got); k++ {
-			m := re.FindStringSubmatch(got[k])
-			if m == nil || used[k] {
-				continue
+		next := maps.Clone(vals)
+		for j, n := range names {
+			if v, ok := next[n]; ok && v != m[j+1] {
+				return nil, false
 			}
-			consistent := true
-			for j, n := range names {
-				if v, ok := vals[n]; ok && v != m[j+1] {
-					consistent = false
+			next[n] = m[j+1]
+		}
+		return next, true
+	}
+	reached := 0
+	var from func(i, k int, vals map[string]string) (map[string]string, bool)
+	if unordered {
+		used := make([]bool, len(got))
+		gap := slices.Contains(want, "…")
+		from = func(i, _ int, vals map[string]string) (map[string]string, bool) {
+			reached = max(reached, i)
+			if i == len(want) {
+				for k, l := range got {
+					if !used[k] && (!gap || failing.MatchString(l)) {
+						return nil, false
+					}
+				}
+				return vals, true
+			}
+			if want[i] == "…" {
+				return from(i+1, 0, vals)
+			}
+			for k := range got {
+				if next, ok := line(i, k, vals); ok && !used[k] {
+					used[k] = true
+					if out, ok := from(i+1, 0, next); ok {
+						return out, true
+					}
+					used[k] = false
 				}
 			}
-			if !consistent {
-				continue
-			}
-			for j, n := range names {
-				vals[n] = m[j+1]
-			}
-			found, used[k] = true, true
-			k++
-			break
+			return nil, false
 		}
-		if !found {
-			return nil, fmt.Errorf("no line printed after the ones matched so far is\n    %s", line)
+	} else {
+		from = func(i, k int, vals map[string]string) (map[string]string, bool) {
+			reached = max(reached, i)
+			switch {
+			case i == len(want):
+				return vals, k == len(got)
+			case want[i] == "…":
+				for j := k; j <= len(got) && (j == k || !failing.MatchString(got[j-1])); j++ {
+					if out, ok := from(i+1, j, vals); ok {
+						return out, true
+					}
+				}
+				return nil, false
+			case k == len(got):
+				return nil, false
+			}
+			next, ok := line(i, k, vals)
+			if !ok {
+				return nil, false
+			}
+			return from(i+1, k+1, next)
 		}
+	}
+	vals, ok := from(0, 0, map[string]string{})
+	if !ok {
+		if reached == len(want) {
+			return nil, errors.New("it printed lines the output shown leaves out with no … line in their place")
+		}
+		return nil, fmt.Errorf("no line printed where the output shown has\n    %s", want[reached])
 	}
 	for _, n := range learn {
 		if _, ok := vals[n]; !ok {
@@ -615,21 +663,28 @@ func TestGuidesRehearse(t *testing.T) {
 // TestGuideOutputMatch holds the rehearsal's matching to what it must refuse and take, so a guide can't pass by a
 // match gone soft.
 func TestGuideOutputMatch(t *testing.T) {
-	printed := "2026/12/04 12:00:07 host swarms.example.org at https://swarms.example.org (key did:key:z6Mkabc)\nnext"
+	printed := "2026/12/04 12:00:07 host swarms.example.org at https://swarms.example.org (key did:key:z6Mkabc)\nnext\nlast"
 	for _, c := range []struct {
 		shown            string
 		learn, anyOf     []string
 		unordered, match bool
 		want             string
 	}{
-		{shown: "… host swarms.example.org at https://swarms.example.org (key did:key:z6MkSAMPLE)", learn: []string{"did:key:z6MkSAMPLE"}, match: true, want: "did:key:z6Mkabc"},
-		{shown: "… host swarms.example.org at https://swarms.example.org (key …)", match: true},
-		{shown: "… hosts swarms.example.org …", match: false},
-		{shown: "next\n… host …", match: false},
-		{shown: "next\n… host …", unordered: true, match: true},
-		{shown: "2026/01/01 00:00:00 host …", anyOf: []string{"2026/01/01", "00:00:00"}, match: true},
-		{shown: "2026/01/01 00:00:00 host …", match: false},
-		{shown: "next\nnext", unordered: true, match: false},
+		{shown: "… host swarms.example.org at https://swarms.example.org (key did:key:z6MkSAMPLE)\n…", learn: []string{"did:key:z6MkSAMPLE"}, match: true, want: "did:key:z6Mkabc"},
+		{shown: "… host swarms.example.org at https://swarms.example.org (key …)\nnext\nlast", match: true},
+		{shown: "… host swarms.example.org at https://swarms.example.org (key …)", match: false}, // two lines cut, unmarked
+		{shown: "… host …\nlast", match: false}, // a line cut, unmarked
+		{shown: "… host …\n…\nlast", match: true},
+		{shown: "…\nlast", match: true},
+		{shown: "…\nnext\n…", match: true},
+		{shown: "… hosts swarms.example.org …\n…", match: false},
+		{shown: "next\n… host …\nlast", match: false},
+		{shown: "next\n… host …\nlast", unordered: true, match: true},
+		{shown: "next\n… host …", unordered: true, match: false},
+		{shown: "next\n… host …\n…", unordered: true, match: true},
+		{shown: "2026/01/01 00:00:00 host …\n…", anyOf: []string{"2026/01/01", "00:00:00"}, match: true},
+		{shown: "2026/01/01 00:00:00 host …\n…", match: false},
+		{shown: "next\nnext\n…", unordered: true, match: false},
 	} {
 		vals, err := match(c.shown, printed, c.learn, c.anyOf, c.unordered)
 		if (err == nil) != c.match {
@@ -637,6 +692,19 @@ func TestGuideOutputMatch(t *testing.T) {
 		}
 		if c.want != "" && vals[c.learn[0]] != c.want {
 			t.Errorf("%q learned %q, want %q", c.shown, vals[c.learn[0]], c.want)
+		}
+	}
+	doctor := "otter-facts/founder\n  ok   bridge    running, 12 entries\n  FAIL host      unreachable\n  ok   harness   claude on PATH"
+	for _, c := range []struct {
+		shown            string
+		unordered, match bool
+	}{
+		{shown: "otter-facts/founder\n…\n  ok   harness   claude on PATH", match: false},
+		{shown: "otter-facts/founder\n…\n  FAIL host      unreachable\n…", match: true},
+		{shown: "…\n  ok   bridge    running, 12 entries\n…", unordered: true, match: false},
+	} {
+		if _, err := match(c.shown, doctor, nil, nil, c.unordered); (err == nil) != c.match {
+			t.Errorf("%q: %v, want a match: %v", c.shown, err, c.match)
 		}
 	}
 }

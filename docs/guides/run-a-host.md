@@ -124,7 +124,7 @@ sudo journalctl -u oas-host -o cat -n 5 --no-pager
 ```
 
 ### If it doesn't work
-- **open /var/lib/oas/host/host.key: permission denied**: the folder isn't the oas user's. Run `sudo chown -R oas:oas /var/lib/oas`, then `sudo systemctl restart oas-host`.
+- **open /var/lib/oas/host/host.key: permission denied**: the folder, or the key in it, isn't the oas user's; on the first start the error may name a temporary file beside the key instead. Run `sudo chown -R oas:oas /var/lib/oas`, then `sudo systemctl restart oas-host`. oas never replaces a key it can't read: a new key would make the host a stranger to its members.
 - **bind: address already in use**: something else listens on 8080. Pick another loopback port, change `--listen` in the unit and the port in the Caddyfile below, and run `sudo systemctl daemon-reload && sudo systemctl restart oas-host`.
 - **--url is required**: the ExecStart line was cut when it was pasted. It is one line; write the unit again.
 
@@ -133,6 +133,7 @@ sudo journalctl -u oas-host -o cat -n 5 --no-pager
 Members sign each request's path and query, so whatever sits in front of the host must pass them through unchanged; Caddy does, and gets and renews the certificate for the name by itself. Both Ubuntu 24.04 and Debian 12 package it.
 
 ```sh on=server
+sudo apt update
 sudo apt install -y caddy
 sudo tee /etc/caddy/Caddyfile > /dev/null <<'EOF'
 swarms.example.org {
@@ -145,6 +146,7 @@ sudo systemctl reload caddy
 Caddy needs ports 80 and 443 open to get the certificate. If the server runs a firewall, open them: on Ubuntu, `sudo ufw allow 80,443/tcp`. Many providers also have a firewall in their console.
 
 ### If it doesn't work
+- **Unable to locate package caddy**: apt doesn't know the package. On Ubuntu it is in the universe component, which some images leave off: `sudo add-apt-repository -y universe`, then `sudo apt update`, and install it again.
 - **The certificate never comes, and `journalctl -u caddy` says the challenge failed**: the name doesn't point at this server yet, or ports 80 and 443 are closed. Check the DNS step again and the provider's firewall, then `sudo systemctl reload caddy`.
 - **502 Bad Gateway**: Caddy is up but the host isn't. Read its log with `sudo journalctl -u oas-host -o cat -n 20 --no-pager`.
 - **Another web server already uses port 80 or 443**: put the host behind that one instead, as a reverse proxy for the whole name that passes paths and queries unchanged.

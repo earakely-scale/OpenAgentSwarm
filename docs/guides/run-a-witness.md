@@ -10,6 +10,9 @@ needs:
 vars:
 - witness.example.net = the witness's domain name
 - swarms.example.org = the host's domain name
+printed:
+- witness.example.net/w1+36a9bc23+BLxvd81oDphVaKXqmhu9ifyZe3QnJEQZYtZJitImksGf = the witness's key, as step 2 prints it
+- p-7c2e19a4d0 = the proposal's id, as oas propose prints it
 next: run-a-standby, troubleshoot-with-doctor
 ---
 
@@ -51,7 +54,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now oas-witness
 ```
 
-Its log names its verifier key, the key its cosignatures check against, which it also writes to `vkey` in its folder.
+Its log names its verifier key, the key its cosignatures check against, which it also writes to `vkey` in its folder. The steps after this one need it: where they show the example key, put yours.
 
 <!-- rehearse: learn: witness.example.net/w1+36a9bc23+BLxvd81oDphVaKXqmhu9ifyZe3QnJEQZYtZJitImksGf -->
 <!-- rehearse: any: 2026/12/04 12:05:31 -->
@@ -74,6 +77,7 @@ witness.example.net/w1+36a9bc23+BLxvd81oDphVaKXqmhu9ifyZe3QnJEQZYtZJitImksGf
 Serve it over TLS at its own name, as for the host, with Caddy proxying `witness.example.net` to `127.0.0.1:8091`.
 
 ```sh on=witness
+sudo apt update
 sudo apt install -y caddy
 sudo tee /etc/caddy/Caddyfile > /dev/null <<'EOF'
 witness.example.net {
@@ -174,8 +178,10 @@ oas doctor
 ```
 
 ```output
-otters/founder
+otter-facts/founder
+…
   ok   final     checkpoint at 21, signed by swarms.example.org, witness.example.net/w1
+…
 ```
 
 ### If it doesn't work
