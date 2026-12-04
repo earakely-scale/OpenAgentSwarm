@@ -284,7 +284,13 @@ the winner's notice shows it could claim.
 **Every bridge says who didn't take over.** Once a handoff has stalled past `handoff_rounds` (or its winner is silent),
 every bridge raises a `STANDBY` alarm naming the member that didn't take the swarm over, whether or not an exit can
 skip it, and resolves it once a host serves a later tenure. Voters drop a member that stays down with `policy.set`
-(`oas propose-standby --remove`).
+(`oas propose-standby --remove`). A bridge names the member only once it has had `handoff_rounds` with the way clear
+as the bridge sees it, and no exit came first before then. While something else holds the handoff up, a `HANDOFF`
+alarm names that instead: the relay, while the bridge can't read it and hasn't found it lost (the member can't post its
+`host.move` there either); the frozen log, while no final checkpoint covers it (the member's copy cosigns only final
+checkpoints, so it can't claim the log); the relay's witnesses, while the member's `host.move` waits for them; or an
+exit that came first meanwhile. Once the relay answers again, or what the alarm named lets go, the member has
+`handoff_rounds` from then. Members still exit on the handoff's own deadline: only the alarm waits.
 
 **Silent after winning.** An incoming member that posts its notice, is the relay's first, and never serves would hold
 the swarm for good: no notice behind it can decide that tenure, and a move's standby has this property today. So an
@@ -481,7 +487,10 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
   raises a `STANDBY` alarm naming the member that didn't take over once a handoff stalls, resolved once a host serves
   (`handoffAlarmLocked`). `TestCommitteeOfTwoHandsTheLogBack` stops the incoming member of a two-member committee: the
   alarm is raised, the log goes back to the host in about six seconds (`handoff_rounds` is four), and the alarm is
-  resolved; `TestRelayFollowsAHandoffBackToTheHostItLeaves` checks the relay.
+  resolved; `TestRelayFollowsAHandoffBackToTheHostItLeaves` checks the relay. A handoff something else holds up raises
+  a `HANDOFF` alarm naming it instead (`handoffHeldLocked`, `clearedAt`):
+  `TestCommitteeBlamesTheRelayForAHandoffItHoldsUp` takes the only relay down across a handoff, and
+  `TestCommitteeExitBelowAFrozenLogIsNoFork` the witness, as a soak's chaos did; neither names the incoming member.
 - `oas create --committee <epoch_rounds>[,<handoff_rounds>]` (with `--rules 5` and two or more `--standby`); a
   `committee` in `--policy` below rules 5 is refused rather than ignored. `oas propose policy.set '{"committee":…}'`
   starts, changes or (`{}`) stops one.

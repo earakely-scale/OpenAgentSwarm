@@ -147,11 +147,12 @@ func (b *Bridge) committeeFailureLocked() string {
 }
 
 // handoffAlarmLocked raises, once a rules-5 handoff has stalled past handoff_rounds (no member took the frozen log over
-// handoff_rounds after this bridge first read drand since, or the winner is silent), a STANDBY alarm naming the member
-// that didn't take over, whether or not an exit can skip it, and resolves it once a host serves a later tenure. While
-// the member's host.move waits on the relay for a witnessed checkpoint and no notice was taken, it raises a HANDOFF
-// alarm blaming the witnesses instead, and the STANDBY one only if the member still hasn't taken over handoff_rounds
-// after the witnesses cosigned it. Call with b.mu held.
+// handoff_rounds after this bridge first read drand since, or the winner is silent), an alarm saying what holds it up,
+// and resolves it once a host serves a later tenure. The incoming member is named (STANDBY, for voters to drop) only
+// once it has had handoff_rounds with the way clear, as this bridge sees it, and no exit came first before then. While
+// something else holds the way (handoffHeldLocked: the relay this bridge can't read, the frozen log without a final
+// checkpoint, the member's host.move waiting for the relay's witnesses), a HANDOFF alarm names that instead; once it
+// lets go the member has handoff_rounds from there. Call with b.mu held.
 func (b *Bridge) handoffAlarmLocked() {
 	key := "handoff\x00" + strconv.Itoa(b.st.Tenure)
 	for k := range b.alarmKeys {
@@ -162,63 +163,131 @@ func (b *Bridge) handoffAlarmLocked() {
 	c := b.st.CommitteeOn()
 	if c == nil || b.st.Handoff == nil || b.st.Moving == nil || b.upgrade != "" {
 		b.resolve(key)
-		b.witnessedAt = 0
+		b.clearedAt = 0
 		return
 	}
 	if b.drandRound == 0 {
 		return
 	}
 	_, raised := b.alarmKeys[key]
-	if raised && b.handoffBlame == "witnesses" && !b.mailboxMove {
-		// The relay's order is witnessed again: the member has handoff_rounds from here.
-		b.witnessedAt, b.handoffBlame, raised = b.drandRound, "", false
+	held := b.handoffHeldLocked()
+	if raised && heldBlame(b.handoffBlame) && b.handoffBlame != held {
+		// What the alarm named holds the handoff up no more: the member has handoff_rounds from here.
+		b.clearedAt, b.handoffBlame, raised = max(b.clearedAt, b.drandRound), "", false
 		b.resolve(key)
 	}
-	who, size := b.st.Moving.Name, b.entries.len()
-	stalled := b.handoffDrand > 0 && b.drandRound > satAdd(max(b.handoffDrand, b.witnessedAt), c.Handoff())
-	if stalled && b.mailboxMove && b.firstNotice == nil {
-		// The member's host.move is on the relay, and no witnessed checkpoint covers it yet: the handoff waits on the
-		// relay's witnesses (watchMailbox's RELAY alarm names them), not on the member it is frozen for.
-		if !raised || b.handoffBlame != "witnesses" {
-			b.handoffBlame = "witnesses"
-			b.alarmFor(key, fmt.Sprintf("HANDOFF: the log froze for %s at entry %d (round %d), and its host.move is "+
-				"on the relay with %d entries no checkpoint the witness quorum cosigned covers yet: no notice of tenure "+
-				"%d decides anything until one does, so the handoff waits on the witnesses, not on %s (see the RELAY "+
-				"alarm)", who, size, b.st.Handoff.Round, b.mailboxWaiting, b.st.Tenure+1, who))
+	who, size, round := b.st.Moving.Name, b.entries.len(), b.st.Handoff.Round
+	due := b.handoffDrand > 0 && b.drandRound > satAdd(b.handoffDrand, c.Handoff())
+	if due && held != "" {
+		if !raised || b.handoffBlame != held {
+			b.handoffBlame = held
+			b.alarmFor(key, b.heldAlarmLocked(held, c.Handoff()))
 		}
 		return
 	}
-	if raised && b.handoffBlame != "witnesses" {
+	if raised {
 		return
 	}
+	from := max(b.handoffDrand, b.clearedAt)
+	stalled := b.handoffDrand > 0 && b.drandRound > satAdd(from, c.Handoff())
+	first := b.firstNotice
+	// An exit notice first decides the tenure, so the member's own notice, if it posted one, decides nothing: when the
+	// exit came before the member had handoff_rounds with the way clear, the stall is that exit's, not the member's,
+	// whom voters shouldn't drop for it. An exit to the member itself (a lost relay's replacement) still leads to it.
+	exit := due && first != nil && !first.Move && first.Statement.Tenure == b.st.Tenure+1
 	switch {
-	case b.handoffDrand > 0 && b.drandRound > satAdd(b.handoffDrand, c.Handoff()) && b.firstNotice != nil &&
-		!b.firstNotice.Move && b.firstNotice.Statement.Tenure == b.st.Tenure+1 &&
-		b.firstNotice.Round < satAdd(b.st.Handoff.Round, c.Handoff()):
-		// An exit notice came first, posted before any member could find the handoff stalled, so the incoming member's
-		// own notice, if it posted one, decides nothing: the stall is that notice's, not the member's, whom voters
-		// shouldn't drop for it.
-		x := b.firstNotice.Statement
+	case exit && first.Round < satAdd(round, c.Handoff()):
+		// Posted before any member could find the handoff stalled: its author's own finding against the host before.
+		x, why := first.Statement, ""
+		if first.Kind != "" {
+			why = fmt.Sprintf(" (a %s finding)", first.Kind)
+		}
+		b.handoffBlame = "exit"
+		b.alarmFor(key, fmt.Sprintf("HANDOFF: the relay's first notice of tenure %d is %s's exit to %s at entry %d%s, "+
+			"received at round %d, ahead of any host.move by %s, for whom the log froze at entry %d (round %d): the "+
+			"handoff waits on that exit, which members sign once they find it stalled. One such exit may be an honest "+
+			"finding against the host; a member whose exits hold up handoff after handoff is one voters can remove",
+			x.Tenure, first.Author, x.Target.Name, x.BaseSize, why, first.Round, who, size, round))
+	case exit && first.Statement.Target != *b.st.Moving && first.Round < satAdd(b.clearedAt, c.Handoff()):
+		// Posted once members found the handoff stalled, while something else held the member up.
+		x := first.Statement
 		b.handoffBlame = "exit"
 		b.alarmFor(key, fmt.Sprintf("HANDOFF: the relay's first notice of tenure %d is %s's exit to %s at entry %d, "+
-			"ahead of any host.move by %s, for whom the log froze at entry %d (round %d): the handoff waits on that "+
-			"exit, which members sign once they find it stalled. If %s posts such notices at handoffs, voters can "+
-			"remove it", x.Tenure, b.firstNotice.Author, x.Target.Name, x.BaseSize, who, size, b.st.Handoff.Round,
-			b.firstNotice.Author))
+			"received at round %d, before %s, for whom the log froze at entry %d (round %d), had handoff_rounds (%d) "+
+			"with the way clear (from round %d as this bridge saw it: the relay answering, the frozen log and its "+
+			"host.move witnessed): the handoff waits on that exit, not on %s", x.Tenure, first.Author, x.Target.Name,
+			x.BaseSize, first.Round, who, size, round, c.Handoff(), b.clearedAt, who))
 	case b.silentWinnerLocked():
 		b.handoffBlame = "member"
 		b.alarmFor(key, fmt.Sprintf("STANDBY %s won the relay for tenure %d at round %d and hasn't taken the swarm "+
 			"over %d rounds later (handoff_rounds %d): members skip its tenure. Voters can drop it with oas "+
 			"propose-standby --remove %s", who, b.st.Tenure+1, b.winnerRound, b.drandRound-b.winnerRound, c.Handoff(),
 			who))
-	case stalled && (b.firstNotice == nil || !b.firstNotice.Move):
+	case stalled && (first == nil || !first.Move):
 		// A first notice that is the member's own host.move is its part done: silentWinnerLocked times it from there.
 		b.handoffBlame = "member"
 		b.alarmFor(key, fmt.Sprintf("STANDBY %s hasn't taken the swarm over: the log froze for it at entry %d (round "+
-			"%d), and drand is %d rounds past this bridge's first reading since (handoff_rounds %d). Members exit to "+
-			"another member, or back to the host it leaves when none answers; voters can drop it with oas "+
-			"propose-standby --remove %s", who, size, b.st.Handoff.Round, b.drandRound-b.handoffDrand, c.Handoff(), who))
+			"%d), and drand is %d rounds past round %d, from which this bridge saw the way to it clear (handoff_rounds "+
+			"%d). Members exit to another member, or back to the host it leaves when none answers; voters can drop it "+
+			"with oas propose-standby --remove %s", who, size, round, b.drandRound-from, from, c.Handoff(), who))
 	}
+}
+
+// heldBlame says whether a handoff alarm's blame is something other than a member holding the handoff up.
+func heldBlame(blame string) bool {
+	return blame == "relay" || blame == "checkpoint" || blame == "witnesses"
+}
+
+// handoffHeldLocked is what, other than the incoming member, holds a handoff up as this bridge sees it, or "": the
+// relay this bridge reads, which doesn't answer it (once it found the swarm's relay lost, the RELAY alarm names that
+// one, and this bridge reads the replacement); a final checkpoint of the frozen log, before which the member's copy
+// can't cosign it nor the member claim it, unless its own host.move came first; or the relay's witnesses, while that
+// host.move waits for them. Call with b.mu held.
+func (b *Bridge) handoffHeldLocked() string {
+	switch {
+	case b.relayFailedAt > 0 && b.readingRelayLocked() != nil:
+		return "relay"
+	case b.finalDrand == 0 && (b.firstNotice == nil || !b.firstNotice.Move):
+		return "checkpoint"
+	case b.mailboxMove && b.firstNotice == nil:
+		return "witnesses"
+	}
+	return ""
+}
+
+// heldAlarmLocked is the HANDOFF alarm naming what holds the handoff up (handoffHeldLocked), not the member it is
+// frozen for. Call with b.mu held.
+func (b *Bridge) heldAlarmLocked(held string, handoff uint64) string {
+	who, size, round, next := b.st.Moving.Name, b.entries.len(), b.st.Handoff.Round, b.st.Tenure+1
+	switch held {
+	case "relay":
+		rp := b.readingRelayLocked()
+		since := "since this bridge started"
+		if n := b.drandRound - min(b.drandRound, b.relayFailedAt); b.relayFailedAt > 1 && n > 0 {
+			since = fmt.Sprintf("for %d rounds, since round %d", n, b.relayFailedAt)
+		} else if b.relayFailedAt > 1 {
+			since = fmt.Sprintf("since round %d", b.relayFailedAt)
+		}
+		lost := ""
+		if b.st.ReplacementRelay() == nil {
+			lost = "; the policy names no relay to replace it"
+		}
+		return fmt.Sprintf("HANDOFF: the log froze for %s at entry %d (round %d), and relay %s hasn't answered this "+
+			"bridge %s%s: this bridge can read no notice of tenure %d there, %s's host.move included, so the handoff "+
+			"waits on the relay, not on %s, which has handoff_rounds (%d) from when the relay answers again", who, size,
+			round, rp.Name, since, lost, next, who, who, handoff)
+	case "checkpoint":
+		return fmt.Sprintf("HANDOFF: the log froze for %s at entry %d (round %d), and no final checkpoint (the host's, "+
+			"cosigned by the witness quorum) covers it yet: this bridge's covers %d entries. %s can't claim the frozen "+
+			"log until one does, so the handoff waits on that checkpoint, not on %s, which has handoff_rounds (%d) "+
+			"from then", who, size, round, sizeOf(b.cp), who, who, handoff)
+	}
+	// The member's host.move is on the relay, and no witnessed checkpoint covers it yet: the handoff waits on the
+	// relay's witnesses (watchMailbox's RELAY alarm names them), not on the member it is frozen for.
+	return fmt.Sprintf("HANDOFF: the log froze for %s at entry %d (round %d), and its host.move is on the relay with %d "+
+		"entries no checkpoint the witness quorum cosigned covers yet: no notice of tenure %d decides anything until "+
+		"one does, so the handoff waits on the witnesses, not on %s (see the RELAY alarm)", who, size, round,
+		b.mailboxWaiting, next, who)
 }
 
 // silentWinnerLocked says whether the member that won the relay for a handoff (its host.move is the relay's first

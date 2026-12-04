@@ -146,6 +146,9 @@ func (b *Bridge) noteRelayReadLocked(failed bool) {
 	}
 	switch {
 	case !failed:
+		if b.relayFailedAt > 0 {
+			b.clearedAt = max(b.clearedAt, b.drandRound) // a handoff's incoming member has handoff_rounds from here
+		}
 		b.relayFailedAt = 0
 	case b.relayFailedAt == 0:
 		b.relayFailedAt = max(b.drandRound, 1)
@@ -160,7 +163,9 @@ func (b *Bridge) noteRelayReadLocked(failed bool) {
 	if r == nil || !forked && b.drandRound <= satAdd(b.relayFailedAt, c.Handoff()) {
 		return
 	}
-	b.relayLost = b.st.Tenure + 1
+	// This bridge reads the replacement from here, and the reads that fail from now on are the replacement's; the way to
+	// the frozen log goes through it, and the incoming member has handoff_rounds again.
+	b.relayLost, b.relayFailedAt, b.clearedAt = b.st.Tenure+1, 0, max(b.clearedAt, b.drandRound)
 	why := fmt.Sprintf("hasn't answered for %d rounds", c.Handoff())
 	if forked {
 		why = "signed two histories of its mailbox (relay-fork.json)"

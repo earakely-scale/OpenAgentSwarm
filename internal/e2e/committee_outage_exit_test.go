@@ -30,12 +30,12 @@ type outageExit struct {
 	fb, carol *bridge.Bridge
 	until     func(what string, d time.Duration, ok func() bool)
 	task      string // the task the founder claimed
-	// host is the committee member whose term froze and target the one the exit names.
-	host, target int
-	name, key    string
-	frozen       int   // the tenure that froze
-	base         int64 // the exit's base
-	size         int64 // the frozen log's entries
+	// host is the committee member whose term froze, in the one it froze for, and target the one the exit names.
+	host, in, target int
+	name, key        string
+	frozen           int   // the tenure that froze
+	base             int64 // the exit's base
+	size             int64 // the frozen log's entries
 }
 
 // startOutageExit runs the swarm up to the founder's exit notice on the relay, the witness down for the hosts. during
@@ -102,6 +102,7 @@ func startOutageExit(t *testing.T, ctx context.Context, during func(o *outageExi
 	for i, s := range o.c.members {
 		switch s.Info().Key {
 		case in.Key:
+			o.in = i
 		case st.HostKey:
 			o.host = i
 		default:
@@ -251,6 +252,9 @@ func (o *outageExit) noFork() {
 //     target meanwhile: a copy a takeover cut back cosigns the new tenure from its base.
 //   - They didn't scan the new tenure's entries below the frozen size for the files they name, and cosigned without
 //     the founder's file: a copy a takeover cut back scans from the base again.
+//
+// Nor did the incoming member, which couldn't claim the frozen log, do anything wrong: the handoff alarm names the
+// missing final checkpoint, then the exit, never the member.
 func TestCommitteeExitBelowAFrozenLogIsNoFork(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
@@ -261,6 +265,16 @@ func TestCommitteeExitBelowAFrozenLogIsNoFork(t *testing.T) {
 		for i := 0; i < 3; i++ {
 			sendThrough(t, ctx, o.fb, map[string]any{"oas": "msg.post"}, "during the outage")
 		}
+	})
+
+	in := o.c.members[o.in].Info().Name
+	o.until("the handoff alarm on the frozen log's checkpoint", 10*time.Second, func() bool {
+		for _, a := range openAlarms(o.fb) {
+			if strings.Contains(a, "HANDOFF: the log froze for "+in) && strings.Contains(a, "no final checkpoint") {
+				return true
+			}
+		}
+		return false
 	})
 
 	// The witness is back: it cosigns the frozen log, and every copy cosigns it as well.
@@ -306,6 +320,11 @@ func TestCommitteeExitBelowAFrozenLogIsNoFork(t *testing.T) {
 		return o.counted(o.size)
 	})
 	o.noFork()
+	for _, a := range alarms(o.fb) {
+		if strings.Contains(a, "STANDBY "+in) {
+			t.Fatalf("the founder blamed %s for a frozen log it couldn't claim: %s", in, a)
+		}
+	}
 	t.Logf("tenure %d froze at %d entries, unwitnessed; %s took tenure %d over from entry %d, and every copy cosigned "+
 		"it from there, the founder's file at entry %d included, with no FORK", o.frozen, o.size, o.name, o.frozen+1,
 		o.base, at)

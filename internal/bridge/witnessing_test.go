@@ -153,7 +153,7 @@ func TestAWaitingMailboxBlamesTheWitnesses(t *testing.T) {
 	st.Policy.Relay = &state.Relay{Name: "relay.example", URL: "https://relay.example", VKey: rs.VKey}
 	st.Policy.Witnesses = []state.Witness{{Name: "w0", URL: w0.url}, {Name: "w1", URL: w1.url}}
 	st.Moving, st.Handoff = &sbs[1], &state.Handoff{Round: 150, From: "did:key:host"}
-	b := &Bridge{st: st, drandRound: 200, handoffDrand: 151, client: http.DefaultClient,
+	b := &Bridge{st: st, drandRound: 200, handoffDrand: 151, finalDrand: 151, client: http.DefaultClient,
 		cfg: Config{SwarmURL: "https://host.example/s/one", SwarmID: "oas1swarm"}, log: log.New(io.Discard, "", 0)}
 	entry := func(kind string, key ed25519.PrivateKey) relay.Entry {
 		m, _ := proto.NewMessage("oas1swarm", map[string]any{"oas": kind, "statement": map[string]any{"tenure": 2,
