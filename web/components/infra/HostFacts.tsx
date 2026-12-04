@@ -60,7 +60,7 @@ export function Monitor({ h, m, now }: { h: InfraHost; m: MonitorView; now: numb
     return (
       <>
         <Watched h={h} m={m} />
-        {monitorState(h, m).tone === "ok" && <>; no incident named one since {day(m.since)}</>}
+        {monitorState(h, m).tone === "ok" && <>; no incident named one since {m.first && m.first.slice(0, 10) > m.since ? <>its first run, on {day(m.first)}</> : day(m.since)}</>}
       </>
     );
   const [last] = h.incidents;

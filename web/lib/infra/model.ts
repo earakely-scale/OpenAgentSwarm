@@ -77,7 +77,9 @@ export type Infra = {
  * lists, which lists the index's swarms in their order), and an open incident whose report says it opened none. */
 export type MonitorView = {
   latest: MonitorLatest;
+  /** The first day of the record's window, and where the record itself starts: its first run, or the first day one ran. */
   since?: string;
+  first?: string;
   error?: string;
   watched?: { host: string; name: string; path: string };
   blind?: { number: number; url: string };
