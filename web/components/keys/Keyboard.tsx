@@ -10,7 +10,7 @@ import KeysHelp from "./KeysHelp";
 import { lists, useShortcuts, type Shortcut } from "./registry";
 import { answering, starts, useShortcutList } from "./resolve";
 import { announce, help, openHelp, said as told, useKeysOn } from "./settings";
-import { step } from "./step";
+import { noteMore, step } from "./step";
 import s from "./Keys.module.css";
 
 lists.step = step;
@@ -147,14 +147,16 @@ export default function Keyboard() {
   }, []);
   // The page in the address decides whether the header, and its search, shows.
   useEffect(() => setSearch(searchShows()), [path]);
-  // What a key activates says so while the keys answer: the search button, and the links to an item either side.
+  // What a key activates says so while the keys answer: the search button, unless the page's own search takes /, and
+  // the links to an item either side.
+  const slash = list.some((x) => x.group === "site" && x.keys.includes("/"));
   useEffect(() => {
-    document.querySelector(SEARCH)?.setAttribute("aria-keyshortcuts", on ? "/ Meta+K Control+K" : "Meta+K Control+K");
+    document.querySelector(SEARCH)?.setAttribute("aria-keyshortcuts", on && slash ? "/ Meta+K Control+K" : "Meta+K Control+K");
     for (const a of document.querySelectorAll<HTMLElement>('a[data-keys="prev"], a[data-keys="next"]')) {
       if (on) a.setAttribute("aria-keyshortcuts", a.dataset.keys === "prev" ? "[" : "]");
       else a.removeAttribute("aria-keyshortcuts");
     }
-  }, [on, path]);
+  }, [on, path, slash]);
 
   const go = (to: string) => () => router.push(to);
   const goes: Shortcut[] = [
@@ -221,8 +223,12 @@ export default function Keyboard() {
       }
     };
     window.addEventListener("keydown", onKey);
+    addEventListener("focusin", noteMore);
+    addEventListener("click", noteMore, true);
     return () => {
       window.removeEventListener("keydown", onKey);
+      removeEventListener("focusin", noteMore);
+      removeEventListener("click", noteMore, true);
       window.clearTimeout(st.timer);
     };
   }, [embed]);

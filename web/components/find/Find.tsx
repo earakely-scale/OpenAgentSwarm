@@ -21,6 +21,8 @@ type Scope = SwarmRef & { repos: string[] };
 const GoToDefinition = dynamic(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition), { ssr: false });
 
 const DEBOUNCE_MS = 250;
+/** Where the results' own keys work, as the shortcuts' help says it. */
+const IN_HITS = "In the results, on one";
 const KIND_LABEL: Record<SearchKind, string> = { code: "Code", tasks: "Tasks", talk: "Talk" };
 const NOUN: Record<SearchKind, [string, string]> = { code: ["file", "files"], tasks: ["task", "tasks"], talk: ["post", "posts"] };
 const langLabel = (l: string) => (Object.hasOwn(LANG_LABEL, l) ? LANG_LABEL[l] : l);
@@ -396,10 +398,14 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
   }, [f, ready, request, fallback]);
 
   const res: SearchResults | undefined = answer?.state === "ok" ? answer.results : undefined;
+  /** Where the hits ended when "Show more" was last pressed: a press whose page is the last takes the button away, and
+   * focus goes on to the first hit it revealed. */
+  const pressed = useRef<number>(undefined);
   const showMore = async () => {
     if (!cursor || paging) return;
     const ctl = new AbortController();
     page.current = ctl;
+    pressed.current = (res?.hits.length ?? 0) + more.length;
     setPaging(true);
     setPageBusy(false);
     try {
@@ -430,9 +436,21 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         input.current?.select();
       },
     },
+    ...((res?.hits.length ?? 0) > 0
+      ? [
+          { keys: ["ArrowDown", "ArrowUp"], does: "The result after or before; up from the first, the box", where: IN_HITS },
+          { keys: ["Escape"], does: "Back to the box", where: IN_HITS },
+        ]
+      : []),
   ]);
 
   const focusHit = (i: number) => list.current?.querySelector<HTMLElement>(`[data-hit="${i}"]`)?.focus();
+  useEffect(() => {
+    const at = pressed.current;
+    if (at === undefined || paging) return;
+    pressed.current = undefined;
+    if (!cursor && document.activeElement === document.body) focusHit(at);
+  }, [paging, cursor]);
   const onListKey = (e: KeyboardEvent<HTMLOListElement>) => {
     const at = (document.activeElement as HTMLElement | null)?.closest("article")?.querySelector<HTMLElement>("[data-hit]")?.dataset.hit;
     if (at === undefined) return;
@@ -667,7 +685,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       )}
       {cursor && hits.length > 0 && (
         <div className={s.moreRow}>
-          <button type="button" className="btn btn-sm" onClick={showMore} disabled={paging} data-keys-more="">
+          <button type="button" className="btn btn-sm" onClick={showMore} aria-disabled={paging || undefined} data-keys-more="">
             {paging ? "Loading…" : `Show more (${hits.length.toLocaleString("en-US")} of ${count(f.kind)})`}
           </button>
           {pageBusy && !paging && <span className={s.said}>Search is busy; try again in a moment.</span>}
