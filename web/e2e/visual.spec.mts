@@ -38,6 +38,9 @@ type State = {
    * moment and the fake index logging nothing new; nor do the canvases: under reduced motion the network and the
    * code's growth settle to one still frame, and the galaxy, the one WebGL canvas, never starts. */
   mask?: (p: Page) => Locator[];
+  /** Pixels a state may differ by, for an edge the engine anti-aliases a little differently from run to run: why is
+   * said beside each. Every other state is exact. */
+  tolerate?: number;
   /** A page taller than this many CSS pixels is compared down to it (the default is two screens: CAP). */
   height?: number;
   slow?: true;
@@ -122,6 +125,9 @@ const STATES: State[] = [
       await expect(player.getByRole("article", { name: "Step 6 of 24" })).toBeVisible();
       await expect(player.getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/)).toBeVisible({ timeout: 30_000 });
     },
+    // The playing change's bar is a rounded clip of its stacked shares inside a ring, whose top corners Chromium
+    // anti-aliases a shade apart from one CI run to the next (11 pixels seen); a bar a pixel taller is some 40.
+    tolerate: 20,
   },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
   { name: "talk", path: `${big.base}/talk`, ready: h1() },
@@ -245,6 +251,9 @@ async function settled(page: Page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
+/** Chromium's projects compare exactly, so a state's tolerance applies there; the others' ratio already allows more. */
+const exact = () => test.info().project.use.browserName === "chromium";
+
 for (const s of STATES) {
   test(s.name, async ({ page }) => {
     if (s.slow) test.slow();
@@ -270,6 +279,6 @@ for (const s of STATES) {
     const height = Math.max(view.height, Math.min(tall, cap));
     await page.setViewportSize({ width, height });
     await settled(page);
-    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page) });
+    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page), ...(s.tolerate && exact() ? { maxDiffPixels: s.tolerate } : {}) });
   });
 }
