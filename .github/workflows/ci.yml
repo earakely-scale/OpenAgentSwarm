@@ -238,9 +238,6 @@ jobs:
       - name: pages
         timeout-minutes: 15
         run: node e2e/run.mjs ${{ matrix.modes }} -- --shard=${{ matrix.shard }}
-      - name: "diagnostic: font files built"
-        if: ${{ !cancelled() }}
-        run: grep -m1 'model name' /proc/cpuinfo; for b in .e2e/build-*; do echo "$b $(cat $b/.next/static/media/*.woff2 | sha256sum | cut -c1-16) $(ls $b/.next/static/media/*.woff2 | wc -l)"; done
       - name: budgets
         if: github.job == 'web-e2e-current' && strategy.job-index == 0 && (success() || failure())
         run: npm run budgets
@@ -408,13 +405,10 @@ jobs:
           run-id: ${{ steps.last.outputs.run }}
           github-token: ${{ github.token }}
           path: web/e2e/visual
-      - name: "diagnostic: font files Google serves this runner"
-        run: |
-          grep -m1 'model name' /proc/cpuinfo
-          UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-          for f in "Bricolage+Grotesque:wght@600;700;800" "Inter" "JetBrains+Mono:wght@400;500"; do
-            echo "$f $(curl -s -A "$UA" "https://fonts.googleapis.com/css2?family=$f&display=swap" | grep -o 'https://fonts.gstatic.com/[^)]*' | sort | sha256sum | cut -c1-16)"
-          done
+      - name: the runner's CPU
+        # Hosted runners come with different CPUs from one job to the next, on which Chromium can set a page's text a
+        # pixel apart: a diff to read beside the CPU that drew the baselines.
+        run: grep -m1 'model name' /proc/cpuinfo
       - name: screenshots
         id: shots
         timeout-minutes: 15
@@ -434,9 +428,6 @@ jobs:
           path: web/e2e/visual/
           retention-days: 90
           if-no-files-found: error
-      - name: "diagnostic: font files built"
-        if: ${{ !cancelled() }}
-        run: cat .e2e/build-visual/.next/static/media/*.woff2 | sha256sum | cut -c1-16
   web-visual:
     # The one check that stands for the visual runs, whichever engines they took.
     name: web-visual
