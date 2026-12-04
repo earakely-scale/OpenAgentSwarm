@@ -99,7 +99,9 @@ const STATES: State[] = [
       // The keyboard lands on the card's first link, its ring drawn in every shot.
       await expect(p.getByRole("dialog").getByRole("link").first()).toBeFocused();
     },
-    mask: outline,
+    // On a phone, CI draws the code's text beside the gutter a device pixel to one side in some runs and not others
+    // (the same page shot again locally is exact); the "file" state holds that text, so here it's the gutter alone.
+    mask: (p) => [...outline(p), ...(p.viewportSize()!.width < 1000 ? [p.locator("pre.shiki")] : [])],
     slow: true,
   },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
