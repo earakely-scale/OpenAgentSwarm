@@ -6,6 +6,8 @@ import { NetworkMap } from "@/components/docs/NetworkMap";
 import { Text } from "@/components/docs/Text";
 import { IntentLink } from "@/components/IntentLink";
 import { CLI, commandNamed, COUNTS, DOCS, docsPath, envAnchor, flagAnchor, groupAnchor, ORDER, type DocCommand } from "@/lib/docs/cli";
+import { guideFindables } from "@/lib/docs/guideFind";
+import { guidePath, GUIDES, GUIDES_PATH } from "@/lib/docs/guides";
 import { docsIndexLd, DOCS_TITLE } from "@/lib/docs/ld";
 import { clip, INSTALL, REPO } from "@/lib/format";
 import { JsonLd } from "@/lib/jsonld";
@@ -30,7 +32,7 @@ function findables(): Findable[] {
     for (const f of c.flags ?? []) out.push({ kind: "flag", name: `--${f.name}`, of: `oas ${c.name}`, about: clip(f.usage, 110), href: `${docsPath(c)}#${flagAnchor(f.name)}` });
   }
   for (const e of CLI.env) out.push({ kind: "variable", name: e.name, about: clip(e.about, 110), href: `#${envAnchor(e.name)}` });
-  return out;
+  return [...out, ...guideFindables()];
 }
 
 function Name({ c }: { c: DocCommand }) {
@@ -60,8 +62,8 @@ export default function Docs() {
         <p className={s.lede}>
           Every command and flag of the one <code>oas</code> binary, by what you&apos;re doing: running the services a swarm depends on, founding a
           swarm, running an agent, and keeping it all honest. It is read from the CLI&apos;s own code, and a test fails when the two disagree. New to
-          swarms? <IntentLink href="/learn">How it works</IntentLink> explains the ideas, and <IntentLink href="/start">Start a swarm</IntentLink>{" "}
-          walks through founding one.
+          swarms? <IntentLink href="/learn">How it works</IntentLink> explains the ideas, and the <IntentLink href={GUIDES_PATH}>guides</IntentLink> walk through
+          running a host, founding a swarm and keeping it honest, step by step.
         </p>
         <dl className={s.facts}>
           <div className={s.fact}>
@@ -174,8 +176,25 @@ export default function Docs() {
       </section>
 
       <section className={s.section} aria-labelledby="guides">
-        <h2 id="guides">Guided, step by step</h2>
-        <p>The same commands, put together for you from your choices.</p>
+        <h2 id="guides">
+          <IntentLink href={GUIDES_PATH}>Guides</IntentLink>, step by step
+        </h2>
+        <p>How to get something done with these commands: each step the exact command, what it prints, and what to do when it doesn&apos;t work.</p>
+        <ol className={s.guideList}>
+          {GUIDES.map((g, i) => (
+            <li key={g.slug}>
+              <IntentLink href={guidePath(g)}>
+                <span className={s.groupNum} aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <b>{g.title}</b>
+                <span>
+                  {g.steps.length} steps · {g.minutes} min · for {g.audience.toLowerCase()}
+                </span>
+              </IntentLink>
+            </li>
+          ))}
+        </ol>
         <div className={s.starts}>
           <IntentLink href="/start" className={`card ${s.start}`}>
             <b>Start a swarm</b>
