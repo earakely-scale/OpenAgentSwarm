@@ -167,6 +167,36 @@ type statusTask struct {
 	Until  uint64 `json:"lease_until_round"`
 }
 
+// statusBid is a rules-5 claim window the member bids in, its own claim's or a contest of another's.
+type statusBid struct {
+	Task     string `json:"task"`
+	Title    string `json:"title"`
+	Claimant string `json:"claimant"`
+	Bids     int    `json:"bids"`
+	Close    uint64 `json:"close_round"`
+	Draw     uint64 `json:"draw_round"`
+}
+
+// write prints the bid's status line: beside the member's own claim, the window it may still lose it in; a contest,
+// which the rules count as the member's one claim or bid, with how to withdraw it.
+func (b statusBid) write(w io.Writer, me string, round uint64) {
+	when := "the swarm's next tick fixes when its window closes"
+	switch {
+	case b.Close == 0:
+	case round < b.Close:
+		when = fmt.Sprintf("window closes at round %d, draw at round %d", b.Close, b.Draw)
+	default:
+		when = fmt.Sprintf("window closed at round %d, draw at round %d", b.Close, b.Draw)
+	}
+	if b.Claimant == me {
+		fmt.Fprintf(w, "  window     %s %q, your claim: %s; %s\n", clean(b.Task), clean(b.Title), plural(b.Bids, "bid"),
+			when)
+		return
+	}
+	fmt.Fprintf(w, "  bidding    %s %q, %s's claim: %s; %s; your bid counts as your one claim while it stands (oas "+
+		"release withdraws it)\n", clean(b.Task), clean(b.Title), clean(b.Claimant), plural(b.Bids, "bid"), when)
+}
+
 type statusView struct {
 	Name       string            `json:"name"`
 	Goal       string            `json:"goal"`
@@ -209,7 +239,9 @@ type statusView struct {
 	} `json:"checkpoint"`
 	Claim     *statusTask  `json:"my_claim"`
 	Held      []statusTask `json:"held_tasks"`
+	Bids      []statusBid  `json:"open_bids"`
 	MaxClaims int          `json:"max_claims"`
+	Round     uint64       `json:"round"`
 	Relay     *relayView   `json:"relay"`
 }
 
@@ -284,6 +316,9 @@ func (s statusView) write(w io.Writer) bool {
 		}
 	} else if s.Claim != nil {
 		fmt.Fprintf(w, "  claimed    %s %q (lease to round %d)\n", s.Claim.Task, s.Claim.Title, s.Claim.Until)
+	}
+	for _, b := range s.Bids {
+		b.write(w, s.Agent, s.Round)
 	}
 	fmt.Fprintf(w, "  swarm      %s, %s, %s, rules %d\n", plural(s.Members, "member"), plural(s.Voters, "voter"),
 		plural(s.Entries, "entry"), s.Rules)

@@ -2,6 +2,8 @@ package bridge
 
 import (
 	"fmt"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -288,5 +290,72 @@ func TestHandedClaimIsNoted(t *testing.T) {
 		if want := me == "a1"; (len(got) == 1 && strings.HasPrefix(got[0], "task.assigned")) != want {
 			t.Errorf("%s noted %v; want a task.assigned for the claimant it was handed to only", me, got)
 		}
+	}
+}
+
+// TestStatusShowsOpenBids checks what status shows of a rules-5 member's bids: each claim window it bids in until the
+// window is settled, its own claim's and a contest of another member's, with the bids the window holds and, once a tick
+// fixed them, the rounds it closes and is drawn at. A contest is no task the member holds, yet the rules take no other
+// claim from its bidder while it stands, as they take none from a claimant. Status before rules 5 shows no bids.
+func TestStatusShowsOpenBids(t *testing.T) {
+	g := newLoadLog(t, filepath.Join(t.TempDir(), "log.jsonl"), 17)
+	g.genesis(3)
+	for _, title := range []string{"first", "second"} {
+		if !g.send(g.byID["founder"], map[string]any{"oas": "task.create", "title": title, "body": "Do it.",
+			"criteria": "Done.", "starter": true}, "", nil) {
+			t.Fatalf("task %q refused", title)
+		}
+	}
+	ids := sortedIDs(g.st.Tasks)
+	task, other := g.st.Tasks[ids[0]], ids[1]
+	status := func(agent string) map[string]any {
+		return (&Bridge{st: g.st.Clone(), cfg: Config{Agent: agent}}).Status()
+	}
+	bids := func(agent string) []map[string]any {
+		got, _ := status(agent)["open_bids"].([]map[string]any)
+		return got
+	}
+	claim := func(agent, id string) bool {
+		return g.send(g.byID[agent], map[string]any{"oas": "task.claim", "task": id}, "", nil)
+	}
+	if !claim("load-0", task.ID) {
+		t.Fatal("claim refused")
+	}
+	if got := bids("load-0"); len(got) != 1 || !maps.Equal(got[0], map[string]any{"task": task.ID,
+		"title": task.Title, "claimant": "load-0", "bids": 1}) {
+		t.Fatalf("the claimant's window, its rounds not fixed yet: %v", got)
+	}
+	if !claim("load-1", task.ID) {
+		t.Fatal("contest refused")
+	}
+	g.tick()
+	w := g.st.Tasks[task.ID].Window
+	if w == nil || w.Close == 0 || w.Draw <= w.Close {
+		t.Fatalf("the tick fixed no rounds: %+v", w)
+	}
+	want := map[string]any{"task": task.ID, "title": task.Title, "claimant": "load-0", "bids": 2,
+		"close_round": w.Close, "draw_round": w.Draw}
+	for _, agent := range []string{"load-0", "load-1"} {
+		if got := bids(agent); len(got) != 1 || !maps.Equal(got[0], want) {
+			t.Fatalf("%s's bids: %v, want %v", agent, got, want)
+		}
+	}
+	if got, ok := status("load-2")["open_bids"].([]map[string]any); !ok || len(got) != 0 {
+		t.Fatalf("a member that bids nowhere: %v", got)
+	}
+	if held := status("load-1")["held_tasks"].([]map[string]any); len(held) != 0 {
+		t.Fatalf("a contest shows as a held task: %v", held)
+	}
+	if claim("load-1", other) {
+		t.Fatal("the rules took another claim from a member whose contest stands")
+	}
+	if !claim("load-2", other) {
+		t.Fatal("a member that bids nowhere can't claim the other task")
+	}
+
+	st, _ := reviewSwarm(2)
+	st.Rules = 4
+	if _, ok := (&Bridge{st: st, cfg: Config{Agent: "a0"}}).Status()["open_bids"]; ok {
+		t.Fatal("rules-4 status shows open_bids")
 	}
 }
