@@ -691,16 +691,14 @@ func (b *Bridge) servedNoteLocked(n exitNotice, won state.ExitStatement) bool {
 // a relay can't exit, and follows a passed move alone.
 func (b *Bridge) progressExit(ctx context.Context) {
 	b.mu.Lock()
-	relayed := b.st.Policy.Relay != nil
-	b.handoffAlarmLocked()
-	b.mu.Unlock()
-	if !relayed {
+	if b.st.Policy.Relay == nil {
+		b.handoffAlarmLocked()
+		b.mu.Unlock()
 		if cert := b.MoveCertificate(); cert != nil {
 			b.tryRepoint(ctx, *cert)
 		}
 		return
 	}
-	b.mu.Lock()
 	b.exitForTenureLocked()
 	if b.exitSigned != nil && b.exitSigned.Tenure <= b.st.Tenure {
 		// The exit it records was taken: tryRepoint stopped between writing the config and removing the record.
@@ -781,6 +779,9 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		}
 		b.winnerRound = max(won, b.winnerSeen)
 	}
+	// The alarm reads the notices as this pass found them, so a host.move first seen now counts in this pass. It only
+	// raises and resolves alarms: nothing the exit decides reads what it sets.
+	b.handoffAlarmLocked()
 	if served != nil && served.Statement.BaseSize > b.tree.Size() {
 		// The winner served others: fetch its log up to that notice's base from the notice's target, so this replica
 		// can check the next tenure's notices as the winner's followers do. Once that brought the winner's host.exit,
