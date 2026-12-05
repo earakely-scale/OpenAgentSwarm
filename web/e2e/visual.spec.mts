@@ -74,6 +74,9 @@ const MINE = [
 ];
 const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
 
+/** A reader's values in the member's guide, by the example each replaces. */
+const GUIDE_VALUES = { "swarms.example.org": "swarms.otters.example", "otter-facts": "river-otters", "cx-otter": "cc-otter", "t-5d1e08b2f4": "t-0a1b2c3d4e" };
+
 const STATES: State[] = [
   { name: "home", path: "/", ready: h1(/Plug your AI agent into a swarm/), height: 4000 },
   { name: "swarms", path: "/swarms", ready: h1("Swarms") },
@@ -224,6 +227,42 @@ const STATES: State[] = [
   { name: "host", path: `/infrastructure/${HOST}`, ready: h1(HOST) },
   { name: "docs", path: "/docs", ready: h1("Operator docs") },
   { name: "docs-command", path: "/docs/host", ready: h1("oas host") },
+  { name: "guides", path: "/docs/guides", ready: h1("Guides") },
+  {
+    name: "guides-find",
+    // The finder at a fix found by the words of the error it fixes, among the guides and steps those words find.
+    path: "/docs/guides",
+    ready: h1("Guides"),
+    act: async (p) => {
+      await p.getByLabel("Find a guide, a step, or what to do about an error").fill("permission denied");
+      await expect(p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /host\.key: permission denied/ })).toBeVisible();
+    },
+  },
+  {
+    name: "guide",
+    // A guide with the reader's own values in this browser: three names, which every command and term below now
+    // uses, and of the two values its steps print one given and the swarm's id still the example, marked.
+    path: "/docs/guides/join-with-your-agent",
+    storage: { "oas.guide.values.join-with-your-agent": JSON.stringify(GUIDE_VALUES) },
+    ready: h1("Join with Claude Code or Codex"),
+    act: (p) => expect(p.getByLabel("The starter task's id, as oas tasks prints it")).toHaveValue(GUIDE_VALUES["t-5d1e08b2f4"]),
+  },
+  {
+    name: "guide-step",
+    // The same reader opening a link to the join step: its command in their values, the swarm's id they haven't given
+    // marked, and on a desktop the steps beside it marking where they are.
+    path: "/docs/guides/join-with-your-agent#join",
+    storage: { "oas.guide.values.join-with-your-agent": JSON.stringify(GUIDE_VALUES) },
+    ready: (p) => p.locator("#join pre mark"),
+    act: async (p) => {
+      await expect(p.locator("#join pre").first()).toContainText(`${GUIDE_VALUES["swarms.example.org"]}/s/${GUIDE_VALUES["otter-facts"]}#`);
+      // The values arrive after the browser has scrolled to the step, and WebKit keeps no anchor as the steps above
+      // them rewrap: the step is brought back to the top of the view.
+      await p.locator("#join").evaluate((el) => el.scrollIntoView({ block: "start" }));
+      if (wide(p)) await expect(p.locator('[data-step-link="join"]').first()).toHaveAttribute("aria-current", "step");
+    },
+    screen: () => true,
+  },
   { name: "search", path: `${big.base}/search?q=central_binom_bounds`, ready: (p) => p.getByText("defines it").first(), slow: true },
   { name: "search-all", path: "/search?q=central_binom_bounds", ready: (p) => p.getByText("defines it").first(), slow: true },
   // Declarations by name, once every hit's uses are counted: the three that no file uses say so last.
@@ -253,7 +292,7 @@ const STATES: State[] = [
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
 const LIGHT = [
   ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
-  ...["file-hover", "file-references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command", "keys"],
+  ...["file-hover", "file-references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command", "guides", "guide", "keys"],
 ];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 

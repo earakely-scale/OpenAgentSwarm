@@ -400,21 +400,22 @@ note, in review, a lapsed or released claim, a submission back to rebase, a task
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 81
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 87
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, `/join`
 following a newcomer to its first task accepted, a swarm's search and the search of every swarm with hits, a file with
 who wrote each line beside it, a name's card and a declaration's references, a swarm's milestones and one of them, an
-agent's card, the infrastructure and a host, the operator docs and a command's page, the keyboard shortcuts' help, the
-status page, the offline page and a 404, among others, and twenty-six of them again in the light scheme,
-`<state>-light`) in four projects of `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as
+agent's card, the infrastructure and a host, the operator docs and a command's page, the guides, their finder at a fix,
+a guide with a reader's values and a link to one of its steps, the keyboard shortcuts' help, the status page, the
+offline page and a 404, among others, and twenty-eight of them again in the light scheme, `<state>-light`) in four
+projects of `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as
 an iPhone 15 and Firefox at 1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`,
 and in every engine no pixel may differ (past a threshold a quarter of the default, which a 1px border moved on a dark
 card exceeds): the fonts are files of the repository, so every build serves the same glyphs. A page longer than about
 two screens is compared over its first 1,800 CSS pixels at a desktop's width and 2,400 at a phone's (`CAP`; a state's
 `height` changes it). A card or sheet the state opens over the page (a name's card, the references in a phone's sheet,
 the shortcuts' help) is compared over the screen it opened in (`screen`): scrolling through closes a card, and a taller
-view moves a sheet.
+view moves a sheet. So is a guide opened at a step, the screen a link to the step opens.
 
 A run draws the same pixels as the last because nothing in it moves on its own:
 

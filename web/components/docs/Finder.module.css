@@ -33,6 +33,11 @@
   color: var(--text-3);
 }
 
+/* The finder's own clear button stands for the one Chromium and WebKit draw in a search field. */
+.finder input::-webkit-search-cancel-button {
+  display: none;
+}
+
 .finder input:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 1px;
