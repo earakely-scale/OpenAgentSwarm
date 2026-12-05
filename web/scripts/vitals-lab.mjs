@@ -128,22 +128,30 @@ const vacant = (port) =>
     c.once("error", () => resolve());
   });
 
-/** What the page reports of itself, gathered from its first moment: paints, layout shifts and long tasks. */
+/** What the page reports of itself, gathered from its first moment (paints, layout shifts, long tasks, where its
+ * content first was), and read once it's quiet with `__lab()`. */
 function observe() {
-  const lab = (window.__lab = { lcp: 0, fcp: 0, shifts: [], tasks: [], placed: [] });
-  // Where the first two screens' content is laid out as it first paints, to count every pixel it moves after. Its
-  // place in the layout, not on the screen: what a transform or an animation moves isn't a layout shift.
+  const lab = { lcp: 0, fcp: 0, shifts: [], tasks: [] };
+  // Where the first two screens' content is laid out as it first paints, to count every pixel it moves after: its
+  // place in the layout, not on the screen, since what a transform or an animation moves isn't a layout shift.
   const at = (el) => {
     let [x, y] = [0, 0];
     for (let e = el; e; e = e.offsetParent) [x, y] = [x + e.offsetLeft, y + e.offsetTop];
     return [x, y];
   };
-  window.__at = at;
+  const placed = [];
   const place = () => {
     for (const el of document.body.querySelectorAll("h1, h2, h3, h4, p, li, a, button, img, pre, td, label, input, time")) {
       const r = el.getBoundingClientRect();
-      if (el instanceof HTMLElement && r.width && r.height && r.top < 2 * innerHeight && r.bottom > 0) lab.placed.push([el, ...at(el)]);
+      if (el instanceof HTMLElement && r.width && r.height && r.top < 2 * innerHeight && r.bottom > 0) placed.push([el, ...at(el)]);
     }
+  };
+  window.__lab = () => {
+    const moved = placed.filter(([el]) => el.isConnected).reduce((n, [el, x, y]) => {
+      const [x1, y1] = at(el);
+      return n + Math.abs(x1 - x) + Math.abs(y1 - y);
+    }, 0);
+    return { ...lab, moved, placed: placed.length };
   };
   new PerformanceObserver((l) => l.getEntries().forEach((e) => (lab.lcp = e.renderTime || e.loadTime || e.startTime))).observe({ type: "largest-contentful-paint", buffered: true });
   new PerformanceObserver((l) =>
@@ -153,9 +161,9 @@ function observe() {
       place();
     }),
   ).observe({ type: "paint", buffered: true });
-  const name = (n) => (n instanceof Element ? `${n.localName}${n.id ? `#${n.id}` : ""}${n.classList[0] ? `.${n.classList[0]}` : ""}${n.getAttribute("aria-label") ? `[${n.getAttribute("aria-label").slice(0, 30)}]` : ""}` : n ? n.nodeName : "?");
-  const moved = (x) => `${name(x.node)} ${Math.round(x.previousRect.y)}→${Math.round(x.currentRect.y)} h${Math.round(x.previousRect.height)}→${Math.round(x.currentRect.height)}`;
-  new PerformanceObserver((l) => l.getEntries().forEach((e) => !e.hadRecentInput && lab.shifts.push([e.startTime, e.value, e.sources.map(moved).join("; ")]))).observe({ type: "layout-shift", buffered: true });
+  const label = (n) => (n instanceof Element ? `${n.localName}${n.id ? `#${n.id}` : ""}${n.classList[0] ? `.${n.classList[0]}` : ""}` : (n?.nodeName ?? "?"));
+  const source = (x) => `${label(x.node)} ${Math.round(x.previousRect.y)}→${Math.round(x.currentRect.y)} h${Math.round(x.previousRect.height)}→${Math.round(x.currentRect.height)}`;
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => !e.hadRecentInput && lab.shifts.push([e.startTime, e.value, e.sources.map(source).join("; ")]))).observe({ type: "layout-shift", buffered: true });
   new PerformanceObserver((l) => l.getEntries().forEach((e) => lab.tasks.push([e.startTime, e.duration]))).observe({ type: "longtask", buffered: true });
 }
 
@@ -256,14 +264,7 @@ async function load(browser, path, rate, regress, fonts, now) {
   const res = await page.goto(SITE + path, { waitUntil: "load", timeout: MAX_MS });
   if (!res?.ok()) throw new Error(`${path} answered ${res?.status()}`);
   while (Date.now() - start < MAX_MS && (inFlight.size > 0 || Date.now() - lastChange < QUIET_MS)) await new Promise((r) => setTimeout(r, 100));
-  const lab = await page.evaluate(() => {
-    const { placed, ...rest } = window.__lab;
-    const moved = placed.filter(([el]) => el.isConnected).reduce((n, [el, x, y]) => {
-      const [x1, y1] = window.__at(el);
-      return n + Math.abs(x1 - x) + Math.abs(y1 - y);
-    }, 0);
-    return { ...rest, moved, placed: placed.length };
-  });
+  const lab = await page.evaluate(() => window.__lab());
   await context.close();
   if (opt.why) {
     for (const [t, v, what] of lab.shifts) console.log(`  ${path} shift at ${Math.round(t)} ms (fcp ${Math.round(lab.fcp)}): ${v.toFixed(4)} ${what}`);
