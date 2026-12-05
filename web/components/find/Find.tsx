@@ -591,7 +591,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
           <p className={s.notice}>
             Searching inside code, tasks and talk needs a newer index than the one serving this page. These are matches in titles, names and file paths.
           </p>
-          <Fallback groups={answer.fallback.groups} />
+          <Fallback groups={answer.fallback.groups} heading={scope ? "h3" : "h2"} />
         </>
       )}
       {asked && answer?.state === "nodecls" && <NoDecls q={f.q} className={`card empty-state ${s.state}`} onCode={() => set({ kind: "code" })} />}

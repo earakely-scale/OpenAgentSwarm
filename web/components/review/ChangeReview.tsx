@@ -388,6 +388,16 @@ export function ChangeReview({ initial, source, ranges = [], defaultLabel, brows
 
   const [treeSheet, setTreeSheet] = useState(false);
   const [railSheet, setRailSheet] = useState(false);
+  // Below 1000px the dock comes up once the files reach the top half of the screen, so the change's head has the first
+  // screen to itself.
+  const [docked, setDocked] = useState(false);
+  useEffect(() => {
+    const files = document.getElementById(`${uid}-files`);
+    if (!files) return;
+    const io = new IntersectionObserver(([e]) => setDocked(e.isIntersecting), { rootMargin: "0px 0px -50% 0px" });
+    io.observe(files);
+    return () => io.disconnect();
+  }, [uid]);
 
   const pick = useCallback((f: ReviewFile) => {
     setTreeSheet(false);
@@ -640,7 +650,7 @@ export function ChangeReview({ initial, source, ranges = [], defaultLabel, brows
         )}
       </div>
 
-      <div className={s.dock}>
+      <div className={`${s.dock}${docked ? "" : ` ${s.dockAway}`}`}>
         <button type="button" className={s.dockBtn} onClick={() => setTreeSheet(true)} disabled={!n}>
           Files <b>{n}</b>
         </button>

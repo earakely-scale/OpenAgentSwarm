@@ -1,8 +1,12 @@
+/* At least a screen tall: the query is in the address, which only the browser reads, so the hits arrive after the first
+   paint, and the footer below them stays out of sight rather than jump twice as they do. */
 .find {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 14px;
   min-width: 0;
+  min-height: 100vh;
 }
 
 /* The box */
@@ -592,7 +596,7 @@
   gap: 18px;
 }
 
-.fallback h3 {
+.fallback :is(h2, h3) {
   font-size: 13px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -725,5 +729,84 @@
   }
   .start {
     padding: 18px 16px 20px;
+  }
+}
+
+/* A thumb's targets: each control at least 44px, a hit's path and declaration as tall, and each line of code at least
+   24px so that its number, a link to the line, is one to tap. */
+@media (pointer: coarse), (max-width: 640px) {
+  .kind,
+  .langs button,
+  .swarms a,
+  .example {
+    min-height: 44px;
+  }
+
+  .langs button,
+  .swarms a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 14px;
+  }
+
+  .prefix input,
+  .repo {
+    height: 44px;
+  }
+
+  .path {
+    padding: 11px 0;
+    margin: -11px 0;
+  }
+
+  .decl {
+    min-height: 44px;
+    align-items: center;
+    padding-block: 10px;
+  }
+
+  .code {
+    font-size: 14px;
+    line-height: 24px;
+  }
+
+  .ln {
+    display: block;
+  }
+
+  .fallback a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .meta,
+  .decl,
+  .said,
+  .notice,
+  .tips,
+  .prefix {
+    font-size: 14px;
+  }
+
+  .declLine {
+    font-size: 13px;
+  }
+
+  /* On a line of its own, so that its font arriving late moves nothing below it. */
+  .swarmTag {
+    flex-basis: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .excerpt,
+  .quote {
+    font-size: 15px;
   }
 }

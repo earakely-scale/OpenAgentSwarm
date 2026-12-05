@@ -126,6 +126,63 @@ const focusShows = (p: Tab, within: string) =>
   }, within);
 
 /**
+ * On a phone, a tap on the middle of a name opens that name: no target's area, grown to a thumb's size, reaches over
+ * another target's words. Each target in the main landmark is brought to the middle of the screen and the point at the
+ * middle of each line of its words tried. Code's links and an SVG's marks, drawn to crowd, are left out.
+ */
+async function apart(p: Tab) {
+  if (wide(p)) return;
+  const covered = await p.evaluate(() => {
+    const SEL = 'a[href], button, summary, [role="button"], [role="tab"], select, input:not([type="hidden"]), textarea';
+    const said = (el: Element) => `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40)}"`;
+    const out: string[] = [];
+    const y0 = scrollY;
+    const range = document.createRange();
+    for (const el of document.querySelectorAll(`main :is(${SEL})`)) {
+      const shut = el.closest("details:not([open])");
+      if (el instanceof SVGElement || el.closest("pre, [inert]") || (shut && !shut.querySelector(":scope > summary")?.contains(el))) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.pointerEvents === "none" || !el.getClientRects().length) continue;
+      scrollTo({ top: el.getBoundingClientRect().top + scrollY - innerHeight / 2, behavior: "instant" });
+      const box = el.getBoundingClientRect();
+      const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const points: [number, number][] = [];
+      for (let t = words.nextNode(); t && points.length < 6; t = words.nextNode()) {
+        if (!t.textContent?.trim()) continue;
+        range.selectNodeContents(t);
+        for (const r of range.getClientRects()) {
+          const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+          if (r.width > 3 && r.height > 3 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && x > 0 && x < innerWidth && y > 0 && y < innerHeight) points.push([x, y]);
+        }
+      }
+      const by = points.map(([x, y]) => document.elementFromPoint(x, y)?.closest(SEL)).find((t) => t && t !== el && !el.contains(t) && !t.contains(el));
+      if (by) out.push(`${said(el)} is covered by ${said(by)}`);
+      if (out.length >= 5) break;
+    }
+    scrollTo({ top: y0, behavior: "instant" });
+    return out;
+  });
+  expect(covered, "a tap on the middle of a target's words opens that target").toEqual([]);
+}
+
+/** On a phone a diff's lines wrap under their marks: the code takes the table but its two numbers' narrow columns, and
+ * each line's mark stays in the code's column. */
+async function diffFits(p: Tab) {
+  await apart(p);
+  if (wide(p)) return;
+  const table = p.locator(".diff details[open] .diff-body table").first();
+  if (!(await table.count())) return;
+  const fit = await table.evaluate((t) => {
+    const code = t.querySelector("td.code")!;
+    const mark = t.querySelector("tr.add .mark, tr.del .mark") ?? code.querySelector(".mark")!;
+    const c = (mark.closest("td") ?? code).getBoundingClientRect();
+    return { share: code.getBoundingClientRect().width / t.getBoundingClientRect().width, inside: mark.getBoundingClientRect().left >= c.left };
+  });
+  expect(fit.share, "a diff's code takes most of its table's width").toBeGreaterThan(0.7);
+  expect(fit.inside, "a diff line's mark stays in the code's column").toBe(true);
+}
+
+/**
  * The review used by keyboard: an expander keeps focus, or hands it to the lines it opened when it goes with them; the
  * review's keys don't answer from outside it; and on a wide screen the rail beside the files, pushed up under the
  * sticky bars at the end of the page, comes back for what Tab brings into view in it and for a scroll over it.
@@ -1205,6 +1262,7 @@ async function statusDays(p: Tab) {
  * lights what it's tied to; and Everything brings it all back.
  */
 async function infraFilters(p: Tab) {
+  await apart(p);
   const look = p.getByRole("button", { name: /^To look at/ });
   const table = p.getByRole("region", { name: `The swarms ${HOST} serves, and each part they run on` });
   await expect(table, "every swarm shows at first").toContainText("quiet-1");
@@ -1982,7 +2040,7 @@ export const PAGES: Row[] = [
     act: infraFilters,
   },
   { name: "infrastructure, filtered by its address", path: "/infrastructure?show=standby", landmark: (p) => p.getByRole("button", { name: /^Standbys/, pressed: true }) },
-  { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/ },
+  { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/, act: apart },
   {
     name: "a host with no swarm",
     path: `/infrastructure/${OTHER_HOSTS.quiet}`,
@@ -2015,15 +2073,15 @@ export const PAGES: Row[] = [
   { name: "unknown proposal", path: `/s/${HOST}/big/governance/p-0000000000`, status: 404, landmark: notFound },
   { name: "unknown file", path: `/s/${HOST}/big/code/mathlib-swarm/head/no/such/file.lean`, status: 404, landmark: notFound },
 
-  { name: "overview", path: (s) => s.base, landmark: tab("Overview") },
+  { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: apart },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
   // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
   { name: "tasks of a big swarm, filtered by the address", path: (s) => s.handle === "big" && `${s.base}/tasks?status=submitted`, landmark: tab("Tasks"), act: pagedTasks },
   { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first(), slow: true },
   { name: "tasks of a big swarm on the map", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=map&q=lemma`, landmark: (p) => p.getByText(/here match the filter/) },
-  { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress") },
+  { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress"), act: apart },
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
-  { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together") },
+  { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together"), act: apart },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
   { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: oneRedirect },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
@@ -2126,7 +2184,7 @@ export const PAGES: Row[] = [
   { name: "host page too large to pass on at once", path: `/api/host/${HOST}/big/entries?from=5120&limit=256`, fetch: "json", status: 413, down: 503 },
   { name: "host entry bundle, passed through", path: `/api/host/${HOST}/big/tile/entries/000`, fetch: "bin", down: 503 },
   { name: "host redirect, not followed", path: `/api/host/${HOST}/newborn/tile/9/000`, fetch: "json", status: 502, down: 503 },
-  { name: "history", path: (s) => `${s.base}/history`, landmark: tab("History") },
+  { name: "history", path: (s) => `${s.base}/history`, landmark: tab("History"), act: apart },
   // The history at a moment a resubmission waits for review: a submission an accept sent back to rebase goes back
   // before its resubmission logged in the same tick, not after it.
   {
@@ -2142,11 +2200,11 @@ export const PAGES: Row[] = [
   { name: "bench of a swarm", path: (s) => `/bench/s/${HOST}/${s.handle}`, landmark: h1(/Swarm Bench/) },
   { name: "embed", path: (s) => `/embed/${HOST}/${s.handle}` },
   { name: "embed of an unknown swarm", path: `/embed/${HOST}/no-such-swarm`, landmark: h1("No such swarm") },
-  { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true },
+  { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: diffFits },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
-  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1() },
+  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: diffFits },
   { name: "waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}`, landmark: h1() },
-  { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true },
+  { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true, act: apart },
   { name: "changes of an accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}/changes`, landmark: h1(), act: old ? undefined : reviewByKeyboard, slow: true },
   { name: "changes of a waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}/changes`, landmark: h1(), slow: true },
   { name: "changes of a task sent back", path: (s) => !!s.back && `${s.base}/tasks/${enc(s.back)}/changes`, landmark: h1(), slow: true },
@@ -2169,8 +2227,8 @@ export const PAGES: Row[] = [
   { name: "agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__`, landmark: h1("__proto__") },
   { name: "agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404 },
   { name: "agent, the lines it holds", path: (s) => !!s.writer && `${s.base}/agents/${enc(s.writer)}`, landmark: h1(), act: heldLines },
-  { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404 },
-  { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404 },
+  { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404, act: apart },
+  { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404, act: apart },
   { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
   { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
   { name: "Lean file, navigated", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Use.lean"), landmark: navigated, old: 404, act: codeNavigation },
@@ -2436,13 +2494,11 @@ export const PAGES: Row[] = [
  */
 export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [
   { pages: ["join", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
-  { pages: ["history"], rule: "scrollable-region-focusable", within: '[class*="_cols"]', why: "the history's columns scroll sideways on a phone but can't take focus" },
   { pages: ["code", "folder"], rule: "nested-interactive", within: ".map-svg", why: "the code map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
   { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
   { pages: ["task", "accepted task", "waiting task"], rule: "scrollable-region-focusable", within: ".diff-body", why: "a diff scrolls sideways but can't take focus" },
-  { pages: ["Lean file", "Python file", "Lean file, who wrote it", "Markdown file, who wrote it", "a file's life, played", "a file's life, pinned between its changes", "a file of one change, its life"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
 ];

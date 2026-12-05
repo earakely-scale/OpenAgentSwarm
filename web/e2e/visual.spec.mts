@@ -167,20 +167,6 @@ const STATES: State[] = [
     // The card is placed in the view by its name, and closes once the name scrolls off.
     screen: () => true,
   },
-  {
-    name: "file-references",
-    // A declaration's uses, listed from its own name at the line a link marked: beside the code on a desktop, in a sheet
-    // on a phone. The outline marks the declaration of the marked line, which stays in view as the page is scrolled
-    // through, so it needs no mask.
-    path: `${code(big, "Swarm/Nav/Basic.lean")}#L10`,
-    ready: (p) => p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }),
-    act: async (p) => {
-      const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
-      await (wide(p) ? own.click() : own.tap());
-      await expect(p.getByText(/8 uses in 2 files/)).toBeVisible();
-    },
-    screen: (p) => !wide(p),
-  },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
   { name: "talk", path: `${big.base}/talk`, ready: h1() },
   { name: "governance", path: `${big.base}/governance`, ready: h1() },
@@ -226,7 +212,7 @@ const STATES: State[] = [
   { name: "infrastructure", path: "/infrastructure", ready: heading(/^Host by host/) },
   { name: "host", path: `/infrastructure/${HOST}`, ready: h1(HOST) },
   { name: "docs", path: "/docs", ready: h1("Operator docs") },
-  { name: "docs-command", path: "/docs/host", ready: h1("oas host") },
+  { name: "docs-command", path: "/docs/review", ready: h1("oas review") },
   { name: "guides", path: "/docs/guides", ready: h1("Guides") },
   {
     name: "guides-find",
@@ -287,12 +273,41 @@ const STATES: State[] = [
     screen: () => true,
   },
   { name: "not-found", path: `/s/${HOST}/no-such-swarm`, ready: heading("Not in the directory") },
+  // What a phone opens over a dense page in a sheet: one screen each, the sheet over the page (a wide screen shows the
+  // same thing beside the page instead).
+  {
+    name: "references",
+    path: code(big, "Swarm/Nav/Basic.lean"),
+    ready: (p) => p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }),
+    act: async (p) => {
+      const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+      // A tap on a phone, whose names show no card on a touch, as a visitor's thumb does.
+      await (p.viewportSize()!.width >= 1000 ? own.click() : own.tap());
+      await expect(p.getByText(/8 uses in 2 files/)).toBeVisible();
+    },
+    mask: outline,
+    height: 1,
+  },
+  {
+    name: "changes-files",
+    path: `${big.base}/tasks/${enc(big.done!)}/changes`,
+    ready: h1(),
+    act: async (p) => {
+      if (p.viewportSize()!.width >= 1000) return;
+      // The dock comes up once the files reach the screen's top half.
+      await p.locator("[data-file]").first().evaluate((f) => scrollTo(0, scrollY + f.getBoundingClientRect().top - 200));
+      await p.getByRole("button", { name: /^Files \d/ }).click();
+      await expect(p.getByRole("dialog")).toBeVisible();
+    },
+    height: 1,
+    slow: true,
+  },
 ];
 
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
 const LIGHT = [
   ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
-  ...["file-hover", "file-references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command", "guides", "guide", "keys"],
+  ...["file-hover", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command", "guides", "guide", "keys"],
 ];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 

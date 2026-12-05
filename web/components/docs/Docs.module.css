@@ -1117,3 +1117,75 @@ a.tok:hover {
 .inGuides a:hover b {
   color: var(--amber-2);
 }
+
+/* A phone: every command, chip and guide is a thumb's target, the list of commands is one to tap through, and what is
+   read is 14px. */
+@media (pointer: coarse), (max-width: 640px) {
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .links a,
+  .sidePhone .sideLabel,
+  .flagLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .sidePhone summary {
+    padding-block: 12px;
+  }
+
+  .sidePhone .sideLabel {
+    display: flex;
+    margin: 6px 0 0;
+  }
+
+  .sidePhone .sideList a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .made a,
+  .groupTop h2 a {
+    padding-block: 12px;
+  }
+
+  .meta a {
+    padding-block: 14px;
+  }
+
+  .crumbs a {
+    padding-block: 12px;
+  }
+
+  .sideTop {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .cmdSum,
+  .also,
+  .links,
+  .made,
+  .install p,
+  .start span,
+  .rowsHead p,
+  .sidePhone .sideList a {
+    font-size: 14px;
+  }
+
+  .chip,
+  .sidePhone .sideLabel,
+  .pager span {
+    font-size: 13px;
+  }
+}

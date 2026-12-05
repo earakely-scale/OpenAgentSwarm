@@ -435,3 +435,10 @@
   opacity: 0.6;
   cursor: progress;
 }
+
+/* On the narrowest phones the menu's caret gives way, so a swarm's head keeps its three buttons on one row. */
+@media (max-width: 380px) {
+  .trigger .caret {
+    display: none;
+  }
+}
