@@ -1099,14 +1099,16 @@
   .back a,
   .facts dd a,
   .partUrl a,
-  .partSwarm a {
+  .partSwarm a,
+  .lagWhat a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
   }
 
   .facts dd a,
-  .partSwarm a {
+  .partSwarm a,
+  .lagWhat a {
     min-width: 44px;
   }
 }
