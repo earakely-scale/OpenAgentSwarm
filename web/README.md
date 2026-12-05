@@ -345,6 +345,7 @@ OAS_SAMPLE=1 npm run build
 npx playwright install chromium webkit firefox     # once
 npm run e2e                         # builds, then every key page in real browsers
 npm run budgets                     # after a build: first-load JavaScript and CSS per route against scripts/budgets.json
+npm run vitals-lab                  # LCP, CLS, TBT and bytes of key pages as a slow phone meets them, against scripts/vitals-budgets.json
 npm run verify-check                # the in-browser verifier in Node: a fake host's log, and every tamper caught
 ```
 
@@ -399,16 +400,21 @@ note, in review, a lapsed or released claim, a submission back to rebase, a task
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 56
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 81
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
-newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
-search and the search of every swarm with hits, a file with who wrote each line beside it, the offline page and a 404,
-among others, and fourteen of them again in the light scheme, `<state>-light`) in four projects of
-`e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
-1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
-(past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about
+newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, `/join`
+following a newcomer to its first task accepted, a swarm's search and the search of every swarm with hits, a file with
+who wrote each line beside it, a name's card and a declaration's references, a swarm's milestones and one of them, an
+agent's card, the infrastructure and a host, the operator docs and a command's page, the keyboard shortcuts' help, the
+status page, the offline page and a 404, among others, and twenty-six of them again in the light scheme,
+`<state>-light`) in four projects of `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as
+an iPhone 15 and Firefox at 1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`,
+and in every engine no pixel may differ (past a threshold a quarter of the default, which a 1px border moved on a dark
+card exceeds): the fonts are files of the repository, so every build serves the same glyphs. A page longer than about
 two screens is compared over its first 1,800 CSS pixels at a desktop's width and 2,400 at a phone's (`CAP`; a state's
-`height` changes it).
+`height` changes it). A card or sheet the state opens over the page (a name's card, the references in a phone's sheet,
+the shortcuts' help) is compared over the screen it opened in (`screen`): scrolling through closes a card, and a taller
+view moves a sheet.
 
 A run draws the same pixels as the last because nothing in it moves on its own:
 
@@ -416,8 +422,11 @@ A run draws the same pixels as the last because nothing in it moves on its own:
   `e2e/fixed-clock.mjs` loaded (`node --import`), which stops `Date` there, and in UTC; the fake index's data is pinned
   to it and every answer's `Date` header says it (`serve(..., { stopped: true })`), which the bench reads as when the
   index counted; the spec fixes the browser's clock to it (`page.clock.setFixedTime`) and its time zone and locale.
-  So every "3 h ago", today and week is the same each run. Timers still run, and the rate limiter refills on the
-  monotonic clock, not the stopped one.
+  So every "3 h ago", today and week is the same each run. Timers still run, and the rate limiter and the answers the
+  routes share (`lib/coalesce.ts`) keep time on the monotonic clock, not the stopped one. The guided join's scripted
+  newcomers still step in real time, but on a stopped index their entries are timed so the last step is the stopped
+  moment; `join-accepted` opens the page once the accept is in (`before`), so it always finds the accept rather than
+  sometimes seeing it happen.
 - Every project asks for reduced motion, and a sheet the spec adopts (never in the page's own CSS) ends each CSS
   animation and transition at once and hides the caret; `Math.random` is seeded.
 - Before each screenshot the network is idle, the fonts and every image are in, nothing is `aria-busy`, and the part
@@ -476,6 +485,32 @@ node scripts/load.mjs --steps 1,10,100,1000,10000 --cdn
 
 When a route means to grow, `node scripts/budgets.mjs --update` sets every budget 4% above the build, and the commit
 says why.
+
+`node scripts/vitals-lab.mjs` (`npm run vitals-lab`) holds the pages visitors land on and the newest ones (home, a
+swarm's overview, a file with its names linked, a search with code hits, the milestones and one of them, an agent's
+card, the infrastructure and a host, the operator docs and a command's page, `/join` and `/status`) to lab budgets, in
+`scripts/vitals-budgets.json`: each page is loaded on a production build against the fake index, in Chromium as a
+mid-range phone on slow 4G (Lighthouse's mobile profile: 412×823 at 1.75×, 150 ms round trips, 1.6 Mbps down), and its
+largest contentful paint, cumulative layout shift, the pixels its content moved after it first painted, total blocking
+time and bytes transferred must each be within its budget. Every load of a page measures the same, so the budgets are
+close: one moment is now for the fake index, the server and the browser, as in the visual mode; the site's fonts are
+already in the browser's cache, as after a visitor's first page; and the CPU is slowed not by a fixed factor but to a
+fixed speed, the throttle being how fast a benchmark runs in this machine's browser over a target, so a laptop and a CI
+runner block for about as long. Chrome leaves moves under 3 px out of CLS, so `moved` counts every pixel the first two
+screens' elements moved in the layout after the first paint: a page that moves nothing has a budget of 0. A page over a
+budget is loaded twice more and fails on the median of the three. CI's `web` job runs it on the fuzz's build with
+`--prove`, which then adds a 300 ms task and a 1 px shift to the first page, each of which its budgets must catch.
+
+```sh
+node scripts/vitals-lab.mjs                       # builds against the fake index if there's no such build; VITALS_PORT, FAKE_INDEX_PORT
+node scripts/vitals-lab.mjs --only file,search --why       # some pages, and what moved in each load
+node scripts/vitals-lab.mjs --regress block --on docs      # a deliberate 300 ms task (or `shift`, 1 px) on one page
+node scripts/vitals-lab.mjs --update              # each page loaded three times, its budgets set at the median plus a margin
+```
+
+A change that means to move a page's numbers runs `--update` and says why in its commit. The lab measures the second
+page of a visit; a first visit on a slow network also downloads the fonts (about 240 kB on the fake index's pages,
+whose names and goals use Cyrillic, Arabic and Hebrew), and its text can shift when they arrive after the first paint.
 
 `node scripts/lighthouse.mjs` (Node 22.19 or later) runs pinned Lighthouse as a phone on a slow network over the pages
 visitors land on, against a production server (`--site`, http://localhost:3706) and one of its swarms (`--swarm

@@ -1,0 +1,100 @@
+{
+  "pages": {
+    "home": {
+      "lcp": 1614,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 90,
+      "kb": 356
+    },
+    "overview": {
+      "lcp": 2167,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 93,
+      "kb": 346
+    },
+    "file": {
+      "lcp": 2287,
+      "cls": 0.0301,
+      "moved": 5558,
+      "tbt": 101,
+      "kb": 371
+    },
+    "search": {
+      "lcp": 1658,
+      "cls": 0.1651,
+      "moved": 50132,
+      "tbt": 91,
+      "kb": 279
+    },
+    "milestones": {
+      "lcp": 1742,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 97,
+      "kb": 270
+    },
+    "milestone": {
+      "lcp": 1666,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 96,
+      "kb": 249
+    },
+    "agent-card": {
+      "lcp": 1666,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 93,
+      "kb": 247
+    },
+    "infrastructure": {
+      "lcp": 1666,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 92,
+      "kb": 242
+    },
+    "host": {
+      "lcp": 1674,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 94,
+      "kb": 245
+    },
+    "docs": {
+      "lcp": 1646,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 93,
+      "kb": 248
+    },
+    "docs-command": {
+      "lcp": 1602,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 91,
+      "kb": 223
+    },
+    "join": {
+      "lcp": 1614,
+      "cls": 0.0066,
+      "moved": 336,
+      "tbt": 90,
+      "kb": 227
+    },
+    "status": {
+      "lcp": 1630,
+      "cls": 0.0005,
+      "moved": 0,
+      "tbt": 93,
+      "kb": 236
+    }
+  },
+  "profile": {
+    "network": "slow 4G (Lighthouse mobile, DevTools throttling)",
+    "phone": "412x823 at 1.75x",
+    "cpu": "benchmark index 4000"
+  }
+}
