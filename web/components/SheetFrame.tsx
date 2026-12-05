@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -63,6 +63,10 @@ export function SheetFrame({
       finish.current();
     }
   }, [path]);
+  // Before the first paint, so a sheet mounted after its code loads lazily doesn't show in place for a frame first.
+  useLayoutEffect(() => {
+    motion(sheet.current, backdrop.current, false);
+  }, []);
   useEffect(() => {
     const back = backTo.current ?? (document.activeElement as HTMLElement | null);
     const onKey = (e: KeyboardEvent) => {
@@ -87,7 +91,6 @@ export function SheetFrame({
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     close.current?.focus();
-    motion(sheet.current, backdrop.current, false);
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
