@@ -146,7 +146,7 @@ const STATES: State[] = [
   {
     name: "file-hover",
     // A name's card: on a desktop the pointer on a use of a declaration Basic.lean makes, whose doc comment's markup
-    // is text; a phone has no pointer, and a tap opens the card as a sheet, Go to definition in it.
+    // is text; a phone has no pointer, and a tap opens the card as a dialog, Go to definition in it.
     path: code(big, "Swarm/Nav/Use.lean"),
     ready: (p) => p.locator("pre[data-intel] a[data-ci]").first(),
     act: async (p) => {
@@ -161,7 +161,7 @@ const STATES: State[] = [
         await expect(p.getByRole("dialog", { name: /What sq_pos means/ }).getByRole("link", { name: "Go to definition" })).toBeVisible();
       }
     },
-    // The card is placed in the view by its name and closes once the name scrolls off; the sheet is fixed to the view.
+    // The card is placed in the view by its name, and closes once the name scrolls off.
     screen: () => true,
   },
   {
@@ -214,6 +214,9 @@ const STATES: State[] = [
       await expect.poll(accepted, { timeout: 30_000 }).toBe(true);
     },
     ready: (p) => p.getByRole("region", { name: SCRIPTED.title }),
+    // The Live badge blurs what's behind it, which puts it on a layer of its own: Chromium on Linux sets that layer's
+    // text a pixel to one side in some runs and not others (one run in four, 78 pixels of the light scheme's).
+    mask: (p) => [p.getByTitle(/^Live: /)],
   },
   { name: "start", path: `/start#n=e2e-otters&g=${enc("Collect sourced facts about otters.")}&s=2`, ready: heading(/Set its rules/) },
   { name: "status", path: "/status", ready: heading("Right now") },
@@ -333,7 +336,6 @@ async function settled(page: Page) {
   );
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
-
 
 for (const s of STATES) {
   test(s.name, async ({ page }) => {

@@ -433,8 +433,9 @@ A run draws the same pixels as the last because nothing in it moves on its own:
   compared has been scrolled through and back, so what draws when it's seen (the orbit's dots, a lazy section) has.
   Meanwhile the sticky bars stay where they rest at the top: one that stuck during the scroll, Chromium as a phone
   draws back a device pixel off as often as not.
-- What still differs is masked, each with its reason beside it in `STATES`: only the verifier's ticker and its
-  verdict's facts, which name how long the check took on its worker's real clock. The canvases are compared, not
+- What still differs is masked, each with its reason beside it in `STATES`: the verifier's ticker and its verdict's
+  facts, which name how long the check took on its worker's real clock, and the guided join's Live badge, whose
+  blurred backdrop puts its text on a layer Chromium on Linux sets a pixel apart in some runs. The canvases are compared, not
   masked: under reduced motion the network and the code's growth settle to one still frame, and the galaxy, the one
   WebGL canvas, never starts.
 
