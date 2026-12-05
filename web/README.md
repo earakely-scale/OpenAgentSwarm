@@ -345,7 +345,7 @@ OAS_SAMPLE=1 npm run build
 npx playwright install chromium webkit firefox     # once
 npm run e2e                         # builds, then every key page in real browsers
 npm run budgets                     # after a build: first-load JavaScript and CSS per route against scripts/budgets.json
-npm run vitals-lab                  # LCP, CLS, TBT and bytes of key pages as a slow phone meets them, against scripts/vitals-budgets.json
+npm run vitals-lab                  # key pages as a slow phone meets them: LCP, CLS, pixels moved, TBT and bytes against scripts/vitals-budgets.json
 npm run verify-check                # the in-browser verifier in Node: a fake host's log, and every tamper caught
 ```
 
