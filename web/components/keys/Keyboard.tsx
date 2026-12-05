@@ -12,6 +12,7 @@ import { answering, starts, useShortcutList } from "./resolve";
 import { announce, help, openHelp, said as told, useKeysOn } from "./settings";
 import { noteMore, step } from "./step";
 import s from "./Keys.module.css";
+import { leave } from "@/lib/leaving";
 
 lists.step = step;
 
@@ -158,7 +159,7 @@ export default function Keyboard() {
     }
   }, [on, path, slash]);
 
-  const go = (to: string) => () => router.push(to);
+  const go = (to: string) => () => (leave(), router.push(to));
   const goes: Shortcut[] = [
     ...SITE_SPOTS.map((x) => ({ keys: [`g ${x.key}`], does: x.label, group: "go" as const, run: go(x.path) })),
     ...(swarm?.spots ?? []).map((x) => ({ keys: [`g ${x.key}`], does: x.label, group: "go" as const, run: go(x.path) })),

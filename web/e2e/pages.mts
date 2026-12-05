@@ -1526,8 +1526,16 @@ async function keysThroughTasks(p: Tab) {
   await p.keyboard.press("]");
   await p.waitForURL((u) => u.pathname === pathOf(after));
   await keysUp(p);
+  // [ goes to the task before this one in the swarm's list as this page read it, which a swarm that grew since the
+  // list was shown may have changed: the help names it.
+  await p.keyboard.press("?");
+  const before = keysHelp(p).getByText(/^Previous task: /);
+  await expect(before, "the task's help names the previous task").toBeVisible();
+  const named = (await before.textContent())!.replace(/^Previous task: /, "").replace(/…$/, "").trim();
+  await p.keyboard.press("Escape");
   await p.keyboard.press("[");
-  await p.waitForURL((u) => u.pathname === pathOf(here));
+  await p.waitForURL((u) => /\/tasks\/[^/]+$/.test(u.pathname) && u.pathname !== pathOf(after));
+  await expect(p.getByRole("heading", { level: 1 }), "[ goes to the task the help names").toContainText(named);
 }
 
 /**
