@@ -139,7 +139,8 @@ async function apart(p: Tab) {
     const y0 = scrollY;
     const range = document.createRange();
     for (const el of document.querySelectorAll(`main :is(${SEL})`)) {
-      if (el instanceof SVGElement || el.closest("pre, [inert]")) continue;
+      const shut = el.closest("details:not([open])");
+      if (el instanceof SVGElement || el.closest("pre, [inert]") || (shut && !shut.querySelector(":scope > summary")?.contains(el))) continue;
       const cs = getComputedStyle(el);
       if (cs.visibility === "hidden" || cs.pointerEvents === "none" || !el.getClientRects().length) continue;
       scrollTo({ top: el.getBoundingClientRect().top + scrollY - innerHeight / 2, behavior: "instant" });
