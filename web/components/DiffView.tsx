@@ -104,7 +104,7 @@ export async function DiffView({ patch, truncated, review }: { patch: string; tr
   await Promise.all(shown.filter((x) => x.drawn).map((x) => colour(x.f)));
   if (files.length === 0) return <p className="faint">No textual changes.</p>;
   return (
-    <div className="diff">
+    <div className={`diff ${s.view}`}>
       {shown.map(({ f, open, drawn, at }, i) => (
         <details key={`${f.path}-${i}`} className="diff-file" open={open}>
           <summary className={s.head}>

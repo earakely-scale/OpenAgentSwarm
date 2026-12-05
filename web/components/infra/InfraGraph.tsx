@@ -94,12 +94,12 @@ function Diagram({ g, tall, hot, setHot, lit, className, uid }: { g: Graph; tall
         >
           <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={11} className={s.nodeBox} />
           <rect x={n.x} y={n.y + 10} width={3} height={n.h - 20} rx={1.5} className={s.nodeBar} />
-          <Glyph kind={n.kind} x={n.x + 17} y={n.y + 16} />
+          <Glyph kind={n.kind} x={n.x + 17} y={n.y + n.h / 2 - 7} />
           <g mask={`url(#${uid}-${i})`}>
-            <text x={n.x + 30} y={n.y + 20} className={s.nodeLabel}>
+            <text x={n.x + 30} y={n.y + n.h / 2 - 3} className={s.nodeLabel}>
               {`${n.label} `}
             </text>
-            <text x={n.x + 14} y={n.y + 37} className={s.nodeSub}>
+            <text x={n.x + 14} y={n.y + n.h / 2 + 14} className={s.nodeSub}>
               {n.sub}
             </text>
           </g>

@@ -660,3 +660,63 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A phone: the outline's and the references' rows, their filter and closers, and the card's actions are a thumb's
+   size, their names at 14px. */
+@media (pointer: coarse), (max-width: 640px) {
+  .item,
+  .row,
+  .cand,
+  .groupHead {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .filter,
+  .act {
+    height: 44px;
+  }
+
+  .showAll {
+    min-height: 44px;
+  }
+
+  .more,
+  .toRefs {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .groupPath {
+    padding-block: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .item,
+  .summary,
+  .showAll,
+  .empty,
+  .refsName,
+  .card {
+    font-size: 14px;
+  }
+
+  .itemName,
+  .row {
+    font-size: 13.5px;
+  }
+
+  .itemLine,
+  .rowIn,
+  .where,
+  .groupHead {
+    font-size: 13px;
+  }
+}

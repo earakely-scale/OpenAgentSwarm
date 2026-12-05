@@ -299,6 +299,15 @@
   white-space: nowrap;
 }
 
+/* A tick at the scrubber's start reads from its mark rather than across it, so its label isn't cut at the panel's edge. */
+.ticks .early {
+  transform: none;
+}
+
+.ticks .early::before {
+  left: 0;
+}
+
 .ticks span::before {
   content: "";
   position: absolute;
@@ -882,5 +891,88 @@
   .marks i,
   .agentBar i {
     transition: none;
+  }
+}
+
+/* A phone: a card or an agent is one target, its link stretched over it; the controls are a thumb's size; and what is
+   read is at least 14px. */
+@media (pointer: coarse), (max-width: 640px) {
+  .cards li,
+  .agentList > li {
+    position: relative;
+  }
+
+  .cardTitle::after,
+  .agentName::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .more,
+  .more :global(.btn-sm) {
+    min-height: 44px;
+  }
+
+  .more :global(.btn-sm),
+  .controls :global(.btn-sm) {
+    height: 44px;
+    min-width: 44px;
+  }
+
+  /* An event's or a message's agent and task each take a line of a thumb's height, so neither reaches over the
+     other when the line wraps. */
+  .who,
+  .q {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .events {
+    gap: 0;
+  }
+
+  .events time {
+    padding-top: 0;
+    line-height: 44px;
+  }
+
+  .postTime {
+    line-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .cardTitle,
+  .postText {
+    font-size: 14px;
+  }
+
+  /* The scrubber that stays in view under the header is as short as a thumb's drag allows, for the 12px its controls
+     gained. */
+  .track {
+    height: 46px;
+  }
+
+  .waveBox {
+    top: 12px;
+    height: 22px;
+  }
+
+  .rail {
+    top: 38px;
+  }
+
+  .cardMeta,
+  .agentMeta,
+  .colNote,
+  .postTime,
+  .events time {
+    font-size: 13px;
+  }
+
+  .events {
+    font-size: 14px;
   }
 }

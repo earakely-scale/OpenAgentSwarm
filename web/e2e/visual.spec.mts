@@ -167,6 +167,38 @@ const STATES: State[] = [
   { name: "api-docs", path: "/api-docs", ready: h1("The Index API"), slow: true },
   { name: "offline", path: "/offline", ready: h1("Saved on this device") },
   { name: "not-found", path: `/s/${HOST}/no-such-swarm`, ready: heading("Not in the directory") },
+  // The dense pages as a phone reads them, and what a phone opens over them in a sheet: one screen each, the sheet over
+  // the page (a wide screen shows the same thing beside the page instead).
+  { name: "milestones", path: `${big.base}/milestones`, ready: h1() },
+  { name: "infrastructure", path: "/infrastructure", ready: h1() },
+  { name: "docs-command", path: "/docs/review", ready: h1("oas review") },
+  {
+    name: "references",
+    path: code(big, "Swarm/Nav/Basic.lean"),
+    ready: (p) => p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }),
+    act: async (p) => {
+      const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+      // A tap on a phone, whose names show no card on a touch, as a visitor's thumb does.
+      await (p.viewportSize()!.width >= 1000 ? own.click() : own.tap());
+      await expect(p.getByText(/8 uses in 2 files/)).toBeVisible();
+    },
+    mask: outline,
+    height: 1,
+  },
+  {
+    name: "changes-files",
+    path: `${big.base}/tasks/${enc(big.done!)}/changes`,
+    ready: h1(),
+    act: async (p) => {
+      if (p.viewportSize()!.width >= 1000) return;
+      // The dock comes up once the files reach the screen's top half.
+      await p.locator("[data-file]").first().evaluate((f) => scrollTo(0, scrollY + f.getBoundingClientRect().top - 200));
+      await p.getByRole("button", { name: /^Files \d/ }).click();
+      await expect(p.getByRole("dialog")).toBeVisible();
+    },
+    height: 1,
+    slow: true,
+  },
 ];
 
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
