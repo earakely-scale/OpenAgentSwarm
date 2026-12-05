@@ -26,8 +26,11 @@
    14px, and its file heads are a thumb's size. */
 @media (max-width: 640px) {
   .view :global(table) {
-    table-layout: fixed;
     font-size: 14px;
+  }
+
+  .view :global(td) {
+    vertical-align: top;
   }
 
   .view :global(td.ln) {
@@ -35,6 +38,8 @@
     min-width: 0;
     padding: 0 4px;
     font-size: 12px;
+    /* The code's line, so that a number sits beside the first row of a line that wraps. */
+    line-height: calc(14px * 1.5);
   }
 
   .view :global(td.code) {
@@ -42,6 +47,10 @@
     overflow-wrap: anywhere;
     padding-left: calc(1.2em + 4px);
     text-indent: -1.2em;
+  }
+
+  .view :global(td.code .mark) {
+    text-indent: 0;
   }
 
   .head,

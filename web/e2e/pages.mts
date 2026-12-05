@@ -164,6 +164,23 @@ async function apart(p: Tab) {
   expect(covered, "a tap on the middle of a target's words opens that target").toEqual([]);
 }
 
+/** On a phone a diff's lines wrap under their marks: the code takes the table but its two numbers' narrow columns, and
+ * each line's mark stays in the code's column. */
+async function diffFits(p: Tab) {
+  await apart(p);
+  if (wide(p)) return;
+  const table = p.locator(".diff details[open] .diff-body table").first();
+  if (!(await table.count())) return;
+  const fit = await table.evaluate((t) => {
+    const code = t.querySelector("td.code")!;
+    const mark = t.querySelector("tr.add .mark, tr.del .mark") ?? code.querySelector(".mark")!;
+    const c = (mark.closest("td") ?? code).getBoundingClientRect();
+    return { share: code.getBoundingClientRect().width / t.getBoundingClientRect().width, inside: mark.getBoundingClientRect().left >= c.left };
+  });
+  expect(fit.share, "a diff's code takes most of its table's width").toBeGreaterThan(0.7);
+  expect(fit.inside, "a diff line's mark stays in the code's column").toBe(true);
+}
+
 /**
  * The review used by keyboard: an expander keeps focus, or hands it to the lines it opened when it goes with them; the
  * review's keys don't answer from outside it; and on a wide screen the rail beside the files, pushed up under the
@@ -2182,9 +2199,9 @@ export const PAGES: Row[] = [
   { name: "bench of a swarm", path: (s) => `/bench/s/${HOST}/${s.handle}`, landmark: h1(/Swarm Bench/) },
   { name: "embed", path: (s) => `/embed/${HOST}/${s.handle}` },
   { name: "embed of an unknown swarm", path: `/embed/${HOST}/no-such-swarm`, landmark: h1("No such swarm") },
-  { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: apart },
+  { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: diffFits },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
-  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: apart },
+  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: diffFits },
   { name: "waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}`, landmark: h1() },
   { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true, act: apart },
   { name: "changes of an accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}/changes`, landmark: h1(), act: old ? undefined : reviewByKeyboard, slow: true },
