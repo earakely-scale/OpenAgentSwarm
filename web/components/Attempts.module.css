@@ -580,4 +580,15 @@
     align-items: center;
     min-height: 44px;
   }
+
+  .by :global(.agent-link),
+  .beats :global(.agent-link),
+  .reviewWho :global(.agent-link) {
+    min-height: 44px;
+  }
+
+  .beats li {
+    padding-block: 0;
+    border-radius: 22px;
+  }
 }

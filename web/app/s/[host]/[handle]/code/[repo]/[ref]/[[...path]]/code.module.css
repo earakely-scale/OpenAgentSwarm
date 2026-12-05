@@ -78,6 +78,24 @@
     z-index: 1;
   }
 
+  .page :global(.seg-tabs button),
+  .page :global(.map-legend button) {
+    min-height: 44px;
+  }
+
+  .page :global(.map-legend a) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* A line that names an agent is a thumb's height, so when "a · reviewed by b" wraps, each name keeps its own. */
+  .meta :global(.agent-link) {
+    min-height: 44px;
+  }
+
   .rows :global(.sha) {
     align-self: stretch;
     display: flex;
@@ -86,6 +104,6 @@
   }
 
   .meta {
-    margin-top: 4px;
+    margin-top: 0;
   }
 }

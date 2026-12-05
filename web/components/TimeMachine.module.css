@@ -920,9 +920,26 @@
     min-width: 44px;
   }
 
+  /* An event's or a message's agent and task each take a line of a thumb's height, so neither reaches over the
+     other when the line wraps. */
   .who,
   .q {
-    padding-block: 14px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .events {
+    gap: 0;
+  }
+
+  .events time {
+    padding-top: 0;
+    line-height: 44px;
+  }
+
+  .postTime {
+    line-height: 44px;
   }
 }
 

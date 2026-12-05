@@ -489,4 +489,8 @@ a.ref:hover {
   .ref {
     padding-block: 0;
   }
+
+  .line :global(.agent-link) {
+    min-height: 44px;
+  }
 }

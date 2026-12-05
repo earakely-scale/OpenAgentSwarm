@@ -4651,15 +4651,26 @@ a.stat:hover {
   }
 
   .crumbs a {
-    padding: 14px 11px;
-    margin-inline: -11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
   }
 
-  .agent-link,
+  /* A name or a task in a line that may wrap takes a line of a thumb's height to itself, rather than reaching over
+     the lines around it. */
   .post-head .who,
   .post-head .task-link {
-    padding-block: 11px;
-    margin-block: -11px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .task-meta .agent-link,
+  .card-title-row .agent-link,
+  .people .agent-link {
+    min-height: 44px;
   }
 
   .file-stats li {

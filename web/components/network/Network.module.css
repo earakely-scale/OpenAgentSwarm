@@ -651,9 +651,11 @@
     height: 44px;
   }
 
+  /* A name in a fact takes a line of a thumb's height to itself, so a fact that wraps keeps its names apart. */
   .who {
-    padding-block: 12px;
-    margin-block: -12px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   .kind {

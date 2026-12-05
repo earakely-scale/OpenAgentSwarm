@@ -1094,16 +1094,19 @@
     inset: 0;
   }
 
+  /* A link in a line of words takes a line of a thumb's height to itself, so the lines around it keep their own. */
   .hostName a,
   .back a,
   .facts dd a,
-  .partUrl a {
-    padding-block: 13px;
+  .partUrl a,
+  .partSwarm a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 
-  .facts dd a {
-    display: inline-block;
+  .facts dd a,
+  .partSwarm a {
     min-width: 44px;
-    margin-block: -13px;
   }
 }
