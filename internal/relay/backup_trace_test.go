@@ -668,6 +668,8 @@ func TestBackupTracesTLC(t *testing.T) {
 		os.MkdirAll(save, 0o755)
 		for _, tr := range traces {
 			os.WriteFile(filepath.Join(save, cfg+"-"+tr.name+".trace"), []byte(tr.raw), 0o644)
+			os.WriteFile(filepath.Join(save, cfg+"-"+tr.name+".features"),
+				[]byte(strings.Join(backupFeatures(tr), "\n")+"\n"), 0o644)
 		}
 	}
 	for _, tr := range traces {
@@ -685,41 +687,12 @@ func TestBackupTracesTLC(t *testing.T) {
 }
 
 // backupCoverage counts the behaviors that reach what the replays are for: two posts in flight, the later kept first,
-// a restart, each kind of takeover, an inherited decision replaced, a Then, and the backup following tenure 2.
+// a restart, each kind of takeover, an inherited decision replaced, a Then, the backup following tenure 2, and the lost
+// relay's far note taking the backup up and the members taking it back, with its own decisions or to an earlier tenure.
 func backupCoverage(traces []tlaTrace) string {
 	counts := map[string]int{}
 	for _, tr := range traces {
-		seen := map[string]bool{}
-		for i, st := range tr.states {
-			step := rec(st["step"])
-			switch step.s("a") {
-			case "Apply":
-				if step.n("i") > 1 {
-					seen["kept out of order"] = true
-				}
-			case "Restart":
-				seen["restart"] = true
-			case "Take":
-				seen["tenure "+fmt.Sprint(step.r("s").n("t"))+" by "+step.r("s").s("k")] = true
-			}
-			if len(st["fly"].([]any)) > 1 {
-				seen["two in flight"] = true
-			}
-			m := rec(st["rp"])
-			if m.n("t") == 2 {
-				seen["follows tenure 2"] = true
-			}
-			if stmtKey(m.r("then").r("s")) != "-" {
-				seen["a Then"] = true
-			}
-			if i > 0 {
-				was := rec(tr.states[i-1]["rp"]).r("dec")
-				if was.s("src") == "note" && m.r("dec").s("src") == "rp" && m.n("t") == 0 {
-					seen["inherited decision replaced"] = true
-				}
-			}
-		}
-		for k := range seen {
+		for _, k := range backupFeatures(tr) {
 			counts[k]++
 		}
 	}
@@ -733,4 +706,58 @@ func backupCoverage(traces []tlaTrace) string {
 		out = append(out, fmt.Sprintf("%s %d", k, counts[k]))
 	}
 	return strings.Join(out, ", ")
+}
+
+// backupFeatures is what backupCoverage counts that one behavior reaches, sorted.
+func backupFeatures(tr tlaTrace) []string {
+	seen := map[string]bool{}
+	for i, st := range tr.states {
+		step := rec(st["step"])
+		switch step.s("a") {
+		case "Apply":
+			if step.n("i") > 1 {
+				seen["kept out of order"] = true
+			}
+		case "Restart":
+			seen["restart"] = true
+		case "Take":
+			seen["tenure "+fmt.Sprint(step.r("s").n("t"))+" by "+step.r("s").s("k")] = true
+		case "Lie":
+			seen["a lie sent"] = true
+		}
+		if len(st["fly"].([]any)) > 1 {
+			seen["two in flight"] = true
+		}
+		m := rec(st["rp"])
+		if m.n("t") == 2 {
+			seen["follows tenure 2"] = true
+		}
+		if stmtKey(m.r("then").r("s")) != "-" {
+			seen["a Then"] = true
+		}
+		if i > 0 {
+			before := rec(tr.states[i-1]["rp"])
+			was := before.r("dec")
+			if was.s("src") == "note" && m.r("dec").s("src") == "rp" && m.n("t") == 0 {
+				seen["inherited decision replaced"] = true
+			}
+			switch {
+			case m.n("t") == lieTenure && before.n("t") != lieTenure:
+				seen["taken up by the lie"] = true
+			case before.n("t") == lieTenure && m.n("t") != lieTenure:
+				seen["back from the lie"] = true
+				if m.r("dec").s("src") == "rp" || m.r("then").s("src") == "rp" {
+					seen["back from the lie holding its own decision"] = true
+				}
+			case before.b("on") && m.n("t") < before.n("t"):
+				seen["taken back to an earlier tenure"] = true
+			}
+		}
+	}
+	var out []string
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
