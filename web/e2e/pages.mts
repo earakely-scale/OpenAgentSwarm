@@ -831,17 +831,24 @@ async function lifeAgain(p: Tab) {
   await expect(lifeStep(p, 1, 6)).toBeVisible({ timeout: 30_000 });
   const failing = new Set<string>();
   let armed = false;
+  let failed = 0;
   await p.route(/\/api\/blob\?/, (route) => {
     const ref = new URL(route.request().url()).searchParams.get("ref") ?? "";
     if (armed && !failing.size) failing.add(ref);
-    return failing.has(ref) ? route.fulfill({ json: { error: "the index isn't reachable" } }) : route.continue();
+    if (!failing.has(ref)) return route.continue();
+    failed++;
+    return route.fulfill({ json: { error: "the index isn't reachable" } });
   });
   armed = true;
   const after = player.getByRole("button", { name: "The change after" });
   await after.click();
-  await expect.poll(() => failing.size, "the deleting commit's read fails").toBe(1);
+  await expect.poll(() => failed, "the deleting commit's read fails").toBeGreaterThan(0);
+  const before = failed;
   await player.getByRole("slider").fill(String(LIFE_GONE + 1));
   await expect(lifeStep(p, LIFE_GONE + 2, 6)).toBeVisible();
+  // The step shows the failed read from before at once, and asks for the step before again once it comes to rest: that
+  // read must fail too, or it would land after the route is gone and take the failure, and Try again, away.
+  await expect.poll(() => failed, "the step after reads the step before again, which fails again").toBeGreaterThan(before);
   await expect(player.getByText("The index didn't give the file at the step before this one: the index isn't reachable."), "the step before's").toBeVisible({ timeout: 30_000 });
   await p.unroute(/\/api\/blob\?/);
   await player.getByRole("button", { name: "Try again" }).click();
