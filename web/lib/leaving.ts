@@ -10,3 +10,31 @@ export function leave() {
 
 /** Whether the reader is on the way from this page to another. */
 export const isLeaving = () => Date.now() < leaving.until && here() === leaving.from;
+
+/** How long after the reader's last click, key, scroll or touch a page still counts them as busy with it. */
+const STILL_MS = 6000;
+let touched = 0;
+let pressed = false;
+
+if (typeof window !== "undefined") {
+  const touch = () => {
+    touched = Date.now();
+  };
+  const opts = { passive: true, capture: true };
+  for (const t of ["keydown", "wheel", "scroll", "touchmove"]) window.addEventListener(t, touch, opts);
+  window.addEventListener("pointerdown", () => ((pressed = true), touch()), opts);
+  for (const t of ["pointerup", "pointercancel", "blur"]) window.addEventListener(t, () => ((pressed = false), touch()), opts);
+}
+
+const EDITING = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable=""], [contenteditable="true"]';
+
+/**
+ * Whether a refresh now would land on the reader: they're leaving, holding a button down, typing, have text selected,
+ * or clicked, pressed a key or scrolled a moment ago. A page reads itself again only once they're still.
+ */
+export function isBusy() {
+  if (isLeaving() || pressed || Date.now() - touched < STILL_MS) return true;
+  const sel = document.getSelection();
+  if (sel && !sel.isCollapsed && sel.toString().trim()) return true;
+  return !!document.activeElement?.matches(EDITING);
+}
