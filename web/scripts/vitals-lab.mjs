@@ -16,10 +16,12 @@
  * machine is (`index`, as Lighthouse's BenchmarkIndex does), and the throttle is that over TARGET, so a fast laptop and
  * a CI runner block for about as long on the same page. Chrome leaves moves under 3 px out of CLS, so `moved` counts
  * them: the pixels each of the first two screens' elements moved in the layout after the first paint, up to 3 px an
- * element, so a move CLS sees counts 3 however far it went. That keeps it the same on machines that lay text out a
- * little differently (CI's runners moved the file view's list 136 px where a laptop moved it 130, and the old sum of
- * every pixel differed by 135), while a 1 px shift still adds a pixel for every element that wasn't moving. A page over
- * a budget is loaded twice more, and fails if the median of its three loads is over it too.
+ * element, so a move CLS sees counts 3 however far it went. A sum of every pixel multiplied how a machine lays out text
+ * (its hinting, its fonts for the scripts the site's don't draw) by every element a move carried: the file view's list
+ * goes down about 130 px once who wrote the file loads, some twenty elements with it, and CI's runners measured 3,493 px
+ * where a laptop measured 3,358. Capped, a move counts the same however far, while a 1 px shift still adds a pixel for
+ * every element that wasn't moving. A page over a budget is loaded twice more, and fails if the median of its three
+ * loads is over it too.
  *
  *   node scripts/vitals-lab.mjs [--build] [--only name,...] [--runs n] [--prove] [--update] [--regress block|shift|fallback --on name] [--why]
  *

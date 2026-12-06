@@ -507,10 +507,10 @@ as after a visitor's first page; and the CPU is slowed not by a fixed factor but
 how fast a benchmark runs in this machine's browser over a target, so a laptop and a CI runner block for about as long.
 Chrome leaves moves under 3 px out of CLS, so `moved` counts the pixels each of the first two screens' elements moved
 in the layout after the first paint, up to 3 an element: every pixel of a move CLS leaves out, and 3 for one it counts,
-however far. Machines lay text out a little differently (CI's runners moved the file view's list a few pixels further
-than a laptop, which the sum of every pixel it used to be multiplied by every element moved), so its budget is a page's
-number and 8 px, room for a stray pixel of rounding or a mover more, and fewer than the elements a 1 px shift of any
-page moves. The pages visitors land on first (a swarm's overview, a file, home) are loaded again as a first visit on a
+however far. Machines lay text out a little differently, and a sum of every pixel multiplied that by every element a
+move carried (CI's runners measured the file view moving 3,493 px where a laptop measured 3,358), so its budget is a
+page's number and 8 px, room for a stray pixel of rounding or a mover more, and fewer than the elements a 1 px shift of
+any page moves. The pages visitors land on first (a swarm's overview, a file, home) are loaded again as a first visit on a
 360px and a 390px phone meets them, their fonts held back 1.5 s so the first paint is in the fallback faces
 (`app/fallbacks.css`), and their layout shift held to a budget of its own; this needs one of the local fonts each
 fallback names (Arial and Menlo on a Mac, Liberation and DejaVu on Linux), and the lab stops if a face finds none. A
