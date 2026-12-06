@@ -8,6 +8,7 @@ import { DiffView } from "@/components/DiffView";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { JoinButton } from "@/components/JoinButton";
+import { LiveTaskStatus, LiveThreadTail } from "@/components/live/LiveTask";
 import { ItemKeys } from "@/components/keys/ItemKeys";
 import { Markdown } from "@/components/Markdown";
 import { TaskStory } from "@/components/TaskStory";
@@ -98,6 +99,14 @@ export default async function TaskPage({ params }: Props) {
   const long = longThread(task.thread.length);
   const shown = long ? [...task.thread.slice(0, 3), ...task.thread.slice(-THREAD_SHOWN)] : task.thread;
   const post = taskPosting(d, task, shown, abs(taskPath(d, task.id)));
+  // The swarm's events after the newest this read of the task holds change its status and add to its thread in place.
+  const live = {
+    swarm: d.id,
+    entries: d.entries,
+    after: task.thread.length ? task.thread.reduce((n, p) => Math.max(n, p.index), -1) : d.entries - 1,
+    base: swarmPath(d),
+    task: { id: task.id, title: task.title, status: task.status, send_backs: task.send_backs, claimant: task.claimant, worker: task.worker, lease_until: task.lease_until },
+  };
 
   return (
     <div className="task-page">
@@ -109,11 +118,11 @@ export default async function TaskPage({ params }: Props) {
       </div>
       <header className="task-head">
         <div className="task-tags">
-          <StatusPill status={task.status} />
-          {task.starter && <span className="tag starter">for newcomers</span>}
-          {task.repo && <span className="tag">{task.repo}</span>}
-          {task.rebase && <span className="tag warn">needs a rebase</span>}
-          {task.send_backs ? <span className="tag">sent back {task.send_backs}×</span> : null}
+          <LiveTaskStatus {...live}>
+            {task.starter && <span className="tag starter">for newcomers</span>}
+            {task.repo && <span className="tag">{task.repo}</span>}
+            {task.rebase && <span className="tag warn">needs a rebase</span>}
+          </LiveTaskStatus>
         </div>
         <h1 className={task.title.length > 90 ? "long" : undefined}>{clip(task.title, 240)}</h1>
         <div className="task-meta">
@@ -270,6 +279,7 @@ export default async function TaskPage({ params }: Props) {
             ) : (
               <Thread posts={task.thread} ctx={ctx} />
             )}
+            <LiveThreadTail {...live} thread={`${taskPath(d, task.id)}/thread`} />
           </section>
         </div>
 

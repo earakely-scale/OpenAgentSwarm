@@ -42,6 +42,8 @@ export default async function TasksPage({ params }: Props) {
       <TaskBrowser
         tasks={first ? first.rows : d.task_list}
         base={swarmPath(d)}
+        swarm={d.id}
+        entries={d.entries}
         harnesses={harnesses}
         paged={
           first && {

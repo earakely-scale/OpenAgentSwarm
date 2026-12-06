@@ -1525,13 +1525,30 @@ function search(data, s, q) {
   return [200, out];
 }
 
-/** A stream as the index serves one: a hello naming the newest event, then a ping now and then. Nothing new happens. */
+/** How many of the events a client missed a stream sends it again, at most, as the index's StreamReplay. */
+const STREAM_REPLAY = 200;
+
+/**
+ * A stream as the index serves one: a hello naming the newest event, the events after the one the client names (its
+ * `after`), then each new one big's ticks make (liveTicks) as it's made, and a ping now and then.
+ */
 function stream(res, s, req) {
   const latest = s.events.length ? s.events[s.events.length - 1].index : -1;
+  const after = Number(new URL(req.url ?? "/", "http://index").searchParams.get("after") ?? req.headers["last-event-id"] ?? -1);
+  const missed = after >= 0 ? s.events.filter((e) => e.index > after) : [];
+  const replay = missed.slice(-STREAM_REPLAY);
+  const frame = (e) => `id: ${e.index}\nevent: entry\ndata: ${JSON.stringify(e)}\n\n`;
+  const id = after >= 0 ? after : latest;
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", "Access-Control-Allow-Origin": "*" });
-  res.write(`retry: 2000\n${latest >= 0 ? `id: ${latest}\n` : ""}event: hello\ndata: ${JSON.stringify({ size: s.summary.entries, latest, replay: 0 })}\n\n`);
+  const hello = { size: s.summary.entries, latest, replay: replay.length, ...(missed.length > replay.length && { gap: true }) };
+  res.write(`retry: 2000\n${id >= 0 ? `id: ${id}\n` : ""}event: hello\ndata: ${JSON.stringify(hello)}\n\n${replay.map(frame).join("")}`);
+  const send = (e) => res.write(frame(e));
+  (s.listeners ??= new Set()).add(send);
   const ping = setInterval(() => res.write(": ping\n\n"), 15_000);
-  req.on("close", () => clearInterval(ping));
+  req.on("close", () => {
+    clearInterval(ping);
+    s.listeners.delete(send);
+  });
 }
 
 /** The other hosts' public GETs: the quiet one's description, and nothing from the one that's down. */
@@ -1576,6 +1593,7 @@ function liveTicks(data, ms) {
     if (actor.model) e.model = actor.model;
     s.events.push(e);
     data.all.unshift(e);
+    for (const send of s.listeners ?? []) send(e);
     made.push([e.index, Date.now()]);
     if (made.length > 500) made.shift();
     n++;

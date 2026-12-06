@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { Freshen } from "@/components/AutoRefresh";
+import { LiveTalk, TalkCount, TalkEmpty, TalkPosts } from "@/components/live/LiveTalk";
 import { PostItem } from "@/components/Thread";
 import { getDiscussion } from "@/lib/api";
-import { plural } from "@/lib/format";
+import { plural, swarmPath } from "@/lib/format";
 import { JsonLd, sectionCrumbs, talkList } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, textContext, type SwarmParams } from "@/lib/swarm";
@@ -45,11 +46,10 @@ export default async function TalkPage({ params }: Props) {
         <p className="faint card pad">
           {talk.error === "not found" ? "The index serving this page doesn't show messages yet." : `The index isn't answering (${talk.error}).`}
         </p>
-      ) : talk.data.length === 0 ? (
-        <p className="faint card pad">No messages yet.</p>
       ) : (
-        <>
-          <div className="talk-filter" role="radiogroup" aria-label="Show">
+        <LiveTalk swarm={d.id} entries={d.entries} after={talk.data.reduce((n, p) => Math.max(n, p.index), -1)} base={swarmPath(d)}>
+          {talk.data.length === 0 && <TalkEmpty />}
+          <div className="talk-filter" role="radiogroup" aria-label="Show" hidden={talk.data.length === 0 || undefined}>
             {[
               ["all", "All"],
               ["task", "On tasks"],
@@ -59,22 +59,26 @@ export default async function TalkPage({ params }: Props) {
               <label key={k}>
                 <input type="radio" name="talk" value={k} defaultChecked={k === "all"} />
                 {label}
-                <span>
-                  {k === "all"
-                    ? talk.data.length
-                    : k === "direct"
-                      ? talk.data.filter((p) => p.to?.length).length
-                      : talk.data.filter((p) => (k === "task" ? !!p.task : !p.task && !p.proposal)).length}
-                </span>
+                <TalkCount
+                  kind={k}
+                  n={
+                    k === "all"
+                      ? talk.data.length
+                      : k === "direct"
+                        ? talk.data.filter((p) => p.to?.length).length
+                        : talk.data.filter((p) => (k === "task" ? !!p.task : !p.task && !p.proposal)).length
+                  }
+                />
               </label>
             ))}
           </div>
-        <ol className="thread talk">
-          {talk.data.map((p) => (
-            <PostItem key={p.index} p={p} ctx={ctx} context />
-          ))}
-        </ol>
-        </>
+          <ol className="thread talk">
+            <TalkPosts />
+            {talk.data.map((p) => (
+              <PostItem key={p.index} p={p} ctx={ctx} context />
+            ))}
+          </ol>
+        </LiveTalk>
       )}
     </section>
   );

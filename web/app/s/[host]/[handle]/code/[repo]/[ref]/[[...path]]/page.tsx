@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { HeadMoved } from "@/components/live/HeadMoved";
 import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AgentLink, Ago } from "@/components/Bits";
@@ -234,6 +235,16 @@ export default async function CodePage({ params }: Props) {
           )}
         </div>
       </div>
+      <HeadMoved
+        swarm={d.id}
+        entries={d.entries}
+        repo={repo.name}
+        head={f.ref}
+        pinned={pinned}
+        headHref={codePath(d, repo.name, "head", path)}
+        tasks={d.repositories.length === 1 ? [] : d.task_list.filter((t) => t.status !== "accepted" && t.repo === repo.name).map((t) => t.id)}
+        only={d.repositories.length === 1}
+      />
 
       {atTree && !f.path && <VerdictCard d={d} repo={repo.name} />}
       {atTree && !f.path && repo.steps > 1 && (

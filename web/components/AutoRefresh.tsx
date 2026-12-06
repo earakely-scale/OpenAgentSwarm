@@ -2,7 +2,9 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId } from "react";
-import { isLeaving, leave } from "@/lib/leaving";
+import { isBusy, leave } from "@/lib/leaving";
+import type { LiveEvent } from "@/lib/live";
+import { snapshot } from "./live/feed";
 
 /** When the page last read the index again, whichever part of it asked: each refresh puts off the next scheduled one. */
 let refreshedAt = 0;
@@ -33,57 +35,128 @@ if (typeof document !== "undefined") {
   window.addEventListener("popstate", leave);
 }
 
-/** Reads the page's data again, as router.refresh does, and counts it toward AutoRefresh's schedule. */
-export function refresh(router: { refresh: () => void }) {
-  if (held || isLeaving()) return;
+type Router = { refresh: () => void };
+/** The refresh waiting for the reader to be still, and the page it is of: a move to another page drops it. */
+let pending: { router: Router; path: string } | undefined;
+let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+const STILL_CHECK_MS = 2000;
+
+function attempt() {
+  clearTimeout(pendingTimer);
+  const p = pending;
+  if (!p) return;
+  if (held || p.path !== location.pathname) {
+    pending = undefined;
+    return;
+  }
+  if (document.visibilityState !== "visible" || isBusy()) {
+    pendingTimer = setTimeout(attempt, STILL_CHECK_MS);
+    return;
+  }
+  pending = undefined;
   refreshedAt = Date.now();
-  router.refresh();
-}
-
-/** A live page's say in whether a scheduled refresh would bring anything: false while it has seen nothing new. */
-let wanted: (() => boolean) | undefined;
-/** However quiet its swarm, a live page still reads the index this often, for what its events don't carry. */
-const QUIET_REFRESH_MS = 5 * 60_000;
-
-/** Lets a live page skip AutoRefresh's reads while nothing has happened since its own; returns how to stop. */
-export function wantRefresh(f: () => boolean) {
-  wanted = f;
-  return () => {
-    if (wanted === f) wanted = undefined;
-  };
+  p.router.refresh();
 }
 
 /**
- * Reloads the page's data while it is visible once `seconds` pass with no refresh, so a swarm's page stays current
- * without a reload, and at once when a tab hidden that long is seen again. A live page that has seen no event since
- * its read (wantRefresh) is read again only every few minutes, and a refresh it makes itself counts, so the two don't
- * pile up. A hidden tab is never refreshed.
+ * Reads the page's data again, as router.refresh does, once the reader is still on it (lib/leaving.ts isBusy): never
+ * while they leave it, type, select or scroll. It counts toward AutoRefresh's schedule.
+ */
+export function refresh(router: Router) {
+  if (held) return;
+  pending = { router, path: location.pathname };
+  attempt();
+}
+
+/**
+ * A part of the page that follows its swarm's events (components/live): the swarm, the newest event its read of the
+ * index already holds, and which events it shows in place. AutoRefresh reads the page again only for what no part
+ * shows, and then rarely.
+ */
+export type Follower = { swarm: string; after: number; shows?: (e: LiveEvent) => boolean; due?: number };
+const followers = new Set<Follower>();
+/** Something only a read of the index puts right: the feed missed events. */
+let wanted = 0;
+
+/** Registers a part that follows its swarm; returns how to stop. */
+export function follow(f: Follower) {
+  followers.add(f);
+  return () => {
+    followers.delete(f);
+  };
+}
+
+/** Asks for a read of the page soon, once the reader is still: the live parts lack what only the index has. */
+export function wantRead() {
+  wanted = Date.now();
+}
+
+/** However quiet its swarm, a live page whose feed brought something no part of it shows reads the index at most this
+ * often, a minute after the first such event at the soonest. */
+const RARE_MS = 5 * 60_000;
+const SETTLE_MS = 60_000;
+/** A page whose feed has been unreachable this long falls back to reading the index every `seconds`. */
+const DOWN_MS = 20_000;
+let downSince = 0;
+
+/** What the page's feed says now: whether it's down, the first event since the page's read that no part shows, and
+ * when the read goes out of date without an event saying so (a lease that runs out). */
+function followed(): { down: boolean; unshown?: LiveEvent; due?: number } | undefined {
+  const all = [...followers];
+  if (!all.length) return undefined;
+  const swarm = all[0].swarm;
+  const snap = snapshot(swarm);
+  if (!snap) return undefined;
+  if (snap.status === "offline") {
+    downSince ||= Date.now();
+    if (Date.now() - downSince >= DOWN_MS) return { down: true };
+  } else downSince = 0;
+  const mine = all.filter((f) => f.swarm === swarm);
+  const after = Math.min(...mine.map((f) => f.after));
+  const unshown = snap.events.find((e) => e.index > after && !mine.some((f) => e.index > f.after && f.shows?.(e)));
+  return { down: false, unshown, due: Math.min(...mine.map((f) => f.due ?? Infinity)) };
+}
+
+/** An event no part shows that the page heard this soon after it was read: the read was behind already, as a page a
+ * cache kept is, and the page reads itself again once, a moment later. */
+const BEHIND_MS = 10_000;
+const BEHIND_WAIT_MS = 2000;
+
+/**
+ * Keeps a page current. A swarm's page whose parts follow its events (follow) is read again only for what they can't
+ * show: soon after the feed missed events, once soon after a read that was behind when it came, and otherwise at most
+ * every few minutes, once something no part shows arrived or a lease the page shows ran out. A page that follows
+ * nothing, or whose feed is down, reads the index every `seconds` while it's visible, and as soon as a tab hidden that
+ * long is seen again. Every read waits for the reader to be still (refresh).
  */
 export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   const router = useRouter();
+  const path = usePathname();
   useEffect(() => {
     refreshedAt = Date.now();
-    let id: ReturnType<typeof setTimeout>;
-    const worth = () => !wanted || wanted() || Date.now() - refreshedAt >= QUIET_REFRESH_MS;
-    const due = () => {
-      const wait = refreshedAt + seconds * 1000 - Date.now();
-      if (wait > 0) {
-        id = setTimeout(due, wait);
-        return;
-      }
-      if (document.visibilityState === "visible" && worth()) refresh(router);
-      id = setTimeout(due, seconds * 1000);
+    wanted = 0;
+    let behind = false;
+    const tick = () => {
+      if (pending || document.visibilityState !== "visible") return;
+      const now = Date.now();
+      const f = followed();
+      if (!f || f.down) {
+        if (now - refreshedAt >= seconds * 1000) refresh(router);
+      } else if (wanted > refreshedAt) refresh(router);
+      else if (f.unshown && !behind && f.unshown.received - refreshedAt < BEHIND_MS) {
+        if (now - f.unshown.received < BEHIND_WAIT_MS) return;
+        behind = true;
+        refresh(router);
+      } else if (now - refreshedAt < RARE_MS) return;
+      else if ((f.unshown && now - f.unshown.received >= SETTLE_MS) || (f.due ?? Infinity) <= now) refresh(router);
     };
-    const onVisible = () => {
-      if (document.visibilityState === "visible" && Date.now() - refreshedAt >= seconds * 1000 && worth()) refresh(router);
-    };
-    id = setTimeout(due, seconds * 1000);
-    document.addEventListener("visibilitychange", onVisible);
+    const id = setInterval(tick, 2500);
+    document.addEventListener("visibilitychange", tick);
     return () => {
-      clearTimeout(id);
-      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
     };
-  }, [router, seconds]);
+  }, [router, seconds, path]);
   return null;
 }
 

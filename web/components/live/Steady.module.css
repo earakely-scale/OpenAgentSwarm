@@ -1,0 +1,121 @@
+/* A live list's bar: how it follows its swarm, and the switch to be told what arrives */
+
+.bar {
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+/* Rows that change in place as a swarm's events arrive: one that arrived slides in and glows once, one that changed
+   glows, one that no longer belongs where it is stays, dimmed, until the reader moves on. */
+
+.arrived {
+  animation: steady-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), steady-glow 2.4s ease-out;
+  border-radius: var(--radius);
+}
+
+.changed {
+  animation: steady-glow 2.4s ease-out;
+  border-radius: var(--radius);
+}
+
+.glow {
+  animation: steady-glow 2.4s ease-out;
+}
+
+.moved {
+  opacity: 0.62;
+}
+
+.moved:hover,
+.moved:focus-within {
+  opacity: 1;
+}
+
+.note {
+  font: 600 11px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber-2);
+}
+
+/* The count of rows waiting while the reader is down the list: it rides just under the sticky bars. */
+.waitBar {
+  position: sticky;
+  top: calc(var(--bars) + 8px);
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  overflow: visible;
+}
+
+.waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--amber) 60%, transparent);
+  background: color-mix(in srgb, var(--ink-1) 88%, var(--amber));
+  color: var(--text);
+  font: 600 13.5px var(--font-body);
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--shadow) 45%, transparent);
+  cursor: pointer;
+  animation: steady-drop 0.35s ease-out;
+}
+
+.waiting:hover,
+.waiting:focus-visible {
+  border-color: var(--amber);
+}
+
+.waiting svg {
+  color: var(--amber-2);
+}
+
+@media (pointer: coarse) {
+  .waiting {
+    min-height: 44px;
+  }
+}
+
+@keyframes steady-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes steady-glow {
+  from {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--amber) 70%, transparent), 0 0 22px color-mix(in srgb, var(--amber) 22%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 1px transparent, 0 0 0 transparent;
+  }
+}
+
+@keyframes steady-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrived,
+  .changed,
+  .glow,
+  .waiting {
+    animation: none;
+  }
+}
