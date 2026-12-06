@@ -3,6 +3,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
+import { CiteControls } from "@/components/cite/CiteControls";
 import { CodeView } from "@/components/CodeView";
 import { CodeIntelLoader } from "@/components/intel/CodeIntelLoader";
 import { LifeLoader } from "@/components/life/LifeLoader";
@@ -17,6 +18,7 @@ import { intelLang } from "@/lib/intelTypes";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { lineCount, MAX_FILE_LOG, type LifeProps } from "@/lib/life";
 import { lifeCardPath } from "@/lib/lifeCard";
+import { LIFE_EMBED, lifeEmbedPath } from "@/lib/declPaths";
 import { lifeProps } from "@/lib/lifeSteps";
 import { mapView } from "@/lib/mapView";
 import { unloaded } from "@/lib/missing";
@@ -357,6 +359,17 @@ async function FileBlob({
             {blob.text ? ` · ${lineCount(blob.text).toLocaleString("en-US")} lines` : ""}
           </span>
           {life && <LifeLoader {...life} />}
+          {life && life.at === undefined && (
+            <CiteControls
+              name={`${name}'s life`}
+              embed={{
+                path: lifeEmbedPath(where, where.repo, f.path),
+                ...LIFE_EMBED,
+                title: `${name}, its life in ${where.repo} on OpenAgentSwarms`,
+                what: "How the file grew, change by change, in its agents' colours, with a button that plays it, for a blog, a paper's page or docs.",
+              }}
+            />
+          )}
         </span>
       </div>
       {life && <div data-life-slot="" />}

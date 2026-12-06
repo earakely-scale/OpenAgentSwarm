@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CiteControls } from "@/components/cite/CiteControls";
 import { IntentLink } from "@/components/IntentLink";
 import { DocText, Kind, MarkedLine } from "@/components/intel/parts";
 import { clip, harness, initials, plural, swarmPath } from "@/lib/format";
@@ -236,6 +237,15 @@ export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRe
               <bdi>{clip(holder.agent, 40)}</bdi>
             </IntentLink>
             {held < 100 && <span className={d.share}> {held}%</span>}
+          </span>
+        )}
+        {sym.kind !== "namespace" && h.repo && (
+          <span className={d.cite}>
+            <CiteControls
+              load={`/api/cite/${encodeURIComponent(w.host)}/${encodeURIComponent(w.handle)}?${new URLSearchParams({ of: "decl", repo: h.repo, name: sym.full, path: h.path ?? "" })}`}
+              name={own}
+              className={d.citeBtn}
+            />
           </span>
         )}
       </footer>

@@ -1,33 +1,24 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { copyText } from "@/lib/copy";
 import { badgeMarkdown, badgePath, embedHTML, linkedInURL, postText, xURL, type ShareSwarm } from "@/lib/share";
 import { BadgeEmbed } from "./BadgeEmbed";
+import { QuoteIcon } from "./cite/CiteControls";
 import { FilmIcon, useTimelapse } from "./TimelapseButton";
 import s from "./Share.module.css";
 
-/** Copies text, falling back to a hidden field where the clipboard API is refused (an insecure origin, an old browser). */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const field = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
-    field.style.cssText = "position:fixed;opacity:0;pointer-events:none";
-    document.body.append(field);
-    field.select();
-    const ok = document.execCommand("copy");
-    field.remove();
-    return ok;
-  }
-}
+/** The cite sheet loads when it opens. */
+const CiteSheet = dynamic(() => import("./cite/CiteSheet").then((m) => m.CiteSheet), { ssr: false });
 
 /** The swarm header's Share button: a menu to copy its link, post it, take its badge or embed, or make a time-lapse. */
 export function ShareMenu({ swarm }: { swarm: ShareSwarm }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [cite, setCite] = useState(false);
   const [native, setNative] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -174,6 +165,16 @@ export function ShareMenu({ swarm }: { swarm: ShareSwarm }) {
                   >
                     Badge and embed options…
                   </Item>
+                  <Item
+                    icon={<QuoteIcon />}
+                    onClick={() => {
+                      close();
+                      setCite(true);
+                    }}
+                    hint="BibTeX, CSL-JSON and APA, pinned to its signed log"
+                  >
+                    Cite this swarm…
+                  </Item>
                   <div className={s.sep} role="separator" />
                   <Item
                     icon={<FilmIcon />}
@@ -192,6 +193,15 @@ export function ShareMenu({ swarm }: { swarm: ShareSwarm }) {
           document.body,
         )}
       {sheet && <BadgeEmbed swarm={swarm} onClose={() => setSheet(false)} />}
+      {cite && (
+        <CiteSheet
+          load={`/api/cite/${encodeURIComponent(swarm.host)}/${encodeURIComponent(swarm.handle)}?of=swarm`}
+          name={swarm.name}
+          tab="cite"
+          returnTo={trigger.current ?? undefined}
+          onClose={() => setCite(false)}
+        />
+      )}
       {film.el}
     </div>
   );

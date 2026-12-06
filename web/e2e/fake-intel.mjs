@@ -57,6 +57,28 @@ export const NAV = new Map([
     ["namespace Swarm.Nav.Many", "", ..."abcdefghijklmn".split("").map((c, i) => `def ol_${c} : ℕ := ${i}`), "", "end Swarm.Nav.Many", ""].join("\n"),
   ],
   [
+    // Modelled on erdos's ErdosSwarm/Erdos30.lean: the declaration the cite tests cite, Erdos30.card_le_h.
+    "ErdosSwarm/Erdos30.lean",
+    [
+      "import Mathlib.Combinatorics.Additive.Sidon",
+      "",
+      "namespace ErdosSwarm.Erdos30",
+      "",
+      "/-- The largest Sidon subset of `[1, N]`, `h N`. -/",
+      "noncomputable def h (N : ℕ) : ℕ := sSup {k | ∃ A : Finset ℕ, IsSidon (A : Set ℕ) ∧ A ⊆ Finset.Icc 1 N ∧ A.card = k}",
+      "",
+      "/-- A Sidon subset of `[1, N]` has at most `h N` elements. -/",
+      "theorem card_le_h {F : Finset ℕ} {N : ℕ} (hS : IsSidon (F : Set ℕ)) (hF : F ⊆ Finset.Icc 1 N) : F.card ≤ h N := by",
+      "  exact le_csSup (h_bdd N) ⟨F, hS, hF, rfl⟩",
+      "",
+      "theorem card_le_h_of_le {F : Finset ℕ} {M N : ℕ} (hS : IsSidon (F : Set ℕ)) (hF : F ⊆ Finset.Icc 1 M) (hMN : M ≤ N) : F.card ≤ h N := by",
+      "  exact card_le_h hS (hF.trans (Finset.Icc_subset_Icc_right hMN))",
+      "",
+      "end ErdosSwarm.Erdos30",
+      "",
+    ].join("\n"),
+  ],
+  [
     "tools/nav/core.py",
     ['"""Fixtures the code views read."""', "", "", "def helper(x):", '    """Doubles x."""', "    return 2 * x", "", "", "def uses_helper():", "    def twice(y):", "        return helper(y) + helper(y)", "", "    return twice(2) + helper(3)", ""].join("\n"),
   ],

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { hostApi, logPath } from "@/lib/logPaths";
 import { utcStamp } from "@/lib/utc";
-import { hex } from "@/lib/verify/bytes";
+import { hex, unb64url } from "@/lib/verify/bytes";
 import type { EntryCheck } from "@/lib/verify/entry";
 import { standing, type Standing } from "@/lib/verify/standing";
 import s from "./Entry.module.css";
@@ -25,10 +25,22 @@ const cut = (h: string, n = 10) => `${h.slice(0, n)}…`;
 const range = (a: number, b: number) => (b - a === 1 ? `#${fmt(a)}` : `#${fmt(a)}–#${fmt(b - 1)}`);
 const when = (t: number) => utcStamp(t * 1000, true);
 
+/** The checkpoint an address pins, as a citation's link does: #checkpoint=<size>&root=<its root, base64url>. */
+function pinOf(hash: string): { size: number; root: Uint8Array } | undefined {
+  const m = /^#checkpoint=(\d{1,15})&root=([A-Za-z0-9_-]{43})$/.exec(hash);
+  const root = m ? unb64url(m[2]) : undefined;
+  return m && root?.length === 32 ? { size: Number(m[1]), root } : undefined;
+}
+
 /** The headline for what the check found, and its tone. */
 function headline(st: Standing, c: EntryCheck, index: number): [string, "good" | "bad" | "neutral"] {
   const cp = c.checkpoint;
   const n = cp ? fmt(cp.size) : "";
+  const pin = c.pinned;
+  if (pin?.state === "differs" && st !== "error")
+    return [`The host's log no longer begins with the checkpoint this link pins: its first ${fmt(pin.size)} entries hash to another root.`, "bad"];
+  if (pin?.state === "past" && st !== "error")
+    return [`This link pins a checkpoint of ${fmt(pin.size)} entries, but the host's latest has ${n}: its log has gone back.`, "bad"];
   const hostSeal = c.seals.find((x) => x.role === "host");
   switch (st) {
     case "error":
@@ -70,20 +82,38 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
   const [c, setC] = useState<EntryCheck | undefined>();
   const [failed, setFailed] = useState("");
   const [round, setRound] = useState(0);
+  /** The checkpoint the address pins: undefined until the address is read, null for none. */
+  const [pinned, setPinned] = useState<{ size: number; root: Uint8Array } | null>();
 
   useEffect(() => {
+    const read = () => setPinned(pinOf(location.hash) ?? null);
+    read();
+    addEventListener("hashchange", read);
+    return () => removeEventListener("hashchange", read);
+  }, []);
+
+  useEffect(() => {
+    if (pinned === undefined) return;
     let live = true;
     Promise.all([import("@/lib/verify/entry"), import("@/lib/verify/source")])
       .then(([E, S]) => {
         const enc = new TextEncoder();
-        return E.checkEntry(S.proxySource(hostApi({ host, handle })), { swarm, index, id, message: enc.encode(message), genesis: enc.encode(genesis), witnesses });
+        return E.checkEntry(S.proxySource(hostApi({ host, handle })), {
+          swarm,
+          index,
+          id,
+          message: enc.encode(message),
+          genesis: enc.encode(genesis),
+          witnesses,
+          pinned: pinned ?? undefined,
+        });
       })
       .then((r) => live && setC(r))
       .catch((e) => live && setFailed(String(e)));
     return () => {
       live = false;
     };
-  }, [host, handle, swarm, index, id, message, genesis, witnesses, round]);
+  }, [host, handle, swarm, index, id, message, genesis, witnesses, round, pinned]);
 
   useEffect(() => {
     if (!c?.ahead) return;
@@ -146,6 +176,20 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
             </span>
           </li>
         ))}
+        {c?.pinned && (
+          <li>
+            <Mark ok={c.pinned.state === "held"} pending={c.pinned.state === "short"} />
+            <span>
+              {c.pinned.state === "held"
+                ? `The checkpoint this link pins, of ${fmt(c.pinned.size)} entries with root ${cut(c.pinned.root, 12)}, is where the host's log ${c.checkpoint && c.checkpoint.size > c.pinned.size ? `of ${fmt(c.checkpoint.size)} still begins: the log grew past it and changed nothing in it` : "stands now"}`
+                : c.pinned.state === "differs"
+                  ? `The host's first ${fmt(c.pinned.size)} entries hash to another root than ${cut(c.pinned.root, 12)}, the one this link pins`
+                  : c.pinned.state === "past"
+                    ? `This link pins ${fmt(c.pinned.size)} entries; the host's latest checkpoint signs fewer`
+                    : `The checkpoint this link pins, of ${fmt(c.pinned.size)} entries, doesn't reach this entry`}
+            </span>
+          </li>
+        )}
         {c && !c.genesisOk && (
           <li>
             <Mark ok={false} />
