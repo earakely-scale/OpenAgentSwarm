@@ -10,7 +10,8 @@ how it is classified, and what changed or why it holds.
 The attacks ran first against `rules-5` at b617d53, after the five backup wedges the soaks and `formal/relay/Backup.tla`
 found (2ac3e0c, 2624fc9, 6b5499c), and again after witnessed follow notes merged (7ea3960), whose new paths they also
 attack: notes whose decision a successor inherits only on the evidence that it is the witnessed first notice of its
-tenure. Every fix here is the relay's or the bridge's; no state rule, note format or receipt changes.
+tenure. Every fix here is the relay's or the bridge's; no state rule, note format or receipt changes. `Backup.tla` gains the
+flaky link's early note and the fixed build.
 
 Classes: a **safety break** is two hosts for one tenure, a split log, or a fork the honest side can't prove; a
 **liveness break** a swarm frozen for good; a **recoverable stall** one that ends on its own; **held** nothing broke.
@@ -277,14 +278,15 @@ one read; and the voters chose that relay. Residual.
 
 ## The model
 
-`Backup.tla` models one backup taken up from one note: `BootT` is fixed by the constant `note`, taken up once. Every break
-above lives outside that: two notes of one tenure (the yields and stale-note breaks), a relay that orders the swarm taking
-a note up, the next relay as the replacement (`Replace.tla` has it, `Vote = "staged"`, but abstracts how a relay is taken
-up), the relay's limits, and the then a takeover to a new relay inherits. An attack the model can express is worth a
-config, and the yields break is one: a constant letting the backup take the swarm up early from the note before the
-decision (the flaky link's), with `InMove` taken after the replacement was decided, would find `TakesTheNextLog`
-violated on the `next` build and hold on one with `yields` and the 409. That extension, and the trace replay's mapping of
-it, is left to the model's next round; the unit and e2e tests here are the evidence meanwhile.
+`Backup.tla` modelled one backup taken up from one note, R's last; the breaks above live outside that: two notes of one
+tenure, a relay that orders the swarm taking a note up, the next relay as the replacement (`Replace.tla` has it,
+`Vote = "staged"`, but abstracts how a relay is taken up), the relay's limits, and the `then` a takeover to a new relay
+inherits. The yields break is one the model can express, so it now does: `EarlyNote` lets a member take the backup up
+from R's note of before R decided In's move and post it the replacement (`PostReplEarly`), while the others take tenure 1
+by In's move. On the build before the fix (`next`), `backup-early-prefix` violates `TakesTheNextLog` in four states; the
+code's build (`yields`: the backup's own replacement gives way to R's handoff decision, and a proof past its tenure asks
+for the note) passes `backup-early` (`Safety`, `NotWedged`; 1,977,780 distinct states, 20 s with 14 workers). The other
+backup configs give the counts the README records, unchanged ([formal/relay/README.md](../../formal/relay/README.md)).
 
 ## Tests and how they run
 

@@ -81,6 +81,8 @@ expect=(
   "backup-r3-step1-off-prefix Invariant OwnNoteFirst is violated"
   "backup-r3-step1-prefix Invariant OwnNoteFirst is violated"
   "backup-r3-step1 pass"
+  "backup-early pass"
+  "backup-early-prefix Invariant TakesTheNextLog is violated"
 )
 
 deep=" replace-slowin backup-live-fly "

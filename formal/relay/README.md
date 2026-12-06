@@ -328,6 +328,8 @@ named. A counterexample's "when found" count varies with the workers.
 | `backup-r3-step1-off-prefix` | fixed | no step 1 | `OwnNoteFirst` | violated | 93 when found | 7 | 1 s |
 | `backup-r3-step1-prefix` | fixed | step 1 as designed | `OwnNoteFirst` | violated | 221 when found | 5 | 1 s |
 | `backup-r3-step1` | next | step 1 extended, one restart | `Safety`, `OwnNoteFirst` | pass | 835,292 (2,477,832) | 22 | 14 s |
+| `backup-early-prefix` | next | `EarlyNote`: In's move, an early replacement at the backup | `TakesTheNextLog` | violated | 215 when found | 4 | 1 s |
+| `backup-early` | yields (the code) | `EarlyNote`, every first notice and signer set, two posts in flight, one restart or crash, lagging posts | `Safety`, `NotWedged` | pass | 1,977,780 (7,291,848) | 22 | 20 s |
 
 ### What TLC found
 
@@ -425,6 +427,22 @@ keeps the note as a fork proof). `Step1` is the design's step 1 at the backup, a
   replacement may replace.
 - `backup-r3-step1` (`Step1` "extended": that, and refuse a notice of a later tenure that decides no `Then` while none
   is held, as the witnessed-notes `decidedUpTo` does): `OwnNoteFirst` holds, also with a restart.
+
+### The relay red team: an early note
+
+The model takes the backup up from one note, R's last. The relay red team ([red-team-relay.md](../../docs/rules-5/red-team-relay.md))
+found the backup wedged when it holds two of one tenure: a member whose link to R failed while the others still read R
+finds R lost, takes the backup up from the note it kept, from before R decided In's move, and posts the replacement,
+which the backup decides; the others read In's move on R, and In takes tenure 1 over by it, unsigned. With `EarlyNote`
+that member's post (`PostReplEarly`) takes the backup up from `EarlyT`, R's note without its decision, and the fly
+record carries the note a post took the backup up from. On `next`, `backup-early-prefix` finds the wedge in four
+states: the early replacement, In's move, the backup keeping the replacement; then the backup takes no proof of In's
+log, which carries no certificate, and R's note can't take it further, since it holds a decision of its own at that
+tenure. The build `yields` is the code since: the backup's own replacement gives way to R's decision of In's move at the
+same tenure, target and base (`Yields`, `decision.yields`), and the backup asks for R's note on a proof of a tenure past
+the one it follows. `KeepsItsDecisions` allows exactly that. `backup-early` passes `Safety` and `NotWedged` on it. The
+trace replay draws no early note (`BackupTrace.tla` doesn't take `PostReplEarly`); the Go relay's
+`TestBackupsOwnReplacementYieldsToTheHandoffTheSwarmTook` runs the counterexample.
 
 ### Trace validation
 
