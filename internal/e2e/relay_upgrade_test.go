@@ -20,7 +20,8 @@ import (
 // the exit that names the backup to the backup and sign it there, and the backup takes the swarm up from the lost
 // relay's follow note, as it does a swarm that began on rules 5; the swarm hands on through it after. Before, the backup
 // read the genesis's rules 4, asked for no note, and refused every member's proof (401), and the bridges, which send
-// the note only when asked (409), never moved it.
+// the note only when asked (409), never moved it. From the vote on the relay stamps notice ordinals, so the backup
+// inherits its decision on the bridges' evidence of the first notice, as on a swarm born on rules 5.
 func TestCommitteeUpgradedFromRules4ReplacesALostRelay(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
@@ -89,6 +90,20 @@ func TestCommitteeUpgradedFromRules4ReplacesALostRelay(t *testing.T) {
 		return p != nil && p.Status == "applied" && st.Policy.Committee != nil && st.Policy.BackupRelay != nil
 	})
 	until("two committee handoffs", 90*time.Second, func(st *state.State) bool { return st.Tenure >= 2 })
+	// From the vote on, the relay stamps the swarm's notices with their ordinals, which every bridge reads, and its note
+	// says firsts, as for a swarm born on rules 5: a relay taken up from it inherits its decision only on the evidence.
+	stamped := 0
+	entries, _ := c.relay.Entries(c.id, 0, 1<<20)
+	for _, e := range entries {
+		if rec, err := relay.OpenReceipt(e.Receipt, c.relay.VKey()); err == nil && rec.Notice != nil {
+			stamped++
+		}
+	}
+	if f, ok, err := c.relay.Follow(c.id); stamped == 0 || err != nil || !ok {
+		t.Fatalf("the relay stamped %d notices after the vote, its note: %v %v", stamped, ok, err)
+	} else if v, err := relay.ViewFollow(f.Note, c.relay.VKey()); err != nil || !v.Firsts {
+		t.Fatalf("the relay's note after the vote says firsts: %v %v", v.Firsts, err)
+	}
 	lost := fb.State().Tenure
 	c.relayGone.Store(true)
 	until("a takeover past the lost relay", 90*time.Second, func(st *state.State) bool {

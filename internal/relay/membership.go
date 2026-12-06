@@ -288,27 +288,35 @@ func (t *trust) ownOf(k int, log string) *decision {
 	return nil
 }
 
-// restoreOwn takes the relay's own decisions over into t, a trust a bootstrap gives, and holds again the one of the
-// tenure after t's when its base is in the log t follows: the relay's own decision is never replaced, unless it gives
-// way to the note's handoff the swarm may have taken instead (yields). A skip of that decision's tenure its own notice
-// made comes back with it.
-func (t *trust) restoreOwn(own []ownDecision, me string) {
+// restoreOwn takes the relay's own decisions over into t, a trust a bootstrap of swarm gives, and holds again the one
+// of the tenure after t's when its base is in the log t follows: the relay's own decision is never replaced, unless it
+// gives way to the note's handoff the swarm may have taken instead (yields). Its own decision of the tenure after that,
+// a skip of the decision's winner or a Then from the decided log, comes back too.
+func (t *trust) restoreOwn(own []ownDecision, swarm, me string) {
 	t.Own = append([]ownDecision(nil), own...)
-	t.holdOwn(me)
+	t.holdOwn(swarm, me, nil, true)
 }
 
-// holdOwn holds the relay's own decision of the tenure after the one t follows, as restoreOwn says, and its skip.
-func (t *trust) holdOwn(me string) {
+// holdOwn holds the relay's own decision of the tenure after the one t follows, as restoreOwn says, unless t follows a
+// takeover by its certificate alone (carried) from a base past that decision's, which the decision was checked against
+// another of; and its skip of that tenure's winner, and with then its Then.
+func (t *trust) holdOwn(swarm, me string, carried *decision, then bool) {
 	if t.Origin == "" {
 		return
 	}
-	if o := t.ownOf(t.Tenure+1, t.Origin); o != nil && !t.Decided.same(o) && (t.Decided == nil || !o.yields(t.Decided, me)) {
+	if o := t.ownOf(t.Tenure+1, t.Origin); o != nil && !t.Decided.same(o) &&
+		(t.Decided == nil || !o.yields(t.Decided, me)) && (carried == nil || o.Base.Size > carried.Base.Size) {
 		t.Decided, t.Skip, t.Then, t.Evidence, t.NextEvidence = o, nil, nil, nil, nil
 	}
-	if d := t.Decided; d != nil && d.Handoff {
-		if s := t.ownOf(t.Tenure+2, t.Origin); s != nil && s.Base == d.Base && !t.Skip.same(s) {
-			t.Skip, t.Then, t.NextEvidence = s, nil, nil
-		}
+	d := t.Decided
+	if d == nil {
+		return
+	}
+	if s := t.ownOf(t.Tenure+2, t.Origin); s != nil && d.Handoff && s.Base == d.Base && !t.Skip.same(s) {
+		t.Skip, t.Then, t.NextEvidence = s, nil, nil
+	}
+	if th := t.ownOf(t.Tenure+2, d.origin(swarm)); then && th != nil && t.Skip == nil && !t.Then.same(th) {
+		th.From, t.Then = d.origin(swarm), th
 	}
 }
 
@@ -1308,7 +1316,11 @@ func (t *trust) follow(d *decision, swarm string, relays policyRelays, me string
 	if t.Decided == nil {
 		// Taken back to the tenure before by a bootstrap (restoreOwn), the relay's own decision of the next one is the
 		// tenure's decision again once it follows that tenure.
-		t.holdOwn(me)
+		var carried *decision
+		if d.Carried {
+			carried = d
+		}
+		t.holdOwn(swarm, me, carried, false)
 	}
 }
 

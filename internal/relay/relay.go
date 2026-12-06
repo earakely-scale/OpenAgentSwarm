@@ -462,7 +462,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	adopted := false
 	if held != nil && booted {
 		// The relay's own decisions, as it holds them now, come with it to the trust the bootstrap gives.
-		t.restoreOwn(held.Own, r.VKey())
+		t.restoreOwn(held.Own, swarm, r.VKey())
 	}
 	if held == nil || booted && takesUp(held, &t, r.VKey(), swarm, sub.Proof) {
 		// The genesis this post carried, or the bootstrap it took the swarm up from, kept once the relay keeps a
@@ -538,8 +538,9 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		next, why := r.decideNext(*held, prev, swarm, id, meta, m, sub.Proof)
 		switch {
 		case next != nil:
-			was := undo
-			held.Then, decided, decides, undo = next, true, true, func() { was(); held.Then = nil }
+			was, own := undo, held.Own
+			held.keepOwn(next, next.From)
+			held.Then, decided, decides, undo = next, true, true, func() { was(); held.Then, held.Own = nil, own }
 			r.log.Printf("%s: tenure %d moves to %s at entry %d after tenure %d, by notice %s", swarm, next.Tenure,
 				next.Target.Name, next.Base.Size, prev.Tenure, id)
 		case why != nil:
@@ -560,8 +561,12 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		changed = true
 	}
 	var refused error
+	// A relay that only waits refuses too a notice of a tenure no later than the one it follows: checked against a note
+	// a member holds, and kept while a note a relay that lies made up held the relay elsewhere, it would stand undecided
+	// ahead of the decision the relay makes of its tenure once a member's post takes it back.
 	if tenure, ok := NoticeTenure(m); ok && held.stamps() && r.needsProof(held) && !decides &&
-		(tenure > held.decidedUpTo() || tenure == held.Tenure+1 && lost != nil) {
+		(tenure > held.decidedUpTo() || tenure == held.Tenure+1 && lost != nil ||
+			held.waiting(r.VKey()) && tenure <= held.Tenure) {
 		if whyNot == nil {
 			whyNot = fmt.Errorf("the relay follows tenure %d", held.Tenure)
 		}
@@ -641,7 +646,7 @@ func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap,
 		if boot != nil && genesis != nil {
 			if g, err := trustFromGenesis(swarm, *genesis); err == nil {
 				if b, err := r.bootstrap(swarm, g, boot); err == nil {
-					b.restoreOwn(view.Own, r.VKey())
+					b.restoreOwn(view.Own, swarm, r.VKey())
 					if takesUp(&view, b, r.VKey(), swarm, p) {
 						return *b, nil, true, nil
 					}

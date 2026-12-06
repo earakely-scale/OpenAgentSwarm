@@ -81,7 +81,10 @@ type backupReplay struct {
 	said     int
 }
 
-var modelHost = map[string]string{"In": "member-b", "N": "member-c", "C": "member-d"}
+var modelHost = map[string]string{"In": "member-b", "N": "member-c", "C": "member-d", "X": "liar"}
+
+// lieTenure is the tenure of the lost relay's made-up note, the model's LieT.
+const lieTenure = 3
 
 type tlaRec map[string]any
 
@@ -145,6 +148,7 @@ func newBackupReplay(t *testing.T, init tlaState) *backupReplay {
 	}
 	x.early = w.fork()
 	x.sizes["E1"] = w.tree.Size()
+	x.sizes["FX"] = 1 // the base of the made-up log of lyingNote
 	for round := uint64(1002); round < 1005; round++ {
 		if err := w.say(x.lost, "alice", w.keys["alice"], w.tick(round, "alice")); err != nil {
 			t.Fatal(err)
@@ -282,6 +286,12 @@ func (x *backupReplay) send(st tlaRec) {
 	if st.b("boot") {
 		sub.Bootstrap = x.bootstrap()
 	}
+	x.submit(sub, key, fmt.Sprintf("%s, a proof of tenure %d's log", key, j))
+}
+
+// submit starts a post, which must be checked and then wait in its drand read, as the model's Send.
+func (x *backupReplay) submit(sub Submission, key, what string) {
+	x.t.Helper()
 	h := &heldDrand{at: make(chan struct{}), release: make(chan bool, 1)}
 	c := drand.New("http://drand.invalid")
 	c.HTTP = &http.Client{Transport: h}
@@ -295,11 +305,24 @@ func (x *backupReplay) send(st tlaRec) {
 	select {
 	case <-h.at:
 	case err := <-f.done:
-		x.fail("the relay refused a post the model takes (%s, a proof of tenure %d's log): %v", key, j, err)
+		x.fail("the relay refused a post the model takes (%s): %v", what, err)
 	case <-time.After(30 * time.Second):
 		x.fail("a post never reached the relay's drand read")
 	}
 	x.fly = append(x.fly, f)
+}
+
+// lie posts as the model's PostLie: the lost relay, faulty, takes the backup up from a note it made up at tenure 3 of
+// a log its own key hosts, which names the backup, with a member's post on that log; it must be checked and then wait
+// in its drand read.
+func (x *backupReplay) lie() {
+	x.t.Helper()
+	boot, p := lyingNote(x.t, x.lost, x.w, lieTenure, map[string]any{"relay": x.w.policy["relay"],
+		"backup_relay": relayEntry(x.backup)})
+	x.said++
+	sub := Submission{Message: x.w.msg("bob", x.w.keys["bob"], fmt.Sprintf("lie %d", x.said)), Genesis: &x.w.genesis,
+		Proof: p, Bootstrap: boot}
+	x.submit(sub, "", "the lost relay's made-up note")
 }
 
 // apply lets the i-th post in flight answer its drand read. The model keeps it, or, under step 1, refuses a notice that
@@ -545,7 +568,7 @@ func (x *backupReplay) compare(st tlaState) string {
 // replayBackup drives the relay through a behavior, comparing it with the model after every step.
 func replayBackup(t *testing.T, tr tlaTrace) {
 	init := tr.states[0]
-	if b := init["build"].(string); b != "next" {
+	if b := init["build"].(string); b != "back" {
 		t.Logf("%s: a behavior of the model's %q build", tr.name, b)
 	}
 	x := newBackupReplay(t, init)
@@ -557,6 +580,8 @@ func replayBackup(t *testing.T, tr tlaTrace) {
 		switch step.s("a") {
 		case "Send":
 			x.send(step)
+		case "Lie":
+			x.lie()
 		case "Apply":
 			x.apply(step.n("i"), tr.states[i], st)
 		case "Restart":
@@ -583,6 +608,8 @@ func describeStep(s tlaRec) string {
 			s.b("boot"))
 	case "Take":
 		return "Take " + stmtKey(s.r("s"))
+	case "Lie":
+		return "Lie: the lost relay's made-up note"
 	case "Apply":
 		return fmt.Sprintf("Apply %d", s.n("i"))
 	}
