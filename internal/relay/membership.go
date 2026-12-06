@@ -163,6 +163,8 @@ type trust struct {
 	// and a proof that the note lies about it, which the relay keeps once it takes the swarm up so.
 	taken string
 	lie   *Fork
+	// mine, on a trust a bootstrap gives, is the latest tenure of a note this relay signed among the bootstrap's, or -1.
+	mine int
 }
 
 // standby is a standby as a swarm's policy names it, and as an exit statement names its target.
@@ -1160,9 +1162,24 @@ func (t *trust) follow(d *decision, swarm string, relays policyRelays, me string
 	if d.same(t.Decided) && d.Handoff {
 		before, after = &prior{Key: t.hostKey, Origin: t.Origin}, t.Skip
 	}
+	// The relay the takeover leaves the swarm on is the replacement's, else by the policy at the decision's base, when
+	// its notice's post proved it: the proof's tick may be from before an earlier takeover that made this relay the
+	// swarm's, in a tenure that logged none of its own, and name it only the backup.
+	leaves := d.Relay
+	if b := d.Relays; leaves == "" && b != nil && b.Next != nil && b.Next.VKey != "" {
+		leaves = b.Next.VKey
+	} else if leaves == "" && b != nil && b.Next == nil && b.Relay != nil {
+		leaves = b.Relay.VKey
+	}
 	then := t.Then
 	if then != nil && d.Carried && then.Base.Size <= d.Base.Size {
 		// Checked against the decided takeover of the same log from an earlier base: its base isn't past this tenure's.
+		then = nil
+	}
+	if then != nil && then.By != me && (t.Inherited || t.Replacing) &&
+		(leaves == me || relays.Relay != nil && relays.Relay.VKey == me) {
+		// A relay taken up from another's note that this takeover makes the swarm's relay orders the tenure after it
+		// from its own mailbox, which every member reads then: a then the relay before decided isn't that order.
 		then = nil
 	}
 	if then != nil && after == nil && then.From == d.origin(swarm) {
@@ -1176,16 +1193,7 @@ func (t *trust) follow(d *decision, swarm string, relays policyRelays, me string
 	t.Skip, t.Prior, t.Then, t.Origin = nil, before, then, d.origin(swarm)
 	// A relay that took the swarm up from another's note orders the tenures after the one it now follows once it is
 	// the swarm's relay: named so, or by a voted change the takeover applied, or by the replacement it decided. Named
-	// only as the backup, it still orders only the replacement of the relay that is. The relay the takeover leaves the
-	// swarm on is the replacement's, else by the policy at the decision's base, when its notice's post proved it: the
-	// proof's tick may be from before an earlier takeover that made this relay the swarm's, in a tenure that logged
-	// none of its own, and name it only the backup.
-	leaves := d.Relay
-	if b := d.Relays; leaves == "" && b != nil && b.Next != nil && b.Next.VKey != "" {
-		leaves = b.Next.VKey
-	} else if leaves == "" && b != nil && b.Next == nil && b.Relay != nil {
-		leaves = b.Relay.VKey
-	}
+	// only as the backup, it still orders only the replacement of the relay that is.
 	t.Inherited, t.Replacing = false, false
 	if leaves != me && (relays.Relay == nil || relays.Relay.VKey != me) &&
 		(relays.Next == nil || relays.Next.VKey != me) && relays.Backup != nil && relays.Backup.VKey == me {

@@ -43,15 +43,17 @@ CONSTANTS
     Step1,       \* R3's step 1 at Rp: "off" (the code), "undecided" (refuse a notice that doesn't decide while Rp holds
                  \* no decision, as the doc designs it), "extended" (see Kept)
     FreshNote,   \* a bridge that followed R's decision holds a note that carries it (R3's step 5)
+    EarlyNote,   \* a member takes Rp up before R decided, from R's note of then, and posts it the replacement: one whose
+                 \* link to R failed while the others still read R, or a faulty one (docs/rules-5/red-team-relay.md)
     Crash,       \* Rp may crash between saving its trust and appending a notice
     Lagging,     \* members may post with a proof of the log of a tenure the swarm left
     MaxFly,      \* posts checked and not yet kept, at most
     MaxRestarts  \* Rp's restarts and crashes, at most
 
-Builds == {"pre", "lostexit", "fixed", "next"}
+Builds == {"pre", "lostexit", "fixed", "next", "yields"}
 ASSUME Build0 \in Builds /\ UpgradeTo \in Builds
 ASSUME NoteRule \in {"trust", "drop", "first"} /\ Step1 \in {"off", "undecided", "extended"}
-ASSUME Notes \subseteq {"first", "stale", "later", "made"} /\ {FreshNote, Crash, Lagging} \subseteq BOOLEAN
+ASSUME Notes \subseteq {"first", "stale", "later", "made"} /\ {FreshNote, EarlyNote, Crash, Lagging} \subseteq BOOLEAN
 
 Voters == {"founder", "alice", "bob"} \* the exit electorate, one principal each; two of them are the quorum
 Quorum(S) == 3 * Cardinality(S) >= 2 * Cardinality(Voters)
@@ -103,12 +105,16 @@ VARIABLES
 
 vars == <<rp, mbox, fly, took, served1, restarts, build, own, rfirst, sgn, note>>
 
-LostExitFix == build \in {"lostexit", "fixed", "next"}
-StaleFix == build \in {"fixed", "next"}
+LostExitFix == build \in {"lostexit", "fixed", "next", "yields"}
+StaleFix == build \in {"fixed", "next", "yields"}
 \* "next" is "fixed" with the two changes this model proposed, the code's since: a restart keeps a decision R's note
 \* gave, and a verdict whose takeover carries the quorum's certificate moves Rp as a carried one does, though the
 \* decision it was checked against was replaced meanwhile.
-KeepsNoteDec == build = "next"
+KeepsNoteDec == build \in {"next", "yields"}
+\* "yields" is "next" with the relay red team's fixes, the code's since: Rp's own replacement gives way at the same
+\* tenure to R's decision of In's move at the same base, which the swarm may have taken instead (Yields), and Rp asks
+\* for R's note (409) on a proof of a tenure past the one it follows.
+YieldsFix == build = "yields"
 
 \* R's mailbox: its first notice of tenure 1, and one behind it, which a lying note may name. A made-up notice is in
 \* neither mailbox: In's move from E1.
@@ -166,15 +172,21 @@ Verify(T, p) ==
     IN [ok |-> ok, succ |-> IF ok THEN next ELSE NoDec, rel |-> RelRp(p)]
 
 \* takesUp: a bootstrap takes Rp further: a later tenure, or a decision Rp waits for at the same one.
-TakesUp(H, B) == B.t > H.t \/ (B.t = H.t /\ H.repl /\ H.dec = NoDec /\ B.dec # NoDec)
+Yields(d, e) == d.src = "rp" /\ d.s.k = "repl" /\ e.s.k = "move" /\ e.s.t = d.s.t /\ e.s.h = d.s.h /\ e.s.b = d.s.b
+TakesUp(H, B) == B.t > H.t \/ (B.t = H.t /\ H.repl /\ B.dec # NoDec /\
+                                (H.dec = NoDec \/ (YieldsFix /\ Yields(H.dec, B.dec))))
+\* R's note from before it decided anything, which a member whose link to R failed kept (EarlyNote).
+EarlyT == [BootT EXCEPT !.dec = NoDec]
 \* The trust a post is checked against, and whether it carried the bootstrap: Rp holds nothing and takes it up from
-\* R's note; or what Rp holds; or, when that refuses the proof and Rp waits for a decision (409), the note again.
-View(p) ==
-    IF ~rp.on THEN [ok |-> Verify(BootT, p).ok, T |-> BootT, boot |-> TRUE]
+\* the note the post carries, B; or what Rp holds; or, when that refuses the proof and Rp waits for a decision, or with
+\* "yields" the proof is of a tenure past Rp's (409), R's last note.
+ViewWith(p, B) ==
+    IF ~rp.on THEN [ok |-> Verify(B, p).ok, T |-> B, boot |-> TRUE]
     ELSE IF Verify(rp, p).ok THEN [ok |-> TRUE, T |-> rp, boot |-> FALSE]
-    ELSE IF rp.repl /\ rp.dec = NoDec /\ TakesUp(rp, BootT) /\ Verify(BootT, p).ok
+    ELSE IF rp.repl /\ (rp.dec = NoDec \/ (YieldsFix /\ p.t > rp.t)) /\ TakesUp(rp, BootT) /\ Verify(BootT, p).ok
          THEN [ok |-> TRUE, T |-> BootT, boot |-> TRUE]
     ELSE [ok |-> FALSE, T |-> rp, boot |-> FALSE]
+View(p) == ViewWith(p, BootT)
 
 \* follow: Rp follows the tenure d decided. A Then decided against d's log decides the tenure after; Replacing stays
 \* while the policy names Rp only as the backup.
@@ -211,7 +223,7 @@ ShowsServed(d, n) == BaseLog(n.s.b) = DOrigin(d) /\ n.a # d.s.h
 \* decision; "extended" also refuses one of the next tenure while Rp's decision is an exit it may replace, and one of a
 \* later tenure that decides no Then while Rp holds none.
 Kept(f) ==
-    LET H0 == IF ~rp.on \/ (f.boot /\ TakesUp(rp, BootT)) THEN BootT ELSE rp
+    LET H0 == IF ~rp.on \/ (f.boot /\ TakesUp(rp, f.B)) THEN f.B ELSE rp
         H1 == Keep(H0, f.v)
         lost == LostExitFix /\ H1.repl /\ H1.dec # NoDec /\ H1.dec.s.k = "exit"
         tryD == f.n # NoN /\ (H1.dec = NoDec \/ lost)
@@ -257,10 +269,13 @@ Init ==
     /\ restarts = 0 /\ build = Build0 /\ own = [k \in 1..2 |-> NoN]
 
 \* A post: Rp checks its proof now, against what it holds, and keeps it later. Rp keeps a notice once.
-Send(n, p) ==
+SendWith(n, p, B) ==
     /\ Len(fly) < MaxFly /\ (n # NoN => ~InBox(n) /\ ~InFly(n))
-    /\ LET V == View(p) IN V.ok /\ fly' = Append(fly, [n |-> n, p |-> p, boot |-> V.boot, v |-> Verify(V.T, p)])
+    /\ LET V == ViewWith(p, B)
+       IN V.ok /\ fly' = Append(fly, [n |-> n, p |-> p, boot |-> V.boot, v |-> Verify(V.T, p),
+                                      B |-> IF V.boot THEN V.T ELSE NoTrust])
     /\ UNCHANGED <<rp, mbox, took, served1, restarts, build, own, rfirst, sgn, note>>
+Send(n, p) == SendWith(n, p, BootT)
 
 Latest == IF took[2] # NoS THEN 2 ELSE IF took[1] # NoS THEN 1 ELSE 0
 LogOf(j) == Proof(j, IF j = 0 THEN NoS ELSE took[j])
@@ -271,6 +286,9 @@ Plain(j) == (IF Lagging THEN j \in 0..Latest ELSE j = Latest) /\ Send(NoN, LogOf
 HasRepl1 == \E i \in 1..Len(mbox) : mbox[i].s = Repl1
 PostRepl1(a) == took[1] = NoS /\ ~HasRepl1 /\ Send(Notice(Repl1, a), LogOf(0))
 PostMove1 == took[1] = NoS /\ Send(Notice(Move1, "In"), LogOf(0))
+\* EarlyNote: before Rp holds anything, a member whose link to R failed (or a faulty one) takes it up from R's note of
+\* before R decided, and posts the replacement there.
+PostReplEarly(a) == EarlyNote /\ ~rp.on /\ took[1] = NoS /\ ~HasRepl1 /\ SendWith(Notice(Repl1, a), LogOf(0), EarlyT)
 PostRFirst == took[1] = NoS /\ rfirst # NoS /\ Send(RFirstN, LogOf(0))
 \* Once the swarm took tenure 1, its log freezes for N. With Rp the swarm's relay, N posts its move and a member that
 \* finds the handoff stalled an exit to C; with R still named (lost), members post the replacement to N naming Rp.
@@ -325,6 +343,7 @@ Posts ==
     \/ \E j \in 0..2 : Plain(j)
     \/ \E a \in {"alice", "bob"} : PostRepl1(a) \/ PostRepl2(a)
     \/ PostMove1 \/ PostRFirst \/ PostMove2 \/ PostExit2
+    \/ \E a \in {"alice", "bob"} : PostReplEarly(a)
 
 Next ==
     \/ Posts
@@ -348,7 +367,9 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 OneHostPerTenure == Cardinality({s.h : s \in served1}) <= 1
 \* R1: Rp never replaces a decision its own notice made; and the one decision of tenure 1 it makes, in place of an
 \* inherited one or not, is its mailbox's first replacement of tenure 1.
-KeepsItsDecisions == \A k \in 1..2 : rp.dec # NoDec /\ rp.dec.s.t = k /\ own[k] # NoN => rp.dec.n = own[k]
+KeepsItsDecisions == \A k \in 1..2 : rp.dec # NoDec /\ rp.dec.s.t = k /\ own[k] # NoN =>
+    \/ rp.dec.n = own[k]
+    \/ (YieldsFix /\ rp.dec.src = "note" /\ Yields(Dec(own[k].s, own[k], "rp"), rp.dec))
 ReplacesByTheFirst ==
     own[1] # NoN =>
         own[1] = mbox[CHOOSE i \in 1..Len(mbox) : mbox[i].s = Repl1 /\ \A j \in 1..(i - 1) : mbox[j].s # Repl1]

@@ -102,8 +102,8 @@ func TestRelayTakesASwarmUpFromTheRelayBefore(t *testing.T) {
 		t.Fatalf("a note the genesis's relay didn't sign: %v", err)
 	}
 	stranger := newRig(t, func(*Relay) {}).open()
-	if err := post(stranger, c.tick(1012, "alice"), note.Bootstrap()); !errors.Is(err, ErrNeedBootstrap) {
-		t.Fatalf("a relay the note doesn't name: %v", err)
+	if err := post(stranger, c.tick(1012, "alice"), note.Bootstrap()); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("a relay neither the note nor the proof names: %v", err)
 	}
 	if err := post(r2, c.tick(1013, "alice"), early.Bootstrap()); err == nil {
 		t.Fatal("the new relay took the winner's log from a note without the decision it follows")

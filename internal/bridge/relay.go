@@ -251,9 +251,10 @@ func (b *Bridge) submitProved(ctx context.Context, rp state.Relay, m proto.Messa
 	b.mu.Lock()
 	before := b.relayProofBefore
 	b.mu.Unlock()
-	if status == http.StatusUnauthorized && before != nil {
-		// A relay that hasn't followed the swarm to this tenure yet takes the proof under the host before. Should it
-		// refuse that one too, the refusal of this tenure's proof is the one that says which log the relay follows.
+	if (status == http.StatusUnauthorized || status == http.StatusConflict) && before != nil {
+		// A relay that hasn't followed the swarm to this tenure yet takes the proof under the host before; it asks for a
+		// note (409) on a proof of a tenure past its own, which only another relay's note answers. Should it refuse that
+		// one too, the refusal of this tenure's proof is the one that says which log the relay follows.
 		sub.Proof = b.withBase(m, before)
 		if e2, _, err2 := b.submitRelay(ctx, rp, sub, id); err2 == nil {
 			e, err = e2, nil
@@ -331,13 +332,16 @@ func (b *Bridge) fetchFollow(ctx context.Context, rp state.Relay) (relay.Follow,
 }
 
 // keepFollow fetches the follow note of the relay this bridge reads, when the policy names a relay to come after it
-// (a voted change waiting for the next takeover, or a backup): that relay takes the swarm up from it, and once this
-// one is gone, from the copy kept here. A relay's note changes only with a post, so it is fetched again only after a
-// read that took entries (grew), so that it carries any decision this bridge acted on, or when the note kept isn't
-// this relay's. Each note is checked against the entries this bridge took (judgeFollowLocked).
+// (a voted change waiting for the next takeover, or a backup), or a committee hosts the swarm: that relay takes the
+// swarm up from it, and once this one is gone, from the copy kept here. Under a committee it is kept before any relay
+// after is named: a vote may name one while the relay is lost before this bridge reads it again, and a relay taken up
+// from a note kept before the vote finds itself named by the proof the bridge posts it. A relay's note changes only
+// with a post, so it is fetched again only after a read that took entries (grew), so that it carries any decision this
+// bridge acted on, or when the note kept isn't this relay's. Each note is checked against the entries this bridge took
+// (judgeFollowLocked).
 func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
 	b.mu.Lock()
-	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil
+	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil || b.st.Policy.Committee != nil
 	stale := b.follow == nil || b.follow.Relay != rp
 	b.mu.Unlock()
 	if !after || !grew && !stale {
@@ -361,7 +365,7 @@ func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
 // member's move. Call with b.mu held.
 func (b *Bridge) judgeFollowLocked(rp state.Relay, f relay.Follow) *relay.NoticeEvidence {
 	v, err := relay.ViewFollow(f.Note, rp.VKey)
-	if err != nil || !v.Firsts || b.mailbox == nil || b.mailbox.VKey != rp.VKey || b.relayName != rp.Name {
+	if err != nil || b.mailbox == nil || b.mailbox.VKey != rp.VKey || b.relayName != rp.Name {
 		return nil
 	}
 	evidence := func(i int64) *relay.NoticeEvidence {
@@ -382,8 +386,11 @@ func (b *Bridge) judgeFollowLocked(rp state.Relay, f relay.Follow) *relay.Notice
 	if first == nil {
 		return nil
 	}
+	// Kept for a note that names rp's own decision, or one that names no deciding relay: a note without firsts (an old
+	// relay's, or a relay that stamps disowning its decision), or a decision with no By (taken over from an old note, or
+	// disowned). The successor takes it only where the note's own word doesn't stand (relay.inheritWitnessed).
 	own := evidence(first.Index)
-	if own == nil || v.Decided != "" && v.By != rp.VKey {
+	if own == nil || v.Decided != "" && v.By != rp.VKey && v.By != "" {
 		return nil
 	}
 	if v.Claim >= 0 {
@@ -413,7 +420,7 @@ func (b *Bridge) judgeFollowLocked(rp state.Relay, f relay.Follow) *relay.Notice
 func evidenceOf(e *relay.NoticeEvidence, f relayFollow) bool {
 	v, err := relay.ViewFollow(f.Follow.Note, f.Relay.VKey)
 	var m proto.Message
-	if err != nil || json.Unmarshal(e.Message, &m) != nil || v.Decided != "" && v.By != f.Relay.VKey {
+	if err != nil || json.Unmarshal(e.Message, &m) != nil || v.Decided != "" && v.By != f.Relay.VKey && v.By != "" {
 		return false
 	}
 	tenure, ok := relay.NoticeTenure(m)
