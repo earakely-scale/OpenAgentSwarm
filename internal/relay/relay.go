@@ -298,7 +298,7 @@ func (b *mailbox) author(key string) *author {
 // refuseLocked says why the relay won't keep a line of n bytes from key in a swarm's mailbox b (nil for a swarm it
 // has no mailbox for), or returns nil. A post kept past the limits (pastLimits) is held only to the relay's own
 // bytes and the key's rate. Call with r.mu held.
-func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time, handoff bool) error {
+func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time, past bool) error {
 	if maxSwarms := orDefault(r.MaxSwarms, DefaultMaxSwarms); b == nil && len(r.boxes) >= maxSwarms {
 		return fmt.Errorf("%w: it keeps mailboxes for %d swarms, its limit, and takes no new swarm", ErrFull,
 			len(r.boxes))
@@ -310,7 +310,7 @@ func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time, han
 	if b == nil {
 		return nil
 	}
-	if handoff {
+	if past {
 		return rateLocked(b.authors[key], now)
 	}
 	if maxEntries := orDefault(r.MaxSwarmEntries, DefaultMaxSwarmEntries); len(b.entries) >= maxEntries {

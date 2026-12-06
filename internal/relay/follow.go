@@ -284,10 +284,10 @@ func openFollow(note, vkey string) (followBody, error) {
 }
 
 // bootstrap checks a bootstrap for a swarm whose genesis g gave: each note signed by a relay the one before names,
-// the first by the genesis's relay, and all of this swarm. It returns the trust the last note's relay held, taken over
-// with its decision of the next tenure: Inherited, deciding nothing until it follows a tenure of its own, when that note
-// names this relay as the relay; else Replacing, deciding only an exit that names it, as a voted next relay or the
-// backup, or a relay the post's proof shows named (a vote the note's relay never saw).
+// the first by the genesis's relay, and all of this swarm. It returns the trust the last note's relay held, taken
+// over with its decision of the next tenure: Inherited, deciding nothing until it follows a tenure of its own, when
+// that note names this relay as the relay; else Replacing, deciding only an exit that names it, as a voted next relay
+// or the backup, or a relay the post's proof shows named (a vote the note's relay never saw).
 func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) {
 	if b == nil || len(b.Notes) == 0 {
 		return nil, errors.New("an empty bootstrap")
@@ -435,8 +435,8 @@ func (r *Relay) inheritWitnessed(swarm string, t *trust, body followBody, notes,
 	}
 }
 
-// givenBefore says whether d, a decision with no deciding relay named, is one the last note's relay took over as it was:
-// the note before it in the bootstrap, which that relay took the swarm up from, gave it, naming none either.
+// givenBefore says whether d, a decision with no deciding relay named, is one the last note's relay took over as it
+// was: the note before it in the bootstrap, which that relay took the swarm up from, gave it, naming none either.
 func givenBefore(notes, anchored []string, d *decision) bool {
 	if len(notes) < 2 {
 		return false
