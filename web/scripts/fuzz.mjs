@@ -138,9 +138,9 @@ const RAW_SEGMENTS = ["%E0%A4%A", "%FF", "%", "%25E0%25A4%25A", "%2F", "%252F", 
 const q = (pairs) => "?" + pairs.map(([k, v]) => `${k}=${v}`).join("&");
 
 /** An address whose member, commit, path, log entry or declaration no shared read may name, which spends the budget of
- * such reads (lib/unnamed.ts): an agent's page, card, picture and feed, a commit, a path at a commit, a log entry, a
- * declaration's page and its embed. */
-const UNNAMED = /(\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+\/.+)|log\/[^/]+)|\/embed\/[^/]+\/[^/]+\/decl\/[^/]+\/[^/]+)$/;
+ * such reads (lib/unnamed.ts): an agent's page, card, picture and feed, a commit, the code at a commit (its root or a
+ * path in it), a log entry, a declaration's page and its embed. */
+const UNNAMED = /(\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+(\/.+)?)|log\/[^/]+)|\/embed\/[^/]+\/[^/]+\/decl\/[^/]+\/[^/]+)$/;
 /** What the server logs when it turns such an address away. */
 const TURNED_AWAY = "past everyone's budget";
 

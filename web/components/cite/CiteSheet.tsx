@@ -126,15 +126,13 @@ export function CiteSheet({
   const got = useWork(work, load);
   const w = got?.state === "ok" ? got.work : undefined;
   const { pin, state } = usePin(w);
-  const [format, setFormat] = useState<Format>(tab === "embed" && embed ? "embed" : "bibtex");
+  // The sheet renders only in the browser (it loads with ssr off), so the format kept on this device is read at once.
+  const [format, setFormat] = useState<Format>(() => (tab === "embed" && embed ? "embed" : keptFormat()));
   const [said, setSaid] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const id = useId();
   const tabs = [...FORMATS, ...(embed ? [{ id: "embed" as const, label: "Embed" }] : [])];
 
-  useEffect(() => {
-    if (tab !== "embed") setFormat(keptFormat());
-  }, [tab]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const pick = (f: Format) => {

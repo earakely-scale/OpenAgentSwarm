@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CodeView } from "@/components/CodeView";
+import { Excerpt } from "@/components/decl/Excerpt";
 import { EmbedDocument } from "@/components/EmbedDocument";
 import s from "@/components/embed/Card.module.css";
 import { Gone } from "@/components/embed/Gone";
@@ -91,7 +91,7 @@ export default async function DeclEmbed({ params }: Props) {
         </a>
         {sym.signature && (
           <div className={s.sig}>
-            <CodeView text={sym.signature} path={sym.path} />
+            <Excerpt text={sym.signature} path={sym.path} />
           </div>
         )}
         {sym.doc && (

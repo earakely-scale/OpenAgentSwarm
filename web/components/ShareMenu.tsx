@@ -1,17 +1,14 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "@/lib/copy";
 import { badgeMarkdown, badgePath, embedHTML, linkedInURL, postText, xURL, type ShareSwarm } from "@/lib/share";
 import { BadgeEmbed } from "./BadgeEmbed";
-import { QuoteIcon } from "./cite/CiteControls";
+import { CiteSheet } from "./cite/lazy";
+import { QuoteIcon } from "./cite/icons";
 import { FilmIcon, useTimelapse } from "./TimelapseButton";
 import s from "./Share.module.css";
-
-/** The cite sheet loads when it opens. */
-const CiteSheet = dynamic(() => import("./cite/CiteSheet").then((m) => m.CiteSheet), { ssr: false });
 
 /** The swarm header's Share button: a menu to copy its link, post it, take its badge or embed, or make a time-lapse. */
 export function ShareMenu({ swarm }: { swarm: ShareSwarm }) {
@@ -194,13 +191,15 @@ export function ShareMenu({ swarm }: { swarm: ShareSwarm }) {
         )}
       {sheet && <BadgeEmbed swarm={swarm} onClose={() => setSheet(false)} />}
       {cite && (
-        <CiteSheet
-          load={`/api/cite/${encodeURIComponent(swarm.host)}/${encodeURIComponent(swarm.handle)}?of=swarm`}
-          name={swarm.name}
-          tab="cite"
-          returnTo={trigger.current ?? undefined}
-          onClose={() => setCite(false)}
-        />
+        <Suspense>
+          <CiteSheet
+            load={`/api/cite/${encodeURIComponent(swarm.host)}/${encodeURIComponent(swarm.handle)}?of=swarm`}
+            name={swarm.name}
+            tab="cite"
+            returnTo={trigger.current ?? undefined}
+            onClose={() => setCite(false)}
+          />
+        </Suspense>
       )}
       {film.el}
     </div>

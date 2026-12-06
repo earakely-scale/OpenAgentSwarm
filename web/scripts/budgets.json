@@ -3,20 +3,20 @@
   "routes": {
     "/s/[host]/[handle]/watch": 183,
     "/s/[host]/[handle]/history": 181,
-    "/s/[host]/[handle]": 177,
+    "/s/[host]/[handle]": 178,
     "/s/[host]/[handle]/log": 176,
     "/s/[host]/[handle]/tasks/[task]/changes": 174,
     "/play": 173,
     "/s/[host]/[handle]/code/[repo]/commit/[sha]": 173,
     "/s/[host]/[handle]/code/[repo]/[ref]/[[...path]]": 175,
-    "/s/[host]/[handle]/network": 171,
+    "/s/[host]/[handle]/network": 172,
     "/": 170,
     "/s/[host]/[handle]/tasks": 170,
     "/s/[host]/[handle]/search": 169,
     "/infrastructure/[host]": 167,
-    "/s/[host]/[handle]/agents/[id]": 168,
+    "/s/[host]/[handle]/agents/[id]": 169,
     "/s/[host]/[handle]/milestones/[slug]": 167,
-    "/s/[host]/[handle]/log/[index]": 166,
+    "/s/[host]/[handle]/log/[index]": 167,
     "/s/[host]/[handle]/agents/[id]/card": 166,
     "/s/[host]/[handle]/milestones": 166,
     "/me": 165,
@@ -26,10 +26,10 @@
     "/infrastructure": 165,
     "/embed/[host]/[handle]": 163,
     "/s/[host]/[handle]/days": 163,
-    "/s/[host]/[handle]/tasks/[task]": 162,
+    "/s/[host]/[handle]/tasks/[task]": 163,
     "/s/[host]/[handle]/days/[date]": 161,
-    "/s/[host]/[handle]/health": 160,
-    "/s/[host]/[handle]/agents": 160,
+    "/s/[host]/[handle]/health": 161,
+    "/s/[host]/[handle]/agents": 161,
     "/s/[host]/[handle]/code": 160,
     "/s/[host]/[handle]/code/[repo]": 160,
     "/s/[host]/[handle]/governance": 160,
@@ -64,7 +64,10 @@
     "/run": 147,
     "/_not-found": 146,
     "/this-week": 146,
-    "/start": 161
+    "/start": 161,
+    "/s/[host]/[handle]/code/[repo]/decl/[name]": 161,
+    "/embed/[host]/[handle]/life/[repo]/[...path]": 149,
+    "/embed/[host]/[handle]/decl/[repo]/[name]": 146
   },
   "css": {
     "/s/[host]/[handle]/tasks/[task]/changes": 30,
@@ -130,6 +133,9 @@
     "/embed/[host]/[handle]": 18,
     "/run": 16,
     "/_not-found": 16,
-    "/start": 20
+    "/start": 20,
+    "/s/[host]/[handle]/code/[repo]/decl/[name]": 20,
+    "/embed/[host]/[handle]/life/[repo]/[...path]": 18,
+    "/embed/[host]/[handle]/decl/[repo]/[name]": 18
   }
 }

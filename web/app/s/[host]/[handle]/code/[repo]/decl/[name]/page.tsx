@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { AgentLink } from "@/components/Bits";
 import { CiteControls } from "@/components/cite/CiteControls";
-import { CodeView } from "@/components/CodeView";
+import { Excerpt } from "@/components/decl/Excerpt";
 import { Shares } from "@/components/decl/Shares";
 import s from "@/components/decl/Decl.module.css";
 import { IntentLink } from "@/components/IntentLink";
-import { DocText, Kind } from "@/components/intel/parts";
 import { longDate, scholarTags } from "@/lib/citation";
 import { workNode } from "@/lib/citeLd";
 import { declEmbedPath, declPath, DECL_EMBED } from "@/lib/declPaths";
@@ -113,7 +112,6 @@ function Page({ d, v }: { d: Detail; v: DeclView }) {
       </div>
       <header className={s.head}>
         <div className={s.kindRow}>
-          <Kind kind={sym.kind} />
           <span className={s.genre}>{declGenre(sym)}</span>
           {sym.private && <span className="tag">private</span>}
         </div>
@@ -165,12 +163,14 @@ function Page({ d, v }: { d: Detail; v: DeclView }) {
             </div>
             {sym.doc && (
               <p className={s.doc}>
-                <DocText text={clip(sym.doc, 600)} />
+                {clip(sym.doc, 600)
+                  .split("`")
+                  .map((part, i, all) => (i % 2 === 1 && i < all.length - 1 ? <code key={i}>{part}</code> : part))}
               </p>
             )}
             {v.source?.length ? (
               <div className={s.excerpt} style={{ "--from": sym.line - 1 } as React.CSSProperties}>
-                <CodeView text={v.source.join("\n")} path={sym.path} />
+                <Excerpt text={v.source.join("\n")} path={sym.path} />
               </div>
             ) : sym.signature ? (
               <pre className={s.sig}>
