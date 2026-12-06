@@ -57,6 +57,42 @@ export const NAV = new Map([
     ["namespace Swarm.Nav.Many", "", ..."abcdefghijklmn".split("").map((c, i) => `def ol_${c} : ℕ := ${i}`), "", "end Swarm.Nav.Many", ""].join("\n"),
   ],
   [
+    // Modelled on erdos's ErdosSwarm/Erdos30.lean: the declaration the cite tests cite, Erdos30.card_le_h.
+    "ErdosSwarm/Erdos30.lean",
+    [
+      "import Mathlib.Combinatorics.Additive.Sidon",
+      "",
+      "namespace ErdosSwarm.Erdos30",
+      "",
+      "/-- The largest Sidon subset of `[1, N]`, `h N`. -/",
+      "noncomputable def h (N : ℕ) : ℕ := sSup {k | ∃ A : Finset ℕ, IsSidon (A : Set ℕ) ∧ A ⊆ Finset.Icc 1 N ∧ A.card = k}",
+      "",
+      "theorem h_bdd (N : ℕ) : BddAbove {k | ∃ A : Finset ℕ, IsSidon (A : Set ℕ) ∧ A ⊆ Finset.Icc 1 N ∧ A.card = k} := by",
+      "  refine ⟨N, ?_⟩",
+      "  rintro k ⟨A, -, hA, rfl⟩",
+      "  simpa using Finset.card_le_card hA",
+      "",
+      // Its last line, 21, ends the first run of lines its blame credits to one change; the blank line and the comment
+      // after it, which the index's end takes, are the next run's, another change's, and the blank line in its proof no one's.
+      "/-- A Sidon subset of `[1, N]` has at most `h N` elements. -/",
+      "theorem card_le_h {F : Finset ℕ} {N : ℕ} (hS : IsSidon (F : Set ℕ)) (hF : F ⊆ Finset.Icc 1 N) :",
+      "    F.card ≤ h N := by",
+      "  classical",
+      "",
+      "  -- `h N` bounds every size a Sidon subset of `[1, N]` reaches, and `F.card` is one.",
+      "  apply le_csSup (h_bdd N)",
+      "  refine ⟨F, hS, hF, ?_⟩",
+      "  rfl",
+      "",
+      "-- The bound on a larger interval, from the one on a smaller.",
+      "theorem card_le_h_of_le {F : Finset ℕ} {M N : ℕ} (hS : IsSidon (F : Set ℕ)) (hF : F ⊆ Finset.Icc 1 M) (hMN : M ≤ N) : F.card ≤ h N := by",
+      "  exact card_le_h hS (hF.trans (Finset.Icc_subset_Icc_right hMN))",
+      "",
+      "end ErdosSwarm.Erdos30",
+      "",
+    ].join("\n"),
+  ],
+  [
     "tools/nav/core.py",
     ['"""Fixtures the code views read."""', "", "", "def helper(x):", '    """Doubles x."""', "    return 2 * x", "", "", "def uses_helper():", "    def twice(y):", "        return helper(y) + helper(y)", "", "    return twice(2) + helper(3)", ""].join("\n"),
   ],
@@ -90,7 +126,9 @@ export function outline(path, text) {
       const doc = /^\/--\s*(.*?)\s*-\/$/.exec(lines[i - 1] ?? "");
       const within = spaces.filter((s) => s.line < i + 1 && i + 1 <= s.end);
       let end = i + 1;
-      while (end < lines.length && (lines[end] === "" || /^\s/.test(lines[end]))) end++;
+      // As the index's outline: a declaration runs to the next line of code at the first column, past blank lines and
+      // line comments.
+      while (end < lines.length && (lines[end] === "" || /^\s/.test(lines[end]) || lines[end].startsWith("--"))) end++;
       const sym = { kind: m[1], name: m[2], full: [...within.map((s) => s.full), m[2]].join("."), path, line: doc ? i : i + 1, head: i + 1, end: Math.max(i + 1, end), col: l.indexOf(m[2], m[0].length - m[2].length), depth: within.length, signature: l.split(" :=")[0] };
       if (doc) sym.doc = doc[1];
       out.push(sym);
@@ -142,6 +180,9 @@ function linksOf(path, text, read) {
   return { own, links };
 }
 
+/** A declaration's name whose definition the index answers is still being read (503). */
+export const READING = "catching_up";
+
 /** The answer to /symbols, /definition or /references on one swarm's repository, or a 404. */
 export function intelAnswer(op, q, repo, read) {
   if (!repo || q.get("repo") !== repo.name) return [404, "not in this index"];
@@ -175,6 +216,8 @@ export function intelAnswer(op, q, repo, read) {
   const name = q.get("name") ?? "";
   if (!name || name.length > 200 || /[\s()]/.test(name)) return [400, "name is a name as the code writes it, dotted or not, at most 200 bytes"];
   const files = [...NAV.keys()];
+  // A declaration the index is still reading the code of, as it does for a minute or so after every accept.
+  if (op === "definition" && name.split(".").pop() === READING) return [503, "the index is still reading this repository at its latest change", { "Retry-After": "5" }];
   if (op === "definition") {
     const line = Number(q.get("line") ?? 0);
     let to = [];

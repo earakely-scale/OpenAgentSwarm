@@ -90,12 +90,12 @@ const vacant = (port) =>
   });
 
 const MODES = new Map([
-  ["current", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts", "pwa.spec.mts", "vitals.spec.mts", "status.spec.mts", "security.spec.mts", "theme.spec.mts", "verdict.spec.ts"], projects: ["desktop", "phone"] }],
+  ["current", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts", "pwa.spec.mts", "vitals.spec.mts", "status.spec.mts", "security.spec.mts", "theme.spec.mts", "verdict.spec.ts", "cite.spec.mts"], projects: ["desktop", "phone"] }],
   // The other engines open what the browser runs: the pages and the app. What a crawler, a feed reader, the vitals
   // endpoint or the status record is served is the server's, the same whoever asks; the vitals spec's page report
   // expects CLS, which only Chromium measures.
-  ["webkit", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts"], projects: ["iphone"] }],
-  ["firefox", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts"], projects: ["firefox"] }],
+  ["webkit", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts", "cite.spec.mts"], projects: ["iphone"] }],
+  ["firefox", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts", "cite.spec.mts"], projects: ["firefox"] }],
   // The light scheme: every page again at both sizes, its contrast and layout as axe and the overflow check read them.
   ["light", { build: "current", index: () => INDEX, spec: "pages.spec.mts", projects: ["desktop-light", "phone-light"] }],
   // What an older index lacks shows in what a page holds, not in how it's laid out: desktop is enough.
