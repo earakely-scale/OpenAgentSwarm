@@ -185,6 +185,28 @@ log, decides the replacement, and follows the incoming member's log only with th
 following it, it is the swarm's relay and orders the tenures after; it also takes proofs against ticks from before that
 takeover, whose policy named it the backup.
 
+*An inherited exit.* The lost relay's decision of the next tenure may be an exit a member posted from an earlier base,
+the first notice of that tenure, that never gathered the quorum: the host went on, the log froze for `moving`, and the
+relay was lost. The members that find it lost sign the replacement instead, as the model's replacement relay decides by
+its first replacement whatever the lost relay decided. So the first replacement that names the backup decides the
+tenure in place of an inherited exit, which needs the quorum's certificate as the replacement does; an inherited
+handoff's move, which needs none and names the replacement's target at its base, stays the decision. Should the exit
+gather the quorum after all from signatures carried to the backup, the backup follows its takeover by its certificate,
+as any carried exit (below): two statements of one tenure can't both gather it. Keeping the inherited exit instead, a
+backup refused every proof of the incoming member's log when the exit named that member too, since both take one log
+origin and the proofs didn't extend the exit's base, and the swarm froze at that member's term's end
+(`TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit`). The backup's own decision of a tenure is never replaced:
+it replaces only a decision it took over from the lost relay's note, whose notice its mailbox doesn't hold.
+
+*A takeover shown by its certificate alone, twice.* A relay checks a post's proof against what it held when the post
+came in, outside its lock, so two posts in flight together are checked against the same trust. A takeover a proof shows
+by its certificate alone (the carried exit's, or the replacement's at a backup that holds no decision of it, as after a
+restart, which drops a decision taken over from the lost relay's note) moves the relay only while it is still the next
+tenure: a second post's proof of the same takeover, checked before the first moved the relay on, would follow it again
+and undo the decision the first post's notice had made of the tenure after, and the second notice would decide that
+tenure too, against the first notice in the mailbox that every member takes. The relay would then hold a decision no
+member follows, which it keeps across restarts since the notice is its own, and refuse every later log.
+
 *Why a quorum, when the target rule already keeps one host.* The model's `replace-noquorum` passes without it: naming
 `moving` is what keeps one host per tenure. The quorum keeps one member, the incoming member among them, from moving a
 swarm onto its backup relay on its own say. A relay replacement is a governance act the electorate makes, as an exit is.
@@ -552,6 +574,14 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   the target takes the frozen log over, and at the next term's end the backup relay replaces the lost one.
   `TestCommitteeSkipsADownMemberPastALostRelay` stops the incoming member and loses the relay together: the members
   skip it through the backup relay, which becomes the swarm's.
+- **An inherited exit** (the relay's `lostExit`, and `carried` for a proof that doesn't fit the decided statement):
+  `TestRelayDecidesTheReplacementInPlaceOfTheLostRelaysExit` and `TestRelayFollowsTheLostRelaysExitThatGatheredTheQuorum`;
+  `TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit` has a member's exit to the next member be the lost
+  relay's first notice, and the backup order the handoffs after the replacement. A stale proof of a carried takeover
+  (`keep`): `TestRelayKeepsItsDecisionAgainstAStaleCarriedProof`, `TestRelayDecidesATenureOnceFromConcurrentCarriedProofs`
+  and `TestRelayRestartedBehindTheSwarmFollowsTheTenuresItTook`; `TestCommitteeBackupRestartedBehindTheSwarmFollowsIt`
+  restarts the backup in the state the build before left it in, with the next handoff's notices waiting, and has it
+  order three handoffs.
 - **CLI**: `oas create --backup-relay <url>` (rules 5, beside `--relay`).
 - **Witnessed mailbox** (`internal/relay/mailbox.go`, `witnessed.go`): the mailbox log and its cosigning, `GET
   /relay/v1/{swarm}/checkpoint`, `GET /relay/v1/{swarm}/consistency?old=&new=` and `GET /witness/logs` on the relay;

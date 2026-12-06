@@ -427,14 +427,22 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	}
 	changed := held.keep(v, swarm, r.VKey())
 	decided, undo := false, func() {}
-	if r.needsProof(held) && held.Decided == nil {
+	if lost := held.lostExit(r.VKey()); r.needsProof(held) && (held.Decided == nil || lost != nil) {
 		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.
 		d, why := r.decide(*held, swarm, id, meta, m, sub.Proof)
 		switch {
 		case d != nil:
-			held.Decided, decided, undo = d, true, func() { held.Decided = nil }
-			r.log.Printf("%s: tenure %d moves to %s at entry %d, by notice %s", swarm, d.Tenure, d.Target.Name,
-				d.Base.Size, id)
+			// In place of a lost relay's exit, the Then decided after it goes too: it was checked against that exit's
+			// base.
+			then := held.Then
+			held.Decided, held.Then, decided, undo = d, nil, true, func() { held.Decided, held.Then = lost, then }
+			instead := ""
+			if lost != nil {
+				instead = fmt.Sprintf(", in place of the lost relay's exit to %s at entry %d", lost.Target.Name,
+					lost.Base.Size)
+			}
+			r.log.Printf("%s: tenure %d moves to %s at entry %d, by notice %s%s", swarm, d.Tenure, d.Target.Name,
+				d.Base.Size, id, instead)
 		case why != nil:
 			r.log.Printf("%s: notice %s decides no tenure: %v", swarm, id, why)
 		}
