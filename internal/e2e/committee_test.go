@@ -75,6 +75,14 @@ func startCommitteeWith(t *testing.T, ctx context.Context, withRelay bool, tune 
 func startCommitteePolicy(t *testing.T, ctx context.Context, withRelay bool, tune func(*relay.Relay),
 	policy func(p *state.Policy, drandURL string), names ...string) *committeeRig {
 	t.Helper()
+	return startCommitteeRules(t, ctx, 5, withRelay, tune, policy, names...)
+}
+
+// startCommitteeRules is startCommitteePolicy with a genesis on rules: a policy func that drops the committee makes a
+// swarm the members name standbys of, which may vote one later.
+func startCommitteeRules(t *testing.T, ctx context.Context, rules int, withRelay bool, tune func(*relay.Relay),
+	policy func(p *state.Policy, drandURL string), names ...string) *committeeRig {
+	t.Helper()
 	c := &committeeRig{drandURL: fakeDrand(t)}
 	var named *state.Relay
 	if withRelay {
@@ -123,7 +131,7 @@ func startCommitteePolicy(t *testing.T, ctx context.Context, withRelay bool, tun
 	if policy != nil {
 		policy(&pol, c.drandURL)
 	}
-	c.url, c.id = createSwarmRules(t, c.genesis, founder, pol, 5)
+	c.url, c.id = createSwarmRules(t, c.genesis, founder, pol, rules)
 	for _, s := range c.members {
 		if _, err := standby.Add(ctx, s.Dir, c.url+"#"+c.id); err != nil {
 			t.Fatal(err)

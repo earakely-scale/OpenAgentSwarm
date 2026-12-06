@@ -19,10 +19,10 @@
 (* restart, which drops posts in flight and every decision whose notice    *)
 (* its mailbox doesn't hold (trustLocked), and may crash between saving    *)
 (* its trust and appending a notice. Build is the code: "pre" before       *)
-(* 2ac3e0c, "lostexit" at 2ac3e0c, "fixed" from 2624fc9 (e1e33b1), and     *)
-(* "next", the two changes this model proposes (KeepsNoteDec); a restart   *)
-(* may move Rp onto UpgradeTo, as the soak's backup was restarted on       *)
-(* 2ac3e0c.                                                                *)
+(* 2ac3e0c, "lostexit" at 2ac3e0c, "fixed" from 2624fc9 to d0dc885, and    *)
+(* "next", the code since: the two changes this model proposed             *)
+(* (KeepsNoteDec), which ended the wedges it found. A restart may move     *)
+(* Rp onto UpgradeTo, as the soak's backup was restarted on 2ac3e0c.       *)
 (* The R3 constants model a follow note that lies and the checks a         *)
 (* successor makes of it.                                                  *)
 (***************************************************************************)
@@ -105,9 +105,9 @@ vars == <<rp, mbox, fly, took, served1, restarts, build, own, rfirst, sgn, note>
 
 LostExitFix == build \in {"lostexit", "fixed", "next"}
 StaleFix == build \in {"fixed", "next"}
-\* "next" is "fixed" with the two changes this model proposes: a restart keeps a decision R's note gave, and a verdict
-\* whose takeover carries the quorum's certificate moves Rp as a carried one does, though the decision it was checked
-\* against was replaced meanwhile.
+\* "next" is "fixed" with the two changes this model proposed, the code's since: a restart keeps a decision R's note
+\* gave, and a verdict whose takeover carries the quorum's certificate moves Rp as a carried one does, though the
+\* decision it was checked against was replaced meanwhile.
 KeepsNoteDec == build = "next"
 
 \* R's mailbox: its first notice of tenure 1, and one behind it, which a lying note may name. A made-up notice is in

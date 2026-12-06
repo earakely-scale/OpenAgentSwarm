@@ -1084,10 +1084,17 @@ func (t *trust) keep(v *verdict, swarm, me string) bool {
 		t.WitnessURLs = m
 	}
 	// A post's proof is checked against the trust as it was when the post came in, outside the relay's lock, and other
-	// posts may have moved the relay on since. A takeover the proof shows by its certificate alone moves it only while
-	// that is still the next tenure, and as the decision of it a notice made meanwhile: following it again once another
-	// post had would undo the decision made since of the tenure after, and the next notice would decide it again.
+	// posts may have moved the relay on since. A relay replacing a lost one may have replaced the decision the proof was
+	// checked against (lostExit): a takeover the proof showed by the quorum's certificate, checked against the state root
+	// at its base, still moves it as a carried one does, since two statements of one tenure can't both gather the
+	// quorum. A takeover the proof shows by its certificate alone moves it only while that is still the next tenure, and
+	// as the decision of it a notice made meanwhile: following it again once another post had would undo the decision
+	// made since of the tenure after, and the next notice would decide it again.
 	d := v.succeeds
+	if d != nil && d.Certify && !d.Carried && t.Replacing && !d.same(t.Decided) && !d.same(t.Skip) {
+		d = &decision{Tenure: d.Tenure, Target: d.Target, Base: d.Base, Certify: true, StateRoot: d.StateRoot,
+			Relay: d.Relay, Relays: d.Relays, Carried: true}
+	}
 	if d != nil && d.Carried && t.Decided != nil && d.statement(swarm) == t.Decided.statement(swarm) {
 		d = t.Decided
 	}
@@ -1185,22 +1192,27 @@ func (r *Relay) trustLocked(swarm string) (*trust, error) {
 	}
 	if t.Decided != nil || t.Skip != nil || t.Then != nil {
 		// Saved just before the notice's entry is written: after a crash between the two the mailbox lacks the notice,
-		// which no bridge then saw, so it decides nothing.
+		// which no bridge then saw, so it decides nothing. What the relay took over from the note it took the swarm up
+		// from (the next tenure's decision, a skip of it or the tenure after, a winner's served mark) is the relay
+		// before's, whose notices are in that relay's mailbox: it stays, as it would without the restart.
 		b, err := r.box(swarm)
 		if err != nil {
 			return nil, err
 		}
+		taken := t.takenUpFrom()
 		held := func(id string) bool { _, ok := b.lookup(id); return ok }
-		if t.Decided != nil && !held(t.Decided.Notice) {
+		kept := func(d *decision) bool { return held(d.Notice) || taken.gave(d) != nil }
+		if t.Decided != nil && !kept(t.Decided) {
 			t.Decided = nil
 		}
-		if t.Decided != nil && t.Decided.Served != "" && !held(t.Decided.Served) {
-			t.Decided.Served = ""
+		if d := t.Decided; d != nil && d.Served != "" && !held(d.Served) &&
+			(taken.gave(d) == nil || taken.gave(d).Served != d.Served) {
+			d.Served = ""
 		}
-		if t.Skip != nil && (t.Decided == nil || !held(t.Skip.Notice)) {
+		if t.Skip != nil && (t.Decided == nil || !kept(t.Skip)) {
 			t.Skip = nil
 		}
-		if t.Then != nil && !held(t.Then.Notice) || t.Then != nil && (t.Decided == nil ||
+		if t.Then != nil && !kept(t.Then) || t.Then != nil && (t.Decided == nil ||
 			t.Then.From != t.Decided.origin(swarm)) && (t.Skip == nil || t.Then.From != t.Skip.origin(swarm)) {
 			t.Then = nil
 		}
@@ -1215,4 +1227,27 @@ func (r *Relay) saveTrustLocked(swarm string, t *trust) error {
 		return err
 	}
 	return durable.WriteFile(r.trustPath(swarm), raw, 0o600)
+}
+
+// takenUpFrom is the follow note the relay took the swarm up from, the last of its pedigree, read without its signature,
+// which bootstrap checked before the relay kept it; nothing for the genesis's relay.
+func (t *trust) takenUpFrom() followBody {
+	var b followBody
+	if n := len(t.Pedigree); n > 0 {
+		text, _, _ := strings.Cut(t.Pedigree[n-1], "\n\n")
+		if body, ok := strings.CutPrefix(text, FollowHeader+"\n"); ok {
+			json.Unmarshal([]byte(body), &b)
+		}
+	}
+	return b
+}
+
+// gave is the note's decision that is d, the same notice deciding the same tenure, or nil.
+func (b followBody) gave(d *decision) *decision {
+	for _, e := range []*decision{b.Decided, b.Skip, b.Then} {
+		if d.same(e) {
+			return e
+		}
+	}
+	return nil
 }

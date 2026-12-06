@@ -268,12 +268,13 @@ first notice (`first`) or nothing yet (`stale`); lying, a notice behind the firs
 | `BootT`, `TakesUp`, `View` | `bootstrap` from R's note (`Replacing`, the note's `Decided`), `takesUp`, and `trustView` with the 409 retry (`needsBootstrap`) a bridge makes with the note |
 | `Send(n, p)` | `Submit` up to its drand read: `precheck`, `trustView`, `check` (`verifyProof`, `carried`, `checkCheckpoint`, `extendsBase`, the certificate) against the trust as it is now; the verdict (`succeeds`, the policy's relays) is kept in `fly` |
 | `Apply(i)` | the rest of `Submit`, under the lock: the bootstrap's trust if it still takes the backup further, `keep`, then `decide` when no decision is held or the held one is an inherited exit (`lostExit`), else `decideSkip`'s served mark, then `decideNext` (`Then`); the notice appended |
-| `Restart`, `CrashKeeping(i)` | the backup reopened on its folder: posts in flight fail, `trustLocked` drops a decision, served mark or `Then` whose notice the mailbox lacks; a crash between `saveTrustLocked` and the mailbox append |
+| `Restart`, `CrashKeeping(i)` | the backup reopened on its folder: posts in flight fail, `trustLocked` drops a decision, served mark or `Then` whose notice the mailbox lacks (from `next`, but one R's note gave); a crash between `saveTrustLocked` and the mailbox append |
 | `Plain(j)`, `PostRepl1`, `PostMove1`, `PostRFirst`, `PostMove2`, `PostExit2`, `PostRepl2` | members' posts with proofs of the log of tenure `j` they follow (`Lagging`: of one the swarm left): messages, the replacement when the backup holds none, In's move, bob's exit posted again, N's move, a member's exit to C when the handoff stalls (with the backup the swarm's relay), the replacement to N (with R still named) |
 | `TakeRepl`, `TakeCarried`, `InMove`, `Take2` | the swarm takes tenure 1 by the replacement (the voters that didn't sign R's exit, a quorum), by R's exit carried to the backup (its signers, a quorum), or by In's move read on R; tenure 2 by the first notice in the backup's mailbox the members act on (a move or exit with the backup the relay, a replacement with R still named) |
 
-`Build0` and `UpgradeTo` set the code: `pre` (c97d19e, before 2ac3e0c), `lostexit` (2ac3e0c), `fixed` (2624fc9, as on
-e1e33b1) and `next`, `fixed` with the two changes this model proposes (below). A restart may move the backup onto
+`Build0` and `UpgradeTo` set the code: `pre` (c97d19e, before 2ac3e0c), `lostexit` (2ac3e0c), `fixed` (2624fc9 to
+d0dc885) and `next`, the code since: `fixed` with the two changes this model proposed (below), which ended the two
+wedges it found on `fixed`. A restart may move the backup onto
 `UpgradeTo`, as the soak's backup was restarted on 2ac3e0c. `NoteRule`, `Step1` and `FreshNote` are R3's (below);
 `Crash` allows the crash between saving the trust and appending; `MaxFly` bounds posts in flight together and
 `MaxRestarts` restarts and crashes.
@@ -301,22 +302,24 @@ e1e33b1) and `next`, `fixed` with the two changes this model proposes (below). A
 
 ### Results
 
-TLC v1.7.4 on a 16-core Linux VM: the liveness configs with 14 workers, the rest with 6. TLC checks liveness here at
-about 10,000 distinct states a minute against millions for safety, so the liveness configs are smaller, `NotWedged`
-carries the large state spaces, and `backup-live-fly` runs only when named.
+TLC v1.7.4 on a 16-core Linux VM: the liveness configs with 14 workers, the rest with 6, and the rows from
+`backup-safety` to `backup-stalenote-prefix` again with 12 once the code took `next` (the model itself didn't change, so
+the other rows stand). TLC checks liveness here at about 10,000 distinct states a minute against millions for safety, so
+the liveness configs are smaller, `NotWedged` carries the large state spaces, and `backup-live-fly` runs only when
+named. A counterexample's "when found" count varies with the workers.
 
 | Config | Build | What | Checks | Result | Distinct states (generated) | Depth, or states in the counterexample | Time |
 |---|---|---|---|---|---|---|---|
-| `backup-safety` | fixed | every first notice and signer set, honest notes, two posts in flight, two restarts or crashes, lagging posts | `Safety` | pass | 2,938,280 (12,053,629) | 23 | 74 s |
-| `backup-next` | next | the same | `Safety`, `NotWedged` | pass | 2,857,088 (11,718,703) | 23 | 75 s |
-| `backup-live` | next | the same, one post in flight, one restart | `Safety`, `HandoffsProceed` | pass | 63,520 (126,026) | 17 | 350 s |
-| `backup-live-fly` (deep) | next | R's exit from E1 signed by bob or by the quorum, two posts in flight | `Safety`, `HandoffsProceed` | pass | 88,400 (203,270) | 21 | 809 s |
-| `backup-wedge-prefix` | fixed | as `backup-safety`, one post in flight | `TakesTheNextLog` | violated | 4,530 when found | 6 | 1 s |
-| `backup-live-prefix` | fixed | R's first notice In's move, one restart | `HandoffsProceed` | violated | 558 | 8 (a lasso) | 4 s |
-| `backup-behind-prefix` | fixed | as `backup-safety`, no restart | `NeverTwoBehind` | violated | 20,202 when found | 7 | 1 s |
-| `backup-inherited-prefix` | pre | bob's exit from E1, signed by him alone | `HandoffsProceed` | violated | 1,128 | 7 (a lasso) | 1 s |
-| `backup-twice-prefix` | lostexit | as `backup-safety`, one restart, no crash | `KeepsItsDecisions` | violated | 14,949 when found | 6 | 1 s |
-| `backup-soak-prefix` | pre, restarting onto lostexit | bob's exit from E1, signed by him alone | `KeepsItsDecisions` | violated | 3,572 when found | 10 | 1 s |
+| `backup-safety` | next (the code) | every first notice and signer set, honest notes, two posts in flight, two restarts or crashes, lagging posts | `Safety` | pass | 2,857,088 (11,718,703) | 23 | 27 s |
+| `backup-next` | next | the same | `Safety`, `NotWedged` | pass | 2,857,088 (11,718,703) | 23 | 28 s |
+| `backup-live` | next | the same, one post in flight, one restart | `Safety`, `HandoffsProceed` | pass | 63,520 (126,026) | 17 | 349 s |
+| `backup-live-fly` (deep) | next | R's exit from E1 signed by bob or by the quorum, two posts in flight | `Safety`, `HandoffsProceed` | pass | 88,400 (203,270) | 21 | 850 s |
+| `backup-wedge-prefix` | fixed | as `backup-safety`, one post in flight | `TakesTheNextLog` | violated | 5,107 when found | 6 | 1 s |
+| `backup-live-prefix` | fixed | R's first notice In's move, one restart | `HandoffsProceed` | violated | 680 | 8 (a lasso) | 5 s |
+| `backup-behind-prefix` | fixed | as `backup-safety`, no restart | `NeverTwoBehind` | violated | 23,066 when found | 7 | 2 s |
+| `backup-inherited-prefix` | pre | bob's exit from E1, signed by him alone | `HandoffsProceed` | violated | 1,128 | 7 (a lasso) | 2 s |
+| `backup-twice-prefix` | lostexit | as `backup-safety`, one restart, no crash | `KeepsItsDecisions` | violated | 19,151 when found | 6 | 1 s |
+| `backup-soak-prefix` | pre, restarting onto lostexit | bob's exit from E1, signed by him alone | `KeepsItsDecisions` | violated | 3,819 when found | 10 | 2 s |
 | `backup-stalenote-prefix` | fixed | In's move, a stale note, no `FreshNote` | `HandoffsProceed` | violated | 304 | 5 (a lasso) | 3 s |
 | `backup-r3-trust-prefix` | fixed | lying notes, on their word | `InheritsTheFirst` | violated | 30 when found | 3 | 1 s |
 | `backup-r3-drop` | next | lying notes dropped, no move by R | `Safety`, `InheritsTheFirst`, `HandoffsProceed` | pass | 33,656 (68,199) | 17 | 182 s |
@@ -348,19 +351,19 @@ doesn't hold; N's move and alice's exit to C, in flight together with proofs of 
 certificate alone, then decide tenure 2 one after the other: the members take the first, the backup keeps the second. From 2624fc9 a carried takeover moves the backup only while it
 is the next tenure.
 
-**A restart drops the move the backup inherited, and a replacement then wedges it** (`backup-wedge-prefix`, on the
-code, e1e33b1). R's first notice is In's move, which In read and took tenure 1 over by before R was lost; the note
-carries it, and the backup takes the swarm up holding it. The backup restarts before any proof of In's log reaches it:
-`trustLocked` drops the decision, since its notice is in R's mailbox, not the backup's. A member that missed R's move
-finds R lost and posts the replacement, which now decides tenure 1 (the backup holds no decision). In's log, which its
-move began, carries no certificate: the backup checks it against the replacement (same origin), which needs one, finds
-no carried takeover (no certificate) and answers no 409 (it holds a decision). It refuses In's log for good.
-`backup-live-prefix` finds the same lasso for `HandoffsProceed`. Before the replacement came, a proof of In's log
+**A restart drops the move the backup inherited, and a replacement then wedges it** (`backup-wedge-prefix`, on `fixed`,
+the code from 2624fc9 to d0dc885). R's first notice is In's move, which In read and took tenure 1 over by before R was
+lost; the note carries it, and the backup takes the swarm up holding it. The backup restarts before any proof of In's
+log reaches it: `trustLocked` drops the decision, since its notice is in R's mailbox, not the backup's. A member that
+missed R's move finds R lost and posts the replacement, which now decides tenure 1 (the backup holds no decision). In's
+log, which its move began, carries no certificate: the backup checks it against the replacement (same origin), which
+needs one, finds no carried takeover (no certificate) and answers no 409 (it holds a decision). It refuses In's log for
+good. `backup-live-prefix` finds the same lasso for `HandoffsProceed`. Before the replacement came, a proof of In's log
 would have been answered 409, and the note's bootstrap would have restored the move (`takesUp`); the restart that
 dropped it is the 2624fc9 soak's own (the commit says the restart dropped the lost relay's exit).
 
 **A post checked against the inherited exit, kept after the replacement replaced it, doesn't move the backup**
-(`backup-behind-prefix`, on the code). R's exit to In from F1 gathered the quorum, and In took tenure 1 by it. bob's
+(`backup-behind-prefix`, on `fixed`). R's exit to In from F1 gathered the quorum, and In took tenure 1 by it. bob's
 replacement of tenure 1 and his replacement of tenure 2 come in together, the second with a proof of In's log, which
 fits the inherited exit. The first is kept: it decides tenure 1 in place of the exit (`lostExit`). The second's verdict
 names the exit, which isn't the decision any more and isn't carried, so `keep` drops it; its notice shows In served and
@@ -371,12 +374,17 @@ such proofs before N can collect the certificate, and any of them checked after 
 backup (carried). So the wedge needs every such post checked before the replacement decided, which the model's two
 posts in flight stand for; it is narrow, and real, as the replay below shows on the Go relay.
 
-**The changes this model proposes** (`next`, `backup-next`, `backup-live`, `backup-live-fly`): a restart keeps a
-decision taken over from R's note (`trustLocked` drops only a decision of the backup's own notice), and `keep` follows a
-verdict that shows a takeover by the quorum's certificate (checked against its base's state root) of the next tenure as
-it follows a carried one, though the decision it was checked against was replaced meanwhile. Two statements of one
-tenure can't both gather the quorum, so following it is as safe as a carried takeover. With both, `NotWedged` holds on
-2.9 million states and `HandoffsProceed` on the liveness configs.
+**The changes this model proposed, now the code's** (`next`, `backup-next`, `backup-live`, `backup-live-fly`): a
+restart keeps a decision taken over from R's note (`trustLocked` drops only a decision of the backup's own notice), and
+`keep` follows a verdict that shows a takeover by the quorum's certificate (checked against its base's state root) of
+the next tenure as it follows a carried one, though the decision it was checked against was replaced meanwhile. Two
+statements of one tenure can't both gather the quorum, so following it is as safe as a carried takeover. With both,
+`NotWedged` holds on 2.9 million states and `HandoffsProceed` on the liveness configs. The Go relay tells a decision R's
+note gave by the note itself, the last of the pedigree it keeps (the same notice deciding the same tenure), with no new
+state; it keeps the note's skip, `Then` and served mark across a restart by the same rule, which the model, whose note
+carries a decision alone, doesn't reach: dropping an inherited `Then` would leave the backup the same wedge a tenure
+later. And it leaves a verdict of the decided skip as it is, since a carried takeover moves the backup only to the next
+tenure, and the skip's is the one after.
 
 **A stale note costs the move's log** (`backup-stalenote-prefix`, `FreshNote` off). In took tenure 1 over by its
 move; the note bridges kept predates R's decision. The backup decides the replacement and refuses In's log, which
@@ -440,27 +448,35 @@ are any of them, kept in any order: each reads drand through its own client, so 
 
 Results, on a 16-core Linux VM:
 
-- **e1e33b1**: 500 fresh behaviors (`trace/backup.cfg`, seeds 2 to 6, 30 steps each) replay with no divergence, in about
-  33 s per hundred. Of them 495 keep two posts out of order, all restart the backup, 91 replace an inherited decision,
-  437 see the backup follow tenure 2; tenure 1 is taken by the replacement in 341, a carried exit in 142 and In's move in
-  17, and tenure 2 by an exit, a move or a replacement in 169, 163 and 159. The simulator never reached a `Then` the
-  backup follows; `trace/then.cfg` asks TLC for one (`NoThenFollowed`), and it replays too.
-  `internal/relay/testdata/traces/backup` keeps four of the 500 and that one, which `TestBackupTraces` replays in under
-  two seconds, under the race detector too. The hundred of seed 2 diverge on the builds before the fixes: 40 on
+- **6b5499c** (the code since the wedges' fix, the model's `next`): 500 fresh behaviors (`trace/backup.cfg`, seeds 2 to
+  6, 30 steps each) replay with no divergence, in about 33 s per hundred. Of them 495 keep two posts out of order, all
+  restart the backup, 111 replace an inherited decision, 437 see the backup follow tenure 2; tenure 1 is taken by the
+  replacement in 341, a carried exit in 142 and In's move in 17, and tenure 2 by an exit, a move or a replacement in
+  169, 163 and 159. In 32 a restart keeps a decision the backup took over from R's note, and in one a post checked
+  against the inherited exit, kept once the replacement replaced it, moves the backup by the exit's certificate: on
+  d0dc885 exactly those 33 diverge, the 32 at the restart (the relay drops the decision the model keeps) and the one at
+  that post. `internal/relay/testdata/traces/backup` keeps four of the 500, which `TestBackupTraces` replays in under
+  two seconds, under the race detector too: that one, and three whose restart keeps the note's decision, with tenure 1
+  taken by In's move, by the replacement before an exit of tenure 2, and by the replacement before N's move. On `next`
+  no behavior of the model reaches a `Then` the backup follows: `trace/then.cfg` passes (`NoThenFollowed` on 2,982,536
+  states, 12 minutes with 2 workers), since a verdict gone stale was the model's one way to one; `next_test.go` covers
+  the relay's `Then` on a proof of the frozen log, which the model's posts don't make.
+- **e1e33b1** (`fixed`): 500 behaviors the same seeds drew on `fixed` replayed with no divergence, and a `Then` TLC
+  found (`then.cfg`, a verdict gone stale) too. The hundred of seed 2 diverge on the builds before 2624fc9: 40 on
   c97d19e and 6 on 2ac3e0c, each first where a post the backup keeps makes a decision the model's doesn't.
 - **The prefix counterexamples** (`internal/relay/testdata/traces/backup-prefix`, each TLC's counterexample from
-  `BackupTrace.tla` under the config of its name in `trace/`), replayed on three builds with `OAS_TRACE_FILE`:
+  `BackupTrace.tla` under the config of its name in `trace/`), replayed on four builds with `OAS_TRACE_FILE`:
 
-  | Behavior (model build) | c97d19e (before 2ac3e0c) | 2ac3e0c | e1e33b1 |
-  |---|---|---|---|
-  | `inherited-prefix` (pre): the backup keeps R's exit, refuses In's log | replays | diverges at state 3: the replacement decides tenure 1 at entry 7, the model keeps the exit at entry 3 | diverges at state 3, the same |
-  | `twice-prefix` (lostexit): tenure 2 decided twice | replays | replays | diverges at state 6: the relay keeps bob's notice, the model decides alice's |
-  | `wedge-prefix` (fixed): a restart drops the inherited move | replays | replays | replays: the Go relay refuses In's log |
-  | `behind-prefix` (fixed): a stale verdict leaves the backup behind | diverges at state 5: the relay keeps R's exit, which no replacement replaces before 2ac3e0c | replays | replays: the Go relay stays before tenure 1 |
+  | Behavior (model build) | c97d19e (before 2ac3e0c) | 2ac3e0c | e1e33b1 to d0dc885 | 6b5499c |
+  |---|---|---|---|---|
+  | `inherited-prefix` (pre): the backup keeps R's exit, refuses In's log | replays | diverges at state 3: the replacement decides tenure 1 at entry 7, the model keeps the exit at entry 3 | diverges at state 3, the same | diverges at state 3, the same |
+  | `twice-prefix` (lostexit): tenure 2 decided twice | replays | replays | diverges at state 6: the relay keeps bob's notice, the model decides alice's | diverges at state 6, the same |
+  | `wedge-prefix` (fixed): a restart drops the inherited move | replays | replays | replays: the Go relay refuses In's log | diverges at state 4, the restart: the relay keeps In's move, the model drops it |
+  | `behind-prefix` (fixed): a stale verdict leaves the backup behind | diverges at state 5: the relay keeps R's exit, which no replacement replaces before 2ac3e0c | replays | replays: the Go relay stays before tenure 1 | diverges at state 6: the relay follows tenure 1 by the exit's certificate and decides tenure 2 by bob's replacement, the model stays before tenure 1 |
 
-  So each fix shows on the Go code where the model puts it, and both wedges the model found on e1e33b1 are the Go
-  relay's: the restart's since the backup was built, the stale verdict's since 2ac3e0c let a replacement replace an
-  inherited exit.
+  So each fix shows on the Go code where the model puts it, and both wedges the model found on e1e33b1 were the Go
+  relay's, from when the backup was built and from 2ac3e0c (which let a replacement replace an inherited exit), until
+  6b5499c.
 
 ### Where the model and the code differ
 
@@ -478,11 +494,11 @@ Results, on a 16-core Linux VM:
 - **Proofs** are of a log, its base and certificate; ticks, freshness (`MaxProofLag`), the member cache and the
   witness quorum on checkpoints are taken as the code checks them for an honest member. A crash between saving the
   trust and appending is the model's alone (`Crash`), not replayed.
-- **R3 isn't on e1e33b1**: `NoteRule`, `Step1` and `FreshNote` model the design and the witnessed-notes build of it; the replay runs
-  e1e33b1's choices. On that build three of the five kept behaviors replay and two diverge where its backup
-  inherits nothing without the witnessed evidence the replay doesn't send yet (`then.trace` at state 7; of the
-  counterexamples, `wedge-prefix` at state 3): once it lands, `trace/backup.cfg` wants `NoteRule = "first"` and its
-  step 1, and the replay the lost relay's mailbox witnessed and the bridges' evidence in each bootstrap.
+- **R3 isn't in the code yet**: `NoteRule`, `Step1` and `FreshNote` model the design and the witnessed-notes build of
+  it; the replay runs the code's choices. On that build kept behaviors diverge where its backup inherits nothing
+  without the witnessed evidence the replay doesn't send yet: once it lands, `trace/backup.cfg` wants
+  `NoteRule = "first"` and its step 1, and the replay the lost relay's mailbox witnessed and the bridges' evidence in
+  each bootstrap.
 
 ## Running
 
