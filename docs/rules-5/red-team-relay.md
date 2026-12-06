@@ -244,11 +244,13 @@ mailbox then holds. Two posts in flight with bootstraps are checked against the 
 ### Bootstraps and the relay's bounds
 
 A post may carry 33 notes of 16 KiB; each is opened under at most three keys, outside the relay's lock, after the
-precheck of the key's limits and rate. Cost: about 100 signature checks a post, as much as a membership proof's
-witnesses and map proofs; no state is kept unless the post is admitted. A note is bounded by the policy's own bounds (4
-standbys, 4 witnesses, 3 relays): about 3 KiB, well under 16 KiB. The pedigree bound, 32 relays in a swarm's life,
-counts every change, replacements and re-elections included: a swarm that changes relays more often can't bootstrap a
-relay after the 32nd. Residual, as designed.
+precheck of the key's limits and rate, and only for a swarm whose genesis the post carries. Cost: at most about 100
+Ed25519 checks a post, a few milliseconds, where a membership proof costs half a dozen; no state is kept unless the post
+is admitted. Fresh keys pass the rate limit, so this is a relay's CPU per post, which an attacker spends anyway with
+junk proofs: held, as any public endpoint's cost. A note is bounded by the policy's own bounds (4 standbys, 4 witnesses,
+3 relays): a few KiB (1.9 KiB for a committee of two with one witness and a witnessed claim), well under 16 KiB. The
+pedigree bound, 32 relays in a swarm's life, counts every change, replacements and re-elections included: a swarm that
+changes relays more often can't bootstrap a relay after the 32nd. Residual, as designed.
 
 ### Made-up swarms and the relay's room
 
