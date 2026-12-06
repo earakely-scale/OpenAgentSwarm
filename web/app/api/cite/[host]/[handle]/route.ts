@@ -11,8 +11,9 @@ type Ctx = { params: Promise<{ host: string; handle: string }> };
  * declaration whose lines the index doesn't credit, which names no authors to cite. */
 type Answer = { state: "ok"; work: CiteWork } | { state: "old" | "missing" | "down" | "busy" | "reading" | "uncredited" | "bad"; retry?: number };
 
-/** A declaration's citation reads the index up to six times; a swarm's, its view, which pages share. */
-const gate = upstreamGate({ rate: 1, burst: 10 }, { rate: 8, burst: 40 });
+/** A declaration's citation reads the index up to six times, most of them kept; a swarm's, its view, which pages share.
+ * A visitor cites four declarations at once, then one every six seconds. */
+const gate = upstreamGate({ rate: 1, burst: 24 }, { rate: 8, burst: 48 });
 
 const decode = (s: string) => {
   try {

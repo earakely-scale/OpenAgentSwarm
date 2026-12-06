@@ -88,8 +88,9 @@ test.describe("citing a declaration", () => {
     // commit, whose log entry the permalink verifies; the blank line the index counts after it credits no one.
     const id = big.id;
     const repo = encodeURIComponent(big.repo!);
-    const def = (await (await page.request.get(`/v1/swarms/${id}/definition?repo=${repo}&name=${DECL}`)).json()).targets[0];
-    const at = `ref=${def.ref}&path=${encodeURIComponent(def.path)}`;
+    const read = await (await page.request.get(`/v1/swarms/${id}/definition?repo=${repo}&name=${DECL}`)).json();
+    const def = read.targets[0];
+    const at = `ref=${read.ref}&path=${encodeURIComponent(def.path)}`;
     const text: string[] = (await (await page.request.get(`/v1/swarms/${id}/repos/${repo}/files?${at}`)).json()).blob.text.split("\n");
     const blame = await (await page.request.get(`/v1/swarms/${id}/repos/${repo}/blame?${at}`)).json();
     type Change = { task: string; author: string; head: string; accepted: string };

@@ -95,7 +95,7 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
   const [failed, setFailed] = useState("");
   const [round, setRound] = useState(0);
   const [tries, setTries] = useState(0);
-  /** The checkpoint the address pins: undefined until the address is read, null for none. */
+  /** The checkpoint the address pins: undefined until the address is read, null for none, "unread" for one it can't read. */
   const [pinned, setPinned] = useState<Pinned | null | "unread">();
 
   useEffect(() => {
