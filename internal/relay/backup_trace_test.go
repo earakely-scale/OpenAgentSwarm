@@ -407,7 +407,7 @@ func (x *backupReplay) accepts(p *Proof) bool {
 	if err == nil {
 		_, err = x.backup.check(view, cached, x.w.swarm, meta, "msg.post", p)
 	}
-	if err != nil && !booted && needsBootstrap(&view, err, x.backup.VKey()) {
+	if err != nil && !booted && needsBootstrap(&view, err, x.backup.VKey(), p) {
 		view, cached, _, err = x.backup.trustView(x.w.swarm, &x.w.genesis, x.bootstrap(), meta.Key)
 		if err == nil {
 			_, err = x.backup.check(view, cached, x.w.swarm, meta, "msg.post", p)
@@ -545,7 +545,7 @@ func (x *backupReplay) compare(st tlaState) string {
 // replayBackup drives the relay through a behavior, comparing it with the model after every step.
 func replayBackup(t *testing.T, tr tlaTrace) {
 	init := tr.states[0]
-	if b := init["build"].(string); b != "fixed" {
+	if b := init["build"].(string); b != "next" {
 		t.Logf("%s: a behavior of the model's %q build", tr.name, b)
 	}
 	x := newBackupReplay(t, init)

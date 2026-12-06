@@ -72,6 +72,7 @@ func mailboxEvidence(t *testing.T, r *Relay, swarm, id string) *NoticeEvidence {
 type noteWorld struct {
 	w              *world
 	r1, backup     *Relay
+	rig            *rig // the backup's, to open it again
 	win, next      standby
 	winKey         ed25519.PrivateKey
 	moveID, exitID string
@@ -80,7 +81,8 @@ type noteWorld struct {
 
 func newNoteWorld(t *testing.T) *noteWorld {
 	t.Helper()
-	x := &noteWorld{r1: newRig(t, func(*Relay) {}).open(), backup: newRig(t, func(*Relay) {}).open()}
+	x := &noteWorld{r1: newRig(t, func(*Relay) {}).open(), rig: newRig(t, func(*Relay) {})}
+	x.backup = x.rig.open()
 	w := newWorldOn(t, x.r1.VKey(), 5, true)
 	w.certified = true
 	x.w = w
@@ -346,6 +348,28 @@ func TestRelayRefusesALyingNote(t *testing.T) {
 				t.Fatalf("win's log at the backup: %v", err)
 			}
 		})
+	}
+}
+
+// The witnessed first notice the backup inherited in place of a lying note's decision is the lost relay's, as an
+// inherited decision is, and a restart keeps it: else the backup, holding no decision of the tenure the swarm took
+// by the move, would refuse every proof of that log for good, the restart wedge back on this path.
+func TestRelayKeepsTheFirstNoticeItInheritedAcrossARestart(t *testing.T) {
+	x := newNoteWorld(t)
+	lie := x.lie(t, func(d *decision) { d.Notice, d.Target, d.Witnessed = "sha256:made-up", x.next, nil })
+	if h := x.takeUp(t, &Bootstrap{Notes: []string{lie}, Evidence: x.honest.Evidence}); h.Decided == nil ||
+		h.Decided.Notice != x.moveID {
+		t.Fatalf("the backup took the swarm up deciding %+v; want win's move in place of the lie", h.Decided)
+	}
+	x.backup = x.rig.open()
+	x.backup.mu.Lock()
+	h, err := x.backup.trustLocked(x.w.swarm)
+	x.backup.mu.Unlock()
+	if err != nil || h == nil || h.Decided == nil || h.Decided.Notice != x.moveID {
+		t.Fatalf("the backup's decision after a restart: %+v (%v); want win's move", h, err)
+	}
+	if err := x.winsLog(); err != nil {
+		t.Fatalf("win's log at the restarted backup: %v", err)
 	}
 }
 

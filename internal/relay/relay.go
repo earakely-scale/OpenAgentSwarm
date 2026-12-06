@@ -390,7 +390,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		kind = a.Kind
 	}
 	v, err := r.check(t, cached, swarm, meta, kind, sub.Proof)
-	if err != nil && !booted && sub.Bootstrap == nil && needsBootstrap(&t, err, r.VKey()) {
+	if err != nil && !booted && sub.Bootstrap == nil && needsBootstrap(&t, err, r.VKey(), sub.Proof) {
 		return Entry{}, fmt.Errorf("%w (%v)", ErrNeedBootstrap, err)
 	}
 	if err != nil {
@@ -643,20 +643,35 @@ func takesUp(held, b *trust) bool {
 		b.Tenure == held.Tenure && (held.Inherited || held.Replacing) && held.Decided == nil && b.Decided != nil
 }
 
-// needsBootstrap says whether a proof the relay refused with err might pass from a bootstrap: the relay holds only the
-// genesis of a swarm that began on rules 5 and names another relay, which the swarm may have left at a later tenure
-// (at its first tenure the genesis's host key still checks proofs, as before); or it took the swarm up from another
-// relay's note that decided nothing yet, and a fresher note may hold the decision the proof's log follows.
-func needsBootstrap(t *trust, err error, vkey string) bool {
+// needsBootstrap says whether a proof p the relay refused with err might pass from a bootstrap: the relay holds only
+// the genesis of a swarm that runs a rules-5 committee and names another relay, which the swarm may have left at a
+// later tenure (at its first tenure the genesis's host key still checks proofs, as before); or it took the swarm up
+// from another relay's note that decided nothing yet, and a fresher note may hold the decision the proof's log follows.
+func needsBootstrap(t *trust, err error, vkey string, p *Proof) bool {
 	if !errors.Is(err, ErrNeedProof) && !errors.Is(err, ErrForbidden) {
 		return false
 	}
-	fresh := t.Origin == "" && t.rules >= 5 && namesAnother(t, vkey)
+	fresh := t.Origin == "" && (t.rules >= 5 || p.namesCommittee()) && namesAnother(t, vkey)
 	return fresh || errors.Is(err, ErrNeedProof) && (t.Inherited || t.Replacing) && t.Decided == nil
 }
 
+// namesCommittee says whether a proof's policy leaf names a committee: a swarm that began on rules 4 runs one once it
+// moved onto rules 5 by vote, and from then on later relays take it up from follow notes, as they do a swarm that began
+// on rules 5. The genesis doesn't show it, and a relay that holds only the genesis can't check the proof, so the leaf
+// is read unchecked: it only turns the refusal into a request for the bootstrap, which is checked from the genesis's
+// relay on its own. A swarm still on rules 3 or 4 names no committee and is answered as before.
+func (p *Proof) namesCommittee() bool {
+	if p == nil || !p.Policy.Found {
+		return false
+	}
+	var pol struct {
+		Committee json.RawMessage `json:"committee"`
+	}
+	return json.Unmarshal(p.Policy.Value, &pol) == nil && len(pol.Committee) > 0 && string(pol.Committee) != "null"
+}
+
 // namesAnother says whether a swarm's genesis names a relay other than the one with vkey: such a relay takes a swarm
-// that began on rules 5 up from a bootstrap, which starts at the genesis's relay.
+// that runs a rules-5 committee up from a bootstrap, which starts at the genesis's relay.
 func namesAnother(t *trust, vkey string) bool {
 	var m proto.Message
 	var g genesisWire
