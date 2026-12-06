@@ -98,10 +98,13 @@ func TestBackupKeepsTheDecisionItTookOverAcrossARestart(t *testing.T) {
 		t.Fatalf("the winner's host.move: %v", err)
 	}
 	moveID, _, _ := proto.ID(move)
+	witnessMailbox(t, w, r1) // as the members read it, under a checkpoint the witnesses cosigned
 	note, _, _ := r1.Follow(w.swarm)
+	boot := note.Bootstrap()
+	boot.Evidence = mailboxEvidence(t, r1, w.swarm, moveID) // the bridges', of the move they acted on
 	if _, err := backup.Submit(context.Background(), w.swarm, Submission{Message: w.msg("bob", w.keys["bob"],
 		"is the relay down?"), Genesis: &w.genesis, Proof: w.fork().tick(1003, "bob"),
-		Bootstrap: note.Bootstrap()}); err != nil {
+		Bootstrap: boot}); err != nil {
 		t.Fatalf("the backup from the lost relay's note: %v", err)
 	}
 	held := func() trust {

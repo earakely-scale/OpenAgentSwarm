@@ -1471,6 +1471,12 @@ oas-relay-receipt/v1
 <drand round it arrived at>
 ```
 
+and, on a swarm whose genesis is on rules 5, for a notice (a `host.failure` or `host.move` whose statement parses), a
+sixth line `notice <tenure> <k>`: the statement's tenure and how many notices of that tenure the mailbox holds before
+it. A reader counts each tenure's notices by their messages and refuses a receipt whose ordinal isn't that count, an
+ordinal on a message that is no notice, or a notice without one once a receipt carried one
+([relay-replacement.md](rules-5/relay-replacement.md#a-follow-note-that-lies-about-its-decision)).
+
 | Request | Response |
 |---|---|
 | `GET /relay/v1/info` | `{"name", "vkey"}` |
@@ -1717,16 +1723,24 @@ and members replace a relay that is lost; [rules-5/relay-replacement.md](rules-5
 - **Exits.** An exit statement, and so its `exit.sign`, may carry `relay`, the replacement relay's note key. Such a
   `host.exit` needs the exit quorum, at a log frozen for a change of host names `moving` unless it skips that member's
   tenure, and makes the relay `relay`, clearing `next_relay`, and `backup_relay` when it was the backup.
-- **Follow notes.** `GET /relay/v1/{swarm}/follow` answers `{"note", "pedigree"}`: a note signed with the relay's
+- **Follow notes.** `GET /relay/v1/{swarm}/follow` answers `{"note", "pedigree", "evidence"}`: a note signed with the relay's
   receipt key whose text is `oas-relay-follow/v1` and the JCS form of what the relay follows (`swarm`, `rules`, `tenure`,
   `host`, `base`, `origin`, `newest`, `witnesses`, `quorum`, `standbys`, `decided`, `skip`, `then` (when set), `prior`
   and `relays`, the relays its newest tick's policy names; a decision also records the relays the policy at its base
-  names, from the `base_policy` leaf a notice's post proves there), and the notes the relay took the swarm up from.
-- **Bootstrap.** A post may carry `bootstrap: {"notes"}`: a pedigree and the note of the relay before, the first signed
+  names, from the `base_policy` leaf a notice's post proves there), and the notes the relay took the swarm up from. On a
+  swarm born on rules 5 the note also says `firsts`, its decision names the relay whose notice made it (`by`) and, once
+  a checkpoint of that relay's mailbox the witness quorum cosigned covers the notice and its receipt's ordinal is 0,
+  claims that place (`witnessed`: `index`, `checkpoint`); `evidence` is that entry shown on its own (`relay`,
+  `checkpoint`, `index`, `receipt`, `message`, `inclusion`).
+- **Bootstrap.** A post may carry `bootstrap: {"notes", "evidence"}`: a pedigree and the note of the relay before, the first signed
   by the relay the genesis names, each later one by a relay the one before names, the last naming this relay. A relay
   named as the relay or the next relay then follows that relay's decision and decides nothing until it is the relay; one
   named only as the backup decides only an exit that names it. A relay a rules-5 genesis doesn't name answers a post
-  without one with 409 when the genesis's host key doesn't check its proof.
+  without one with 409 when the genesis's host key doesn't check its proof. A note that says `firsts` passes its decision
+  on only when `evidence` shows it is the first notice of its tenure in a witnessed checkpoint of the deciding relay's
+  mailbox, by its receipt's ordinal; otherwise that first notice, from the note's own relay, is taken in its place.
+- **First notices.** On a swarm born on rules 5 a relay refuses (403) a notice of a tenure it holds no decision of that
+  doesn't decide it, so its decision is the first notice of its tenure in its mailbox.
 - **Lost.** A bridge that can't read the relay for `handoff_rounds` while the log is frozen for a change of host reads
   and posts to the replacement relay, posts there a `host.failure` of kind `relay` (target `moving`, base the incoming
   member's cosigned copy, `relay` the replacement relay) and signs the first one there, whether or not that member
