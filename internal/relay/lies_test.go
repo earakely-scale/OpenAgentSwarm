@@ -1,11 +1,14 @@
 package relay
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
@@ -213,5 +216,66 @@ func TestRelayStampsNoticesFromTheCommitteeOnAnUpgradedSwarm(t *testing.T) {
 		t.Fatal("no note")
 	} else if b, _ := openFollow(f.Note, r.VKey()); !b.Firsts {
 		t.Fatal("the upgraded swarm's note doesn't say firsts")
+	}
+}
+
+// A member's notice is checked against the trust the members' note gave the backup and waits in its drand read; r1's
+// note at tenure 1000 takes the backup elsewhere meanwhile, and the notice is then kept against that trust. It is
+// refused: kept, it would stand undecided ahead of the decision the backup makes of its tenure once a member's post
+// takes it back, and the backup's own decision could never be shown the first notice of its tenure. The member posts
+// it again, with the note the backup asks for, and it decides tenure 1 as the first notice of it in the mailbox.
+func TestAWaitingRelayRefusesANoticeOfATenureItPassed(t *testing.T) {
+	r1, backup := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
+	w, win, _ := relayedWorld(t, r1)
+	w.policy["backup_relay"] = relayEntry(backup)
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1001, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	note, _, _ := r1.Follow(w.swarm)
+	if err := w.boot(backup, w.msg("alice", w.keys["alice"], "up"), w.fork().tick(1002, "alice"),
+		note.Bootstrap()); err != nil {
+		t.Fatalf("the backup from r1's note: %v", err)
+	}
+	w.moving, w.handoff = &win, map[string]any{"round": 1003, "from": w.hostKey()}
+	w.tick(1003, "alice")
+	repl := w.replacementNotice("alice", win, backup.VKey())
+	held := &heldDrand{at: make(chan struct{}), release: make(chan bool, 1)}
+	backup.drand = drand.New("http://drand.invalid")
+	backup.drand.HTTP = &http.Client{Transport: held}
+	done := make(chan error, 1)
+	go func() {
+		_, err := backup.Submit(context.Background(), w.swarm, Submission{Message: repl, Genesis: &w.genesis,
+			Proof: w.withLeaves(w.fork().tick(1004, "alice"))})
+		done <- err
+	}()
+	select {
+	case <-held.at:
+	case err := <-done:
+		t.Fatalf("the replacement didn't reach the drand read: %v", err)
+	}
+	now := &heldDrand{at: make(chan struct{}), release: make(chan bool, 1)}
+	now.release <- true
+	backup.drand = drand.New("http://drand.invalid")
+	backup.drand.HTTP = &http.Client{Transport: now}
+	boot, p := lyingNote(t, r1, w, 1000, map[string]any{"relay": w.policy["relay"], "backup_relay": relayEntry(backup)})
+	if err := w.boot(backup, w.msg("bob", w.keys["bob"], "lie"), p, boot); err != nil {
+		t.Fatalf("r1's note at tenure 1000: %v", err)
+	}
+	held.release <- true
+	if err := <-done; !errors.Is(err, ErrForbidden) {
+		t.Fatalf("the replacement kept against the note at tenure 1000: %v", err)
+	}
+	if err := w.boot(backup, repl, w.withLeaves(w.fork().tick(1005, "alice")), nil); !errors.Is(err, ErrNeedBootstrap) {
+		t.Fatalf("the replacement again, without a note: %v", err)
+	}
+	e, err := backup.Submit(context.Background(), w.swarm, Submission{Message: repl, Genesis: &w.genesis,
+		Proof: w.withLeaves(w.fork().tick(1006, "alice")), Bootstrap: note.Bootstrap()})
+	if err != nil {
+		t.Fatalf("the replacement again, with the note: %v", err)
+	}
+	rec, _ := OpenReceipt(e.Receipt, backup.VKey())
+	if h := backup.heldTrust(w.swarm); h.Decided == nil || h.Decided.Relay != backup.VKey() || rec.Notice == nil ||
+		rec.Notice.Tenure != 1 || rec.Notice.K != 0 {
+		t.Fatalf("the backup decided %+v by a notice stamped %+v", h.Decided, rec.Notice)
 	}
 }
