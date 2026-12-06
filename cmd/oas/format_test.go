@@ -80,3 +80,35 @@ func TestPrintText(t *testing.T) {
 		t.Error("a command without a text form claimed one")
 	}
 }
+
+// TestStatusShowsBids checks the lines status prints for a rules-5 member's claim windows: beside its own claim, the
+// window it may still lose the claim in; for a contest of another's claim, the window's bids and rounds and that the bid
+// counts as the member's one claim. Status without bids, as before rules 5, prints neither.
+func TestStatusShowsBids(t *testing.T) {
+	for _, c := range []struct {
+		raw  string
+		want string
+	}{
+		{`{"name":"otters","agent":"cx","round":110,"open_bids":[{"task":"t-2","title":"Figures","claimant":"cx",` +
+			`"bids":1}]}`,
+			`  window     t-2 "Figures", your claim: 1 bid; the swarm's next tick fixes when its window closes` + "\n"},
+		{`{"name":"otters","agent":"cx","round":110,"open_bids":[{"task":"t-2","title":"Figures","claimant":"cx",` +
+			`"bids":2,"close_round":120,"draw_round":140}]}`,
+			`  window     t-2 "Figures", your claim: 2 bids; window closes at round 120, draw at round 140` + "\n"},
+		{`{"name":"otters","agent":"cx","round":125,"open_bids":[{"task":"t-3","title":"Sources","claimant":"f",` +
+			`"bids":3,"close_round":120,"draw_round":140}]}`,
+			`  bidding    t-3 "Sources", f's claim: 3 bids; window closed at round 120, draw at round 140; your bid ` +
+				"counts as your one claim while it stands (oas release withdraws it)\n"},
+	} {
+		var b bytes.Buffer
+		if !printText(&b, "status", []byte(c.raw)) || !strings.Contains(b.String(), c.want) {
+			t.Errorf("status %s: want %q in:\n%s", c.raw, c.want, b.String())
+		}
+	}
+	var b bytes.Buffer
+	printText(&b, "status", []byte(`{"name":"otters","rules":4,"agent":"cx","max_claims":2,`+
+		`"held_tasks":[{"task":"t-2","title":"Figures","status":"claimed","lease_until_round":84}]}`))
+	if strings.Contains(b.String(), "bidding") || strings.Contains(b.String(), "window") {
+		t.Errorf("status without bids:\n%s", b.String())
+	}
+}

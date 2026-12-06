@@ -2126,6 +2126,25 @@ func SendMessage(ctx context.Context, client *http.Client, swarmURL string, m pr
 
 // Views for the harness
 
+// openBids lists the rules-5 claim windows me bids in, its own claim's included, until each is settled: the task, who
+// holds the claim meanwhile, how many bids the window holds, and its close and draw rounds once a tick fixed them. The
+// rules take no other claim or bid from a member while one of these stands, as with a claim (State.claim5).
+func openBids(st *state.State, me string) []map[string]any {
+	out := []map[string]any{}
+	for _, t := range st.SortedTasks() {
+		w := t.Window
+		if !w.Bidder(me) {
+			continue
+		}
+		row := map[string]any{"task": t.ID, "title": t.Title, "claimant": t.Claimant, "bids": len(w.Bids)}
+		if !w.Unscheduled() {
+			row["close_round"], row["draw_round"] = w.Close, w.Draw
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 // Status summarizes the swarm and this member.
 func (b *Bridge) Status() map[string]any {
 	b.mu.Lock()
@@ -2194,6 +2213,9 @@ func (b *Bridge) Status() map[string]any {
 	if claim != nil {
 		out["my_claim"] = map[string]any{"task": claim.ID, "title": claim.Title, "claim": claim.Claim,
 			"lease_until_round": claim.LeaseUntil}
+	}
+	if st.RulesIn() >= 5 {
+		out["open_bids"] = openBids(st, b.cfg.Agent)
 	}
 	if b.cp != nil {
 		out["checkpoint"] = map[string]any{"size": b.cp.Size, "signers": b.cp.Signers}

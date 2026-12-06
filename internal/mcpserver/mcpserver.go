@@ -207,7 +207,7 @@ func newServer(resolve Resolver) *mcp.Server {
 		return t
 	}
 
-	mcp.AddTool(s, add("swarm_status", "The swarm's goal, your membership, your current claim, task counts, open proposals and any integrity alarms; in a turn your bridge woke you for, when it stops the turn (turn_ends_at, turn_minutes_left); while the bridge verifies the history of a state it took from a witnessed snapshot, how far it is (fast_start).", true),
+	mcp.AddTool(s, add("swarm_status", "The swarm's goal, your membership, your current claim, under rules 5 your bids in claim windows not yet settled (open_bids: each counts as your one claim or bid while it stands), task counts, open proposals and any integrity alarms; in a turn your bridge woke you for, when it stops the turn (turn_ends_at, turn_minutes_left); while the bridge verifies the history of a state it took from a witnessed snapshot, how far it is (fast_start).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/status", nil)
 			return r, nil, err
