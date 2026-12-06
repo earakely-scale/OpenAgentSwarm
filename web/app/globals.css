@@ -4709,3 +4709,11 @@ a.stat:hover {
     padding: 0 10px;
   }
 }
+
+/* On the narrowest phones a dense page's row of buttons keeps room to spare: at 10px a side Inter filled it to the
+ * pixel, so a fallback a pixel wider wrapped Share onto a row of its own until the fonts came. */
+@media (max-width: 380px) {
+  .head-compact .swarm-head .btn {
+    padding: 0 8px;
+  }
+}
