@@ -10,14 +10,14 @@
     "overview": {
       "lcp": 2167,
       "cls": 0.0005,
-      "moved": 0,
+      "moved": 8,
       "tbt": 93,
       "kb": 346
     },
     "file": {
       "lcp": 2300,
       "cls": 0.0163,
-      "moved": 3366,
+      "moved": 3501,
       "tbt": 97,
       "kb": 373
     },
