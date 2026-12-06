@@ -9,6 +9,7 @@ import { DiffView } from "@/components/DiffView";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { JoinButton } from "@/components/JoinButton";
+import { ItemKeys } from "@/components/keys/ItemKeys";
 import { Markdown } from "@/components/Markdown";
 import { TaskStory } from "@/components/TaskStory";
 import { Thread } from "@/components/Thread";
@@ -16,6 +17,7 @@ import { getDiff, getTask, getTaskDiff } from "@/lib/api";
 import { clip, joinLink, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs, taskPhrase, taskPosting } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
+import { taskNeighbours } from "@/lib/neighbours";
 import { unloaded } from "@/lib/missing";
 import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, THREAD_SHOWN, twin } from "@/lib/seo";
@@ -102,6 +104,7 @@ export default async function TaskPage({ params }: Props) {
     <div className="task-page">
       <JsonLd data={[swarmCrumbs(d, ["Tasks", `${swarmPath(d)}/tasks`], [snippet(task.title, 80) || task.id, taskPath(d, task.id)]), ...(post ? [post] : [])]} />
       <Freshen at={at} />
+      <ItemKeys one="task" {...taskNeighbours(d, task.id)} />
       <div className="crumbs">
         <Link href={`${swarmPath(d)}/tasks`}>Tasks</Link> <span>/</span> <span className="mono">{task.id}</span>
       </div>

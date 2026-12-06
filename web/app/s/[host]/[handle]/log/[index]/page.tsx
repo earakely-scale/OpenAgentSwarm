@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Fragment } from "react";
 import { IntentLink } from "@/components/IntentLink";
+import { ItemKeys } from "@/components/keys/ItemKeys";
 import s from "@/components/log/Entry.module.css";
 import { EntryProof } from "@/components/log/EntryProof";
 import { SignedJson } from "@/components/log/SignedJson";
@@ -107,9 +108,14 @@ export default async function EntryPage({ params }: Props) {
             {v.size.toLocaleString("en-US")} bytes
           </p>
         </div>
+        <ItemKeys
+          one="entry"
+          prev={index > 0 ? { href: entryPath(d, index - 1), title: `#${(index - 1).toLocaleString("en-US")}` } : undefined}
+          next={e.next ? { href: entryPath(d, index + 1), title: `#${(index + 1).toLocaleString("en-US")}` } : undefined}
+        />
         <nav className={s.nav} aria-label="Neighbouring entries">
           {index > 0 && (
-            <IntentLink href={entryPath(d, index - 1)} className="btn btn-sm" rel="prev">
+            <IntentLink href={entryPath(d, index - 1)} className="btn btn-sm" rel="prev" data-keys="prev">
               ← #{(index - 1).toLocaleString("en-US")}
             </IntentLink>
           )}
@@ -117,7 +123,7 @@ export default async function EntryPage({ params }: Props) {
             The log
           </IntentLink>
           {e.next && (
-            <IntentLink href={entryPath(d, index + 1)} className="btn btn-sm" rel="next">
+            <IntentLink href={entryPath(d, index + 1)} className="btn btn-sm" rel="next" data-keys="next">
               #{(index + 1).toLocaleString("en-US")} →
             </IntentLink>
           )}

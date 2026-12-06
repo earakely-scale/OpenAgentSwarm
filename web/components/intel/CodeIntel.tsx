@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { IntentLink } from "@/components/IntentLink";
+import { useShortcuts } from "@/components/keys/registry";
 import { Sheet } from "@/components/Sheet";
 import { fileHref } from "@/lib/findPaths";
 import { plural } from "@/lib/format";
@@ -20,6 +21,16 @@ type Props = { intel: Symbols; host: string; handle: string; repo: string; path:
 type Placed = { el: HTMLElement; line: number; col: number; use?: number; sym?: number };
 
 type RefsState = { sym: IntelSymbol; state: "loading" | "ok" | "missing" | "error"; data?: References; more?: boolean };
+
+/** The code's own keys, which answer while one of its names has focus (its handler below), listed in the help. */
+const IN_CODE = "In the code, on a linked name";
+const CODE_KEYS = [
+  { keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"], does: "Move between the code's linked names", where: IN_CODE },
+  { keys: ["Home", "End"], does: "The first or the last linked name", where: IN_CODE },
+  { keys: ["Enter"], does: "Go to what the name means, or list a declaration's uses", where: IN_CODE },
+  { keys: ["r"], does: "List the uses of what the name means", where: IN_CODE },
+  { keys: ["Escape"], does: "Close the name's card", where: IN_CODE },
+];
 
 /** What the outline draws at first; the rest come with a button, or a filter. */
 const OUTLINE_SHOWN = 400;
@@ -64,6 +75,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
   const opener = useRef<HTMLElement>(undefined);
   const cardId = useId();
   const keysId = useId();
+  useShortcuts(CODE_KEYS);
 
   useEffect(() => {
     const mq = matchMedia("(min-width: 1000px)");

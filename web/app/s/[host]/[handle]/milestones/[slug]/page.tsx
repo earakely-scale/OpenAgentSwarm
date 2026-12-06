@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { StatusPill } from "@/components/Bits";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
+import { ItemKeys } from "@/components/keys/ItemKeys";
 import { anchorOf, cardPath, MarkSentence, marksPath, markPath, Ribbon, toneClass } from "@/components/milestones/MarkBits";
 import s from "@/components/milestones/Marks.module.css";
 import p from "@/components/milestones/Mark.module.css";
@@ -185,6 +186,11 @@ export default async function MarkPage({ params }: Props) {
       </div>
 
       {/* A record isn't one of the story's moments, so it has none either side, and no landmark leads nowhere. */}
+      <ItemKeys
+        one="milestone"
+        prev={prev && { href: sideHref(d, prev, story.marks.indexOf(prev)), title: clip(`${prev.label}: ${markText(prev.parts)}`, 90) }}
+        next={next && { href: sideHref(d, next, story.marks.indexOf(next)), title: clip(`${next.label}: ${markText(next.parts)}`, 90) }}
+      />
       {(prev || next) && (
         <nav className={p.next} aria-label="The moments either side">
           {prev ? <Side d={d} m={prev} i={story.marks.indexOf(prev)} side="Before" /> : <span />}
@@ -201,10 +207,12 @@ export default async function MarkPage({ params }: Props) {
   );
 }
 
+/** Where a moment either side goes: its own page, or its place in the story when it has none. */
+const sideHref = (d: { host: string; handle: string }, m: Mark, i: number) => (m.slug ? markPath(d, m.slug) : `${marksPath(d)}#${anchorOf(m, i)}`);
+
 function Side({ d, m, i, side, right }: { d: { host: string; handle: string }; m: Mark; i: number; side: string; right?: boolean }) {
-  const href = m.slug ? markPath(d, m.slug) : `${marksPath(d)}#${anchorOf(m, i)}`;
   return (
-    <IntentLink href={href} className={`${p.nextCard}${right ? ` ${p.right}` : ""} ${toneClass(m.tone)}`}>
+    <IntentLink href={sideHref(d, m, i)} className={`${p.nextCard}${right ? ` ${p.right}` : ""} ${toneClass(m.tone)}`} data-keys={right ? "next" : "prev"}>
       <span>
         {right ? "" : "← "}
         {side} · {m.label}

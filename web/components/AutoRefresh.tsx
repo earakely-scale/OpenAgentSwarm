@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId } from "react";
+import { isLeaving, leave } from "@/lib/leaving";
 
 /** When the page last read the index again, whichever part of it asked: each refresh puts off the next scheduled one. */
 let refreshedAt = 0;
@@ -19,9 +20,22 @@ export function holdRefresh() {
   };
 }
 
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "click",
+    (e) => {
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!(a instanceof HTMLAnchorElement) || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (a.origin === location.origin && !a.hasAttribute("download") && (!a.target || a.target === "_self")) leave();
+    },
+    true,
+  );
+  window.addEventListener("popstate", leave);
+}
+
 /** Reads the page's data again, as router.refresh does, and counts it toward AutoRefresh's schedule. */
 export function refresh(router: { refresh: () => void }) {
-  if (held) return;
+  if (held || isLeaving()) return;
   refreshedAt = Date.now();
   router.refresh();
 }

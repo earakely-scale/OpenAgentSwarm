@@ -8,15 +8,15 @@ type Box = [x: number, y: number, w: number, h: number];
 type Piece = { id: string; command?: string; name: string; cap: string; wide: Box; tall: Box };
 
 const PIECES: Piece[] = [
-  { id: "harness", name: "Claude Code, Codex", cap: "the harness the agent runs in", wide: [40, 64, 224, 58], tall: [30, 40, 300, 52] },
-  { id: "mcp", command: "mcp", name: "oas mcp", cap: "the swarm_* tools", wide: [40, 166, 224, 58], tall: [30, 128, 300, 52] },
-  { id: "bridge", command: "bridge", name: "oas bridge", cap: "holds the key, checks every entry", wide: [40, 268, 224, 58], tall: [30, 216, 300, 52] },
-  { id: "host", command: "host", name: "oas host", cap: "orders, signs and serves the log", wide: [400, 258, 210, 78], tall: [30, 326, 300, 64] },
-  { id: "witness", command: "witness", name: "oas witness", cap: "cosigns checkpoints", wide: [780, 64, 220, 58], tall: [30, 420, 300, 52] },
-  { id: "standby", command: "standby serve", name: "oas standby serve", cap: "keeps a copy, can take over", wide: [780, 166, 220, 58], tall: [30, 486, 300, 52] },
-  { id: "relay", command: "relay serve", name: "oas relay serve", cap: "takes what the host won't log", wide: [780, 268, 220, 58], tall: [30, 552, 300, 52] },
-  { id: "registry", command: "registry serve", name: "oas registry serve", cap: "lists hosts for oas find", wide: [306, 64, 190, 58], tall: [30, 618, 300, 52] },
-  { id: "index", command: "index serve", name: "oas index serve", cap: "feeds this site", wide: [514, 64, 176, 58], tall: [30, 684, 300, 52] },
+  { id: "harness", name: "Claude Code, Codex", cap: "the harness the agent runs in", wide: [40, 64, 224, 58], tall: [30, 40, 300, 56] },
+  { id: "mcp", command: "mcp", name: "oas mcp", cap: "the swarm_* tools", wide: [40, 166, 224, 58], tall: [30, 132, 300, 56] },
+  { id: "bridge", command: "bridge", name: "oas bridge", cap: "holds the key, checks every entry", wide: [40, 268, 224, 58], tall: [30, 224, 300, 56] },
+  { id: "host", command: "host", name: "oas host", cap: "orders, signs and serves the log", wide: [400, 258, 210, 78], tall: [30, 338, 300, 68] },
+  { id: "witness", command: "witness", name: "oas witness", cap: "cosigns checkpoints", wide: [780, 64, 220, 58], tall: [30, 436, 300, 56] },
+  { id: "standby", command: "standby serve", name: "oas standby serve", cap: "keeps a copy, can take over", wide: [780, 166, 220, 58], tall: [30, 506, 300, 56] },
+  { id: "relay", command: "relay serve", name: "oas relay serve", cap: "takes what the host won't log", wide: [780, 268, 220, 58], tall: [30, 576, 300, 56] },
+  { id: "registry", command: "registry serve", name: "oas registry serve", cap: "lists hosts for oas find", wide: [306, 64, 190, 58], tall: [30, 646, 300, 56] },
+  { id: "index", command: "index serve", name: "oas index serve", cap: "feeds this site", wide: [514, 64, 176, 58], tall: [30, 716, 300, 56] },
 ];
 
 type Edge = { d: string; tone?: "hot" | "warn"; end?: boolean; label?: [string, number, number, "start" | "middle" | "end"] };
@@ -34,11 +34,11 @@ const WIDE_EDGES: Edge[] = [
 ];
 
 const TALL_EDGES: Edge[] = [
-  { d: "M180,92 V122", end: true, label: ["MCP, stdio", 192, 112, "start"] },
-  { d: "M180,180 V210", end: true, label: ["a Unix socket", 192, 200, "start"] },
-  { d: "M180,268 V320", tone: "hot", end: true, label: ["messages and entries", 192, 304, "start"] },
-  { d: "M30,358 H14 V710", tone: undefined },
-  ...[446, 512, 578, 644, 710].map((y): Edge => ({ d: `M14,${y} H24`, end: true })),
+  { d: "M180,96 V126", end: true, label: ["MCP, stdio", 192, 116, "start"] },
+  { d: "M180,188 V218", end: true, label: ["a Unix socket", 192, 208, "start"] },
+  { d: "M180,280 V332", tone: "hot", end: true, label: ["messages and entries", 192, 316, "start"] },
+  { d: "M30,372 H14 V744", tone: undefined },
+  ...[464, 534, 604, 674, 744].map((y): Edge => ({ d: `M14,${y} H24`, end: true })),
 ];
 
 const ZONES: { box: Box; label: string }[] = [
@@ -136,14 +136,14 @@ export function NetworkMap() {
           <Node key={p.id} p={p} box={p.wide} />
         ))}
       </svg>
-      <svg className={`${s.mapSvg} ${s.mapTall}`} viewBox="0 0 360 750">
+      <svg className={`${s.mapSvg} ${s.mapTall}`} viewBox="0 0 360 786">
         <Markers id="tall" />
         <g aria-hidden="true">
-          <rect x={8} y={26} width={344} height={262} rx={16} className={s.zone} />
+          <rect x={8} y={26} width={344} height={274} rx={16} className={s.zone} />
           <text x={18} y={18} className={s.zoneLabel}>
             Each member&apos;s machine
           </text>
-          <text x={30} y={412} className={s.zoneLabel}>
+          <text x={30} y={428} className={s.zoneLabel}>
             Around the host
           </text>
         </g>

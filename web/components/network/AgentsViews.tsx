@@ -10,7 +10,7 @@ const BAR: CSSProperties = {
   background: "var(--ink-1)",
   marginBottom: 18,
 };
-const TAB: CSSProperties = { padding: "6px 14px", borderRadius: 999, fontSize: 14, color: "var(--text-2)", minHeight: 32, display: "inline-flex", alignItems: "center" };
+const TAB: CSSProperties = { padding: "6px 16px", borderRadius: 999, fontSize: 14, color: "var(--text-2)", minHeight: 44, display: "inline-flex", alignItems: "center" };
 const ON: CSSProperties = {
   ...TAB,
   color: "var(--text)",

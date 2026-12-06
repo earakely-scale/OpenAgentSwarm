@@ -189,76 +189,6 @@
   transition: width 200ms ease;
 }
 
-.keys {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 8;
-  width: 280px;
-  padding: 12px 14px;
-  border: 1px solid var(--line-2);
-  border-radius: 12px;
-  background: var(--ink-2);
-  box-shadow: 0 18px 40px color-mix(in srgb, var(--shadow) 45%, transparent);
-  font-size: 13px;
-}
-
-.keys[hidden] {
-  display: none;
-}
-
-.keysHead {
-  font-size: 11.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-3);
-  margin-bottom: 6px;
-}
-
-.keys dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 12px;
-  margin: 0;
-}
-
-.keys dd {
-  margin: 0;
-  color: var(--text-2);
-}
-
-.keysOff {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.keysOff input {
-  accent-color: var(--ok);
-  margin: 0;
-  width: 15px;
-  height: 15px;
-}
-
-.keys kbd {
-  display: inline-block;
-  min-width: 20px;
-  padding: 0 5px;
-  border: 1px solid var(--line-2);
-  border-bottom-width: 2px;
-  border-radius: 5px;
-  background: var(--ink-1);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  text-align: center;
-  color: var(--text);
-}
-
 .banner {
   display: flex;
   flex-wrap: wrap;
@@ -1017,6 +947,29 @@ td.none {
   }
 }
 
+@media (max-width: 999px) {
+  .dock {
+    transition:
+      transform 0.2s ease,
+      visibility 0s;
+  }
+
+  .dockAway {
+    transform: translateY(100%);
+    visibility: hidden;
+    transition:
+      transform 0.2s ease,
+      visibility 0s 0.2s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock,
+  .dockAway {
+    transition: none;
+  }
+}
+
 .dockBtn {
   display: inline-flex;
   align-items: center;
@@ -1152,5 +1105,115 @@ td.none {
 @media (prefers-reduced-motion: reduce) {
   .meter i {
     transition: none;
+  }
+}
+
+/* A phone, read with a thumb: the file's head scrolls with it, since the dock below names the file being read and steps
+   to the next, so only the site's bars and the dock hold still; every control is at least 44px; the lines and notes
+   read at 14px. */
+@media (max-width: 719px) {
+  .root {
+    --rv-head: 0px;
+  }
+
+  .fileHead {
+    position: static;
+    padding: 0 8px 4px 0;
+  }
+
+  .table {
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .lnCol {
+    width: 42px;
+  }
+
+  .ln {
+    font-size: 12px;
+  }
+
+  .path {
+    flex-basis: calc(100% - 80px);
+    padding-block: 10px;
+    font-size: 14px;
+  }
+
+  .counts {
+    margin-left: 44px;
+    font-size: 13px;
+  }
+
+  .note,
+  .modeNote,
+  .endNote,
+  .sum,
+  .tool,
+  .range select,
+  .viewed,
+  .browse,
+  .gapBar button,
+  .moreRow button,
+  .tree,
+  .tFilter {
+    font-size: 14px;
+  }
+
+  .hunkRow td,
+  .gapNote,
+  .dockNow,
+  .progress {
+    font-size: 13px;
+  }
+
+  .tDir .tName,
+  .tFile .tName {
+    font-size: 14px;
+  }
+
+  .tCount,
+  .tStat {
+    font-size: 12px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 719px) {
+  .fold {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tool,
+  .range select,
+  .viewed,
+  .gapBar button,
+  .moreRow button,
+  .tFilter,
+  .tDir,
+  .tFile {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .browse {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  .viewed {
+    padding-inline: 14px;
+  }
+
+  .dockBtn,
+  .dockArrow {
+    height: 44px;
+  }
+
+  .dockArrow {
+    width: 44px;
   }
 }

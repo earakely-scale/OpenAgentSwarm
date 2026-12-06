@@ -1,0 +1,109 @@
+/* A file or folder of a swarm's code on a phone: every link a thumb's size, its lines and their history in type that
+   reads, and the file's own tools wrapping inside its card. */
+
+.tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px 12px;
+  margin-left: auto;
+}
+
+.meta {
+  font-size: 12.5px;
+}
+
+@media (max-width: 640px) {
+  .tools {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .meta,
+  .page :global(.history li),
+  .page :global(.ref-box),
+  .page :global(.file-head) {
+    font-size: 14px;
+  }
+
+  .page :global(.code-file pre) {
+    padding-inline: 10px;
+  }
+
+  .page :global(.code-file pre code) {
+    font-size: 14px;
+  }
+
+  .page :global(.code-file .line)::before {
+    width: 2.8em;
+    margin-right: 0.8em;
+  }
+}
+
+/* Each row of a list (the folder's files, the file's changes, the repository's history) is one target, its task's link
+   stretched over it, the commit and the agents laid above it with room of their own. */
+@media (pointer: coarse), (max-width: 640px) {
+  .page :global(.source summary) {
+    padding-block: 12px;
+  }
+
+  .rows > li,
+  div.rows {
+    position: relative;
+  }
+
+  .rows :global(.subject),
+  .page :global(.tree a) {
+    display: block;
+    padding-block: 6px;
+  }
+
+  .rows :global(a.subject)::after,
+  .page :global(.tree a)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .page :global(.tree li) {
+    position: relative;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .rows :global(.sha),
+  .rows :global(.agent-link) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .page :global(.seg-tabs button),
+  .page :global(.map-legend button) {
+    min-height: 44px;
+  }
+
+  .page :global(.map-legend a) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* A line that names an agent is a thumb's height, so when "a · reviewed by b" wraps, each name keeps its own. */
+  .meta :global(.agent-link) {
+    min-height: 44px;
+  }
+
+  .rows :global(.sha) {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .meta {
+    margin-top: 0;
+  }
+}

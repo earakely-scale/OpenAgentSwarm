@@ -3,6 +3,7 @@ import { DayCalendar, type CalDay } from "@/components/days/DayCalendar";
 import { dayPath } from "@/components/days/DayBits";
 import s from "@/components/days/Days.module.css";
 import { IntentLink } from "@/components/IntentLink";
+import { ListKeys } from "@/components/keys/ListKeys";
 import { loadDays } from "@/lib/dayRead";
 import { dateLabel, numbersLine, textOf, topDays, weight, type DayFacts } from "@/lib/days";
 import { clip, plural, swarmPath } from "@/lib/format";
@@ -100,6 +101,7 @@ export default async function DaysPage({ params }: Props) {
             </section>
           )}
 
+          <ListKeys one="day" rows />
           <section className={s.section} aria-labelledby="every-day">
             <div className={s.sectionHead}>
               <h2 id="every-day">
@@ -114,7 +116,7 @@ export default async function DaysPage({ params }: Props) {
                   {fs.map((f) => (
                     <li key={f.key} className={s.dayItem}>
                       <time dateTime={f.key}>{dateLabel(f.key, "short")}</time>
-                      <IntentLink href={dayPath(d, f.key)}>
+                      <IntentLink href={dayPath(d, f.key)} data-keys-item="">
                         {f.today && !textOf(f.headline.parts).includes("so far") ? "Today so far: " : ""}
                         {clip(textOf(f.headline.parts), 180)}
                       </IntentLink>

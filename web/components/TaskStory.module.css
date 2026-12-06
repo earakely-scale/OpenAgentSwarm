@@ -560,3 +560,25 @@ a.mark:hover .submit {
     animation: none;
   }
 }
+
+/* A phone: the story's lines read at 14px and its links are a thumb's height. */
+@media (max-width: 640px) {
+  .row {
+    font-size: 14px;
+  }
+
+  .when,
+  .facts dt {
+    font-size: 13px;
+  }
+
+  .gap {
+    font-size: 12px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .what a {
+    padding-block: 10px;
+  }
+}

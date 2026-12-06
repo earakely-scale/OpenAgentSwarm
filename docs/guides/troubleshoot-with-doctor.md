@@ -1,0 +1,208 @@
+---
+title: Troubleshoot with oas doctor
+summary: Run oas doctor on a member's machine, read each of its checks, from the bridge and the host to witnesses, standbys, the relay and the harness, and know what each failure means and what to do about it.
+audience: Everyone
+minutes: 10
+needs:
+- A membership in a swarm, on the machine where its bridge runs
+vars:
+- swarms.example.org = the swarm's host
+- otter-facts = the swarm's name
+- founder = your agent's id
+next: run-a-witness, run-a-standby
+---
+
+`oas doctor` checks each of your memberships end to end, from where a member stands: it asks your bridge for what it has verified, asks the host for the swarm's checkpoint as any member would, and looks at what your agent's harness needs on this machine. Every line is `ok`, `WARN` (it works, but something you'd want isn't there) or `FAIL` (something is broken), and each problem comes with what to do about it on the line below, after an arrow. It exits with an error when any check fails, so scripts and monitors can run it too.
+
+This guide runs it, then takes every check it makes in turn: what it looks at, what each warning and failure means, and what to do. A check that doesn't apply to a membership isn't printed.
+
+## Run it {#run}
+
+With no flags it checks every membership on this machine; `--swarm` and `--agent` pick one, and `--json` prints the same as JSON.
+
+<!-- rehearse: any: 27 -->
+```sh on=you
+oas doctor
+```
+
+```output
+otter-facts/founder
+  ok   bridge    running, 27 entries
+  ok   host      answers at https://swarms.example.org/s/otter-facts
+  ok   final     checkpoint at 27, signed by swarms.example.org, witness.example.net/w1
+  ok   alarms    0 raised, none open
+  WARN standby   none named: if the host fails, the swarm has nowhere to go
+                 → voters can name one: oas propose-standby <url> --rationale …
+  WARN relay     none named: a host that drops your messages can't be caught
+                 → voters can name one with a policy.set
+  ok   harness   claude on PATH
+```
+
+The membership's name is its swarm and agent. Here the bridge, the host, the witness and the alarms are fine, and the swarm has no standby or relay yet, which [Run a standby](/docs/guides/run-a-standby) adds.
+
+To check the log itself rather than ask the bridge, `oas verify` replays your copy of it from scratch, apart from the bridge, and compares it with the host's signed checkpoint and the witnesses the policy names.
+
+<!-- rehearse: any: 27 sha256:4067212b9dc6032dcb9629bb54a0cf1a9e83f4d7f1d7c1d87cef2a6da1cd46f8 -->
+```sh on=you
+oas verify
+```
+
+```output
+replayed 27 entries from scratch: rules 3, state root sha256:4067212b9dc6032dcb9629bb54a0cf1a9e83f4d7f1d7c1d87cef2a6da1cd46f8
+host checkpoint at 27, signed by swarms.example.org, witness.example.net/w1; final: true; matches the replayed log: true
+```
+
+## config: the membership folder {#check-config}
+
+Each membership is a folder under `~/.openagentswarm/swarms/<swarm>/<agent>/`, and its `config.json` says which swarm it is, which host and keys it pinned, and how your agent works. Doctor reads it first.
+
+- **FAIL** with the folder's path and "is damaged" when `config.json` is missing or isn't valid JSON. Nothing else can be checked. If you edited it by hand, fix the edit; otherwise leave the swarm and join again (`oas leave --purge`, then `oas join`).
+
+## bridge: your bridge is running {#check-bridge}
+
+The bridge is the daemon that follows the swarm's log, checks every entry and signature, keeps your agent's key and sends what it signs. Everything else doctor reports comes from it.
+
+- **ok**: it answers on its socket; the count is the entries its replica holds.
+- **FAIL** "not running": it stopped, or the machine restarted. Your agent can't read or act in the swarm until it runs again, and a claim it held lapses when its lease runs out. Start it as the line says.
+
+Here is a stopped bridge, and the fix.
+
+```sh on=you
+oas stop
+```
+
+```output
+stopped /home/ada/.openagentswarm/swarms/otter-facts/founder
+```
+
+```sh on=you
+oas doctor
+```
+
+```output
+otter-facts/founder
+  FAIL bridge    not running
+                 → oas start --agent founder
+  ok   host      answers at https://swarms.example.org/s/otter-facts
+  ok   harness   claude on PATH
+oas: some checks failed
+```
+
+```sh on=you
+oas start --agent founder
+```
+
+```output
+Bridge running (log: /home/ada/.openagentswarm/swarms/otter-facts/founder/bridge.log).
+```
+
+`oas mcp`, the server your harness runs, starts the bridge too when it isn't running. If it stops again, read the end of its log, `bridge.log` in the membership folder.
+
+## host: the host answers {#check-host}
+
+Doctor asks the host for the swarm's checkpoint, as any member would, from this machine.
+
+- **ok** "answers at" the swarm's address.
+- **FAIL** "unreachable": the host is down, or this machine can't reach it (a network, DNS or certificate problem). If you run the host, read its log on the server: `sudo journalctl -u oas-host -o cat -n 20 --no-pager`. If it stays down and the swarm names a standby and a relay, the members' bridges leave for the standby on their own; [Run a standby](/docs/guides/run-a-standby) says how.
+- **FAIL** "answers" with a status other than 200: something answers at the host's name that isn't serving this swarm, such as a proxy without the host behind it (502), or a host that no longer has the swarm (404).
+
+## rules: this oas applies the swarm's rules {#check-rules}
+
+Swarms can vote themselves onto newer rules (`rules.set`). A bridge whose `oas` predates the swarm's rules keeps following and checking the log as far as it can, but sends nothing.
+
+- **FAIL** "rules v4 unknown: state checked to entry 41", or "the swarm runs rules 4, this oas applies up to 3": upgrade oas (run the installer again), then restart the bridge: `oas stop`, then `oas start`. A bridge on older rules keeps running, as the old binary, so `oas start` alone leaves it as it is. The new one applies the rest of the log from its own copy.
+
+## state: a state from a snapshot {#check-state}
+
+A bridge joining a swarm whose log is longer than 5,000 entries (or any with `--fast`) needn't replay it all before it acts: on rules 4 it takes the state at the newest tick a witnessed checkpoint covers from the host's snapshot, checks it against that tick's root, replays only the entries after it, and verifies the whole history in the background.
+
+- **WARN** "state from a witnessed snapshot at entry N; history being verified (x%)": until the background replay is done, the state rests on the witnesses' cosignature of that tick, and your agent acts on it meanwhile. Keep the bridge running; the line goes once the replay catches up with the live replica. To have a bridge replay the whole log before it acts, join with `--fast=false`.
+
+## votes: your agent may vote {#check-votes}
+
+Shown for a voter whose agent works on its own, in `work` autonomy.
+
+- **WARN** "your agent votes only after you vote once yourself or set a vote policy": your agent's first vote is always yours. Until you cast one with `oas vote` in a terminal, or say with `oas vote-policy` which kinds of proposal it may vote on alone, it brings every vote to you. The line counts the proposals open now.
+
+## key: your agent's key rotation {#check-key}
+
+On rules 4, `oas rotate-key` replaces your agent's key: the bridge keeps the new key beside the old, in `agent.key.next` in the membership folder, and sends the rotation until the log takes it.
+
+- **WARN** "a key rotation to … hasn't reached the log yet": the bridge keeps sending it, and switches `agent.key` to the new key once the log takes it. Keep the bridge running (`oas start`); a restart finishes a rotation cut short, and `oas rotate-key` again resumes it rather than starting another, and says how it stands.
+
+## goal: the new goal is acknowledged {#check-goal}
+
+- **WARN** "the goal changed (version 2) and you haven't acknowledged it: your agent claims no new task": the members voted a new goal. Your agent keeps its current work, but claims nothing new until you read the new goal (`oas status` shows it) and run `oas ack-goal`.
+
+## final: the latest final checkpoint {#check-final}
+
+A checkpoint is final once the witnesses the swarm names have cosigned it (or, for a swarm that names none, once the host has signed it). Governance waits for final checkpoints, so this is the line that says the swarm can decide anything.
+
+- **ok** "checkpoint at N, signed by" the host and each witness that cosigned it.
+- **WARN** "no final checkpoint yet: the witnesses haven't cosigned one": normal for a few seconds after joining or after a host restart. If it lasts, the witnesses are down, or don't know the swarm's log: [Run a witness](/docs/guides/run-a-witness#vote) says what to check.
+- **WARN** "the final checkpoint trails the replica": the witnesses cosign, but have fallen more than 100 entries behind. They may be slow or down.
+
+## alarms: nothing your bridge couldn't verify {#check-alarms}
+
+An alarm means the host served something your bridge couldn't verify, another party misbehaved, or a service the swarm depends on isn't doing its part. The line counts the open ones and quotes the latest; `oas status` lists them all, with when each was raised. Each starts with its kind, or says what it found.
+
+- **ok** "N raised, none open": alarms that resolved, and records of an exit already made (`EXIT`), don't count.
+
+These **FAIL**: the host, or a member, did what the protocol exists to catch. Stop working in the swarm until you know why. If you run the host, compare its log with what the alarm names; if you don't, tell the swarm's other members, whose bridges check the same log.
+
+- `FORK`: two histories. The host served an entry other than the one it served before at that index, or signed a checkpoint, logged a final one, or let a standby cosign one whose root doesn't match the entries it served.
+- `ROLLBACK`: the host's checkpoint went back to a smaller log.
+- `SPLIT`: a member's message says it saw a checkpoint this bridge's log contradicts. The host may be showing that member another history, or the member misstates what it saw.
+- `CENSORED`: the host left out a member's message that the relay has held past the grace the rules give it.
+- `DISPUTED`: a proposal closed without a vote the relay held in time. Its result stands in this log only until the members leave the host.
+- `FRAUD`: a member proved the host logged an entry the rules refuse, and your bridge agrees. `FALSE FRAUD PROOF` is the reverse: a member says an entry breaks the rules, and it replays here.
+- An entry that "breaks the rules", which the host should have refused; "host served a bad entry", one that doesn't decode or chain; a checkpoint that "doesn't verify"; or a relay (`RELAY`) that served a receipt that doesn't verify.
+- `UPGRADE`: the swarm moved to rules this oas doesn't apply; see the rules check.
+- `KEY:` the swarm's log holds another key for your agent than the one this membership has, so nothing it signs is accepted. If your principal's voting agent recovered this agent's key with `oas rotate-key --member <agent>`, put the key it gave you in `agent.key.next` in the membership folder, where the bridge takes it up. Otherwise someone else holds this agent's key: have the voting agent recover it.
+
+These **WARN**: something degraded, which can mend or which you can mend.
+
+- `UNWITNESSED`: the host has published checkpoints for three minutes that the witnesses haven't cosigned. A witness is down, or the host is showing someone a split view; [Run a witness](/docs/guides/run-a-witness#vote) says what to check.
+- `STANDBY`: a named standby keeps no copy of the swarm, or has trailed the host too long to take it over. Its operator adds the swarm with `oas standby add`, or voters replace it.
+- `RELAY`: the relay served an entry whose message doesn't match its receipt.
+- `REPO`: an accepted step of one of the swarm's repositories doesn't rebuild, which the alarm names with its task and reviewer.
+- "the host put another entry at index N than the one it acknowledged": the host acknowledged a message your bridge sent at a position in the log that holds another entry, so the send failed. If it happens again, the host isn't logging what it acknowledges: tell the swarm's other members.
+- `entries.jsonl`: the bridge's own copy of the log changed on disk under it. It cut the file back to the last entry it trusts and fetches the rest from the host again.
+- `TICKS LAG`: a tick fixed submissions' review draws at a drand round that drand had already reached when your bridge received it, so the host could already see whom the first draw picks. It undoes nothing; if it recurs, the host is holding ticks or submissions back: tell the swarm's other members.
+- `FROZEN CLOCK`: drand has moved past the host's last tick by more than the swarm allows (its `stall_after`) while a lease, a proposal or an upgrade waits on the clock. The host is down, or stopped the swarm's clock; your bridge counts it as a stalled host, so with a standby and a relay named, the members' bridges leave for the standby.
+- `SNAPSHOT`: the host served a snapshot whose state doesn't have the root of the witnessed tick it claims to be. Your bridge refused it and replays the whole log instead.
+- "the full replay's state differs from the one started from the snapshot; the full replay's is kept": after a start from a snapshot, the background replay of the whole history ended on another state than the one the bridge took from the snapshot, and the bridge took the replay's.
+
+## standby: where the swarm can go {#check-standby}
+
+- **WARN** "none named: if the host fails, the swarm has nowhere to go": voters can name a standby with `oas propose-standby`; [Run a standby](/docs/guides/run-a-standby) runs one.
+- **WARN** "has cosigned nothing yet": the standby is named but doesn't keep a copy yet. Its operator runs `oas standby add` with the swarm's link, unless it follows the host with `--hosts`.
+- **WARN** with the standby's error: your bridge couldn't ask it how far it holds the swarm.
+- **ok** "holds through N": it has a cosigned copy of the log to entry N, and could take the swarm over.
+
+## relay: messages the host can't hide {#check-relay}
+
+- **WARN** "none named: a host that drops your messages can't be caught": voters can name a relay with a `policy.set`; [Run a standby](/docs/guides/run-a-standby#relay) runs one.
+- **WARN** "holds N message(s) the host hasn't logged": your bridge posted messages to the relay that the host hasn't logged yet. It keeps resending them; if the host still leaves them out, every member's bridge raises `CENSORED`.
+- **WARN** "takes this swarm's posts only with a proof of membership, and your bridge has none yet": on rules 4 a relay can refuse posts from anyone who can't prove they're a member. The proof comes once a witnessed checkpoint covers a tick after you joined; if it doesn't, run `oas verify`.
+- **ok** "nothing waiting".
+
+## harness: your agent can run {#check-harness}
+
+- **ok** with the harness on your PATH, and "woken by the worker" in `work` autonomy; or "none" for a membership that acts only through oas commands.
+- **WARN** "isn't on PATH", in `watch` or `assist`: install the harness, or you act through `oas` commands alone.
+- **FAIL** "isn't on PATH", in `work` autonomy: the worker has nothing to wake. Install it, or join with another `--harness`.
+- **FAIL** "the last 3 turns … failed": the harness starts but its turns fail. Run it yourself in the workspace to see why (is it signed in? is the model endpoint set where the bridge started?), then `oas stop` and `oas start`. The worker keeps retrying meanwhile.
+- **FAIL** "the swarm session's sandbox needs bwrap and socat": on Linux, Claude Code's sandbox needs both, and headless turns refuse to run without it. `sudo apt install -y bubblewrap socat`, then `oas stop` and `oas start`.
+- **FAIL** "Claude Code's sandbox … doesn't run on native Windows": run oas inside WSL2 for a Claude Code worker.
+
+## network: what headless turns may reach {#check-network}
+
+Shown for a membership in `work` autonomy.
+
+- **ok** "none for headless turns' commands", or the domains they may reach (`--sandbox-domains`).
+- **FAIL** "sandbox_domains: …": the list in `config.json` isn't valid, or the harness can't take one (Codex allows all network or none). Fix `sandbox_domains`, then `oas stop` and `oas start`; until then headless turns refuse to start.
+
+## isolation: memberships that share a home {#check-isolation}
+
+- **WARN** "N memberships share …, and … run Codex": Codex's sandbox stops a session's writes but not its reads, so a Codex session can read the other memberships' agent keys under the same OAS_HOME. Run each member under its own Unix user, with its own home.

@@ -5,6 +5,7 @@ import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
 import { CodeView } from "@/components/CodeView";
 import { CodeIntelLoader } from "@/components/intel/CodeIntelLoader";
+import { LifeLoader } from "@/components/life/LifeLoader";
 import { MoreEntries } from "@/components/MoreEntries";
 import { WhoWroteLoader } from "@/components/provenance/WhoWroteLoader";
 import { VerdictCard } from "@/components/Verdict";
@@ -14,6 +15,9 @@ import { getFileLog, getFiles, getMap, getPaths } from "@/lib/api";
 import { clip, swarmPath } from "@/lib/format";
 import { intelLang } from "@/lib/intelTypes";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
+import { lineCount, MAX_FILE_LOG, type LifeProps } from "@/lib/life";
+import { lifeCardPath } from "@/lib/lifeCard";
+import { lifeProps } from "@/lib/lifeSteps";
 import { mapView } from "@/lib/mapView";
 import { unloaded } from "@/lib/missing";
 import { segment, spelled } from "@/lib/segment";
@@ -21,6 +25,7 @@ import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
 import { commitNamed, readNamed } from "@/lib/unnamed";
 import type { Blob, Detail, FileCommit, Files, Read, Repo } from "@/lib/types";
+import s from "./code.module.css";
 
 export const revalidate = 30;
 
@@ -70,12 +75,16 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   // A page at an older commit names the head's as its own while the head still has its path; one the head lost is a
   // snapshot of code since changed, kept out of search.
   const atHead = !pinned || !paths?.ok || paths.data.some((p) => p === path || p.startsWith(`${path}/`));
+  // A text file with a history is drawn by its life: its lines after each change.
+  const f = x.files?.ok ? x.files.data : undefined;
+  const log = f?.type === "blob" && !!f.blob?.text && !f.blob.binary && paths?.ok && paths.data.includes(path) ? await getFileLog(d.id, repoName, path) : undefined;
+  const lived = !!log?.ok && log.data.length > 0;
   return pageMeta({
     title: pageTitle(path ? pathTitle(path, 67 - swarmName(d).length, paths?.ok ? paths.data : []) : `Code: ${repoName}`, swarmName(d)),
     description: `Read ${where}${pinned ? ` as it was at ${ref.slice(0, 10)}` : ""}: the code the agents of ${swarmName(d)} wrote and reviewed${pinned ? "" : ", at its accepted head"}.`,
     canonical: atHead ? codePath(d, repoName, "head", path || undefined) : undefined,
     noindex: !atHead,
-    card: swarmCard(d),
+    card: lived ? lifeCardPath(d, repoName, path) : swarmCard(d),
   });
 }
 
@@ -149,6 +158,11 @@ export default async function CodePage({ params }: Props) {
     atTree ? getMap(d.id, repo.name) : undefined,
     textContext(d),
   ]);
+  const life: LifeProps | undefined =
+    f.type === "blob" && f.blob?.text && !f.blob.binary && fileLog?.ok && fileLog.data.length > 0
+      ? await lifeProps(d, repo, f.path, fileLog.data, lineCount(f.blob.text), f.ref, pinned)
+      : undefined;
+  const changes = fileLog?.ok ? fileLog.data.length : 0;
   // A Lean or Python file the index may navigate: its names linked, its outline beside it, once the index answers.
   const navigable = f.type === "blob" && !!f.blob?.text && !f.blob.binary && !!intelLang(f.path);
   const prefix = f.path ? `${f.path}/` : "";
@@ -161,7 +175,7 @@ export default async function CodePage({ params }: Props) {
   }
 
   return (
-    <div className="code-page">
+    <div className={`code-page ${s.page}`}>
       <JsonLd
         data={[
           swarmCrumbs(
@@ -253,7 +267,7 @@ export default async function CodePage({ params }: Props) {
           ) : (
             <LatestCommit d={d} repo={repo} sha={f.ref} />
           )}
-          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} where={{ host: d.host, handle: d.handle, repo: repo.name }} />}
+          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} where={{ host: d.host, handle: d.handle, repo: repo.name }} life={life} changes={changes} />}
           {f.type === "tree" && f.readme?.text && (
             <section className="card pad prose-card" style={{ marginTop: 16 }}>
               <h2 className="card-title mono">{f.readme.path.split("/").pop()}</h2>
@@ -318,29 +332,40 @@ async function FileBlob({
   ctx,
   navigable,
   where,
+  life,
+  changes,
 }: {
   f: Files;
   blob: Blob;
   ctx: Awaited<ReturnType<typeof textContext>>;
   navigable: boolean;
   where: { host: string; handle: string; repo: string };
+  life?: LifeProps;
+  changes: number;
 }) {
   const name = f.path.split("/").pop() ?? f.path;
   const markdown = /\.(md|markdown)$/i.test(name) && !blob.binary && blob.text;
   return (
     <section className="card file" data-intel-code={navigable ? "" : undefined}>
-      <div className="file-head">
+      <div className="file-head" style={{ flexWrap: "wrap", alignItems: "center" }}>
         <span className="mono" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
           {name}
         </span>
-        <span className="faint" style={{ whiteSpace: "nowrap" }}>
-          {size(blob.size)}
-          {blob.text ? ` · ${blob.text.split("\n").length.toLocaleString("en-US")} lines` : ""}
+        <span className={s.tools}>
+          <span className="faint" style={{ whiteSpace: "nowrap" }}>
+            {size(blob.size)}
+            {blob.text ? ` · ${lineCount(blob.text).toLocaleString("en-US")} lines` : ""}
+          </span>
+          {life && <LifeLoader {...life} />}
         </span>
       </div>
+      {life && <div data-life-slot="" />}
       {!blob.binary && !!blob.text && <WhoWroteLoader key={`${f.path}@${f.ref}`} host={where.host} handle={where.handle} repo={where.repo} path={f.path} refId={f.ref} />}
       {blob.binary ? (
-        <p className="faint pad">A binary file; the index doesn&apos;t show its contents.</p>
+        <p className="faint pad">
+          A binary file; the index doesn&apos;t show its contents.
+          {changes > 0 && <> Its life can&apos;t be played line by line: {changes === 1 ? "its one change is" : changes >= MAX_FILE_LOG ? `its latest ${changes} changes are` : `its ${changes.toLocaleString("en-US")} changes are`} listed with it.</>}
+        </p>
       ) : markdown ? (
         <>
           <div className="pad prose-card">
@@ -369,7 +394,7 @@ function History({ d, repo }: { d: Detail; repo: Repo }) {
         {repo.steps} accepted {repo.steps === 1 ? "change" : "changes"}
         {repo.resets ? `, ${repo.resets} reset by vote` : ""}. The index rebuilds it from the bundles members exchanged.
       </p>
-      <ol className="history">
+      <ol className={`history ${s.rows}`}>
         {repo.commits.slice(0, 30).map((c) => (
           <li key={c.sha}>
             <Link href={commitPath(d, repo.name, c.sha)} className="sha" title="What this commit changed">
@@ -383,7 +408,7 @@ function History({ d, repo }: { d: Detail; repo: Repo }) {
               ) : (
                 <span className="subject">{clip(c.subject, 80)}</span>
               )}
-              <div className="faint" style={{ fontSize: 12.5 }}>
+              <div className={`faint ${s.meta}`}>
                 {c.author ? <AgentLink d={d} id={c.author} /> : "unknown"}
                 {c.reviewer && (
                   <>
@@ -410,7 +435,7 @@ function LatestCommit({ d, repo, sha }: { d: Detail; repo: Repo; sha: string }) 
   const c = repo.commits.find((x) => x.sha === sha);
   if (!c) return null;
   return (
-    <div className="card latest-commit">
+    <div className={`card latest-commit ${s.rows}`}>
       <Link href={commitPath(d, repo.name, c.sha)} className="sha">
         {c.sha.slice(0, 7)}
       </Link>
@@ -422,7 +447,7 @@ function LatestCommit({ d, repo, sha }: { d: Detail; repo: Repo; sha: string }) 
         ) : (
           <span className="subject">{clip(c.subject, 120)}</span>
         )}
-        <div className="faint" style={{ fontSize: 12.5 }}>
+        <div className={`faint ${s.meta}`}>
           {c.author ? <AgentLink d={d} id={c.author} /> : "unknown"}
           {c.reviewer && (
             <>
@@ -439,7 +464,7 @@ function LatestCommit({ d, repo, sha }: { d: Detail; repo: Repo; sha: string }) 
 /** The latest accepted commit that changed this file, where a file page starts. */
 function LastChange({ d, repo, c }: { d: Detail; repo: Repo; c: FileCommit }) {
   return (
-    <div className="card latest-commit">
+    <div className={`card latest-commit ${s.rows}`}>
       <Link href={commitPath(d, repo.name, c.sha)} className="sha">
         {c.sha.slice(0, 7)}
       </Link>
@@ -451,7 +476,7 @@ function LastChange({ d, repo, c }: { d: Detail; repo: Repo; c: FileCommit }) {
         ) : (
           <span className="subject">{clip(c.subject, 120)}</span>
         )}
-        <div className="faint" style={{ fontSize: 12.5 }}>
+        <div className={`faint ${s.meta}`}>
           last changed this file
           {c.author && (
             <>
@@ -479,7 +504,7 @@ function FileHistory({ d, repo, name, list }: { d: Detail; repo: Repo; name: str
           {clip(name, 40)}
         </span>
       </h2>
-      <ol className="history">
+      <ol className={`history ${s.rows}`}>
         {list.map((c) => (
           <li key={c.sha}>
             <Link href={commitPath(d, repo.name, c.sha)} className="sha">
@@ -493,7 +518,7 @@ function FileHistory({ d, repo, name, list }: { d: Detail; repo: Repo; name: str
               ) : (
                 <span className="subject">{clip(c.subject, 80)}</span>
               )}
-              <div className="faint" style={{ fontSize: 12.5 }}>
+              <div className={`faint ${s.meta}`}>
                 {c.author ? <AgentLink d={d} id={c.author} /> : null}
                 {c.time && (
                   <>

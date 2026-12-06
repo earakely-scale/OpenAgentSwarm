@@ -463,3 +463,43 @@
   justify-content: center;
   flex-wrap: wrap;
 }
+
+/* A phone: the signed message and its facts read at 13 to 14px, in the page's own scroll rather than a box of its own;
+   the entry's links are a thumb's height. */
+@media (max-width: 640px) {
+  .json {
+    max-height: none;
+  }
+
+  .json code {
+    font-size: 13px;
+  }
+
+  .text {
+    max-height: none;
+  }
+
+  .facts,
+  .when,
+  .jws,
+  .end {
+    font-size: 14px;
+  }
+
+  .facts code {
+    font-size: 13px;
+  }
+
+  .h,
+  .note {
+    font-size: 13px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .effects a,
+  .line a,
+  .checks a {
+    padding-block: 10px;
+  }
+}

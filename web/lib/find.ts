@@ -1,8 +1,9 @@
 import "server-only";
 import { getSwarms, SAMPLE } from "./api";
-import type { FindAnswer, SearchHit, SearchKind, SearchResults, SwarmCount } from "./findTypes";
+import type { FindAnswer, HolderCount, SearchHit, SearchKind, SearchResults, SwarmCount } from "./findTypes";
 import type { Detail } from "./types";
-import { hasWord, KINDS, LANG_LABEL } from "./findTypes";
+import { DECL_KIND_LABEL } from "./declKinds";
+import { countOf, hasWord, KINDS, LANG_LABEL } from "./findTypes";
 import { colourPair } from "./codeColour";
 import { langOfPath, tokenLines } from "./highlight";
 import { cleanQuery, search } from "./search";
@@ -20,23 +21,34 @@ const ACROSS = 50;
 /** Above this, a snippet's code is shown without its colours. */
 const MAX_TOKENIZED = 6000;
 
-export type FindQuery = { q: string; kind: SearchKind; repo?: string; path?: string; lang?: string; cursor?: string };
+export type FindQuery = { q: string; kind: SearchKind; repo?: string; path?: string; lang?: string; cursor?: string; declKind?: string; holder?: string };
 
-type IndexRead = { ok: true; data: SearchResults } | { ok: false; error: "old" | "down" | "missing" | "bad" };
+type IndexRead = { ok: true; data: SearchResults } | { ok: false; error: "old" | "nodecls" | "down" | "missing" | "bad" };
+
+/** The parameters of a query the index's search takes, by their name there. */
+const PARAMS = [
+  ["repo", "repo"],
+  ["path", "path"],
+  ["lang", "lang"],
+  ["cursor", "cursor"],
+  ["declKind", "decl_kind"],
+  ["holder", "holder"],
+] as const;
 
 /**
- * The index's search of one swarm. An index from before it answers its mux's own not-found, which says so. It isn't
- * kept in Next's data cache, which would hold an answer the index gave while still reading a head: /api/find's own
- * Cache-Control has the CDN keep each answer as long as it should.
+ * The index's search of one swarm. An index from before it answers its mux's own not-found, which says so, and one
+ * from before declarations refuses their kind as one it doesn't know. It isn't kept in Next's data cache, which would
+ * hold an answer the index gave while still reading a head: /api/find's own Cache-Control has the CDN keep each
+ * answer as long as it should.
  */
 export async function indexSearch(id: string, f: FindQuery, limit: number): Promise<IndexRead> {
   if (SAMPLE) return { ok: false, error: "old" };
   const p = new URLSearchParams({ q: f.q, kind: f.kind, limit: String(limit) });
-  for (const k of ["repo", "path", "lang", "cursor"] as const) if (f[k]) p.set(k, f[k]!);
+  for (const [k, name] of PARAMS) if (f[k]) p.set(name, f[k]!);
   try {
     const res = await fetch(`${INDEX}/v1/swarms/${encodeURIComponent(id)}/search?${p}`, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (res.status === 404) return { ok: false, error: (await res.text()).startsWith("404 page not found") ? "old" : "missing" };
-    if (res.status === 400) return { ok: false, error: "bad" };
+    if (res.status === 400) return { ok: false, error: f.kind === "decls" && (await res.text()).startsWith("kind is code, tasks or talk") ? "nodecls" : "bad" };
     if (!res.ok) return { ok: false, error: "down" };
     return { ok: true, data: (await res.json()) as SearchResults };
   } catch {
@@ -44,20 +56,29 @@ export async function indexSearch(id: string, f: FindQuery, limit: number): Prom
   }
 }
 
-/** Colours each code hit's snippets as the files view colours its language, token by token. */
+/** A text's lines in its language's colours, token by token, or undefined when they can't be. */
+async function colourLines(text: string, lang: string): Promise<[string, string?][][] | undefined> {
+  if (text.length > MAX_TOKENIZED) return undefined;
+  const lines = await tokenLines(text, lang).catch(() => undefined);
+  return lines?.map((l) => l.map((t): [string, string?] => (t.color ? [t.content, colourPair(t.color, t.light)] : [t.content])));
+}
+
+/** Colours each code hit's snippets as the files view colours its language, token by token, and each declaration's
+ * signature. */
 async function colour(hits: SearchHit[]) {
   for (const h of hits) {
-    if (h.kind !== "code" || !h.path) continue;
-    const lang = langOfPath(h.path);
-    if (!lang) continue;
+    const lang = h.path ? langOfPath(h.path) : undefined;
+    if (h.kind === "decl" && h.symbol?.signature) {
+      const text = h.symbol.signature;
+      const tokens = lang ? await colourLines(text, lang) : undefined;
+      h.signature = text.split("\n").map((line, i) => (tokens?.[i] && tokens[i].map((t) => t[0]).join("") === line ? { text: line, tokens: tokens[i] } : { text: line }));
+    }
+    if (h.kind !== "code" || !lang) continue;
     for (const sn of h.snippets ?? []) {
-      const text = sn.lines.map((l) => l.text).join("\n");
-      if (text.length > MAX_TOKENIZED) continue;
-      const lines = await tokenLines(text, lang).catch(() => undefined);
+      const lines = await colourLines(sn.lines.map((l) => l.text).join("\n"), lang);
       if (!lines || lines.length !== sn.lines.length) continue;
       sn.lines.forEach((l, i) => {
-        const tokens = lines[i].map((t): [string, string?] => (t.color ? [t.content, colourPair(t.color, t.light)] : [t.content]));
-        if (tokens.map((t) => t[0]).join("") === l.text) l.tokens = tokens;
+        if (lines[i].map((t) => t[0]).join("") === l.text) l.tokens = lines[i];
       });
     }
   }
@@ -85,6 +106,11 @@ export async function findIn(host: string, handle: string, f: FindQuery, limit =
   const got = await indexSearch(r.data.id, f, limit);
   if (!got.ok) {
     if (got.error === "old") return fallback(f.q, `${host}/${handle}`);
+    if (got.error === "nodecls") {
+      // The other kinds' counts, which the code's search gives.
+      const code = await indexSearch(r.data.id, { ...f, kind: "code", cursor: undefined }, 1);
+      return code.ok ? { state: "nodecls", counts: code.data.counts } : { state: "nodecls" };
+    }
     return { state: got.error };
   }
   await colour(got.data.hits);
@@ -111,35 +137,54 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
   if (!list.ok) return { state: "down" };
   const followed = list.data.filter((s) => s.followed).slice(0, MAX_SWARMS);
   const got = new Map<string, IndexRead>();
-  const all = inBatches(followed, async (s) => got.set(s.id, await indexSearch(s.id, { q: f.q, kind: f.kind, lang: f.lang }, ACROSS)));
+  const asked: FindQuery = { q: f.q, kind: f.kind, lang: f.lang, declKind: f.declKind, holder: f.holder };
+  const all = inBatches(followed, async (s) => got.set(s.id, await indexSearch(s.id, asked, ACROSS)));
   const late = await Promise.race([all.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), BUDGET_MS))]);
   const reads = followed.map((s) => ({ s, r: got.get(s.id) }));
   const failed = (r: IndexRead | undefined, why: string) => !r || (!r.ok && r.error === why);
   if (reads.length && reads.every(({ r }) => r && failed(r, "old"))) return fallback(f.q);
+  if (reads.length && reads.every(({ r }) => r && (failed(r, "old") || failed(r, "nodecls")))) return { state: "nodecls" };
   const ok = reads.filter((x): x is { s: (typeof followed)[number]; r: Extract<IndexRead, { ok: true }> } => !!x.r?.ok);
   if (!ok.length && reads.some(({ r }) => failed(r, "down"))) return { state: "down" };
   if (!ok.length && reads.some(({ r }) => failed(r, "bad"))) return { state: "bad" };
   const swarms: SwarmCount[] = ok
     .map(({ s, r }) => ({ host: s.host, handle: s.handle, name: s.name, counts: r.data.counts }))
-    .filter((s) => KINDS.some((k) => s.counts[k] > 0))
-    .sort((a, b) => b.counts[f.kind] - a.counts[f.kind] || a.name.localeCompare(b.name));
+    .filter((s) => KINDS.some((k) => (countOf(s.counts, k) ?? 0) > 0))
+    .sort((a, b) => (countOf(b.counts, f.kind) ?? 0) - (countOf(a.counts, f.kind) ?? 0) || a.name.localeCompare(b.name));
   const hits = ok
     .flatMap(({ s, r }) => r.data.hits.map((h) => ({ ...h, swarm: { host: s.host, handle: s.handle, name: s.name } })))
     .sort((a, b) => b.score - a.score)
     .slice(0, ACROSS);
   await colour(hits);
-  const sum = (k: SearchKind) => ok.reduce((n, { r }) => n + r.data.counts[k], 0);
+  const sum = (k: SearchKind) => ok.reduce((n, { r }) => n + (countOf(r.data.counts, k) ?? 0), 0);
   const langs: Record<string, number> = {};
   for (const { r } of ok) for (const [l, n] of Object.entries(r.data.langs)) langs[l] = (langs[l] ?? 0) + n;
+  // Each swarm's kinds and holders, added up: an agent id is one swarm's, so the same id in two swarms counts as one.
+  const kinds = new Map<string, number>();
+  const holders = new Map<string, HolderCount>();
+  for (const { r } of ok) {
+    for (const [k, n] of Object.entries(r.data.decl_kinds ?? {})) kinds.set(k, (kinds.get(k) ?? 0) + n);
+    for (const h of r.data.holders ?? []) {
+      const had = holders.get(h.agent);
+      holders.set(h.agent, had ? { ...had, decls: had.decls + h.decls } : { ...h });
+    }
+  }
   const first = ok[0]?.r.data;
   const results: SearchResults = {
     query: f.q,
     kind: f.kind,
     terms: first?.terms ?? [],
     hits,
-    total: sum(f.kind),
-    counts: { code: sum("code"), tasks: sum("tasks"), talk: sum("talk") },
+    total: ok.reduce((n, { r }) => n + r.data.total, 0),
+    counts: { code: sum("code"), tasks: sum("tasks"), talk: sum("talk"), ...(ok.some(({ r }) => r.data.counts.decls !== undefined) ? { decls: sum("decls") } : {}) },
     langs,
+    ...(f.kind === "decls"
+      ? {
+          decl_kinds: Object.fromEntries(kinds),
+          holders: [...holders.values()].sort((a, b) => b.decls - a.decls || (a.agent < b.agent ? -1 : a.agent > b.agent ? 1 : 0)),
+          uses_left: ok.reduce((n, { r }) => n + (r.data.uses_left ?? 0), 0) || undefined,
+        }
+      : {}),
     repos: ok.flatMap(({ r }) => r.data.repos),
     tasks: ok.reduce((n, { r }) => n + r.data.tasks, 0),
     posts: ok.reduce((n, { r }) => n + r.data.posts, 0),
@@ -148,20 +193,24 @@ export async function findEverywhere(f: FindQuery): Promise<FindAnswer> {
   return { state: "ok", results, swarms, searched: ok.length, partial: late || reads.some(({ r }) => !r) };
 }
 
-/** A query as /api/find takes it, or undefined for one with no words. A language the index doesn't name is left out. */
+/** A query as /api/find takes it, or undefined for one with no words. A language or kind of declaration the index
+ * doesn't name is left out. */
 export function readQuery(u: URL): FindQuery | undefined {
   const q = cleanQuery(u.searchParams.get("q") ?? "");
   if (!hasWord(q)) return undefined;
   const lang = u.searchParams.get("lang") ?? "";
   const kind = u.searchParams.get("kind");
+  const declKind = u.searchParams.get("decl_kind") ?? "";
   const one = (k: string, n: number) => u.searchParams.get(k)?.slice(0, n) || undefined;
   return {
     q,
-    kind: kind === "tasks" || kind === "talk" ? kind : "code",
+    kind: kind === "tasks" || kind === "talk" || kind === "decls" ? kind : "code",
     repo: one("repo", 100),
     path: one("path", 300),
     lang: Object.hasOwn(LANG_LABEL, lang) ? lang : undefined,
     cursor: /^\d{1,4}$/.test(u.searchParams.get("cursor") ?? "") ? u.searchParams.get("cursor")! : undefined,
+    declKind: Object.hasOwn(DECL_KIND_LABEL, declKind) ? declKind : undefined,
+    holder: one("holder", 200),
   };
 }
 

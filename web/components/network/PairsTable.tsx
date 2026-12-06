@@ -84,7 +84,10 @@ export const PairsTable = memo(function PairsTable({ c, agg, ties, min, base }: 
       ) : (
         <div className={s.tableWrap}>
           <table className={s.pairs}>
-            <caption>Sorted by {sort.key === "n" ? "strength" : sort.key === "last" ? "how recent" : "name"}; select a column&apos;s heading to sort by it.</caption>
+            <caption>
+              Sorted by {sort.key === "n" ? "strength" : sort.key === "last" ? "how recent" : "name"}; select a column&apos;s heading to sort by it.
+              <span className={s.sideways}> It scrolls sideways to each tie&apos;s strength and when it was.</span>
+            </caption>
             <thead>
               <tr>
                 {head("a", "Agent")}

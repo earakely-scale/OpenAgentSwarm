@@ -6,8 +6,10 @@ import { highlight, langOfPath } from "@/lib/highlight";
 import s from "./CodeView.module.css";
 import { LineTarget } from "./LineTarget";
 
-/** Gives each line of highlighted code the id L<n>, so a link to #L<n>, as a search hit's, lands on it. */
+/** Gives each line of highlighted code the id L<n>, so a link to #L<n>, as a search hit's, lands on it, and the code
+ * a place in the keyboard's order, so that its lines scroll sideways by keys too. */
 function numbered(pre: Element): Element {
+  pre.properties = { ...pre.properties, tabIndex: 0 };
   const code = pre.children.find((c): c is Element => c.type === "element" && c.tagName === "code");
   let n = 0;
   for (const c of code?.children ?? []) {
@@ -28,7 +30,7 @@ export async function CodeView({ text, path }: { text: string; path: string }) {
       {pre ? (
         toJsxRuntime(numbered(pre), { Fragment, jsx, jsxs })
       ) : (
-        <pre className="shiki plain">
+        <pre className="shiki plain" tabIndex={0}>
           <code>
             {body.split("\n").map((l, i, all) => (
               // A newline between the lines, as Shiki writes them: inside one, an inline-block line wouldn't break.

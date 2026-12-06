@@ -262,7 +262,7 @@ export async function Attempts({ d, task, attempts, ctx, now }: { d: Detail; tas
         <h2 id="attempts-title">
           {single ? "The attempt" : "Attempts"} {!single && <span className="count">{attempts.length}</span>}
         </h2>
-        {lead && <span className="faint" style={{ fontSize: 13 }}>{lead}</span>}
+        {lead && <span className={`faint ${s.lead}`}>{lead}</span>}
       </div>
       {single ? (
         <div className={s.box} id="attempt-1">

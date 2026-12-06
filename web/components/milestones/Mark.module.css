@@ -138,3 +138,24 @@
   border-left: 1px solid var(--line);
   border-right: 3px solid var(--tone, var(--line-2));
 }
+
+@media (pointer: coarse), (max-width: 640px) {
+  .cardLink {
+    min-height: 44px;
+  }
+
+  .agent a {
+    padding-block: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .meta,
+  .cardLink {
+    font-size: 14px;
+  }
+
+  .since {
+    font-size: 13px;
+  }
+}

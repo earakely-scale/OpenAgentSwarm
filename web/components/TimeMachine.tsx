@@ -605,7 +605,8 @@ const Board = memo(function Board({
           each column&apos;s latest first; a task opens its page
         </span>
       </div>
-      <div className={s.cols}>
+      {/* On a narrow screen the columns scroll sideways, the next one peeking in: the keyboard scrolls them too. */}
+      <div className={s.cols} tabIndex={0} role="region" aria-label="The board's columns">
         {cols.map((c, i) => {
           const col = COLS[i];
           const all = open === c.key;

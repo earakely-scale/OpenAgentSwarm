@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
-import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { LIFE, lifeBetween } from "./fake-life.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -42,6 +43,9 @@ export type Swarm = {
   /** An older commit of its repository, to compare the head with. */
   older?: string;
   proposal?: string;
+  /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
+   * pinned there shows. */
+  lifePinned?: { sha: string; step: number };
   /** A day of its life (on big, one in the middle of it), and today, YYYY-MM-DD in UTC. */
   day: string;
   today: string;
@@ -120,6 +124,63 @@ const focusShows = (p: Tab, within: string) =>
     const at = document.elementFromPoint(r.left + Math.min(6, r.width / 2), r.top + r.height / 2);
     return !!at && a.contains(at);
   }, within);
+
+/**
+ * On a phone, a tap on the middle of a name opens that name: no target's area, grown to a thumb's size, reaches over
+ * another target's words. Each target in the main landmark is brought to the middle of the screen and the point at the
+ * middle of each line of its words tried. Code's links and an SVG's marks, drawn to crowd, are left out.
+ */
+async function apart(p: Tab) {
+  if (wide(p)) return;
+  const covered = await p.evaluate(() => {
+    const SEL = 'a[href], button, summary, [role="button"], [role="tab"], select, input:not([type="hidden"]), textarea';
+    const said = (el: Element) => `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40)}"`;
+    const out: string[] = [];
+    const y0 = scrollY;
+    const range = document.createRange();
+    for (const el of document.querySelectorAll(`main :is(${SEL})`)) {
+      const shut = el.closest("details:not([open])");
+      if (el instanceof SVGElement || el.closest("pre, [inert]") || (shut && !shut.querySelector(":scope > summary")?.contains(el))) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.pointerEvents === "none" || !el.getClientRects().length) continue;
+      scrollTo({ top: el.getBoundingClientRect().top + scrollY - innerHeight / 2, behavior: "instant" });
+      const box = el.getBoundingClientRect();
+      const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const points: [number, number][] = [];
+      for (let t = words.nextNode(); t && points.length < 6; t = words.nextNode()) {
+        if (!t.textContent?.trim()) continue;
+        range.selectNodeContents(t);
+        for (const r of range.getClientRects()) {
+          const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+          if (r.width > 3 && r.height > 3 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && x > 0 && x < innerWidth && y > 0 && y < innerHeight) points.push([x, y]);
+        }
+      }
+      const by = points.map(([x, y]) => document.elementFromPoint(x, y)?.closest(SEL)).find((t) => t && t !== el && !el.contains(t) && !t.contains(el));
+      if (by) out.push(`${said(el)} is covered by ${said(by)}`);
+      if (out.length >= 5) break;
+    }
+    scrollTo({ top: y0, behavior: "instant" });
+    return out;
+  });
+  expect(covered, "a tap on the middle of a target's words opens that target").toEqual([]);
+}
+
+/** On a phone a diff's lines wrap under their marks: the code takes the table but its two numbers' narrow columns, and
+ * each line's mark stays in the code's column. */
+async function diffFits(p: Tab) {
+  await apart(p);
+  if (wide(p)) return;
+  const table = p.locator(".diff details[open] .diff-body table").first();
+  if (!(await table.count())) return;
+  const fit = await table.evaluate((t) => {
+    const code = t.querySelector("td.code")!;
+    const mark = t.querySelector("tr.add .mark, tr.del .mark") ?? code.querySelector(".mark")!;
+    const c = (mark.closest("td") ?? code).getBoundingClientRect();
+    return { share: code.getBoundingClientRect().width / t.getBoundingClientRect().width, inside: mark.getBoundingClientRect().left >= c.left };
+  });
+  expect(fit.share, "a diff's code takes most of its table's width").toBeGreaterThan(0.7);
+  expect(fit.inside, "a diff line's mark stays in the code's column").toBe(true);
+}
 
 /**
  * The review used by keyboard: an expander keeps focus, or hands it to the lines it opened when it goes with them; the
@@ -207,7 +268,7 @@ const enc = encodeURIComponent;
  * its file with that line marked. An older index has no search to move through. */
 async function searchByKeyboard(p: Tab) {
   if (old) return;
-  const box = p.getByRole("searchbox", { name: /code, tasks and talk/ });
+  const box = p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ });
   await p.locator("h2").first().click();
   await p.keyboard.press("/");
   await expect(box, "/ comes back to the search box").toBeFocused();
@@ -246,7 +307,7 @@ async function searchMoreThenAnother(p: Tab) {
     await r.continue();
   });
   await p.getByRole("button", { name: /^Show more/ }).click();
-  await p.getByRole("searchbox", { name: /code, tasks and talk/ }).fill("central_binom_bounds");
+  await p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }).fill("central_binom_bounds");
   await p.waitForURL(/q=central_binom_bounds/);
   const said = p.locator("p[aria-live=polite][id$=said]");
   await expect(said).toHaveText(/match/);
@@ -255,6 +316,103 @@ async function searchMoreThenAnother(p: Tab) {
   await p.waitForTimeout(500);
   await expect(p.locator("article"), "only the new word's first page").toHaveCount(Math.min(total, 20));
   await p.unroute(/\/api\/find\?.*cursor=/);
+}
+
+/**
+ * Declarations by name on big: the best first with its signature, its kind and holder filters each kept in the
+ * address, then its uses opened under it, one of which opens its file at the line. An older index has no
+ * declarations to find.
+ */
+async function declarations(p: Tab) {
+  if (old) return;
+  const first = p.locator("article").first();
+  await expect(first.getByRole("link", { name: "Swarm.Nav.sq", exact: true }), "the whole name first").toBeVisible();
+  await expect(first.locator("pre"), "with its signature").toContainText("def sq (n : ℕ) : ℕ");
+  await p.getByRole("group", { name: "Kind of declaration" }).getByRole("button", { name: /^Theorem/ }).click();
+  await p.waitForURL(/decl_kind=theorem/);
+  await expect(p.getByText(/^4 declarations match/), "the theorems alone").toBeVisible();
+  await p.getByRole("group", { name: "Who holds its lines" }).getByRole("button", { name: /cl-agent-44/ }).click();
+  await p.waitForURL(/holder=cl-agent-44/);
+  await expect(p.getByText(/^2 declarations match/), "the theorems cl-agent-44 holds").toBeVisible();
+  await expect(p.locator("article").first(), "each says who holds it").toContainText("by cl-agent-44");
+  await p.getByRole("group", { name: "Who holds its lines" }).getByRole("button", { name: "anyone" }).click();
+  await p.getByRole("group", { name: "Kind of declaration" }).getByRole("button", { name: /^All/ }).click();
+  await expect(p.getByText(/^5 declarations match/)).toBeVisible();
+  await expect(p.getByRole("group", { name: "What to find" }).getByRole("button", { name: /^Talk/ }), "every kind in sight, on a phone too").toBeInViewport({ ratio: 1 });
+  const sq = p.locator("article").first();
+  const usedIn = sq.getByRole("button", { name: /^used in 2 files/ });
+  await usedIn.click();
+  await expect(p.locator(`[id="${await usedIn.getAttribute("aria-controls")}"]`), "the button names the list it opened").toHaveCount(1);
+  const files = sq.getByRole("list", { name: "Files that use sq" });
+  await expect(files.locator(":scope > li"), "the two files that use it").toHaveCount(2);
+  await files.getByRole("link", { name: /^Line \d+ of Swarm\/Nav\/Use\.lean$/ }).first().click();
+  await p.waitForURL(/Swarm\/Nav\/Use\.lean#L\d+$/);
+  await expect(p.locator("[data-line-target]"), "the use's line is marked in its file").toBeVisible();
+}
+
+/** The palette's #: a lone # asks for a name, a name finds its declarations, and Enter opens the best at its line. */
+async function paletteDeclarations(p: Tab) {
+  await p.getByRole("button", { name: /^Search swarms, tasks, agents/ }).click();
+  const box = p.getByRole("combobox");
+  await box.fill("#");
+  await expect(p.getByText(/^Now a name/), "a lone # asks for a name").toBeVisible();
+  await box.fill("#sq_pos");
+  if (old) {
+    await expect(p.getByText(/needs a newer index/).first(), "an older index can't find declarations").toBeVisible();
+    await expect(p.getByRole("option"), "nor offer a page of them").toHaveCount(0);
+    return;
+  }
+  await expect(p.getByRole("group", { name: "Declarations" }).getByRole("option").first()).toBeVisible();
+  await box.fill("#zzqxq");
+  await expect(p.getByText(/^No declaration's name matches “zzqxq”/), "a name nothing has says so").toBeVisible();
+  await box.fill("#sq_pos");
+  const found = p.getByRole("group", { name: "Declarations" }).getByRole("option");
+  await expect(found.first(), "the declaration named so first").toContainText("Swarm.Nav.sq_pos");
+  await expect(found.first()).toContainText("theorem · Swarm/Nav/Basic.lean:13");
+  await box.press("Enter");
+  await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
+}
+
+/**
+ * A further page of declarations whose uses the index hadn't counted in its time: they say they are counting, and the
+ * page asks again until each has them.
+ */
+async function declarationsMore(p: Tab) {
+  if (old) return;
+  let left = 0;
+  await p.route(/\/api\/find\?.*cursor=20(&|$)/, async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    if (!/again=/.test(r.request().url()) && body.state === "ok") {
+      for (const h of body.results.hits.slice(3)) delete h.uses;
+      left = body.results.uses_left = body.results.hits.filter((h: { uses?: unknown }) => !h.uses).length;
+    }
+    await r.fulfill({ response: res, json: body });
+  });
+  await p.getByRole("button", { name: /^Show more/ }).click();
+  const later = p.locator("article").nth(39);
+  await expect(later, "a further page's hit waits for its uses").toContainText("counting its uses…");
+  await expect(later, "and has them once the index counted them").toContainText(/used in|no uses yet/, { timeout: 15_000 });
+  await expect(p.getByText("counting its uses…"), "none is left waiting").toHaveCount(0);
+  expect(left, "the page asked had uses left to count").toBeGreaterThan(0);
+  await p.unroute(/\/api\/find\?.*cursor=20(&|$)/);
+}
+
+/** Filters that leave none of the declarations that match: the page says how many do without them, and clears them. */
+async function declarationsFiltered(p: Tab) {
+  if (old) return;
+  await p.getByRole("button", { name: "Show every declaration" }).click();
+  await p.waitForURL(/\/search\?q=sq&kind=decls$/);
+  await expect(p.getByText(/^5 declarations match/)).toBeVisible();
+}
+
+/** An index from before declarations: the kind says so, and offers the code's search instead with its counts. */
+async function noDeclarations(p: Tab) {
+  if (old) return;
+  await expect(p.getByRole("button", { name: /^Code\s?1$/ }), "the other kinds keep their counts").toBeVisible();
+  await p.getByRole("button", { name: /^Search the code for/ }).click();
+  await p.waitForURL(/\/search\?q=readme$/);
+  await expect(p.getByText(/^1 file matches/)).toBeVisible();
 }
 
 /** A file whose names the index navigates: its outline beside it on a wide screen, behind a button on a phone. */
@@ -410,6 +568,100 @@ async function whoWroteMarkdown(p: Tab) {
   await expect(p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first()).toBeVisible();
 }
 
+/** The file view's "Its life", which an older index's file view lacks. */
+const lifeToggle = (p: Tab) => p.getByRole("button", { name: /^Its life (latest )?[\d,]+ changes?$/ });
+const lifePlayer = (p: Tab) => p.getByRole("region", { name: /^The life of / });
+const lifeStep = (p: Tab, at: number | RegExp, of: number) => lifePlayer(p).getByRole("article", { name: typeof at === "number" ? `Step ${at} of ${of}` : new RegExp(`^Step ${at.source} of ${of}$`) });
+
+/**
+ * A file's life: "Its life" opens the player in place of the file's code at its first change and plays it, or, for a
+ * reader who asked for less motion, steps through it at their hand alone; the step buttons, the arrow keys and the
+ * scrubber move between changes, each with its writer, reviewer and what it did to the file; the address names the
+ * step, and a link to it opens there, paused; Escape gives the file back, with the keyboard on the control.
+ */
+async function fileLife(p: Tab) {
+  if (old) {
+    await expect(lifeToggle(p), "an older index's file view is as it was").toHaveCount(0);
+    return;
+  }
+  await lifeToggle(p).click();
+  await expect(lifeToggle(p)).toHaveAttribute("aria-expanded", "true");
+  const player = lifePlayer(p);
+  await expect(player.getByText(/^It wrote Growth\.lean: \d+ lines\.$/), "its first change wrote the file").toBeVisible({ timeout: 30_000 });
+  await expect(p.locator(".code-file"), "the player takes the place of the file's code").toBeHidden();
+  const reduced = await p.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  if (reduced) {
+    await expect(player.getByRole("button", { name: /^Play/ }), "less motion: no playing on its own").toHaveCount(0);
+    await expect(player.getByRole("button", { name: "The change after" }), "the keyboard is on the next step").toBeFocused();
+  } else {
+    await expect(player.getByRole("button", { name: "Pause" }), "it plays").toBeFocused();
+    await expect(lifeStep(p, /([2-9]|1\d|2[0-4])/, 24), "and moves on by itself").toBeVisible({ timeout: 30_000 });
+    await player.getByRole("button", { name: "Pause" }).click();
+  }
+  await player.getByRole("button", { name: "The latest change" }).click();
+  await expect(lifeStep(p, 24, 24), "the latest change").toBeVisible({ timeout: 30_000 });
+  await expect(player.getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/), "what it did to the file").toBeVisible({ timeout: 30_000 });
+  await expect(player.getByRole("img", { name: /^Its lines by who wrote them: / }), "who holds the file's lines").toBeVisible();
+  await player.getByRole("button", { name: "The change before" }).press("ArrowLeft");
+  await expect(lifeStep(p, 23, 24), "← steps back").toBeVisible();
+  const sha = await lifeStep(p, 23, 24).getByRole("link", { name: /^[0-9a-f]{7}$/ }).textContent();
+  await expect(p, "the address names the step by its commit").toHaveURL(new RegExp(`#life-${sha}$`));
+  const link = p.url();
+  const scrub = player.getByRole("slider", { name: "Step of Growth.lean's life" });
+  await scrub.fill("0");
+  await expect(lifeStep(p, 1, 24), "the scrubber's start is the first change").toBeVisible();
+  await expect(scrub).toHaveAttribute("aria-valuetext", /^Step 1 of 24: /);
+  await scrub.press("Escape");
+  await expect(player, "Escape closes it").toHaveCount(0);
+  await expect(p.locator(".code-file"), "and gives the file back").toBeVisible();
+  await expect(lifeToggle(p), "with the keyboard on the control").toBeFocused();
+  await expect(p, "and the address without a step").not.toHaveURL(/#life/);
+  await p.goto(link);
+  await expect(lifeStep(p, 23, 24), "a link to a step opens there").toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByRole("button", { name: "Pause" }), "paused").toHaveCount(0);
+}
+
+/** A file of one change: its life is that change, with nothing to play or scrub. */
+async function fileLifeOnce(p: Tab) {
+  if (old) return;
+  await expect(lifeToggle(p)).toHaveText(/1 change$/);
+  await lifeToggle(p).click();
+  await expect(lifeStep(p, 1, 1)).toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByText(/^It wrote Once\.lean: \d+ lines\.$/)).toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByRole("slider"), "no scrubber for one change").toHaveCount(0);
+  await expect(lifePlayer(p).getByRole("button", { name: /^Play/ }), "nor anything to play").toHaveCount(0);
+}
+
+/**
+ * A page pinned at a commit that didn't touch the file: "Its life" opens at the change the page shows, the newest before
+ * that commit, paused, and the address names it.
+ */
+async function fileLifePinned(p: Tab) {
+  if (old) return;
+  const pin = SWARMS.find((s) => s.handle === "big")!.lifePinned!;
+  await lifeToggle(p).click();
+  await expect(lifeStep(p, pin.step + 1, 24), "at the change the page shows").toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/), "read").toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByRole("button", { name: "Pause" }), "paused").toHaveCount(0);
+  const sha = await lifeStep(p, pin.step + 1, 24).getByRole("link", { name: /^[0-9a-f]{7}$/ }).textContent();
+  await expect(p, "the address names the step").toHaveURL(new RegExp(`#life-${sha}$`));
+}
+
+/** A life a link opens at its start says where it starts: a move from another path, or the oldest change listed. */
+const lifeStarts = (said: RegExp) => async (p: Tab) => {
+  if (old) return;
+  await expect(lifePlayer(p).getByText(said), "where its life starts").toBeVisible({ timeout: 30_000 });
+  await expect(lifePlayer(p).getByRole("img", { name: /^Its lines by who wrote them: / }), "with who wrote the lines from before").toBeVisible();
+};
+
+/** A history longer than the index lists says so wherever it counts the changes, and plays the latest listed. */
+async function lifeLonger(p: Tab) {
+  if (old) return;
+  await lifeStarts(/^The earliest of the 30 changes the index lists/)(p);
+  await expect(lifeToggle(p), "the latest 30, not the file's every change").toHaveText(/latest 30 changes$/);
+  await expect(lifePlayer(p).getByText("latest 30 changes", { exact: true }), "and so does its head").toBeVisible();
+}
+
 /** An agent's lines still at the head, counted from every file's blame, and what the count read. */
 async function heldLines(p: Tab) {
   const held = p.getByRole("region", { name: "Lines it still holds" });
@@ -526,7 +778,7 @@ async function pagedTasks(p: Tab) {
 /** The CLI reference's finder finds a flag as it's typed, names its command, and opens the flag's place on that
  * command's page, which marks it. */
 async function docsFinder(p: Tab) {
-  const box = p.getByLabel("Find a command, a flag or a variable");
+  const box = p.getByLabel(/^Find a command, a flag/);
   await box.fill("--listen");
   await expect(p.getByRole("status").filter({ hasText: /match/ }), "it counts what matches").toContainText(/^\d+ matches/);
   const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /--listen\s*oas witness/ });
@@ -539,6 +791,78 @@ async function docsFinder(p: Tab) {
   await hit.click();
   await expect(p, "the flag opens on its command's page").toHaveURL(/\/docs\/witness#flag-listen$/);
   await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "which marks it").toBe("flag-listen");
+}
+
+/** The guides' finder finds a fix by the words of the error it fixes, and opens it on its guide's page, unfolded and
+ * marked. */
+async function guidesFinder(p: Tab) {
+  const box = p.getByLabel("Find a guide, a step, or what to do about an error");
+  await box.fill("permission denied");
+  const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /host\.key: permission denied/ });
+  await expect(hit, "a fix is found by its error's words").toBeVisible();
+  await hit.click();
+  await expect(p, "it opens on its guide's page").toHaveURL(/\/docs\/guides\/run-a-host#service-fix-1$/);
+  const fix = p.locator("#service-fix-1");
+  await expect(fix, "unfolded").toBeVisible();
+  await expect(fix).toContainText(/chown -R oas:oas/);
+}
+
+/** A guide's own values rewrite every command and output under them, a value a shell would read otherwise is refused,
+ * and the examples come back. */
+async function guideValues(p: Tab) {
+  const field = p.getByLabel("Your host's domain name");
+  const unit = p.locator("pre").filter({ hasText: "ExecStart=" }).first();
+  await field.fill("swarms.ada.dev");
+  await expect(unit, "the commands take the reader's value").toContainText("--url https://swarms.ada.dev");
+  await expect(p.locator("pre").filter({ hasText: "swarms.example.org" }), "and every one does").toHaveCount(0);
+  await field.fill("swarms.ada.dev; rm");
+  await expect(p.getByText(/^Letters, digits and/), "a value a shell would read otherwise is refused").toBeVisible();
+  await expect(unit, "and the example stays").toContainText("--url https://swarms.example.org");
+  await field.fill("swarms.ada.dev");
+  await p.reload();
+  await expect(unit, "the value stays in this browser").toContainText("--url https://swarms.ada.dev");
+  await p.getByRole("button", { name: "Back to the examples" }).click();
+  await expect(unit, "until the examples come back").toContainText("--url https://swarms.example.org");
+}
+
+/** A value an earlier step prints stays marked in every command until the reader gives theirs, and a name is rewritten
+ * where it stands as one, in commands and the terms of the text, never inside the words of a goal or a fact. */
+async function guidePrinted(p: Tab) {
+  const claim = p.locator("#first-task figure").filter({ hasText: "oas claim" });
+  await expect(claim.locator("pre mark"), "the example task id is marked").toHaveText("t-5d1e08b2f4");
+  await expect(claim.getByText(/^Put yours in place of the/), "and the block says whose it is").toContainText("the starter task's id");
+  await p.getByLabel("The starter task's id, as oas tasks prints it").fill("t-0a1b2c3d4e");
+  await expect(claim, "the reader's id takes its place").toContainText("oas claim t-0a1b2c3d4e");
+  await expect(claim.locator("mark"), "unmarked, and the block no longer asks").toHaveCount(0);
+  await p.getByLabel("The swarm's name").fill("lean-lemmas");
+  const join = p.locator("pre").filter({ hasText: "--agent cx-otter" }).first();
+  await expect(join, "a name is rewritten in the link").toContainText("/s/lean-lemmas#");
+  await expect(p.locator("pre").filter({ hasText: "Sea otters hold hands" }), "and nowhere it is part of other words").toHaveCount(1);
+  await expect(p.locator("#first-task details"), "nor only in the blocks: a fix's terms too").toContainText("~/swarms/lean-lemmas/cx-otter");
+}
+
+/** Words, as a host's display name, may hold spaces where the guide puts them only inside a here-document, and refuse
+ * what would end a JSON string. */
+async function guideWords(p: Tab) {
+  const field = p.getByLabel("Your host's display name");
+  const entry = p.locator("pre").filter({ hasText: '"operator"' }).first();
+  await field.fill("Lovelace Lab");
+  await expect(field, "a display name with a space is taken").not.toHaveAttribute("aria-invalid", "true");
+  await expect(entry).toContainText('"name": "Lovelace Lab"');
+  await field.fill('Lovelace "Lab"');
+  await expect(p.getByText(/^Anything but a double quote/), "a quote that would end the JSON string is refused").toBeVisible();
+  await expect(entry, "and the example stays").toContainText('"name": "Otter research"');
+}
+
+/** A guide's steps: the list beside them marks the one being read, and a step's fixes unfold. */
+async function guideSteps(p: Tab) {
+  const fixes = p.locator("#tls details");
+  await fixes.locator("summary").click();
+  await expect(fixes.getByText(/^502 Bad Gateway/), "a step's fixes unfold").toBeVisible();
+  if (!wide(p)) return;
+  await p.getByRole("navigation", { name: "Every step", exact: true }).getByRole("link", { name: /Check it from your own machine/ }).click();
+  await expect(p).toHaveURL(/#check$/);
+  await expect(p.getByRole("navigation", { name: "Every step", exact: true }).locator('[aria-current="step"]'), "the list marks the step being read").toContainText(/Check it from your own machine/);
 }
 
 /** Every piece of the map is a link with a name, to its command's page, in whichever of its two shapes shows. */
@@ -886,8 +1210,12 @@ async function keepsItsRows(p: Tab) {
   await row.focus();
   const showing = p.getByText(/^Showing #/);
   const from = (await showing.textContent())?.match(/^Showing (#[\d,]+)/)?.[1];
-  await p.clock.fastForward(21_000);
-  await expect(p.locator("main ol > li").first(), "the new entries are on top").toContainText(`#${(log.size + 11).toLocaleString("en-US")}`);
+  // The refresh's timer starts once the page has hydrated, which on a slow runner can be after the rows are read: the
+  // clock moves on again until a refresh has run.
+  await expect(async () => {
+    await p.clock.fastForward(21_000);
+    await expect(p.locator("main ol > li").first()).toContainText(`#${(log.size + 11).toLocaleString("en-US")}`, { timeout: 2_000 });
+  }, "the new entries are on top").toPass({ timeout: 30_000 });
   await expect(showing, "the oldest row shown stays").toContainText(`Showing ${from} to`);
   expect(await p.evaluate(() => document.activeElement?.textContent), "the row a reader is on keeps focus").toBe(name);
   await p.unrouteAll({ behavior: "ignoreErrors" });
@@ -934,6 +1262,7 @@ async function statusDays(p: Tab) {
  * lights what it's tied to; and Everything brings it all back.
  */
 async function infraFilters(p: Tab) {
+  await apart(p);
   const look = p.getByRole("button", { name: /^To look at/ });
   const table = p.getByRole("region", { name: `The swarms ${HOST} serves, and each part they run on` });
   await expect(table, "every swarm shows at first").toContainText("quiet-1");
@@ -1088,6 +1417,331 @@ const START_LISTED = {
   state: "listed",
   swarm: { id: `oas1${"b".repeat(52)}`, url: `https://${START_HOST}/s/e2e-otters`, host: START_HOST, handle: "e2e-otters", name: "e2e-otters", goal: START_GOAL, tags: [], join: "open", followed: true, members: 1, harnesses: { "claude-code": 1 }, open: 1, starterOpen: 1, needsHuman: 0, accepted: 0, underway: 0, daily: [0, 0, 0, 0, 0, 0, 0] },
 };
+
+/** The keyboard layer is up: it comes once the page is, and lists the page's shortcuts in the footer when it has. */
+const keysUp = (p: Tab) => expect(p.locator("footer section[aria-labelledby]"), "the keyboard layer is up").toBeAttached({ timeout: 20_000 });
+const keysHelp = (p: Tab) => p.getByRole("dialog", { name: "Keyboard shortcuts" });
+const focusedHref = (p: Tab) => p.evaluate(() => document.activeElement?.getAttribute("href") ?? null);
+const pathOf = (href: string) => new URL(href, "http://x").pathname;
+
+/** The help's list of shortcuts, which has focus when it opens so that the keyboard scrolls it. */
+const keysList = (p: Tab) => keysHelp(p).getByRole("region", { name: "The shortcuts" });
+
+/**
+ * ? opens the help as a modal dialog that takes focus, keeps Tab inside, lists what this page's keys do and lights a
+ * key pressed in it without doing it; Escape closes it. Its switch turns the single keys off, which the page says and
+ * remembers across a reload, until the footer's button opens the help to turn them on again. On a touch screen the
+ * footer's line is a screen reader's alone, and keeps no room.
+ */
+async function keysHelpAndOff(p: Tab) {
+  await keysUp(p);
+  const hint = p.locator("footer").getByRole("button", { name: /keyboard shortcuts/i });
+  const touch = await p.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches);
+  const room = await hint.evaluate((b) => {
+    const column = b.closest("footer > div > div")!;
+    return column.lastElementChild!.getBoundingClientRect().bottom - column.querySelector("p")!.getBoundingClientRect().bottom;
+  });
+  if (touch) expect(room, "on a touch screen the footer keeps no room for its line").toBeLessThan(1);
+  else expect(room, "elsewhere it shows below the footer's words").toBeGreaterThanOrEqual(40);
+  await p.keyboard.press("?");
+  const help = keysHelp(p);
+  await expect(help, "? opens the help").toBeVisible();
+  await expect(keysList(p), "whose list takes focus").toBeFocused();
+  await expect(help.getByRole("heading", { name: "Go to" }), "it lists the keys that go somewhere").toBeVisible();
+  await expect(help.getByText("The tasks of newborn"), "the swarm's own among them").toBeVisible();
+  const close = help.getByRole("button", { name: "Close the shortcuts" });
+  const flip = help.getByRole("switch", { name: "Single-key shortcuts" });
+  await p.keyboard.press(nextKey(p));
+  await expect(flip, "Tab goes to its switch").toBeFocused();
+  await p.keyboard.press(nextKey(p));
+  await expect(close, "then its close button").toBeFocused();
+  await p.keyboard.press(nextKey(p));
+  await expect(keysList(p), "and stays inside").toBeFocused();
+  await p.keyboard.press("g");
+  await p.keyboard.press("t");
+  await expect(help.locator("[data-lit]").filter({ hasText: "The tasks of newborn" }), "a key pressed in the help lights its row").toHaveCount(1);
+  await expect(p, "and does nothing else").toHaveURL(/\/newborn$/);
+  await p.keyboard.press("Escape");
+  await expect(help, "Escape closes it").toHaveCount(0);
+
+  await p.keyboard.press("?");
+  await flip.uncheck();
+  await p.keyboard.press("Escape");
+  await expect(hint, "the footer says they're off").toHaveText("Keyboard shortcuts are off");
+  await expect(hint).not.toHaveAttribute("aria-keyshortcuts", /./);
+  await expect(p.locator(".site-head").getByRole("button", { name: /^Search/ }), "the search button no longer names /").toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  await p.keyboard.press("?");
+  await p.keyboard.press("g");
+  await p.keyboard.press("t");
+  await p.waitForTimeout(300);
+  await expect(help, "? does nothing while they're off").toHaveCount(0);
+  await expect(p, "nor g t").toHaveURL(/\/newborn$/);
+  await p.reload();
+  await keysUp(p);
+  await expect(hint, "a reload keeps them off").toHaveText("Keyboard shortcuts are off");
+  await hint.focus();
+  await p.keyboard.press("Enter");
+  await expect(help, "the footer's button opens the help").toBeVisible();
+  await flip.check();
+  await p.keyboard.press("Escape");
+  await expect(hint, "focus goes back to it").toBeFocused();
+  await expect(hint).toHaveAttribute("aria-keyshortcuts", "?");
+  await p.keyboard.press("?");
+  await expect(help, "and the keys answer again").toBeVisible();
+  await p.keyboard.press("Escape");
+}
+
+/**
+ * The tasks by keyboard: letters typed into the filter stay there; j and k move a visible focus along the rows, clear
+ * of the sticky bars; Enter opens the one in focus, whose page then goes to the next task with ] and back with [, as
+ * its help says.
+ */
+async function keysThroughTasks(p: Tab) {
+  await keysUp(p);
+  const filter = p.getByLabel("Filter tasks");
+  await filter.focus();
+  await p.keyboard.type("j/?g");
+  await expect(filter, "letters typed into a field stay in it").toHaveValue("j/?g");
+  await expect(keysHelp(p), "and open nothing").toHaveCount(0);
+  await filter.fill("");
+  await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const rows = p.locator("ul.task-rows a[data-keys-item]");
+  await p.keyboard.press("j");
+  await expect(rows.nth(0), "j focuses the first task").toBeFocused();
+  expect(await rows.nth(0).evaluate((a) => a.matches(":focus-visible")), "with a focus that shows").toBe(true);
+  await p.keyboard.press("j");
+  await p.keyboard.press("j");
+  await expect(rows.nth(2), "j moves down").toBeFocused();
+  await p.keyboard.press("k");
+  await expect(rows.nth(1), "k moves up").toBeFocused();
+  expect(await focusShows(p, "ul.task-rows"), "the task in focus is in view").toBe(true);
+  const here = (await focusedHref(p))!;
+  const after = (await rows.nth(2).getAttribute("href"))!;
+  await p.keyboard.press("Enter");
+  await p.waitForURL((u) => u.pathname === pathOf(here));
+  await keysUp(p);
+  await p.keyboard.press("?");
+  await expect(keysHelp(p).getByText(/^Next task: /), "the task's help names the next task").toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("]");
+  await p.waitForURL((u) => u.pathname === pathOf(after));
+  await keysUp(p);
+  // [ goes to the task before this one in the swarm's list as this page read it, which a swarm that grew since the
+  // list was shown may have changed: the help names it.
+  await p.keyboard.press("?");
+  const before = keysHelp(p).getByText(/^Previous task: /);
+  await expect(before, "the task's help names the previous task").toBeVisible();
+  const named = (await before.textContent())!.replace(/^Previous task: /, "").replace(/…$/, "").trim();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("[");
+  await p.waitForURL((u) => /\/tasks\/[^/]+$/.test(u.pathname) && u.pathname !== pathOf(after));
+  await expect(p.getByRole("heading", { level: 1 }), "[ goes to the task the help names").toContainText(named);
+}
+
+/**
+ * g then a letter goes there: the swarm's tasks, agents and days, home, and from home the swarm the reader was in last;
+ * the directory's swarms walk with j; and a day steps to the day before with [.
+ */
+async function keysGo(p: Tab) {
+  await keysUp(p);
+  const big = SWARMS.find((s) => s.handle === "big")!;
+  const go = async (key: string, to: RegExp) => {
+    await p.keyboard.press("g");
+    await p.keyboard.press(key);
+    await p.waitForURL(to);
+    await keysUp(p);
+  };
+  await go("t", /\/big\/tasks$/);
+  await go("a", /\/big\/agents$/);
+  await go("h", /\/$/);
+  await go("t", /\/big\/tasks$/);
+  await go("s", /\/swarms$/);
+  await p.keyboard.press("j");
+  await expect.poll(() => focusedHref(p), "j walks the directory's swarms").toMatch(/^\/s\//);
+  await p.goto(`${big.base}/days`);
+  await keysUp(p);
+  if (old) return;
+  await p.keyboard.press("j");
+  await p.keyboard.press("j");
+  const day = (await focusedHref(p))!;
+  expect(day, "j walks the days").toMatch(/\/days\/\d{4}-\d\d-\d\d$/);
+  await p.keyboard.press("Enter");
+  await p.waitForURL((u) => u.pathname === pathOf(day));
+  await keysUp(p);
+  await expect(p.locator('a[data-keys="prev"]').first(), "the link to the day before says its key").toHaveAttribute("aria-keyshortcuts", "[");
+  await p.keyboard.press("[");
+  await p.waitForURL((u) => u.pathname !== pathOf(day) && /\/days\/\d{4}-\d\d-\d\d$/.test(u.pathname));
+  expect(new URL(p.url()).pathname < pathOf(day), "[ goes to the day before").toBe(true);
+}
+
+/**
+ * The palette's commands keep a theme, and t cycles them: the scheme the system isn't in, the one it is, then the
+ * system's again, each said for a screen reader.
+ */
+async function keysTheme(p: Tab) {
+  await keysUp(p);
+  const theme = () => p.evaluate(() => ({ shown: document.documentElement.dataset.theme, kept: localStorage.getItem("oas:theme") }));
+  const system = (await theme()).shown;
+  const other = system === "light" ? "dark" : "light";
+  await p.keyboard.press("Control+k");
+  const palette = p.getByRole("dialog", { name: "Search OpenAgentSwarms" });
+  const box = palette.getByRole("combobox", { name: /^Search swarms/ });
+  await box.fill(`theme ${other}`);
+  await expect(palette.getByRole("option").first(), "the palette offers the theme").toContainText(`Theme: ${other}`);
+  await p.keyboard.press("Enter");
+  await expect.poll(theme, "the palette keeps it").toEqual({ shown: other, kept: other });
+  const said = p.locator("[data-keys-said]");
+  await p.keyboard.press("t");
+  await expect.poll(theme, "t goes to the system's scheme").toEqual({ shown: system, kept: system });
+  await expect(said).toHaveText(`Theme: ${system}`);
+  await p.keyboard.press("t");
+  await expect.poll(theme, "then follows the system").toEqual({ shown: system, kept: null });
+  await expect(said).toHaveText(`Theme: follows the system, ${system} now`);
+  await p.keyboard.press("t");
+  await expect.poll(theme, "then the other scheme").toEqual({ shown: other, kept: other });
+  await p.keyboard.press("Control+k");
+  if (!old) {
+    await box.fill("the");
+    const options = palette.getByRole("option");
+    await expect(options.filter({ hasText: /^Theme: follow the system/ }), "the start of a command's word offers it").toHaveCount(1);
+    await expect(options.first(), "after what the search found, so Enter on a query opens a result").not.toContainText(/^Theme/);
+  }
+  await box.fill("theme");
+  await expect(palette.getByRole("option").filter({ hasText: /^Theme: follow the system/ }), "every theme is offered").toHaveCount(1);
+  await expect(palette.getByRole("option").filter({ hasText: new RegExp(`^Theme: ${other}\\s*in use$`) }), "the kept one marked").toHaveCount(1);
+  await p.keyboard.press("Escape");
+}
+
+/** The log by keyboard: j marks the row of the entry in focus; Enter opens it, whose page steps with ] and [, and its
+ * links to either say which. */
+async function keysThroughLog(p: Tab) {
+  await keysUp(p);
+  // Past the newest, so that the entry has one after it; a fold of clock ticks is a stop of its own.
+  await p.keyboard.press("j");
+  for (let k = 0; k < 12; k++) {
+    await p.keyboard.press("j");
+    if (/\/log\/\d+$/.test((await focusedHref(p)) ?? "")) break;
+  }
+  await expect.poll(() => p.evaluate(() => !!document.activeElement?.closest("li[data-keys-on]")), "j marks the row in focus").toBe(true);
+  const entry = (await focusedHref(p))!;
+  expect(entry, "j walks the entries").toMatch(/\/log\/\d+$/);
+  const n = Number(entry.split("/").pop());
+  await p.keyboard.press("Enter");
+  await p.waitForURL((u) => u.pathname === pathOf(entry));
+  await keysUp(p);
+  await expect(p.getByRole("link", { name: `#${(n + 1).toLocaleString("en-US")} →` }), "the next entry's link says its key").toHaveAttribute("aria-keyshortcuts", "]");
+  await p.keyboard.press("]");
+  await p.waitForURL(new RegExp(`/log/${n + 1}$`));
+  await keysUp(p);
+  await p.keyboard.press("[");
+  await p.waitForURL(new RegExp(`/log/${n}$`));
+}
+
+/** Search's results by keyboard: / goes to its box, j along its results and k back, which the help lists. */
+async function keysThroughResults(p: Tab) {
+  if (old) return;
+  await keysUp(p);
+  await p.locator("h2").first().click();
+  await p.keyboard.press("/");
+  await expect(p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }), "/ goes to the page's own box").toBeFocused();
+  await p.locator("h2").first().click();
+  await p.keyboard.press("j");
+  await expect(p.locator('[data-hit="0"]'), "j goes to the first result").toBeFocused();
+  await p.keyboard.press("j");
+  await expect(p.locator('[data-hit="1"]'), "and on").toBeFocused();
+  await p.keyboard.press("k");
+  await expect(p.locator('[data-hit="0"]'), "k back").toBeFocused();
+  await p.keyboard.press("?");
+  await expect(keysHelp(p).getByText("Search in the box above"), "the help lists the page's own /").toBeVisible();
+  await expect(keysHelp(p).getByText("Search swarms, tasks, agents, code and pages"), "in place of the site's").toHaveCount(0);
+  await p.keyboard.press("Escape");
+  await expect(p.locator(".site-head").getByRole("button", { name: /^Search/ }), "so the header's search doesn't say / is its key").toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+  await keysPastMore(p, /^Show more \(/);
+}
+
+/** The items j and k walk on this page, and the one in focus among them. */
+const keyed = (p: Tab) =>
+  p.evaluate(() => {
+    const list = [...document.querySelectorAll("[data-keys-item]")].filter((el) => el.getClientRects().length > 0);
+    return { n: list.length, at: list.indexOf(document.activeElement!) };
+  });
+
+/** j past a list's last item goes to the button that shows more; what it shows, j goes on with from the first, and k
+ * goes back to the one before. */
+async function keysPastMore(p: Tab, name: RegExp) {
+  await p.locator("[data-keys-item]").last().focus();
+  await p.keyboard.press("j");
+  const more = p.getByRole("button", { name });
+  await expect(more, "j past the last goes to the button that shows more").toBeFocused();
+  const { n } = await keyed(p);
+  await p.keyboard.press("Enter");
+  await expect.poll(async () => (await keyed(p)).n, "which shows more").toBeGreaterThan(n);
+  await expect(more, "and keeps focus").toBeFocused();
+  await p.keyboard.press("j");
+  await expect.poll(async () => (await keyed(p)).at, "j goes on with the first it showed").toBe(n);
+  await p.keyboard.press("k");
+  await expect.poll(async () => (await keyed(p)).at, "k back to the one before").toBe(n - 1);
+}
+
+/** On a long log, j and k go on past "Show older entries". */
+async function keysPastOlder(p: Tab) {
+  await keysUp(p);
+  await keysPastMore(p, /^Show older entries$/);
+}
+
+/**
+ * The help lists the keys of each part of a page, the network map's here, the space bar by name; its rows stay inside
+ * its list, which the keyboard scrolls, and Tab stays inside it.
+ */
+async function keysHelpOfParts(p: Tab) {
+  await keysUp(p);
+  await p.keyboard.press("?");
+  const help = keysHelp(p);
+  const list = keysList(p);
+  await expect(list, "the help's list has focus").toBeFocused();
+  await expect(help.getByRole("heading", { name: "In the network, with the map focused" }), "it lists the map's keys").toBeAttached();
+  const picked = help.locator("dl > div").filter({ hasText: "Open the agent picked" });
+  await expect(picked.locator("kbd"), "Enter or the space bar, each named").toHaveText([/Enter/, /Space/]);
+  const box = () =>
+    list.evaluate((b) => {
+      const r = b.getBoundingClientRect();
+      const out = [...b.querySelectorAll("dl > div")].filter((row) => {
+        const q = row.getBoundingClientRect();
+        return q.left < r.left - 1 || q.right > r.right + 1;
+      });
+      return { wide: b.scrollWidth - b.clientWidth, out: out.length, top: b.scrollTop, room: b.scrollHeight - b.clientHeight };
+    });
+  const at = await box();
+  expect(at.wide, "the list never runs sideways").toBeLessThanOrEqual(1);
+  expect(at.out, "and every row is inside it").toBe(0);
+  if (at.room > 1) {
+    await p.keyboard.press("End");
+    await expect.poll(async () => (await box()).top, "End scrolls the list to its end").toBeGreaterThan(at.room - 2);
+    await p.keyboard.press("Home");
+    await expect.poll(async () => (await box()).top, "Home to its start").toBeLessThan(2);
+  }
+  await p.keyboard.press(nextKey(p));
+  await expect(help.getByRole("switch", { name: "Single-key shortcuts" }), "Tab goes on to its switch").toBeFocused();
+  await p.keyboard.press("Escape");
+  await expect(help, "Escape closes it").toHaveCount(0);
+}
+
+/** Watch's keys are in the help, m turns its sound on, and g o leaves for the swarm's overview. */
+async function keysOnWatch(p: Tab) {
+  await keysUp(p);
+  await p.keyboard.press("?");
+  await expect(keysHelp(p).getByText("Sound on or off"), "the help lists Watch's keys").toBeVisible();
+  await expect(keysHelp(p).getByText("Search swarms, tasks, agents, code and pages"), "but not the search its hidden header holds").toHaveCount(0);
+  await p.keyboard.press("Escape");
+  const sound = p.locator("#watch-sound");
+  const was = await sound.getAttribute("aria-pressed");
+  await p.keyboard.press("m");
+  await expect(sound, "m turns the sound on or off").toHaveAttribute("aria-pressed", was === "true" ? "false" : "true");
+  await expect(sound).toHaveAttribute("aria-keyshortcuts", "M");
+  await p.keyboard.press("g");
+  await p.keyboard.press("o");
+  await p.waitForURL(/\/big$/);
+}
 
 const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&os=mac&a=cc-e2e-lured`;
 const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
@@ -1365,6 +2019,14 @@ export const PAGES: Row[] = [
   { name: "docs of a member command", path: "/docs/review", landmark: h1("oas review"), static: true, says: /accept\|send_back[\s\S]*--note/, lacks: /--title|--criteria/ },
   { name: "docs of oas help", path: "/docs/help", landmark: h1("oas help"), static: true, says: /Run infrastructure:/ },
   { name: "docs of a command that isn't", path: "/docs/rotate", status: 404, landmark: notFound, static: true },
+  { name: "docs of a command the guides run", path: "/docs/witness", landmark: h1("oas witness"), static: true, says: /In the guides[\s\S]*Run a witness[\s\S]*Run oas witness as a service/ },
+  // The guides render from web/lib/docs/guides.json, which a Go test writes from docs/guides and holds to the CLI.
+  { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(headingsInOrder, guidesFinder) },
+  { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(headingsInOrder, guideValues, guideSteps) },
+  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: guidePrinted },
+  { name: "guide to the registry", path: "/docs/guides/get-listed", landmark: h1("Get listed in the registry"), static: true, says: /Write your entry and check it[\s\S]*Open the pull request/, act: guideWords },
+  { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/ },
+  { name: "guide that isn't", path: "/docs/guides/rotate-keys", status: 404, landmark: notFound, static: true },
   // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its
   // three incidents, none of the issues that only look like one, and each failed check's text as text.
   {
@@ -1386,7 +2048,7 @@ export const PAGES: Row[] = [
     act: infraFilters,
   },
   { name: "infrastructure, filtered by its address", path: "/infrastructure?show=standby", landmark: (p) => p.getByRole("button", { name: /^Standbys/, pressed: true }) },
-  { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/ },
+  { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/, act: apart },
   {
     name: "a host with no swarm",
     path: `/infrastructure/${OTHER_HOSTS.quiet}`,
@@ -1419,15 +2081,15 @@ export const PAGES: Row[] = [
   { name: "unknown proposal", path: `/s/${HOST}/big/governance/p-0000000000`, status: 404, landmark: notFound },
   { name: "unknown file", path: `/s/${HOST}/big/code/mathlib-swarm/head/no/such/file.lean`, status: 404, landmark: notFound },
 
-  { name: "overview", path: (s) => s.base, landmark: tab("Overview") },
+  { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: apart },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
   // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
   { name: "tasks of a big swarm, filtered by the address", path: (s) => s.handle === "big" && `${s.base}/tasks?status=submitted`, landmark: tab("Tasks"), act: pagedTasks },
   { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first(), slow: true },
   { name: "tasks of a big swarm on the map", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=map&q=lemma`, landmark: (p) => p.getByText(/here match the filter/) },
-  { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress") },
+  { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress"), act: apart },
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
-  { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together") },
+  { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together"), act: apart },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
   { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: oneRedirect },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
@@ -1530,7 +2192,7 @@ export const PAGES: Row[] = [
   { name: "host page too large to pass on at once", path: `/api/host/${HOST}/big/entries?from=5120&limit=256`, fetch: "json", status: 413, down: 503 },
   { name: "host entry bundle, passed through", path: `/api/host/${HOST}/big/tile/entries/000`, fetch: "bin", down: 503 },
   { name: "host redirect, not followed", path: `/api/host/${HOST}/newborn/tile/9/000`, fetch: "json", status: 502, down: 503 },
-  { name: "history", path: (s) => `${s.base}/history`, landmark: tab("History") },
+  { name: "history", path: (s) => `${s.base}/history`, landmark: tab("History"), act: apart },
   // The history at a moment a resubmission waits for review: a submission an accept sent back to rebase goes back
   // before its resubmission logged in the same tick, not after it.
   {
@@ -1546,11 +2208,11 @@ export const PAGES: Row[] = [
   { name: "bench of a swarm", path: (s) => `/bench/s/${HOST}/${s.handle}`, landmark: h1(/Swarm Bench/) },
   { name: "embed", path: (s) => `/embed/${HOST}/${s.handle}` },
   { name: "embed of an unknown swarm", path: `/embed/${HOST}/no-such-swarm`, landmark: h1("No such swarm") },
-  { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true },
+  { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: diffFits },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
-  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1() },
+  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: diffFits },
   { name: "waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}`, landmark: h1() },
-  { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true },
+  { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true, act: apart },
   { name: "changes of an accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}/changes`, landmark: h1(), act: old ? undefined : reviewByKeyboard, slow: true },
   { name: "changes of a waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}/changes`, landmark: h1(), slow: true },
   { name: "changes of a task sent back", path: (s) => !!s.back && `${s.base}/tasks/${enc(s.back)}/changes`, landmark: h1(), slow: true },
@@ -1573,8 +2235,8 @@ export const PAGES: Row[] = [
   { name: "agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__`, landmark: h1("__proto__") },
   { name: "agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404 },
   { name: "agent, the lines it holds", path: (s) => !!s.writer && `${s.base}/agents/${enc(s.writer)}`, landmark: h1(), act: heldLines },
-  { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404 },
-  { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404 },
+  { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404, act: apart },
+  { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404, act: apart },
   { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
   { name: "Python file", path: (s) => !!s.source && code(s, s.source), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
   { name: "Lean file, navigated", path: (s) => s.handle === "big" && code(s, "Swarm/Nav/Use.lean"), landmark: navigated, old: 404, act: codeNavigation },
@@ -1583,6 +2245,12 @@ export const PAGES: Row[] = [
   { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre", act: whoWrote },
   { name: "Markdown file, who wrote it", path: (s) => s.handle === "newborn" && code(s, "README.md"), landmark: tab("Code"), old: 404, act: whoWroteMarkdown },
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
+  { name: "binary file, its life", path: (s) => s.handle === "big" && !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404, says: old ? undefined : /Its life can.t be played line by line/ },
+  { name: "a file's life, played", path: (s) => s.handle === "big" && code(s, LIFE.growth), landmark: tab("Code"), old: 404, act: fileLife, slow: true },
+  { name: "a file's life, pinned between its changes", path: (s) => !!s.lifePinned && `${s.base}/code/${enc(s.repo!)}/${s.lifePinned.sha}/${LIFE.growth}`, landmark: tab("Code"), old: 404, act: fileLifePinned },
+  { name: "a file of one change, its life", path: (s) => s.handle === "big" && code(s, LIFE.once), landmark: tab("Code"), old: 404, act: fileLifeOnce },
+  { name: "a file's life from where it moved", path: (s) => s.handle === "big" && `${code(s, LIFE.moved)}#life`, landmark: lifePlayer, old: 404, act: lifeStarts(/^Moved here from Life\/Old\.lean, keeping \d+ lines; \d+ lines? its own\./) },
+  { name: "a file's life longer than the index lists", path: (s) => s.handle === "big" && `${code(s, LIFE.long)}#life`, landmark: lifePlayer, old: 404, act: lifeLonger },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
   { name: "search", path: (s) => `${s.base}/search`, landmark: (p) => p.getByRole("searchbox") },
@@ -1617,11 +2285,55 @@ export const PAGES: Row[] = [
   {
     name: "search for a lone quote, in a language there isn't",
     path: (s) => s.handle === "big" && `${s.base}/search?q=${enc('"')}&lang=klingon`,
-    landmark: (p) => p.getByRole("searchbox", { name: /code, tasks and talk/ }),
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
     says: /in double quotes matches as written/,
     lacks: /Nothing to search here|Type a word/,
   },
   { name: "search of tasks", path: (s) => s.handle === "big" && `${s.base}/search?q=lemma&kind=tasks`, landmark: (p) => p.getByRole("searchbox"), says: old ? /newer index/ : /tasks match/ },
+  {
+    name: "search for declarations",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("group", { name: "Kind of declaration" })),
+    says: old ? /matches in titles, names and file paths/ : /used in 2 files/,
+    act: declarations,
+    slow: true,
+  },
+  {
+    name: "search for declarations, a further page's uses",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=central_binom_bounds&kind=decls`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Show more/ })),
+    act: declarationsMore,
+    slow: true,
+  },
+  {
+    name: "search for declarations, filters that leave none",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls&holder=constructor&decl_kind=theorem`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    says: old ? /newer index/ : /5 declarations match without the filters/,
+    act: declarationsFiltered,
+  },
+  {
+    name: "search for declarations, a kind there isn't",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls&decl_kind=heading`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    url: /\/search\?q=sq&kind=decls$/,
+    says: old ? /newer index/ : /5 declarations match/,
+  },
+  {
+    name: "search, # before a name",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=${enc("#sq_pos")}`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    url: /\/search\?q=sq_pos&kind=decls$/,
+    says: old ? /newer index/ : /Swarm\.Nav\.sq_pos/,
+  },
+  { name: "search, the palette's #", path: (s) => s.handle === "big" && `${s.base}/search`, landmark: (p) => p.getByRole("searchbox"), act: paletteDeclarations },
+  {
+    name: "search for declarations, an index from before them",
+    path: (s) => s.handle === "newborn" && `${s.base}/search?q=readme&kind=decls`,
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("heading", { name: "Declarations need a newer index" })),
+    act: noDeclarations,
+  },
+  { name: "search every swarm for declarations", path: `/search?q=sq&kind=decls`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /declarations match/ },
   {
     name: "search finding nothing",
     path: (s) => s.handle === "newborn" && `${s.base}/search?q=zzqxnothingzz`,
@@ -1721,6 +2433,8 @@ export const PAGES: Row[] = [
   { name: "image of a task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/opengraph-image`, fetch: "png" },
   { name: "image of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a day", path: (s) => `${s.base}/days/${s.day}/opengraph-image`, fetch: "png" },
+  { name: "image of a file's life", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/${LIFE.growth}`, fetch: "png", old: 404 },
+  { name: "image of a life the head hasn't", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/no/such.lean`, fetch: "png", status: 404, old: 404 },
   { name: "image of milestones", path: (s) => `${s.base}/milestones/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a milestone", path: (s) => `${s.base}/milestones/started/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept/opengraph-image`, fetch: "png", down: 500 },
@@ -1770,6 +2484,16 @@ export const PAGES: Row[] = [
   { name: "sitemap of the site's own pages", path: "/sitemaps/site.xml", fetch: "xml" },
   { name: "sitemap of a swarm's pages", path: (s) => `/sitemaps/s/${HOST}/${s.handle}/pages.xml`, fetch: "xml", down: 500 },
   { name: "sitemap of a swarm's tasks", path: (s) => !!s.task && `/sitemaps/s/${HOST}/${s.handle}/tasks.xml`, fetch: "xml", down: 500 },
+  // The keyboard layer, in each engine and scheme: its help, its switch, and its keys on the pages they walk.
+  { name: "keys, the help and its switch", path: (s) => s.handle === "newborn" && s.base, landmark: tab("Overview"), act: keysHelpAndOff },
+  { name: "keys, through the tasks and from one to the next", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: keysThroughTasks, slow: true },
+  { name: "keys, g to go", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), act: keysGo, slow: true },
+  { name: "keys, the theme", path: "/swarms", landmark: h1("Swarms"), act: keysTheme },
+  { name: "keys, through the log and from one entry to the next", path: (s) => s.handle === "newborn" && `${s.base}/log`, landmark: heading("The signed log"), act: keysThroughLog },
+  { name: "keys, through search results", path: (s) => s.handle === "big" && `${s.base}/search?q=lemma`, landmark: (p) => p.getByRole("searchbox"), act: keysThroughResults },
+  { name: "keys, on Watch", path: (s) => s.handle === "big" && `${s.base}/watch`, landmark: h1(), act: keysOnWatch },
+  { name: "keys, the help with a part's own", path: (s) => s.handle === "big" && `${s.base}/network`, landmark: heading("How its agents work together"), act: keysHelpOfParts },
+  { name: "keys, on past the log's older entries", path: (s) => s.handle === "big" && `${s.base}/log`, landmark: heading("The signed log"), act: keysPastOlder, slow: true },
 ];
 
 /**
@@ -1778,13 +2502,11 @@ export const PAGES: Row[] = [
  */
 export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [
   { pages: ["join", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
-  { pages: ["history"], rule: "scrollable-region-focusable", within: '[class*="_cols"]', why: "the history's columns scroll sideways on a phone but can't take focus" },
   { pages: ["code", "folder"], rule: "nested-interactive", within: ".map-svg", why: "the code map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
   { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
   { pages: ["task", "accepted task", "waiting task"], rule: "scrollable-region-focusable", within: ".diff-body", why: "a diff scrolls sideways but can't take focus" },
-  { pages: ["Lean file", "Python file", "Lean file, who wrote it", "Markdown file, who wrote it"], rule: "scrollable-region-focusable", within: "pre.shiki", why: "a file's code scrolls sideways but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
 ];
@@ -1814,7 +2536,8 @@ const NEWBORN = {
 
 /** Each swarm as the index of this run's mode gives it: an older index leaves out what tasks build on, so no plans. */
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
-  const { id, detail, map, repo, gone, rebased, bridged } = data.swarms.find((s) => s.summary.handle === handle)!;
+  const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
+  const { id, detail, map, repo, gone, rebased, bridged } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -1847,6 +2570,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     commit: repo?.head,
     older: repo?.commits[5]?.sha,
     proposal: d.proposals[0]?.id,
+    lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),
     resubmitted:

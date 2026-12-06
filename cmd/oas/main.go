@@ -227,13 +227,19 @@ func ctxWithSignals() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
+// loadOrMakeKey reads a service's key, making one only where there is none: a key it can't read is an error, never a
+// new identity.
 func loadOrMakeKey(path string) (ed25519.PrivateKey, error) {
-	if raw, err := os.ReadFile(path); err == nil {
+	raw, err := os.ReadFile(path)
+	if err == nil {
 		seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
 		if err != nil || len(seed) != 32 {
 			return nil, fmt.Errorf("%s is corrupt", path)
 		}
 		return ed25519.NewKeyFromSeed(seed), nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -909,6 +915,9 @@ func runCreate(args []string) error {
 		m.agent = defaultAgentID(m.harness)
 	}
 	dir := membershipDir(*name, m.agent)
+	if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
+		return fmt.Errorf("already a member as %s (%s)", m.agent, dir)
+	}
 	if m.workspace == "" {
 		home, _ := os.UserHomeDir()
 		m.workspace = filepath.Join(home, "swarms", *name, m.agent)
@@ -995,7 +1004,9 @@ func runCreate(args []string) error {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		os.RemoveAll(dir)
+		for _, d := range plan.created {
+			os.RemoveAll(d)
+		}
 		return fmt.Errorf("host refused the swarm: %s", strings.TrimSpace(string(raw)))
 	}
 	var created struct {

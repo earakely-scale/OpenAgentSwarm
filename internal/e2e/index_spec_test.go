@@ -321,6 +321,8 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 		{"/v1/swarms/{id}/search", sw + "/search?q=add"},
 		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=tasks"},
 		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=talk"},
+		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=decls"},
+		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=decls&decl_kind=def&holder=alice"},
 		{"/v1/swarms/{id}/symbols", sw + "/symbols?repo=lib&path=add.py"},
 		{"/v1/swarms/{id}/definition", sw + "/definition?repo=lib&name=add"},
 		{"/v1/swarms/{id}/definition", sw + "/definition?repo=lib&name=add&path=add.py&line=2"},
@@ -411,6 +413,7 @@ func TestIndexAnswersAsItsSpecSays(t *testing.T) {
 		{"/v1/swarms/{id}/definition", sw + "/definition?repo=lib&name=add&path=add.py&line=0"},
 		{"/v1/swarms/{id}/references", sw + "/references?repo=lib&name=nothing"},
 		{"/v1/swarms/{id}/references", sw + "/references?repo=lib&name=add&limit=0"},
+		{"/v1/swarms/{id}/search", sw + "/search?q=add&kind=decls&decl_kind=heading"},
 	} {
 		resp, raw := fetch(e.path)
 		listed := sp.operation(e.route)["responses"].(map[string]any)

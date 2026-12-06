@@ -1,3 +1,7 @@
+.lead {
+  font-size: 13px;
+}
+
 .box {
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -519,5 +523,72 @@
 
   .bead {
     transition: none;
+  }
+}
+
+/* A phone: each attempt reads in full in the page's own scroll rather than in a box of its own, and its controls and
+   words are a thumb's and the page's size. */
+@media (max-width: 640px) {
+  .summary,
+  .review,
+  .words {
+    max-height: none;
+  }
+
+  .lead,
+  .where,
+  .by,
+  .beats,
+  .refs,
+  .reviewWho,
+  .notes,
+  .deltaFacts,
+  .words,
+  .filesHead,
+  .more,
+  .missing,
+  .code > summary {
+    font-size: 14px;
+  }
+
+  .fileList {
+    font-size: 13px;
+  }
+
+  .tabLabel {
+    font-size: 12px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .tool {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .tab {
+    min-height: 44px;
+  }
+
+  .code > summary {
+    padding-block: 12px;
+    margin-bottom: 0;
+  }
+
+  .more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .by :global(.agent-link),
+  .beats :global(.agent-link),
+  .reviewWho :global(.agent-link) {
+    min-height: 44px;
+  }
+
+  .beats li {
+    padding-block: 0;
+    border-radius: 22px;
   }
 }

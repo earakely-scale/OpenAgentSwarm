@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useShortcuts } from "@/components/keys/registry";
 import { SheetFrame } from "@/components/SheetFrame";
 import { clockText, dayText } from "@/lib/benchMath";
 import { clip, harness, plural } from "@/lib/format";
 import { landed, linesLabel, newness, runLabel, shortAge, summarize, toRuns, type Run } from "@/lib/provenanceRuns";
 import type { Blame } from "@/lib/provenanceTypes";
+import { agentShades } from "@/lib/shades";
 import { BlameCard, Who } from "./parts";
 import s from "./WhoWrote.module.css";
 
@@ -60,6 +62,16 @@ function runAt(tops: number[], y: number) {
  * focus naming its task, worker, reviewer and commit. The gutter is drawn into the code's own box, beside React's
  * nodes, which it never touches.
  */
+/** The gutter's own keys, which answer while one of its runs has focus (onKey below), listed in the help while it shows. */
+const IN_RUNS = "In Who wrote this, on a run of lines";
+const RUN_KEYS = [
+  { keys: ["ArrowUp", "ArrowDown"], does: "The run before or after", where: IN_RUNS },
+  { keys: ["PageUp", "PageDown"], does: "Ten runs back or on", where: IN_RUNS },
+  { keys: ["Home", "End"], does: "The first or the last run", where: IN_RUNS },
+  { keys: ["Enter", " "], does: "Open the run's links", where: IN_RUNS },
+  { keys: ["Escape"], does: "Close them", where: IN_RUNS },
+];
+
 export function WhoWrote({ blame, host, handle, anchor }: Props) {
   const runs = useMemo(() => toRuns(blame), [blame]);
   const sum = useMemo(() => summarize(blame), [blame]);
@@ -72,6 +84,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
   const [active, setActive] = useState(0);
   const [card, setCard] = useState<{ run: number; pinned: boolean }>();
   const [sheet, setSheet] = useState<number>();
+  useShortcuts(on ? RUN_KEYS : []);
   /** The sheet was opened from a run's button, which the keyboard goes back to when it closes. */
   const sheetByKey = useRef(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -474,14 +487,7 @@ function Summary({ blame, sum, on, toggle, where }: { blame: Blame; sum: ReturnT
   const total = blame.ranges.reduce((n, r) => n + r[1], 0);
   const agents = sum.shares.filter((x) => x.agent);
   const one = agents.length === 1 ? agents[0] : undefined;
-  // Agents of one harness share its colour: each after the first a shade of it, so the bar tells them apart.
-  const seen = new Map<string, number>();
-  const shade = agents.map((a) => {
-    const c = harness(a.harness).color;
-    const k = seen.get(c) ?? 0;
-    seen.set(c, k + 1);
-    return k ? `color-mix(in srgb, ${c} ${[100, 72, 52, 38][k % 4]}%, var(--shade))` : c;
-  });
+  const shade = agentShades(agents);
   return (
     <div className={s.summary}>
       <div className={s.shares} role="img" aria-label={`Lines by worker: ${[...agents.map((a) => `${a.agent} ${Math.round((100 * a.lines) / total)}%`), ...(sum.none ? [`no task ${Math.round((100 * sum.none) / total)}%`] : [])].join(", ")}`}>

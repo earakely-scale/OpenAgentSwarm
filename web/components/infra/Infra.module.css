@@ -1030,3 +1030,85 @@
     transition: none;
   }
 }
+
+/* Shown on a narrow screen alone, where the table scrolls sideways under its sticky first column. */
+.sideways {
+  display: none;
+}
+
+/* A phone: the table says it scrolls and shades the edge that has more; a swarm's row head is one target; the links
+   and filters are 44px; and the words read at 13 to 14px. */
+@media (max-width: 640px) {
+  .sideways {
+    display: block;
+    margin-top: 14px;
+    font-size: 14px;
+    color: var(--text-3);
+  }
+
+  .sideways + .tableWrap {
+    margin-top: 8px;
+  }
+
+  .tableWrap {
+    background:
+      linear-gradient(to left, var(--ink-1) 40%, transparent) right / 28px 100% no-repeat local,
+      radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--shadow) 55%, transparent), transparent) right / 12px 100% no-repeat scroll;
+  }
+
+  .matrix,
+  .rule {
+    font-size: 14px;
+  }
+
+  /* As wide as a desktop's, so that its words at 14px wrap no more than they did at 13px. */
+  .matrix {
+    min-width: 940px;
+  }
+
+  .rowMeta,
+  .tileDetail,
+  .checkWho {
+    font-size: 13px;
+  }
+
+  .checkValue {
+    font-size: 13.5px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .chip {
+    min-height: 44px;
+  }
+
+  .hostMore {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .swarmLink::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  /* A link in a line of words takes a line of a thumb's height to itself, so the lines around it keep their own. */
+  .hostName a,
+  .back a,
+  .facts dd a,
+  .partUrl a,
+  .partSwarm a,
+  .lagWhat a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .facts dd a,
+  .partSwarm a,
+  .lagWhat a {
+    min-width: 44px;
+  }
+}

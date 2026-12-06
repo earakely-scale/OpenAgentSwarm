@@ -25,6 +25,7 @@ import {
   type DocCommand,
   type DocFlag,
 } from "@/lib/docs/cli";
+import { guidePath, stepsUsing } from "@/lib/docs/guides";
 import { commandLd, DOCS_TITLE } from "@/lib/docs/ld";
 import { REPO } from "@/lib/format";
 import { JsonLd } from "@/lib/jsonld";
@@ -319,6 +320,24 @@ export default async function CommandPage({ params }: Props) {
                   </div>
                 ))}
               </div>
+            </section>
+          )}
+
+          {stepsUsing(c.name).length > 0 && (
+            <section className={s.section} aria-labelledby="in-guides">
+              <h2 id="in-guides">In the guides</h2>
+              <ul className={s.inGuides}>
+                {stepsUsing(c.name).map(({ guide, step, n }) => (
+                  <li key={`${guide.slug} ${step.id}`}>
+                    <IntentLink href={`${guidePath(guide)}#${step.id}`}>
+                      <span>{guide.title}</span>
+                      <b>
+                        Step {n}: {step.title}
+                      </b>
+                    </IntentLink>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
 

@@ -1,6 +1,7 @@
 import "server-only";
 import "katex/dist/katex.min.css";
 import Link from "next/link";
+import type { Element, ElementContent } from "hast";
 import type { ComponentProps } from "react";
 import { MarkdownAsync } from "react-markdown";
 import rehypeKatex from "rehype-katex";
@@ -40,7 +41,7 @@ export async function Markdown({ text, refs, lang, className }: Props) {
       skipHtml: true,
       remarkPlugins: [remarkGfm, remarkMath, [remarkRefs, refs]],
       rehypePlugins: [[rehypeKatex, KATEX], [rehypeHighlight, { lang }]],
-      components: { a: Anchor, img: Image, h1: H3, h2: H3, h3: H4, h4: H4, h5: H4, h6: H4 },
+      components: { a: Anchor, img: Image, pre: Pre, table: Table, p: Paragraph, span: MathSpan, h1: H3, h2: H3, h3: H4, h4: H4, h5: H4, h6: H4 },
       children: escapeMoney(src),
     });
     return <div className={cls}>{body}</div>;
@@ -71,6 +72,28 @@ function Anchor({ href, children, id }: ComponentProps<"a"> & { node?: unknown }
       {children}
     </a>
   );
+}
+
+/** Whether an element holds math, which can't wrap and so scrolls in its box when wider than it. */
+const holdsMath = (n?: ElementContent): boolean =>
+  n?.type === "element" && (String(n.properties?.className ?? "").includes("katex") || n.children.some(holdsMath));
+
+/** What scrolls when it's wider than the text (a code block, a table, a paragraph with math, a formula on its own line)
+ * takes focus, so that it scrolls by keys too. */
+function Pre({ node: _, ...props }: ComponentProps<"pre"> & { node?: Element }) {
+  return <pre {...props} tabIndex={0} />;
+}
+
+function Table({ node: _, ...props }: ComponentProps<"table"> & { node?: Element }) {
+  return <table {...props} tabIndex={0} />;
+}
+
+function Paragraph({ node, ...props }: ComponentProps<"p"> & { node?: Element }) {
+  return <p {...props} tabIndex={holdsMath(node) ? 0 : undefined} />;
+}
+
+function MathSpan({ node: _, ...props }: ComponentProps<"span"> & { node?: Element }) {
+  return <span {...props} tabIndex={props.className?.split(" ").includes("katex-display") ? 0 : undefined} />;
 }
 
 function Image({ src, alt }: ComponentProps<"img"> & { node?: unknown }) {

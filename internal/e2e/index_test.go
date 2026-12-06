@@ -352,6 +352,25 @@ func TestIndexServesWhatASwarmDoes(t *testing.T) {
 		found.Hits[0].Snippets[0].Lines[0].Text != "def add(a, b):" || len(found.Repos) != 1 || found.Repos[0].Ref != task.Change.Head {
 		t.Fatalf("code search finds add's definition at the reviewed head: %+v", found)
 	}
+	// Declarations by name, each naming who holds its lines once the owners count has read its file, which the
+	// search's first ask starts.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		found = index.SearchResults{}
+		get("/v1/swarms/"+id+"/search?kind=decls&q=add", &found)
+		if len(found.Repos) == 1 && found.Repos[0].Holders == "counted" {
+			break
+		}
+		if h := found.Repos; len(h) != 1 || h[0].Holders != "counting" {
+			t.Fatalf("a count of who holds the lines says it is going on: %+v", h)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the owners count never finished: %+v", found.Repos)
+		}
+	}
+	if len(found.Hits) != 1 || found.Hits[0].Symbol == nil || found.Hits[0].Symbol.Full != "add" || found.Hits[0].Match != "exact" ||
+		found.Hits[0].Holder == nil || found.Hits[0].Holder.Agent != "alice" || len(found.Holders) != 1 || found.Counts.Decls != 1 {
+		t.Fatalf("declarations search finds add, held by alice: %+v", found)
+	}
 	get("/v1/swarms/"+id+"/search?kind=tasks&q=haiku", &found)
 	if len(found.Hits) != 1 || found.Hits[0].Task != plain || found.Hits[0].Status != "accepted" || found.Counts.Code != 0 {
 		t.Fatalf("task search: %+v", found)
