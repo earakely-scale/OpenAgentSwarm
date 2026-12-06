@@ -60,7 +60,7 @@ export type DeclView = {
 /** The lines of a declaration its page shows. */
 export const SHOWN = 60;
 
-export type DeclRead = { ok: true; view: DeclView } | { ok: false; error: Failure["error"] } | { ok: false; error: "elsewhere"; full: string };
+export type DeclRead = { ok: true; view: DeclView } | { ok: false; error: Failure["error"] } | { ok: false; error: "elsewhere"; repo: string; full: string };
 
 const swarm = (id: string) => `/v1/swarms/${encodeURIComponent(id)}`;
 
@@ -79,7 +79,7 @@ export async function readDecl(d: Detail, repoName: string, full: string, o: { p
   if (!def.ok) return def;
   const named = def.data.targets.filter((t) => t.kind !== "namespace" && t.kind !== "module");
   const exact = named.filter((t) => t.full === full);
-  if (!exact.length) return named.length === 1 ? { ok: false, error: "elsewhere", full: named[0].full } : { ok: false, error: "missing" };
+  if (!exact.length) return named.length === 1 ? { ok: false, error: "elsewhere", repo: repo.name, full: named[0].full } : { ok: false, error: "missing" };
   const sym = exact.find((t) => t.path === o.path) ?? exact[0];
   const path = new URLSearchParams({ path: sym.path });
   const [blame, file, refs] = await Promise.all([

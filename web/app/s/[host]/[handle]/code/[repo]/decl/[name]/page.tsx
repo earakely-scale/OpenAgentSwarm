@@ -35,8 +35,6 @@ async function load(params: Props["params"]) {
   const r = await loadSwarm(params);
   if (!r.ok) return { r, repo, name };
   const x = await readDecl(r.data, repo, name);
-  // A name the code writes only the end of is the declaration it ends, at its own address.
-  if (!x.ok && x.error === "elsewhere") permanentRedirect(declPath(r.data, repo, x.full));
   // No such declaration, or an index from before code navigation, which can't say: no page.
   if (!x.ok && (x.error === "missing" || x.error === "old" || x.error === "bad")) notFound();
   return { r, repo, name, x };
@@ -46,7 +44,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const { r, name, x } = await load(params);
   if (!r.ok) return unloaded(r, name);
-  if (!x?.ok) return { title: pageTitle(name, swarmName(r.data)) };
+  // A name the code writes only the end of is answered by the page, which sends it on to the declaration it ends.
+  if (!x?.ok) return { title: pageTitle(x?.error === "elsewhere" ? x.full : name, swarmName(r.data)) };
   const d = r.data;
   const v = x.view;
   const genre = declGenre(v.sym);
@@ -64,6 +63,7 @@ export default async function DeclPage({ params }: Props) {
   const { r, x } = await load(params);
   if (!r.ok || !x) return null;
   const d = r.data;
+  if (!x.ok && x.error === "elsewhere") permanentRedirect(declPath(d, x.repo, x.full));
   if (!x.ok) {
     keepLastGood({ ok: false, error: x.error }, "a declaration");
     return (
