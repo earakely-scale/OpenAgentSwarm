@@ -381,7 +381,10 @@ async function main() {
   await warm();
 
   const fonts = fontsOf();
-  const browser = await chromium.launch();
+  // Text laid out unhinted, as on the Android phone it plays and on a Mac: the headless shell hints glyphs fully on
+  // Linux, which snaps their advances to whole pixels, so a CI runner drew Liberation Sans's bold 3% narrower than a
+  // Mac draws Arial's and Inter's 3% wider, and a row of buttons that wraps in the fonts fit on one line before them.
+  const browser = await chromium.launch({ args: ["--font-render-hinting=none"] });
   const index = await benchmark(browser);
   const rate = Math.max(1, Math.min(30, index / TARGET));
   console.log(`vitals-lab: this machine's benchmark index is ${Math.round(index)}, so the CPU is slowed ${rate.toFixed(2)}× to ${TARGET}`);

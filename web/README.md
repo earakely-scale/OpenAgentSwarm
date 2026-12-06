@@ -510,8 +510,11 @@ index, in Chromium as a mid-range phone on slow 4G (Lighthouse's mobile profile:
 painted, total blocking time and bytes transferred must each be within its budget. Every load of a page measures the
 same, so the budgets are close: one moment, a whole minute, is now for the fake index, the server and the browser, as in
 the visual mode, so a change made "now" reads "0s ago" in every run; the site's fonts are already in the browser's cache,
-as after a visitor's first page; and the CPU is slowed not by a fixed factor but to a fixed speed, the throttle being
-how fast a benchmark runs in this machine's browser over a target, so a laptop and a CI runner block for about as long.
+as after a visitor's first page; the text is laid out unhinted, as on the phone and on a Mac, where Chromium's
+headless shell on Linux hints glyphs fully and snaps their advances to whole pixels (CI's runners drew a fallback's
+bold labels 3% narrower and the fonts' 3% wider, so a row of buttons fit on one line until the fonts came); and the CPU
+is slowed not by a fixed factor but to a fixed speed, the throttle being how fast a benchmark runs in this machine's
+browser over a target, so a laptop and a CI runner block for about as long.
 Chrome leaves moves under 3 px out of CLS, so `moved` counts the pixels each of the first two screens' elements moved
 in the layout after the first paint, up to 3 an element: every pixel of a move CLS leaves out, and 3 for one it counts,
 however far. Machines lay text out a little differently, and a sum of every pixel multiplied that by every element a
