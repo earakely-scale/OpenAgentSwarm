@@ -114,7 +114,12 @@ whose policy names it the relay (`Inherited`); named only as the backup, it deci
 replacement below (`Replacing`). A relay a rules-5 genesis doesn't name, holding nothing of the swarm, takes a post on
 the genesis as before when the genesis's host key checks its proof (a swarm still at its first tenure), and answers 409
 when it doesn't; one taken up from a note that decided nothing answers a proof it can't place with 409 too, so that a
-bridge sends a fresher note.
+bridge sends a fresher note. A swarm that began on rules 4 and voted itself onto rules 5 and a committee is answered
+the same way once a post's proof names the committee in its policy leaf: the genesis says rules 4, and a relay that
+holds only the genesis can't check the proof, so the leaf is read unchecked, which only turns the refusal (401) into the
+request for the note (409) that a bridge sends it on. A swarm still on rules 3 or 4 names no committee and gets 401 as
+before. Answering by the genesis's rules alone, a backup named after such an upgrade refused every member's proof with
+401 once the relay was lost, and the swarm froze for good (`TestCommitteeUpgradedFromRules4ReplacesALostRelay`).
 
 *Why anchored to the genesis.* The relay is trusted for order, and a relay's trust in a swarm is the chain of decisions
 it followed. A relay that took the swarm up from any note it was shown would follow any made-up log a faulty member
@@ -200,12 +205,22 @@ it replaces only a decision it took over from the lost relay's note, whose notic
 
 *A takeover shown by its certificate alone, twice.* A relay checks a post's proof against what it held when the post
 came in, outside its lock, so two posts in flight together are checked against the same trust. A takeover a proof shows
-by its certificate alone (the carried exit's, or the replacement's at a backup that holds no decision of it, as after a
-restart, which drops a decision taken over from the lost relay's note) moves the relay only while it is still the next
-tenure: a second post's proof of the same takeover, checked before the first moved the relay on, would follow it again
-and undo the decision the first post's notice had made of the tenure after, and the second notice would decide that
-tenure too, against the first notice in the mailbox that every member takes. The relay would then hold a decision no
+by its certificate alone (the carried exit's, or the replacement's at a backup that holds no decision of it) moves the
+relay only while it is still the next tenure: a second post's proof of the same takeover, checked before the first
+moved the relay on, would follow it again and undo the decision the first post's notice had made of the tenure after,
+and the second notice would decide that tenure too, against the first notice in the mailbox that every member takes. The relay would then hold a decision no
 member follows, which it keeps across restarts since the notice is its own, and refuse every later log.
+
+*A restart, and a verdict that went stale* (the model's `backup-wedge-prefix` and `backup-behind-prefix`). A restart
+drops a decision whose notice the relay's mailbox lacks, as a crash between saving the decision and appending its notice
+leaves it; it keeps one it took over from the note it took the swarm up from, whose notice is in the lost relay's
+mailbox, and a winner's served mark, skip or next tenure that note gave. Dropping those too, a backup restarted after
+taking up the incoming member's move let a replacement decide the tenure in its place, and refused for good the log the
+move began, which carries no certificate. And a post checked against an inherited exit that gathered the quorum, and
+kept after the replacement decided the tenure in its place, moves the backup to the exit's target as a carried takeover
+would: its proof showed the takeover by the quorum's certificate, checked against the state root at its base, and two
+statements of one tenure can't both gather the quorum. Dropping it, the backup could still be before that tenure when
+the swarm took the one after, and no proof places a relay two tenures behind.
 
 *Why a quorum, when the target rule already keeps one host.* The model's `replace-noquorum` passes without it: naming
 `moving` is what keeps one host per tenure. The quorum keeps one member, the incoming member among them, from moving a
@@ -555,8 +570,11 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   genesis's relay; the inherited decision and the `Inherited` and `Replacing` modes; a notice that names a relay
   decided only by that relay; the policy leaf taken as naming the relay, the next relay or the backup as above; 409
   (`ErrNeedBootstrap`); a decision's relays from the base's policy leaf. `TestRelayTakesASwarmUpFromTheRelayBefore`,
-  `TestRelayTakesASwarmUpAsTheReplacementOfALostRelay`, `TestRelayTakesASwarmUpFromADecisionsBase` and
-  `TestRelayNamedAtTheFirstTenureNeedsNoBootstrap` cover them, with forged, unnamed and undecided notes.
+  `TestRelayTakesASwarmUpAsTheReplacementOfALostRelay`, `TestRelayTakesASwarmUpFromADecisionsBase`,
+  `TestRelayNamedAtTheFirstTenureNeedsNoBootstrap` and `TestRelayTakesUpASwarmThatMovedOntoRules5` cover them, with
+  forged, unnamed and undecided notes; `TestBackupKeepsTheDecisionItTookOverAcrossARestart`,
+  `TestBackupDropsItsOwnDecisionACrashKeptOut` and `TestBackupFollowsACertifiedTakeoverCheckedBeforeTheReplacement` a
+  backup's restarts and stale verdicts.
 - **Host**: `drainForced` reads the relay that ordered the takeover; so does a bridge's check of the takeover's forced
   messages (`readingRelayLocked`). `TestChaosCommitteeCensorsAcrossARelaySwitch` has a censoring member take the swarm
   over at the takeover that applies a voted change: every bridge raises the omission from the old relay, and the
