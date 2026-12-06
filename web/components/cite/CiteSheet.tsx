@@ -188,7 +188,7 @@ export function CiteSheet({
         </p>
       ) : (
         <>
-          <Pinned w={got.work} pin={pin} state={state} />
+          {format !== "embed" && <Pinned w={got.work} pin={pin} state={state} />}
           <div className={s.tabs} role="tablist" aria-label="Citation formats" onKeyDown={onKey}>
             {tabs.map((t) => (
               <button
