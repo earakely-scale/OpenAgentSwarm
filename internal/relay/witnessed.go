@@ -27,10 +27,13 @@ type Witnessed struct {
 	mu       sync.Mutex
 	tree     tlog.Tree
 	receipts []string
+	notices  noticeCount      // the entries held, counted as notices of their tenures (notice.go)
 	cp       *tlog.Checkpoint // the newest witnessed checkpoint checked
 	cpRaw    []byte
 	last     *tlog.Checkpoint // the newest checkpoint the relay signed that was checked, witnessed or not
 	lastRaw  []byte
+	held     *tlog.Checkpoint // the newest witnessed checkpoint checked within the entries held, for Evidence
+	heldRaw  []byte
 }
 
 // NewWitnessed starts a reader's copy of the swarm's mailbox on the relay with note key vkey.
@@ -52,25 +55,51 @@ func (w *Witnessed) Checkpoint() []byte {
 
 // Fork is a portable proof that a relay showed two histories of a swarm's mailbox: a mailbox checkpoint it signed, and
 // either a second checkpoint of the same size with another root (Other), or its receipts of the checkpoint's first
-// Size entries (Receipts), whose leaves have another root. Anyone with the relay's key can check it (Check).
+// Size entries (Receipts), whose leaves have another root. Or that a follow note it signed lies about its decision
+// (Note and Entry, notice.go): the note claims its decision of the next tenure is the first notice of that tenure in
+// the relay's witnessed mailbox, and the entry, under a checkpoint the relay signed (Checkpoint, the entry's), shows
+// another. Anyone with the relay's key can check it (Check).
 type Fork struct {
-	Swarm      string   `json:"swarm"`
-	Relay      string   `json:"relay"` // the relay's note key
-	Checkpoint string   `json:"checkpoint"`
-	Other      string   `json:"other,omitempty"`
-	Receipts   []string `json:"receipts,omitempty"`
+	Swarm      string          `json:"swarm"`
+	Relay      string          `json:"relay"` // the relay's note key
+	Checkpoint string          `json:"checkpoint"`
+	Other      string          `json:"other,omitempty"`
+	Receipts   []string        `json:"receipts,omitempty"`
+	Note       string          `json:"note,omitempty"`
+	Entry      *NoticeEvidence `json:"entry,omitempty"`
+}
+
+// Kind names what the proof shows: "checkpoints", "receipts" or "note".
+func (f *Fork) Kind() string {
+	switch {
+	case f.Note != "":
+		return "note"
+	case f.Other != "":
+		return "checkpoints"
+	}
+	return "receipts"
 }
 
 func (f *Fork) Error() string {
-	if f.Other != "" {
+	switch f.Kind() {
+	case "note":
+		return "the relay signed a follow note whose decision isn't the first notice of its tenure in its own mailbox"
+	case "checkpoints":
 		return "the relay signed two checkpoints of the mailbox with one size and two roots"
 	}
 	return fmt.Sprintf("the relay signed a checkpoint of the mailbox that its own receipts of its first %d entries "+
 		"contradict", len(f.Receipts))
 }
 
-// Check verifies the proof under the relay's key: nil means the relay signed two histories of the mailbox.
+// Check verifies the proof under the relay's key: nil means the relay signed two histories of the mailbox, or a follow
+// note that lies about its decision.
 func (f Fork) Check() error {
+	if f.Note != "" {
+		if f.Entry == nil || f.Checkpoint != f.Entry.Checkpoint {
+			return errors.New("the proof's checkpoint isn't its entry's")
+		}
+		return f.noteLie()
+	}
 	origin := MailboxOrigin(f.Relay, f.Swarm)
 	cp, err := tlog.ParseCheckpoint([]byte(f.Checkpoint), f.Relay)
 	if err != nil {
@@ -110,17 +139,49 @@ func (f Fork) Check() error {
 	return nil
 }
 
-// leaves checks entries read from index from: each carries the relay's receipt of its index in this swarm's mailbox.
+// leaves checks entries read from index from: each carries the relay's receipt of its index in this swarm's mailbox,
+// whose notice ordinal, if any, is its place among the notices of its tenure, as every notice's receipt names once one
+// did (notice.go). Call with w.mu held.
 func (w *Witnessed) leaves(entries []Entry, from int64) ([][]byte, error) {
 	var out [][]byte
+	count := w.notices.clone()
 	for i, e := range entries {
 		rec, err := OpenReceipt(e.Receipt, w.VKey)
 		if err != nil || rec.Swarm != w.Swarm || rec.Index != from+int64(i) || e.Index != rec.Index {
 			return nil, fmt.Errorf("entry %d carries no receipt of the relay's for it", from+int64(i))
 		}
+		if err := count.next(rec, e.Message); err != nil {
+			return nil, err
+		}
 		out = append(out, rec.Leaf())
 	}
 	return out, nil
+}
+
+// hold adds entries checked by leaves to the copy. Call with w.mu held.
+func (w *Witnessed) hold(entries []Entry, leaves [][]byte) {
+	for i, l := range leaves {
+		w.tree.Add(l)
+		w.receipts = append(w.receipts, entries[i].Receipt)
+		rec, _ := OpenReceipt(entries[i].Receipt, w.VKey)
+		w.notices.next(rec, entries[i].Message)
+	}
+}
+
+// Evidence is the evidence of entry i, which holds message, under the newest witnessed checkpoint the copy checked
+// that its entries reach, or nil when no such checkpoint covers it.
+func (w *Witnessed) Evidence(i int64, message json.RawMessage) *NoticeEvidence {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.held == nil || i < 0 || i >= w.held.Size {
+		return nil
+	}
+	proof, err := w.tree.InclusionProof(w.held.Size, i)
+	if err != nil {
+		return nil
+	}
+	return &NoticeEvidence{Relay: w.VKey, Checkpoint: string(w.heldRaw), Index: i, Receipt: w.receipts[i],
+		Message: append(json.RawMessage(nil), message...), Inclusion: proof}
 }
 
 // TakeUnchecked takes entries read after those held without a checkpoint: a reader that doesn't act on the relay's
@@ -132,10 +193,7 @@ func (w *Witnessed) TakeUnchecked(entries []Entry) error {
 	if err != nil {
 		return err
 	}
-	for i, l := range leaves {
-		w.tree.Add(l)
-		w.receipts = append(w.receipts, entries[i].Receipt)
-	}
+	w.hold(entries, leaves)
 	return nil
 }
 
@@ -162,13 +220,13 @@ func (w *Witnessed) Take(entries []Entry, checkpoint []byte, witnesses []string,
 			return 0, err
 		}
 	}
-	if w.cp == nil || w.cp.Size <= m {
+	if w.cp == nil {
 		return 0, nil
 	}
-	take := min(k, w.cp.Size-m)
-	for i := int64(0); i < take; i++ {
-		w.tree.Add(leaves[i])
-		w.receipts = append(w.receipts, entries[i].Receipt)
+	take := max(0, min(k, w.cp.Size-m))
+	w.hold(entries[:take], leaves[:take])
+	if w.cp.Size <= w.tree.Size() {
+		w.held, w.heldRaw = w.cp, w.cpRaw
 	}
 	return int(take), nil
 }

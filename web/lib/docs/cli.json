@@ -4735,7 +4735,7 @@
       "summary": "Replay a membership's copy of the log from scratch, apart from its bridge, and check it against the host's signed checkpoint.",
       "about": [
         "It rebuilds the state from every entry, reports any entry the rules refuse (which the host should never have logged), and checks that the checkpoint's root is the root of the entries replayed and that the witnesses the policy names cosigned it. Anyone holding a copy can check the swarm's history themselves.",
-        "It also checks the membership's relay-fork.json, which a bridge keeps when the relay signed two histories of the swarm's mailbox, or the proof --relay-fork names, one another member sent: of this swarm, against a relay the log's policy named, and checking under that relay's key. A proof that checks is reported as the relay's fork, no fault of the log; anything else is a problem."
+        "It also checks the membership's relay-fork.json, which a bridge keeps when the relay signed two histories of the swarm's mailbox, or a follow note whose decision isn't the first notice of its tenure in its witnessed mailbox, or the proof --relay-fork names, one another member, or a relay that refused the note, sent: of this swarm, against a relay the log's policy named, and checking under that relay's key. A proof that checks is reported as the relay's fork, no fault of the log; anything else is a problem."
       ],
       "flags": [
         {
@@ -4776,7 +4776,7 @@
         },
         {
           "cmd": "oas verify --relay-fork ./relay-fork.json",
-          "about": "Check a proof that the relay signed two histories of the mailbox."
+          "about": "Check a proof that the relay signed two histories of the mailbox, or a lying follow note."
         }
       ],
       "see": [

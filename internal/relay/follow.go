@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -34,20 +35,53 @@ const (
 var ErrNeedBootstrap = errors.New("the relay hasn't taken this swarm up yet: send the follow note of the relay before")
 
 // Bootstrap is what takes a relay to a swarm at a later tenure: follow notes from the genesis's relay to the relay
-// before this one, oldest first, each signed by a relay the note before it names.
+// before this one, oldest first, each signed by a relay the note before it names. Evidence, outside the notes and
+// checked on its own, is the first notice of the next tenure in a witnessed history of the deciding relay's mailbox:
+// the last note's decision is inherited only when it is that notice, on a swarm whose relays stamp notices (notice.go).
 type Bootstrap struct {
-	Notes []string `json:"notes"`
+	Notes    []string        `json:"notes"`
+	Evidence *NoticeEvidence `json:"evidence,omitempty"`
 }
 
-// Follow is a relay's follow note for a swarm and the notes it took the swarm up from.
+// Follow is a relay's follow note for a swarm, the notes it took the swarm up from, and the evidence of its decision of
+// the next tenure, once a witnessed checkpoint of the deciding relay's mailbox covers that notice.
 type Follow struct {
-	Note     string   `json:"note"`
-	Pedigree []string `json:"pedigree,omitempty"`
+	Note     string          `json:"note"`
+	Pedigree []string        `json:"pedigree,omitempty"`
+	Evidence *NoticeEvidence `json:"evidence,omitempty"`
 }
 
 // Bootstrap is the bootstrap a relay after this one takes the swarm up from.
 func (f Follow) Bootstrap() *Bootstrap {
-	return &Bootstrap{Notes: append(append([]string{}, f.Pedigree...), f.Note)}
+	return &Bootstrap{Notes: append(append([]string{}, f.Pedigree...), f.Note), Evidence: f.Evidence}
+}
+
+// FollowView is what a reader of a follow note needs of it to check its decision against the mailbox it read: the
+// tenure the note's relay follows, whether its decisions are inherited only on evidence (Firsts), and its decision
+// of the next tenure, if any: the notice's id, the relay whose notice it was, and the index it claims in that relay's
+// witnessed mailbox (-1 when it claims none).
+type FollowView struct {
+	Tenure  int
+	Firsts  bool
+	Decided string
+	By      string
+	Claim   int64
+}
+
+// ViewFollow verifies a follow note under vkey and reads what FollowView names.
+func ViewFollow(note, vkey string) (FollowView, error) {
+	b, err := openFollow(note, vkey)
+	if err != nil {
+		return FollowView{}, err
+	}
+	v := FollowView{Tenure: b.Tenure, Firsts: b.Firsts, Claim: -1}
+	if d := b.Decided; d != nil {
+		v.Decided, v.By = d.Notice, d.By
+		if d.Witnessed != nil {
+			v.Claim = d.Witnessed.Index
+		}
+	}
+	return v, nil
 }
 
 // relayRef names a relay as a policy does.
@@ -104,6 +138,10 @@ type followBody struct {
 	Then      *decision    `json:"then,omitempty"`
 	Prior     *prior       `json:"prior,omitempty"`
 	Relays    policyRelays `json:"relays"`
+	// Firsts marks a note of a relay that stamps notice ordinals (notice.go): each decision names the relay whose
+	// notice made it (By), and a successor inherits one only on the evidence that it is the first notice of its tenure
+	// in that relay's witnessed mailbox. A note without it, a relay's before it stamped, is read as before.
+	Firsts bool `json:"firsts,omitempty"`
 }
 
 // named is every relay the note's relay found the swarm's policy naming: at its newest tick, and at the base of the
@@ -142,7 +180,11 @@ func (r *Relay) Follow(swarm string) (Follow, bool, error) {
 	}
 	body := followBody{Swarm: swarm, Rules: t.rules, Tenure: t.Tenure, Host: t.Host, Base: t.Base, Origin: t.Origin,
 		Newest: t.Newest, Witnesses: t.Witnesses, Quorum: t.Quorum, Standbys: t.Standbys, Decided: t.Decided,
-		Skip: t.Skip, Then: t.Then, Prior: t.Prior, Relays: t.Relays}
+		Skip: t.Skip, Then: t.Then, Prior: t.Prior, Relays: t.Relays, Firsts: t.rules >= 5}
+	var evidence *NoticeEvidence
+	if body.Firsts {
+		body.Decided, evidence = r.claimLocked(swarm, t)
+	}
 	pedigree := append([]string{}, t.Pedigree...)
 	r.mu.Unlock()
 	canonical, err := proto.Canonical(body)
@@ -153,7 +195,72 @@ func (r *Relay) Follow(swarm string) (Follow, bool, error) {
 	if err != nil {
 		return Follow{}, false, err
 	}
-	return Follow{Note: string(signed), Pedigree: pedigree}, true, nil
+	return Follow{Note: string(signed), Pedigree: pedigree, Evidence: evidence}, true, nil
+}
+
+// claimLocked is the decision of the next tenure as a follow note names it, and its evidence. The relay's own decision
+// names it (By), and once a checkpoint of its mailbox the witness quorum cosigned covers the notice, and the notice's
+// receipt makes it the first of its tenure there, claims that place (Witnessed) beside the evidence; a relay never
+// claims a notice another of its tenure came before. A decision taken over from another relay's note carries that
+// note's claim, and the evidence it was taken over with. Call with r.mu held.
+func (r *Relay) claimLocked(swarm string, t *trust) (*decision, *NoticeEvidence) {
+	d := t.Decided
+	if d == nil {
+		return nil, nil
+	}
+	out := *d
+	b, err := r.box(swarm)
+	at, own := b.lookup(d.Notice)
+	if err != nil || d.By != "" && d.By != r.VKey() || !own {
+		if e := t.Evidence; e != nil && d.By != "" && e.Relay == d.By && receiptID(e) == d.Notice {
+			return &out, e
+		}
+		return &out, nil
+	}
+	out.By, out.Witnessed = r.VKey(), nil
+	rec, err := OpenReceipt(b.entries[at].Receipt, r.VKey())
+	if err != nil || rec.Notice == nil || rec.Notice.Tenure != d.Tenure || rec.Notice.K != 0 {
+		return &out, nil
+	}
+	cp, n := r.witnessedLocked(swarm, t, b)
+	if cp == nil || at >= n {
+		return &out, nil
+	}
+	e, err := evidenceOf(b, r.VKey(), at, cp, n)
+	if err != nil {
+		return &out, nil
+	}
+	out.Witnessed = &noticeClaim{Index: at, Checkpoint: string(cp)}
+	return &out, e
+}
+
+// witnessedLocked is the newest checkpoint of a swarm's mailbox the witness quorum cosigned, and its size: for a swarm
+// whose policy names no witness, one the relay signs of the whole mailbox. Call with r.mu held.
+func (r *Relay) witnessedLocked(swarm string, t *trust, b *mailbox) ([]byte, int64) {
+	l := r.mailLogLocked(swarm)
+	if _, keys, quorum := cosignersLocked(t); len(keys) > 0 && quorum > 0 {
+		return l.witnessed, l.size
+	}
+	n := b.tree.Size()
+	root, err := b.tree.Root(n)
+	if err != nil {
+		return nil, 0
+	}
+	cp, err := r.signer.Checkpoint(MailboxOrigin(r.VKey(), swarm), n, root)
+	if err != nil {
+		return nil, 0
+	}
+	return cp, n
+}
+
+// receiptID is the message id an evidence's receipt names, unchecked.
+func receiptID(e *NoticeEvidence) string {
+	text, _, _ := strings.Cut(e.Receipt, "\n\n")
+	f := strings.Split(text, "\n")
+	if len(f) < 4 {
+		return ""
+	}
+	return f[3]
 }
 
 // openFollow verifies a follow note under vkey and reads it.
@@ -200,6 +307,7 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 	}
 	signers := []string{gw.Policy.Relay.VKey}
 	var body followBody
+	var anchored []string // the key that signed each note
 	mine := -1
 	for i, note := range b.Notes {
 		var err error
@@ -207,6 +315,7 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 		for _, vkey := range signers {
 			if body, err = openFollow(note, vkey); err == nil {
 				opened = true
+				anchored = append(anchored, vkey)
 				if vkey == r.VKey() {
 					mine = max(mine, body.Tenure)
 				}
@@ -244,5 +353,69 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 	t.Decided, t.Skip, t.Then, t.Prior = body.Decided, body.Skip, body.Then, body.Prior
 	t.Inherited = named.Relay != nil && named.Relay.VKey == r.VKey()
 	t.Replacing, t.mine = !t.Inherited, mine
+	if body.Firsts {
+		r.inheritWitnessed(swarm, t, body, b.Notes[len(b.Notes)-1], anchored, b.Evidence)
+	}
 	return t, nil
+}
+
+// inheritWitnessed keeps the decision of the next tenure that a note of a relay stamping notices names only when the
+// bootstrap's evidence shows it is the first notice of that tenure in a witnessed history of the mailbox of the relay
+// whose notice it was (By, a relay that signed a note of the bootstrap): the notice every member acted on. Else the
+// decision isn't inherited, nor its skip or the tenure after it; when the evidence is of the note's own relay's
+// mailbox and the decision was that relay's own, the witnessed first notice is inherited in its place, as far as the
+// notice alone fixes it (builtDecision): the swarm's own order. A note that claims its decision is that first notice
+// while the evidence shows another is a lie, kept as a portable proof (Fork with Note). A decision the note's relay
+// took over from a note that didn't say whose it was is inherited on its word, as every decision was before.
+func (r *Relay) inheritWitnessed(swarm string, t *trust, body followBody, note string, anchored []string,
+	ev *NoticeEvidence) {
+	d, signer := body.Decided, anchored[len(anchored)-1]
+	if d != nil && d.By == "" {
+		return
+	}
+	var s *shownNotice
+	why := "no evidence came with the note"
+	if ev != nil {
+		got, err := ev.open(swarm, body.Witnesses, body.Quorum)
+		switch {
+		case !slices.Contains(anchored, ev.Relay):
+			why = "its evidence is of a relay that signed no note of the bootstrap"
+		case err != nil:
+			why = "its evidence: " + err.Error()
+		case !got.first(body.Tenure + 1):
+			why = fmt.Sprintf("its evidence isn't the first notice of tenure %d", body.Tenure+1)
+		default:
+			s = got
+		}
+	}
+	if d != nil && s != nil && ev.Relay == d.By && s.fixes(d) {
+		t.Evidence = ev
+		return
+	}
+	switch {
+	case d != nil && s != nil && s.id == d.Notice:
+		why = fmt.Sprintf("the first notice of tenure %d in the witnessed mailbox, %s, doesn't make it", d.Tenure, s.id)
+	case d != nil && s != nil:
+		why = fmt.Sprintf("the first notice of tenure %d in the witnessed mailbox is %s, not the decision's %s",
+			d.Tenure, s.id, d.Notice)
+	}
+	t.Decided, t.Skip, t.Then, t.Evidence = nil, nil, nil, nil
+	if d != nil {
+		t.taken = fmt.Sprintf("the note's decision of tenure %d isn't inherited: %s", d.Tenure, why)
+	}
+	if d != nil && d.By == signer && d.Witnessed != nil && ev != nil && ev.Relay == signer {
+		if f := (&Fork{Swarm: swarm, Relay: signer, Checkpoint: ev.Checkpoint, Note: note, Entry: ev}); f.Check() == nil {
+			t.lie = f
+		}
+	}
+	if s != nil && ev.Relay == signer && (d == nil || d.By == signer) {
+		built, err := r.builtDecision(t, swarm, s, ev)
+		if err != nil {
+			t.taken += fmt.Sprintf("; nor the first notice in its place: %v", err)
+			return
+		}
+		t.Decided, t.Evidence = built, ev
+		t.taken += fmt.Sprintf("; the first notice of tenure %d in the witnessed mailbox, %s, is, in its place",
+			built.Tenure, built.Notice)
+	}
 }

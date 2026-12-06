@@ -89,14 +89,10 @@ func TestRelaySkipsASilentWinner(t *testing.T) {
 	r := newRig(t, func(*Relay) {}).open()
 	w, win, winKey, next, nextKey := committeeWorld(t, r)
 	alice, bob := w.keys["alice"], w.keys["bob"]
-	if err := w.announce(r, w.frozenNotice("host.failure", "bob", bob, w.tenure+2, win),
-		w.withLeaves(w.fork().tick(1003, "bob"))); err != nil {
-		t.Fatalf("a skip naming the winner itself: %v", err)
-	}
-	if err := w.announce(r, w.frozenNotice("host.failure", "bob", bob, w.tenure+3, next),
-		w.withLeaves(w.fork().tick(1004, "bob"))); err != nil {
-		t.Fatalf("an exit of a tenure past the skip's: %v", err)
-	}
+	undecided(t, w.announce(r, w.frozenNotice("host.failure", "bob", bob, w.tenure+2, win),
+		w.withLeaves(w.fork().tick(1003, "bob"))), "a skip naming the winner itself")
+	undecided(t, w.announce(r, w.frozenNotice("host.failure", "bob", bob, w.tenure+3, next),
+		w.withLeaves(w.fork().tick(1004, "bob"))), "an exit of a tenure past the skip's")
 	bare := w.withLeaves(w.fork().tick(1005, "alice"))
 	bare.Handoff = nil
 	err := w.announce(r, w.frozenNotice("host.failure", "alice", alice, w.tenure+2, next), bare)
@@ -160,10 +156,8 @@ func TestRelayTakesASkipFromTheFrozenLogAfterFollowingTheWinner(t *testing.T) {
 	if err := late.say(r, "bob", w.keys["bob"], late.tick(1010, "bob")); err != nil {
 		t.Fatalf("the late winner's log: %v", err)
 	}
-	if err := w.announce(r, w.frozenNotice("host.failure", "alice", alice, w.tenure+2, win),
-		w.withLeaves(late.tick(1011, "alice"))); err != nil {
-		t.Fatalf("a skip naming the winner, the relay's host now: %v", err)
-	}
+	undecided(t, w.announce(r, w.frozenNotice("host.failure", "alice", alice, w.tenure+2, win),
+		w.withLeaves(late.tick(1011, "alice"))), "a skip naming the winner, the relay's host now")
 	if err := w.announce(r, w.frozenNotice("host.failure", "alice", alice, w.tenure+2, next),
 		w.withLeaves(late.tick(1012, "alice"))); err != nil {
 		t.Fatalf("alice's skip from the frozen log, posted with a proof of the winner's log: %v", err)
@@ -214,10 +208,8 @@ func TestRelaySkipsAWinnerThatOnlyVouchesForItself(t *testing.T) {
 	own.exitTo(win, winKey)
 	own.handoff = nil
 	own.tick(1005, "alice")
-	if err := own.announce(r, own.frozenNotice("host.move", win.Name, winKey, w.tenure+2, win),
-		own.withLeaves(w.fork().tick(1006, "alice"))); err != nil {
-		t.Fatalf("the winner's notice carrying its own checkpoint: %v", err)
-	}
+	undecided(t, own.announce(r, own.frozenNotice("host.move", win.Name, winKey, w.tenure+2, win),
+		own.withLeaves(w.fork().tick(1006, "alice"))), "the winner's notice carrying its own checkpoint")
 	if err := w.announce(r, w.frozenNotice("host.failure", "alice", alice, w.tenure+2, next),
 		w.withLeaves(w.fork().tick(1007, "alice"))); err != nil {
 		t.Fatalf("alice's skip: %v", err)

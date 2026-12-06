@@ -135,6 +135,7 @@ func TestBackupsOwnReplacementYieldsToTheHandoffTheSwarmTook(t *testing.T) {
 		w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
 		t.Fatalf("the winner's host.move at the relay: %v", err)
 	}
+	witnessMailbox(t, w, r1)
 	late, _, _ := r1.Follow(w.swarm) // every bridge's note once the move is read; r1 is lost from here on
 	c := w.takeOver(win, winKey, "", nil)
 	c.moving, c.handoff = &next, map[string]any{"round": 1010, "from": c.hostKey()}
@@ -191,6 +192,7 @@ func TestBackupTakenUpFromAStaleNoteAsksForAFresherOne(t *testing.T) {
 		w.withLeaves(w.fork().tick(1002, "alice"))); err != nil {
 		t.Fatal(err)
 	}
+	witnessMailbox(t, w, r1)
 	stale, _, _ := r1.Follow(w.swarm)
 	staleProof := w.fork().tick(1003, "bob")
 	c := w.takeOver(s1, k1, "", nil)

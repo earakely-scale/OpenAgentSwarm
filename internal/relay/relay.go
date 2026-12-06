@@ -40,7 +40,7 @@ const MaxMessage = 64 << 10
 
 // MaxBody bounds a post's body: the message, the swarm's genesis (a message too) and a membership proof, which after an
 // exit at a rules-5 base carries the exit's certificate, and a bootstrap's follow notes.
-const MaxBody = 2*MaxMessage + MaxProof + exitcert.MaxSize + (MaxPedigree+1)*MaxFollowNote + 4096
+const MaxBody = 3*MaxMessage + MaxProof + exitcert.MaxSize + (MaxPedigree+1)*MaxFollowNote + 32<<10
 
 // RatePerMinute bounds how many messages one key may relay a minute.
 const RatePerMinute = 60
@@ -72,16 +72,22 @@ type Entry struct {
 	Receipt string          `json:"receipt"`
 }
 
-// Receipt is a receipt's content.
+// Receipt is a receipt's content. On a swarm whose genesis is on rules 5, a notice's receipt also names its place among
+// the notices of its tenure (notice.go), on a sixth line: "notice <tenure> <count before it>".
 type Receipt struct {
-	Swarm string
-	Index int64
-	ID    string
-	Round uint64
+	Swarm  string
+	Index  int64
+	ID     string
+	Round  uint64
+	Notice *Ordinal
 }
 
 func (r Receipt) text() string {
-	return fmt.Sprintf("%s\n%s\n%d\n%s\n%d\n", ReceiptHeader, r.Swarm, r.Index, r.ID, r.Round)
+	s := fmt.Sprintf("%s\n%s\n%d\n%s\n%d\n", ReceiptHeader, r.Swarm, r.Index, r.ID, r.Round)
+	if r.Notice != nil {
+		s += fmt.Sprintf("%s%d %d\n", noticeLine, r.Notice.Tenure, r.Notice.K)
+	}
+	return s
 }
 
 // OpenReceipt verifies a receipt against the relay's verifier key and parses it.
@@ -91,7 +97,7 @@ func OpenReceipt(signed, vkey string) (Receipt, error) {
 		return Receipt{}, err
 	}
 	f := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	if len(f) != 5 || f[0] != ReceiptHeader {
+	if len(f) != 5 && len(f) != 6 || f[0] != ReceiptHeader {
 		return Receipt{}, errors.New("malformed receipt")
 	}
 	idx, err1 := strconv.ParseInt(f[2], 10, 64)
@@ -99,7 +105,13 @@ func OpenReceipt(signed, vkey string) (Receipt, error) {
 	if err1 != nil || err2 != nil {
 		return Receipt{}, errors.New("malformed receipt")
 	}
-	return Receipt{Swarm: f[1], Index: idx, ID: f[3], Round: round}, nil
+	rec := Receipt{Swarm: f[1], Index: idx, ID: f[3], Round: round}
+	if len(f) == 6 {
+		if rec.Notice, err = parseOrdinal(f[5]); err != nil {
+			return Receipt{}, err
+		}
+	}
+	return rec, nil
 }
 
 // Relay keeps one append-only mailbox per swarm.
@@ -134,12 +146,13 @@ type mailbox struct {
 	entries []Entry
 	ids     map[string]int64
 	authors map[string]*author
-	size    int64     // the length of the file's whole entries; a write that fails is cut back to it
-	tree    tlog.Tree // the mailbox as a log: its receipts' leaves (mailbox.go)
+	size    int64       // the length of the file's whole entries; a write that fails is cut back to it
+	tree    tlog.Tree   // the mailbox as a log: its receipts' leaves (mailbox.go)
+	notices noticeCount // its notices by tenure, as receipts count them (notice.go)
 }
 
 // author is what one key has in a mailbox: its entries, the times of its posts in the last minute, and by kind the
-// latest tenure of its posts the relay keeps past the limits (pastLimitsLocked): a standby's host.move announcing the
+// latest tenure of its posts the relay keeps past the limits (pastLimits): a standby's host.move announcing the
 // tenure it takes over, a member's exit notice or exit signature.
 type author struct {
 	entries int
@@ -147,7 +160,7 @@ type author struct {
 	latest  map[string]int
 }
 
-// saw records that the key posted m, for pastLimitsLocked.
+// saw records that the key posted m, for pastLimits.
 func (a *author) saw(m proto.Message, key string) {
 	if kind, tenure, ok := pastLimitsTenure(m, key); ok {
 		if a.latest == nil {
@@ -251,6 +264,9 @@ func (r *Relay) box(swarm string) (*mailbox, error) {
 		if err := b.tree.Add(receiptLeaf(e.Receipt)); err != nil {
 			return nil, err
 		}
+		if rec, err := OpenReceipt(e.Receipt, r.VKey()); err == nil {
+			b.notices.next(rec, e.Message) // its own receipts: a count that disagrees with one is its own to repeat
+		}
 		b.ids[id] = e.Index
 		b.entries = append(b.entries, e)
 		b.size += int64(len(line)) + 1
@@ -280,7 +296,7 @@ func (b *mailbox) author(key string) *author {
 }
 
 // refuseLocked says why the relay won't keep a line of n bytes from key in a swarm's mailbox b (nil for a swarm it
-// has no mailbox for), or returns nil. A post kept past the limits (pastLimitsLocked) is held only to the relay's own
+// has no mailbox for), or returns nil. A post kept past the limits (pastLimits) is held only to the relay's own
 // bytes and the key's rate. Call with r.mu held.
 func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time, handoff bool) error {
 	if maxSwarms := orDefault(r.MaxSwarms, DefaultMaxSwarms); b == nil && len(r.boxes) >= maxSwarms {
@@ -409,7 +425,15 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		}
 		idx = int64(len(b.entries))
 	}
-	receipt, err := r.signer.SignNote(Receipt{Swarm: swarm, Index: idx, ID: id, Round: beacon.Round}.text())
+	rec := Receipt{Swarm: swarm, Index: idx, ID: id, Round: beacon.Round}
+	if t.rules >= 5 {
+		var count noticeCount
+		if b != nil {
+			count = b.notices
+		}
+		rec.Notice = count.stamp(m)
+	}
+	receipt, err := r.signer.SignNote(rec.text())
 	if err != nil {
 		return Entry{}, err
 	}
@@ -433,15 +457,19 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	if err != nil {
 		return Entry{}, err
 	}
+	adopted := false
 	if held == nil || booted && takesUp(held, &t, r.VKey()) {
 		// The genesis this post carried, or the bootstrap it took the swarm up from, kept once the relay keeps a
 		// mailbox for the swarm.
-		held = &t
+		held, adopted = &t, true
 		held.members = map[string]seenKey{}
 	}
+	before := *held // what the relay holds as the post came in: a refused notice leaves it so
 	changed := held.keep(v, swarm, r.VKey())
-	decided, undo := false, func() {}
-	if lost := held.lostExit(r.VKey()); r.needsProof(held) && (held.Decided == nil || lost != nil) {
+	// decides is whether this notice decided a tenure (decided also counts a mark that the winner served).
+	decided, decides, undo, whyNot := false, false, func() {}, error(nil)
+	lost := held.lostExit(r.VKey())
+	if r.needsProof(held) && (held.Decided == nil || lost != nil) {
 		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.
 		d, why := r.decide(*held, swarm, id, meta, m, sub.Proof)
 		switch {
@@ -449,7 +477,9 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			// In place of a lost relay's exit, the Then decided after it goes too: it was checked against that exit's
 			// base.
 			then := held.Then
-			held.Decided, held.Then, decided, undo = d, nil, true, func() { held.Decided, held.Then = lost, then }
+			held.Decided, held.Then, decided, decides, undo = d, nil, true, true, func() {
+				held.Decided, held.Then = lost, then
+			}
 			instead := ""
 			if lost != nil {
 				instead = fmt.Sprintf(", in place of the lost relay's exit to %s at entry %d", lost.Target.Name,
@@ -458,6 +488,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			r.log.Printf("%s: tenure %d moves to %s at entry %d, by notice %s%s", swarm, d.Tenure, d.Target.Name,
 				d.Base.Size, id, instead)
 		case why != nil:
+			whyNot = why
 			r.log.Printf("%s: notice %s decides no tenure: %v", swarm, id, why)
 		}
 	} else if d := held.Decided; r.needsProof(held) && d.Handoff && d.Served == "" && held.Skip == nil {
@@ -472,10 +503,11 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			held.Decided, decided, undo = &then, true, func() { held.Decided = was }
 			r.log.Printf("%s: notice %s shows %s served tenure %d", swarm, id, d.Target.Name, d.Tenure)
 		case skip != nil:
-			held.Skip, decided, undo = skip, true, func() { held.Skip = nil }
+			held.Skip, decided, decides, undo = skip, true, true, func() { held.Skip = nil }
 			r.log.Printf("%s: tenure %d skips %s for %s at entry %d, by notice %s", swarm, skip.Tenure, d.Target.Name,
 				skip.Target.Name, skip.Base.Size, id)
 		case why != nil:
+			whyNot = why
 			r.log.Printf("%s: notice %s skips no tenure: %v", swarm, id, why)
 		}
 	}
@@ -494,12 +526,39 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		switch {
 		case next != nil:
 			was := undo
-			held.Then, decided, undo = next, true, func() { was(); held.Then = nil }
+			held.Then, decided, decides, undo = next, true, true, func() { was(); held.Then = nil }
 			r.log.Printf("%s: tenure %d moves to %s at entry %d after tenure %d, by notice %s", swarm, next.Tenure,
 				next.Target.Name, next.Base.Size, prev.Tenure, id)
 		case why != nil:
+			whyNot = why
 			r.log.Printf("%s: notice %s decides no tenure after tenure %d: %v", swarm, id, prev.Tenure, why)
 		}
+	}
+	// On a swarm born on rules 5 the first notice of a tenure in the mailbox is the relay's decision of it, which a
+	// follow note's evidence shows a successor (notice.go): a notice of a tenure the relay holds no decision of, or
+	// only a lost relay's exit a replacement may still decide in place of (lostExit), that doesn't decide it is
+	// refused, not kept, and its bridge posts it again on its next pass. A mark that a winner served is no decision:
+	// such a notice that decides no tenure after the winner's is refused, the mark undone.
+	var refused error
+	if tenure, ok := NoticeTenure(m); ok && held.rules >= 5 && r.needsProof(held) && !decides &&
+		(tenure > held.decidedUpTo() || tenure == held.Tenure+1 && lost != nil) {
+		if whyNot == nil {
+			whyNot = fmt.Errorf("the relay follows tenure %d", held.Tenure)
+		}
+		refused = fmt.Errorf("%w: a notice of tenure %d, which the relay holds no decision of, is kept only when it "+
+			"decides it, and this one doesn't: %v", ErrForbidden, tenure, whyNot)
+	}
+	if refused != nil {
+		// Refused whole, as the relay model's Apply refuses it: nor what its proof would have moved the relay to, nor
+		// the bootstrap it carried, is kept.
+		*held = before
+		return Entry{}, refused
+	}
+	if adopted && held.taken != "" {
+		r.log.Printf("%s: taken up from the follow note of tenure %d: %s", swarm, held.Tenure, held.taken)
+	}
+	if adopted && held.lie != nil {
+		r.keepLie(swarm, held.lie)
 	}
 	if changed || decided || r.trusts[swarm] == nil {
 		if err := r.saveTrustLocked(swarm, held); err != nil {
@@ -524,10 +583,23 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	b.ids[id] = idx
 	b.entries = append(b.entries, e)
 	b.tree.Add(receiptLeaf(e.Receipt))
+	b.notices.next(rec, e.Message)
 	if ws, _, q := cosignersLocked(held); len(ws) > 0 && q > 0 {
 		go r.cosignLater(swarm) // once the lock is let go: the witnesses cosign the mailbox with this entry
 	}
 	return e, nil
+}
+
+// keepLie keeps a proof that the follow note the relay took a swarm up from lies about its decision, beside the
+// swarm's mailbox (<swarm>.note-fork.json), for anyone to check with the lying relay's key.
+func (r *Relay) keepLie(swarm string, f *Fork) {
+	raw, _ := json.MarshalIndent(f, "", " ")
+	if err := durable.WriteFile(filepath.Join(r.dir, "swarms", swarm+".note-fork.json"), raw, 0o600); err != nil {
+		r.log.Printf("%s: can't keep the proof that relay %s's follow note lies: %v", swarm, f.Relay, err)
+		return
+	}
+	r.log.Printf("%s: FORK: relay %s signed a follow note whose decision isn't the first notice of its tenure in its "+
+		"own witnessed mailbox; %s.note-fork.json holds the proof", swarm, f.Relay, swarm)
 }
 
 // trustView returns a copy of what the relay holds for a swarm, or what the genesis a post carries gives when it

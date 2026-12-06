@@ -80,6 +80,7 @@ func TestRelayTakesASwarmUpFromTheRelayBefore(t *testing.T) {
 		w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
 		t.Fatalf("the winner's host.move: %v", err)
 	}
+	witnessMailbox(t, w, r1)
 	note, _, _ := r1.Follow(w.swarm)
 	c := w.takeOver(win, winKey, "", map[string]any{"relay": relayEntry(r2), "next_relay": nil})
 	post := func(r *Relay, p *Proof, b *Bootstrap) error {
@@ -169,25 +170,22 @@ func TestRelayTakesASwarmUpAsTheReplacementOfALostRelay(t *testing.T) {
 			Proof: w.withLeaves(w.fork().tick(1002, "alice")), Bootstrap: b})
 		return err
 	}
-	if err := announce(w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win), boot); err != nil {
-		t.Fatalf("the winner's host.move at the backup: %v", err)
+	undecided(t, announce(w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win), boot),
+		"the winner's host.move at the backup")
+	undecided(t, announce(w.replacementNotice("alice", win, r1.VKey()), boot), "a replacement naming the lost relay")
+	backup.mu.Lock()
+	kept := backup.trusts[w.swarm]
+	backup.mu.Unlock()
+	if kept != nil {
+		t.Fatalf("the backup kept a swarm it refused every post of: %+v", kept)
+	}
+	if err := announce(w.replacementNotice("alice", win, backup.VKey()), boot); err != nil {
+		t.Fatalf("the replacement: %v", err)
 	}
 	backup.mu.Lock()
 	held := *backup.trusts[w.swarm]
 	backup.mu.Unlock()
-	if !held.Replacing || held.Decided != nil {
-		t.Fatalf("the backup decided a notice that doesn't name it: %+v", held.Decided)
-	}
-	if err := announce(w.replacementNotice("alice", win, r1.VKey()), nil); err != nil {
-		t.Fatalf("a replacement naming the lost relay: %v", err)
-	}
-	if err := announce(w.replacementNotice("alice", win, backup.VKey()), nil); err != nil {
-		t.Fatalf("the replacement: %v", err)
-	}
-	backup.mu.Lock()
-	held = *backup.trusts[w.swarm]
-	backup.mu.Unlock()
-	if d := held.Decided; d == nil || d.Relay != backup.VKey() || !d.Certify || d.Target != win {
+	if d := held.Decided; !held.Replacing || d == nil || d.Relay != backup.VKey() || !d.Certify || d.Target != win {
 		t.Fatalf("the backup's decision: %+v", d)
 	}
 	good := w.certify(win, []string{"founder", "alice"}, nil)
@@ -256,18 +254,18 @@ func TestRelayTakesASwarmUpFromADecisionsBase(t *testing.T) {
 	move := w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win)
 	unproved := clone(p)
 	unproved.BasePolicy = nil
-	if err := w.announce(r1, move, unproved); err != nil {
-		t.Fatalf("the winner's host.move: %v", err)
-	}
+	id, _, _ := proto.ID(move)
+	meta, _ := proto.Verify(move)
 	r1.mu.Lock()
-	if d := r1.trusts[w.swarm].Decided; d == nil || d.Relays != nil {
-		t.Fatalf("a decision without the base's policy: %+v", d)
-	}
-	r1.trusts[w.swarm].Decided = nil // as if the move hadn't come yet: decide it again with the base's policy
+	held := *r1.trusts[w.swarm]
 	r1.mu.Unlock()
-	if err := w.announce(r1, w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win), p); err != nil {
+	if d, err := r1.decide(held, w.swarm, id, meta, move, unproved); d == nil || d.Relays != nil {
+		t.Fatalf("a decision without the base's policy: %+v %v", d, err)
+	}
+	if err := w.announce(r1, move, p); err != nil {
 		t.Fatalf("the winner's host.move with the base's policy: %v", err)
 	}
+	witnessMailbox(t, w, r1)
 	note, _, _ := r1.Follow(w.swarm)
 	if body, _ := openFollow(note.Note, r1.VKey()); body.Relays.names(r2.VKey()) != "" {
 		t.Fatal("the old relay's newest tick names the new relay; the test needs one that doesn't")
@@ -369,15 +367,7 @@ func TestRelayDecidesASkipPastADownMember(t *testing.T) {
 			Bootstrap: note.Bootstrap()})
 		return err
 	}
-	if err := submit(notice(2, next), w.withLeaves(w.fork().tick(1002, "alice"))); err != nil {
-		t.Fatalf("a skip before any replacement: %v", err)
-	}
-	backup.mu.Lock()
-	d := backup.trusts[w.swarm].Decided
-	backup.mu.Unlock()
-	if d != nil {
-		t.Fatalf("the backup decided a skip with no replacement before it: %+v", d)
-	}
+	undecided(t, submit(notice(2, next), w.withLeaves(w.fork().tick(1002, "alice"))), "a skip before any replacement")
 	if err := submit(notice(1, win), w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
 		t.Fatalf("the replacement: %v", err)
 	}

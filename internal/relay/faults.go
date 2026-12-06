@@ -138,11 +138,17 @@ func (r *Relay) lie(swarm string) *lieView {
 		kept = append(kept, e)
 	}
 	v.served = int64(len(kept))
+	var count noticeCount // the lie's receipts name each notice's place in the lie, as a relay that lies signs them
 	for _, e := range append(kept, moved...) {
 		rec, err := OpenReceipt(e.Receipt, r.VKey())
 		if err != nil {
 			continue
 		}
+		var m proto.Message
+		if rec.Notice != nil && json.Unmarshal(e.Message, &m) == nil {
+			rec.Notice = count.stamp(m)
+		}
+		count.next(rec, e.Message)
 		rec.Index = int64(len(v.entries))
 		signed, err := r.signer.SignNote(rec.text())
 		if err != nil {
