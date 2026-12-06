@@ -73,7 +73,15 @@ export function refresh(router: Router) {
  * index already holds, and which events it shows in place. AutoRefresh reads the page again only for what no part
  * shows, and then rarely.
  */
-export type Follower = { swarm: string; after: number; snap: () => FeedSnap | undefined; shows?: (e: LiveEvent) => boolean; due?: number };
+export type Follower = {
+  swarm: string;
+  after: number;
+  snap: () => FeedSnap | undefined;
+  shows?: (e: LiveEvent) => boolean;
+  /** Events the page's server-drawn parts contradict the live ones over until it's read again: it is, soon. */
+  soon?: (e: LiveEvent) => boolean;
+  due?: () => number | undefined;
+};
 const followers = new Set<Follower>();
 /** Something only a read of the index puts right: the feed missed events. */
 let wanted = 0;
@@ -101,9 +109,10 @@ const SETTLE_MS = 60_000;
 const DOWN_MS = 20_000;
 let downSince = 0;
 
-/** What the page's feed says now: whether it's down, the first event since the page's read that no part shows, and
- * when the read goes out of date without an event saying so (a lease that runs out). */
-function followed(): { down: boolean; unshown?: LiveEvent; due?: number; read?: string } | undefined {
+/** What the page's feed says now: whether it's down, the first event since the page's read that no part shows, the
+ * first a part wants the page read again for soon, and when the read goes out of date without an event saying so (a
+ * lease that runs out). */
+function followed(): { down: boolean; unshown?: LiveEvent; soon?: LiveEvent; due?: number; read?: string } | undefined {
   const all = [...followers];
   if (!all.length) return undefined;
   const swarm = all[0].swarm;
@@ -116,19 +125,25 @@ function followed(): { down: boolean; unshown?: LiveEvent; due?: number; read?: 
   const mine = all.filter((f) => f.swarm === swarm);
   const after = Math.min(...mine.map((f) => f.after));
   const unshown = snap.events.find((e) => e.index > after && !mine.some((f) => e.index > f.after && f.shows?.(e)));
-  const due = Math.min(...mine.map((f) => f.due ?? Infinity));
-  return { down: false, unshown, due, read: `${after} ${due}` };
+  const soon = snap.events.find((e) => e.index > after && mine.some((f) => e.index > f.after && f.soon?.(e)));
+  const due = Math.min(...mine.map((f) => f.due?.() ?? Infinity));
+  return { down: false, unshown, soon, due, read: `${after} ${due}` };
 }
 
 /** An event no part shows that the page heard this soon after it was read: the read was behind already, as a page a
  * cache kept is, and the page reads itself again once, a moment later. */
 const BEHIND_MS = 10_000;
 const BEHIND_WAIT_MS = 2000;
+/** A read wanted soon waits this long after its event, time for the caches between to take it in, and twice as long
+ * again after each read that came back without it, a few times; after those, it waits its turn as any other. */
+const SOON_MS = 20_000;
+const SOON_TRIES = 3;
 
 /**
  * Keeps a page current. A swarm's page whose parts follow its events (follow) is read again only for what they can't
- * show: soon after the feed missed events, once soon after a read that was behind when it came, and otherwise at most
- * every few minutes, once something no part shows arrived or a lease the page shows ran out. A page that follows
+ * show: soon after the feed missed events, once soon after a read that was behind when it came, soon after an event
+ * a part says the rest of the page would contradict it over, and otherwise at most every few minutes, once something
+ * no part shows arrived or a lease the page shows ran out. A page that follows
  * nothing, or whose feed is down, reads the index every `seconds` while it's visible, and as soon as a tab hidden that
  * long is seen again. Every read waits for the reader to be still (refresh).
  */
@@ -141,16 +156,26 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
     let behind = false;
     let firedOn: string | undefined;
     let misses = 0;
+    let soonOn: LiveEvent | undefined;
+    let soonTries = 0;
     const tick = () => {
       if (pending || document.visibilityState !== "visible") return;
       const now = Date.now();
       const f = followed();
+      if (f?.soon !== soonOn) {
+        soonOn = f?.soon;
+        soonTries = 0;
+      }
       if (!f || f.down) {
         if (now - refreshedAt >= seconds * 1000) refresh(router);
       } else if (wanted > refreshedAt) refresh(router);
       else if (f.unshown && !behind && f.unshown.received - refreshedAt < BEHIND_MS) {
         if (now - f.unshown.received < BEHIND_WAIT_MS) return;
         behind = true;
+        refresh(router);
+      } else if (f.soon && soonTries < SOON_TRIES) {
+        if (now - Math.max(f.soon.received, refreshedAt) < SOON_MS * 2 ** soonTries) return;
+        soonTries++;
         refresh(router);
       } else {
         const same = firedOn === f.read;

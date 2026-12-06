@@ -18,8 +18,9 @@ const TRIES = 4;
 
 /**
  * The code view's offer of a newer head: when an accept the swarm's feed brings moves the repository on (a task of
- * this repository's, or any task's where the swarm has one repository), the page says so and offers the new head,
- * which it reads only when the reader asks. The page itself never changes under them. `head` is the commit shown.
+ * this repository's, or, where the swarm has one repository, any task's but those the read knows change none), the
+ * page says so and offers the new head, which it reads only when the reader asks. The page itself never changes under
+ * them. `head` is the commit shown.
  */
 export function HeadMoved({
   swarm,
@@ -30,6 +31,7 @@ export function HeadMoved({
   headHref,
   tasks,
   only,
+  others,
 }: {
   swarm: string;
   entries: number;
@@ -42,18 +44,23 @@ export function HeadMoved({
   tasks: string[];
   /** The swarm has this repository alone, so a task the read didn't know lands here too. */
   only: boolean;
+  /** Where the swarm has this repository alone, the tasks the read knows that change no repository. */
+  others: string[];
 }) {
   const router = useRouter();
   const mine = useMemo(() => new Set(tasks), [tasks]);
-  const lands = (e: LiveEvent) => e.kind === "task.review" && !sentBack(e) && !!e.task && (mine.has(e.task) || only);
+  const elsewhere = useMemo(() => new Set(others), [others]);
+  const lands = (e: LiveEvent) => e.kind === "task.review" && !sentBack(e) && !!e.task && (mine.has(e.task) || (only && !elsewhere.has(e.task)));
   const feed = useFeed(swarm, entries - 1, { shows: ALL, onArrival: (a) => a.live && tell(a.events.filter(lands)) });
   const landed = feed.since.filter(lands);
+  const moved = landed.length > 0;
   const shown = useRef(head);
   const [asked, setAsked] = useState(0);
   // A fresh read of the page brings the new head; one a cache kept from before the accept is asked again, a few times.
+  // A read past the accept, its head built or not, has nothing more to offer.
   useEffect(() => {
     if (!asked) return;
-    if (shown.current !== head) {
+    if (shown.current !== head || !moved) {
       shown.current = head;
       setAsked(0);
       return;
@@ -65,7 +72,7 @@ export function HeadMoved({
       setAsked((n) => n + 1);
     }, 2500);
     return () => clearTimeout(t);
-  }, [asked, head, router]);
+  }, [asked, head, router, moved]);
   useEffect(() => {
     shown.current = head;
   }, [head]);

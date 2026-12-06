@@ -53,12 +53,6 @@ export function tell(events: LiveEvent[]) {
   changed();
 }
 
-/** Whether the reader asked to be told what arrives: a live list may then be a polite region of its own. */
-export function useTold() {
-  useEffect(load, []);
-  return useSyncExternalStore(subscribe, () => on, () => false);
-}
-
 const STATUS: Record<FeedStatus, string> = { live: "Live", connecting: "Connecting", offline: "Offline" };
 
 /** What the page's status means, for its title and screen readers. */
@@ -69,8 +63,9 @@ function means(status: FeedStatus, via: Via) {
 }
 
 /**
- * How the page follows its swarm, and the reader's switch to be told what arrives. It holds the page's one polite
- * region, which stays empty until the switch is on.
+ * How the page follows its swarm, with how many updates arrived since it opened, and the reader's switch to be told
+ * what arrives. It holds the page's one polite region, which stays empty until the switch is on. The count rides in
+ * the status, which has room for it, so its showing up moves nothing on a narrow screen either.
  */
 export function LiveBar({ status, via, count, className }: { status: FeedStatus; via: Via; count: number; className?: string }) {
   useEffect(load, []);
@@ -79,12 +74,19 @@ export function LiveBar({ status, via, count, className }: { status: FeedStatus;
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const id = useId();
+  const counted = count > 0 ? `; ${count === 1 ? "1 update" : `${count.toLocaleString("en-US")} updates`} since you opened it` : "";
+  const says = `${STATUS[status]}: ${means(status, via)}${counted}`;
   return (
     <div className={`${s.bar}${className ? ` ${className}` : ""}`}>
-      <span className={`${s.status} ${s[status]}`} title={`${STATUS[status]}: ${means(status, via)}`}>
+      <span className={`${s.status} ${s[status]}`} title={says}>
         <i aria-hidden="true" />
         <span aria-hidden="true">{STATUS[status]}</span>
-        <span className="sr-only">{`${STATUS[status]}: ${means(status, via)}`}</span>
+        {count > 0 && (
+          <b className={s.count} aria-hidden="true">
+            +{count.toLocaleString("en-US")}
+          </b>
+        )}
+        <span className="sr-only">{says}</span>
       </span>
       <button type="button" className={s.tell} aria-pressed={mounted ? v : false} aria-describedby={id} onClick={() => setOn(!v)}>
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -92,12 +94,6 @@ export function LiveBar({ status, via, count, className }: { status: FeedStatus;
         </svg>
         Tell me what arrives
       </button>
-      {/* Last, so that its showing up moves nothing before it. */}
-      {count > 0 && (
-        <span className={s.count} aria-hidden="true">
-          {count === 1 ? "1 update" : `${count.toLocaleString("en-US")} updates`} since you opened it
-        </span>
-      )}
       <span id={id} className="sr-only">
         Says each change to this page as it arrives, politely, after whatever your screen reader is saying.
       </span>

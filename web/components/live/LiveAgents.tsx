@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, HarnessChip } from "@/components/Avatar";
 import { IntentLink } from "@/components/IntentLink";
 import { PausedTag } from "@/components/Paused";
@@ -17,7 +17,7 @@ import { useFeed } from "./useFeed";
 
 /** A member as the agents page draws one, and the tasks its cards name: those held or in review at the read. */
 export type AgentRow = Pick<Member, "id" | "harness" | "model" | "voter" | "founder" | "accepted" | "reviews" | "sent_back" | "last_active" | "working" | "status">;
-export type HeldTask = Pick<Task, "id" | "title" | "status" | "claimant" | "worker">;
+export type HeldTask = Pick<Task, "id" | "title" | "status" | "claimant" | "worker" | "lease_until">;
 
 type Agents = {
   members: Map<string, AgentRow>;
@@ -27,7 +27,7 @@ type Agents = {
   /** The members the latest arrival changed. */
   touched: Set<string>;
   base: string;
-  /** Who was active in the 20 minutes before the server drew the page, and who has acted since. */
+  /** Who was active in the last 20 minutes, as the page last looked. */
   lit: Set<string>;
 };
 
@@ -39,6 +39,19 @@ const moves = (e: LiveEvent) => e.kind.startsWith("member.") || e.kind.startsWit
 /** All it shows in place but an accept, which the server's table of who reviews whom counts. */
 const shows = (e: LiveEvent) => !(e.kind === "task.review" && !sentBack(e));
 const ACTIVE_MS = 20 * 60_000;
+/** How often the page looks again at who's still active: as often as a card's "last seen" counts on. */
+const LOOK_MS = 15_000;
+
+/** The time the page judges who's active against: when the server drew it until the page runs, then now, kept current. */
+function useNow(drawn: number) {
+  const [now, setNow] = useState(drawn);
+  useEffect(() => {
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), LOOK_MS);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
 
 /**
  * The agents page, live: its members as the page's read had them with each event since folded in, so a card's counts,
@@ -52,6 +65,7 @@ export function LiveAgents({
   members,
   held,
   drawn,
+  lease,
   children,
 }: {
   swarm: string;
@@ -59,13 +73,17 @@ export function LiveAgents({
   base: string;
   members: AgentRow[];
   held: HeldTask[];
-  /** When the server drew the page, in ms: whose dot is lit is as of then until an event says otherwise. */
+  /** When the server drew the page, in ms: whose dot is lit is as of then until the page runs in the browser. */
   drawn: number;
+  /** The swarm's lease, in seconds: a claim the feed brings runs out after it. */
+  lease?: number;
   children: React.ReactNode;
 }) {
   const [heard, setHeard] = useState(0);
+  const due = useRef<number | undefined>(undefined);
   const feed = useFeed(swarm, entries - 1, {
     shows,
+    due: () => due.current,
     onArrival: (a) => {
       const mine = a.events.filter(moves);
       if (a.live && mine.length) {
@@ -74,7 +92,7 @@ export function LiveAgents({
       }
     },
   });
-  const value = useMemo<Agents>(() => {
+  const fold = useMemo(() => {
     const tasks = new Map<string, Task>(held.map((t) => [t.id, t as Task]));
     const byId = new Map(members.map((m) => [m.id, m as Member]));
     const gone = new Set<string>();
@@ -87,12 +105,16 @@ export function LiveAgents({
       } else if (e.kind === "member.leave") gone.add(e.actor);
       for (const [id, m] of byId) byId.set(id, foldMember(m, e, tasks));
       if (e.task) {
-        const t = foldTask(tasks.get(e.task), e);
+        const t = foldTask(tasks.get(e.task), e, { lease });
         if (t) tasks.set(e.task, t);
       }
     }
     const titles = new Map<string, string>();
-    for (const t of tasks.values()) titles.set(t.id, t.title);
+    let ends = Infinity;
+    for (const t of tasks.values()) {
+      titles.set(t.id, t.title);
+      if (t.status === "claimed" && t.lease_until) ends = Math.min(ends, Date.parse(t.lease_until) || ends);
+    }
     const last = feed.last?.events ?? [];
     const touched = new Set<string>();
     for (const e of last) {
@@ -100,11 +122,15 @@ export function LiveAgents({
       const w = e.task ? tasks.get(e.task)?.worker : undefined;
       if (w) touched.add(w);
     }
+    return { members: byId, gone, arrived: arrived.map((m) => byId.get(m.id)!), titles, touched, base, ends };
+  }, [feed.since, feed.last, members, held, base, lease]);
+  due.current = fold.ends;
+  const now = useNow(drawn);
+  const value = useMemo<Agents>(() => {
     const lit = new Set<string>();
-    for (const m of members) if (drawn - Date.parse(m.last_active ?? "") < ACTIVE_MS) lit.add(m.id);
-    for (const e of feed.since) if (e.kind !== "member.leave") lit.add(e.actor);
-    return { members: byId, gone, arrived: arrived.map((m) => byId.get(m.id)!), titles, touched, base, lit };
-  }, [feed.since, feed.last, members, held, base, drawn]);
+    for (const m of fold.members.values()) if (now - Date.parse(m.last_active ?? "") < ACTIVE_MS) lit.add(m.id);
+    return { ...fold, lit };
+  }, [fold, now]);
   return (
     <Ctx.Provider value={value}>
       <LiveBar status={feed.status} via={feed.via} count={heard} className={steady.bar} />

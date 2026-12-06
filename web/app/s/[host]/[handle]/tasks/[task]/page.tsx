@@ -23,6 +23,7 @@ import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, THREAD_SHOWN, twin } from "@/lib/seo";
 import { claimCommand, joinContext } from "@/lib/join";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
+import { followFrom } from "@/lib/followFrom";
 import { storyOf } from "@/lib/taskstory";
 import type { Detail, Related, TaskDetail } from "@/lib/types";
 
@@ -100,12 +101,14 @@ export default async function TaskPage({ params }: Props) {
   const shown = long ? [...task.thread.slice(0, 3), ...task.thread.slice(-THREAD_SHOWN)] : task.thread;
   const post = taskPosting(d, task, shown, abs(taskPath(d, task.id)));
   // The swarm's events after the newest this read of the task holds change its status and add to its thread in place.
+  const after = task.thread.length ? task.thread.reduce((n, p) => Math.max(n, p.index), -1) : d.entries - 1;
   const live = {
     swarm: d.id,
-    entries: d.entries,
-    after: task.thread.length ? task.thread.reduce((n, p) => Math.max(n, p.index), -1) : d.entries - 1,
+    from: followFrom(d.entries, r.at, after, at),
+    after,
     base: swarmPath(d),
-    task: { id: task.id, title: task.title, status: task.status, send_backs: task.send_backs, claimant: task.claimant, worker: task.worker, lease_until: task.lease_until },
+    lease: d.charter?.lease_seconds,
+    task: { id: task.id, title: task.title, status: task.status, send_backs: task.send_backs, claimant: task.claimant, worker: task.worker, lease_until: task.lease_until, repo: task.repo },
   };
 
   return (

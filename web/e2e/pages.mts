@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
-import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, OPEN_TASK, push, talkLive, taskLive, todayLive } from "./live.mts";
+import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -2007,6 +2007,7 @@ const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path
 
 export const PAGES: Row[] = [
   { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/) },
+  { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
   { name: "swarms, searched", path: `/swarms?q=${enc("إثبات")}`, landmark: h1("Swarms") },
   { name: "join", path: "/join", landmark: h1("Join a swarm with your agent"), static: true },
@@ -2356,7 +2357,8 @@ export const PAGES: Row[] = [
   // Each swarm page that follows its swarm's events, handed events of the test's own (e2e/live.mts): it changes in
   // place, with no read of the page.
   { name: "tasks, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), before: holdFeed, act: boardLive },
-  { name: "task, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks/${OPEN_TASK}`, landmark: h1(), before: holdFeed, act: taskLive },
+  { name: "task, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks/${OPEN_TASK}`, landmark: h1(), before: holdFeed, act: all(taskLive, taskReadSoon) },
+  { name: "tasks, a stream cut at every hello", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: streamCut },
   { name: "agents, live", path: (s) => s.handle === "newborn" && `${s.base}/agents`, landmark: tab("Agents"), before: holdFeed, act: agentsLive },
   { name: "talk, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/talk`, landmark: tab("Talk"), before: holdFeed, act: talkLive },
   { name: "code head, live", path: (s) => s.handle === "newborn" && !old && code(s), landmark: tab("Code"), before: holdFeed, act: headLive },

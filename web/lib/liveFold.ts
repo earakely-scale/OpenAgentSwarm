@@ -12,10 +12,19 @@ import type { Member, Post, Task } from "./types";
 const BACKS_FOR_A_PERSON = 3;
 
 /**
+ * How a page folds events into its tasks: `counters`, whether a task's counts take the events (a read that may hold
+ * them already doesn't), and `lease`, the swarm's lease in seconds, which a claim the event makes runs out after.
+ */
+export type FoldOptions = { counters?: boolean; lease?: number };
+
+/** When a claim made at `at` runs out, if the swarm's lease is known: no event says when it lapses. */
+const leaseFrom = (at: string, lease?: number) => (lease ? new Date(Date.parse(at) + lease * 1000).toISOString() : undefined);
+
+/**
  * A task after one event that names it. A task the read doesn't hold (`t` undefined) is one created since, or one a big
  * swarm's page left out: it takes what the event says.
  */
-export function foldTask(t: Task | undefined, e: LiveEvent, counters = true): Task | undefined {
+export function foldTask(t: Task | undefined, e: LiveEvent, { counters = true, lease }: FoldOptions = {}): Task | undefined {
   if (!e.task || (t && t.id !== e.task)) return t;
   const at = timeOf(e);
   const base: Task = t ?? { id: e.task, title: e.task_title || e.task, status: "open" };
@@ -24,7 +33,7 @@ export function foldTask(t: Task | undefined, e: LiveEvent, counters = true): Ta
     case "task.create":
       return t ?? { ...was, creator: e.actor, created: at };
     case "task.claim":
-      return { ...was, status: "claimed", claimant: e.actor, claimed_at: at, lease_until: undefined };
+      return { ...was, status: "claimed", claimant: e.actor, claimed_at: at, lease_until: leaseFrom(at, lease) };
     case "task.submit":
       return { ...was, status: "submitted", worker: e.actor, submitted_at: at, ...(e.excerpt && { summary: e.excerpt }) };
     case "task.review":
@@ -32,7 +41,7 @@ export function foldTask(t: Task | undefined, e: LiveEvent, counters = true): Ta
         const backs = (base.send_backs ?? 0) + (counters ? 1 : 0);
         return backs >= BACKS_FOR_A_PERSON
           ? { ...was, status: "needs-human", send_backs: backs }
-          : { ...was, status: "claimed", claimant: base.worker ?? base.claimant, send_backs: backs, waiting_for: undefined };
+          : { ...was, status: "claimed", claimant: base.worker ?? base.claimant, send_backs: backs, waiting_for: undefined, lease_until: leaseFrom(at, lease) };
       }
       return { ...was, status: "accepted", reviewer: e.actor, accepted_at: at, waiting_for: undefined };
     case "task.reopen":
@@ -42,6 +51,20 @@ export function foldTask(t: Task | undefined, e: LiveEvent, counters = true): Ta
     default:
       return t;
   }
+}
+
+/** Whether an event is an accept, which moves its task's repository on. */
+export const accepts = (e: LiveEvent) => e.kind === "task.review" && !sentBack(e) && !!e.task;
+
+/**
+ * Another task's accept moves its repository's head, and every other submission on that repository, built on the old
+ * head, goes back to its worker to rebase (internal/state requeueStale), which the log records with no event of its
+ * own. `repoOf` names the repository of a task the page knows.
+ */
+export function rebased(t: Task, e: LiveEvent, repoOf: (id: string) => string | undefined, lease?: number): Task {
+  if (t.status !== "submitted" || !t.repo || !accepts(e) || e.task === t.id || repoOf(e.task!) !== t.repo) return t;
+  const at = timeOf(e);
+  return { ...t, status: "claimed", claimant: t.worker ?? t.claimant, waiting_for: undefined, updated: at, lease_until: leaseFrom(at, lease) };
 }
 
 /** The status a task the read doesn't hold was in before an event, as a big swarm's counts move it. */
@@ -71,8 +94,8 @@ export type TaskFold = {
   moved: Map<string, number>;
 };
 
-/** A list of tasks with the events since its read folded in. */
-export function foldTasks(tasks: Task[], events: LiveEvent[]): TaskFold {
+/** A list of tasks with the events since its read folded in; `lease` is the swarm's, in seconds. */
+export function foldTasks(tasks: Task[], events: LiveEvent[], lease?: number): TaskFold {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const created = new Set<string>();
   const last = new Map<string, LiveEvent>();
@@ -82,15 +105,24 @@ export function foldTasks(tasks: Task[], events: LiveEvent[]): TaskFold {
     if (from) moved.set(from, (moved.get(from) ?? 0) - 1);
     if (to) moved.set(to, (moved.get(to) ?? 0) + 1);
   };
+  const repoOf = (id: string) => byId.get(id)?.repo;
   for (const e of events) {
     if (!isTaskEvent(e) || !e.task) continue;
     const had = byId.get(e.task);
     if (!had && e.kind === "task.create") created.add(e.task);
-    const next = foldTask(had, e);
+    const next = foldTask(had, e, { lease });
     if (!next) continue;
     move(had ? had.status : e.kind === "task.create" ? undefined : statusBefore(e), next.status);
     byId.set(e.task, next);
     last.set(e.task, e);
+    if (!accepts(e) || !next.repo) continue;
+    for (const [id, t] of byId) {
+      const back = rebased(t, e, repoOf, lease);
+      if (back === t) continue;
+      move(t.status, back.status);
+      byId.set(id, back);
+      last.set(id, e);
+    }
   }
   const fresh = [...created].reverse().map((id) => byId.get(id)!);
   return { tasks: [...fresh, ...tasks.map((t) => byId.get(t.id)!)], created, last, moved };

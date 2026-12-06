@@ -137,6 +137,16 @@ class Feed {
 
   remove(sub: Sub) {
     this.subs.delete(sub);
+    this.idle();
+  }
+
+  unwatch(f: () => void) {
+    this.watchers.delete(f);
+    this.idle();
+  }
+
+  /** With no listener and no watcher left, whichever of a part's two let go last, the feed closes a while later. */
+  private idle() {
     if (this.subs.size || this.watchers.size) return;
     window.clearTimeout(this.lingerTimer);
     this.lingerTimer = window.setTimeout(() => {
@@ -238,7 +248,8 @@ class Feed {
       quiet = window.setTimeout(() => ctl.abort(), SILENT_MS);
     };
     let hello = false;
-    let opened = Date.now();
+    let opened = 0;
+    let settled: number | undefined;
     try {
       hush();
       const after = this.snap.latest;
@@ -271,9 +282,14 @@ class Feed {
             hello = true;
             opened = Date.now();
             replay = h.replay ?? 0;
-            this.fails = 0;
-            this.streamFails = 0;
-            this.streamRetry = STREAM_RETRY_MS;
+            // Only a stream that stays up a while makes up for those that failed before it.
+            window.clearTimeout(settled);
+            settled = window.setTimeout(() => {
+              if (this.ctl !== ctl) return;
+              this.fails = 0;
+              this.streamFails = 0;
+              this.streamRetry = STREAM_RETRY_MS;
+            }, BRIEF_MS);
             this.set({ status: "live", via: "stream" });
             if (h.gap) this.missed();
           } else if (type === "entry" && data) {
@@ -290,16 +306,17 @@ class Feed {
       throw new Error("the stream ended");
     } catch {
       window.clearTimeout(quiet);
+      window.clearTimeout(settled);
       if (this.ctl !== ctl || this.stopped || this.paused) return;
       this.ctl = undefined;
-      // A stream cut moments after it opened is tried again as one that failed, so a cut on every connection backs off.
-      const brief = hello && Date.now() - opened < BRIEF_MS;
-      if (!hello) this.streamFails++;
-      if (hello && !brief) {
-        this.set({ status: "connecting" });
+      if (hello && Date.now() - opened >= BRIEF_MS) {
+        // A stream that served a while and ended, as a proxy cuts one now and then: taken up again where it was, still live.
         this.schedule(1000);
         return;
       }
+      // One that never said hello, or was cut moments after it did, failed: a cut on every connection backs off, and
+      // gives way to polls.
+      this.streamFails++;
       if (this.streamFails >= STREAM_FAILS) {
         // Polls take over at once; the stream is asked for again later, less often each time it still fails.
         this.streamAt = Date.now() + this.streamRetry;
@@ -309,7 +326,7 @@ class Feed {
         return;
       }
       this.fails++;
-      this.set({ status: brief ? "connecting" : "offline" });
+      this.set({ status: hello ? "connecting" : "offline" });
       this.schedule(this.backoff());
     }
   }
@@ -403,9 +420,7 @@ export function watch(key: string, f: () => void): () => void {
   if (!feed) feeds.set(key, (feed = new Feed(key)));
   feed.watchers.add(f);
   const it = feed;
-  return () => {
-    it.watchers.delete(f);
-  };
+  return () => it.unwatch(f);
 }
 
 export const snapshot = (key: string): FeedSnap | undefined => feeds.get(key)?.snap;

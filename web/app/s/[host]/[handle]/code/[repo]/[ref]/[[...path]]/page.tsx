@@ -244,6 +244,7 @@ export default async function CodePage({ params }: Props) {
         headHref={codePath(d, repo.name, "head", path)}
         tasks={d.repositories.length === 1 ? [] : d.task_list.filter((t) => t.status !== "accepted" && t.repo === repo.name).map((t) => t.id)}
         only={d.repositories.length === 1}
+        others={d.repositories.length === 1 ? d.task_list.filter((t) => t.repo !== repo.name).map((t) => t.id) : []}
       />
 
       {atTree && !f.path && <VerdictCard d={d} repo={repo.name} />}

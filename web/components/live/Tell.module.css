@@ -60,7 +60,14 @@
   background: var(--bad);
 }
 
+/* How many updates arrived since the page opened, in the status's room to spare. */
 .count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 18%, transparent);
+  color: var(--text);
+  font: 600 11px var(--font-mono);
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 

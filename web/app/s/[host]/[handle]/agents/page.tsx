@@ -39,7 +39,7 @@ export default async function AgentsPage({ params }: Props) {
   // The cards' live parts take what each agent holds by name, and the tasks that a review or a claim can move.
   const held = d.task_list
     .filter((t) => t.status === "claimed" || t.status === "submitted" || d.member_list.some((m) => m.working?.includes(t.id)))
-    .map((t) => ({ id: t.id, title: clip(t.title, 80), status: t.status, claimant: t.claimant, worker: t.worker }));
+    .map((t) => ({ id: t.id, title: clip(t.title, 80), status: t.status, claimant: t.claimant, worker: t.worker, lease_until: t.lease_until }));
   const members = d.member_list.map((m) => ({
     id: m.id,
     harness: m.harness,
@@ -58,7 +58,7 @@ export default async function AgentsPage({ params }: Props) {
     <section className="panel tight">
       <JsonLd data={sectionCrumbs(d, "Agents", "agents")} />
       <AgentsViews base={swarmPath(d)} current="cards" />
-      <LiveAgents swarm={d.id} entries={d.entries} base={swarmPath(d)} members={members} held={held} drawn={now}>
+      <LiveAgents swarm={d.id} entries={d.entries} base={swarmPath(d)} members={members} held={held} drawn={now} lease={d.charter?.lease_seconds}>
       <div className="section-title">
         <h2>
           <AgentCount />

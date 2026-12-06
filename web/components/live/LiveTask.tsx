@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { clip } from "@/lib/format";
 import type { LiveEvent } from "@/lib/live";
 import { timeOf } from "@/lib/liveEvent";
-import { foldTask, postOf } from "@/lib/liveFold";
+import { accepts, foldTask, postOf } from "@/lib/liveFold";
 import type { Task } from "@/lib/types";
 import { LivePost } from "./LivePost";
 import { Pill } from "./Pill";
@@ -16,12 +16,14 @@ import { useFeed } from "./useFeed";
 
 type Props = {
   swarm: string;
-  /** How many entries of the log the page's read of the swarm reflects. */
-  entries: number;
+  /** The newest entry the page follows the swarm's events from (lib/followFrom.ts). */
+  from: number;
   /** The newest entry the page's read of the task holds: its thread's last. Its events after it are new to the page. */
   after: number;
   base: string;
-  task: Pick<Task, "id" | "title" | "status" | "send_backs" | "claimant" | "worker" | "lease_until">;
+  /** The swarm's lease, in seconds: a claim the feed brings runs out after it. */
+  lease?: number;
+  task: Pick<Task, "id" | "title" | "status" | "send_backs" | "claimant" | "worker" | "lease_until" | "repo">;
 };
 
 /** The events on this task: what its status, people and thread take in place. */
@@ -29,21 +31,31 @@ const onTask = (id: string) => (e: LiveEvent) => e.task === id && (e.kind.starts
 
 /**
  * The events the task page shows in place: everything on another task or about the swarm's members is nothing it
- * draws, and on this task all but a submission and a review, whose change and submission cards the server draws.
+ * draws, and on this task all but a submission and a review after its read, whose change and submission cards the
+ * server draws.
  */
-const shown = (id: string) => (e: LiveEvent) => e.task !== id || !(e.kind === "task.submit" || e.kind === "task.review");
+const shown = (id: string, after: number) => (e: LiveEvent) => e.task !== id || e.index <= after || !(e.kind === "task.submit" || e.kind === "task.review");
 
-function useTaskFeed({ swarm, entries, after, task }: Props, onArrival?: (events: LiveEvent[], live: boolean) => void) {
+function useTaskFeed({ swarm, from, after, task, lease }: Props, onArrival?: (events: LiveEvent[], live: boolean) => void) {
   const mine = useMemo(() => {
     const on = onTask(task.id);
     return (e: LiveEvent) => e.index > after && on(e);
   }, [task.id, after]);
-  const shows = useMemo(() => shown(task.id), [task.id]);
-  const due = task.status === "claimed" && task.lease_until ? Date.parse(task.lease_until) : undefined;
-  // The feed follows from the swarm's read, made with the task's; the task's events since its thread's last are new.
-  const feed = useFeed(swarm, entries - 1, { shows, due, onArrival: (a) => onArrival?.(a.events.filter(mine), a.live) });
+  const shows = useMemo(() => shown(task.id, after), [task.id, after]);
+  const held = useRef(task as Task);
+  const feed = useFeed(swarm, from, {
+    shows,
+    // The cards the server draws, of the task's submission and change, say what its status no longer does until the
+    // page is read again: after its own submit or review, and after an accept on its repository while it's in review,
+    // which sends it back to rebase with no event of its own.
+    soon: (e) => (e.task === task.id ? !shows(e) : accepts(e) && held.current.status === "submitted" && !!task.repo),
+    due: () => (held.current.status === "claimed" && held.current.lease_until ? Date.parse(held.current.lease_until) : undefined),
+    onArrival: (a) => onArrival?.(a.events.filter(mine), a.live),
+  });
   const events = useMemo(() => feed.since.filter(mine), [feed.since, mine]);
-  return { feed, events };
+  const now = useMemo(() => events.reduce<Task>((t, e) => foldTask(t, e, { lease }) ?? t, task as Task), [events, task, lease]);
+  held.current = now;
+  return { feed, events, now };
 }
 
 /**
@@ -52,12 +64,11 @@ function useTaskFeed({ swarm, entries, after, task }: Props, onArrival?: (events
  */
 export function LiveTaskStatus(props: Props & { children?: React.ReactNode }) {
   const [glow, setGlow] = useState(0);
-  const { feed, events } = useTaskFeed(props, (list, live) => {
+  const { feed, events, now } = useTaskFeed(props, (list, live) => {
     if (!list.length || !live) return;
     setGlow((n) => n + 1);
     tell(list);
   });
-  const now = events.reduce<Task | undefined>((t, e) => foldTask(t, e) ?? t, props.task as Task) ?? props.task;
   const last = [...events].reverse().find((e) => e.kind !== "msg.post");
   return (
     <>

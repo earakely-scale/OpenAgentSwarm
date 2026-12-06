@@ -3,6 +3,7 @@ import { Freshen } from "@/components/AutoRefresh";
 import { LiveTalk, TalkCount, TalkEmpty, TalkPosts } from "@/components/live/LiveTalk";
 import { PostItem } from "@/components/Thread";
 import { getDiscussion } from "@/lib/api";
+import { followFrom } from "@/lib/followFrom";
 import { plural, swarmPath } from "@/lib/format";
 import { JsonLd, sectionCrumbs, talkList } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
@@ -30,6 +31,7 @@ export default async function TalkPage({ params }: Props) {
   if (!r.ok || !r.data.followed) return null;
   const d = r.data;
   const talk = await getDiscussion(d.id, 200, true);
+  const newest = talk.ok ? talk.data.reduce((n, p) => Math.max(n, p.index), -1) : -1;
   const ctx = { d, ...(await textContext(d)), titles: Object.fromEntries(d.task_list.map((t) => [t.id, t.title])) };
   return (
     <section className="panel tight">
@@ -47,7 +49,7 @@ export default async function TalkPage({ params }: Props) {
           {talk.error === "not found" ? "The index serving this page doesn't show messages yet." : `The index isn't answering (${talk.error}).`}
         </p>
       ) : (
-        <LiveTalk swarm={d.id} entries={d.entries} after={talk.data.reduce((n, p) => Math.max(n, p.index), -1)} base={swarmPath(d)}>
+        <LiveTalk swarm={d.id} from={followFrom(d.entries, r.at, newest, talk.at)} after={newest} base={swarmPath(d)}>
           {talk.data.length === 0 && <TalkEmpty />}
           <div className="talk-filter" role="radiogroup" aria-label="Show" hidden={talk.data.length === 0 || undefined}>
             {[

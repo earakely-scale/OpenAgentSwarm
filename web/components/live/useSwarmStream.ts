@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { LiveEvent } from "@/lib/live";
 import { listen, snapshot, watch, type FeedStatus } from "./feed";
 
@@ -25,13 +25,14 @@ export function useSwarmStream(swarm: string, after: number, on: FeedHandlers, {
   const onRef = useRef(on);
   onRef.current = on;
   const afterRef = useRef(after);
+  const status = useSyncExternalStore<LiveStatus>(
+    useCallback((f: () => void) => watch(swarm, f), [swarm]),
+    () => snapshot(swarm)?.status ?? "connecting",
+    () => "connecting",
+  );
   useEffect(
     () => listen(swarm, afterRef.current, { arrival: (a) => onRef.current.events(a.events, a.live), gap: () => onRef.current.gap?.() }, { steady, replay: true }),
     [swarm, steady],
   );
-  return useSyncExternalStore(
-    (f) => watch(swarm, f),
-    () => snapshot(swarm)?.status ?? "connecting",
-    () => "connecting",
-  );
+  return status;
 }

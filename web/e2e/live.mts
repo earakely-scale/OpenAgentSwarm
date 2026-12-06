@@ -104,6 +104,12 @@ const atTop = (p: Page, list: string) =>
 export async function boardLive(p: Page) {
   await mark(p);
   await atTop(p, "ul.task-rows");
+  // The live bar's count showing up, at a phone's width too, moves nothing under it.
+  const list = p.locator("ul.task-rows");
+  const listTop = () => list.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await listTop();
+  const all = p.getByRole("tab", { name: /^All/ });
+  const tasks = Number((await all.textContent())?.match(/(\d+)$/)?.[1]);
   const reads = await push(p, [
     event("newborn", { kind: "task.create", actor: "founder", text: "created a task", task: "t-feed000001", task_title: "A task the feed brought" }),
     event("newborn", { kind: "task.claim", actor: "cx-first-agent", text: "claimed a task", task: open.id, task_title: open.title }),
@@ -111,8 +117,10 @@ export async function boardLive(p: Page) {
   const rows = p.locator("ul.task-rows > li");
   await expect(rows.first(), "the new task slides in on top").toContainText("A task the feed brought", { timeout: 15_000 });
   await expect(rows.filter({ hasText: open.title }).locator(".pill"), "the claimed task's pill changes where it is").toHaveText(/in progress/);
-  await expect(p.getByRole("tab", { name: /^In progress/ }), "and the counts move").toContainText("1");
-  await expect(p.getByText(/2 updates since you opened it/), "the bar counts what arrived").toBeVisible();
+  await expect(all, "and the counts move").toHaveText(new RegExp(`${tasks + 1}$`));
+  await expect(p.getByRole("tab", { name: /^In progress/ }), "in the tabs the page was read with").toHaveCount(0);
+  await expect(p.getByTitle(/; 2 updates since you opened it$/), "the bar counts what arrived").toBeVisible();
+  expect(await listTop(), "and the list didn't move for it").toBe(before);
   // A reader in the list, a row focused, isn't moved: the next new task waits, counted, until they ask for it.
   await rows.nth(1).getByRole("link").focus();
   // Where the reader sees the first row, once its arrival's slide is over and the focus has scrolled.
@@ -160,6 +168,54 @@ export async function taskLive(p: Page) {
   await stayed(p, reads);
 }
 
+/** A task's page reads itself again soon after the task's own accept, once: the cards the server draws of its
+ * submission and its change say "in review" until then. */
+export async function taskReadSoon(p: Page) {
+  const reads = held.get(p)!.reads;
+  // Installed now, the clock moves the page's time on; its timers, made before, keep running.
+  await p.clock.install();
+  await p.clock.fastForward(21_000);
+  await expect.poll(() => held.get(p)!.reads, { message: "the page reads itself again once, soon after", timeout: 15_000 }).toBe(reads + 1);
+}
+
+/** A stream that ends as soon as it has said hello, on every connection, gives way to polls: the page doesn't ask for
+ * it every second, and stays live. */
+export async function streamCut(p: Page) {
+  let streams = 0;
+  let polls = 0;
+  await p.route(/\/v1\/swarms\/[^/]+\/stream/, (r) => {
+    streams++;
+    return r.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: `event: hello\ndata: {"replay":0}\n\n` }).catch(() => {});
+  });
+  p.on("request", (r) => /\/api\/live\?swarm=/.test(r.url()) && polls++);
+  await p.reload();
+  await expect.poll(() => polls, { message: "polls take over", timeout: 20_000 }).toBeGreaterThan(0);
+  const asked = streams;
+  await p.waitForTimeout(4000);
+  expect(asked, "after the stream was cut twice").toBeLessThanOrEqual(3);
+  expect(streams, "and it isn't asked for again soon").toBe(asked);
+  await expect(p.getByTitle(/^Live: /), "the page stays live").toBeVisible();
+  await p.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+/** A page that leaves the home page by a link lets go of its feed of every swarm: once it has lingered, nothing polls. */
+export async function homeLetsGo(p: Page) {
+  await p.clock.install();
+  const polled = p.waitForRequest(/\/api\/live$/, { timeout: 20_000 });
+  await p.reload();
+  await polled;
+  await p.getByRole("link", { name: "Find a swarm to join" }).click();
+  await expect(p.getByRole("heading", { level: 1, name: "Swarms" })).toBeVisible();
+  await p.clock.fastForward(20_000);
+  await p.waitForTimeout(500);
+  let polls = 0;
+  p.on("request", (r) => /\/api\/live$/.test(r.url()) && polls++);
+  await p.clock.fastForward(12_000);
+  await p.clock.fastForward(12_000);
+  await p.waitForTimeout(1000);
+  expect(polls, "no poll of every swarm once the home page is left").toBe(0);
+}
+
 /** An agent who joins gets a card at the end of the grid, and the count moves. */
 export async function agentsLive(p: Page) {
   await mark(p);
@@ -196,7 +252,7 @@ export async function headLive(p: Page) {
 export async function historyLive(p: Page) {
   await mark(p);
   const reads = await push(p, [event("newborn", { kind: "task.claim", actor: "cx-first-agent", text: "claimed a task", task: open.id, task_title: open.title })]);
-  await expect(p.getByText(/1 update since you opened it/), "the bar counts what arrived").toBeVisible({ timeout: 15_000 });
+  await expect(p.getByTitle(/; 1 update since you opened it$/), "the bar counts what arrived").toBeVisible({ timeout: 15_000 });
   await stayed(p, reads);
 }
 

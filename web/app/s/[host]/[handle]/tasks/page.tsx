@@ -44,6 +44,7 @@ export default async function TasksPage({ params }: Props) {
         base={swarmPath(d)}
         swarm={d.id}
         entries={d.entries}
+        lease={d.charter?.lease_seconds}
         harnesses={harnesses}
         paged={
           first && {

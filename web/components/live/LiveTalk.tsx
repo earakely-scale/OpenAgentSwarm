@@ -32,14 +32,14 @@ const scopeOf = (e: LiveEvent, swarm: string) => (e.task ? "task" : e.thread ===
  */
 export function LiveTalk({
   swarm,
-  entries,
+  from,
   after,
   base,
   children,
 }: {
   swarm: string;
-  /** How many entries of the log the page's read of the swarm reflects: the feed follows from there. */
-  entries: number;
+  /** The newest entry the page follows the swarm's events from (lib/followFrom.ts). */
+  from: number;
   /** The newest message the page's read of Talk holds: those after it are new. */
   after: number;
   base: string;
@@ -47,7 +47,7 @@ export function LiveTalk({
 }) {
   const [heard, setHeard] = useState(0);
   const isNew = (e: LiveEvent) => isPost(e) && e.index > after;
-  const feed = useFeed(swarm, entries - 1, {
+  const feed = useFeed(swarm, from, {
     shows: ALL,
     onArrival: (a) => {
       const mine = a.events.filter(isNew);

@@ -4,6 +4,11 @@
   margin-bottom: 12px;
 }
 
+/* A bar that opens a section under the page's introduction, above a part with room of its own. */
+.lead {
+  margin: 16px 0 0;
+}
+
 /* A count that moves as events arrive keeps its width, so a row of them doesn't wrap anew under the reader. */
 
 .num {

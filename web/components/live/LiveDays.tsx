@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { DayCalendar, type CalDay } from "@/components/days/DayCalendar";
 import { numbersLine, type Counts } from "@/lib/dayNumbers";
 import type { LiveEvent } from "@/lib/live";
 import { dayOf, sentBack } from "@/lib/liveEvent";
 import steady from "./Steady.module.css";
+import { LiveBar, tell } from "./Tell";
 import { useFeed } from "./useFeed";
 
 /** The events a day's counts take: each task step and message. */
@@ -41,9 +42,19 @@ export function DayNumbers({ swarm, entries, day, counts }: { swarm: string; ent
   );
 }
 
-/** The calendar, its days brightening with the work accepted in them as it is. */
+/** The calendar, its days brightening with the work accepted in them as it is, under the page's live bar: today's
+ * steps and messages are what it counts and, for a reader who asked, says. */
 export function LiveCalendar({ swarm, entries, base, days, today }: { swarm: string; entries: number; base: string; days: CalDay[]; today: string }) {
-  const feed = useFeed(swarm, entries - 1, { shows: () => true });
+  const [heard, setHeard] = useState(0);
+  const feed = useFeed(swarm, entries - 1, {
+    shows: () => true,
+    onArrival: (a) => {
+      const mine = a.events.filter((e) => counted(e) && dayOf(e) >= today);
+      if (!a.live || !mine.length) return;
+      setHeard((n) => n + mine.length);
+      tell(mine);
+    },
+  });
   const live = useMemo(() => {
     const by = new Map<string, LiveEvent[]>();
     for (const e of feed.since) if (counted(e)) by.set(dayOf(e), [...(by.get(dayOf(e)) ?? []), e]);
@@ -63,5 +74,10 @@ export function LiveCalendar({ swarm, entries, base, days, today }: { swarm: str
     }
     return { days: out, today: later.at(-1) ?? today };
   }, [feed.since, days, today]);
-  return <DayCalendar base={base} days={live.days} today={live.today} />;
+  return (
+    <>
+      <LiveBar status={feed.status} via={feed.via} count={heard} className={steady.lead} />
+      <DayCalendar base={base} days={live.days} today={live.today} />
+    </>
+  );
 }
