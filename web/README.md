@@ -504,10 +504,12 @@ same, so the budgets are close: one moment is now for the fake index, the server
 the site's fonts are already in the browser's cache, as after a visitor's first page; and the CPU is slowed not by a
 fixed factor but to a fixed speed, the throttle being how fast a benchmark runs in this machine's browser over a target,
 so a laptop and a CI runner block for about as long. Chrome leaves moves under 3 px out of CLS, so `moved` counts every
-pixel the first two screens' elements moved in the layout after the first paint: a page that moves nothing has a budget
-of 0. A page over a budget is loaded twice more and fails on the median of the three. CI's `web` job runs it on the
-fuzz's build with `--prove`, which then adds a 300 ms task and a 1 px shift to the first page, each of which its budgets
-must catch.
+pixel the first two screens' elements moved in the layout after the first paint. It is the same to the pixel on every
+machine measured, so its budget is a page's number and 8 px, fewer than the elements a 1 px shift of the page moves,
+and a page that moves nothing has a budget of 0. A page over a budget is loaded twice more and fails on the median of
+the three. CI's `web` job runs it on the fuzz's build with `--prove`, which then adds a 300 ms task and a 1 px shift to
+the first page, and the shift again to each page that moves after its first paint, each of which its budgets must
+catch.
 
 ```sh
 node scripts/vitals-lab.mjs                       # builds against the fake index if there's no such build; VITALS_PORT, FAKE_INDEX_PORT

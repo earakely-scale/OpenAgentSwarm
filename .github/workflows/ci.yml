@@ -202,7 +202,8 @@ jobs:
       - name: lab vitals on a slow phone
         # The newest pages and the ones visitors land on, each loaded as a mid-range phone on slow 4G meets it, on the
         # fuzz's build: LCP, CLS, the pixels moved after the first paint, TBT and bytes against scripts/vitals-budgets.json
-        # (web/README.md, Checks). Then a 300 ms task and a 1 px shift added to one page, which must fail it.
+        # (web/README.md, Checks). Then a 300 ms task and a 1 px shift added to one page, and the shift to each page that
+        # moves after its first paint, each of which must fail it.
         timeout-minutes: 6
         run: node scripts/vitals-lab.mjs --prove
   web-e2e-current:

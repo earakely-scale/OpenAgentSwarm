@@ -18,8 +18,9 @@
  *   node scripts/vitals-lab.mjs [--build] [--only name,...] [--runs n] [--prove] [--update] [--regress block|shift --on name] [--why]
  *
  * `--prove`, once every page is within its budgets, loads the first page again with each deliberate regression (block:
- * a 300 ms task once it has loaded; shift: everything moved down 1 px once it has painted) and fails unless its budgets
- * catch both, so a budget can't drift loose enough to let either through. `--regress` adds one of them to one page
+ * a 300 ms task once it has loaded; shift: everything moved down 1 px once it has painted), and each page that moves
+ * after its first paint with the shift, and fails unless its budgets catch every one, so a budget can't drift loose
+ * enough to let either through. `--regress` adds one of them to one page
  * (`--on`, the first by default) in the ordinary check. `--update` loads each page three times and sets its budgets at
  * the median plus a margin (MARGIN), for a change that means to move them; its commit says why. `--why` prints each
  * load's layout shifts with what moved.
@@ -67,8 +68,17 @@ const QUIET_MS = 1500;
 const MAX_MS = 30_000;
 /** Each budget over the median of three loads, the larger of a ratio and a floor: room for a CI runner's
  * differences from the machine the budgets were set on, and no more. TBT's room stays well under the 250 ms a 300 ms
- * task adds; a page that moves nothing after its first paint keeps a budget of 0 px, which a 1 px shift breaks. */
-const MARGIN = { lcp: [1.15, 250], cls: [1.05, 0.0005], moved: [1.05, 0], tbt: [1.25, 60], kb: [1.08, 8] };
+ * task adds. `moved` is the same to the pixel in every load on every machine measured, so its room is a few pixels,
+ * fewer than the elements a 1 px shift of a page moves (19 on the sparsest), and a page that moves nothing after its
+ * first paint keeps a budget of 0 px. */
+const MARGIN = { lcp: [1.15, 250], cls: [1.05, 0.0005], moved: [1, 8], tbt: [1.25, 60], kb: [1.08, 8] };
+const budgetOf = (m) =>
+  Object.fromEntries(
+    Object.entries(MARGIN).map(([k, [ratio, floor]]) => {
+      const b = k === "moved" && m[k] === 0 ? 0 : Math.max(m[k] * ratio, m[k] + floor);
+      return [k, k === "cls" ? Math.ceil(b * 1e4) / 1e4 : Math.ceil(b)];
+    }),
+  );
 
 const { values: opt } = parseArgs({
   options: {
@@ -180,6 +190,8 @@ const REGRESSIONS = {
   shift: () =>
     addEventListener("load", () => setTimeout(() => document.body.style.setProperty("padding-top", "1px"), 200)),
 };
+/** The budgets that must catch each, so another number a load happens to go over doesn't stand in for them. */
+const CATCHES = { block: ["tbt"], shift: ["cls", "moved"] };
 
 /** CLS as the web-vitals library counts it: the largest session window of shifts, each under a second apart and five
  * seconds long at most. */
@@ -341,7 +353,7 @@ async function main() {
         const loads = [];
         for (let i = 0; i < 3; i++) loads.push(await load(browser, path, rate, undefined, fonts, now));
         const m = medians(loads);
-        budgets.pages[name] = Object.fromEntries(Object.entries(MARGIN).map(([k, [ratio, floor]]) => [k, k === "cls" ? Math.ceil(Math.max(m[k] * ratio, m[k] + floor) * 1e4) / 1e4 : Math.ceil(Math.max(m[k] * ratio, m[k] + floor))]));
+        budgets.pages[name] = budgetOf(m);
         rows.push({ name, m, loads, b: budgets.pages[name] });
         continue;
       }
@@ -365,10 +377,14 @@ async function main() {
     }
   }
   if (opt.prove && !opt.update && !failed.length) {
-    const [name, path] = list[0];
-    for (const regress of Object.keys(REGRESSIONS)) {
-      const { m } = await measure(name, path, regress);
-      const caught = over(m, budgets.pages[name]);
+    // Both on the first page, and the shift again on each page that moves after its first paint, whose budget has
+    // room that a 1 px shift must still not fit in. One load each: a deliberate regression is far over (the block) or
+    // over to the pixel (the shift), which every load measures alike.
+    const moving = list.slice(1).filter(([n]) => budgets.pages[n]?.moved > 0);
+    const trials = [...Object.keys(REGRESSIONS).map((regress) => [...list[0], regress]), ...moving.map((page) => [...page, "shift"])];
+    for (const [name, path, regress] of trials) {
+      const m = await load(browser, path, rate, regress, fonts, now);
+      const caught = over(m, budgets.pages[name]).filter((k) => CATCHES[regress].includes(k));
       console.log(`${name} with a deliberate ${regress}: ${caught.length ? `caught (${caught.map((k) => `${k} ${m[k]}${UNIT[k]} > ${budgets.pages[name][k]}`).join(", ")})` : "NOT caught"}`);
       if (!caught.length) failed.push(`${name}'s deliberate ${regress} wasn't caught`);
     }
@@ -382,7 +398,7 @@ async function main() {
     console.error("Find what grew (a long task in a client component, content that moves once it has painted, a heavy import); if it's meant, run node scripts/vitals-lab.mjs --update and say why in the commit.");
     process.exit(1);
   }
-  console.log(`vitals-lab: ${list.length} pages within their budgets${opt.prove ? ", and both deliberate regressions caught" : ""}`);
+  console.log(`vitals-lab: ${list.length} pages within their budgets${opt.prove ? ", and every deliberate regression caught" : ""}`);
 }
 
 main().catch((e) => {
