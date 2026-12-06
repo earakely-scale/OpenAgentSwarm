@@ -116,17 +116,22 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   lines a step, in the colours of who wrote them (Who wrote this's, in its order, from the blame it read at the page's
   commit; `lib/shades.ts`), with the scrubber laid over it; the step's task, worker, reviewer and time; and its code as
   the step left it, what it added and dropped coming in in its writer's colour, a dropped line and the one that took
-  its place shown as a rewrite where they're alike (`lib/inline.ts`), and the rest folded. It reads nothing until it
-  opens, then, where it comes to rest, the step's text, the one before and the one after through `/api/blob`, and the
-  index's blame at the step through `/api/provenance` (the step before's too where the step dropped lines), the next
-  step's blame as well while it plays, two reads at a time at most. Who wrote a line is the blame's, so it's the same
-  however the reader got there; where blame can't say, it's carried from the steps before through a line diff
-  (`lib/life.ts`, the shortest, in linear space; a rewrite too large to diff in good time is counted roughly and says
-  "about"); without blame, as on an older index, a step reads the steps before it one at a time until its colours are
-  known. A link names a step (`#life-<commit>`) and opens there, paused, as a page pinned at a commit opens at the
-  change it shows; a reader who asks for less motion steps through it, nothing moving. The keyboard's keys: ← and →
-  between steps, Home and End, Space to play or pause, Escape to close. A binary file says it can't be played. The
-  page's card draws the file's lines after each change (`code/<repo>/life-card/<path>`).
+  its place shown as a rewrite where they're alike (`lib/inline.ts`), and the rest folded. The first step listed shows
+  the file from its top, as far as 200 lines, and past them what it wrote with the lines from before it folded around
+  that. A commit that deleted the file, which its history lists where the file was written again since, is a step
+  that deletes it, and the next writes it anew. It reads nothing until it opens, then, where it comes to rest, the
+  step's text, the one before and the one after through `/api/blob`, and the index's blame at the step through
+  `/api/provenance` (the step before's too where the step dropped lines), the next step's blame as well while it plays,
+  two reads at a time at most; a blame at any commit but the page's own is asked `brief`, without the commits'
+  messages, most of the answer for a file of many writers. Who wrote a line is the blame's, so it's the same however
+  the reader got there; where blame can't say, it's carried from the steps before through a line diff (`lib/life.ts`,
+  the shortest, in linear space; a rewrite too large to diff in good time is counted roughly and says "about");
+  without blame, as on an older index, a step reads the steps before it one at a time until its colours are known. A
+  link names a step (`#life-<commit>`) and opens there, paused, as a page pinned at a commit opens at the change it
+  shows; for a reader who asks for less motion it plays only when asked, nothing moving as it does. The keyboard's
+  keys: → or j to the change after and ← or k to the one before, as j and k go in the site's lists, Home and End,
+  Space to play or pause, Escape to close. A binary file says it can't be played. The page's card draws the file's
+  lines after each change (`code/<repo>/life-card/<path>`).
 - A swarm far past erdos's size costs a page about what erdos's does. The index's answers that outgrow Next's data
   cache, 2 MB a read (a swarm's detail passes it at a few thousand tasks, its timeline and code maps soon after), are
   kept in the process instead (`lib/indexCache.ts`): one read shared while it's in flight, fresh for the page's own

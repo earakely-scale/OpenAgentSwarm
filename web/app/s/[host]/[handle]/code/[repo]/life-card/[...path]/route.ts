@@ -67,7 +67,8 @@ export async function GET(req: Request, { params }: { params: Promise<SwarmParam
         const f = await getFiles(d.id, repo.name, steps[i].sha, path);
         const b = f.ok ? f.data.blob : undefined;
         if (b?.binary) binary = true;
-        counts[i] = b && !b.binary && b.text !== undefined ? lineCount(b.text) : undefined;
+        // The history lists the commit that deleted a file written again since, where the index has no file.
+        counts[i] = !f.ok && f.error === "not found" ? 0 : b && !b.binary && b.text !== undefined ? lineCount(b.text) : undefined;
       }
     }),
   );
