@@ -69,7 +69,7 @@ export default async function DeclEmbed({ params }: Props) {
     const older = !!x && !x.ok && x.error === "old";
     const reading = !!x && !x.ok && x.error === "busy";
     // A card the index can't read just now keeps its last good render on the sites that frame it, or says why it has
-    // none (app/embed/error.tsx) and asks again.
+    // none (components/embed/Unavailable.tsx) and asks again.
     if (x && !x.ok && !missing && !older) keepLastGood(x, "a declaration's card", reading ? DECL_FAILED.busy : DECL_FAILED.down);
     return (
       <Gone

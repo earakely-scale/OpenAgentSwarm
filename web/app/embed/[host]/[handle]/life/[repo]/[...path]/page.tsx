@@ -47,7 +47,7 @@ async function load(params: Props["params"]) {
   // As many changes as the index lists of a file, MAX_FILE_LOG, so one embed never costs more than that many reads.
   const steps = lifeSteps(d, log.data.slice(0, MAX_FILE_LOG));
   // Its reads at its changes spend the budget of every file's life: past it, it's turned away uncached and asks again
-  // (app/embed/error.tsx), and Next keeps its last good render meanwhile.
+  // (components/embed/Unavailable.tsx), and Next keeps its last good render meanwhile.
   const wait = lifeReads(steps.length);
   if (wait) throw new Busy(wait, false);
   const lines: (number | undefined)[] = new Array(steps.length);

@@ -3,17 +3,18 @@
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect } from "react";
 import { EmbedDocument, useSandboxed } from "@/components/EmbedDocument";
-import s from "@/components/embed/Card.module.css";
+import s from "./Card.module.css";
 import { BUSY, BUSY_RETRY_MS } from "@/lib/busy";
 import { DECL_FAILED } from "@/lib/declPaths";
 import { SITE } from "@/lib/share";
 
 /**
- * An embed with no good render to fall back on, in someone else's page: turned away while the site's budget of reads is
- * spent, or while the index reads the swarm's code at its latest change, which it says and asks again for soon; the index
- * not answering, or broken, which it asks again for each minute.
+ * The error boundary of a declaration's card and a file's life embedded (each route's error.tsx; the swarm's embed,
+ * whose first paint carries none of this stylesheet, goes without). With no good render to fall back on, in someone
+ * else's page: turned away while the site's budget of reads is spent, or while the index reads the swarm's code at its
+ * latest change, it says so and asks again soon; the index not answering, or broken, it asks again each minute.
  */
-export default function EmbedUnavailable({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export function EmbedUnavailable({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const router = useRouter();
   const boxed = useSandboxed();
   const busy = error.digest === BUSY;

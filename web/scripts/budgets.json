@@ -16,7 +16,7 @@
     "/infrastructure/[host]": 167,
     "/s/[host]/[handle]/agents/[id]": 169,
     "/s/[host]/[handle]/milestones/[slug]": 167,
-    "/s/[host]/[handle]/log/[index]": 167,
+    "/s/[host]/[handle]/log/[index]": 168,
     "/s/[host]/[handle]/agents/[id]/card": 166,
     "/s/[host]/[handle]/milestones": 166,
     "/me": 165,
@@ -65,9 +65,9 @@
     "/_not-found": 146,
     "/this-week": 146,
     "/start": 161,
-    "/s/[host]/[handle]/code/[repo]/decl/[name]": 161,
-    "/embed/[host]/[handle]/life/[repo]/[...path]": 149,
-    "/embed/[host]/[handle]/decl/[repo]/[name]": 146
+    "/s/[host]/[handle]/code/[repo]/decl/[name]": 162,
+    "/embed/[host]/[handle]/life/[repo]/[...path]": 152,
+    "/embed/[host]/[handle]/decl/[repo]/[name]": 150
   },
   "css": {
     "/s/[host]/[handle]/tasks/[task]/changes": 30,
