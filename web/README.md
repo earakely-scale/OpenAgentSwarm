@@ -282,8 +282,9 @@ repository's security advisories (`SECURITY.md`).
     log (`csp-violation {…}`: the directive, the page's path, what was refused by path or keyword, never a query, and
     up to 40 characters of a refused script or string). The e2e suite fails a page on any `securitypolicyviolation`
     (`e2e/checks.mts`) and a mode on any report its server logged (`e2e/run.mjs`), in every mode and engine. A change
-    to the policy goes out as `Content-Security-Policy-Report-Only` beside the one in force first, and is enforced
-    once neither the suite nor the fuzz meets a violation; this one was.
+    to the policy goes out as `Content-Security-Policy-Report-Only` beside the one in force first (without
+    `frame-ancestors`, which report-only ignores and browsers log an error for), and is enforced once neither the
+    suite nor the fuzz meets a violation; this one was.
 - `X-Frame-Options: DENY` and `Cross-Origin-Opener-Policy: same-origin` on everything but the embeds;
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` refusing
   the camera, microphone, geolocation, payment, USB, serial, MIDI, sensors, display capture and XR, and
