@@ -305,13 +305,14 @@ const TYPES = {
   bin: /^application\/octet-stream/,
 };
 
-/** What a fetched row holds: a PNG of some size, an SVG, JSON, XML in which members' text is escaped, or bytes. With
- * another status than 200, only the status. */
-export async function resource(request: APIRequestContext, path: string, kind: keyof typeof TYPES, status = 200) {
+/** What a fetched row holds: a PNG of some size, an SVG, JSON, XML in which members' text is escaped, or bytes, kept as
+ * `cache` says where it says. With another status than 200, only the status. */
+export async function resource(request: APIRequestContext, path: string, kind: keyof typeof TYPES, status = 200, cache?: RegExp) {
   const res = await request.get(path);
   expect(res.status(), `${path} answers ${status}`).toBe(status);
   if (status !== 200) return;
   expect(res.headers()["content-type"], `${path} is ${kind}`).toMatch(TYPES[kind]);
+  if (cache) expect(res.headers()["cache-control"], `${path} is kept as long as it should be`).toMatch(cache);
   const body = await res.body();
   if (kind === "png") {
     expect(body.subarray(0, 8).toString("hex"), `${path} holds a PNG`).toBe("89504e470d0a1a0a");

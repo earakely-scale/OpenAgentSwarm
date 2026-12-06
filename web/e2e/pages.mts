@@ -1,6 +1,6 @@
-import { expect, type Locator, type Page as Tab } from "@playwright/test";
+import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
-import { LIFE, lifeBetween } from "./fake-life.mjs";
+import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -78,6 +78,8 @@ export type Row = {
   fetch?: "png" | "svg" | "json" | "xml" | "csv" | "bin";
   /** The status a fetched row answers while the index is down, when not 200. */
   down?: number;
+  /** The Cache-Control a fetched row answers with, on the current index. */
+  cache?: RegExp;
   /** A page heavy enough (a two-thousand-line file, a thread of four hundred entries, a change review drawn line by
    * line) that its checks, axe above all, get three times the usual time on a small CI runner. */
   slow?: true;
@@ -575,15 +577,22 @@ const lifeStep = (p: Tab, at: number | RegExp, of: number) => lifePlayer(p).getB
 
 /**
  * A file's life: "Its life" opens the player in place of the file's code at its first change and plays it, or, for a
- * reader who asked for less motion, steps through it at their hand alone; the step buttons, the arrow keys and the
- * scrubber move between changes, each with its writer, reviewer and what it did to the file; the address names the
- * step, and a link to it opens there, paused; Escape gives the file back, with the keyboard on the control.
+ * reader who asked for less motion, waits with the keyboard on Play and plays only when asked; the step buttons, the
+ * arrow keys, j and k as in the site's lists, and the scrubber move between changes, each with its writer, reviewer
+ * and what it did to the file, as the help lists; the address names the step, its link is copied, which a screen
+ * reader hears, and a link to it opens there, paused; Escape gives the file back, with the keyboard on the control.
+ * Who wrote each line at the steps it plays comes from the index's blame, brief: without the commits' messages.
  */
 async function fileLife(p: Tab) {
   if (old) {
     await expect(lifeToggle(p), "an older index's file view is as it was").toHaveCount(0);
     return;
   }
+  const briefs: Promise<{ state: string; data?: { commits: object[] } }>[] = [];
+  const brief = (r: Reply) => {
+    if (/\/api\/provenance\?.*&brief=1/.test(r.url())) briefs.push(r.json());
+  };
+  p.on("response", brief);
   await lifeToggle(p).click();
   await expect(lifeToggle(p)).toHaveAttribute("aria-expanded", "true");
   const player = lifePlayer(p);
@@ -591,22 +600,46 @@ async function fileLife(p: Tab) {
   await expect(p.locator(".code-file"), "the player takes the place of the file's code").toBeHidden();
   const reduced = await p.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   if (reduced) {
-    await expect(player.getByRole("button", { name: /^Play/ }), "less motion: no playing on its own").toHaveCount(0);
-    await expect(player.getByRole("button", { name: "The change after" }), "the keyboard is on the next step").toBeFocused();
+    const play = player.getByRole("button", { name: "Play its life" });
+    await expect(play, "less motion: it doesn't play on its own, but Play is there, with the keyboard on it").toBeFocused();
+    await p.waitForTimeout(3_000);
+    await expect(lifeStep(p, 1, 24), "still at the first change").toBeVisible();
+    await play.click();
   } else {
     await expect(player.getByRole("button", { name: "Pause" }), "it plays").toBeFocused();
-    await expect(lifeStep(p, /([2-9]|1\d|2[0-4])/, 24), "and moves on by itself").toBeVisible({ timeout: 30_000 });
-    await player.getByRole("button", { name: "Pause" }).click();
   }
+  await expect(lifeStep(p, /([2-9]|1\d|2[0-4])/, 24), "and moves on by itself").toBeVisible({ timeout: 30_000 });
+  await player.getByRole("button", { name: "Pause" }).click();
+  p.off("response", brief);
+  const read = await Promise.all(briefs);
+  expect(read.filter((a) => a.state === "ok").length, "it read the blame at the steps it played, brief").toBeGreaterThan(0);
+  const keys = new Set(read.flatMap((a) => a.data?.commits ?? []).flatMap((c) => Object.keys(c)));
+  expect([...keys].filter((k) => !["sha", "path", "change"].includes(k)), "without the commits' messages").toEqual([]);
   await player.getByRole("button", { name: "The latest change" }).click();
   await expect(lifeStep(p, 24, 24), "the latest change").toBeVisible({ timeout: 30_000 });
   await expect(player.getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/), "what it did to the file").toBeVisible({ timeout: 30_000 });
   await expect(player.getByRole("img", { name: /^Its lines by who wrote them: / }), "who holds the file's lines").toBeVisible();
   await player.getByRole("button", { name: "The change before" }).press("ArrowLeft");
   await expect(lifeStep(p, 23, 24), "← steps back").toBeVisible();
+  await p.keyboard.press("k");
+  await expect(lifeStep(p, 22, 24), "k is the change before, as in the site's lists").toBeVisible();
+  await p.keyboard.press("j");
+  await expect(lifeStep(p, 23, 24), "and j the change after").toBeVisible();
+  await keysUp(p);
+  await p.keyboard.press("?");
+  const caps = (does: string) => keysHelp(p).locator("dl > div").filter({ hasText: does }).locator("kbd");
+  await expect(caps("The change after"), "the help says so").toHaveText([/→/, "j"]);
+  await expect(caps("The change before")).toHaveText([/←/, "k"]);
+  await expect(caps("Play or pause"), "and plays on the space bar").toHaveText([/space/]);
+  await p.keyboard.press("Escape");
+  await expect(keysHelp(p)).toHaveCount(0);
   const sha = await lifeStep(p, 23, 24).getByRole("link", { name: /^[0-9a-f]{7}$/ }).textContent();
   await expect(p, "the address names the step by its commit").toHaveURL(new RegExp(`#life-${sha}$`));
   const link = p.url();
+  await p.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void ((window as Copied).__copied = t) } }));
+  await player.getByRole("button", { name: "Link to this step" }).click();
+  await expect(player.getByRole("status").filter({ hasText: "Link to step 23 copied" }), "a screen reader hears the link copied").toBeAttached();
+  expect(await p.evaluate(() => (window as Copied).__copied), "the link it copied").toBe(link);
   const scrub = player.getByRole("slider", { name: "Step of Growth.lean's life" });
   await scrub.fill("0");
   await expect(lifeStep(p, 1, 24), "the scrubber's start is the first change").toBeVisible();
@@ -620,6 +653,8 @@ async function fileLife(p: Tab) {
   await expect(lifeStep(p, 23, 24), "a link to a step opens there").toBeVisible({ timeout: 30_000 });
   await expect(lifePlayer(p).getByRole("button", { name: "Pause" }), "paused").toHaveCount(0);
 }
+
+type Copied = { __copied?: string };
 
 /** A file of one change: its life is that change, with nothing to play or scrub. */
 async function fileLifeOnce(p: Tab) {
@@ -660,6 +695,50 @@ async function lifeLonger(p: Tab) {
   await lifeStarts(/^The earliest of the 30 changes the index lists/)(p);
   await expect(lifeToggle(p), "the latest 30, not the file's every change").toHaveText(/latest 30 changes$/);
   await expect(lifePlayer(p).getByText("latest 30 changes", { exact: true }), "and so does its head").toBeVisible();
+}
+
+/**
+ * A file deleted and written again, whose history lists the commit that deleted it: that step is the deletion, the next
+ * writes the file anew, and playing goes on past both.
+ */
+async function lifeAgain(p: Tab) {
+  if (old) return;
+  const player = lifePlayer(p);
+  await expect(lifeStep(p, 1, 6)).toBeVisible({ timeout: 30_000 });
+  const after = player.getByRole("button", { name: "The change after" });
+  for (let i = 0; i < LIFE_GONE; i++) await after.click();
+  await expect(lifeStep(p, LIFE_GONE + 1, 6), "the commit that deleted it").toBeVisible();
+  await expect(player.getByText(/^It deleted Again\.lean: −\d+ lines\.$/), "deleted the file").toBeVisible({ timeout: 30_000 });
+  await expect(player.locator("span.sr-only").filter({ hasText: /^removed: $/ }).first(), "its lines drawn as removed").toBeAttached();
+  await expect(player.getByText(/didn.t give the file/), "not as a read that failed").toHaveCount(0);
+  await after.click();
+  await expect(player.getByText(/^It wrote Again\.lean again: \d+ lines\.$/), "the next change wrote it anew").toBeVisible({ timeout: 30_000 });
+  await expect(player.getByText(/didn.t give the file/)).toHaveCount(0);
+  await player.getByRole("button", { name: "The first change" }).click();
+  for (let i = 0; i < 2; i++) await player.getByRole("button", { name: /^Speed / }).click();
+  await player.getByRole("button", { name: /^Play/ }).click();
+  await expect(lifeStep(p, new RegExp(`[${LIFE_GONE + 2}-6]`), 6), "playing goes on past the deletion").toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * The earliest change a cut history lists, which adds one line among older ones past the file's first 200: the line it
+ * wrote shows, brought into the code's view, and what's folded is said to be from before it, not unchanged.
+ */
+async function lifeAddsPastShown(p: Tab) {
+  if (old) return;
+  const player = lifePlayer(p);
+  await expect(player.getByText("The earliest of the 30 changes the index lists: 1 line of its own, 236 lines by then."), "one line its own").toBeVisible({ timeout: 30_000 });
+  const pane = player.getByLabel(/^Root\.lean after step 1: 1 line added$/);
+  await expect(pane.locator("[data-ch]"), "the line it added is drawn").toContainText("import Life.Extra2");
+  await expect
+    .poll(() => pane.evaluate((box) => {
+      const row = box.querySelector("[data-ch]")?.getBoundingClientRect();
+      const r = box.getBoundingClientRect();
+      return !!row && row.top >= r.top && row.bottom <= r.bottom;
+    }), "and brought into the code's view")
+    .toBe(true);
+  await expect(pane.getByRole("button", { name: /unchanged line/ }), "no lines from before it are called unchanged").toHaveCount(0);
+  await expect(pane.getByRole("button", { name: /^\d+ lines from before this step/ }), "they're folded as from before it").toHaveCount(2);
 }
 
 /** An agent's lines still at the head, counted from every file's blame, and what the count read. */
@@ -2251,6 +2330,8 @@ export const PAGES: Row[] = [
   { name: "a file of one change, its life", path: (s) => s.handle === "big" && code(s, LIFE.once), landmark: tab("Code"), old: 404, act: fileLifeOnce },
   { name: "a file's life from where it moved", path: (s) => s.handle === "big" && `${code(s, LIFE.moved)}#life`, landmark: lifePlayer, old: 404, act: lifeStarts(/^Moved here from Life\/Old\.lean, keeping \d+ lines; \d+ lines? its own\./) },
   { name: "a file's life longer than the index lists", path: (s) => s.handle === "big" && `${code(s, LIFE.long)}#life`, landmark: lifePlayer, old: 404, act: lifeLonger },
+  { name: "a file's life through its deletion", path: (s) => s.handle === "big" && `${code(s, LIFE.again)}#life`, landmark: lifePlayer, old: 404, act: lifeAgain },
+  { name: "a file's life whose earliest listed change adds a line past its 200th", path: (s) => s.handle === "big" && `${code(s, LIFE.root)}#life`, landmark: lifePlayer, old: 404, act: lifeAddsPastShown },
   { name: "file at a long path", path: (s) => !!s.deep && code(s, s.deep), landmark: tab("Code"), old: 404 },
   { name: "commit", path: (s) => !!s.commit && `${s.base}/code/${enc(s.repo!)}/commit/${s.commit}`, landmark: h1(), old: 404, slow: true },
   { name: "search", path: (s) => `${s.base}/search`, landmark: (p) => p.getByRole("searchbox") },
@@ -2434,6 +2515,7 @@ export const PAGES: Row[] = [
   { name: "image of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a day", path: (s) => `${s.base}/days/${s.day}/opengraph-image`, fetch: "png" },
   { name: "image of a file's life", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/${LIFE.growth}`, fetch: "png", old: 404 },
+  { name: "image of a file's life through its deletion", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/${LIFE.again}`, fetch: "png", old: 404, cache: /^public, max-age=600,/ },
   { name: "image of a life the head hasn't", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/no/such.lean`, fetch: "png", status: 404, old: 404 },
   { name: "image of milestones", path: (s) => `${s.base}/milestones/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a milestone", path: (s) => `${s.base}/milestones/started/opengraph-image`, fetch: "png", down: 500 },
