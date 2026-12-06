@@ -26,6 +26,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
@@ -101,7 +102,7 @@ func OpenWitnessed(dir, name, url, drandURL string, tickEvery time.Duration, wit
 	if err := os.MkdirAll(filepath.Join(dir, "swarms"), 0o700); err != nil {
 		return nil, err
 	}
-	key, err := bridge.LoadKey(dir, true)
+	key, err := loadKey(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +139,13 @@ func OpenWitnessed(dir, name, url, drandURL string, tickEvery time.Duration, wit
 		log: log.New(os.Stderr, "standby ", log.LstdFlags), copies: map[string]*copyOf{}, Host: h}, nil
 }
 
+// loadKey reads the standby's key in dir/agent.key, making one the first time: before it has a name, a copy of a swarm
+// or a swarm it took over, which its key signs for.
+func loadKey(dir string) (ed25519.PrivateKey, error) {
+	return keyfile.ReadOrMake(filepath.Join(dir, "agent.key"), filepath.Join(dir, "standby.json"),
+		filepath.Join(dir, "swarms"), filepath.Join(dir, "host", "swarms"))
+}
+
 // Key is the did:key the standby reads with.
 func (s *Standby) Key() string { return proto.DIDKey(s.key.Public().(ed25519.PublicKey)) }
 
@@ -156,7 +164,7 @@ func (s *Standby) Info() Info {
 // Add records a swarm for the standby in dir to keep a copy of, from its share link (its URL, optionally with
 // "#<swarm id>"). A running standby starts on it within a second.
 func Add(ctx context.Context, dir, link string) (string, error) {
-	key, err := bridge.LoadKey(dir, true)
+	key, err := loadKey(dir)
 	if err != nil {
 		return "", err
 	}

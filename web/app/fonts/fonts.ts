@@ -4,7 +4,7 @@
  * call per subset, in the order of Google's CSS, keeping each face's unicode-range; only the latin ones are preloaded.
  * The class and the CSS variable a call makes name its family after the const it's assigned to, not the font-family
  * its declarations give its faces, so the families' variables are fonts.module.css's, and their metric-matched
- * fallbacks, with the values next/font/google generated, are ../fallbacks.css's.
+ * fallbacks are ../fallbacks.css's.
  */
 import localFont from "next/font/local";
 import families from "./fonts.module.css";

@@ -321,7 +321,7 @@
   border-radius: 12px;
   background: var(--ink-0);
   overflow: clip;
-  scroll-margin-top: var(--rv-stick);
+  scroll-margin-top: calc(var(--rv-stick) - var(--clear));
 }
 
 .fileHead {
@@ -343,19 +343,20 @@
   display: none;
 }
 
-/* What takes focus clears the sticky bars: in a file's lines, the file's own header too, and below 1000px, the dock. */
+/* What takes focus clears the sticky bars: in a file's lines, the file's own header too, and below 1000px, the dock.
+   Each margin is where it comes to rest, less the room the page keeps above all that scrolls into view (--clear). */
 .fileHead :is(a, button, input) {
-  scroll-margin-top: var(--rv-stick);
+  scroll-margin-top: calc(var(--rv-stick) - var(--clear));
 }
 
 .fileBody :is(a, button, [tabindex]) {
-  scroll-margin-top: calc(var(--rv-stick) + var(--rv-head) + 8px);
+  scroll-margin-top: calc(var(--rv-stick) + var(--rv-head) + 8px - var(--clear));
 }
 
 @media (max-width: 999px) {
   .bar :is(a, button, input, select),
   .banner a {
-    scroll-margin-top: calc(var(--rv-top) + 8px);
+    scroll-margin-top: calc(var(--rv-top) + 8px - var(--clear));
   }
 
   .bar :is(a, button, input, select),
@@ -436,7 +437,6 @@
 }
 
 .path:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--amber) 55%, transparent);
   outline-offset: 3px;
 }
 
@@ -546,7 +546,7 @@
 }
 
 .stub {
-  scroll-margin-top: calc(var(--rv-stick) + var(--rv-head));
+  scroll-margin-top: calc(var(--rv-stick) + var(--rv-head) - var(--clear));
   background: repeating-linear-gradient(to bottom, transparent 0 19px, color-mix(in srgb, var(--line) 45%, transparent) 19px 20px);
 }
 
@@ -694,7 +694,7 @@ td.none {
 }
 
 .hunkRow {
-  scroll-margin-top: calc(var(--rv-stick) + var(--rv-head));
+  scroll-margin-top: calc(var(--rv-stick) + var(--rv-head) - var(--clear));
 }
 
 .hunkRow td {

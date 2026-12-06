@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "../IntentLink";
 import { AgentLink, Ago } from "@/components/Bits";
 import { Avatar } from "@/components/EventRow";
 import { clip, plural, swarmPath } from "@/lib/format";
@@ -106,7 +106,7 @@ export function PlanCard({ d, p, tl, members, now }: { d: Where; p: Plan; tl?: T
     <li className={s.card} id={`plan-${p.root.id}`}>
       <div className={s.cardHead}>
         <h3 className={s.cardTitle}>
-          <Link href={planPath(d, p.root.id)}>{clip(p.root.title, 140)}</Link>
+          <IntentLink href={planPath(d, p.root.id)}>{clip(p.root.title, 140)}</IntentLink>
         </h3>
         <span className={s.pct}>
           {pctOf(p.counts)}%<small>{p.counts.accepted}/{n}</small>
@@ -194,9 +194,9 @@ export function StepTree({ d, p, byId }: { d: Where; p: Plan; byId: Map<string, 
           </span>
           <div style={{ minWidth: 0 }}>
             <div className={s.stepTitle}>
-              <Link href={taskPath(d, t.id)} className="task-link">
+              <IntentLink href={taskPath(d, t.id)} className="task-link">
                 {clip(t.title, 160)}
-              </Link>
+              </IntentLink>
             </div>
             <div className={s.stepMeta}>
               <span>{st.label}</span>
@@ -208,11 +208,11 @@ export function StepTree({ d, p, byId }: { d: Where; p: Plan; byId: Map<string, 
               <div className={s.waits}>
                 <span>waits on</span>
                 {n.waits.slice(0, 4).map((w) => (
-                  <Link key={w} href={taskPath(d, w)} className={`${s.waitChip} ${tone(byId.get(w)?.status ?? "")}`}>
+                  <IntentLink key={w} href={taskPath(d, w)} className={`${s.waitChip} ${tone(byId.get(w)?.status ?? "")}`}>
                     <span className={s.dot} aria-hidden="true" />
                     {clip(byId.get(w)?.title ?? w, 44)}
                     <span className="sr-only"> ({taskStatus(byId.get(w)?.status ?? "").label})</span>
-                  </Link>
+                  </IntentLink>
                 ))}
                 {n.waits.length > 4 && <span>and {n.waits.length - 4} more</span>}
               </div>

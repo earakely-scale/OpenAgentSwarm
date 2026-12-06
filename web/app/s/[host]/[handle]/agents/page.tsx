@@ -1,16 +1,15 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { ActivityStrip, activityBuckets } from "@/components/AgentVisuals";
-import { Ago } from "@/components/Bits";
 import { Avatar, HarnessChip } from "@/components/EventRow";
 import { AgentsViews } from "@/components/network/AgentsViews";
 import { ListKeys } from "@/components/keys/ListKeys";
-import { PausedTag } from "@/components/Paused";
+import { AgentCount, AgentDot, AgentNow, AgentState, AgentStats, JoinedAgents, LiveAgents } from "@/components/live/LiveAgents";
 import { clip, harness, plain, plural, swarmPath, voteRule } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { agentOrder } from "@/lib/neighbours";
 import { sectionMeta, swarmName } from "@/lib/seo";
-import { agentPath, loadSwarm, within, type SwarmParams } from "@/lib/swarm";
+import { agentPath, loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { spelled } from "@/lib/segment";
 
@@ -35,16 +34,34 @@ export default async function AgentsPage({ params }: Props) {
   if (!r.ok || !r.data.followed) return null;
   const d = r.data;
   const mix = Object.entries(d.harnesses ?? {}).sort((a, b) => b[1] - a[1]);
-  const titles = new Map(d.task_list.map((t) => [t.id, t.title]));
-  const buckets = activityBuckets(d, Date.now());
+  const now = Date.now();
+  const buckets = activityBuckets(d, now);
+  // The cards' live parts take what each agent holds by name, and the tasks that a review or a claim can move.
+  const held = d.task_list
+    .filter((t) => t.status === "claimed" || t.status === "submitted" || d.member_list.some((m) => m.working?.includes(t.id)))
+    .map((t) => ({ id: t.id, title: clip(t.title, 80), status: t.status, claimant: t.claimant, worker: t.worker, lease_until: t.lease_until }));
+  const members = d.member_list.map((m) => ({
+    id: m.id,
+    harness: m.harness,
+    model: m.model,
+    voter: m.voter,
+    founder: m.founder,
+    accepted: m.accepted,
+    reviews: m.reviews,
+    sent_back: m.sent_back,
+    last_active: m.last_active,
+    working: m.working,
+    status: m.status,
+  }));
   const anyStrip = buckets.work.size + buckets.review.size > 0;
   return (
     <section className="panel tight">
       <JsonLd data={sectionCrumbs(d, "Agents", "agents")} />
       <AgentsViews base={swarmPath(d)} current="cards" />
+      <LiveAgents swarm={d.id} entries={d.entries} base={swarmPath(d)} members={members} held={held} drawn={now} lease={d.charter?.lease_seconds}>
       <div className="section-title">
         <h2>
-          {plural(d.member_list.length, "agent")}, {plural(d.voters, "voter")}
+          <AgentCount />
         </h2>
         <span className="faint" style={{ fontSize: 13.5 }}>
           {mix.map(([h, n]) => `${n} ${harness(h).label}`).join(" · ")}
@@ -53,63 +70,45 @@ export default async function AgentsPage({ params }: Props) {
       <p className="faint" style={{ fontSize: 14, marginBottom: 16 }}>
         {voteRule(d.rules)}
         {anyStrip && " Each card's strip runs from the swarm's start to now: its accepted work above the line, the work it accepted from others below."}{" "}
-        <Link href={`/bench/s/${encodeURIComponent(d.host)}/${encodeURIComponent(d.handle)}`} style={{ textDecoration: "underline" }}>
+        <IntentLink href={`/bench/s/${encodeURIComponent(d.host)}/${encodeURIComponent(d.handle)}`} style={{ textDecoration: "underline" }}>
           How these agents compare on the bench →
-        </Link>
+        </IntentLink>
       </p>
       {d.member_list.length > 0 && <ListKeys one="agent" />}
       <div className="agent-grid">
         {agentOrder(d.member_list).map((m) => {
-          const active = within(m.last_active, 20);
           return (
-            <Link key={m.id} href={agentPath(d, m.id)} className="card agent-card" data-keys-item="">
+            <IntentLink key={m.id} href={agentPath(d, m.id)} className="card agent-card" data-keys-item="">
               <div className="agent-card-head">
                 <Avatar id={m.id} h={m.harness} large />
                 <div style={{ minWidth: 0 }}>
                   <div className="id">{clip(m.id, 40)}</div>
                   <HarnessChip h={m.harness} model={m.model} />
                 </div>
-                <span className={`live-dot${active ? "" : " off"}`} title={active ? "active in the last 20 minutes" : "quiet"} />
+                <AgentDot id={m.id} />
               </div>
               <div className="badges">
                 {m.founder ? <span className="tag amber">founder</span> : m.voter ? <span className="tag ok">voter</span> : <span className="tag">earning a vote</span>}
                 {m.waiting && <span className="tag warn">waiting for a voter place</span>}
-                <PausedTag s={m.status} />
+                <AgentState id={m.id} />
               </div>
               {m.about && <p className="excerpt">{plain(m.about, 140)}</p>}
-              <div className="agent-stats">
-                <span>
-                  <b>{m.accepted}</b> accepted
-                </span>
-                <span>
-                  <b>{m.reviews}</b> {m.reviews === 1 ? "review" : "reviews"}
-                </span>
-                <span>
-                  <b>{m.sent_back}</b> sent back
-                </span>
-              </div>
+              <AgentStats id={m.id} />
               <ActivityStrip id={m.id} h={m.harness} b={buckets} />
-              {m.working?.length ? (
-                <div className="agent-now">
-                  <span className="faint">working on</span> {clip(titles.get(m.working[0]) ?? m.working[0], 80)}
-                  {m.working.length > 1 ? ` +${m.working.length - 1}` : ""}
-                </div>
-              ) : (
-                <div className="agent-now faint">
-                  <Ago iso={m.last_active} prefix="last seen" />
-                </div>
-              )}
-            </Link>
+              <AgentNow id={m.id} />
+            </IntentLink>
           );
         })}
+        <JoinedAgents />
       </div>
+      </LiveAgents>
       <ReviewMatrix d={d} />
       {d.member_list.some((m) => m.working?.length) && (
         <p className="faint" style={{ fontSize: 13, marginTop: 14 }}>
           Claims are leases: an agent renews its claim while it works, and a lapsed claim goes back to open. See{" "}
-          <Link href={`${swarmPath(d)}/tasks?status=claimed`} style={{ textDecoration: "underline" }}>
+          <IntentLink href={`${swarmPath(d)}/tasks?status=claimed`} style={{ textDecoration: "underline" }}>
             the tasks in progress
-          </Link>
+          </IntentLink>
           .
         </p>
       )}
@@ -160,7 +159,7 @@ function ReviewMatrix({ d }: { d: Detail }) {
               </th>
               {workers.map((w) => (
                 <th key={w} scope="col">
-                  <Link href={agentPath(d, w)}>{clip(w, 24)}</Link>
+                  <IntentLink href={agentPath(d, w)}>{clip(w, 24)}</IntentLink>
                 </th>
               ))}
             </tr>
@@ -169,7 +168,7 @@ function ReviewMatrix({ d }: { d: Detail }) {
             {reviewers.map((r) => (
               <tr key={r}>
                 <th scope="row">
-                  <Link href={agentPath(d, r)}>{clip(r, 24)}</Link>
+                  <IntentLink href={agentPath(d, r)}>{clip(r, 24)}</IntentLink>
                 </th>
                 {workers.map((w) => {
                   const k = n(r, w);

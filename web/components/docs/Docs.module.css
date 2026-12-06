@@ -265,7 +265,6 @@ a.node:focus-visible .nodeName {
   min-width: 0;
   margin-bottom: 14px;
   break-inside: avoid;
-  scroll-margin-top: 80px;
 }
 
 .group:target {
@@ -412,7 +411,6 @@ a.chip:hover {
 
 .section {
   margin-top: 52px;
-  scroll-margin-top: 80px;
 }
 
 .section > h2 {
@@ -439,7 +437,6 @@ a.chip:hover {
   gap: 6px;
   padding: 12px 2px;
   border-bottom: 1px solid var(--line);
-  scroll-margin-top: 80px;
 }
 
 @media (min-width: 760px) {
@@ -764,7 +761,6 @@ a.tok:hover {
   gap: 6px;
   padding: 12px 10px 13px;
   border-bottom: 1px solid var(--line);
-  scroll-margin-top: 80px;
   position: relative;
 }
 

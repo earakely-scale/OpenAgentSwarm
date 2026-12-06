@@ -5,7 +5,7 @@
  * lines its own, carried through the diff from one step's text to the next.
  */
 
-import type { Blame } from "./provenanceTypes";
+import type { BriefBlame } from "./provenanceTypes";
 
 /** One commit that changed the file, credited, where the swarm says, to the accepted change whose head it is. */
 export type LifeStep = {
@@ -180,7 +180,6 @@ export const ELDER = -2;
 /** A commit older than the listed history, or at another path, that blame credits with lines of the file. */
 export type Elder = {
   sha: string;
-  subject: string;
   path?: string;
   task?: string;
   title?: string;
@@ -208,7 +207,7 @@ export function carry(before: Int32Array, regions: Region[], length: number, ste
  * Who blame says wrote each line, as steps where it credits one of them and as older commits otherwise, those added to
  * `elders` as it meets them. Lines past what blame credits are unknown.
  */
-export function fromBlame(blame: Blame, length: number, steps: Map<string, number>, elders: Elder[], index: Map<string, number>): Int32Array {
+export function fromBlame(blame: BriefBlame, length: number, steps: Map<string, number>, elders: Elder[], index: Map<string, number>): Int32Array {
   const out = new Int32Array(length).fill(UNKNOWN);
   for (const [start, count, at] of blame.ranges) {
     const c = blame.commits[at];
@@ -219,7 +218,7 @@ export function fromBlame(blame: Blame, length: number, steps: Map<string, numbe
       if (e === undefined) {
         const ch = c.change !== undefined ? blame.changes[c.change] : undefined;
         e = elders.length;
-        elders.push({ sha: c.sha, subject: c.subject, path: c.path, task: ch?.task, title: ch?.title, author: ch?.author, harness: ch?.harness, reviewer: ch?.reviewer, accepted: ch?.accepted });
+        elders.push({ sha: c.sha, path: c.path, task: ch?.task, title: ch?.title, author: ch?.author, harness: ch?.harness, reviewer: ch?.reviewer, accepted: ch?.accepted });
         index.set(c.sha + "\u0000" + (c.path ?? ""), e);
       }
       who = ELDER - e;
@@ -229,55 +228,69 @@ export function fromBlame(blame: Blame, length: number, steps: Map<string, numbe
   return out;
 }
 
-/** A row of a step's view: a line kept, added or dropped (with the line it rewrites, if any), or unchanged ones folded. */
+/**
+ * A row of a step's view: a line kept, added or dropped (with the line it rewrites, if any), or kept lines folded: those
+ * the step left as they were, those from before a step with nothing before it to compare (`whose` "before"), or the
+ * rest of a whole file that step wrote ("step").
+ */
 export type Row =
   | { k: "keep"; n: number }
   | { k: "add"; n: number; pair?: number }
   | { k: "del"; o: number; pair?: number }
-  | { k: "fold"; at: number; count: number; id: string; added?: boolean };
+  | { k: "fold"; at: number; count: number; id: string; whose?: "before" | "step" };
 
 /** Unchanged lines shown on each side of a change. */
 export const CONTEXT = 3;
 /** Lines of a step that writes the whole file shown before the rest is folded. */
 export const SHOWN = 200;
 
+/** Runs of kept lines among rows, CONTEXT of them left beside a change and the rest folded unless `open` names the fold. */
+function folded(rows: Row[], open: ReadonlySet<string>, whose?: "before"): Row[] {
+  const out: Row[] = [];
+  for (let i = 0; i < rows.length; ) {
+    const r = rows[i];
+    if (r.k !== "keep") {
+      out.push(r);
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < rows.length && rows[j].k === "keep") j++;
+    const head = i === 0 ? 0 : CONTEXT;
+    const tail = j === rows.length ? 0 : CONTEXT;
+    const id = `k${r.n}`;
+    if (j - i <= head + tail + 1 || open.has(id)) out.push(...rows.slice(i, j));
+    else out.push(...rows.slice(i, i + head), { k: "fold", at: r.n + head, count: j - i - head - tail, id, whose }, ...rows.slice(j - tail, j));
+    i = j;
+  }
+  return out;
+}
+
 /**
  * A step's rows: what changed, with CONTEXT unchanged lines either side and the rest folded unless `open` names the
- * fold. A step with nothing before it to compare (`whole`) shows all its lines, as far as SHOWN.
+ * fold. A step with nothing before it to compare (`whole`) shows all its lines as far as SHOWN; past them, the rest is
+ * folded where the step wrote all of it, and otherwise what it wrote shows, the lines from before it folded around it.
  */
 export function rowsOf(regions: Region[], length: number, open: ReadonlySet<string>, whole = false): Row[] {
   const out: Row[] = [];
-  const keep = (from: number, to: number, lead: boolean, trail: boolean) => {
-    const n = to - from;
-    const head = lead ? 0 : CONTEXT;
-    const tail = trail ? 0 : CONTEXT;
-    const id = `k${from}`;
-    if (whole || n <= head + tail + 1 || open.has(id)) {
-      for (let i = from; i < to; i++) out.push({ k: "keep", n: i });
-      return;
-    }
-    for (let i = from; i < from + head; i++) out.push({ k: "keep", n: i });
-    out.push({ k: "fold", at: from + head, count: n - head - tail, id });
-    for (let i = to - tail; i < to; i++) out.push({ k: "keep", n: i });
-  };
   let b = 0;
-  regions.forEach((r, x) => {
-    if (r.b0 > b) keep(b, r.b0, x === 0, false);
+  for (const r of regions) {
+    while (b < r.b0) out.push({ k: "keep", n: b++ });
     const pairs = Math.min(r.a1 - r.a0, r.b1 - r.b0);
     for (let i = r.a0; i < r.a1; i++) out.push({ k: "del", o: i, pair: i - r.a0 < pairs ? r.b0 + i - r.a0 : undefined });
     for (let i = r.b0; i < r.b1; i++) out.push({ k: "add", n: i, pair: i - r.b0 < pairs ? r.a0 + i - r.b0 : undefined });
     b = r.b1;
-  });
-  if (b < length) keep(b, length, regions.length === 0, true);
-  if (!whole) return out;
-  // A whole file is shown as far as SHOWN lines, the rest folded until asked for.
+  }
+  while (b < length) out.push({ k: "keep", n: b++ });
+  if (!whole) return folded(out, open);
   const lines = out.filter((r) => r.k !== "del").length;
   if (lines <= SHOWN || open.has("rest")) return out;
   let seen = 0;
   const cut = out.findIndex((r) => r.k !== "del" && ++seen > SHOWN);
   const rest = out.slice(cut).filter((r) => r.k !== "del");
+  if (!rest.every((r) => r.k === "add")) return [...out.slice(0, cut), ...folded(out.slice(cut), open, "before")];
   const first = rest[0] as { n: number };
-  return [...out.slice(0, cut), { k: "fold", at: first.n, count: rest.length, id: "rest", added: rest.every((r) => r.k === "add") }];
+  return [...out.slice(0, cut), { k: "fold", at: first.n, count: rest.length, id: "rest", whose: "step" }];
 }
 
 /** Regions that say which lines a step wrote among those blame gives it, the others taken as there before it. */

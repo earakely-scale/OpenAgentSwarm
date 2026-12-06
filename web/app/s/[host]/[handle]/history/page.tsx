@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { TimeMachine } from "@/components/TimeMachine";
+import { LiveHistory } from "@/components/live/LiveHistory";
 import { getDiscussion, getTimeline } from "@/lib/api";
 import { clip, plain, swarmPath } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
@@ -73,7 +73,9 @@ export default async function HistoryPage({ params }: Props) {
           the moments its story tells; a link copied here opens at the moment it shows.
         </p>
       </header>
-      <TimeMachine
+      <LiveHistory
+        swarm={d.id}
+        entries={d.entries}
         id={d.id}
         name={d.name}
         base={swarmPath(d)}

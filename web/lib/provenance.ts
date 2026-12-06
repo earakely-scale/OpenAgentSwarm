@@ -1,14 +1,17 @@
 import "server-only";
 import { SAMPLE } from "./api";
-import type { ProvAnswer, ProvOp } from "./provenanceTypes";
+import type { Blame, BriefBlame, ProvAnswer, ProvOp } from "./provenanceTypes";
 import { listedSwarm } from "./swarmEntry";
 
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
 const TIMEOUT_MS = 16_000;
 const REF = /^[0-9a-f]{7,64}$/;
 
-/** The index's question for an operation, or none when one of its parameters is out of bounds. */
-export function provQuery(op: ProvOp, q: URLSearchParams): { repo: string; query: URLSearchParams } | undefined {
+/**
+ * The index's question for an operation, or none when one of its parameters is out of bounds; `brief` for a blame
+ * answered as BriefBlame.
+ */
+export function provQuery(op: ProvOp, q: URLSearchParams): { repo: string; query: URLSearchParams; brief: boolean } | undefined {
   const repo = q.get("repo") ?? "";
   if (!repo || repo.length > 200 || repo.includes("\0")) return undefined;
   const out = new URLSearchParams();
@@ -19,8 +22,22 @@ export function provQuery(op: ProvOp, q: URLSearchParams): { repo: string; query
     out.set("path", path);
     if (ref) out.set("ref", ref);
   }
-  return { repo, query: out };
+  return { repo, query: out, brief: op === "blame" && q.get("brief") === "1" };
 }
+
+/** A blame as a file's life reads it: what the index answered, the commits' messages and times left out. */
+export const briefBlame = (b: Blame): BriefBlame => ({
+  repo: b.repo,
+  path: b.path,
+  ref: b.ref,
+  head: b.head,
+  lines: b.lines,
+  blamed: b.blamed,
+  skipped: b.skipped,
+  ranges: b.ranges,
+  commits: b.commits.map(({ sha, path, change }) => ({ sha, path, change })),
+  changes: b.changes.map(({ task, title, author, harness, reviewer, reviewer_harness, accepted }) => ({ task, title, author, harness, reviewer, reviewer_harness, accepted })),
+});
 
 /**
  * A swarm's line provenance from the index, by its host and handle. An index from before it answers its mux's own

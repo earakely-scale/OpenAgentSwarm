@@ -388,7 +388,6 @@
   gap: 10px;
   align-content: start;
   min-width: 0;
-  scroll-margin-top: 80px;
 }
 
 .setHead {
@@ -582,7 +581,6 @@
 }
 
 .reference article {
-  scroll-margin-top: 80px;
   min-width: 0;
 }
 

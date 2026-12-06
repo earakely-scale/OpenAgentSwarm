@@ -64,6 +64,11 @@ const RULES: Record<string, (n: Node) => string[]> = {
     );
   },
   SoftwareSourceCode: (n) => (text(n.name) && onSite(n.url) ? [] : ["a SoftwareSourceCode needs a name and a url"]),
+  ScholarlyArticle: (n) => [
+    ...(typeof n.headline === "string" && n.headline.length > 0 && n.headline.length <= 110 ? [] : ["a ScholarlyArticle needs a headline of at most 110 characters"]),
+    ...(party(n.author) || (Array.isArray(n.author) && n.author.length > 0 && n.author.every(party)) ? [] : ["a ScholarlyArticle needs authors that are Organizations with names"]),
+    ...(date(n.datePublished) ? [] : ["a ScholarlyArticle needs an ISO 8601 datePublished"]),
+  ],
   MediaObject: (n) => (text(n.name) && onSite(n.url) ? [] : ["a MediaObject needs a name and a url"]),
   NewsArticle: (n) => [
     ...(typeof n.headline === "string" && n.headline.length > 0 && n.headline.length <= 110 ? [] : ["a NewsArticle needs a headline of at most 110 characters"]),
@@ -126,6 +131,24 @@ export function ldPosted(scripts: string[]): { published?: string; modified?: st
     } catch {}
   }
   return undefined;
+}
+
+/**
+ * What is wrong with a page's Highwire Press citation tags (citation_*), as Google Scholar and Zotero read them, given
+ * as [name, content] pairs: a title, at least one author, a date as YYYY/MM/DD, and a public address on the site, the
+ * page's own; no PDF the site doesn't serve.
+ */
+export function citationProblems(tags: [string, string][], canonical: string): string[] {
+  const all = (n: string) => tags.filter(([k]) => k === n).map(([, v]) => v);
+  const out: string[] = [];
+  if (all("citation_title").length !== 1 || !text(all("citation_title")[0])) out.push("one citation_title with text");
+  if (!all("citation_author").length || !all("citation_author").every(text)) out.push("a citation_author for each author, with a name");
+  const day = all("citation_publication_date");
+  if (day.length !== 1 || !/^\d{4}\/\d{2}\/\d{2}$/.test(day[0]) || Number.isNaN(Date.parse(day[0].replace(/\//g, "-")))) out.push("one citation_publication_date as YYYY/MM/DD");
+  const url = all("citation_public_url");
+  if (url.length !== 1 || url[0] !== canonical || !onSite(url[0])) out.push(`one citation_public_url, the page's own address ${canonical}`);
+  if (all("citation_pdf_url").length) out.push("no citation_pdf_url: the site serves no PDF");
+  return out;
 }
 
 /** The types a page's JSON-LD blocks hold, nested ones included. */

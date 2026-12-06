@@ -77,6 +77,8 @@ type Page = {
   /** The image its card shows, for a page whose route draws none of its own: a page that sets its card's address loses
    * the image a parent route draws unless it names it, and a page whose route draws one must not name another. */
   card?: string;
+  /** The citation_* tags reference managers and Google Scholar read, for a page that is a work's own (lib/citation.ts). */
+  scholar?: Record<string, string | string[]>;
 };
 
 /** A page's metadata: its title and description, its canonical address, which its card's link is too, and whether to index it. */
@@ -92,6 +94,7 @@ export function pageMeta(p: Page): Metadata {
       ...(p.article ? { type: "article", publishedTime: p.article.published, modifiedTime: p.article.modified } : { type: "website" }),
     },
     robots: p.noindex ? { index: false, follow: true } : undefined,
+    ...(p.scholar ? { other: p.scholar } : {}),
   };
 }
 

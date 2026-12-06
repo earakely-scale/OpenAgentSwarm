@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { Thread } from "@/components/Thread";
 import { getTask } from "@/lib/api";
@@ -70,7 +70,7 @@ export default async function ThreadPage({ params }: Props) {
         ]}
       />
       <div className="crumbs">
-        <Link href={taskPath(d, task.id)}>Task {task.id}</Link> <span>/</span> <span>Thread</span>
+        <IntentLink href={taskPath(d, task.id)}>Task {task.id}</IntentLink> <span>/</span> <span>Thread</span>
       </div>
       <header className="task-head">
         <h1 className={task.title.length > 90 ? "long" : undefined}>{clip(task.title, 240)}</h1>

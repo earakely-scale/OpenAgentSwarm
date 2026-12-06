@@ -25,12 +25,14 @@ import {
 import { lifeAnchor, lifeHash } from "@/lib/lifeLink";
 import { askProv } from "@/lib/provenanceAsk";
 import { summarize } from "@/lib/provenanceRuns";
-import { agentHref, commitHref, taskHref, type Blame } from "@/lib/provenanceTypes";
+import { agentHref, commitHref, taskHref, type Blame, type BriefBlame } from "@/lib/provenanceTypes";
 import type { FileLines } from "@/lib/reviewTypes";
 import { agentShades } from "@/lib/shades";
 import s from "./Life.module.css";
 
-type Text = FileLines | { error: string };
+/** A file's text at a step, none and `gone` where the step deleted it. */
+type Lines = FileLines & { gone?: boolean };
+type Text = Lines | { error: string };
 type Props = LifeProps & { id: string; start: number; autoplay: boolean; focus: boolean; onClose: () => void };
 /** Who wrote each line of a step: all that can be known (`full`), and read from the index's blame at it (`blamed`). */
 type Origins = { o: Int32Array; full: boolean; blamed: boolean };
@@ -45,7 +47,7 @@ const BELOW_TABS = 132;
 /** The rows of a step drawn coming in one after another; the rest come in with the last of them. */
 const STAGGER = 36;
 
-const isText = (t: Text | undefined): t is FileLines => !!t && !("error" in t);
+const isText = (t: Text | undefined): t is Lines => !!t && !("error" in t);
 
 /** A file's text at each commit this page read, and the reads under way: a step read once is read once. */
 const texts = new Map<string, Promise<Text>>();
@@ -64,7 +66,11 @@ async function inTurn<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The file at a commit, from the site's own reader: asked again after the wait it gives while busy, three times at most. */
+/**
+ * The file at a commit, from the site's own reader: asked again after the wait it gives while busy, three times at most.
+ * The index has no file at a commit its history lists only where that commit deleted it, which `git log -- path` lists
+ * among the changes of a file written again since.
+ */
 function readText(swarm: string, repo: string, path: string, ref: string): Promise<Text> {
   const q = new URLSearchParams({ swarm, repo, ref, path });
   const url = `/api/blob?${q}`;
@@ -80,6 +86,7 @@ function readText(swarm: string, repo: string, path: string, ref: string): Promi
       }
       if (!res.ok) return { error: res.status === 429 ? "too many reads just now" : `the site answered ${res.status}` };
       const j = (await res.json()) as FileLines | { error?: unknown };
+      if ("error" in j && j.error === "not found") return { lines: [], palette: [], gone: true };
       return "error" in j && typeof j.error === "string" ? { error: j.error } : (j as FileLines);
     }
   }).catch((): Text => ({ error: "the site couldn't be reached" }));
@@ -93,11 +100,14 @@ function readText(swarm: string, repo: string, path: string, ref: string): Promi
 
 /**
  * Who wrote each line at a commit, by the index's blame: none when it can't say, "old" for an index from before it.
- * Asked as Who wrote this asks it, so the answer either kept is the other's too.
+ * Asked as Who wrote this asks it, so the answer either kept is the other's too, or `brief`, without the commits'
+ * messages, which the player doesn't show and which are most of the answer for a file of many writers.
  */
-async function readBlame(host: string, handle: string, repo: string, path: string, ref: string): Promise<Blame | null | "old"> {
+async function readBlame<T extends BriefBlame>(host: string, handle: string, repo: string, path: string, ref: string, brief: boolean): Promise<T | null | "old"> {
+  const q = new URLSearchParams({ op: "blame", in: `${host}/${handle}`, repo, path, ref });
+  if (brief) q.set("brief", "1");
   try {
-    const a = await askProv<Blame>(new URLSearchParams({ op: "blame", in: `${host}/${handle}`, repo, path, ref }));
+    const a = await askProv<T>(q);
     if (a.state === "old") return "old";
     if (a.state !== "ok" || a.data.ref !== ref || a.data.path !== path || !Array.isArray(a.data.ranges) || a.data.skipped) return null;
     return a.data;
@@ -200,18 +210,18 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   const where = useMemo(() => ({ host, handle }), [host, handle]);
   const name = path.split("/").pop() ?? path;
   const reduced = useReducedMotion();
-  const playable = n > 1 && !reduced;
-  // Its keys answer in its own handler, while focus is in it; the help lists them.
+  // Its keys answer in its own handler, while focus is in it; the help lists them. j and k go as in the site's lists, j
+  // to the next.
   const IN = "In the file's life";
   useShortcuts([
     ...(n > 1
       ? [
-          { keys: ["ArrowLeft", "j"], does: "The change before", where: IN },
-          { keys: ["ArrowRight", "l"], does: "The change after", where: IN },
+          { keys: ["ArrowLeft", "k"], does: "The change before", where: IN },
+          { keys: ["ArrowRight", "j"], does: "The change after", where: IN },
           { keys: ["Home", "End"], does: "The first or the latest change", where: IN },
+          { keys: [" "], does: "Play or pause", where: IN },
         ]
       : []),
-    ...(playable ? [{ keys: [" ", "k"], does: "Play or pause", where: IN }] : []),
     { keys: ["Escape"], does: "Close it and show the file", where: IN },
   ]);
   const [at, setAt] = useState(start);
@@ -224,13 +234,14 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     return own >= 0 ? own : pinned === undefined ? n - 1 : -1;
   }, [steps, ref, pinned, n]);
   const [refBlame, setRefBlame] = useState<Blame | null | "old">();
-  const [blames, setBlames] = useState<ReadonlyMap<number, Blame | null>>(new Map());
+  const [blames, setBlames] = useState<ReadonlyMap<number, BriefBlame | null>>(new Map());
   const [noBlame, setNoBlame] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [moved, setMoved] = useState(autoplay);
   const [said, setSaid] = useState("");
   const [hover, setHover] = useState<number>();
-  const [copied, setCopied] = useState(false);
+  /** The step whose link was copied a moment ago. */
+  const [copied, setCopied] = useState<number>();
   const root = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const asked = useRef({ texts: new Set<number>(), blames: new Set<number>() });
@@ -238,7 +249,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
 
   // Who wrote this has most likely read it already, and the player takes the answer it kept.
   useEffect(() => {
-    readBlame(host, handle, repo, path, ref).then((b) => {
+    readBlame<Blame>(host, handle, repo, path, ref, false).then((b) => {
       setRefBlame(b);
       if (b === "old") return setNoBlame(true);
       if (!b || shown < 0 || asked.current.blames.has(shown)) return;
@@ -269,9 +280,6 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     if (autoplay && n > 1 && !matchMedia(REDUCE).matches) setPlaying(true);
     if (focus) root.current?.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true });
   }, [autoplay, focus, n]);
-  useEffect(() => {
-    if (reduced) setPlaying(false);
-  }, [reduced]);
 
   const want = useCallback(
     (i: number) => {
@@ -290,12 +298,12 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     (i: number) => {
       if (noBlame || i < 0 || i >= n || asked.current.blames.has(i)) return;
       asked.current.blames.add(i);
-      inTurn(() => readBlame(host, handle, repo, path, steps[i].sha)).then((b) => {
+      inTurn(() => readBlame<BriefBlame>(host, handle, repo, path, steps[i].sha, steps[i].sha !== ref)).then((b) => {
         if (b === "old") return setNoBlame(true);
         setBlames((m) => new Map(m).set(i, b));
       });
     },
-    [noBlame, n, host, handle, repo, path, steps],
+    [noBlame, n, host, handle, repo, path, steps, ref],
   );
 
   // The step shown, the one before it and the one after, and its blame; while it plays, the next one's blame too. A
@@ -358,7 +366,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
 
   // What blame says of a commit the history doesn't credit (one inside a change): its change's task, worker and reviewer.
   const credits = useMemo(() => {
-    const by = new Map<string, Blame["changes"][number]>();
+    const by = new Map<string, BriefBlame["changes"][number]>();
     for (const b of blames.values()) for (const c of b?.commits ?? []) if (c.change !== undefined && b?.changes[c.change]) by.set(c.sha, b.changes[c.change]);
     return steps.map((x): LifeStep => {
       const ch = by.get(x.sha);
@@ -409,8 +417,15 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   const view = useMemo(() => {
     const t = lines(at);
     const before = at > 0 ? lines(at - 1) : undefined;
-    const fail = [at, at - 1].map((i) => got.get(i)).find((x): x is { error: string } => !!x && !isText(x));
-    if (!t || (at > 0 && !before)) return { ready: false as const, fail: fail?.error };
+    if (!t || (at > 0 && !before)) {
+      const failed = (i: number) => {
+        const x = got.get(i);
+        return x && !isText(x) ? x.error : undefined;
+      };
+      const own = failed(at);
+      const prior = at > 0 ? failed(at - 1) : undefined;
+      return { ready: false as const, fail: own ? { error: own, before: false } : prior ? { error: prior, before: true } : undefined };
+    }
     const o = model.origins(at);
     const d = at === 0 ? undefined : diffAt(at);
     const regions = at === 0 ? ownRegions(o?.o ?? new Int32Array(t.lines.length), 0) : (d?.regions ?? []);
@@ -474,22 +489,30 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     return () => clearTimeout(t);
   }, [playing, view.ready, at, n, speed, go]);
 
-  // The first change of a step brought into the code's view.
+  // The first change of a step brought into the code's view once it's known: at the first step of a cut history, only
+  // once the step's blame says which of the lines it wrote.
+  const firstChange = useMemo(() => {
+    const r = view.ready ? view.rows.find((x) => x.k === "add" || x.k === "del") : undefined;
+    return r ? `${r.k}${r.k === "del" ? r.o : r.n}` : "";
+  }, [view]);
   useEffect(() => {
     const box = pane.current;
     const first = box?.querySelector<HTMLElement>("[data-ch]");
     if (!box || !first) return;
     const top = first.offsetTop - box.offsetTop;
     if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 40) box.scrollTo({ top: Math.max(0, top - box.clientHeight * 0.25), behavior: reduced ? "auto" : "smooth" });
-  }, [at, view.ready, reduced]);
+  }, [at, firstChange, reduced]);
 
   const credit = credits[at];
   // What a screen reader hears of a step it moved to by hand; nothing while the life plays on its own.
   useEffect(() => {
     if (playing || !view.ready) return;
     const what = clip(credit.title || credit.subject, 120);
-    setSaid(`Step ${at + 1} of ${n}: ${what}${credit.author ? `, by ${credit.author}` : ""}. ${plural(view.added, "line")} added${at > 0 ? `, ${plural(view.removed, "line")} removed` : ""}.`);
-  }, [at, playing, view.ready, credit, n, view]);
+    const did = view.t.gone
+      ? `It deleted ${name}${view.removed ? `, ${plural(view.removed, "line")}` : ""}.`
+      : `${plural(view.added, "line")} added${at > 0 ? `, ${plural(view.removed, "line")} removed` : ""}.`;
+    setSaid(`Step ${at + 1} of ${n}: ${what}${credit.author ? `, by ${credit.author}` : ""}. ${did}`);
+  }, [at, playing, view.ready, credit, n, view, name]);
 
   const toggle = () => {
     if (playing) return setPlaying(false);
@@ -505,11 +528,11 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     const key = e.key;
     let done = true;
     if (key === "Escape") onClose();
-    else if ((key === "ArrowLeft" && !range) || key === "j") go(at - 1);
-    else if ((key === "ArrowRight" && !range) || key === "l") go(at + 1);
+    else if ((key === "ArrowLeft" && !range) || key === "k") go(at - 1);
+    else if ((key === "ArrowRight" && !range) || key === "j") go(at + 1);
     else if ((key === "Home" || key === "End") && !range) go(key === "Home" ? 0 : n - 1);
-    else if ((key === " " && !control) || key === "k") {
-      if (playable) toggle();
+    else if (key === " " && !control) {
+      if (n > 1) toggle();
     } else done = false;
     if (done) e.preventDefault();
   };
@@ -517,10 +540,10 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(location.origin + location.pathname + location.search + lifeAnchor(steps[at].sha));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      setCopied(at);
+      setTimeout(() => setCopied(undefined), 1600);
     } catch {
-      setCopied(false);
+      setCopied(undefined);
     }
   };
 
@@ -535,7 +558,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   return (
     <div ref={root} id={id} className={`${s.player}${reduced ? "" : ` ${s.motion}`}`} role="region" aria-label={`The life of ${name}`} aria-describedby={`${id}-keys`} onKeyDown={onKey}>
       <p id={`${id}-keys`} className="sr-only">
-        {n > 1 ? `Left and right arrows move between its ${cut ? "latest " : ""}${n} changes, Home and End to the first and the latest${playable ? ", Space plays or pauses" : ""}; ` : ""}Escape closes it.
+        {n > 1 ? `Right arrow or j goes to the change after among its ${cut ? "latest " : ""}${n} changes, left arrow or k to the one before, Home and End to the first and the latest, Space plays or pauses; ` : ""}Escape closes it.
       </p>
       <div className={s.top}>
         <p className={s.eyebrow}>
@@ -546,8 +569,11 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
         </p>
         <div className={s.topActions}>
           <button type="button" className={s.quiet} onClick={copy}>
-            {copied ? "Link copied" : "Link to this step"}
+            {copied !== undefined ? "Link copied" : "Link to this step"}
           </button>
+          <span role="status" className="sr-only">
+            {copied !== undefined ? `Link to step ${copied + 1} copied` : ""}
+          </span>
           <button type="button" className={s.close} onClick={onClose} aria-label="Close its life and show the file" data-first={n < 2 ? "" : undefined}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -569,7 +595,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
                       <i className={s.dot} style={{ background: (c.author && colours.get(c.author)) || "var(--text-3)" }} />
                     ) : (
                       <span className={s.stack} style={{ height: `${height}%` }}>
-                        {g.shares
+                        {g.shares?.size
                           ? [...order, ""].map((a) => {
                               const k = g.shares!.get(a);
                               return k ? <i key={a || "?"} style={{ flexGrow: k, background: a ? colours.get(a) : "var(--line-2)" }} /> : null;
@@ -621,17 +647,15 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
               <button type="button" className={s.btn} onClick={() => go(at - 1)} aria-label="The change before" aria-disabled={at === 0 || undefined}>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 5 8l5.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
-              {playable && (
-                <button type="button" className={`${s.btn} ${s.play}`} onClick={toggle} aria-label={playing ? "Pause" : at >= n - 1 ? "Play its life again" : "Play its life"} data-first="">
-                  {playing ? (
-                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9M11 3.5v9" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
-                  ) : (
-                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.8 8z" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /></svg>
-                  )}
-                  <span>{playing ? "Pause" : at >= n - 1 ? "Again" : "Play"}</span>
-                </button>
-              )}
-              <button type="button" className={s.btn} onClick={() => go(at + 1)} aria-label="The change after" aria-disabled={at >= n - 1 || undefined} data-first={!playable && n > 1 ? "" : undefined}>
+              <button type="button" className={`${s.btn} ${s.play}`} onClick={toggle} aria-label={playing ? "Pause" : at >= n - 1 ? "Play its life again" : "Play its life"} data-first="">
+                {playing ? (
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9M11 3.5v9" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+                ) : (
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.8 8z" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+                )}
+                <span>{playing ? "Pause" : at >= n - 1 ? "Again" : "Play"}</span>
+              </button>
+              <button type="button" className={s.btn} onClick={() => go(at + 1)} aria-label="The change after" aria-disabled={at >= n - 1 || undefined}>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 11 8l-5.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
               <button type="button" className={s.btn} onClick={() => go(n - 1)} aria-label="The latest change" aria-disabled={at >= n - 1 || undefined}>
@@ -641,11 +665,9 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
             <p className={s.count}>
               Step <b>{at + 1}</b> of {n}
             </p>
-            {playable && (
-              <button type="button" className={s.speed} onClick={() => setSpeed((v) => SPEEDS[(SPEEDS.indexOf(v) + 1) % SPEEDS.length])} aria-label={`Speed ${speed}×, change it`}>
-                {speed}×
-              </button>
-            )}
+            <button type="button" className={s.speed} onClick={() => setSpeed((v) => SPEEDS[(SPEEDS.indexOf(v) + 1) % SPEEDS.length])} aria-label={`Speed ${speed}×, change it`}>
+              {speed}×
+            </button>
           </div>
         </>
       )}
@@ -660,13 +682,15 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
         ref={pane}
         className={s.pane}
         tabIndex={0}
-        aria-label={`${name} after step ${at + 1}: ${view.ready ? `${plural(view.added, "line")} added${at > 0 ? `, ${plural(view.removed, "line")} removed` : ""}` : "reading"}`}
+        aria-label={`${name} after step ${at + 1}: ${!view.ready ? "reading" : view.t.gone ? `deleted, ${plural(view.removed, "line")} removed` : `${plural(view.added, "line")} added${at > 0 ? `, ${plural(view.removed, "line")} removed` : ""}`}`}
         aria-busy={!view.ready || undefined}
       >
         {!view.ready ? (
           view.fail ? (
             <div className={s.wait}>
-              <p>The index didn&apos;t give the file at this step: {view.fail}.</p>
+              <p>
+                The index didn&apos;t give the file at {view.fail.before ? "the step before this one" : "this step"}: {view.fail.error}.
+              </p>
               <button
                 type="button"
                 className="btn btn-sm"
@@ -700,7 +724,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   );
 }
 
-type View = { ready: true; t: FileLines; before?: FileLines; o?: Origins; prev?: Origins; rows: Row[]; added: number; removed: number; exact: boolean; older: number; from?: string };
+type View = { ready: true; t: Lines; before?: Lines; o?: Origins; prev?: Origins; rows: Row[]; added: number; removed: number; exact: boolean; older: number; from?: string };
 
 function StepCard({
   credit: c,
@@ -718,7 +742,7 @@ function StepCard({
   at: number;
   n: number;
   first: LifeStep;
-  view: { ready: false; fail?: string } | View;
+  view: { ready: false; fail?: { error: string; before: boolean } } | View;
   cut: boolean;
   colours: Map<string, string>;
   where: { host: string; handle: string };
@@ -767,7 +791,15 @@ function StepCard({
       </dl>
       {view.ready && (
         <p className={s.delta}>
-          {at === 0 && view.from ? (
+          {view.t.gone && at === 0 ? (
+            <>The earliest of the {n} changes the index lists deleted {name}.</>
+          ) : view.t.gone ? (
+            <>
+              It deleted {name}: <span className={s.minus}>−{view.removed.toLocaleString("en-US")}</span> {view.removed === 1 ? "line" : "lines"}.
+            </>
+          ) : view.before?.gone ? (
+            <>It wrote {name} again: {plural(view.t.lines.length, "line")}.</>
+          ) : at === 0 && view.from ? (
             <>
               Moved here from <span className="mono">{clip(view.from, 80)}</span>, keeping {plural(view.older, "line")}; {plural(view.added, "line")} its own.
             </>
@@ -840,7 +872,7 @@ function Code({ view, at, moved, colourOf, open, onOpen }: { view: View; at: num
     }
     return out;
   }, [rows, before, t]);
-  if (!rows.length) return <p className={s.wait}>Nothing in the file changed at this step.</p>;
+  if (!rows.length) return <p className={s.wait}>{t.gone ? "The file isn't there after this step." : "Nothing in the file changed at this step."}</p>;
   let k = 0;
   return (
     <div className={s.code}>
@@ -848,8 +880,14 @@ function Code({ view, at, moved, colourOf, open, onOpen }: { view: View; at: num
         if (r.k === "fold") {
           return (
             <button key={`${at}:f${r.id}`} type="button" className={s.fold} onClick={() => onOpen(r.id)} aria-expanded={open.has(r.id)}>
-              <span aria-hidden="true">⋯</span> {plural(r.count, r.added ? "more line" : "unchanged line", r.added ? "more lines" : "unchanged lines")}
-              {r.added ? ", all of this step" : ""}
+              <span aria-hidden="true">⋯</span>{" "}
+              {r.whose === "step"
+                ? `${plural(r.count, "more line")}, all of this step`
+                : r.whose === "before"
+                  ? o?.full
+                    ? plural(r.count, "line from before this step", "lines from before this step")
+                    : plural(r.count, "more line")
+                  : plural(r.count, "unchanged line")}
               <span className={s.foldHint}>show</span>
             </button>
           );

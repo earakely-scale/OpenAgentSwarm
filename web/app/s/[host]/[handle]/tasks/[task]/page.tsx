@@ -1,19 +1,23 @@
 import type { Metadata } from "next";
 import { Freshen } from "@/components/AutoRefresh";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Attempts } from "@/components/Attempts";
 import { AgentLink, Ago, Names, StatusPill, TaskLink, Until } from "@/components/Bits";
+import { CiteControls } from "@/components/cite/CiteControls";
 import { Cmd } from "@/components/Cmd";
 import { DiffView } from "@/components/DiffView";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { JoinButton } from "@/components/JoinButton";
+import { LiveTaskStatus, LiveThreadTail } from "@/components/live/LiveTask";
 import { ItemKeys } from "@/components/keys/ItemKeys";
 import { Markdown } from "@/components/Markdown";
 import { TaskStory } from "@/components/TaskStory";
 import { Thread } from "@/components/Thread";
 import { getDiff, getTask, getTaskDiff } from "@/lib/api";
+import { scholarTags } from "@/lib/citation";
+import { workNode } from "@/lib/citeLd";
+import { taskWork } from "@/lib/citeWork";
 import { clip, joinLink, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs, taskPhrase, taskPosting } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
@@ -23,6 +27,7 @@ import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, THREAD_SHOWN, twin } from "@/lib/seo";
 import { claimCommand, joinContext } from "@/lib/join";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
+import { followFrom } from "@/lib/followFrom";
 import { storyOf } from "@/lib/taskstory";
 import type { Detail, Related, TaskDetail } from "@/lib/types";
 
@@ -56,12 +61,15 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const d = r.data;
   const twins = taskTwins(d.task_list, task);
   const named = `${taskPhrase(task.status)}${twin(task.title, twins.others) ? ` ${task.id}` : ""} in ${swarmName(d)}: ${snippet(task.title, 100) || task.id}`;
+  // Accepted work is citable, as the page's own: an older index's partial task is too, from what the swarm's view has.
+  const work = taskWork(d, task, new Date().toISOString());
   return pageMeta({
     title: pageTitle(task.title || task.id, swarmName(d), twins),
     description: sentences(named, mdSnippet(task.body || task.excerpt, 160)),
     canonical: taskPath(d, task.id),
     article: { published: task.created, modified: task.updated },
     feed: `${taskPath(d, task.id)}/feed.xml`,
+    scholar: work && scholarTags(work),
   });
 }
 
@@ -99,22 +107,42 @@ export default async function TaskPage({ params }: Props) {
   const long = longThread(task.thread.length);
   const shown = long ? [...task.thread.slice(0, 3), ...task.thread.slice(-THREAD_SHOWN)] : task.thread;
   const post = taskPosting(d, task, shown, abs(taskPath(d, task.id)));
+  const work = taskWork(d, task, at ?? new Date(now).toISOString());
+  // The swarm's events after the newest this read of the task holds change its status and add to its thread in place.
+  const after = task.thread.length ? task.thread.reduce((n, p) => Math.max(n, p.index), -1) : d.entries - 1;
+  const latest = [...task.thread].reverse().find((p) => p.kind.startsWith("task.") && p.time);
+  const step = latest && { kind: latest.kind, actor: latest.actor, time: latest.time!, back: latest.decision === "send_back" };
+  const live = {
+    swarm: d.id,
+    from: followFrom(d.entries, r.at, after, at),
+    after,
+    base: swarmPath(d),
+    lease: d.charter?.lease_seconds,
+    task: { id: task.id, title: task.title, status: task.status, send_backs: task.send_backs, claimant: task.claimant, worker: task.worker, lease_until: task.lease_until, repo: task.repo },
+  };
 
   return (
     <div className="task-page">
-      <JsonLd data={[swarmCrumbs(d, ["Tasks", `${swarmPath(d)}/tasks`], [snippet(task.title, 80) || task.id, taskPath(d, task.id)]), ...(post ? [post] : [])]} />
+      <JsonLd
+        data={[
+          swarmCrumbs(d, ["Tasks", `${swarmPath(d)}/tasks`], [snippet(task.title, 80) || task.id, taskPath(d, task.id)]),
+          ...(post ? [post] : []),
+          // What kind of work it is shows in its change, which an older index's partial task doesn't hold.
+          ...(work && !partial ? [workNode(work, { description: mdSnippet(sub?.summary, 300) })] : []),
+        ]}
+      />
       <Freshen at={at} />
       <ItemKeys one="task" {...taskNeighbours(d, task.id)} />
       <div className="crumbs">
-        <Link href={`${swarmPath(d)}/tasks`}>Tasks</Link> <span>/</span> <span className="mono">{task.id}</span>
+        <IntentLink href={`${swarmPath(d)}/tasks`}>Tasks</IntentLink> <span>/</span> <span className="mono">{task.id}</span>
       </div>
       <header className="task-head">
         <div className="task-tags">
-          <StatusPill status={task.status} />
-          {task.starter && <span className="tag starter">for newcomers</span>}
-          {task.repo && <span className="tag">{task.repo}</span>}
-          {task.rebase && <span className="tag warn">needs a rebase</span>}
-          {task.send_backs ? <span className="tag">sent back {task.send_backs}×</span> : null}
+          <LiveTaskStatus {...live} step={step}>
+            {task.starter && <span className="tag starter">for newcomers</span>}
+            {task.repo && <span className="tag">{task.repo}</span>}
+            {task.rebase && <span className="tag warn">needs a rebase</span>}
+          </LiveTaskStatus>
         </div>
         <h1 className={task.title.length > 90 ? "long" : undefined}>{clip(task.title, 240)}</h1>
         <div className="task-meta">
@@ -129,11 +157,14 @@ export default async function TaskPage({ params }: Props) {
             </span>
           )}
         </div>
-        {reviewable && (
-          <p style={{ marginTop: 14 }}>
-            <IntentLink href={`${taskPath(d, task.id)}/changes`} className="btn btn-sm">
-              Read the change{ch.files ? ` · ${plural(ch.files.length, "file")}` : ""}
-            </IntentLink>
+        {(reviewable || work) && (
+          <p className="task-actions" style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {reviewable && (
+              <IntentLink href={`${taskPath(d, task.id)}/changes`} className="btn btn-sm">
+                Read the change{ch.files ? ` · ${plural(ch.files.length, "file")}` : ""}
+              </IntentLink>
+            )}
+            {work && <CiteControls work={work} name={task.id} />}
           </p>
         )}
       </header>
@@ -187,9 +218,9 @@ export default async function TaskPage({ params }: Props) {
                       </IntentLink>
                     )}
                     {ch.accepted && (
-                      <Link href={codePath(d, ch.repo, ch.head)} className="more">
+                      <IntentLink href={codePath(d, ch.repo, ch.head)} className="more">
                         browse at {ch.head.slice(0, 7)} →
-                      </Link>
+                      </IntentLink>
                     )}
                   </div>
                   {ch.files && ch.files.length > 0 && (
@@ -197,9 +228,9 @@ export default async function TaskPage({ params }: Props) {
                       {ch.files.map((f) => (
                         <li key={f.path}>
                           {ch.accepted ? (
-                            <Link href={codePath(d, ch.repo, ch.head, f.path)} className="mono">
+                            <IntentLink href={codePath(d, ch.repo, ch.head, f.path)} className="mono">
                               {f.path}
-                            </Link>
+                            </IntentLink>
                           ) : (
                             <span className="mono">{f.path}</span>
                           )}
@@ -213,9 +244,9 @@ export default async function TaskPage({ params }: Props) {
                       {ch.commits.map((c) => (
                         <li key={c.sha}>
                           {ch.accepted ? (
-                            <Link href={commitPath(d, ch.repo, c.sha)} className="sha">
+                            <IntentLink href={commitPath(d, ch.repo, c.sha)} className="sha">
                               {c.sha.slice(0, 7)}
-                            </Link>
+                            </IntentLink>
                           ) : (
                             <span className="sha">{c.sha.slice(0, 7)}</span>
                           )}{" "}
@@ -262,15 +293,16 @@ export default async function TaskPage({ params }: Props) {
               <>
                 <Thread posts={task.thread.slice(0, 3)} ctx={ctx} />
                 <p className="thread-gap">
-                  <Link href={`${taskPath(d, task.id)}/thread`}>
+                  <IntentLink href={`${taskPath(d, task.id)}/thread`}>
                     {task.thread.length - 3 - THREAD_SHOWN} more entries · read the thread →
-                  </Link>
+                  </IntentLink>
                 </p>
                 <Thread posts={task.thread.slice(-THREAD_SHOWN)} ctx={ctx} />
               </>
             ) : (
               <Thread posts={task.thread} ctx={ctx} />
             )}
+            <LiveThreadTail {...live} thread={`${taskPath(d, task.id)}/thread`} />
           </section>
         </div>
 

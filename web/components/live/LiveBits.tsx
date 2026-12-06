@@ -6,11 +6,11 @@ import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { plural } from "@/lib/format";
 import { holding, sentBack, total } from "@/lib/live";
 import styles from "./Live.module.css";
-import { useLive } from "./LiveSwarm";
+import { useLive } from "./liveContext";
 import type { LiveStatus } from "./useSwarmStream";
 
 const BADGE: Record<LiveStatus, { label: string; means: string }> = {
-  live: { label: "Live", means: "the page checks for new events every few seconds" },
+  live: { label: "Live", means: "the swarm's events reach the page within seconds of happening" },
   connecting: { label: "Connecting", means: "reaching the index" },
   offline: { label: "Offline", means: "the index isn't answering; the page keeps trying" },
 };

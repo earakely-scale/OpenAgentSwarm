@@ -157,11 +157,6 @@
   position: relative;
 }
 
-/* An agent the address picks brings the stage to the top of the screen, clear of the site's and the swarm's bars. */
-.stageAnchor {
-  scroll-margin-top: 120px;
-}
-
 .stage {
   position: relative;
   height: clamp(420px, 62vh, 640px);

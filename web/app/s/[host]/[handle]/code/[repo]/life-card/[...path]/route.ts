@@ -5,16 +5,19 @@ import { lineCount, MAX_FILE_LOG } from "@/lib/life";
 import { lifeSvg } from "@/lib/lifeCard";
 import { lifeSteps } from "@/lib/lifeSteps";
 import { ogCard, ogGrowth } from "@/lib/og";
-import { busy, upstreamGate } from "@/lib/rateLimit";
+import { lifeReads } from "@/lib/lifeReads";
+import { busy, limiter, visitorOf } from "@/lib/rateLimit";
 import { segment, spelled } from "@/lib/segment";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
 /**
  * What a card reads of the index, a read a token: its history, then the file at each of its changes, as many as 31 for
- * one card. One visitor draws two at once and then one every eight seconds or so, everyone four and then one every three,
- * a fifth of what the site's own file reads may read. The CDN keeps each an hour.
+ * one card. One visitor draws two at once and then one every eight seconds or so; everyone, with the embeds of a file's
+ * life, four and then one every three (lib/lifeReads.ts), a fifth of what the site's own file reads may read. The CDN
+ * keeps each an hour.
  */
-const gate = upstreamGate({ rate: 4, burst: 64 }, { rate: 12, burst: 128 });
+const visitor = limiter(4, 64);
+const gate = (req: Request, cost = 1) => visitor(visitorOf(req), cost) || lifeReads(cost);
 /** The file's reads at its changes under way at once, for one card. */
 const AT_ONCE = 3;
 
@@ -67,7 +70,8 @@ export async function GET(req: Request, { params }: { params: Promise<SwarmParam
         const f = await getFiles(d.id, repo.name, steps[i].sha, path);
         const b = f.ok ? f.data.blob : undefined;
         if (b?.binary) binary = true;
-        counts[i] = b && !b.binary && b.text !== undefined ? lineCount(b.text) : undefined;
+        // The history lists the commit that deleted a file written again since, where the index has no file.
+        counts[i] = !f.ok && f.error === "not found" ? 0 : b && !b.binary && b.text !== undefined ? lineCount(b.text) : undefined;
       }
     }),
   );

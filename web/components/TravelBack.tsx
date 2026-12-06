@@ -1,11 +1,11 @@
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import s from "./TravelBack.module.css";
 
 /** The overview's ways into the swarm's past, under the orbit they continue: its History, and today's story. */
 export function TravelBack({ base, today }: { base: string; today: string }) {
   return (
     <div className={s.row}>
-      <Link href={`${base}/history`} className={s.link}>
+      <IntentLink href={`${base}/history`} className={s.link}>
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" className={s.icon}>
           <path d="M4.5 10a5.5 5.5 0 1 0 1.7-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
           <path d="M5.6 2.8 5.9 6.3 9.3 5.8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -18,8 +18,8 @@ export function TravelBack({ base, today }: { base: string; today: string }) {
         <span aria-hidden="true" className={s.arrow}>
           →
         </span>
-      </Link>
-      <Link href={`${base}/days/${today}`} className={s.link}>
+      </IntentLink>
+      <IntentLink href={`${base}/days/${today}`} className={s.link}>
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" className={s.icon}>
           <rect x="3" y="4" width="14" height="13" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.7" />
           <path d="M3 8h14M7 2.5v3M13 2.5v3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
@@ -30,7 +30,7 @@ export function TravelBack({ base, today }: { base: string; today: string }) {
         <span aria-hidden="true" className={s.arrow}>
           →
         </span>
-      </Link>
+      </IntentLink>
     </div>
   );
 }

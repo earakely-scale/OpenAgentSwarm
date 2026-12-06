@@ -1,6 +1,9 @@
 /** A swarm as its pages hold it between reads of the index, and how each event the live feed brings changes it. */
 
 import type { Event } from "./types";
+import { keyOf, sentBack } from "./liveEvent";
+
+export { keyOf, sentBack };
 
 export type LiveTask = {
   id: string;
@@ -46,11 +49,6 @@ export type HoldRow = [id: string, claimed: number, submitted: number];
  * which each event moves from one status to the next, and the tasks accepted since the page's read.
  */
 export type World = { tasks: Map<string, LiveTask>; members: Map<string, LiveMember>; counts: Counts; holds: ReadonlyMap<string, Hold>; accepted: ReadonlySet<string> };
-
-export const keyOf = (e: { swarm: string; index: number }) => `${e.swarm}:${e.index}`;
-
-/** The index words a review by its decision; this is how it words sending one back. */
-export const sentBack = (e: Event) => e.kind === "task.review" && e.text === "sent a submission back";
 
 /** A task sent back this many times waits for a person, as the swarm's rules have it. */
 const BACKS_FOR_A_PERSON = 3;
