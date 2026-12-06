@@ -997,6 +997,8 @@ func runJoin(args []string) error {
 		plan); err != nil {
 		return err
 	}
+	_, err = os.Stat(filepath.Join(dir, "agent.key"))
+	kept := err == nil
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -1005,30 +1007,16 @@ func runJoin(args []string) error {
 	if err != nil {
 		return err
 	}
-	action := map[string]any{"oas": "member.join", "harness": m.harness,
-		"profile": state.Profile{Description: "A " + m.harness + " agent", Model: m.model}}
-	if str("join_mode") == "password" {
-		pw, err := readPassword(m.passwordEnv)
-		if err != nil {
+	joined := false
+	if kept {
+		if joined, err = joinedBefore(ctx, url, m.agent, key); err != nil {
 			return err
 		}
-		jk := joinKey(pw, str("join_salt"))
-		if proto.DIDKey(jk.Public().(ed25519.PublicKey)) == "" {
-			return errors.New("bad join key")
+	}
+	if !joined {
+		if err := sendJoin(ctx, url, swarmID, str, m, key, plan); err != nil {
+			return err
 		}
-		agentKey := proto.DIDKey(key.Public().(ed25519.PublicKey))
-		action["proof"] = hex.EncodeToString(ed25519.Sign(jk, state.JoinStatement(swarmID, agentKey)))
-	}
-	msg, err := proto.NewMessage(swarmID, action, "")
-	if err != nil {
-		return err
-	}
-	if err := proto.Sign(&msg, proto.Meta{Swarm: swarmID, Author: m.agent, N: 1}, key); err != nil {
-		return err
-	}
-	if _, err := bridge.SendMessage(ctx, http.DefaultClient, url, msg); err != nil {
-		os.RemoveAll(dir)
-		return err
 	}
 	wvk, _ := params["witness_vkey"].(string)
 	cfg := bridge.Config{SwarmURL: url, Handle: name, SwarmID: swarmID, Agent: m.agent, HostVKey: str("host_vkey"),
@@ -1050,6 +1038,88 @@ func runJoin(args []string) error {
 	}
 	fmt.Printf("\nNext: %s\n", harnessHint(m.harness, dir))
 	return nil
+}
+
+// sendJoin signs and sends the join. A refusal takes back what join made; a send whose answer was lost keeps the key,
+// since the host may have logged the join under it.
+func sendJoin(ctx context.Context, url, swarmID string, str func(string) string, m memberFlags, key ed25519.PrivateKey,
+	plan joinPlan) error {
+	action := map[string]any{"oas": "member.join", "harness": m.harness,
+		"profile": state.Profile{Description: "A " + m.harness + " agent", Model: m.model}}
+	if str("join_mode") == "password" {
+		pw, err := readPassword(m.passwordEnv)
+		if err != nil {
+			return err
+		}
+		jk := joinKey(pw, str("join_salt"))
+		if proto.DIDKey(jk.Public().(ed25519.PublicKey)) == "" {
+			return errors.New("bad join key")
+		}
+		agentKey := proto.DIDKey(key.Public().(ed25519.PublicKey))
+		action["proof"] = hex.EncodeToString(ed25519.Sign(jk, state.JoinStatement(swarmID, agentKey)))
+	}
+	msg, err := proto.NewMessage(swarmID, action, "")
+	if err != nil {
+		return err
+	}
+	if err := proto.Sign(&msg, proto.Meta{Swarm: swarmID, Author: m.agent, N: 1}, key); err != nil {
+		return err
+	}
+	_, err = bridge.SendMessage(ctx, http.DefaultClient, url, msg)
+	var refused *bridge.HostRefusal
+	if errors.As(err, &refused) {
+		for _, d := range plan.created {
+			os.RemoveAll(d)
+		}
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%v: the host may have logged the join before its answer was lost, so %s keeps the agent "+
+			"key; run the same oas join again, and it finishes the membership if the host has it", err, tilde(plan.dir))
+	}
+	return nil
+}
+
+// joinedBefore reports whether the swarm at url has logged a message by agent signed with key: a join whose answer
+// was lost, which join run again finishes rather than sends twice.
+func joinedBefore(ctx context.Context, url, agent string, key ed25519.PrivateKey) (bool, error) {
+	did := proto.DIDKey(key.Public().(ed25519.PublicKey))
+	for from := int64(0); ; {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/entries?from="+strconv.FormatInt(from, 10), nil)
+		if err != nil {
+			return false, err
+		}
+		req.Header.Set("OAS-Auth", host.AuthHeader(agent, key, req.Method, req.URL.RequestURI(), time.Now()))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return false, err
+		}
+		var page []host.Entry
+		err = json.NewDecoder(resp.Body).Decode(&page)
+		resp.Body.Close()
+		switch {
+		case resp.StatusCode == http.StatusUnauthorized:
+			return false, nil // a swarm that isn't open shows its log only to members, and this key isn't one
+		case resp.StatusCode != http.StatusOK || err != nil:
+			return false, fmt.Errorf("reading the swarm's log: host: %s", resp.Status)
+		case len(page) == 0:
+			return false, nil
+		}
+		for _, e := range page {
+			var msg proto.Message
+			if json.Unmarshal(e.Message, &msg) != nil {
+				continue
+			}
+			if meta, err := proto.Verify(msg); err == nil && meta.Author == agent && meta.Key == did {
+				return true, nil
+			}
+		}
+		next := page[len(page)-1].Index + 1
+		if next <= from {
+			return false, fmt.Errorf("reading the swarm's log: the host served entry %d again", next-1)
+		}
+		from = next
+	}
 }
 
 func harnessHint(harness, dir string) string {
