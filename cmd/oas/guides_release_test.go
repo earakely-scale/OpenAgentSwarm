@@ -23,14 +23,23 @@ func TestGuidesShowTheNewestRelease(t *testing.T) {
 	if err != nil {
 		t.Skipf("git can't list this checkout's tags: %v", err)
 	}
+	// The guides can't show the commit they are part of, so a release's own commit is held to the release before it.
+	head, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Skipf("git can't read this checkout's commit: %v", err)
+	}
 	newest := ""
 	for _, tag := range strings.Fields(string(tags)) {
-		if semver.IsValid(tag) && (newest == "" || semver.Compare(tag, newest) > 0) {
-			newest = tag
+		if !semver.IsValid(tag) || (newest != "" && semver.Compare(tag, newest) <= 0) {
+			continue
 		}
+		if at, err := exec.Command("git", "rev-parse", tag+"^{commit}").Output(); err == nil && string(at) == string(head) {
+			continue
+		}
+		newest = tag
 	}
 	if newest == "" {
-		t.Skip("this checkout has no release tags")
+		t.Skip("this checkout has no release tags before its own commit")
 	}
 	out, err := exec.Command("git", "rev-parse", newest+"^{commit}").Output()
 	if err != nil {
