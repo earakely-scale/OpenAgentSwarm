@@ -259,14 +259,17 @@ class Feed {
         cache: "no-store",
       });
       if (!res.ok || !res.body || !res.headers.get("content-type")?.startsWith("text/event-stream")) throw new Error(String(res.status));
-      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      // Decoded chunk by chunk rather than piped through a TextDecoderStream, which has Firefox warn of microtasks it
+      // reordered whenever a replay arrives.
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
       let buf = "";
       let replay = 0;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
         hush();
-        buf += value;
+        buf += decoder.decode(value, { stream: true });
         const frames = buf.split(/\r?\n\r?\n/);
         buf = frames.pop() ?? "";
         const batch: { e: Event; live: boolean }[] = [];

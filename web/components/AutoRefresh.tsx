@@ -135,9 +135,10 @@ function followed(): { down: boolean; unshown?: LiveEvent; soon?: LiveEvent; due
 const BEHIND_MS = 10_000;
 const BEHIND_WAIT_MS = 2000;
 /** A read wanted soon waits this long after its event, time for the caches between to take it in, and twice as long
- * again after each read that came back without it, a few times; after those, it waits its turn as any other. */
-const SOON_MS = 20_000;
-const SOON_TRIES = 3;
+ * again once if that read came back without it; after that, it waits its turn as any other, rarely. Each read is the
+ * whole page, so two at most an event. */
+const SOON_MS = 25_000;
+const SOON_TRIES = 2;
 
 /**
  * Keeps a page current. A swarm's page whose parts follow its events (follow) is read again only for what they can't

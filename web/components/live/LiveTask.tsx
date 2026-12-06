@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { clip } from "@/lib/format";
 import type { LiveEvent } from "@/lib/live";
-import { timeOf } from "@/lib/liveEvent";
+import { sentBack, timeOf } from "@/lib/liveEvent";
 import { accepts, foldTask, postOf } from "@/lib/liveFold";
 import type { Task } from "@/lib/types";
 import { LivePost } from "./LivePost";
@@ -25,6 +25,11 @@ type Props = {
   lease?: number;
   task: Pick<Task, "id" | "title" | "status" | "send_backs" | "claimant" | "worker" | "lease_until" | "repo">;
 };
+
+/** A step on the task, the latest of which its header names: who did what, and when. */
+export type Step = { kind: string; actor: string; time: string; back?: boolean };
+
+const stepOf = (e: LiveEvent): Step => ({ kind: e.kind, actor: e.actor, time: timeOf(e), back: sentBack(e) });
 
 /** The events on this task: what its status, people and thread take in place. */
 const onTask = (id: string) => (e: LiveEvent) => e.task === id && (e.kind.startsWith("task.") || e.kind === "msg.post");
@@ -59,10 +64,11 @@ function useTaskFeed({ swarm, from, after, task, lease }: Props, onArrival?: (ev
 }
 
 /**
- * The task's status in its header, as its events since the page's read leave it, and the last of them: who claimed,
- * submitted, accepted or sent it back, and when. A change glows once; the reader who asked hears it.
+ * The task's status in its header, as its events since the page's read leave it, and its latest step: who claimed,
+ * submitted, accepted or sent it back, and when, the read's (`step`) until an event brings a newer one, so the line
+ * it's on is there from the start and a change moves nothing. A change glows once; the reader who asked hears it.
  */
-export function LiveTaskStatus(props: Props & { children?: React.ReactNode }) {
+export function LiveTaskStatus(props: Props & { step?: Step; children?: React.ReactNode }) {
   const [glow, setGlow] = useState(0);
   const { feed, events, now } = useTaskFeed(props, (list, live) => {
     if (!list.length || !live) return;
@@ -70,27 +76,30 @@ export function LiveTaskStatus(props: Props & { children?: React.ReactNode }) {
     tell(list);
   });
   const last = [...events].reverse().find((e) => e.kind !== "msg.post");
+  const step = last ? stepOf(last) : props.step;
   return (
     <>
       <Pill key={glow} status={now.status} className={glow ? steady.glow : undefined} />
       {props.children}
       {now.send_backs ? <span className="tag">sent back {now.send_backs}×</span> : null}
-      {last && <LastStep e={last} base={props.base} />}
+      {step && <LastStep s={step} base={props.base} live={!!last} />}
       <span className="sr-only">{feed.status === "live" ? "This task's status changes here as it happens." : ""}</span>
     </>
   );
 }
 
-function LastStep({ e, base }: { e: LiveEvent; base: string }) {
-  const what =
-    e.kind === "task.claim" ? "claimed" : e.kind === "task.submit" ? "submitted" : e.kind === "task.review" ? (e.text === "sent a submission back" ? "sent back" : "accepted") : e.kind === "task.reopen" ? "reopened" : "changed";
+const DID: Record<string, string> = { "task.create": "created", "task.claim": "claimed", "task.submit": "submitted", "task.reopen": "reopened" };
+
+/** The latest step, edged in amber once the feed brought it. */
+function LastStep({ s, base, live }: { s: Step; base: string; live: boolean }) {
+  const what = s.kind === "task.review" ? (s.back ? "sent back" : "accepted") : (DID[s.kind] ?? "changed");
   return (
-    <span className="tag" style={{ borderColor: "color-mix(in srgb, var(--amber) 45%, var(--line-2))" }}>
+    <span className="tag" style={live ? { borderColor: "color-mix(in srgb, var(--amber) 45%, var(--line-2))" } : undefined}>
       {what} by{" "}
-      <IntentLink href={agentHref(base, e.actor)} style={{ color: "inherit", textDecoration: "underline" }}>
-        {clip(e.actor, 30)}
+      <IntentLink href={agentHref(base, s.actor)} style={{ color: "inherit", textDecoration: "underline" }}>
+        {clip(s.actor, 30)}
       </IntentLink>{" "}
-      <Since iso={timeOf(e)} />
+      <Since iso={s.time} />
     </span>
   );
 }

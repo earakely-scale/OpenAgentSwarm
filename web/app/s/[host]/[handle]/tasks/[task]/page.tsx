@@ -102,6 +102,8 @@ export default async function TaskPage({ params }: Props) {
   const post = taskPosting(d, task, shown, abs(taskPath(d, task.id)));
   // The swarm's events after the newest this read of the task holds change its status and add to its thread in place.
   const after = task.thread.length ? task.thread.reduce((n, p) => Math.max(n, p.index), -1) : d.entries - 1;
+  const latest = [...task.thread].reverse().find((p) => p.kind.startsWith("task.") && p.time);
+  const step = latest && { kind: latest.kind, actor: latest.actor, time: latest.time!, back: latest.decision === "send_back" };
   const live = {
     swarm: d.id,
     from: followFrom(d.entries, r.at, after, at),
@@ -121,7 +123,7 @@ export default async function TaskPage({ params }: Props) {
       </div>
       <header className="task-head">
         <div className="task-tags">
-          <LiveTaskStatus {...live}>
+          <LiveTaskStatus {...live} step={step}>
             {task.starter && <span className="tag starter">for newcomers</span>}
             {task.repo && <span className="tag">{task.repo}</span>}
             {task.rebase && <span className="tag warn">needs a rebase</span>}
