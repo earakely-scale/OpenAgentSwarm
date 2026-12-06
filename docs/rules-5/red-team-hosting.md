@@ -21,6 +21,7 @@ a late winner, a hand-back to the outgoing host, and the alarm.
 | Entries the rules refuse, logged after `epoch.end` while the incoming member claims | **Broke**: replicas held frozen logs of different lengths, none matched the notice's base, and nobody followed the incoming member | Every replica follows the first `host.move` notice's base; the incoming member announces at its cosigned copy | `TestChaosCommitteeJunkAfterEpochEnd` |
 | A committee's routine `host.move` notices against the relay's limits | **Broke**: each member's key, then the swarm's mailbox, fills with one notice a turn; then no handoff can be announced and the swarm freezes | A standby's announcement of the next tenure is kept past the per-key and per-swarm limits, one a standby a tenure | `TestChaosCommitteeOutlivesTheRelaysLimits`, `TestRelayKeepsAHandoffPastItsLimits` |
 | A member's exit notice ahead of a handoff, and the alarm it raises | **Broke**: the stalled-handoff alarm blamed the incoming member and told voters to drop it, for another member's notice | The alarm names the notice's author when an exit notice came first | `TestAnExitAheadOfAHandoffIsNotTheIncomingMembers` |
+| A relay that answers reads and refuses every post, and the alarm it raises | **Broke**: every bridge blamed the incoming member and told voters to drop it, while the relay refused its `host.move` and every exit | A relay that refused a bridge's last three posts in the tenure, none taken since, holds the handoff up: the alarm names it and its refusal; outside a handoff a `RELAY` alarm does | `TestARelayThatRefusesPostsHoldsAHandoffUp`, `TestCommitteeBlamesARelayThatRefusesPosts` |
 | A skip past a late winner whose target logs no tick | **Broke**: the relay, following the late winner, refused every proof of the skip's log | A tick of the host before the winner, before the frozen log, passes for that skip | `TestRelayFollowsASkipPastALateWinnerWithoutATick` |
 | A member's `host.failure` posted before the incoming member's `host.move` | Held, at a cost: the handoff becomes an exit | First notice decides; members sign once the handoff stalls | analysis below |
 | A leader that reorders or censors within its epoch | Held, as designed | It orders what it logs, as any host does; what it leaves out the next leader logs first, in the relay's order, and one that doesn't is caught at once | the committee's forced-inclusion tests |
@@ -174,6 +175,29 @@ posts such notices at handoffs. In a soak that sent every bridge after an honest
 bridge found the clock frozen past its `stall_after` and posted an exit two minutes before the term ended, and that exit
 became the first notice of the handoff's tenure. One such exit says nothing of its author, so the alarm says so and
 leaves removal to a member whose exits hold up handoff after handoff.
+
+### A relay that answers and refuses every post, and the alarm it raises
+
+**Attack.** A relay that answers every read and refuses every post across a handoff. Twice in soaks the backup relay
+that had replaced a lost one did, through a bug in its proof checks (401, "needs a membership proof"): the incoming
+member couldn't post its `host.move`, nor the members their messages or exits, and the swarm froze.
+
+**What happened.** Every bridge raised "STANDBY <incoming member> hasn't taken the swarm over ... voters can drop it":
+in one soak 83 s after the relay began refusing, in the other as five alarms naming a member that was never down. The
+stalled-handoff alarm blamed the relay only while the bridge couldn't read it; a relay that answers and refuses went
+unnoticed.
+
+**Fix** (bridge). A bridge notes how the relay answered each of its posts. Once the relay refused its last three in the
+tenure (a 401, 403, 409 or any answer but one to try again, or a proxy's for a relay that doesn't answer), with none
+taken since, and holds no notice of the next tenure, the handoff alarm names the relay and quotes its refusal, with no
+advice to drop the member; once the relay takes a post, the member has `handoff_rounds` from then. One refusal doesn't
+count: a soak's second swarm saw a single stale-proof 401 from a bridge just back from a 30-minute outage, which its
+next post, once it caught up, didn't repeat. From the third refusal a `RELAY` alarm names the relay and its refusal, in
+or out of a handoff, until the relay takes a post or the handoff alarm names it.
+`TestARelayThatRefusesPostsHoldsAHandoffUp` replays both soaks, `TestAnIsolatedRefusalDoesntHoldAHandoffUp` names a
+member down behind a relay that takes posts, or refused one, and `TestCommitteeBlamesARelayThatRefusesPosts` runs it end
+to end. A bridge that posted nothing since the log froze learns of the refusals only from its own exit notice, posted
+once it finds the handoff stalled: its alarm names the member until the third refusal, three relay passes later.
 
 ### A skip past a late winner, to a target that logs no tick
 

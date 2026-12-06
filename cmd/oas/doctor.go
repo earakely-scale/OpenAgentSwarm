@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -65,9 +66,14 @@ type doctorStatus struct {
 	} `json:"key_rotation"`
 }
 
+// alarmQuote is a Go-quoted string in an alarm, what another party said (a relay's refusal of a post), whose words
+// don't sort the alarm.
+var alarmQuote = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
 // alarmSeverity sorts an alarm by its kind: a finding that the host misbehaved or that this build can't follow the
 // swarm fails the check; a degraded service warns; a record of an exit already made is history.
 func alarmSeverity(a string) string {
+	a = alarmQuote.ReplaceAllString(a, `""`)
 	for _, k := range []string{"FORK", "FRAUD", "CENSORED", "SPLIT", "ROLLBACK", "DISPUTED", "UPGRADE", "KEY:",
 		"breaks the rules", "doesn't verify", "bad entry"} {
 		if strings.Contains(a, k) {

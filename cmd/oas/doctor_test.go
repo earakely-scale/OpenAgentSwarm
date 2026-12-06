@@ -41,6 +41,10 @@ func TestAlarmSeverity(t *testing.T) {
 		"STANDBY s keeps no copy of this swarm":                  "warn",
 		"UNWITNESSED: the host has published checkpoints past 3": "warn",
 		"EXIT: this membership now follows s":                    "ok",
+		// A relay's refusal the alarm quotes doesn't make it a finding against the host.
+		`HANDOFF: the log froze for s, and relay r answers this bridge but refuses its posts: it refused the last 3 ` +
+			`with "401 Unauthorized the proof checkpoint doesn't verify \"under\" the host key" and took none since`: "warn",
+		`RELAY r served entry 9 with a receipt that doesn't verify`: "fail",
 	} {
 		if got := alarmSeverity(alarm); got != want {
 			t.Errorf("%q: %s, want %s", alarm, got, want)
