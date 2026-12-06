@@ -699,21 +699,35 @@ async function lifeLonger(p: Tab) {
 
 /**
  * A file deleted and written again, whose history lists the commit that deleted it: that step is the deletion, the next
- * writes the file anew, and playing goes on past both.
+ * writes the file anew, and playing goes on past both. A read that failed at the step before alone is said to be the
+ * step before's, and Try again reads it.
  */
 async function lifeAgain(p: Tab) {
   if (old) return;
   const player = lifePlayer(p);
   await expect(lifeStep(p, 1, 6)).toBeVisible({ timeout: 30_000 });
+  const failing = new Set<string>();
+  let armed = false;
+  await p.route(/\/api\/blob\?/, (route) => {
+    const ref = new URL(route.request().url()).searchParams.get("ref") ?? "";
+    if (armed && !failing.size) failing.add(ref);
+    return failing.has(ref) ? route.fulfill({ json: { error: "the index isn't reachable" } }) : route.continue();
+  });
+  armed = true;
   const after = player.getByRole("button", { name: "The change after" });
-  for (let i = 0; i < LIFE_GONE; i++) await after.click();
+  await after.click();
+  await expect.poll(() => failing.size, "the deleting commit's read fails").toBe(1);
+  await player.getByRole("slider").fill(String(LIFE_GONE + 1));
+  await expect(lifeStep(p, LIFE_GONE + 2, 6)).toBeVisible();
+  await expect(player.getByText("The index didn't give the file at the step before this one: the index isn't reachable."), "the step before's").toBeVisible({ timeout: 30_000 });
+  await p.unroute(/\/api\/blob\?/);
+  await player.getByRole("button", { name: "Try again" }).click();
+  await expect(player.getByText(/^It wrote Again\.lean again: \d+ lines\.$/), "the change after the deletion wrote it anew").toBeVisible({ timeout: 30_000 });
+  await player.getByRole("button", { name: "The change before" }).click();
   await expect(lifeStep(p, LIFE_GONE + 1, 6), "the commit that deleted it").toBeVisible();
   await expect(player.getByText(/^It deleted Again\.lean: −\d+ lines\.$/), "deleted the file").toBeVisible({ timeout: 30_000 });
   await expect(player.locator("span.sr-only").filter({ hasText: /^removed: $/ }).first(), "its lines drawn as removed").toBeAttached();
   await expect(player.getByText(/didn.t give the file/), "not as a read that failed").toHaveCount(0);
-  await after.click();
-  await expect(player.getByText(/^It wrote Again\.lean again: \d+ lines\.$/), "the next change wrote it anew").toBeVisible({ timeout: 30_000 });
-  await expect(player.getByText(/didn.t give the file/)).toHaveCount(0);
   await player.getByRole("button", { name: "The first change" }).click();
   for (let i = 0; i < 2; i++) await player.getByRole("button", { name: /^Speed / }).click();
   await player.getByRole("button", { name: /^Play/ }).click();
