@@ -327,6 +327,29 @@ async function main() {
     // A chunked body names no length; the route stops reading past its limit.
     add({ name: path, ok: [413] }, { method: "POST", path, headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked" }, chunks: { chunk: "x".repeat(4096), count: 8 } });
   }
+  // The policy's reports: only as browsers send them (application/csp-report), each field read as its shape allows.
+  {
+    const path = "/api/csp-report";
+    const report = (r) => JSON.stringify({ "csp-report": r });
+    const csp = { "Content-Type": "application/csp-report" };
+    for (const method of ["GET", "PUT", "DELETE"]) add({ name: path, ok: [405] }, { method, path });
+    for (const type of ["application/json", "text/plain", "application/reports+json", ""]) add({ name: path, ok: [415] }, { method: "POST", path, body: report({}), headers: { "Content-Type": type } });
+    const fields = {
+      "document-uri": [`http://127.0.0.1:${PORT}/learn?q=${XSS[0]}#x`, "javascript:alert(1)", "//evil.example/a", XSS[1], 42, null, { a: 1 }, "x".repeat(5000)],
+      "blocked-uri": ["inline", "eval", "trusted-types-sink", "chrome-extension://abc/x.js", "data:text/html,<script>alert(1)</script>", "blob:http://127.0.0.1/x", "https://evil.example/a?token=secret", XSS[2], []],
+      "effective-directive": ["script-src-attr", "Script-Src", XSS[0], "x".repeat(41), 7],
+      "violated-directive": ["require-trusted-types-for", "constructor"],
+      "line-number": [3, -1, 1e308, "7", 1.5],
+      "script-sample": [XSS[0], "\u0000\u001b[31m\r\nforged-line", "Доказать ".repeat(20), {}],
+      disposition: ["report", "enforce", "__proto__"],
+    };
+    for (const [k, values] of Object.entries(fields)) for (const v of values) add({ name: path, ok: [204, 429] }, { method: "POST", path, body: report({ [k]: v }), headers: csp });
+    for (const body of ["", "null", "[]", "1", "{", '{"csp-report":1}', '{"csp-report":[]}', '{"__proto__":{"csp-report":{}}}', '{"csp-report":' + "[".repeat(5000) + "]".repeat(5000) + "}", "\u0000\uffff"])
+      add({ name: path, ok: [400, 429] }, { method: "POST", path, body, headers: csp });
+    add({ name: path, ok: [204, 429] }, { method: "POST", path, body: report({}), headers: { ...csp, "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "report" } });
+    add({ name: path, ok: [413] }, { method: "POST", path, body: "x".repeat(9000), headers: csp });
+    add({ name: path, ok: [413] }, { method: "POST", path, headers: { ...csp, "Transfer-Encoding": "chunked" }, chunks: { chunk: "x".repeat(4096), count: 8 } });
+  }
   for (const n of [12 * 1024, 64 * 1024]) add({ name: "huge requests", ok: [400] }, { path: `/api/live?swarm=${"a".repeat(n)}`, refused: true });
   add({ name: "huge requests", ok: [200] }, { path: "/api/live", headers: { "X-Big": "a".repeat(40 * 1024) }, refused: true });
 

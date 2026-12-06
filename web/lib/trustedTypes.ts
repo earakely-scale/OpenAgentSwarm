@@ -4,14 +4,15 @@ type Factory = { defaultPolicy: unknown; createPolicy(name: "default", rules: Ru
 /**
  * What the policy lets through by name: the empty script React parses to make a <script> element that never runs, and
  * the scripts of this origin a page's own scripts start by address (the build's chunks and its workers, the service
- * worker, and Vercel Analytics' script at the base path Vercel gives it, as @vercel/analytics/next names it). `tag`
- * is the character every tag begins with, named here so the policy's own text holds none (below).
+ * worker, and Vercel Analytics' script, which @vercel/analytics/next loads from /_vercel unless the page names another
+ * base path, and this site's doesn't). `tag` is the character every tag begins with, named here so the policy's own
+ * text holds none (below).
  */
 export const TRUSTED = {
   emptyScript: "<script></script>",
   tag: "<",
   prefixes: ["/_next/static/"],
-  paths: ["/sw.js", `${process.env.NEXT_PUBLIC_VERCEL_OBSERVABILITY_BASEPATH ?? "/_vercel"}/insights/script.js`],
+  paths: ["/sw.js", "/_vercel/insights/script.js"],
 };
 
 /**
