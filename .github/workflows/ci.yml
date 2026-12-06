@@ -16,7 +16,7 @@ permissions:
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
-# The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, the 21st as soon as one has ended
+# The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, and the 21st to 23rd as jobs end
 # (Windows' takes a minute), and the visual runs once web has ended. More shards would wait for a runner about as long
 # as they'd save.
 jobs:
@@ -37,6 +37,8 @@ jobs:
           - { part: property, run: [property, conformance], minutes: 35 }
           - { part: builds, run: [platforms, release, crash] }
           - { part: e2e, run: [e2e, redteam], minutes: 35 }
+          - { part: committee-1, run: [committee], minutes: 35 }
+          - { part: committee-2, run: [committee], minutes: 35 }
     steps: &go
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -68,13 +70,19 @@ jobs:
         if: contains(matrix.run, 'chaos')
         run: go test -tags faults -race -timeout 600s -run TestChaos $([ "$RUNNER_OS" = macOS ] && echo -skip TestChaosCommittee) ./internal/e2e/
       - name: e2e tests the race job skips
-        # Two swarms through tens of tasks, the exit tests again on rules 4, a rules-5 committee's epochs, a rules-5
-        # graph of tasks through claim windows, two audited code changes on one head, and the formal models' behaviors
-        # kept in testdata/traces replayed on the Go code: too slow under -race for its 300 s. The rules-5 ring's claims
-        # each wait out a claim window and its audits draw a panel, about 4 minutes in all; the whole step takes about
-        # 15 minutes on a fast machine, so it gets 30.
+        # Two swarms through tens of tasks, the exit tests again on rules 4, a rules-5 graph of tasks through claim
+        # windows, two audited code changes on one head, and the formal models' behaviors kept in testdata/traces
+        # replayed on the Go code: too slow under -race for its 300 s. The rules-5 ring's claims each wait out a claim
+        # window and its audits draw a panel, about 4 minutes in all.
         if: contains(matrix.run, 'e2e')
-        run: go test -count=1 -timeout 1800s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestCommitteeRotates|TestCommitteeSkipsAMemberThatIsDown|TestCommitteeOfTwoHandsTheLogBack|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestCommitteeMemberCatchesUpAfterSleeping|TestCommitteeTraces|TestExitTraces|TestCommitteeSendsDuringAStalledHandoff|TestCommitteeMovesToANewRelay|TestCommitteeReplacesALostRelay|TestCommitteeRelayJoinsAtALaterTenure|TestCommitteeCarriesAnExitPastALostRelay|TestCommitteeSkipsADownMemberPastALostRelay|TestCommitteeReplacesARelayLostWhileAChangeWaits' ./internal/e2e/
+        run: go test -count=1 -timeout 1800s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestExitTraces' ./internal/e2e/
+      - name: committee e2e tests the race job skips
+        # Every TestCommittee e2e test, the rules-5 committee's epochs, handoffs, exits and relay replacements, most of
+        # them too slow under -race for its 300 s: split in two by the order go test lists them, a leg each.
+        if: contains(matrix.run, 'committee')
+        run: |
+          tests=$(go test -list '^TestCommittee' ./internal/e2e/ | grep '^Test' | awk -v s=${{ matrix.part == 'committee-2' && 1 || 0 }} 'NR % 2 == s' | paste -sd'|' -)
+          go test -count=1 -timeout 1800s -run "^(${tests})\$" ./internal/e2e/
       - name: committee red team
         # Attacks on a rules-5 committee's hosting with the host's fault modes (docs/rules-5/red-team-hosting.md): too
         # slow under -race for the chaos job's 600 s.
