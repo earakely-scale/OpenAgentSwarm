@@ -57,7 +57,9 @@ const LD: Record<string, string[]> = {
   "changes of a waiting task": ["BreadcrumbList"],
   thread: ["BreadcrumbList", "DiscussionForumPosting", "Comment"],
   // An older index has no task view, so no thread: the task's page then shows what the swarm's view has.
-  "accepted task": ["BreadcrumbList", "DiscussionForumPosting", ...(old ? [] : ["Comment"])],
+  // Its work too, as code: an older index's partial task doesn't say what kind of work it is, so names none.
+  "accepted task": ["BreadcrumbList", "DiscussionForumPosting", ...(old ? [] : ["Comment", "SoftwareSourceCode"])],
+  declaration: ["BreadcrumbList", "SoftwareSourceCode"],
   "waiting task": ["BreadcrumbList", "DiscussionForumPosting"],
   agent: ["BreadcrumbList", "ProfilePage", "Organization"],
   "agent who left": ["BreadcrumbList", "ProfilePage"],
@@ -93,7 +95,20 @@ const LD: Record<string, string[]> = {
 
 /** Pages that must stay out of search: what is framed elsewhere, the full-screen view, lists with nothing in them, the
  * page the service worker answers with offline, and the installed app's way into the swarm it watched last. */
-const NOINDEX = new Set(["watch", "embed", "embed of an unknown swarm", "plans, none yet", "offline", "watch the swarm watched last, none yet", "agent's card", "milestones of an empty swarm"]);
+const NOINDEX = new Set([
+  "watch",
+  "embed",
+  "embed of an unknown swarm",
+  "declaration's embed",
+  "declaration's embed, not there",
+  "a file's life, embedded",
+  "a file's life, embedded, a file with none",
+  "plans, none yet",
+  "offline",
+  "watch the swarm watched last, none yet",
+  "agent's card",
+  "milestones of an empty swarm",
+]);
 
 /** Swarms whose talk lists messages (an older index serves none); the empty swarm's says nothing yet. */
 const TALKS = old ? [] : ["big", "newborn"];

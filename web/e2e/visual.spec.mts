@@ -310,6 +310,33 @@ const STATES: State[] = [
     height: 1,
   },
   {
+    name: "cite",
+    // An accepted task's cite sheet over its page, once it has read the host's checkpoint the citation pins.
+    path: `${big.base}/tasks/${enc(big.done!)}`,
+    ready: h1(),
+    act: async (p) => {
+      await p.getByRole("button", { name: "Cite", exact: true }).click();
+      await expect(p.getByRole("dialog").getByText(/^root /)).toBeVisible();
+    },
+    screen: () => true,
+  },
+  {
+    name: "embed-decl",
+    // A declaration's card as another site frames it, at its embed code's size (narrower on a phone).
+    path: `/embed/${HOST}/big/decl/${enc(big.repo!)}/ErdosSwarm.Erdos30.card_le_h`,
+    before: (p) => p.setViewportSize({ width: Math.min(560, p.viewportSize()!.width), height: 300 }),
+    ready: (p) => p.getByRole("link", { name: "ErdosSwarm.Erdos30.card_le_h", exact: true }),
+    screen: () => true,
+  },
+  {
+    name: "embed-life",
+    // A file's life as another site frames it, at its embed code's size, its latest change shown.
+    path: `/embed/${HOST}/big/life/${enc(big.repo!)}/${LIFE.growth}`,
+    before: (p) => p.setViewportSize({ width: Math.min(640, p.viewportSize()!.width), height: 360 }),
+    ready: (p) => p.getByRole("button", { name: "Play its life" }),
+    screen: () => true,
+  },
+  {
     name: "changes-files",
     path: `${big.base}/tasks/${enc(big.done!)}/changes`,
     ready: h1(),
@@ -329,7 +356,7 @@ const STATES: State[] = [
 const LIGHT = [
   ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
   ...["file-hover", "file-who-wrote", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command"],
-  ...["guides", "guides-find", "guide", "guide-step", "keys"],
+  ...["guides", "guides-find", "guide", "guide-step", "keys", "cite", "embed-decl", "embed-life"],
 ];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 

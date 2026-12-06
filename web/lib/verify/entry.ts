@@ -29,6 +29,9 @@ export type EntryCheck = {
   rootOk?: boolean;
   seals: SealResult[];
   tiles: string[];
+  /** A checkpoint an address pins, as a citation's link does: whether the host's log still begins with it (held), no
+   * longer does (differs), is shorter than it (past), or it doesn't reach this entry (short). */
+  pinned?: { size: number; root: string; state: "held" | "differs" | "past" | "short" };
   error?: string;
 };
 
@@ -40,7 +43,7 @@ export type EntryCheck = {
  */
 export async function checkEntry(
   src: Source,
-  o: { swarm: string; index: number; id: string; message: Uint8Array; genesis: Uint8Array; witnesses?: string[] },
+  o: { swarm: string; index: number; id: string; message: Uint8Array; genesis: Uint8Array; witnesses?: string[]; pinned?: { size: number; root: Uint8Array } },
 ): Promise<EntryCheck> {
   const ed = await ed25519();
   const leaf = sha256(o.message);
@@ -76,6 +79,9 @@ export async function checkEntry(
     out.checkpoint = { size: cp.size, root: b64(cp.root), origin: cp.origin, tenure };
     out.originOk = Number.isSafeInteger(tenure) && tenure >= 0 && cp.origin === `${name}/s/${o.swarm}/${tenure}`;
     if (!out.originOk) return out;
+    const pin = o.pinned && { size: o.pinned.size, root: b64(o.pinned.root) };
+    if (pin && pin.size > cp.size) out.pinned = { ...pin, state: "past" };
+    else if (pin && o.index >= pin.size) out.pinned = { ...pin, state: "short" };
     if (o.index >= cp.size) {
       out.ahead = true;
       return out;
@@ -90,6 +96,11 @@ export async function checkEntry(
     }
     const root = rootFromInclusion(o.index, cp.size, record, steps.map((s) => s.hash));
     out.rootOk = !!root && equal(root, cp.root) && equal(node, cp.root);
+    // The pinned checkpoint's root again, from the tiles of the host's latest: the log still begins with it, or doesn't.
+    if (pin && o.pinned && !out.pinned) {
+      const root = pin.size === cp.size ? cp.root : await tree.range(0, pin.size);
+      out.pinned = { ...pin, state: equal(root, o.pinned.root) ? "held" : "differs" };
+    }
     if (hostKey && tenure === 0 && out.genesisOk) {
       const seals = await sealsBy(note, { name, type: TYPE_ED25519, keyId: keyId(name, TYPE_ED25519, hostKey), pub: hostKey, vkey: "" }, ed, false);
       out.seals.push({ name, role: "host", ok: seals.some((s) => s.ok), present: seals.length > 0 });

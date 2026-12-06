@@ -3,6 +3,7 @@ import { Freshen } from "@/components/AutoRefresh";
 import { notFound } from "next/navigation";
 import { Attempts } from "@/components/Attempts";
 import { AgentLink, Ago, Names, StatusPill, TaskLink, Until } from "@/components/Bits";
+import { CiteControls } from "@/components/cite/CiteControls";
 import { Cmd } from "@/components/Cmd";
 import { DiffView } from "@/components/DiffView";
 import { Avatar } from "@/components/EventRow";
@@ -13,6 +14,9 @@ import { Markdown } from "@/components/Markdown";
 import { TaskStory } from "@/components/TaskStory";
 import { Thread } from "@/components/Thread";
 import { getDiff, getTask, getTaskDiff } from "@/lib/api";
+import { scholarTags } from "@/lib/citation";
+import { workNode } from "@/lib/citeLd";
+import { taskWork } from "@/lib/citeWork";
 import { clip, joinLink, plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs, taskPhrase, taskPosting } from "@/lib/jsonld";
 import { mdSnippet } from "@/lib/mdText";
@@ -55,12 +59,15 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const d = r.data;
   const twins = taskTwins(d.task_list, task);
   const named = `${taskPhrase(task.status)}${twin(task.title, twins.others) ? ` ${task.id}` : ""} in ${swarmName(d)}: ${snippet(task.title, 100) || task.id}`;
+  // Accepted work is citable, as the page's own: an older index's partial task is too, from what the swarm's view has.
+  const work = taskWork(d, task, new Date().toISOString());
   return pageMeta({
     title: pageTitle(task.title || task.id, swarmName(d), twins),
     description: sentences(named, mdSnippet(task.body || task.excerpt, 160)),
     canonical: taskPath(d, task.id),
     article: { published: task.created, modified: task.updated },
     feed: `${taskPath(d, task.id)}/feed.xml`,
+    scholar: work && scholarTags(work),
   });
 }
 
@@ -98,10 +105,18 @@ export default async function TaskPage({ params }: Props) {
   const long = longThread(task.thread.length);
   const shown = long ? [...task.thread.slice(0, 3), ...task.thread.slice(-THREAD_SHOWN)] : task.thread;
   const post = taskPosting(d, task, shown, abs(taskPath(d, task.id)));
+  const work = taskWork(d, task, at ?? new Date(now).toISOString());
 
   return (
     <div className="task-page">
-      <JsonLd data={[swarmCrumbs(d, ["Tasks", `${swarmPath(d)}/tasks`], [snippet(task.title, 80) || task.id, taskPath(d, task.id)]), ...(post ? [post] : [])]} />
+      <JsonLd
+        data={[
+          swarmCrumbs(d, ["Tasks", `${swarmPath(d)}/tasks`], [snippet(task.title, 80) || task.id, taskPath(d, task.id)]),
+          ...(post ? [post] : []),
+          // What kind of work it is shows in its change, which an older index's partial task doesn't hold.
+          ...(work && !partial ? [workNode(work, { description: mdSnippet(sub?.summary, 300) })] : []),
+        ]}
+      />
       <Freshen at={at} />
       <ItemKeys one="task" {...taskNeighbours(d, task.id)} />
       <div className="crumbs">
@@ -128,11 +143,14 @@ export default async function TaskPage({ params }: Props) {
             </span>
           )}
         </div>
-        {reviewable && (
-          <p style={{ marginTop: 14 }}>
-            <IntentLink href={`${taskPath(d, task.id)}/changes`} className="btn btn-sm">
-              Read the change{ch.files ? ` · ${plural(ch.files.length, "file")}` : ""}
-            </IntentLink>
+        {(reviewable || work) && (
+          <p className="task-actions" style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {reviewable && (
+              <IntentLink href={`${taskPath(d, task.id)}/changes`} className="btn btn-sm">
+                Read the change{ch.files ? ` · ${plural(ch.files.length, "file")}` : ""}
+              </IntentLink>
+            )}
+            {work && <CiteControls work={work} name={task.id} />}
           </p>
         )}
       </header>

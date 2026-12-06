@@ -1,0 +1,492 @@
+/* The cite sheet: what a citation pins, its formats, and an embed's code. */
+
+.sheet {
+  max-width: 780px;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: start;
+}
+
+.head h2 {
+  overflow-wrap: anywhere;
+}
+
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wait {
+  margin-top: 18px;
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+/* What it pins: its agents and code, then its place in the log as a chain of three. */
+
+.pinned {
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--amber) 7%, transparent), transparent 60%),
+    var(--ink-0);
+  padding: 14px 16px 12px;
+  display: grid;
+  gap: 14px;
+}
+
+.who {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.who > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+
+.who dt {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.who dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+
+.agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.face {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 9.5px;
+  color: var(--fill-ink);
+}
+
+.agentId {
+  font-weight: 600;
+  font-size: 14.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.agentKind {
+  color: var(--text-3);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.more {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.chain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  position: relative;
+}
+
+/* The line that strings the three together, under their knots. */
+.chain::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: calc(33.33% - 6px);
+  height: 2px;
+  background: linear-gradient(90deg, var(--line-2), color-mix(in srgb, var(--amber) 60%, var(--line-2)));
+}
+
+.link {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding-top: 20px;
+  min-width: 0;
+}
+
+.knot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink-1);
+  border: 2px solid var(--line-2);
+}
+
+.linkHead {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.linkSub {
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.linkSub code {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.sealed .knot {
+  background: var(--amber);
+  border-color: var(--amber);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 20%, transparent);
+}
+
+.reading .knot {
+  border-color: var(--amber);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--amber) 18%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reading .knot {
+    animation: none;
+  }
+}
+
+.verify {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.verifyLink {
+  color: var(--amber);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.verifyNote {
+  flex: 1 1 260px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+@media (pointer: coarse) {
+  .verifyLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+.verifyLink:hover {
+  color: var(--amber-2);
+}
+
+@media (max-width: 520px) {
+  .who > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .chain {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .chain::before {
+    top: 6px;
+    bottom: 26px;
+    left: 6px;
+    right: auto;
+    width: 2px;
+    height: auto;
+    background: linear-gradient(180deg, var(--line-2), color-mix(in srgb, var(--amber) 60%, var(--line-2)));
+  }
+
+  .link {
+    padding: 0 0 0 26px;
+  }
+}
+
+/* The formats. */
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 18px;
+}
+
+.tab {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-2);
+  font: 600 14px var(--font-body);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--amber) 70%, transparent);
+  background: color-mix(in srgb, var(--amber) 9%, var(--ink-2));
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .tab {
+    min-height: 44px;
+  }
+}
+
+.panel {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.code {
+  margin: 0;
+  max-height: 300px;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--ink-0);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.code:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.prose {
+  font-family: var(--font-body);
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.links {
+  display: grid;
+  gap: 8px;
+}
+
+.linkRow {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-0);
+}
+
+.linkLabel {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.url {
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .linkRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .linkLabel {
+    grid-column: 1 / -1;
+  }
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 16px;
+  margin: 6px 0 0;
+}
+
+.facts dt {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.facts dd {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.facts code {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+/* The embed. */
+
+.lede {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.choice {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.choice legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.choiceRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choiceItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 11px;
+  color: var(--text-2);
+  font-size: 14.5px;
+  cursor: pointer;
+}
+
+.choiceItem input {
+  accent-color: var(--amber);
+  margin: 0;
+}
+
+.choiceItem:has(input:checked) {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--amber) 70%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, var(--ink-2));
+}
+
+.choiceItem:has(input:focus-visible) {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.frame {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--ink-0);
+}
+
+.frame iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+
+.honest {
+  margin-top: 16px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

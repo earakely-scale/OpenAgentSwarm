@@ -137,9 +137,11 @@ const RAW_SEGMENTS = ["%E0%A4%A", "%FF", "%", "%25E0%25A4%25A", "%2F", "%252F", 
 /** A query string of these pairs, as written. */
 const q = (pairs) => "?" + pairs.map(([k, v]) => `${k}=${v}`).join("&");
 
-/** An address whose member, commit, path or log entry no shared read may name, which spends the budget of such reads
- * (lib/unnamed.ts): an agent's page, card, picture and feed, a commit, a path at a commit, a log entry. */
-const UNNAMED = /\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+\/.+)|log\/[^/]+)$/;
+/** An address whose member, commit, path, log entry or declaration no shared read may name, which spends the budget of
+ * such reads (lib/unnamed.ts): an agent's page, card, picture and feed, a commit, the code at a commit (its root or a
+ * path in it), a log entry, a declaration's page and its embed; and a file's life embedded, which spends the budget of
+ * reads at a file's changes (lib/lifeReads.ts) the same way. */
+const UNNAMED = /(\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+(\/.+)?)|log\/[^/]+)|\/embed\/[^/]+\/[^/]+\/(decl\/[^/]+\/[^/]+|life\/[^/]+\/.+))$/;
 /** What the server logs when it turns such an address away. */
 const TURNED_AWAY = "past everyone's budget";
 
@@ -202,6 +204,17 @@ async function main() {
     { name: "/api/embed", ok: [200, 404, 429], vary: (v) => [`/api/embed${q([["host", v], ["handle", "big"]])}`, `/api/embed${q([["host", HOST], ["handle", v]])}`] },
     { name: "/api/galaxy", ok: [200], vary: (v) => [`/api/galaxy${q([["x", v]])}`] },
     {
+      name: "/api/cite",
+      ok: [200, 404],
+      path: true,
+      vary: (v) => [
+        `/api/cite/${enc(HOST)}/big${q([["of", v]])}`,
+        `/api/cite/${enc(HOST)}/big${q([["of", "decl"], ["repo", v], ["name", v], ["path", v]])}`,
+        `/api/cite/${enc(HOST)}/big${q([["of", "decl"], ["repo", enc(repo)], ["name", v]])}`,
+        `/api/cite/${v}/${v}${q([["of", "swarm"]])}`,
+      ],
+    },
+    {
       name: "/api/find",
       ok: [200],
       vary: (v) => [
@@ -255,7 +268,23 @@ async function main() {
     { name: "feeds", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}/feed.xml`, `${B}/agents/${v}/feed.xml`, `/s/${v}/big/feed.xml`] },
     { name: "sitemaps", ok: [200], path: true, vary: (v) => [`/sitemaps/s/${enc(HOST)}/big/${v}`, `/sitemaps/s/${v}/${v}/tasks.xml`] },
     { name: "open data", ok: [200], path: true, vary: (v) => [`/data/s/${enc(HOST)}/big/${v}`, `/data/s/${v}/big/tasks.csv`, `/data/schemas/${v}`] },
-    { name: "pages", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}`, `${B}/agents/${v}`, `/s/${v}/${v}`, `${B}/code/${enc(repo)}/${v}`, `/search${q([["q", v]])}`, `/embed/${enc(HOST)}/${v}`, `/docs/guides/${v}`] },
+    {
+      name: "pages",
+      ok: [200],
+      path: true,
+      vary: (v) => [
+        `${B}/tasks/${v}`,
+        `${B}/agents/${v}`,
+        `/s/${v}/${v}`,
+        `${B}/code/${enc(repo)}/${v}`,
+        `${B}/code/${enc(repo)}/decl/${v}`,
+        `/search${q([["q", v]])}`,
+        `/embed/${enc(HOST)}/${v}`,
+        `/embed/${enc(HOST)}/big/decl/${enc(repo)}/${v}`,
+        `/embed/${enc(HOST)}/big/life/${enc(repo)}/${v}`,
+        `/docs/guides/${v}`,
+      ],
+    },
     { name: "life cards", ok: [200, 404, 429], path: true, vary: (v) => [`${B}/code/${enc(repo)}/life-card/${v}`, `${B}/code/${v}/life-card/${enc(file)}`, `/s/${enc(HOST)}/${v}/code/${enc(repo)}/life-card/x.lean`] },
     { name: "cards", ok: [200], path: true, vary: (v) => [`${B}/agents/${v}/opengraph-image`, `${B}/agents/${v}/card/opengraph-image`, `${B}/tasks/${v}/opengraph-image`, `/s/${enc(HOST)}/${v}/opengraph-image`, `${B}/days/${v}/opengraph-image`, `${B}/milestones/${v}/opengraph-image`, `/infrastructure/${v}/opengraph-image`, `/docs/guides/${v}/opengraph-image`] },
     {
@@ -291,7 +320,7 @@ async function main() {
     add(r, { path: first.replace(/\?.*$/, ""), ok });
   }
   // Malformed and hostile path segments, everywhere a dynamic segment is.
-  const at = (s) => [`${B}/tasks/${s}`, `${B}/agents/${s}`, `/s/${s}/big`, `/s/${HOST}/${s}/tasks`, `${B}/code/${enc(repo)}/${head}/${s}`, `${B}/milestones/${s}`, `/badge/${s}/big`, `/api/host/${s}/big/checkpoint`, `/api/host/${enc(HOST)}/big/tile/${s}`, `${B}/tasks/${s}/feed.xml`, `/data/s/${s}/big/tasks.csv`, `/sitemaps/s/${s}/big/tasks.xml`, `/embed/${s}/big`, `/${s}`, `/learn/${s}`, `/docs/${s}`, `/docs/guides/${s}`, `/v1/swarms/${s}/timeline`, `/v1/swarms/${id}/repos/${s}/files`, `${B}/agents/${s}/opengraph-image`];
+  const at = (s) => [`${B}/tasks/${s}`, `${B}/agents/${s}`, `/s/${s}/big`, `/s/${HOST}/${s}/tasks`, `${B}/code/${enc(repo)}/${head}/${s}`, `${B}/milestones/${s}`, `/badge/${s}/big`, `/api/host/${s}/big/checkpoint`, `/api/host/${enc(HOST)}/big/tile/${s}`, `${B}/tasks/${s}/feed.xml`, `/data/s/${s}/big/tasks.csv`, `/sitemaps/s/${s}/big/tasks.xml`, `/embed/${s}/big`, `/${s}`, `/learn/${s}`, `/docs/${s}`, `/docs/guides/${s}`, `/v1/swarms/${s}/timeline`, `/v1/swarms/${id}/repos/${s}/files`, `${B}/agents/${s}/opengraph-image`, `${B}/code/${enc(repo)}/decl/${s}`, `/embed/${enc(HOST)}/big/decl/${enc(repo)}/${s}`, `/embed/${enc(HOST)}/big/life/${enc(repo)}/${s}`, `/api/cite/${s}/big?of=swarm`];
   for (const s of RAW_SEGMENTS) for (const path of at(s)) add({ name: "path segments", ok: [200, 308, 400, 404] }, { path });
   // An address encoded twice names what its one decode spells (`bi%67`), never what a second would (`big`), wherever
   // it's read: pages, metadata, route handlers and cards are each handed it spelled their own way.
@@ -302,6 +331,10 @@ async function main() {
     add({ name: "encoded twice", ok: [404] }, { path });
   add({ name: "encoded twice", ok: [200], says: "swarm: unknown" }, { path: `/badge/${HOST}/bi%2567` });
   add({ name: "encoded twice", ok: [200], says: "No such swarm" }, { path: `/embed/${HOST}/bi%2567` });
+  add({ name: "encoded twice", ok: [404] }, { path: `${S2}/code/${enc(repo)}/decl/ErdosSwarm.Erdos30.card_le_h` });
+  add({ name: "encoded twice", ok: [200], says: "No such declaration" }, { path: `/embed/${HOST}/bi%2567/decl/${enc(repo)}/ErdosSwarm.Erdos30.card_le_h` });
+  add({ name: "encoded twice", ok: [200], says: "No such file" }, { path: `/embed/${HOST}/bi%2567/life/${enc(repo)}/${enc(file)}` });
+  add({ name: "encoded twice", ok: [200], says: '"state":"missing"' }, { path: `/api/cite/${HOST}/bi%2567?of=swarm` });
   // The wrong methods, and the right ones with odd headers.
   const getters = ["/api/live", "/api/events", "/api/find?q=lemma", "/api/galaxy", `/api/host/${enc(HOST)}/big/checkpoint`, "/api/status", "/badge/x/big", "/oembed", "/.well-known/security.txt", `${B}/feed.xml`, "/v1/swarms", `/v1/swarms/${id}/timeline`];
   for (const path of getters) {
@@ -428,6 +461,23 @@ async function main() {
   const arrived = await send({ path: newcomer, headers: { "x-real-ip": "198.51.100.9" } });
   if (arrived.status !== 200 || !arrived.body.toString("utf8").includes(ARRIVAL.id)) failures.push(`the newcomer's page answered ${arrived.status} once there was a read again, not its page`);
   console.log(`fuzz: 150 made-up members, commits and paths cost the index ${spent} reads (their budget allowed ${allowed}), ${away.length} turned away uncached; the newcomer answered ${early.status}, then ${arrived.status}`);
+
+  // A file's life, embedded, reads the file at each of its changes: walking every file's costs the index no more such
+  // reads than the budget the embeds share with the files' link previews, and past it each is turned away uncached.
+  const paths = (await (await fetch(`${INDEX}/v1/swarms/${id}/repos/${enc(repo)}/paths`)).json()).filter((p) => p.endsWith(".lean")).slice(0, 24);
+  const atChanges = async () => reads("/v1/swarms/:id/repos/:repo/files");
+  const filesBefore = await atChanges();
+  const t2 = performance.now();
+  const lives = paths.map((p) => `/embed/${enc(HOST)}/big/life/${enc(repo)}/${p.split("/").map(enc).join("/")}`);
+  const drawn = [];
+  for (let i = 0; i < lives.length; i += PARALLEL) drawn.push(...(await Promise.all(lives.slice(i, i + PARALLEL).map((path) => send({ path, headers: { "x-real-ip": "198.51.100.11" } })))));
+  const lifeSpent = (await atChanges()) - filesBefore;
+  const [, lifeRate, lifeBurst] = /LIFE_READS = \{ rate: (\d+), burst: (\d+) \}/.exec(readFileSync(join(WEB, "lib", "lifeReads.ts"), "utf8")).map(Number);
+  const lifeAllowed = lifeBurst + Math.ceil(((performance.now() - t2) / 1000) * lifeRate) + 2;
+  if (lifeSpent > lifeAllowed) failures.push(`${lives.length} files' lives, embedded, read the index at their changes ${lifeSpent} times, past the ${lifeAllowed} their budget allows`);
+  if (!drawn.some((r, i) => turnedAway(lives[i], r))) failures.push(`${lives.length} files' lives, embedded at once, were never turned away`);
+  if (drawn.some((r, i) => r.status !== 200 && !turnedAway(lives[i], r))) failures.push(`a file's life, embedded, answered ${[...new Set(drawn.map((r) => r.status))].join(", ")}`);
+  console.log(`fuzz: ${lives.length} files' lives, embedded, read the index at their changes ${lifeSpent} times (their budget allowed ${lifeAllowed}), ${drawn.filter((r, i) => turnedAway(lives[i], r)).length} turned away uncached`);
 
   // An agent's feed knows its visitor: one visitor's made-up feeds at once spend its own share first and are told to wait.
   await new Promise((r) => setTimeout(r, 2000));
