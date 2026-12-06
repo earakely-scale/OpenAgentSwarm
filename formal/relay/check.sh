@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Model-checks Replace.tla and Equivocate.tla with TLC. Each config either passes or fails as recorded below; anything
+# Model-checks Replace.tla, Equivocate.tla and Backup.tla with TLC. Each config either passes or fails as recorded below; anything
 # else fails this script. Needs Java (checked with 21) and curl. TLA2TOOLS names the jar (downloaded there and checked if
 # missing); TLC_OUT keeps the logs; TLC_WORKERS sets TLC's workers (default auto). Name configs to run only those; the
 # configs in deep run only when named. The jar is TLA+ v1.7.4's, the last full release: v1.8.0 is a pre-release whose
@@ -83,6 +83,9 @@ expect=(
   "backup-r3-step1 pass"
   "backup-early pass"
   "backup-early-prefix Invariant TakesTheNextLog is violated"
+  "backup-far pass"
+  "backup-far-live pass"
+  "backup-far-prefix Invariant TakesTheSwarmBack is violated"
 )
 
 deep=" replace-slowin backup-live-fly "

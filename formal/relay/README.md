@@ -11,8 +11,8 @@ Three models for the relay of a rules-5 committee swarm
   that a witness outage delays the handoff without splitting it. With a successor relay taken up from the relay's
   follow note, it shows what a successor must check of the note's decision to inherit the one the members acted on.
 - `Backup.tla`: the backup relay as `internal/relay` runs it, over two handoffs after the relay is lost: the decision it
-  inherits from the lost relay's note, its restarts, and posts checked against what it held when they came in and kept
-  later. It checks that the backup never replaces a decision it made and follows the tenures the swarm takes, and
+  inherits from the lost relay's note, its restarts, posts checked against what it held when they came in and kept
+  later, and the lost relay, faulty, taking it up from a note it made at a far tenure. It checks that the backup never replaces a decision it made and follows the tenures the swarm takes, and
   that the swarm hands on past it. Trace validation replays its behaviors on the Go relay (`BackupTrace.tla`).
 
 TLC checks them at small bounds with `check.sh`. Each `*-prefix` config keeps a counterexample: a rule the design needs,
@@ -259,44 +259,55 @@ Host A's log froze at F1 for In (`moving`); E1 is an earlier point of it. The re
 of tenure 1 (`RFirsts`) may be none, In's move at F1, or a member's exit (bob's) to In or to C from E1 or F1, which the
 voters in `SignerSets` signed on R before it was lost. Bridges hold R's last follow note (`Notes`): honest, it decides R's
 first notice (`first`) or nothing yet (`stale`); lying, a notice behind the first (`later`) or one no notice made
-(`made`, In's move from E1). Three voters, two of them the quorum; no faulty member (`Replace.tla` has them).
+(`made`, In's move from E1). Three voters, two of them the quorum; no faulty member (`Replace.tla` has them). With
+`LieFar`, R is faulty and, at any time and up to `MaxLies` times, takes the backup up from a note it made at a far
+tenure (3, the model's stand-in for 1000) of a log X hosts that only R holds, deciding nothing, with a post whose proof
+is of that log: R needs no member, since it makes that log's members up (`PostLie`).
 
 | Model | Go (`internal/relay`) |
 |---|---|
 | `rp`: `on`, `t`, `s`, `dec`, `then`, `repl` | the backup's `trust` for the swarm: held at all, `Tenure`, `Host` and `Base` (the statement that began it), `Decided` (with `Served`), `Then`, `Replacing`; `src` says whether `Decided` came from R's note, the backup's own notice, or a certificate alone (`Carried`) |
 | `mbox` | the notices (`host.failure`, `host.move`) in the backup's mailbox, in order; a notice is its statement and author, which fix its message id |
-| `BootT`, `TakesUp`, `View` | `bootstrap` from R's note (`Replacing`, the note's `Decided`), `takesUp`, and `trustView` with the 409 retry (`needsBootstrap`) a bridge makes with the note |
+| `BootT`, `TakesUp`, `View` | `bootstrap` from R's note (`Replacing`, the note's `Decided`), `takesUp`, and `trustView` with the 409 retry (`needsBootstrap`) a bridge makes with the note; with `back`, `Waiting` (taken up from a note, no decision of its own notice), `Places` (the proof's log is one it follows or decided), `Asks` (the 409) and `Restore` (its own decisions restored onto a bootstrap) |
 | `Send(n, p)` | `Submit` up to its drand read: `precheck`, `trustView`, `check` (`verifyProof`, `carried`, `checkCheckpoint`, `extendsBase`, the certificate) against the trust as it is now; the verdict (`succeeds`, the policy's relays) is kept in `fly` |
 | `Apply(i)` | the rest of `Submit`, under the lock: the bootstrap's trust if it still takes the backup further, `keep`, then `decide` when no decision is held or the held one is an inherited exit (`lostExit`), else `decideSkip`'s served mark, then `decideNext` (`Then`); the notice appended |
 | `Restart`, `CrashKeeping(i)` | the backup reopened on its folder: posts in flight fail, `trustLocked` drops a decision, served mark or `Then` whose notice the mailbox lacks (from `next`, but one R's note gave); a crash between `saveTrustLocked` and the mailbox append |
-| `Plain(j)`, `PostRepl1`, `PostMove1`, `PostRFirst`, `PostMove2`, `PostExit2`, `PostRepl2` | members' posts with proofs of the log of tenure `j` they follow (`Lagging`: of one the swarm left): messages, the replacement when the backup holds none, In's move, bob's exit posted again, N's move, a member's exit to C when the handoff stalls (with the backup the swarm's relay), the replacement to N (with R still named) |
+| `Plain(j)`, `PostRepl1`, `PostMove1`, `PostRFirst`, `PostMove2`, `PostExit2`, `PostRepl2` | members' posts with proofs of the log of tenure `j` they follow (`Lagging`: of one the swarm left): messages, the replacement when the backup holds none, In's move, bob's exit posted again, N's move, a member's exit to C when the handoff stalls (with the backup the swarm's relay), the replacement to N (with R still named); with `back`, a post the backup refuses is sent again with a proof of the log before (the bridge's proof under the host before) |
+| `PostLie` | R's post to the backup with its note at a far tenure and a proof of that note's log |
 | `TakeRepl`, `TakeCarried`, `InMove`, `Take2` | the swarm takes tenure 1 by the replacement (the voters that didn't sign R's exit, a quorum), by R's exit carried to the backup (its signers, a quorum), or by In's move read on R; tenure 2 by the first notice in the backup's mailbox the members act on (a move or exit with the backup the relay, a replacement with R still named) |
 
 `Build0` and `UpgradeTo` set the code: `pre` (c97d19e, before 2ac3e0c), `lostexit` (2ac3e0c), `fixed` (2624fc9 to
-d0dc885) and `next`, the code since: `fixed` with the two changes this model proposed (below), which ended the two
-wedges it found on `fixed`. A restart may move the backup onto
-`UpgradeTo`, as the soak's backup was restarted on 2ac3e0c. `NoteRule`, `Step1` and `FreshNote` are R3's (below);
-`Crash` allows the crash between saving the trust and appending; `MaxFly` bounds posts in flight together and
+d0dc885), `next` (6b5499c): `fixed` with the two changes this model proposed (below), which ended the two wedges it
+found on `fixed`; `yields` (the relay red team, 856f2ee to b2013bc): an early note's replacement gives way to R's
+decision of In's move ([The relay red team](#the-relay-red-team-an-early-note)); and `back`, the code since: the fix of a
+lie at a far tenure ([below](#a-lie-at-a-far-tenure)). A restart may move the backup onto `UpgradeTo`, as the soak's
+backup was restarted on 2ac3e0c. `NoteRule`, `Step1` and `FreshNote` are R3's (below); `LieFar` and `MaxLies` the far
+lie's; `Crash` allows the crash between saving the trust and appending; `MaxFly` bounds posts in flight together and
 `MaxRestarts` restarts and crashes.
 
 ### Properties
 
 - `OneHostPerTenure`: no two members take tenure 1 (two statements of it can't both gather the quorum).
 - `KeepsItsDecisions` (R1): the backup never replaces a decision its own notice made (`own` keeps the first of each
-  tenure); a decision it inherited is not its own. `ReplacesByTheFirst` (R1's exception): the decision of tenure 1 it
+  tenure, with `back` a `Then` among them); a decision it inherited is not its own. `ReplacesByTheFirst` (R1's exception): the decision of tenure 1 it
   makes, in place of an inherited exit (`lostExit`) or of nothing, is its mailbox's first replacement.
 - `FollowsTheSwarm` (R2): the tenure the backup follows is one the swarm took, from the base it took it from.
   `DecidesTheMembersTenure` (R2 for decisions): once the backup is the swarm's relay, its own decision of tenure 2 is
   the statement the members took. A replacing backup may hold a decision of tenure 2 that a notice made as if it were
   the relay (a `Then` decided against the replacement of tenure 1 and kept when it follows a carried exit of the same
   log origin); it then follows the members' replacement as carried, so only liveness matters there.
-- `HandoffsProceed` (liveness, under `Fairness`: strong for members' posts and the notices a handoff needs, weak for
-  keeping a post and for a takeover the quorum signed; none for In's move, restarts, crashes or lagging posts): the
-  swarm hands on twice and the backup follows it.
+- `HandoffsProceed` (liveness, under `Fairness`: strong for members' posts and the notices a handoff needs, and for
+  each member's replacement on its own, as a bridge posts it on finding R lost whatever else is posted; weak for
+  keeping a post and for a takeover the quorum signed; none for In's move, restarts, crashes, lagging posts or R's
+  lies): the swarm hands on twice and the backup follows it. Without the per-member fairness, TLC finds a lasso in
+  which In's move of tenure 2, refused again and again under `Step1 = "extended"`, is all the fairness on the notice
+  posts taken together ever takes, while the members' replacement is never posted.
 - `NotWedged`, a safety check of what `HandoffsProceed` needs of every state, which TLC checks on the whole state
   space: `TakesTheNextLog` (once the swarm took a tenure past the one the backup follows, the backup takes a post with
-  a proof of the next tenure's log) and `NeverTwoBehind` (the swarm doesn't take tenure 2 while the backup is before
-  tenure 1).
+  a proof of the next tenure's log), `NeverTwoBehind` (the swarm doesn't take tenure 2 while the backup is before
+  tenure 1; with `back` it may, since a post in flight with R's note takes a waiting backup back, and members then send
+  a proof of the log before, which `TakesTheNextLog` has it take) and `TakesTheSwarmBack` (a backup ahead of the swarm,
+  where only R's far lie puts it, takes a post with a proof of the swarm's latest log, or of the log before it).
 - R3: `InheritsTheFirst` (the backup inherits only R's first notice) and `OwnNoteFirst` (the backup's own decision is
   the first notice of its tenure in its mailbox, as R3's check of the backup's own note will need).
 
@@ -304,15 +315,20 @@ wedges it found on `fixed`. A restart may move the backup onto
 
 TLC v1.7.4 on a 16-core Linux VM: the liveness configs with 14 workers, the rest with 6, and the rows from
 `backup-safety` to `backup-stalenote-prefix` again with 12 once the code took `next` (the model itself didn't change, so
-the other rows stand). TLC checks liveness here at about 10,000 distinct states a minute against millions for safety, so
+the other rows stand). `backup-live`, `backup-r3-first` and the far configs are t48's, with 14 workers: the first two
+on the code's build and rule (`back`, `NoteRule = "first"`, `Step1 = "extended"`) and the per-member fairness on the
+replacement; the configs on other builds give the counts they gave before. A member's post binds its views with `\E`
+over a singleton (`SendWith`): TLC doesn't cache a `LET`'s value when it evaluates a fairness condition's `ENABLED`, and
+the liveness configs with a lie ran at a few states a second before; the binding changes no state and makes every
+liveness config here run in seconds (`backup-live` took 498 s without it, `backup-r3-drop` 16 s now). TLC checks liveness here at about 10,000 distinct states a minute against millions for safety, so
 the liveness configs are smaller, `NotWedged` carries the large state spaces, and `backup-live-fly` runs only when
 named. A counterexample's "when found" count varies with the workers.
 
 | Config | Build | What | Checks | Result | Distinct states (generated) | Depth, or states in the counterexample | Time |
 |---|---|---|---|---|---|---|---|
-| `backup-safety` | next (the code) | every first notice and signer set, honest notes, two posts in flight, two restarts or crashes, lagging posts | `Safety` | pass | 2,857,088 (11,718,703) | 23 | 27 s |
+| `backup-safety` | next | every first notice and signer set, honest notes, two posts in flight, two restarts or crashes, lagging posts | `Safety` | pass | 2,857,088 (11,718,703) | 23 | 27 s |
 | `backup-next` | next | the same | `Safety`, `NotWedged` | pass | 2,857,088 (11,718,703) | 23 | 28 s |
-| `backup-live` | next | the same, one post in flight, one restart | `Safety`, `HandoffsProceed` | pass | 63,520 (126,026) | 17 | 349 s |
+| `backup-live` | back (the code) | every first notice and signer set, honest notes, one post in flight, one restart | `Safety`, `HandoffsProceed` | pass | 25,784 (51,958) | 17 | 19 s |
 | `backup-live-fly` (deep) | next | R's exit from E1 signed by bob or by the quorum, two posts in flight | `Safety`, `HandoffsProceed` | pass | 88,400 (203,270) | 21 | 850 s |
 | `backup-wedge-prefix` | fixed | as `backup-safety`, one post in flight | `TakesTheNextLog` | violated | 5,107 when found | 6 | 1 s |
 | `backup-live-prefix` | fixed | R's first notice In's move, one restart | `HandoffsProceed` | violated | 680 | 8 (a lasso) | 5 s |
@@ -324,12 +340,15 @@ named. A counterexample's "when found" count varies with the workers.
 | `backup-r3-trust-prefix` | fixed | lying notes, on their word | `InheritsTheFirst` | violated | 30 when found | 3 | 1 s |
 | `backup-r3-drop` | next | lying notes dropped, no move by R | `Safety`, `InheritsTheFirst`, `HandoffsProceed` | pass | 33,656 (68,199) | 17 | 182 s |
 | `backup-r3-drop-prefix` | next | a note lying about In's move, dropped | `HandoffsProceed` | violated | 304 | 5 (a lasso) | 3 s |
-| `backup-r3-first` | next | lying notes, R's witnessed first notice in their place, In's move among R's first notices | `Safety`, `InheritsTheFirst`, `HandoffsProceed` | pass | 38,888 (78,573) | 17 | 219 s |
+| `backup-r3-first` | back (the code) | lying notes, R's witnessed first notice in their place, In's move among R's first notices | `Safety`, `InheritsTheFirst`, `HandoffsProceed` | pass | 20,140 (40,863) | 17 | 13 s |
 | `backup-r3-step1-off-prefix` | fixed | no step 1 | `OwnNoteFirst` | violated | 93 when found | 7 | 1 s |
 | `backup-r3-step1-prefix` | fixed | step 1 as designed | `OwnNoteFirst` | violated | 221 when found | 5 | 1 s |
 | `backup-r3-step1` | next | step 1 extended, one restart | `Safety`, `OwnNoteFirst` | pass | 835,292 (2,477,832) | 22 | 14 s |
 | `backup-early-prefix` | next | `EarlyNote`: In's move, an early replacement at the backup | `TakesTheNextLog` | violated | 215 when found | 4 | 1 s |
-| `backup-early` | yields (the code) | `EarlyNote`, every first notice and signer set, two posts in flight, one restart or crash, lagging posts | `Safety`, `NotWedged` | pass | 1,977,780 (7,291,848) | 22 | 20 s |
+| `backup-early` | yields | `EarlyNote`, every first notice and signer set, two posts in flight, one restart or crash, lagging posts | `Safety`, `NotWedged` | pass | 1,977,780 (7,291,848) | 22 | 20 s |
+| `backup-far-prefix` | yields | `LieFar`: R's note at a far tenure, R's first notice none or In's move | `TakesTheSwarmBack` | violated | 169 when found | 3 | 1 s |
+| `backup-far` | back (the code) | `LieFar`, two lies, every first notice and signer set, two posts in flight, one restart or crash, lagging posts | `Safety`, `NotWedged`, `InheritsTheFirst`, `OwnNoteFirst` | pass | 8,089,227 (33,361,433) | 29 | 105 s |
+| `backup-far-live` | back (the code) | `LieFar`, two lies, R's first notice none, In's move, bob's exit to In from E1 or to C from F1, signed by none or bob, one post in flight, no restart | `Safety`, `HandoffsProceed` | pass | 10,055 (15,994) | 20 | 148 s |
 
 ### What TLC found
 
@@ -444,6 +463,47 @@ the one it follows. `KeepsItsDecisions` allows exactly that. `backup-early` pass
 trace replay draws no early note (`BackupTrace.tla` doesn't take `PostReplEarly`); the Go relay's
 `TestBackupsOwnReplacementYieldsToTheHandoffTheSwarmTook` runs the counterexample.
 
+### A lie at a far tenure
+
+The relay red team left one way a faulty R freezes the swarm for good on its own: R signs a note at a tenure far past
+the swarm's, of a log a key of its own hosts with no witness, naming the backup, and takes the backup up from it with a
+post whose proof is of that log, at any time before the members need the backup. A note's tenure, host, log and
+witness rule stand on its word, and nothing short of replaying the swarm's tenures tells R's made-up log from the
+swarm's (witnesses cosign any log a list names first, under the note name its key gives). `LieFar` models it: R's post
+(`PostLie`) takes the backup to tenure 3 of X's log, at any point and up to `MaxLies` times.
+
+On `yields`, `backup-far-prefix` violates `TakesTheSwarmBack` in three states: the lie, and then a backup that holds
+tenure 3 refuses every member's proof of the swarm's log (401: a tenure below its own, not past it) and takes R's honest
+note of tenure 0 no more (`takesUp` takes only a later tenure). Members can't take it back, and at the frozen log there
+is no relay after it.
+
+`back`, the code since, bounds what the far note can do instead of telling it from an honest one. A backup that waits on
+a note (`Waiting`: taken up from one as the replacement, holding no decision its own notice made) asks for a note (409)
+on any proof it can't place, whatever tenure the proof claims, and a note with which the post is admitted takes it up,
+whatever its tenure (`TakesUp`'s third case). R can take it away again as often as it lies; each member's post takes it
+back. What a lie can't take away is what the backup's own notices decided, which survive every bootstrap: `Restore`
+puts its own decision of the note's next tenure back in place of the note's (unless it gives way to In's move, as
+`yields` has it) and its own decision of the tenure after as its `Then`, and `Follow` puts its own decision of the next
+tenure back when no `Then` is kept. And members whose post the backup refuses send it again with a proof of the log
+before (a bridge's proof under the host before), which moves a backup that R's note left two tenures behind the swarm
+on in two posts. TLC found three more things the fix needs before `backup-far` passed:
+
+- A notice the backup checked against R's note and kept once the lie had taken it away decided nothing (a notice of
+  tenure 1, behind the far tenure) and stood ahead of the replacement the backup decided once back:
+  `ReplacesByTheFirst` and `OwnNoteFirst` failed. A backup that waits on a note now refuses a notice of a tenure no
+  later than the one it follows that decides nothing (`Step1`'s refusal, extended); its member posts it again and it is
+  kept once the backup is back.
+- A `Then` the backup's own notice decided was lost to a lie, and the backup decided a second notice of tenure 2 once
+  back: `OwnNoteFirst` failed. Its own `Then`s survive the bootstraps too (`own` records them under `back`).
+- A post in flight with R's note takes a waiting backup back from a tenure another post moved it to, which can leave it
+  two tenures behind the swarm for a post: `NeverTwoBehind` doesn't hold on `back`, and `TakesTheNextLog`, which does,
+  is what the members' proof of the log before needs.
+
+`backup-far` passes `Safety`, `NotWedged`, `InheritsTheFirst` and `OwnNoteFirst` with two lies at any point, every first
+notice and signer set, a restart or a crash, lagging members and two posts in flight; `backup-far-live` passes
+`HandoffsProceed` with two lies at any point, on fewer first notices: with every first notice and signer set, TLC's
+liveness check slowed to hundreds of states a minute past 17,000.
+
 ### Trace validation
 
 `BackupTrace.tla` labels each state with the step that led to it (`step`) and records whether the backup would take a
@@ -454,7 +514,8 @@ and certificates made by the relay tests' `world`:
 | Model | The replay |
 |---|---|
 | `Init` | the lost relay (a real one) takes the swarm through A's log: alice's ticks, bob's exit at E1 when `rfirst` is one, the freeze for In at F1, then R's first notice at F1; R's follow note taken before that notice (`stale`) or after (`first`) |
-| `Send(n, j)` | `Submit` in a goroutine, with the note's bootstrap when `boot` says the bridge sent it: a member's message, or the notice's message (the same message each time), with a proof of tenure `j`'s log, its certificate and base note, and the leaves of the state at the notice's base. The relay reads drand through a client of the post's own whose transport holds the read: the replay waits until the post is there, its proof checked |
+| `Send(n, j)` | `Submit` in a goroutine, with the note's bootstrap when `boot` says the bridge sent it: a member's message, or the notice's message (the same message each time), with a proof of tenure `j`'s log (the log before the one the member asked for, when the backup refused that), its certificate and base note, and the leaves of the state at the notice's base. The relay reads drand through a client of the post's own whose transport holds the read: the replay waits until the post is there, its proof checked |
+| `Lie` | the lost relay's post with a note it signed at a far tenure, of a log a key of its own hosts, and a proof of that log |
 | `Apply(i)` | lets post `i`'s drand read answer, and waits for its `Submit`, which must succeed |
 | `Restart` | fails the reads in flight (their `Submit`s must fail) and opens the backup again on its folder |
 | `Take(s)` | the target's log carried over from `s`'s base (`takeOver`), with `s`'s certificate signed by the voters the model's quorum names; tenure 1's log then ticks and freezes for N |
@@ -466,6 +527,26 @@ are any of them, kept in any order: each reads drand through its own client, so 
 
 Results, on a 16-core Linux VM:
 
+- **t48** (`back`, the code since; `trace/backup.cfg` now has the code's rule, `NoteRule = "first"`,
+  `Step1 = "extended"`, and one far lie): 500 fresh behaviors (seeds 2 to 6, 30 steps each) replay with no divergence,
+  in about 45 s per hundred. Of them 434 send R's far note, 325 see it take the backup up and every one of those sees a
+  member's post take it back, 232 holding the backup's own decision again; 18 see a post in flight take a waiting
+  backup back to an earlier tenure; 497 keep two posts out of order, all restart the backup, 89 replace an inherited
+  decision, 4 reach a `Then`, and 375 see the backup follow tenure 2; tenure 1 is taken by the replacement in 339, a
+  carried exit in 142 and In's move in 19, and tenure 2 by an exit, a move or a replacement in 163, 144 and 158.
+  `internal/relay/testdata/traces/backup` keeps five of them, drawn from `trace/backup.cfg` as it stands: four with the
+  lie (one reaching a `Then`, one with tenure 1 taken by In's move, one a post in flight takes back to tenure 0, one
+  replacing an inherited decision) and one without. With the waiting relay's fix taken out (`takesUp`'s third case and
+  its 409), the four with the lie diverge where the lie is kept: the relay takes no proof of the swarm's log. `trace/then.cfg` (the code's rule, no lie) finds a `Then` the backup follows again, in 10 states
+  (about 130,000 distinct states when found, 9 s with 14 workers): bob's exit to In from F1 gathered the quorum and In took
+  tenure 1 by it; a post with a proof of In's log moves the backup to tenure 1, and one in flight since before, with
+  R's note and a proof of A's log, takes it back to tenure 0 (it waits on the note and can't place A's log); bob's
+  replacement of tenure 2, checked at tenure 1, then decides a `Then` against the exit R's note gave, which the backup
+  follows once the next post moves it to tenure 1 again. Kept as `then.trace`, it replays on the Go relay, which
+  follows that `Then` as the model does.
+- **7ea3960 to b2013bc** (`next`, then `yields`, with witnessed notes): the kept behaviors were drawn under
+  `NoteRule = "first"` and `Step1 = "extended"` from scratch copies of `trace/backup.cfg`, which still said the rules
+  before, and 400 fresh behaviors of seeds 2 to 5 replayed with no divergence.
 - **6b5499c** (the code since the wedges' fix, the model's `next`): 500 fresh behaviors (`trace/backup.cfg`, seeds 2 to
   6, 30 steps each) replay with no divergence, in about 33 s per hundred. Of them 495 keep two posts out of order, all
   restart the backup, 111 replace an inherited decision, 437 see the backup follow tenure 2; tenure 1 is taken by the
@@ -473,7 +554,7 @@ Results, on a 16-core Linux VM:
   169, 163 and 159. In 32 a restart keeps a decision the backup took over from R's note, and in one a post checked
   against the inherited exit, kept once the replacement replaced it, moves the backup by the exit's certificate: on
   d0dc885 exactly those 33 diverge, the 32 at the restart (the relay drops the decision the model keeps) and the one at
-  that post. `internal/relay/testdata/traces/backup` keeps four of the 500, which `TestBackupTraces` replays in under
+  that post. `internal/relay/testdata/traces/backup` kept four of the 500, which `TestBackupTraces` replayed in under
   two seconds, under the race detector too: that one, and three whose restart keeps the note's decision, with tenure 1
   taken by In's move, by the replacement before an exit of tenure 2, and by the replacement before N's move. On `next`
   no behavior of the model reaches a `Then` the backup follows: `trace/then.cfg` passes (`NoThenFollowed` on 2,982,536
@@ -507,16 +588,22 @@ Results, on a 16-core Linux VM:
 - **The members are one environment.** They take tenure 2 by the first notice in the backup's mailbox they act on,
   and gather a quorum on it at once; the committee's own rules for a stalled handoff are `formal/committee`'s.
 - **One relay each side**: R's mailbox is its first notice and one behind it; R is lost before the backup takes the
-  swarm up. A backup named by a voted change (`Inherited`), skips (`Skip`, `decideSkip` past its served mark), a
-  `Then` decided after a skip, and a backup of the backup are not modelled.
+  swarm up, but may still post to it (`LieFar`). A backup named by a voted change (`Inherited`), skips (`Skip`,
+  `decideSkip` past its served mark), a `Then` decided after a skip, and a backup of the backup are not modelled. So a
+  note that lies about its `skip` (the relay red team's second open item) isn't expressible here; nor is which swarms
+  stamp notice ordinals (the third: from a rules-4 genesis once a verified proof's policy names a committee), since the
+  model is rules-agnostic and its R and backup stamp, as R3 needs.
+- **The far lie** is one note at tenure 3 deciding nothing; the code's lie is any note a relay of the pedigree signs.
+  The members send R's last honest note after a 409, as bridges that still hold it do; a bridge that already reads the
+  backup sends the backup's own note it kept, which the model's `Restore` stands for. Posts the lie's log admits, R's
+  own, other than the one that takes the backup up, change nothing the model tracks.
 - **Proofs** are of a log, its base and certificate; ticks, freshness (`MaxProofLag`), the member cache and the
   witness quorum on checkpoints are taken as the code checks them for an honest member. A crash between saving the
   trust and appending is the model's alone (`Crash`), not replayed.
-- **R3 isn't in the code yet**: `NoteRule`, `Step1` and `FreshNote` model the design and the witnessed-notes build of
-  it; the replay runs the code's choices. On that build kept behaviors diverge where its backup inherits nothing
-  without the witnessed evidence the replay doesn't send yet: once it lands, `trace/backup.cfg` wants
-  `NoteRule = "first"` and its step 1, and the replay the lost relay's mailbox witnessed and the bridges' evidence in
-  each bootstrap.
+- **R3 is the code**: witnessed notes (7ea3960) built `NoteRule = "first"` and `Step1 = "extended"`, which
+  `trace/backup.cfg`, `trace/then.cfg`, `backup-live`, `backup-r3-first` and the far configs now set; the replay
+  witnesses the lost relay's mailbox and sends the bridges' evidence in each bootstrap. `FreshNote` stands for a bridge
+  fetching the note after a read that took entries.
 
 ## Running
 

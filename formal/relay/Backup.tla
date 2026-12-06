@@ -19,12 +19,16 @@
 (* restart, which drops posts in flight and every decision whose notice    *)
 (* its mailbox doesn't hold (trustLocked), and may crash between saving    *)
 (* its trust and appending a notice. Build is the code: "pre" before       *)
-(* 2ac3e0c, "lostexit" at 2ac3e0c, "fixed" from 2624fc9 to d0dc885, and    *)
-(* "next", the code since: the two changes this model proposed             *)
-(* (KeepsNoteDec), which ended the wedges it found. A restart may move     *)
-(* Rp onto UpgradeTo, as the soak's backup was restarted on 2ac3e0c.       *)
-(* The R3 constants model a follow note that lies and the checks a         *)
-(* successor makes of it.                                                  *)
+(* 2ac3e0c, "lostexit" at 2ac3e0c, "fixed" from 2624fc9 to d0dc885,       *)
+(* "next": the two changes this model proposed (KeepsNoteDec), which      *)
+(* ended the wedges it found; "yields", the relay red team's fixes; and    *)
+(* "back", the code since: a backup that waits on a note goes back to the  *)
+(* swarm from a note that a lie at a far tenure took it away from, and its *)
+(* own decisions survive the bootstraps. A restart may move Rp onto        *)
+(* UpgradeTo, as the soak's backup was restarted on 2ac3e0c. The R3        *)
+(* constants model a follow note that lies and the checks a successor      *)
+(* makes of it; LieFar a lying R that takes Rp up from a note it made at a *)
+(* far tenure of a log no member holds.                                    *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, Sequences
 
@@ -45,13 +49,16 @@ CONSTANTS
     FreshNote,   \* a bridge that followed R's decision holds a note that carries it (R3's step 5)
     EarlyNote,   \* a member takes Rp up before R decided, from R's note of then, and posts it the replacement: one whose
                  \* link to R failed while the others still read R, or a faulty one (docs/rules-5/red-team-relay.md)
+    LieFar,      \* R, faulty, takes Rp up from a note it made at a far tenure of a log only it holds, at any time, with a
+                 \* proof of that log: R needs no member, since it makes the log's members up
+    MaxLies,     \* how many times, at most
     Crash,       \* Rp may crash between saving its trust and appending a notice
     Lagging,     \* members may post with a proof of the log of a tenure the swarm left
     MaxFly,      \* posts checked and not yet kept, at most
     MaxRestarts  \* Rp's restarts and crashes, at most
 
-Builds == {"pre", "lostexit", "fixed", "next", "yields"}
-ASSUME Build0 \in Builds /\ UpgradeTo \in Builds
+Builds == {"pre", "lostexit", "fixed", "next", "yields", "back"}
+ASSUME Build0 \in Builds /\ UpgradeTo \in Builds /\ LieFar \in BOOLEAN /\ MaxLies \in Nat
 ASSUME NoteRule \in {"trust", "drop", "first"} /\ Step1 \in {"off", "undecided", "extended"}
 ASSUME Notes \subseteq {"first", "stale", "later", "made"} /\ {FreshNote, EarlyNote, Crash, Lagging} \subseteq BOOLEAN
 
@@ -101,20 +108,26 @@ VARIABLES
     own,       \* the first decision Rp's own notice made of each tenure: R1's history
     rfirst,    \* R's first notice of tenure 1, its statement or NoS
     sgn,       \* the voters that signed it on R
-    note       \* what R's last follow note decides
+    note,      \* what R's last follow note decides
+    lies       \* how many times R took Rp up from a note at a far tenure (LieFar)
 
-vars == <<rp, mbox, fly, took, served1, restarts, build, own, rfirst, sgn, note>>
+vars == <<rp, mbox, fly, took, served1, restarts, build, own, rfirst, sgn, note, lies>>
 
-LostExitFix == build \in {"lostexit", "fixed", "next", "yields"}
-StaleFix == build \in {"fixed", "next", "yields"}
+LostExitFix == build \in {"lostexit", "fixed", "next", "yields", "back"}
+StaleFix == build \in {"fixed", "next", "yields", "back"}
 \* "next" is "fixed" with the two changes this model proposed, the code's since: a restart keeps a decision R's note
 \* gave, and a verdict whose takeover carries the quorum's certificate moves Rp as a carried one does, though the
 \* decision it was checked against was replaced meanwhile.
-KeepsNoteDec == build \in {"next", "yields"}
-\* "yields" is "next" with the relay red team's fixes, the code's since: Rp's own replacement gives way at the same
+KeepsNoteDec == build \in {"next", "yields", "back"}
+\* "yields" is "next" with the relay red team's fixes (856f2ee to b2013bc): Rp's own replacement gives way at the same
 \* tenure to R's decision of In's move at the same base, which the swarm may have taken instead (Yields), and Rp asks
 \* for R's note (409) on a proof of a tenure past the one it follows.
-YieldsFix == build = "yields"
+YieldsFix == build \in {"yields", "back"}
+\* "back" is "yields" with the fix of a lie at a far tenure: a backup that waits on a note (Waiting) answers a proof
+\* it can't place by asking for a note (409) whatever tenure the proof claims, and takes a note up with which the post is
+\* admitted whatever its tenure (TakesUp); its own decisions survive the bootstraps (Restore, and Follow); and members
+\* whose post it refuses send it a proof under the host before, as bridges do after a 401 or a 409 nothing answered.
+BackFix == build = "back"
 
 \* R's mailbox: its first notice of tenure 1, and one behind it, which a lying note may name. A made-up notice is in
 \* neither mailbox: In's move from E1.
@@ -149,6 +162,10 @@ RelRp(p) == p.t >= 1 /\ (p.s.k = "repl" \/ (p.t = 2 /\ took[1].k = "repl"))
 InBox(n) == \E i \in 1..Len(mbox) : mbox[i] = n
 InFly(n) == \E i \in 1..Len(fly) : fly[i].n = n
 
+\* The latest tenure the swarm took, and a proof of the log of tenure j it took.
+Latest == IF took[2] # NoS THEN 2 ELSE IF took[1] # NoS THEN 1 ELSE 0
+LogOf(j) == Proof(j, IF j = 0 THEN NoS ELSE took[j])
+
 \* carried: a takeover a replacing relay follows by its certificate alone, of the tenure after the one it follows, from
 \* a base in that tenure's log.
 Carried(T, p) ==
@@ -171,21 +188,49 @@ Verify(T, p) ==
         ok == (useC \/ cc.ok) /\ (next # NoDec => PBase(p) = next.s.b /\ (Certify(next.s) => p.t >= 1 /\ p.s = next.s))
     IN [ok |-> ok, succ |-> IF ok THEN next ELSE NoDec, rel |-> RelRp(p)]
 
-\* takesUp: a bootstrap takes Rp further: a later tenure, or a decision Rp waits for at the same one.
+\* The lying R's note (LieFar): a tenure far past the swarm's, of a log X hosts that only R holds, deciding nothing; and
+\* a post's proof of that log, against a tick whose policy names Rp the backup.
+LieS == St(3, "lie", "X", "FX")
+LieT == [on |-> TRUE, t |-> 3, s |-> LieS, dec |-> NoDec, then |-> NoDec, repl |-> TRUE]
+LieP == Proof(3, LieS)
+
+\* Rp waits on a note: it took the swarm up from one as the replacement and holds no decision its own notice made.
+Waiting(T) == T.repl /\ T.dec.src # "rp" /\ T.then.src # "rp"
+\* Rp places a proof: its checkpoint is of the log Rp follows or of one it decided.
+Places(T, p) == CheckCP(T, p).ok
+\* takesUp: a bootstrap takes Rp further: a later tenure, or a decision Rp waits for at the same one; with "back", any
+\* note with which the post is admitted while Rp waits on a note that can't place the post's proof.
 Yields(d, e) == d.src = "rp" /\ d.s.k = "repl" /\ e.s.k = "move" /\ e.s.t = d.s.t /\ e.s.h = d.s.h /\ e.s.b = d.s.b
-TakesUp(H, B) == B.t > H.t \/ (B.t = H.t /\ H.repl /\ B.dec # NoDec /\
-                                (H.dec = NoDec \/ (YieldsFix /\ Yields(H.dec, B.dec))))
+TakesUp(H, B, p) ==
+    \/ B.t > H.t /\ H.repl
+    \/ B.t = H.t /\ H.repl /\ B.dec # NoDec /\ (H.dec = NoDec \/ (YieldsFix /\ Yields(H.dec, B.dec)))
+    \/ BackFix /\ Waiting(H) /\ ~Places(H, p)
+\* Rp's own decision of tenure k, as its own notice made it: of the next tenure, or with "back" a Then.
+OwnDec(k) == IF k \in 1..2 /\ own[k] # NoN THEN Dec(own[k].s, own[k], "rp") ELSE NoDec
+\* With "back" Rp's own decisions survive a bootstrap: taken up at tenure B.t, its own decision of B.t + 1 is its
+\* decision again, unless it gives way to the note's (Yields), and only if its base is in the log B follows; and its
+\* own decision of B.t + 2 is its Then again, when its base is in the log of the decision of B.t + 1.
+Restore(B) ==
+    LET o == OwnDec(B.t + 1)
+        B1 == IF BackFix /\ o # NoDec /\ BaseLog(o.s.b) = Origin(B) /\ ~(B.dec # NoDec /\ Yields(o, B.dec))
+              THEN [B EXCEPT !.dec = o, !.then = NoDec] ELSE B
+        th == OwnDec(B.t + 2)
+    IN IF BackFix /\ B1.dec # NoDec /\ th # NoDec /\ BaseLog(th.s.b) = DOrigin(B1.dec)
+       THEN [B1 EXCEPT !.then = [th EXCEPT !.from = DOrigin(B1.dec)]] ELSE B1
 \* R's note from before it decided anything, which a member whose link to R failed kept (EarlyNote).
 EarlyT == [BootT EXCEPT !.dec = NoDec]
+\* Rp asks for a note (409): it waits for a decision, or with "yields" the proof is of a tenure past Rp's, or with
+\* "back" Rp waits on a note and can't place the proof.
+Asks(T, p) == T.repl /\ (T.dec = NoDec \/ (YieldsFix /\ p.t > T.t) \/ (BackFix /\ Waiting(T) /\ ~Places(T, p)))
 \* The trust a post is checked against, and whether it carried the bootstrap: Rp holds nothing and takes it up from
-\* the note the post carries, B; or what Rp holds; or, when that refuses the proof and Rp waits for a decision, or with
-\* "yields" the proof is of a tenure past Rp's (409), R's last note.
+\* the note the post carries, B; or what Rp holds; or, when that refuses the proof and Rp asks for a note, R's last
+\* note, with Rp's own decisions restored.
 ViewWith(p, B) ==
     IF ~rp.on THEN [ok |-> Verify(B, p).ok, T |-> B, boot |-> TRUE]
     ELSE IF Verify(rp, p).ok THEN [ok |-> TRUE, T |-> rp, boot |-> FALSE]
-    ELSE IF rp.repl /\ (rp.dec = NoDec \/ (YieldsFix /\ p.t > rp.t)) /\ TakesUp(rp, BootT) /\ Verify(BootT, p).ok
-         THEN [ok |-> TRUE, T |-> BootT, boot |-> TRUE]
-    ELSE [ok |-> FALSE, T |-> rp, boot |-> FALSE]
+    ELSE LET RB == Restore(BootT)
+         IN IF Asks(rp, p) /\ TakesUp(rp, RB, p) /\ Verify(RB, p).ok THEN [ok |-> TRUE, T |-> RB, boot |-> TRUE]
+            ELSE [ok |-> FALSE, T |-> rp, boot |-> FALSE]
 View(p) == ViewWith(p, BootT)
 
 \* follow: Rp follows the tenure d decided. A Then decided against d's log decides the tenure after; Replacing stays
@@ -193,8 +238,13 @@ View(p) == ViewWith(p, BootT)
 Follow(T, d, rel) ==
     LET th == T.then
         keep == th # NoDec /\ ~(d.src = "carried" /\ BaseSize(th.s.b) <= BaseSize(d.s.b)) /\ th.from = DOrigin(d)
-    IN [on |-> TRUE, t |-> d.s.t, s |-> d.s, dec |-> IF keep THEN th ELSE NoDec, then |-> NoDec,
-        repl |-> d.s.k # "repl" /\ ~rel]
+        o == OwnDec(d.s.t + 1)
+        \* With "back", Rp's own decision of the tenure after, which a bootstrap since took it away from, as a Then is
+        \* kept.
+        restored == BackFix /\ o # NoDec /\ BaseLog(o.s.b) = DOrigin(d) /\
+                    ~(d.src = "carried" /\ BaseSize(o.s.b) <= BaseSize(d.s.b))
+    IN [on |-> TRUE, t |-> d.s.t, s |-> d.s, dec |-> IF keep THEN th ELSE IF restored THEN o ELSE NoDec,
+        then |-> NoDec, repl |-> d.s.k # "repl" /\ ~rel]
 Same(d, e) == e # NoDec /\ d.n # NoN /\ d.n = e.n /\ d.s.t = e.s.t
 \* keep: a verdict moves Rp to the log it shows when that is Rp's decision, or a carried takeover. From 2624fc9 a
 \* carried takeover moves it only while it is the next tenure, and as the decision a notice made of it meanwhile.
@@ -222,8 +272,10 @@ ShowsServed(d, n) == BaseLog(n.s.b) = DOrigin(d) /\ n.a # d.s.h
 \* tenure after the decided one. With R3's step 1 a notice that decides nothing is refused while Rp holds no
 \* decision; "extended" also refuses one of the next tenure while Rp's decision is an exit it may replace, and one of a
 \* later tenure that decides no Then while Rp holds none.
+\* With "back", one of a tenure no later than the one Rp follows is refused while Rp waits on a note: a post checked
+\* against R's note and kept once R's lie took Rp to a far tenure, which a later post takes it back from.
 Kept(f) ==
-    LET H0 == IF ~rp.on \/ (f.boot /\ TakesUp(rp, f.B)) THEN f.B ELSE rp
+    LET H0 == IF ~rp.on \/ (f.boot /\ TakesUp(rp, Restore(f.B), f.p)) THEN Restore(f.B) ELSE rp
         H1 == Keep(H0, f.v)
         lost == LostExitFix /\ H1.repl /\ H1.dec # NoDec /\ H1.dec.s.k = "exit"
         tryD == f.n # NoN /\ (H1.dec = NoDec \/ lost)
@@ -240,6 +292,7 @@ Kept(f) ==
             /\ \/ f.n.s.t >= H1.t + 1 /\ H1.dec = NoDec
                \/ Step1 = "extended" /\ f.n.s.t = H1.t + 1 /\ lost
                \/ Step1 = "extended" /\ f.n.s.t >= H1.t + 2 /\ TD = NoDec /\ H3.then = NoDec
+               \/ BackFix /\ Waiting(H1) /\ f.n.s.t <= H1.t
     IN IF f.n # NoN /\ InBox(f.n) THEN [rp |-> rp, mbox |-> mbox, refused |-> TRUE]
     ELSE IF refused THEN [rp |-> rp, mbox |-> mbox, refused |-> TRUE]
     ELSE [rp |-> H4, mbox |-> IF f.n # NoN THEN Append(mbox, f.n) ELSE mbox, refused |-> FALSE]
@@ -253,10 +306,15 @@ Reload(T, mb) ==
         th == IF T.then # NoDec /\ (~held(T.then.n) \/ d2 = NoDec \/ T.then.from # DOrigin(d2)) THEN NoDec ELSE T.then
     IN IF ~T.on THEN T ELSE [T EXCEPT !.dec = d2, !.then = th]
 
-Rec(T) == IF T.dec # NoDec /\ T.dec.src = "rp" /\ own[T.dec.s.t] = NoN THEN [own EXCEPT ![T.dec.s.t] = T.dec.n] ELSE own
+\* own records the first decision Rp's own notice made of each tenure; with "back" a Then is one, which Restore needs.
+Rec(T) ==
+    LET o1 == IF T.dec # NoDec /\ T.dec.src = "rp" /\ own[T.dec.s.t] = NoN THEN [own EXCEPT ![T.dec.s.t] = T.dec.n]
+              ELSE own
+    IN IF BackFix /\ T.then # NoDec /\ T.then.src = "rp" /\ o1[T.then.s.t] = NoN
+       THEN [o1 EXCEPT ![T.then.s.t] = T.then.n] ELSE o1
 
 TypeOK ==
-    /\ rp.on \in BOOLEAN /\ rp.t \in 0..2 /\ rp.repl \in BOOLEAN
+    /\ rp.on \in BOOLEAN /\ rp.t \in 0..3 /\ rp.repl \in BOOLEAN /\ lies \in 0..MaxLies
     /\ Len(fly) <= MaxFly /\ restarts \in 0..MaxRestarts /\ build \in Builds
     /\ took \in [1..2 -> {NoS} \cup [t : {1, 2}, k : {"move", "exit", "repl"}, h : {"In", "N", "C"},
                                       b : {"E1", "F1", "F2In", "F2C"}]]
@@ -266,19 +324,22 @@ Init ==
     /\ sgn \in {S \in SignerSets : rfirst.k = "exit" \/ S = {}}
     /\ note \in {x \in Notes : x = "later" => rfirst # NoS}
     /\ rp = NoTrust /\ mbox = <<>> /\ fly = <<>> /\ took = [k \in 1..2 |-> NoS] /\ served1 = {}
-    /\ restarts = 0 /\ build = Build0 /\ own = [k \in 1..2 |-> NoN]
+    /\ restarts = 0 /\ build = Build0 /\ own = [k \in 1..2 |-> NoN] /\ lies = 0
 
-\* A post: Rp checks its proof now, against what it holds, and keeps it later. Rp keeps a notice once.
+\* A post: Rp checks its proof now, against what it holds, and keeps it later. Rp keeps a notice once. With "back" a
+\* member whose proof Rp refuses sends the same message with a proof of the log before (the bridges' proof under the
+\* host before); the post carries the proof it was admitted with. (The views are bound with \E over a singleton so that
+\* TLC evaluates each once: it doesn't cache a LET's value when it checks a fairness condition's ENABLED, and the
+\* liveness configs with a lie otherwise ran at a few states a second.)
 SendWith(n, p, B) ==
     /\ Len(fly) < MaxFly /\ (n # NoN => ~InBox(n) /\ ~InFly(n))
-    /\ LET V == ViewWith(p, B)
-       IN V.ok /\ fly' = Append(fly, [n |-> n, p |-> p, boot |-> V.boot, v |-> Verify(V.T, p),
-                                      B |-> IF V.boot THEN V.T ELSE NoTrust])
-    /\ UNCHANGED <<rp, mbox, took, served1, restarts, build, own, rfirst, sgn, note>>
+    /\ \E V \in {ViewWith(p, B)} :
+       \E q \in {IF BackFix /\ ~V.ok /\ p.t \in 1..2 THEN LogOf(p.t - 1) ELSE p} :
+       \E W \in {IF q # p THEN ViewWith(q, B) ELSE V} :
+           W.ok /\ fly' = Append(fly, [n |-> n, p |-> q, boot |-> W.boot, v |-> Verify(W.T, q),
+                                       B |-> IF W.boot THEN W.T ELSE NoTrust])
+    /\ UNCHANGED <<rp, mbox, took, served1, restarts, build, own, rfirst, sgn, note, lies>>
 Send(n, p) == SendWith(n, p, BootT)
-
-Latest == IF took[2] # NoS THEN 2 ELSE IF took[1] # NoS THEN 1 ELSE 0
-LogOf(j) == Proof(j, IF j = 0 THEN NoS ELSE took[j])
 
 \* A member's post with a proof of the log it follows (the latest, or one behind).
 Plain(j) == (IF Lagging THEN j \in 0..Latest ELSE j = Latest) /\ Send(NoN, LogOf(j))
@@ -301,23 +362,32 @@ Open2 == took[1] # NoS /\ took[2] = NoS
 PostMove2 == Open2 /\ Send(Move2, LogOf(1))
 PostExit2 == Open2 /\ RelayIsRp /\ Send(Exit2, LogOf(1))
 PostRepl2(a) == Open2 /\ ~RelayIsRp /\ ~HasRepl2 /\ Send(Repl2(a), LogOf(1))
+\* LieFar: R takes Rp up from its note at a far tenure, with a post whose proof is of that note's log. The post carries
+\* the note at once, and Rp takes it whenever it takes Rp further; else the post is refused, a no-op in the model.
+PostLie ==
+    /\ LieFar /\ lies < MaxLies /\ Len(fly) < MaxFly
+    /\ ~rp.on \/ TakesUp(rp, LieT, LieP)
+    /\ Verify(LieT, LieP).ok
+    /\ lies' = lies + 1
+    /\ fly' = Append(fly, [n |-> NoN, p |-> LieP, boot |-> TRUE, v |-> Verify(LieT, LieP), B |-> LieT])
+    /\ UNCHANGED <<rp, mbox, took, served1, restarts, build, own, rfirst, sgn, note>>
 
 Apply(i) ==
     /\ i \in 1..Len(fly)
     /\ LET k == Kept(fly[i]) IN rp' = k.rp /\ mbox' = k.mbox /\ own' = Rec(k.rp)
     /\ fly' = SubSeq(fly, 1, i - 1) \o SubSeq(fly, i + 1, Len(fly))
-    /\ UNCHANGED <<took, served1, restarts, build, rfirst, sgn, note>>
+    /\ UNCHANGED <<took, served1, restarts, build, rfirst, sgn, note, lies>>
 
 \* Rp restarts: posts in flight are lost, and what it holds is read again; it may come back on UpgradeTo.
 Restart ==
     /\ restarts < MaxRestarts /\ restarts' = restarts + 1 /\ build' \in {build, UpgradeTo}
     /\ rp' = Reload(rp, mbox) /\ fly' = <<>>
-    /\ UNCHANGED <<mbox, took, served1, own, rfirst, sgn, note>>
+    /\ UNCHANGED <<mbox, took, served1, own, rfirst, sgn, note, lies>>
 \* Or crashes keeping post i: its trust is saved, its notice isn't appended.
 CrashKeeping(i) ==
     /\ Crash /\ restarts < MaxRestarts /\ i \in 1..Len(fly) /\ restarts' = restarts + 1 /\ build' \in {build, UpgradeTo}
     /\ rp' = Reload(Kept(fly[i]).rp, mbox) /\ fly' = <<>>
-    /\ UNCHANGED <<mbox, took, served1, own, rfirst, sgn, note>>
+    /\ UNCHANGED <<mbox, took, served1, own, rfirst, sgn, note, lies>>
 
 \* Takeovers of tenure 1, each member at most once: In by the replacement once the voters that didn't sign R's exit
 \* (two-thirds) signed the first replacement at Rp; the exit's target by its carried signatures, when two-thirds
@@ -326,7 +396,7 @@ CrashKeeping(i) ==
 Take1(s) ==
     /\ ~\E x \in served1 : x.h = s.h
     /\ served1' = served1 \cup {s} /\ took' = IF took[1] = NoS THEN [took EXCEPT ![1] = s] ELSE took
-    /\ UNCHANGED <<rp, mbox, fly, restarts, build, own, rfirst, sgn, note>>
+    /\ UNCHANGED <<rp, mbox, fly, restarts, build, own, rfirst, sgn, note, lies>>
 TakeRepl == HasRepl1 /\ Quorum(Voters \ sgn) /\ Take1(Repl1)
 TakeCarried == rfirst.k = "exit" /\ Quorum(sgn) /\ Take1(rfirst)
 InMove == rfirst = Move1 /\ (FreshNote => note # "stale") /\ Take1(Move1)
@@ -337,13 +407,14 @@ Take2 ==
     /\ Open2 /\ \E i \in 1..Len(mbox) : Takes2(mbox[i])
     /\ took' = [took EXCEPT ![2] = mbox[CHOOSE i \in 1..Len(mbox) : Takes2(mbox[i]) /\
                                           \A j \in 1..(i - 1) : ~Takes2(mbox[j])].s]
-    /\ UNCHANGED <<rp, mbox, fly, served1, restarts, build, own, rfirst, sgn, note>>
+    /\ UNCHANGED <<rp, mbox, fly, served1, restarts, build, own, rfirst, sgn, note, lies>>
 
 Posts ==
     \/ \E j \in 0..2 : Plain(j)
     \/ \E a \in {"alice", "bob"} : PostRepl1(a) \/ PostRepl2(a)
     \/ PostMove1 \/ PostRFirst \/ PostMove2 \/ PostExit2
     \/ \E a \in {"alice", "bob"} : PostReplEarly(a)
+    \/ PostLie
 
 Next ==
     \/ Posts
@@ -352,12 +423,14 @@ Next ==
     \/ TakeRepl \/ TakeCarried \/ InMove \/ Take2
 
 \* Members keep posting with proofs of the swarm's log, and post the notices a handoff needs, each until Rp keeps one
-\* (strong fairness: a full set of posts in flight disables them for a while); Rp keeps what it checked; a takeover the
-\* quorum signed happens. In's move on R, restarts, crashes and lagging posts aren't fair.
+\* (strong fairness: a full set of posts in flight disables them for a while), each member its own replacement too, as
+\* bridges post it on finding R lost whatever else is posted; Rp keeps what it checked; a takeover the quorum signed
+\* happens. In's move on R, restarts, crashes, lagging posts and R's lies aren't fair.
 NoticePosts == \/ \E a \in {"alice", "bob"} : PostRepl1(a) \/ PostRepl2(a)
                \/ PostMove2 \/ PostExit2
 Fairness ==
     /\ SF_vars(Plain(Latest)) /\ SF_vars(NoticePosts)
+    /\ \A a \in {"alice", "bob"} : SF_vars(PostRepl1(a)) /\ SF_vars(PostRepl2(a))
     /\ WF_vars(\E i \in 1..MaxFly : Apply(i))
     /\ WF_vars(TakeRepl) /\ WF_vars(TakeCarried) /\ WF_vars(Take2)
 
@@ -377,7 +450,7 @@ ReplacesByTheFirst ==
 \* relay, its own decision of the next tenure is the statement the members took. (A replacing Rp may hold a decision a
 \* notice made as if it were the relay, since a Then is decided against the replacement's view of tenure 1 and kept
 \* when Rp follows a carried exit of the same origin; it then follows the members' replacement as carried.)
-FollowsTheSwarm == rp.on /\ rp.t >= 1 => took[rp.t] # NoS /\ rp.s.h = took[rp.t].h /\ rp.s.b = took[rp.t].b
+FollowsTheSwarm == rp.on /\ rp.t \in 1..2 => took[rp.t] # NoS /\ rp.s.h = took[rp.t].h /\ rp.s.b = took[rp.t].b
 DecidesTheMembersTenure ==
     rp.dec # NoDec /\ rp.dec.src = "rp" /\ rp.dec.s.t = 2 /\ ~rp.repl /\ took[2] # NoS => rp.dec.s = took[2]
 Safety ==
@@ -398,8 +471,14 @@ HandoffsProceed == <>(rp.on /\ rp.t = 2)
 \* moves it there. A state that breaks it is wedged until a restart.
 TakesTheNextLog == rp.on /\ rp.t < Latest => View(LogOf(rp.t + 1)).ok
 \* And Rp is never two tenures behind: the swarm takes tenure 2 by a notice Rp kept, whose post proved tenure 1's log
-\* and moved Rp there, and members post proofs of the log they follow, not of the tenure before.
-NeverTwoBehind == took[2] # NoS => rp.t >= 1
-NotWedged == TakesTheNextLog /\ NeverTwoBehind
+\* and moved Rp there, and members post proofs of the log they follow, not of the tenure before. With "back" it may be:
+\* a post in flight with R's note takes a waiting Rp back from a tenure another post moved it to; members whose proof
+\* it refuses then send one of the log before, which TakesTheNextLog has Rp take.
+NeverTwoBehind == took[2] # NoS /\ ~BackFix => rp.t >= 1
+\* And Rp, taken up from a note ahead of the swarm (only R's lie at a far tenure puts it there), takes a post with a
+\* proof of the swarm's latest log, by R's note if it asks for one, or of the log before, which a member sends next.
+Takes(p) == View(p).ok \/ (BackFix /\ p.t >= 1 /\ View(LogOf(p.t - 1)).ok)
+TakesTheSwarmBack == rp.on /\ rp.t > Latest => Takes(LogOf(Latest))
+NotWedged == TakesTheNextLog /\ NeverTwoBehind /\ TakesTheSwarmBack
 
 =============================================================================
