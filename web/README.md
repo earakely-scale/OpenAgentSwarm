@@ -74,8 +74,10 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   (`lib/theme.ts`, which the policy's `'unsafe-inline'` allows) sets it before the body is parsed, so the first paint
   is in the right scheme, and again when the system's scheme or another tab's choice changes. A page that isn't found
   or fails comes from Next as a shell its client renders, where that script never runs; the header's control starts
-  the scheme there, before the first paint. A reader who runs no script gets the dark scheme, and the 400 page the
-  proxy serves for an unreadable address, which runs none, follows the system's in its own style. Each colour token in
+  the scheme there, before the first paint; until then a page not found's bare canvas follows the system's scheme, as
+  its viewport's `color-scheme` says (`app/not-found.tsx`, the only page that says it), rather than white. A reader who
+  runs no script gets the dark scheme, and the 400 page the proxy serves for an unreadable address, which runs none,
+  follows the system's in its own style. Each colour token in
   `app/globals.css` has a light value, every colour that marks something deepened to WCAG AA as text on any surface
   (amber is still accepted work); styles mix shadows, scrims and tints from the tokens, and a part that needs to know
   the scheme says `:global([data-theme="light"])`. Highlighted code carries each token's light colour beside its dark
