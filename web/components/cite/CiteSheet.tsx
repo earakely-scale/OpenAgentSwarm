@@ -179,7 +179,7 @@ export function CiteSheet({
     );
 
   return (
-    <SheetFrame eyebrow={w ? `${w.genre} · ${w.swarm.name || w.swarm.handle}` : "Cite"} title={format === "embed" ? `Embed ${name}` : `Cite ${name}`} onClose={onClose} returnTo={returnTo} classes={classes}>
+    <SheetFrame eyebrow={w ? `${w.genre} · ${w.swarm.name || w.swarm.handle}` : "Cite"} title={tab === "embed" && embed ? `Embed ${name}` : `Cite ${name}`} onClose={onClose} returnTo={returnTo} classes={classes}>
       {!got ? (
         <p className={s.wait} role="status">
           Reading what to cite…

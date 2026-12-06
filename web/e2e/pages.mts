@@ -1979,6 +1979,57 @@ async function keysOnWatch(p: Tab) {
   await p.waitForURL(/\/big$/);
 }
 
+/** The declaration the cite rows cite: big's, made after erdos's Erdos30.card_le_h. */
+const DECL = "ErdosSwarm.Erdos30.card_le_h";
+const decl = (s: Swarm, name = DECL) => `${s.base}/code/${enc(s.repo!)}/decl/${enc(name)}`;
+const declEmbed = (s: Swarm, name = DECL) => `/embed/${HOST}/${s.handle}/decl/${enc(s.repo!)}/${enc(name)}`;
+const lifeEmbed = (s: Swarm, path: string) => `/embed/${HOST}/${s.handle}/life/${enc(s.repo!)}/${path.split("/").map(enc).join("/")}`;
+
+/** The cite sheet by keyboard: its formats a tab list the arrows move through, a copy said, and Escape back where it began. */
+async function citeByKeys(p: Tab) {
+  const cite = p.getByRole("button", { name: "Cite", exact: true }).first();
+  await cite.click();
+  const sheet = p.getByRole("dialog", { name: /^Cite / });
+  await expect(sheet.getByText(/^root |^as the index checked it$/), "it reads the checkpoint it pins").toBeVisible();
+  const tabs = sheet.getByRole("tablist", { name: "Citation formats" });
+  await expect(tabs.getByRole("tab", { name: "BibTeX" })).toHaveAttribute("aria-selected", "true");
+  await tabs.getByRole("tab", { name: "BibTeX" }).focus();
+  await p.keyboard.press("ArrowRight");
+  await expect(tabs.getByRole("tab", { name: "CSL-JSON" }), "an arrow moves to the next format").toBeFocused();
+  await expect(sheet.getByRole("tabpanel")).toContainText('"type":');
+  await p.keyboard.press("End");
+  await expect(tabs.getByRole("tab").last(), "End to the last").toHaveAttribute("aria-selected", "true");
+  await p.keyboard.press("Home");
+  await expect(sheet.getByRole("tabpanel")).toContainText("@misc{");
+  await sheet.getByRole("button", { name: "Copy BibTeX" }).click();
+  await expect(sheet.getByRole("status").filter({ hasText: /^(BibTeX copied|Couldn't copy: your browser refused)$/ }), "a copy is said").toBeAttached();
+  await p.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(cite, "focus goes back to Cite").toBeFocused();
+}
+
+/** The embed's code for a declaration, in the scheme picked, and its preview drawn in it. */
+async function embedCode(p: Tab) {
+  await p.getByRole("button", { name: "Embed", exact: true }).click();
+  const sheet = p.getByRole("dialog", { name: /^Embed / });
+  await sheet.getByRole("radio", { name: "dark" }).check();
+  await expect(sheet.getByLabel("The embed code")).toContainText(/<iframe src="https:\/\/openagentswarms\.com\/embed\/[^"]+\?theme=dark" title="[^"]+" width="\d+" height="\d+"/);
+  await expect(sheet.frameLocator("iframe").locator("html")).toHaveAttribute("data-theme", "dark");
+}
+
+/** A file's life in its embed: it shows all of it, plays from the first change on a press, and stops at the latest. */
+async function lifePlays(p: Tab) {
+  const slider = p.getByRole("slider", { name: "Change" });
+  const n = Number(await slider.getAttribute("max")) + 1;
+  await expect(p.getByText(`${n}/${n}`)).toBeVisible();
+  await p.getByRole("button", { name: "Play its life" }).click();
+  await expect(p.getByRole("button", { name: "Pause its life" })).toHaveAttribute("aria-pressed", "true");
+  await expect(p.getByText(`${n}/${n}`), "it plays to the latest").toBeVisible({ timeout: 2000 + n * 900 });
+  await slider.focus();
+  await p.keyboard.press("Home");
+  await expect(p.getByText(`1/${n}`), "the slider picks a change by key").toBeVisible();
+}
+
 const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&os=mac&a=cc-e2e-lured`;
 const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
@@ -2447,7 +2498,7 @@ export const PAGES: Row[] = [
   { name: "embed of an unknown swarm", path: `/embed/${HOST}/no-such-swarm`, landmark: h1("No such swarm") },
   { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: diffFits },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
-  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: diffFits },
+  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: all(diffFits, citeByKeys) },
   { name: "waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}`, landmark: h1() },
   { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true, act: apart },
   { name: "changes of an accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}/changes`, landmark: h1(), act: old ? undefined : reviewByKeyboard, slow: true },
@@ -2481,6 +2532,27 @@ export const PAGES: Row[] = [
   { name: "Python file, navigated", path: (s) => s.handle === "big" && code(s, "tools/nav/cli.py"), landmark: navigated, old: 404, says: old ? undefined : /from core import helper/ },
   { name: "Lean file, who wrote it", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre", act: whoWrote },
   { name: "Markdown file, who wrote it", path: (s) => s.handle === "newborn" && code(s, "README.md"), landmark: tab("Code"), old: 404, act: whoWroteMarkdown },
+  // A declaration's own page and its citation: by the end of its name, it is the declaration that name ends.
+  {
+    name: "declaration",
+    path: (s) => s.handle === "big" && decl(s),
+    landmark: h1(DECL),
+    old: 404,
+    says: old ? undefined : /Who wrote it[\s\S]*In the signed log/,
+    act: old ? undefined : all(citeByKeys, embedCode),
+  },
+  { name: "declaration by the end of its name", path: (s) => s.handle === "big" && decl(s, "Erdos30.card_le_h"), landmark: h1(DECL), old: 404, url: /\/decl\/ErdosSwarm\.Erdos30\.card_le_h$/ },
+  { name: "declaration opened to cite", path: (s) => s.handle === "big" && `${decl(s)}#cite`, landmark: (p) => (old ? notFound(p) : p.getByRole("dialog", { name: "Cite card_le_h" })), old: 404 },
+  { name: "declaration not there", path: (s) => s.handle === "big" && decl(s, "No.Such.declaration"), status: 404, landmark: notFound },
+  { name: "declaration with a broken escape", path: `/s/${HOST}/big/code/mathlib-swarm/decl/%25`, status: 404, landmark: notFound },
+  { name: "declaration of a password swarm", path: `/s/${HOST}/locked/code/main/decl/x`, status: 404, landmark: notFound },
+  { name: "declaration's embed", path: (s) => s.handle === "big" && declEmbed(s), landmark: (p) => (old ? h1("This needs a newer index")(p) : p.getByRole("link", { name: DECL, exact: true })) },
+  { name: "declaration's embed, not there", path: (s) => s.handle === "big" && declEmbed(s, "No.Such.declaration"), landmark: h1(old ? "This needs a newer index" : "No such declaration") },
+  { name: "a file's life, embedded", path: (s) => s.handle === "big" && lifeEmbed(s, LIFE.growth), landmark: (p) => (old ? h1("This needs a newer index")(p) : p.getByRole("button", { name: "Play its life" })), act: old ? undefined : lifePlays },
+  { name: "a file's life, embedded, a file with none", path: (s) => s.handle === "big" && lifeEmbed(s, "no/such/file.lean"), landmark: h1(old ? "This needs a newer index" : "No such file") },
+  { name: "cite a swarm", path: (s) => `/api/cite/${HOST}/${s.handle}?of=swarm`, fetch: "json", down: 200 },
+  { name: "cite a declaration", path: `/api/cite/${HOST}/big?of=decl&repo=mathlib-swarm&name=${DECL}`, fetch: "json", down: 200 },
+  { name: "cite, an address it doesn't take", path: `/api/cite/${HOST}/big?of=nothing`, fetch: "json", down: 200 },
   { name: "binary file", path: (s) => !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404 },
   { name: "binary file, its life", path: (s) => s.handle === "big" && !!s.binary && code(s, s.binary), landmark: tab("Code"), old: 404, says: old ? undefined : /Its life can.t be played line by line/ },
   { name: "a file's life, played", path: (s) => s.handle === "big" && code(s, LIFE.growth), landmark: tab("Code"), old: 404, act: fileLife, slow: true },
@@ -2627,7 +2699,7 @@ export const PAGES: Row[] = [
     },
   },
   { name: "milestone that is a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept`, landmark: h1(/later|clock tick/), old: 404 },
-  { name: "milestone of a round number", path: (s) => s.handle === "big" && `${s.base}/milestones/accepted-100`, landmark: h1(/100th/), old: 404 },
+  { name: "milestone of a round number", path: (s) => s.handle === "big" && `${s.base}/milestones/accepted-100`, landmark: h1(/100th/), old: 404, act: old ? undefined : citeByKeys },
   {
     name: "milestone of a day",
     path: (s) => s.handle === "big" && `${s.base}/milestones/busiest-day`,

@@ -48,10 +48,17 @@ export default async function DeclEmbed({ params }: Props) {
   const back = `${SITE}${swarmPath({ host: segment(host), handle: segment(handle) })}`;
   if (!r.ok || !x?.ok) {
     const missing = (!r.ok && r.error === "not found") || (x && !x.ok && (x.error === "missing" || x.error === "elsewhere" || x.error === "bad"));
+    const older = !!x && !x.ok && x.error === "old";
     return (
       <Gone
-        title={missing ? "No such declaration" : "This declaration can't be shown right now"}
-        text={missing ? "The swarm's code doesn't declare it, or no longer does." : "The index that holds the swarm's code isn't answering; reload in a minute."}
+        title={missing ? "No such declaration" : older ? "This needs a newer index" : "This declaration can't be shown right now"}
+        text={
+          missing
+            ? "The swarm's code doesn't declare it, or no longer does."
+            : older
+              ? "The index serving this site is older than its code navigation, so it can't say what the swarm's code declares."
+              : "The index that holds the swarm's code isn't answering; reload in a minute."
+        }
         href={r.ok ? back : SITE}
       />
     );

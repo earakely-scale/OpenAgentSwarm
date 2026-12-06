@@ -113,7 +113,8 @@ export default async function TaskPage({ params }: Props) {
         data={[
           swarmCrumbs(d, ["Tasks", `${swarmPath(d)}/tasks`], [snippet(task.title, 80) || task.id, taskPath(d, task.id)]),
           ...(post ? [post] : []),
-          ...(work ? [workNode(work, { description: mdSnippet(sub?.summary, 300) })] : []),
+          // What kind of work it is shows in its change, which an older index's partial task doesn't hold.
+          ...(work && !partial ? [workNode(work, { description: mdSnippet(sub?.summary, 300) })] : []),
         ]}
       />
       <Freshen at={at} />

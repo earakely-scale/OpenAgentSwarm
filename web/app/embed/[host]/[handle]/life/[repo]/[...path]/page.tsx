@@ -36,7 +36,8 @@ async function load(params: Props["params"]) {
   if (!d.followed || !repo) return { r, path, error: "missing" as const };
   // Only a file at the head is read: anything else names nothing the swarm holds, at no cost past its shared reads.
   const paths = await getPaths(d.id, repo.name);
-  if (!paths.ok) return { r, path, error: paths.error === "not found" ? ("missing" as const) : ("down" as const) };
+  // The repository is in the swarm's view but the index can't list its files: one from before code browsing.
+  if (!paths.ok) return { r, path, error: paths.error === "not found" ? ("old" as const) : ("down" as const) };
   if (!paths.data.includes(path)) return { r, path, error: "missing" as const };
   const log = await getFileLog(d.id, repo.name, path);
   if (!log.ok) return { r, path, error: log.error === "not found" ? ("missing" as const) : ("down" as const) };
@@ -78,8 +79,14 @@ export default async function LifeEmbed({ params }: Props) {
     const missing = (!x.r.ok && x.r.error === "not found") || x.error === "missing";
     return (
       <Gone
-        title={missing ? "No such file" : "This file's life can't be shown right now"}
-        text={missing ? "The swarm's code doesn't hold a file with a history at this address." : "The index that holds the swarm's code isn't answering; reload in a minute."}
+        title={missing ? "No such file" : x.error === "old" ? "This needs a newer index" : "This file's life can't be shown right now"}
+        text={
+          missing
+            ? "The swarm's code doesn't hold a file with a history at this address."
+            : x.error === "old"
+              ? "The index serving this site is older than its code browsing, so it can't tell a file's history."
+              : "The index that holds the swarm's code isn't answering; reload in a minute."
+        }
         href={x.r.ok ? back : SITE}
       />
     );
