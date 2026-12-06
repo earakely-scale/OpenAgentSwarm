@@ -399,7 +399,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		kind = a.Kind
 	}
 	v, err := r.check(t, cached, swarm, meta, kind, sub.Proof)
-	if err != nil && !booted && sub.Bootstrap == nil && needsBootstrap(&t, err, r.VKey(), sub.Proof) {
+	if err != nil && !booted && sub.Bootstrap == nil && needsBootstrap(&t, swarm, err, r.VKey(), sub.Proof) {
 		return Entry{}, fmt.Errorf("%w (%w)", ErrNeedBootstrap, err)
 	}
 	if err != nil {
@@ -679,14 +679,28 @@ func (d *decision) yields(e *decision, me string) bool {
 // the genesis of a swarm that runs a rules-5 committee and names another relay, which the swarm may have left at a
 // later tenure (at its first tenure the genesis's host key still checks proofs, as before); or it took the swarm up
 // from another relay's note that decided nothing yet, and a fresher note may hold the decision the proof's log follows.
-func needsBootstrap(t *trust, err error, vkey string, p *Proof) bool {
+func needsBootstrap(t *trust, swarm string, err error, vkey string, p *Proof) bool {
 	if !errors.Is(err, ErrNeedProof) && !errors.Is(err, ErrForbidden) {
 		return false
 	}
 	committee := t.rules >= 5 || p.namesCommittee()
 	fresh := t.Origin == "" && committee && namesAnother(t, vkey)
 	return fresh || errors.Is(err, ErrNeedProof) && ((t.Inherited || t.Replacing) && t.Decided == nil ||
-		committee && t.Origin != "" && p.claimsTenure() > t.Tenure)
+		committee && t.Origin != "" && p.claimsTenure() > t.Tenure && (t.Inherited || t.Replacing ||
+			!t.decides(swarm, p)))
+}
+
+// decides says whether a proof's checkpoint is of the log of a tenure the relay decided (its next tenure's, or a
+// skip's), read unchecked: a relay that orders the swarm refuses such a proof for what it lacks (a certificate, say),
+// which no note of another relay gives it.
+func (t *trust) decides(swarm string, p *Proof) bool {
+	origin, _, _ := strings.Cut(p.Checkpoint, "\n")
+	for _, d := range []*decision{t.Decided, t.Skip} {
+		if d != nil && origin == d.origin(swarm) {
+			return true
+		}
+	}
+	return false
 }
 
 // claimsTenure is the tenure a proof's checkpoint claims by its origin (<host>/s/<swarm>/<tenure>), unchecked, or -1.
