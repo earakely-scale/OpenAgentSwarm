@@ -21,3 +21,51 @@
 .head::-webkit-details-marker {
   display: none;
 }
+
+/* A phone wraps each line under its mark, as the change review does, so its lines read in the page's own scroll at
+   14px, and its file heads are a thumb's size. */
+@media (max-width: 640px) {
+  .view :global(table) {
+    font-size: 14px;
+  }
+
+  .view :global(td) {
+    vertical-align: top;
+  }
+
+  .view :global(td.ln) {
+    width: 2.6em;
+    min-width: 0;
+    padding: 0 4px;
+    font-size: 12px;
+    /* The code's line, so that a number sits beside the first row of a line that wraps. */
+    line-height: calc(14px * 1.5);
+  }
+
+  .view :global(td.code) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-left: calc(1.2em + 4px);
+    text-indent: -1.2em;
+  }
+
+  .view :global(td.code .mark) {
+    text-indent: 0;
+  }
+
+  .head,
+  .later {
+    font-size: 14px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .head {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .later a {
+    padding-block: 10px;
+  }
+}

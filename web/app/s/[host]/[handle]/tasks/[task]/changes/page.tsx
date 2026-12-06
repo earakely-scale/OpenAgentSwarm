@@ -332,7 +332,7 @@ export default async function ChangesPage({ params }: Props) {
         attempts.length > 0 && <div className={h.plainThread}>{thread}</div>
       )}
       {ch?.accepted && prepared && (
-        <p className="faint" style={{ marginTop: 18, fontSize: 13.5 }}>
+        <p className={`faint ${h.browseAt}`}>
           <IntentLink href={codePath(d, ch.repo, ch.head)}>Browse {ch.repo} at {ch.head.slice(0, 7)} →</IntentLink>
         </p>
       )}

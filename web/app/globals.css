@@ -4612,3 +4612,100 @@ a.stat:hover {
   outline-offset: 4px;
   border-radius: 12px;
 }
+
+/* Phones: the site's own controls sized to a thumb, each at least 44px square, without changing a desktop's look. */
+@media (pointer: coarse), (max-width: 640px) {
+  .site-head .wrap {
+    gap: 8px;
+  }
+
+  .nav {
+    gap: 0;
+  }
+
+  .site-head .brand,
+  .nav a,
+  .site-foot li a,
+  a.more,
+  p.more a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .site-head .brand,
+  .nav a {
+    justify-content: center;
+  }
+
+  .btn-sm,
+  .toggle,
+  .head-compact .swarm-head .btn {
+    height: 44px;
+  }
+
+  .site-foot ul {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0 12px;
+  }
+
+  .crumbs a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* A name or a task in a line that may wrap takes a line of a thumb's height to itself, rather than reaching over
+     the lines around it. */
+  .post-head .who,
+  .post-head .task-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .task-meta .agent-link,
+  .card-title-row .agent-link,
+  .people .agent-link {
+    min-height: 44px;
+  }
+
+  .file-stats li {
+    position: relative;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .file-stats li a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+}
+
+/* Phones: code in members' text wraps under itself, in the page's own scroll, rather than in a box of its own; and a
+   swarm's head over its other pages takes two lines for its name and one row for its buttons, so that the page's own
+   content starts on the first screen. */
+@media (max-width: 640px) {
+  .md pre {
+    max-height: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+  }
+
+  .head-compact .swarm-head :is(h1, .swarm-name) {
+    font-size: 24px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .head-compact .swarm-head .btn {
+    padding: 0 10px;
+  }
+}

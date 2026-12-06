@@ -9,6 +9,7 @@ import { planTotals } from "@/lib/planmap";
 import { flat, workTrees, type WorkNode } from "@/lib/plans";
 import { FILTERS, filtered, LIST_MAX, PAGE, PLANS, type Filter, type ListPage, type MapPage, type PlansPage } from "@/lib/taskPage";
 import type { Task } from "@/lib/types";
+import { ListKeys } from "./keys/ListKeys";
 import { TaskMap } from "./TaskMap";
 
 const TONE: Record<string, [string, string]> = {
@@ -233,13 +234,14 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
       ) : (
         <>
           {paged && list.error && !list.busy && waiting("the tasks", list)}
+          <ListKeys one="task" />
           <ul className="task-rows" ref={rows} aria-busy={list.busy || undefined} style={list.busy ? { opacity: 0.6 } : undefined}>
             {rowsShown.map((t) => {
               const [label, tone] = TONE[t.status] ?? [t.status, ""];
               const who = t.worker || t.claimant;
               return (
                 <li key={t.id}>
-                  <Link href={`${base}/tasks/${t.id}`} className="card task-row">
+                  <Link href={`${base}/tasks/${t.id}`} className="card task-row" data-keys-item="">
                     <div className="task-row-top">
                       <span className={`pill sm ${tone}`}>
                         <span className="dot" />
@@ -274,7 +276,7 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
                 </span>
               ) : (
                 <>
-                  <button type="button" className="btn btn-sm" onClick={more} disabled={list.busy}>
+                  <button type="button" className="btn btn-sm" onClick={more} disabled={list.busy} data-keys-more="">
                     Show {Math.min(PAGE, total - shown)} more
                   </button>
                   <span className="faint">{(total - shown).toLocaleString("en-US")} not shown yet</span>

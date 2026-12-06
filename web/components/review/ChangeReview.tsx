@@ -2,6 +2,8 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as Click, type ReactNode } from "react";
+import { useShortcuts } from "@/components/keys/registry";
+import { openHelp } from "@/components/keys/settings";
 import { plural } from "@/lib/format";
 import type { ChangeSource, FileLines, RangeOption, ReviewChange, ReviewFile } from "@/lib/reviewTypes";
 import { Sheet } from "../Sheet";
@@ -12,7 +14,6 @@ import s from "./Review.module.css";
 const HEX = /^[0-9a-f]{7,64}$/;
 const VIEW = "oas:review:view";
 const VIEWED = "oas:review:viewed:";
-const KEYS = "oas:review:keys";
 /** Lines of the first files drawn at once, on the server too; the rest are drawn as they near the screen. */
 const EAGER_LINES = 400;
 /** Rows one step of a new layout redraws, so a switch of layout never holds the page for long on a slow phone; a file
@@ -95,8 +96,6 @@ const [onNarrow, narrowNow] = media(NARROW);
 const [onRoomy, roomyNow] = media("(min-width: 1440px)");
 
 const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const editing = (t: EventTarget | null) =>
-  t instanceof HTMLElement && !!t.closest("textarea, select, [contenteditable='true'], input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])");
 const rangeKey = (from: string | undefined, to: string) => `${from ?? ""}..${to}`;
 
 type Props = {
@@ -389,22 +388,16 @@ export function ChangeReview({ initial, source, ranges = [], defaultLabel, brows
 
   const [treeSheet, setTreeSheet] = useState(false);
   const [railSheet, setRailSheet] = useState(false);
-  const [help, setHelp] = useState(false);
-  const [keysOn, setKeysOn] = useState(true);
+  // Below 1000px the dock comes up once the files reach the top half of the screen, so the change's head has the first
+  // screen to itself.
+  const [docked, setDocked] = useState(false);
   useEffect(() => {
-    if (load<boolean>(KEYS) === false) setKeysOn(false);
-  }, []);
-  const keys = useRef<HTMLDivElement>(null);
-  const keysButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!help) return;
-    const off = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!keys.current?.contains(t) && !keysButton.current?.contains(t)) setHelp(false);
-    };
-    document.addEventListener("click", off);
-    return () => document.removeEventListener("click", off);
-  }, [help]);
+    const files = document.getElementById(`${uid}-files`);
+    if (!files) return;
+    const io = new IntersectionObserver(([e]) => setDocked(e.isIntersecting), { rootMargin: "0px 0px -50% 0px" });
+    io.observe(files);
+    return () => io.disconnect();
+  }, [uid]);
 
   const pick = useCallback((f: ReviewFile) => {
     setTreeSheet(false);
@@ -457,28 +450,22 @@ export function ChangeReview({ initial, source, ranges = [], defaultLabel, brows
   }, [goRange]);
 
   const files = shown?.files ?? [];
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || editing(e.target) || document.querySelector('[role="dialog"]')) return;
-      // The keys are the review's: they answer while it, or nothing, has focus, and not at all once the reader turns them off.
-      const at = document.activeElement;
-      if (at && at !== document.body && !root.current?.contains(at)) return;
-      const k = e.key;
-      if (!keysOn && k !== "Escape") return;
-      if (k === "j" || k === "k") go("file", k === "j" ? 1 : -1);
-      else if (k === "n" || k === "p") go("hunk", k === "n" ? 1 : -1);
-      else if (k === "v") {
-        const f = files.find((x) => x.id === current);
-        if (!f) return;
-        onViewed(f, !seen.has(f.path));
-      } else if (k === "?") setHelp((h) => !h);
-      else if (k === "Escape" && help) setHelp(false);
-      else return;
-      e.preventDefault();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [go, files, current, seen, onViewed, help, keysOn]);
+  // The review's keys answer while it, or nothing, has focus.
+  const ours = () => {
+    const at = document.activeElement;
+    return !at || at === document.body || !!root.current?.contains(at);
+  };
+  const viewNow = () => {
+    const f = files.find((x) => x.id === current);
+    if (f) onViewed(f, !seen.has(f.path));
+  };
+  useShortcuts([
+    { keys: ["j"], does: "Next file", run: () => ours() && go("file", 1), repeats: true },
+    { keys: ["k"], does: "Previous file", run: () => ours() && go("file", -1), repeats: true },
+    { keys: ["n"], does: "Next hunk", run: () => ours() && go("hunk", 1), repeats: true },
+    { keys: ["p"], does: "Previous hunk", run: () => ours() && go("hunk", -1), repeats: true },
+    { keys: ["v"], does: "Mark the file viewed, or not", run: () => ours() && viewNow() },
+  ]);
 
   const readLines = useCallback(
     async (f: ReviewFile, side: "old" | "new"): Promise<FileLines | string> => {
@@ -622,41 +609,9 @@ export function ChangeReview({ initial, source, ranges = [], defaultLabel, brows
               <input type="checkbox" checked={view.wrap} onChange={(e) => setOne("wrap", e.target.checked)} /> Wrap
             </label>
           )}
-          <button ref={keysButton} type="button" className={`${s.tool} ${s.keysTool}`} aria-expanded={help} aria-controls={`${uid}-keys`} onClick={() => setHelp((h) => !h)}>
+          <button type="button" className={`${s.tool} ${s.keysTool}`} aria-haspopup="dialog" onClick={openHelp}>
             Keys
           </button>
-        </div>
-        <div ref={keys} id={`${uid}-keys`} className={s.keys} hidden={!help}>
-          <p className={s.keysHead}>Keyboard</p>
-          <dl>
-            <dt>
-              <kbd>j</kbd> <kbd>k</kbd>
-            </dt>
-            <dd>next and previous file</dd>
-            <dt>
-              <kbd>n</kbd> <kbd>p</kbd>
-            </dt>
-            <dd>next and previous hunk</dd>
-            <dt>
-              <kbd>v</kbd>
-            </dt>
-            <dd>mark the file viewed, or not</dd>
-            <dt>
-              <kbd>?</kbd>
-            </dt>
-            <dd>show or hide these keys</dd>
-          </dl>
-          <label className={s.keysOff}>
-            <input
-              type="checkbox"
-              checked={keysOn}
-              onChange={(e) => {
-                setKeysOn(e.target.checked);
-                save(KEYS, e.target.checked);
-              }}
-            />
-            Use these keys
-          </label>
         </div>
       </div>
 
@@ -695,7 +650,7 @@ export function ChangeReview({ initial, source, ranges = [], defaultLabel, brows
         )}
       </div>
 
-      <div className={s.dock}>
+      <div className={`${s.dock}${docked ? "" : ` ${s.dockAway}`}`}>
         <button type="button" className={s.dockBtn} onClick={() => setTreeSheet(true)} disabled={!n}>
           Files <b>{n}</b>
         </button>

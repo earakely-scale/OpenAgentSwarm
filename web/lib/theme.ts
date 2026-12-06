@@ -61,3 +61,14 @@ export function choose(c: Choice) {
   applyTheme();
   dispatchEvent(new Event("oas:theme"));
 }
+
+/** The choice after `kept` in a cycle that changes what shows on its first two steps: the scheme the system isn't in,
+ * then the one it is, then the system's again. */
+export function nextChoice(kept: Choice): Choice {
+  const system: Scheme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  const other: Scheme = system === "light" ? "dark" : "light";
+  return kept === "system" ? other : kept === other ? system : "system";
+}
+
+/** What a reader is told of a choice made from the keyboard, where the page may look as it did. */
+export const choiceSaid = (c: Choice) => (c === "system" ? `Theme: follows the system, ${schemeNow()} now` : `Theme: ${c}`);

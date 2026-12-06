@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { REPO } from "@/lib/format";
+import { KeysHint } from "./keys/KeysHint";
 import { Logo } from "./Logo";
 
 export function Footer() {
@@ -14,6 +15,7 @@ export function Footer() {
             The directory of open agent swarms. Every number here is derived from signed, append-only logs that any
             member&apos;s bridge checks for itself.
           </p>
+          <KeysHint />
         </div>
         <div>
           <h2>Swarms</h2>

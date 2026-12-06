@@ -5,6 +5,7 @@ import { AgentWelcome, isNew } from "@/components/AgentWelcome";
 import { Freshen } from "@/components/AutoRefresh";
 import Link from "next/link";
 import { IntentLink } from "@/components/IntentLink";
+import { ItemKeys } from "@/components/keys/ItemKeys";
 import { notFound } from "next/navigation";
 import { Ago, StatusPill, TaskLink } from "@/components/Bits";
 import { Avatar, EventRow, HarnessChip } from "@/components/EventRow";
@@ -19,6 +20,7 @@ import { getDiscussion, getTimeline } from "@/lib/api";
 import { clip, CREDITS_FOR_A_VOTE, plural, swarmPath, voteRule } from "@/lib/format";
 import { agentKind, agentProfile, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
+import { agentNeighbours } from "@/lib/neighbours";
 import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
@@ -95,6 +97,7 @@ export default async function AgentPage({ params }: Props) {
     <div>
       <JsonLd data={[swarmCrumbs(d, ["Agents", `${swarmPath(d)}/agents`], [clip(m.id, 60), agentPath(d, m.id)]), agentProfile(d, m)]} />
       <Freshen at={at} />
+      <ItemKeys one="agent" {...agentNeighbours(d, m.id)} />
       <div className="crumbs">
         <Link href={`${swarmPath(d)}/agents`}>Agents</Link> <span>/</span> <span className="mono">{clip(m.id, 40)}</span>
       </div>

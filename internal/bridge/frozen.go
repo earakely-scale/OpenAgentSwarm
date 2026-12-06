@@ -79,7 +79,7 @@ func (b *Bridge) frozenMessageLocked() string {
 		where = "no state checked (the swarm began on them)"
 	}
 	return fmt.Sprintf("rules v%d unknown: %s. This oas applies rules up to %d: upgrade oas and restart its bridge "+
-		"(oas start) to apply the rest of the log, which it keeps. Until then it keeps checking each entry's "+
+		"(oas stop, then oas start) to apply the rest of the log, which it keeps. Until then it keeps checking each entry's "+
 		"signature, the authors' chains and the host's checkpoints, and reading and oas leave still work", f.rules,
 		where, b.st.Supports())
 }
@@ -95,7 +95,7 @@ func (b *Bridge) refuseFrozenLocked(kind string) error {
 		what = kind
 	}
 	return fmt.Errorf("rules v%d unknown: this oas applies rules up to %d, so it can't send %s (state checked to "+
-		"entry %d): upgrade oas and restart its bridge (oas start). Reading and oas leave still work", b.frozen.rules,
+		"entry %d): upgrade oas and restart its bridge (oas stop, then oas start). Reading and oas leave still work", b.frozen.rules,
 		b.st.Supports(), what, b.frozen.at)
 }
 

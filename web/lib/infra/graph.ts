@@ -19,6 +19,8 @@ export type Graph = { W: number; H: number; nodes: GNode[]; edges: GEdge[]; lane
 /** Swarms a host shows in the graph before the rest are one node, as many as the status checks; its page lists them all. */
 const SHOWN = 12;
 const NODE_H = 46;
+/** A tall graph's node: 44px or more where a 360px phone draws the graph 306px wide. */
+const TALL_H = 52;
 
 const SECTION = { witness: "Witnesses", standby: "Standbys", relay: "Relays" } as const;
 
@@ -174,9 +176,9 @@ export function tallGraph(hosts: InfraHost[], parts: Part[]): Graph {
   const grid = (list: (Item & { ref?: string })[]) => {
     list.forEach((it, i) => {
       const alone = i === list.length - 1 && i % 2 === 0;
-      nodes.push({ ...node(it, 4 + (i % 2) * (half + GAP), y + Math.floor(i / 2) * (NODE_H + GAP), alone ? W - 8 : half), ref: it.ref });
+      nodes.push({ ...node(it, 4 + (i % 2) * (half + GAP), y + Math.floor(i / 2) * (TALL_H + GAP), alone ? W - 8 : half, TALL_H), ref: it.ref });
     });
-    y += Math.ceil(list.length / 2) * (NODE_H + GAP);
+    y += Math.ceil(list.length / 2) * (TALL_H + GAP);
   };
   const blocks = groups.map((g) => {
     const from = new Set(g.swarms.map((s) => s.key));
@@ -187,8 +189,8 @@ export function tallGraph(hosts: InfraHost[], parts: Part[]): Graph {
   for (const b of blocks) for (const k of b.kinds) for (const it of k.list) under.set(it.key, (under.get(it.key) ?? 0) + 1);
   blocks.forEach(({ g, from, kinds }, i) => {
     if (i > 0 && blocks[i - 1].kinds.some((x) => x.list.length)) y += 18;
-    nodes.push(node(g.host, 4, y, W - 8));
-    y += NODE_H + (g.swarms.length ? 28 : GAP);
+    nodes.push(node(g.host, 4, y, W - 8, TALL_H));
+    y += TALL_H + (g.swarms.length ? 28 : GAP);
     grid(g.swarms);
     if (g.swarms.length) y += GAP;
     const here = (key: string) => ((under.get(key) ?? 0) > 1 ? `${key} @${g.h.host}` : key);

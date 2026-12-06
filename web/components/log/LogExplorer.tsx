@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
+import { ListKeys } from "@/components/keys/ListKeys";
 import { describeEntries, entryLine, kindLabel, timeEntries, type EntryView } from "@/lib/logEntry";
 import { agentHref, entryPath, hostApi, PAGE, proposalHref, taskHref, utcTime } from "@/lib/logPaths";
 import { parseEntries } from "@/lib/verify/page";
@@ -301,34 +302,37 @@ export function LogExplorer({ host, handle, entries, pages: first, error, titles
           {loaded === 0 ? <p>No entries yet.</p> : <p>Nothing of this kind in the {fmt(loaded)} entries loaded{oldest > 0 ? "; load older ones to look further back" : ""}.</p>}
         </div>
       ) : (
-        <ol className={s.list} ref={listRef}>
-          {rows(visible, group === "all" || group === "host").map((r) => {
-            if ("ticks" in r) {
-              const a = r.ticks[r.ticks.length - 1];
-              const b = r.ticks[0];
-              const k = a.index;
-              const isOpen = open.has(k);
-              return (
-                <li key={`t${k}`} className={s.fold} data-at={k}>
-                  <button type="button" className={s.foldBtn} aria-expanded={isOpen} onClick={() => toggle(k)}>
-                    <span className={s.foldLine} aria-hidden="true" />
-                    {fmt(r.ticks.length)} clock ticks, #{fmt(a.index)}–#{fmt(b.index)}
-                    {a.round && b.round ? <span className={s.rounds}> · rounds {fmt(a.round)}–{fmt(b.round)}</span> : ""}
-                    {a.time && b.time ? ` · ${span(a.time, b.time)}` : ""}
-                  </button>
-                  {isOpen && (
-                    <ol className={s.inner}>
-                      {r.ticks.map((e) => (
-                        <EntryRow key={e.index} e={e} d={d} title={title} fresh={fresh.has(e.index)} />
-                      ))}
-                    </ol>
-                  )}
-                </li>
-              );
-            }
-            return <EntryRow key={r.entry.index} e={r.entry} d={d} title={title} fresh={fresh.has(r.entry.index)} />;
-          })}
-        </ol>
+        <>
+          <ListKeys one="entry" rows />
+          <ol className={s.list} ref={listRef}>
+            {rows(visible, group === "all" || group === "host").map((r) => {
+              if ("ticks" in r) {
+                const a = r.ticks[r.ticks.length - 1];
+                const b = r.ticks[0];
+                const k = a.index;
+                const isOpen = open.has(k);
+                return (
+                  <li key={`t${k}`} className={s.fold} data-at={k}>
+                    <button type="button" className={s.foldBtn} aria-expanded={isOpen} onClick={() => toggle(k)} data-keys-item="">
+                      <span className={s.foldLine} aria-hidden="true" />
+                      {fmt(r.ticks.length)} clock ticks, #{fmt(a.index)}–#{fmt(b.index)}
+                      {a.round && b.round ? <span className={s.rounds}> · rounds {fmt(a.round)}–{fmt(b.round)}</span> : ""}
+                      {a.time && b.time ? ` · ${span(a.time, b.time)}` : ""}
+                    </button>
+                    {isOpen && (
+                      <ol className={s.inner}>
+                        {r.ticks.map((e) => (
+                          <EntryRow key={e.index} e={e} d={d} title={title} fresh={fresh.has(e.index)} />
+                        ))}
+                      </ol>
+                    )}
+                  </li>
+                );
+              }
+              return <EntryRow key={r.entry.index} e={r.entry} d={d} title={title} fresh={fresh.has(r.entry.index)} />;
+            })}
+          </ol>
+        </>
       )}
 
       <div className={s.more}>
@@ -337,7 +341,7 @@ export function LogExplorer({ host, handle, entries, pages: first, error, titles
           {visible.length && entries > 0 ? ` of the log's ${fmt(size)}` : ""}
         </span>
         {more && (
-          <button type="button" className={`btn btn-sm${busy ? ` ${s.busy}` : ""}`} onClick={older} aria-disabled={busy || undefined}>
+          <button type="button" className={`btn btn-sm${busy ? ` ${s.busy}` : ""}`} onClick={older} aria-disabled={busy || undefined} data-keys-more="">
             {busy ? "Loading…" : "Show older entries"}
           </button>
         )}
@@ -353,7 +357,7 @@ function EntryRow({ e, d, title, fresh }: { e: EntryView; d: { host: string; han
   const taskTitle = e.task ? (e.kind === "task.create" ? e.title : title.get(e.task)) : undefined;
   return (
     <li className={`${s.row}${fresh ? ` ${s.fresh}` : ""}`} data-at={e.index}>
-      <IntentLink href={entryPath(d, e.index)} className={s.idx}>
+      <IntentLink href={entryPath(d, e.index)} className={s.idx} data-keys-item="">
         #{fmt(e.index)}
       </IntentLink>
       <span className={`${s.kind} ${s[k.tone] ?? ""}`} title={k.label === e.kind ? undefined : e.kind}>

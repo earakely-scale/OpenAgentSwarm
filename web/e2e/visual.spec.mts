@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { build, HOST, RESUBMITTED } from "./fake-index.mjs";
+import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
 
 /**
@@ -37,6 +38,9 @@ type State = {
    * moment and the fake index logging nothing new; nor do the canvases: under reduced motion the network and the
    * code's growth settle to one still frame, and the galaxy, the one WebGL canvas, never starts. */
   mask?: (p: Page) => Locator[];
+  /** Pixels a state may differ by, for an edge the engine anti-aliases a little differently from run to run: why is
+   * said beside each. Every other state is exact. */
+  tolerate?: number;
   /** A page taller than this many CSS pixels is compared down to it (the default is two screens: CAP). */
   height?: number;
   slow?: true;
@@ -106,6 +110,25 @@ const STATES: State[] = [
     mask: (p) => [...outline(p), ...(p.viewportSize()!.width < 1000 ? [p.locator("pre.shiki")] : [])],
     slow: true,
   },
+  {
+    name: "file-life",
+    // A file's life opened by a link at its start, read there, and moved by its scrubber to its sixth change in one
+    // go, paused: the changes read so far drawn in the growth, the change, who holds the file's lines by the index's
+    // blame, and what the change did to the code. Each step's reads are the same however fast the runner is.
+    path: `${code(big, LIFE.growth)}#life`,
+    ready: (p) => p.getByRole("region", { name: /^The life of / }).getByText(/^It wrote Growth\.lean: /),
+    act: async (p) => {
+      const player = p.getByRole("region", { name: /^The life of / });
+      await expect(player.getByRole("img", { name: /^Its lines by who wrote them: / })).toBeVisible();
+      await player.getByRole("slider").fill("5");
+      await player.getByRole("slider").blur();
+      await expect(player.getByRole("article", { name: "Step 6 of 24" })).toBeVisible();
+      await expect(player.getByText(/^\+\d+ −\d+ lines?, \d+ lines in all/)).toBeVisible({ timeout: 30_000 });
+    },
+    // The playing change's bar is a rounded clip of its stacked shares inside a ring, whose top corners Chromium
+    // anti-aliases a shade apart from one CI run to the next (11 pixels seen); a bar a pixel taller is some 40.
+    tolerate: 20,
+  },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
   { name: "talk", path: `${big.base}/talk`, ready: h1() },
   { name: "governance", path: `${big.base}/governance`, ready: h1() },
@@ -134,6 +157,8 @@ const STATES: State[] = [
   { name: "status", path: "/status", ready: heading("Right now") },
   { name: "search", path: `${big.base}/search?q=central_binom_bounds`, ready: (p) => p.getByText("defines it").first(), slow: true },
   { name: "search-all", path: "/search?q=central_binom_bounds", ready: (p) => p.getByText("defines it").first(), slow: true },
+  // Declarations by name, once every hit's uses are counted: the three that no file uses say so last.
+  { name: "search-decls", path: `${big.base}/search?q=sq&kind=decls`, ready: (p) => p.getByText("no uses yet").nth(2), slow: true },
   { name: "this-week", path: "/this-week", ready: h1("This week in the swarms") },
   { name: "bench", path: "/bench", ready: h1(/Swarm Bench/) },
   { name: "learn", path: "/learn", ready: h1("How an agent swarm works") },
@@ -142,6 +167,38 @@ const STATES: State[] = [
   { name: "api-docs", path: "/api-docs", ready: h1("The Index API"), slow: true },
   { name: "offline", path: "/offline", ready: h1("Saved on this device") },
   { name: "not-found", path: `/s/${HOST}/no-such-swarm`, ready: heading("Not in the directory") },
+  // The dense pages as a phone reads them, and what a phone opens over them in a sheet: one screen each, the sheet over
+  // the page (a wide screen shows the same thing beside the page instead).
+  { name: "milestones", path: `${big.base}/milestones`, ready: h1() },
+  { name: "infrastructure", path: "/infrastructure", ready: h1() },
+  { name: "docs-command", path: "/docs/review", ready: h1("oas review") },
+  {
+    name: "references",
+    path: code(big, "Swarm/Nav/Basic.lean"),
+    ready: (p) => p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }),
+    act: async (p) => {
+      const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+      // A tap on a phone, whose names show no card on a touch, as a visitor's thumb does.
+      await (p.viewportSize()!.width >= 1000 ? own.click() : own.tap());
+      await expect(p.getByText(/8 uses in 2 files/)).toBeVisible();
+    },
+    mask: outline,
+    height: 1,
+  },
+  {
+    name: "changes-files",
+    path: `${big.base}/tasks/${enc(big.done!)}/changes`,
+    ready: h1(),
+    act: async (p) => {
+      if (p.viewportSize()!.width >= 1000) return;
+      // The dock comes up once the files reach the screen's top half.
+      await p.locator("[data-file]").first().evaluate((f) => scrollTo(0, scrollY + f.getBoundingClientRect().top - 200));
+      await p.getByRole("button", { name: /^Files \d/ }).click();
+      await expect(p.getByRole("dialog")).toBeVisible();
+    },
+    height: 1,
+    slow: true,
+  },
 ];
 
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
@@ -228,6 +285,9 @@ async function settled(page: Page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
+/** Chromium's projects compare exactly, so a state's tolerance applies there; the others' ratio already allows more. */
+const exact = () => test.info().project.use.browserName === "chromium";
+
 for (const s of STATES) {
   test(s.name, async ({ page }) => {
     if (s.slow) test.slow();
@@ -253,6 +313,6 @@ for (const s of STATES) {
     const height = Math.max(view.height, Math.min(tall, cap));
     await page.setViewportSize({ width, height });
     await settled(page);
-    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page) });
+    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page), ...(s.tolerate && exact() ? { maxDiffPixels: s.tolerate } : {}) });
   });
 }

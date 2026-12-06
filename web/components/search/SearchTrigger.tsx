@@ -19,7 +19,7 @@ const NOTE_MS = 5000;
 /**
  * The header's search button, and ⌘K / Ctrl-K anywhere the header shows: both open the command palette, loaded on
  * first use and drawn at the end of the body, above everything the page draws. Where the header is hidden (Watch, an
- * embed) the shortcut is left to the browser.
+ * embed) the shortcut is left to the browser. The keyboard layer's / opens it too, with an oas:search event.
  */
 export function SearchTrigger() {
   const [open, setOpen] = useState(false);
@@ -76,7 +76,11 @@ export function SearchTrigger() {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    addEventListener("oas:search", show);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      removeEventListener("oas:search", show);
+    };
   }, [show, close]);
 
   return (
@@ -90,6 +94,7 @@ export function SearchTrigger() {
         onFocus={preload}
         aria-keyshortcuts="Meta+K Control+K"
         aria-haspopup="dialog"
+        data-keys-search=""
       >
         <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
           <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.8" />

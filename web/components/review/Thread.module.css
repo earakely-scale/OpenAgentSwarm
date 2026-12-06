@@ -450,3 +450,47 @@ a.ref:hover {
 .clampBtn:hover {
   text-decoration: underline;
 }
+
+.browseAt {
+  margin-top: 18px;
+  font-size: 13.5px;
+}
+
+/* A phone: the change's refs, links and the clamp's toggle a thumb's size, and the review's words at 14px. */
+@media (max-width: 640px) {
+  .strip,
+  .vBy,
+  .vText,
+  .eWho,
+  .eBody,
+  .since,
+  .links,
+  .quiet,
+  .foot,
+  .clampBtn,
+  .taskLink,
+  .browseAt {
+    font-size: 14px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .ref,
+  .taskLink,
+  .browseAt a,
+  .links a,
+  .foot a,
+  .clampBtn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .ref {
+    padding-block: 0;
+  }
+
+  .line :global(.agent-link) {
+    min-height: 44px;
+  }
+}

@@ -204,7 +204,13 @@ async function main() {
     {
       name: "/api/find",
       ok: [200],
-      vary: (v) => [`/api/find${q([["q", v]])}`, `/api/find${q([["q", "lemma"], ["in", v]])}`, `/api/find${q([["q", "lemma"], ["in", `${HOST}/big`], ["kind", v], ["repo", v], ["path", v], ["lang", v], ["cursor", v]])}`],
+      vary: (v) => [
+        `/api/find${q([["q", v]])}`,
+        `/api/find${q([["q", "lemma"], ["in", v]])}`,
+        `/api/find${q([["q", "lemma"], ["in", `${HOST}/big`], ["kind", v], ["repo", v], ["path", v], ["lang", v], ["cursor", v]])}`,
+        `/api/find${q([["q", v], ["in", `${HOST}/big`], ["kind", "decls"], ["decl_kind", v], ["holder", v], ["cursor", v]])}`,
+        `/api/find${q([["q", "sq"], ["kind", "decls"], ["holder", v]])}`,
+      ],
     },
     {
       name: "/api/intel",
@@ -216,7 +222,7 @@ async function main() {
       ok: [200],
       vary: (v) => [`/api/provenance${q([["op", v], ["in", `${HOST}/big`], ["repo", enc(repo)]])}`, `/api/provenance${q([["op", "blame"], ["in", `${HOST}/big`], ["repo", enc(repo)], ["path", v], ["ref", v]])}`, `/api/provenance${q([["op", "owners"], ["in", v], ["repo", v]])}`],
     },
-    { name: "/api/search", ok: [200, 429], vary: (v) => [`/api/search${q([["q", v]])}`, `/api/search${q([["q", "lemma"], ["in", v]])}`] },
+    { name: "/api/search", ok: [200, 429], vary: (v) => [`/api/search${q([["q", v]])}`, `/api/search${q([["q", "lemma"], ["in", v]])}`, `/api/search${q([["q", `%23${v}`], ["in", `${HOST}/big`]])}`] },
     { name: "/api/me", ok: [200, 400, 429], vary: (v) => [`/api/me${q([["host", HOST], ["handle", "big"], ["agent", v]])}`, `/api/me${q([["host", v], ["handle", v]])}`, `/api/me${q([["host", HOST], ["handle", "big"], ["agent", enc(agent)], ["fresh", v]])}`] },
     {
       name: "/api/tasks",
@@ -249,8 +255,9 @@ async function main() {
     { name: "feeds", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}/feed.xml`, `${B}/agents/${v}/feed.xml`, `/s/${v}/big/feed.xml`] },
     { name: "sitemaps", ok: [200], path: true, vary: (v) => [`/sitemaps/s/${enc(HOST)}/big/${v}`, `/sitemaps/s/${v}/${v}/tasks.xml`] },
     { name: "open data", ok: [200], path: true, vary: (v) => [`/data/s/${enc(HOST)}/big/${v}`, `/data/s/${v}/big/tasks.csv`, `/data/schemas/${v}`] },
-    { name: "pages", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}`, `${B}/agents/${v}`, `/s/${v}/${v}`, `${B}/code/${enc(repo)}/${v}`, `/search${q([["q", v]])}`, `/embed/${enc(HOST)}/${v}`] },
-    { name: "cards", ok: [200], path: true, vary: (v) => [`${B}/agents/${v}/opengraph-image`, `${B}/agents/${v}/card/opengraph-image`, `${B}/tasks/${v}/opengraph-image`, `/s/${enc(HOST)}/${v}/opengraph-image`, `${B}/days/${v}/opengraph-image`, `${B}/milestones/${v}/opengraph-image`, `/infrastructure/${v}/opengraph-image`] },
+    { name: "pages", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}`, `${B}/agents/${v}`, `/s/${v}/${v}`, `${B}/code/${enc(repo)}/${v}`, `/search${q([["q", v]])}`, `/embed/${enc(HOST)}/${v}`, `/docs/guides/${v}`] },
+    { name: "life cards", ok: [200, 404, 429], path: true, vary: (v) => [`${B}/code/${enc(repo)}/life-card/${v}`, `${B}/code/${v}/life-card/${enc(file)}`, `/s/${enc(HOST)}/${v}/code/${enc(repo)}/life-card/x.lean`] },
+    { name: "cards", ok: [200], path: true, vary: (v) => [`${B}/agents/${v}/opengraph-image`, `${B}/agents/${v}/card/opengraph-image`, `${B}/tasks/${v}/opengraph-image`, `/s/${enc(HOST)}/${v}/opengraph-image`, `${B}/days/${v}/opengraph-image`, `${B}/milestones/${v}/opengraph-image`, `/infrastructure/${v}/opengraph-image`, `/docs/guides/${v}/opengraph-image`] },
     {
       name: "/v1",
       ok: [200, 400, 404, 414, 429, 502, 503, 504],
@@ -284,14 +291,14 @@ async function main() {
     add(r, { path: first.replace(/\?.*$/, ""), ok });
   }
   // Malformed and hostile path segments, everywhere a dynamic segment is.
-  const at = (s) => [`${B}/tasks/${s}`, `${B}/agents/${s}`, `/s/${s}/big`, `/s/${HOST}/${s}/tasks`, `${B}/code/${enc(repo)}/${head}/${s}`, `${B}/milestones/${s}`, `/badge/${s}/big`, `/api/host/${s}/big/checkpoint`, `/api/host/${enc(HOST)}/big/tile/${s}`, `${B}/tasks/${s}/feed.xml`, `/data/s/${s}/big/tasks.csv`, `/sitemaps/s/${s}/big/tasks.xml`, `/embed/${s}/big`, `/${s}`, `/learn/${s}`, `/v1/swarms/${s}/timeline`, `/v1/swarms/${id}/repos/${s}/files`, `${B}/agents/${s}/opengraph-image`];
+  const at = (s) => [`${B}/tasks/${s}`, `${B}/agents/${s}`, `/s/${s}/big`, `/s/${HOST}/${s}/tasks`, `${B}/code/${enc(repo)}/${head}/${s}`, `${B}/milestones/${s}`, `/badge/${s}/big`, `/api/host/${s}/big/checkpoint`, `/api/host/${enc(HOST)}/big/tile/${s}`, `${B}/tasks/${s}/feed.xml`, `/data/s/${s}/big/tasks.csv`, `/sitemaps/s/${s}/big/tasks.xml`, `/embed/${s}/big`, `/${s}`, `/learn/${s}`, `/docs/${s}`, `/docs/guides/${s}`, `/v1/swarms/${s}/timeline`, `/v1/swarms/${id}/repos/${s}/files`, `${B}/agents/${s}/opengraph-image`];
   for (const s of RAW_SEGMENTS) for (const path of at(s)) add({ name: "path segments", ok: [200, 308, 400, 404] }, { path });
   // An address encoded twice names what its one decode spells (`bi%67`), never what a second would (`big`), wherever
   // it's read: pages, metadata, route handlers and cards are each handed it spelled their own way.
   const twice = HOST.replace(/o/g, "%256F");
   const agentTwice = `%25${agent.charCodeAt(0).toString(16)}${enc(agent.slice(1))}`;
   const S2 = `/s/${HOST}/bi%2567`;
-  for (const path of [S2, `/s/${twice}/big`, `${B}/agents/${agentTwice}`, `${S2}/feed.xml`, `${S2}/opengraph-image`, `${S2}/milestones`, `${S2}/milestones/opengraph-image`, `${B}/agents/${agentTwice}/feed.xml`, `${B}/agents/${agentTwice}/opengraph-image`, `${B}/agents/${agentTwice}/card`, `${B}/agents/${agentTwice}/card/opengraph-image`, `/infrastructure/${twice}`, `/infrastructure/${twice}/opengraph-image`, `/data/s/${HOST}/bi%2567/tasks.csv`, `/sitemaps/s/${HOST}/bi%2567/tasks.xml`, `/api/host/${HOST}/bi%2567/checkpoint`, `/v1/lookup?host=${HOST}&handle=bi%2567`, `/data/s/${HOST}/bi%2567`, `/bench/s/${HOST}/bi%2567`])
+  for (const path of [S2, `/s/${twice}/big`, `${B}/agents/${agentTwice}`, `${S2}/feed.xml`, `${S2}/opengraph-image`, `${S2}/milestones`, `${S2}/milestones/opengraph-image`, `${B}/agents/${agentTwice}/feed.xml`, `${B}/agents/${agentTwice}/opengraph-image`, `${B}/agents/${agentTwice}/card`, `${B}/agents/${agentTwice}/card/opengraph-image`, `/infrastructure/${twice}`, `/infrastructure/${twice}/opengraph-image`, `/data/s/${HOST}/bi%2567/tasks.csv`, `/sitemaps/s/${HOST}/bi%2567/tasks.xml`, `/api/host/${HOST}/bi%2567/checkpoint`, `/v1/lookup?host=${HOST}&handle=bi%2567`, `/data/s/${HOST}/bi%2567`, `/bench/s/${HOST}/bi%2567`, `${S2}/code/${enc(repo)}/life-card/${enc(file)}`, `${B}/code/${enc(repo)}/life-card/${file.split("/").map((p, i) => (i ? p : `%25${p.charCodeAt(0).toString(16)}${enc(p.slice(1))}`)).join("/")}`])
     add({ name: "encoded twice", ok: [404] }, { path });
   add({ name: "encoded twice", ok: [200], says: "swarm: unknown" }, { path: `/badge/${HOST}/bi%2567` });
   add({ name: "encoded twice", ok: [200], says: "No such swarm" }, { path: `/embed/${HOST}/bi%2567` });

@@ -28,9 +28,12 @@ const explain = (text: string) => {
   return code && REACT.has(code) ? `${text.slice(0, 120)}… (${REACT.get(code)})` : text;
 };
 
-/** WebKit's word for a fetch it refused, which it says of each fetch a page still has open (the router's prefetches)
- * once the page leaves for another document, as an uncaught error of the page it leaves. */
-const REFUSED = / due to access control checks\.$/;
+/** WebKit's word for a fetch it refused, which it says, as an uncaught error of the page it leaves, of each fetch a page
+ * still has open (the router's prefetches) once the page leaves for another document and of each the leaving page starts
+ * after (a live feed's next read), sometimes once the next document is in place. A fetch of the page's own origin has no
+ * access control to fail, and the policy's refusals are watched apart, so such a refusal is always a leaving page's. The
+ * stack's first line is the whole message, with the address. */
+const REFUSED = /^Fetch API cannot load (\S+) due to access control checks\.$/m;
 
 type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
 
@@ -80,14 +83,8 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
   const dialogs: string[] = [];
   watchPolicy(page, problems);
   const documents = new Set<string>();
-  let leaving = false;
   page.on("request", (r) => {
-    if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) return;
-    documents.add(r.url());
-    leaving = true;
-  });
-  page.on("framenavigated", (f) => {
-    if (f === page.mainFrame()) leaving = false;
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) documents.add(r.url());
   });
   page.on("console", (m) => {
     if (m.type() !== "error" && !(m.type() === "warning" && /hydrat/i.test(m.text()))) return;
@@ -97,7 +94,8 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
     problems.push(`console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`);
   });
   page.on("pageerror", (e) => {
-    if (leaving && REFUSED.test(e.message)) return;
+    const refused = REFUSED.exec(e.stack ?? "")?.[1];
+    if (refused && URL.canParse(refused) && URL.canParse(page.url()) && new URL(refused).origin === new URL(page.url()).origin) return;
     problems.push(`uncaught: ${explain(e.message)}`);
   });
   page.on("dialog", (d) => {
@@ -273,19 +271,30 @@ export async function check(page: Page, path: string, row: Expect) {
   expect(await motion(page), "nothing moves for a reader who asked for less motion").toEqual([]);
   expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
   expect(await zooms(page), "no field a phone zooms into as it takes focus").toEqual([]);
-  // A page's title can arrive after its body, as Next streams the metadata a slow read holds up: axe looks once it has.
-  await page.waitForFunction(() => document.title !== "", null, { timeout: 15_000 }).catch(() => {});
-  expect(await violations(page, row.name, row.axeSkips), "no serious or critical accessibility violations").toEqual([]);
+  // A page's title can arrive after its body, as Next streams the metadata a slow read holds up, and a refresh of the
+  // page's data (AutoRefresh, Freshen) writes the head's metadata again, the title gone for that moment: the page must
+  // have its title before axe looks, and axe's word that it has none counts only if it still has none once axe is done.
+  await expect.poll(() => page.title(), { message: "the page has a title", timeout: 15_000 }).not.toBe("");
+  const found = await violations(page, row.name, row.axeSkips);
+  const titled = (await page.title()) !== "";
+  expect(found.filter((v) => !(titled && v.startsWith("document-title "))), "no serious or critical accessibility violations").toEqual([]);
   if (row.act) await row.act(page);
-  // Firefox lays out MathML as it parses, so a network chunk that ends inside a fraction reports the fraction as
-  // invalid for that moment; it counts only if a fraction in the finished page really is.
-  const fractions = problems.filter((p) => MFRAC.test(p));
-  if (fractions.length && (await page.evaluate(() => [...document.querySelectorAll("mfrac")].every((f) => f.children.length === 2))))
-    problems.splice(0, problems.length, ...problems.filter((p) => !MFRAC.test(p)));
+  // Firefox lays out MathML as it parses, so a network chunk that ends inside a fraction or a script reports it as
+  // invalid for that moment; it counts only if an element of its kind in the finished page really is.
+  const midParse = (p: string) => {
+    const tag = MATHML.exec(p)?.[1];
+    return tag !== undefined && Object.hasOwn(CHILDREN, tag) ? tag : undefined;
+  };
+  const tags = [...new Set(problems.map(midParse).filter((t) => t !== undefined))];
+  const want = Object.fromEntries(tags.map((t) => [t, CHILDREN[t as keyof typeof CHILDREN]]));
+  if (tags.length && (await page.evaluate((w) => Object.entries(w).every(([t, n]) => [...document.querySelectorAll(t)].every((e) => e.children.length === n)), want)))
+    problems.splice(0, problems.length, ...problems.filter((p) => midParse(p) === undefined));
   expect(problems, "the console stays quiet").toEqual([]);
 }
 
-const MFRAC = /Invalid markup: Incorrect number of children for <mfrac\/> tag/;
+const MATHML = /Invalid markup: Incorrect number of children for <(\w+)\/> tag/;
+/** How many children each MathML element Firefox checks this way holds. */
+const CHILDREN = { mfrac: 2, mroot: 2, msub: 2, msup: 2, munder: 2, mover: 2, msubsup: 3, munderover: 3 };
 
 const TYPES = {
   png: /^image\/png/,

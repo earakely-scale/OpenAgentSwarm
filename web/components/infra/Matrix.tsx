@@ -101,27 +101,32 @@ export function Matrix({ host, f, now, id, whole }: { host: InfraHost; f: Filter
       </p>
     );
   return (
-    <div className={s.tableWrap} role="region" aria-labelledby={id} tabIndex={0}>
-      <table className={s.matrix}>
-        <caption id={id} className="sr-only">
-          The swarms {host.host} serves, and each part they run on
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Swarm</th>
-            {PARTS.map((k) => (
-              <th key={k} scope="col">
-                {HEAD[k]}
-              </th>
+    <>
+      <p className={s.sideways} aria-hidden="true">
+        It scrolls sideways, part by part.
+      </p>
+      <div className={s.tableWrap} role="region" aria-labelledby={id} tabIndex={0}>
+        <table className={s.matrix}>
+          <caption id={id} className="sr-only">
+            The swarms {host.host} serves, and each part they run on
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Swarm</th>
+              {PARTS.map((k) => (
+                <th key={k} scope="col">
+                  {HEAD[k]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((x) => (
+              <Row key={x.id} swarm={x} f={f} now={now} whole={whole} />
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((x) => (
-            <Row key={x.id} swarm={x} f={f} now={now} whole={whole} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

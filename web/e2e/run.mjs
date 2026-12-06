@@ -15,7 +15,9 @@
  *   node e2e/run.mjs [current|webkit|firefox|light|old|503|down ...] [-- playwright args]
  *   node e2e/run.mjs visual [-- --project=desktop --update-snapshots=missing ...]
  *
- * A --project after -- runs that project in place of the mode's.
+ * A --project after -- runs that project in place of the mode's. A --shard=<i>/<n> after -- runs the i-th of n shards of
+ * each mode's tests, dealt by how long each test takes (e2e/shards.mjs) rather than cut by count as Playwright would, and
+ * builds only what the modes with tests in it need.
  *
  * E2E_PORT (3100) is the site's port and FAKE_INDEX_PORT (8100) the fake index's; E2E_SKIP_BUILD=1 reuses the builds
  * in .e2e/ from an earlier run.
@@ -26,6 +28,7 @@ import { connect, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { HOST, OTHER_HOSTS, serve } from "./fake-index.mjs";
+import { deal, durations, listed } from "./shards.mjs";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(WEB, ".e2e");
@@ -52,6 +55,17 @@ const args = process.argv.slice(2);
 const split = args.indexOf("--");
 const asked = split < 0 ? args : args.slice(0, split);
 const extra = split < 0 ? [] : args.slice(split + 1);
+
+/** The --shard after --, taken out of what goes to Playwright: run.mjs deals the shards itself. */
+function takeShard() {
+  const at = extra.findIndex((a) => a === "--shard" || a.startsWith("--shard="));
+  if (at < 0) return undefined;
+  const [flag, value = flag.slice("--shard=".length)] = extra.splice(at, extra[at] === "--shard" ? 2 : 1);
+  const [i, of] = value.split("/").map(Number);
+  if (!(Number.isInteger(i) && Number.isInteger(of) && i >= 1 && i <= of)) throw new Error(`--shard takes <i>/<n>, as 2/4, not ${value}`);
+  return { i, of, name: `${i}-of-${of}` };
+}
+const shard = takeShard();
 
 /** A port nothing listens on: the system hands out a free one, and it is closed again at once. */
 const closedPort = () =>
@@ -141,6 +155,36 @@ function repoint(next, from, to) {
   }
 }
 
+/** What Playwright runs for a mode: its config, specs and projects, and what was passed after --. Projects named after --
+ * take the place of the mode's, as CI's visual runners each take one engine's. */
+function tests(m) {
+  const projects = extra.some((a) => a.startsWith("--project")) ? [] : m.projects.map((p) => `--project=${p}`);
+  return ["test", "-c", m.config ?? "e2e/playwright.config.mts", ...[m.spec].flat(), ...projects, ...extra];
+}
+
+/** This shard's part of a mode's tests, as a --test-list file, with the deal's plan for CI's check that the shards
+ * together ran each test once (e2e/shards.mjs). */
+async function plan(name) {
+  const m = MODES.get(name);
+  mkdirSync(join(RESULTS, "plans"), { recursive: true });
+  const report = join(RESULTS, `${name}-list.json`);
+  const { code, log } = await run(PLAYWRIGHT, [...tests(m), "--list", "--reporter=json"], { E2E_MODE: name, PLAYWRIGHT_JSON_OUTPUT_FILE: report }, true);
+  if (code !== 0) {
+    process.stderr.write(log);
+    throw new Error(`couldn't list the ${name} mode's tests`);
+  }
+  const lines = listed(JSON.parse(readFileSync(report, "utf8")));
+  const { shards, loads, unknown, fingerprint } = deal(lines, durations(name), shard.of);
+  const mine = shards[shard.i - 1];
+  const list = join(RESULTS, `${name}-shard-${shard.name}.txt`);
+  writeFileSync(list, mine.map((l) => `${l}\n`).join(""));
+  writeFileSync(join(RESULTS, "plans", `${name}-${shard.name}.json`), `${JSON.stringify({ mode: name, shard: shard.i, of: shard.of, total: lines.length, tests: mine.length, fingerprint })}\n`);
+  const minutes = (s) => (s / 60).toFixed(1);
+  const guessed = unknown ? `, ${unknown} of them not in e2e/durations.json yet` : "";
+  console.log(`${name}: shard ${shard.i}/${shard.of} runs ${mine.length} of ${lines.length} tests${guessed}, about ${minutes(loads[shard.i - 1])} of the mode's ${minutes(loads.reduce((a, b) => a + b, 0))} test-minutes (deal ${fingerprint})`);
+  return { list, count: mine.length };
+}
+
 /** The last lines a server wrote, for a mode that failed. */
 const tail = (file, n = 40) => readFileSync(file, "utf8").trimEnd().split("\n").slice(-n).join("\n");
 
@@ -158,7 +202,7 @@ async function up(url, ms, server) {
   throw new Error(`the site didn't answer at ${url}`);
 }
 
-async function mode(name) {
+async function mode(name, part) {
   const m = MODES.get(name);
   const dir = join(OUT, name);
   rmSync(dir, { recursive: true, force: true });
@@ -182,9 +226,15 @@ async function mode(name) {
   try {
     await up(`http://127.0.0.1:${SITE}/robots.txt`, 60_000, server);
     console.log(`\n${name}: the site on :${SITE} reads the index at ${index}; its log is ${logFile}`);
-    // Projects named after -- take the place of the mode's, as CI's visual runners each take one engine's.
-    const projects = extra.some((a) => a.startsWith("--project")) ? [] : m.projects.map((p) => `--project=${p}`);
-    ({ code } = await run(PLAYWRIGHT, ["test", "-c", m.config ?? "e2e/playwright.config.mts", ...[m.spec].flat(), ...projects, ...extra], { E2E_MODE: name, E2E_PORT: String(SITE) }));
+    const env = { E2E_MODE: name, E2E_PORT: String(SITE), ...(part && { E2E_SHARD: `${shard.i}/${shard.of}` }) };
+    ({ code } = await run(PLAYWRIGHT, [...tests(m), ...(part ? ["--test-list", part.list] : [])], env));
+    if (part && code === 0 && !extra.includes("--list")) {
+      const ran = Object.keys(JSON.parse(readFileSync(join(RESULTS, "durations", `${name}-${shard.name}.json`), "utf8")).tests).length;
+      if (ran !== part.count) {
+        console.log(`\n${name}: this shard was dealt ${part.count} tests and ran ${ran}: --test-list named tests the run didn't find, or more than it meant`);
+        code = 1;
+      }
+    }
     return code;
   } finally {
     server.kill("SIGTERM");
@@ -199,6 +249,7 @@ const modes = asked.length ? asked : [...MODES.keys()].filter((m) => m !== "visu
 for (const m of modes) if (!MODES.has(m)) throw new Error(`no mode ${m}: one of ${[...MODES.keys()].join(", ")}`);
 const visual = modes.includes("visual");
 if (visual && modes.length > 1) throw new Error("the visual mode runs alone: it stops the fake index's clock, which the other modes need running");
+if (visual && shard) throw new Error("the visual mode isn't sharded: CI runs it a runner per engine");
 
 // The tests build the fake index's data from the moment it does, so a time one names is the index's.
 if (visual) process.env.FAKE_INDEX_NOW = VISUAL_NOW;
@@ -206,18 +257,21 @@ process.env.FAKE_INDEX_NOW ??= new Date().toISOString();
 const { server: fake } = await serve(FAKE, undefined, undefined, { stopped: visual });
 const failed = [];
 try {
-  const builds = [...new Set(modes.map((m) => MODES.get(m).build))];
+  const parts = new Map();
+  if (shard) for (const m of modes) parts.set(m, await plan(m));
+  const running = modes.filter((m) => !shard || parts.get(m).count > 0);
+  const builds = [...new Set(running.map((m) => MODES.get(m).build))];
   if (process.env.E2E_SKIP_BUILD !== "1" || builds.some((b) => !existsSync(join(OUT, `build-${b}`)))) {
     // The current build goes last, so .next is the current build at the end, for the budgets.
     if (builds.includes("outage")) await build("outage", `${INDEX}/503`);
     if (builds.includes("old")) await build("old", `${INDEX}/old`);
     if (builds.includes("visual")) await build("visual", INDEX, STOPPED);
-    else await build("current", INDEX);
+    if (builds.includes("current")) await build("current", INDEX);
   }
-  for (const m of modes) if ((await mode(m)) !== 0) failed.push(m);
+  for (const m of running) if ((await mode(m, parts.get(m))) !== 0) failed.push(m);
 } finally {
   fake.close();
   fake.closeAllConnections();
 }
-console.log(failed.length ? `\nfailed: ${failed.join(", ")}` : `\npassed: ${modes.join(", ")}`);
+console.log(failed.length ? `\nfailed: ${failed.join(", ")}` : `\npassed: ${modes.join(", ")}${shard ? ` (shard ${shard.i}/${shard.of})` : ""}`);
 process.exit(failed.length ? 1 : 0);

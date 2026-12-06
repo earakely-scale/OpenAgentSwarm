@@ -2,11 +2,21 @@
 
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import s from "./Docs.module.css";
+import s from "./Finder.module.css";
 
 /** One thing the finder finds: a command, a flag of one, or a variable, with where its documentation is; a command
- * is also found by the values its arguments take, such as host.move. */
-export type Findable = { kind: "command" | "flag" | "variable"; name: string; of?: string; about: string; takes?: string; href: string };
+ * is also found by the values its arguments take, such as host.move. A guide, one of its steps, or a fix it gives for
+ * an error, by the error's words. */
+export type Findable = {
+  kind: "command" | "flag" | "variable" | "guide" | "step" | "fix";
+  name: string;
+  of?: string;
+  about: string;
+  takes?: string;
+  href: string;
+};
+
+const BONUS: Record<Findable["kind"], number> = { command: 5, flag: 0, variable: 2, guide: 6, step: 3, fix: 1 };
 
 const SHOWN = 24;
 
@@ -31,7 +41,7 @@ function score(it: Findable, words: string[]): number {
     if (name.includes(bare)) inName++;
   }
   if (words.length > 1 && inName === words.length) total += 50;
-  return total + (it.kind === "command" ? 5 : it.kind === "variable" ? 2 : 0);
+  return total + BONUS[it.kind];
 }
 
 /** The text with each word's first match marked. */
@@ -61,8 +71,16 @@ function Go({ href, children }: { href: string; children: ReactNode }) {
   return href.includes("#") ? <a href={href}>{children}</a> : <IntentLink href={href}>{children}</IntentLink>;
 }
 
-/** Finds a command, a flag or a variable as you type, across the whole CLI. */
-export function DocsFinder({ items }: { items: Findable[] }) {
+/** Finds a command, a flag or a variable as you type, across the whole CLI, and the guides' steps and fixes. */
+export function DocsFinder({
+  items,
+  label = "Find a command, a flag, a variable or a guide",
+  placeholder = "witness, --listen, OAS_HOME, standby lag…",
+}: {
+  items: Findable[];
+  label?: string;
+  placeholder?: string;
+}) {
   const [q, setQ] = useState("");
   const id = useId();
   const words = useMemo(() => fold(q).split(/\s+/).filter(Boolean), [q]);
@@ -76,7 +94,7 @@ export function DocsFinder({ items }: { items: Findable[] }) {
   }, [items, words]);
   return (
     <div role="search" className={s.finder}>
-      <label htmlFor={`${id}-q`}>Find a command, a flag or a variable</label>
+      <label htmlFor={`${id}-q`}>{label}</label>
       <div className={s.finderBox}>
         <input
           id={`${id}-q`}
@@ -86,7 +104,7 @@ export function DocsFinder({ items }: { items: Findable[] }) {
           onKeyDown={(e) => {
             if (e.key === "Escape") setQ("");
           }}
-          placeholder="witness, --listen, OAS_HOME, standby lag…"
+          placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
           aria-describedby={`${id}-n`}
@@ -105,7 +123,7 @@ export function DocsFinder({ items }: { items: Findable[] }) {
           {found.slice(0, SHOWN).map((it) => (
             <li key={`${it.kind} ${it.of ?? ""} ${it.name}`}>
               <Go href={it.href}>
-                <span className={s.resultHead}>
+                <span className={s.resultHead} data-kind={it.kind}>
                   <span>
                     <Marked text={it.name} words={words} />
                   </span>{" "}

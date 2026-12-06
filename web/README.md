@@ -82,6 +82,22 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   one (`--shiki-light`, GitHub's light theme with its greys and reds deepened). Canvases read the scheme
   (`lib/useScheme.ts`) and draw in it; the galaxy stays night sky, a dark panel on a light page (`data-theme="dark"`
   on the stage), and the time-lapse video, the link previews and the badges are the same in either.
+- Every page is driven from the keyboard too (`components/keys/`). A page's parts declare their shortcuts to one
+  registry (`registry.ts`, `useShortcuts`), and one listener, the keyboard layer the footer loads once the page is up,
+  answers each key with the shortcut declared for it, so `?`'s help is always true of the page: a modal dialog,
+  grouped by where each key works, that lights a key pressed in it rather than doing it. The footer says "Press ? for
+  keyboard shortcuts" and lists them for a screen reader. `/` opens search (search's own page takes it for its box);
+  `g` then h, s, m, o, t, a, c, l, d or w goes home, to the swarms, to My agents or to a section of the swarm in the
+  address, or outside one of the swarm the reader was in last (`oas:keys:swarm`); `j` and `k` move a visible focus
+  through a page's main list (tasks, agents, the log, days, search's results, the directory: what carries
+  `data-keys-item`, then its Show more, `data-keys-more`, past which they go on with what it showed) and Enter opens;
+  `[` and `]` go to the item either side of a task, agent, day, milestone or log entry, in its list's order
+  (`lib/neighbours.ts`); `t` cycles the theme (the scheme the system isn't in, then the one it is, then the system's),
+  as the palette's Theme commands keep one. The code's, the change review's, Watch's, search's results', Who wrote
+  this's, the file's life's and the network map's keys are declared there too; a slider's, a calendar's or a set of
+  tabs' usual keys aren't, and the help says so. No key answers in a field, a widget that takes keys or a dialog, or
+  with Ctrl, Cmd or Alt (AltGr aside); the help's switch turns the single keys off for good (`oas:keys`), and what a
+  key activates says so in `aria-keyshortcuts` while it does.
 - A Lean or Python file's page is navigable code once the index answers its code navigation (its `/symbols`,
   `/definition` and `/references`, read through `/api/intel`, a cached route handler, so the page stays static): its
   names link to where they are declared, a card on hover or keyboard focus says what each means (kind, full name,
@@ -95,6 +111,22 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   between names, Enter to what one means, R for its uses, Escape to close any card, one the pointer opened too; Tab
   off a pinned card's end goes back to its name, and closing the uses gives the keyboard back to the name that asked.
   Search's code hits that use a name get Go to definition.
+- A text file's "Its life" opens a player in the file's card in place of its code (`components/life/`) that replays
+  every change the index lists for the file (its latest 30, which it says), oldest first: its growth as a column of
+  lines a step, in the colours of who wrote them (Who wrote this's, in its order, from the blame it read at the page's
+  commit; `lib/shades.ts`), with the scrubber laid over it; the step's task, worker, reviewer and time; and its code as
+  the step left it, what it added and dropped coming in in its writer's colour, a dropped line and the one that took
+  its place shown as a rewrite where they're alike (`lib/inline.ts`), and the rest folded. It reads nothing until it
+  opens, then, where it comes to rest, the step's text, the one before and the one after through `/api/blob`, and the
+  index's blame at the step through `/api/provenance` (the step before's too where the step dropped lines), the next
+  step's blame as well while it plays, two reads at a time at most. Who wrote a line is the blame's, so it's the same
+  however the reader got there; where blame can't say, it's carried from the steps before through a line diff
+  (`lib/life.ts`, the shortest, in linear space; a rewrite too large to diff in good time is counted roughly and says
+  "about"); without blame, as on an older index, a step reads the steps before it one at a time until its colours are
+  known. A link names a step (`#life-<commit>`) and opens there, paused, as a page pinned at a commit opens at the
+  change it shows; a reader who asks for less motion steps through it, nothing moving. The keyboard's keys: ← and →
+  between steps, Home and End, Space to play or pause, Escape to close. A binary file says it can't be played. The
+  page's card draws the file's lines after each change (`code/<repo>/life-card/<path>`).
 - A swarm far past erdos's size costs a page about what erdos's does. The index's answers that outgrow Next's data
   cache, 2 MB a read (a swarm's detail passes it at a few thousand tasks, its timeline and code maps soon after), are
   kept in the process instead (`lib/indexCache.ts`): one read shared while it's in flight, fresh for the page's own
@@ -255,6 +287,7 @@ uncached. POST bodies are read no further than their limit, whatever `Content-Le
 | `/api/vitals` | POST | as above; at most 12 metrics in the shapes `lib/vitals.ts` sends; robots ignored | none: a log line a metric | 0.1/s (8) a visitor, 5/s (300) in all | 204, 400, 403, 413, 429, 405 |
 | `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists | the index, as asked (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes | reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status, type and Cache-Control (a 5xx but 503 as 502; a 503 with the index's `Retry-After`, kept nowhere), 404, 414, 429, 502, 504; any origin, which may read `Retry-After`; CDN 5 s + 30 s stale, an answer named by a commit an hour |
 | `/v1/swarms/<id>/stream` | GET | `after` | the index's event stream, as a rewrite | the index's own: 500 streams at once, a client too far behind dropped | the index's |
+| `/s/<host>/<handle>/code/<repo>/life-card/<path>` | GET | the address's segments, decoded once | a listed swarm's head paths and the file's history (shared reads), then the file at each change the history lists (at most 30), three at a time | past the shared reads, a token a read: 4/s (64) a visitor, 12/s (128) in all | 200 (a plain card, uncached, while the index can't be read), 404 for a swarm, repository or file at the head there isn't, or a binary one, 429; CDN an hour, a minute while a change's text couldn't be read |
 | `/badge/<host>/<handle>` | GET | `metric` one of four | a listed swarm's detail, kept 30 s | 10/s (100) a visitor, 100/s (300) in all | 200 (an unknown swarm's badge), 429; its own CSP; CDN 5 min |
 | `/oembed` | GET | `url` a swarm page of this site; `maxwidth`, `maxheight` positive integers; `format` json | a listed swarm's detail | 5/s (30) a visitor, 30/s (120) in all | 200, 404, 501, 503, 429; CDN 5 min |
 | feeds, sitemaps, open data | GET | the address's segments, decoded once (`lib/segment.ts`), a sitemap's or a file's name from a fixed set | a listed swarm's detail (open data: hourly); an agent's feed its member, a task's its task | ISR: regenerated at most every 30 s (an hour for open data) per address; an agent's feed read on each CDN miss, a member no shared read names within its visitor's budget, then the shared one | 200, 404 (a feed's kept a minute), 429 and 503 an agent's feed past its visitor's or everyone's budget, with `Retry-After`, uncached |
@@ -353,8 +386,9 @@ is one line in `PAGES`; the accessibility debt the suite found on main is `DEBT`
 inside one kind of element, to shrink, never grow. Each mode's server writes to `test-results/<mode>-server.log`, whose
 end is printed when the mode fails.
 
-`node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `E2E_SKIP_BUILD=1` reuses the last
-builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. The fake index runs alone too:
+`node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `-- --shard=2/4` the second of four
+shards of each mode's tests, dealt by how long each test takes on CI (`e2e/durations.json`) rather than cut by count,
+`E2E_SKIP_BUILD=1` reuses the last builds, and `E2E_PORT` and `FAKE_INDEX_PORT` move it off ports 3100 and 8100. The fake index runs alone too:
 `node e2e/fake-index.mjs 8100`, then `OAS_INDEX_URL=http://127.0.0.1:8100 npm run dev` (or `/503`, `/old`). On its
 newborn swarm, the newcomers `SCRIPTED` names join a moment after a page first asks for them and work through their
 first task over its next few polls, each to a state the guided join shows (accepted, sent back with the reviewer's
@@ -365,13 +399,13 @@ note, in review, a lapsed or released claim, a submission back to rebase, a task
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 56
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 63
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, a swarm's
-search and the search of every swarm with hits, a file with who wrote each line beside it, the offline page and a 404,
-among others, and fourteen of them again in the light scheme, `<state>-light`) in four projects of
-`e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844 phone, WebKit as an iPhone 15 and Firefox at
-1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
+search and the search of every swarm with hits, a file with who wrote each line beside it, a name's references and a
+change's files, in the sheet a phone opens them in, the offline page and a 404, among others, and fourteen of them
+again in the light scheme, `<state>-light`) in four projects of `e2e/visual.config.mts`: Chromium at 1280×900 and as a
+390×844 phone, WebKit as an iPhone 15 and Firefox at 1280×900. Each is compared with its baseline, `e2e/visual/<project>/<state>-<platform>.png`, and no pixel may differ
 (past a threshold a quarter of the default, which a 1px border moved on a dark card exceeds). A page longer than about
 two screens is compared over its first 1,800 CSS pixels at a desktop's width and 2,400 at a phone's (`CAP`; a state's
 `height` changes it).
@@ -411,6 +445,8 @@ Firefox), and passes only when every engine does. Its baselines aren't in the re
 tens of MB with each change to shared styles: they are the screenshots of main's last run that passed, kept as that
 run's artifact `web-visual-baselines-<engine>-playwright-<image tag>` for 90 days, and each run on main that passes
 keeps its own. The runs are in Playwright's own image, whose tag names the baselines, so a new image starts them afresh.
+Each run's log names its runner's CPU, which varies from job to job, so a diff can be read beside the CPU that drew the
+baselines.
 
 - **A diff fails it.** The artifact `web-visual-report-<engine>` holds the report: each state that differs with its
   expected, actual and diff, side by side or with a slider.
@@ -442,9 +478,19 @@ When a route means to grow, `node scripts/budgets.mjs --update` sets every budge
 says why.
 
 `node scripts/lighthouse.mjs` (Node 22.19 or later) runs pinned Lighthouse as a phone on a slow network over the pages
-visitors land on, against a production server (`--site`, http://localhost:3706) and one of its swarms (`--swarm
-host/handle`), and prints each page's scores, metrics and what cost it a point. It reaches the server through a proxy
-that names the site's domain as the host, as production's visitors do, since any other host is sent noindex.
+visitors land on and the dense ones they dig into (a file, the searches, the log and an entry, milestones, the
+infrastructure, the docs), against a production server (`--site`, http://localhost:3706) and one of its swarms
+(`--swarm host/handle`), and prints each page's scores, metrics and what cost it a point. It reaches the server through
+a proxy that names the site's domain as the host, as production's visitors do, since any other host is sent noindex.
+
+On a phone (a coarse pointer, or a screen up to 640px wide) the site's header and footer and the dense pages (a file
+and its navigation, a change's review, a task, the history, the network, the log and an entry, milestones, the
+infrastructure, the docs and the searches) draw every control at least 44px square. A name or a task that is a link in
+a line that may wrap takes a line of that height to itself rather than reaching over the lines around it, so that a tap
+on one name never lands on another; a link inside a sentence of running text stays the text's size. A list's row is one
+target with its main link stretched over it, what is read is at least 14px, and only the site's header and a swarm's
+tabs stick at the top, with the history's scrubber under them; a table that scrolls sideways says so, and code, a table
+or a formula in members' text that scrolls takes focus, so that keys scroll it too.
 
 ## At ten times erdos
 
@@ -568,7 +614,11 @@ interaction, the one that shifted most). `node scripts/vitals.mjs <log export> [
 in any of its forms and gives each route's 75th percentile and share rated good for every metric, as Chrome's field data
 does, and what the slow loads had in common.
 
-CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`: runners at once for the current
-index in shards with the budgets (`web-e2e (current)`), the older one, 503 with none, and WebKit and Firefox in shards
-of their own (`web-e2e (browsers)`), each keeping its report, traces and server log when it fails, and the visual
-mode as `web-visual`, a runner per engine. Deployment settings live outside this repository.
+CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`, in shards at once that each
+build the site for their modes: the current index's with the budgets (`web-e2e (current)`), the older index's, 503's and
+none's (`web-e2e (old 503 down)`), and WebKit's, Firefox's and the light scheme's (`web-e2e (browsers)`), each keeping
+its report, traces and server log when it fails, and the visual mode as `web-visual`, a runner per engine. A shard's
+tests are dealt by how long each took on CI, so a mode's shards end at about the same time, and its group's check fails
+unless they ran every test once. When a change moves where the time goes and a mode's shards drift apart, refresh
+`e2e/durations.json` from the artifacts of a run whose shards all reported (`e2e/shards.mjs` says how; it leaves a mode
+as it was when one didn't). Deployment settings live outside this repository.
