@@ -25,7 +25,9 @@ const config: NextConfig = {
   env: { OAS_BUILD: Date.now().toString(36) },
   // Turbopack's default chunking merges one route's CSS modules (the game's, an agent profile's) into a chunk every
   // page loads before it paints; the graph keeps each with the routes that use it.
-  experimental: { cssChunking: "graph" },
+  // A page a link fetched as the reader reached for it (IntentLink) is shown on the click for as long as its server's
+  // copy would be, the pages' revalidate, rather than five minutes.
+  experimental: { cssChunking: "graph", staleTimes: { static: 30 } },
   // The Index API's event stream is passed on as it comes: the index bounds streams itself. Its other reads go through
   // app/v1, which limits what reaches the index.
   async rewrites() {
