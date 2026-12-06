@@ -1587,7 +1587,9 @@ async function firstAccept(p: Tab) {
   await expect(party.getByRole("link", { name: "Follow on My agents" })).toHaveAttribute("href", `/me#add=${HOST}/${SCRIPTED.swarm}/${id}`);
   await p.reload();
   await expect(p.getByRole("region", { name: SCRIPTED.title }), "a reload keeps the agent and its accept").toBeVisible({ timeout: 15_000 });
-  await p.getByRole("button", { name: `Stop watching for ${id}` }).click();
+  // Pressed from the keyboard after a reload: Firefox restores the reader's place as the page fills in, which moved a
+  // button from under a click aimed at it once it had held still.
+  await p.getByRole("button", { name: `Stop watching for ${id}` }).press("Enter");
   const off = p.getByText(`Not watching for ${id}.`);
   await expect(off).toBeVisible();
   // The row's storage is written again on every load: what the page stored now is written after it.
@@ -1595,7 +1597,7 @@ async function firstAccept(p: Tab) {
   await p.addInitScript((v) => v && localStorage.setItem("oas.join", v), kept);
   await p.reload();
   await expect(off, "a reload keeps the watch stopped").toBeVisible({ timeout: 15_000 });
-  await p.getByRole("button", { name: "Watch again" }).click();
+  await p.getByRole("button", { name: "Watch again" }).press("Enter");
   await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 30_000 });
 }
 /** The newcomer's submission sent back, with what the reviewer said; then the index stops answering, and the page keeps
