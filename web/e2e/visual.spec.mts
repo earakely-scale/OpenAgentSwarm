@@ -116,18 +116,34 @@ const STATES: State[] = [
     path: code(big, big.lean),
     storage: { "oas:who-wrote": "1" },
     ready: (p) => p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first(),
-    // On a desktop the first run's card, opened from the keyboard so it stays as the page is scrolled through; on a
-    // phone a run opens a sheet over the page instead, which a full-page capture can't hold still, so the gutter alone.
     act: async (p) => {
-      if (p.viewportSize()!.width < 1000) return;
-      await p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first().press("Enter");
-      await expect(p.getByRole("dialog").getByRole("link", { name: "Its story →" })).toBeVisible();
-      // The keyboard lands on the card's first link, its ring drawn in every shot.
-      await expect(p.getByRole("dialog").getByRole("link").first()).toBeFocused();
+      const strip = p.getByRole("toolbar", { name: /^Who wrote each/ });
+      const first = strip.getByRole("button").first();
+      if (wide(p)) {
+        // The first run's card, opened from the keyboard so it stays as the page is scrolled through.
+        await first.press("Enter");
+        await expect(p.getByRole("dialog").getByRole("link", { name: "Its story →" })).toBeVisible();
+        // The keyboard lands on the card's first link, its ring drawn in every shot.
+        await expect(p.getByRole("dialog").getByRole("link").first()).toBeFocused();
+        return;
+      }
+      // On a phone, CI draws the code's text beside the gutter a device pixel to one side in some runs and not others
+      // (the same page shot again locally is exact); the "file" state holds that text, so here it's drawn clear. Not
+      // masked: a mask is painted over the sheet too.
+      await p.evaluate(() => {
+        const clear = new CSSStyleSheet();
+        clear.replaceSync("pre.shiki, pre.shiki *, pre.shiki *::before, pre.shiki *::after { color: transparent !important; }");
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, clear];
+      });
+      // The gutter is one strip, its runs taking no touch: a thumb on the strip by the first run opens its sheet.
+      await first.scrollIntoViewIfNeeded();
+      const [run, at] = [(await first.boundingBox())!, (await strip.boundingBox())!];
+      await strip.tap({ position: { x: at.width / 2, y: run.y - at.y + run.height / 2 } });
+      await expect(p.getByRole("dialog", { name: /\S/ }).getByRole("link", { name: "Its story →" })).toBeVisible();
     },
-    // On a phone, CI draws the code's text beside the gutter a device pixel to one side in some runs and not others
-    // (the same page shot again locally is exact); the "file" state holds that text, so here it's the gutter alone.
-    mask: (p) => [...outline(p), ...(p.viewportSize()!.width < 1000 ? [p.locator("pre.shiki")] : [])],
+    mask: outline,
+    // A phone's sheet holds the page still beneath it, compared over the screen it rose in.
+    screen: (p) => !wide(p),
     slow: true,
   },
   {
@@ -312,7 +328,8 @@ const STATES: State[] = [
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
 const LIGHT = [
   ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
-  ...["file-hover", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command", "guides", "guide", "keys"],
+  ...["file-hover", "file-who-wrote", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command"],
+  ...["guides", "guides-find", "guide", "guide-step", "keys"],
 ];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 

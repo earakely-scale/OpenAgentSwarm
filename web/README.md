@@ -400,14 +400,14 @@ note, in review, a lapsed or released claim, a submission back to rebase, a task
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 88
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 91
 states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, `/join`
 following a newcomer to its first task accepted, a swarm's search and the search of every swarm with hits, a file with
 who wrote each line beside it, a name's card, a name's references and a change's files in the sheet a phone opens them
 in, a swarm's milestones and one of them, an agent's card, the infrastructure and a host, the operator docs and a
 command's page, the guides, their finder at a fix, a guide with a reader's values and a link to one of its steps, the
-keyboard shortcuts' help, the status page, the offline page and a 404, among others, and twenty-eight of them again in
+keyboard shortcuts' help, the status page, the offline page and a 404, among others, and thirty-one of them again in
 the light scheme, `<state>-light`) in four projects of `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844
 phone, WebKit as an iPhone 15 and Firefox at 1280×900. Each is compared with its baseline,
 `e2e/visual/<project>/<state>-<platform>.png`, and in every engine no pixel may differ (past a threshold a quarter of
@@ -415,8 +415,9 @@ the default, which a 1px border moved on a dark card exceeds): the fonts are fil
 serves the same glyphs. A page longer than about two screens is compared over its first 1,800 CSS pixels at a
 desktop's width and 2,400 at a phone's (`CAP`; a state's `height` changes it, and a sheet a phone opens over a dense
 page, a name's references or a change's files, is compared over one screen). A card or dialog the state opens where the
-reader is (a name's card, the shortcuts' help) is compared over the screen it opened in (`screen`), since scrolling
-through closes a card; so is a guide opened at a step, the screen a link to the step opens.
+reader is (a name's card, the shortcuts' help, and on a phone the sheet of who wrote a run of lines) is compared over
+the screen it opened in (`screen`), since scrolling through closes a card; so is a guide opened at a step, the screen a
+link to the step opens.
 
 A run draws the same pixels as the last because nothing in it moves on its own:
 
@@ -436,8 +437,11 @@ A run draws the same pixels as the last because nothing in it moves on its own:
   Meanwhile the sticky bars stay where they rest at the top: one that stuck during the scroll, Chromium as a phone
   draws back a device pixel off as often as not.
 - What still differs is masked, each with its reason beside it in `STATES`: the verifier's ticker and its verdict's
-  facts, which name how long the check took on its worker's real clock, and the guided join's Live badge, whose
-  blurred backdrop puts its text on a layer Chromium on Linux sets a pixel apart in some runs. The canvases are compared, not
+  facts, which name how long the check took on its worker's real clock; the guided join's Live badge, whose blurred
+  backdrop puts its text on a layer Chromium on Linux sets a pixel apart in some runs; and a file's outline list, whose
+  marked declaration follows the reader's place, which a full-page capture moves. On a phone the code's text beside
+  the who-wrote gutter, which CI draws a device pixel apart in some runs, is drawn clear instead, since a mask would be
+  painted over the sheet above it. The canvases are compared, not
   masked: under reduced motion the network and the code's growth settle to one still frame, and the galaxy, the one
   WebGL canvas, never starts.
 
