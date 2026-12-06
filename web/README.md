@@ -500,27 +500,35 @@ card, the infrastructure and a host, the operator docs and a command's page, the
 index, in Chromium as a mid-range phone on slow 4G (Lighthouse's mobile profile: 412×823 at 1.75×, 150 ms round trips,
 1.6 Mbps down), and its largest contentful paint, cumulative layout shift, the pixels its content moved after it first
 painted, total blocking time and bytes transferred must each be within its budget. Every load of a page measures the
-same, so the budgets are close: one moment is now for the fake index, the server and the browser, as in the visual mode;
-the site's fonts are already in the browser's cache, as after a visitor's first page; and the CPU is slowed not by a
-fixed factor but to a fixed speed, the throttle being how fast a benchmark runs in this machine's browser over a target,
-so a laptop and a CI runner block for about as long. Chrome leaves moves under 3 px out of CLS, so `moved` counts every
-pixel the first two screens' elements moved in the layout after the first paint. It is the same to the pixel on every
-machine measured, so its budget is a page's number and 8 px, fewer than the elements a 1 px shift of the page moves,
-and a page that moves nothing has a budget of 0. A page over a budget is loaded twice more and fails on the median of
-the three. CI's `web` job runs it on the fuzz's build with `--prove`, which then adds a 300 ms task and a 1 px shift to
-the first page, and the shift again to each page that moves after its first paint, each of which its budgets must
-catch.
+same, so the budgets are close: one moment, a whole minute, is now for the fake index, the server and the browser, as in
+the visual mode, so a change made "now" reads "0s ago" in every run; the site's fonts are already in the browser's cache,
+as after a visitor's first page; and the CPU is slowed not by a fixed factor but to a fixed speed, the throttle being
+how fast a benchmark runs in this machine's browser over a target, so a laptop and a CI runner block for about as long.
+Chrome leaves moves under 3 px out of CLS, so `moved` counts the pixels each of the first two screens' elements moved
+in the layout after the first paint, up to 3 an element: every pixel of a move CLS leaves out, and 3 for one it counts,
+however far. Machines lay text out a little differently (CI's runners moved the file view's list a few pixels further
+than a laptop, which the sum of every pixel it used to be multiplied by every element moved), so its budget is a page's
+number and 8 px, room for a stray pixel of rounding or a mover more, and fewer than the elements a 1 px shift of any
+page moves. The pages visitors land on first (a swarm's overview, a file, home) are loaded again as a first visit on a
+360px and a 390px phone meets them, their fonts held back 1.5 s so the first paint is in the fallback faces
+(`app/fallbacks.css`), and their layout shift held to a budget of its own; this needs one of the local fonts each
+fallback names (Arial and Menlo on a Mac, Liberation and DejaVu on Linux), and the lab stops if a face finds none. A
+page over a budget is loaded twice more and fails on the median of the three. CI's `web` job runs it on the fuzz's
+build with `--prove`, which then adds a 300 ms task and a 1 px shift to the first page, the shift again to each page
+that moves after its first paint, and fallbacks 15% wider than the fonts to the first late load, each of which its
+budgets must catch.
 
 ```sh
 node scripts/vitals-lab.mjs                       # builds against the fake index if there's no such build; VITALS_PORT, FAKE_INDEX_PORT
 node scripts/vitals-lab.mjs --only file,search --why       # some pages, and what moved in each load
-node scripts/vitals-lab.mjs --regress block --on docs      # a deliberate 300 ms task (or `shift`, 1 px) on one page
+node scripts/vitals-lab.mjs --only "file@360 late" --why   # a page as a first visit on a 360px phone meets it
+node scripts/vitals-lab.mjs --regress block --on docs      # a deliberate 300 ms task (or `shift`, 1 px, or `fallback`) on one page
 node scripts/vitals-lab.mjs --update              # each page loaded three times, its budgets set at the median plus a margin
 ```
 
-A change that means to move a page's numbers runs `--update` and says why in its commit. The lab measures the second
-page of a visit; a first visit on a slow network also downloads the fonts (about 240 kB on the fake index's pages,
-whose names and goals use Cyrillic, Arabic and Hebrew), and its text can shift when they arrive after the first paint.
+A change that means to move a page's numbers runs `--update` and says why in its commit. The ordinary loads measure the
+second page of a visit; a first visit on a slow network also downloads the fonts (about 240 kB on the fake index's
+pages, whose names and goals use Cyrillic, Arabic and Hebrew), which is what the late loads measure.
 
 `node scripts/lighthouse.mjs` (Node 22.19 or later) runs pinned Lighthouse as a phone on a slow network over the pages
 visitors land on and the dense ones they dig into (a file, the searches, the log and an entry, milestones, the
