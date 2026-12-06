@@ -30,9 +30,9 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
-	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/mcpserver"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
@@ -209,27 +209,6 @@ func ctxWithSignals() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// loadOrMakeKey reads a service's key, making one only where there is none: a key it can't read is an error, never a
-// new identity.
-func loadOrMakeKey(path string) (ed25519.PrivateKey, error) {
-	raw, err := os.ReadFile(path)
-	if err == nil {
-		seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
-		if err != nil || len(seed) != 32 {
-			return nil, fmt.Errorf("%s is corrupt", path)
-		}
-		return ed25519.NewKeyFromSeed(seed), nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	k := proto.NewKey()
-	return k, durable.WriteFile(path, []byte(hex.EncodeToString(k.Seed())), 0o600)
-}
-
 // Infrastructure
 
 func runHost(args []string) error {
@@ -253,7 +232,7 @@ func runHost(args []string) error {
 		*name = strings.TrimPrefix(strings.TrimPrefix(*url, "https://"), "http://")
 		*name = strings.ReplaceAll(*name, ":", "-")
 	}
-	key, err := loadOrMakeKey(filepath.Join(*dir, "host.key"))
+	key, err := keyfile.ReadOrMake(filepath.Join(*dir, "host.key"), filepath.Join(*dir, "swarms"))
 	if err != nil {
 		return err
 	}
@@ -285,7 +264,8 @@ func runWitness(args []string) error {
 	follow := fs.Bool("follow-standbys", false, "also read the lists of the standbys a listed host's swarms name "+
 		"(<host>/witness/lists), so swarms stay witnessed after moving to one")
 	fs.Parse(args)
-	key, err := loadOrMakeKey(filepath.Join(*dir, "witness.key"))
+	key, err := keyfile.ReadOrMake(filepath.Join(*dir, "witness.key"), filepath.Join(*dir, "vkey"),
+		filepath.Join(*dir, "logs.json"))
 	if err != nil {
 		return err
 	}

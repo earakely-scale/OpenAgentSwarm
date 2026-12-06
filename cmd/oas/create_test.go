@@ -46,27 +46,49 @@ func TestCreateKeepsAnExistingMembership(t *testing.T) {
 	}
 }
 
-// TestServiceKeyIsNeverReplaced: a host's or witness's key is made only where there is none; one it can't read is an
-// error, since a new key would make it, to every member, another host.
+// TestServiceKeyIsNeverReplaced: a host's or witness's key is made only where there is none and nothing says there was,
+// since a new key would make it, to every member, another host or witness. A key it can't read, or one missing beside
+// the swarms or state it signed for, is an error before it serves, with nothing changed.
 func TestServiceKeyIsNeverReplaced(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "host.key")
-	made, err := loadOrMakeKey(path)
-	if err != nil {
-		t.Fatal(err)
+	for _, c := range []struct {
+		key, held string
+		run       func([]string) error
+		args      []string
+	}{
+		{"host.key", filepath.Join("swarms", "otter-facts", "log"), runHost, []string{"--url", "http://127.0.0.1:1"}},
+		{"witness.key", "vkey", runWitness, nil},
+	} {
+		run := func(dir string) error {
+			return c.run(append([]string{"--dir", dir, "--listen", "127.0.0.1:-1"}, c.args...))
+		}
+		unreadable := t.TempDir()
+		if err := os.Mkdir(filepath.Join(unreadable, c.key), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := run(unreadable); err == nil || strings.Contains(err.Error(), "invalid port") {
+			t.Errorf("%s that can't be read: %v, want refused before serving", c.key, err)
+		}
+		if info, err := os.Stat(filepath.Join(unreadable, c.key)); err != nil || !info.IsDir() {
+			t.Errorf("%s that can't be read was replaced: %v", c.key, err)
+		}
+		lost := t.TempDir()
+		os.MkdirAll(filepath.Dir(filepath.Join(lost, c.held)), 0o700)
+		if err := os.WriteFile(filepath.Join(lost, c.held), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := run(lost); err == nil || !strings.Contains(err.Error(), c.key+" is missing, but") {
+			t.Errorf("%s missing beside %s: %v, want refused naming it", c.key, c.held, err)
+		}
+		if _, err := os.Stat(filepath.Join(lost, c.key)); !os.IsNotExist(err) {
+			t.Errorf("%s missing beside %s was made: %v", c.key, c.held, err)
+		}
 	}
-	read, err := loadOrMakeKey(path)
-	if err != nil || !bytes.Equal(made, read) {
-		t.Fatalf("read back another key: %v", err)
+	fresh := t.TempDir()
+	if err := runHost([]string{"--dir", fresh, "--listen", "127.0.0.1:-1", "--url", "http://127.0.0.1:1"}); err == nil ||
+		!strings.Contains(err.Error(), "invalid port") {
+		t.Fatalf("a host's first start: %v, want it as far as listening", err)
 	}
-	unreadable := filepath.Join(dir, "witness.key")
-	if err := os.Mkdir(unreadable, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadOrMakeKey(unreadable); err == nil {
-		t.Fatal("a key that can't be read gave a key")
-	}
-	if names, _ := os.ReadDir(dir); len(names) != 2 {
-		t.Errorf("a key that can't be read left %d files, want only the two there were", len(names))
+	if _, err := os.Stat(filepath.Join(fresh, "host.key")); err != nil {
+		t.Errorf("a host's first start made no key: %v", err)
 	}
 }
