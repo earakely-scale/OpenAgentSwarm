@@ -8,7 +8,7 @@ Twelve layers, from fastest to most realistic.
 | Conformance | The language-neutral vectors in `conformance/` ([conformance.md](conformance.md)): the Go code writes them and replays the state logs, and an independent Python checker passes the wire, log, map, exit and drand vectors, checks the state logs' chains and replays them, rules 1 to 5, through its own state machine | `go test -run Vectors ./internal/conformance/ ./internal/state/ && python3 conformance/python/check.py conformance` |
 | Model | TLC checks a TLA+ model of leaving a failed host, standby takeovers and host moves, with restarts at any point, and one of the relay following a rules-5 exit only with its certificate, against faulty members and standbys ([formal/exit](../formal/exit/README.md)) | `formal/exit/check.sh` |
 | Model | TLC checks a TLA+ model of rules 4's clock and drawn reviewers: ticks from an honest, a late or an adversarial host, draws and their open round with and without a submission's `seen_round`, a lazy proposal with an objection and finality, and a bridge's FROZEN CLOCK and TICKS LAG ([formal/clock](../formal/clock/README.md)) | `formal/clock/check.sh` |
-| Trace validation | Behaviors TLC draws from the committee and exit models, replayed on hosts, standbys, a relay and bridges in one process, each step checked against the model's state ([below](#trace-validation)) | `go test -run Traces ./internal/e2e/` (a sample); `OAS_TRACES=50 go test -run TracesTLC ./internal/e2e/` |
+| Trace validation | Behaviors TLC draws from the committee and exit models, replayed on hosts, standbys, a relay and bridges in one process, and from the backup relay's model, replayed on the Go relay, each step checked against the model's state ([below](#trace-validation)) | `go test -run Traces ./internal/e2e/ ./internal/relay/` (a sample); `OAS_TRACES=50 go test -run TracesTLC ./internal/e2e/ ./internal/relay/` |
 | Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test -timeout 30m ./internal/e2e/` |
 | Chaos | Every fault the threat model names, injected into a full swarm, with a report of who caught it and how it recovered | `go test -tags faults -run TestChaos ./internal/e2e/` |
 | Crash | Real `oas` processes killed with SIGKILL at random moments, torn writes and a full disk, checked for lost acknowledgements, rollbacks and diverging replicas | `scripts/crash.sh` |
@@ -299,6 +299,15 @@ marked superseded for good, so that a member short of the log never signed the e
   censoring host, need `-tags faults`; without it they are skipped.
 - With `OAS_TRACE_LAG` set, each committee replay has a third member whose bridge stops once it follows the second
   tenure's host and must catch up after the behavior, tenures behind.
+- The backup relay's model (`formal/relay/BackupTrace.tla`) is replayed on the Go relay alone, in-package
+  (`internal/relay/backup_trace_test.go`): each post a `Submit` that checks its proof and waits in its drand read, which
+  the replay lets answer when the model keeps the post, so posts in flight together are kept in any order the model
+  takes; restarts reopen the relay on its folder. `go test -run TestBackupTraces ./internal/relay/` replays the kept
+  sample (also under `-race`); `OAS_TRACES=<n> go test -run TestBackupTracesTLC ./internal/relay/` draws fresh ones
+  (`OAS_TRACE_CONFIG` another config in `formal/relay/trace`, `OAS_TRACE_SAVE`, `OAS_TRACE_KEEP` as above), and
+  `OAS_TRACE_FILE=<file>` replays one behavior, a trace module or a counterexample TLC printed:
+  `internal/relay/testdata/traces/backup-prefix` keeps the model's counterexamples, which replay on the builds whose
+  bugs they show ([formal/relay](../formal/relay/README.md#trace-validation)).
 
 ## Replaying large swarms
 
