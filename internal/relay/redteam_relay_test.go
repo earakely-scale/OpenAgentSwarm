@@ -168,15 +168,25 @@ func TestBackupsOwnReplacementYieldsToTheHandoffTheSwarmTook(t *testing.T) {
 }
 
 // A faulty member keeps an old follow note of the relay, whose decision the swarm took three handoffs ago, and a
-// proof of that tenure's log, and takes the backup up from it before any honest member posts there. When the relay is
+// proof of that tenure's log, and takes the backup up from it before any honest member posts there, on a swarm born on
+// rules 5 or voted onto it from rules 4. When the relay is
 // lost, the members' proofs are of a log three tenures on, which the backup can't place; it asks for a fresher note
 // (409), and the note every bridge keeps takes it to the swarm. Before, it answered 401, since it held a decision, so
 // no bridge ever sent the note, and the bridge's fallback, a proof under the host before, was two tenures past it too:
 // the backup refused every post for good.
 func TestBackupTakenUpFromAStaleNoteAsksForAFresherOne(t *testing.T) {
+	for _, rules := range []int{5, 4} {
+		t.Run(fmt.Sprintf("rules %d", rules), func(t *testing.T) { staleNote(t, rules) })
+	}
+}
+
+// staleNote is TestBackupTakenUpFromAStaleNoteAsksForAFresherOne on a genesis on rules, a rules-4 one voted onto a
+// committee.
+func staleNote(t *testing.T, rules int) {
 	r1, backup := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
-	w := newWorldOn(t, r1.VKey(), 5, true)
+	w := newWorldOn(t, r1.VKey(), rules, true)
 	w.certified = true
+	w.policy["committee"] = map[string]any{"epoch_rounds": 100, "handoff_rounds": 20}
 	s1, k1 := w.addStandby("member-b")
 	s2, k2 := w.addStandby("member-c")
 	s3, k3 := w.addStandby("member-d")
