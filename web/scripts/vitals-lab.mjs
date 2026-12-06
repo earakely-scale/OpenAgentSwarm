@@ -101,6 +101,8 @@ async function pages() {
     ["host", `/infrastructure/${HOST}`],
     ["docs", "/docs"],
     ["docs-command", "/docs/host"],
+    ["guides", "/docs/guides"],
+    ["guide", "/docs/guides/join-with-your-agent"],
     ["join", "/join"],
     ["status", "/status"],
   ];

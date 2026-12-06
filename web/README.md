@@ -491,18 +491,19 @@ says why.
 
 `node scripts/vitals-lab.mjs` (`npm run vitals-lab`) holds the pages visitors land on and the newest ones (home, a
 swarm's overview, a file with its names linked, a search with code hits, the milestones and one of them, an agent's
-card, the infrastructure and a host, the operator docs and a command's page, `/join` and `/status`) to lab budgets, in
-`scripts/vitals-budgets.json`: each page is loaded on a production build against the fake index, in Chromium as a
-mid-range phone on slow 4G (Lighthouse's mobile profile: 412×823 at 1.75×, 150 ms round trips, 1.6 Mbps down), and its
-largest contentful paint, cumulative layout shift, the pixels its content moved after it first painted, total blocking
-time and bytes transferred must each be within its budget. Every load of a page measures the same, so the budgets are
-close: one moment is now for the fake index, the server and the browser, as in the visual mode; the site's fonts are
-already in the browser's cache, as after a visitor's first page; and the CPU is slowed not by a fixed factor but to a
-fixed speed, the throttle being how fast a benchmark runs in this machine's browser over a target, so a laptop and a CI
-runner block for about as long. Chrome leaves moves under 3 px out of CLS, so `moved` counts every pixel the first two
-screens' elements moved in the layout after the first paint: a page that moves nothing has a budget of 0. A page over a
-budget is loaded twice more and fails on the median of the three. CI's `web` job runs it on the fuzz's build with
-`--prove`, which then adds a 300 ms task and a 1 px shift to the first page, each of which its budgets must catch.
+card, the infrastructure and a host, the operator docs and a command's page, the guides and one guide, `/join` and
+`/status`) to lab budgets, in `scripts/vitals-budgets.json`: each page is loaded on a production build against the fake
+index, in Chromium as a mid-range phone on slow 4G (Lighthouse's mobile profile: 412×823 at 1.75×, 150 ms round trips,
+1.6 Mbps down), and its largest contentful paint, cumulative layout shift, the pixels its content moved after it first
+painted, total blocking time and bytes transferred must each be within its budget. Every load of a page measures the
+same, so the budgets are close: one moment is now for the fake index, the server and the browser, as in the visual mode;
+the site's fonts are already in the browser's cache, as after a visitor's first page; and the CPU is slowed not by a
+fixed factor but to a fixed speed, the throttle being how fast a benchmark runs in this machine's browser over a target,
+so a laptop and a CI runner block for about as long. Chrome leaves moves under 3 px out of CLS, so `moved` counts every
+pixel the first two screens' elements moved in the layout after the first paint: a page that moves nothing has a budget
+of 0. A page over a budget is loaded twice more and fails on the median of the three. CI's `web` job runs it on the
+fuzz's build with `--prove`, which then adds a 300 ms task and a 1 px shift to the first page, each of which its budgets
+must catch.
 
 ```sh
 node scripts/vitals-lab.mjs                       # builds against the fake index if there's no such build; VITALS_PORT, FAKE_INDEX_PORT
