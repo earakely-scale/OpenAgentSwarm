@@ -6,6 +6,7 @@ import { patchFiles, reviewSections } from "@/lib/review";
 import type { Hunk, ReviewFile } from "@/lib/reviewTypes";
 import type { FileStat } from "@/lib/types";
 import { IntentLink } from "./IntentLink";
+import { ScrollRegion } from "./ScrollRegion";
 import s from "./DiffView.module.css";
 
 type Line = { kind: "add" | "del" | "ctx" | "hunk"; text: string; old?: number; new?: number; tokens?: Token[] };
@@ -124,7 +125,7 @@ export async function DiffView({ patch, truncated, review }: { patch: string; tr
           ) : review && !drawn ? (
             <Later f={f} at={at} href={review.href} />
           ) : (
-            <div className="diff-body">
+            <ScrollRegion className="diff-body" label={`The lines of ${f.path}`}>
               <table>
                 <thead className="sr-only">
                   <tr>
@@ -152,7 +153,7 @@ export async function DiffView({ patch, truncated, review }: { patch: string; tr
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </details>
       ))}

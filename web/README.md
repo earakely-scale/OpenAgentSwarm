@@ -538,7 +538,8 @@ tabs stick at the top, with the history's scrubber under them. What scrolls into
 page as much as a link's target, comes to rest below them: the root's scroll-padding keeps them clear (`--bars`,
 `--clear` in `app/globals.css`, an element's own scroll margin being room beyond that), and the keyboard layer does
 where Firefox scrolls focus only out of the window. A table that scrolls sideways says so, and code, a table or a
-formula in members' text that scrolls takes focus, so that keys scroll it too.
+formula in members' text that scrolls takes focus, so that keys scroll it too, as do a declaration's signature and a
+task's diff while they scroll (`lib/useScrolls.ts`).
 
 ## At ten times erdos
 

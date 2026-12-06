@@ -419,6 +419,19 @@ async function declarations(p: Tab) {
   await expect(p.locator("[data-line-target]"), "the use's line is marked in its file").toBeVisible();
 }
 
+/** A signature longer than its box scrolls, and takes focus while it does, named, so that keys scroll it in Safari too;
+ * one that fits stays out of the keyboard's way. An older index has no declarations. */
+async function signatureScrolls(p: Tab) {
+  if (old) return;
+  const sig = p.locator("article").first().locator("pre");
+  await expect(sig, "a signature that fits takes no focus").not.toHaveAttribute("tabindex", "0");
+  await sig.evaluate((el) => (el.style.maxHeight = "1em"));
+  await expect(sig, "one that scrolls takes it").toHaveAttribute("tabindex", "0");
+  await expect(sig).toHaveAccessibleName("The signature of Swarm.Nav.sq");
+  await sig.evaluate((el) => (el.style.maxHeight = ""));
+  await expect(sig, "and fits again, gives it back").not.toHaveAttribute("tabindex", "0");
+}
+
 /** The palette's #: a lone # asks for a name, a name finds its declarations, and Enter opens the best at its line. */
 async function paletteDeclarations(p: Tab) {
   await p.getByRole("button", { name: /^Search swarms, tasks, agents/ }).click();
@@ -2369,7 +2382,7 @@ export const PAGES: Row[] = [
     path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls`,
     landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("group", { name: "Kind of declaration" })),
     says: old ? /matches in titles, names and file paths/ : /used in 2 files/,
-    act: declarations,
+    act: all(signatureScrolls, declarations),
     slow: true,
   },
   {
@@ -2580,7 +2593,6 @@ export const DEBT: { pages: string[]; rule: string; within: string; why: string 
   { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
   { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
-  { pages: ["task", "accepted task", "waiting task"], rule: "scrollable-region-focusable", within: ".diff-body", why: "a diff scrolls sideways but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
 ];
