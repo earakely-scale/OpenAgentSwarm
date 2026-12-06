@@ -94,9 +94,13 @@ replacing. Bridges send the note they keep only on a 409, and their fallback, a 
 neither relay. Every post was refused for good, and at the frozen log there is no relay after either.
 
 **Fix.** A relay that can't place a proof of a tenure past the one it follows (the tenure its checkpoint's origin
-claims, read unchecked) answers 409, under a committee. The claim only turns the refusal into the request; the
-bootstrap is checked on its own, and takes the relay further only by `takesUp`'s rules. The 409's error wraps the 401's,
-so a caller checking for `ErrNeedProof` still finds it.
+claims, read unchecked) answers 409, under a committee, unless it orders the swarm and the proof is of the log it
+decided, which it refuses for what the proof lacks (a certificate) and no other relay's note gives. The claim only turns
+the refusal into the request; the bootstrap is checked on its own, and takes the relay further only by `takesUp`'s
+rules. The 409's error wraps the 401's, so a caller checking for `ErrNeedProof` still finds it, and a bridge whose 409
+no note answers tries the proof under the host before, as after a 401. (The first cut answered 409 to that ordering
+relay's case too, and `TestRules5RelayFollowsAnExitByItsCertificate`, which expects 401 there, caught it in the
+fullcheck.)
 
 ### The backup's own replacement, which the swarm didn't take
 

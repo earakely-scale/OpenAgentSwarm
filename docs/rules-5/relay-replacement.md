@@ -125,7 +125,8 @@ the takeover is lost, and decides no notice that relay orders. A relay a rules-5
 of the swarm, takes a post on the genesis as before when the genesis's host key checks its proof (a swarm still at its
 first tenure), and answers 409 when it doesn't; one taken up from a note that decided nothing answers a proof it can't
 place with 409 too, and so does any relay for a proof of a tenure past the one it follows (the tenure its checkpoint's
-origin claims, read unchecked), so that a bridge sends a fresher note: a backup a faulty member took up from an old note,
+origin claims, read unchecked; for a relay that orders the swarm, not a proof of the log it decided), so that a bridge
+sends a fresher note: a backup a faulty member took up from an old note,
 or a relay the voters name again after the swarm left it ([red-team-relay.md](red-team-relay.md)). A relay that orders
 the swarm takes a later tenure up only from a bootstrap that carries a note it signed itself at the tenure it follows or
 later, so that a relay the swarm left can't take it up onto a log it makes up; and at the same tenure, a backup's own
