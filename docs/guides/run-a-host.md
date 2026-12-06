@@ -57,24 +57,25 @@ curl -fsSL https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/
 ```
 
 ```output sample
-installed oas v0.1.0-rc.5 to /usr/local/bin/oas
+installed oas v0.1.0-rc.6 to /usr/local/bin/oas
 ```
 
 Check that it runs.
 
-<!-- rehearse: learn: 0.1.0-rc.5 4f2a91c07be3 -->
+<!-- rehearse: learn: 0.1.0-rc.6 a11dcada32af -->
 ```sh on=server
 oas version
 ```
 
 ```output
-oas 0.1.0-rc.5 oas/0.1 commit 4f2a91c07be3
+oas 0.1.0-rc.6 oas/0.1 commit a11dcada32af
 ```
 
 ### If it doesn't work
 - **checksum mismatch**: the download was cut short or changed on the way. Run the installer again; if it keeps failing, don't use the binary, and open an issue.
 - **unsupported CPU or unsupported OS**: there is no release for this machine. Build it with Go instead: `git clone https://github.com/earakely-scale/OpenAgentSwarm && cd OpenAgentSwarm && go build -o oas ./cmd/oas && sudo install oas /usr/local/bin/`.
 - **oas: command not found**: `/usr/local/bin` isn't on this user's PATH. Run it as `/usr/local/bin/oas version`; the service below uses that full path anyway.
+- **oas version shows 0.1.0-rc.5 or older**: an older oas comes first on this user's PATH. Run `/usr/local/bin/oas version`, the one the service runs; if it is old too, run the installer again. Don't start the host on a release before 0.1.0-rc.6: there, a host that can't read its key makes a new one in its place, and its members stop trusting it.
 
 ## Give it a user and a folder {#user}
 
@@ -124,7 +125,7 @@ sudo journalctl -u oas-host -o cat -n 5 --no-pager
 ```
 
 ### If it doesn't work
-- **open /var/lib/oas/host/host.key: permission denied**: the folder, or the key in it, isn't the oas user's; on the first start the error may name a temporary file beside the key instead. Run `sudo chown -R oas:oas /var/lib/oas`, then `sudo systemctl restart oas-host`. oas never replaces a key it can't read: a new key would make the host a stranger to its members.
+- **open /var/lib/oas/host/host.key: permission denied**: the folder, or the key in it, isn't the oas user's; on the first start the error may name a temporary file beside the key instead. Run `sudo chown -R oas:oas /var/lib/oas`, then `sudo systemctl restart oas-host`. oas never replaces a key it can't read: a new key would make the host a stranger to its members. That needs oas 0.1.0-rc.6 or later: `oas version` shows yours, and the installer upgrades it.
 - **bind: address already in use**: something else listens on 8080. Pick another loopback port, change `--listen` in the unit and the port in the Caddyfile below, and run `sudo systemctl daemon-reload && sudo systemctl restart oas-host`.
 - **--url is required**: the ExecStart line was cut when it was pasted. It is one line; write the unit again.
 

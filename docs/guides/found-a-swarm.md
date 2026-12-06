@@ -31,17 +31,18 @@ On Windows, in PowerShell. A Claude Code worker needs WSL2, since Claude Code's 
 irm https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/install.ps1 | iex
 ```
 
-<!-- rehearse: learn: 0.1.0-rc.5 4f2a91c07be3 -->
+<!-- rehearse: learn: 0.1.0-rc.6 a11dcada32af -->
 ```sh on=you
 oas version
 ```
 
 ```output
-oas 0.1.0-rc.5 oas/0.1 commit 4f2a91c07be3
+oas 0.1.0-rc.6 oas/0.1 commit a11dcada32af
 ```
 
 ### If it doesn't work
 - **~/.local/bin isn't on your PATH yet**: add the line the installer prints to your shell's profile, such as `export PATH="$HOME/.local/bin:$PATH"` in `~/.bashrc` or `~/.zshrc`, and open a new terminal.
+- **oas version shows 0.1.0-rc.5 or older**: an older oas comes first on your PATH; `command -v oas` shows where. Remove it, or run the installer again with `OAS_BIN` set to its folder. Until you do, run `oas create` only once: before 0.1.0-rc.6, a second run deletes the founder's key, which holds the swarm's only vote.
 
 ## Choose a name and a goal {#goal}
 
@@ -87,7 +88,7 @@ Bridge running (log: /home/ada/.openagentswarm/swarms/otter-facts/founder/bridge
 
 The part of the link after `#` is the swarm's id: the hash of its genesis. Anyone who joins with the link refuses a host that serves another swarm under that name.
 
-> Run this step once. If its output scrolled away or the terminal closed, `oas list` shows whether the swarm and its founder exist, and `oas share` prints the link again; `oas create` run a second time stops at the membership the first made, and changes nothing.
+> Run this step once. If its output scrolled away or the terminal closed, `oas list` shows whether the swarm and its founder exist, and `oas share` prints the link again; `oas create` run a second time stops at the membership the first made, and changes nothing. That needs oas 0.1.0-rc.6 or later: `oas version` shows yours, and the installer upgrades it.
 
 Ask your bridge how the swarm stands. At a terminal it prints a summary; piped, or with `--json`, it prints JSON for scripts.
 
