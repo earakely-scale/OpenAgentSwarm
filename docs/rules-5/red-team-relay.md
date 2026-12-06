@@ -153,8 +153,8 @@ mailbox there within its key's limits: at 64 KiB a message and 60 a minute, one 
 
 **What happened.** When the relay was lost, the members' replacement and every exit signature were refused as full
 (507). Only a standby's `host.move` was kept past the limits, and the backup decides none while it replaces. Frozen for
-good. The relay that orders the swarm has the same hole for exits and skips: a full mailbox there leaves a silent winner
-unskippable.
+good. The relay that orders the swarm had the same hole for exits and skips (a full mailbox there left a silent winner
+unskippable); the fix covers it too.
 
 **Fix.** A member's exit notice (`host.failure`) and exit signature (`exit.sign`) of the next two tenures are kept past
 the per-key and per-swarm limits, held only to the relay's bytes and the key's rate, one of each a key a tenure, as a
@@ -203,8 +203,9 @@ decided, a voted change, or the policy there), drops a `then` it didn't decide i
 A skip of the incoming member's tenure has its base in the tenure the old relay orders, so it is the old relay's order,
 and a successor needs it: the members may take the skip's target. `TestALyingNotesSkipStillWedgesTheNextRelay` has the
 next relay inherit a made-up skip beside a witnessed decision, become the swarm's relay, and refuse the next host's log
-for good. A backup still replacing recovers from a false skip or `then` by the certificates it follows (the replacement
-in place of an inherited exit; a carried takeover); a relay that became the swarm's has neither. Open: the skip needs the
+for good. A backup still replacing should recover from a false skip or `then` by the certificates it follows (the
+replacement in place of an inherited exit; a carried takeover), by analysis, untested; a relay that became the swarm's
+has neither. Open: the skip needs the
 evidence a decision has, the first notice of the tenure after the winner's that skips it, with no notice before it
 showing the winner served.
 
