@@ -665,8 +665,7 @@ deciding on each again, needs the proof each was posted with, which the mailbox 
 
 ## The model
 
-[formal/relay](../../formal/relay/README.md) has two TLA+ models, checked with TLA+ tools v1.7.4 (`check.sh`, about three
-and a half minutes on the dev VM):
+[formal/relay](../../formal/relay/README.md) has three TLA+ models, checked with TLA+ tools v1.7.4 (`check.sh`):
 
 - `Replace.tla`: one frozen handoff while the relay changes, by a staged or mid-tenure vote or because the relay is lost
   for good, with the old relay up, lost at any moment, or reaching only the incoming member and a minority; faulty
@@ -680,6 +679,14 @@ and a half minutes on the dev VM):
   and with the witnesses going down and coming back, or not; and a successor relay taken up from the relay's follow
   note, which inherits its decision on the note's word, by inclusion in a witnessed checkpoint, or as the first notice
   of a witnessed checkpoint (`equivocate-note-*`).
+- `Backup.tla`: the backup relay as the code runs it, step for step, over two handoffs after the relay is lost, with
+  posts checked against one trust and kept under another, restarts, notes that lie about their decision and, with
+  `LieFar`, the lost relay taking the backup up from a note it made at a far tenure; its behaviors replay on the Go
+  relay (`TestBackupTraces`). On the code's build (`back`, with `NoteRule = "first"` and `Step1 = "extended"`),
+  `backup-far` passes `Safety`, `NotWedged`, `InheritsTheFirst` and `OwnNoteFirst` with two lies at any point (8,089,227
+  distinct states), `backup-far-live`, `backup-live` and `backup-r3-first` pass `HandoffsProceed` with strong fairness on
+  each member's replacement, and `backup-far-prefix` shows the far lie's wedge on the red team's build (`yields`).
+  Skips, and which swarms stamp ordinals, aren't modelled there.
 
 What the model changed in the design, before code ran: a bridge finds the relay lost whether or not it read a first
 notice from it (`lostunread-prefix`); bridges follow the incoming member's `host.exit` of either kind

@@ -217,7 +217,8 @@ the two together.
 
 **Attack.** A relay with a voted change waiting signs a note whose decision of the handoff is honest and witnessed, and
 whose `then` (the tenure after, decided while the relay waited to follow the decided host) is made up. Witnessed notes
-inherit `skip` and `then` on the note's word beside a decision that checks.
+inherited `skip` and `then` on the note's word beside a decision that checks (since, only on their own evidence:
+[below](#a-lying-skip-closed-since)).
 
 **What happened.** The next relay followed the incoming member's log, which the takeover made the swarm's relay, and the
 `then` became its decision of the tenure after. It decided nothing more, refused every proof of the next host's log, and,
@@ -352,6 +353,18 @@ by In's move. On the build before the fix (`next`), `backup-early-prefix` violat
 code's build (`yields`: the backup's own replacement gives way to R's handoff decision, and a proof past its tenure asks
 for the note) passes `backup-early` (`Safety`, `NotWedged`; 1,977,780 distinct states, 20 s with 14 workers). The other
 backup configs give the counts the README records, unchanged ([formal/relay/README.md](../../formal/relay/README.md)).
+
+The far note is one the model can express, so it now does: with `LieFar`, the lost relay R takes the backup up from a
+note it made at a far tenure of a log only it holds, at any point, up to `MaxLies` times (`PostLie`). On `yields`,
+`backup-far-prefix` violates `TakesTheSwarmBack` (a backup ahead of the swarm takes a proof of the swarm's latest log
+back, or of the log before) in three states. The code's build since, `back` (a waiting backup asks for a note on any
+proof it can't place and takes it up at any tenure; its own decisions and `then`s survive bootstraps; it refuses a
+notice of a tenure it passed while it waits; members send a proof of the log before when theirs is refused, as bridges
+do), passes `backup-far` (`Safety`, `NotWedged`, `InheritsTheFirst`, `OwnNoteFirst`, two lies, 8,089,227 distinct
+states) and `backup-far-live` (`HandoffsProceed`). TLC found the refusal and the surviving `then` on the way: without
+either, a backup taken back from the lie decided a tenure by a notice that wasn't the first of it in its mailbox
+(`OwnNoteFirst`). The lying skip isn't expressible (the model has no skips), nor which swarms stamp (it is
+rules-agnostic); the unit tests carry those ([formal/relay/README.md](../../formal/relay/README.md#a-lie-at-a-far-tenure)).
 
 ## Tests and how they run
 
