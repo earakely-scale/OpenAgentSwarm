@@ -302,7 +302,8 @@ marked superseded for good, so that a member short of the log never signed the e
 - The backup relay's model (`formal/relay/BackupTrace.tla`) is replayed on the Go relay alone, in-package
   (`internal/relay/backup_trace_test.go`): each post a `Submit` that checks its proof and waits in its drand read, which
   the replay lets answer when the model keeps the post, so posts in flight together are kept in any order the model
-  takes; restarts reopen the relay on its folder. `go test -run TestBackupTraces ./internal/relay/` replays the kept
+  takes; restarts reopen the relay on its folder, and the lost relay's note at a far tenure (the model's `Lie`) is a
+  post with a made-up log's proof and a bootstrap the lost relay signed. `go test -run TestBackupTraces ./internal/relay/` replays the kept
   sample (also under `-race`); `OAS_TRACES=<n> go test -run TestBackupTracesTLC ./internal/relay/` draws fresh ones
   (`OAS_TRACE_CONFIG` another config in `formal/relay/trace`, `OAS_TRACE_SAVE`, `OAS_TRACE_KEEP` as above), and
   `OAS_TRACE_FILE=<file>` replays one behavior, a trace module or a counterexample TLC printed:
