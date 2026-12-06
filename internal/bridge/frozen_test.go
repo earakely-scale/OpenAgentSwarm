@@ -216,11 +216,20 @@ func TestNoFrozenClockWhenTheHostMayNotTick(t *testing.T) {
 	}
 }
 
-// TestANewHostIsntFrozenBeforeItsFirstTick checks that a host is measured for a frozen clock from its first tick, or
-// from the round drand was at when this bridge first read it in the host's tenure: a swarm's first host before it
-// ticks, and the standby an exit moved the swarm to, whose replica still has the old host's last round, would
-// otherwise count as stalled at once. One that never ticks still does, a stall later.
-func TestANewHostIsntFrozenBeforeItsFirstTick(t *testing.T) {
+// exitLog is a generated swarm whose host stopped ticking with a lease waiting on the clock (of 6,000 rounds, which
+// outlasts every test's drand), and an exit to its
+// standby: the log holds the genesis, a join, a claim, the old host's last ticks and the standby's host.exit.
+type exitLog struct {
+	g         *loadLog
+	path      string
+	standby   *loadActor // the new host, whose chain the host.exit began
+	untilTick int64      // the entries before the swarm's first tick
+	exitAt    int64      // the host.exit's index
+	round     uint64     // the old host's last tick's round, the clock the standby takes over
+}
+
+func newExitLog(t *testing.T) *exitLog {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "log.jsonl")
 	g := newLoadLog(t, path, 4)
 	founder := &loadActor{id: "founder", key: g.key()}
@@ -233,7 +242,7 @@ func TestANewHostIsntFrozenBeforeItsFirstTick(t *testing.T) {
 		Key: proto.DIDKey(sbKey.Public().(ed25519.PublicKey)), VKey: vkey}
 	gen := state.Genesis{Kind: "swarm.genesis", Name: "load", Goal: "Carry a load", Join: state.Join{Mode: "open"},
 		HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: state.RulesVersion,
-		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20, Standbys: []state.Standby{sb},
+		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20, Lease: 6000, Standbys: []state.Standby{sb},
 			Beacon: &state.Beacon{ChainHash: strings.Repeat("0b", 32), PublicKey: g.chain.PublicKeyHex(), Period: 3,
 				Scheme: beacon.Scheme}}}
 	if !g.send(founder, gen, "", nil) {
@@ -254,63 +263,216 @@ func TestANewHostIsntFrozenBeforeItsFirstTick(t *testing.T) {
 	if !g.send(worker, map[string]any{"oas": "task.claim", "task": task}, "", nil) {
 		t.Fatal("claim refused")
 	}
-	untilTick := g.n
+	x := &exitLog{g: g, path: path, standby: &loadActor{id: "host", key: sbKey}, untilTick: g.n}
 	g.tick()
 	g.tick()
-	x := state.ExitStatement{Swarm: g.st.SwarmID, Tenure: 1, BaseSize: g.n, BaseRoot: "unchecked", Target: sb}
+	x.exitAt, x.round = g.n, g.st.Round
+	st := state.ExitStatement{Swarm: g.st.SwarmID, Tenure: 1, BaseSize: g.n, BaseRoot: "unchecked", Target: sb}
 	var sigs []proto.Message
 	for _, a := range []*loadActor{founder, worker} {
-		sig, err := exitcert.Sign(x, a.id, a.key) // the form rules 5 counts
+		sig, err := exitcert.Sign(st, a.id, a.key) // the form rules 5 counts
 		if err != nil {
 			t.Fatal(err)
 		}
 		sigs = append(sigs, sig)
 	}
-	if !g.send(&loadActor{id: "host", key: sbKey}, map[string]any{"oas": "host.exit", "swarm": x.Swarm,
-		"tenure": x.Tenure, "base_size": x.BaseSize, "base_root": x.BaseRoot, "target": x.Target,
-		"signatures": sigs}, "", nil) {
+	if !g.send(x.standby, map[string]any{"oas": "host.exit", "swarm": st.Swarm, "tenure": st.Tenure,
+		"base_size": st.BaseSize, "base_root": st.BaseRoot, "target": st.Target, "signatures": sigs}, "", nil) {
 		t.Fatal("host.exit refused")
 	}
-	if err := g.w.Flush(); err != nil {
+	x.flush(t)
+	return x
+}
+
+// tick logs a tick of the new host's at round.
+func (x *exitLog) tick(t *testing.T, round uint64) {
+	t.Helper()
+	if !x.g.send(x.standby, map[string]any{"oas": "clock.tick", "round": round,
+		"signature": hex.EncodeToString(x.g.chain.Sign(round)), "root": x.g.st.Root()}, "", nil) {
+		t.Fatalf("the new host's tick at %d refused", round)
+	}
+}
+
+func (x *exitLog) flush(t *testing.T) {
+	t.Helper()
+	if err := x.g.w.Flush(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// membership opens a bridge holding the log's first n entries, reading drand from the server that answers latest,
+// with a stall limit of a minute. poll has it read drand at round and returns its finding.
+func (x *exitLog) membership(t *testing.T, n int64, latest *atomic.Uint64, url string) (*Bridge,
+	func(round uint64) string) {
+	t.Helper()
+	dir := loadMembership(t, x.path, x.g, n)
+	cfg, _ := ReadConfig(dir)
+	cfg.DrandURL, cfg.StallAfter = url, "1m" // 20 rounds
+	WriteConfig(dir, cfg)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	return b, func(round uint64) string {
+		latest.Store(round)
+		b.drandAt, b.drand = time.Time{}, nil
+		b.pollDrand(context.Background())
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.failureLocked()
+	}
+}
+
+// drandServer serves g's beacon at whatever round latest holds.
+func drandServer(t *testing.T, g *loadLog) (*atomic.Uint64, string) {
 	var latest atomic.Uint64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := latest.Load()
 		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%s"}`, n, hex.EncodeToString(g.chain.Sign(n)))
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return &latest, srv.URL
+}
+
+// TestANewHostIsntFrozenBeforeItsFirstTick checks that a host is measured for a frozen clock from its first tick, or
+// from the round drand was at when this bridge first read it in the host's tenure: a swarm's first host before it
+// ticks, and the standby an exit moved the swarm to, whose replica still has the old host's last round, would
+// otherwise count as stalled at once. One that never ticks still does, a stall later.
+func TestANewHostIsntFrozenBeforeItsFirstTick(t *testing.T) {
+	x := newExitLog(t)
+	latest, url := drandServer(t, x.g)
 	for _, c := range []struct {
 		name string
 		n    int64
-	}{{"a swarm's first host", untilTick}, {"the standby an exit moved to", g.n}} {
-		dir := loadMembership(t, path, g, c.n)
-		cfg, _ := ReadConfig(dir)
-		cfg.DrandURL, cfg.StallAfter = srv.URL, "1m" // 20 rounds
-		WriteConfig(dir, cfg)
-		b, err := Open(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
+	}{{"a swarm's first host", x.untilTick}, {"the standby an exit moved to", x.g.n}} {
+		b, poll := x.membership(t, c.n, latest, url)
 		if st := b.State(); int64(st.Entries) != c.n || !st.NeedsTick() {
 			t.Fatalf("%s: the replica holds %d entries (needs a tick: %v)", c.name, st.Entries, st.NeedsTick())
 		}
-		b.drandRound = g.st.Round + 500 // read before the exit, while the old host stalled
-		poll := func(round uint64) string {
-			latest.Store(round)
-			b.drandAt, b.drand = time.Time{}, nil
-			b.pollDrand(context.Background())
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			return b.failureLocked()
-		}
-		if f := poll(g.st.Round + 1000); f != "" || len(b.alarms) != 0 {
+		b.drandRound = x.g.st.Round + 500 // read before the exit, while the old host stalled
+		if f := poll(x.g.st.Round + 1000); f != "" || len(b.alarms) != 0 {
 			t.Errorf("%s, before its first tick: finding %q, alarms %v", c.name, f, b.alarms)
-		} else if f := poll(g.st.Round + 1021); f != "stall" {
+		} else if f := poll(x.g.st.Round + 1021); f != "stall" {
 			t.Errorf("%s, a stall after this bridge first read drand with no tick: finding %q", c.name, f)
 		}
 		b.Close()
 	}
+}
+
+// TestANewHostsLaggingFirstTicksArentAFrozenClock is the validation soak's needless exit. The standby an exit moved the
+// swarm to takes over the clock the old host left, and the rules have it tick first at each draw or claim window round
+// that clock passed, so its first ticks lag drand by as long as the takeover took. A bridge that followed it fetched
+// the host.exit and those ticks at once, measured the host from the last of them against drand as it read it before,
+// and posted an exit of the new tenure a second after following it. The host is measured from no earlier than this
+// bridge's first drand read in its tenure, the ticks applied or not, whether it follows the takeover or replays it at
+// a start; and one that then stops ticking is still found, a stall later. One that ticks on keeps its clock its own.
+func TestANewHostsLaggingFirstTicksArentAFrozenClock(t *testing.T) {
+	x := newExitLog(t)
+	old := x.round
+	// drand is at old+1000 when the standby takes over; it ticks at each round no tick may pass first, the claim
+	// window's close among them.
+	var owed []uint64
+	for r := x.g.st.TickRound(old + 1000); r < old+1000; r = x.g.st.TickRound(old + 1000) {
+		x.tick(t, r)
+		owed = append(owed, r)
+	}
+	if len(owed) == 0 || owed[len(owed)-1] > old+200 {
+		t.Fatalf("the new host's first ticks are at %v, want the claim window's rounds, near the old host's %d", owed,
+			old)
+	}
+	x.flush(t)
+	var taken []host.Entry
+	f, err := os.Open(x.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for i := int64(0); sc.Scan(); i++ {
+		var e host.Entry
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			t.Fatal(err)
+		}
+		if i >= x.exitAt {
+			taken = append(taken, e)
+		}
+	}
+	f.Close()
+	if len(taken) != 1+len(owed) {
+		t.Fatalf("%d entries from the host.exit on, want it and %d ticks", len(taken), len(owed))
+	}
+	latest, url := drandServer(t, x.g)
+
+	b, poll := x.membership(t, x.exitAt, latest, url)
+	if f := poll(old + 15); f != "" {
+		t.Fatalf("the old host 15 rounds past its last tick: finding %q", f)
+	}
+	if f := poll(old + 1000); f != "stall" {
+		t.Fatalf("the old host stalled, a lease waiting: finding %q", f)
+	}
+	for _, e := range taken {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.mu.Lock()
+	f0, round := b.failureLocked(), b.st.Round
+	b.mu.Unlock()
+	if want := owed[len(owed)-1]; round != want {
+		t.Fatalf("the replica's round is %d, want the new host's last tick's, %d", round, want)
+	}
+	if f0 != "" {
+		t.Fatalf("following the takeover, its ticks %d rounds behind drand as read before it: finding %q",
+			old+1000-round, f0)
+	}
+	if f := poll(old + 1000); f != "" {
+		t.Fatalf("this bridge's first drand read in the new tenure: finding %q", f)
+	}
+	if f := poll(old + 1020); f != "" {
+		t.Fatalf("20 rounds after this bridge's first read in the tenure: finding %q", f)
+	}
+	x.tick(t, old+1015)
+	x.flush(t)
+	if err := b.applyEntry(x.lastEntry(t), 0); err != nil {
+		t.Fatal(err)
+	}
+	if f := poll(old + 1035); f != "" {
+		t.Fatalf("20 rounds past the new host's tick at the current round: finding %q", f)
+	}
+	if f := poll(old + 1036); f != "stall" {
+		t.Fatalf("21 rounds past the new host's last tick, a lease waiting: finding %q", f)
+	}
+
+	again, poll := x.membership(t, x.g.n-1, latest, url) // the takeover and its lagging ticks, replayed at a start
+	again.drandRound = old + 1000                        // as read before the restart
+	again.mu.Lock()
+	f0 = again.failureLocked()
+	again.mu.Unlock()
+	if f0 != "" {
+		t.Fatalf("replaying the takeover, before a drand read: finding %q", f0)
+	}
+	if f := poll(old + 1000); f != "" {
+		t.Fatalf("replaying the takeover, the first drand read: finding %q", f)
+	}
+	if f := poll(old + 1021); f != "stall" {
+		t.Fatalf("replaying the takeover, a stall after the first read with no tick since: finding %q", f)
+	}
+}
+
+// lastEntry is the log's newest entry, as the host serves it.
+func (x *exitLog) lastEntry(t *testing.T) host.Entry {
+	t.Helper()
+	raw, err := os.ReadFile(x.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	var e host.Entry
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &e); err != nil {
+		t.Fatal(err)
+	}
+	return e
 }
 
 // TestAStaleDrandReadDoesntStartAHandoffsDeadline checks that a drand read which began before the bridge applied an
@@ -453,9 +615,9 @@ func TestAMessageDuringAHandoffGoesToTheRelay(t *testing.T) {
 
 // TestALateTakeoverIsNotFoundFailedBeforeADrandRead checks that a bridge that applied the host.exit of a tenure whose
 // term was over before the takeover (a handoff a witness outage held up) doesn't find that host failed on drand's round
-// as it read it before the takeover: the host logs its epoch.end at once, and a bridge that found it failed first
-// posted an exit skipping a healthy tenure. It waits for its first read in the tenure, then gives the host
-// handoff_rounds from it.
+// as it read it before the takeover: the host logs its epoch.end at once, after any ticks its clock owes from before,
+// and a bridge that found it failed first posted an exit skipping a healthy tenure. It waits for its first read in the
+// tenure, those ticks applied or not, then gives the host handoff_rounds from it.
 func TestALateTakeoverIsNotFoundFailedBeforeADrandRead(t *testing.T) {
 	a := state.Standby{Name: "member-a", Key: "did:key:a"}
 	c := state.Standby{Name: "member-b", Key: "did:key:b"}
@@ -464,11 +626,15 @@ func TestALateTakeoverIsNotFoundFailedBeforeADrandRead(t *testing.T) {
 	st.Tenure = 2
 	st.Policy = state.Policy{Voting: "all", Standbys: []state.Standby{a, c},
 		Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40}}
-	b := &Bridge{st: st, drandRound: 600, untickedTenure: true}
+	b := &Bridge{st: st, drandRound: 600, tenureUnread: true}
 	if got := b.committeeFailureLocked(); got != "" {
 		t.Fatalf("no drand read in the tenure yet, its term long over: finding %q, want none", got)
 	}
-	b.tenureDrand = 600
+	st.Round = 410 // a tick at a round its clock owed, before this bridge read drand
+	if got := b.committeeFailureLocked(); got != "" {
+		t.Fatalf("no drand read in the tenure yet, a tick it owed applied: finding %q, want none", got)
+	}
+	b.tenureUnread, b.tenureFrom = false, 600
 	for _, c := range []struct {
 		round uint64
 		want  string
@@ -477,6 +643,121 @@ func TestALateTakeoverIsNotFoundFailedBeforeADrandRead(t *testing.T) {
 		if got := b.committeeFailureLocked(); got != c.want {
 			t.Fatalf("first read in the tenure at 600, drand at %d: finding %q, want %q", c.round, got, c.want)
 		}
+	}
+}
+
+// TestALateTakeoversOwedTicksArentAHandoffFailure checks the committee's side of a lagging takeover with the log's own
+// entries: the incoming member of a handoff a witness outage held up takes over after its whole term, which counts
+// from the handoff's round, and logs the ticks its clock owes before its epoch.end. A bridge that applied its
+// host.exit and such a tick before reading drand found it failed at once, measured from its term's end, as if the
+// tick were this bridge's first read in the tenure; it gives the host handoff_rounds from that read.
+func TestALateTakeoversOwedTicksArentAHandoffFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 11)
+	keys := map[string]ed25519.PrivateKey{}
+	var sbs []state.Standby
+	for _, name := range []string{"member-a", "member-b"} {
+		k := g.key()
+		vkey, err := sumdbnote.NewEd25519VerifierKey(name, k.Public().(ed25519.PublicKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[name] = k
+		sbs = append(sbs, state.Standby{Name: name, URL: "https://" + name + ".example",
+			Key: proto.DIDKey(k.Public().(ed25519.PublicKey)), VKey: vkey})
+	}
+	founder := &loadActor{id: "founder", key: g.key()}
+	gen := state.Genesis{Kind: "swarm.genesis", Name: "late", Goal: "Take a late turn", Join: state.Join{Mode: "open"},
+		HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: 5,
+		Policy: state.Policy{Voting: "all", Standbys: sbs, Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40},
+			Beacon: &state.Beacon{ChainHash: strings.Repeat("0b", 32), PublicKey: g.chain.PublicKeyHex(), Period: 3,
+				Scheme: beacon.Scheme}}}
+	if !g.send(founder, gen, "", nil) {
+		t.Fatal("genesis refused")
+	}
+	worker := &loadActor{id: "load-0", key: g.key()}
+	g.byID[worker.id] = worker
+	if !g.send(worker, map[string]any{"oas": "member.join", "harness": "scripted"}, "", nil) {
+		t.Fatal("join refused")
+	}
+	g.tickAt(100)
+	end, _ := g.st.TermEnd()
+	if !g.send(g.host, map[string]any{"oas": "epoch.end", "round": end,
+		"signature": hex.EncodeToString(g.chain.Sign(end))}, "", nil) {
+		t.Fatal("epoch.end refused")
+	}
+	in := *g.st.Moving
+	base := g.n
+	incoming := &loadActor{id: "host", key: keys[in.Name]}
+	if !g.send(incoming, map[string]any{"oas": "host.exit", "swarm": g.st.SwarmID, "tenure": g.st.Tenure + 1,
+		"base_size": base, "base_root": "unchecked", "target": in, "signatures": []any{}}, "", nil) {
+		t.Fatal("the incoming member's host.exit refused")
+	}
+	termEnd, _ := g.st.TermEnd()
+	owed := end + 5
+	if !g.send(incoming, map[string]any{"oas": "clock.tick", "round": owed,
+		"signature": hex.EncodeToString(g.chain.Sign(owed)), "root": g.st.Root()}, "", nil) {
+		t.Fatal("the owed tick refused")
+	}
+	if err := g.w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var taken []host.Entry
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for i := int64(0); sc.Scan(); i++ {
+		var e host.Entry
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			t.Fatal(err)
+		}
+		if i >= base {
+			taken = append(taken, e)
+		}
+	}
+	f.Close()
+	dir := loadMembership(t, path, g, base)
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	late := termEnd + 300 // drand when the incoming member took over, its whole term and handoff_rounds since
+	b.mu.Lock()
+	b.tenureUnread, b.tenureFrom, b.drandRound = false, end, late // read during the handoff, before the takeover
+	b.mu.Unlock()
+	for _, e := range taken {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finding := func(round uint64, read bool) string {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if read && b.tenureUnread {
+			b.tenureUnread, b.tenureFrom = false, round // as pollDrand records its first read in the tenure
+		}
+		b.drandRound = round
+		return b.committeeFailureLocked()
+	}
+	if st := b.State(); st.HostKey != in.Key || st.Round != owed || st.Moving != nil {
+		t.Fatalf("the replica's host %s at round %d (moving %v), want %s at the owed tick's %d", st.HostKey, st.Round,
+			st.Moving, in.Key, owed)
+	}
+	if got := finding(late, false); got != "" {
+		t.Fatalf("its host.exit and owed tick applied, drand as read before the takeover: finding %q", got)
+	}
+	if got := finding(late, true); got != "" {
+		t.Fatalf("this bridge's first read in the tenure: finding %q", got)
+	}
+	if got := finding(late+40, false); got != "" {
+		t.Fatalf("handoff_rounds after this bridge's first read in the tenure: finding %q", got)
+	}
+	if got := finding(late+41, false); got != "handoff" {
+		t.Fatalf("past handoff_rounds after this bridge's first read, the term long over: finding %q", got)
 	}
 }
 

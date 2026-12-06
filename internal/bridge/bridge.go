@@ -384,8 +384,11 @@ type Bridge struct {
 	drandAt         time.Time // when pollDrand last asked drand
 	drandRound      uint64    // drand's latest round as this bridge last read it
 	frozenSaid      bool      // the FROZEN CLOCK alarm is raised for the current stall
-	untickedTenure  bool      // the host hasn't ticked in its tenure yet (from the genesis or its host.exit)
-	tenureDrand     uint64    // drand's round when this bridge first read it in such a tenure
+	// tenureUnread: this bridge hasn't read drand since it applied the host's tenure's first entry (the genesis or the
+	// host.exit); tenureFrom is drand's round at that first read, from which the host's clock is judged at the
+	// earliest: its first ticks may be at rounds its clock owed from before it took over.
+	tenureUnread bool
+	tenureFrom   uint64
 	// Under a rules-5 committee: drand's round when this bridge first read it after an epoch.end froze the log, the
 	// round that epoch.end named, and, once the next host took over, one past the latest receipt round of the relay
 	// messages it must log before its first clock entry (0: none owed).
@@ -916,7 +919,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 				b.st.GoalVersion)})
 		}
 		if eff.Kind == "swarm.genesis" || eff.Kind == "host.exit" {
-			b.untickedTenure, b.tenureDrand = true, 0
+			b.tenureUnread, b.tenureFrom = true, 0
 		}
 		if eff.Kind == "host.exit" {
 			b.forcedBelow, b.forcedState, b.forcedRead = 0, nil, false
@@ -966,7 +969,6 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Handoff.Round})
 		}
 		if eff.Kind == "clock.tick" {
-			b.untickedTenure = false
 			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Round})
 			// Only a tick fetched as the host's newest, or logged after the replica last held the host's whole log,
 			// is measured, and only once a checkpoint said which that is: a replay or a catch-up meets ticks logged
