@@ -92,8 +92,10 @@ export function wantRead() {
 }
 
 /** However quiet its swarm, a live page whose feed brought something no part of it shows reads the index at most this
- * often, a minute after the first such event at the soonest. */
+ * often, a minute after the first such event at the soonest. A read that came back no newer (a cache that hasn't
+ * caught up yet) puts the next one off twice as long, up to RARE_MAX_MS. */
 const RARE_MS = 5 * 60_000;
+const RARE_MAX_MS = 20 * 60_000;
 const SETTLE_MS = 60_000;
 /** A page whose feed has been unreachable this long falls back to reading the index every `seconds`. */
 const DOWN_MS = 20_000;
@@ -101,7 +103,7 @@ let downSince = 0;
 
 /** What the page's feed says now: whether it's down, the first event since the page's read that no part shows, and
  * when the read goes out of date without an event saying so (a lease that runs out). */
-function followed(): { down: boolean; unshown?: LiveEvent; due?: number } | undefined {
+function followed(): { down: boolean; unshown?: LiveEvent; due?: number; read?: string } | undefined {
   const all = [...followers];
   if (!all.length) return undefined;
   const swarm = all[0].swarm;
@@ -114,7 +116,8 @@ function followed(): { down: boolean; unshown?: LiveEvent; due?: number } | unde
   const mine = all.filter((f) => f.swarm === swarm);
   const after = Math.min(...mine.map((f) => f.after));
   const unshown = snap.events.find((e) => e.index > after && !mine.some((f) => e.index > f.after && f.shows?.(e)));
-  return { down: false, unshown, due: Math.min(...mine.map((f) => f.due ?? Infinity)) };
+  const due = Math.min(...mine.map((f) => f.due ?? Infinity));
+  return { down: false, unshown, due, read: `${after} ${due}` };
 }
 
 /** An event no part shows that the page heard this soon after it was read: the read was behind already, as a page a
@@ -136,6 +139,8 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
     refreshedAt = Date.now();
     wanted = 0;
     let behind = false;
+    let firedOn: string | undefined;
+    let misses = 0;
     const tick = () => {
       if (pending || document.visibilityState !== "visible") return;
       const now = Date.now();
@@ -147,8 +152,15 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
         if (now - f.unshown.received < BEHIND_WAIT_MS) return;
         behind = true;
         refresh(router);
-      } else if (now - refreshedAt < RARE_MS) return;
-      else if ((f.unshown && now - f.unshown.received >= SETTLE_MS) || (f.due ?? Infinity) <= now) refresh(router);
+      } else {
+        const same = firedOn === f.read;
+        if (now - refreshedAt < Math.min(RARE_MAX_MS, RARE_MS * 2 ** (same ? misses + 1 : 0))) return;
+        if ((f.unshown && now - f.unshown.received >= SETTLE_MS) || (f.due ?? Infinity) <= now) {
+          misses = same ? misses + 1 : 0;
+          firedOn = f.read;
+          refresh(router);
+        }
+      }
     };
     const id = setInterval(tick, 2500);
     document.addEventListener("visibilitychange", tick);
