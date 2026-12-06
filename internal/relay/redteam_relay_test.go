@@ -515,3 +515,73 @@ func TestRelayInheritsADecisionTakenOverFromAnOldNote(t *testing.T) {
 		t.Fatalf("the third relay inherited %+v; want win's move, which the old note gave", d)
 	}
 }
+
+// signNote signs a follow note's body with r's key, as a relay that lies signs it.
+func signNote(t *testing.T, r *Relay, body followBody) string {
+	t.Helper()
+	canonical, err := proto.Canonical(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := r.signer.SignNote(FollowHeader + "\n" + string(canonical) + "\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(signed)
+}
+
+// A voted relay change waits for the handoff the relay orders. The relay's note, whose decision of the handoff is
+// honest and witnessed, lies about the tenure after it (then): a move to the next member from a base no log has. The
+// next relay takes the swarm up from it and follows the incoming member's log, at which the takeover made it the
+// swarm's relay: it orders the tenure after from its own mailbox, as every member reads it, and a then another relay
+// decided isn't that order, honest or not. It now drops it, decides the next member's move and follows its log. Before,
+// it kept the then on the note's word, decided nothing, refused every proof of the next member's log, and, being the
+// relay, had no note to be taken further from: the swarm froze for good.
+func TestNextRelayOrdersTheTenureAfterItsTakeoverItself(t *testing.T) {
+	r1, n := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
+	w := newWorldOn(t, r1.VKey(), 5, true)
+	w.certified = true
+	win, winKey := w.addStandby("member-b")
+	next, nextKey := w.addStandby("member-c")
+	w.policy["next_relay"] = relayEntry(n)
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1000, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	w.moving, w.handoff = &win, map[string]any{"round": 1001, "from": w.hostKey()}
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1001, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.announce(r1, w.frozenNotice("host.move", win.Name, winKey, 1, win),
+		w.withLeaves(w.fork().tick(1002, "alice"))); err != nil {
+		t.Fatalf("win's move: %v", err)
+	}
+	witnessMailbox(t, w, r1)
+	honest, _, _ := r1.Follow(w.swarm)
+	body, err := openFollow(honest.Note, r1.VKey())
+	if err != nil || body.Decided == nil || body.Decided.Witnessed == nil {
+		t.Fatalf("r1's honest note: %+v %v", body.Decided, err)
+	}
+	body.Then = &decision{Tenure: 2, Target: next, Base: logBase{Size: 999, Root: body.Decided.Base.Root},
+		Notice: "sha256:made-up", Handoff: true, From: body.Decided.origin(w.swarm), By: r1.VKey()}
+	lie := &Bootstrap{Notes: []string{signNote(t, r1, body)}, Evidence: honest.Evidence}
+	c := w.takeOver(win, winKey, "", map[string]any{"relay": relayEntry(n), "next_relay": nil})
+	if err := c.boot(n, c.msg("alice", c.keys["alice"], "on win's log"), c.tick(1010, "alice"), lie); err != nil {
+		t.Fatalf("the next relay from r1's note: %v", err)
+	}
+	if h := n.heldTrust(c.swarm); h.Tenure != 1 || h.Inherited || h.Replacing || h.Decided != nil {
+		t.Fatalf("the next relay follows tenure %d (inherited %v, replacing %v), deciding %+v", h.Tenure, h.Inherited,
+			h.Replacing, h.Decided)
+	}
+	c.moving, c.handoff = &next, map[string]any{"round": 1011, "from": c.hostKey()}
+	if err := c.say(n, "alice", c.keys["alice"], c.tick(1011, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.announce(n, c.frozenNotice("host.move", next.Name, nextKey, 2, next),
+		c.withLeaves(c.fork().tick(1012, "alice"))); err != nil {
+		t.Fatalf("next's move at the relay: %v", err)
+	}
+	d := c.takeOver(next, nextKey, "", nil)
+	if err := d.say(n, "alice", d.keys["alice"], d.tick(1020, "alice")); err != nil {
+		t.Fatalf("next's log at the relay: %v", err)
+	}
+}
