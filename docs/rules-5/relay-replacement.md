@@ -110,17 +110,27 @@ the decision the bootstrap carries), checks it:
 1. The first note verifies under the key of the relay the swarm's genesis names, which the swarm id binds.
 2. Each later note verifies under a key the note before it names, in `relays` or in its decisions' relays.
 3. Every note is of this swarm and of a relay that verified a checkpoint.
-4. The last note names this relay so: as the relay or the next relay, or only as the backup.
+4. The last note names this relay so: as the relay or the next relay, or only as the backup; or the post's proof,
+   checked under the last note's trust (its host's key, its origin, its witnesses), shows a tick whose policy names it.
+   A relay learns ticks only from posts, so a vote that named this relay may have passed after the last tick the note's
+   relay verified, and that relay may be lost before a post reached it.
 
 It then holds what the last note's relay held, and follows as that relay would: it takes over that relay's decision of
 the next tenure, on a note that says `firsts` only on the evidence that it is the witnessed first notice of that
 tenure (below), and moves to that target's log on a proof that extends the decided base, with the exit's certificate
-where the decision asks for one. Named as the relay or the next relay, it decides nothing until it follows a tenure
-whose policy names it the relay (`Inherited`); named only as the backup, it decides only an exit that names it, the
-replacement below (`Replacing`). A relay a rules-5 genesis doesn't name, holding nothing of the swarm, takes a post on
-the genesis as before when the genesis's host key checks its proof (a swarm still at its first tenure), and answers 409
-when it doesn't; one taken up from a note that decided nothing answers a proof it can't place with 409 too, so that a
-bridge sends a fresher note. A swarm that began on rules 4 and voted itself onto rules 5 and a committee is answered
+where the decision asks for one. Named as the relay, it decides nothing until it follows a tenure whose policy names it
+the relay (`Inherited`); named as the next relay or only as the backup (or by the proof alone), it decides only an exit
+that names it, the replacement below (`Replacing`): a next relay is the replacement relay while the relay that orders
+the takeover is lost, and decides no notice that relay orders. A relay a rules-5 genesis doesn't name, holding nothing
+of the swarm, takes a post on the genesis as before when the genesis's host key checks its proof (a swarm still at its
+first tenure), and answers 409 when it doesn't; one taken up from a note that decided nothing answers a proof it can't
+place with 409 too, and so does any relay for a proof of a tenure past the one it follows (the tenure its checkpoint's
+origin claims, read unchecked), so that a bridge sends a fresher note: a backup a faulty member took up from an old note,
+or a relay the voters name again after the swarm left it ([red-team-relay.md](red-team-relay.md)). A relay that orders
+the swarm takes a later tenure up only from a bootstrap that carries a note it signed itself at the tenure it follows or
+later, so that a relay the swarm left can't take it up onto a log it makes up; and at the same tenure, a backup's own
+replacement gives way to the note's decision of the incoming member's move to the same member at the same base, which
+the swarm may have taken instead. A swarm that began on rules 4 and voted itself onto rules 5 and a committee is answered
 the same way once a post's proof names the committee in its policy leaf: the genesis says rules 4, and a relay that
 holds only the genesis can't check the proof, so the leaf is read unchecked, which only turns the refusal (401) into the
 request for the note (409) that a bridge sends it on. A swarm still on rules 3 or 4 names no committee and gets 401 as
@@ -145,9 +155,9 @@ that decision rather than deciding the same tenure again: otherwise two relays w
 **Freshness.** A relay moves to a tenure's log only when a proof of that log reaches it. A committee's every handoff
 posts one, the incoming member's `host.move` with a proof against the frozen log, so a relay's note is at most one
 tenure behind the swarm and carries the decision of the next. Bridges keep the latest note of the relay they read while
-the policy names a relay to come after it (`next_relay` or `backup_relay`), fetching it each time they read the relay
-and keeping it on disk (`relay-follow.json`), and fetch it again, when that relay answers, before they bootstrap the
-next one.
+a committee hosts the swarm, or the policy names a relay to come after it (`next_relay` or `backup_relay`), fetching it
+each time they read the relay and keeping it on disk (`relay-follow.json`), and fetch it again, when that relay
+answers, before they bootstrap the next one.
 
 ## Replacing a relay that is lost
 
@@ -321,7 +331,7 @@ state, and a client that wants it reads the policy leaf.
 | **A replacement racing the old relay's handoff** | Both give `moving` at the frozen base: one host. Bridges follow either `host.exit`. The relay that orders the tenure after is the one the logged `host.exit` leaves. |
 | **Two rival replacements** | Each needs two-thirds; honest members sign one statement a tenure. |
 | **A single member switching relays** | A replacement needs the quorum, and only the backup or a voted next relay can be named. |
-| **A made-up bootstrap** | Notes must chain from the genesis's relay; a note of another key, or one that doesn't name the relay, is refused (409). |
+| **A made-up bootstrap** | Notes must chain from the genesis's relay; a note of another key is refused (409), and one that names neither the relay nor the post's proof does is refused (403). A relay that orders the swarm takes a later tenure up only from a bootstrap carrying a note of its own. |
 | **A stale note** | A relay taken up from a note follows the swarm along that note's decision; a newer note supersedes one without a decision. A note more than a tenure behind can't place a proof (left to a newer note). |
 | **The old relay alive for some members** | Members it reaches follow its decision; the rest find it lost and sign the replacement to the same member. The incoming member's standby reads both relays while frozen. |
 | **A false state root at the base** | As for exit certificates: the replacement relay takes the state root on the lost relay's host's signature and the witnesses', and bridges check it. |
@@ -542,7 +552,11 @@ tenure came before it. Built so (`internal/relay/notice.go`), for a swarm whose 
      proof (`relay.Fork` with `note` and `entry`, checked with L's key alone); the successor keeps it in
      `<swarm>.note-fork.json` and logs `FORK`. An honest relay never claims a notice another of its tenure came before,
      so no honest note is ever proven a lie.
-   - A note that doesn't say `firsts`, or a D whose `by` is `""`, is read as before: D on the note's word.
+   - A note that doesn't say `firsts` is read as before, D on the note's word, unless E shows an ordinal in L's own
+     witnessed mailbox: L stamps, and D is checked as L's own. A D whose `by` is `""` is on its word only when the note
+     before L's in the bootstrap, which L took the swarm up from, gave it so; else it isn't inherited, and E's first
+     notice is in its place as above. Bridges keep their own evidence beside such notes too. Without these, a relay that
+     stamps lied unchecked by disowning its decision ([red-team-relay.md](red-team-relay.md)).
    Then, as before, a backup decides the first replacement that names it while it holds no decision, or in place of an
    inherited exit, and follows a takeover by its certificate ([An inherited exit](#replacing-a-relay-that-is-lost)).
 
@@ -576,7 +590,9 @@ deciding on each again, needs the proof each was posted with, which the mailbox 
   until the model showed its own note could then never be shown first: rule 2 refuses them now.)
 - *Skips and the tenure after* (`skip`, `then`) are inherited on the note's word beside a decision that is; so are a
   decision's relays at its base and whether it was a handoff, which the post's proof gave the relay. A decision
-  inherited in place of a lie has no relays at its base.
+  inherited in place of a lie has no relays at its base. A relay taken up from a note drops a `then` it didn't decide at
+  the takeover that makes it the swarm's relay, which orders the tenure after from its own mailbox; a lying `skip` still
+  wedges such a relay (`TestALyingNotesSkipStillWedgesTheNextRelay`).
 - *Swarms voted onto rules 5.* A relay knows a swarm's genesis rules, not its current ones, so it stamps only swarms
   born on rules 5; a swarm voted onto rules 5 and a committee, as the live upgrade's was, keeps old notes, taken on their
   word with the rules for an inherited decision above: a lying relay there costs liveness, never a split. It should
@@ -643,6 +659,14 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   forged, unnamed and undecided notes; `TestBackupKeepsTheDecisionItTookOverAcrossARestart`,
   `TestBackupDropsItsOwnDecisionACrashKeptOut` and `TestBackupFollowsACertifiedTakeoverCheckedBeforeTheReplacement` a
   backup's restarts and stale verdicts.
+- **The relay red team's fixes** ([red-team-relay.md](red-team-relay.md), `internal/relay/redteam_relay_test.go`): a
+  next relay taken up as the replacement; a bootstrap whose last note the post's proof shows naming the relay; bridges
+  keeping the note under any committee; 409 for a proof of a later tenure; a backup's own replacement giving way to the
+  relay's handoff decision (`decision.yields`); a relay that orders the swarm taking a later tenure up only from a
+  bootstrap with a note of its own (`takesUp`); a member's exit notice and exit signature of the next two tenures kept
+  past the limits, one of each a key a tenure (`pastLimits`); a note that disowns its decision checked; and a `then`
+  dropped at a takeover that makes the relay the swarm's. `TestCommitteeReplacesARelayLostWhileAChangeWaits`,
+  `TestCommitteeBackupRefusesADisowningNote` and `TestCommitteeRelayAndBackupDownAcrossAHandoff` end to end.
 - **Host**: `drainForced` reads the relay that ordered the takeover; so does a bridge's check of the takeover's forced
   messages (`readingRelayLocked`). `TestChaosCommitteeCensorsAcrossARelaySwitch` has a censoring member take the swarm
   over at the takeover that applies a voted change: every bridge raises the omission from the old relay, and the
