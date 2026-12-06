@@ -141,23 +141,23 @@ before. Answering by the genesis's rules alone, a backup named after such an upg
 401 once the relay was lost, and the swarm froze for good (`TestCommitteeUpgradedFromRules4ReplacesALostRelay`).
 
 *A relay that only waits.* A relay taken up from a note that holds no decision its own notice made (Inherited or
-Replacing, `waiting`) holds nothing of its own mailbox: only what the note said. It answers 409 to any proof whose log it
-can't place (neither the log it follows nor one it decided), whatever tenure the proof claims, and takes the note that
-comes with the member's next post up at any tenure, earlier or the same, when the trust it holds can't place that post's
-proof and the bootstrap's can. A note signs no time, and any relay of the pedigree may sign one at any tenure of a log
-it makes up: a relay lost to the members but still able to post took a waiting backup up at tenure 1000 of such a log,
-and no honest note, all of earlier tenures, could take it back, so the backup refused every member for good once the
-members needed it ([red-team-relay.md](red-team-relay.md)). A relay that made a decision of its own is taken elsewhere
-only as before, and keeps its own decisions across the bootstraps that take it elsewhere, holding the one of the next
-tenure again once it is back at the tenure before, with its skip or `then` of the tenure after (`Own`, `restoreOwn`):
-the members acted on them in its witnessed mailbox. While it waits it also refuses (403) a notice of a tenure no later
-than the one it follows that decides nothing: a member's notice checked against the members' note and kept after a lie
-took the relay elsewhere would stand undecided ahead of the decision the relay makes of its tenure once taken back
-(`TestAWaitingRelayRefusesANoticeOfATenureItPassed`). Bridges send a relay its own note when that is the note they keep, and keep no note past their replica's
-tenure, of their replica's tenure under another log, before the kept note's tenure or of that tenure under another log,
-so the note they keep is one a relay can be taken back to the swarm with. Churn is the cost: a lagging member's post may
-take a waiting relay back to the note that member holds, and the next post of a member that isn't lagging takes it on
-again.
+Replacing, `waiting`) holds nothing of its own mailbox: only what the note said. It answers 409 to any proof whose log
+it can't place (neither the log it follows nor one it decided), whatever tenure the proof claims, and takes the note
+that comes with the member's next post up at any tenure, earlier or the same, when the trust it holds can't place that
+post's proof and the bootstrap's can. A note signs no time, and any relay of the pedigree may sign one at any tenure of
+a log it makes up: a relay lost to the members but still able to post took a waiting backup up at tenure 1000 of such a
+log, and no honest note, all of earlier tenures, could take it back, so the backup refused every member for good once
+the members needed it ([red-team-relay.md](red-team-relay.md)). A relay that made a decision of its own is taken
+elsewhere only as before, and keeps its own decisions across the bootstraps that take it elsewhere, holding the one of
+the next tenure again once it is back at the tenure before, with its skip or `then` of the tenure after (`Own`,
+`restoreOwn`): the members acted on them in its witnessed mailbox. While it waits it also refuses (403) a notice of a
+tenure no later than the one it follows that decides nothing: a member's notice checked against the members' note and
+kept after a lie took the relay elsewhere would stand undecided ahead of the decision the relay makes of its tenure once
+taken back (`TestAWaitingRelayRefusesANoticeOfATenureItPassed`). Bridges send a relay its own note when that is the note
+they keep, and keep no note past their replica's tenure, of their replica's tenure under another log, before the kept
+note's tenure or of that tenure under another log, so the note they keep is one a relay can be taken back to the swarm
+with. Churn is the cost: a lagging member's post may take a waiting relay back to the note that member holds, and the
+next post of a member that isn't lagging takes it on again.
 
 *Why anchored to the genesis.* The relay is trusted for order, and a relay's trust in a swarm is the chain of decisions
 it followed. A relay that took the swarm up from any note it was shown would follow any made-up log a faulty member
@@ -622,8 +622,8 @@ means for a swarm that upgrades:
 
 - *The order of the upgrade.* The relay's receipts change at the vote that starts the committee, not at a build: the
   members' bridges, standbys and hosts must run a build that reads a sixth line before the relay runs one that stamps,
-  as for a swarm born on rules 5 (t43's rollout rule). A bridge from before refuses the relay's every entry from the
-  vote on.
+  as for a swarm born on rules 5 ([Old notes](#a-follow-note-that-lies-about-its-decision)). A bridge from before
+  refuses the relay's every entry from the vote on.
 - *The tenure the stamping starts in.* A notice of the next tenure kept before the vote has no ordinal, and a relay
   that decided the tenure by it can't show that decision first, nor claim it; a successor taken up from that relay's
   note while the decision is that tenure's inherits nothing for it (no evidence shows an unstamped notice first) and

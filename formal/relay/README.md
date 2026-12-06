@@ -12,8 +12,9 @@ Three models for the relay of a rules-5 committee swarm
   follow note, it shows what a successor must check of the note's decision to inherit the one the members acted on.
 - `Backup.tla`: the backup relay as `internal/relay` runs it, over two handoffs after the relay is lost: the decision it
   inherits from the lost relay's note, its restarts, posts checked against what it held when they came in and kept
-  later, and the lost relay, faulty, taking it up from a note it made at a far tenure. It checks that the backup never replaces a decision it made and follows the tenures the swarm takes, and
-  that the swarm hands on past it. Trace validation replays its behaviors on the Go relay (`BackupTrace.tla`).
+  later, and the lost relay, faulty, taking it up from a note it made at a far tenure. It checks that the backup never
+  replaces a decision it made and follows the tenures the swarm takes, and that the swarm hands on past it. Trace
+  validation replays its behaviors on the Go relay (`BackupTrace.tla`).
 
 TLC checks them at small bounds with `check.sh`. Each `*-prefix` config keeps a counterexample: a rule the design needs,
 shown by turning it off, a bug a commit fixed, shown on the build before, or a residual the design leaves.
@@ -289,8 +290,9 @@ lie's; `Crash` allows the crash between saving the trust and appending; `MaxFly`
 
 - `OneHostPerTenure`: no two members take tenure 1 (two statements of it can't both gather the quorum).
 - `KeepsItsDecisions` (R1): the backup never replaces a decision its own notice made (`own` keeps the first of each
-  tenure, with `back` a `Then` among them); a decision it inherited is not its own. `ReplacesByTheFirst` (R1's exception): the decision of tenure 1 it
-  makes, in place of an inherited exit (`lostExit`) or of nothing, is its mailbox's first replacement.
+  tenure, with `back` a `Then` among them); a decision it inherited is not its own. `ReplacesByTheFirst` (R1's
+  exception): the decision of tenure 1 it makes, in place of an inherited exit (`lostExit`) or of nothing, is its
+  mailbox's first replacement.
 - `FollowsTheSwarm` (R2): the tenure the backup follows is one the swarm took, from the base it took it from.
   `DecidesTheMembersTenure` (R2 for decisions): once the backup is the swarm's relay, its own decision of tenure 2 is
   the statement the members took. A replacing backup may hold a decision of tenure 2 that a notice made as if it were
@@ -315,14 +317,15 @@ lie's; `Crash` allows the crash between saving the trust and appending; `MaxFly`
 
 TLC v1.7.4 on a 16-core Linux VM: the liveness configs with 14 workers, the rest with 6, and the rows from
 `backup-safety` to `backup-stalenote-prefix` again with 12 once the code took `next` (the model itself didn't change, so
-the other rows stand). `backup-live`, `backup-r3-first` and the far configs are t48's, with 14 workers: the first two
-on the code's build and rule (`back`, `NoteRule = "first"`, `Step1 = "extended"`) and the per-member fairness on the
-replacement; the configs on other builds give the counts they gave before. A member's post binds its views with `\E`
-over a singleton (`SendWith`): TLC doesn't cache a `LET`'s value when it evaluates a fairness condition's `ENABLED`, and
-the liveness configs with a lie ran at a few states a second before; the binding changes no state and makes every
-liveness config here run in seconds (`backup-live` took 498 s without it, `backup-r3-drop` 16 s now). TLC checks liveness here at about 10,000 distinct states a minute against millions for safety, so
-the liveness configs are smaller, `NotWedged` carries the large state spaces, and `backup-live-fly` runs only when
-named. A counterexample's "when found" count varies with the workers.
+the other rows stand). `backup-live`, `backup-r3-first` and the far configs were checked once the far lie was
+modelled, with 14 workers: the first two on the code's build and rule (`back`, `NoteRule = "first"`,
+`Step1 = "extended"`) and the per-member fairness on the replacement; the configs on other builds give the counts they
+gave before. A member's post binds its views with `\E` over a singleton (`SendWith`): TLC doesn't cache a `LET`'s value
+when it evaluates a fairness condition's `ENABLED`, and the liveness configs with a lie ran at a few states a second
+before; the binding changes no state and makes every liveness config here run in seconds (`backup-live` took 498 s
+without it, `backup-r3-drop` 16 s now). TLC checks liveness here at about 10,000 distinct states a minute against
+millions for safety, so the liveness configs are smaller, `NotWedged` carries the large state spaces, and
+`backup-live-fly` runs only when named. A counterexample's "when found" count varies with the workers.
 
 | Config | Build | What | Checks | Result | Distinct states (generated) | Depth, or states in the counterexample | Time |
 |---|---|---|---|---|---|---|---|
@@ -527,23 +530,24 @@ are any of them, kept in any order: each reads drand through its own client, so 
 
 Results, on a 16-core Linux VM:
 
-- **t48** (`back`, the code since; `trace/backup.cfg` now has the code's rule, `NoteRule = "first"`,
-  `Step1 = "extended"`, and one far lie): 500 fresh behaviors (seeds 2 to 6, 30 steps each) replay with no divergence,
-  in about 45 s per hundred. Of them 434 send R's far note, 325 see it take the backup up and every one of those sees a
-  member's post take it back, 232 holding the backup's own decision again; 18 see a post in flight take a waiting
-  backup back to an earlier tenure; 497 keep two posts out of order, all restart the backup, 89 replace an inherited
-  decision, 4 reach a `Then`, and 375 see the backup follow tenure 2; tenure 1 is taken by the replacement in 339, a
-  carried exit in 142 and In's move in 19, and tenure 2 by an exit, a move or a replacement in 163, 144 and 158.
+- **The far lie** (`back`, the code since; `trace/backup.cfg` now has the code's rule, `NoteRule = "first"`,
+  `Step1 = "extended"`, and one far lie): 500 fresh behaviors (seeds 2 to 6, 30 steps each) replay with no divergence, in about
+  45 s per hundred. Of them 434 send R's far note, 325 see it take the backup up and every one of those sees a member's
+  post take it back, 232 holding the backup's own decision again; 18 see a post in flight take a waiting backup back to
+  an earlier tenure; 497 keep two posts out of order, all restart the backup, 89 replace an inherited decision, 4 reach
+  a `Then`, and 375 see the backup follow tenure 2; tenure 1 is taken by the replacement in 339, a carried exit in 142
+  and In's move in 19, and tenure 2 by an exit, a move or a replacement in 163, 144 and 158.
   `internal/relay/testdata/traces/backup` keeps five of them, drawn from `trace/backup.cfg` as it stands: four with the
   lie (one reaching a `Then`, one with tenure 1 taken by In's move, one a post in flight takes back to tenure 0, one
   replacing an inherited decision) and one without. With the waiting relay's fix taken out (`takesUp`'s third case and
-  its 409), the four with the lie diverge where the lie is kept: the relay takes no proof of the swarm's log. `trace/then.cfg` (the code's rule, no lie) finds a `Then` the backup follows again, in 10 states
-  (about 130,000 distinct states when found, 9 s with 14 workers): bob's exit to In from F1 gathered the quorum and In took
-  tenure 1 by it; a post with a proof of In's log moves the backup to tenure 1, and one in flight since before, with
-  R's note and a proof of A's log, takes it back to tenure 0 (it waits on the note and can't place A's log); bob's
-  replacement of tenure 2, checked at tenure 1, then decides a `Then` against the exit R's note gave, which the backup
-  follows once the next post moves it to tenure 1 again. Kept as `then.trace`, it replays on the Go relay, which
-  follows that `Then` as the model does.
+  its 409), the four with the lie diverge where the lie is kept: the relay takes no proof of the swarm's log.
+  `trace/then.cfg` (the code's rule, no lie) finds a `Then` the backup follows again, in 10 states (about 130,000
+  distinct states when found, 9 s with 14 workers): bob's exit to In from F1 gathered the quorum and In took tenure 1 by
+  it; a post with a proof of In's log moves the backup to tenure 1, and one in flight since before, with R's note and a
+  proof of A's log, takes it back to tenure 0 (it waits on the note and can't place A's log); bob's replacement of
+  tenure 2, checked at tenure 1, then decides a `Then` against the exit R's note gave, which the backup follows once the
+  next post moves it to tenure 1 again. Kept as `then.trace`, it replays on the Go relay, which follows that `Then` as
+  the model does.
 - **7ea3960 to b2013bc** (`next`, then `yields`, with witnessed notes): the kept behaviors were drawn under
   `NoteRule = "first"` and `Step1 = "extended"` from scratch copies of `trace/backup.cfg`, which still said the rules
   before, and 400 fresh behaviors of seeds 2 to 5 replayed with no divergence.

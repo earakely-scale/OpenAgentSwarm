@@ -364,7 +364,8 @@ do), passes `backup-far` (`Safety`, `NotWedged`, `InheritsTheFirst`, `OwnNoteFir
 states) and `backup-far-live` (`HandoffsProceed`). TLC found the refusal and the surviving `then` on the way: without
 either, a backup taken back from the lie decided a tenure by a notice that wasn't the first of it in its mailbox
 (`OwnNoteFirst`). The lying skip isn't expressible (the model has no skips), nor which swarms stamp (it is
-rules-agnostic); the unit tests carry those ([formal/relay/README.md](../../formal/relay/README.md#a-lie-at-a-far-tenure)).
+rules-agnostic); the unit tests carry those
+([formal/relay/README.md](../../formal/relay/README.md#a-lie-at-a-far-tenure)).
 
 ## Tests and how they run
 
@@ -380,8 +381,9 @@ rules-agnostic); the unit tests carry those ([formal/relay/README.md](../../form
   outages, which the e2e rigs' `relayGone` and `restartable` relays give.
 - The items closed since: `internal/relay/lies_test.go` (the far note, the skip, the stamping of an upgraded swarm),
   `notice_test.go`'s `TestRelayRefusesALyingNote` on rules 4 and 5, `redteam_relay_test.go`'s
-  `TestALyingNotesSkipIsntInherited`, and `internal/bridge/replace_test.go`'s `TestABridgeKeepsNoNoteItCantTakeARelayBackWith`,
-  in the race step; `TestCommitteeUpgradedFromRules4ReplacesALostRelay` end to end, in CI's committee legs, whose
-  backup now inherits the lost relay's decision on the bridges' evidence of a stamped first notice. A far note or a
-  lying skip end to end needs a made-up log the e2e rigs can't make without the relay tests' world; the unit tests, the
-  model and its trace replay on the Go relay carry them.
+  `TestALyingNotesSkipIsntInherited`, and `internal/bridge/replace_test.go`'s
+  `TestABridgeKeepsNoNoteItCantTakeARelayBackWith`, in the race step;
+  `TestCommitteeUpgradedFromRules4ReplacesALostRelay` end to end, in CI's committee legs, whose backup now inherits the
+  lost relay's decision on the bridges' evidence of a stamped first notice. A far note or a lying skip end to end needs
+  a made-up log the e2e rigs can't make without the relay tests' world; the unit tests, the model and its trace replay
+  on the Go relay carry them.
