@@ -169,6 +169,11 @@ export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRe
         <span className={d.meta}>
           {h.swarm && <span className={d.swarmTag}>{clip(h.swarm.name, 30)}</span>}
           {sym.private && <span className={d.private}>private</span>}
+          {h.inside && (
+            <span className={d.inside} title={`Defined inside ${h.inside}, so nothing outside it can call or import it`}>
+              inside <code>{clip(h.inside, 40)}()</code>
+            </span>
+          )}
           {h.lang === "python" && <span className={d.python}>Python</span>}
         </span>
       </header>

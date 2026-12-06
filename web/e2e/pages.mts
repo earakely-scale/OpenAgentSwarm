@@ -2344,6 +2344,12 @@ export const PAGES: Row[] = [
   },
   { name: "search, the palette's #", path: (s) => s.handle === "big" && `${s.base}/search`, landmark: (p) => p.getByRole("searchbox"), act: paletteDeclarations },
   {
+    name: "search for declarations, a function inside a function",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=twice&kind=decls`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    says: old ? /newer index/ : /uses_helper\.twice\s*inside uses_helper\(\)/,
+  },
+  {
     name: "search for declarations, an index from before them",
     path: (s) => s.handle === "newborn" && `${s.base}/search?q=readme&kind=decls`,
     landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("heading", { name: "Declarations need a newer index" })),

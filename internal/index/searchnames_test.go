@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -422,5 +423,51 @@ func TestDeclarationNamesReadInTimeOnHostileFiles(t *testing.T) {
 	}
 	if hidden != maxDecls-1 {
 		t.Errorf("the functions inside a function are its own: %d of %d hidden", hidden, len(rs.names))
+	}
+}
+
+func TestPythonDeclarationHitsNameTheFunctionTheyAreInside(t *testing.T) {
+	rs := intelRepo(t, map[string]string{"check.py": `def check_plane(points):
+    def is_sidon(xs):
+        return True
+
+    class Local:
+        pass
+
+    return is_sidon(points)
+
+
+class Plane:
+    def check(self):
+        def step():
+            return 1
+
+        return step()
+
+    def _norm(self):
+        return 0
+`})
+	want := map[string]string{"check_plane": "", "check_plane.is_sidon": "check_plane", "check_plane.Local": "check_plane",
+		"Plane": "", "Plane.check": "", "Plane.check.step": "Plane.check", "Plane._norm": ""}
+	got := map[string]string{}
+	for _, q := range []string{"check_plane", "is_sidon", "Local", "Plane", "check", "step", "_norm"} {
+		for _, m := range rankNames(context.Background(), rs, nameTerms(q), "", "", nil) {
+			h := m.hit()
+			got[h.Symbol.Full] = h.Inside
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("inside:\n got %q\nwant %q", got, want)
+	}
+	for _, m := range rankNames(context.Background(), rs, nameTerms("is_sidon"), "", "", nil) {
+		b, err := json.Marshal(m.hit())
+		if err != nil || !strings.Contains(string(b), `"inside":"check_plane"`) {
+			t.Errorf("the hit's JSON names the function it is inside: %s %v", b, err)
+		}
+	}
+	for _, m := range rankNames(context.Background(), rs, nameTerms("_norm"), "", "", nil) {
+		if b, _ := json.Marshal(m.hit()); strings.Contains(string(b), `"inside"`) {
+			t.Errorf("a method is inside no function: %s", b)
+		}
 	}
 }

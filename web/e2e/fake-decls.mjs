@@ -93,9 +93,14 @@ function match(row, t) {
 
 /** A row of the declarations search: a declaration or namespace with its place, its full name folded, and where its
  * own name starts in it. */
-export function row(sym, lang) {
+export function row(sym, lang, before = []) {
   const nameAt = sym.kind === "namespace" ? sym.full.lastIndexOf(".") + 1 : sym.full.endsWith(sym.name) ? sym.full.length - sym.name.length : 0;
-  return { sym, lang, fold: fold(sym.full), full: sym.full, nameAt };
+  // A Python declaration inside a function, as nameRow's nested reads it: one whose owner, the latest declaration
+  // before it of the full name it is in, isn't a class.
+  const dot = sym.full.lastIndexOf(".");
+  const owner = lang === "python" && dot > 0 ? before.findLast((b) => b.full === sym.full.slice(0, dot)) : undefined;
+  const inside = lang === "python" && dot > 0 && owner?.kind !== "class" ? sym.full.slice(0, dot) : undefined;
+  return { sym, lang, fold: fold(sym.full), full: sym.full, nameAt, ...(inside ? { inside } : {}) };
 }
 
 const NAMES = ["", "fuzzy", "part", "prefix", "exact"];
@@ -155,6 +160,7 @@ export function declSearch({ rows, q, declKind, holder, prefix, own, cursor, lim
       if (fresh && k >= 3) left++;
       else h.uses = usesOf(sym);
     }
+    if (m.r.inside) h.inside = m.r.inside;
     if (m.holder) h.holder = m.holder;
     return h;
   });
