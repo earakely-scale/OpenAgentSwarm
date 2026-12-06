@@ -1281,3 +1281,38 @@ a.cmdLink:hover {
   border-radius: 2px;
   background: color-mix(in srgb, var(--amber) 55%, var(--line-2));
 }
+
+/* A phone: every control a guide holds is a thumb's target, at least 44px square, as the operator docs' are; a step's
+   link is as tall as its number beside it. */
+@media (pointer: coarse), (max-width: 640px) {
+  .crumbs a {
+    padding-block: 12px;
+  }
+
+  .stepHead h2 a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .ref {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
+  .copy,
+  .reset {
+    min-height: 44px;
+  }
+
+  .field input {
+    height: 44px;
+  }
+
+  .fixes summary {
+    min-height: 44px;
+  }
+}

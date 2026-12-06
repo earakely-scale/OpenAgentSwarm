@@ -167,6 +167,36 @@ async function apart(p: Tab) {
 }
 
 /**
+ * On a phone every control in the main landmark is a thumb's target, at least 44px square: all but a link inside a
+ * sentence of running text, which stays the text's size, and code's links and an SVG's marks, drawn to crowd.
+ */
+async function thumbs(p: Tab) {
+  if (wide(p)) return;
+  const small = await p.evaluate(() => {
+    const SEL = 'a[href], button, summary, [role="button"], select, input:not([type="hidden"]), textarea';
+    const said = (el: Element) => `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40)}"`;
+    // In running text: the box whose line it sits in, the first ancestor that isn't inline, has words of its own. A
+    // flex or grid container's children are laid out as boxes of their own, never in a line of text.
+    const inText = (el: Element) => {
+      let box = el.parentElement;
+      while (box && getComputedStyle(box).display === "inline") box = box.parentElement;
+      if (!box || /flex|grid/.test(getComputedStyle(box).display)) return false;
+      return (box.textContent ?? "").replace(el.textContent ?? "", "").trim() !== "";
+    };
+    const out: string[] = [];
+    for (const el of document.querySelectorAll(`main :is(${SEL})`)) {
+      const shut = el.closest("details:not([open])");
+      if (el instanceof SVGElement || el.closest("pre, svg, [inert]") || (shut && !shut.querySelector(":scope > summary")?.contains(el))) continue;
+      const r = el.getBoundingClientRect();
+      if (getComputedStyle(el).visibility === "hidden" || r.width <= 2 || r.height <= 2 || inText(el)) continue;
+      if (r.width < 43.5 || r.height < 43.5) out.push(`${said(el)} is ${Math.round(r.width)}×${Math.round(r.height)}px`);
+    }
+    return out.slice(0, 8);
+  });
+  expect(small, "every control is a thumb's target, 44px square at least").toEqual([]);
+}
+
+/**
  * Tab well into the page, then back up it with Shift+Tab to the site's header: each control focus moves back to comes
  * to rest below the sticky bars, never under them, as the root's scroll-padding and the keyboard layer keep it.
  */
@@ -2107,11 +2137,11 @@ export const PAGES: Row[] = [
   { name: "docs of a command that isn't", path: "/docs/rotate", status: 404, landmark: notFound, static: true },
   { name: "docs of a command the guides run", path: "/docs/witness", landmark: h1("oas witness"), static: true, says: /In the guides[\s\S]*Run a witness[\s\S]*Run oas witness as a service/ },
   // The guides render from web/lib/docs/guides.json, which a Go test writes from docs/guides and holds to the CLI.
-  { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(headingsInOrder, guidesFinder) },
-  { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(headingsInOrder, guideValues, guideSteps) },
-  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: all(backUp, guidePrinted) },
-  { name: "guide to the registry", path: "/docs/guides/get-listed", landmark: h1("Get listed in the registry"), static: true, says: /Write your entry and check it[\s\S]*Open the pull request/, act: guideWords },
-  { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/ },
+  { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(thumbs, apart, headingsInOrder, guidesFinder) },
+  { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(thumbs, apart, headingsInOrder, guideValues, guideSteps) },
+  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: all(thumbs, apart, backUp, guidePrinted) },
+  { name: "guide to the registry", path: "/docs/guides/get-listed", landmark: h1("Get listed in the registry"), static: true, says: /Write your entry and check it[\s\S]*Open the pull request/, act: all(thumbs, apart, guideWords) },
+  { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/, act: all(thumbs, apart) },
   { name: "guide that isn't", path: "/docs/guides/rotate-keys", status: 404, landmark: notFound, static: true },
   // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its
   // three incidents, none of the issues that only look like one, and each failed check's text as text.
@@ -2382,7 +2412,7 @@ export const PAGES: Row[] = [
     path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls`,
     landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("group", { name: "Kind of declaration" })),
     says: old ? /matches in titles, names and file paths/ : /used in 2 files/,
-    act: all(signatureScrolls, declarations),
+    act: all(thumbs, apart, signatureScrolls, declarations),
     slow: true,
   },
   {

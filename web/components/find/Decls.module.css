@@ -504,3 +504,35 @@
     padding-right: 12px;
   }
 }
+
+/* A phone: each filter, and each hit's name, place, holder and uses, is a thumb's target at least 44px, as the code's
+   search's are; a name that wraps takes lines of that height to itself, and each line of a use is 24px, so that its
+   number, a link to the line, is one to tap. */
+@media (pointer: coarse), (max-width: 640px) {
+  .chips button,
+  .holderChip,
+  .allFiles {
+    min-height: 44px;
+  }
+
+  .usesBtn,
+  .more {
+    height: 44px;
+  }
+
+  .name {
+    padding-block: 11px;
+  }
+
+  .where,
+  .agent,
+  .usePath {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .useLines li {
+    line-height: 24px;
+  }
+}
