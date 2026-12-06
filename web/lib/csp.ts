@@ -43,31 +43,3 @@ export function contentSecurityPolicy({ framable, trustedTypes }: { framable: bo
     `report-uri ${CSP_REPORT_PATH}`,
   ].join("; ");
 }
-
-/** The policy enforced while the one above is only reported (a page's securitypolicyviolation events, which the e2e
- * suite fails on, and the report endpoint's log). */
-export function previousPolicy({ framable }: { framable: boolean }) {
-  return [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self'",
-    "font-src 'self'",
-    "connect-src 'self'",
-    "media-src 'self' blob:",
-    "worker-src 'self' blob:",
-    "frame-src 'self'",
-    "manifest-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    `frame-ancestors ${framable ? "*" : "'none'"}`,
-  ].join("; ");
-}
-
-/** A policy as it's only reported: report-only ignores frame-ancestors, and browsers say so in the console. */
-export const reportOnly = (policy: string) =>
-  policy
-    .split("; ")
-    .filter((d) => !d.startsWith("frame-ancestors"))
-    .join("; ");

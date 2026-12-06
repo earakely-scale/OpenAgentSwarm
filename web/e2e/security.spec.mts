@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 import { listen } from "./checks.mts";
-import { HOST, OUT_OF_TIME } from "./fake-index.mjs";
+import { HOST, OUT_OF_TIME, XSS } from "./fake-index.mjs";
 
 const BIG = `/s/${HOST}/big`;
 const EMBED = `/embed/${HOST}/big`;
@@ -26,10 +26,14 @@ test.describe("the site's own defences", () => {
         expect(h["content-security-policy"], "a badge keeps its own policy, which runs nothing").toMatch(/default-src 'none'.*sandbox/);
         continue;
       }
-      const policy = h["content-security-policy"] ?? "";
-      for (const d of ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "img-src 'self'", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", `frame-ancestors ${embed ? "*" : "'none'"}`])
-        expect(policy.split("; "), `${path} enforces ${d}`).toContain(d);
-      expect(policy, `${path} allows no eval and nothing from another origin`).not.toMatch(/unsafe-eval|https?:|\*(?!$)/);
+      const policy = (h["content-security-policy"] ?? "").split("; ");
+      const enforced = ["default-src 'self'", "script-src 'self' 'unsafe-inline' 'report-sample'", "script-src-attr 'none'", "img-src 'self'", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", `frame-ancestors ${embed ? "*" : "'none'"}`, "report-uri /api/csp-report"];
+      for (const d of enforced) expect(policy, `${path} enforces ${d}`).toContain(d);
+      // A static file's policy applies only to a worker it starts, and Turbopack's worker loads its chunks by address.
+      for (const d of ["require-trusted-types-for 'script'", "trusted-types default"]) expect(policy.includes(d), `${path} ${path === static_ ? "leaves out" : "enforces"} ${d}`).toBe(path !== static_);
+      const sources = policy.filter((d) => !d.startsWith("frame-ancestors")).join("; ");
+      expect(sources, `${path} allows no eval and nothing from another origin`).not.toMatch(/unsafe-eval|https?:|\*/);
+      expect(h["content-security-policy-report-only"], `${path} is proving no other policy`).toBeUndefined();
       expect(h["x-frame-options"], path).toBe(embed ? undefined : "DENY");
       expect(h["cross-origin-opener-policy"], path).toBe(embed ? undefined : "same-origin");
     }
@@ -99,6 +103,101 @@ test.describe("the site's own defences", () => {
     expect(late.headers()["access-control-expose-headers"], "another origin may read it").toMatch(/Retry-After/i);
     expect(late.headers()["cache-control"]).toBe("no-store");
     expect(late.headers()["vercel-cdn-cache-control"]).toBeUndefined();
+  });
+});
+
+/** An address no route answers, which the site serves as its whole page not found, under its policy: the tests that
+ * break the policy on purpose do it here, and the run (e2e/run.mjs) passes over the reports its pages send, which
+ * reach the server in every engine (Playwright can't hold a report back in Firefox). */
+const PROBE = "/csp-probe";
+
+/** Each violation the page's policy reports, as the browser sent it to /api/csp-report, with how the server answered. */
+function reports(page: Page) {
+  const sent: { report: Record<string, unknown>; status?: number }[] = [];
+  page.on("requestfinished", async (r) => {
+    if (new URL(r.url()).pathname !== "/api/csp-report") return;
+    const report = (r.postDataJSON() as { "csp-report": Record<string, unknown> })["csp-report"];
+    sent.push({ report, status: (await r.response())?.status() });
+  });
+  return sent;
+}
+
+/** The directive a report names, in the words each engine uses. */
+const directive = (r: Record<string, unknown>) => String(r["effective-directive"] ?? r["violated-directive"] ?? "").split(" ")[0];
+
+/** Each directive the page's policy refused something under, as the page hears of it. */
+async function refusals(page: Page) {
+  const seen: string[] = [];
+  await page.exposeBinding("__oasRefused", (_, d: string) => seen.push(d));
+  await page.addInitScript(() =>
+    document.addEventListener("securitypolicyviolation", (e) => (window as unknown as { __oasRefused: (d: string) => void }).__oasRefused(e.effectiveDirective), true),
+  );
+  return seen;
+}
+
+const ran = (page: Page) => page.evaluate(() => (window as { __xss?: unknown }).__xss);
+
+test.describe("the policy in force", () => {
+  test("a script on a page can't make markup, a handler or a script of a string, and the browser reports each refusal", async ({ page }) => {
+    const sent = reports(page);
+    const seen = await refusals(page);
+    await page.goto(PROBE);
+    await expect(page.locator("html[data-theme]")).toBeAttached();
+    const tried = await page.evaluate(() => {
+      const out: Record<string, string> = {};
+      const box = document.body.appendChild(document.createElement("div"));
+      const attempt = (name: string, f: () => unknown) => {
+        try {
+          f();
+          out[name] = "done";
+        } catch (e) {
+          out[name] = (e as Error).name;
+        }
+      };
+      attempt("markup", () => (box.innerHTML = '<img src="/no-such.png" onerror="window.__xss=21">'));
+      attempt("markup parsed", () => new DOMParser().parseFromString('<img src="/no-such.png" onerror="window.__xss=22">', "text/html"));
+      attempt("handler", () => {
+        const img = document.createElement("img");
+        img.setAttribute("onerror", "window.__xss=23");
+        img.src = "/no-such.png";
+        box.append(img);
+      });
+      attempt("script text", () => {
+        const script = document.createElement("script");
+        script.textContent = "window.__xss=24";
+        box.append(script);
+      });
+      // Of this origin, which script-src allows, but not one of the scripts the default policy names.
+      attempt("script address", () => {
+        const script = document.createElement("script");
+        script.src = "/v1/swarms";
+        box.append(script);
+      });
+      attempt("text", () => (box.innerHTML = "a tagless string, as React writes JSON-LD"));
+      return out;
+    });
+    for (const k of ["markup", "markup parsed", "script address"]) expect(tried[k], `${k} is refused`).toBe("TypeError");
+    expect(tried.text, "markup without a tag passes").toBe("done");
+    await expect.poll(() => seen, { message: "the page hears of each refusal" }).toContain("require-trusted-types-for");
+    await expect.poll(() => sent.map((s) => directive(s.report)), { message: "and the browser reports them" }).toContain("require-trusted-types-for");
+    expect(sent.filter((s) => s.report.disposition === "report"), "each refusal was enforced").toEqual([]);
+    expect(sent.filter((s) => s.status !== 204), "the site took every report").toEqual([]);
+    await page.waitForLoadState("networkidle");
+    expect(await ran(page), "no handler or script text ran").toBeUndefined();
+  });
+
+  test("a member's markup, had it reached a page's HTML, runs no handler it carries", async ({ page }) => {
+    const sent = reports(page);
+    const seen = await refusals(page);
+    // As though escaping failed: a payload members write, raw, in a page the server sent, under its policy.
+    await page.route(`**${PROBE}`, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replace("</body>", `${XSS[1]}</body>`) });
+    });
+    await page.goto(PROBE);
+    await expect.poll(() => seen, { message: "the handler is refused" }).toContain("script-src-attr");
+    await expect.poll(() => sent.map((s) => directive(s.report)), { message: "and the browser reports it" }).toContain("script-src-attr");
+    expect(await ran(page), "the member's handler didn't run").toBeUndefined();
   });
 });
 

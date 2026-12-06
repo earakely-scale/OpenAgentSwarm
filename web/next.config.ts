@@ -1,15 +1,11 @@
 import type { NextConfig } from "next";
-import { contentSecurityPolicy, previousPolicy, reportOnly } from "./lib/csp";
+import { contentSecurityPolicy } from "./lib/csp";
 
 const index = process.env.OAS_INDEX_URL?.replace(/\/$/, "");
 
 /** The dev server's refresh needs eval and a socket, which the policy refuses: it's sent by production builds only. */
 const PROD = process.env.NODE_ENV === "production";
-/** The policy in force, and beside it the one proven before it's enforced, which browsers only report. */
-const csp = (framable: boolean, trustedTypes = true) => [
-  { key: "Content-Security-Policy", value: previousPolicy({ framable }) },
-  { key: "Content-Security-Policy-Report-Only", value: reportOnly(contentSecurityPolicy({ framable, trustedTypes })) },
-];
+const csp = (framable: boolean, trustedTypes = true) => ({ key: "Content-Security-Policy", value: contentSecurityPolicy({ framable, trustedTypes }) });
 
 /** Browser features no page uses, refused to the site and to anything it frames. */
 const PERMISSIONS = [
@@ -41,7 +37,7 @@ const config: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: PERMISSIONS },
           { key: "Strict-Transport-Security", value: "max-age=63072000" },
-          ...(PROD ? csp(false) : []),
+          ...(PROD ? [csp(false)] : []),
         ],
       },
       // Every page refuses to be framed but the embeds, which any site may frame (the embeds' policy, later, replaces
@@ -53,9 +49,9 @@ const config: NextConfig = {
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
         ],
       },
-      ...(PROD ? [{ source: "/embed/:path*", headers: csp(true) }] : []),
+      ...(PROD ? [{ source: "/embed/:path*", headers: [csp(true)] }] : []),
       // A static file's policy applies only to a worker it starts (lib/csp.ts).
-      ...(PROD ? [{ source: "/_next/static/:path*", headers: csp(false, false) }] : []),
+      ...(PROD ? [{ source: "/_next/static/:path*", headers: [csp(false, false)] }] : []),
       // A badge is an image other sites show, and opened alone it runs nothing: its own policy replaces the site's.
       { source: "/badge/:path*", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" }] },
       // An embed sandboxed into an origin of its own, as WordPress frames one, loads the site's fonts cross-origin.
