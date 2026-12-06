@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { useRef, useState } from "react";
 import type { Files, TreeEntry } from "@/lib/types";
 
@@ -39,13 +39,13 @@ export function MoreEntries({ swarm, repo, path, refId, from, total, href }: { s
             <span className="ico" aria-hidden="true">◇</span> {e.name} (submodule)
           </span>
         ) : (
-          <Link ref={i === 0 ? first : undefined} href={`${href}/${e.path.split("/").map(encodeURIComponent).join("/")}`} className="mono">
+          <IntentLink ref={i === 0 ? first : undefined} href={`${href}/${e.path.split("/").map(encodeURIComponent).join("/")}`} className="mono">
             <span className={`ico${e.type === "tree" ? " dir" : ""}`} aria-hidden="true">
               {e.type === "tree" ? "▸" : "·"}
             </span>{" "}
             {e.name}
             {e.type === "tree" ? "/" : ""}
-          </Link>
+          </IntentLink>
         )}
         {e.type === "blob" && e.size !== undefined && <span className="faint size">{size(e.size)}</span>}
       </li>

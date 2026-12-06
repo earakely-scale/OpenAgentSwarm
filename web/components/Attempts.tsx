@@ -1,5 +1,4 @@
 import "server-only";
-import Link from "next/link";
 import { AgentLink, TaskLink } from "@/components/Bits";
 import { DiffView } from "@/components/DiffView";
 import { IntentLink } from "@/components/IntentLink";
@@ -151,9 +150,9 @@ export async function Attempts({ d, task, attempts, ctx, now }: { d: Detail; tas
               <>
                 {" "}on{" "}
                 {base && repo ? (
-                  <Link href={commitPath(d, repo, base.sha)} className="mono">
+                  <IntentLink href={commitPath(d, repo, base.sha)} className="mono">
                     {a.base.slice(0, 7)}
-                  </Link>
+                  </IntentLink>
                 ) : (
                   <span className="mono">{a.base.slice(0, 7)}</span>
                 )}
@@ -321,9 +320,9 @@ function Code({
           read it as a review →
         </IntentLink>
         {accepted && (
-          <Link href={codePath(d, repo, a.head)} className={s.more}>
+          <IntentLink href={codePath(d, repo, a.head)} className={s.more}>
             browse at {a.head.slice(0, 7)} →
-          </Link>
+          </IntentLink>
         )}
       </p>
       <ul className={s.fileList}>

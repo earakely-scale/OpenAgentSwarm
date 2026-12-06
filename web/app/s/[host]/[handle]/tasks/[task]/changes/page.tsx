@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Freshen } from "@/components/AutoRefresh";
 import { AgentLink, Ago, StatusPill, TaskLink } from "@/components/Bits";
@@ -173,7 +172,7 @@ export default async function ChangesPage({ params }: Props) {
       />
       <Freshen at={at} />
       <div className="crumbs">
-        <Link href={`${swarmPath(d)}/tasks`}>Tasks</Link> <span>/</span>
+        <IntentLink href={`${swarmPath(d)}/tasks`}>Tasks</IntentLink> <span>/</span>
         <IntentLink href={taskPath(d, task.id)} className="mono">
           {task.id}
         </IntentLink>{" "}

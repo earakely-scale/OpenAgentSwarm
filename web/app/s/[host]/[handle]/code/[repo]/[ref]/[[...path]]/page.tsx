@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
@@ -192,15 +192,15 @@ export default async function CodePage({ params }: Props) {
             d.repositories.map((x, i) => (
               <span key={x.name}>
                 {i > 0 && " · "}
-                <Link href={codePath(d, x.name)} className={x.name === repo.name ? "here" : ""}>
+                <IntentLink href={codePath(d, x.name)} className={x.name === repo.name ? "here" : ""}>
                   {x.name}
-                </Link>
+                </IntentLink>
               </span>
             ))
           ) : (
-            <Link href={codePath(d, repo.name, ref)} className="here">
+            <IntentLink href={codePath(d, repo.name, ref)} className="here">
               {repo.name}
-            </Link>
+            </IntentLink>
           )}
           {path
             .split("/")
@@ -212,9 +212,9 @@ export default async function CodePage({ params }: Props) {
                 {i === all.length - 1 ? (
                   <span className="mono">{part}</span>
                 ) : (
-                  <Link href={codePath(d, repo.name, ref, all.slice(0, i + 1).join("/"))} className="mono">
+                  <IntentLink href={codePath(d, repo.name, ref, all.slice(0, i + 1).join("/"))} className="mono">
                     {part}
-                  </Link>
+                  </IntentLink>
                 )}
               </span>
             ))}
@@ -224,9 +224,9 @@ export default async function CodePage({ params }: Props) {
             <>
               <span className="faint">{pinned ? "at commit" : "at head"}</span> <span className="sha">{f.ref.slice(0, 10)}</span>
               {pinned && f.head && f.head !== f.ref && (
-                <Link href={codePath(d, repo.name, "head", path)} className="more">
+                <IntentLink href={codePath(d, repo.name, "head", path)} className="more">
                   see the head →
-                </Link>
+                </IntentLink>
               )}
             </>
           ) : (
@@ -296,9 +296,9 @@ function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg:
     <ul className="tree card">
       {f.path && (
         <li>
-          <Link href={codePath(d, repo.name, refSeg, f.path.split("/").slice(0, -1).join("/"))} className="mono">
+          <IntentLink href={codePath(d, repo.name, refSeg, f.path.split("/").slice(0, -1).join("/"))} className="mono">
             <span className="ico" aria-hidden="true">↰</span> ..
-          </Link>
+          </IntentLink>
         </li>
       )}
       {entries.map((e) => (
@@ -308,13 +308,13 @@ function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg:
               <span className="ico" aria-hidden="true">◇</span> {e.name} (submodule)
             </span>
           ) : (
-            <Link href={codePath(d, repo.name, refSeg, e.path)} className="mono">
+            <IntentLink href={codePath(d, repo.name, refSeg, e.path)} className="mono">
               <span className={`ico${e.type === "tree" ? " dir" : ""}`} aria-hidden="true">
                 {e.type === "tree" ? "▸" : "·"}
               </span>{" "}
               {e.name}
               {e.type === "tree" ? "/" : ""}
-            </Link>
+            </IntentLink>
           )}
           {e.type === "blob" && e.size !== undefined && <span className="faint size">{size(e.size)}</span>}
         </li>
@@ -397,14 +397,14 @@ function History({ d, repo }: { d: Detail; repo: Repo }) {
       <ol className={`history ${s.rows}`}>
         {repo.commits.slice(0, 30).map((c) => (
           <li key={c.sha}>
-            <Link href={commitPath(d, repo.name, c.sha)} className="sha" title="What this commit changed">
+            <IntentLink href={commitPath(d, repo.name, c.sha)} className="sha" title="What this commit changed">
               {c.sha.slice(0, 7)}
-            </Link>
+            </IntentLink>
             <div style={{ minWidth: 0 }}>
               {c.task ? (
-                <Link href={taskPath(d, c.task)} className="subject">
+                <IntentLink href={taskPath(d, c.task)} className="subject">
                   {clip(c.subject, 80)}
-                </Link>
+                </IntentLink>
               ) : (
                 <span className="subject">{clip(c.subject, 80)}</span>
               )}
@@ -436,14 +436,14 @@ function LatestCommit({ d, repo, sha }: { d: Detail; repo: Repo; sha: string }) 
   if (!c) return null;
   return (
     <div className={`card latest-commit ${s.rows}`}>
-      <Link href={commitPath(d, repo.name, c.sha)} className="sha">
+      <IntentLink href={commitPath(d, repo.name, c.sha)} className="sha">
         {c.sha.slice(0, 7)}
-      </Link>
+      </IntentLink>
       <div style={{ minWidth: 0 }}>
         {c.task ? (
-          <Link href={taskPath(d, c.task)} className="subject">
+          <IntentLink href={taskPath(d, c.task)} className="subject">
             {clip(c.subject, 120)}
-          </Link>
+          </IntentLink>
         ) : (
           <span className="subject">{clip(c.subject, 120)}</span>
         )}
@@ -465,14 +465,14 @@ function LatestCommit({ d, repo, sha }: { d: Detail; repo: Repo; sha: string }) 
 function LastChange({ d, repo, c }: { d: Detail; repo: Repo; c: FileCommit }) {
   return (
     <div className={`card latest-commit ${s.rows}`}>
-      <Link href={commitPath(d, repo.name, c.sha)} className="sha">
+      <IntentLink href={commitPath(d, repo.name, c.sha)} className="sha">
         {c.sha.slice(0, 7)}
-      </Link>
+      </IntentLink>
       <div style={{ minWidth: 0 }}>
         {c.task ? (
-          <Link href={taskPath(d, c.task)} className="subject">
+          <IntentLink href={taskPath(d, c.task)} className="subject">
             {clip(c.subject, 120)}
-          </Link>
+          </IntentLink>
         ) : (
           <span className="subject">{clip(c.subject, 120)}</span>
         )}
@@ -507,14 +507,14 @@ function FileHistory({ d, repo, name, list }: { d: Detail; repo: Repo; name: str
       <ol className={`history ${s.rows}`}>
         {list.map((c) => (
           <li key={c.sha}>
-            <Link href={commitPath(d, repo.name, c.sha)} className="sha">
+            <IntentLink href={commitPath(d, repo.name, c.sha)} className="sha">
               {c.sha.slice(0, 7)}
-            </Link>
+            </IntentLink>
             <div style={{ minWidth: 0 }}>
               {c.task ? (
-                <Link href={taskPath(d, c.task)} className="subject">
+                <IntentLink href={taskPath(d, c.task)} className="subject">
                   {clip(c.subject, 80)}
-                </Link>
+                </IntentLink>
               ) : (
                 <span className="subject">{clip(c.subject, 80)}</span>
               )}

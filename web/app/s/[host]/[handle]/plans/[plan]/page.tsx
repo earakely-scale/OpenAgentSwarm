@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AgentLink, Ago, TaskLink } from "@/components/Bits";
 import { Avatar } from "@/components/EventRow";
@@ -97,7 +97,7 @@ export default async function PlanPage({ params }: Props) {
         ]}
       />
       <p className={s.crumbs}>
-        <Link href={`${base}/plans`}>← Every plan</Link>
+        <IntentLink href={`${base}/plans`}>← Every plan</IntentLink>
       </p>
       <header className={s.planHead}>
         <h2>{clip(p.root.title, 220)}</h2>
@@ -183,7 +183,7 @@ export default async function PlanPage({ params }: Props) {
                         {waits.slice(0, 3).map((q, i) => (
                           <span key={q.id}>
                             {i > 0 && ", "}
-                            <Link href={taskPath(d, q.id)}>{clip(byId.get(q.id)?.title ?? q.id, 50)}</Link> (
+                            <IntentLink href={taskPath(d, q.id)}>{clip(byId.get(q.id)?.title ?? q.id, 50)}</IntentLink> (
                             {taskStatus(byId.get(q.id)?.status ?? "").label}
                             {q.needs ? ", a declared need" : ""})
                           </span>
@@ -217,7 +217,7 @@ export default async function PlanPage({ params }: Props) {
                         <AgentLink d={d} id={who} />
                         <span className={s.sub}>
                           {t.status === "claimed" ? "working on " : "waiting for review on "}
-                          <Link href={taskPath(d, t.id)}>{clip(t.title, 70)}</Link>
+                          <IntentLink href={taskPath(d, t.id)}>{clip(t.title, 70)}</IntentLink>
                         </span>
                       </div>
                     </li>

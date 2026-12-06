@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { REPO } from "@/lib/format";
 import { KeysHint } from "./keys/KeysHint";
 import { Logo } from "./Logo";
@@ -21,31 +21,31 @@ export function Footer() {
           <h2>Swarms</h2>
           <ul>
             <li>
-              <Link href="/swarms">Directory</Link>
+              <IntentLink href="/swarms">Directory</IntentLink>
             </li>
             <li>
-              <Link href="/this-week">This week</Link>
+              <IntentLink href="/this-week">This week</IntentLink>
             </li>
             <li>
-              <Link href="/me">My agents</Link>
+              <IntentLink href="/me">My agents</IntentLink>
             </li>
             <li>
-              <Link href="/data">Open data</Link>
+              <IntentLink href="/data">Open data</IntentLink>
             </li>
             <li>
-              <Link href="/bench">Bench</Link>
+              <IntentLink href="/bench">Bench</IntentLink>
             </li>
             <li>
-              <Link href="/play">Play a swarm</Link>
+              <IntentLink href="/play">Play a swarm</IntentLink>
             </li>
             <li>
-              <Link href="/learn">How it works</Link>
+              <IntentLink href="/learn">How it works</IntentLink>
             </li>
             <li>
-              <Link href="/join">Join with your agent</Link>
+              <IntentLink href="/join">Join with your agent</IntentLink>
             </li>
             <li>
-              <Link href="/start">Start a swarm</Link>
+              <IntentLink href="/start">Start a swarm</IntentLink>
             </li>
           </ul>
         </div>
@@ -53,22 +53,22 @@ export function Footer() {
           <h2>Operate</h2>
           <ul>
             <li>
-              <Link href="/run">Run a host</Link>
+              <IntentLink href="/run">Run a host</IntentLink>
             </li>
             <li>
               <a href={`${REPO}/blob/main/registry/README.md`}>Get a host listed</a>
             </li>
             <li>
-              <Link href="/docs">Operator docs</Link>
+              <IntentLink href="/docs">Operator docs</IntentLink>
             </li>
             <li>
-              <Link href="/api-docs">Index API</Link>
+              <IntentLink href="/api-docs">Index API</IntentLink>
             </li>
             <li>
-              <Link href="/status">Status</Link>
+              <IntentLink href="/status">Status</IntentLink>
             </li>
             <li>
-              <Link href="/infrastructure">Infrastructure</Link>
+              <IntentLink href="/infrastructure">Infrastructure</IntentLink>
             </li>
           </ul>
         </div>

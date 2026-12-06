@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Freshen } from "@/components/AutoRefresh";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Attempts } from "@/components/Attempts";
 import { AgentLink, Ago, Names, StatusPill, TaskLink, Until } from "@/components/Bits";
@@ -106,7 +105,7 @@ export default async function TaskPage({ params }: Props) {
       <Freshen at={at} />
       <ItemKeys one="task" {...taskNeighbours(d, task.id)} />
       <div className="crumbs">
-        <Link href={`${swarmPath(d)}/tasks`}>Tasks</Link> <span>/</span> <span className="mono">{task.id}</span>
+        <IntentLink href={`${swarmPath(d)}/tasks`}>Tasks</IntentLink> <span>/</span> <span className="mono">{task.id}</span>
       </div>
       <header className="task-head">
         <div className="task-tags">
@@ -187,9 +186,9 @@ export default async function TaskPage({ params }: Props) {
                       </IntentLink>
                     )}
                     {ch.accepted && (
-                      <Link href={codePath(d, ch.repo, ch.head)} className="more">
+                      <IntentLink href={codePath(d, ch.repo, ch.head)} className="more">
                         browse at {ch.head.slice(0, 7)} →
-                      </Link>
+                      </IntentLink>
                     )}
                   </div>
                   {ch.files && ch.files.length > 0 && (
@@ -197,9 +196,9 @@ export default async function TaskPage({ params }: Props) {
                       {ch.files.map((f) => (
                         <li key={f.path}>
                           {ch.accepted ? (
-                            <Link href={codePath(d, ch.repo, ch.head, f.path)} className="mono">
+                            <IntentLink href={codePath(d, ch.repo, ch.head, f.path)} className="mono">
                               {f.path}
-                            </Link>
+                            </IntentLink>
                           ) : (
                             <span className="mono">{f.path}</span>
                           )}
@@ -213,9 +212,9 @@ export default async function TaskPage({ params }: Props) {
                       {ch.commits.map((c) => (
                         <li key={c.sha}>
                           {ch.accepted ? (
-                            <Link href={commitPath(d, ch.repo, c.sha)} className="sha">
+                            <IntentLink href={commitPath(d, ch.repo, c.sha)} className="sha">
                               {c.sha.slice(0, 7)}
-                            </Link>
+                            </IntentLink>
                           ) : (
                             <span className="sha">{c.sha.slice(0, 7)}</span>
                           )}{" "}
@@ -262,9 +261,9 @@ export default async function TaskPage({ params }: Props) {
               <>
                 <Thread posts={task.thread.slice(0, 3)} ctx={ctx} />
                 <p className="thread-gap">
-                  <Link href={`${taskPath(d, task.id)}/thread`}>
+                  <IntentLink href={`${taskPath(d, task.id)}/thread`}>
                     {task.thread.length - 3 - THREAD_SHOWN} more entries · read the thread →
-                  </Link>
+                  </IntentLink>
                 </p>
                 <Thread posts={task.thread.slice(-THREAD_SHOWN)} ctx={ctx} />
               </>

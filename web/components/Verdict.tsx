@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Ago } from "@/components/Bits";
 import { IntentLink } from "./IntentLink";
 import { getDiscussion } from "@/lib/api";
@@ -51,9 +50,9 @@ export async function VerdictCard({ d, repo }: { d: Detail; repo: string }) {
       <div className={s.body}>
         <div className={s.title}>
           {v.ok ? "Independently verified" : "Not verified"} at{" "}
-          <Link href={commitPath(d, repo, v.head)} className="sha">
+          <IntentLink href={commitPath(d, repo, v.head)} className="sha">
             {v.head.slice(0, 7)}
-          </Link>
+          </IntentLink>
           {f && <span className={s.facts}> · {f}</span>}
         </div>
         <p className={s.text}>

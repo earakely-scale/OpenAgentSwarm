@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AgentLink, Ago } from "@/components/Bits";
 import { IntentLink } from "@/components/IntentLink";
 import { proposalKind, proposalSummary, Tally } from "@/components/ProposalBits";
@@ -49,7 +48,7 @@ export default async function GovernancePage({ params }: Props) {
                 const s = proposalStatus(p.status);
                 return (
                   <li key={p.id}>
-                    <Link href={`${swarmPath(d)}/governance/${p.id}`} className="card proposal">
+                    <IntentLink href={`${swarmPath(d)}/governance/${p.id}`} className="card proposal">
                       <div className="proposal-top">
                         <b>{proposalKind(p.type)}</b>
                         <span className={`pill sm ${s.tone}`}>
@@ -64,7 +63,7 @@ export default async function GovernancePage({ params }: Props) {
                         {p.proposer && <>proposed by {clip(p.proposer, 40)} </>}
                         <Ago iso={p.opened} />
                       </div>
-                    </Link>
+                    </IntentLink>
                   </li>
                 );
               })}
