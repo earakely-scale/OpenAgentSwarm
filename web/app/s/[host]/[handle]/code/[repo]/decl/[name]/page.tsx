@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { AgentLink } from "@/components/Bits";
 import { CiteControls } from "@/components/cite/CiteControls";
 import { Excerpt } from "@/components/decl/Excerpt";
@@ -44,8 +44,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const { r, name, x } = await load(params);
   if (!r.ok) return unloaded(r, name);
-  // A name the code writes only the end of is answered by the page, which sends it on to the declaration it ends.
-  if (!x?.ok) return { title: pageTitle(x?.error === "elsewhere" ? x.full : name, swarmName(r.data)) };
+  if (!x?.ok) return { title: pageTitle(name, swarmName(r.data)) };
   const d = r.data;
   const v = x.view;
   const genre = declGenre(v.sym);
@@ -63,7 +62,6 @@ export default async function DeclPage({ params }: Props) {
   const { r, x } = await load(params);
   if (!r.ok || !x) return null;
   const d = r.data;
-  if (!x.ok && x.error === "elsewhere") permanentRedirect(declPath(d, x.repo, x.full));
   if (!x.ok) {
     keepLastGood({ ok: false, error: x.error }, "a declaration");
     return (

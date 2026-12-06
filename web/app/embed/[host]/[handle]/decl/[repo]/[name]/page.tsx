@@ -47,7 +47,7 @@ export default async function DeclEmbed({ params }: Props) {
   const { host, handle } = await params;
   const back = `${SITE}${swarmPath({ host: segment(host), handle: segment(handle) })}`;
   if (!r.ok || !x?.ok) {
-    const missing = (!r.ok && r.error === "not found") || (x && !x.ok && (x.error === "missing" || x.error === "elsewhere" || x.error === "bad"));
+    const missing = (!r.ok && r.error === "not found") || (x && !x.ok && (x.error === "missing" || x.error === "bad"));
     const older = !!x && !x.ok && x.error === "old";
     return (
       <Gone

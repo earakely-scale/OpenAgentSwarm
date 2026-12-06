@@ -43,7 +43,7 @@ export async function GET(req: Request, ctx: Ctx) {
   if (of === "swarm") return answer({ state: "ok", work: swarmWork(r.data, read) }, 30);
   try {
     const x = await readDecl(r.data, q.get("repo") ?? "", q.get("name") ?? "", { path: q.get("path") ?? undefined });
-    if (!x.ok) return answer({ state: x.error === "elsewhere" ? "missing" : x.error }, x.error === "down" || x.error === "busy" ? 0 : x.error === "old" ? 300 : 30);
+    if (!x.ok) return answer({ state: x.error }, x.error === "down" || x.error === "busy" ? 0 : x.error === "old" ? 300 : 30);
     return answer({ state: "ok", work: declWork(r.data, x.view, read) }, 30);
   } catch (e) {
     if (e instanceof Busy) return answer({ state: "busy", retry: e.wait }, 0);

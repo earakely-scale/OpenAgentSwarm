@@ -2541,12 +2541,13 @@ export const PAGES: Row[] = [
     says: old ? undefined : /Who wrote it[\s\S]*In the signed log/,
     act: old ? undefined : all(citeByKeys, embedCode),
   },
+  // The name as the code writes it is the declaration it ends: its page, whose canonical address names it in full.
   {
     name: "declaration by the end of its name",
     path: (s) => s.handle === "big" && decl(s, "Erdos30.card_le_h"),
     landmark: h1(DECL),
     old: 404,
-    url: old ? undefined : /\/decl\/ErdosSwarm\.Erdos30\.card_le_h$/,
+    act: old ? undefined : async (p) => expect(p.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/decl\/ErdosSwarm\.Erdos30\.card_le_h$/),
   },
   { name: "declaration opened to cite", path: (s) => s.handle === "big" && `${decl(s)}#cite`, landmark: (p) => (old ? notFound(p) : p.getByRole("dialog", { name: "Cite card_le_h" })), old: 404 },
   { name: "declaration not there", path: (s) => s.handle === "big" && decl(s, "No.Such.declaration"), status: 404, landmark: notFound },

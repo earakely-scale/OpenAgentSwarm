@@ -60,14 +60,14 @@ export type DeclView = {
 /** The lines of a declaration its page shows. */
 export const SHOWN = 60;
 
-export type DeclRead = { ok: true; view: DeclView } | { ok: false; error: Failure["error"] } | { ok: false; error: "elsewhere"; repo: string; full: string };
+export type DeclRead = { ok: true; view: DeclView } | { ok: false; error: Failure["error"] };
 
 const swarm = (id: string) => `/v1/swarms/${encodeURIComponent(id)}`;
 
 /**
  * A declaration by its full name in one of a swarm's repositories, as its page, its card and its citation show it:
- * what it states, who wrote its lines and who accepted them, and the log entry of its latest accept. A name the code
- * writes only the end of names the declaration it ends (`elsewhere`). What the definition read finds is no shared read's,
+ * what it states, who wrote its lines and who accepted them, and the log entry of its latest accept. What the definition
+ * read finds is no shared read's,
  * so it spends the budget of reads no address names (lib/unnamed.ts); the rest follow from it.
  */
 export async function readDecl(d: Detail, repoName: string, full: string, o: { path?: string; visitor?: () => number } = {}): Promise<DeclRead> {
@@ -78,9 +78,12 @@ export async function readDecl(d: Detail, repoName: string, full: string, o: { p
   const def = await readNamed(`definition ${d.id} ${q}`, false, () => read<Definition>(`${swarm(d.id)}/definition?${q}`, 30, 5000), o.visitor);
   if (!def.ok) return def;
   const named = def.data.targets.filter((t) => t.kind !== "namespace" && t.kind !== "module");
+  // A name the code writes only the end of is the one declaration it ends, if it ends one; the page's own address and
+  // its citation name the declaration by its full name.
   const exact = named.filter((t) => t.full === full);
-  if (!exact.length) return named.length === 1 ? { ok: false, error: "elsewhere", repo: repo.name, full: named[0].full } : { ok: false, error: "missing" };
-  const sym = exact.find((t) => t.path === o.path) ?? exact[0];
+  const same = exact.length ? exact : named.length === 1 ? named : [];
+  if (!same.length) return { ok: false, error: "missing" };
+  const sym = same.find((t) => t.path === o.path) ?? same[0];
   const path = new URLSearchParams({ path: sym.path });
   const [blame, file, refs] = await Promise.all([
     read<Blame>(`${swarm(d.id)}/repos/${encodeURIComponent(repo.name)}/blame?${path}`, 30, 8000),
@@ -102,7 +105,7 @@ export async function readDecl(d: Detail, repoName: string, full: string, o: { p
       repo: repo.name,
       ref: blame.ok ? blame.data.ref : def.data.ref,
       sym,
-      twins: exact.filter((t) => t !== sym),
+      twins: same.filter((t) => t !== sym),
       shares,
       unknown,
       credited: blame.ok && !blame.data.skipped,

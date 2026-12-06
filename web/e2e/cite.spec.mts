@@ -54,9 +54,8 @@ test.describe("citing a declaration", () => {
   test("its BibTeX imports cleanly where Zotero and citation-js read it, and its CSL-JSON renders", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "what the sheet makes is the same at every size");
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    // The name as the code writes it is the declaration it ends, at its own address.
+    // The name as the code writes it is the declaration it ends.
     await page.goto(`${big.base}/code/${encodeURIComponent(big.repo!)}/decl/Erdos30.card_le_h`);
-    await expect(page).toHaveURL(new RegExp(`/decl/${DECL.replace(/\./g, "\\.")}$`));
     const sheet = await openSheet(page, "Cite card_le_h");
     const writer = (await sheet.locator("dt", { hasText: "Written by" }).locator("+ dd bdi").first().textContent())!;
     const bib = await format(page, "BibTeX");
