@@ -193,6 +193,36 @@ async function backUp(p: Tab) {
   await expect(p.locator(".site-head :focus"), "and it reaches the header").toHaveCount(1);
 }
 
+/**
+ * The contrast of the focused element's ring against what it's drawn on, the nearest box with a background behind it:
+ * a focus indicator must reach 3:1 (WCAG 1.4.11), which axe doesn't check. Each colour is painted on a canvas and read
+ * back, so whatever a browser computes it as (a mix with transparency, a colour space), the blend is the browser's own.
+ */
+const ringContrast = (p: Tab) =>
+  p.evaluate(() => {
+    const a = document.activeElement as HTMLElement | null;
+    if (!a?.matches(":focus-visible")) return 0;
+    const ring = getComputedStyle(a);
+    if (ring.outlineStyle === "none" || parseFloat(ring.outlineWidth) < 1) return 0;
+    let under: HTMLElement | null = parseFloat(ring.outlineOffset) < 0 ? a : a.parentElement;
+    while (under && getComputedStyle(under).backgroundColor === "rgba(0, 0, 0, 0)") under = under.parentElement;
+    const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const paint = (...fills: string[]) => {
+      c.clearRect(0, 0, 1, 1);
+      for (const f of fills) {
+        c.fillStyle = f;
+        c.fillRect(0, 0, 1, 1);
+      }
+      return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    const ground = paint(getComputedStyle(document.body).backgroundColor, getComputedStyle(under ?? document.body).backgroundColor);
+    const drawn = paint(`rgb(${ground.join(" ")})`, ring.outlineColor);
+    const lum = (rgb: number[]) =>
+      rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(drawn), lum(ground)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  });
+
 /** On a phone a diff's lines wrap under their marks: the code takes the table but its two numbers' narrow columns, and
  * each line's mark stays in the code's column. */
 async function diffFits(p: Tab) {
@@ -244,6 +274,9 @@ async function reviewByKeyboard(p: Tab) {
   await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await p.keyboard.press("v");
   await expect.poll(() => viewed.count(), "v with nothing focused marks the file in view").toBe(marked + 1);
+  await p.keyboard.press("j");
+  await expect(p.locator("[data-file] h3:focus"), "j moves focus to the next file's name").toHaveCount(1);
+  expect(await ringContrast(p), "whose ring reads against its header, at 3:1 at least").toBeGreaterThanOrEqual(3);
 
   if (!wide(p)) return;
   await p.evaluate(() => {
@@ -1475,6 +1508,7 @@ async function keysHelpAndOff(p: Tab) {
   const help = keysHelp(p);
   await expect(help, "? opens the help").toBeVisible();
   await expect(keysList(p), "whose list takes focus").toBeFocused();
+  expect(await ringContrast(p), "with a ring that reads against the panel, at 3:1 at least").toBeGreaterThanOrEqual(3);
   await expect(help.getByRole("heading", { name: "Go to" }), "it lists the keys that go somewhere").toBeVisible();
   await expect(help.getByText("The tasks of newborn"), "the swarm's own among them").toBeVisible();
   const close = help.getByRole("button", { name: "Close the shortcuts" });
