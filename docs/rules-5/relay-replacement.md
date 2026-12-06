@@ -224,7 +224,9 @@ member follows, which it keeps across restarts since the notice is its own, and 
 *A restart, and a verdict that went stale* (the model's `backup-wedge-prefix` and `backup-behind-prefix`). A restart
 drops a decision whose notice the relay's mailbox lacks, as a crash between saving the decision and appending its notice
 leaves it; it keeps one it took over from the note it took the swarm up from, whose notice is in the lost relay's
-mailbox, and a winner's served mark, skip or next tenure that note gave. Dropping those too, a backup restarted after
+mailbox, and a winner's served mark, skip or next tenure that note gave, and the witnessed first notice it took up in
+place of that note's decision, which its evidence names ([A follow note that lies about its
+decision](#a-follow-note-that-lies-about-its-decision); `TestRelayKeepsTheFirstNoticeItInheritedAcrossARestart`). Dropping those too, a backup restarted after
 taking up the incoming member's move let a replacement decide the tenure in its place, and refused for good the log the
 move began, which carries no certificate. And a post checked against an inherited exit that gathered the quorum, and
 kept after the replacement decided the tenure in its place, moves the backup to the exit's target as a carried takeover
@@ -576,12 +578,25 @@ deciding on each again, needs the proof each was posted with, which the mailbox 
   decision's relays at its base and whether it was a handoff, which the post's proof gave the relay. A decision
   inherited in place of a lie has no relays at its base.
 - *Swarms voted onto rules 5.* A relay knows a swarm's genesis rules, not its current ones, so it stamps only swarms
-  born on rules 5; a swarm voted onto rules 5, as the live upgrade's was, keeps old notes.
+  born on rules 5; a swarm voted onto rules 5 and a committee, as the live upgrade's was, keeps old notes, taken on their
+  word with the rules for an inherited decision above: a lying relay there costs liveness, never a split. It should
+  follow the upgrade: a relay would stamp from the first post whose verified proof's policy leaf names a committee (the
+  readers' count already spans the receipts before, stamped or not, and stamping only ever starts), say `firsts` from
+  then on, and apply rule 2. That changes the receipts of running swarms, so their bridges, standbys and hosts take the
+  build that reads them first; and at the tenure the stamping starts, a notice kept before it may stand ahead of the
+  decision, which a successor then doesn't inherit.
 - *The model.* `Equivocate.tla`'s `first` rule is rule 5's first two cases. `Backup.tla` models the backup with rule
   5 as `NoteRule = "first"` (it inherits the lost relay's witnessed first notice, whatever the note says, which
   `backup-r3-first` checks for every first notice and note) and rule 2 as `Step1 = "extended"`: `backup-r3-step1`
   shows the backup's own decision is then the first notice of its tenure (`OwnNoteFirst`), which step 1 without the
-  inherited exit's case doesn't give (`backup-r3-step1-prefix`, `backup-r3-step1-off-prefix`).
+  inherited exit's case doesn't give (`backup-r3-step1-prefix`, `backup-r3-step1-off-prefix`). With the code's build
+  (`next`) and both, `backup-safety`, `backup-r3-step1`, `backup-next` and `trace/then.cfg` pass; `backup-live` and
+  `backup-r3-first` find `HandoffsProceed` violated, a lasso in which the incoming member's move of the tenure after,
+  refused again and again, is all the model's strong fairness on the notice posts taken together ever takes, while the
+  members' replacement is never posted. The code's members post the replacement on finding the relay lost, whatever
+  the move does; the model's fairness doesn't say so. With strong fairness on each member's replacement as well (a
+  scratch copy of the module), both pass: `backup-live` on 25,784 distinct states and `backup-r3-first`, with
+  `InheritsTheFirst`, on 20,140.
 
 ## The model
 
@@ -677,7 +692,7 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   `TestRelayRefusesANoticeThatDecidesNothing`, `TestRelayInheritsAWitnessedDecision`, `TestRelayRefusesALyingNote` (a
   claimed lie, a claimed place holding another notice, a changed target, a decision the witnesses never saw) and
   `TestRelayReadsAnOldNoteAsBefore`; `TestVerifyChecksARelayForkProof` checks a note's proof. `TestBackupTraces`
-  replays behaviors of `Backup.tla` drawn with `NoteRule = "first"` and `Step1 = "extended"`, with the lost relay's
+  replays behaviors of `Backup.tla` drawn on the `next` build with `NoteRule = "first"` and `Step1 = "extended"`, with the lost relay's
   mailbox witnessed and the bridges' evidence in each bootstrap, and a refused notice where the model refuses one. End to end,
   `TestCommitteeBackupRefusesALyingNote` has the relay lie in its note about the tenure its handoff decided, with and
   without a claim, after the incoming member took it over by its move; the relay is lost, and the backup refuses the
