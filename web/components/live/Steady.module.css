@@ -1,7 +1,6 @@
 /* A live list's bar: how it follows its swarm, and the switch to be told what arrives */
 
 .bar {
-  justify-content: flex-end;
   margin-bottom: 12px;
 }
 
@@ -29,13 +28,6 @@
 .moved:hover,
 .moved:focus-within {
   opacity: 1;
-}
-
-.note {
-  font: 600 11px var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--amber-2);
 }
 
 /* The count of rows waiting while the reader is down the list: it rides just under the sticky bars. */

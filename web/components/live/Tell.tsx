@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
-import { keyOf, type LiveEvent } from "@/lib/live";
+import type { LiveEvent } from "@/lib/live";
+import { keyOf } from "@/lib/liveEvent";
 import { sayArrival } from "@/lib/liveSay";
 import type { FeedStatus, Via } from "./feed";
 import s from "./Tell.module.css";
@@ -85,17 +86,18 @@ export function LiveBar({ status, via, count, className }: { status: FeedStatus;
         <span aria-hidden="true">{STATUS[status]}</span>
         <span className="sr-only">{`${STATUS[status]}: ${means(status, via)}`}</span>
       </span>
+      <button type="button" className={s.tell} aria-pressed={mounted ? v : false} aria-describedby={id} onClick={() => setOn(!v)}>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M8 1.6a4 4 0 0 0-4 4v2.7L2.7 10.6v1h10.6v-1L12 8.3V5.6a4 4 0 0 0-4-4ZM6.4 12.8a1.6 1.6 0 0 0 3.2 0Z" fill="currentColor" />
+        </svg>
+        Tell me what arrives
+      </button>
+      {/* Last, so that its showing up moves nothing before it. */}
       {count > 0 && (
         <span className={s.count} aria-hidden="true">
           {count === 1 ? "1 update" : `${count.toLocaleString("en-US")} updates`} since you opened it
         </span>
       )}
-      <button type="button" className={s.tell} aria-pressed={mounted ? v : false} aria-describedby={id} onClick={() => setOn(!v)}>
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <path d="M8 1.6a4 4 0 0 0-4 4v2.7L2.7 10.6v1h10.6v-1L12 8.3V5.6a4 4 0 0 0-4-4ZM6.4 12.8a1.6 1.6 0 0 0 3.2 0Z" fill="currentColor" />
-        </svg>
-        {v ? "Telling you what arrives" : "Tell me what arrives"}
-      </button>
       <span id={id} className="sr-only">
         Says each change to this page as it arrives, politely, after whatever your screen reader is saying.
       </span>

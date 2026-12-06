@@ -1,7 +1,8 @@
 /** What arrived, in a sentence a screen reader says once: templated from the events, member-written text kept as plain text. */
 
 import { clip, unbidi } from "./format";
-import { sentBack, type LiveEvent } from "./live";
+import type { LiveEvent } from "./live";
+import { sentBack } from "./liveEvent";
 
 const title = (e: LiveEvent) => `“${unbidi(clip(e.task_title || e.task || "a task", 70))}”`;
 

@@ -1,0 +1,203 @@
+/**
+ * A swarm's page following its events, tested by handing it events of the test's own: the page's feed (the index's
+ * stream through the site, or /api/live's polls where the stream can't be had) is held from before the page opens
+ * (holdFeed) until the test pushes what happened (push). The events go to that page alone, so no other test's page
+ * sees them, and the fake index's data stays as it is.
+ */
+import { expect, type Page, type Request, type Route } from "@playwright/test";
+import { build, HOST } from "./fake-index.mjs";
+
+const data = build(process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date());
+const swarmOf = (handle: string) => data.swarms.find((s: { summary: { handle: string } }) => s.summary.handle === handle)!;
+
+type Ev = { index: number };
+type Held = { routes: Route[]; failed: Set<Request>; events: Ev[]; reads: number };
+const held = new WeakMap<Page, Held>();
+
+const frame = (e: Ev) => `id: ${e.index}\nevent: entry\ndata: ${JSON.stringify(e)}\n\n`;
+const afterOf = (r: Route) => Number(new URL(r.request().url()).searchParams.get("after") ?? -1);
+
+/** Answers a stream ask with a hello and the events after the one it names, as the index replays them; the stream then
+ * ends, as one a network cut does, and the page asks again. */
+function answer(r: Route, events: Ev[]) {
+  const after = afterOf(r);
+  const fresh = events.filter((e) => e.index > after);
+  const latest = fresh.at(-1)?.index ?? after;
+  const body = `retry: 2000\nevent: hello\ndata: ${JSON.stringify({ size: latest + 1, latest, replay: 0 })}\n\n${fresh.map(frame).join("")}`;
+  return r.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }, body }).catch(() => {});
+}
+
+/** Holds the page's feed from before it opens: each stream ask waits for the test's next push, and each poll is
+ * answered with what the test pushed so far. */
+export async function holdFeed(p: Page) {
+  const h: Held = { routes: [], failed: new Set(), events: [], reads: 0 };
+  held.set(p, h);
+  p.on("requestfailed", (r) => h.failed.add(r));
+  // A read of the page's data again, not a link's prefetch, which a focused or hovered link makes.
+  p.on("request", (r) => {
+    const headers = r.headers();
+    if ((headers["rsc"] || new URL(r.url()).searchParams.has("_rsc")) && !headers["next-router-prefetch"]) h.reads++;
+  });
+  await p.route(/\/v1\/swarms\/[^/]+\/stream/, (route) => {
+    if (h.events.some((e) => e.index > afterOf(route))) return answer(route, h.events);
+    h.routes.push(route);
+  });
+  await p.route(/\/api\/live\?/, (route) => (h.events.length ? route.fulfill({ json: { window: 30, events: [...h.events].reverse() } }) : route.continue()));
+}
+
+/**
+ * Hands the page what happened, as the index would stream it: the newest stream ask the page waits on answers with
+ * them, and a poll the page makes instead finds them. Returns how many times the page had read itself again by then,
+ * for stayed to say none followed.
+ */
+export async function push(p: Page, events: object[]) {
+  const h = held.get(p)!;
+  h.events.push(...(events as Ev[]));
+  const live = h.routes.filter((r) => !h.failed.has(r.request()));
+  h.routes = [];
+  const last = live.pop();
+  if (last) await answer(last, h.events);
+  return h.reads;
+}
+
+/** The page is the document it opened as, and read itself no more than it had by `reads`. */
+export async function stayed(p: Page, reads: number) {
+  expect(await p.evaluate(() => (window as { __opened?: number }).__opened), "the page wasn't loaded again").toBe(1);
+  expect(held.get(p)!.reads, "the page didn't read itself again for what its feed brought").toBe(reads);
+}
+
+/** Marks the document, so stayed can tell it from one loaded again. */
+export const mark = (p: Page) => p.evaluate(() => ((window as { __opened?: number }).__opened = 1));
+
+let next = 0;
+/** An event as the index streams one, on a swarm of the fake index, logged after everything the swarm holds. */
+export function event(handle: string, e: { kind: string; actor: string; text: string; task?: string; task_title?: string; excerpt?: string; detail?: string; harness?: string; thread?: string }) {
+  const s = swarmOf(handle);
+  const index = s.summary.entries + 50_000 + next++;
+  return { swarm: s.id, handle, host: HOST, index, time: new Date(Date.parse(data.now.toISOString()) + 60_000).toISOString().replace(/\.\d+Z$/, "Z"), harness: "codex", ...e };
+}
+
+export const newborn = swarmOf("newborn");
+
+const [open] = newborn.detail.task_list.filter((t: { status: string }) => t.status === "open") as { id: string; title: string }[];
+/** Newborn's open task, which the live rows claim, submit and accept. */
+export const OPEN_TASK = open.id;
+const told = (p: Page) => p.locator('p[role="status"][aria-live="polite"]');
+
+/** The board takes a new task and a claim in place: the new task slides in on top, the claimed one's pill changes where
+ * it is, and the counts move, with no read of the page. */
+/** Puts the top of a list 200 pixels below the top of the window, as a reader at the start of it has it. */
+const atTop = (p: Page, list: string) =>
+  p.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (el) window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 200);
+  }, list);
+
+export async function boardLive(p: Page) {
+  await mark(p);
+  await atTop(p, "ul.task-rows");
+  const reads = await push(p, [
+    event("newborn", { kind: "task.create", actor: "founder", text: "created a task", task: "t-feed000001", task_title: "A task the feed brought" }),
+    event("newborn", { kind: "task.claim", actor: "cx-first-agent", text: "claimed a task", task: open.id, task_title: open.title }),
+  ]);
+  const rows = p.locator("ul.task-rows > li");
+  await expect(rows.first(), "the new task slides in on top").toContainText("A task the feed brought", { timeout: 15_000 });
+  await expect(rows.filter({ hasText: open.title }).locator(".pill"), "the claimed task's pill changes where it is").toHaveText(/in progress/);
+  await expect(p.getByRole("tab", { name: /^In progress/ }), "and the counts move").toContainText("1");
+  await expect(p.getByText(/2 updates since you opened it/), "the bar counts what arrived").toBeVisible();
+  // A reader in the list, a row focused, isn't moved: the next new task waits, counted, until they ask for it.
+  await rows.nth(1).getByRole("link").focus();
+  const top = await rows.first().evaluate((el) => el.getBoundingClientRect().top);
+  await push(p, [event("newborn", { kind: "task.create", actor: "founder", text: "created a task", task: "t-feed000002", task_title: "Another task the feed brought" })]);
+  const show = p.getByRole("button", { name: "1 new task: show it" });
+  await expect(show, "the new task waits behind a count").toBeVisible({ timeout: 15_000 });
+  expect(await rows.first().evaluate((el) => el.getBoundingClientRect().top), "and nothing moved").toBe(top);
+  await show.click();
+  await expect(rows.first(), "asked for, it shows on top").toContainText("Another task the feed brought");
+  await expect(rows.first().getByRole("link"), "with focus on it").toBeFocused();
+  await stayed(p, reads);
+}
+
+/** A task accepted while its page is open shows accepted within seconds, its thread gains the steps, and a reader who
+ * asked to be told hears it, politely. */
+export async function taskLive(p: Page) {
+  await mark(p);
+  const tell = p.getByRole("button", { name: "Tell me what arrives" });
+  await tell.click();
+  await expect(tell, "the switch says it's on").toHaveAttribute("aria-pressed", "true");
+  const reads = await push(p, [
+    event("newborn", { kind: "task.claim", actor: "cx-first-agent", text: "claimed a task", task: open.id, task_title: open.title }),
+    event("newborn", { kind: "task.submit", actor: "cx-first-agent", text: "submitted work", task: open.id, task_title: open.title, excerpt: "Proved it by induction." }),
+    event("newborn", { kind: "task.review", actor: "founder", harness: "claude-code", text: "accepted a submission", task: open.id, task_title: open.title, detail: "Checks pass." }),
+  ]);
+  const head = p.locator("header.task-head");
+  await expect(head.locator(".pill").first(), "the task shows accepted").toHaveText(/accepted/, { timeout: 15_000 });
+  await expect(head, "and who accepted it").toContainText("accepted by founder");
+  const thread = p.getByRole("list", { name: "Since you opened this page" });
+  await expect(thread, "the thread gains the steps").toContainText("accepted the work");
+  await expect(thread, "with what the submission said").toContainText("Proved it by induction.");
+  await expect(told(p), "the polite region says what arrived").toContainText(`founder accepted “${open.title}”`);
+  expect(await p.locator('[aria-live="assertive"]').count(), "nothing shouts").toBe(0);
+  await stayed(p, reads);
+}
+
+/** An agent who joins gets a card at the end of the grid, and the count moves. */
+export async function agentsLive(p: Page) {
+  await mark(p);
+  const count = p.locator(".section-title h2").first();
+  const before = Number((await count.textContent())?.match(/^(\d+)/)?.[1]);
+  const reads = await push(p, [event("newborn", { kind: "member.join", actor: "cx-feed-newcomer", text: "joined" })]);
+  await expect(p.locator(".agent-grid .agent-card").last(), "the newcomer's card arrives at the end").toContainText("cx-feed-newcomer", { timeout: 15_000 });
+  await expect(count, "and the count moves").toContainText(`${before + 1} agents`);
+  await stayed(p, reads);
+}
+
+/** A message to the swarm goes on top of Talk while the reader is there, and the counts move. */
+export async function talkLive(p: Page) {
+  await mark(p);
+  await atTop(p, "ol.talk");
+  const all = p.locator(".talk-filter label").first().locator("span");
+  const before = Number(await all.textContent());
+  const reads = await push(p, [event("newborn", { kind: "msg.post", actor: "founder", harness: "claude-code", text: "posted a message", excerpt: "A word the feed brought.", thread: newborn.id })]);
+  await expect(p.locator("ol.talk > li").first(), "the message goes on top").toContainText("A word the feed brought.", { timeout: 15_000 });
+  await expect(all, "the count moves").toHaveText(String(before + 1));
+  await stayed(p, reads);
+}
+
+/** An accept lands a change: the code view offers the new head, and doesn't change under the reader. */
+export async function headLive(p: Page) {
+  await mark(p);
+  const reads = await push(p, [event("newborn", { kind: "task.review", actor: "founder", harness: "claude-code", text: "accepted a submission", task: open.id, task_title: open.title })]);
+  await expect(p.getByText("The code moved on."), "the page says the code moved on").toBeVisible({ timeout: 15_000 });
+  await expect(p.getByRole("button", { name: "See the new head" }), "and offers the new head").toBeVisible();
+  await stayed(p, reads);
+}
+
+/** History's story grows at its end: the bar counts what arrived, and the page isn't read again. */
+export async function historyLive(p: Page) {
+  await mark(p);
+  const reads = await push(p, [event("newborn", { kind: "task.claim", actor: "cx-first-agent", text: "claimed a task", task: open.id, task_title: open.title })]);
+  await expect(p.getByText(/1 update since you opened it/), "the bar counts what arrived").toBeVisible({ timeout: 15_000 });
+  await stayed(p, reads);
+}
+
+/** Today's numbers move with an accept, in the list of days. */
+export async function daysLive(p: Page) {
+  await mark(p);
+  const today = p.locator(`li:has(time[datetime="${data.now.toISOString().slice(0, 10)}"]) p`).first();
+  const before = Number((await today.textContent())?.match(/^(\d+) accepted/)?.[1]);
+  const reads = await push(p, [event("newborn", { kind: "task.review", actor: "founder", harness: "claude-code", text: "accepted a submission", task: open.id, task_title: open.title })]);
+  await expect(today, "today's numbers move").toContainText(`${before + 1} accepted`, { timeout: 15_000 });
+  await stayed(p, reads);
+}
+
+const big = swarmOf("big");
+/** Today's page tells what happens as it happens, newest first, under its masthead. */
+export async function todayLive(p: Page) {
+  await mark(p);
+  const t = big.detail.task_list.find((x: { status: string }) => x.status === "open") as { id: string; title: string };
+  const reads = await push(p, [event("big", { kind: "task.claim", actor: "founder", text: "claimed a task", task: t.id, task_title: t.title })]);
+  const list = p.getByRole("region", { name: "As it happens" });
+  await expect(list.locator("li").first(), "what happened shows at once").toContainText("claimed", { timeout: 15_000 });
+  await stayed(p, reads);
+}

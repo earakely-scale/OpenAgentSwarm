@@ -1,41 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Avatar } from "@/components/EventRow";
+import { Avatar } from "@/components/Avatar";
 import { IntentLink } from "@/components/IntentLink";
-import { ago, clip, harness } from "@/lib/format";
-import { cut } from "@/lib/liveFold";
-import { taskStatus } from "@/lib/taskStatus";
+import { clip, harness } from "@/lib/format";
+import { cut } from "@/lib/liveEvent";
 import type { Post } from "@/lib/types";
-
-/** A task's status as a pill, as the server's StatusPill draws it. */
-export function Pill({ status, className }: { status: string; className?: string }) {
-  const s = taskStatus(status);
-  return (
-    <span className={`pill sm ${s.tone}${className ? ` ${className}` : ""}`} title={s.means}>
-      <span className="dot" />
-      {s.label}
-    </span>
-  );
-}
-
-export const agentHref = (base: string, id: string) => `${base}/agents/${encodeURIComponent(id)}`;
-export const taskHref = (base: string, id: string) => `${base}/tasks/${encodeURIComponent(id)}`;
-
-/** A time as "12s ago" that keeps counting while the page is open, the exact time on hover. */
-export function Since({ iso, prefix }: { iso: string; prefix?: string }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 15_000);
-    return () => clearInterval(id);
-  }, []);
-  return (
-    <time dateTime={iso} title={new Date(iso).toUTCString()} suppressHydrationWarning>
-      {prefix ? `${prefix} ` : ""}
-      {ago(iso)}
-    </time>
-  );
-}
+import { agentHref, taskHref, Since } from "./Since";
 
 /** What a post did, as Thread words it. */
 function verb(p: Post) {

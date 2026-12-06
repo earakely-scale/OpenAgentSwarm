@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { keyOf, type LiveEvent } from "@/lib/live";
-import { postOf, timeOf } from "@/lib/liveFold";
-import { LivePost } from "./Pieces";
+import type { LiveEvent } from "@/lib/live";
+import { keyOf, timeOf } from "@/lib/liveEvent";
+import { postOf } from "@/lib/liveFold";
+import { LivePost } from "./LivePost";
 import steady from "./Steady.module.css";
 import { LiveBar, tell } from "./Tell";
 import { useFeed } from "./useFeed";
@@ -20,6 +21,8 @@ type Talk = {
 
 const Ctx = createContext<Talk | null>(null);
 const isPost = (e: LiveEvent) => e.kind === "msg.post";
+/** Talk draws messages alone, each of which the events bring but its whole text: none needs the page read again. */
+const ALL = () => true;
 /** Where a post was written, as the page's filter sorts it: on a task, to the swarm, or on a proposal. */
 const scopeOf = (e: LiveEvent, swarm: string) => (e.task ? "task" : e.thread === swarm ? "swarm" : "proposal");
 
@@ -45,7 +48,7 @@ export function LiveTalk({
   const [heard, setHeard] = useState(0);
   const isNew = (e: LiveEvent) => isPost(e) && e.index > after;
   const feed = useFeed(swarm, entries - 1, {
-    shows: isPost,
+    shows: ALL,
     onArrival: (a) => {
       const mine = a.events.filter(isNew);
       if (!a.live || !mine.length) return;

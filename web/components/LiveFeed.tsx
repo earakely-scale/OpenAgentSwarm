@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Event } from "@/lib/types";
 import { EventRow } from "./EventRow";
 import { EVERY } from "./live/feed";
-import { useLive } from "./live/LiveSwarm";
+import { useLive } from "./live/liveContext";
 import { useSwarmStream, type LiveStatus } from "./live/useSwarmStream";
 
 const key = (e: Event) => `${e.swarm}:${e.index}`;

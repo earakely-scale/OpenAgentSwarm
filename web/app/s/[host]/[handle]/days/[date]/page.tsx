@@ -5,7 +5,7 @@ import { AgentBars, CodeDayView, DateStrip, dayPath, HourBars, Sentence, StuckLi
 import s from "@/components/days/Days.module.css";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
-import { DayLive } from "@/components/live/LiveDays";
+import { DayLive } from "@/components/live/DayLive";
 import { ItemKeys } from "@/components/keys/ItemKeys";
 import { proposalKind } from "@/components/ProposalBits";
 import { dayReads, loadDays, threadsOf } from "@/lib/dayRead";

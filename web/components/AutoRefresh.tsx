@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId } from "react";
 import { isBusy, leave } from "@/lib/leaving";
 import type { LiveEvent } from "@/lib/live";
-import { snapshot } from "./live/feed";
+import type { FeedSnap } from "./live/feed";
 
 /** When the page last read the index again, whichever part of it asked: each refresh puts off the next scheduled one. */
 let refreshedAt = 0;
@@ -73,7 +73,7 @@ export function refresh(router: Router) {
  * index already holds, and which events it shows in place. AutoRefresh reads the page again only for what no part
  * shows, and then rarely.
  */
-export type Follower = { swarm: string; after: number; shows?: (e: LiveEvent) => boolean; due?: number };
+export type Follower = { swarm: string; after: number; snap: () => FeedSnap | undefined; shows?: (e: LiveEvent) => boolean; due?: number };
 const followers = new Set<Follower>();
 /** Something only a read of the index puts right: the feed missed events. */
 let wanted = 0;
@@ -105,7 +105,7 @@ function followed(): { down: boolean; unshown?: LiveEvent; due?: number } | unde
   const all = [...followers];
   if (!all.length) return undefined;
   const swarm = all[0].swarm;
-  const snap = snapshot(swarm);
+  const snap = all[0].snap();
   if (!snap) return undefined;
   if (snap.status === "offline") {
     downSince ||= Date.now();

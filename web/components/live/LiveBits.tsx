@@ -6,7 +6,7 @@ import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { plural } from "@/lib/format";
 import { holding, sentBack, total } from "@/lib/live";
 import styles from "./Live.module.css";
-import { useLive } from "./LiveSwarm";
+import { useLive } from "./liveContext";
 import type { LiveStatus } from "./useSwarmStream";
 
 const BADGE: Record<LiveStatus, { label: string; means: string }> = {

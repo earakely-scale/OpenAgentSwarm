@@ -1,14 +1,15 @@
 "use client";
 
 import { createContext, useContext, useMemo, useRef, useState } from "react";
-import { Avatar, HarnessChip } from "@/components/EventRow";
+import { Avatar, HarnessChip } from "@/components/Avatar";
 import { IntentLink } from "@/components/IntentLink";
 import { PausedTag } from "@/components/Paused";
 import { clip, plural } from "@/lib/format";
 import type { LiveEvent } from "@/lib/live";
+import { sentBack } from "@/lib/liveEvent";
 import { foldMember, foldTask, joined } from "@/lib/liveFold";
 import type { Member, Task } from "@/lib/types";
-import { agentHref, Since } from "./Pieces";
+import { agentHref, Since } from "./Since";
 import steady from "./Steady.module.css";
 import s from "./LiveAgents.module.css";
 import { LiveBar, tell } from "./Tell";
@@ -33,8 +34,10 @@ type Agents = {
 const Ctx = createContext<Agents | null>(null);
 const useAgents = () => useContext(Ctx)!;
 
-/** The events the agents page shows in place: its members' joins, leaves and pauses, and the work that moves their counts. */
-const shows = (e: LiveEvent) => e.kind.startsWith("member.") || e.kind.startsWith("task.");
+/** The events that move the agents page: its members' joins, leaves and pauses, and the work that moves their counts. */
+const moves = (e: LiveEvent) => e.kind.startsWith("member.") || e.kind.startsWith("task.");
+/** All it shows in place but an accept, which the server's table of who reviews whom counts. */
+const shows = (e: LiveEvent) => !(e.kind === "task.review" && !sentBack(e));
 const ACTIVE_MS = 20 * 60_000;
 
 /**
@@ -64,7 +67,7 @@ export function LiveAgents({
   const feed = useFeed(swarm, entries - 1, {
     shows,
     onArrival: (a) => {
-      const mine = a.events.filter(shows);
+      const mine = a.events.filter(moves);
       if (a.live && mine.length) {
         setHeard((n) => n + mine.length);
         tell(mine.filter((e) => e.kind.startsWith("member.") || (e.kind === "task.review" && e.text !== "sent a submission back")));

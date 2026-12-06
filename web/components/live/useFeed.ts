@@ -34,7 +34,7 @@ export function useFeed(swarm: string, after: number, { steady = false, onArriva
   const showsRef = useRef(shows);
   showsRef.current = shows;
   useEffect(() => listen(swarm, after, { arrival: (a) => arrive.current?.(a), gap: wantRead }, { steady }), [swarm, after, steady]);
-  useEffect(() => follow({ swarm, after, shows: (e) => !!showsRef.current?.(e), due }), [swarm, after, due]);
+  useEffect(() => follow({ swarm, after, snap: () => snapshot(swarm), shows: (e) => !!showsRef.current?.(e), due }), [swarm, after, due]);
   const since = useMemo(() => snap.events.filter((e) => e.index > after), [snap.events, after]);
   return { ...snap, since };
 }

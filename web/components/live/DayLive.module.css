@@ -34,10 +34,6 @@
   list-style: none;
 }
 
-.list:empty {
-  display: none;
-}
-
 .list li {
   display: grid;
   grid-template-columns: 6.5em 1fr;

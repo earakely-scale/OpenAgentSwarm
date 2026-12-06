@@ -9,9 +9,12 @@
   color: var(--text-3);
 }
 
+/* As wide as its longest word, so a page that connects moves nothing beside it. */
 .status {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 124px;
   gap: 7px;
   height: 26px;
   padding: 0 10px;

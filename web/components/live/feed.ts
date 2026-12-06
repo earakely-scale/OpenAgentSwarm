@@ -10,6 +10,7 @@
 
 import type { LiveEvent, LiveSnapshot } from "@/lib/live";
 import type { Event } from "@/lib/types";
+import { holdPlace } from "./anchor";
 
 /**
  * live: events reach the page within seconds (`via` says how). connecting: not yet. offline: neither the stream nor the
@@ -155,6 +156,7 @@ class Feed {
     this.snap = { ...this.snap, latest: Math.max(this.snap.latest, after), from: Math.min(this.snap.from, after + 1) };
     for (const t of INPUT) window.addEventListener(t, this.wake, { passive: true, capture: true });
     document.addEventListener("visibilitychange", this.onVisibility);
+    window.addEventListener("online", this.onOnline);
     this.onVisibility();
     this.connect();
   }
@@ -165,6 +167,7 @@ class Feed {
     window.clearTimeout(this.hiddenTimer);
     for (const t of INPUT) window.removeEventListener(t, this.wake, { capture: true });
     document.removeEventListener("visibilitychange", this.onVisibility);
+    window.removeEventListener("online", this.onOnline);
     if (feeds.get(this.key) === this) feeds.delete(this.key);
   }
 
@@ -207,6 +210,8 @@ class Feed {
     }
     const last: Arrival = { events, live };
     this.active = now;
+    const put = holdPlace();
+    requestAnimationFrame(put);
     this.set({ events: kept, latest: events[events.length - 1].index, from, last });
     for (const s of this.subs) {
       s.on.arrival?.(last);
@@ -353,6 +358,14 @@ class Feed {
     const wasQuiet = Date.now() - this.active > QUIET_AFTER_MS;
     this.active = Date.now();
     if (wasQuiet && this.snap.via === "poll" && this.timer !== undefined && this.fails === 0) this.schedule(POLL_MS / 5);
+  };
+
+  /** A browser back online tries again at once, however long the backoff had grown. */
+  private onOnline = () => {
+    if (this.paused || this.ctl) return;
+    window.clearTimeout(this.timer);
+    this.fails = 0;
+    this.connect();
   };
 
   private onVisibility = () => {

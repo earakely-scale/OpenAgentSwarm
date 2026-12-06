@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
+import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, OPEN_TASK, talkLive, taskLive, todayLive } from "./live.mts";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -93,6 +94,8 @@ export type Row = {
   lacks?: RegExp;
   url?: RegExp;
   storage?: Record<string, string>;
+  /** What it's set up with before it opens (checks.mts). */
+  before?: (page: Tab) => Promise<void>;
   /** What it must do when used, tried after the other checks. */
   act?: (page: Tab) => Promise<void>;
 };
@@ -2330,6 +2333,16 @@ export const PAGES: Row[] = [
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
   { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: all(oneRedirect, verdictSays) },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
+  // Each swarm page that follows its swarm's events, handed events of the test's own (e2e/live.mts): it changes in
+  // place, with no read of the page.
+  { name: "tasks, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), before: holdFeed, act: boardLive },
+  { name: "task, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks/${OPEN_TASK}`, landmark: h1(), before: holdFeed, act: taskLive },
+  { name: "agents, live", path: (s) => s.handle === "newborn" && `${s.base}/agents`, landmark: tab("Agents"), before: holdFeed, act: agentsLive },
+  { name: "talk, live", path: (s) => s.handle === "newborn" && `${s.base}/talk`, landmark: tab("Talk"), before: holdFeed, act: talkLive },
+  { name: "code head, live", path: (s) => s.handle === "newborn" && !old && code(s), landmark: tab("Code"), before: holdFeed, act: headLive },
+  { name: "history, live", path: (s) => s.handle === "newborn" && `${s.base}/history`, landmark: tab("History"), before: holdFeed, act: historyLive },
+  { name: "days, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/days`, landmark: heading("Day by day"), before: holdFeed, act: daysLive },
+  { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
   { name: "health", path: (s) => `${s.base}/health`, landmark: heading("What to do"), says: old ? /older than the page/ : /Area by area/, act: tabsInReach },

@@ -1,19 +1,15 @@
 /**
- * How the events a page's feed brings change what its read of the index gave it: a task's row, a member's, a thread's
- * posts and a day's counts, each the read's with every event since folded in. The events carry less than the index's
+ * How the events a page's feed brings change what its read of the index gave it: a task's row, a member's and a
+ * thread's posts, each the read's with every event since folded in. The events carry less than the index's
  * reads (an excerpt, not a whole message; no lease), so what they can't say stays as the read had it.
  */
 
-import { sentBack, type LiveEvent } from "./live";
-import type { Day, Member, Post, Task } from "./types";
+import type { LiveEvent } from "./live";
+import { isTaskEvent, sentBack, timeOf } from "./liveEvent";
+import type { Member, Post, Task } from "./types";
 
 /** A task sent back this many times waits for a person, as the swarm's rules have it. */
 const BACKS_FOR_A_PERSON = 3;
-
-/** When an event happened, as the index words it: the time of the tick after it, or when the page heard it. */
-export const timeOf = (e: LiveEvent) => e.time ?? new Date(e.received).toISOString();
-
-export const isTaskEvent = (e: LiveEvent) => e.kind.startsWith("task.") || (e.kind === "msg.post" && !!e.task);
 
 /**
  * A task after one event that names it. A task the read doesn't hold (`t` undefined) is one created since, or one a big
@@ -140,22 +136,4 @@ export function postOf(e: LiveEvent): Post | undefined {
     default:
       return undefined;
   }
-}
-
-/** Whether an excerpt the index cut short: it ends in an ellipsis where the whole text went on. */
-export const cut = (text?: string) => !!text && text.endsWith("…");
-
-/** The UTC day an event happened on, YYYY-MM-DD. */
-export const dayOf = (e: LiveEvent) => timeOf(e).slice(0, 10);
-
-/** A day's counts with the events since the read folded in: each claim, submission, accept, send-back and message. */
-export function foldDay(d: Day, events: LiveEvent[]): Day {
-  let out = d;
-  for (const e of events) {
-    if (dayOf(e) !== d.day.slice(0, 10)) continue;
-    const k =
-      e.kind === "task.create" ? "created" : e.kind === "task.claim" ? "claimed" : e.kind === "task.submit" ? "submitted" : e.kind === "msg.post" ? "messages" : e.kind === "task.review" ? (sentBack(e) ? "sent_back" : "accepted") : undefined;
-    if (k) out = { ...out, [k]: out[k] + 1 };
-  }
-  return out;
 }

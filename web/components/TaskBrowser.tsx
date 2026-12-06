@@ -5,7 +5,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ago, clip, namesText, plain } from "@/lib/format";
-import { foldTask, foldTasks, isTaskEvent } from "@/lib/liveFold";
+import { isTaskEvent } from "@/lib/liveEvent";
+import { foldTask, foldTasks } from "@/lib/liveFold";
 import { planTotals } from "@/lib/planmap";
 import { flat, workTrees, type WorkNode } from "@/lib/plans";
 import { FILTERS, filtered, LIST_MAX, PAGE, PLANS, type Filter, type ListPage, type MapPage, type PlansPage } from "@/lib/taskPage";
@@ -72,6 +73,9 @@ function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: 
   return { ...got, busy: !!paged && at !== undefined && (got.at !== at || got.tries !== tries), retry: () => setTries((n) => n + 1) };
 }
 
+/** The board draws tasks alone, each of which the events bring in full but its text: none needs the page read again. */
+const ALL = () => true;
+
 /** The earliest lease the tasks held now run out at, when the read knows it: past it, the read is out of date. */
 const leaseEnd = (tasks: Task[]) => tasks.reduce((n, t) => (t.status === "claimed" && t.lease_until ? Math.min(n, Date.parse(t.lease_until) || n) : n), Infinity);
 
@@ -102,7 +106,7 @@ export function TaskBrowser({
   const path = usePathname();
   const [heard, setHeard] = useState(0);
   const feed = useFeed(swarm, entries - 1, {
-    shows: isTaskEvent,
+    shows: ALL,
     due: leaseEnd(given),
     onArrival: (a) => {
       const mine = a.events.filter(isTaskEvent);
@@ -180,12 +184,12 @@ export function TaskBrowser({
   if (gen.current.given !== given || gen.current.data !== list.data) gen.current = { given, data: list.data, n: gen.current.n + 1 };
   const seen = useRef(new Map<string, Task>());
   for (const t of target) seen.current.set(t.id, t);
-  const byId = useMemo(() => new Map(target.map((t) => [t.id, t])), [target]);
+  const byId = useMemo(() => new Map([...tasks, ...target].map((t) => [t.id, t])), [tasks, target]);
   const ids = useMemo(() => target.map((t) => t.id), [target]);
   const steadyList = useSteady(ids, `${view} ${at} ${gen.current.n}`, rows);
   const belongs = (t: Task) => filter.match(t) && (!f.starters || t.starter);
   const rowsShown = steadyList.keys
-    .map((id) => byId.get(id) ?? fold.tasks.find((t) => t.id === id) ?? seen.current.get(id))
+    .map((id) => byId.get(id) ?? seen.current.get(id))
     .filter((t): t is Task => !!t)
     .slice(0, shown);
   const total = paged ? (remote?.total ?? 0) : whole.length;

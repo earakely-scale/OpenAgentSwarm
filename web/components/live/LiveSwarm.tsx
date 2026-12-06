@@ -1,35 +1,12 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { apply, keyOf, worldOf, type Counts, type HoldRow, type LiveEvent, type LiveMember, type LiveTask, type World } from "@/lib/live";
 import type { Event } from "@/lib/types";
 import type { Arrival as FeedArrival } from "./feed";
+import { LiveContext, type Arrival, type Live } from "./liveContext";
 import { useFeed } from "./useFeed";
 import type { LiveStatus } from "./useSwarmStream";
-
-/** A batch of events as it arrived, with the swarm as it stood just before it, which a play-by-play words them against. */
-export type Arrival = { events: LiveEvent[]; before: World; live: boolean };
-
-type Live = {
-  status: LiveStatus;
-  /** Every event the page knows, newest first. */
-  events: LiveEvent[];
-  /** The events of the latest arrival, by key. */
-  fresh: Set<string>;
-  /** The swarm as the page's last read of the index had it, with every event since applied. */
-  world: World;
-  /** The events since that read, oldest first. */
-  since: LiveEvent[];
-  /** The events the read's hourly counts don't hold yet, oldest first: those after the last clock tick it had seen. */
-  untimed: LiveEvent[];
-  /** Calls f with each arrival from now on; returns how to stop. */
-  listen: (f: (a: Arrival) => void) => () => void;
-};
-
-const LiveContext = createContext<Live | null>(null);
-
-/** The live swarm around a component, or null outside one: a component then reads the index on its own. */
-export const useLive = () => useContext(LiveContext);
 
 const SHOWN = 80;
 /** Every event a page drawn whole from the live swarm (Watch) shows in place. */

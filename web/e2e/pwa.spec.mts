@@ -205,8 +205,10 @@ test.describe("the site as an app", () => {
     });
     await page.goto(big.base);
     await controlled(page);
+    // Watch follows the swarm's stream, or polls /api/live where it can't: either is asked once the page loads.
+    const live = page.waitForResponse((r) => /\/api\/live|\/v1\/swarms\/[^/]+\/stream/.test(r.url()));
     await page.goto(`${big.base}/watch`);
-    await page.waitForResponse((r) => r.url().includes("/api/live"));
+    await live;
     await page.goto(`${big.base}/history`);
     await page.getByRole("navigation", { name: "Swarm sections" }).getByRole("link", { name: /^Tasks/ }).click();
     await expect(page).toHaveURL(/\/tasks$/);
