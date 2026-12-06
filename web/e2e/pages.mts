@@ -293,7 +293,8 @@ async function diffFits(p: Tab) {
 
 /**
  * The review used by keyboard: an expander keeps focus, or hands it to the lines it opened when it goes with them; the
- * review's keys don't answer from outside it; and on a wide screen the rail beside the files, pushed up under the
+ * review's keys don't answer from outside it, and the site's header, always in view, takes focus without scrolling the
+ * page; and on a wide screen the rail beside the files, pushed up under the
  * sticky bars at the end of the page, comes back for what Tab brings into view in it and for a scroll over it.
  */
 async function reviewByKeyboard(p: Tab) {
@@ -315,13 +316,13 @@ async function reviewByKeyboard(p: Tab) {
 
   const viewed = p.locator("[data-file] header input[type=checkbox]:checked");
   const marked = await viewed.count();
-  await p.getByRole("link", { name: "OpenAgentSwarms home" }).focus();
   const y = await p.evaluate(() => scrollY);
+  await p.getByRole("link", { name: "OpenAgentSwarms home" }).focus();
   await p.keyboard.press("v");
   await p.keyboard.press("j");
   await p.waitForTimeout(300);
   expect(await viewed.count(), "v with the site's header focused marks no file viewed").toBe(marked);
-  expect(await p.evaluate(() => scrollY), "j with the site's header focused moves nothing").toBe(y);
+  expect(await p.evaluate(() => scrollY), "the site's header taking focus, and j there, move nothing").toBe(y);
   await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await p.keyboard.press("v");
   await expect.poll(() => viewed.count(), "v with nothing focused marks the file in view").toBe(marked + 1);

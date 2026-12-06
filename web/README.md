@@ -553,7 +553,8 @@ target with its main link stretched over it, what is read is at least 14px, and 
 tabs stick at the top, with the history's scrubber under them. What scrolls into view, focus Shift+Tab moves back up the
 page as much as a link's target, comes to rest below them: the root's scroll-padding keeps them clear (`--bars`,
 `--clear` in `app/globals.css`, an element's own scroll margin being room beyond that), and the keyboard layer does
-where Firefox scrolls focus only out of the window. A table that scrolls sideways says so, and code, a table or a
+where Firefox scrolls focus only out of the window. What is in the bars takes that padding back, so a control there
+takes focus without scrolling the page, as engines would scroll it by the padding to bring a bar out from under itself. A table that scrolls sideways says so, and code, a table or a
 formula in members' text that scrolls takes focus, so that keys scroll it too, as do a declaration's signature and a
 task's diff while they scroll (`lib/useScrolls.ts`).
 
