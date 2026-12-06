@@ -14,7 +14,8 @@ way forward:
 
 This document is the design that fixes all three, the rules and code built for it, and the model
 ([formal/relay](../../formal/relay/README.md)) that checked it and changed it in three places. It also fixes a relay
-that shows members different first notices, with a witnessed mailbox: designed, modelled and built.
+that shows members different first notices, with a witnessed mailbox, and a follow note that lies about its decision,
+checked against that mailbox: designed, modelled and built.
 
 Everything here applies only to a swarm on rules 5 while a committee hosts it. Rules 1 to 4, and a rules-5 swarm
 without a committee, replay exactly as before: their vectors and golden digests are unchanged.
@@ -87,7 +88,7 @@ the old relay for a minute gives the check up, with an alarm, and reads the new 
 
 ```text
 oas-relay-follow/v1
-{"swarm","rules","tenure","host","base","origin","newest","witnesses","quorum","standbys","decided","skip","then","prior","relays"}
+{"swarm","rules","tenure","host","base","origin","newest","witnesses","quorum","standbys","decided","skip","then","prior","relays","firsts"}
 ```
 
 the JCS form of the relay's trust: the tenure it follows, that tenure's host, base and log origin, the newest tick it
@@ -96,9 +97,13 @@ names, the next tenure's decision and any skip of it or decision of the tenure a
 tick's policy names. A decision also records the relays the policy at its base names, from the policy leaf the notice's
 post proves there (`base_policy`): the takeover it decides applies a voted change waiting at that base, and the vote
 may have passed after the last tick the relay verified, so no tick it holds shows the next relay. It serves the note
-with its **pedigree**: the notes it took the swarm up from itself, none for the genesis's relay.
+with its **pedigree**: the notes it took the swarm up from itself, none for the genesis's relay. On a swarm born on
+rules 5 the note also says `firsts`, each decision names the relay whose notice made it (`by`) and, once witnessed,
+claims its place in that relay's mailbox (`witnessed`), and the relay serves the decision's **evidence** beside the
+note ([A follow note that lies about its decision](#a-follow-note-that-lies-about-its-decision)).
 
-**Bootstrap.** A post may carry `bootstrap: {"notes": [...]}`: a pedigree and, last, the note of the relay before. A
+**Bootstrap.** A post may carry `bootstrap: {"notes": [...], "evidence": {...}}`: a pedigree and, last, the note of the
+relay before, and the evidence of the first notice of the next tenure in a witnessed mailbox. A
 relay that holds nothing of the swarm, or less than the bootstrap shows (an earlier tenure, or the same tenure without
 the decision the bootstrap carries), checks it:
 
@@ -108,7 +113,8 @@ the decision the bootstrap carries), checks it:
 4. The last note names this relay so: as the relay or the next relay, or only as the backup.
 
 It then holds what the last note's relay held, and follows as that relay would: it takes over that relay's decision of
-the next tenure, and moves to that target's log on a proof that extends the decided base, with the exit's certificate
+the next tenure, on a note that says `firsts` only on the evidence that it is the witnessed first notice of that
+tenure (below), and moves to that target's log on a proof that extends the decided base, with the exit's certificate
 where the decision asks for one. Named as the relay or the next relay, it decides nothing until it follows a tenure
 whose policy names it the relay (`Inherited`); named only as the backup, it decides only an exit that names it, the
 replacement below (`Replacing`). A relay a rules-5 genesis doesn't name, holding nothing of the swarm, takes a post on
@@ -196,7 +202,11 @@ as any carried exit (below): two statements of one tenure can't both gather it. 
 backup refused every proof of the incoming member's log when the exit named that member too, since both take one log
 origin and the proofs didn't extend the exit's base, and the swarm froze at that member's term's end
 (`TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit`). The backup's own decision of a tenure is never replaced:
-it replaces only a decision it took over from the lost relay's note, whose notice its mailbox doesn't hold.
+it replaces only a decision it took over from the lost relay's note, whose notice its mailbox doesn't hold. On a swarm
+born on rules 5, the decision it takes over is one the bootstrap's evidence shows was the lost relay's witnessed first
+notice of the tenure, or that notice in place of one that wasn't
+([A follow note that lies about its decision](#a-follow-note-that-lies-about-its-decision)); from an older note, the
+note's word.
 
 *A takeover shown by its certificate alone, twice.* A relay checks a post's proof against what it held when the post
 came in, outside its lock, so two posts in flight together are checked against the same trust. A takeover a proof shows
@@ -300,7 +310,7 @@ state, and a client that wants it reads the policy leaf.
 | **A false state root at the base** | As for exit certificates: the replacement relay takes the state root on the lost relay's host's signature and the witnesses', and bridges check it. |
 | **The backup lost too** | The swarm waits, as with no backup. Voters can name a backup only while the log moves. |
 | **A relay that lies about order** | Below: closed by a witnessed mailbox, while any two of the policy's witness quorums share an honest witness. A relay caught showing two histories leaves a portable proof (`FORK`). |
-| **A follow note that lies about its decision** | Open: the relay taken up from it waits for good on a host that never serves, and passes the wait on; never a split. Designed (the first notice is the decision, receipt ordinals, evidence beside the note) and modelled, not built: [below](#a-follow-note-that-lies-about-its-decision). |
+| **A follow note that lies about its decision** | On a swarm born on rules 5, a relay inherits a note's decision only on the evidence that it is the first notice of its tenure in a witnessed mailbox, and inherits that notice in place of one that isn't; a note that claims a place it doesn't hold is a portable proof (`FORK`). Older notes are read as before: [below](#a-follow-note-that-lies-about-its-decision). |
 
 ## A relay that lies about order
 
@@ -432,88 +442,125 @@ never a split, since every member acts on its own witnessed reads (next section)
 
 ## A follow note that lies about its decision
 
-**The gap.** A relay taken up from a follow note inherits the note's decision of the next tenure on the note's word
-(`bootstrap`). The witnessed mailbox makes every member act on one first notice, but nothing ties the note's decision to
-it: a relay can sign a note naming any notice, or a decision no notice made. The successor then follows a target the
+**The gap.** A relay taken up from a follow note inherited the note's decision of the next tenure on the note's word
+(`bootstrap`). The witnessed mailbox makes every member act on one first notice, but nothing tied the note's decision
+to it: a relay can sign a note naming any notice, or a decision no notice made. The successor then follows a target the
 members don't, and refuses their proofs against the log they do follow.
 
 **What it costs: liveness, and more than one relay's.** The model shows it never splits a tenure: with the mailbox
 witnessed only one host serves the tenure, so a successor holding a false decision waits for a host that never serves
 (`equivocate-note-trust` passes `OneHostPerTenure` and `RpFollowsTheMembers`, a successor never follows a host the
-members don't). But the wait is for good, and it spreads:
-
-- The backup taken up from a lying relay's last note is wedged, and at a frozen log there is no relay after it: the
-  swarm waits as if the backup were lost too. A single lying relay defeats its own backup.
-- A wedged relay's own notes carry the false decision, and it never follows a tenure again, so a relay taken up from
-  it later inherits the wedge. Voters can get out by stopping the committee, which applies a relay change at once.
+members don't). But the wait is for good, and it spreads. A backup relay recovers from most false decisions by the
+certificates it follows ([An inherited exit](#replacing-a-relay-that-is-lost)), but not where the members already took
+the tenure over by the incoming member's `host.move`, which nothing certifies, and the relay was lost before a post
+of that tenure's log reached it: its last note is a tenure behind and carries the false decision, the backup refuses
+every proof of the new host's log, and the swarm freezes at the next handoff for good
+(`TestCommitteeBackupRefusesALyingNote` does that, and froze before this was built).
 
 **What a fix must show the successor.** That the decision is the first notice of its tenure in the deciding relay's
 witnessed mailbox, the one every member acted on. The model (`Equivocate.tla` with `Successor`) compares three rules:
 
 | `NoteRule` | The successor inherits the note's decision when | Result |
 |---|---|---|
-| `trust` | always, as today | `RpAgrees` violated (`equivocate-note-trust-prefix`): the note names the faulty member's exit, which the mailbox holds behind In's move |
+| `trust` | always, as before | `RpAgrees` violated (`equivocate-note-trust-prefix`): the note names the faulty member's exit, which the mailbox holds behind In's move |
 | `included` | the notice is in a checkpoint the witness quorum cosigned | `RpAgrees` violated (`equivocate-note-included-prefix`): the exit is in the witnessed mailbox, second |
 | `first` | the notice is the first of its tenure in such a checkpoint | passes (`equivocate-note-first`), and with an honest relay the successor follows the members' host (`equivocate-note-first-live`) |
 
 So carrying the witnessed checkpoint and the notice's inclusion proof, the cheap reading of "check the decision against
 the checkpoint", buys nothing: the relay picks a later witnessed notice. The successor has to see that no notice of the
-tenure came before it, and that each one before it decided nothing.
+tenure came before it. Built so (`internal/relay/notice.go`), for a swarm whose genesis is on rules 5:
 
-**The design.**
+1. **Notice ordinals.** A relay's receipt of a notice (a `host.failure` or `host.move` whose statement parses,
+   `relay.NoticeTenure`) carries a sixth line, `notice <tenure> <k>`: the statement's tenure and how many notices of
+   that tenure the mailbox holds before it. The leaf hashes the receipt's whole text, so the ordinals are part of the
+   witnessed history. Every reader that takes entries (`relay.Witnessed`: bridges, standbys' copies, a host's forced
+   read) counts each tenure's notices by their messages and refuses a receipt whose ordinal isn't that count, an
+   ordinal on a message that is no notice, or, once any receipt carried one, a notice without one. Receipts of entries
+   from before the relay stamped carry none, and a relay can't begin stamping at a lie to hide a notice before it: the
+   count is by message. Rules 1 to 4 keep the five-line receipt.
+2. **The first notice is the decision.** While a relay holds no decision of a tenure (it follows none of it, and no
+   `decided`, `skip` or `then` of it), it refuses a notice of that tenure or a later one that decides nothing (403),
+   where it used to keep it and decide nothing; the bridge that posted it posts it again on its next pass, as it does
+   any notice the relay didn't take; what the post's proof taught the relay (a newer tick, a bootstrap it took the
+   swarm up from) is kept, unless the relay holds no mailbox for the swarm, which a refused post never starts. So the
+   decision a relay makes is the first notice of its tenure in its mailbox, ordinal 0. Bridges lose nothing: a notice the relay can't decide on is one they must not act on either (`provesBase`
+   already refused some), and the readers and the relay now see one first notice.
+3. **The claim and the evidence.** A relay's note names, on its decision of the next tenure, the relay whose notice
+   made it (`by`): its own for a decision it made, the deciding relay's for one it took over, `""` for one it took
+   over from a note that didn't say. Once a checkpoint of its mailbox the witness quorum cosigned covers its own
+   decision's notice, and the notice's receipt says ordinal 0, the note claims that place, inside the signed text:
+   `witnessed: {"index", "checkpoint"}`. Beside the note, outside the signed text, it serves the **evidence**
+   (`relay.NoticeEvidence`): the deciding relay's key, a checkpoint of its mailbox, the entry's index, receipt and
+   message, and the receipt's inclusion proof. It passes on the claim and the evidence of a decision it took over.
+4. **Bridges check the note and send their own evidence.** A bridge fetches the note of the relay it reads after a
+   read that took entries, not before, so the note it keeps carries any decision it acted on. Unless the note names
+   another relay's decision, it keeps beside the note (`relay-follow.json`, `own`) its own evidence of the first notice
+   of the note's next tenure in that relay's mailbox, from the entries it took under witnessed checkpoints: the notice
+   it acted on. A note that claims a place the bridge's entries contradict is a lie (rule 5 below): the bridge raises
+   `FORK: relay ... signed a follow note` and keeps the proof in `relay-fork.json` (unless that holds a proof the relay
+   showed two histories of its mailbox). It goes on reading that relay: the lie misleads only a relay taken up from
+   the note, which the bridge's evidence corrects, while the relay's witnessed mailbox still orders the swarm; voters
+   can replace it. Building found why: bridges that found the relay lost as soon as they caught the lie did so in the
+   middle of the handoff whose note it was, posted the replacement while the incoming member took over by its move,
+   and left the backup holding the replacement, which needs a certificate the move's log never carries. A bootstrap
+   carries the bridge's own evidence, else the relay's.
+5. **The rule a successor takes a note's decision by** (`inheritWitnessed`). The note is the bootstrap's last, signed
+   by relay L, of tenure t; D its decision of t+1; E the bootstrap's evidence.
+   - E *shows the first notice of t+1* when: E's relay signed a note of the bootstrap; E's checkpoint is that relay's,
+     of this swarm's mailbox, cosigned by the quorum of the note's witness rule, and covers E's index; E's receipt is
+     that relay's of that index, included in the checkpoint; E's message is the one the receipt names, signed for this
+     swarm, a notice of t+1; and the receipt's ordinal is `t+1 0`.
+   - D is inherited, with the note's `skip` and `then`, when E shows the first notice of t+1, E's relay is D's `by`,
+     and the notice is D's: its id, and what the notice alone fixes of D (tenure, target, base, relay, a `host.move`
+     from its target, and for a decision that needs a certificate the state root its base note names).
+   - Otherwise D is not inherited, nor its `skip` or `then`. When E shows the first notice of t+1 in L's own mailbox
+     and D was L's own decision or there was none, the successor inherits that notice in its place, as far as the notice
+     fixes it (a `host.move` or a replacement is a handoff, a `host.failure` needs the certificate checked against the
+     state root its base note names, its base note checked against the note's log): the swarm's own witnessed order.
+   - A **lie**: D is L's own and claims index i, and an entry of L's mailbox under a checkpoint L signed is a notice of
+     t+1 before i, or is the entry at i and isn't D's notice with ordinal `t+1 0`. The note and that entry are a portable
+     proof (`relay.Fork` with `note` and `entry`, checked with L's key alone); the successor keeps it in
+     `<swarm>.note-fork.json` and logs `FORK`. An honest relay never claims a notice another of its tenure came before,
+     so no honest note is ever proven a lie.
+   - A note that doesn't say `firsts`, or a D whose `by` is `""`, is read as before: D on the note's word.
+   Then, as before, a backup decides the first replacement that names it while it holds no decision, or in place of an
+   inherited exit, and follows a takeover by its certificate ([An inherited exit](#replacing-a-relay-that-is-lost)).
 
-1. *The first notice is the decision.* While a relay holds no decision of the next tenure, it refuses a notice of that
-   tenure or a later one that doesn't decide it (403), where it now keeps it and decides nothing; the bridge that posted
-   it posts it again on its next pass, as it does any notice the relay didn't take. So in an honest relay's mailbox the
-   decision is the first notice of its tenure. Bridges lose nothing: a notice the relay can't decide on is one they must
-   not act on either, which is why `provesBase` already refuses some.
-2. *Notice ordinals.* On a swarm whose genesis is on rules 5, a relay's receipt of a notice (a `host.failure` or
-   `host.move` whose statement parses) carries one more line, `notice <tenure> <k>`: the statement's tenure and how many
-   notices of that tenure the mailbox holds before it. The leaf hashes the whole receipt text, so the ordinals are part
-   of the witnessed history. Every reader that takes entries (`relay.Witnessed`, which bridges, standbys' copies and a
-   host's forced read use) checks each: a notice's receipt must carry its tenure and its count, any other receipt none.
-   A receipt that fails is a relay fault, refused as a receipt that doesn't verify, and with the receipts before it a
-   portable proof, as a fork is. Witnesses need not know: a false ordinal they cosign is caught by every reader. Rules
-   1 to 4 keep the five-line receipt, which released bridges parse.
-3. *Evidence beside the note.* A follow note's decision gets evidence, served beside the note and carried in a
-   bootstrap beside the notes, outside the signed text (it checks on its own): the deciding relay's key, the deciding
-   notice's index, message and receipt, a checkpoint of that relay's mailbox the note's witness quorum cosigned that
-   covers it, and the notice's inclusion proof. A relay attaches it once its newest witnessed checkpoint covers the
-   notice, and passes on the evidence of a decision it inherited.
-4. *The check.* The successor checks that the deciding relay signed a note of the bootstrap (so it is anchored to the
-   genesis's relay as the note is), the checkpoint, the receipt and its ordinal 0, and the inclusion proof; that the
-   message is a notice of the decision's tenure, target, base and relay (a `host.move` from its target); and what the
-   message alone fixes of the decision: a move certifies nothing, and an exit's state root is its base note's. Then it
-   inherits the decision. A decision whose evidence is missing or fails isn't inherited: the successor takes the swarm
-   up as from a note that decided nothing, answers 409 to a proof it can't place, and a fresher note takes it further.
-5. *Bridges keep a fresh enough note.* A bridge fetches the note after a read that took entries, not before, so the
-   note it keeps for the next relay carries the evidence of any decision it acted on.
+**Old notes.** A note without `firsts` is a relay's from before ordinals, and a decision with no `by` one taken over
+from such a note: it is inherited on the note's word, with everything 2ac3e0c and 2624fc9 built for an inherited
+decision (a backup decides the first replacement naming it in place of an inherited exit, follows a carried takeover by
+its certificate, and keeps its own decision against a stale proof). Swarms already running read their relays' old notes
+so until each relay runs a build that stamps; old relays, which read a note's JSON with unknown fields ignored, take a
+new note as an old one. A swarm voted onto rules 5 from an older genesis gets no ordinals, so its notes stay on their
+word (below). A bridge from before ordinals refuses a receipt with a sixth line, so on a swarm born on rules 5 the
+members' bridges, standbys and hosts take the build that reads it before its relays do.
 
-Step 1 is what makes the evidence one notice: without it the successor would have to see every notice of the tenure
-before the decision and decide on each again, with the proof it was posted with, which the mailbox doesn't keep, as the
-deciding relay would, in its mode (a relay taken up as the replacement decides only exits that name it), which a
-lying relay could misstate.
+**Why the decision must be the first notice, and why ordinals.** A relay decides by the first notice that checks, and
+before rule 2 it kept notices that didn't: a faulty member's notice ahead of the incoming member's move would have been
+ordinal 0 and made every honest note's decision unprovable. With rule 2, an honest relay's own decision is ordinal 0, and
+the ordinal, which every reader checks and the witnesses cosign, shows a successor that no notice of the tenure came
+before it without the successor reading the mailbox. The alternative, carrying every notice before the decision and
+deciding on each again, needs the proof each was posted with, which the mailbox doesn't keep.
 
 **What stays open.**
 
-- *A relay that lies still costs liveness, less of it.* It can keep a notice ahead of its decision that it should have
-  refused; the successor then inherits nothing rather than a false decision. That wedges the successor only where the
-  members already followed the decision and the relay is gone before a fresher note: the backup then can't place their
-  proofs against the new tenure's log.
-- *Skips* are decided among the notices of the tenure after, behind the decision, and a notice before one may show the
-  winner served; until the same evidence extends to them, a skip is inherited on the note's word. So are the decision's
-  relays and whether it was a handoff, which the post's proof gave the relay, as a note's own `relays` are.
-- *Which receipts carry ordinals.* A relay knows a swarm's genesis rules, not its current ones, and released bridges
-  read only the five-line receipt, so it can stamp only swarms born on rules 5. A swarm voted onto rules 5, as the
-  live upgrade's was, needs the relay to learn its rules first (from a leaf its members' proofs carry, say), or its
-  successors can never inherit a decision on evidence. Readers count a tenure's notices by their messages, stamped or
-  not, so a relay can't start stamping at its decision to hide a notice before it.
-- *Not built yet.* Steps 1, 2 and 4 change what relays and bridges accept on the exit path every committee handoff
-  takes, a change to land on its own with the relay-replacement and chaos suites run against it. The models need no
-  more: `Equivocate.tla`'s `first` rule is what steps 2 to 4 check, and step 1 is below `Replace.tla`'s abstraction,
-  whose relays decide by their first notice and whose notices all decide.
-
-Until it is built, the residual stands as the table in Threats records it.
+- *A relay that lies without claiming.* A relay that signs a decision with no claim, or serves no evidence, is refused
+  only by the evidence a bridge sends: the bridges' own, which shows the notice they acted on. That is no portable
+  proof, since an honest relay's own decision may lack a claim (not yet witnessed, or below). When no bootstrap carries
+  evidence (no member acted on a witnessed notice of the tenure), the successor inherits nothing and answers 409 to a
+  proof it can't place, as for a note that decided nothing.
+- *An honest decision that isn't the first notice of its tenure.* A backup holding an inherited exit keeps the notices
+  of that tenure before the replacement it decides in its place, and a `then` dropped at a carried takeover leaves its
+  notice ahead of the tenure's later decision. Such a relay claims nothing, and a successor taken up from its note while
+  it is in that state inherits the first notice instead; only a second relay loss within one handoff reaches it.
+- *Skips and the tenure after* (`skip`, `then`) are inherited on the note's word beside a decision that is; so are a
+  decision's relays at its base and whether it was a handoff, which the post's proof gave the relay. A decision
+  inherited in place of a lie has no relays at its base.
+- *Swarms voted onto rules 5.* A relay knows a swarm's genesis rules, not its current ones, so it stamps only swarms
+  born on rules 5; a swarm voted onto rules 5, as the live upgrade's was, keeps old notes.
+- *The model.* `Equivocate.tla`'s `first` rule is rule 5's first two cases; the third, inheriting the witnessed first
+  notice in place of a refused decision, and rule 2 are below what it models (its relays decide by their first notice,
+  and all its notices decide). The exact rule above is what a model of inherited decisions should match.
 
 ## The model
 
@@ -593,6 +640,23 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   (faults build) splits a handoff with bridges that trust the relay's order (`bridge.TrustRelayOrder`) and doesn't
   with the witnessed mailbox, where every member keeps a fork proof that checks; `TestCommitteeWaitsOutAWitnessOutage`
   and `TestCommitteeReplacesALostRelayWitnessed` as above.
+- **A backup that became the relay stays the relay**: a backup that follows a tenure on a proof against a tick from
+  before the takeover that made it the relay (tenures that logged no tick of their own, their terms over when they
+  began), whose policy named it only the backup, took itself for the replacement again and refused the next handoff's
+  move. It now takes the relay a takeover leaves from the policy at the decision's base, which the notice's post
+  proves (`follow`), and a newer tick naming it the relay ends it too (`keep`;
+  `TestRelayThatBecameTheRelayOrdersPastAStaleTick`). Building `TestCommitteeBackupRefusesALyingNote` found it.
+- **A follow note checked against the witnessed mailbox** (`internal/relay/notice.go`; the bridge's
+  `judgeFollowLocked` and `bootstrapFor`): receipt ordinals and the readers' check, the refusal of a notice that decides
+  nothing, the claim and the evidence, the successor's rule (`inheritWitnessed`) and the note's lie as a `relay.Fork`,
+  which `oas verify --relay-fork` checks (kind `note`). `TestRelayStampsNoticeOrdinals`,
+  `TestRelayRefusesANoticeThatDecidesNothing`, `TestRelayInheritsAWitnessedDecision`, `TestRelayRefusesALyingNote` (a
+  claimed lie, a claimed place holding another notice, a changed target, a decision the witnesses never saw) and
+  `TestRelayReadsAnOldNoteAsBefore`; `TestVerifyChecksARelayForkProof` checks a note's proof. End to end,
+  `TestCommitteeBackupRefusesALyingNote` has the relay lie in its note about the tenure its handoff decided, with and
+  without a claim, after the incoming member took it over by its move; the relay is lost, and the backup refuses the
+  lie, inherits the move, and orders two handoffs. The skip and replacement tests that posted a notice deciding
+  nothing now see it refused.
 - **End to end**: `TestCommitteeMovesToANewRelay` votes a committee onto another relay at tenure 2 or later; the change
   waits for the next takeover, the new relay takes the swarm up at that tenure from the old relay's note and orders the
   handoffs after. `TestCommitteeReplacesALostRelay` loses the relay for good mid-term: the log freezes at the next
@@ -604,7 +668,6 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 
 - `oas create --backup-relay` names the backup at the start; a status line naming the backup and the relay a staged
   change will make next is a refinement.
-- A follow note's decision checked against the witnessed first notice: designed in
-  [A follow note that lies about its decision](#a-follow-note-that-lies-about-its-decision) (a relay refuses notices
-  that don't decide while it holds no decision, receipt ordinals, evidence beside the note), not built; skips stay on
-  the note's word.
+- A follow note's decision is checked against the witnessed first notice
+  ([A follow note that lies about its decision](#a-follow-note-that-lies-about-its-decision)); its skips and the tenure
+  after stay on the note's word, and a swarm voted onto rules 5 gets no ordinals.
