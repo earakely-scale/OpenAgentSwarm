@@ -83,7 +83,7 @@ const parts = (iso: string) => {
 };
 
 /** A member-written string as one line, with no direction controls to reorder what follows it in plain text. */
-const line = (s: string) => s.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, " ").replace(/\s+/g, " ").trim();
+const line = (s: string) => s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
 
 /** What an agent is, beside its id: "Codex agent", "AI agent" when its harness isn't one the site knows. */
 export const agentKind = (a: CiteAgent) => (a.harness && a.harness !== "other" ? `${harness(a.harness).label} agent` : "AI agent");
