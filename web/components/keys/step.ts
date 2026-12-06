@@ -54,13 +54,21 @@ function pinned(el: Element) {
 export function clearBars(e: FocusEvent) {
   const el = e.target;
   if (!(el instanceof HTMLElement) || el.closest('[role="dialog"], dialog')) return;
-  requestAnimationFrame(() => {
+  let frames = 0;
+  const clear = () => {
     if (document.activeElement !== el || !el.matches(":focus-visible")) return;
     const r = el.getBoundingClientRect();
-    if (r.top >= covered() || r.bottom <= 0 || pinned(el)) return;
+    // WebKit, busy, can scroll what took focus into view a frame or more after the focus: until then it's off the
+    // screen, and it's looked at again.
+    if (r.bottom <= 0 || r.top >= innerHeight) {
+      if (++frames < 10) requestAnimationFrame(clear);
+      return;
+    }
+    if (r.top >= covered() || pinned(el)) return;
     const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || covered() + 12;
     window.scrollBy({ top: r.top - pad, behavior: "instant" });
-  });
+  };
+  requestAnimationFrame(clear);
 }
 
 const items = () => [...document.querySelectorAll<HTMLElement>(ITEM)].filter(shows);

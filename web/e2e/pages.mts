@@ -210,7 +210,17 @@ async function backUp(p: Tab) {
   for (let i = 0; i < 80; i++) {
     await p.keyboard.press(`Shift+${key}`);
     const hidden = await p.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      // Where focus comes to rest: a busy WebKit scrolls it into view a frame or more after it moves, and the keyboard
+      // layer then out from under the bars.
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const off = () => {
+        const r = document.activeElement?.getBoundingClientRect();
+        return !!r && (r.bottom <= 0 || r.top >= innerHeight);
+      };
+      for (let i = 0, y = NaN; i < 20 && (y !== scrollY || off()); i++) {
+        y = scrollY;
+        await frames();
+      }
       const a = document.activeElement;
       if (a?.closest(".site-head")) return "top";
       if (!a || a === document.body || a.closest(".swarm-tabs-bar")) return null;
@@ -293,7 +303,8 @@ async function diffFits(p: Tab) {
 
 /**
  * The review used by keyboard: an expander keeps focus, or hands it to the lines it opened when it goes with them; the
- * review's keys don't answer from outside it; and on a wide screen the rail beside the files, pushed up under the
+ * review's keys don't answer from outside it, and the site's header, always in view, takes focus without scrolling the
+ * page; and on a wide screen the rail beside the files, pushed up under the
  * sticky bars at the end of the page, comes back for what Tab brings into view in it and for a scroll over it.
  */
 async function reviewByKeyboard(p: Tab) {
@@ -315,13 +326,13 @@ async function reviewByKeyboard(p: Tab) {
 
   const viewed = p.locator("[data-file] header input[type=checkbox]:checked");
   const marked = await viewed.count();
-  await p.getByRole("link", { name: "OpenAgentSwarms home" }).focus();
   const y = await p.evaluate(() => scrollY);
+  await p.getByRole("link", { name: "OpenAgentSwarms home" }).focus();
   await p.keyboard.press("v");
   await p.keyboard.press("j");
   await p.waitForTimeout(300);
   expect(await viewed.count(), "v with the site's header focused marks no file viewed").toBe(marked);
-  expect(await p.evaluate(() => scrollY), "j with the site's header focused moves nothing").toBe(y);
+  expect(await p.evaluate(() => scrollY), "the site's header taking focus, and j there, move nothing").toBe(y);
   await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await p.keyboard.press("v");
   await expect.poll(() => viewed.count(), "v with nothing focused marks the file in view").toBe(marked + 1);
@@ -831,17 +842,24 @@ async function lifeAgain(p: Tab) {
   await expect(lifeStep(p, 1, 6)).toBeVisible({ timeout: 30_000 });
   const failing = new Set<string>();
   let armed = false;
+  let failed = 0;
   await p.route(/\/api\/blob\?/, (route) => {
     const ref = new URL(route.request().url()).searchParams.get("ref") ?? "";
     if (armed && !failing.size) failing.add(ref);
-    return failing.has(ref) ? route.fulfill({ json: { error: "the index isn't reachable" } }) : route.continue();
+    if (!failing.has(ref)) return route.continue();
+    failed++;
+    return route.fulfill({ json: { error: "the index isn't reachable" } });
   });
   armed = true;
   const after = player.getByRole("button", { name: "The change after" });
   await after.click();
-  await expect.poll(() => failing.size, "the deleting commit's read fails").toBe(1);
+  await expect.poll(() => failed, "the deleting commit's read fails").toBeGreaterThan(0);
+  const before = failed;
   await player.getByRole("slider").fill(String(LIFE_GONE + 1));
   await expect(lifeStep(p, LIFE_GONE + 2, 6)).toBeVisible();
+  // The step shows the failed read from before at once, and asks for the step before again once it comes to rest: that
+  // read must fail too, or it would land after the route is gone and take the failure, and Try again, away.
+  await expect.poll(() => failed, "the step after reads the step before again, which fails again").toBeGreaterThan(before);
   await expect(player.getByText("The index didn't give the file at the step before this one: the index isn't reachable."), "the step before's").toBeVisible({ timeout: 30_000 });
   await p.unroute(/\/api\/blob\?/);
   await player.getByRole("button", { name: "Try again" }).click();
@@ -1569,7 +1587,9 @@ async function firstAccept(p: Tab) {
   await expect(party.getByRole("link", { name: "Follow on My agents" })).toHaveAttribute("href", `/me#add=${HOST}/${SCRIPTED.swarm}/${id}`);
   await p.reload();
   await expect(p.getByRole("region", { name: SCRIPTED.title }), "a reload keeps the agent and its accept").toBeVisible({ timeout: 15_000 });
-  await p.getByRole("button", { name: `Stop watching for ${id}` }).click();
+  // Pressed from the keyboard after a reload: Firefox restores the reader's place as the page fills in, which moved a
+  // button from under a click aimed at it once it had held still.
+  await p.getByRole("button", { name: `Stop watching for ${id}` }).press("Enter");
   const off = p.getByText(`Not watching for ${id}.`);
   await expect(off).toBeVisible();
   // The row's storage is written again on every load: what the page stored now is written after it.
@@ -1577,7 +1597,7 @@ async function firstAccept(p: Tab) {
   await p.addInitScript((v) => v && localStorage.setItem("oas.join", v), kept);
   await p.reload();
   await expect(off, "a reload keeps the watch stopped").toBeVisible({ timeout: 15_000 });
-  await p.getByRole("button", { name: "Watch again" }).click();
+  await p.getByRole("button", { name: "Watch again" }).press("Enter");
   await expect(p.getByRole("region", { name: SCRIPTED.title }), "watching again finds it").toBeVisible({ timeout: 30_000 });
 }
 /** The newcomer's submission sent back, with what the reviewer said; then the index stops answering, and the page keeps

@@ -199,6 +199,10 @@ jobs:
         # The headless shell of the Chromium web/package-lock.json's Playwright pins; the runner's own Chrome brings the
         # libraries it needs.
         run: npx playwright install --only-shell chromium
+      - name: the runner's fonts
+        # The local faces the lab's late loads first draw in are those of app/fallbacks.css this runner has: a late load's
+        # numbers read beside them.
+        run: 'fc-list : family | sort -u'
       - name: lab vitals on a slow phone
         # The newest pages and the ones visitors land on, each loaded as a mid-range phone on slow 4G meets it, on the
         # fuzz's build: LCP, CLS, the pixels moved after the first paint, TBT and bytes against scripts/vitals-budgets.json
