@@ -322,7 +322,7 @@ export function NetworkExplorer({ c, base, name, note }: { c: Collab; base: stri
         </select>
       </div>
 
-      <div id="network-stage" className={s.stageAnchor}>
+      <div id="network-stage">
         <NetworkCanvas
           c={c}
           agg={agg}

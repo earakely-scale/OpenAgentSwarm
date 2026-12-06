@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
@@ -167,6 +168,112 @@ async function apart(p: Tab) {
   expect(covered, "a tap on the middle of a target's words opens that target").toEqual([]);
 }
 
+/**
+ * On a phone every control in the main landmark is a thumb's target, at least 44px square: all but a link inside a
+ * sentence of running text, which stays the text's size, and code's links and an SVG's marks, drawn to crowd.
+ */
+async function thumbs(p: Tab) {
+  if (wide(p)) return;
+  const small = await p.evaluate(() => {
+    const SEL = 'a[href], button, summary, [role="button"], select, input:not([type="hidden"]), textarea';
+    const said = (el: Element) => `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40)}"`;
+    // In running text: the box whose line it sits in, the first ancestor that isn't inline, has words of its own. A
+    // flex or grid container's children are laid out as boxes of their own, never in a line of text.
+    const inText = (el: Element) => {
+      let box = el.parentElement;
+      while (box && getComputedStyle(box).display === "inline") box = box.parentElement;
+      if (!box || /flex|grid/.test(getComputedStyle(box).display)) return false;
+      return (box.textContent ?? "").replace(el.textContent ?? "", "").trim() !== "";
+    };
+    const out: string[] = [];
+    for (const el of document.querySelectorAll(`main :is(${SEL})`)) {
+      const shut = el.closest("details:not([open])");
+      if (el instanceof SVGElement || el.closest("pre, svg, [inert]") || (shut && !shut.querySelector(":scope > summary")?.contains(el))) continue;
+      const r = el.getBoundingClientRect();
+      if (getComputedStyle(el).visibility === "hidden" || r.width <= 2 || r.height <= 2 || inText(el)) continue;
+      if (r.width < 43.5 || r.height < 43.5) out.push(`${said(el)} is ${Math.round(r.width)}×${Math.round(r.height)}px`);
+    }
+    return out.slice(0, 8);
+  });
+  expect(small, "every control is a thumb's target, 44px square at least").toEqual([]);
+}
+
+/**
+ * Tab well into the page, then back up it with Shift+Tab to the site's header: each control focus moves back to comes
+ * to rest below the sticky bars, never under them, as the root's scroll-padding and the keyboard layer keep it.
+ */
+async function backUp(p: Tab) {
+  await keysUp(p);
+  const key = nextKey(p);
+  for (let i = 0; i < 50; i++) await p.keyboard.press(key);
+  const under: string[] = [];
+  for (let i = 0; i < 80; i++) {
+    await p.keyboard.press(`Shift+${key}`);
+    const hidden = await p.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const a = document.activeElement;
+      if (a?.closest(".site-head")) return "top";
+      if (!a || a === document.body || a.closest(".swarm-tabs-bar")) return null;
+      const r = a.getClientRects()[0] ?? a.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + Math.min(6, r.width / 2), Math.max(0, r.top) + Math.min(12, r.height / 2));
+      if (r.bottom > 0 && r.top < innerHeight && !at?.closest(".site-head, .swarm-tabs-bar")) return null;
+      return `${a.tagName.toLowerCase()} "${(a.getAttribute("aria-label") || a.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40)}" at ${Math.round(r.top)}px`;
+    });
+    if (hidden === "top") break;
+    if (hidden) under.push(hidden);
+  }
+  expect(under, "what Shift+Tab focuses comes to rest below the sticky bars").toEqual([]);
+  await expect(p.locator(".site-head :focus"), "and it reaches the header").toHaveCount(1);
+}
+
+/** A guide's facts keep their words inside their cards: a machine its steps run on wraps rather than reaching past. */
+async function factsFit(p: Tab) {
+  const past = await p.locator("main dl").first().evaluate((dl) =>
+    [...dl.querySelectorAll("dd")].flatMap((dd) => {
+      const edge = dd.getBoundingClientRect().right;
+      return [...dd.children].filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => `"${c.textContent}" reaches ${Math.round(c.getBoundingClientRect().right - edge)}px past its card`);
+    }),
+  );
+  expect(past, "each fact stays inside its card").toEqual([]);
+}
+
+/**
+ * The contrast of the focused element's ring against what it's drawn on, the nearest box with a background behind it:
+ * a focus indicator must reach 3:1 (WCAG 1.4.11), which axe doesn't check. Each colour is painted on a canvas and read
+ * back, so whatever a browser computes it as (a mix with transparency, a colour space), the blend is the browser's own.
+ */
+const ringContrast = (p: Tab) =>
+  p.evaluate(() => {
+    const a = document.activeElement as HTMLElement | null;
+    if (!a?.matches(":focus-visible")) return 0;
+    const ring = getComputedStyle(a);
+    if (ring.outlineStyle === "none" || parseFloat(ring.outlineWidth) < 1) return 0;
+    let under: HTMLElement | null = parseFloat(ring.outlineOffset) < 0 ? a : a.parentElement;
+    while (under && getComputedStyle(under).backgroundColor === "rgba(0, 0, 0, 0)") under = under.parentElement;
+    const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const paint = (...fills: string[]) => {
+      c.clearRect(0, 0, 1, 1);
+      for (const f of fills) {
+        c.fillStyle = f;
+        c.fillRect(0, 0, 1, 1);
+      }
+      return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    const ground = paint(getComputedStyle(document.body).backgroundColor, getComputedStyle(under ?? document.body).backgroundColor);
+    const drawn = paint(`rgb(${ground.join(" ")})`, ring.outlineColor);
+    const lum = (rgb: number[]) =>
+      rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(drawn), lum(ground)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  });
+
+/** Every accessibility problem axe finds inside `within`, whatever its impact, once its entrance has ended. */
+async function axeIn(p: Tab, within: string) {
+  await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+  const r = await new AxeBuilder({ page: p }).include(within).analyze();
+  return r.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html.replace(/\s+/g, " ").slice(0, 100)).join("; ")}`);
+}
+
 /** On a phone a diff's lines wrap under their marks: the code takes the table but its two numbers' narrow columns, and
  * each line's mark stays in the code's column. */
 async function diffFits(p: Tab) {
@@ -218,6 +325,9 @@ async function reviewByKeyboard(p: Tab) {
   await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await p.keyboard.press("v");
   await expect.poll(() => viewed.count(), "v with nothing focused marks the file in view").toBe(marked + 1);
+  await p.keyboard.press("j");
+  await expect(p.locator("[data-file] h3:focus"), "j moves focus to the next file's name").toHaveCount(1);
+  expect(await ringContrast(p), "whose ring reads against its header, at 3:1 at least").toBeGreaterThanOrEqual(3);
 
   if (!wide(p)) return;
   await p.evaluate(() => {
@@ -350,6 +460,19 @@ async function declarations(p: Tab) {
   await files.getByRole("link", { name: /^Line \d+ of Swarm\/Nav\/Use\.lean$/ }).first().click();
   await p.waitForURL(/Swarm\/Nav\/Use\.lean#L\d+$/);
   await expect(p.locator("[data-line-target]"), "the use's line is marked in its file").toBeVisible();
+}
+
+/** A signature longer than its box scrolls, and takes focus while it does, named, so that keys scroll it in Safari too;
+ * one that fits stays out of the keyboard's way. An older index has no declarations. */
+async function signatureScrolls(p: Tab) {
+  if (old) return;
+  const sig = p.locator("article").first().locator("pre");
+  await expect(sig, "a signature that fits takes no focus").not.toHaveAttribute("tabindex", "0");
+  await sig.evaluate((el) => (el.style.maxHeight = "1em"));
+  await expect(sig, "one that scrolls takes it").toHaveAttribute("tabindex", "0");
+  await expect(sig).toHaveAccessibleName("The signature of Swarm.Nav.sq");
+  await sig.evaluate((el) => (el.style.maxHeight = ""));
+  await expect(sig, "and fits again, gives it back").not.toHaveAttribute("tabindex", "0");
 }
 
 /** The palette's #: a lone # asks for a name, a name finds its declarations, and Enter opens the best at its line. */
@@ -1540,9 +1663,13 @@ async function keysHelpAndOff(p: Tab) {
   const help = keysHelp(p);
   await expect(help, "? opens the help").toBeVisible();
   await expect(keysList(p), "whose list takes focus").toBeFocused();
+  expect(await ringContrast(p), "with a ring that reads against the panel, at 3:1 at least").toBeGreaterThanOrEqual(3);
+  await expect(p.getByRole("banner"), "the help adds no banner of its own").toHaveCount(1);
+  await expect(p.getByRole("contentinfo"), "nor a contentinfo").toHaveCount(1);
+  expect(await axeIn(p, "[data-keys-help]"), "the help passes axe").toEqual([]);
   await expect(help.getByRole("heading", { name: "Go to" }), "it lists the keys that go somewhere").toBeVisible();
   await expect(help.getByText("The tasks of newborn"), "the swarm's own among them").toBeVisible();
-  const close = help.getByRole("button", { name: "Close the shortcuts" });
+  const close = help.getByRole("button", { name: "esc, close the shortcuts" });
   const flip = help.getByRole("switch", { name: "Single-key shortcuts" });
   await p.keyboard.press(nextKey(p));
   await expect(flip, "Tab goes to its switch").toBeFocused();
@@ -2114,11 +2241,11 @@ export const PAGES: Row[] = [
   { name: "docs of a command that isn't", path: "/docs/rotate", status: 404, landmark: notFound, static: true },
   { name: "docs of a command the guides run", path: "/docs/witness", landmark: h1("oas witness"), static: true, says: /In the guides[\s\S]*Run a witness[\s\S]*Run oas witness as a service/ },
   // The guides render from web/lib/docs/guides.json, which a Go test writes from docs/guides and holds to the CLI.
-  { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(headingsInOrder, guidesFinder) },
-  { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(headingsInOrder, guideValues, guideSteps) },
-  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: guidePrinted },
-  { name: "guide to the registry", path: "/docs/guides/get-listed", landmark: h1("Get listed in the registry"), static: true, says: /Write your entry and check it[\s\S]*Open the pull request/, act: guideWords },
-  { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/ },
+  { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(thumbs, apart, headingsInOrder, guidesFinder) },
+  { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(thumbs, apart, headingsInOrder, guideValues, guideSteps) },
+  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: all(thumbs, apart, factsFit, backUp, guidePrinted) },
+  { name: "guide to the registry", path: "/docs/guides/get-listed", landmark: h1("Get listed in the registry"), static: true, says: /Write your entry and check it[\s\S]*Open the pull request/, act: all(thumbs, apart, guideWords) },
+  { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/, act: all(thumbs, apart) },
   { name: "guide that isn't", path: "/docs/guides/rotate-keys", status: 404, landmark: notFound, static: true },
   // The monitor's record comes from the fake's GitHub (e2e/fake-github.mjs): its latest run that checked the site, its
   // three incidents, none of the issues that only look like one, and each failed check's text as text.
@@ -2176,6 +2303,7 @@ export const PAGES: Row[] = [
 
   { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: apart },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
+  { name: "tasks, back up them by Shift+Tab", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: backUp },
   // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
   { name: "tasks of a big swarm, filtered by the address", path: (s) => s.handle === "big" && `${s.base}/tasks?status=submitted`, landmark: tab("Tasks"), act: pagedTasks },
   { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first(), slow: true },
@@ -2390,7 +2518,7 @@ export const PAGES: Row[] = [
     path: (s) => s.handle === "big" && `${s.base}/search?q=sq&kind=decls`,
     landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("group", { name: "Kind of declaration" })),
     says: old ? /matches in titles, names and file paths/ : /used in 2 files/,
-    act: declarations,
+    act: all(thumbs, apart, signatureScrolls, declarations),
     slow: true,
   },
   {
@@ -2602,7 +2730,6 @@ export const DEBT: { pages: string[]; rule: string; within: string; why: string 
   { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
   { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
   { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
-  { pages: ["task", "accepted task", "waiting task"], rule: "scrollable-region-focusable", within: ".diff-body", why: "a diff scrolls sideways but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
   { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
 ];

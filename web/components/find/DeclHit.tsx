@@ -9,6 +9,7 @@ import { DECL_KIND_LABEL } from "@/lib/declKinds";
 import { fileHref } from "@/lib/findPaths";
 import { askIntel } from "@/lib/intelAsk";
 import type { References } from "@/lib/intelTypes";
+import { useScrolls } from "@/lib/useScrolls";
 import { Code, Marked } from "./Lines";
 import d from "./Decls.module.css";
 
@@ -144,6 +145,7 @@ function UsesList({ w, h, id }: { w: SwarmRef; h: SearchHit; id: string }) {
 export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRef; refOf: (repo: string) => string; i: number; counting: boolean }) {
   const [open, setOpen] = useState(false);
   const sym = h.symbol!;
+  const sig = useScrolls<HTMLPreElement>(`The signature of ${sym.full}`);
   const ref = refOf(h.repo ?? "");
   const href = fileHref(w, h.repo ?? "", h.path ?? "", sym.head, ref);
   const own = sym.kind !== "namespace" && sym.name && sym.full.endsWith(sym.name) ? sym.name : (sym.full.split(".").pop() ?? sym.full);
@@ -173,7 +175,7 @@ export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRe
         </span>
       </header>
       {h.signature?.length ? (
-        <pre className={d.sig}>
+        <pre className={d.sig} {...sig}>
           <code>
             {h.signature.map((l, k) => (
               <span key={k} className={d.sigLine}>

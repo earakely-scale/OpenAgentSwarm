@@ -701,7 +701,7 @@
 }
 
 .notes li {
-  scroll-margin-top: 90px;
+  scroll-margin-top: 10px;
 }
 
 .notes li:target {

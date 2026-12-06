@@ -74,8 +74,10 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   (`lib/theme.ts`, which the policy's `'unsafe-inline'` allows) sets it before the body is parsed, so the first paint
   is in the right scheme, and again when the system's scheme or another tab's choice changes. A page that isn't found
   or fails comes from Next as a shell its client renders, where that script never runs; the header's control starts
-  the scheme there, before the first paint. A reader who runs no script gets the dark scheme, and the 400 page the
-  proxy serves for an unreadable address, which runs none, follows the system's in its own style. Each colour token in
+  the scheme there, before the first paint; until then a page not found's bare canvas follows the system's scheme, as
+  its viewport's `color-scheme` says (`app/not-found.tsx`, the only page that says it), rather than white. A reader who
+  runs no script gets the dark scheme, and the 400 page the proxy serves for an unreadable address, which runs none,
+  follows the system's in its own style. Each colour token in
   `app/globals.css` has a light value, every colour that marks something deepened to WCAG AA as text on any surface
   (amber is still accepted work); styles mix shadows, scrims and tints from the tokens, and a part that needs to know
   the scheme says `:global([data-theme="light"])`. Highlighted code carries each token's light colour beside its dark
@@ -539,8 +541,12 @@ infrastructure, the docs and the searches) draw every control at least 44px squa
 a line that may wrap takes a line of that height to itself rather than reaching over the lines around it, so that a tap
 on one name never lands on another; a link inside a sentence of running text stays the text's size. A list's row is one
 target with its main link stretched over it, what is read is at least 14px, and only the site's header and a swarm's
-tabs stick at the top, with the history's scrubber under them; a table that scrolls sideways says so, and code, a table
-or a formula in members' text that scrolls takes focus, so that keys scroll it too.
+tabs stick at the top, with the history's scrubber under them. What scrolls into view, focus Shift+Tab moves back up the
+page as much as a link's target, comes to rest below them: the root's scroll-padding keeps them clear (`--bars`,
+`--clear` in `app/globals.css`, an element's own scroll margin being room beyond that), and the keyboard layer does
+where Firefox scrolls focus only out of the window. A table that scrolls sideways says so, and code, a table or a
+formula in members' text that scrolls takes focus, so that keys scroll it too, as do a declaration's signature and a
+task's diff while they scroll (`lib/useScrolls.ts`).
 
 ## At ten times erdos
 

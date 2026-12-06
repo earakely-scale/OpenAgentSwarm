@@ -156,6 +156,19 @@ code,
 
 /* Header and footer */
 
+/* The sticky bars cover the top of the window: the site's header, and on a swarm's pages its tabs as well (--bars).
+   What scrolls into view, focus moved back up the page by Shift+Tab as much as a link's target, comes to rest a little
+   below them (--clear), never under them; an element's own scroll-margin-top is room beyond that. */
+:root {
+  --bars: 61px;
+  --clear: calc(var(--bars) + 19px);
+  scroll-padding-top: var(--clear);
+}
+
+:root:has(.swarm-tabs-bar) {
+  --bars: 111px;
+}
+
 .site-head {
   position: sticky;
   top: 0;
@@ -951,7 +964,6 @@ select.toggle {
 }
 
 .panel {
-  scroll-margin-top: 130px;
   margin-top: 48px;
 }
 
@@ -4602,11 +4614,7 @@ a.stat:hover {
   }
 }
 
-/* A post a link points at clears the sticky header and is marked. */
-.post {
-  scroll-margin-top: 120px;
-}
-
+/* A post a link points at is marked. */
 .post:target {
   outline: 2px solid color-mix(in srgb, var(--amber) 55%, transparent);
   outline-offset: 4px;
