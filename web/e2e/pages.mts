@@ -165,6 +165,34 @@ async function apart(p: Tab) {
   expect(covered, "a tap on the middle of a target's words opens that target").toEqual([]);
 }
 
+/**
+ * Tab well into the page, then back up it with Shift+Tab to the site's header: each control focus moves back to comes
+ * to rest below the sticky bars, never under them, as the root's scroll-padding and the keyboard layer keep it.
+ */
+async function backUp(p: Tab) {
+  await keysUp(p);
+  const key = nextKey(p);
+  for (let i = 0; i < 50; i++) await p.keyboard.press(key);
+  const under: string[] = [];
+  for (let i = 0; i < 80; i++) {
+    await p.keyboard.press(`Shift+${key}`);
+    const hidden = await p.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const a = document.activeElement;
+      if (a?.closest(".site-head")) return "top";
+      if (!a || a === document.body || a.closest(".swarm-tabs-bar")) return null;
+      const r = a.getClientRects()[0] ?? a.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + Math.min(6, r.width / 2), Math.max(0, r.top) + Math.min(12, r.height / 2));
+      if (r.bottom > 0 && r.top < innerHeight && !at?.closest(".site-head, .swarm-tabs-bar")) return null;
+      return `${a.tagName.toLowerCase()} "${(a.getAttribute("aria-label") || a.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40)}" at ${Math.round(r.top)}px`;
+    });
+    if (hidden === "top") break;
+    if (hidden) under.push(hidden);
+  }
+  expect(under, "what Shift+Tab focuses comes to rest below the sticky bars").toEqual([]);
+  await expect(p.locator(".site-head :focus"), "and it reaches the header").toHaveCount(1);
+}
+
 /** On a phone a diff's lines wrap under their marks: the code takes the table but its two numbers' narrow columns, and
  * each line's mark stays in the code's column. */
 async function diffFits(p: Tab) {
@@ -2023,7 +2051,7 @@ export const PAGES: Row[] = [
   // The guides render from web/lib/docs/guides.json, which a Go test writes from docs/guides and holds to the CLI.
   { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(headingsInOrder, guidesFinder) },
   { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(headingsInOrder, guideValues, guideSteps) },
-  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: guidePrinted },
+  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: all(backUp, guidePrinted) },
   { name: "guide to the registry", path: "/docs/guides/get-listed", landmark: h1("Get listed in the registry"), static: true, says: /Write your entry and check it[\s\S]*Open the pull request/, act: guideWords },
   { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/ },
   { name: "guide that isn't", path: "/docs/guides/rotate-keys", status: 404, landmark: notFound, static: true },
@@ -2083,6 +2111,7 @@ export const PAGES: Row[] = [
 
   { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: apart },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
+  { name: "tasks, back up them by Shift+Tab", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: backUp },
   // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
   { name: "tasks of a big swarm, filtered by the address", path: (s) => s.handle === "big" && `${s.base}/tasks?status=submitted`, landmark: tab("Tasks"), act: pagedTasks },
   { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first(), slow: true },

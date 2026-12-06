@@ -37,6 +37,32 @@ function land(el: HTMLElement, rows: boolean) {
   el.addEventListener("focusout", () => row.removeAttribute("data-keys-on"), { once: true });
 }
 
+/** Whether el, or a box it's in, keeps its place as the page scrolls, so that scrolling can't bring it into the clear. */
+function pinned(el: Element) {
+  for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) {
+    const p = getComputedStyle(a).position;
+    if (p === "fixed" || p === "sticky") return true;
+  }
+  return false;
+}
+
+/**
+ * Brings what the keyboard focused out from under the sticky bars, from a focusin anywhere on the page. The root's
+ * scroll-padding keeps the bars clear of what the browser scrolls into view, but Firefox scrolls focus only out of the
+ * window, so Shift+Tab there could leave it under them.
+ */
+export function clearBars(e: FocusEvent) {
+  const el = e.target;
+  if (!(el instanceof HTMLElement) || el.closest('[role="dialog"], dialog')) return;
+  requestAnimationFrame(() => {
+    if (document.activeElement !== el || !el.matches(":focus-visible")) return;
+    const r = el.getBoundingClientRect();
+    if (r.top >= covered() || r.bottom <= 0 || pinned(el)) return;
+    const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || covered() + 12;
+    window.scrollBy({ top: r.top - pad, behavior: "instant" });
+  });
+}
+
 const items = () => [...document.querySelectorAll<HTMLElement>(ITEM)].filter(shows);
 
 /** How many items there were when a list's "more" was last focused or pressed: from it, j goes on with the first item

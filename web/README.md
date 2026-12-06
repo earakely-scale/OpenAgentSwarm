@@ -534,8 +534,11 @@ infrastructure, the docs and the searches) draw every control at least 44px squa
 a line that may wrap takes a line of that height to itself rather than reaching over the lines around it, so that a tap
 on one name never lands on another; a link inside a sentence of running text stays the text's size. A list's row is one
 target with its main link stretched over it, what is read is at least 14px, and only the site's header and a swarm's
-tabs stick at the top, with the history's scrubber under them; a table that scrolls sideways says so, and code, a table
-or a formula in members' text that scrolls takes focus, so that keys scroll it too.
+tabs stick at the top, with the history's scrubber under them. What scrolls into view, focus Shift+Tab moves back up the
+page as much as a link's target, comes to rest below them: the root's scroll-padding keeps them clear (`--bars`,
+`--clear` in `app/globals.css`, an element's own scroll margin being room beyond that), and the keyboard layer does
+where Firefox scrolls focus only out of the window. A table that scrolls sideways says so, and code, a table or a
+formula in members' text that scrolls takes focus, so that keys scroll it too.
 
 ## At ten times erdos
 
