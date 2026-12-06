@@ -63,12 +63,30 @@ expect=(
   "equivocate-note-included-prefix Invariant RpAgrees is violated"
   "equivocate-note-first pass"
   "equivocate-note-first-live pass"
+  "backup-safety pass"
+  "backup-next pass"
+  "backup-live pass"
+  "backup-live-fly pass"
+  "backup-wedge-prefix Invariant TakesTheNextLog is violated"
+  "backup-live-prefix Temporal property HandoffsProceed was violated"
+  "backup-behind-prefix Invariant NeverTwoBehind is violated"
+  "backup-inherited-prefix Temporal property HandoffsProceed was violated"
+  "backup-twice-prefix Invariant KeepsItsDecisions is violated"
+  "backup-soak-prefix Invariant KeepsItsDecisions is violated"
+  "backup-r3-trust-prefix Invariant InheritsTheFirst is violated"
+  "backup-r3-drop pass"
+  "backup-r3-first pass"
+  "backup-r3-drop-prefix Temporal property HandoffsProceed was violated"
+  "backup-stalenote-prefix Temporal property HandoffsProceed was violated"
+  "backup-r3-step1-off-prefix Invariant OwnNoteFirst is violated"
+  "backup-r3-step1-prefix Invariant OwnNoteFirst is violated"
+  "backup-r3-step1 pass"
 )
 
-deep=" replace-slowin "
-# The equivocate configs check Equivocate.tla, a relay that lies about order; the rest Replace.tla, a handoff while the
-# relay changes.
-spec() { case $1 in equivocate*) echo Equivocate.tla ;; *) echo Replace.tla ;; esac; }
+deep=" replace-slowin backup-live-fly "
+# The equivocate configs check Equivocate.tla, a relay that lies about order; the backup configs Backup.tla, the backup
+# relay as the code runs it; the rest Replace.tla, a handoff while the relay changes.
+spec() { case $1 in equivocate*) echo Equivocate.tla ;; backup*) echo Backup.tla ;; *) echo Replace.tla ;; esac; }
 # TLC 1.7 reports a broken temporal property without naming it. A config that expects one checks it alone, so its
 # generic report is that property's.
 liveness_violated() {
