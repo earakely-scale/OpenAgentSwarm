@@ -258,7 +258,7 @@ func postsAt(b *Bridge, round uint64, rp state.Relay, n, status int, why string)
 		if status != http.StatusOK {
 			err = fmt.Errorf("%d %s %s", status, http.StatusText(status), why)
 		}
-		b.noteRelayPostLocked(rp, status, err)
+		b.noteRelayPostLocked(rp, status, true, err)
 	}
 }
 
@@ -471,10 +471,18 @@ func TestPostRelayNotesTheRelaysAnswer(t *testing.T) {
 	b.client, b.st.Policy.Relay.URL = srv.Client(), srv.URL
 	rp := *b.st.Policy.Relay
 	m := proto.Message{}
+	var refusal error
 	for i := 0; i < 3; i++ {
-		if _, err := b.postRelay(context.Background(), rp, m, "id"); err == nil {
+		if _, refusal = b.postRelay(context.Background(), rp, m, "id"); refusal == nil {
 			t.Fatal("a refused post was taken")
 		}
+	}
+	if b.refusingLocked() || b.refusals.posts != 0 {
+		t.Fatalf("refusals of posts that carried no proof counted: %+v", b.refusals)
+	}
+	// This bridge's replica proves nothing; refusals of posts that carried its proof count.
+	for i := 0; i < 3; i++ {
+		b.noteRelayPostLocked(rp, http.StatusConflict, true, refusal)
 	}
 	r := b.refusals
 	if !b.refusingLocked() || r.posts != 3 || r.relay != rp || !strings.HasPrefix(r.why, "409 Conflict the relay hasn't "+
