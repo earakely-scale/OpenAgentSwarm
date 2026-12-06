@@ -174,7 +174,7 @@ export async function taskReadSoon(p: Page) {
   const reads = held.get(p)!.reads;
   // Installed now, the clock moves the page's time on; its timers, made before, keep running.
   await p.clock.install();
-  await p.clock.fastForward(26_000);
+  await p.clock.fastForward(36_000);
   await expect.poll(() => held.get(p)!.reads, { message: "the page reads itself again once, soon after", timeout: 15_000 }).toBe(reads + 1);
 }
 

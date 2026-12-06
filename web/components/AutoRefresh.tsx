@@ -110,7 +110,7 @@ const DOWN_MS = 20_000;
 let downSince = 0;
 
 /** What the page's feed says now: whether it's down, the first event since the page's read that no part shows, the
- * first a part wants the page read again for soon, and when the read goes out of date without an event saying so (a
+ * latest a part wants the page read again for soon, and when the read goes out of date without an event saying so (a
  * lease that runs out). */
 function followed(): { down: boolean; unshown?: LiveEvent; soon?: LiveEvent; due?: number; read?: string } | undefined {
   const all = [...followers];
@@ -125,7 +125,11 @@ function followed(): { down: boolean; unshown?: LiveEvent; soon?: LiveEvent; due
   const mine = all.filter((f) => f.swarm === swarm);
   const after = Math.min(...mine.map((f) => f.after));
   const unshown = snap.events.find((e) => e.index > after && !mine.some((f) => e.index > f.after && f.shows?.(e)));
-  const soon = snap.events.find((e) => e.index > after && mine.some((f) => e.index > f.after && f.soon?.(e)));
+  let soon: LiveEvent | undefined;
+  for (let i = snap.events.length - 1; i >= 0 && !soon; i--) {
+    const e = snap.events[i];
+    if (e.index > after && mine.some((f) => e.index > f.after && f.soon?.(e))) soon = e;
+  }
   const due = Math.min(...mine.map((f) => f.due?.() ?? Infinity));
   return { down: false, unshown, soon, due, read: `${after} ${due}` };
 }
@@ -134,10 +138,10 @@ function followed(): { down: boolean; unshown?: LiveEvent; soon?: LiveEvent; due
  * cache kept is, and the page reads itself again once, a moment later. */
 const BEHIND_MS = 10_000;
 const BEHIND_WAIT_MS = 2000;
-/** A read wanted soon waits this long after its event, time for the caches between to take it in, and twice as long
- * again once if that read came back without it; after that, it waits its turn as any other, rarely. Each read is the
- * whole page, so two at most an event. */
-const SOON_MS = 25_000;
+/** A read wanted soon waits this long after its event, past the 30 seconds the caches between keep a read, and twice as
+ * long again once if that read came back without it; after that, it waits its turn as any other, rarely. Each read is
+ * the whole page, so two at most an event. */
+const SOON_MS = 35_000;
 const SOON_TRIES = 2;
 
 /**
