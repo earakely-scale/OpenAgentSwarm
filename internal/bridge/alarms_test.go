@@ -2,7 +2,11 @@ package bridge
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -241,6 +245,257 @@ func TestAnUnwitnessedFrozenLogHoldsAHandoffUp(t *testing.T) {
 		named := len(open) == 1 && strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over")
 		if named == exit {
 			t.Fatalf("handoff_rounds after a final checkpoint covered the frozen log, an exit first %v: %q", exit, open)
+		}
+	}
+}
+
+// postsAt sets drand's round and has the bridge note n of its posts to relay rp answered with status: taken (200) or,
+// as a relay answers a post it refuses, status and why.
+func postsAt(b *Bridge, round uint64, rp state.Relay, n, status int, why string) {
+	b.drandRound = round
+	for i := 0; i < n; i++ {
+		var err error
+		if status != http.StatusOK {
+			err = fmt.Errorf("%d %s %s", status, http.StatusText(status), why)
+		}
+		b.noteRelayPostLocked(rp, status, err)
+	}
+}
+
+// The relays' refusals in the soaks that froze while their relay answered every read.
+const (
+	staleBaseProof = "needs a membership proof: the proof is of the next tenure's log and doesn't show it extends " +
+		"the base of 345 entries the tenure began with"
+	unsignedProof = "needs a membership proof: the proof checkpoint doesn't verify under the swarm's host key: " +
+		"checkpoint not signed by the host"
+)
+
+// TestARelayThatRefusesPostsHoldsAHandoffUp checks the alarm a handoff raises when it stalls while the relay answers
+// this bridge's reads but refuses its posts, as in two soaks where a backup relay's bug refused every post with a 401:
+// the incoming member's host.move, the members' messages and their exits alike. Every bridge named the incoming member
+// (STANDBY ... voters can drop it), which was never down. The alarm names the relay and its refusal instead, with no
+// advice to drop the member; once the relay takes a post, the member has handoff_rounds from then, and only then is
+// named. A bridge that posted nothing before the stall learns of the refusals from its own exit notice, posted once the
+// handoff stalled, and the alarm turns from the member to the relay at the third.
+func TestARelayThatRefusesPostsHoldsAHandoffUp(t *testing.T) {
+	// The first soak: the backup relay, the swarm's since it replaced a lost one, refused every post from the round the
+	// log froze, the members' messages among them.
+	b := frozenForSBB()
+	rp := *b.st.Policy.Relay
+	alarmsAt(b, 151, false)
+	postsAt(b, 152, rp, 1, http.StatusUnauthorized, staleBaseProof)
+	postsAt(b, 155, rp, 2, http.StatusUnauthorized, staleBaseProof)
+	open := alarmsAt(b, 200, false)
+	if len(open) != 1 || !strings.Contains(open[0], "HANDOFF: the log froze for sb-b at entry 0 (round 150), and "+
+		"relay relay-2 answers this bridge but refuses its posts: it refused the last 3, posted since round 152, with "+
+		`"401 Unauthorized `+staleBaseProof+`" and took none since`) ||
+		!strings.Contains(open[0], "the handoff waits on the relay, not on sb-b") || strings.Contains(open[0], "--remove") {
+		t.Fatalf("a stall while the relay refuses this bridge's posts: %q", open)
+	}
+	postsAt(b, 203, rp, 4, http.StatusUnauthorized, staleBaseProof)
+	if open := alarmsAt(b, 203, false); len(open) != 1 || !strings.Contains(open[0], "refuses its posts") {
+		t.Fatalf("the relay goes on refusing: %q", open)
+	}
+	postsAt(b, 205, rp, 1, http.StatusOK, "")
+	if open := alarmsAt(b, 205, false); len(open) != 0 {
+		t.Fatalf("the relay took a post: %q", open)
+	}
+	if open := alarmsAt(b, 215, false); len(open) != 0 {
+		t.Fatalf("handoff_rounds haven't passed since the relay took a post: %q", open)
+	}
+	if open := alarmsAt(b, 216, false); len(open) != 1 ||
+		!strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") ||
+		!strings.Contains(open[0], "11 rounds past round 205") {
+		t.Fatalf("handoff_rounds after the relay took a post: %q", open)
+	}
+	for _, a := range b.alarms[:len(b.alarms)-1] {
+		if strings.Contains(a, "STANDBY") {
+			t.Fatalf("the member was named while the relay refused this bridge's posts: %q", a)
+		}
+	}
+
+	// A bridge that posted nothing before the stall: its exit notice, posted every relay pass from the stall, is
+	// refused, and the third refusal turns the alarm from the member to the relay.
+	b = frozenForSBB()
+	if open := alarmsAt(b, 162, false); len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b hasn't taken") {
+		t.Fatalf("a stall before this bridge posted anything: %q", open)
+	}
+	for i, round := range []uint64{162, 165, 168} {
+		postsAt(b, round, rp, 1, http.StatusUnauthorized, staleBaseProof)
+		open := alarmsAt(b, round+1, false)
+		if refusing := i == 2; len(open) != 1 || strings.Contains(open[0], "STANDBY") != !refusing ||
+			strings.Contains(open[0], "refuses its posts") != refusing {
+			t.Fatalf("after %d refused exit notices: %q", i+1, open)
+		}
+	}
+
+	// The second soak: the relay was lost at the freeze, and the backup that replaced it refused every member's
+	// replacement exit (and sb-b's host.move); the alarm names the backup and its refusal, not sb-b.
+	b = frozenForSBB()
+	b.st.Policy.BackupRelay = &state.Relay{Name: "relay-3", URL: "https://relay-3.example"}
+	alarmsAt(b, 140, true)
+	if open := alarmsAt(b, 158, true); len(open) != 1 || !strings.Contains(open[0], "RELAY relay-2 hasn't answered") {
+		t.Fatalf("the relay found lost at the freeze: %q", open)
+	}
+	for _, round := range []uint64{158, 161, 164} {
+		postsAt(b, round, *b.st.Policy.BackupRelay, 1, http.StatusUnauthorized, unsignedProof)
+		alarmsAt(b, round, false)
+	}
+	all := strings.Join(alarmsAt(b, 170, false), "\n")
+	if strings.Contains(all, "STANDBY") || !strings.Contains(all, "relay relay-3 answers this bridge but refuses "+
+		`its posts: it refused the last 3, posted since round 158, with "401 Unauthorized `+unsignedProof) {
+		t.Fatalf("a stall while the replacement relay refuses this bridge's posts: %q", all)
+	}
+}
+
+// TestAnIsolatedRefusalDoesntHoldAHandoffUp checks that the incoming member of a stalled handoff is still named when
+// the relay takes this bridge's posts, or refused fewer than three in a row for their proofs: a single 401 is what a
+// bridge back from an outage gets for a proof gone stale, which a soak saw while nothing held its handoffs up. A relay
+// that refuses a post it took the proof of (403), as it refuses a member's exit notice that decides nothing past what
+// it holds, takes the incoming member's proof too. Refusals in another tenure or by another relay, refusals of the
+// posts themselves, and answers that ask to try again (or none at all: the relay's reads find that), don't count.
+func TestAnIsolatedRefusalDoesntHoldAHandoffUp(t *testing.T) {
+	stale := "needs a membership proof: the proof checkpoint is of the log sb-a/s/swarm/18, and the relay follows " +
+		"the swarm's log sb-a/s/swarm/22"
+	lateNotice := "not admitted: a notice of tenure 2, which the relay holds no decision of, is kept only when it " +
+		"decides it, and this one doesn't: the relay follows tenure 1"
+	other := state.Relay{Name: "relay-9", URL: "https://relay-9.example"}
+	for _, c := range []struct {
+		name  string
+		posts func(b *Bridge, rp state.Relay)
+	}{
+		{"the relay takes them", func(b *Bridge, rp state.Relay) { postsAt(b, 152, rp, 3, http.StatusOK, "") }},
+		{"one refusal", func(b *Bridge, rp state.Relay) { postsAt(b, 158, rp, 1, http.StatusUnauthorized, stale) }},
+		{"two refusals, a post taken, two more", func(b *Bridge, rp state.Relay) {
+			postsAt(b, 152, rp, 2, http.StatusConflict, "the relay hasn't taken this swarm up yet")
+			postsAt(b, 155, rp, 1, http.StatusOK, "")
+			postsAt(b, 158, rp, 2, http.StatusUnauthorized, stale)
+		}},
+		{"late exit notices the relay took the proofs of", func(b *Bridge, rp state.Relay) {
+			postsAt(b, 152, rp, 5, http.StatusForbidden, lateNotice)
+		}},
+		{"two refusals, a late notice, two more", func(b *Bridge, rp state.Relay) {
+			postsAt(b, 152, rp, 2, http.StatusUnauthorized, stale)
+			postsAt(b, 155, rp, 1, http.StatusForbidden, lateNotice)
+			postsAt(b, 158, rp, 2, http.StatusUnauthorized, stale)
+		}},
+		{"refusals of the posts themselves", func(b *Bridge, rp state.Relay) {
+			for _, status := range []int{http.StatusBadRequest, http.StatusUnprocessableEntity,
+				http.StatusPreconditionRequired, http.StatusInsufficientStorage, http.StatusInternalServerError} {
+				postsAt(b, 152, rp, 2, status, "no")
+			}
+		}},
+		{"refusals in the tenure before", func(b *Bridge, rp state.Relay) {
+			b.st.Tenure = 0
+			postsAt(b, 120, rp, 5, http.StatusUnauthorized, stale)
+			b.st.Tenure = 1
+			postsAt(b, 158, rp, 1, http.StatusUnauthorized, stale)
+		}},
+		{"refusals by another relay", func(b *Bridge, rp state.Relay) {
+			postsAt(b, 152, other, 5, http.StatusUnauthorized, stale)
+		}},
+		{"no answer, or one to try again", func(b *Bridge, rp state.Relay) {
+			for _, status := range []int{0, http.StatusTooManyRequests, http.StatusServiceUnavailable,
+				http.StatusBadGateway, http.StatusGatewayTimeout, http.StatusRequestTimeout} {
+				postsAt(b, 152, rp, 2, status, "try again")
+			}
+		}},
+	} {
+		b := frozenForSBB()
+		alarmsAt(b, 151, false)
+		c.posts(b, *b.st.Policy.Relay)
+		if open := alarmsAt(b, 162, false); len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b hasn't taken "+
+			"the swarm over") || !strings.Contains(open[0], "--remove sb-b") {
+			t.Fatalf("%s: a stall with the relay taking this bridge's posts: %q", c.name, open)
+		}
+	}
+}
+
+// TestARelayThatRefusesPostsRaisesARelayAlarm checks the RELAY alarm a bridge raises while the relay it posts to
+// refuses its posts, three in a row, and that it resolves once the relay takes one, or once a stalled handoff's alarm
+// names the relay and its refusal in its place.
+func TestARelayThatRefusesPostsRaisesARelayAlarm(t *testing.T) {
+	b := frozenForSBB()
+	b.st.Moving, b.st.Handoff = nil, nil
+	rp := *b.st.Policy.Relay
+	notTakenUp := "the relay hasn't taken this swarm up yet: send the follow note of the relay before"
+	check := func(round uint64) []string {
+		b.drandRound = round
+		b.refusalAlarmLocked()
+		return b.openAlarmsLocked()
+	}
+	postsAt(b, 120, rp, 2, http.StatusConflict, notTakenUp)
+	if open := check(121); len(open) != 0 {
+		t.Fatalf("two refusals: %q", open)
+	}
+	postsAt(b, 124, rp, 1, http.StatusConflict, notTakenUp)
+	open := check(125)
+	if len(open) != 1 || !strings.Contains(open[0], "RELAY relay-2 answers this bridge but refuses its posts: it "+
+		`refused the last 3, posted since round 120, with "409 Conflict `+notTakenUp+`" and took none since`) {
+		t.Fatalf("three refusals: %q", open)
+	}
+	postsAt(b, 128, rp, 5, http.StatusConflict, notTakenUp)
+	if again := check(129); len(again) != 1 || again[0] != open[0] || len(b.alarms) != 1 {
+		t.Fatalf("raised again while the relay goes on refusing: %q", b.alarms)
+	}
+	postsAt(b, 130, rp, 1, http.StatusOK, "")
+	if open := check(131); len(open) != 0 {
+		t.Fatalf("the relay took a post: %q", open)
+	}
+	postsAt(b, 140, rp, 3, http.StatusConflict, notTakenUp)
+	check(141)
+	b.st.Moving, b.st.Handoff = &b.st.Policy.Standbys[1], &state.Handoff{Round: 150, From: "did:key:host"}
+	if open := check(151); len(open) != 1 || !strings.Contains(open[0], "RELAY relay-2 answers this bridge but "+
+		"refuses its posts: it refused the last 3, posted since round 140") {
+		t.Fatalf("the log froze for a handoff, not stalled yet: %q", open)
+	}
+	b.drandRound = 162
+	b.handoffAlarmLocked()
+	if open = check(162); len(open) != 1 || !strings.Contains(open[0], "HANDOFF: the log froze for sb-b") ||
+		!strings.Contains(open[0], "relay relay-2 answers this bridge but refuses its posts") {
+		t.Fatalf("the handoff alarm names the relay's refusals: %q", open)
+	}
+}
+
+// TestPostRelayNotesTheRelaysAnswer checks that postRelay notes a relay's refusal of a post for its proof, its status
+// and reason trimmed to a line; that an answer to try again isn't one; and that a refusal of a post whose proof the
+// relay took (403) ends the run, as a post taken does.
+func TestPostRelayNotesTheRelaysAnswer(t *testing.T) {
+	var status atomic.Int32
+	status.Store(http.StatusConflict)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "the relay hasn't taken\nthis swarm up "+strings.Repeat("x", 300), int(status.Load()))
+	}))
+	defer srv.Close()
+	b := frozenForSBB()
+	b.client, b.st.Policy.Relay.URL = srv.Client(), srv.URL
+	rp := *b.st.Policy.Relay
+	m := proto.Message{}
+	for i := 0; i < 3; i++ {
+		if _, err := b.postRelay(context.Background(), rp, m, "id"); err == nil {
+			t.Fatal("a refused post was taken")
+		}
+	}
+	r := b.refusals
+	if !b.refusingLocked() || r.posts != 3 || r.relay != rp || !strings.HasPrefix(r.why, "409 Conflict the relay hasn't "+
+		"taken this swarm up xxx") || len([]rune(r.why)) != 200 || !strings.HasSuffix(r.why, "…") {
+		t.Fatalf("three refused posts: %+v", r)
+	}
+	status.Store(http.StatusServiceUnavailable)
+	b.postRelay(context.Background(), rp, m, "id")
+	if b.refusals.posts != 3 {
+		t.Fatalf("a 503 counted: %+v", b.refusals)
+	}
+	status.Store(http.StatusForbidden)
+	b.postRelay(context.Background(), rp, m, "id")
+	if b.refusingLocked() || b.refusals.posts != 0 {
+		t.Fatalf("a relay that took a post's proof and refused the post still refuses: %+v", b.refusals)
+	}
+	for status, refused := range map[int]bool{0: false, 200: false, 400: false, 401: true, 403: false, 404: false,
+		408: false, 409: true, 422: false, 428: false, 429: false, 500: false, 502: false, 503: false, 504: false,
+		507: false} {
+		if refusedStatus(status) != refused {
+			t.Errorf("refusedStatus(%d) = %v", status, !refused)
 		}
 	}
 }

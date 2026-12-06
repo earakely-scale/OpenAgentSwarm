@@ -324,10 +324,15 @@ type Bridge struct {
 	mailboxProbed  time.Time
 	mailboxHolds   []WitnessHold
 	mailboxAlarm   string
-	handoffBlame   string // what the open handoff alarm blames: "member", "exit", "relay", "checkpoint" or "witnesses"
+	// handoffBlame is what the open handoff alarm blames: "member", "exit", "relay", "refused", "checkpoint" or
+	// "witnesses".
+	handoffBlame string
 	// clearedAt is the drand round the way to a frozen log last cleared for the incoming member, as this bridge saw
-	// it: the relay answered it again, or what a handoff alarm named let go (handoffAlarmLocked).
+	// it: the relay answered it again, took a post after refusing them, or what a handoff alarm named let go
+	// (handoffAlarmLocked).
 	clearedAt uint64
+	// refusals is this bridge's latest run of posts a relay answered and refused (replace.go).
+	refusals relayRefusals
 	// relayFailedAt is the drand round this bridge's reads of the relay it reads began failing (0 while they succeed;
 	// the replacement's from when it found the swarm's relay lost), and relayLost the tenure + 1 whose relay it found
 	// lost (replace.go).

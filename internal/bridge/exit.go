@@ -147,9 +147,9 @@ func (b *Bridge) committeeFailureLocked() string {
 // handoff_rounds after this bridge first read drand since, or the winner is silent), an alarm saying what holds it up,
 // and resolves it once a host serves a later tenure. The incoming member is named (STANDBY, for voters to drop) only
 // once it has had handoff_rounds with the way clear, as this bridge sees it, and no exit came first before then. While
-// something else holds the way (handoffHeldLocked: the relay this bridge can't read, the frozen log without a final
-// checkpoint, the member's host.move waiting for the relay's witnesses), a HANDOFF alarm names that instead; once it
-// lets go the member has handoff_rounds from there. Call with b.mu held.
+// something else holds the way (handoffHeldLocked: the relay this bridge can't read, or that refuses its posts, the
+// frozen log without a final checkpoint, the member's host.move waiting for the relay's witnesses), a HANDOFF alarm
+// names that instead; once it lets go the member has handoff_rounds from there. Call with b.mu held.
 func (b *Bridge) handoffAlarmLocked() {
 	key := "handoff\x00" + strconv.Itoa(b.st.Tenure)
 	for k := range b.alarmKeys {
@@ -232,18 +232,21 @@ func (b *Bridge) handoffAlarmLocked() {
 
 // heldBlame says whether a handoff alarm's blame is something other than a member holding the handoff up.
 func heldBlame(blame string) bool {
-	return blame == "relay" || blame == "checkpoint" || blame == "witnesses"
+	return blame == "relay" || blame == "refused" || blame == "checkpoint" || blame == "witnesses"
 }
 
 // handoffHeldLocked is what, other than the incoming member, holds a handoff up as this bridge sees it, or "": the
 // relay this bridge reads, which doesn't answer it (once it found the swarm's relay lost, the RELAY alarm names that
-// one, and this bridge reads the replacement); a final checkpoint of the frozen log, before which the member's copy
-// can't cosign it nor the member claim it, unless its own host.move came first; or the relay's witnesses, while that
-// host.move waits for them. Call with b.mu held.
+// one, and this bridge reads the replacement); the relay this bridge posts to, which answers but refuses its posts
+// (refusingLocked), while it holds no notice of the next tenure, which would show it takes others' posts; a final
+// checkpoint of the frozen log, before which the member's copy can't cosign it nor the member claim it, unless its own
+// host.move came first; or the relay's witnesses, while that host.move waits for them. Call with b.mu held.
 func (b *Bridge) handoffHeldLocked() string {
 	switch {
 	case b.relayFailedAt > 0 && b.readingRelayLocked() != nil:
 		return "relay"
+	case b.refusingLocked() && b.firstNotice == nil:
+		return "refused"
 	case b.finalDrand == 0 && (b.firstNotice == nil || !b.firstNotice.Move):
 		return "checkpoint"
 	case b.mailboxMove && b.firstNotice == nil:
@@ -273,6 +276,11 @@ func (b *Bridge) heldAlarmLocked(held string, handoff uint64) string {
 			"bridge %s%s: this bridge can read no notice of tenure %d there, %s's host.move included, so the handoff "+
 			"waits on the relay, not on %s, which has handoff_rounds (%d) from when the relay answers again", who, size,
 			round, rp.Name, since, lost, next, who, who, handoff)
+	case "refused":
+		return fmt.Sprintf("HANDOFF: the log froze for %s at entry %d (round %d), and relay %s answers this bridge but "+
+			"refuses its posts: %s. %s's host.move and the members' exits go to that relay too, so the handoff waits on "+
+			"the relay, not on %s, which has handoff_rounds (%d) from when the relay takes a post of this bridge's again",
+			who, size, round, b.refusals.relay.Name, b.refusedLocked(), who, who, handoff)
 	case "checkpoint":
 		return fmt.Sprintf("HANDOFF: the log froze for %s at entry %d (round %d), and no final checkpoint (the host's, "+
 			"cosigned by the witness quorum) covers it yet: this bridge's covers %d entries. %s can't claim the frozen "+

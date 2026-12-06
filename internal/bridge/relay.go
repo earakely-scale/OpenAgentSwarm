@@ -216,8 +216,19 @@ func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause 
 }
 
 // postRelay posts m to the relay with the swarm's genesis and, under rules 4, this member's proof of membership. When
-// the relay asks for a newer proof than this replica's, it catches up and proves again once.
+// the relay asks for a newer proof than this replica's, it catches up and proves again once. How the relay answered in
+// the end is noted for the handoff alarm (noteRelayPostLocked).
 func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message, id string) (relay.Entry, error) {
+	e, status, err := b.submitProved(ctx, rp, m, id)
+	b.mu.Lock()
+	b.noteRelayPostLocked(rp, status, err)
+	b.mu.Unlock()
+	return e, err
+}
+
+// submitProved is postRelay but for noting the answer: the entry, and the status of the relay's last answer.
+func (b *Bridge) submitProved(ctx context.Context, rp state.Relay, m proto.Message, id string) (relay.Entry, int,
+	error) {
 	sub := relay.Submission{Message: m}
 	sub.Genesis, sub.Proof = b.relayCredentials()
 	sub.Proof = b.withBase(m, sub.Proof)
@@ -248,7 +259,7 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 			e, err = e2, nil
 		}
 	}
-	return e, err
+	return e, status, err
 }
 
 // relayFollow is a relay's follow note, as this bridge last fetched it, and the bridge's own evidence of the first
@@ -754,6 +765,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 		b.pollDrand(ctx)
 		b.mu.Lock()
 		b.noteRelayReadLocked(read != nil)
+		b.refusalAlarmLocked()
 		b.mu.Unlock()
 		b.probeLostRelay(ctx)
 		b.watchMailbox(ctx)

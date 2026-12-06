@@ -36,9 +36,11 @@ type committeeRig struct {
 	srvs     []*httptest.Server
 	lazies   []*lazy
 	// relayGone makes the relay answer every request with 503, as a relay lost for good does; relayWatch, if set, sees
-	// every request first, and may set relayGone.
-	relayGone  atomic.Bool
-	relayWatch atomic.Pointer[func(*http.Request)]
+	// every request first, and may set relayGone. relayRefusing makes it refuse every post with a 401 and serve reads
+	// as before, as a relay whose proof checks went wrong does.
+	relayGone     atomic.Bool
+	relayRefusing atomic.Bool
+	relayWatch    atomic.Pointer[func(*http.Request)]
 }
 
 // restart starts member i again, in its folder at its address, as an operator restarts a standby that stopped.
@@ -100,6 +102,10 @@ func startCommitteeRules(t *testing.T, ctx context.Context, rules int, withRelay
 			}
 			if c.relayGone.Load() {
 				http.Error(w, "gone", http.StatusServiceUnavailable)
+				return
+			}
+			if c.relayRefusing.Load() && r.Method == http.MethodPost {
+				http.Error(w, refusedProof, http.StatusUnauthorized)
 				return
 			}
 			h.ServeHTTP(w, r)
@@ -566,6 +572,87 @@ func TestCommitteeBlamesTheRelayForAHandoffItHoldsUp(t *testing.T) {
 		t.Fatalf("tenure %d moved on with the relay down", frozen)
 	}
 	c.relayGone.Store(false)
+	until("the handoff to go on", 60*time.Second, func() bool {
+		st := fb.State()
+		return st.Tenure > frozen && st.Moving == nil
+	})
+	until("the handoff alarm to resolve", 10*time.Second, func() bool {
+		for _, a := range openAlarms(fb) {
+			if strings.Contains(a, "HANDOFF") {
+				return false
+			}
+		}
+		return true
+	})
+	for _, a := range alarms(fb) {
+		if strings.Contains(a, "STANDBY "+next.Name) {
+			t.Fatalf("the bridge blamed %s for a handoff the relay held up: %s", next.Name, a)
+		}
+	}
+	t.Logf("tenure %d waited on the relay; tenure %d is %s's; alarms %v", frozen+1, fb.State().Tenure,
+		hostOf(fb), alarms(fb))
+}
+
+// refusedProof is what the rig's relay answers every post with while it refuses them, as a soak's backup relay did.
+const refusedProof = "needs a membership proof: the proof is of the next tenure's log and doesn't show it extends the " +
+	"base the tenure began with"
+
+// TestCommitteeBlamesARelayThatRefusesPosts has the swarm's relay refuse every post from before a term ends, while it
+// serves reads as before, as a backup relay with a bug in its proof checks did in two soaks: the incoming member's
+// host.move is refused, and so are the messages this member sends meanwhile and its exit notice. Every bridge in the
+// soaks named the incoming member, which was never down. The founder's bridge names the relay and its refusal instead,
+// with no advice to drop the member; once the relay takes posts again the handoff goes on, and the bridge never named
+// the member.
+func TestCommitteeBlamesARelayThatRefusesPosts(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommittee(t, ctx, true)
+	fb := c.founderMember(t)
+	fb.RelayEvery, fb.CheckpointEvery, fb.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
+	until := func(what string, d time.Duration, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s; founder's alarms %v", what, alarms(fb))
+	}
+	until("the first leader", 60*time.Second, func() bool { st := fb.State(); return st.Tenure >= 1 && st.Moving == nil })
+	st := fb.State()
+	end, _ := st.TermEnd()
+	next, frozen := st.LeaderOf(st.EpochOf(end)), st.Tenure
+	c.relayRefusing.Store(true)
+	until("the term to end", 60*time.Second, func() bool { return fb.State().Moving != nil })
+	// The members' messages during the frozen log go to the relay, which refuses them, as the soaks' driver's did.
+	for i := 0; i < 3; i++ {
+		_, err := fb.Send(ctx, map[string]any{"oas": "msg.post"}, fmt.Sprintf("while frozen %d", i), nil, "")
+		if err == nil || !strings.Contains(err.Error(), "the relay didn't take it either: 401") {
+			t.Fatalf("a message while the relay refuses posts: %v", err)
+		}
+	}
+	var held string
+	until("the handoff alarm", 30*time.Second, func() bool {
+		for _, a := range openAlarms(fb) {
+			if strings.Contains(a, "HANDOFF: the log froze for "+next.Name) {
+				held = a
+			}
+		}
+		return held != ""
+	})
+	if !strings.Contains(held, "relay "+c.relay.Name()+" answers this bridge but refuses its posts") ||
+		!strings.Contains(held, refusedProof) || !strings.Contains(held, "the handoff waits on the relay, not on "+
+		next.Name) || strings.Contains(held, "--remove") {
+		t.Fatalf("the handoff alarm while the relay refuses posts: %s", held)
+	}
+	if now := fb.State(); now.Tenure != frozen || now.Moving == nil {
+		t.Fatalf("tenure %d moved on with the relay refusing posts", frozen)
+	}
+	c.relayRefusing.Store(false)
 	until("the handoff to go on", 60*time.Second, func() bool {
 		st := fb.State()
 		return st.Tenure > frozen && st.Moving == nil

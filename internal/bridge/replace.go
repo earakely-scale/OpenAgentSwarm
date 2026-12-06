@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -197,6 +199,108 @@ func (b *Bridge) noteRelayReadLocked(failed bool) {
 	b.alarmFor("relay-lost", fmt.Sprintf("RELAY %s %s while the log is frozen for %s: this bridge reads %s, the "+
 		"policy's replacement relay, and signs there the exit that takes the frozen log to %s with it",
 		b.st.Policy.Relay.Name, why, b.st.Moving.Name, r.Name, b.st.Moving.Name))
+}
+
+// A relay can answer and still refuse every post, as a backup relay with a bug in its proof checks did in two soaks
+// (401 "needs a membership proof"): it took none of the members' messages, their exits or the incoming member's
+// host.move, and froze the swarm while bridges read it fine. A bridge sees only its own posts' answers, so it counts
+// the relay as refusing its posts once it refused refusingPosts of them in a row for their proofs, in a tenure, and
+// took none since, nor any one's proof; until it does, a RELAY alarm says so (refusalAlarmLocked), and a stalled
+// handoff waits on the relay, not on the incoming member (handoffHeldLocked). A relay that refuses a post it took the
+// proof of, as it refuses a member's late notice that decides nothing past what it holds, is no such relay.
+
+// refusingPosts is how many posts in a row, with none taken since, a relay refuses for their proofs (refusedStatus) in
+// a tenure before this bridge counts it as refusing its posts. One refusal can be this bridge's own, a proof gone stale
+// while it was away, which the next post, made once its replica caught up, doesn't repeat (postRelay already catches up
+// and proves again once). A relay that refuses every post refuses the next ones too, and while a handoff stalls this
+// bridge posts its exit notice again every relay pass, so three come within two passes of the first.
+const refusingPosts = 3
+
+// relayRefusals is a run of posts a relay answered and refused: the relay, the tenure they were posted in, how many in
+// a row with none taken since, the drand round of the first, and the last refusal as an alarm quotes it.
+type relayRefusals struct {
+	relay  state.Relay
+	tenure int
+	posts  int
+	since  uint64
+	why    string
+}
+
+// refusedStatus says whether a relay's answer to a post is a refusal that holds the way for every member: 401, a proof
+// of membership it doesn't take (a post's proof that its author is a member of the swarm's log, as the incoming
+// member's host.move carries too), or 409, a swarm it hasn't taken up from the relay before. Either says the relay
+// can't check posts against the swarm's log, as the soaks' backup relay couldn't. No other answer does: a 403 is the
+// relay's judgement of the post (an author it doesn't admit, or a notice that decides nothing past what the relay
+// holds, as a member's late exit notice may be); 422 and 428 are about the post; 429 and 507 are the relay's limits,
+// which a standby's host.move passes; and 408 and 5xx, or no answer, are a relay that doesn't answer, which the reads
+// find.
+func refusedStatus(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusConflict
+}
+
+// refusalText is a relay's refusal as an alarm quotes it: one line of printable text, at most 200 characters.
+func refusalText(s string) string {
+	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }), " ")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:199]) + "…"
+	}
+	return s
+}
+
+// noteRelayPostLocked records how relay rp answered a post of this bridge's: taken (err nil); refused for its proof
+// (status, as refusedStatus has it); refused by a relay that took its proof (403), which checks posts against the
+// swarm's log as one that takes them does; or neither, which leaves the run as it was. Once a relay that refused
+// refusingPosts posts in a row takes one, or its proof, the way to a frozen log is clear again: a handoff's incoming
+// member has handoff_rounds from here. Call with b.mu held.
+func (b *Bridge) noteRelayPostLocked(rp state.Relay, status int, err error) {
+	r := &b.refusals
+	switch {
+	case err == nil || status == http.StatusForbidden:
+		if r.relay == rp && r.tenure == b.st.Tenure && r.posts >= refusingPosts {
+			b.clearedAt = max(b.clearedAt, b.drandRound)
+		}
+		*r = relayRefusals{}
+	case refusedStatus(status):
+		if r.relay != rp || r.tenure != b.st.Tenure {
+			*r = relayRefusals{relay: rp, tenure: b.st.Tenure, since: b.drandRound}
+		}
+		r.posts++
+		r.why = refusalText(err.Error())
+	}
+}
+
+// refusingLocked says whether the relay this bridge posts to refuses its posts: its last refusingPosts posts there, in
+// this tenure, were refused for their proofs, and none was taken since, nor its proof. Call with b.mu held.
+func (b *Bridge) refusingLocked() bool {
+	rp, r := b.orderingRelayLocked(), b.refusals
+	return rp != nil && r.relay == *rp && r.tenure == b.st.Tenure && r.posts >= refusingPosts
+}
+
+// refusedLocked is what an alarm says of the relay's refusals: how many, since when, and the last one. Call with b.mu
+// held.
+func (b *Bridge) refusedLocked() string {
+	r, since := b.refusals, ""
+	if r.since > 0 {
+		since = fmt.Sprintf(", posted since round %d,", r.since)
+	}
+	return fmt.Sprintf("it refused the last %d%s with %q and took none since", r.posts, since, r.why)
+}
+
+// refusalAlarmLocked raises a RELAY alarm while the relay this bridge posts to refuses its posts (refusingLocked), but
+// for a stalled handoff's, whose HANDOFF alarm names the relay and its refusal then, and resolves it once the relay
+// takes a post, the swarm turns to another relay, or the tenure moves on. Call with b.mu held.
+func (b *Bridge) refusalAlarmLocked() {
+	_, handoff := b.alarmKeys["handoff\x00"+strconv.Itoa(b.st.Tenure)]
+	if !b.refusingLocked() || handoff && b.handoffBlame == "refused" {
+		b.resolve("relay-refused")
+		return
+	}
+	if _, raised := b.alarmKeys["relay-refused"]; raised {
+		return
+	}
+	b.alarmFor("relay-refused", fmt.Sprintf("RELAY %s answers this bridge but refuses its posts: %s. What this bridge "+
+		"sends there (a message the host didn't log, an exit notice or its signature) doesn't reach the other members",
+		b.refusals.relay.Name, b.refusedLocked()))
 }
 
 // probeLostRelay asks the relay this bridge found lost whether it answers again, and if it does goes back to it: its
