@@ -204,6 +204,23 @@ jobs:
         # About 2,800 hostile requests (web/README.md, Security): no 500, only the statuses each route documents.
         timeout-minutes: 10
         run: node scripts/fuzz.mjs --build
+      - name: Chromium for the lab vitals
+        # The headless shell of the Chromium web/package-lock.json's Playwright pins; the runner's own Chrome brings the
+        # libraries it needs.
+        run: npx playwright install --only-shell chromium
+      - name: the runner's fonts
+        # The local faces the lab's late loads first draw in are those of app/fallbacks.css this runner has: a late load's
+        # numbers read beside them.
+        run: 'fc-list : family | sort -u'
+      - name: lab vitals on a slow phone
+        # The newest pages and the ones visitors land on, each loaded as a mid-range phone on slow 4G meets it, on the
+        # fuzz's build: LCP, CLS, the pixels moved after the first paint, TBT and bytes against scripts/vitals-budgets.json
+        # (web/README.md, Checks), and the landing pages' layout shift on 360px and 390px phones with their fonts held
+        # back, drawn first in the fallbacks' Liberation and DejaVu faces. Then a 300 ms task and a 1 px shift added to
+        # one page, the shift to each page that moves after its first paint, and wider fallbacks to a late load, each of
+        # which must fail it.
+        timeout-minutes: 9
+        run: node scripts/vitals-lab.mjs --prove
   web-e2e-current:
     name: web-e2e (current ${{ matrix.shard }})
     # Production builds of the site against web/e2e/fake-index.mjs: every key page on a big, an empty and a newborn swarm

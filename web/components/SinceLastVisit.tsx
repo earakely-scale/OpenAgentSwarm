@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { useEffect, useState } from "react";
 import { SINCE_ACCEPTED } from "@/lib/liveProps";
 import type { Day } from "@/lib/types";
@@ -77,9 +77,9 @@ export function SinceLastVisit({ swarm, base, hours, days, accepted }: { swarm: 
       {done.length > 0 && (
         <>
           {". "}Newest:{" "}
-          <Link href={`${base}/tasks/${done[0].id}`} className="task-link">
+          <IntentLink href={`${base}/tasks/${done[0].id}`} className="task-link">
             {done[0].title.length > 90 ? done[0].title.slice(0, 89) + "…" : done[0].title}
-          </Link>
+          </IntentLink>
         </>
       )}
       .

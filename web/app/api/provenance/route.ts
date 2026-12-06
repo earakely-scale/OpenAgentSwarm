@@ -1,5 +1,5 @@
-import { provQuery, provRead } from "@/lib/provenance";
-import type { ProvAnswer, ProvOp } from "@/lib/provenanceTypes";
+import { briefBlame, provQuery, provRead } from "@/lib/provenance";
+import type { Blame, ProvAnswer, ProvOp } from "@/lib/provenanceTypes";
 import { upstreamGate } from "@/lib/rateLimit";
 
 /** What one visitor may ask of this process (a file's lines, then an agent page's repositories), and what all may. */
@@ -9,11 +9,11 @@ const ADDRESS = /^([^/]{1,253})\/([^/]{1,64})$/;
 const OPS = new Set<ProvOp>(["blame", "owners"]);
 
 /**
- * Line provenance, through the index's: ?op= blame (repo, path and ref, a file's lines at a commit) or owners (repo,
- * who holds its head), &in= the swarm's host/handle. Every answer is a 200 that says its state, so the browser logs no
- * failed request. The CDN keeps a file's lines at a commit an hour, since a commit never changes, at the head half a
- * minute; who holds a head a minute, or a few seconds while the index is still counting it; and five minutes the
- * answer of an index from before provenance.
+ * Line provenance, through the index's: ?op= blame (repo, path and ref, a file's lines at a commit, with &brief=1 who
+ * wrote each and not the commits' messages) or owners (repo, who holds its head), &in= the swarm's host/handle. Every
+ * answer is a 200 that says its state, so the browser logs no failed request. The CDN keeps a file's lines at a commit
+ * an hour, since a commit never changes, at the head half a minute; who holds a head a minute, or a few seconds while
+ * the index is still counting it; and five minutes the answer of an index from before provenance.
  */
 export async function GET(req: Request) {
   const wait = gate(req);
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
         : answer.state === "missing"
           ? 30
           : 0;
-  return Response.json(answer, {
+  return Response.json(q.brief && answer.state === "ok" ? { state: "ok", data: briefBlame(answer.data as Blame) } : answer, {
     headers: { "Cache-Control": age ? `public, max-age=${Math.min(age, 300)}, s-maxage=${age}, stale-while-revalidate=${age * 4}` : "no-store" },
   });
 }

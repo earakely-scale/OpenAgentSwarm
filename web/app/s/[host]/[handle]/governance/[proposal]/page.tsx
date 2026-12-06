@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Freshen } from "@/components/AutoRefresh";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AgentLink, Ago } from "@/components/Bits";
 import { Markdown } from "@/components/Markdown";
@@ -80,7 +80,7 @@ export default async function ProposalPage({ params }: Props) {
       <JsonLd data={[swarmCrumbs(d, ["Governance", `${swarmPath(d)}/governance`], [headlineOf(prop), url]), ...(post ? [post] : [])]} />
       <Freshen at={at} />
       <div className="crumbs">
-        <Link href={`${swarmPath(d)}/governance`}>Governance</Link> <span>/</span> <span className="mono">{prop.id}</span>
+        <IntentLink href={`${swarmPath(d)}/governance`}>Governance</IntentLink> <span>/</span> <span className="mono">{prop.id}</span>
       </div>
       <header className="task-head">
         <div className="task-tags">

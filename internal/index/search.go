@@ -101,6 +101,7 @@ type SearchHit struct {
 	Snippets    []Snippet `json:"snippets,omitempty"`
 	Symbol      *Symbol   `json:"symbol,omitempty"`
 	FullRanges  [][]int   `json:"full_ranges,omitempty"`
+	Inside      string    `json:"inside,omitempty"`
 	Uses        *DeclUses `json:"uses,omitempty"`
 	Holder      *Holder   `json:"holder,omitempty"`
 }

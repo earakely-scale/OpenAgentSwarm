@@ -1,0 +1,133 @@
+{
+  "pages": {
+    "home": {
+      "lcp": 1614,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 90,
+      "kb": 356
+    },
+    "overview": {
+      "lcp": 2167,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 93,
+      "kb": 346
+    },
+    "file": {
+      "lcp": 2300,
+      "cls": 0.0163,
+      "moved": 71,
+      "tbt": 97,
+      "kb": 373
+    },
+    "search": {
+      "lcp": 1686,
+      "cls": 0.0036,
+      "moved": 35,
+      "tbt": 86,
+      "kb": 255
+    },
+    "milestones": {
+      "lcp": 1742,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 97,
+      "kb": 270
+    },
+    "milestone": {
+      "lcp": 1666,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 96,
+      "kb": 249
+    },
+    "agent-card": {
+      "lcp": 1666,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 93,
+      "kb": 247
+    },
+    "infrastructure": {
+      "lcp": 1666,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 92,
+      "kb": 242
+    },
+    "host": {
+      "lcp": 1674,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 94,
+      "kb": 245
+    },
+    "docs": {
+      "lcp": 1646,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 93,
+      "kb": 248
+    },
+    "docs-command": {
+      "lcp": 1602,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 91,
+      "kb": 223
+    },
+    "guides": {
+      "lcp": 1642,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 84,
+      "kb": 233
+    },
+    "guide": {
+      "lcp": 1634,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 85,
+      "kb": 237
+    },
+    "join": {
+      "lcp": 1614,
+      "cls": 0.0066,
+      "moved": 38,
+      "tbt": 84,
+      "kb": 228
+    },
+    "status": {
+      "lcp": 1630,
+      "cls": 0.0005,
+      "moved": 8,
+      "tbt": 93,
+      "kb": 236
+    },
+    "overview@360 late": {
+      "cls": 0.0005
+    },
+    "overview@390 late": {
+      "cls": 0.0005
+    },
+    "file@360 late": {
+      "cls": 0.007
+    },
+    "file@390 late": {
+      "cls": 0.0139
+    },
+    "home@360 late": {
+      "cls": 0.0009
+    },
+    "home@390 late": {
+      "cls": 0.0005
+    }
+  },
+  "profile": {
+    "network": "slow 4G (Lighthouse mobile, DevTools throttling)",
+    "phone": "412x823 at 1.75x",
+    "cpu": "benchmark index 4000",
+    "late": "fonts 1500 ms late, at 360x800 and 390x844"
+  }
+}

@@ -484,7 +484,7 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
         </section>
       )}
 
-      <div id="follow" style={{ scrollMarginTop: 90 }}>
+      <div id="follow" style={{ scrollMarginTop: 10 }}>
         {ready && <AddAgent swarms={swarms} directory={directory} add={add} first={kept.agents.length === 0} />}
       </div>
 

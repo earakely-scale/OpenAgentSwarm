@@ -203,13 +203,13 @@ func member(t *testing.T, swarmURL, swarmID, agent string, key ed25519.PrivateKe
 	t.Helper()
 	dir := t.TempDir()
 	hk, vk := hostVKey(t, hostURL)
-	if err := bridge.WriteConfig(dir, bridge.Config{SwarmURL: swarmURL, SwarmID: swarmID, Agent: agent, HostKey: hk,
-		HostVKey: vk, WitnessVKey: witnessVKey, Harness: "none", Autonomy: "watch", Workspace: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
 	if key != nil {
 		writeKey(t, dir, key)
 	} else if _, err := bridge.LoadKey(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bridge.WriteConfig(dir, bridge.Config{SwarmURL: swarmURL, SwarmID: swarmID, Agent: agent, HostKey: hk,
+		HostVKey: vk, WitnessVKey: witnessVKey, Harness: "none", Autonomy: "watch", Workspace: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := bridge.Open(dir)

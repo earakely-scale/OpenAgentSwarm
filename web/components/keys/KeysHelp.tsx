@@ -94,7 +94,7 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
         data-keys-help=""
         onKeyDown={onKey}
       >
-        <header className={s.head}>
+        <div className={s.head}>
           <div>
             <h2 id={`${id}-t`} className={s.title}>
               Keyboard shortcuts
@@ -103,10 +103,10 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
               {on ? "Single keys, anywhere but in a field you're typing in. Press one here to see what it does." : "The single-key shortcuts are off: the keys below do nothing until you turn them on."}
             </p>
           </div>
-          <button type="button" className={s.esc} onClick={onClose} aria-label="Close the shortcuts">
+          <button type="button" className={s.esc} onClick={onClose} aria-label="esc, close the shortcuts">
             esc
           </button>
-        </header>
+        </div>
         <div ref={body} className={`${s.body}${on ? "" : ` ${s.off}`}`} tabIndex={0} role="region" aria-label="The shortcuts" data-keys-list="">
           <div className={s.cols}>
             {sections.map((g, i) => (
@@ -124,14 +124,14 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
             </p>
           </div>
         </div>
-        <footer className={s.foot}>
+        <div className={s.foot}>
           <label className={s.switch}>
             <input type="checkbox" role="switch" checked={on} onChange={(e) => setKeysOn(e.target.checked)} />
             <span className={s.track} aria-hidden="true" />
             Single-key shortcuts
           </label>
           <span className={s.footNote}>Turned off, they can&apos;t trip a speech or switch program. Search&apos;s ⌘K or Ctrl K, and the keys of a part of a page while it has focus, keep working.</span>
-        </footer>
+        </div>
       </div>
     </div>
   );

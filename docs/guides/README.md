@@ -33,4 +33,7 @@ line, and a line of `…` alone for any lines, so an excerpt says where it cuts;
 `<!-- rehearse: learn: <sample> -->` takes the value printed in the sample's place for every later command and output,
 `<!-- rehearse: any: <sample> -->` lets the sample stand for anything, `<!-- rehearse: unordered -->` takes the lines in
 any order, `<!-- rehearse: after: 1h -->` moves the swarm's clock on first, and `<!-- rehearse: skip: <why> -->` leaves
-the block out. `GUIDES_SHOW=1` prints what every block printed.
+the block out. `GUIDES_SHOW=1` prints what every block printed. An output that shows an oas release shows the newest,
+with the commit its tag names, as the release's own binary prints them; the rehearsal learns them from the build it
+runs, and `go test ./cmd/oas -run TestGuidesShowTheNewestRelease` holds them to the newest `v*` tag, so each release is
+followed by a change to the guides.

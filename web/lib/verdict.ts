@@ -1,4 +1,5 @@
-import type { Detail, Post } from "./types";
+import { plural } from "./format";
+import type { Detail, Post, Repo } from "./types";
 
 /**
  * An independent check of a repository's head, as the swarm's founder publishes it: a message that opens
@@ -52,4 +53,21 @@ export function latestVerdict(d: Detail, posts: Post[]): Verdict | undefined {
     return v;
   }
   return undefined;
+}
+
+/** How long a check of a head the repository has since moved past still says how the swarm stands. */
+export const CURRENT_MS = 24 * 60 * 60_000;
+
+/** Whether a check is old news: of a head the repository has moved past, a day or more ago, the checker silent since. A
+ * check of the current head stands however old it is. */
+export function lapsed(v: Verdict, now = Date.now()): boolean {
+  return v.behind !== 0 && now - Date.parse(v.checked ?? "") >= CURRENT_MS;
+}
+
+/** How far a repository's head has moved on since the checked one: its accepted changes since, or more than the latest
+ * commits the index lists when the checked head is older than all of them. Undefined at the checked head, or when the
+ * checked head isn't this repository's. */
+export function movedOn(v: Verdict, repo: Repo): string | undefined {
+  if (v.repo !== undefined) return v.repo === repo.name && v.behind ? plural(v.behind, "accepted change") : undefined;
+  return repo.steps > repo.commits.length ? `more than ${plural(repo.commits.length, "accepted change")}` : undefined;
 }

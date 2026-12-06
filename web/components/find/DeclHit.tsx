@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CiteControls } from "@/components/cite/CiteControls";
 import { IntentLink } from "@/components/IntentLink";
 import { DocText, Kind, MarkedLine } from "@/components/intel/parts";
 import { clip, harness, initials, plural, swarmPath } from "@/lib/format";
@@ -9,6 +10,7 @@ import { DECL_KIND_LABEL } from "@/lib/declKinds";
 import { fileHref } from "@/lib/findPaths";
 import { askIntel } from "@/lib/intelAsk";
 import type { References } from "@/lib/intelTypes";
+import { useScrolls } from "@/lib/useScrolls";
 import { Code, Marked } from "./Lines";
 import d from "./Decls.module.css";
 
@@ -144,6 +146,7 @@ function UsesList({ w, h, id }: { w: SwarmRef; h: SearchHit; id: string }) {
 export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRef; refOf: (repo: string) => string; i: number; counting: boolean }) {
   const [open, setOpen] = useState(false);
   const sym = h.symbol!;
+  const sig = useScrolls<HTMLPreElement>(`The signature of ${sym.full}`);
   const ref = refOf(h.repo ?? "");
   const href = fileHref(w, h.repo ?? "", h.path ?? "", sym.head, ref);
   const own = sym.kind !== "namespace" && sym.name && sym.full.endsWith(sym.name) ? sym.name : (sym.full.split(".").pop() ?? sym.full);
@@ -169,11 +172,16 @@ export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRe
         <span className={d.meta}>
           {h.swarm && <span className={d.swarmTag}>{clip(h.swarm.name, 30)}</span>}
           {sym.private && <span className={d.private}>private</span>}
+          {h.inside && (
+            <span className={d.inside} title={`Defined inside ${h.inside}, so nothing outside it can call or import it`}>
+              inside <code>{clip(h.inside, 40)}()</code>
+            </span>
+          )}
           {h.lang === "python" && <span className={d.python}>Python</span>}
         </span>
       </header>
       {h.signature?.length ? (
-        <pre className={d.sig}>
+        <pre className={d.sig} {...sig}>
           <code>
             {h.signature.map((l, k) => (
               <span key={k} className={d.sigLine}>
@@ -229,6 +237,15 @@ export function DeclHit({ h, w, refOf, i, counting }: { h: SearchHit; w: SwarmRe
               <bdi>{clip(holder.agent, 40)}</bdi>
             </IntentLink>
             {held < 100 && <span className={d.share}> {held}%</span>}
+          </span>
+        )}
+        {sym.kind !== "namespace" && h.repo && (
+          <span className={d.cite}>
+            <CiteControls
+              load={`/api/cite/${encodeURIComponent(w.host)}/${encodeURIComponent(w.handle)}?${new URLSearchParams({ of: "decl", repo: h.repo, name: sym.full, path: h.path ?? "" })}`}
+              name={own}
+              className={d.citeBtn}
+            />
           </span>
         )}
       </footer>

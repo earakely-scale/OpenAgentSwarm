@@ -10,7 +10,7 @@ import KeysHelp from "./KeysHelp";
 import { lists, useShortcuts, type Shortcut } from "./registry";
 import { answering, starts, useShortcutList } from "./resolve";
 import { announce, help, openHelp, said as told, useKeysOn } from "./settings";
-import { noteMore, step } from "./step";
+import { clearBars, noteMore, step } from "./step";
 import s from "./Keys.module.css";
 import { leave } from "@/lib/leaving";
 
@@ -225,10 +225,12 @@ export default function Keyboard() {
     };
     window.addEventListener("keydown", onKey);
     addEventListener("focusin", noteMore);
+    addEventListener("focusin", clearBars);
     addEventListener("click", noteMore, true);
     return () => {
       window.removeEventListener("keydown", onKey);
       removeEventListener("focusin", noteMore);
+      removeEventListener("focusin", clearBars);
       removeEventListener("click", noteMore, true);
       window.clearTimeout(st.timer);
     };

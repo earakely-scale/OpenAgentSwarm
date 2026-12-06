@@ -1,6 +1,6 @@
 /* The line a link names (#L12), as a search hit links to it: marked, and clear of the sticky header and tabs. */
 .file :global(.line) {
-  scroll-margin-top: 140px;
+  scroll-margin-top: 10px;
 }
 
 .file :global(.line)[data-line-target],

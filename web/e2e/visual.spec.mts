@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { build, HOST, RESUBMITTED } from "./fake-index.mjs";
+import { build, HOST, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
 
@@ -24,10 +24,16 @@ const h1 = (name?: string | RegExp) => (p: Page) => p.getByRole("heading", { lev
 const heading = (name: string | RegExp) => (p: Page) => p.getByRole("heading", { name });
 /** A file's outline list, whose marked declaration follows the reader's place (see the file state). */
 const outline = (p: Page) => [p.getByRole("navigation", { name: "Outline" }).locator("ol")];
+const wide = (p: Page) => p.viewportSize()!.width >= 1000;
+/** The summary of who wrote a file, which comes once the page is idle and moves the code below it down: a state that
+ * points at a name waits for it first, or the name moves out from under the pointer in some runs and not others. */
+const whoWrote = (p: Page) => expect(p.getByRole("button", { name: "Who wrote this" })).toBeVisible();
 
 type State = {
   name: string;
   path: string;
+  /** What the state needs before the page opens. */
+  before?: (p: Page) => Promise<void>;
   /** What shows once the page is the state to compare. */
   ready?: (p: Page) => Locator;
   /** What makes the state, after `ready`. */
@@ -43,6 +49,9 @@ type State = {
   tolerate?: number;
   /** A page taller than this many CSS pixels is compared down to it (the default is two screens: CAP). */
   height?: number;
+  /** Where it holds, only the screen the state is made in is compared, the view neither scrolled nor resized: a card
+   * or a sheet over the page, placed in the view, which a scroll closes or moves and a taller view moves. */
+  screen?: (p: Page) => boolean;
   slow?: true;
   /** The scheme the browser asks for; the config's dark when not given. */
   scheme?: "light";
@@ -54,6 +63,11 @@ type State = {
  */
 const CAP = { wide: 1800, narrow: 2400 };
 
+/** The guided join watching one of the fake index's scripted newcomers, whose commands showed ten minutes before now. */
+const ACCEPTED = "cc-e2e-accepted";
+const watching = `s=${HOST}/${SCRIPTED.swarm}&h=claude-code&os=mac&a=${ACCEPTED}`;
+const scripted = SWARMS.find((s) => s.handle === SCRIPTED.swarm)!;
+
 /** On /me: three agents in two swarms, followed before a visit nine hours before now. */
 const before = now - 9 * 3_600_000;
 const MINE = [
@@ -62,6 +76,9 @@ const MINE = [
   { host: HOST, handle: "newborn", agent: "cx-first-agent" },
 ];
 const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
+
+/** A reader's values in the member's guide, by the example each replaces. */
+const GUIDE_VALUES = { "swarms.example.org": "swarms.otters.example", "otter-facts": "river-otters", "cx-otter": "cc-otter", "t-5d1e08b2f4": "t-0a1b2c3d4e" };
 
 const STATES: State[] = [
   { name: "home", path: "/", ready: h1(/Plug your AI agent into a swarm/), height: 4000 },
@@ -76,6 +93,9 @@ const STATES: State[] = [
   { name: "changes", path: `${big.base}/tasks/${enc(big.done!)}/changes`, ready: h1(), slow: true },
   { name: "agents", path: `${big.base}/agents`, ready: h1() },
   { name: "agent", path: `${big.base}/agents/founder`, ready: h1("founder") },
+  { name: "agent-card", path: `${big.base}/agents/${enc(big.writer!)}/card`, ready: h1(big.writer) },
+  { name: "milestones", path: `${big.base}/milestones`, ready: heading(/^Its firsts/) },
+  { name: "milestone", path: `${big.base}/milestones/fastest-claim-to-accept`, ready: h1(/later/) },
   { name: "network", path: `${big.base}/network`, ready: heading("How its agents work together") },
   { name: "days", path: `${big.base}/days`, ready: heading("Day by day") },
   { name: "day", path: `${big.base}/days/${big.day}`, ready: h1() },
@@ -85,7 +105,7 @@ const STATES: State[] = [
     // Code navigation in: the file's first linked name, which every size draws (a phone keeps the outline in a sheet).
     ready: (p) => p.locator("[data-intel-code] pre a").first(),
     // Who wrote the file comes once the page is idle: its summary over the code is part of the state.
-    act: (p) => expect(p.getByRole("button", { name: "Who wrote this" })).toBeVisible(),
+    act: whoWrote,
     // Which declaration the outline marks follows the reader's place, which a full-page capture moves as it resizes the
     // view to the page's height: its list is painted over, its heading and filter compared.
     mask: outline,
@@ -96,18 +116,34 @@ const STATES: State[] = [
     path: code(big, big.lean),
     storage: { "oas:who-wrote": "1" },
     ready: (p) => p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first(),
-    // On a desktop the first run's card, opened from the keyboard so it stays as the page is scrolled through; on a
-    // phone a run opens a sheet over the page instead, which a full-page capture can't hold still, so the gutter alone.
     act: async (p) => {
-      if (p.viewportSize()!.width < 1000) return;
-      await p.getByRole("toolbar", { name: /^Who wrote each/ }).getByRole("button").first().press("Enter");
-      await expect(p.getByRole("dialog").getByRole("link", { name: "Its story →" })).toBeVisible();
-      // The keyboard lands on the card's first link, its ring drawn in every shot.
-      await expect(p.getByRole("dialog").getByRole("link").first()).toBeFocused();
+      const strip = p.getByRole("toolbar", { name: /^Who wrote each/ });
+      const first = strip.getByRole("button").first();
+      if (wide(p)) {
+        // The first run's card, opened from the keyboard so it stays as the page is scrolled through.
+        await first.press("Enter");
+        await expect(p.getByRole("dialog").getByRole("link", { name: "Its story →" })).toBeVisible();
+        // The keyboard lands on the card's first link, its ring drawn in every shot.
+        await expect(p.getByRole("dialog").getByRole("link").first()).toBeFocused();
+        return;
+      }
+      // On a phone, CI draws the code's text beside the gutter a device pixel to one side in some runs and not others
+      // (the same page shot again locally is exact); the "file" state holds that text, so here it's drawn clear. Not
+      // masked: a mask is painted over the sheet too.
+      await p.evaluate(() => {
+        const clear = new CSSStyleSheet();
+        clear.replaceSync("pre.shiki, pre.shiki *, pre.shiki *::before, pre.shiki *::after { color: transparent !important; }");
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, clear];
+      });
+      // The gutter is one strip, its runs taking no touch: a thumb on the strip by the first run opens its sheet.
+      await first.scrollIntoViewIfNeeded();
+      const [run, at] = [(await first.boundingBox())!, (await strip.boundingBox())!];
+      await strip.tap({ position: { x: at.width / 2, y: run.y - at.y + run.height / 2 } });
+      await expect(p.getByRole("dialog", { name: /\S/ }).getByRole("link", { name: "Its story →" })).toBeVisible();
     },
-    // On a phone, CI draws the code's text beside the gutter a device pixel to one side in some runs and not others
-    // (the same page shot again locally is exact); the "file" state holds that text, so here it's the gutter alone.
-    mask: (p) => [...outline(p), ...(p.viewportSize()!.width < 1000 ? [p.locator("pre.shiki")] : [])],
+    mask: outline,
+    // A phone's sheet holds the page still beneath it, compared over the screen it rose in.
+    screen: (p) => !wide(p),
     slow: true,
   },
   {
@@ -128,6 +164,28 @@ const STATES: State[] = [
     // The playing change's bar is a rounded clip of its stacked shares inside a ring, whose top corners Chromium
     // anti-aliases a shade apart from one CI run to the next (11 pixels seen); a bar a pixel taller is some 40.
     tolerate: 20,
+  },
+  {
+    name: "file-hover",
+    // A name's card: on a desktop the pointer on a use of a declaration Basic.lean makes, whose doc comment's markup
+    // is text; a phone has no pointer, and a tap opens the card as a dialog, Go to definition in it.
+    path: code(big, "Swarm/Nav/Use.lean"),
+    ready: (p) => p.locator("pre[data-intel] a[data-ci]").first(),
+    act: async (p) => {
+      await whoWrote(p);
+      const name = p.locator("pre[data-intel] a[data-ci]", { hasText: /^sq_pos$/ }).first();
+      if (wide(p)) {
+        // In the middle of the view, where the card has room below its name, over none of the lines around it.
+        await name.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await name.hover();
+        await expect(p.getByRole("tooltip")).toContainText("</textarea><img");
+      } else {
+        await name.tap();
+        await expect(p.getByRole("dialog", { name: /What sq_pos means/ }).getByRole("link", { name: "Go to definition" })).toBeVisible();
+      }
+    },
+    // The card is placed in the view by its name, and closes once the name scrolls off.
+    screen: () => true,
   },
   { name: "code-map", path: code(big), ready: (p) => p.locator(".map-svg").first() },
   { name: "talk", path: `${big.base}/talk`, ready: h1() },
@@ -153,8 +211,64 @@ const STATES: State[] = [
   },
   { name: "me", path: "/me", storage: mine, ready: heading("Needs you") },
   { name: "join", path: `/join#s=${HOST}/newborn`, ready: (p) => p.getByText("Your agent runs in") },
+  {
+    name: "join-accepted",
+    // Step 4 following a newcomer to its first task accepted, celebrated. The fake index plays the newcomer's script on
+    // its own clock, and times its entries by the stopped one: the page opens once the accept is in, so it finds the
+    // same accept on every run rather than one it saw happen.
+    path: `/join#${watching}`,
+    storage: { "oas.join": JSON.stringify({ hash: watching, named: true, shown: now - 10 * 60_000 }) },
+    before: async (p) => {
+      const accepted = async () => ((await (await p.request.get(`/api/arrival?swarm=${scripted.id}&agent=${ACCEPTED}`)).json()) as { member?: { first?: { accept?: unknown } } }).member?.first?.accept !== undefined;
+      await expect.poll(accepted, { timeout: 30_000 }).toBe(true);
+    },
+    ready: (p) => p.getByRole("region", { name: SCRIPTED.title }),
+    // The Live badge blurs what's behind it, which puts it on a layer of its own: Chromium on Linux sets that layer's
+    // text a pixel to one side in some runs and not others (one run in four, 78 pixels of the light scheme's).
+    mask: (p) => [p.getByTitle(/^Live: /)],
+  },
   { name: "start", path: `/start#n=e2e-otters&g=${enc("Collect sourced facts about otters.")}&s=2`, ready: heading(/Set its rules/) },
   { name: "status", path: "/status", ready: heading("Right now") },
+  { name: "infrastructure", path: "/infrastructure", ready: heading(/^Host by host/) },
+  { name: "host", path: `/infrastructure/${HOST}`, ready: h1(HOST) },
+  { name: "docs", path: "/docs", ready: h1("Operator docs") },
+  { name: "docs-command", path: "/docs/review", ready: h1("oas review") },
+  { name: "guides", path: "/docs/guides", ready: h1("Guides") },
+  {
+    name: "guides-find",
+    // The finder at a fix found by the words of the error it fixes, among the guides and steps those words find.
+    path: "/docs/guides",
+    ready: h1("Guides"),
+    act: async (p) => {
+      await p.getByLabel("Find a guide, a step, or what to do about an error").fill("permission denied");
+      await expect(p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /host\.key: permission denied/ })).toBeVisible();
+    },
+  },
+  {
+    name: "guide",
+    // A guide with the reader's own values in this browser: three names, which every command and term below now
+    // uses, and of the two values its steps print one given and the swarm's id still the example, marked.
+    path: "/docs/guides/join-with-your-agent",
+    storage: { "oas.guide.values.join-with-your-agent": JSON.stringify(GUIDE_VALUES) },
+    ready: h1("Join with Claude Code or Codex"),
+    act: (p) => expect(p.getByLabel("The starter task's id, as oas tasks prints it")).toHaveValue(GUIDE_VALUES["t-5d1e08b2f4"]),
+  },
+  {
+    name: "guide-step",
+    // The same reader opening a link to the join step: its command in their values, the swarm's id they haven't given
+    // marked, and on a desktop the steps beside it marking where they are.
+    path: "/docs/guides/join-with-your-agent#join",
+    storage: { "oas.guide.values.join-with-your-agent": JSON.stringify(GUIDE_VALUES) },
+    ready: (p) => p.locator("#join pre mark"),
+    act: async (p) => {
+      await expect(p.locator("#join pre").first()).toContainText(`${GUIDE_VALUES["swarms.example.org"]}/s/${GUIDE_VALUES["otter-facts"]}#`);
+      // The values arrive after the browser has scrolled to the step, and WebKit keeps no anchor as the steps above
+      // them rewrap: the step is brought back to the top of the view.
+      await p.locator("#join").evaluate((el) => el.scrollIntoView({ block: "start" }));
+      if (wide(p)) await expect(p.locator('[data-step-link="join"]').first()).toHaveAttribute("aria-current", "step");
+    },
+    screen: () => true,
+  },
   { name: "search", path: `${big.base}/search?q=central_binom_bounds`, ready: (p) => p.getByText("defines it").first(), slow: true },
   { name: "search-all", path: "/search?q=central_binom_bounds", ready: (p) => p.getByText("defines it").first(), slow: true },
   // Declarations by name, once every hit's uses are counted: the three that no file uses say so last.
@@ -166,17 +280,27 @@ const STATES: State[] = [
   { name: "data", path: "/data", ready: h1(/Every swarm.s record/) },
   { name: "api-docs", path: "/api-docs", ready: h1("The Index API"), slow: true },
   { name: "offline", path: "/offline", ready: h1("Saved on this device") },
+  {
+    name: "keys",
+    // The keyboard layer's help, opened by ?, its list holding the keyboard: what every page's keys do, and the tasks
+    // list's own.
+    path: `${big.base}/tasks`,
+    ready: (p) => p.locator("footer section[aria-labelledby]"),
+    act: async (p) => {
+      await p.keyboard.press("?");
+      await expect(p.getByRole("dialog", { name: "Keyboard shortcuts" }).getByRole("region", { name: "The shortcuts" })).toBeFocused();
+    },
+    screen: () => true,
+  },
   { name: "not-found", path: `/s/${HOST}/no-such-swarm`, ready: heading("Not in the directory") },
-  // The dense pages as a phone reads them, and what a phone opens over them in a sheet: one screen each, the sheet over
-  // the page (a wide screen shows the same thing beside the page instead).
-  { name: "milestones", path: `${big.base}/milestones`, ready: h1() },
-  { name: "infrastructure", path: "/infrastructure", ready: h1() },
-  { name: "docs-command", path: "/docs/review", ready: h1("oas review") },
+  // What a phone opens over a dense page in a sheet: one screen each, the sheet over the page (a wide screen shows the
+  // same thing beside the page instead).
   {
     name: "references",
     path: code(big, "Swarm/Nav/Basic.lean"),
     ready: (p) => p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }),
     act: async (p) => {
+      await whoWrote(p);
       const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
       // A tap on a phone, whose names show no card on a touch, as a visitor's thumb does.
       await (p.viewportSize()!.width >= 1000 ? own.click() : own.tap());
@@ -184,6 +308,33 @@ const STATES: State[] = [
     },
     mask: outline,
     height: 1,
+  },
+  {
+    name: "cite",
+    // An accepted task's cite sheet over its page, once it has read the host's checkpoint the citation pins.
+    path: `${big.base}/tasks/${enc(big.done!)}`,
+    ready: h1(),
+    act: async (p) => {
+      await p.getByRole("button", { name: "Cite", exact: true }).click();
+      await expect(p.getByRole("dialog").getByText(/^root /)).toBeVisible();
+    },
+    screen: () => true,
+  },
+  {
+    name: "embed-decl",
+    // A declaration's card as another site frames it, at its embed code's size (narrower on a phone).
+    path: `/embed/${HOST}/big/decl/${enc(big.repo!)}/ErdosSwarm.Erdos30.card_le_h`,
+    before: (p) => p.setViewportSize({ width: Math.min(560, p.viewportSize()!.width), height: 300 }),
+    ready: (p) => p.getByRole("link", { name: "ErdosSwarm.Erdos30.card_le_h", exact: true }),
+    screen: () => true,
+  },
+  {
+    name: "embed-life",
+    // A file's life as another site frames it, at its embed code's size, its latest change shown.
+    path: `/embed/${HOST}/big/life/${enc(big.repo!)}/${LIFE.growth}`,
+    before: (p) => p.setViewportSize({ width: Math.min(640, p.viewportSize()!.width), height: 360 }),
+    ready: (p) => p.getByRole("button", { name: "Play its life" }),
+    screen: () => true,
   },
   {
     name: "changes-files",
@@ -202,7 +353,11 @@ const STATES: State[] = [
 ];
 
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
-const LIGHT = ["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"];
+const LIGHT = [
+  ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
+  ...["file-hover", "file-who-wrote", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command"],
+  ...["guides", "guides-find", "guide", "guide-step", "keys", "cite", "embed-decl", "embed-life"],
+];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 
 /** A seeded Math.random, the same numbers every run, and a sheet that stops what moves and blinks. */
@@ -285,22 +440,32 @@ async function settled(page: Page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
-/** Chromium's projects compare exactly, so a state's tolerance applies there; the others' ratio already allows more. */
-const exact = () => test.info().project.use.browserName === "chromium";
+/** A state's masks, and every native select: its text is drawn by the platform, a pixel apart from one runner's CPU to
+ * the next (the log's author filter on a phone), so the layout around it is what's compared. */
+const masks = (s: State, page: Page) => [...(s.mask?.(page) ?? []), page.locator("select")];
 
 for (const s of STATES) {
   test(s.name, async ({ page }) => {
     if (s.slow) test.slow();
     await page.clock.setFixedTime(now);
+    // A swarm's page follows its events on a stream that stays open, so the network would never go quiet (settled):
+    // the stream is turned away, as an index serving all it can turns one away, and the page polls instead.
+    await page.route(/\/v1\/swarms\/[^/]+\/stream/, (r) => r.fulfill({ status: 503, body: "busy" }));
     if (s.scheme) await page.emulateMedia({ colorScheme: s.scheme });
     await page.addInitScript(still);
     if (s.storage)
       await page.addInitScript((entries) => {
         for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
       }, s.storage);
+    if (s.before) await s.before(page);
     await page.goto(s.path, { waitUntil: "load" });
     if (s.ready) await expect(s.ready(page).first()).toBeVisible({ timeout: 30_000 });
     if (s.act) await s.act(page);
+    if (s.screen?.(page)) {
+      await settled(page);
+      await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: masks(s, page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
+      return;
+    }
     const width = page.viewportSize()!.width;
     const cap = s.height ?? (width >= 1000 ? CAP.wide : CAP.narrow);
     await settled(page);
@@ -313,6 +478,6 @@ for (const s of STATES) {
     const height = Math.max(view.height, Math.min(tall, cap));
     await page.setViewportSize({ width, height });
     await settled(page);
-    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page), ...(s.tolerate && exact() ? { maxDiffPixels: s.tolerate } : {}) });
+    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: masks(s, page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
   });
 }

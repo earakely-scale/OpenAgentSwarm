@@ -16,6 +16,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -60,18 +61,11 @@ func didOf(k ed25519.PrivateKey) string {
 
 // readKeyFile reads an Ed25519 seed in hex; a missing file is (nil, nil).
 func readKeyFile(path string) (ed25519.PrivateKey, error) {
-	raw, err := os.ReadFile(path)
+	k, err := keyfile.Read(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("%s is corrupt", filepath.Base(path))
-	}
-	return ed25519.NewKeyFromSeed(seed), nil
+	return k, err
 }
 
 func writeKeyFile(path string, k ed25519.PrivateKey) error {

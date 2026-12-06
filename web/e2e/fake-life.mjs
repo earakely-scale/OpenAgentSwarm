@@ -2,17 +2,22 @@
  * Files of big whose lives the file view plays (its "Its life" player), each made change by change from big's accepted
  * changes so that its history, its text at each of them and its blame at each agree, as a real index's do: Growth, its
  * whole life of two dozen changes; Once, one change; Moved, whose history starts where a change moved it from another
- * path, its older lines credited to the commits that wrote them there; and Long, of 34 changes, of which the index lists
- * the latest 30 (internal/index/code.go's MaxFileLog). They are on no listing but the head's paths, so big's tree, map
- * and counts stay as they were.
+ * path, its older lines credited to the commits that wrote them there; Long, of 34 changes, of which the index lists
+ * the latest 30 (internal/index/code.go's MaxFileLog); Again, deleted by its third change and written anew by its
+ * fourth, whose history lists the deleting commit as `git log -- path` does, though the index has no file there; and
+ * Root, a root module of 32 changes, the first 230 imports and each later one an import past its 200th line, so the
+ * earliest the index lists adds one line among older ones. They are on no listing but the head's paths, so big's tree,
+ * map and counts stay as they were.
  */
 import { createHash } from "node:crypto";
 
-export const LIFE = { growth: "Life/Growth.lean", once: "Life/Once.lean", moved: "Life/Moved.lean", long: "Life/Long.lean" };
+export const LIFE = { growth: "Life/Growth.lean", once: "Life/Once.lean", moved: "Life/Moved.lean", long: "Life/Long.lean", again: "Life/Again.lean", root: "Life/Root.lean" };
 /** Where Moved was before the change that moved it. */
 export const LIFE_FROM = "Life/Old.lean";
 /** As many commits as the index lists of a file's history. */
 export const MAX_FILE_LOG = 30;
+/** Which of Again's changes deleted it, from 0. */
+export const LIFE_GONE = 2;
 
 const seeded = (s) => {
   let x = createHash("sha256").update(s).digest().readUInt32LE(0) || 1;
@@ -38,13 +43,18 @@ function block(r, n, k) {
 /**
  * A file's text after each of its changes, every line knowing the change that wrote it (its index in `changes`): the
  * first writes its header and a theorem, each later one adds a theorem, rewrites a proof or a statement, or drops one.
+ * The change `gone` deletes the file, null its text, and the next writes it anew.
  */
-function grow(name, changes, from = 0) {
+function grow(name, changes, from = 0, gone = -1) {
   const r = seeded(name);
   const texts = [];
   let lines = [];
   for (let k = 0; k < changes; k++) {
-    if (k === 0) {
+    if (k === gone) {
+      texts.push(null);
+      continue;
+    }
+    if (k === 0 || k === gone + 1) {
       lines = ["import Mathlib", "", "namespace Life", "", ...block(r, 0, k), "end Life"].map((text) => ({ text, by: k }));
     } else {
       const roll = r();
@@ -81,18 +91,40 @@ function grow(name, changes, from = 0) {
   return texts;
 }
 
+/** A root module's text after each change: the first writes 230 imports and a closing note, each later one an import
+ * of its own after those of the changes before it, past the module's 200th line and before its last imports. */
+function root(changes) {
+  const texts = [];
+  let lines = [];
+  for (let k = 0; k < changes; k++) {
+    if (k === 0) {
+      const imports = Array.from({ length: 230 }, (_, i) => `import Life.Part${i}`);
+      lines = ["/-! Every part of the library, in the order it came. -/", "", ...imports, "", "-- scripts/check.sh builds each of them."].map((text) => ({ text, by: 0 }));
+    } else lines.splice(212 + k, 0, { text: `import Life.Extra${k}`, by: k });
+    texts.push(lines.map((l) => ({ ...l })));
+  }
+  return texts;
+}
+
 /**
  * Each fixture's changes among the swarm's accepted ones (`steps`, oldest first, as line provenance takes them), its
  * text after each, and which of them its history lists: all but those before a move or past the index's 30.
  */
 function fixtures(steps) {
-  const plan = { [LIFE.growth]: { n: 24, off: 3 }, [LIFE.once]: { n: 1, off: 40 }, [LIFE.moved]: { n: 6, off: 7, from: 2 }, [LIFE.long]: { n: 34, off: 1 } };
+  const plan = {
+    [LIFE.growth]: { n: 24, off: 3 },
+    [LIFE.once]: { n: 1, off: 40 },
+    [LIFE.moved]: { n: 6, off: 7, from: 2 },
+    [LIFE.long]: { n: 34, off: 1 },
+    [LIFE.again]: { n: 6, off: 11, gone: LIFE_GONE },
+    [LIFE.root]: { n: 32, off: 2, root: true },
+  };
   const out = new Map();
   for (const [path, p] of Object.entries(plan)) {
     const span = Math.max(1, steps.length - p.off - 1);
     const at = Array.from({ length: p.n }, (_, j) => Math.min(steps.length - 1, p.off + Math.floor(((j + 1) * span) / (p.n + 1))));
     for (let j = 1; j < at.length; j++) if (at[j] <= at[j - 1]) at[j] = Math.min(steps.length - 1, at[j - 1] + 1);
-    const texts = grow(path, p.n, p.from ?? 0);
+    const texts = p.root ? root(p.n) : grow(path, p.n, p.from ?? 0, p.gone);
     const first = p.from ?? Math.max(0, p.n - MAX_FILE_LOG);
     out.set(path, { at, texts, first, from: p.from });
   }
@@ -168,9 +200,10 @@ export function lifeAnswer(op, provSteps, tasks, path, ref, top) {
     return [200, listed.reverse().map((s) => ({ sha: s.sha, subject: s.subject, time: s.submitted, task: s.task, author: s.author }))];
   }
   const k = changeAt(f, steps, ref, top.head);
-  // Before its first change the file isn't there; before the move it was at the old path.
-  if (k < 0 || (f.from && k < f.from)) return [404, "not in this index"];
-  const lines = f.texts[k];
+  // Before its first change the file isn't there, nor after a change that deleted it; before the move it was at the
+  // old path.
+  const lines = k < 0 || (f.from && k < f.from) ? null : f.texts[k];
+  if (!lines) return [404, "not in this index"];
   // As a real index, the commit asked for, resolved, not the change that last touched the file before it.
   const at = ref ? (steps.find((s) => s.sha.startsWith(ref))?.sha ?? steps[f.at[k]].sha) : top.ref;
   if (op === "files") {
