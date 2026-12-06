@@ -210,7 +210,17 @@ async function backUp(p: Tab) {
   for (let i = 0; i < 80; i++) {
     await p.keyboard.press(`Shift+${key}`);
     const hidden = await p.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      // Where focus comes to rest: a busy WebKit scrolls it into view a frame or more after it moves, and the keyboard
+      // layer then out from under the bars.
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const off = () => {
+        const r = document.activeElement?.getBoundingClientRect();
+        return !!r && (r.bottom <= 0 || r.top >= innerHeight);
+      };
+      for (let i = 0, y = NaN; i < 20 && (y !== scrollY || off()); i++) {
+        y = scrollY;
+        await frames();
+      }
       const a = document.activeElement;
       if (a?.closest(".site-head")) return "top";
       if (!a || a === document.body || a.closest(".swarm-tabs-bar")) return null;
