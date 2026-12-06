@@ -97,13 +97,10 @@ func TestRelayDecidesTheReplacementInPlaceOfTheLostRelaysExit(t *testing.T) {
 	if h := x.held(); !h.Replacing || h.Decided == nil || h.Decided.Base.Size != x.early.tree.Size() {
 		t.Fatalf("the backup took the swarm up with %+v, replacing %v; want bob's exit", h.Decided, h.Replacing)
 	}
-	if err := x.replace(w.policy["relay"].(map[string]string)["vkey"], 1007); err != nil {
-		t.Fatalf("a replacement naming the lost relay: %v", err)
-	}
-	if err := w.announce(x.backup, w.frozenNotice("host.move", x.win.Name, x.winKey, w.tenure+1, x.win),
-		w.withLeaves(w.fork().tick(1008, "alice"))); err != nil {
-		t.Fatalf("win's host.move at the backup: %v", err)
-	}
+	undecided(t, x.replace(w.policy["relay"].(map[string]string)["vkey"], 1007),
+		"a replacement naming the lost relay, while the backup holds its exit")
+	undecided(t, w.announce(x.backup, w.frozenNotice("host.move", x.win.Name, x.winKey, w.tenure+1, x.win),
+		w.withLeaves(w.fork().tick(1008, "alice"))), "win's host.move at the backup, while it holds the lost relay's exit")
 	if d := x.held().Decided; d == nil || d.Base.Size != x.early.tree.Size() {
 		t.Fatalf("a notice that doesn't name the backup decided the tenure in place of bob's exit: %+v", d)
 	}

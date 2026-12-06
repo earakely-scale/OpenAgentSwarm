@@ -443,21 +443,19 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	if err != nil {
 		return Entry{}, err
 	}
+	adopted := false
 	if held == nil || booted && takesUp(held, &t) {
 		// The genesis this post carried, or the bootstrap it took the swarm up from, kept once the relay keeps a
 		// mailbox for the swarm.
-		held = &t
+		held, adopted = &t, true
 		held.members = map[string]seenKey{}
-		if held.taken != "" {
-			r.log.Printf("%s: taken up from the follow note of tenure %d: %s", swarm, held.Tenure, held.taken)
-		}
-		if held.lie != nil {
-			r.keepLie(swarm, held.lie)
-		}
 	}
+	before := *held // what the relay holds as the post came in: a refused notice leaves it so
 	changed := held.keep(v, swarm, r.VKey())
-	decided, undo, whyNot := false, func() {}, error(nil)
-	if lost := held.lostExit(r.VKey()); r.needsProof(held) && (held.Decided == nil || lost != nil) {
+	// decides is whether this notice decided a tenure (decided also counts a mark that the winner served).
+	decided, decides, undo, whyNot := false, false, func() {}, error(nil)
+	lost := held.lostExit(r.VKey())
+	if r.needsProof(held) && (held.Decided == nil || lost != nil) {
 		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.
 		d, why := r.decide(*held, swarm, id, meta, m, sub.Proof)
 		switch {
@@ -465,7 +463,9 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			// In place of a lost relay's exit, the Then decided after it goes too: it was checked against that exit's
 			// base.
 			then := held.Then
-			held.Decided, held.Then, decided, undo = d, nil, true, func() { held.Decided, held.Then = lost, then }
+			held.Decided, held.Then, decided, decides, undo = d, nil, true, true, func() {
+				held.Decided, held.Then = lost, then
+			}
 			instead := ""
 			if lost != nil {
 				instead = fmt.Sprintf(", in place of the lost relay's exit to %s at entry %d", lost.Target.Name,
@@ -489,7 +489,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			held.Decided, decided, undo = &then, true, func() { held.Decided = was }
 			r.log.Printf("%s: notice %s shows %s served tenure %d", swarm, id, d.Target.Name, d.Tenure)
 		case skip != nil:
-			held.Skip, decided, undo = skip, true, func() { held.Skip = nil }
+			held.Skip, decided, decides, undo = skip, true, true, func() { held.Skip = nil }
 			r.log.Printf("%s: tenure %d skips %s for %s at entry %d, by notice %s", swarm, skip.Tenure, d.Target.Name,
 				skip.Target.Name, skip.Base.Size, id)
 		case why != nil:
@@ -512,7 +512,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		switch {
 		case next != nil:
 			was := undo
-			held.Then, decided, undo = next, true, func() { was(); held.Then = nil }
+			held.Then, decided, decides, undo = next, true, true, func() { was(); held.Then = nil }
 			r.log.Printf("%s: tenure %d moves to %s at entry %d after tenure %d, by notice %s", swarm, next.Tenure,
 				next.Target.Name, next.Base.Size, prev.Tenure, id)
 		case why != nil:
@@ -521,19 +521,30 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		}
 	}
 	// On a swarm born on rules 5 the first notice of a tenure in the mailbox is the relay's decision of it, which a
-	// follow note's evidence shows a successor (notice.go): a notice of a tenure the relay holds no decision of that
-	// doesn't decide it is refused, not kept, and its bridge posts it again on its next pass.
+	// follow note's evidence shows a successor (notice.go): a notice of a tenure the relay holds no decision of, or
+	// only a lost relay's exit a replacement may still decide in place of (lostExit), that doesn't decide it is
+	// refused, not kept, and its bridge posts it again on its next pass. A mark that a winner served is no decision:
+	// such a notice that decides no tenure after the winner's is refused, the mark undone.
 	var refused error
-	if tenure, ok := NoticeTenure(m); ok && held.rules >= 5 && r.needsProof(held) && !decided &&
-		tenure > held.decidedUpTo() {
+	if tenure, ok := NoticeTenure(m); ok && held.rules >= 5 && r.needsProof(held) && !decides &&
+		(tenure > held.decidedUpTo() || tenure == held.Tenure+1 && lost != nil) {
 		if whyNot == nil {
 			whyNot = fmt.Errorf("the relay follows tenure %d", held.Tenure)
 		}
 		refused = fmt.Errorf("%w: a notice of tenure %d, which the relay holds no decision of, is kept only when it "+
 			"decides it, and this one doesn't: %v", ErrForbidden, tenure, whyNot)
 	}
-	if refused != nil && b == nil {
-		return Entry{}, refused // nothing kept of a swarm the relay holds no mailbox for, as for any post it refuses
+	if refused != nil {
+		// Refused whole, as the relay model's Apply refuses it: nor what its proof would have moved the relay to, nor
+		// the bootstrap it carried, is kept.
+		*held = before
+		return Entry{}, refused
+	}
+	if adopted && held.taken != "" {
+		r.log.Printf("%s: taken up from the follow note of tenure %d: %s", swarm, held.Tenure, held.taken)
+	}
+	if adopted && held.lie != nil {
+		r.keepLie(swarm, held.lie)
 	}
 	if changed || decided || r.trusts[swarm] == nil {
 		if err := r.saveTrustLocked(swarm, held); err != nil {
@@ -541,9 +552,6 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			return Entry{}, err
 		}
 		r.trusts[swarm] = held
-	}
-	if refused != nil {
-		return Entry{}, refused // what its proof taught the relay is kept, for the post that follows
 	}
 	if b == nil {
 		b = newMailbox()

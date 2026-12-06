@@ -46,6 +46,25 @@ func undecided(t *testing.T, err error, what string) {
 	}
 }
 
+// mailboxEvidence is the evidence of the entry holding message id in the relay's mailbox of swarm, under its newest
+// witnessed checkpoint, as a bridge that took that entry holds it.
+func mailboxEvidence(t *testing.T, r *Relay, swarm, id string) *NoticeEvidence {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	b, err := r.box(swarm)
+	i, ok := b.lookup(id)
+	l := r.mailLogLocked(swarm)
+	if err != nil || !ok || l.witnessed == nil {
+		t.Fatalf("no witnessed entry %s in the relay's mailbox: %v", id, err)
+	}
+	e, err := evidenceOf(b, r.VKey(), i, l.witnessed, l.size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
 // noteWorld is a committee swarm whose relay r1 is about to be lost, with backup named as its backup: the host's
 // epoch.end froze the log for win, whose host.move is the first notice of tenure 1 in r1's mailbox, and bob's exit to
 // next from the same frozen log the second; the witnesses cosigned both. honest is r1's follow note, which decides

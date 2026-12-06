@@ -479,12 +479,15 @@ tenure came before it. Built so (`internal/relay/notice.go`), for a swarm whose 
    from before the relay stamped carry none, and a relay can't begin stamping at a lie to hide a notice before it: the
    count is by message. Rules 1 to 4 keep the five-line receipt.
 2. **The first notice is the decision.** While a relay holds no decision of a tenure (it follows none of it, and no
-   `decided`, `skip` or `then` of it), it refuses a notice of that tenure or a later one that decides nothing (403),
-   where it used to keep it and decide nothing; the bridge that posted it posts it again on its next pass, as it does
-   any notice the relay didn't take; what the post's proof taught the relay (a newer tick, a bootstrap it took the
-   swarm up from) is kept, unless the relay holds no mailbox for the swarm, which a refused post never starts. So the
-   decision a relay makes is the first notice of its tenure in its mailbox, ordinal 0. Bridges lose nothing: a notice the relay can't decide on is one they must not act on either (`provesBase`
-   already refused some), and the readers and the relay now see one first notice.
+   `decided`, `skip` or `then` of it), or holds only a lost relay's exit that a replacement may still decide in place
+   of (`lostExit`), it refuses a notice of that tenure (or, without a decision, a later one) that decides nothing
+   (403), where it used to keep it and decide nothing; a notice that only marks a handoff's winner served decides
+   nothing. The bridge that posted it posts it again on its next pass, as it does any notice the relay didn't take.
+   The post is refused whole, as `Backup.tla`'s `Apply` refuses it: nor what its proof would have moved the relay to,
+   nor a bootstrap it carried, is kept (keeping them, the relay followed a tenure the model's backup didn't, in 16 of
+   300 behaviors the trace replay drew). So the decision a relay makes is the first notice of its tenure in its
+   mailbox, ordinal 0. Bridges lose nothing: a notice the relay can't decide on is one they must not act on either
+   (`provesBase` already refused some), and the readers and the relay now see one first notice.
 3. **The claim and the evidence.** A relay's note names, on its decision of the next tenure, the relay whose notice
    made it (`by`): its own for a decision it made, the deciding relay's for one it took over, `""` for one it took
    over from a note that didn't say. Once a checkpoint of its mailbox the witness quorum cosigned covers its own
@@ -549,18 +552,21 @@ deciding on each again, needs the proof each was posted with, which the mailbox 
   proof, since an honest relay's own decision may lack a claim (not yet witnessed, or below). When no bootstrap carries
   evidence (no member acted on a witnessed notice of the tenure), the successor inherits nothing and answers 409 to a
   proof it can't place, as for a note that decided nothing.
-- *An honest decision that isn't the first notice of its tenure.* A backup holding an inherited exit keeps the notices
-  of that tenure before the replacement it decides in its place, and a `then` dropped at a carried takeover leaves its
+- *An honest decision that isn't the first notice of its tenure.* A `then` dropped at a carried takeover leaves its
   notice ahead of the tenure's later decision. Such a relay claims nothing, and a successor taken up from its note while
-  it is in that state inherits the first notice instead; only a second relay loss within one handoff reaches it.
+  it is in that state inherits the first notice instead; only a second relay loss within one handoff reaches it. (A
+  backup holding an inherited exit kept the notices of that tenure before the replacement it decided in its place,
+  until the model showed its own note could then never be shown first: rule 2 refuses them now.)
 - *Skips and the tenure after* (`skip`, `then`) are inherited on the note's word beside a decision that is; so are a
   decision's relays at its base and whether it was a handoff, which the post's proof gave the relay. A decision
   inherited in place of a lie has no relays at its base.
 - *Swarms voted onto rules 5.* A relay knows a swarm's genesis rules, not its current ones, so it stamps only swarms
   born on rules 5; a swarm voted onto rules 5, as the live upgrade's was, keeps old notes.
-- *The model.* `Equivocate.tla`'s `first` rule is rule 5's first two cases; the third, inheriting the witnessed first
-  notice in place of a refused decision, and rule 2 are below what it models (its relays decide by their first notice,
-  and all its notices decide). The exact rule above is what a model of inherited decisions should match.
+- *The model.* `Equivocate.tla`'s `first` rule is rule 5's first two cases. `Backup.tla` models the backup with rule
+  5 as `NoteRule = "first"` (it inherits the lost relay's witnessed first notice, whatever the note says, which
+  `backup-r3-first` checks for every first notice and note) and rule 2 as `Step1 = "extended"`: `backup-r3-step1`
+  shows the backup's own decision is then the first notice of its tenure (`OwnNoteFirst`), which step 1 without the
+  inherited exit's case doesn't give (`backup-r3-step1-prefix`, `backup-r3-step1-off-prefix`).
 
 ## The model
 
@@ -652,11 +658,14 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
   which `oas verify --relay-fork` checks (kind `note`). `TestRelayStampsNoticeOrdinals`,
   `TestRelayRefusesANoticeThatDecidesNothing`, `TestRelayInheritsAWitnessedDecision`, `TestRelayRefusesALyingNote` (a
   claimed lie, a claimed place holding another notice, a changed target, a decision the witnesses never saw) and
-  `TestRelayReadsAnOldNoteAsBefore`; `TestVerifyChecksARelayForkProof` checks a note's proof. End to end,
+  `TestRelayReadsAnOldNoteAsBefore`; `TestVerifyChecksARelayForkProof` checks a note's proof. `TestBackupTraces`
+  replays behaviors of `Backup.tla` drawn with `NoteRule = "first"` and `Step1 = "extended"`, with the lost relay's
+  mailbox witnessed and the bridges' evidence in each bootstrap, and a refused notice where the model refuses one. End to end,
   `TestCommitteeBackupRefusesALyingNote` has the relay lie in its note about the tenure its handoff decided, with and
   without a claim, after the incoming member took it over by its move; the relay is lost, and the backup refuses the
   lie, inherits the move, and orders two handoffs. The skip and replacement tests that posted a notice deciding
-  nothing now see it refused.
+  nothing now see it refused, `TestRelayDecidesTheReplacementInPlaceOfTheLostRelaysExit` among them: the replacement
+  naming the lost relay and win's move, which it posts while the backup holds the lost relay's exit.
 - **End to end**: `TestCommitteeMovesToANewRelay` votes a committee onto another relay at tenure 2 or later; the change
   waits for the next takeover, the new relay takes the swarm up at that tenure from the old relay's note and orders the
   handoffs after. `TestCommitteeReplacesALostRelay` loses the relay for good mid-term: the log freezes at the next

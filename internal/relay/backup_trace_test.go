@@ -63,8 +63,9 @@ type backupReplay struct {
 	rig      *rig
 	backup   *Relay
 	lost     *Relay
-	w, early *world // A's log frozen at F1 for In; A's log at E1
-	note     Follow // the lost relay's last follow note
+	w, early *world          // A's log frozen at F1 for In; A's log at E1
+	note     Follow          // the lost relay's last follow note
+	evidence *NoticeEvidence // the bridges' evidence of the lost relay's first notice of tenure 1, from its witnessed mailbox
 	sbs      map[string]standby
 	sbKeys   map[string]ed25519.PrivateKey
 	rfirst   proto.Message // the lost relay's first notice of tenure 1, if any
@@ -167,6 +168,13 @@ func newBackupReplay(t *testing.T, init tlaState) *backupReplay {
 		if err := w.announce(x.lost, x.rfirst, w.withLeaves(w.fork().tick(1006, author))); err != nil {
 			t.Fatalf("the lost relay's first notice: %v", err)
 		}
+	}
+	// The witnesses cosign the lost relay's mailbox, and the bridges, which acted on its first notice, hold the
+	// evidence of it, which they send beside the note (R3: trace/backup.cfg's NoteRule "first").
+	witnessMailbox(t, w, x.lost)
+	if stmtKey(first) != "-" {
+		id, _, _ := proto.ID(x.rfirst)
+		x.evidence = mailboxEvidence(t, x.lost, w.swarm, id)
 	}
 	if note != "stale" || stmtKey(first) == "-" {
 		takeNote()
@@ -272,7 +280,7 @@ func (x *backupReplay) send(st tlaRec) {
 	}
 	sub := Submission{Message: m, Genesis: &x.w.genesis, Proof: x.proof(j, author, nr)}
 	if st.b("boot") {
-		sub.Bootstrap = x.note.Bootstrap()
+		sub.Bootstrap = x.bootstrap()
 	}
 	h := &heldDrand{at: make(chan struct{}), release: make(chan bool, 1)}
 	c := drand.New("http://drand.invalid")
@@ -294,12 +302,23 @@ func (x *backupReplay) send(st tlaRec) {
 	x.fly = append(x.fly, f)
 }
 
-func (x *backupReplay) apply(i int) {
+// apply lets the i-th post in flight answer its drand read. The model keeps it, or, under step 1, refuses a notice that
+// decides no tenure the backup holds no decision of: the mailbox doesn't grow though the notice wasn't in it.
+func (x *backupReplay) apply(i int, before, after tlaState) {
 	x.t.Helper()
 	f := x.fly[i-1]
 	x.fly = append(x.fly[:i-1], x.fly[i:]...)
 	f.held.release <- true
-	if err := <-f.done; err != nil {
+	err := <-f.done
+	held := false
+	for _, n := range before["mbox"].([]any) {
+		held = held || noticeKey(rec(n)) == f.key
+	}
+	refused := f.key != "" && !held && len(after["mbox"].([]any)) == len(before["mbox"].([]any))
+	switch {
+	case refused && !errors.Is(err, ErrForbidden):
+		x.fail("the relay didn't refuse a notice the model refuses (%s): %v", f.key, err)
+	case !refused && err != nil:
 		x.fail("the relay refused a post at keeping it (%s): %v", f.key, err)
 	}
 }
@@ -389,12 +408,22 @@ func (x *backupReplay) accepts(p *Proof) bool {
 		_, err = x.backup.check(view, cached, x.w.swarm, meta, "msg.post", p)
 	}
 	if err != nil && !booted && needsBootstrap(&view, err, x.backup.VKey()) {
-		view, cached, _, err = x.backup.trustView(x.w.swarm, &x.w.genesis, x.note.Bootstrap(), meta.Key)
+		view, cached, _, err = x.backup.trustView(x.w.swarm, &x.w.genesis, x.bootstrap(), meta.Key)
 		if err == nil {
 			_, err = x.backup.check(view, cached, x.w.swarm, meta, "msg.post", p)
 		}
 	}
 	return err == nil
+}
+
+// bootstrap is what a bridge sends a relay that answers that it needs one: the lost relay's note, and its own evidence
+// of the first notice of tenure 1 there.
+func (x *backupReplay) bootstrap() *Bootstrap {
+	b := x.note.Bootstrap()
+	if x.evidence != nil {
+		b.Evidence = x.evidence
+	}
+	return b
 }
 
 // decided names a decision as the model does: its statement's tenure, target and base, and its notice.
@@ -529,7 +558,7 @@ func replayBackup(t *testing.T, tr tlaTrace) {
 		case "Send":
 			x.send(step)
 		case "Apply":
-			x.apply(step.n("i"))
+			x.apply(step.n("i"), tr.states[i], st)
 		case "Restart":
 			x.restart()
 		case "Take":

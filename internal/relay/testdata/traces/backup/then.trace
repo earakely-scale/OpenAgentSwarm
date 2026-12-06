@@ -1,7 +1,7 @@
 State 1: <Initial predicate>
 /\ sgn = {"bob", "alice"}
 /\ rfirst = [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"]
-/\ note = "first"
+/\ note = "stale"
 /\ own = << [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]],
    [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]] >>
 /\ rp = [ s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"],
@@ -33,7 +33,7 @@ State 1: <Initial predicate>
 State 2: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 /\ sgn = {"bob", "alice"}
 /\ rfirst = [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"]
-/\ note = "first"
+/\ note = "stale"
 /\ own = << [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]],
    [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]] >>
 /\ rp = [ s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"],
@@ -83,7 +83,7 @@ State 2: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 State 3: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 /\ sgn = {"bob", "alice"}
 /\ rfirst = [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"]
-/\ note = "first"
+/\ note = "stale"
 /\ own = << [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]],
    [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]] >>
 /\ rp = [ s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"],
@@ -130,7 +130,7 @@ State 3: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 State 4: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 /\ sgn = {"bob", "alice"}
 /\ rfirst = [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"]
-/\ note = "first"
+/\ note = "stale"
 /\ own = << [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]],
    [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]] >>
 /\ rp = [ s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"],
@@ -197,7 +197,7 @@ State 4: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 State 5: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 /\ sgn = {"bob", "alice"}
 /\ rfirst = [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"]
-/\ note = "first"
+/\ note = "stale"
 /\ own = << [a |-> "bob", s |-> [t |-> 1, k |-> "repl", h |-> "In", b |-> "F1"]],
    [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]] >>
 /\ rp = [ s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"],
@@ -247,7 +247,7 @@ State 5: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 State 6: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 /\ sgn = {"bob", "alice"}
 /\ rfirst = [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"]
-/\ note = "first"
+/\ note = "stale"
 /\ own = << [a |-> "bob", s |-> [t |-> 1, k |-> "repl", h |-> "In", b |-> "F1"]],
    [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]] >>
 /\ rp = [ s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"],
@@ -316,7 +316,7 @@ State 6: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 State 7: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 /\ sgn = {"bob", "alice"}
 /\ rfirst = [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"]
-/\ note = "first"
+/\ note = "stale"
 /\ own = << [a |-> "bob", s |-> [t |-> 1, k |-> "repl", h |-> "In", b |-> "F1"]],
    [a |-> "-", s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"]] >>
 /\ rp = [ s |-> [t |-> 0, k |-> "-", h |-> "-", b |-> "-"],
@@ -370,7 +370,7 @@ State 7: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 State 8: <TNext line 24, col 5 to line 37, col 18 of module BackupTrace>
 /\ sgn = {"bob", "alice"}
 /\ rfirst = [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"]
-/\ note = "first"
+/\ note = "stale"
 /\ own = << [a |-> "bob", s |-> [t |-> 1, k |-> "repl", h |-> "In", b |-> "F1"]],
    [a |-> "bob", s |-> [t |-> 2, k |-> "repl", h |-> "N", b |-> "F2In"]] >>
 /\ rp = [ s |-> [t |-> 1, k |-> "exit", h |-> "In", b |-> "F1"],
