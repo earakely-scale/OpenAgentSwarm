@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -241,7 +241,7 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
               const who = t.worker || t.claimant;
               return (
                 <li key={t.id}>
-                  <Link href={`${base}/tasks/${t.id}`} className="card task-row" data-keys-item="">
+                  <IntentLink href={`${base}/tasks/${t.id}`} className="card task-row" data-keys-item="">
                     <div className="task-row-top">
                       <span className={`pill sm ${tone}`}>
                         <span className="dot" />
@@ -263,7 +263,7 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
                       {t.messages ? <span>{t.messages} {t.messages === 1 ? "message" : "messages"}</span> : null}
                       {t.updated && <span suppressHydrationWarning>updated {ago(t.updated)}</span>}
                     </div>
-                  </Link>
+                  </IntentLink>
                 </li>
               );
             })}
@@ -309,9 +309,9 @@ function PlanView({ trees, totals, base }: { trees: WorkNode[]; totals: Map<stri
           <div className="step-row">
             <Pill status={n.t.status} />
             <div style={{ minWidth: 0 }}>
-              <Link href={`${base}/tasks/${n.t.id}`} className="task-link">
+              <IntentLink href={`${base}/tasks/${n.t.id}`} className="task-link">
                 {clip(n.t.title, 140)}
-              </Link>
+              </IntentLink>
               {(n.t.worker || n.t.claimant) && <span className="step-who"> · {clip((n.t.worker || n.t.claimant)!, 30)}</span>}
             </div>
           </div>
@@ -331,16 +331,16 @@ function PlanView({ trees, totals, base }: { trees: WorkNode[]; totals: Map<stri
           <div key={n.t.id} className="card plan">
             <div className="plan-head">
               <Pill status={n.t.status} />
-              <Link href={`${base}/tasks/${n.t.id}`} className="task-link">
+              <IntentLink href={`${base}/tasks/${n.t.id}`} className="task-link">
                 {clip(n.t.title, 160)}
-              </Link>
+              </IntentLink>
             </div>
             <div className="faint" style={{ fontSize: 13, marginTop: 6 }}>
               {whole.accepted} of {whole.steps} {whole.steps === 1 ? "step" : "steps"} accepted
               {cut ? `; the first ${all.length} below` : ""} ·{" "}
-              <Link href={`${base}/plans/${encodeURIComponent(n.t.id)}`} className="more">
+              <IntentLink href={`${base}/plans/${encodeURIComponent(n.t.id)}`} className="more">
                 the plan&apos;s progress →
-              </Link>
+              </IntentLink>
             </div>
             <div className="plan-bar" role="img" aria-label={`${accepted} of ${cut ? `the first ${all.length}` : all.length} steps accepted`}>
               {all.map((x) => (

@@ -1271,6 +1271,22 @@ async function oneRedirect(p: Tab) {
   }
 }
 
+/** A swarm's header names its founder's check with its age, while the check is current; a swarm without one shows none. */
+async function verdictAge(p: Tab) {
+  const pill = p.locator("header.swarm-head .pills a.pill", { hasText: /verified/i });
+  if (!(await pill.count())) return;
+  await expect(pill, "the verdict says how old it is").toHaveText(/^(Independently verified|Not verified)\s*head [0-9a-f]{7} · (\d+s|\d+\u00a0min|\d+\u00a0h) ago\b/);
+}
+
+/** The code page's account of the check says what the checker does without claiming it rebuilds every new head. An
+ * older index has no code endpoints, so its code page shows no tree for the account to head. */
+async function verdictSays(p: Tab) {
+  if (old) return;
+  const card = p.getByRole("region", { name: /verified/i });
+  await expect(card).toContainText("rebuilds the head from a clean checkout and posts what it found. It has checked the current head.");
+  await expect(card).not.toContainText("each new head");
+}
+
 const all =
   (...acts: ((p: Tab) => Promise<void>)[]) =>
   async (p: Tab) => {
@@ -2301,7 +2317,7 @@ export const PAGES: Row[] = [
   { name: "unknown proposal", path: `/s/${HOST}/big/governance/p-0000000000`, status: 404, landmark: notFound },
   { name: "unknown file", path: `/s/${HOST}/big/code/mathlib-swarm/head/no/such/file.lean`, status: 404, landmark: notFound },
 
-  { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: apart },
+  { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: all(apart, verdictAge) },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
   { name: "tasks, back up them by Shift+Tab", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: backUp },
   // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
@@ -2312,7 +2328,7 @@ export const PAGES: Row[] = [
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together"), act: apart },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
-  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: oneRedirect },
+  { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: all(oneRedirect, verdictSays) },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
@@ -2550,6 +2566,12 @@ export const PAGES: Row[] = [
     says: old ? /newer index/ : /Swarm\.Nav\.sq_pos/,
   },
   { name: "search, the palette's #", path: (s) => s.handle === "big" && `${s.base}/search`, landmark: (p) => p.getByRole("searchbox"), act: paletteDeclarations },
+  {
+    name: "search for declarations, a function inside a function",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=twice&kind=decls`,
+    landmark: (p) => p.getByRole("searchbox", { name: /code, declarations, tasks and talk/ }),
+    says: old ? /newer index/ : /uses_helper\.twice\s*inside uses_helper\(\)/,
+  },
   {
     name: "search for declarations, an index from before them",
     path: (s) => s.handle === "newborn" && `${s.base}/search?q=readme&kind=decls`,

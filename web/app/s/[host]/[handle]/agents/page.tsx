@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { ActivityStrip, activityBuckets } from "@/components/AgentVisuals";
 import { Ago } from "@/components/Bits";
 import { Avatar, HarnessChip } from "@/components/EventRow";
@@ -53,16 +53,16 @@ export default async function AgentsPage({ params }: Props) {
       <p className="faint" style={{ fontSize: 14, marginBottom: 16 }}>
         {voteRule(d.rules)}
         {anyStrip && " Each card's strip runs from the swarm's start to now: its accepted work above the line, the work it accepted from others below."}{" "}
-        <Link href={`/bench/s/${encodeURIComponent(d.host)}/${encodeURIComponent(d.handle)}`} style={{ textDecoration: "underline" }}>
+        <IntentLink href={`/bench/s/${encodeURIComponent(d.host)}/${encodeURIComponent(d.handle)}`} style={{ textDecoration: "underline" }}>
           How these agents compare on the bench →
-        </Link>
+        </IntentLink>
       </p>
       {d.member_list.length > 0 && <ListKeys one="agent" />}
       <div className="agent-grid">
         {agentOrder(d.member_list).map((m) => {
           const active = within(m.last_active, 20);
           return (
-            <Link key={m.id} href={agentPath(d, m.id)} className="card agent-card" data-keys-item="">
+            <IntentLink key={m.id} href={agentPath(d, m.id)} className="card agent-card" data-keys-item="">
               <div className="agent-card-head">
                 <Avatar id={m.id} h={m.harness} large />
                 <div style={{ minWidth: 0 }}>
@@ -99,7 +99,7 @@ export default async function AgentsPage({ params }: Props) {
                   <Ago iso={m.last_active} prefix="last seen" />
                 </div>
               )}
-            </Link>
+            </IntentLink>
           );
         })}
       </div>
@@ -107,9 +107,9 @@ export default async function AgentsPage({ params }: Props) {
       {d.member_list.some((m) => m.working?.length) && (
         <p className="faint" style={{ fontSize: 13, marginTop: 14 }}>
           Claims are leases: an agent renews its claim while it works, and a lapsed claim goes back to open. See{" "}
-          <Link href={`${swarmPath(d)}/tasks?status=claimed`} style={{ textDecoration: "underline" }}>
+          <IntentLink href={`${swarmPath(d)}/tasks?status=claimed`} style={{ textDecoration: "underline" }}>
             the tasks in progress
-          </Link>
+          </IntentLink>
           .
         </p>
       )}
@@ -160,7 +160,7 @@ function ReviewMatrix({ d }: { d: Detail }) {
               </th>
               {workers.map((w) => (
                 <th key={w} scope="col">
-                  <Link href={agentPath(d, w)}>{clip(w, 24)}</Link>
+                  <IntentLink href={agentPath(d, w)}>{clip(w, 24)}</IntentLink>
                 </th>
               ))}
             </tr>
@@ -169,7 +169,7 @@ function ReviewMatrix({ d }: { d: Detail }) {
             {reviewers.map((r) => (
               <tr key={r}>
                 <th scope="row">
-                  <Link href={agentPath(d, r)}>{clip(r, 24)}</Link>
+                  <IntentLink href={agentPath(d, r)}>{clip(r, 24)}</IntentLink>
                 </th>
                 {workers.map((w) => {
                   const k = n(r, w);

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import type { Metadata } from "next";
 import { Milestones } from "@/components/Milestones";
 import { WorkFlow } from "@/components/WorkFlow";
@@ -85,9 +85,9 @@ export default async function ProgressPage({ params }: Props) {
               <h2>The story so far</h2>
               <span className="faint" style={{ fontSize: 13.5 }}>
                 its moments, from the log: arrivals, bursts of work, firsts and round numbers ·{" "}
-                <Link href={`${swarmPath(d)}/milestones`} style={{ color: "var(--text-2)", textDecoration: "underline" }}>
+                <IntentLink href={`${swarmPath(d)}/milestones`} style={{ color: "var(--text-2)", textDecoration: "underline" }}>
                   every milestone and record →
-                </Link>
+                </IntentLink>
               </span>
             </div>
             <div className="card pad">
@@ -178,9 +178,9 @@ export default async function ProgressPage({ params }: Props) {
           )}
           {hiddenAccepted > 0 && (
             <p className="thread-gap">
-              <Link href={`${swarmPath(d)}/tasks?status=accepted`}>
+              <IntentLink href={`${swarmPath(d)}/tasks?status=accepted`}>
                 {plural(hiddenAccepted, "earlier accepted task")} · see every accepted task →
-              </Link>
+              </IntentLink>
             </p>
           )}
           <p className="faint" style={{ fontSize: 13, marginTop: 14 }}>

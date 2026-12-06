@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { importGraph, tree, treemap, type MapFile, type Tile } from "@/lib/codemap";
 import { clip, harness } from "@/lib/format";
@@ -275,9 +275,9 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
                     {a.id}
                     <span>{Math.round((100 * a.size) / Math.max(total, 1))}%</span>
                   </button>
-                  <Link href={`${agentBase}/${encodeURIComponent(a.id)}`} className="faint" aria-label={`${a.id}'s page`}>
+                  <IntentLink href={`${agentBase}/${encodeURIComponent(a.id)}`} className="faint" aria-label={`${a.id}'s page`}>
                     ↗
-                  </Link>
+                  </IntentLink>
                 </li>
               ))}
               {rest.length > 0 && (
@@ -287,9 +287,9 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
                     {rest.length} more {rest.length === 1 ? "agent" : "agents"}
                     <span>{Math.round((100 * restSize) / Math.max(total, 1))}%</span>
                   </button>
-                  <Link href={agentBase} className="faint" aria-label="All agents">
+                  <IntentLink href={agentBase} className="faint" aria-label="All agents">
                     ↗
-                  </Link>
+                  </IntentLink>
                 </li>
               )}
               {uncredited > 0 && (
@@ -366,7 +366,7 @@ function FileTile({
   const chars = Math.floor((t.w - 10) / 6.6);
   const label = t.w > 40 && t.h > 20 && chars > 3;
   return (
-    <Link
+    <IntentLink
       href={href(base, f.path)}
       className={`map-file${dim ? " dim" : ""}`}
       onPointerEnter={(e) => onShow(e, f)}
@@ -391,7 +391,7 @@ function FileTile({
           {bytes(f.size)}
         </text>
       )}
-    </Link>
+    </IntentLink>
   );
 }
 
@@ -470,7 +470,7 @@ function Imports({
         );
         const cls = `node${n.library ? " lib" : ""}${off ? " off" : ""}${hot === n.id ? " hot" : ""}`;
         return n.file ? (
-          <Link
+          <IntentLink
             key={n.id}
             href={href(base, n.file.path)}
             className={cls}
@@ -481,7 +481,7 @@ function Imports({
           >
             <title>{n.file.path}</title>
             {body}
-          </Link>
+          </IntentLink>
         ) : (
           <g key={n.id} className={cls} onPointerEnter={() => setHot(n.id)} onPointerLeave={() => setHot(null)}>
             <title>{`${n.label}: imported by ${n.uses} ${n.uses === 1 ? "file" : "files"}`}</title>

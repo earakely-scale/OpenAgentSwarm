@@ -1330,8 +1330,8 @@ function searchable(data, s) {
     if (f.lang !== "lean" && f.lang !== "python") continue;
     const at = { repo: s.repo.name, lines: f.count };
     if (NAV.has(f.path) && s.summary.handle === "big") {
-      for (const sym of outline(f.path, NAV.get(f.path)).symbols) {
-        if (sym.kind !== "namespace") decls.push({ ...declRow(sym, f.lang), ...at });
+      for (const [k, sym, all] of outline(f.path, NAV.get(f.path)).symbols.map((x, k, all) => [k, x, all])) {
+        if (sym.kind !== "namespace") decls.push({ ...declRow(sym, f.lang, all.slice(0, k)), ...at });
         else if (spaces.has(sym.full)) spaces.get(sym.full).sym.files++;
         else spaces.set(sym.full, { ...declRow({ ...sym, files: 1 }, f.lang), ...at });
       }

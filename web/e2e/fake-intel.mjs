@@ -56,7 +56,10 @@ export const NAV = new Map([
     "Swarm/Nav/Many.lean",
     ["namespace Swarm.Nav.Many", "", ..."abcdefghijklmn".split("").map((c, i) => `def ol_${c} : ℕ := ${i}`), "", "end Swarm.Nav.Many", ""].join("\n"),
   ],
-  ["tools/nav/core.py", ['"""Fixtures the code views read."""', "", "", "def helper(x):", '    """Doubles x."""', "    return 2 * x", "", "", "def uses_helper():", "    return helper(2) + helper(3)", ""].join("\n")],
+  [
+    "tools/nav/core.py",
+    ['"""Fixtures the code views read."""', "", "", "def helper(x):", '    """Doubles x."""', "    return 2 * x", "", "", "def uses_helper():", "    def twice(y):", "        return helper(y) + helper(y)", "", "    return twice(2) + helper(3)", ""].join("\n"),
+  ],
   ["tools/nav/cli.py", ["from core import helper", "", "", "def main():", "    return helper(1)", ""].join("\n")],
 ]);
 
@@ -97,7 +100,10 @@ export function outline(path, text) {
       let end = i + 1;
       while (end < lines.length && (lines[end] === "" || lines[end].length - lines[end].trimStart().length > m[1].length)) end++;
       const doc = /^\s*"""(.*)"""$/.exec(lines[i + 1] ?? "");
-      const sym = { kind: m[2], name: m[3], full: m[3], path, line: i + 1, head: i + 1, end, col: m[1].length + m[2].length + 1, signature: l.trim() };
+      // In the functions and classes it is inside, as their indentation says.
+      const around = out.filter((o) => o.head < i + 1 && i + 1 <= o.end && PY_DECL.exec(lines[o.head - 1])[1].length < m[1].length);
+      const sym = { kind: m[2], name: m[3], full: [...around.map((o) => o.name), m[3]].join("."), path, line: i + 1, head: i + 1, end, col: m[1].length + m[2].length + 1, signature: l.trim() };
+      if (around.length) sym.depth = around.length;
       if (doc) sym.doc = doc[1];
       out.push(sym);
     }

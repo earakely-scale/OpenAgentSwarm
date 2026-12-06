@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "../IntentLink";
 import { useEffect, useRef, useState } from "react";
 import { addFragment, isKept, keep, MAX_FOLLOWED, type Followed } from "@/lib/mine";
 
@@ -21,17 +21,17 @@ export function ThisIsMine({ host, handle, agent }: Followed) {
   }, [mine]);
   if (mine === "kept" || mine === "unkept")
     return (
-      <Link ref={next} href={mine === "unkept" ? `/me#${addFragment([f])}` : "/me"} className="btn btn-sm">
+      <IntentLink ref={next} href={mine === "unkept" ? `/me#${addFragment([f])}` : "/me"} className="btn btn-sm">
         <span aria-hidden="true">✓</span> On My agents
-      </Link>
+      </IntentLink>
     );
   if (mine === "full")
     return (
       <span className="faint" role="status" style={{ fontSize: 13 }}>
         My agents is full at {MAX_FOLLOWED} agents:{" "}
-        <Link ref={next} href="/me">
+        <IntentLink ref={next} href="/me">
           stop following one
-        </Link>{" "}
+        </IntentLink>{" "}
         to add this one.
       </span>
     );

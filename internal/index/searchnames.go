@@ -91,6 +91,8 @@ type nameRow struct {
 	// hidden is a declaration others can't name as it is: private in Lean, and in Python one whose name starts with an
 	// underscore or a function inside a function.
 	hidden bool
+	// nested is a Python declaration inside a function, which nothing outside that function can name.
+	nested bool
 }
 
 // isASCII reports whether s is ASCII alone.
@@ -134,7 +136,8 @@ func (rs *repoSearch) buildNames() {
 						owner, inner = dc.full[:dot], true
 					}
 					j, known := latest[owner]
-					r.hidden = strings.HasPrefix(dc.name, "_") || (inner && !(known && d.decls[j].kind == "class"))
+					r.nested = inner && !(known && d.decls[j].kind == "class")
+					r.hidden = strings.HasPrefix(dc.name, "_") || r.nested
 				}
 				rs.names = append(rs.names, r)
 			}
@@ -650,6 +653,9 @@ func (m nameMatch) hit() SearchHit {
 		sym = rs.symbol(symRef{r.doc, 'd', r.decl}, true)
 	}
 	h.Symbol = &sym
+	if r.nested {
+		h.Inside = r.full[:strings.LastIndexByte(r.full, '.')]
+	}
 	var f folded
 	if !r.ascii {
 		f.fold(r.full)

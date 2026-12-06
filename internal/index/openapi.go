@@ -1100,6 +1100,7 @@ var fieldDocs = map[string]string{
 	"SearchHit.snippets":     "Where it matches: for code up to three snippets of the best matches with a line around each, the best first; for a task or post up to two lines.",
 	"SearchHit.symbol":       "A declaration: what it is, its names, where it is, its signature and doc comment, as symbols gives them; for a namespace, its first command and the files that open it.",
 	"SearchHit.full_ranges":  "A declaration: where the terms match in symbol.full, as [start, end) in UTF-16 code units.",
+	"SearchHit.inside":       "A Python declaration inside a function: that function's full name, the only place its name means it, so nothing elsewhere can call or import it.",
 	"SearchHit.uses":         "A declaration: where it is used. Left out for a namespace, and for one whose uses the search didn't count in its time, as uses_left counts.",
 	"SearchHit.holder":       "A declaration: the worker who holds its lines; left out when none does or the count hasn't reached its file.",
 

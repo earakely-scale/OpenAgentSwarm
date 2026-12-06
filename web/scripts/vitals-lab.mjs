@@ -4,26 +4,34 @@
  * mid-range phone on a slow 4G network (Lighthouse's mobile profile: 412×823 at 1.75×, 150 ms round trips, 1.6 Mbps
  * down and 750 kbps up as DevTools throttles them, and the CPU slowed to a fixed speed), each held to its budgets in
  * scripts/vitals-budgets.json: largest contentful paint, cumulative layout shift, the pixels its content moved after
- * it first painted, total blocking time, and the bytes it transfers until it's quiet.
+ * it first painted, total blocking time, and the bytes it transfers until it's quiet. The pages visitors land on are
+ * loaded again as a first visit meets them on narrower phones (LATE): their fonts held back until after the first
+ * paint, so the text is drawn in the fallback faces first, and their layout shift held to a budget of its own.
  *
- * Every load of a page measures the same, so a budget can be close: one moment is now for the fake index, the site's
- * server and the browser (as in the visual mode), the site's fonts are in the browser's cache as they are after a
- * visitor's first page (a first visit's fonts race its first paint, and the page shifts or not as the race goes), and
- * the CPU is slowed to the same speed on any machine, not by the same factor: a benchmark in the browser says how fast
- * this machine is (`index`, as Lighthouse's BenchmarkIndex does), and the throttle is that over TARGET, so a fast
- * laptop and a CI runner block for about as long on the same page. Chrome leaves moves under 3 px out of CLS, so
- * `moved` counts them: every pixel the first two screens' elements moved in the layout after the first paint. A page
- * over a budget is loaded twice more, and fails if the median of its three loads is over it too.
+ * Every load of a page measures the same, so a budget can be close: one moment, a whole minute as the fake index
+ * keeps its own clock, is now for the fake index, the site's server and the browser (as in the visual mode), so every
+ * "3 min ago" reads the same in each load; the site's fonts are in the browser's cache as they are after a visitor's
+ * first page (a first visit's fonts race its first paint, and the page shifts or not as the race goes); and the CPU is
+ * slowed to the same speed on any machine, not by the same factor: a benchmark in the browser says how fast this
+ * machine is (`index`, as Lighthouse's BenchmarkIndex does), and the throttle is that over TARGET, so a fast laptop and
+ * a CI runner block for about as long on the same page. Chrome leaves moves under 3 px out of CLS, so `moved` counts
+ * them: the pixels each of the first two screens' elements moved in the layout after the first paint, up to 3 px an
+ * element, so a move CLS sees counts 3 however far it went. A sum of every pixel multiplied how a machine lays out text
+ * (its hinting, its fonts for the scripts the site's don't draw) by every element a move carried: the file view's list
+ * goes down about 130 px once who wrote the file loads, some twenty elements with it, and CI's runners measured 3,493 px
+ * where a laptop measured 3,358. Capped, a move counts the same however far, while a 1 px shift still adds a pixel for
+ * every element that wasn't moving. A page over a budget is loaded twice more, and fails if the median of its three
+ * loads is over it too.
  *
- *   node scripts/vitals-lab.mjs [--build] [--only name,...] [--runs n] [--prove] [--update] [--regress block|shift --on name] [--why]
+ *   node scripts/vitals-lab.mjs [--build] [--only name,...] [--runs n] [--prove] [--update] [--regress block|shift|fallback --on name] [--why]
  *
- * `--prove`, once every page is within its budgets, loads the first page again with each deliberate regression (block:
- * a 300 ms task once it has loaded; shift: everything moved down 1 px once it has painted), and each page that moves
- * after its first paint with the shift, and fails unless its budgets catch every one, so a budget can't drift loose
- * enough to let either through. `--regress` adds one of them to one page
- * (`--on`, the first by default) in the ordinary check. `--update` loads each page three times and sets its budgets at
- * the median plus a margin (MARGIN), for a change that means to move them; its commit says why. `--why` prints each
- * load's layout shifts with what moved.
+ * `--prove`, once every page is within its budgets, loads the first page again with a deliberate 300 ms task once it
+ * has loaded (block), every page with everything moved down 1 px once it has painted (shift), and the first late-fonts
+ * page with every fallback face drawn 15% wider (fallback), and fails unless the budgets catch every one, so a budget
+ * can't drift loose enough to let any through. `--regress` adds one of them to one page (`--on`, the first by default)
+ * in the ordinary check. `--update` loads each page three times and sets its budgets at the median plus a margin
+ * (MARGIN), for a change that means to move them; its commit says why. `--why` prints each load's layout shifts with
+ * what moved.
  *
  * It builds the site against the fake index when there's no such build (or with --build), as scripts/fuzz.mjs does,
  * whose build it reuses: VITALS_PORT (3300) is the site's port and FAKE_INDEX_PORT (8200) the fake index's.
@@ -66,16 +74,22 @@ const PHONE = {
  * page may take in all. */
 const QUIET_MS = 1500;
 const MAX_MS = 30_000;
+/** The farthest an element's move counts toward `moved`: the 3 px from which Chrome counts it in CLS. */
+const MOVE_CAP = 3;
+/** The pages loaded again as a first visit on a narrower phone meets them, with their fonts held back `delay` ms past
+ * the request: a swarm's head in both its forms, code, and the landing page. A late load is held to its layout shift
+ * alone, since what it downloads and how soon it paints are the fonts' and the ordinary load measures the rest. */
+const LATE = { pages: ["overview", "file", "home"], phones: [{ width: 360, height: 800 }, { width: 390, height: 844 }], delay: 1500 };
 /** Each budget over the median of three loads, the larger of a ratio and a floor: room for a CI runner's
  * differences from the machine the budgets were set on, and no more. TBT's room stays well under the 250 ms a 300 ms
- * task adds. `moved` is the same to the pixel in every load on every machine measured, so its room is a few pixels,
- * fewer than the elements a 1 px shift of a page moves (19 on the sparsest), and a page that moves nothing after its
- * first paint keeps a budget of 0 px. */
+ * task adds. `moved`'s room is a few pixels, for a stray pixel of rounding on another machine or a mover more or
+ * fewer, and fewer than the elements a 1 px shift of a page moves (19 on the sparsest). */
 const MARGIN = { lcp: [1.15, 250], cls: [1.05, 0.0005], moved: [1, 8], tbt: [1.25, 60], kb: [1.08, 8] };
-const budgetOf = (m) =>
+const budgetOf = (m, keys = Object.keys(MARGIN)) =>
   Object.fromEntries(
-    Object.entries(MARGIN).map(([k, [ratio, floor]]) => {
-      const b = k === "moved" && m[k] === 0 ? 0 : Math.max(m[k] * ratio, m[k] + floor);
+    keys.map((k) => {
+      const [ratio, floor] = MARGIN[k];
+      const b = Math.max(m[k] * ratio, m[k] + floor);
       return [k, k === "cls" ? Math.ceil(b * 1e4) / 1e4 : Math.ceil(b)];
     }),
   );
@@ -93,13 +107,13 @@ const { values: opt } = parseArgs({
   },
 });
 
-/** Each page by name, from what the fake index serves on big. */
+/** Each page by name, from what the fake index serves on big, then LATE's pages at each of its phones' widths. */
 async function pages() {
   const big = await (await fetch(`${INDEX}/v1/lookup?host=${HOST}&handle=big`)).json();
   const base = `/s/${HOST}/big`;
   const repo = encodeURIComponent(big.repositories[0].name);
   const writer = big.task_list.find((t) => t.status === "accepted" && t.worker && /^[a-z]/.test(t.worker))?.worker ?? "founder";
-  return [
+  const list = [
     ["home", "/"],
     ["overview", base],
     ["file", `${base}/code/${repo}/head/Swarm/Nav/Use.lean`],
@@ -116,6 +130,8 @@ async function pages() {
     ["join", "/join"],
     ["status", "/status"],
   ];
+  const late = LATE.pages.flatMap((name) => LATE.phones.map((phone) => [`${name}@${phone.width} late`, list.find(([n]) => n === name)[1], phone]));
+  return [...list, ...late];
 }
 
 const children = new Set();
@@ -158,12 +174,14 @@ function observe() {
       if (el instanceof HTMLElement && r.width && r.height && r.top < 2 * innerHeight && r.bottom > 0) placed.push([el, ...at(el)]);
     }
   };
-  window.__lab = () => {
+  window.__lab = (cap) => {
     const moved = placed.filter(([el]) => el.isConnected).reduce((n, [el, x, y]) => {
       const [x1, y1] = at(el);
-      return n + Math.abs(x1 - x) + Math.abs(y1 - y);
+      return n + Math.min(cap, Math.abs(x1 - x) + Math.abs(y1 - y));
     }, 0);
-    return { ...lab, moved, placed: placed.length };
+    // A fallback face whose every local font this machine lacks, which a late load would measure in another face.
+    const missing = [...document.fonts].filter((f) => / Fallback"?$/.test(f.family) && f.status === "error").map((f) => `${f.family.replaceAll('"', "")} ${f.weight}`);
+    return { ...lab, moved, placed: placed.length, missing };
   };
   new PerformanceObserver((l) => l.getEntries().forEach((e) => (lab.lcp = e.renderTime || e.loadTime || e.startTime))).observe({ type: "largest-contentful-paint", buffered: true });
   new PerformanceObserver((l) =>
@@ -175,23 +193,42 @@ function observe() {
   ).observe({ type: "paint", buffered: true });
   const label = (n) => (n instanceof Element ? `${n.localName}${n.id ? `#${n.id}` : ""}${n.classList[0] ? `.${n.classList[0]}` : ""}` : (n?.nodeName ?? "?"));
   const source = (x) => `${label(x.node)} ${Math.round(x.previousRect.y)}→${Math.round(x.currentRect.y)} h${Math.round(x.previousRect.height)}→${Math.round(x.currentRect.height)}`;
-  new PerformanceObserver((l) => l.getEntries().forEach((e) => !e.hadRecentInput && lab.shifts.push([e.startTime, e.value, e.sources.map(source).join("; ")]))).observe({ type: "layout-shift", buffered: true });
+  // Every shift, those Chrome marks as just after input too: the lab sends none, and Chrome marks a shift so when the
+  // layout viewport has just changed size, as when text drawn too wide in a fallback widens the page and its font
+  // narrows it again, a jump a visitor sees all the same.
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => lab.shifts.push([e.startTime, e.value, e.sources.map(source).join("; ")]))).observe({ type: "layout-shift", buffered: true });
   new PerformanceObserver((l) => l.getEntries().forEach((e) => lab.tasks.push([e.startTime, e.duration]))).observe({ type: "longtask", buffered: true });
 }
 
-/** The deliberate regressions --regress adds: a 300 ms task once the page has loaded, or the page moved down 1 px once
- * it has painted. */
+/** The deliberate regressions --regress adds: a 300 ms task once the page has loaded, the page moved down 1 px once it
+ * has painted, or every fallback face drawn 15% wider than the font it stands in for. */
 const REGRESSIONS = {
-  block: () =>
-    addEventListener("load", () => {
-      const end = performance.now() + 300;
-      while (performance.now() < end);
-    }),
-  shift: () =>
-    addEventListener("load", () => setTimeout(() => document.body.style.setProperty("padding-top", "1px"), 200)),
+  block: {
+    init: () =>
+      addEventListener("load", () => {
+        const end = performance.now() + 300;
+        while (performance.now() < end);
+      }),
+  },
+  shift: {
+    init: () => addEventListener("load", () => setTimeout(() => document.body.style.setProperty("padding-top", "1px"), 200)),
+  },
+  fallback: {
+    async route(context) {
+      let widened = 0;
+      await context.route("**/*.css", async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(/@font-face\s*\{[^}]*Fallback[^}]*\}/g, (face) =>
+          face.replace(/size-adjust:\s*([\d.]+)%/, (_, v) => (widened++, `size-adjust:${(Number(v) * 1.15).toFixed(2)}%`)),
+        );
+        await route.fulfill({ response, body });
+      });
+      return () => widened > 0 || "no stylesheet had a fallback face to widen";
+    },
+  },
 };
 /** The budgets that must catch each, so another number a load happens to go over doesn't stand in for them. */
-const CATCHES = { block: ["tbt"], shift: ["cls", "moved"] };
+const CATCHES = { block: ["tbt"], shift: ["cls", "moved"], fallback: ["cls"] };
 
 /** CLS as the web-vitals library counts it: the largest session window of shifts, each under a second apart and five
  * seconds long at most. */
@@ -252,18 +289,25 @@ const fontsOf = () =>
     .filter((f) => f.endsWith(".woff2"))
     .map((f) => `/_next/static/media/${f}`);
 
-/** One load of a page as the phone: its numbers once it has been quiet for QUIET_MS after it loaded. */
-async function load(browser, path, rate, regress, fonts, now) {
-  const context = await browser.newContext(PHONE);
+/** One load of a page as the phone, or with `late` as a first visit on that narrower phone, its fonts held back: its
+ * numbers once it has been quiet for QUIET_MS after it loaded. */
+async function load(browser, path, rate, regress, fonts, now, late) {
+  const context = await browser.newContext(late ? { ...PHONE, viewport: late } : PHONE);
   await context.clock.setFixedTime(now);
   await context.addInitScript(observe);
-  if (regress) await context.addInitScript(REGRESSIONS[regress]);
+  if (REGRESSIONS[regress]?.init) await context.addInitScript(REGRESSIONS[regress].init);
+  const applied = REGRESSIONS[regress]?.route ? await REGRESSIONS[regress].route(context) : undefined;
+  if (late)
+    await context.route("**/*.woff2", async (route) => {
+      await new Promise((r) => setTimeout(r, LATE.delay));
+      await route.continue();
+    });
   const page = await context.newPage();
   // The site's fonts, which a visitor's browser keeps from the first page it opened, before the page is opened as the
   // phone: a first visit's fonts race its first paint, and the layout the page draws in them would shift or not as
-  // the race goes.
+  // the race goes. A late load is that first visit, so its fonts come only once the page has painted without them.
   await page.goto(`${SITE}/robots.txt`);
-  await page.evaluate((urls) => Promise.all(urls.map((u) => fetch(u).then((r) => r.arrayBuffer()))), fonts);
+  if (!late) await page.evaluate((urls) => Promise.all(urls.map((u) => fetch(u).then((r) => r.arrayBuffer()))), fonts);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
   await cdp.send("Network.emulateNetworkConditions", NETWORK);
@@ -278,8 +322,12 @@ async function load(browser, path, rate, regress, fonts, now) {
   const res = await page.goto(SITE + path, { waitUntil: "load", timeout: MAX_MS });
   if (!res?.ok()) throw new Error(`${path} answered ${res?.status()}`);
   while (Date.now() - start < MAX_MS && (inFlight.size > 0 || Date.now() - lastChange < QUIET_MS)) await new Promise((r) => setTimeout(r, 100));
-  const lab = await page.evaluate(() => window.__lab());
+  const lab = await page.evaluate((cap) => window.__lab(cap), MOVE_CAP);
   await context.close();
+  const unapplied = applied?.();
+  if (typeof unapplied === "string") throw new Error(`the deliberate ${regress} didn't apply to ${path}: ${unapplied}`);
+  if (late && lab.missing.length)
+    throw new Error(`this machine has none of the local fonts ${lab.missing.join(", ")} names (app/fallbacks.css), so a late load would measure another face: install Arial and Menlo, or fonts-liberation and fonts-dejavu-core`);
   if (opt.why) {
     for (const [t, v, what] of lab.shifts) console.log(`  ${path} shift at ${Math.round(t)} ms (fcp ${Math.round(lab.fcp)}): ${v.toFixed(4)} ${what}`);
     console.log(`  ${path}: ${Math.round(lab.moved)} px moved, of ${lab.placed} elements placed at its first paint`);
@@ -289,6 +337,8 @@ async function load(browser, path, rate, regress, fonts, now) {
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const METRICS = ["lcp", "cls", "moved", "tbt", "kb"];
+/** What a late load is held to: the layout shift its fonts' arrival brings, beside what the page shifts anyway. */
+const LATE_METRICS = ["cls"];
 const medians = (loads) => Object.fromEntries(METRICS.map((k) => [k, median(loads.map((l) => l[k]))]));
 const over = (m, b) => METRICS.filter((k) => b?.[k] !== undefined && m[k] > b[k]);
 const UNIT = { lcp: " ms", cls: "", moved: " px", tbt: " ms", kb: " kB" };
@@ -304,9 +354,11 @@ async function main() {
   }
   await new Promise((r) => (fake.server.close(r), fake.server.closeAllConnections()));
   // One moment is now for the fake index, the site's server and the browser, as in the visual mode: every "3 min ago"
-  // is the same in each load, so no line wraps in one load and not the next. Timers run in real time. It is past the
-  // revalidation of every page the build rendered, so the first visit to each renders it again at this moment.
-  const now = new Date(Math.ceil(Math.max(Date.now(), statSync(join(WEB, ".next", "BUILD_ID")).mtimeMs + 60_000) / 1000) * 1000);
+  // is the same in each load, so no line wraps in one load and not the next. It is a whole minute, since the fake index
+  // starts its swarms' clocks at the minute, so a change made "now" reads "0s ago" in every run rather than as many
+  // seconds as the run started past the minute. Timers run in real time. It is past the revalidation of every page the
+  // build rendered, so the first visit to each renders it again at this moment.
+  const now = new Date(Math.ceil(Math.max(Date.now(), statSync(join(WEB, ".next", "BUILD_ID")).mtimeMs + 60_000) / 60_000) * 60_000);
   const stoppedIndex = await serve(FAKE, undefined, now, { stopped: true });
   await vacant(PORT);
   const stopped = { TZ: "UTC", OAS_FIXED_NOW: now.toISOString(), NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(join(WEB, "e2e", "fixed-clock.mjs")).href}`].filter(Boolean).join(" ") };
@@ -337,53 +389,65 @@ async function main() {
   const failed = [];
 
   /** A page's numbers: `runs` loads, and two more when their median is over a budget. */
-  const measure = async (name, path, regress) => {
+  const measure = async (name, path, regress, late) => {
     const loads = [];
-    for (let i = 0; i < Number(opt.runs); i++) loads.push(await load(browser, path, rate, regress, fonts, now));
-    if (over(medians(loads), budgets.pages[name]).length) while (loads.length < 3) loads.push(await load(browser, path, rate, regress, fonts, now));
+    for (let i = 0; i < Number(opt.runs); i++) loads.push(await load(browser, path, rate, regress, fonts, now, late));
+    if (over(medians(loads), budgets.pages[name]).length) while (loads.length < 3) loads.push(await load(browser, path, rate, regress, fonts, now, late));
     return { m: medians(loads), loads };
   };
 
   {
     const t = Date.now();
     const rows = [];
-    for (const [name, path] of list) {
+    for (const [name, path, late] of list) {
       const regress = opt.regress && (opt.on ?? list[0][0]) === name ? opt.regress : undefined;
       if (opt.update) {
         const loads = [];
-        for (let i = 0; i < 3; i++) loads.push(await load(browser, path, rate, undefined, fonts, now));
+        for (let i = 0; i < 3; i++) loads.push(await load(browser, path, rate, undefined, fonts, now, late));
         const m = medians(loads);
-        budgets.pages[name] = budgetOf(m);
+        budgets.pages[name] = budgetOf(m, late ? LATE_METRICS : undefined);
         rows.push({ name, m, loads, b: budgets.pages[name] });
         continue;
       }
-      const { m, loads } = await measure(name, path, regress);
+      const { m, loads } = await measure(name, path, regress, late);
       const b = budgets.pages[name];
       const bad = b ? over(m, b) : ["budget"];
       if (bad.length) failed.push(`${name} is over budget (${bad.map((k) => (k === "budget" ? "it has none" : `${k} ${m[k]}${UNIT[k]} > ${b[k]}`)).join(", ")})`);
       rows.push({ name, m, loads, b, bad, regress });
     }
-    console.log(`${"page".padEnd(16)}${["LCP ms", "CLS", "moved px", "TBT ms", "kB"].map((h) => h.padStart(14)).join("")}  loads`);
+    console.log(`${"page".padEnd(20)}${["LCP ms", "CLS", "moved px", "TBT ms", "kB"].map((h) => h.padStart(14)).join("")}  loads`);
     for (const r of rows) {
       const cell = (k) => `${r.m[k]}/${r.b?.[k] ?? "-"}`.padStart(14);
       const each = r.loads.length > 1 ? `  ${r.loads.map((l) => METRICS.map((k) => l[k]).join(" ")).join(" | ")}` : "";
-      console.log(`${r.name.padEnd(16)}${METRICS.map(cell).join("")}  ${r.loads.length}${r.regress ? `  (with a deliberate ${r.regress})` : ""}${r.bad?.length ? "  OVER" : ""}${each}`);
+      console.log(`${r.name.padEnd(20)}${METRICS.map(cell).join("")}  ${r.loads.length}${r.regress ? `  (with a deliberate ${r.regress})` : ""}${r.bad?.length ? "  OVER" : ""}${each}`);
     }
-    console.log(`(each cell: the median of the page's loads / its budget; ${((Date.now() - t) / 1000).toFixed(0)} s)`);
+    console.log(`(each cell: the median of the page's loads / its budget, a late load held to its CLS alone; ${((Date.now() - t) / 1000).toFixed(0)} s)`);
     if (opt.update) {
-      budgets.profile = { network: "slow 4G (Lighthouse mobile, DevTools throttling)", phone: "412x823 at 1.75x", cpu: `benchmark index ${TARGET}` };
+      budgets.profile = {
+        network: "slow 4G (Lighthouse mobile, DevTools throttling)",
+        phone: "412x823 at 1.75x",
+        cpu: `benchmark index ${TARGET}`,
+        late: `fonts ${LATE.delay} ms late, at ${LATE.phones.map((p) => `${p.width}x${p.height}`).join(" and ")}`,
+      };
       writeFileSync(BUDGETS, JSON.stringify(budgets, null, 2) + "\n");
       console.log(`vitals-lab: wrote ${rows.length} pages' budgets, the median of three loads plus a margin, to scripts/vitals-budgets.json`);
     }
   }
   if (opt.prove && !opt.update && !failed.length) {
-    // Both on the first page, and the shift again on each page that moves after its first paint, whose budget has
-    // room that a 1 px shift must still not fit in. One load each: a deliberate regression is far over (the block) or
-    // over to the pixel (the shift), which every load measures alike.
-    const moving = list.slice(1).filter(([n]) => budgets.pages[n]?.moved > 0);
-    const trials = [...Object.keys(REGRESSIONS).map((regress) => [...list[0], regress]), ...moving.map((page) => [...page, "shift"])];
-    for (const [name, path, regress] of trials) {
-      const m = await load(browser, path, rate, regress, fonts, now);
+    // The block and the shift on the first page, the shift again on each page that moves after its first paint, whose
+    // budget's room past its margin is pixels the shift must still not fit in, and the wider fallbacks on the first late
+    // page. One load each: a deliberate regression is far over (the block, the fallbacks) or over by as many pixels as
+    // the elements it moves (the shift), which every load measures alike.
+    const ordinary = list.filter(([, , late]) => !late);
+    const moving = ordinary.slice(1).filter(([n]) => budgets.pages[n]?.moved > MARGIN.moved[1]);
+    const firstLate = list.find(([, , late]) => late);
+    const trials = [
+      ...ordinary.slice(0, 1).flatMap(([name, path]) => [[name, path, undefined, "block"], [name, path, undefined, "shift"]]),
+      ...moving.map(([name, path]) => [name, path, undefined, "shift"]),
+      ...(firstLate ? [[...firstLate, "fallback"]] : []),
+    ];
+    for (const [name, path, late, regress] of trials) {
+      const m = await load(browser, path, rate, regress, fonts, now, late);
       const caught = over(m, budgets.pages[name]).filter((k) => CATCHES[regress].includes(k));
       console.log(`${name} with a deliberate ${regress}: ${caught.length ? `caught (${caught.map((k) => `${k} ${m[k]}${UNIT[k]} > ${budgets.pages[name][k]}`).join(", ")})` : "NOT caught"}`);
       if (!caught.length) failed.push(`${name}'s deliberate ${regress} wasn't caught`);

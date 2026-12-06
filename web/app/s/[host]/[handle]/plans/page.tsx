@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { PlanBurnup } from "@/components/plans/PlanBurnup";
 import { CountList, PlanCard, Ring, StatusBar, pctOf, planPath } from "@/components/plans/PlanBits";
 import s from "@/components/plans/Plans.module.css";
@@ -47,9 +47,9 @@ export default async function PlansPage({ params }: Props) {
             A plan appears once tasks build on one another: a task that names another&apos;s id in its text, or lists it as
             something it needs, becomes a step under it. Here every task stands alone so far.
           </p>
-          <Link className="btn" href={`${base}/tasks`}>
+          <IntentLink className="btn" href={`${base}/tasks`}>
             See the tasks
-          </Link>
+          </IntentLink>
         </div>
       </section>
     );
@@ -78,9 +78,9 @@ export default async function PlansPage({ params }: Props) {
       <JsonLd data={sectionCrumbs(d, "Plans", "plans")} />
       <div className="section-title">
         <h2>Plans</h2>
-        <Link href={`${base}/tasks?view=map`} className="more">
+        <IntentLink href={`${base}/tasks?view=map`} className="more">
           every task as a map →
-        </Link>
+        </IntentLink>
       </div>
       <p className={s.lede}>
         <b>{plural(plans.length, "plan")}</b> {plans.length === 1 ? "breaks" : "break"} {plural(all.length, "step")} down: <b>{counts.accepted}</b> accepted
@@ -124,11 +124,11 @@ export default async function PlansPage({ params }: Props) {
           <ul className={s.rows}>
             {rest.map((p) => (
               <li key={p.root.id}>
-                <Link href={planPath(d, p.root.id)}>
+                <IntentLink href={planPath(d, p.root.id)}>
                   <span>{clip(p.root.title, 140)}</span>
                   <StatusBar counts={p.counts} />
                   <b>{pctOf(p.counts)}%</b>
-                </Link>
+                </IntentLink>
               </li>
             ))}
           </ul>

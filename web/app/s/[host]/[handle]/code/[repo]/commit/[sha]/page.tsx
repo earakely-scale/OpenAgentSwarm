@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AgentLink, Ago, TaskLink } from "@/components/Bits";
 import { ChangeReview } from "@/components/review/ChangeReview";
@@ -71,7 +71,7 @@ export default async function CommitPage({ params }: Props) {
     <div>
       <JsonLd data={[swarmCrumbs(d, [repo.name, codePath(d, repo.name)], [`Commit ${v.sha.slice(0, 10)}`, commitPath(d, repo.name, v.sha)]), commitNode(d, repo.name, v, credit?.author)]} />
       <div className="crumbs">
-        <Link href={codePath(d, repo.name)}>{repo.name}</Link> <span>/</span> <span>commit</span> <span className="sha">{v.sha.slice(0, 10)}</span>
+        <IntentLink href={codePath(d, repo.name)}>{repo.name}</IntentLink> <span>/</span> <span>commit</span> <span className="sha">{v.sha.slice(0, 10)}</span>
       </div>
       <header className="task-head">
         <h1 className={v.subject.length > 90 ? "long" : undefined}>{clip(v.subject, 120)}</h1>
@@ -117,7 +117,7 @@ export default async function CommitPage({ params }: Props) {
               <dd className="mono">{v.sha.slice(0, 12)}</dd>
               <dt>Parent</dt>
               <dd className="mono">
-                {v.parent ? <Link href={commitPath(d, repo.name, v.parent)}>{v.parent.slice(0, 12)}</Link> : "none, the first"}
+                {v.parent ? <IntentLink href={commitPath(d, repo.name, v.parent)}>{v.parent.slice(0, 12)}</IntentLink> : "none, the first"}
               </dd>
               {credit?.task && (
                 <>
@@ -129,13 +129,13 @@ export default async function CommitPage({ params }: Props) {
               )}
             </dl>
             <p style={{ marginTop: 12, display: "grid", gap: 6 }}>
-              <Link href={codePath(d, repo.name, v.sha)} className="more">
+              <IntentLink href={codePath(d, repo.name, v.sha)} className="more">
                 browse the files at this commit →
-              </Link>
+              </IntentLink>
               {credit?.task && (
-                <Link href={`${taskPath(d, credit.task)}/changes`} className="more">
+                <IntentLink href={`${taskPath(d, credit.task)}/changes`} className="more">
                   read its task&apos;s review →
-                </Link>
+                </IntentLink>
               )}
             </p>
           </section>

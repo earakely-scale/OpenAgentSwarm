@@ -1,5 +1,5 @@
 import "server-only";
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import type { ReactNode } from "react";
 import { AgentLink, Ago, TaskLink } from "@/components/Bits";
 import { Avatar } from "@/components/EventRow";
@@ -234,9 +234,9 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
                 <b>{plural(own.files, "file")}</b> of {own.all.toLocaleString("en-US")} · <b>{bytes(own.bytes)}</b> of {bytes(own.total)},{" "}
                 <b>{Math.round((100 * own.bytes) / Math.max(1, own.total))}%</b> of {all.length > 1 ? "it" : repo}
               </span>
-              <Link href={base} className={s.more}>
+              <IntentLink href={base} className={s.more}>
                 its map →
-              </Link>
+              </IntentLink>
             </p>
             {own.files >= 4 && (
             <div
@@ -255,7 +255,7 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
                     {t.h > 34 && t.w > 50 && <b>{t.dir.name}/</b>}
                   </span>
                 ) : t.file ? (
-                  <Link
+                  <IntentLink
                     key={`f${i}`}
                     href={`${base}/${t.file.path.split("/").map(encodeURIComponent).join("/")}`}
                     tabIndex={-1}
@@ -265,7 +265,7 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
                     style={{ left: pct(t.x, W), top: pct(t.y, H), width: pct(t.w, W), height: pct(t.h, H), background: shade(folderOf(t.file.path)), animationDelay: `${Math.min(i * 12, 500)}ms` }}
                   >
                     {t.w > 30 && t.h > 14 && <span>{t.file.path.split("/").pop()}</span>}
-                  </Link>
+                  </IntentLink>
                 ) : null,
               )}
             </div>
@@ -273,9 +273,9 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
             <ul className={s.folders}>
               {own.folders.slice(0, 8).map((f) => (
                 <li key={f.path}>
-                  <Link href={f.path ? `${base}/${f.path.split("/").map(encodeURIComponent).join("/")}` : base} className="mono">
+                  <IntentLink href={f.path ? `${base}/${f.path.split("/").map(encodeURIComponent).join("/")}` : base} className="mono">
                     {f.path ? `${clip(f.path, 48)}/` : "the root"}
-                  </Link>
+                  </IntentLink>
                   <span className={s.share} aria-hidden="true">
                     <i style={{ width: `${Math.max(2, Math.round((100 * f.bytes) / Math.max(1, f.total)))}%`, background: shade(f.path) }} />
                   </span>
