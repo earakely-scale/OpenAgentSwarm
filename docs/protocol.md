@@ -1772,9 +1772,13 @@ tick. A host that stops ticking keeps a claim from lapsing and a proposal from c
 membership reads drand only when its host reads the public beacon (`drand_chain` in the card), so a test host on a
 private beacon leaves the check off. Under rules 4 it takes a round only from a beacon whose signature verifies under
 the swarm's beacon key, as a tick's must, so whoever answers for drand can't make an honest host look stalled. A host
-that hasn't ticked in its tenure yet (a new swarm's, or the standby an exit moved to) is measured from drand's round
-when the bridge first read it in that tenure, not from the old host's last tick, and the clock isn't judged at all after
-a passed `host.move`, which stops the host's ticks, or on a bridge stopped at newer rules. Then:
+is measured from no earlier than drand's round when the bridge first read it in the host's tenure (from the genesis or
+the `host.exit` that began it), and not at all before that read: a new swarm's host before its first tick, and the
+standby an exit or a handoff moved the swarm to, start from the clock the host before left, and the rules have the new
+host tick first at each review draw or claim window round that clock passed (no tick passes one), so its first ticks
+lag drand by as long as the takeover took. A new host that then stops ticking is found a `stall_after` after that read.
+The clock isn't judged at all after a passed `host.move`, which stops the host's ticks, or on a bridge stopped at newer
+rules. Then:
 
 1. **Notice.** It posts a `host.failure` notice to the relay, signed outside its author chain: `{"kind",
    "statement", "base_note"}`, and for fraud `"proof": {"index", "id", "reason"}`, the entry the rules refuse and
@@ -1831,7 +1835,9 @@ doesn't announce its move leaves bridges that wait for the announcement where th
 
 The relay's grace for a message counts from the receipt or, after an exit, from the new host's first tick, whichever
 is later: a new host is answerable only for what it could have logged. Under rules 5 a takeover also owes the messages
-the old host left out at once (Forced inclusion, below).
+the old host left out at once (Forced inclusion, below). Before it serves the swarm, the new host logs the relay's
+messages and ticks its clock up to drand's latest round, at each round no tick may pass first, so that its newest tick
+doesn't lag drand by as long as the takeover took.
 
 ## The host committee (rules 5)
 
@@ -1904,8 +1910,9 @@ took the swarm over without logging … in the relay's order"). Other entries ke
 
 **Failures.** Besides those under Leaving a failed host, a bridge that reads drand counts a committee's host failed
 (`handoff`) when drand is `handoff_rounds` past the later of `TermEnd` and the round it first read in the tenure with no
-`epoch.end`, or `handoff_rounds` past the round it first read after an `epoch.end` while no member took the next tenure
-over (no notice of it checks out, or its first is an exit's, which it then signs). It then posts an exit notice naming
+`epoch.end` (it waits for that read, whatever ticks the new host's clock owed came first), or `handoff_rounds` past the
+round it first read after an `epoch.end` while no member took the next tenure over (no notice of it checks out, or its
+first is an exit's, which it then signs). It then posts an exit notice naming
 the first member, in rotation from the leader of drand's epoch, that isn't the host being left or the member a stalled
 handoff named and holds the base, or, from a handoff's frozen log when no such member answers, the host being left,
 which retires the frozen tenure and takes the next one over; the frozen log may be the base. Once a handoff has stalled

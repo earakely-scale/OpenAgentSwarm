@@ -115,10 +115,10 @@ func (b *Bridge) failureLocked() string {
 
 // committeeFailureLocked is a rules-5 committee's own finding against the host, as drand (read by this bridge) has
 // it: the host is handoff_rounds past the later of its term's end and the round this bridge first read in its tenure
-// without an epoch.end, which while the host hasn't ticked waits for that read, as frozenLocked does: a takeover whose
-// term was over before it began (a handoff a witness outage held up) logs its epoch.end at once, and a round read
-// before the takeover would find it failed first; or the log is frozen by an epoch.end and no member took the next
-// tenure over handoff_rounds
+// without an epoch.end, which waits for that read, as frozenLocked does: a takeover whose term was over before it
+// began (a handoff a witness outage held up) logs its epoch.end at once, after any ticks its clock owes from before,
+// and a round read before the takeover, or measured from those ticks, would find it failed first; or the log is
+// frozen by an epoch.end and no member took the next tenure over handoff_rounds
 // after this bridge first read drand since, with no notice of that tenure or an exit's first; or the relay's first
 // notice of it is the incoming member's host.move and that member is silent (silentWinnerLocked). Call with b.mu held.
 func (b *Bridge) committeeFailureLocked() string {
@@ -129,10 +129,7 @@ func (b *Bridge) committeeFailureLocked() string {
 	switch {
 	case b.st.Moving == nil:
 		end, _ := b.st.TermEnd()
-		if b.tenureDrand > 0 {
-			end = max(end, b.tenureDrand)
-		}
-		if b.drandRound > satAdd(end, c.Handoff()) && (!b.untickedTenure || b.tenureDrand > 0) {
+		if b.drandRound > satAdd(max(end, b.tenureFrom), c.Handoff()) && !b.tenureUnread {
 			return "handoff"
 		}
 	case b.st.Handoff != nil && (b.firstNotice == nil || !b.firstNotice.Move) && b.handoffDrand > 0:
@@ -327,21 +324,18 @@ func (b *Bridge) drandEvery() time.Duration {
 // the last tick. A host that freezes time keeps a claim from lapsing and a proposal from closing without anyone's
 // message waiting, so the waiting-message check alone misses it. drand's own round, not this machine's clock, is
 // the measure: during a drand outage the host can't tick either, and nobody is at fault. A passed host.move stops
-// the host's ticks, and a replica frozen at newer rules stops its round, so neither counts. A host that hasn't
-// ticked in its tenure (a new swarm's, or the standby an exit moved to, whose replica still has the old host's last
-// round) is measured from drand's round when this bridge first read it in that tenure. Call with b.mu held.
+// the host's ticks, and a replica frozen at newer rules stops its round, so neither counts. A host is measured from
+// no earlier than drand's round when this bridge first read it in the host's tenure, and not before that read: a new
+// swarm's host before its first tick, and the standby an exit or a handoff moved the swarm to, start from the clock
+// the host before left, and the rules have the new host tick first at each draw or claim window round that clock
+// passed (state.TickRound), so its first ticks lag drand by as long as the takeover took. One that freezes the clock
+// is still found, a stall after that read. Call with b.mu held.
 func (b *Bridge) frozenLocked(stall time.Duration) bool {
-	if b.drandRound == 0 || b.hostSize > b.entries.len() || b.entries.bad > 0 || b.entries.missing > 0 ||
-		b.st.Moving != nil || b.upgrade != "" || !b.st.NeedsTick() {
+	if b.drandRound == 0 || b.tenureUnread || b.hostSize > b.entries.len() || b.entries.bad > 0 ||
+		b.entries.missing > 0 || b.st.Moving != nil || b.upgrade != "" || !b.st.NeedsTick() {
 		return false
 	}
-	last := b.st.Round
-	if b.untickedTenure {
-		if b.tenureDrand == 0 {
-			return false
-		}
-		last = max(last, b.tenureDrand)
-	}
+	last := max(b.st.Round, b.tenureFrom)
 	return b.drandRound > last+uint64(stall/(proto.DrandPeriod*time.Second))
 }
 
@@ -458,6 +452,7 @@ func (b *Bridge) pollDrand(ctx context.Context) {
 	b.mu.Lock()
 	checks := len(b.lagChecks) > 0
 	c := b.drandClientLocked()
+	tenure := b.st.Tenure
 	b.mu.Unlock()
 	if c == nil || (time.Since(b.drandAt) < b.drandEvery() && !checks) {
 		return
@@ -480,8 +475,9 @@ func (b *Bridge) pollDrand(ctx context.Context) {
 		return
 	}
 	b.drandRound = max(b.drandRound, latest.Round)
-	if b.untickedTenure && b.tenureDrand == 0 {
-		b.tenureDrand = latest.Round
+	// Only a read that began after this replica applied the tenure's first entry starts the tenure's clock.
+	if b.tenureUnread && b.st.Tenure == tenure {
+		b.tenureUnread, b.tenureFrom = false, latest.Round
 	}
 	// A read that began before this replica applied the epoch.end can return a round from before the handoff's: the
 	// handoff's deadlines count from a read no older than the handoff, or the next read would find it stalled at once.

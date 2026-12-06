@@ -340,6 +340,15 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 	if err != nil {
 		return fail(fmt.Errorf("the exit certificate: %w", err))
 	}
+	if !h.cfg.DisableTicks {
+		// Bounded tightly: the host's other swarms wait on h.mu meanwhile.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := s.tickUp(ctx); err != nil {
+			log.Printf("swarm %s: ticking up to drand after the takeover: %v; the next interval's tick goes on", handle,
+				err)
+		}
+		cancel()
+	}
 	// A folder under the name holds no swarm this host serves (New skipped it): the imported log replaces it.
 	os.RemoveAll(dir)
 	if err := os.Rename(stage, dir); err != nil {
@@ -619,6 +628,31 @@ func (s *Swarm) tick(ctx context.Context, force bool, by uint64) error {
 		}
 	}
 	return s.tickAt(b)
+}
+
+// tickUp ticks a swarm this host takes over up to drand's latest round before it serves it. Its clock is the one the
+// host before left, and the rules have it tick first at each draw or claim window round that clock passed
+// (state.TickRound): ticking once, as an interval or a deadline does, would leave its newest tick as far behind drand
+// as the takeover took, and members' bridges would find its clock frozen at once and leave it. The relay's messages go
+// in first, as before an interval's tick, so none waits past its grace behind the ticks.
+func (s *Swarm) tickUp(ctx context.Context) error {
+	s.DrainRelay(ctx)
+	for ctx.Err() == nil {
+		s.mu.Lock()
+		n := s.st.HostN
+		s.mu.Unlock()
+		if err := s.Tick(ctx, true); err != nil {
+			return err
+		}
+		latest, _ := s.h.drand.Last()
+		s.mu.Lock()
+		done := s.st.HostN == n || s.st.Round >= latest.Round
+		s.mu.Unlock()
+		if done {
+			return nil
+		}
+	}
+	return ctx.Err()
 }
 
 // tickAt appends a clock.tick at drand round b, unless the swarm is past it or a draw round comes before it.
