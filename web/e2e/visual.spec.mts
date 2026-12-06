@@ -25,6 +25,9 @@ const heading = (name: string | RegExp) => (p: Page) => p.getByRole("heading", {
 /** A file's outline list, whose marked declaration follows the reader's place (see the file state). */
 const outline = (p: Page) => [p.getByRole("navigation", { name: "Outline" }).locator("ol")];
 const wide = (p: Page) => p.viewportSize()!.width >= 1000;
+/** The summary of who wrote a file, which comes once the page is idle and moves the code below it down: a state that
+ * points at a name waits for it first, or the name moves out from under the pointer in some runs and not others. */
+const whoWrote = (p: Page) => expect(p.getByRole("button", { name: "Who wrote this" })).toBeVisible();
 
 type State = {
   name: string;
@@ -102,7 +105,7 @@ const STATES: State[] = [
     // Code navigation in: the file's first linked name, which every size draws (a phone keeps the outline in a sheet).
     ready: (p) => p.locator("[data-intel-code] pre a").first(),
     // Who wrote the file comes once the page is idle: its summary over the code is part of the state.
-    act: (p) => expect(p.getByRole("button", { name: "Who wrote this" })).toBeVisible(),
+    act: whoWrote,
     // Which declaration the outline marks follows the reader's place, which a full-page capture moves as it resizes the
     // view to the page's height: its list is painted over, its heading and filter compared.
     mask: outline,
@@ -153,6 +156,7 @@ const STATES: State[] = [
     path: code(big, "Swarm/Nav/Use.lean"),
     ready: (p) => p.locator("pre[data-intel] a[data-ci]").first(),
     act: async (p) => {
+      await whoWrote(p);
       const name = p.locator("pre[data-intel] a[data-ci]", { hasText: /^sq_pos$/ }).first();
       if (wide(p)) {
         // In the middle of the view, where the card has room below its name, over none of the lines around it.
@@ -280,6 +284,7 @@ const STATES: State[] = [
     path: code(big, "Swarm/Nav/Basic.lean"),
     ready: (p) => p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }),
     act: async (p) => {
+      await whoWrote(p);
       const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
       // A tap on a phone, whose names show no card on a touch, as a visitor's thumb does.
       await (p.viewportSize()!.width >= 1000 ? own.click() : own.tap());
