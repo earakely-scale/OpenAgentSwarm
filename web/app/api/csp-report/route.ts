@@ -16,22 +16,25 @@ const word = (v: unknown) => (typeof v === "string" && /^[a-z-]{1,40}$/.test(v) 
 const answer = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 
 /** An address as the log keeps it, without the query or fragment, which may hold what a visitor typed: a path on the
- * page's own origin, an origin and path on another, a scheme alone for one with no host (a blob, an extension's
- * script), and a browser's keyword (inline, eval, trusted-types-sink) as it is. */
-function place(v: unknown, origin: string) {
+ * site's own host, an origin and path on another, a scheme alone for one with no host (a blob, an extension's script),
+ * and a browser's keyword (inline, eval, trusted-types-sink) as it is. */
+function place(v: unknown, site: string) {
   if (typeof v !== "string" || !v) return "";
   if (/^[a-z-]{1,40}$/.test(v)) return v;
   if (!URL.canParse(v)) return "";
   const u = new URL(v);
   if (u.protocol !== "http:" && u.protocol !== "https:") return u.protocol;
-  return `${u.origin === origin ? "" : u.origin}${u.pathname}`.slice(0, 300);
+  return `${u.host === site ? "" : u.origin}${u.pathname}`.slice(0, 300);
 }
 
 /**
  * A violation of the site's Content-Security-Policy (lib/csp.ts) a visitor's browser met, written to the site's log
  * with the deployment it ran: none should ever arrive, as the e2e suite fails on any. Browsers send each as
  * application/csp-report, which another site's page can't send without a preflight this route never answers, so what
- * arrives is a browser's report or a client's own claim, bounded by its limit. Nothing is kept but the line.
+ * arrives is a browser's report or a client's own claim, bounded by its limit. Another site may name this route its
+ * own report-uri, so its browsers report here too: only addresses on the host the report was sent to (the Host a
+ * browser names, which on Vercel is the domain it asked) read as paths, and the rest keep their origin. Next's own
+ * address for the request names the host it listens on, not that one. Nothing is kept but the line.
  */
 export async function POST(req: Request) {
   if (!/^application\/csp-report\b/i.test(req.headers.get("content-type") ?? "")) return answer(415);
@@ -50,15 +53,14 @@ export async function POST(req: Request) {
   if (!isObject(r)) return answer(400);
   const full = overall("");
   if (full) return new Response(null, { status: 429, headers: { "Retry-After": String(full) } });
-  const page = own(r, "document-uri");
-  const origin = typeof page === "string" && URL.canParse(page) ? new URL(page).origin : "";
+  const site = req.headers.get("host") ?? "";
   const sample = own(r, "script-sample");
   const report = {
     directive: word(own(r, "effective-directive")) || word(own(r, "violated-directive")),
     disposition: own(r, "disposition") === "report" ? "report" : "enforce",
-    page: place(page, origin),
-    blocked: place(own(r, "blocked-uri"), origin),
-    source: place(own(r, "source-file"), origin),
+    page: place(own(r, "document-uri"), site),
+    blocked: place(own(r, "blocked-uri"), site),
+    source: place(own(r, "source-file"), site),
     line: num(own(r, "line-number")),
     column: num(own(r, "column-number")),
     sample: typeof sample === "string" ? sample.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 80) : "",

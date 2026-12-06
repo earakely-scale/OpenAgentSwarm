@@ -487,6 +487,24 @@ async function main() {
   if (feeds.some((r) => r.status === 404 && !/s-maxage=\d+/.test(r.headers["cache-control"] ?? ""))) failures.push("a made-up agent's feed answered 404 with nothing for the CDN to keep it by");
   if (feeds.some((r) => ![404, 429, 503].includes(r.status))) failures.push(`a made-up agent's feed answered ${[...new Set(feeds.map((r) => r.status))].join(", ")}`);
 
+  // Another site may name /api/csp-report its own report-uri: its reports keep their origin in the log, and only the
+  // site's own addresses read as paths.
+  const reported = [
+    [`http://127.0.0.1:${PORT}`, "", "198.51.100.21"],
+    ["https://evil.example", "https://evil.example", "198.51.100.22"],
+  ];
+  for (const [origin, , ip] of reported) {
+    const at = (p) => `${origin}${p}?q=1`;
+    const body = JSON.stringify({ "csp-report": { "document-uri": at("/learn"), "effective-directive": "script-src-elem", "blocked-uri": at("/x.js"), "source-file": at("/app.js") } });
+    const r = await send({ method: "POST", path: "/api/csp-report", body, headers: { "Content-Type": "application/csp-report", "x-real-ip": ip } });
+    if (r.status !== 204) failures.push(`a report from a page at ${origin} answered ${r.status}`);
+  }
+  await new Promise((r) => setTimeout(r, 300));
+  for (const [origin, kept] of reported) {
+    const line = `"page":"${kept}/learn","blocked":"${kept}/x.js","source":"${kept}/app.js"`;
+    if (!log.includes(line)) failures.push(`a report from a page at ${origin} wasn't logged as ${line}`);
+  }
+
   // The proxy's matcher against decodeURIComponent, on paths made of every kind of escape.
   const matcher = new RegExp(`^${JSON.parse(/matcher: ("[^\n]+"),/.exec(readFileSync(join(WEB, "proxy.ts"), "utf8"))[1])}$`);
   const pieces = ["a/", "%", "%41", "%2F", "%e0", "%E0%A4", "%E0%A4%A4", "%C0%AF", "%C3%A9", "%c3%a9", "%ED%A0%80", "%ED%9F%BF", "%F0%9F%98%80", "%F4%90%80%80", "%F4%8F%BF%BF", "%80", "%FF", "%A", "%zz", "x"];
@@ -510,7 +528,7 @@ async function main() {
     if (matcher.test(path) !== (r.status === 400)) failures.push(`${path} answered ${r.status}`);
   }
   console.log(`fuzz: the proxy's matcher agreed with decodeURIComponent on 50,000 paths (${mismatched} not), and the site on ${sample.length}`);
-  const sent = cases.length + one.length + crowd.length + 1 + v1one.length + v1crowd.length + madeUp.length + 3 + feeds.length + sample.length;
+  const sent = cases.length + one.length + crowd.length + 1 + v1one.length + v1crowd.length + madeUp.length + 3 + feeds.length + reported.length + sample.length;
 
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   console.log(`\n${"route".padEnd(18)} ${"requests".padStart(8)}  ${"slowest".padStart(8)}  ${"largest".padStart(9)}  statuses`);

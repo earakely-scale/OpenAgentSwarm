@@ -285,8 +285,9 @@ repository's security advisories (`SECURITY.md`).
     `/_vercel/insights/script.js`). Static files' policy leaves Trusted Types out: it applies only to a worker one
     starts, and Turbopack's worker loads its chunks by plain address.
   - *Reports.* `report-uri /api/csp-report`, which every engine sends at once: each violation is a line in the site's
-    log (`csp-violation {…}`: the directive, the page's path, what was refused by path or keyword, never a query, and
-    up to 40 characters of a refused script or string). The e2e suite fails a page on any `securitypolicyviolation`
+    log (`csp-violation {…}`: the directive, the page, what was refused by address or keyword, never a query, and up
+    to 40 characters of a refused script or string; the site's own addresses as paths, another origin's with it, as
+    another site's pages report here if it names this route its own `report-uri`). The e2e suite fails a page on any `securitypolicyviolation`
     (`e2e/checks.mts`) and a mode on any report its server logged (`e2e/run.mjs`), in every mode and engine. A change
     to the policy goes out as `Content-Security-Policy-Report-Only` beside the one in force first (without
     `frame-ancestors`, which report-only ignores and browsers log an error for), and is enforced once neither the
