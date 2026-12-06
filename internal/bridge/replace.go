@@ -59,8 +59,8 @@ func (b *Bridge) relayLostLocked() bool {
 }
 
 // errRelayForked is what a read of a relay this bridge holds a fork proof against gives: the bridge never makes one.
-var errRelayForked = errors.New("this bridge holds a proof that the relay signed two histories of the mailbox " +
-	"(relay-fork.json) and reads it no more")
+var errRelayForked = errors.New("this bridge holds a proof that the relay signed two histories of the mailbox, or a " +
+	"follow note that lies about its decision (relay-fork.json), and reads it no more")
 
 // A relay caught showing two histories of the mailbox (relay.Fork) stays caught: the bridge keeps the proof in
 // relay-fork.json, reads that relay no more, finds it lost at once whenever the log is frozen for a change of host with
@@ -85,9 +85,15 @@ func (b *Bridge) loadFork() {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if f.Kind() == "note" {
+		b.markLiedLocked(f.Relay)
+		b.alarm(fmt.Sprintf("FORK: this bridge holds a proof against relay %s: %v; relay-fork.json holds it", f.Relay,
+			&f))
+		return
+	}
 	b.markForkedLocked(f.Relay)
-	b.alarm(fmt.Sprintf("FORK: this bridge holds a proof that relay %s signed two histories of the mailbox: %v. It "+
-		"reads that relay no more; relay-fork.json holds the proof", f.Relay, &f))
+	b.alarm(fmt.Sprintf("FORK: this bridge holds a proof against relay %s: %v. It reads that relay no more; "+
+		"relay-fork.json holds the proof", f.Relay, &f))
 }
 
 // keepForkLocked keeps a proof of a relay's fork in relay-fork.json, the newest one this bridge found, and marks the
@@ -96,6 +102,24 @@ func (b *Bridge) keepForkLocked(f *relay.Fork) error {
 	b.markForkedLocked(f.Relay)
 	raw, _ := json.MarshalIndent(f, "", " ")
 	return durable.WriteFile(filepath.Join(b.Dir, "relay-fork.json"), raw, 0o600)
+}
+
+// keepLieLocked keeps a proof that a relay's follow note lies about its decision in relay-fork.json, unless that holds
+// a proof that a relay showed two histories of its mailbox, which takes precedence. Call with b.mu held.
+func (b *Bridge) keepLieLocked(f *relay.Fork) error {
+	b.markLiedLocked(f.Relay)
+	if len(b.forked) > 0 {
+		return nil
+	}
+	raw, _ := json.MarshalIndent(f, "", " ")
+	return durable.WriteFile(filepath.Join(b.Dir, "relay-fork.json"), raw, 0o600)
+}
+
+func (b *Bridge) markLiedLocked(vkey string) {
+	if b.lied == nil {
+		b.lied = map[string]bool{}
+	}
+	b.lied[vkey] = true
 }
 
 func (b *Bridge) markForkedLocked(vkey string) {

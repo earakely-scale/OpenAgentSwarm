@@ -262,11 +262,13 @@ func (b *Bridge) submitProved(ctx context.Context, rp state.Relay, m proto.Messa
 	return e, status, err
 }
 
-// relayFollow is a relay's follow note, as this bridge last fetched it. It is kept in relay-follow.json, so that a
-// bridge restarted once that relay is gone can still take the next one up.
+// relayFollow is a relay's follow note, as this bridge last fetched it, and the bridge's own evidence of the first
+// notice of the note's next tenure in that relay's mailbox, from the witnessed copy it read (relay.NoticeEvidence). It
+// is kept in relay-follow.json, so that a bridge restarted once that relay is gone can still take the next one up.
 type relayFollow struct {
-	Relay  state.Relay  `json:"relay"`
-	Follow relay.Follow `json:"follow"`
+	Relay  state.Relay           `json:"relay"`
+	Follow relay.Follow          `json:"follow"`
+	Own    *relay.NoticeEvidence `json:"own,omitempty"`
 }
 
 // loadFollow reads the follow note this bridge kept, if any.
@@ -281,9 +283,16 @@ func (b *Bridge) loadFollow() {
 	b.mu.Unlock()
 }
 
-// keepFollowLocked keeps f as the latest follow note, on disk first when it is new. Call with b.mu held.
+// keepFollowLocked keeps f as the latest follow note, on disk first when it is new. Evidence of its next tenure's
+// first notice that this bridge found before, for the same relay, is kept with it unless f brings its own. Call with
+// b.mu held.
 func (b *Bridge) keepFollowLocked(f relayFollow) {
-	if b.follow != nil && b.follow.Relay == f.Relay && b.follow.Follow.Note == f.Follow.Note {
+	if old := b.follow; f.Own == nil && old != nil && old.Relay == f.Relay && old.Own != nil &&
+		evidenceOf(old.Own, f) {
+		f.Own = old.Own
+	}
+	if b.follow != nil && b.follow.Relay == f.Relay && b.follow.Follow.Note == f.Follow.Note &&
+		b.follow.Own == f.Own {
 		return
 	}
 	raw, _ := json.Marshal(f)
@@ -323,8 +332,9 @@ func (b *Bridge) fetchFollow(ctx context.Context, rp state.Relay) (relay.Follow,
 
 // keepFollow fetches the follow note of the relay this bridge reads, when the policy names a relay to come after it
 // (a voted change waiting for the next takeover, or a backup): that relay takes the swarm up from it, and once this
-// one is gone, from the copy kept here. A relay's note changes only with a post, so it is fetched again only when the
-// read brought new entries (grew), or when the note kept isn't this relay's.
+// one is gone, from the copy kept here. A relay's note changes only with a post, so it is fetched again only after a
+// read that took entries (grew), so that it carries any decision this bridge acted on, or when the note kept isn't
+// this relay's. Each note is checked against the entries this bridge took (judgeFollowLocked).
 func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
 	b.mu.Lock()
 	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil
@@ -335,27 +345,103 @@ func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
 	}
 	if f, err := b.fetchFollow(ctx, rp); err == nil {
 		b.mu.Lock()
-		b.keepFollowLocked(relayFollow{Relay: rp, Follow: f})
+		b.keepFollowLocked(relayFollow{Relay: rp, Follow: f, Own: b.judgeFollowLocked(rp, f)})
 		b.mu.Unlock()
 	}
 }
 
+// judgeFollowLocked checks a follow note of rp, the relay this bridge reads, against the entries it took from rp's
+// mailbox, each under a checkpoint the witness quorum cosigned: it returns the evidence of the first notice of the
+// note's next tenure there, the one this bridge acted on, which a relay taken up from the note inherits as its
+// decision (relay.Bootstrap), unless the note names another relay's decision. A note that claims its decision is
+// that first notice while the entries show another lies: the bridge raises FORK and keeps the portable proof in
+// relay-fork.json, unless that holds a proof that rp showed two histories of its mailbox. It goes on reading rp: the
+// lie misleads only a relay taken up from the note, which this bridge's evidence corrects, while rp's witnessed
+// mailbox still orders the swarm; finding rp lost for it mid-handoff would race a replacement against the incoming
+// member's move. Call with b.mu held.
+func (b *Bridge) judgeFollowLocked(rp state.Relay, f relay.Follow) *relay.NoticeEvidence {
+	v, err := relay.ViewFollow(f.Note, rp.VKey)
+	if err != nil || !v.Firsts || b.mailbox == nil || b.mailbox.VKey != rp.VKey || b.relayName != rp.Name {
+		return nil
+	}
+	evidence := func(i int64) *relay.NoticeEvidence {
+		for _, r := range b.relayed {
+			if r.Index == i {
+				return b.mailbox.Evidence(i, r.entry.Message)
+			}
+		}
+		return nil
+	}
+	var first *RelayedEntry
+	for _, r := range b.relayed {
+		if tenure, ok := relay.NoticeTenure(r.m); ok && tenure == v.Tenure+1 {
+			first = r
+			break
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	own := evidence(first.Index)
+	if own == nil || v.Decided != "" && v.By != rp.VKey {
+		return nil
+	}
+	if v.Claim >= 0 {
+		proof := own
+		if v.Claim < first.Index {
+			proof = evidence(v.Claim) // the claimed entry, which isn't the first notice
+		}
+		if proof != nil {
+			fork := &relay.Fork{Swarm: b.cfg.SwarmID, Relay: rp.VKey, Checkpoint: proof.Checkpoint, Note: f.Note,
+				Entry: proof}
+			if fork.Check() == nil && !b.lied[rp.VKey] && !b.forkedLocked(&rp) {
+				if werr := b.keepLieLocked(fork); werr != nil {
+					b.log.Printf("relay: can't keep the proof of the relay's lying note: %v", werr)
+				}
+				b.alarm(fmt.Sprintf("FORK: relay %s signed a follow note whose decision of tenure %d isn't the first "+
+					"notice of that tenure in its witnessed mailbox, %s at entry %d, which this bridge acted on. "+
+					"relay-fork.json holds the proof, which anyone with the relay's key can check. A relay that takes "+
+					"the swarm up from the note inherits that first notice instead; voters can replace the relay",
+					rp.Name, v.Tenure+1, first.ID, first.Index))
+			}
+		}
+	}
+	return own
+}
+
+// evidenceOf says whether e is evidence of the first notice of the next tenure of f's note.
+func evidenceOf(e *relay.NoticeEvidence, f relayFollow) bool {
+	v, err := relay.ViewFollow(f.Follow.Note, f.Relay.VKey)
+	var m proto.Message
+	if err != nil || json.Unmarshal(e.Message, &m) != nil || v.Decided != "" && v.By != f.Relay.VKey {
+		return false
+	}
+	tenure, ok := relay.NoticeTenure(m)
+	return ok && tenure == v.Tenure+1
+}
+
 // bootstrapFor is the bootstrap that takes rp to the swarm: the follow note of the relay this bridge read before rp,
-// fetched again when that relay answers, else as kept.
+// fetched again when that relay answers and this bridge holds no proof against it, else as kept; with this bridge's
+// own evidence of the first notice of its next tenure, when it found that relay's, else the relay's.
 func (b *Bridge) bootstrapFor(ctx context.Context, rp state.Relay) *relay.Bootstrap {
 	b.mu.Lock()
 	kept := b.follow
+	forked := kept != nil && b.forkedLocked(&kept.Relay)
 	b.mu.Unlock()
 	if kept == nil || kept.Relay.VKey == rp.VKey {
 		return nil
 	}
-	if f, err := b.fetchFollow(ctx, kept.Relay); err == nil {
+	if f, err := b.fetchFollow(ctx, kept.Relay); err == nil && !forked {
 		b.mu.Lock()
 		b.keepFollowLocked(relayFollow{Relay: kept.Relay, Follow: f})
 		kept = b.follow
 		b.mu.Unlock()
 	}
-	return kept.Follow.Bootstrap()
+	boot := kept.Follow.Bootstrap()
+	if kept.Own != nil && evidenceOf(kept.Own, *kept) {
+		boot.Evidence = kept.Own
+	}
+	return boot
 }
 
 func (b *Bridge) submitRelay(ctx context.Context, rp state.Relay, sub relay.Submission, id string) (relay.Entry, int,
@@ -743,7 +829,9 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b.keepFollow(ctx, *rp, len(entries) > 0)
+	if len(entries) == 0 {
+		b.keepFollow(ctx, *rp, false)
+	}
 	var checked []*RelayedEntry
 	for i, e := range entries {
 		r, why := b.checkRelayEntry(*rp, e, from+int64(i))
@@ -766,10 +854,21 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 		return err
 	}
 	b.relayBehind.Store(len(waiting) > 0)
+	if b.takeRelayed(rp, mbox, from, checked, waiting, forced, below) {
+		// After the entries are taken, so the note kept carries any decision this bridge acted on.
+		b.keepFollow(ctx, *rp, len(entries) > 0)
+	}
+	return nil
+}
+
+// takeRelayed takes the entries ReadRelay checked into this bridge's view of the relay, unless it was read again
+// meanwhile, and says whether it did.
+func (b *Bridge) takeRelayed(rp *state.Relay, mbox *relay.Witnessed, from int64, checked []*RelayedEntry,
+	waiting []relay.Entry, forced *state.State, below uint64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.mailbox != mbox || b.relayNext != from {
-		return nil // read again meanwhile, from the start or by another read
+		return false // read again meanwhile, from the start or by another read
 	}
 	b.noteMailboxLocked(waiting)
 	for _, r := range checked {
@@ -790,7 +889,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 		b.forcedRead = true // read after the takeover: it holds every message the new host owed
 	}
 	b.checkRelayedLocked(rp.Name)
-	return nil
+	return true
 }
 
 // checkRelayEntry checks a relay entry read at index want: the relay's receipt of it, and the author's signature on a

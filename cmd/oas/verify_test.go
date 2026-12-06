@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,7 @@ func TestVerifyChecksARelayForkProof(t *testing.T) {
 	}
 	forged := proof(forger, swarm)
 	forged.Relay = rs.VKey
+	lyingNote := lyingNoteProof(t, rs, swarm)
 	dir := t.TempDir()
 	for _, c := range []struct {
 		name    string
@@ -99,6 +101,7 @@ func TestVerifyChecksARelayForkProof(t *testing.T) {
 		problem string
 	}{
 		{"valid", proof(rs, swarm), ""},
+		{"note", lyingNote, ""},
 		{"forged", forged, "the proof doesn't check"},
 		{"unnamed", proof(stranger, swarm), "never named"},
 		{"elsewhere", proof(rs, "sha256:"+strings.Repeat("cd", 32)), "not this one"},
@@ -109,9 +112,13 @@ func TestVerifyChecksARelayForkProof(t *testing.T) {
 		os.WriteFile(path, raw, 0o600)
 		r := &verifyReport{named: rep.named}
 		verifyRelayFork(path, swarm, r, true)
+		kind, size := "checkpoints", int64(1)
+		if c.name == "note" {
+			kind, size = "note", 2
+		}
 		if c.problem == "" {
-			if len(r.Problems) != 0 || r.RelayFork == nil || !r.RelayFork.Checks || r.RelayFork.Kind != "checkpoints" ||
-				r.RelayFork.Size != 1 || !strings.Contains(r.RelayFork.Named, "relay.example the relay from entry 0") {
+			if len(r.Problems) != 0 || r.RelayFork == nil || !r.RelayFork.Checks || r.RelayFork.Kind != kind ||
+				r.RelayFork.Size != size || !strings.Contains(r.RelayFork.Named, "relay.example the relay from entry 0") {
 				t.Fatalf("%s: %+v, problems %q", c.name, r.RelayFork, r.Problems)
 			}
 			continue
@@ -131,4 +138,36 @@ func TestVerifyChecksARelayForkProof(t *testing.T) {
 	if len(r.Problems) != 1 {
 		t.Fatalf("a missing --relay-fork file: %q", r.Problems)
 	}
+}
+
+// lyingNoteProof is a proof that the relay rs signed a follow note lying about its decision of tenure 1: the note claims
+// a notice at entry 1 of its mailbox is that tenure's first, and entry 0, under a checkpoint rs signed, is a host.move
+// of tenure 1 whose receipt names it the first.
+func lyingNoteProof(t *testing.T, rs *tlog.Signer, swarm string) relay.Fork {
+	t.Helper()
+	standby := map[string]string{"name": "member-b", "url": "https://member-b.example", "key": "did:key:z", "vkey": "v"}
+	key := proto.NewKey()
+	move, _ := proto.NewMessage(swarm, map[string]any{"oas": "host.move", "statement": map[string]any{"swarm": swarm,
+		"tenure": 1, "base_size": 5, "base_root": "root", "target": standby}, "base_note": "note"}, "")
+	if err := proto.Sign(&move, proto.Meta{Swarm: swarm, Author: "member-b"}, key); err != nil {
+		t.Fatal(err)
+	}
+	id, canonical, _ := proto.ID(move)
+	receipt, _ := rs.SignNote(fmt.Sprintf("%s\n%s\n0\n%s\n7\nnotice 1 0\n", relay.ReceiptHeader, swarm, id))
+	var tree tlog.Tree
+	text, _, _ := bytes.Cut(receipt, []byte("\n\n"))
+	tree.Add(tlog.LeafFor(append(text, '\n')))
+	tree.Add(tlog.LeafFor([]byte("another entry")))
+	root, _ := tree.Root(2)
+	cp, _ := rs.Checkpoint(relay.MailboxOrigin(rs.VKey, swarm), 2, root)
+	incl, _ := tree.InclusionProof(2, 0)
+	body, _ := json.Marshal(map[string]any{"swarm": swarm, "rules": 5, "origin": "host/s/" + swarm + "/0",
+		"newest": map[string]any{"size": 5, "tick": 4, "round": 9}, "relays": map[string]any{}, "firsts": true,
+		"decided": map[string]any{"tenure": 1, "target": standby, "base": map[string]any{"size": 5, "root": "root"},
+			"notice": "sha256:" + strings.Repeat("0", 64), "by": rs.VKey,
+			"witnessed": map[string]any{"index": 1, "checkpoint": string(cp)}}})
+	note, _ := rs.SignNote(relay.FollowHeader + "\n" + string(body) + "\n")
+	return relay.Fork{Swarm: swarm, Relay: rs.VKey, Checkpoint: string(cp), Note: string(note),
+		Entry: &relay.NoticeEvidence{Relay: rs.VKey, Checkpoint: string(cp), Index: 0, Receipt: string(receipt),
+			Message: canonical, Inclusion: incl}}
 }

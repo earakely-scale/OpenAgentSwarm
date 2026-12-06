@@ -1013,11 +1013,11 @@ var cmdDocs = []cmdText{
 		summary: "Replay a membership's copy of the log from scratch, apart from its bridge, and check it against the host's signed checkpoint.",
 		about: []string{
 			"It rebuilds the state from every entry, reports any entry the rules refuse (which the host should never have logged), and checks that the checkpoint's root is the root of the entries replayed and that the witnesses the policy names cosigned it. Anyone holding a copy can check the swarm's history themselves.",
-			"It also checks the membership's relay-fork.json, which a bridge keeps when the relay signed two histories of the swarm's mailbox, or the proof --relay-fork names, one another member sent: of this swarm, against a relay the log's policy named, and checking under that relay's key. A proof that checks is reported as the relay's fork, no fault of the log; anything else is a problem.",
+			"It also checks the membership's relay-fork.json, which a bridge keeps when the relay signed two histories of the swarm's mailbox, or a follow note whose decision isn't the first notice of its tenure in its witnessed mailbox, or the proof --relay-fork names, one another member, or a relay that refused the note, sent: of this swarm, against a relay the log's policy named, and checking under that relay's key. A proof that checks is reported as the relay's fork, no fault of the log; anything else is a problem.",
 		},
 		env: []string{"OAS_HOME"},
 		examples: []docExample{{"oas verify", ""}, {"oas verify --agent founder --json", ""},
-			{"oas verify --relay-fork ./relay-fork.json", "Check a proof that the relay signed two histories of the mailbox."}},
+			{"oas verify --relay-fork ./relay-fork.json", "Check a proof that the relay signed two histories of the mailbox, or a lying follow note."}},
 		see:   []string{"doctor", "root"},
 		links: []docLink{learnLog, {"/swarms", "The swarm directory"}},
 	},

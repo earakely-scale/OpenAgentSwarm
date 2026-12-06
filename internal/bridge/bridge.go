@@ -313,6 +313,9 @@ type Bridge struct {
 	// forked holds the note keys of the relays this bridge holds a fork proof against (replace.go): it reads none of
 	// them again, and finds such a relay lost at once, and for good, whenever the log is frozen for a change of host.
 	forked map[string]bool
+	// lied holds the note keys of the relays this bridge holds a proof against of a follow note that lies about its
+	// decision (relay.go): it still reads them, whose witnessed mailbox orders the swarm as before.
+	lied map[string]bool
 	// The witnessing of the relay's mailbox (witnessing.go): how many entries read wait for a witnessed checkpoint and
 	// since when, what the witnesses said when last asked, and the alarm raised from it.
 	mailboxWaiting int

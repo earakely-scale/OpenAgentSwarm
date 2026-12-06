@@ -37,8 +37,8 @@ type verifyReport struct {
 		Final   bool     `json:"final"`   // cosigned by as many of the policy's witnesses as it requires
 		Matches bool     `json:"matches"` // its root is the root of the entries replayed here
 	} `json:"checkpoint,omitempty"`
-	// RelayFork is what the check of a proof that a relay signed two histories of the swarm's mailbox found: the
-	// membership's relay-fork.json, or the file --relay-fork names.
+	// RelayFork is what the check of a proof that a relay signed two histories of the swarm's mailbox, or a follow note
+	// that lies about its decision, found: the membership's relay-fork.json, or the file --relay-fork names.
 	RelayFork *verifyFork `json:"relay_fork,omitempty"`
 	Problems  []string    `json:"problems,omitempty"`
 
@@ -46,14 +46,15 @@ type verifyReport struct {
 }
 
 // verifyFork is a checked relay fork proof (relay.Fork). Its kind is "checkpoints", two checkpoints of one size with
-// two roots, or "receipts", a checkpoint the relay's receipts of its entries contradict.
+// two roots, "receipts", a checkpoint the relay's receipts of its entries contradict, or "note", a follow note whose
+// decision the relay's own witnessed mailbox shows isn't the first notice of its tenure.
 type verifyFork struct {
 	File   string `json:"file"`
 	Relay  string `json:"relay"`           // the relay's note key, as the proof names it
 	Named  string `json:"named,omitempty"` // how the swarm's log named that relay
 	Kind   string `json:"kind"`
 	Size   int64  `json:"size,omitempty"` // the size of the checkpoint the proof is about
-	Checks bool   `json:"checks"`         // the relay signed two histories of this swarm's mailbox
+	Checks bool   `json:"checks"`         // the relay signed two histories of this swarm's mailbox, or a lying note
 }
 
 // runVerify replays a membership's copy of the log from scratch, apart from its bridge, and checks it against the
@@ -106,7 +107,11 @@ func runVerify(args []string) error {
 			fmt.Printf("host checkpoint at %d, signed by %s; final: %v; matches the replayed log: %v\n", c.Size,
 				strings.Join(c.Signers, ", "), c.Final, c.Matches)
 		}
-		if f := rep.RelayFork; f != nil && f.Checks {
+		if f := rep.RelayFork; f != nil && f.Checks && f.Kind == "note" {
+			fmt.Printf("%s: relay %s (%s) signed a follow note whose decision isn't the first notice of its tenure in "+
+				"its mailbox, as its checkpoint of %d entries shows; the proof checks under its key\n", f.File, f.Relay,
+				f.Named, f.Size)
+		} else if f != nil && f.Checks {
 			fmt.Printf("%s: relay %s (%s) signed two histories of the swarm's mailbox: %s; the proof checks under "+
 				"its key\n", f.File, f.Relay, f.Named, map[string]string{
 				"checkpoints": fmt.Sprintf("two checkpoints of %d entries with two roots", f.Size),
@@ -142,10 +147,7 @@ func verifyRelayFork(path, swarm string, rep *verifyReport, must bool) {
 		problem("not a relay fork proof: " + err.Error())
 		return
 	}
-	v.Relay, v.Named, v.Kind = f.Relay, rep.named[f.Relay], "receipts"
-	if f.Other != "" {
-		v.Kind = "checkpoints"
-	}
+	v.Relay, v.Named, v.Kind = f.Relay, rep.named[f.Relay], f.Kind()
 	if cp, err := tlog.ParseCheckpoint([]byte(f.Checkpoint), f.Relay); err == nil {
 		v.Size = cp.Size
 	}
