@@ -209,6 +209,28 @@ type prior struct {
 	Origin string `json:"origin"`
 }
 
+// lostExit is the decision of the next tenure that the relay took the swarm up with as the replacement of a lost relay,
+// when a replacement that names this relay decides that tenure in its place: an exit the lost relay ordered, whose
+// takeover needs the quorum's certificate, as the replacement's does. Its notice is the lost relay's first, and the
+// members that find that relay lost sign the first replacement here instead (formal/relay's Rp decides by its first
+// replacement, whatever the lost relay decided); two statements of one tenure can't both gather the quorum, and should
+// the exit gather it after all from signatures carried here, the relay follows its takeover by its certificate
+// (carried). Nil for any other decision: a handoff's move, whose target needs no signatures and which a replacement
+// names at the same base, stays the tenure's.
+func (t *trust) lostExit(me string) *decision {
+	if d := t.Decided; t.Replacing && d != nil && d.Relay != me && d.Certify && !d.Handoff {
+		return d
+	}
+	return nil
+}
+
+// fits says whether a proof of the log of the tenure d decided shows what following that log takes: that the log
+// extends d's base, and for an exit at a rules-5 base, d's certificate. The proof is checked in full after.
+func (d *decision) fits(swarm string, p *Proof) bool {
+	return p.Base != nil && p.Base.Size == d.Base.Size &&
+		(!d.Certify || p.Exit != nil && p.Exit.Statement == d.statement(swarm))
+}
+
 // same says whether d and e are one decision: the same notice deciding the same tenure.
 func (d *decision) same(e *decision) bool {
 	return d != nil && e != nil && d.Notice == e.Notice && d.Tenure == e.Tenure
@@ -416,7 +438,9 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		return fmt.Errorf("%w: the proof %s", ErrNeedProof, fmt.Sprintf(format, a...))
 	}
 	cp, next, err := r.checkCheckpoint(t, swarm, []byte(p.Checkpoint))
-	if c := r.carried(t, swarm, p); err != nil && c != nil {
+	// A takeover by a certificate is followed when the relay decided no takeover of that log, or another statement of
+	// it: the same target may take one tenure over from two bases, and only one of them gathers the quorum.
+	if c := r.carried(t, swarm, p); c != nil && (err != nil || next != nil && !next.fits(swarm, p)) {
 		tc := t
 		tc.Decided = c
 		cp, next, err = r.checkCheckpoint(tc, swarm, []byte(p.Checkpoint))
@@ -1094,6 +1118,10 @@ func (t *trust) follow(d *decision, swarm string, relays policyRelays, me string
 		before, after = &prior{Key: t.hostKey, Origin: t.Origin}, t.Skip
 	}
 	then := t.Then
+	if then != nil && d.Carried && then.Base.Size <= d.Base.Size {
+		// Checked against the decided takeover of the same log from an earlier base: its base isn't past this tenure's.
+		then = nil
+	}
 	if then != nil && after == nil && then.From == d.origin(swarm) {
 		after, then = then, nil
 	}
