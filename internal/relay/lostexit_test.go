@@ -22,16 +22,23 @@ type lostExit struct {
 	rig             *rig // the backup's, to open it again
 	win, next       standby
 	winKey, nextKey ed25519.PrivateKey
+	other           standby // a third committee member, besides win and next
+	otherKey        ed25519.PrivateKey
 }
 
-func newLostExit(t *testing.T) *lostExit {
+// newLostExit makes the swarm and its backup relay, on g if not nil.
+func newLostExit(t *testing.T, g *rig) *lostExit {
 	t.Helper()
-	r1, g := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {})
+	r1 := newRig(t, func(*Relay) {}).open()
+	if g == nil {
+		g = newRig(t, func(*Relay) {})
+	}
 	backup := g.open()
 	w := newWorldOn(t, r1.VKey(), 5, true)
 	w.certified = true
 	win, winKey := w.addStandby("member-b")
 	next, nextKey := w.addStandby("member-c")
+	other, otherKey := w.addStandby("member-d")
 	w.policy["backup_relay"] = relayEntry(backup)
 	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1000, "alice")); err != nil {
 		t.Fatal(err)
@@ -61,7 +68,7 @@ func newLostExit(t *testing.T) *lostExit {
 		t.Fatalf("bob's signature carried to the backup: %v", err)
 	}
 	return &lostExit{w: w, early: early, earlyNote: earlyNote, backup: backup, rig: g, win: win, next: next,
-		winKey: winKey, nextKey: nextKey}
+		winKey: winKey, nextKey: nextKey, other: other, otherKey: otherKey}
 }
 
 func (x *lostExit) held() trust {
@@ -84,7 +91,7 @@ func (x *lostExit) replace(relay string, round uint64) error {
 // it kept bob's exit, whose target and tenure make the same log origin as the replacement's, and refused every proof
 // of win's log for not extending bob's base: the swarm froze for good at win's term's end.
 func TestRelayDecidesTheReplacementInPlaceOfTheLostRelaysExit(t *testing.T) {
-	x := newLostExit(t)
+	x := newLostExit(t, nil)
 	w, alice := x.w, x.w.keys["alice"]
 	if h := x.held(); !h.Replacing || h.Decided == nil || h.Decided.Base.Size != x.early.tree.Size() {
 		t.Fatalf("the backup took the swarm up with %+v, replacing %v; want bob's exit", h.Decided, h.Replacing)
@@ -163,7 +170,7 @@ func TestRelayDecidesTheReplacementInPlaceOfTheLostRelaysExit(t *testing.T) {
 // certificate, checked against the state root of the base's checkpoint, though it decided the replacement of the
 // same tenure to the same member. Without the base's checkpoint, or with a certificate short of the quorum, it doesn't.
 func TestRelayFollowsTheLostRelaysExitThatGatheredTheQuorum(t *testing.T) {
-	x := newLostExit(t)
+	x := newLostExit(t, nil)
 	alice := x.w.keys["alice"]
 	if err := x.replace(x.backup.VKey(), 1007); err != nil {
 		t.Fatalf("the replacement: %v", err)

@@ -195,7 +195,17 @@ gather the quorum after all from signatures carried to the backup, the backup fo
 as any carried exit (below): two statements of one tenure can't both gather it. Keeping the inherited exit instead, a
 backup refused every proof of the incoming member's log when the exit named that member too, since both take one log
 origin and the proofs didn't extend the exit's base, and the swarm froze at that member's term's end
-(`TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit`).
+(`TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit`). The backup's own decision of a tenure is never replaced:
+it replaces only a decision it took over from the lost relay's note, whose notice its mailbox doesn't hold.
+
+*A takeover shown by its certificate alone, twice.* A relay checks a post's proof against what it held when the post
+came in, outside its lock, so two posts in flight together are checked against the same trust. A takeover a proof shows
+by its certificate alone (the carried exit's, or the replacement's at a backup that holds no decision of it, as after a
+restart, which drops a decision taken over from the lost relay's note) moves the relay only while it is still the next
+tenure: a second post's proof of the same takeover, checked before the first moved the relay on, would follow it again
+and undo the decision the first post's notice had made of the tenure after, and the second notice would decide that
+tenure too, against the first notice in the mailbox that every member takes. The relay would then hold a decision no
+member follows, which it keeps across restarts since the notice is its own, and refuse every later log.
 
 *Why a quorum, when the target rule already keeps one host.* The model's `replace-noquorum` passes without it: naming
 `moving` is what keeps one host per tenure. The quorum keeps one member, the incoming member among them, from moving a
@@ -567,7 +577,11 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 - **An inherited exit** (the relay's `lostExit`, and `carried` for a proof that doesn't fit the decided statement):
   `TestRelayDecidesTheReplacementInPlaceOfTheLostRelaysExit` and `TestRelayFollowsTheLostRelaysExitThatGatheredTheQuorum`;
   `TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit` has a member's exit to the next member be the lost
-  relay's first notice, and the backup order the handoffs after the replacement.
+  relay's first notice, and the backup order the handoffs after the replacement. A stale proof of a carried takeover
+  (`keep`): `TestRelayKeepsItsDecisionAgainstAStaleCarriedProof`, `TestRelayDecidesATenureOnceFromConcurrentCarriedProofs`
+  and `TestRelayRestartedBehindTheSwarmFollowsTheTenuresItTook`; `TestCommitteeBackupRestartedBehindTheSwarmFollowsIt`
+  restarts the backup in the state the build before left it in, with the next handoff's notices waiting, and has it
+  order three handoffs.
 - **CLI**: `oas create --backup-relay <url>` (rules 5, beside `--relay`).
 - **Witnessed mailbox** (`internal/relay/mailbox.go`, `witnessed.go`): the mailbox log and its cosigning, `GET
   /relay/v1/{swarm}/checkpoint`, `GET /relay/v1/{swarm}/consistency?old=&new=` and `GET /witness/logs` on the relay;

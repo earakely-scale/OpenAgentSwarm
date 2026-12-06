@@ -1083,7 +1083,15 @@ func (t *trust) keep(v *verdict, swarm, me string) bool {
 		}
 		t.WitnessURLs = m
 	}
-	if d := v.succeeds; d != nil && (d.same(t.Decided) || d.same(t.Skip) || d.Carried) {
+	// A post's proof is checked against the trust as it was when the post came in, outside the relay's lock, and other
+	// posts may have moved the relay on since. A takeover the proof shows by its certificate alone moves it only while
+	// that is still the next tenure, and as the decision of it a notice made meanwhile: following it again once another
+	// post had would undo the decision made since of the tenure after, and the next notice would decide it again.
+	d := v.succeeds
+	if d != nil && d.Carried && t.Decided != nil && d.statement(swarm) == t.Decided.statement(swarm) {
+		d = t.Decided
+	}
+	if d != nil && (d.same(t.Decided) || d.same(t.Skip) || d.Carried && d.Tenure == t.Tenure+1) {
 		a := v.anchor
 		t.follow(d, swarm, v.relays, me)
 		t.Mapped, t.Newest = true, &a

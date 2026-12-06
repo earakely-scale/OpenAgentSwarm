@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,12 +36,29 @@ func TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
 	}
+	lostRelayAfterAnExit(t, false)
+}
+
+// TestCommitteeBackupRestartedBehindTheSwarmFollowsIt is the soak's recovery. The backup is put back in the state the
+// build before left it in, taken up from the lost relay's note with the member's exit as its decision of the tenure
+// the replacement took over, which refused every proof of the incoming member's log; it stops answering, and is
+// restarted on that state once the next handoff's move and the members' exits wait for it, as the soak's backup was.
+// It drops the lost relay's exit, follows the incoming member's tenure by the replacement's certificate, decides the
+// next tenure once by its first notice however many posts come together, and orders three handoffs from there.
+func TestCommitteeBackupRestartedBehindTheSwarmFollowsIt(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	lostRelayAfterAnExit(t, true)
+}
+
+func lostRelayAfterAnExit(t *testing.T, restart bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var backup *relay.Relay
+	var rb *restartable
 	var named state.Relay
 	c := startCommitteePolicy(t, ctx, true, nil, func(p *state.Policy, drandURL string) {
-		backup, named = openRelay(t, "relay-2", drandURL)
+		rb, named = openRestartable(t, "relay-2", drandURL)
 		p.BackupRelay = &named
 		// A term long enough to post the exit, have the bridges keep the relay's note of it, and lose the relay
 		// handoff_rounds before the term ends.
@@ -60,7 +79,7 @@ func TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit(t *testing.T) {
 		}
 		st := fb.State()
 		t.Fatalf("timed out waiting for %s: tenure %d, moving %v, relay %v; the backup follows %s; founder's alarms %v",
-			what, st.Tenure, st.Moving, st.Policy.Relay, followed(backup, c.id), alarms(fb))
+			what, st.Tenure, st.Moving, st.Policy.Relay, followed(rb.relay(), c.id), alarms(fb))
 	}
 	until("the first leader", 90*time.Second, func() bool { st := fb.State(); return st.Tenure >= 1 && st.Moving == nil })
 	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
@@ -168,11 +187,25 @@ func TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit(t *testing.T) {
 		t.Fatalf("tenure %d began with %+v; want the replacement to %s from the frozen log, past alice's exit's base "+
 			"%d", before+1, x, next.Name, size)
 	}
-	replaced := fb.State().Tenure
-	until("two handoffs ordered by the backup", 150*time.Second, func() bool {
+	replaced, handoffs := fb.State().Tenure, 2
+	if restart {
+		rb.down.Store(true)
+		rb.asTakenUp(t, c.id, c.relay)
+		until("the log frozen for the next handoff", 90*time.Second, func() bool {
+			post()
+			st := fb.State()
+			return st.Tenure == replaced && st.Moving != nil
+		})
+		// The incoming member's move waits for the backup, and the members' exits once they find the handoff
+		// stalled.
+		time.Sleep(6 * time.Second)
+		rb.restart(t)
+		handoffs = 3
+	}
+	until(fmt.Sprintf("%d handoffs ordered by the backup", handoffs), 240*time.Second, func() bool {
 		post()
 		st := fb.State()
-		return st.Tenure >= replaced+2 && st.Moving == nil
+		return st.Tenure >= replaced+handoffs && st.Moving == nil
 	})
 	waitFor(t, "every post on both replicas", func() bool {
 		return fb.State().Messages >= int64(sent) && alice.State().Messages >= int64(sent)
@@ -186,7 +219,7 @@ func TestCommitteeReplacesALostRelayWhoseFirstNoticeWasAnExit(t *testing.T) {
 	}
 	t.Logf("alice's exit to %s at entry %d was the lost relay's first notice of tenure %d; the replacement took it "+
 		"over at entry %d, and the backup follows %s", next.Name, size, before+1, committeeExits(fb)[before+1].BaseSize,
-		followed(backup, c.id))
+		followed(rb.relay(), c.id))
 }
 
 // followed is the tenure and base a relay's follow note says it follows, for a test's failure message.
@@ -219,4 +252,81 @@ func followed(r *relay.Relay, swarm string) string {
 		s += fmt.Sprintf(", tenure %d decided from entry %d", b.Decided.Tenure, b.Decided.Base.Size)
 	}
 	return s
+}
+
+// restartable is a relay behind a server that can stop answering, as a relay that is down does, and open again on its
+// folder, as an operator restarts it.
+type restartable struct {
+	dir, name, drandURL string
+	r                   atomic.Pointer[relay.Relay]
+	h                   atomic.Pointer[http.Handler]
+	down                atomic.Bool
+}
+
+// openRestartable starts a restartable relay named name on drandURL and returns it with how a policy names it.
+func openRestartable(t *testing.T, name, drandURL string) (*restartable, state.Relay) {
+	t.Helper()
+	x := &restartable{dir: t.TempDir(), name: name, drandURL: drandURL}
+	x.restart(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if x.down.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		(*x.h.Load()).ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	r := x.relay()
+	return x, state.Relay{Name: r.Name(), URL: srv.URL, VKey: r.VKey()}
+}
+
+func (x *restartable) relay() *relay.Relay { return x.r.Load() }
+
+// restart opens the relay again on its folder and has it answer.
+func (x *restartable) restart(t *testing.T) {
+	t.Helper()
+	r, err := relay.Open(x.dir, x.name, x.drandURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := r.Handler()
+	x.r.Store(r)
+	x.h.Store(&h)
+	x.down.Store(false)
+}
+
+// asTakenUp writes, while the relay is down, what it holds of swarm as a relay holds it once it took the swarm up from
+// lost's follow note and followed nothing since: the note's tenure, log and decisions, replacing lost.
+func (x *restartable) asTakenUp(t *testing.T, swarm string, lost *relay.Relay) {
+	t.Helper()
+	f, ok, err := lost.Follow(swarm)
+	if err != nil || !ok {
+		t.Fatalf("the lost relay's note: %v", err)
+	}
+	_, body, _ := strings.Cut(f.Note, relay.FollowHeader+"\n")
+	body, _, _ = strings.Cut(body, "\n")
+	var note map[string]any
+	if err := json.Unmarshal([]byte(body), &note); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(x.dir, "swarms", swarm+".trust.json")
+	raw, err := os.ReadFile(path)
+	var held map[string]any
+	if err != nil || json.Unmarshal(raw, &held) != nil {
+		t.Fatalf("the backup's trust: %v", err)
+	}
+	for _, k := range []string{"tenure", "host", "base", "origin", "newest", "witnesses", "quorum", "standbys", "decided",
+		"skip", "then", "prior", "relays"} {
+		if v, ok := note[k]; ok {
+			held[k] = v
+		} else {
+			delete(held, k)
+		}
+	}
+	held["replacing"] = true
+	delete(held, "inherited")
+	raw, _ = json.Marshal(held)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
