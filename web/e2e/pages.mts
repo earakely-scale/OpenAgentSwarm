@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, lifeBetween } from "./fake-life.mjs";
@@ -222,6 +223,13 @@ const ringContrast = (p: Tab) =>
     const [hi, lo] = [lum(drawn), lum(ground)].sort((x, y) => y - x);
     return (hi + 0.05) / (lo + 0.05);
   });
+
+/** Every accessibility problem axe finds inside `within`, whatever its impact, once its entrance has ended. */
+async function axeIn(p: Tab, within: string) {
+  await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+  const r = await new AxeBuilder({ page: p }).include(within).analyze();
+  return r.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html.replace(/\s+/g, " ").slice(0, 100)).join("; ")}`);
+}
 
 /** On a phone a diff's lines wrap under their marks: the code takes the table but its two numbers' narrow columns, and
  * each line's mark stays in the code's column. */
@@ -1511,9 +1519,10 @@ async function keysHelpAndOff(p: Tab) {
   expect(await ringContrast(p), "with a ring that reads against the panel, at 3:1 at least").toBeGreaterThanOrEqual(3);
   await expect(p.getByRole("banner"), "the help adds no banner of its own").toHaveCount(1);
   await expect(p.getByRole("contentinfo"), "nor a contentinfo").toHaveCount(1);
+  expect(await axeIn(p, "[data-keys-help]"), "the help passes axe").toEqual([]);
   await expect(help.getByRole("heading", { name: "Go to" }), "it lists the keys that go somewhere").toBeVisible();
   await expect(help.getByText("The tasks of newborn"), "the swarm's own among them").toBeVisible();
-  const close = help.getByRole("button", { name: "Close the shortcuts" });
+  const close = help.getByRole("button", { name: "esc, close the shortcuts" });
   const flip = help.getByRole("switch", { name: "Single-key shortcuts" });
   await p.keyboard.press(nextKey(p));
   await expect(flip, "Tab goes to its switch").toBeFocused();

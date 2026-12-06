@@ -103,7 +103,7 @@ export default function KeysHelp({ sections, onClose }: { sections: Sections; on
               {on ? "Single keys, anywhere but in a field you're typing in. Press one here to see what it does." : "The single-key shortcuts are off: the keys below do nothing until you turn them on."}
             </p>
           </div>
-          <button type="button" className={s.esc} onClick={onClose} aria-label="Close the shortcuts">
+          <button type="button" className={s.esc} onClick={onClose} aria-label="esc, close the shortcuts">
             esc
           </button>
         </div>
