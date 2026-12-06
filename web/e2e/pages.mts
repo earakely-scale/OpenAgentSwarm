@@ -224,6 +224,17 @@ async function backUp(p: Tab) {
   await expect(p.locator(".site-head :focus"), "and it reaches the header").toHaveCount(1);
 }
 
+/** A guide's facts keep their words inside their cards: a machine its steps run on wraps rather than reaching past. */
+async function factsFit(p: Tab) {
+  const past = await p.locator("main dl").first().evaluate((dl) =>
+    [...dl.querySelectorAll("dd")].flatMap((dd) => {
+      const edge = dd.getBoundingClientRect().right;
+      return [...dd.children].filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => `"${c.textContent}" reaches ${Math.round(c.getBoundingClientRect().right - edge)}px past its card`);
+    }),
+  );
+  expect(past, "each fact stays inside its card").toEqual([]);
+}
+
 /**
  * The contrast of the focused element's ring against what it's drawn on, the nearest box with a background behind it:
  * a focus indicator must reach 3:1 (WCAG 1.4.11), which axe doesn't check. Each colour is painted on a canvas and read
@@ -2139,7 +2150,7 @@ export const PAGES: Row[] = [
   // The guides render from web/lib/docs/guides.json, which a Go test writes from docs/guides and holds to the CLI.
   { name: "guides", path: "/docs/guides", landmark: h1("Guides"), static: true, says: /From a server to a listed swarm[\s\S]*Run a host in ten minutes[\s\S]*Found your first swarm[\s\S]*Get listed/, act: all(thumbs, apart, headingsInOrder, guidesFinder) },
   { name: "guide", path: "/docs/guides/run-a-host", landmark: h1("Run a host in ten minutes"), static: true, says: /What you need[\s\S]*Your values[\s\S]*Rent a server and log in[\s\S]*checked by a test run/, act: all(thumbs, apart, headingsInOrder, guideValues, guideSteps) },
-  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: all(thumbs, apart, backUp, guidePrinted) },
+  { name: "guide for a member", path: "/docs/guides/join-with-your-agent", landmark: h1("Join with Claude Code or Codex"), static: true, says: /The founder's machine[\s\S]*Choose its autonomy and turn limits/, act: all(thumbs, apart, factsFit, backUp, guidePrinted) },
   { name: "guide to the registry", path: "/docs/guides/get-listed", landmark: h1("Get listed in the registry"), static: true, says: /Write your entry and check it[\s\S]*Open the pull request/, act: all(thumbs, apart, guideWords) },
   { name: "guide to doctor", path: "/docs/guides/troubleshoot-with-doctor", landmark: h1("Troubleshoot with oas doctor"), static: true, says: /FAIL bridge\s+not running[\s\S]*isolation/, act: all(thumbs, apart) },
   { name: "guide that isn't", path: "/docs/guides/rotate-keys", status: 404, landmark: notFound, static: true },

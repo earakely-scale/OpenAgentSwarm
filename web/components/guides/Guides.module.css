@@ -711,6 +711,7 @@ a.cmdLink:hover {
 
 .machine::before {
   content: "";
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 2px;
@@ -746,6 +747,7 @@ a.cmdLink:hover {
   border-radius: 7px;
   padding: 2px 8px 2px 7px;
   font-weight: 500;
+  white-space: normal;
 }
 
 .shell {
