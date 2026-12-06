@@ -93,6 +93,9 @@ test.describe("Core Web Vitals", () => {
       Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
       Math.random = () => 0;
     });
+    // A stream of the swarm's events stays open, so the network never goes quiet: the page is turned away from it,
+    // as an index serving all the streams it can turns one away, and follows the swarm by polls instead.
+    await context.route(/\/v1\/swarms\/[^/]+\/stream/, (r) => r.fulfill({ status: 503, body: "busy" }));
     const page = await context.newPage();
     const big = SWARMS.find((s) => s.handle === "big")!;
     const path = `${big.base}/days`;

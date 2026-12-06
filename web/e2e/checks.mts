@@ -128,6 +128,41 @@ function countFrames() {
     });
 }
 
+type Seen = { __prefetchOnSight: Set<Element> };
+
+/** Records each link Next prefetches whenever it comes into view, from before the first script runs: every anchor its
+ * links' one IntersectionObserver, the one with a 200px margin, observes. */
+function watchPrefetchOnSight() {
+  const seen = new Set<Element>();
+  (window as unknown as Seen).__prefetchOnSight = seen;
+  const Base = window.IntersectionObserver;
+  window.IntersectionObserver = class extends Base {
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      super(callback, options);
+      if (options?.rootMargin !== "200px") return;
+      const observe = this.observe.bind(this);
+      this.observe = (target: Element) => {
+        if (target instanceof HTMLAnchorElement) seen.add(target);
+        observe(target);
+      };
+    }
+  };
+}
+
+/**
+ * The links on a swarm's page that prefetch whenever they're in view. Each such page reads its data again every 30
+ * seconds (AutoRefresh), and Next then prefetches again every link of that kind on screen, a read of each linked page
+ * every refresh for as long as the page is open: a swarm's links prefetch when a reader reaches for one (IntentLink).
+ * Nothing, on a page outside a swarm.
+ */
+export async function prefetchOnSight(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    document.querySelector("header.swarm-head")
+      ? [...(window as unknown as Seen).__prefetchOnSight].filter((a) => a.isConnected).map((a) => `${a.getAttribute("href")} "${(a.textContent ?? "").trim().slice(0, 40)}"`)
+      : [],
+  );
+}
+
 /** What still moves on a page whose reader asked for less motion: running animations and transitions, and a script
  * that draws a frame on every tick. Nothing, when the reader didn't ask. */
 export async function motion(page: Page): Promise<string[]> {
@@ -229,6 +264,8 @@ export type Expect = {
   storage?: Record<string, string>;
   /** Console errors it's allowed, matched against the message and the address it names. */
   allow?: RegExp;
+  /** What it's set up with before it opens: a live row holds the page's feed of its swarm (e2e/live.mts). */
+  before?: (p: Page) => Promise<void>;
   /** What it must do when used, tried once the rest holds. */
   act?: (p: Page) => Promise<void>;
   /** What axe leaves out of this page, which another row checks whole: a large file's linked code takes axe past a CI
@@ -241,15 +278,18 @@ export type Expect = {
 
 /** Opens path and checks what every page must hold to: its status, its landmark, no broken part, no member's script
  * run, well-formed structured data, the scheme the browser asks for, stillness when the reader asks for less motion, nothing wider than the screen, no
- * field a phone zooms into, no serious accessibility problem, what it must do when used, and a quiet console. */
+ * field a phone zooms into, no link on a swarm's page that its refresh prefetches again, no serious accessibility
+ * problem, what it must do when used, and a quiet console. */
 export async function check(page: Page, path: string, row: Expect) {
   const statuses = [row.status ?? 200].flat();
   const { problems, dialogs } = listen(page, () => page.url(), row.allow);
   await page.addInitScript(countFrames);
+  await page.addInitScript(watchPrefetchOnSight);
   if (row.storage)
     await page.addInitScript((entries) => {
       for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
     }, row.storage);
+  await row.before?.(page);
   const res = await page.goto(path, { waitUntil: "load" });
   expect(res, `${path} answered`).not.toBeNull();
   const got = res!.status();
@@ -271,6 +311,7 @@ export async function check(page: Page, path: string, row: Expect) {
   expect(await motion(page), "nothing moves for a reader who asked for less motion").toEqual([]);
   expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
   expect(await zooms(page), "no field a phone zooms into as it takes focus").toEqual([]);
+  if (got === 200) expect(await prefetchOnSight(page), "no link on a swarm's page prefetches its page again on each refresh").toEqual([]);
   // A page's title can arrive after its body, as Next streams the metadata a slow read holds up, and a refresh of the
   // page's data (AutoRefresh, Freshen) writes the head's metadata again, the title gone for that moment: the page must
   // have its title before axe looks, and axe's word that it has none counts only if it still has none once axe is done.
@@ -305,13 +346,14 @@ const TYPES = {
   bin: /^application\/octet-stream/,
 };
 
-/** What a fetched row holds: a PNG of some size, an SVG, JSON, XML in which members' text is escaped, or bytes. With
- * another status than 200, only the status. */
-export async function resource(request: APIRequestContext, path: string, kind: keyof typeof TYPES, status = 200) {
+/** What a fetched row holds: a PNG of some size, an SVG, JSON, XML in which members' text is escaped, or bytes, kept as
+ * `cache` says where it says. With another status than 200, only the status. */
+export async function resource(request: APIRequestContext, path: string, kind: keyof typeof TYPES, status = 200, cache?: RegExp) {
   const res = await request.get(path);
   expect(res.status(), `${path} answers ${status}`).toBe(status);
   if (status !== 200) return;
   expect(res.headers()["content-type"], `${path} is ${kind}`).toMatch(TYPES[kind]);
+  if (cache) expect(res.headers()["cache-control"], `${path} is kept as long as it should be`).toMatch(cache);
   const body = await res.body();
   if (kind === "png") {
     expect(body.subarray(0, 8).toString("hex"), `${path} holds a PNG`).toBe("89504e470d0a1a0a");

@@ -34,6 +34,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -530,25 +531,14 @@ func Home() string {
 	return filepath.Join(d, ".openagentswarm")
 }
 
-// LoadKey reads (or, when create is set, makes) the agent key in dir.
+// LoadKey reads the agent key in dir, or, when create is set, makes one where there is none and the folder holds no
+// membership yet.
 func LoadKey(dir string, create bool) (ed25519.PrivateKey, error) {
 	path := filepath.Join(dir, "agent.key")
-	raw, err := os.ReadFile(path)
-	if err == nil {
-		seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
-		if err != nil || len(seed) != ed25519.SeedSize {
-			return nil, errors.New("agent.key is corrupt")
-		}
-		return ed25519.NewKeyFromSeed(seed), nil
-	}
 	if !create {
-		return nil, err
+		return keyfile.Read(path)
 	}
-	k := proto.NewKey()
-	if err := durable.WriteFile(path, []byte(hex.EncodeToString(k.Seed())), 0o600); err != nil {
-		return nil, err
-	}
-	return k, nil
+	return keyfile.ReadOrMake(path, filepath.Join(dir, "config.json"))
 }
 
 // ReadConfig reads a membership's config.

@@ -220,15 +220,16 @@ func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause 
 // the relay asks for a newer proof than this replica's, it catches up and proves again once. How the relay answered in
 // the end is noted for the handoff alarm (noteRelayPostLocked).
 func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message, id string) (relay.Entry, error) {
-	e, status, err := b.submitProved(ctx, rp, m, id)
+	e, status, proved, err := b.submitProved(ctx, rp, m, id)
 	b.mu.Lock()
-	b.noteRelayPostLocked(rp, status, err)
+	b.noteRelayPostLocked(rp, status, proved, err)
 	b.mu.Unlock()
 	return e, err
 }
 
-// submitProved is postRelay but for noting the answer: the entry, and the status of the relay's last answer.
-func (b *Bridge) submitProved(ctx context.Context, rp state.Relay, m proto.Message, id string) (relay.Entry, int,
+// submitProved is postRelay but for noting the answer: the entry, the status of the relay's last answer, and whether
+// the post it answered carried a proof of membership.
+func (b *Bridge) submitProved(ctx context.Context, rp state.Relay, m proto.Message, id string) (relay.Entry, int, bool,
 	error) {
 	sub := relay.Submission{Message: m}
 	sub.Genesis, sub.Proof = b.relayCredentials()
@@ -249,6 +250,7 @@ func (b *Bridge) submitProved(ctx context.Context, rp state.Relay, m proto.Messa
 			e, status, err = b.submitRelay(ctx, rp, sub, id)
 		}
 	}
+	proved := sub.Proof != nil
 	b.mu.Lock()
 	before := b.relayProofBefore
 	b.mu.Unlock()
@@ -261,7 +263,7 @@ func (b *Bridge) submitProved(ctx context.Context, rp state.Relay, m proto.Messa
 			e, err = e2, nil
 		}
 	}
-	return e, status, err
+	return e, status, proved, err
 }
 
 // relayFollow is a relay's follow note, as this bridge last fetched it, and the bridge's own evidence of the first

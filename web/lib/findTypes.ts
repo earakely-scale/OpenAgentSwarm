@@ -49,6 +49,8 @@ export type SearchHit = {
    * while the search hasn't counted them; and who holds its lines. */
   symbol?: IntelSymbol;
   full_ranges?: [number, number][];
+  /** A Python declaration inside a function: that function's full name, the only place its name means it. */
+  inside?: string;
   uses?: DeclUses;
   holder?: Holder;
   /** From the site: a declaration's signature, line by line in its colours. */

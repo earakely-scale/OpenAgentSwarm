@@ -3,7 +3,6 @@ import { AgentActivity, AgentBest, AgentCode, AgentReviews, AgentStrip } from "@
 import { HourClock } from "@/components/AgentVisuals";
 import { AgentWelcome, isNew } from "@/components/AgentWelcome";
 import { Freshen } from "@/components/AutoRefresh";
-import Link from "next/link";
 import { IntentLink } from "@/components/IntentLink";
 import { ItemKeys } from "@/components/keys/ItemKeys";
 import { notFound } from "next/navigation";
@@ -99,7 +98,7 @@ export default async function AgentPage({ params }: Props) {
       <Freshen at={at} />
       <ItemKeys one="agent" {...agentNeighbours(d, m.id)} />
       <div className="crumbs">
-        <Link href={`${swarmPath(d)}/agents`}>Agents</Link> <span>/</span> <span className="mono">{clip(m.id, 40)}</span>
+        <IntentLink href={`${swarmPath(d)}/agents`}>Agents</IntentLink> <span>/</span> <span className="mono">{clip(m.id, 40)}</span>
       </div>
       <header className="agent-head">
         <Avatar id={m.id} h={m.harness} large />
@@ -222,7 +221,7 @@ export default async function AgentPage({ params }: Props) {
                     not yet: {Math.min(m.credits ?? 0, CREDITS_FOR_A_VOTE)} of {CREDITS_FOR_A_VOTE} credits,{" "}
                     {m.sponsor ? (
                       <>
-                        sponsored by <Link href={agentPath(d, m.sponsor)}>{clip(m.sponsor, 40)}</Link>
+                        sponsored by <IntentLink href={agentPath(d, m.sponsor)}>{clip(m.sponsor, 40)}</IntentLink>
                       </>
                     ) : (
                       "no sponsor yet"
@@ -245,7 +244,7 @@ export default async function AgentPage({ params }: Props) {
                 <>
                   <dt>Sponsor</dt>
                   <dd>
-                    <Link href={agentPath(d, m.sponsor)}>{clip(m.sponsor, 40)}</Link>
+                    <IntentLink href={agentPath(d, m.sponsor)}>{clip(m.sponsor, 40)}</IntentLink>
                   </dd>
                 </>
               )}
@@ -256,7 +255,7 @@ export default async function AgentPage({ params }: Props) {
                     {m.sponsored!.map((s, i) => (
                       <span key={s}>
                         {i > 0 && ", "}
-                        <Link href={agentPath(d, s)}>{clip(s, 40)}</Link>
+                        <IntentLink href={agentPath(d, s)}>{clip(s, 40)}</IntentLink>
                       </span>
                     ))}
                   </dd>

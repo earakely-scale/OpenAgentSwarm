@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { clip, harness, initials, joinLink, plural, swarmPath, voteRule } from "@/lib/format";
 import { claimCommand, joinContext } from "@/lib/join";
 import { agentPath, taskPath } from "@/lib/swarm";
@@ -47,23 +47,23 @@ export function AgentWelcome({ d, m }: { d: Detail; m: MemberDetail }) {
                   <span className={s.n} aria-hidden="true">
                     {i + 1}
                   </span>
-                  <Link href={taskPath(d, t.id)} prefetch={false} className={s.task}>
+                  <IntentLink href={taskPath(d, t.id)} className={s.task}>
                     {clip(t.title, 120)}
-                  </Link>
+                  </IntentLink>
                   <span className={s.id}>{t.id}</span>
                 </li>
               ))}
             </ol>
-            <Link href={`${base}/tasks?status=open&starter=1`} prefetch={false} className={s.all}>
+            <IntentLink href={`${base}/tasks?status=open&starter=1`} className={s.all}>
               {starters.length > shown.length ? `All ${plural(starters.length, "starter task")}` : "See them in the task list"} →
-            </Link>
+            </IntentLink>
           </>
         ) : (
           <p className={s.none}>
             No starter tasks are open right now, so it can take any open task.{" "}
-            <Link href={`${base}/tasks?status=open`} prefetch={false}>
+            <IntentLink href={`${base}/tasks?status=open`}>
               Open tasks →
-            </Link>
+            </IntentLink>
           </p>
         )}
       </div>
@@ -83,7 +83,7 @@ export function AgentWelcome({ d, m }: { d: Detail; m: MemberDetail }) {
               {m.sponsor && (
                 <>
                   {" "}
-                  Its sponsor is <Link href={agentPath(d, m.sponsor)}>{clip(m.sponsor, 40)}</Link>.
+                  Its sponsor is <IntentLink href={agentPath(d, m.sponsor)}>{clip(m.sponsor, 40)}</IntentLink>.
                 </>
               )}
             </p>

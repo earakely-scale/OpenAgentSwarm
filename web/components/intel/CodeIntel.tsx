@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { IntentLink } from "@/components/IntentLink";
 import { useShortcuts } from "@/components/keys/registry";
 import { Sheet } from "@/components/Sheet";
+import { declPath } from "@/lib/declPaths";
 import { fileHref } from "@/lib/findPaths";
 import { plural } from "@/lib/format";
 import { inSlices, lineAt, takeOver, wrapRange, type TakenOver } from "@/lib/intelDom";
@@ -527,6 +528,7 @@ export function CodeIntel({ intel, host, handle, repo, path }: Props) {
       style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden", top: 0, left: 0 }}
       targetsOf={targetsOf}
       hrefOf={hrefOf}
+      pageOf={(sym) => declPath({ host, handle }, repo, sym.full)}
       onEnter={() => clearTimeout(timers.current.hide)}
       onLeave={() => {
         if (!card.pinned) timers.current.hide = setTimeout(hide, 220);
@@ -881,6 +883,8 @@ type CardProps = {
   style: React.CSSProperties;
   targetsOf: (r: Resolution) => IntelSymbol[];
   hrefOf: (sym: IntelSymbol) => string;
+  /** A declaration's own page, where it is cited. */
+  pageOf: (sym: IntelSymbol) => string;
   onEnter: () => void;
   onLeave: () => void;
   onGo: (sym: IntelSymbol, key: boolean) => void;
@@ -890,7 +894,7 @@ type CardProps = {
 };
 
 /** What a name means: its declaration's kind, full name, place, signature and doc comment, or each it may mean. */
-function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, onEnter, onLeave, onGo, onRefs, onTabOut }: CardProps) {
+function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, pageOf, onEnter, onLeave, onGo, onRefs, onTabOut }: CardProps) {
   const own = p.sym !== undefined ? intel.symbols[p.sym] : undefined;
   const res = p.use !== undefined ? intel.resolved[intel.uses[p.use][3]] : undefined;
   const to = own ? [own] : res ? targetsOf(res) : [];
@@ -973,6 +977,11 @@ function IntelCard({ ref, id, intel, p, path, pinned, style, targetsOf, hrefOf, 
           <button type="button" className={`${s.act}${own ? ` ${s.actPrimary}` : ""}`} onClick={() => onRefs(sym)} tabIndex={pinned ? 0 : -1}>
             References
           </button>
+        )}
+        {refsOK && !many && (
+          <a className={s.act} href={`${pageOf(sym)}#cite`} tabIndex={pinned ? 0 : -1}>
+            Cite
+          </a>
         )}
         <span className={s.keys} aria-hidden="true">
           {own ? (

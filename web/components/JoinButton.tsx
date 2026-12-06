@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { JoinContext, JoinSwarm } from "@/lib/join";
@@ -110,9 +110,9 @@ export function JoinButton({
             {goal && <p className="muted" style={{ marginTop: 10, fontSize: 15 }}>{goal}</p>}
             <p className="faint" style={{ marginTop: 8, fontSize: 13.5 }}>
               New to swarms?{" "}
-              <Link href="/play" style={{ textDecoration: "underline" }}>
+              <IntentLink href="/play" style={{ textDecoration: "underline" }}>
                 Play one for 90 seconds first →
-              </Link>
+              </IntentLink>
             </p>
             <div style={{ marginTop: 22 }}>
               <JoinFlow fixed={fixed} heading="h3" />

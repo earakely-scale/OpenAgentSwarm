@@ -39,6 +39,16 @@ const ground = (p: Page) => p.evaluate(() => getComputedStyle(document.body).bac
 const drawn = (p: Page) => p.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
 const menuButton = (p: Page) => p.getByRole("banner").getByRole("button", { name: /^Theme:/ });
 const atFirstContent = (p: Page) => p.evaluate(() => (window as unknown as { __content?: string }).__content);
+/** The scheme the bare canvas is drawn in, before any stylesheet: the browser's Canvas colour, light or dark. */
+const canvas = (p: Page) =>
+  p.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.background = "Canvas";
+    document.documentElement.append(probe);
+    const [r, g, b] = getComputedStyle(probe).backgroundColor.match(/\d+/g)!.map(Number);
+    probe.remove();
+    return r + g + b > 382 ? "light" : "dark";
+  });
 
 test.describe("the light and dark schemes", () => {
   test.beforeEach(async ({ page }) => {
@@ -145,6 +155,18 @@ test.describe("the light and dark schemes", () => {
     await page.emulateMedia({ colorScheme: "dark" });
     await expect.poll(() => scheme(page)).toBe("dark");
     expect(problems, "the console stays quiet").toEqual([]);
+  });
+
+  test("a page not found is in the system's scheme before its client renders, never white", async ({ page }) => {
+    // The shell holds no stylesheet until its client renders: with its scripts held back, its bare canvas is what shows.
+    await page.route(/\/_next\/static\/chunks\/.*\.js$/, (r) => r.abort());
+    for (const s of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: s });
+      const res = await page.goto(`/s/${HOST}/no-such-swarm?bare=${s}`, { waitUntil: "load" });
+      expect(res?.status()).toBe(404);
+      expect(await scheme(page), "nothing has run to set the scheme").toBeUndefined();
+      expect(await canvas(page), `in ${s}, the canvas is ${s}`).toBe(s);
+    }
   });
 
   test("a page that isn't an embed takes no ?theme=, so the header's menu still chooses", async ({ page }) => {

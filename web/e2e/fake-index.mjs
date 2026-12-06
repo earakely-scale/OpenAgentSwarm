@@ -23,6 +23,9 @@
  * (checkpoint, entries, tile, proof) for a real signed and witnessed log of each (e2e/fake-host.mjs), whose genesis
  * gives the swarm its id. The site reads them where OAS_HOST_URLS points the host.
  *
+ * Under /_embedder?frame=<embed address>&… it serves another site's page that frames each of the site's embeds it names,
+ * for the cite spec to frame them from an origin not the site's.
+ *
  * Under /_github/ it answers as GitHub's public API does for the production monitor's runs and issues
  * (e2e/fake-github.mjs), which the status page reads where OAS_GITHUB_API points it, so no test reaches GitHub.
  *
@@ -1005,7 +1008,8 @@ function arrival(s) {
  * repository does; `OTHER` claims the task, submits and has it accepted; or it pauses at its daily turn limit. Its
  * member endpoint and its task answer what it has done so far, as the index does: a release or renewal is in the
  * task's thread alone, and an accepted task's time is its submission's. The swarm's member list never names it, as an
- * older index's wouldn't. Left unasked for `idleMs`, it starts over.
+ * older index's wouldn't. Left unasked for `idleMs`, it starts over. On a stopped clock (serve's `stopped`) it still
+ * steps in real time, but its entries are timed so that its last step is the stopped moment, the same on every run.
  */
 export const SCRIPTED = {
   swarm: "newborn",
@@ -1036,11 +1040,12 @@ export const SCRIPTED = {
 /** The task a scripted newcomer works on. */
 export const scriptedTask = (agent) => "t-" + h(`script/${agent}`);
 const scripts = new Map();
-const isoAt = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const isoTime = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** A scripted newcomer as far as it has come: its member detail and its task's, or undefined before it joins. With
- * `start`, an ask that starts its script, as a page's first look at its member endpoint does. */
-function scriptedNow(s, agent, start) {
+ * `start`, an ask that starts its script, as a page's first look at its member endpoint does; with `stoppedAt`, the
+ * stopped clock its entries are timed by. */
+function scriptedNow(s, agent, start, stoppedAt) {
   const steps = SCRIPTED.agents[agent];
   const now = Date.now();
   let st = scripts.get(agent);
@@ -1058,6 +1063,7 @@ function scriptedNow(s, agent, start) {
   let index = (s.events.at(-1)?.index ?? 0) + 20 + ordinal * 10;
   const tid = scriptedTask(agent);
   const thread = "sha256:" + h(tid, 64);
+  const isoAt = (ms) => isoTime(stoppedAt === undefined ? ms : ms - joined + stoppedAt - steps.length * pace);
   const at = (k) => isoAt(joined + k * pace);
   const entry = (kind, actor, time, text, more = {}) => ({ swarm: s.id, handle: s.summary.handle, host: HOST, index: index++, time, kind, actor, harness: "claude-code", text, thread, ...more });
   const join = { ...entry("member.join", agent, isoAt(joined), "joined"), thread: s.id };
@@ -1125,15 +1131,15 @@ function scriptedNow(s, agent, start) {
 }
 
 /** A scripted newcomer's member endpoint and its task's, on its swarm; undefined for anything else. */
-function scripted(s, rest) {
+function scripted(s, rest, stoppedAt) {
   if (s.summary.handle !== SCRIPTED.swarm || rest.length !== 2) return undefined;
   if (rest[0] === "members" && Object.hasOwn(SCRIPTED.agents, rest[1])) {
-    const got = scriptedNow(s, rest[1], true);
+    const got = scriptedNow(s, rest[1], true, stoppedAt);
     return got ? [200, got.member] : [404, "not in this index"];
   }
   if (rest[0] === "tasks") {
     const agent = Object.keys(SCRIPTED.agents).find((a) => scriptedTask(a) === rest[1]);
-    const got = agent && scriptedNow(s, agent, false);
+    const got = agent && scriptedNow(s, agent, false, stoppedAt);
     return got ? [200, got.task] : agent ? [404, "not in this index"] : undefined;
   }
   return undefined;
@@ -1175,7 +1181,7 @@ function route(data, path, q) {
   const rest = parts.slice(3);
   const own = s.answer?.(rest, q, limit);
   if (own) return own;
-  const script = scripted(s, rest);
+  const script = scripted(s, rest, data.stoppedAt);
   if (script) return script;
   const at = rest.join("/");
   if (at === "") return [200, s.detail];
@@ -1327,8 +1333,8 @@ function searchable(data, s) {
     if (f.lang !== "lean" && f.lang !== "python") continue;
     const at = { repo: s.repo.name, lines: f.count };
     if (NAV.has(f.path) && s.summary.handle === "big") {
-      for (const sym of outline(f.path, NAV.get(f.path)).symbols) {
-        if (sym.kind !== "namespace") decls.push({ ...declRow(sym, f.lang), ...at });
+      for (const [k, sym, all] of outline(f.path, NAV.get(f.path)).symbols.map((x, k, all) => [k, x, all])) {
+        if (sym.kind !== "namespace") decls.push({ ...declRow(sym, f.lang, all.slice(0, k)), ...at });
         else if (spaces.has(sym.full)) spaces.get(sym.full).sym.files++;
         else spaces.set(sym.full, { ...declRow({ ...sym, files: 1 }, f.lang), ...at });
       }
@@ -1522,13 +1528,30 @@ function search(data, s, q) {
   return [200, out];
 }
 
-/** A stream as the index serves one: a hello naming the newest event, then a ping now and then. Nothing new happens. */
+/** How many of the events a client missed a stream sends it again, at most, as the index's StreamReplay. */
+const STREAM_REPLAY = 200;
+
+/**
+ * A stream as the index serves one: a hello naming the newest event, the events after the one the client names (its
+ * `after`), then each new one big's ticks make (liveTicks) as it's made, and a ping now and then.
+ */
 function stream(res, s, req) {
   const latest = s.events.length ? s.events[s.events.length - 1].index : -1;
+  const after = Number(new URL(req.url ?? "/", "http://index").searchParams.get("after") ?? req.headers["last-event-id"] ?? -1);
+  const missed = after >= 0 ? s.events.filter((e) => e.index > after) : [];
+  const replay = missed.slice(-STREAM_REPLAY);
+  const frame = (e) => `id: ${e.index}\nevent: entry\ndata: ${JSON.stringify(e)}\n\n`;
+  const id = after >= 0 ? after : latest;
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", "Access-Control-Allow-Origin": "*" });
-  res.write(`retry: 2000\n${latest >= 0 ? `id: ${latest}\n` : ""}event: hello\ndata: ${JSON.stringify({ size: s.summary.entries, latest, replay: 0 })}\n\n`);
+  const hello = { size: s.summary.entries, latest, replay: replay.length, ...(missed.length > replay.length && { gap: true }) };
+  res.write(`retry: 2000\n${id >= 0 ? `id: ${id}\n` : ""}event: hello\ndata: ${JSON.stringify(hello)}\n\n${replay.map(frame).join("")}`);
+  const send = (e) => res.write(frame(e));
+  (s.listeners ??= new Set()).add(send);
   const ping = setInterval(() => res.write(": ping\n\n"), 15_000);
-  req.on("close", () => clearInterval(ping));
+  req.on("close", () => {
+    clearInterval(ping);
+    s.listeners.delete(send);
+  });
 }
 
 /** The other hosts' public GETs: the quiet one's description, and nothing from the one that's down. */
@@ -1573,6 +1596,7 @@ function liveTicks(data, ms) {
     if (actor.model) e.model = actor.model;
     s.events.push(e);
     data.all.unshift(e);
+    for (const send of s.listeners ?? []) send(e);
     made.push([e.index, Date.now()]);
     if (made.length > 500) made.shift();
     n++;
@@ -1589,6 +1613,7 @@ function liveTicks(data, ms) {
  */
 export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1", stopped = false } = {}) {
   const data = build(now, { scale });
+  if (stopped) data.stoppedAt = now.getTime();
   const dated = stopped ? now.toUTCString() : undefined;
   const made = tick ? liveTicks(data, tick) : [];
   let counts = new Map();
@@ -1604,6 +1629,19 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       const out = JSON.stringify({ total, since, now: Date.now(), endpoints: Object.fromEntries(counts), made });
       if (req.url.includes("reset=1")) [counts, total, since] = [new Map(), 0, Date.now()];
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(out);
+      return;
+    }
+    if (req.url?.startsWith("/_embedder?")) {
+      // Another site's page that frames the embeds each frame= names, as a blog would: at an origin of its own, on this
+      // machine, so a browser that keeps public pages from framing local ones lets it.
+      const frames = new URL(req.url, "http://embedder").searchParams.getAll("frame").filter((f) => /^http:\/\/(127\.0\.0\.1|localhost):\d+\/embed\//.test(f));
+      const esc = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+      const body =
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>An embedder</title></head>' +
+        '<body style="margin:0;padding:8px;background:#ccc">' +
+        frames.map((f, i) => `<iframe title="frame ${i + 1}" src="${esc(f)}" width="640" height="360" style="display:block;border:0;max-width:100%;margin-bottom:8px"></iframe>`).join("") +
+        "</body></html>";
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }).end(req.method === "HEAD" ? undefined : body);
       return;
     }
     if (req.url?.startsWith("/_github/")) {

@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +27,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -1016,19 +1016,8 @@ func (r *Relay) Handler() http.Handler {
 	return mux
 }
 
-// loadKey reads the relay's Ed25519 key from dir/relay.key, making one the first time.
+// loadKey reads the relay's Ed25519 key from dir/relay.key, making one the first time: before the relay has a name or
+// a mailbox, which its key signs for.
 func loadKey(dir string) (ed25519.PrivateKey, error) {
-	path := filepath.Join(dir, "relay.key")
-	if raw, err := os.ReadFile(path); err == nil {
-		seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
-		if err != nil || len(seed) != ed25519.SeedSize {
-			return nil, errors.New("relay.key is not a hex Ed25519 seed")
-		}
-		return ed25519.NewKeyFromSeed(seed), nil
-	}
-	key := proto.NewKey()
-	if err := durable.WriteFile(path, []byte(hex.EncodeToString(key.Seed())), 0o600); err != nil {
-		return nil, err
-	}
-	return key, nil
+	return keyfile.ReadOrMake(filepath.Join(dir, "relay.key"), filepath.Join(dir, "name"), filepath.Join(dir, "swarms"))
 }

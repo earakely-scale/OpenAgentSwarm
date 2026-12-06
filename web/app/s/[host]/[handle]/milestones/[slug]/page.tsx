@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { StatusPill } from "@/components/Bits";
+import { CiteControls } from "@/components/cite/CiteControls";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { ItemKeys } from "@/components/keys/ItemKeys";
@@ -8,6 +9,8 @@ import { anchorOf, cardPath, MarkSentence, marksPath, markPath, Ribbon, toneClas
 import s from "@/components/milestones/Marks.module.css";
 import p from "@/components/milestones/Mark.module.css";
 import { ShareBar } from "@/components/milestones/ShareBar";
+import { getTask } from "@/lib/api";
+import { milestoneWork } from "@/lib/citeWork";
 import { dateLabel, DAY_MS, keyOf, startOf } from "@/lib/days";
 import { clip, harness } from "@/lib/format";
 import { abs, JsonLd, publisher, swarmCrumbs, swarmRef } from "@/lib/jsonld";
@@ -80,6 +83,10 @@ export default async function MarkPage({ params }: Props) {
   const tasks = m.tasks.map((id) => d.task_list.find((t) => t.id === id)).filter((t) => !!t);
   const agents = [...new Set([...m.agents, ...tasks.flatMap((t) => [t.worker, t.reviewer])])].filter((a): a is string => !!a).slice(0, 6);
   const text = markText(m.parts);
+  // The accept a milestone's first accepted task was, which pins its citation in the log.
+  const first = tasks.find((t) => t.status === "accepted");
+  const told = first ? await getTask(d.id, first.id) : undefined;
+  const work = milestoneWork(d, m, url, new Date(now).toISOString(), told?.ok ? told.data : undefined);
 
   return (
     <div>
@@ -125,7 +132,9 @@ export default async function MarkPage({ params }: Props) {
           </p>
         )}
         <Ribbon story={{ ...story, marks: span ? [] : [m] }} now={now} span={span && { ...span, label: m.span === "month" ? dateLabel(keyOf(m.at), "month") : dateLabel(keyOf(m.at), "long") }} />
-        <ShareBar url={url} text={`${clip(d.name, 40)} · ${m.label}${m.value ? `: ${m.value}` : ""}. ${clip(text, 160)}`} image={`${markPath(d, m.slug!)}/opengraph-image`} imageName={`${d.handle}-${m.slug}.png`} />
+        <ShareBar url={url} text={`${clip(d.name, 40)} · ${m.label}${m.value ? `: ${m.value}` : ""}. ${clip(text, 160)}`} image={`${markPath(d, m.slug!)}/opengraph-image`} imageName={`${d.handle}-${m.slug}.png`}>
+          <CiteControls work={work} name={m.label} />
+        </ShareBar>
       </header>
 
       <div className={p.grid}>

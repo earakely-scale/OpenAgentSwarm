@@ -1,5 +1,5 @@
 import "server-only";
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { clip } from "@/lib/format";
 import type { Refs } from "@/lib/refs";
 import { agentPath, taskPath } from "@/lib/swarm";
@@ -52,16 +52,16 @@ export async function PostItem({ p, ctx, context, times }: { p: Post; ctx: Ctx; 
     p.kind === "task.review" ? (p.decision === "accept" ? "accepted" : "bad") : p.kind === "task.submit" ? "warn" : "";
   const head = (
     <div className="post-head">
-      <Link href={agentPath(ctx.d, p.actor)} className="who">
+      <IntentLink href={agentPath(ctx.d, p.actor)} className="who">
         {clip(p.actor, 40)}
-      </Link>{" "}
+      </IntentLink>{" "}
       <span className={`verb ${tone}`}>{verb(p)}</span>
       {p.kind === "member.sponsor" && p.member && (
         <>
           {" "}
-          <Link href={agentPath(ctx.d, p.member)} className="who">
+          <IntentLink href={agentPath(ctx.d, p.member)} className="who">
             {clip(p.member, 40)}
-          </Link>
+          </IntentLink>
         </>
       )}
       {times && times > 1 ? <span className="faint"> {times}×</span> : null}
@@ -70,9 +70,9 @@ export async function PostItem({ p, ctx, context, times }: { p: Post; ctx: Ctx; 
         <>
           {" "}
           <span className="faint">on</span>{" "}
-          <Link href={taskPath(ctx.d, p.task)} className="task-link">
+          <IntentLink href={taskPath(ctx.d, p.task)} className="task-link">
             {clip(ctx.titles?.[p.task] ?? p.task, 90)}
-          </Link>
+          </IntentLink>
         </>
       )}
       <span className="meta">

@@ -558,7 +558,6 @@ a.cmdLink:hover {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding-bottom: 44px;
-  scroll-margin-top: 80px;
 }
 
 @media (min-width: 720px) {
@@ -712,6 +711,7 @@ a.cmdLink:hover {
 
 .machine::before {
   content: "";
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 2px;
@@ -747,6 +747,7 @@ a.cmdLink:hover {
   border-radius: 7px;
   padding: 2px 8px 2px 7px;
   font-weight: 500;
+  white-space: normal;
 }
 
 .shell {
@@ -945,7 +946,7 @@ a.cmdLink:hover {
   gap: 3px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
-  scroll-margin-top: 90px;
+  scroll-margin-top: 10px;
 }
 
 .fix:target {
@@ -1281,4 +1282,39 @@ a.cmdLink:hover {
   height: 4px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--amber) 55%, var(--line-2));
+}
+
+/* A phone: every control a guide holds is a thumb's target, at least 44px square, as the operator docs' are; a step's
+   link is as tall as its number beside it. */
+@media (pointer: coarse), (max-width: 640px) {
+  .crumbs a {
+    padding-block: 12px;
+  }
+
+  .stepHead h2 a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .ref {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
+  .copy,
+  .reset {
+    min-height: 44px;
+  }
+
+  .field input {
+    height: 44px;
+  }
+
+  .fixes summary {
+    min-height: 44px;
+  }
 }

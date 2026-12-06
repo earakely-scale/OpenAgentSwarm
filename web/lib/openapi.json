@@ -3923,6 +3923,10 @@
             },
             "description": "A declaration: where the terms match in symbol.full, as [start, end) in UTF-16 code units."
           },
+          "inside": {
+            "type": "string",
+            "description": "A Python declaration inside a function: that function's full name, the only place its name means it, so nothing elsewhere can call or import it."
+          },
           "uses": {
             "description": "A declaration: where it is used. Left out for a namespace, and for one whose uses the search didn't count in its time, as uses_left counts.",
             "$ref": "#/components/schemas/DeclUses"

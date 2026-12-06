@@ -156,6 +156,29 @@ code,
 
 /* Header and footer */
 
+/* The sticky bars cover the top of the window: the site's header, and on a swarm's pages its tabs as well (--bars).
+   What scrolls into view, focus moved back up the page by Shift+Tab as much as a link's target, comes to rest a little
+   below them (--clear), never under them; an element's own scroll-margin-top is room beyond that. */
+:root {
+  --bars: 61px;
+  --clear: calc(var(--bars) + 19px);
+  scroll-padding-top: var(--clear);
+}
+
+:root:has(.swarm-tabs-bar) {
+  --bars: 111px;
+}
+
+/* What is in the bars is in view wherever the page is, so its margins measure it --clear lower, clear of the root's
+   padding: Chromium, WebKit and Firefox on Linux would otherwise scroll the page up by the padding whenever a control of
+   the header or the tabs took focus. Moved whole rather than cut short from the top, which WebKit takes for a box
+   to scroll to as it brings a tab in from the side. */
+.site-head *,
+.swarm-tabs-bar * {
+  scroll-margin-top: calc(0px - var(--clear));
+  scroll-margin-bottom: var(--clear);
+}
+
 .site-head {
   position: sticky;
   top: 0;
@@ -951,7 +974,6 @@ select.toggle {
 }
 
 .panel {
-  scroll-margin-top: 130px;
   margin-top: 48px;
 }
 
@@ -4602,11 +4624,7 @@ a.stat:hover {
   }
 }
 
-/* A post a link points at clears the sticky header and is marked. */
-.post {
-  scroll-margin-top: 120px;
-}
-
+/* A post a link points at is marked. */
 .post:target {
   outline: 2px solid color-mix(in srgb, var(--amber) 55%, transparent);
   outline-offset: 4px;
@@ -4707,5 +4725,13 @@ a.stat:hover {
 
   .head-compact .swarm-head .btn {
     padding: 0 10px;
+  }
+}
+
+/* On the narrowest phones a dense page's row of buttons keeps room to spare: at 10px a side Inter filled it to the
+ * pixel, so a fallback a pixel wider wrapped Share onto a row of its own until the fonts came. */
+@media (max-width: 380px) {
+  .head-compact .swarm-head .btn {
+    padding: 0 8px;
   }
 }

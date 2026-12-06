@@ -245,7 +245,6 @@
 }
 
 .body:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--amber) 55%, transparent);
   outline-offset: -2px;
 }
 

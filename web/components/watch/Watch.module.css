@@ -9,6 +9,10 @@
   display: none;
 }
 
+:global(html:root):has(.root) {
+  --bars: 0px;
+}
+
 .root {
   --k: var(--text-3);
   --pad: 16px;

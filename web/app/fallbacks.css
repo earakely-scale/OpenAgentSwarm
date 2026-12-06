@@ -1,10 +1,13 @@
 /*
- * The fonts' metric-matched Arial fallbacks, which app/fonts/fonts.module.css names after each family: one regular face
- * each, with the values next/font/google generated for it.
+ * The fonts' metric-matched fallbacks, which app/fonts/fonts.module.css names after each family, drawn while the fonts
+ * load and for the scripts they don't draw; the sans faces' regular values are the ones next/font/google generated
+ * against Arial. Each local face a rule names has the same widths at its size-adjust: Liberation Sans has Arial's,
+ * Roboto (Android's) comes within half a percent of them at Inter's, Menlo and DejaVu Sans Mono share a glyph width,
+ * and Courier New, Liberation Mono and Droid Sans Mono share another, a third of a percent off it.
  */
 @font-face {
   font-family: "Bricolage Grotesque Fallback";
-  src: local("Arial");
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans");
   ascent-override: 88.21%;
   descent-override: 25.61%;
   line-gap-override: 0%;
@@ -13,45 +16,51 @@
 
 @font-face {
   font-family: "Inter Fallback";
-  src: local("Arial");
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans"), local("Roboto"), local("Roboto-Regular");
   ascent-override: 90.44%;
   descent-override: 22.52%;
   line-gap-override: 0%;
   size-adjust: 107.12%;
 }
 
+/*
+ * A monospace face, sized to JetBrains Mono's 0.6em glyphs: Arial sized to its average width drew lowercase 10% and
+ * capitals 50% wider than it, so a swarm's uppercase host took its own line until the font came.
+ */
 @font-face {
   font-family: "JetBrains Mono Fallback";
-  src: local("Arial");
-  ascent-override: 75.79%;
-  descent-override: 22.29%;
+  src: local("Menlo"), local("Menlo-Regular"), local("DejaVu Sans Mono"), local("DejaVuSansMono"), local("Courier New"),
+    local("CourierNewPSMT"), local("Liberation Mono"), local("LiberationMono"), local("Droid Sans Mono"), local("DroidSansMono");
+  ascent-override: 102.35%;
+  descent-override: 30.1%;
   line-gap-override: 0%;
-  size-adjust: 134.59%;
+  size-adjust: 99.66%;
 }
 
 /*
  * The bold faces those fallbacks lack: a regular face alone, Chromium thickens into a fake bold and Firefox draws
  * regular. Bold text falls to it while the fonts load, and stays there for the scripts they don't draw (Cyrillic and
  * Greek in a heading, Arabic and Hebrew anywhere), so a swarm's Russian name read bold in one engine and thin in the
- * other. These give it Arial's own bold, sized to the fonts' bold widths (Bricolage at 700, Inter between 600 and 700)
- * and keeping the regular faces' line metrics, which size-adjust scales.
+ * other. These give it Arial's own bold, sized to the fonts' bold widths where the site sets most bold text (Bricolage
+ * between 700 and 800, Inter between 600 and 650), and keeping the regular faces' line metrics, which size-adjust
+ * scales.
  */
 @font-face {
   font-family: "Bricolage Grotesque Fallback";
-  src: local("Arial Bold"), local("Arial-BoldMT");
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("LiberationSans-Bold");
   font-weight: 600 900;
-  ascent-override: 91.02%;
-  descent-override: 26.43%;
+  ascent-override: 89.71%;
+  descent-override: 26.04%;
   line-gap-override: 0%;
-  size-adjust: 102.17%;
+  size-adjust: 103.67%;
 }
 
 @font-face {
   font-family: "Inter Fallback";
-  src: local("Arial Bold"), local("Arial-BoldMT");
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("LiberationSans-Bold");
   font-weight: 600 900;
-  ascent-override: 94.52%;
-  descent-override: 23.54%;
+  ascent-override: 95.41%;
+  descent-override: 23.76%;
   line-gap-override: 0%;
-  size-adjust: 102.5%;
+  size-adjust: 101.54%;
 }

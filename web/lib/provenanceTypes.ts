@@ -48,6 +48,15 @@ export type Blame = {
   changes: BlameChange[];
 };
 
+/**
+ * A file's lines at a commit as a file's life reads them (`brief` on /api/provenance): who wrote each, without the
+ * commits' messages and times, which it doesn't show and which are most of the answer for a file of many writers.
+ */
+export type BriefBlame = Omit<Blame, "commits" | "changes"> & {
+  commits: Pick<BlameCommit, "sha" | "path" | "change">[];
+  changes: Pick<BlameChange, "task" | "title" | "author" | "harness" | "reviewer" | "reviewer_harness" | "accepted">[];
+};
+
 export type OwnerShare = { agent: string; harness?: string; lines: number; files: number; leads: number; tasks: number };
 
 export type Owners = {

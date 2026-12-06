@@ -467,7 +467,7 @@
   grid-template-columns: 48px 30px minmax(0, 1fr);
   align-items: start;
   padding: 9px 0;
-  scroll-margin-top: 140px;
+  scroll-margin-top: 10px;
 }
 
 .moment:target .text {

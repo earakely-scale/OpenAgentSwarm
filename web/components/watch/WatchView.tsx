@@ -5,7 +5,7 @@ import { useShortcuts } from "@/components/keys/registry";
 import { useKeysOn } from "@/components/keys/settings";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { LiveBadge, useOrbitData } from "@/components/live/LiveBits";
-import { useLive } from "@/components/live/LiveSwarm";
+import { useLive } from "@/components/live/liveContext";
 import { Logo } from "@/components/Logo";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { Chimes } from "@/lib/chime";

@@ -1,0 +1,210 @@
+/* A file's life in an embed: its growth, a change at a time. */
+
+.growth {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chart {
+  display: block;
+  width: 100%;
+  flex: 1 1 120px;
+  min-height: 70px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink-0) 60%, transparent);
+  border: 1px solid var(--line);
+}
+
+.grid {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 2 6;
+  vector-effect: non-scaling-stroke;
+}
+
+.base {
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.bar {
+  fill-opacity: 0.72;
+  transition:
+    y 0.45s cubic-bezier(0.2, 0.8, 0.3, 1),
+    height 0.45s cubic-bezier(0.2, 0.8, 0.3, 1),
+    fill-opacity 0.2s;
+}
+
+.now {
+  fill-opacity: 1;
+}
+
+.stub {
+  fill-opacity: 0.5;
+}
+
+.line {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-opacity: 0.9;
+  vector-effect: non-scaling-stroke;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    transition: none;
+  }
+}
+
+.controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.play {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--amber);
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 650 13px var(--font-body);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.play:hover {
+  background: var(--amber-2);
+  border-color: var(--amber-2);
+}
+
+.play[aria-pressed="true"] {
+  background: transparent;
+  color: var(--amber);
+}
+
+.play:focus-visible,
+.scrub input:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.scrub {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.scrub input {
+  width: 100%;
+  accent-color: var(--amber);
+  margin: 0;
+}
+
+.count {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  min-width: 3.5em;
+  text-align: right;
+}
+
+.caption {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+  max-height: 3.2em;
+  overflow: hidden;
+}
+
+.when {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.lines {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.add {
+  color: var(--ok);
+}
+
+.del {
+  color: var(--bad);
+}
+
+.subject {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+a.subject:hover {
+  color: var(--amber-2);
+}
+
+.by {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.by i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.by:hover {
+  color: var(--amber-2);
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .play {
+    height: 44px;
+  }
+
+  .scrub input {
+    min-height: 44px;
+  }
+}
