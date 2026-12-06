@@ -137,9 +137,10 @@ const RAW_SEGMENTS = ["%E0%A4%A", "%FF", "%", "%25E0%25A4%25A", "%2F", "%252F", 
 /** A query string of these pairs, as written. */
 const q = (pairs) => "?" + pairs.map(([k, v]) => `${k}=${v}`).join("&");
 
-/** An address whose member, commit, path or log entry no shared read may name, which spends the budget of such reads
- * (lib/unnamed.ts): an agent's page, card, picture and feed, a commit, a path at a commit, a log entry. */
-const UNNAMED = /\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+\/.+)|log\/[^/]+)$/;
+/** An address whose member, commit, path, log entry or declaration no shared read may name, which spends the budget of
+ * such reads (lib/unnamed.ts): an agent's page, card, picture and feed, a commit, a path at a commit, a log entry, a
+ * declaration's page and its embed. */
+const UNNAMED = /(\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+\/.+)|log\/[^/]+)|\/embed\/[^/]+\/[^/]+\/decl\/[^/]+\/[^/]+)$/;
 /** What the server logs when it turns such an address away. */
 const TURNED_AWAY = "past everyone's budget";
 
@@ -202,6 +203,17 @@ async function main() {
     { name: "/api/embed", ok: [200, 404, 429], vary: (v) => [`/api/embed${q([["host", v], ["handle", "big"]])}`, `/api/embed${q([["host", HOST], ["handle", v]])}`] },
     { name: "/api/galaxy", ok: [200], vary: (v) => [`/api/galaxy${q([["x", v]])}`] },
     {
+      name: "/api/cite",
+      ok: [200, 404],
+      path: true,
+      vary: (v) => [
+        `/api/cite/${enc(HOST)}/big${q([["of", v]])}`,
+        `/api/cite/${enc(HOST)}/big${q([["of", "decl"], ["repo", v], ["name", v], ["path", v]])}`,
+        `/api/cite/${enc(HOST)}/big${q([["of", "decl"], ["repo", enc(repo)], ["name", v]])}`,
+        `/api/cite/${v}/${v}${q([["of", "swarm"]])}`,
+      ],
+    },
+    {
       name: "/api/find",
       ok: [200],
       vary: (v) => [
@@ -255,7 +267,23 @@ async function main() {
     { name: "feeds", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}/feed.xml`, `${B}/agents/${v}/feed.xml`, `/s/${v}/big/feed.xml`] },
     { name: "sitemaps", ok: [200], path: true, vary: (v) => [`/sitemaps/s/${enc(HOST)}/big/${v}`, `/sitemaps/s/${v}/${v}/tasks.xml`] },
     { name: "open data", ok: [200], path: true, vary: (v) => [`/data/s/${enc(HOST)}/big/${v}`, `/data/s/${v}/big/tasks.csv`, `/data/schemas/${v}`] },
-    { name: "pages", ok: [200], path: true, vary: (v) => [`${B}/tasks/${v}`, `${B}/agents/${v}`, `/s/${v}/${v}`, `${B}/code/${enc(repo)}/${v}`, `/search${q([["q", v]])}`, `/embed/${enc(HOST)}/${v}`, `/docs/guides/${v}`] },
+    {
+      name: "pages",
+      ok: [200],
+      path: true,
+      vary: (v) => [
+        `${B}/tasks/${v}`,
+        `${B}/agents/${v}`,
+        `/s/${v}/${v}`,
+        `${B}/code/${enc(repo)}/${v}`,
+        `${B}/code/${enc(repo)}/decl/${v}`,
+        `/search${q([["q", v]])}`,
+        `/embed/${enc(HOST)}/${v}`,
+        `/embed/${enc(HOST)}/big/decl/${enc(repo)}/${v}`,
+        `/embed/${enc(HOST)}/big/life/${enc(repo)}/${v}`,
+        `/docs/guides/${v}`,
+      ],
+    },
     { name: "life cards", ok: [200, 404, 429], path: true, vary: (v) => [`${B}/code/${enc(repo)}/life-card/${v}`, `${B}/code/${v}/life-card/${enc(file)}`, `/s/${enc(HOST)}/${v}/code/${enc(repo)}/life-card/x.lean`] },
     { name: "cards", ok: [200], path: true, vary: (v) => [`${B}/agents/${v}/opengraph-image`, `${B}/agents/${v}/card/opengraph-image`, `${B}/tasks/${v}/opengraph-image`, `/s/${enc(HOST)}/${v}/opengraph-image`, `${B}/days/${v}/opengraph-image`, `${B}/milestones/${v}/opengraph-image`, `/infrastructure/${v}/opengraph-image`, `/docs/guides/${v}/opengraph-image`] },
     {
@@ -291,7 +319,7 @@ async function main() {
     add(r, { path: first.replace(/\?.*$/, ""), ok });
   }
   // Malformed and hostile path segments, everywhere a dynamic segment is.
-  const at = (s) => [`${B}/tasks/${s}`, `${B}/agents/${s}`, `/s/${s}/big`, `/s/${HOST}/${s}/tasks`, `${B}/code/${enc(repo)}/${head}/${s}`, `${B}/milestones/${s}`, `/badge/${s}/big`, `/api/host/${s}/big/checkpoint`, `/api/host/${enc(HOST)}/big/tile/${s}`, `${B}/tasks/${s}/feed.xml`, `/data/s/${s}/big/tasks.csv`, `/sitemaps/s/${s}/big/tasks.xml`, `/embed/${s}/big`, `/${s}`, `/learn/${s}`, `/docs/${s}`, `/docs/guides/${s}`, `/v1/swarms/${s}/timeline`, `/v1/swarms/${id}/repos/${s}/files`, `${B}/agents/${s}/opengraph-image`];
+  const at = (s) => [`${B}/tasks/${s}`, `${B}/agents/${s}`, `/s/${s}/big`, `/s/${HOST}/${s}/tasks`, `${B}/code/${enc(repo)}/${head}/${s}`, `${B}/milestones/${s}`, `/badge/${s}/big`, `/api/host/${s}/big/checkpoint`, `/api/host/${enc(HOST)}/big/tile/${s}`, `${B}/tasks/${s}/feed.xml`, `/data/s/${s}/big/tasks.csv`, `/sitemaps/s/${s}/big/tasks.xml`, `/embed/${s}/big`, `/${s}`, `/learn/${s}`, `/docs/${s}`, `/docs/guides/${s}`, `/v1/swarms/${s}/timeline`, `/v1/swarms/${id}/repos/${s}/files`, `${B}/agents/${s}/opengraph-image`, `${B}/code/${enc(repo)}/decl/${s}`, `/embed/${enc(HOST)}/big/decl/${enc(repo)}/${s}`, `/embed/${enc(HOST)}/big/life/${enc(repo)}/${s}`, `/api/cite/${s}/big?of=swarm`];
   for (const s of RAW_SEGMENTS) for (const path of at(s)) add({ name: "path segments", ok: [200, 308, 400, 404] }, { path });
   // An address encoded twice names what its one decode spells (`bi%67`), never what a second would (`big`), wherever
   // it's read: pages, metadata, route handlers and cards are each handed it spelled their own way.
@@ -302,6 +330,10 @@ async function main() {
     add({ name: "encoded twice", ok: [404] }, { path });
   add({ name: "encoded twice", ok: [200], says: "swarm: unknown" }, { path: `/badge/${HOST}/bi%2567` });
   add({ name: "encoded twice", ok: [200], says: "No such swarm" }, { path: `/embed/${HOST}/bi%2567` });
+  add({ name: "encoded twice", ok: [404] }, { path: `${S2}/code/${enc(repo)}/decl/ErdosSwarm.Erdos30.card_le_h` });
+  add({ name: "encoded twice", ok: [200], says: "No such declaration" }, { path: `/embed/${HOST}/bi%2567/decl/${enc(repo)}/ErdosSwarm.Erdos30.card_le_h` });
+  add({ name: "encoded twice", ok: [200], says: "No such file" }, { path: `/embed/${HOST}/bi%2567/life/${enc(repo)}/${enc(file)}` });
+  add({ name: "encoded twice", ok: [200], says: '"state":"missing"' }, { path: `/api/cite/${HOST}/bi%2567?of=swarm` });
   // The wrong methods, and the right ones with odd headers.
   const getters = ["/api/live", "/api/events", "/api/find?q=lemma", "/api/galaxy", `/api/host/${enc(HOST)}/big/checkpoint`, "/api/status", "/badge/x/big", "/oembed", "/.well-known/security.txt", `${B}/feed.xml`, "/v1/swarms", `/v1/swarms/${id}/timeline`];
   for (const path of getters) {
