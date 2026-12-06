@@ -29,13 +29,14 @@ var madeUp = "sha256:" + strings.Repeat("0", 64)
 // lyingRelay is a relay behind a server that, once lie is set, serves its follow notes with their decision of the next
 // tenure changed to a notice its mailbox doesn't hold, taking the tenure to another member, signed with its own key and
 // with no evidence beside them: claiming the place of its real decision as the first notice of the tenure in its
-// witnessed mailbox ("claimed"), or no place, a decision the witnesses never saw ("unseen"). gone makes it answer
-// nothing, as a relay lost for good does.
+// witnessed mailbox ("claimed"), or no place, a decision the witnesses never saw ("unseen"), or disowning it: naming no
+// deciding relay, as a decision taken over from an old note ("disowned"), or as an old relay's note, without firsts
+// ("old"). gone makes it answer nothing, as a relay lost for good does.
 type lyingRelay struct {
 	r      *relay.Relay
 	signer *tlog.Signer
 	named  state.Relay
-	lie    atomic.Value // "", "claimed" or "unseen"
+	lie    atomic.Value // "", "claimed", "unseen", "disowned" or "old"
 	gone   atomic.Bool
 }
 
@@ -103,8 +104,14 @@ func (x *lyingRelay) lying(swarm, how string) (relay.Follow, error) {
 			break
 		}
 	}
-	if how == "unseen" {
+	if how != "claimed" {
 		delete(d, "witnessed")
+	}
+	if how == "disowned" || how == "old" {
+		delete(d, "by")
+	}
+	if how == "old" {
+		delete(note, "firsts")
 	}
 	canonical, err := proto.Canonical(note)
 	if err != nil {

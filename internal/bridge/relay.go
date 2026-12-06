@@ -352,7 +352,7 @@ func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
 // member's move. Call with b.mu held.
 func (b *Bridge) judgeFollowLocked(rp state.Relay, f relay.Follow) *relay.NoticeEvidence {
 	v, err := relay.ViewFollow(f.Note, rp.VKey)
-	if err != nil || !v.Firsts || b.mailbox == nil || b.mailbox.VKey != rp.VKey || b.relayName != rp.Name {
+	if err != nil || b.mailbox == nil || b.mailbox.VKey != rp.VKey || b.relayName != rp.Name {
 		return nil
 	}
 	evidence := func(i int64) *relay.NoticeEvidence {
@@ -373,8 +373,11 @@ func (b *Bridge) judgeFollowLocked(rp state.Relay, f relay.Follow) *relay.Notice
 	if first == nil {
 		return nil
 	}
+	// Kept for a note that names rp's own decision, or one that names no deciding relay: a note without firsts (an old
+	// relay's, or a relay that stamps disowning its decision), or a decision with no By (taken over from an old note, or
+	// disowned). The successor takes it only where the note's own word doesn't stand (relay.inheritWitnessed).
 	own := evidence(first.Index)
-	if own == nil || v.Decided != "" && v.By != rp.VKey {
+	if own == nil || v.Decided != "" && v.By != rp.VKey && v.By != "" {
 		return nil
 	}
 	if v.Claim >= 0 {
@@ -404,7 +407,7 @@ func (b *Bridge) judgeFollowLocked(rp state.Relay, f relay.Follow) *relay.Notice
 func evidenceOf(e *relay.NoticeEvidence, f relayFollow) bool {
 	v, err := relay.ViewFollow(f.Follow.Note, f.Relay.VKey)
 	var m proto.Message
-	if err != nil || json.Unmarshal(e.Message, &m) != nil || v.Decided != "" && v.By != f.Relay.VKey {
+	if err != nil || json.Unmarshal(e.Message, &m) != nil || v.Decided != "" && v.By != f.Relay.VKey && v.By != "" {
 		return false
 	}
 	tenure, ok := relay.NoticeTenure(m)

@@ -353,9 +353,7 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 	t.Decided, t.Skip, t.Then, t.Prior = body.Decided, body.Skip, body.Then, body.Prior
 	t.Inherited = named.Relay != nil && named.Relay.VKey == r.VKey()
 	t.Replacing, t.mine = !t.Inherited, mine
-	if body.Firsts {
-		r.inheritWitnessed(swarm, t, body, b.Notes[len(b.Notes)-1], anchored, b.Evidence)
-	}
+	r.inheritWitnessed(swarm, t, body, b.Notes, anchored, b.Evidence)
 	return t, nil
 }
 
@@ -365,14 +363,17 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 // decision isn't inherited, nor its skip or the tenure after it; when the evidence is of the note's own relay's
 // mailbox and the decision was that relay's own, the witnessed first notice is inherited in its place, as far as the
 // notice alone fixes it (builtDecision): the swarm's own order. A note that claims its decision is that first notice
-// while the evidence shows another is a lie, kept as a portable proof (Fork with Note). A decision the note's relay
-// took over from a note that didn't say whose it was is inherited on its word, as every decision was before.
-func (r *Relay) inheritWitnessed(swarm string, t *trust, body followBody, note string, anchored []string,
+// while the evidence shows another is a lie, kept as a portable proof (Fork with Note).
+//
+// A note of a relay from before ordinals (no firsts) is read as before, its decision on its word, as is a decision a
+// relay took over from such a note (no By), which the note before it in the bootstrap, the one its relay took the swarm
+// up from, gave so. Else a relay that stamps could lie on its word by disowning its decision: a note without firsts
+// while the evidence shows an ordinal in that relay's own witnessed mailbox is that relay's, its decision its own; and
+// a decision with no By that the note before didn't give names no deciding relay the successor can check, and isn't
+// inherited.
+func (r *Relay) inheritWitnessed(swarm string, t *trust, body followBody, notes, anchored []string,
 	ev *NoticeEvidence) {
-	d, signer := body.Decided, anchored[len(anchored)-1]
-	if d != nil && d.By == "" {
-		return
-	}
+	d, signer, note := body.Decided, anchored[len(anchored)-1], notes[len(notes)-1]
 	var s *shownNotice
 	why := "no evidence came with the note"
 	if ev != nil {
@@ -387,6 +388,20 @@ func (r *Relay) inheritWitnessed(swarm string, t *trust, body followBody, note s
 		default:
 			s = got
 		}
+	}
+	stamps := s != nil && ev.Relay == signer
+	switch {
+	case !body.Firsts && !stamps:
+		return
+	case d != nil && d.By == "" && !body.Firsts:
+		own := *d
+		own.By = signer
+		d = &own
+		t.Decided = d
+	case d != nil && d.By == "" && givenBefore(notes, anchored, d):
+		return
+	case d != nil && d.By == "":
+		why = "it names no deciding relay, and the note its relay took the swarm up from didn't give it so"
 	}
 	if d != nil && s != nil && ev.Relay == d.By && s.fixes(d) {
 		t.Evidence = ev
@@ -408,7 +423,7 @@ func (r *Relay) inheritWitnessed(swarm string, t *trust, body followBody, note s
 			t.lie = f
 		}
 	}
-	if s != nil && ev.Relay == signer && (d == nil || d.By == signer) {
+	if stamps && (d == nil || d.By == signer || d.By == "") {
 		built, err := r.builtDecision(t, swarm, s, ev)
 		if err != nil {
 			t.taken += fmt.Sprintf("; nor the first notice in its place: %v", err)
@@ -418,4 +433,15 @@ func (r *Relay) inheritWitnessed(swarm string, t *trust, body followBody, note s
 		t.taken += fmt.Sprintf("; the first notice of tenure %d in the witnessed mailbox, %s, is, in its place",
 			built.Tenure, built.Notice)
 	}
+}
+
+// givenBefore says whether d, a decision with no deciding relay named, is one the last note's relay took over as it was:
+// the note before it in the bootstrap, which that relay took the swarm up from, gave it, naming none either.
+func givenBefore(notes, anchored []string, d *decision) bool {
+	if len(notes) < 2 {
+		return false
+	}
+	prev, err := openFollow(notes[len(notes)-2], anchored[len(anchored)-2])
+	e := prev.gave(d)
+	return err == nil && e != nil && e.By == ""
 }

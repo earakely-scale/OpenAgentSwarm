@@ -101,3 +101,18 @@ func TestCommitteeReplacesARelayLostWhileAChangeWaits(t *testing.T) {
 	t.Logf("relay lost at tenure %d with the change waiting, replaced at tenure %d; tenure %d after %d posts", lost,
 		replaced, fb.State().Tenure, sent)
 }
+
+// TestCommitteeBackupRefusesADisowningNote is TestCommitteeBackupRefusesALyingNote with a relay that disowns the
+// decision it lies about, so that it isn't checked: naming no deciding relay, as a decision taken over from an old
+// relay's note does, or signing the note as an old relay would, without firsts. The bridges send their own evidence of
+// the first notice beside such a note, and the backup inherits that notice in place of the lie: an ordinal in the
+// relay's own witnessed mailbox shows it stamps, and a decision taken over is one the note before it gave. Before, the
+// backup inherited the lie on the note's word, and the swarm froze for good at the next handoff
+// (docs/rules-5/red-team-relay.md).
+func TestCommitteeBackupRefusesADisowningNote(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	t.Run("disowned", func(t *testing.T) { backupRefusesALyingNote(t, "disowned") })
+	t.Run("old", func(t *testing.T) { backupRefusesALyingNote(t, "old") })
+}

@@ -430,3 +430,88 @@ func TestARelayTheSwarmLeftCantTakeTheSwarmFromItsSuccessor(t *testing.T) {
 		t.Fatalf("bob at the relay that orders the swarm: %v", err)
 	}
 }
+
+// reSign is r1's honest note with its body changed by edit, signed by r1, as a relay that lies signs it.
+func (x *noteWorld) reSign(t *testing.T, edit func(b *followBody)) string {
+	t.Helper()
+	body, err := openFollow(x.honest.Note, x.r1.VKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := *body.Decided
+	body.Decided = &d
+	edit(&body)
+	canonical, _ := proto.Canonical(body)
+	signed, err := x.r1.signer.SignNote(FollowHeader + "\n" + string(canonical) + "\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(signed)
+}
+
+// A relay that stamps notice ordinals lies in a note that doesn't say so: without firsts, its decision reads as an
+// old relay's, on its word; or with firsts, its decision names no deciding relay, as one taken over from an old note
+// does. Either way the note names bob's exit, the second notice of tenure 1, as the decision, and the bootstrap
+// carries the bridges' evidence of the first, win's move, which the members took. The backup now inherits that first
+// notice in place of the lie: an ordinal in the lost relay's own witnessed mailbox shows it stamps, and a decision that
+// names no deciding relay is one only when the note before it in the bootstrap gave it so. Before, it inherited bob's
+// exit on the note's word, refused every proof of win's log, and the swarm froze at the next handoff, as for the lies
+// the witnessed notes refuse.
+func TestRelayRefusesALyingNoteThatDisownsItsDecision(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(x *noteWorld) func(b *followBody)
+	}{
+		{"no firsts", func(x *noteWorld) func(b *followBody) {
+			return func(b *followBody) {
+				b.Firsts = false
+				d := b.Decided
+				d.Notice, d.Target, d.Handoff, d.Certify, d.By, d.Witnessed = x.exitID, x.next, false, true, "", nil
+			}
+		}},
+		{"no deciding relay", func(x *noteWorld) func(b *followBody) {
+			return func(b *followBody) {
+				d := b.Decided
+				d.Notice, d.Target, d.Handoff, d.Certify, d.By, d.Witnessed = x.exitID, x.next, false, true, "", nil
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := newNoteWorld(t)
+			h := x.takeUp(t, &Bootstrap{Notes: []string{x.reSign(t, c.edit(x))}, Evidence: x.honest.Evidence})
+			if d := h.Decided; d == nil || d.Notice != x.moveID || d.Target != x.win || !d.Handoff || d.Certify {
+				t.Fatalf("the backup took the swarm up deciding %+v; want win's move in place of the lie", d)
+			}
+			if err := x.winsLog(); err != nil {
+				t.Fatalf("win's log at the backup: %v", err)
+			}
+		})
+	}
+}
+
+// A decision with no deciding relay named is still inherited on its word when the note before it in the bootstrap gave
+// it so: the backup took it over from an old relay's note, and a relay after the backup takes the swarm up from both.
+func TestRelayInheritsADecisionTakenOverFromAnOldNote(t *testing.T) {
+	x := newNoteWorld(t)
+	old := x.reSign(t, func(b *followBody) { b.Firsts, b.Decided.By, b.Decided.Witnessed = false, "", nil })
+	if h := x.takeUp(t, &Bootstrap{Notes: []string{old}}); h.Decided == nil || h.Decided.Notice != x.moveID {
+		t.Fatalf("the backup took an old note's decision up as %+v", h.Decided)
+	}
+	f, ok, err := x.backup.Follow(x.w.swarm)
+	if err != nil || !ok {
+		t.Fatalf("the backup's note: %v", err)
+	}
+	if v, _ := ViewFollow(f.Note, x.backup.VKey()); !v.Firsts || v.By != "" || v.Decided != x.moveID {
+		t.Fatalf("the backup's note says %+v", v)
+	}
+	third := newRig(t, func(*Relay) {}).open()
+	w := x.w.fork()
+	w.policy["next_relay"] = relayEntry(third)
+	if err := w.boot(third, w.msg("alice", w.keys["alice"], "to the third"), w.fork().tick(1005, "alice"),
+		f.Bootstrap()); err != nil {
+		t.Fatalf("the third relay from the backup's note: %v", err)
+	}
+	if d := third.heldTrust(w.swarm).Decided; d == nil || d.Notice != x.moveID {
+		t.Fatalf("the third relay inherited %+v; want win's move, which the old note gave", d)
+	}
+}
