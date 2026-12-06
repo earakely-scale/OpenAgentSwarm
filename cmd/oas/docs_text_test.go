@@ -519,6 +519,7 @@ var cmdDocs = []cmdText{
 		summary: "The swarm at a glance: goal, your membership and claims, task counts, open proposals and integrity alarms.",
 		about: []string{
 			"It prints text at a terminal and JSON when piped or with --json, as most member commands do. It also shows how close a new member is to a vote, a pause and why, and a new goal waiting for your acknowledgement.",
+			"Under rules 5 it shows each claim window you bid in until it is settled (open_bids): your own claim's, which others may contest until the window closes, and a contest of another member's claim, with the bids the window holds and the rounds it closes and is drawn at. The rules take one claim or bid at a time, so a contest counts as your one claim while it stands; oas release withdraws it.",
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas status", ""}, {"oas status --agent founder --json", ""}},

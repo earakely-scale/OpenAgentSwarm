@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 	sumdbnote "golang.org/x/mod/sumdb/note"
 )
 
@@ -500,6 +502,117 @@ func TestAnExitNoticeKeepsAStalledHandoffFound(t *testing.T) {
 		if got := b.committeeFailureLocked(); got != n.want {
 			t.Fatalf("first notice %+v: finding %q, want %q", n.first, got, n.want)
 		}
+	}
+}
+
+// TestAHostMoveCountsInThePassThatFirstSeesIt checks that a pass of progressExit checks a stalled handoff against the
+// relay's notices as that pass read them: in the pass that first sees the incoming member's host.move, a bridge that
+// finds the handoff past handoff_rounds names no one, since the member did its part, and holds the move as the first
+// notice. Checked before the pass read the notices, the move counted only from the next pass, and the STANDBY alarm the
+// first one raised against the member stayed open for the rest of the tenure.
+func TestAHostMoveCountsInThePassThatFirstSeesIt(t *testing.T) {
+	serves := httptest.NewServer(http.NotFoundHandler()) // the committee's hosts and the relay, serving nothing yet
+	defer serves.Close()
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 13)
+	var sbs []state.Standby
+	var keys []ed25519.PrivateKey
+	for _, name := range []string{"member-a", "member-b"} {
+		k := g.key()
+		vkey, err := sumdbnote.NewEd25519VerifierKey(name, k.Public().(ed25519.PublicKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sbs = append(sbs, state.Standby{Name: name, URL: serves.URL, Key: proto.DIDKey(k.Public().(ed25519.PublicKey)),
+			VKey: vkey})
+		keys = append(keys, k)
+	}
+	relayNotes, err := tlog.NewSigner("relay.example", g.key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	founder := &loadActor{id: "founder", key: g.key()}
+	gen := state.Genesis{Kind: "swarm.genesis", Name: "handoff", Goal: "Hand the log on", Join: state.Join{Mode: "open"},
+		HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: 5,
+		Policy: state.Policy{Voting: "all", Standbys: sbs, Committee: &state.Committee{EpochRounds: 80, HandoffRounds: 40},
+			Relay: &state.Relay{Name: "relay.example", URL: serves.URL, VKey: relayNotes.VKey},
+			Beacon: &state.Beacon{ChainHash: strings.Repeat("0b", 32), PublicKey: g.chain.PublicKeyHex(), Period: 3,
+				Scheme: beacon.Scheme}}}
+	if !g.send(founder, gen, "", nil) {
+		t.Fatal("genesis refused")
+	}
+	g.byID["load-0"] = &loadActor{id: "load-0", key: g.key()}
+	if !g.send(g.byID["load-0"], map[string]any{"oas": "member.join", "harness": "scripted"}, "", nil) {
+		t.Fatal("join refused")
+	}
+	g.tickAt(100) // the term runs to round 160, which member-a's epoch starts
+	if !g.send(g.host, map[string]any{"oas": "epoch.end", "round": 160,
+		"signature": hex.EncodeToString(g.chain.Sign(160))}, "", nil) || g.st.Moving == nil ||
+		g.st.Moving.Name != "member-a" {
+		t.Fatal("the log isn't frozen for member-a")
+	}
+	if err := g.w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	hostNotes, err := tlog.NewSigner("host.example", g.host.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := loadMembership(t, path, g, g.n)
+	cfg, _ := ReadConfig(dir)
+	cfg.SwarmURL, cfg.HostVKey = serves.URL+"/s/handoff", hostNotes.VKey
+	if err := WriteConfig(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+
+	// member-a's host.move, of the whole frozen log under the host's final checkpoint, as the relay holds it.
+	b.mu.Lock()
+	size := b.tree.Size()
+	root, err := b.tree.Root(size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := state.ExitStatement{Swarm: b.cfg.SwarmID, Tenure: b.st.Tenure + 1, BaseSize: size,
+		BaseRoot: base64.StdEncoding.EncodeToString(root[:]), Target: sbs[0]}
+	note, err := hostNotes.CheckpointWith("host.example/s/handoff", size, root, []string{tlog.StateLine(b.st.Root())})
+	b.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := proto.NewMessage(x.Swarm, map[string]any{"oas": "host.move", "statement": x, "base_note": string(note)},
+		"")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Sign(&m, proto.Meta{Swarm: x.Swarm, Author: "member-a"}, keys[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	// The handoff stalled: drand is past handoff_rounds since this bridge first read it after the freeze, the frozen log
+	// final from then; the relay's first notice of the next tenure is member-a's move, received at round 190.
+	b.mu.Lock()
+	b.drandRound, b.handoffDrand, b.finalDrand = 202, 161, 161
+	b.exitMsgs = []*RelayedEntry{{Author: "member-a", Kind: "host.move", Round: 190, m: m, key: sbs[0].Key}}
+	b.mu.Unlock()
+	b.progressExit(context.Background())
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.firstNotice == nil || !b.firstNotice.Move || b.firstNotice.Statement != x {
+		t.Fatalf("the pass holds %+v as the first notice, not member-a's move", b.firstNotice)
+	}
+	if open := b.openAlarmsLocked(); len(open) != 0 {
+		t.Fatalf("the pass that first saw member-a's move raised %q", open)
+	}
+	// Checked with the notices as they stood before the pass read them, the alarm names the member that moved.
+	b.firstNotice, b.winnerRound = nil, 0
+	b.handoffAlarmLocked()
+	if open := b.openAlarmsLocked(); len(open) != 1 || !strings.Contains(open[0], "STANDBY member-a hasn't taken") {
+		t.Fatalf("before the pass read the notices: %q", open)
 	}
 }
 
