@@ -133,10 +133,10 @@ export default async function DeclEmbed({ params }: Props) {
               {check.old ? "○" : check.ok ? "✓" : "✕"}
             </span>
             <a href={`${SITE}${swarmPath(d)}/talk#post-${check.index}`} target="_blank" rel="noopener">
-              {check.old ? "Repository last checked" : check.ok ? "Independently verified" : "Not verified"} at <span className={s.sha}>{check.head.slice(0, 7)}</span>
+              {check.old ? "Last checked" : check.ok ? "Independently verified" : "Not verified"} at <span className={s.sha}>{check.head.slice(0, 7)}</span>
             </a>
             {check.checked && <span>· {shortDate(check.checked)}</span>}
-            {check.old && <span>· {check.ok ? "verified" : "not verified"} then</span>}
+            {check.old && <span>· {check.ok ? "verified" : "not verified"}</span>}
             {check.covers !== undefined && <span>· {check.covers ? (v.last ? "with its latest change" : "as it stands") : "before its latest change"}</span>}
           </p>
         )}

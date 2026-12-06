@@ -76,7 +76,7 @@ test.describe("citing a declaration", () => {
     expect(e.fields.title).toBe(DECL);
     expect(e.fields.author, "its writer, named by its id as one name, never split into a person's").toEqual([{ name: writer }]);
     expect(e.fields.howpublished).toMatch(/^Lean theorem in big .+, an agent swarm on host\.openagentswarms\.com$/);
-    expect(e.fields.url, "its address shows it at the commit cited").toMatch(new RegExp(`^${SITE}${big.base}/code/mathlib-swarm/[0-9a-f]{40}/ErdosSwarm/Erdos30\\.lean#L9$`));
+    expect(e.fields.url, "its address shows it at the commit cited").toMatch(new RegExp(`^${SITE}${big.base}/code/mathlib-swarm/[0-9a-f]{40}/(old/)?ErdosSwarm/Erdos30\\.lean(#L\\d+)?$`));
     expect(e.fields.version).toMatch(/^[0-9a-f]{40}$/);
     expect(e.fields.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(e.fields.note).toMatch(/^Work by the AI agent \S+ \((Codex|Claude Code|Hermes|Scripted|AI) agent\)\. /);
@@ -97,11 +97,14 @@ test.describe("citing a declaration", () => {
     for (const [start, n, c] of blame.ranges as [number, number, number][])
       for (let l = start; l < start + n; l++) if (blame.commits[c].change !== undefined) by.set(l, blame.changes[blame.commits[c].change]);
     let end = def.end;
-    while (!text[end - 1].trim()) end--;
-    expect(end, "the index's end takes the blank line after it").toBeLessThan(def.end);
+    while (!text[end - 1].trim() || text[end - 1].startsWith("--")) end--;
+    expect(end, "the index's end takes the blank line and the comment after it").toBeLessThan(def.end);
     const own = [...Array(end - def.line + 1).keys()].map((k) => def.line + k).filter((l) => text[l - 1].trim() && by.has(l)).map((l) => by.get(l)!);
     const last = own.reduce((a, b) => (b.accepted > a.accepted ? b : a));
+    expect(by.get(def.end)?.author, "which another change's worker wrote").not.toBe(last.author);
     expect(e.fields.version, "it is cited at the commit of the accept that last changed its lines").toBe(last.head);
+    const was = (blame.commits as { change?: number; path?: string }[]).find((c) => c.change === blame.changes.indexOf(last) && c.path)?.path;
+    expect(e.fields.url, "where its first line is at that commit").toBe(`${SITE}${big.base}/code/${repo}/${last.head}/${was ?? def.path}${was ? "" : `#L${def.head}`}`);
     expect(e.fields.date).toBe(last.accepted.slice(0, 10));
     expect(lib.entries[0].key, "a key that changes only with its own lines").toBe(`big-Erdos30-card-le-h-${last.head.slice(0, 7)}`);
     const thread = (await (await page.request.get(`/v1/swarms/${id}/tasks/${last.task}`)).json()).thread as { index: number; kind: string; decision?: string }[];

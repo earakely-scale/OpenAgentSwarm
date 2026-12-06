@@ -207,7 +207,7 @@ function Page({ d, v }: { d: Detail; v: DeclView }) {
             {v.credited ? (
               <>
                 <Shares d={d} shares={v.shares} unknown={v.unknown} total={total} />
-                {v.blank > 0 && <p className={`${s.faint} ${s.note}`}>Its {plural(v.blank, "blank line")} credit no one.</p>}
+                {v.blank > 0 && <p className={`${s.faint} ${s.note}`}>{v.blank === 1 ? "Its one blank line credits no one." : `Its ${v.blank.toLocaleString("en-US")} blank lines credit no one.`}</p>}
               </>
             ) : (
               <p className={s.faint}>The index doesn&apos;t credit the lines of a file this long, so it can&apos;t say who wrote these, and they can&apos;t be cited.</p>

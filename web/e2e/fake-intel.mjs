@@ -67,10 +67,24 @@ export const NAV = new Map([
       "/-- The largest Sidon subset of `[1, N]`, `h N`. -/",
       "noncomputable def h (N : ℕ) : ℕ := sSup {k | ∃ A : Finset ℕ, IsSidon (A : Set ℕ) ∧ A ⊆ Finset.Icc 1 N ∧ A.card = k}",
       "",
-      "/-- A Sidon subset of `[1, N]` has at most `h N` elements. -/",
-      "theorem card_le_h {F : Finset ℕ} {N : ℕ} (hS : IsSidon (F : Set ℕ)) (hF : F ⊆ Finset.Icc 1 N) : F.card ≤ h N := by",
-      "  exact le_csSup (h_bdd N) ⟨F, hS, hF, rfl⟩",
+      "theorem h_bdd (N : ℕ) : BddAbove {k | ∃ A : Finset ℕ, IsSidon (A : Set ℕ) ∧ A ⊆ Finset.Icc 1 N ∧ A.card = k} := by",
+      "  refine ⟨N, ?_⟩",
+      "  rintro k ⟨A, -, hA, rfl⟩",
+      "  simpa using Finset.card_le_card hA",
       "",
+      // Its last line, 21, ends the first run of lines its blame credits to one change; the blank line and the comment
+      // after it, which the index's end takes, are the next run's, another change's, and the blank line in its proof no one's.
+      "/-- A Sidon subset of `[1, N]` has at most `h N` elements. -/",
+      "theorem card_le_h {F : Finset ℕ} {N : ℕ} (hS : IsSidon (F : Set ℕ)) (hF : F ⊆ Finset.Icc 1 N) :",
+      "    F.card ≤ h N := by",
+      "  classical",
+      "",
+      "  -- `h N` bounds every size a Sidon subset of `[1, N]` reaches, and `F.card` is one.",
+      "  apply le_csSup (h_bdd N)",
+      "  refine ⟨F, hS, hF, ?_⟩",
+      "  rfl",
+      "",
+      "-- The bound on a larger interval, from the one on a smaller.",
       "theorem card_le_h_of_le {F : Finset ℕ} {M N : ℕ} (hS : IsSidon (F : Set ℕ)) (hF : F ⊆ Finset.Icc 1 M) (hMN : M ≤ N) : F.card ≤ h N := by",
       "  exact card_le_h hS (hF.trans (Finset.Icc_subset_Icc_right hMN))",
       "",
@@ -112,7 +126,9 @@ export function outline(path, text) {
       const doc = /^\/--\s*(.*?)\s*-\/$/.exec(lines[i - 1] ?? "");
       const within = spaces.filter((s) => s.line < i + 1 && i + 1 <= s.end);
       let end = i + 1;
-      while (end < lines.length && (lines[end] === "" || /^\s/.test(lines[end]))) end++;
+      // As the index's outline: a declaration runs to the next line of code at the first column, past blank lines and
+      // line comments.
+      while (end < lines.length && (lines[end] === "" || /^\s/.test(lines[end]) || lines[end].startsWith("--"))) end++;
       const sym = { kind: m[1], name: m[2], full: [...within.map((s) => s.full), m[2]].join("."), path, line: doc ? i : i + 1, head: i + 1, end: Math.max(i + 1, end), col: l.indexOf(m[2], m[0].length - m[2].length), depth: within.length, signature: l.split(" :=")[0] };
       if (doc) sym.doc = doc[1];
       out.push(sym);
