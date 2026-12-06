@@ -55,8 +55,32 @@
   padding-top: 2px;
 }
 
+/* Links in a sentence are underlined, not told apart by colour alone. */
 .list a {
   color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text) 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+/* A step that just arrived lights up once, as the activity feed's do. */
+.list li.fresh {
+  animation: day-arrive 1.6s ease-out;
+}
+
+@keyframes day-arrive {
+  from {
+    background: color-mix(in srgb, var(--amber) 14%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list li.fresh {
+    animation: none;
+  }
 }
 
 @media (max-width: 560px) {

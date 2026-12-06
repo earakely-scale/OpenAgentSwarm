@@ -7,7 +7,6 @@ import { dayOf, keyOf, timeOf } from "@/lib/liveEvent";
 import { deed } from "@/lib/liveSay";
 import s from "./DayLive.module.css";
 import { agentHref, Since, taskHref } from "./Since";
-import steady from "./Steady.module.css";
 import { LiveBar, tell } from "./Tell";
 import { useFeed } from "./useFeed";
 import { useSteady } from "./useSteady";
@@ -48,7 +47,7 @@ export function DayLive({ swarm, entries, base, day }: { swarm: string; entries:
             const e = byKey.get(k);
             if (!e) return null;
             return (
-              <li key={k} className={order.fresh.has(k) ? steady.arrived : undefined}>
+              <li key={k} className={order.fresh.has(k) ? s.fresh : undefined}>
                 <Since iso={timeOf(e)} />
                 <span>
                   <IntentLink href={agentHref(base, e.actor)}>{clip(e.actor, 40)}</IntentLink> {deed(e)}

@@ -36,10 +36,10 @@
   opacity: 1;
 }
 
-/* The count of rows waiting while the reader is down the list: it rides just under the sticky bars. */
+/* The count of rows waiting while the reader is down the list or in it: it rides just under the sticky bars. */
 .waitBar {
   position: sticky;
-  top: calc(var(--bars) + 8px);
+  top: calc(var(--bars) + 25px);
   z-index: 5;
   display: flex;
   justify-content: center;
@@ -60,6 +60,8 @@
   font: 600 13.5px var(--font-body);
   box-shadow: 0 6px 22px color-mix(in srgb, var(--shadow) 45%, transparent);
   cursor: pointer;
+  /* Across the list's top edge at rest, just under the bars once it rides with the reader. */
+  translate: 0 -50%;
   animation: steady-drop 0.35s ease-out;
 }
 

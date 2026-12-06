@@ -5,7 +5,7 @@
  * serving all the streams it can, one older than streams, a network that cuts them) it polls /api/live, an answer every
  * viewer shares through the CDN, and tries the stream again now and then. Either way a dropped connection is tried
  * again less and less often, a hidden tab lets go of it and catches up when it's seen again, and a part that starts
- * listening late is handed what the tab has already heard.
+ * listening late finds what the tab has already heard.
  */
 
 import type { LiveEvent, LiveSnapshot } from "@/lib/live";
@@ -32,8 +32,6 @@ export type FeedSnap = {
   latest: number;
   /** The oldest index the kept events answer for: an event after it the tab has, or never heard of. */
   from: number;
-  /** How many times the tab learnt that it missed events: more happened than a catch-up hands it. */
-  gaps: number;
   /** The latest arrival, the same object until the next. */
   last?: Arrival;
 };
@@ -80,7 +78,7 @@ class Feed {
   readonly key: string;
   readonly subs = new Set<Sub>();
   readonly watchers = new Set<() => void>();
-  snap: FeedSnap = { status: "connecting", via: "stream", events: [], latest: -1, from: Infinity, gaps: 0 };
+  snap: FeedSnap = { status: "connecting", via: "stream", events: [], latest: -1, from: Infinity };
   private timer: number | undefined;
   private ctl: AbortController | undefined;
   private fails = 0;
@@ -220,7 +218,6 @@ class Feed {
   }
 
   private missed() {
-    this.set({ gaps: this.snap.gaps + 1 });
     for (const s of this.subs) s.on.gap?.();
   }
 

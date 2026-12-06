@@ -5,7 +5,7 @@ import { follow, wantRead } from "@/components/AutoRefresh";
 import type { LiveEvent } from "@/lib/live";
 import { listen, snapshot, watch, type Arrival, type FeedSnap } from "./feed";
 
-const NONE: FeedSnap = { status: "connecting", via: "stream", events: [], latest: -1, from: Infinity, gaps: 0 };
+const NONE: FeedSnap = { status: "connecting", via: "stream", events: [], latest: -1, from: Infinity };
 
 export type FeedOptions = {
   /** A screen left showing the swarm, as Watch is: when the feed has to poll, it keeps its full pace. */

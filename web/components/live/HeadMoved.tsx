@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { refresh } from "@/components/AutoRefresh";
 import { IntentLink } from "@/components/IntentLink";
 import { clip } from "@/lib/format";
 import type { LiveEvent } from "@/lib/live";
@@ -58,8 +59,9 @@ export function HeadMoved({
       return;
     }
     if (asked >= TRIES) return;
+    // Asked again by itself, it waits for the reader to be still, as every read of a page does (AutoRefresh).
     const t = setTimeout(() => {
-      router.refresh();
+      refresh(router);
       setAsked((n) => n + 1);
     }, 2500);
     return () => clearTimeout(t);

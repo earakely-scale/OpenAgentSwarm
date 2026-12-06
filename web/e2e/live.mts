@@ -10,18 +10,20 @@ import { build, HOST } from "./fake-index.mjs";
 const data = build(process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date());
 const swarmOf = (handle: string) => data.swarms.find((s: { summary: { handle: string } }) => s.summary.handle === handle)!;
 
-type Ev = { index: number };
+type Ev = { index: number; swarm: string };
 type Held = { routes: Route[]; failed: Set<Request>; events: Ev[]; reads: number };
 const held = new WeakMap<Page, Held>();
 
 const frame = (e: Ev) => `id: ${e.index}\nevent: entry\ndata: ${JSON.stringify(e)}\n\n`;
 const afterOf = (r: Route) => Number(new URL(r.request().url()).searchParams.get("after") ?? -1);
+const swarmIn = (url: string) => /\/v1\/swarms\/([^/]+)\/stream/.exec(url)?.[1] ?? new URL(url).searchParams.get("swarm");
 
 /** Answers a stream ask with a hello and the events after the one it names, as the index replays them; the stream then
  * ends, as one a network cut does, and the page asks again. */
 function answer(r: Route, events: Ev[]) {
   const after = afterOf(r);
-  const fresh = events.filter((e) => e.index > after);
+  const swarm = swarmIn(r.request().url());
+  const fresh = events.filter((e) => e.swarm === swarm && e.index > after);
   const latest = fresh.at(-1)?.index ?? after;
   const body = `retry: 2000\nevent: hello\ndata: ${JSON.stringify({ size: latest + 1, latest, replay: 0 })}\n\n${fresh.map(frame).join("")}`;
   return r.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }, body }).catch(() => {});
@@ -39,10 +41,14 @@ export async function holdFeed(p: Page) {
     if ((headers["rsc"] || new URL(r.url()).searchParams.has("_rsc")) && !headers["next-router-prefetch"]) h.reads++;
   });
   await p.route(/\/v1\/swarms\/[^/]+\/stream/, (route) => {
-    if (h.events.some((e) => e.index > afterOf(route))) return answer(route, h.events);
+    const swarm = swarmIn(route.request().url());
+    if (h.events.some((e) => e.swarm === swarm && e.index > afterOf(route))) return answer(route, h.events);
     h.routes.push(route);
   });
-  await p.route(/\/api\/live\?/, (route) => (h.events.length ? route.fulfill({ json: { window: 30, events: [...h.events].reverse() } }) : route.continue()));
+  await p.route(/\/api\/live\?/, (route) => {
+    const mine = h.events.filter((e) => e.swarm === swarmIn(route.request().url()));
+    return mine.length ? route.fulfill({ json: { window: 30, events: [...mine].reverse() } }) : route.continue();
+  });
 }
 
 /**
@@ -53,10 +59,12 @@ export async function holdFeed(p: Page) {
 export async function push(p: Page, events: object[]) {
   const h = held.get(p)!;
   h.events.push(...(events as Ev[]));
-  const live = h.routes.filter((r) => !h.failed.has(r.request()));
-  h.routes = [];
-  const last = live.pop();
-  if (last) await answer(last, h.events);
+  // Each swarm's newest ask the page still waits on; its older ones it gave up on, or will.
+  const newest = new Map<string | null, Route>();
+  for (const r of h.routes) if (!h.failed.has(r.request())) newest.set(swarmIn(r.request().url()), r);
+  const answered = [...newest.values()].filter((r) => (events as Ev[]).some((e) => e.swarm === swarmIn(r.request().url())));
+  h.routes = h.routes.filter((r) => !answered.includes(r));
+  for (const r of answered) await answer(r, h.events);
   return h.reads;
 }
 
