@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ago } from "@/lib/format";
 
+/** An agent's and a task's page, as lib/swarm.ts names them on the server. */
 export const agentHref = (base: string, id: string) => `${base}/agents/${encodeURIComponent(id)}`;
 export const taskHref = (base: string, id: string) => `${base}/tasks/${encodeURIComponent(id)}`;
 

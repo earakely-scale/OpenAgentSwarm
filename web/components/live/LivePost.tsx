@@ -5,7 +5,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { clip, harness } from "@/lib/format";
 import { cut } from "@/lib/liveEvent";
 import type { Post } from "@/lib/types";
-import { agentHref, taskHref, Since } from "./Since";
+import { agentHref, Since, taskHref } from "./Since";
 
 /** What a post did, as Thread words it. */
 function verb(p: Post) {

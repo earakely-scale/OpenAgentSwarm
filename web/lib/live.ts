@@ -50,8 +50,6 @@ export type HoldRow = [id: string, claimed: number, submitted: number];
  */
 export type World = { tasks: Map<string, LiveTask>; members: Map<string, LiveMember>; counts: Counts; holds: ReadonlyMap<string, Hold>; accepted: ReadonlySet<string> };
 
-
-
 /** A task sent back this many times waits for a person, as the swarm's rules have it. */
 const BACKS_FOR_A_PERSON = 3;
 
