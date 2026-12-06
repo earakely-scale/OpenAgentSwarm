@@ -2,12 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { HOST } from "./fake-index.mjs";
+import { READING } from "./fake-intel.mjs";
 import { SWARMS } from "./pages.mts";
 import { citationProblems, ldProblems, ldTypes, SITE } from "./structured.mts";
 
 /**
  * Citing a swarm's work, read as reference managers read it: the BibTeX the cite sheet gives for a declaration, parsed by
- * Zotero Better BibTeX's parser and by citation-js, its CSL-JSON rendered by citeproc as Zotero and Mendeley render it;
+ * Zotero Better BibTeX's parser and by citation-js, its CSL-JSON rendered by citeproc as Zotero renders it;
  * its permalink checked in the browser against the checkpoint it pins, and found out when that checkpoint is forged;
  * the citation tags and structured data of the pages that are works; and the embeds, framed by a page of another
  * origin, in every engine. The declaration is big's ErdosSwarm.Erdos30.card_le_h, made after erdos's own.
@@ -80,8 +81,33 @@ test.describe("citing a declaration", () => {
     expect(e.fields.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(e.fields.note).toMatch(/^Work by the AI agent \S+ \((Codex|Claude Code|Hermes|Scripted|AI) agent\)\. /);
     expect(e.fields.note, "it names the swarm's founder as its maintainer").toContain("The swarm is maintained by its founder, founder (Claude Code agent)");
-    const verify = /check it at (\S+)\.$/.exec(String(e.fields.note))?.[1];
-    expect(verify, "it says where to verify it, pinned").toMatch(new RegExp(`^${SITE}${big.base}/log/\\d+#checkpoint=\\d+&root=[A-Za-z0-9_-]{43}$`));
+    const verify = /\. Open (\S+) to check it in a browser\.$/.exec(String(e.fields.note))?.[1];
+    expect(verify, "it says where to verify it, pinned, the address followed by a word, not a stop").toMatch(new RegExp(`^${SITE}${big.base}/log/\\d+#checkpoint=\\d+&root=[A-Za-z0-9_-]{43}$`));
+
+    // What it pins, as the index says it: the accept that last changed its lines, which aren't blank, and that accept's
+    // commit, whose log entry the permalink verifies; the blank line the index counts after it credits no one.
+    const id = big.id;
+    const repo = encodeURIComponent(big.repo!);
+    const def = (await (await page.request.get(`/v1/swarms/${id}/definition?repo=${repo}&name=${DECL}`)).json()).targets[0];
+    const at = `ref=${def.ref}&path=${encodeURIComponent(def.path)}`;
+    const text: string[] = (await (await page.request.get(`/v1/swarms/${id}/repos/${repo}/files?${at}`)).json()).blob.text.split("\n");
+    const blame = await (await page.request.get(`/v1/swarms/${id}/repos/${repo}/blame?${at}`)).json();
+    type Change = { task: string; author: string; head: string; accepted: string };
+    const by = new Map<number, Change>();
+    for (const [start, n, c] of blame.ranges as [number, number, number][])
+      for (let l = start; l < start + n; l++) if (blame.commits[c].change !== undefined) by.set(l, blame.changes[blame.commits[c].change]);
+    let end = def.end;
+    while (!text[end - 1].trim()) end--;
+    expect(end, "the index's end takes the blank line after it").toBeLessThan(def.end);
+    const own = [...Array(end - def.line + 1).keys()].map((k) => def.line + k).filter((l) => text[l - 1].trim() && by.has(l)).map((l) => by.get(l)!);
+    const last = own.reduce((a, b) => (b.accepted > a.accepted ? b : a));
+    expect(e.fields.version, "it is cited at the commit of the accept that last changed its lines").toBe(last.head);
+    expect(e.fields.date).toBe(last.accepted.slice(0, 10));
+    expect(lib.entries[0].key, "a key that changes only with its own lines").toBe(`big-Erdos30-card-le-h-${last.head.slice(0, 7)}`);
+    const thread = (await (await page.request.get(`/v1/swarms/${id}/tasks/${last.task}`)).json()).thread as { index: number; kind: string; decision?: string }[];
+    const accept = thread.filter((x) => x.kind === "task.review" && x.decision === "accept").pop()!;
+    expect(verify, "and the permalink verifies that accept's entry").toContain(`/log/${accept.index}#`);
+    expect((e.fields.author as { name: string }[]).map((a) => a.name).sort(), "its writers, of its lines that aren't blank").toEqual([...new Set(own.map((c) => c.author))].sort());
 
     const Cite = citationJs();
     const item = new Cite(bib).data[0];
@@ -114,15 +140,43 @@ test.describe("citing a declaration", () => {
     await expect(page.getByText(/^The checkpoint this link pins, of [\d,]+ entries with root \S+, is where the host's log/), "and so does the checkpoint the link pins").toBeVisible();
     await expect(page.locator('[role="img"][aria-label="checks out"]').last()).toBeVisible();
 
-    // A root the host never signed for that size: the log doesn't begin with it. A fresh page, as a reader would open it.
+    // A root the host never signed for that size: the entry still checks out, and the link's checkpoint is said not to be
+    // one the host's log has, blaming neither, since anyone can write a link's fragment. A fresh page, as a reader opens it.
     const forged = await page.context().newPage();
     await forged.goto(local.replace(/root=(.)/, (_, c) => `root=${c === "A" ? "B" : "A"}`));
-    await expect(forged.getByRole("status").filter({ hasText: /^(In the log|The host|This link)/ })).toHaveText(/^The host's log no longer begins with the checkpoint this link pins/, { timeout: 30_000 });
+    const verdict = (p: Page) => p.getByRole("status").filter({ hasText: /^(In the log|The host|This link|Its path)/ });
+    await expect(verdict(forged), "the entry's own verdict leads").toHaveText(/^In the log the host signed: entry #[\d,]+ of [\d,]+\.$/, { timeout: 30_000 });
+    await expect(forged.getByText(/^This link's checkpoint, of [\d,]+ entries with root \S+, isn't one the host's log has: .+ The link may have been changed, or the host rewrote its log/)).toBeVisible();
+    // A checkpoint past the host's latest is one it may not have signed yet: asked about again, not called a rollback.
     const ahead = await page.context().newPage();
     await ahead.goto(local.replace(/checkpoint=\d+/, "checkpoint=99999999"));
-    await expect(ahead.getByRole("status").filter({ hasText: /^(In the log|The host|This link)/ })).toHaveText(/^This link pins a checkpoint of 99,999,999 entries, but the host's latest has [\d,]+: its log has gone back\.$/, {
-      timeout: 30_000,
-    });
+    await expect(verdict(ahead)).toHaveText(/^In the log the host signed: entry #[\d,]+ of [\d,]+\.$/, { timeout: 30_000 });
+    await expect(ahead.getByText(/^This link pins a checkpoint of 99,999,999 entries, more than the [\d,]+ of the host's latest this page has read\. Checking again shortly\.$/)).toBeVisible();
+    // The link as a sentence ends it, copied with the stop after it, still pins its checkpoint.
+    const stopped = await page.context().newPage();
+    await stopped.goto(`${local}.`);
+    await expect(stopped.getByText(/^The checkpoint this link pins, of [\d,]+ entries with root \S+, is where the host's log/)).toBeVisible({ timeout: 30_000 });
+    const garbled = await page.context().newPage();
+    await garbled.goto(local.replace(/&root=.*/, "&root=nope"));
+    await expect(garbled.getByText(/^This link names a checkpoint in a form this page can't read/), "a fragment it can't read is said, not dropped").toBeVisible({ timeout: 30_000 });
+  });
+
+  test("while the index reads the code at its latest change, the page says so and asks again, cached nowhere", async ({ page, request }, info) => {
+    test.skip(info.project.name !== "desktop", "the same at every size");
+    const busy = await page.goto(`${big.base}/code/${encodeURIComponent(big.repo!)}/decl/ErdosSwarm.${READING}`);
+    expect(busy!.status(), "no answer a cache keeps").toBe(500);
+    expect(busy!.headers()["cache-control"]).toMatch(/no-store/);
+    await expect(page.getByRole("heading", { name: "Catching up with the latest change" })).toBeVisible();
+    await expect(page.getByText(/This page asks again every 10 seconds\./)).toBeVisible();
+    await expect(page.locator('meta[name="robots"][content="noindex"]').first()).toBeAttached();
+    const card = await page.goto(`/embed/${HOST}/big/decl/${encodeURIComponent(big.repo!)}/ErdosSwarm.${READING}`);
+    expect(card!.status(), "an embed keeps its last good render on the sites that frame it").toBe(500);
+    expect(card!.headers()["cache-control"]).toMatch(/no-store/);
+    await expect(page.getByRole("heading", { level: 1, name: "Catching up with the latest change" })).toBeVisible();
+    await expect(page.locator("header.site-head, .site-head").first(), "and draws only its card").toBeHidden();
+    const cite = await request.get(`/api/cite/${HOST}/big?of=decl&repo=${encodeURIComponent(big.repo!)}&name=ErdosSwarm.${READING}`);
+    expect(await cite.json(), "nor is it cited without its authors").toEqual({ state: "reading", retry: 10 });
+    expect(cite.headers()["cache-control"]).toBe("no-store");
   });
 
   test("the code's card and the search cite it too", async ({ page }, info) => {

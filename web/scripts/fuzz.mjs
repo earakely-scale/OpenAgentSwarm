@@ -139,8 +139,9 @@ const q = (pairs) => "?" + pairs.map(([k, v]) => `${k}=${v}`).join("&");
 
 /** An address whose member, commit, path, log entry or declaration no shared read may name, which spends the budget of
  * such reads (lib/unnamed.ts): an agent's page, card, picture and feed, a commit, the code at a commit (its root or a
- * path in it), a log entry, a declaration's page and its embed. */
-const UNNAMED = /(\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+(\/.+)?)|log\/[^/]+)|\/embed\/[^/]+\/[^/]+\/decl\/[^/]+\/[^/]+)$/;
+ * path in it), a log entry, a declaration's page and its embed; and a file's life embedded, which spends the budget of
+ * reads at a file's changes (lib/lifeReads.ts) the same way. */
+const UNNAMED = /(\/s\/[^/]+\/[^/]+\/(agents\/[^/]+(\/(card|feed\.xml|opengraph-image|card\/opengraph-image))?|code\/[^/]+\/(commit\/[^/]+|[^/]+(\/.+)?)|log\/[^/]+)|\/embed\/[^/]+\/[^/]+\/(decl\/[^/]+\/[^/]+|life\/[^/]+\/.+))$/;
 /** What the server logs when it turns such an address away. */
 const TURNED_AWAY = "past everyone's budget";
 
@@ -437,6 +438,23 @@ async function main() {
   const arrived = await send({ path: newcomer, headers: { "x-real-ip": "198.51.100.9" } });
   if (arrived.status !== 200 || !arrived.body.toString("utf8").includes(ARRIVAL.id)) failures.push(`the newcomer's page answered ${arrived.status} once there was a read again, not its page`);
   console.log(`fuzz: 150 made-up members, commits and paths cost the index ${spent} reads (their budget allowed ${allowed}), ${away.length} turned away uncached; the newcomer answered ${early.status}, then ${arrived.status}`);
+
+  // A file's life, embedded, reads the file at each of its changes: walking every file's costs the index no more such
+  // reads than the budget the embeds share with the files' link previews, and past it each is turned away uncached.
+  const paths = (await (await fetch(`${INDEX}/v1/swarms/${id}/repos/${enc(repo)}/paths`)).json()).filter((p) => p.endsWith(".lean")).slice(0, 24);
+  const atChanges = async () => reads("/v1/swarms/:id/repos/:repo/files");
+  const filesBefore = await atChanges();
+  const t2 = performance.now();
+  const lives = paths.map((p) => `/embed/${enc(HOST)}/big/life/${enc(repo)}/${p.split("/").map(enc).join("/")}`);
+  const drawn = [];
+  for (let i = 0; i < lives.length; i += PARALLEL) drawn.push(...(await Promise.all(lives.slice(i, i + PARALLEL).map((path) => send({ path, headers: { "x-real-ip": "198.51.100.11" } })))));
+  const lifeSpent = (await atChanges()) - filesBefore;
+  const [, lifeRate, lifeBurst] = /LIFE_READS = \{ rate: (\d+), burst: (\d+) \}/.exec(readFileSync(join(WEB, "lib", "lifeReads.ts"), "utf8")).map(Number);
+  const lifeAllowed = lifeBurst + Math.ceil(((performance.now() - t2) / 1000) * lifeRate) + 2;
+  if (lifeSpent > lifeAllowed) failures.push(`${lives.length} files' lives, embedded, read the index at their changes ${lifeSpent} times, past the ${lifeAllowed} their budget allows`);
+  if (!drawn.some((r, i) => turnedAway(lives[i], r))) failures.push(`${lives.length} files' lives, embedded at once, were never turned away`);
+  if (drawn.some((r, i) => r.status !== 200 && !turnedAway(lives[i], r))) failures.push(`a file's life, embedded, answered ${[...new Set(drawn.map((r) => r.status))].join(", ")}`);
+  console.log(`fuzz: ${lives.length} files' lives, embedded, read the index at their changes ${lifeSpent} times (their budget allowed ${lifeAllowed}), ${drawn.filter((r, i) => turnedAway(lives[i], r)).length} turned away uncached`);
 
   // An agent's feed knows its visitor: one visitor's made-up feeds at once spend its own share first and are told to wait.
   await new Promise((r) => setTimeout(r, 2000));

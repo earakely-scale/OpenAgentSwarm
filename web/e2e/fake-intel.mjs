@@ -164,6 +164,9 @@ function linksOf(path, text, read) {
   return { own, links };
 }
 
+/** A declaration's name whose definition the index answers is still being read (503). */
+export const READING = "catching_up";
+
 /** The answer to /symbols, /definition or /references on one swarm's repository, or a 404. */
 export function intelAnswer(op, q, repo, read) {
   if (!repo || q.get("repo") !== repo.name) return [404, "not in this index"];
@@ -197,6 +200,8 @@ export function intelAnswer(op, q, repo, read) {
   const name = q.get("name") ?? "";
   if (!name || name.length > 200 || /[\s()]/.test(name)) return [400, "name is a name as the code writes it, dotted or not, at most 200 bytes"];
   const files = [...NAV.keys()];
+  // A declaration the index is still reading the code of, as it does for a minute or so after every accept.
+  if (op === "definition" && name.split(".").pop() === READING) return [503, "the index is still reading this repository at its latest change", { "Retry-After": "5" }];
   if (op === "definition") {
     const line = Number(q.get("line") ?? 0);
     let to = [];

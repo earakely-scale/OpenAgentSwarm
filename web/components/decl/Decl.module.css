@@ -197,6 +197,11 @@
   color: var(--text-2);
 }
 
+.note {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
 @media (pointer: coarse) {
   .shareTask a,
   .whereLink {

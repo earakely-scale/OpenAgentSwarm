@@ -10,7 +10,7 @@ import { langOfPath } from "./highlight";
 import type { Blame } from "./provenanceTypes";
 import { SITE } from "./share";
 import { codePath } from "./swarm";
-import type { Detail } from "./types";
+import type { Detail, Read } from "./types";
 import { readNamed } from "./unnamed";
 
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
@@ -35,25 +35,46 @@ async function read<T>(path: string, revalidate: number, timeout: number): Promi
   }
 }
 
-/** One accepted change's share of a declaration's lines: who did it, who accepted it, and when. */
-export type Share = { task?: string; title?: string; author?: string; harness?: string; reviewer?: string; reviewerHarness?: string; accepted?: string; lines: number };
+/** A failed read a declaration can't be shown without, as its page says it: the index still reading, or not answering. */
+const unread = (r: { ok: false; error: string }): Failure => ({ ok: false, error: r.error === "not ready" || r.error === "busy" ? "busy" : "down" });
+
+/** One accepted change's share of a declaration's lines: who did it, who accepted it, when, and its commit (and the
+ * file's path there, where it was renamed since). */
+export type Share = {
+  task?: string;
+  title?: string;
+  author?: string;
+  harness?: string;
+  reviewer?: string;
+  reviewerHarness?: string;
+  accepted?: string;
+  head: string;
+  path?: string;
+  lines: number;
+};
 
 export type DeclView = {
   repo: string;
   /** The commit the index read it at: its repository's reviewed head then. */
   ref: string;
   sym: IntelSymbol;
+  /** Its last line. The index ends a declaration at the next line of code, so the blank lines and the comments no deeper
+   * than its own first line before that, which aren't its, are left off. */
+  end: number;
   /** Other declarations of the same full name, in other files. */
   twins: IntelSymbol[];
-  /** Its lines by the changes that brought them, most first, and how many no accepted change brought. */
+  /** Its lines that aren't blank by the changes that brought them, most first, and how many no accepted change brought. */
   shares: Share[];
   unknown: number;
-  /** Whether the index could say who wrote its lines. */
+  /** Its blank lines, which credit no one. */
+  blank: number;
+  /** Whether the index credits its lines: not those of a file too large for it, or past the lines it credits. */
   credited: boolean;
   /** Its lines as written, from its first, at most SHOWN of them. */
-  source?: string[];
-  /** The accepted change it was last touched by, with the log entry that accepted it. */
-  last?: Share & { entry?: number };
+  source: string[];
+  /** The accepted change that last touched its lines: the log entry that accepted it, and the line it starts on at
+   * that change's commit, where its lines are all there as they are now. */
+  last?: Share & { entry?: number; line?: number };
   uses?: { total: number; files: number };
 };
 
@@ -64,11 +85,15 @@ export type DeclRead = { ok: true; view: DeclView } | { ok: false; error: Failur
 
 const swarm = (id: string) => `/v1/swarms/${encodeURIComponent(id)}`;
 
+/** A file's text at a commit, or why it can't be had. */
+const textOf = (f: Read<{ blob?: { text?: string } }>): string | Failure => (f.ok ? (f.data.blob?.text ?? { ok: false, error: "down" }) : unread(f));
+
 /**
  * A declaration by its full name in one of a swarm's repositories, as its page, its card and its citation show it:
  * what it states, who wrote its lines and who accepted them, and the log entry of its latest accept. What the definition
- * read finds is no shared read's,
- * so it spends the budget of reads no address names (lib/unnamed.ts); the rest follow from it.
+ * read finds is no shared read's, so it spends the budget of reads no address names (lib/unnamed.ts); the rest follow
+ * from it, each at the commit it was read at, so its lines, its text and their credits agree. A declaration whose lines
+ * or latest accept can't be read is unread, never shown without its authors.
  */
 export async function readDecl(d: Detail, repoName: string, full: string, o: { path?: string; visitor?: () => number } = {}): Promise<DeclRead> {
   if (SAMPLE) return { ok: false, error: "old" };
@@ -84,52 +109,114 @@ export async function readDecl(d: Detail, repoName: string, full: string, o: { p
   const same = exact.length ? exact : named.length === 1 ? named : [];
   if (!same.length) return { ok: false, error: "missing" };
   const sym = same.find((t) => t.path === o.path) ?? same[0];
-  const path = new URLSearchParams({ path: sym.path });
+  const at = def.data.ref;
   const [blame, file, refs] = await Promise.all([
-    read<Blame>(`${swarm(d.id)}/repos/${encodeURIComponent(repo.name)}/blame?${path}`, 30, 8000),
-    getFiles(d.id, repo.name, "", sym.path),
+    read<Blame>(`${swarm(d.id)}/repos/${encodeURIComponent(repo.name)}/blame?${new URLSearchParams({ path: sym.path, ref: at })}`, 30, 8000),
+    getFiles(d.id, repo.name, at, sym.path),
     read<References>(`${swarm(d.id)}/references?${new URLSearchParams({ repo: repo.name, name: sym.full, path: sym.path, limit: "1" })}`, 30, 5000),
   ]);
-  const { shares, unknown } = blame.ok ? sharesOf(blame.data, sym.line, sym.end) : { shares: [], unknown: 0 };
-  const text = file.ok ? file.data.blob?.text : undefined;
-  const source = text?.split("\n").slice(sym.line - 1, Math.min(sym.end, sym.line - 1 + SHOWN));
+  // An index that navigates code but credits no lines yet can't say who wrote it, as one from before both can't.
+  if (!blame.ok) return blame.error === "old" ? blame : unread(blame);
+  const text = textOf(file);
+  if (typeof text !== "string") return text;
+  const lines = text.split("\n");
+  const end = lastLine(lines, sym);
+  const isBlank = (n: number) => !lines[n - 1]?.trim();
+  // A file past what the index credits, or past what it sends, can't say who wrote all of it.
+  const credited = !blame.data.skipped && end <= blame.data.blamed && sym.end <= lines.length;
+  const { shares, unknown } = credited ? sharesOf(blame.data, sym.line, end, isBlank) : { shares: [], unknown: 0 };
+  let blank = 0;
+  for (let n = sym.line; n <= end; n++) if (isBlank(n)) blank++;
   const lastShare = shares.filter((s) => s.accepted && s.task).sort((a, b) => (b.accepted! < a.accepted! ? -1 : 1))[0];
   let last: DeclView["last"];
   if (lastShare) {
-    const t = await getTask(d.id, lastShare.task!);
-    last = { ...lastShare, entry: t.ok ? acceptEntry(t.data)?.index : undefined };
+    const [t, then] = await Promise.all([getTask(d.id, lastShare.task!), getFiles(d.id, repo.name, lastShare.head, lastShare.path ?? sym.path)]);
+    if (!t.ok) return unread(t);
+    // Where it starts at that commit is only where the reader lands; a file the index can't give there costs it that.
+    const was = textOf(then);
+    last = { ...lastShare, entry: acceptEntry(t.data)?.index, line: typeof was === "string" ? lineAt(was.split("\n"), lines.slice(sym.line - 1, end), sym.head - sym.line) : undefined };
   }
   return {
     ok: true,
     view: {
       repo: repo.name,
-      ref: blame.ok ? blame.data.ref : def.data.ref,
+      ref: at,
       sym,
+      end,
       twins: same.filter((t) => t !== sym),
       shares,
       unknown,
-      credited: blame.ok && !blame.data.skipped,
-      source,
+      blank,
+      credited,
+      source: lines.slice(sym.line - 1, Math.min(end, sym.line - 1 + SHOWN)),
       last,
       uses: refs.ok ? { total: refs.data.total, files: refs.data.files } : undefined,
     },
   };
 }
 
-/** Each accepted change's lines among lines [from, to] of a file's blame, most first, and the lines none brought. */
-export function sharesOf(b: Blame, from: number, to: number): { shares: Share[]; unknown: number } {
+/** A line comment, by the languages the index reads declarations of. */
+const COMMENT = new Map([
+  ["lean4", "--"],
+  ["python", "#"],
+]);
+
+/** A declaration's last line: the index's end, without the blank lines and the line comments no deeper than its first
+ * line that close it, which come before the next declaration and are none of this one's. */
+export function lastLine(lines: string[], sym: IntelSymbol): number {
+  const mark = COMMENT.get(langOfPath(sym.path) ?? "");
+  const depth = (l: string) => l.length - l.trimStart().length;
+  const own = depth(lines[sym.head - 1] ?? "");
+  let end = Math.min(sym.end, lines.length);
+  while (end > sym.head) {
+    const l = lines[end - 1];
+    const body = l.trim();
+    if (body && !(mark && body.startsWith(mark) && depth(l) <= own)) break;
+    end--;
+  }
+  return end;
+}
+
+/** The line a declaration's head is on in a file's text at another commit: where its lines are, all of them as they are
+ * now; none where they aren't. */
+function lineAt(was: string[], block: string[], offset: number): number | undefined {
+  next: for (let i = 0; i + block.length <= was.length; i++) {
+    for (let k = 0; k < block.length; k++) if (was[i + k] !== block[k]) continue next;
+    return i + offset + 1;
+  }
+  return undefined;
+}
+
+/** Each accepted change's lines among lines [from, to] of a file's blame, most first, and the lines none brought; a blank
+ * line is no one's. */
+export function sharesOf(b: Blame, from: number, to: number, blank: (line: number) => boolean = () => false): { shares: Share[]; unknown: number } {
   const by = new Map<number, number>();
   let unknown = 0;
   for (const [start, n, c] of b.ranges) {
-    const lines = Math.min(start + n - 1, to) - Math.max(start, from) + 1;
-    if (lines <= 0) continue;
     const change = b.commits[c]?.change;
-    if (change === undefined || !b.changes[change]) unknown += lines;
-    else by.set(change, (by.get(change) ?? 0) + lines);
+    const known = change !== undefined && !!b.changes[change];
+    for (let line = Math.max(start, from); line <= Math.min(start + n - 1, to); line++) {
+      if (blank(line)) continue;
+      if (known) by.set(change, (by.get(change) ?? 0) + 1);
+      else unknown++;
+    }
   }
+  const paths = new Map<number, string>();
+  for (const c of b.commits) if (c.change !== undefined && c.path && !paths.has(c.change)) paths.set(c.change, c.path);
   const shares = [...by].map(([k, lines]): Share => {
     const ch = b.changes[k];
-    return { task: ch.task, title: ch.title, author: ch.author, harness: ch.harness, reviewer: ch.reviewer, reviewerHarness: ch.reviewer_harness, accepted: ch.accepted, lines };
+    return {
+      task: ch.task,
+      title: ch.title,
+      author: ch.author,
+      harness: ch.harness,
+      reviewer: ch.reviewer,
+      reviewerHarness: ch.reviewer_harness,
+      accepted: ch.accepted,
+      head: ch.head,
+      path: paths.get(k),
+      lines,
+    };
   });
   return { shares: shares.sort((a, b) => b.lines - a.lines || ((a.accepted ?? "") < (b.accepted ?? "") ? -1 : 1)), unknown };
 }
@@ -159,26 +246,33 @@ export function declGenre(sym: IntelSymbol) {
   return lang ? `${lang} ${kind}` : kind.charAt(0).toUpperCase() + kind.slice(1);
 }
 
-/** A declaration as a citation names it: by its writers, accepted by its lines' reviewers, at the commit read, pinned to
- * the accept that last changed it. */
+/**
+ * A declaration as a citation names it: by its writers, accepted by its lines' reviewers, at the commit of the accept
+ * that last changed its lines, which is the log entry it pins, so the commit, the entry and its key stay as they are
+ * until its own lines change. One no accepted change brought is cited at the commit read, with no entry.
+ */
 export function declWork(d: Detail, v: DeclView, read: string): CiteWork {
   const sym = v.sym;
+  const last = v.last;
+  const commit = last?.head ?? v.ref;
   const reviewers = new Map<string, CiteAgent>();
   for (const s of v.shares) if (s.reviewer && !reviewers.has(s.reviewer)) reviewers.set(s.reviewer, { id: s.reviewer, harness: s.reviewerHarness ?? agentOf(d, s.reviewer).harness });
   return {
     kind: "decl",
-    key: citeKey(d.handle, sym.full.split(".").slice(-2).join("."), v.ref.slice(0, 7)),
+    key: citeKey(d.handle, sym.full.split(".").slice(-2).join("."), commit.slice(0, 7)),
     title: sym.full,
     genre: declGenre(sym),
     swarm: { id: d.id, name: d.name, host: d.host, handle: d.handle },
     maintainer: maintainerOf(d),
     authors: writersOf(v).map(({ id, harness }) => ({ id, harness })),
     reviewers: [...reviewers.values()],
-    date: v.last?.accepted,
-    repo: { name: v.repo, commit: v.ref },
+    date: last?.accepted,
+    repo: { name: v.repo, commit },
     url: SITE + declPath(d, v.repo, sym.full),
-    pinned: `${SITE}${codePath(d, v.repo, v.ref, sym.path)}#L${sym.head}`,
-    entry: v.last?.entry,
+    pinned: last
+      ? `${SITE}${codePath(d, v.repo, last.head, last.path ?? sym.path)}${last.line ? `#L${last.line}` : ""}`
+      : `${SITE}${codePath(d, v.repo, v.ref, sym.path)}#L${sym.head}`,
+    entry: last?.entry,
     logged: d.integrity?.checkpoint || d.entries,
     read,
     type: "software",

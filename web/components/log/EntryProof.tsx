@@ -25,22 +25,34 @@ const cut = (h: string, n = 10) => `${h.slice(0, n)}…`;
 const range = (a: number, b: number) => (b - a === 1 ? `#${fmt(a)}` : `#${fmt(a)}–#${fmt(b - 1)}`);
 const when = (t: number) => utcStamp(t * 1000, true);
 
-/** The checkpoint an address pins, as a citation's link does: #checkpoint=<size>&root=<its root, base64url>. */
-function pinOf(hash: string): { size: number; root: Uint8Array } | undefined {
-  const m = /^#checkpoint=(\d{1,15})&root=([A-Za-z0-9_-]{43})$/.exec(hash);
+type Pinned = { size: number; root: Uint8Array };
+
+/** How often, and how many times, a link's checkpoint past the host's latest is asked about again: the host's answer
+ * this page reads may be a few seconds older than the one the link was made from. */
+const PAST_EVERY_MS = 10_000;
+const PAST_TRIES = 6;
+
+/**
+ * The checkpoint an address pins, as a citation's link does: #checkpoint=<size>&root=<its root, base64url>, with any
+ * stop, quote or bracket a copy took from the text around it. Null where it names none, "unread" where it names one
+ * in a form this page can't read.
+ */
+function pinOf(hash: string): Pinned | null | "unread" {
+  let h = hash;
+  try {
+    h = decodeURIComponent(hash);
+  } catch {}
+  if (!h.startsWith("#checkpoint=")) return null;
+  const m = /^#checkpoint=(\d{1,15})&root=([A-Za-z0-9_-]{43})[.,;:!?)\]>'"]*$/.exec(h);
   const root = m ? unb64url(m[2]) : undefined;
-  return m && root?.length === 32 ? { size: Number(m[1]), root } : undefined;
+  return m && root?.length === 32 ? { size: Number(m[1]), root } : "unread";
 }
 
-/** The headline for what the check found, and its tone. */
+/** The headline for what the check found, and its tone: the entry's own verdict. What the link's checkpoint says is a
+ * line of its own, since anyone can write a link's fragment and nothing signs it. */
 function headline(st: Standing, c: EntryCheck, index: number): [string, "good" | "bad" | "neutral"] {
   const cp = c.checkpoint;
   const n = cp ? fmt(cp.size) : "";
-  const pin = c.pinned;
-  if (pin?.state === "differs" && st !== "error")
-    return [`The host's log no longer begins with the checkpoint this link pins: its first ${fmt(pin.size)} entries hash to another root.`, "bad"];
-  if (pin?.state === "past" && st !== "error")
-    return [`This link pins a checkpoint of ${fmt(pin.size)} entries, but the host's latest has ${n}: its log has gone back.`, "bad"];
   const hostSeal = c.seals.find((x) => x.role === "host");
   switch (st) {
     case "error":
@@ -82,11 +94,15 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
   const [c, setC] = useState<EntryCheck | undefined>();
   const [failed, setFailed] = useState("");
   const [round, setRound] = useState(0);
+  const [tries, setTries] = useState(0);
   /** The checkpoint the address pins: undefined until the address is read, null for none. */
-  const [pinned, setPinned] = useState<{ size: number; root: Uint8Array } | null>();
+  const [pinned, setPinned] = useState<Pinned | null | "unread">();
 
   useEffect(() => {
-    const read = () => setPinned(pinOf(location.hash) ?? null);
+    const read = () => {
+      setPinned(pinOf(location.hash));
+      setTries(0);
+    };
     read();
     addEventListener("hashchange", read);
     return () => removeEventListener("hashchange", read);
@@ -105,7 +121,7 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
           message: enc.encode(message),
           genesis: enc.encode(genesis),
           witnesses,
-          pinned: pinned ?? undefined,
+          pinned: pinned && pinned !== "unread" ? pinned : undefined,
         });
       })
       .then((r) => live && setC(r))
@@ -120,6 +136,16 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
     const t = setTimeout(() => setRound((r) => r + 1), 10_000);
     return () => clearTimeout(t);
   }, [c]);
+
+  const past = c?.pinned?.state === "past";
+  useEffect(() => {
+    if (!past || tries >= PAST_TRIES) return;
+    const t = setTimeout(() => {
+      setTries((n) => n + 1);
+      setRound((r) => r + 1);
+    }, PAST_EVERY_MS);
+    return () => clearTimeout(t);
+  }, [past, tries]);
 
   const cp = c?.checkpoint;
   const steps = c?.steps ?? [];
@@ -178,16 +204,24 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
         ))}
         {c?.pinned && (
           <li>
-            <Mark ok={c.pinned.state === "held"} pending={c.pinned.state === "short"} />
+            <Mark ok={c.pinned.state === "held"} pending={c.pinned.state === "short" || (c.pinned.state === "past" && tries < PAST_TRIES)} />
             <span>
               {c.pinned.state === "held"
                 ? `The checkpoint this link pins, of ${fmt(c.pinned.size)} entries with root ${cut(c.pinned.root, 12)}, is where the host's log ${c.checkpoint && c.checkpoint.size > c.pinned.size ? `of ${fmt(c.checkpoint.size)} still begins: the log grew past it and changed nothing in it` : "stands now"}`
                 : c.pinned.state === "differs"
-                  ? `The host's first ${fmt(c.pinned.size)} entries hash to another root than ${cut(c.pinned.root, 12)}, the one this link pins`
+                  ? `This link's checkpoint, of ${fmt(c.pinned.size)} entries with root ${cut(c.pinned.root, 12)}, isn't one the host's log has: the host's first ${fmt(c.pinned.size)} entries hash to another root. The link may have been changed, or the host rewrote its log; compare its root with the citation's.`
                   : c.pinned.state === "past"
-                    ? `This link pins ${fmt(c.pinned.size)} entries; the host's latest checkpoint signs fewer`
+                    ? tries < PAST_TRIES
+                      ? `This link pins a checkpoint of ${fmt(c.pinned.size)} entries, more than the ${c.checkpoint ? fmt(c.checkpoint.size) : ""} of the host's latest this page has read. Checking again shortly.`
+                      : `This link pins a checkpoint of ${fmt(c.pinned.size)} entries, still more than the ${c.checkpoint ? fmt(c.checkpoint.size) : ""} of the host's latest: the link may have been changed, or the host's log went back; compare its root with the citation's.`
                     : `The checkpoint this link pins, of ${fmt(c.pinned.size)} entries, doesn't reach this entry`}
             </span>
+          </li>
+        )}
+        {c && pinned === "unread" && (
+          <li>
+            <Mark pending />
+            <span>This link names a checkpoint in a form this page can&apos;t read (#checkpoint=&lt;size&gt;&amp;root=&lt;root&gt;), so only the entry is checked</span>
           </li>
         )}
         {c && !c.genesisOk && (

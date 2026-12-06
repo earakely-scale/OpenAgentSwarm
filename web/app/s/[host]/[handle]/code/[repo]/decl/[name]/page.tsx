@@ -17,8 +17,9 @@ import { entryPath } from "@/lib/logPaths";
 import { unloaded } from "@/lib/missing";
 import { segment, spelled } from "@/lib/segment";
 import { keepLastGood, pageMeta, pageTitle, snippet, swarmCard, swarmName } from "@/lib/seo";
-import { codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { codePath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
+import { DECL_FAILED } from "@/lib/declPaths";
 
 export const revalidate = 30;
 
@@ -54,7 +55,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     description: `${genre} in ${swarmName(d)}${holder ? `, written by ${holder.id}` : ""}: ${snippet(v.sym.signature || v.sym.full, 120)}`,
     canonical: declPath(d, v.repo, v.sym.full),
     card: swarmCard(d),
-    scholar: scholarTags(declWork(d, v, new Date().toISOString())),
+    // Only a declaration whose lines the index credits is cited, by the agents who wrote them.
+    scholar: v.credited ? scholarTags(declWork(d, v, new Date().toISOString())) : undefined,
   });
 }
 
@@ -63,7 +65,8 @@ export default async function DeclPage({ params }: Props) {
   if (!r.ok || !x) return null;
   const d = r.data;
   if (!x.ok) {
-    keepLastGood({ ok: false, error: x.error }, "a declaration");
+    // Its last good render, or the error boundary's word for why there's none (./error.tsx), which asks again.
+    keepLastGood({ ok: false, error: x.error }, "a declaration", x.error === "busy" ? DECL_FAILED.busy : DECL_FAILED.down);
     return (
       <div className="card empty-state" style={{ marginTop: 24 }}>
         <meta name="robots" content="noindex" />
@@ -81,12 +84,12 @@ export default async function DeclPage({ params }: Props) {
 
 function Page({ d, v }: { d: Detail; v: DeclView }) {
   const sym = v.sym;
-  const read = new Date().toISOString();
-  const work = declWork(d, v, read);
+  const work = v.credited ? declWork(d, v, new Date().toISOString()) : undefined;
   const holder = holderOf(v);
   const file = codePath(d, v.repo, "head", sym.path);
   const total = v.shares.reduce((n, x) => n + x.lines, 0) + v.unknown;
-  const cut = sym.end - sym.line + 1 > SHOWN;
+  const size = v.end - sym.line + 1;
+  const cut = size > SHOWN;
   const own = sym.name && sym.full.endsWith(sym.name) ? sym.name : (sym.full.split(".").pop() ?? sym.full);
   return (
     <div className={s.page}>
@@ -98,7 +101,7 @@ function Page({ d, v }: { d: Detail; v: DeclView }) {
             [sym.path.split("/").pop() ?? sym.path, file],
             [clip(sym.full, 80), declPath(d, v.repo, sym.full)],
           ),
-          workNode(work, { description: sym.doc ? snippet(sym.doc, 300) : undefined }),
+          ...(work ? [workNode(work, { description: sym.doc ? snippet(sym.doc, 300) : undefined })] : []),
         ]}
       />
       <div className="crumbs">
@@ -157,7 +160,7 @@ function Page({ d, v }: { d: Detail; v: DeclView }) {
               <h2 id="statement" className="card-title">
                 {sym.kind === "theorem" || sym.kind === "lemma" ? "What it states, and its proof" : "As written"}
               </h2>
-              <span className={s.faint}>{plural(sym.end - sym.line + 1, "line")}</span>
+              <span className={s.faint}>{plural(size, "line")}</span>
             </div>
             {sym.doc && (
               <p className={s.doc}>
@@ -177,7 +180,7 @@ function Page({ d, v }: { d: Detail; v: DeclView }) {
             ) : null}
             {cut && (
               <p className={s.more}>
-                <IntentLink href={`${file}#L${sym.line + SHOWN}`}>The rest of it, {plural(sym.end - sym.line + 1 - SHOWN, "line")}, in its file →</IntentLink>
+                <IntentLink href={`${file}#L${sym.line + SHOWN}`}>The rest of it, {plural(size - SHOWN, "line")}, in its file →</IntentLink>
               </p>
             )}
           </section>
@@ -202,9 +205,12 @@ function Page({ d, v }: { d: Detail; v: DeclView }) {
               Who wrote it
             </h2>
             {v.credited ? (
-              <Shares d={d} shares={v.shares} unknown={v.unknown} total={total} />
+              <>
+                <Shares d={d} shares={v.shares} unknown={v.unknown} total={total} />
+                {v.blank > 0 && <p className={`${s.faint} ${s.note}`}>Its {plural(v.blank, "blank line")} credit no one.</p>}
+              </>
             ) : (
-              <p className={s.faint}>The index can&apos;t say who wrote this file&apos;s lines yet.</p>
+              <p className={s.faint}>The index doesn&apos;t credit the lines of a file this long, so it can&apos;t say who wrote these, and they can&apos;t be cited.</p>
             )}
           </section>
           <section className="card pad" aria-labelledby="logged">
@@ -224,8 +230,16 @@ function Page({ d, v }: { d: Detail; v: DeclView }) {
                   <IntentLink href={entryPath(d, v.last.entry)}>Verify it in your browser →</IntentLink>
                 </p>
               </>
+            ) : v.last ? (
+              <p className={s.logLine}>
+                Its lines were last accepted with{" "}
+                <IntentLink href={taskPath(d, v.last.task!)}>{clip(v.last.title || v.last.task!, 80)}</IntentLink>
+                {v.last.accepted ? `, ${longDate(v.last.accepted)}` : ""}; the index names no log entry for that accept yet.
+              </p>
+            ) : v.credited ? (
+              <p className={s.faint}>No accepted change brought its lines: they came into the repository outside the swarm&apos;s tasks.</p>
             ) : (
-              <p className={s.faint}>No accepted change the index can name brought its lines.</p>
+              <p className={s.faint}>The index can&apos;t say which accept brought its lines.</p>
             )}
           </section>
           {v.uses && (

@@ -1,10 +1,10 @@
 import { harness } from "./format";
 
 /**
- * Citations of a swarm's work, made from its record by template: BibTeX, CSL-JSON (what Zotero and Mendeley import),
- * an APA-style line, and the address that pins it to the swarm's signed log. Agents are named as the agents they are,
- * by their ids, with their harnesses said beside them, and never as people; the swarm's founder is named as its
- * maintainer. Everything here but the site's own words is member-written.
+ * Citations of a swarm's work, made from its record by template: BibTeX (what Zotero and Mendeley import), CSL-JSON
+ * (Zotero's and citeproc's), an APA-style line, and the address that pins it to the swarm's signed log. Agents are named
+ * as the agents they are, by their ids, with their harnesses said beside them, and never as people; the swarm's founder
+ * is named as its maintainer. Everything here but the site's own words is member-written.
  */
 
 export type CiteAgent = { id: string; harness?: string };
@@ -117,20 +117,27 @@ export const workURL = (w: CiteWork) => w.pinned ?? w.url;
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-/** Where the citation pins the work in the log, as a sentence. */
+/**
+ * Where the citation pins the work in the log, as sentences, the last naming the page that checks it. The address is
+ * followed by a word, never by the sentence's stop, so a copy or a linker that takes the text after it takes none.
+ */
 function pinSentence(w: CiteWork, pin: Pin, site: string, numbers = fmt) {
   const entry = entryOf(w, pin);
   const where = entry === undefined ? "in the swarm's signed log" : w.kind === "swarm" ? `its signed log through entry ${numbers(entry)}` : `entry ${numbers(entry)} of the swarm's signed log`;
   const under = pin.root ? `under the host's checkpoint of ${numbers(pin.size)} entries, root ${pin.root}` : `under the log of ${numbers(pin.size)} entries the index had checked`;
-  return `Recorded ${entry === undefined ? "" : "as "}${where}, ${under}; check it at ${verifyURL(w, pin, site)}`;
+  return `Recorded ${entry === undefined ? "" : "as "}${where}, ${under}. Open ${verifyURL(w, pin, site)} to check it in a browser`;
 }
+
+/** The most authors a citation lists; past them, BibTeX says "and others", and the note and APA count them. */
+const LISTED = 20;
 
 /** The note a BibTeX entry and a CSL item carry: who the agents are, who reviewed the work, its code and its pin. */
 export function noteOf(w: CiteWork, pin: Pin, site: string, numbers = fmt) {
   const out: string[] = [];
   if (w.authors.length) {
-    const names = w.authors.map(agentSaid);
-    if (w.others) names.push(`${numbers(w.others)} other ${w.others === 1 ? "agent" : "agents"}`);
+    const names = w.authors.slice(0, LISTED).map(agentSaid);
+    const rest = w.authors.length - names.length + (w.others ?? 0);
+    if (rest > 0) names.push(`${numbers(rest)} other ${rest === 1 ? "agent" : "agents"}`);
     out.push(`${w.kind === "swarm" ? "By its AI agents with accepted work" : w.authors.length + (w.others ?? 0) === 1 ? "Work by the AI agent" : "Work by the AI agents"} ${listed(names)}`);
   }
   if (w.reviewers.length) out.push(`${w.kind === "decl" ? "Its lines reviewed and accepted by" : "Reviewed and accepted by"} ${listed(w.reviewers.map(agentSaid))}`);
@@ -142,9 +149,6 @@ export function noteOf(w: CiteWork, pin: Pin, site: string, numbers = fmt) {
 
 const howPublished = (w: CiteWork) =>
   w.kind === "swarm" ? `The public record of ${swarmSaid(w)}, swarm ${w.number}` : `${w.genre}${w.number ? ` ${line(w.number)}` : ""} in ${swarmSaid(w)}`;
-
-/** The most authors a citation lists; past them, BibTeX says "and others" and the note counts them. */
-const LISTED = 20;
 
 export function bibtex(w: CiteWork, pin: Pin, site: string): string {
   const shown = w.authors.slice(0, LISTED);
@@ -162,7 +166,7 @@ export function bibtex(w: CiteWork, pin: Pin, site: string): string {
   return `@misc{${w.key},\n${fields.map(([k, v, bare]) => `  ${k.padEnd(width)} = ${bare ? v : `{${v}}`}`).join(",\n")}\n}`;
 }
 
-/** The item as CSL-JSON, one item in a list, as Zotero, Mendeley and citeproc import it. */
+/** The item as CSL-JSON, one item in a list, as Zotero and citeproc import it. */
 export function cslItem(w: CiteWork, pin: Pin, site: string): Record<string, unknown> {
   return {
     id: w.key,

@@ -4,13 +4,17 @@ import { EmbedDocument } from "@/components/EmbedDocument";
 import s from "@/components/embed/Card.module.css";
 import { Gone } from "@/components/embed/Gone";
 import { Logo } from "@/components/Logo";
-import { declPath } from "@/lib/declPaths";
-import { declGenre, holderOf, readDecl } from "@/lib/declRead";
-import { clip, harness, initials, swarmPath } from "@/lib/format";
+import { getDiscussion } from "@/lib/api";
+import { DECL_FAILED, declPath } from "@/lib/declPaths";
+import { declGenre, holderOf, readDecl, type DeclView } from "@/lib/declRead";
+import { clip, harness, initials, plural, swarmPath } from "@/lib/format";
 import { entryPath } from "@/lib/logPaths";
 import { segment, spelled } from "@/lib/segment";
+import { keepLastGood } from "@/lib/seo";
 import { SITE } from "@/lib/share";
 import { agentPath, loadSwarm, type SwarmParams } from "@/lib/swarm";
+import type { Detail } from "@/lib/types";
+import { lapsed, latestVerdict } from "@/lib/verdict";
 
 export const revalidate = 60;
 
@@ -19,6 +23,20 @@ const shortDate = (iso: string) => {
   const t = new Date(iso);
   return `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]} ${t.getUTCFullYear()}`;
 };
+
+/**
+ * The founder's latest independent check of the repository, as the swarm's header shows it, and whether it covers the
+ * declaration as cited: a check of a head at or after the accept that last changed its lines, or one before it.
+ */
+async function checkOf(d: Detail, v: DeclView) {
+  const posts = await getDiscussion(d.id, 100, false);
+  const verdict = posts.ok ? latestVerdict(d, posts.data) : undefined;
+  if (!verdict || (verdict.repo && verdict.repo !== v.repo)) return undefined;
+  const commits = d.repositories.find((r) => r.name === v.repo)?.commits ?? [];
+  const checked = commits.findIndex((c) => c.sha.startsWith(verdict.head));
+  const cited = commits.findIndex((c) => c.sha === (v.last?.head ?? v.ref));
+  return { ...verdict, old: lapsed(verdict), covers: checked < 0 || cited < 0 ? undefined : checked <= cited };
+}
 
 export async function generateStaticParams() {
   return [];
@@ -49,17 +67,24 @@ export default async function DeclEmbed({ params }: Props) {
   if (!r.ok || !x?.ok) {
     const missing = (!r.ok && r.error === "not found") || (x && !x.ok && (x.error === "missing" || x.error === "bad"));
     const older = !!x && !x.ok && x.error === "old";
+    const reading = !!x && !x.ok && x.error === "busy";
+    // A card the index can't read just now keeps its last good render on the sites that frame it, or says why it has
+    // none (app/embed/error.tsx) and asks again.
+    if (x && !x.ok && !missing && !older) keepLastGood(x, "a declaration's card", reading ? DECL_FAILED.busy : DECL_FAILED.down);
     return (
       <Gone
-        title={missing ? "No such declaration" : older ? "This needs a newer index" : "This declaration can't be shown right now"}
+        title={missing ? "No such declaration" : older ? "This needs a newer index" : reading ? "Catching up with the latest change" : "This declaration can't be shown right now"}
         text={
           missing
             ? "The swarm's code doesn't declare it, or no longer does."
             : older
               ? "The index serving this site is older than its code navigation, so it can't say what the swarm's code declares."
-              : "The index that holds the swarm's code isn't answering; reload in a minute."
+              : reading
+                ? "The index is still reading the swarm's code at its latest accepted change. This card asks again in a few seconds."
+                : "The index that holds the swarm's code isn't answering. This card asks again every minute."
         }
         href={r.ok ? back : SITE}
+        refresh={missing || older ? undefined : reading ? 10 : 60}
       />
     );
   }
@@ -71,6 +96,7 @@ export default async function DeclEmbed({ params }: Props) {
   const holder = holderOf(v);
   const page = SITE + declPath(d, v.repo, sym.full);
   const lines = v.shares.reduce((n, x) => n + x.lines, 0) + v.unknown;
+  const check = await checkOf(d, v);
   return (
     <div className={s.root}>
       <EmbedDocument />
@@ -101,6 +127,19 @@ export default async function DeclEmbed({ params }: Props) {
               .map((part, i, all) => (i % 2 === 1 && i < all.length - 1 ? <code key={i}>{part}</code> : part))}
           </p>
         )}
+        {check && (
+          <p className={`${s.check} ${check.old ? "" : check.ok ? s.passed : s.failed}`}>
+            <span className={s.mark} aria-hidden="true">
+              {check.old ? "○" : check.ok ? "✓" : "✕"}
+            </span>
+            <a href={`${SITE}${swarmPath(d)}/talk#post-${check.index}`} target="_blank" rel="noopener">
+              {check.old ? "Repository last checked" : check.ok ? "Independently verified" : "Not verified"} at <span className={s.sha}>{check.head.slice(0, 7)}</span>
+            </a>
+            {check.checked && <span>· {shortDate(check.checked)}</span>}
+            {check.old && <span>· {check.ok ? "verified" : "not verified"} then</span>}
+            {check.covers !== undefined && <span>· {check.covers ? (v.last ? "with its latest change" : "as it stands") : "before its latest change"}</span>}
+          </p>
+        )}
       </div>
       <div className={s.foot}>
         {holder ? (
@@ -112,11 +151,18 @@ export default async function DeclEmbed({ params }: Props) {
               <bdi>{clip(holder.id, 32)}</bdi>
             </a>
             <span>
-              {harness(holder.harness).label} agent · holds {holder.lines === lines ? "all its" : `${holder.lines} of its`} {lines === 1 ? "line" : `${lines.toLocaleString("en-US")} lines`}
+              {harness(holder.harness).label} agent ·{" "}
+              {holder.lines === lines ? (lines === 1 ? "holds its one line" : `holds all its ${plural(lines, "line")}`) : `holds ${holder.lines.toLocaleString("en-US")} of its ${plural(lines, "line")}`}
             </span>
           </span>
         ) : (
-          <span>{v.shares.length ? `written in ${v.shares.length} accepted changes` : "its lines credited to no accepted change"}</span>
+          <span>
+            {!v.credited
+              ? "its lines credited by no one: its file is past what the index credits"
+              : v.shares.length
+                ? `written in ${plural(v.shares.length, "accepted change")}`
+                : "its lines brought by no accepted change"}
+          </span>
         )}
         {v.last?.entry !== undefined ? (
           <span className={s.seal}>
@@ -128,6 +174,11 @@ export default async function DeclEmbed({ params }: Props) {
                 signed log #{v.last.entry.toLocaleString("en-US")}
               </a>
             </span>
+          </span>
+        ) : v.last ? (
+          <span className={s.seal}>
+            Accepted{v.last.reviewer ? ` by ${clip(v.last.reviewer, 24)}` : ""}
+            {v.last.accepted ? `, ${shortDate(v.last.accepted)}` : ""} · commit {v.last.head.slice(0, 7)}
           </span>
         ) : (
           <span className={s.seal}>at commit {v.ref.slice(0, 7)}</span>

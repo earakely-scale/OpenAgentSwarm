@@ -8,10 +8,12 @@ import { getFileLog, getFiles, getPaths } from "@/lib/api";
 import { clip, harness, initials, plural, swarmPath } from "@/lib/format";
 import { spanText } from "@/lib/growthSvg";
 import { lineCount, MAX_FILE_LOG } from "@/lib/life";
+import { lifeReads } from "@/lib/lifeReads";
 import { lifeSteps } from "@/lib/lifeSteps";
 import { segment, spelled } from "@/lib/segment";
 import { SITE } from "@/lib/share";
 import { codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
+import { Busy } from "@/lib/unnamed";
 
 /** Its changes' texts never change; its history does, after an accept. */
 export const revalidate = 300;
@@ -42,7 +44,12 @@ async function load(params: Props["params"]) {
   const log = await getFileLog(d.id, repo.name, path);
   if (!log.ok) return { r, path, error: log.error === "not found" ? ("missing" as const) : ("down" as const) };
   if (!log.data.length) return { r, path, error: "missing" as const };
-  const steps = lifeSteps(d, log.data);
+  // As many changes as the index lists of a file, MAX_FILE_LOG, so one embed never costs more than that many reads.
+  const steps = lifeSteps(d, log.data.slice(0, MAX_FILE_LOG));
+  // Its reads at its changes spend the budget of every file's life: past it, it's turned away uncached and asks again
+  // (app/embed/error.tsx), and Next keeps its last good render meanwhile.
+  const wait = lifeReads(steps.length);
+  if (wait) throw new Busy(wait, false);
   const lines: (number | undefined)[] = new Array(steps.length);
   let binary = false;
   let next = 0;
@@ -63,7 +70,7 @@ async function load(params: Props["params"]) {
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
-  const { path } = await load(spelled(props.params));
+  const path = (await spelled(props.params)).path.map(segment).join("/");
   return { title: `${clip(path.split("/").pop(), 60) || "A file"}, its life`, robots: { index: false, follow: true } };
 }
 

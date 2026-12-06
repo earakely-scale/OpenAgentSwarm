@@ -1989,7 +1989,9 @@ const lifeEmbed = (s: Swarm, path: string) => `/embed/${HOST}/${s.handle}/life/$
 async function citeByKeys(p: Tab) {
   const cite = p.getByRole("button", { name: "Cite", exact: true }).first();
   await cite.click();
-  const sheet = p.getByRole("dialog", { name: /^Cite / });
+  await expect(p.getByRole("dialog", { name: /^Cite / })).toBeVisible();
+  // Its title names the tab it shows: the sheet as a whole, whichever that is.
+  const sheet = p.getByRole("dialog");
   await expect(sheet.getByText(/^root |^as the index checked it$/), "it reads the checkpoint it pins").toBeVisible();
   const tabs = sheet.getByRole("tablist", { name: "Citation formats" });
   await expect(tabs.getByRole("tab", { name: "BibTeX" })).toHaveAttribute("aria-selected", "true");
@@ -1999,6 +2001,10 @@ async function citeByKeys(p: Tab) {
   await expect(sheet.getByRole("tabpanel")).toContainText('"type":');
   await p.keyboard.press("End");
   await expect(tabs.getByRole("tab").last(), "End to the last").toHaveAttribute("aria-selected", "true");
+  if ((await tabs.getByRole("tab").last().textContent()) === "Embed") {
+    await expect(p.getByRole("dialog", { name: /^Embed / }), "the embed's tab titles the sheet so").toBeVisible();
+    await expect(sheet.getByText(/named by their ids/), "and leaves the citation's footnote off").toHaveCount(0);
+  }
   await p.keyboard.press("Home");
   await expect(sheet.getByRole("tabpanel")).toContainText("@misc{");
   await sheet.getByRole("button", { name: "Copy BibTeX" }).click();

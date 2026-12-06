@@ -19,3 +19,7 @@ export const lifeEmbedPath = (w: Where, repo: string, path: string, scheme?: Sch
 /** The frame each embed is drawn for; the page inside fits whatever size it gets. */
 export const DECL_EMBED = { width: 560, height: 300 };
 export const LIFE_EMBED = { width: 640, height: 360 };
+
+/** The digests a declaration's page throws with when it can't read the declaration, for its error boundary to say why:
+ * the index still reading the code at its latest change, or not answering. */
+export const DECL_FAILED = { busy: "oas-decl-busy", down: "oas-decl-down" } as const;

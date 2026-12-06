@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { harness } from "@/lib/format";
+import { harness, plural } from "@/lib/format";
 import s from "./Life.module.css";
 
 /** One change to the file, as the embed draws it: its lines after it, unread for a step whose text the index didn't give. */
@@ -130,7 +130,7 @@ export function LifeGrowth({ steps, taskBase, agentBase }: { steps: GrowthStep[]
           <span className={s.when}>{day(cur.when)}</span>
           {cur.lines !== undefined && (
             <span className={s.lines}>
-              {cur.lines.toLocaleString("en-US")} lines
+              {plural(cur.lines, "line")}
               {delta !== undefined && delta !== 0 && <span className={delta > 0 ? s.add : s.del}> {delta > 0 ? `+${delta}` : `−${-delta}`}</span>}
             </span>
           )}

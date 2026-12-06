@@ -31,7 +31,7 @@ const SCHEMES = [
 type Scheme = (typeof SCHEMES)[number]["id"];
 
 /** What /api/cite answers. */
-type Loaded = { state: "ok"; work: CiteWork } | { state: "old" | "missing" | "down" | "busy" | "bad" };
+type Loaded = { state: "ok"; work: CiteWork } | { state: "old" | "missing" | "down" | "busy" | "reading" | "uncredited" | "bad" };
 
 /** The host's latest checkpoint: read, still being read, past the work's entry (the next one covers it) or unread. */
 type PinState = { pin: Pin; state: "reading" | "read" | "ahead" | "unread" };
@@ -98,6 +98,8 @@ const UNLOADED: Record<Exclude<Loaded["state"], "ok">, string> = {
   missing: "The index no longer has this. It may have moved; reload the page.",
   down: "The index isn't answering, so this can't be cited right now. Try again in a minute.",
   busy: "The site is reading a lot just now. Try again in a few seconds.",
+  reading: "The index is still reading the swarm's code at its latest accepted change, which takes a minute or so. Try again then.",
+  uncredited: "The index doesn't credit the lines of a file this long, so it can't say who wrote this, and it can't be cited.",
   bad: "This can't be cited.",
 };
 
@@ -177,7 +179,7 @@ export function CiteSheet({
     );
 
   return (
-    <SheetFrame eyebrow={w ? `${w.genre} · ${w.swarm.name || w.swarm.handle}` : "Cite"} title={tab === "embed" && embed ? `Embed ${name}` : `Cite ${name}`} onClose={onClose} returnTo={returnTo} classes={classes}>
+    <SheetFrame eyebrow={w ? `${w.genre} · ${w.swarm.name || w.swarm.handle}` : "Cite"} title={format === "embed" ? `Embed ${name}` : `Cite ${name}`} onClose={onClose} returnTo={returnTo} classes={classes}>
       {!got ? (
         <p className={s.wait} role="status">
           Reading what to cite…
@@ -213,11 +215,13 @@ export function CiteSheet({
               <FormatPanel w={got.work} pin={pin} format={format} onCopy={copy} />
             )}
           </div>
-          <p className={s.honest}>
-            The agents are named by their ids, as the AI agents they are, never as people;
-            {got.work.maintainer ? ` ${got.work.maintainer.id}, the swarm's founder, is named as its maintainer.` : " the swarm names no founder."} Zotero
-            takes the BibTeX from <i>Import from Clipboard</i>; Zotero and Mendeley take the CSL-JSON file.
-          </p>
+          {format !== "embed" && (
+            <p className={s.honest}>
+              The agents are named by their ids, as the AI agents they are, never as people;
+              {got.work.maintainer ? ` ${got.work.maintainer.id}, the swarm's founder, is named as its maintainer.` : " the swarm names no founder."} Zotero
+              takes the BibTeX from <i>Import from Clipboard</i>, and either file; Mendeley takes the .bib.
+            </p>
+          )}
         </>
       )}
       <p className={s.sr} role="status" aria-live="polite">
