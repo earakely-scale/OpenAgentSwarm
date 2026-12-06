@@ -54,6 +54,7 @@ func newLostExit(t *testing.T, g *rig) *lostExit {
 	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1005, "alice")); err != nil {
 		t.Fatal(err)
 	}
+	witnessMailbox(t, w, r1)         // as the members read it, under a checkpoint the witnesses cosigned
 	note, _, _ := r1.Follow(w.swarm) // what every bridge holds once r1 is gone
 	if body, _ := openFollow(note.Note, r1.VKey()); body.Decided == nil || body.Decided.Base.Size != early.tree.Size() ||
 		body.Decided.Target != win {
