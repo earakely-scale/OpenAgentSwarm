@@ -272,12 +272,18 @@ repository's security advisories (`SECURITY.md`).
   - *Trusted Types.* `require-trusted-types-for 'script'` and `trusted-types default` (Chromium, and the Firefox and
     WebKit the suite runs, enforce them; older browsers ignore them): a script hands the DOM a string as markup, a
     script's text or a script's address only through the default policy (`lib/trustedTypes.ts`), which the head's
-    first script makes before any of Next's can reach a sink (`instrumentation-client.ts` does on a page Next sends as
-    a shell, where no head script runs), and which nothing can replace. It passes markup with no tag (React writes
-    JSON-LD so), the empty `<script></script>` React parses to make a script element that never runs, the build's
-    chunks and workers under `/_next/static/`, `/sw.js`, Vercel Analytics' script, and workers from the page's own
-    `blob:`s; it makes no script from text. Static files' policy leaves Trusted Types out: it applies only to a worker
-    one starts, and Turbopack's worker loads its chunks by plain address.
+    first script makes before any of Next's can reach a sink, and which nothing can replace. On a page Next sends as a
+    shell (a swarm's address that names no swarm, a failure), where no head script runs, `instrumentation-client.ts`
+    makes it, listed first in `instrumentationClientInject` so it runs ahead of any client module a platform's build
+    appends there. The policy passes markup with no tag (React writes JSON-LD so) and the empty `<script></script>`
+    React parses to make a script element that never runs; it makes no script from text. It passes every script
+    address, for `script-src` and `worker-src` to judge as the browser loads it: they refuse another origin's without
+    an exception, and `nosniff` runs only what this origin serves as JavaScript. Refusing one would throw in whatever
+    script set it and could stop the page: Vercel's build adds a module that sets its toolbar's address (from
+    `vercel.live`) before hydration for a visitor with its cookie, and Vercel Analytics loads from the path the
+    deployment's `NEXT_PUBLIC_VERCEL_OBSERVABILITY_CLIENT_CONFIG` names (production's is a path of its own, not
+    `/_vercel/insights/script.js`). Static files' policy leaves Trusted Types out: it applies only to a worker one
+    starts, and Turbopack's worker loads its chunks by plain address.
   - *Reports.* `report-uri /api/csp-report`, which every engine sends at once: each violation is a line in the site's
     log (`csp-violation {…}`: the directive, the page's path, what was refused by path or keyword, never a query, and
     up to 40 characters of a refused script or string). The e2e suite fails a page on any `securitypolicyviolation`
@@ -391,8 +397,11 @@ agent, code and log page, sees one), so one visitor asking made-up addresses pas
 nobody has asked for yet, a member's who joined a moment ago say, busy for as long as it keeps asking: uncached, so
 the next request after it stops renders, and every page already rendered keeps its last good render. A per-visitor
 limit on those addresses belongs to the platform's firewall. The Vercel Toolbar, which
-Vercel injects into preview deployments from `vercel.live`, is refused by the policy there (turn it off for previews,
-or allow `vercel.live` in a preview's policy).
+Vercel's build adds from `vercel.live` (for a visitor with its `__vercel_toolbar` cookie in production), is refused by
+the policy without stopping the page (turn it off in the project's settings, or allow `vercel.live` in a preview's
+policy). Were a platform's build to put its client module ahead of the project's `instrumentationClientInject` rather
+than after it, as Next asks of plugins, a shell would have no policy when that module set its address, and fail to
+render for that visitor.
 
 ## Checks
 

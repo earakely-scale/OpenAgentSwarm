@@ -23,6 +23,10 @@ const config: NextConfig = {
   // Turbopack's default chunking merges one route's CSS modules (the game's, an agent profile's) into a chunk every
   // page loads before it paints; the graph keeps each with the routes that use it.
   experimental: { cssChunking: "graph" },
+  // The page's Trusted Types policy, first of the client modules that run before hydration: a platform's build appends
+  // its own here (Vercel's sets its toolbar's script address), and on a page Next sends as a shell nothing else has
+  // made the policy by then. It's the file convention too, so it still runs, once, should a build replace the list.
+  instrumentationClientInject: ["./instrumentation-client.ts"],
   // The Index API's event stream is passed on as it comes: the index bounds streams itself. Its other reads go through
   // app/v1, which limits what reaches the index.
   async rewrites() {

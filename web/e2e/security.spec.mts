@@ -110,6 +110,11 @@ test.describe("the site's own defences", () => {
  * break the policy on purpose do it here, and the run (e2e/run.mjs) passes over the reports its pages send, which
  * reach the server in every engine (Playwright can't hold a report back in Firefox). */
 const PROBE = "/csp-probe";
+/** The same probe at a swarm's address that names no swarm, which Next sends as a shell its client renders whole: no
+ * script of the head's runs there, and the policy comes from instrumentation-client.ts. */
+const PROBE_SHELL = `/s/${HOST}${PROBE}`;
+/** What Vercel's build adds before hydration for a visitor with its toolbar's cookie: a script from its own origin. */
+const PLATFORM_MODULE = `(()=>{const s=document.createElement("script");s.src="https://platform.example/feedback.js";(document.head||document.documentElement).appendChild(s)})()`;
 
 /** Each violation the page's policy reports, as the browser sent it to /api/csp-report, with how the server answered. */
 function reports(page: Page) {
@@ -167,23 +172,59 @@ test.describe("the policy in force", () => {
         script.textContent = "window.__xss=24";
         box.append(script);
       });
-      // Of this origin, which script-src allows, but not one of the scripts the default policy names.
-      attempt("script address", () => {
+      // Every address passes the default policy for script-src to judge as it loads: another origin's it refuses, and
+      // this origin's runs only if it's served as JavaScript, which JSON isn't (nosniff).
+      attempt("another origin's script", () => {
+        const script = document.createElement("script");
+        script.src = "https://platform.example/feedback.js";
+        box.append(script);
+      });
+      attempt("this origin's data as a script", () => {
         const script = document.createElement("script");
         script.src = "/v1/swarms";
+        script.onerror = () => ((window as { __notRun?: boolean }).__notRun = true);
         box.append(script);
       });
       attempt("text", () => (box.innerHTML = "a tagless string, as React writes JSON-LD"));
       return out;
     });
-    for (const k of ["markup", "markup parsed", "script address"]) expect(tried[k], `${k} is refused`).toBe("TypeError");
-    expect(tried.text, "markup without a tag passes").toBe("done");
-    await expect.poll(() => seen, { message: "the page hears of each refusal" }).toContain("require-trusted-types-for");
-    await expect.poll(() => sent.map((s) => directive(s.report)), { message: "and the browser reports them" }).toContain("require-trusted-types-for");
+    for (const k of ["markup", "markup parsed"]) expect(tried[k], `${k} is refused`).toBe("TypeError");
+    for (const k of ["text", "another origin's script", "this origin's data as a script"]) expect(tried[k], `${k} passes the default policy`).toBe("done");
+    for (const d of ["require-trusted-types-for", "script-src-elem"]) {
+      await expect.poll(() => seen, { message: `the page hears of each refusal, under ${d}` }).toContain(d);
+      await expect.poll(() => sent.map((s) => directive(s.report)), { message: `and the browser reports it, under ${d}` }).toContain(d);
+    }
+    await expect.poll(() => page.evaluate(() => (window as { __notRun?: boolean }).__notRun), { message: "JSON loaded as a script fails to run" }).toBe(true);
     expect(sent.filter((s) => s.report.disposition === "report"), "each refusal was enforced").toEqual([]);
     expect(sent.filter((s) => s.status !== 204), "the site took every report").toEqual([]);
     await page.waitForLoadState("networkidle");
     expect(await ran(page), "no handler or script text ran").toBeUndefined();
+  });
+
+  test("a module a platform's build runs before hydration may set another origin's script: script-src refuses it, and the page hydrates, a shell too", async ({ page }) => {
+    // Next runs the client modules next.config.ts's instrumentationClientInject names, then the project's own
+    // instrumentation-client.ts, before hydration: the policy first, then any a platform's build appends (as Vercel's
+    // appends its toolbar's, which adds a script from its own origin), then the policy's file again.
+    let placed = 0;
+    const after = /(\w)\.exports=\[(\w)\.r\(\d+\),(?=\2\.f\(\{"private-next-instrumentation-client-user")/;
+    await page.route("**/_next/static/chunks/*.js", async (route) => {
+      const res = await route.fetch();
+      const body = await res.text();
+      if (after.test(body)) placed++;
+      await route.fulfill({ response: res, body: body.replace(after, `$&(${PLATFORM_MODULE},{}),`) });
+    });
+    const { problems } = listen(page, () => page.url(), /platform\.example/);
+    const seen = await refusals(page);
+    for (const path of [PROBE, PROBE_SHELL]) {
+      seen.length = 0;
+      await page.goto(path);
+      await expect(page.locator("main"), `${path} draws`).toContainText("Not in the directory");
+      await expect.poll(() => page.evaluate(() => Object.keys(document.body).some((k) => k.startsWith("__react"))), { message: `${path} hydrates` }).toBe(true);
+      await expect.poll(() => seen, { message: `${path}: script-src refuses the platform's script` }).toContain("script-src-elem");
+      expect(new Set(seen), `${path}: nothing else is refused`).toEqual(new Set(["script-src-elem"]));
+    }
+    expect(placed, "the build runs the policy first of the modules a platform may add to").toBeGreaterThan(0);
+    expect(problems.filter((p) => !p.includes("platform.example")), "nothing threw, and nothing else was refused").toEqual([]);
   });
 
   test("a member's markup, had it reached a page's HTML, runs no handler it carries", async ({ page }) => {

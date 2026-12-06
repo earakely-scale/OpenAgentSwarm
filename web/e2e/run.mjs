@@ -187,12 +187,13 @@ async function plan(name) {
 }
 
 /** The violations of the site's policy browsers reported to the server (app/api/csp-report), from any page, frame or
- * worker, whatever a test watched: a mode fails on any but those the security spec makes on purpose, on its probe page
- * (`/csp-probe`) and by framing a page that refuses it, which is the framing site's doing. */
+ * worker, whatever a test watched: a mode fails on any but those the security spec makes on purpose, on its probe pages
+ * (`/csp-probe`, and `/s/<host>/csp-probe`, a shell) and by framing a page that refuses it, which is the framing site's
+ * doing. */
 const policyReports = (file) =>
   readFileSync(file, "utf8")
     .split("\n")
-    .filter((l) => l.startsWith("csp-violation ") && !l.includes('"page":"/csp-probe"') && !l.includes('"directive":"frame-ancestors"'));
+    .filter((l) => l.startsWith("csp-violation ") && !/"page":"(\/s\/[^/"]+)?\/csp-probe"/.test(l) && !l.includes('"directive":"frame-ancestors"'));
 
 /** The last lines a server wrote, for a mode that failed. */
 const tail = (file, n = 40) => readFileSync(file, "utf8").trimEnd().split("\n").slice(-n).join("\n");
