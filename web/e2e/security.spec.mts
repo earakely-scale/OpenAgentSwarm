@@ -223,6 +223,8 @@ test.describe("the policy in force", () => {
       await expect.poll(() => seen, { message: `${path}: script-src refuses the platform's script` }).toContain("script-src-elem");
       expect(new Set(seen), `${path}: nothing else is refused`).toEqual(new Set(["script-src-elem"]));
     }
+    // A chunk the last page still fetches as the test ends has no page to answer to.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     expect(placed, "the build runs the policy first of the modules a platform may add to").toBeGreaterThan(0);
     expect(problems.filter((p) => !p.includes("platform.example")), "nothing threw, and nothing else was refused").toEqual([]);
   });
