@@ -1509,6 +1509,8 @@ async function keysHelpAndOff(p: Tab) {
   await expect(help, "? opens the help").toBeVisible();
   await expect(keysList(p), "whose list takes focus").toBeFocused();
   expect(await ringContrast(p), "with a ring that reads against the panel, at 3:1 at least").toBeGreaterThanOrEqual(3);
+  await expect(p.getByRole("banner"), "the help adds no banner of its own").toHaveCount(1);
+  await expect(p.getByRole("contentinfo"), "nor a contentinfo").toHaveCount(1);
   await expect(help.getByRole("heading", { name: "Go to" }), "it lists the keys that go somewhere").toBeVisible();
   await expect(help.getByText("The tasks of newborn"), "the swarm's own among them").toBeVisible();
   const close = help.getByRole("button", { name: "Close the shortcuts" });
