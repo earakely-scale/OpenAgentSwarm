@@ -320,13 +320,15 @@ func (b *Bridge) fetchFollow(ctx context.Context, rp state.Relay) (relay.Follow,
 }
 
 // keepFollow fetches the follow note of the relay this bridge reads, when the policy names a relay to come after it
-// (a voted change waiting for the next takeover, or a backup): that relay takes the swarm up from it, and once this
-// one is gone, from the copy kept here. A relay's note changes only with a post, so it is fetched again only after a
+// (a voted change waiting for the next takeover, or a backup), or a committee hosts the swarm: that relay takes the
+// swarm up from it, and once this one is gone, from the copy kept here. Under a committee it is kept before any relay
+// after is named: a vote may name one while the relay is lost before this bridge reads it again, and a relay taken up
+// from a note kept before the vote finds itself named by the proof the bridge posts it. A relay's note changes only with a post, so it is fetched again only after a
 // read that took entries (grew), so that it carries any decision this bridge acted on, or when the note kept isn't
 // this relay's. Each note is checked against the entries this bridge took (judgeFollowLocked).
 func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
 	b.mu.Lock()
-	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil
+	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil || b.st.Policy.Committee != nil
 	stale := b.follow == nil || b.follow.Relay != rp
 	b.mu.Unlock()
 	if !after || !grew && !stale {
