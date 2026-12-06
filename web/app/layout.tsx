@@ -7,7 +7,7 @@ import { Header } from "@/components/Header";
 import { Installable } from "@/components/pwa/Installable";
 import { SAMPLE } from "@/lib/api";
 import { GROUND, THEME_SCRIPT } from "@/lib/theme";
-import { TRUSTED_TYPES_SCRIPT } from "@/lib/trustedTypes";
+import { trustedTypesScript } from "@/lib/trustedTypes";
 import "./globals.css";
 import "./fallbacks.css";
 
@@ -37,7 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // The head's script sets data-theme before the first paint, which the server's HTML can't know.
     <html lang="en" className={`${head.variable} ${body.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: TRUSTED_TYPES_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: trustedTypesScript() }} />
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>

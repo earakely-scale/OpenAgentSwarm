@@ -40,5 +40,6 @@ export function trustedTypesPolicy(trusted: typeof TRUSTED) {
 }
 
 /** The head's first script, which makes the policy before any of Next's scripts can reach a sink. Its argument's every
- * '<' is escaped, so the empty script it names can't end the element it's written in, and the text has none. */
-export const TRUSTED_TYPES_SCRIPT = `(${trustedTypesPolicy.toString()})(${JSON.stringify(TRUSTED).replace(/</g, "\\u003c")})`;
+ * '<' is escaped, so the empty script it names can't end the element it's written in, and the text has none. A
+ * function, so the client bundle, which makes the policy from instrumentation-client.ts, leaves it out. */
+export const trustedTypesScript = () => `(${trustedTypesPolicy.toString()})(${JSON.stringify(TRUSTED).replace(/</g, "\\u003c")})`;

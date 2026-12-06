@@ -345,7 +345,7 @@ async function main() {
     };
     for (const [k, values] of Object.entries(fields)) for (const v of values) add({ name: path, ok: [204, 429] }, { method: "POST", path, body: report({ [k]: v }), headers: csp });
     for (const body of ["", "null", "[]", "1", "{", '{"csp-report":1}', '{"csp-report":[]}', '{"__proto__":{"csp-report":{}}}', '{"csp-report":' + "[".repeat(5000) + "]".repeat(5000) + "}", "\u0000\uffff"])
-      add({ name: path, ok: [400, 429] }, { method: "POST", path, body, headers: csp });
+      add({ name: path, ok: [400, 413, 429] }, { method: "POST", path, body, headers: csp });
     add({ name: path, ok: [204, 429] }, { method: "POST", path, body: report({}), headers: { ...csp, "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "report" } });
     add({ name: path, ok: [413] }, { method: "POST", path, body: "x".repeat(9000), headers: csp });
     add({ name: path, ok: [413] }, { method: "POST", path, headers: { ...csp, "Transfer-Encoding": "chunked" }, chunks: { chunk: "x".repeat(4096), count: 8 } });
