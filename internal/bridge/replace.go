@@ -247,12 +247,14 @@ func refusalText(s string) string {
 	return s
 }
 
-// noteRelayPostLocked records how relay rp answered a post of this bridge's: taken (err nil); refused for its proof
-// (status, as refusedStatus has it); refused by a relay that took its proof (403), which checks posts against the
-// swarm's log as one that takes them does; or neither, which leaves the run as it was. Once a relay that refused
+// noteRelayPostLocked records how relay rp answered a post of this bridge's: taken (err nil); refused for the proof it
+// carried (status, as refusedStatus has it); refused by a relay that took its proof (403), which checks posts against
+// the swarm's log as one that takes them does; or neither, which leaves the run as it was. A refusal of a post that
+// carried no proof (proved false) is neither: a replica with nothing to prove membership from yet, as one starting over
+// after a crash, is this bridge's own, not a relay that refuses the members' proofs. Once a relay that refused
 // refusingPosts posts in a row takes one, or its proof, the way to a frozen log is clear again: a handoff's incoming
 // member has handoff_rounds from here. Call with b.mu held.
-func (b *Bridge) noteRelayPostLocked(rp state.Relay, status int, err error) {
+func (b *Bridge) noteRelayPostLocked(rp state.Relay, status int, proved bool, err error) {
 	r := &b.refusals
 	switch {
 	case err == nil || status == http.StatusForbidden:
@@ -260,7 +262,7 @@ func (b *Bridge) noteRelayPostLocked(rp state.Relay, status int, err error) {
 			b.clearedAt = max(b.clearedAt, b.drandRound)
 		}
 		*r = relayRefusals{}
-	case refusedStatus(status):
+	case refusedStatus(status) && proved:
 		if r.relay != rp || r.tenure != b.st.Tenure {
 			*r = relayRefusals{relay: rp, tenure: b.st.Tenure, since: b.drandRound}
 		}
