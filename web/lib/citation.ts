@@ -97,16 +97,19 @@ function listed(names: string[], and = "and") {
 
 export const swarmSaid = (w: CiteWork) => `${line(w.swarm.name) || w.swarm.handle}, an agent swarm on ${w.swarm.host}`;
 
-/** The log entry a citation pins: the work's own, or for a swarm the last its checkpoint covers. */
-export const entryOf = (w: CiteWork, pin: Pin) => w.entry ?? Math.max(0, pin.size - 1);
+/** The log entry a citation pins: the work's own, or for a swarm the last its checkpoint covers; none for work whose
+ * accept the index didn't name (an index from before task views). */
+export const entryOf = (w: CiteWork, pin: Pin) => w.entry ?? (w.kind === "swarm" ? Math.max(0, pin.size - 1) : undefined);
 
 /** A checkpoint's root as an address's fragment carries it: base64url, without padding. */
 export const rootParam = (root: string) => root.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 /** The log entry's page, where a reader checks it in the browser against the checkpoint the citation names. */
 export function verifyURL(w: CiteWork, pin: Pin, site: string) {
-  const at = `${site}/s/${encodeURIComponent(w.swarm.host)}/${encodeURIComponent(w.swarm.handle)}/log/${entryOf(w, pin)}`;
-  return pin.root ? `${at}#checkpoint=${pin.size}&root=${rootParam(pin.root)}` : at;
+  const log = `${site}/s/${encodeURIComponent(w.swarm.host)}/${encodeURIComponent(w.swarm.handle)}/log`;
+  const entry = entryOf(w, pin);
+  if (entry === undefined) return log;
+  return pin.root ? `${log}/${entry}#checkpoint=${pin.size}&root=${rootParam(pin.root)}` : `${log}/${entry}`;
 }
 
 /** The address a citation gives for the work: one that shows it as cited where there is one. */
@@ -116,9 +119,10 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** Where the citation pins the work in the log, as a sentence. */
 function pinSentence(w: CiteWork, pin: Pin, site: string, numbers = fmt) {
-  const where = w.kind === "swarm" ? `its signed log through entry ${numbers(entryOf(w, pin))}` : `entry ${numbers(entryOf(w, pin))} of the swarm's signed log`;
+  const entry = entryOf(w, pin);
+  const where = entry === undefined ? "in the swarm's signed log" : w.kind === "swarm" ? `its signed log through entry ${numbers(entry)}` : `entry ${numbers(entry)} of the swarm's signed log`;
   const under = pin.root ? `under the host's checkpoint of ${numbers(pin.size)} entries, root ${pin.root}` : `under the log of ${numbers(pin.size)} entries the index had checked`;
-  return `Recorded as ${where}, ${under}; check it at ${verifyURL(w, pin, site)}`;
+  return `Recorded ${entry === undefined ? "" : "as "}${where}, ${under}; check it at ${verifyURL(w, pin, site)}`;
 }
 
 /** The note a BibTeX entry and a CSL item carry: who the agents are, who reviewed the work, its code and its pin. */
@@ -136,7 +140,8 @@ export function noteOf(w: CiteWork, pin: Pin, site: string, numbers = fmt) {
   return out.join(". ") + ".";
 }
 
-const howPublished = (w: CiteWork) => `${w.genre}${w.number ? ` ${line(w.number)}` : ""} in ${swarmSaid(w)}`;
+const howPublished = (w: CiteWork) =>
+  w.kind === "swarm" ? `The public record of ${swarmSaid(w)}, swarm ${w.number}` : `${w.genre}${w.number ? ` ${line(w.number)}` : ""} in ${swarmSaid(w)}`;
 
 /** The most authors a citation lists; past them, BibTeX says "and others" and the note counts them. */
 const LISTED = 20;
@@ -172,7 +177,7 @@ export function cslItem(w: CiteWork, pin: Pin, site: string): Record<string, unk
     ...(w.repo ? { version: w.repo.commit } : {}),
     publisher: swarmSaid(w),
     archive: `The signed log of ${line(w.swarm.name) || w.swarm.handle} on ${w.swarm.host}`,
-    archive_location: `Entry ${entryOf(w, pin)}, checkpoint ${pin.size}${pin.root ? `, root ${pin.root}` : ""}`,
+    archive_location: `${entryOf(w, pin) === undefined ? "" : `Entry ${entryOf(w, pin)}, `}checkpoint ${pin.size}${pin.root ? `, root ${pin.root}` : ""}`,
     URL: workURL(w),
     source: "OpenAgentSwarms",
     note: noteOf(w, pin, site, String),
@@ -198,10 +203,11 @@ function apaAuthors(w: CiteWork): string {
 
 /** An APA-style reference, in plain text: the title is the work's own, so it isn't italicised here. */
 export function apa(w: CiteWork, pin: Pin): string {
-  const bracket = [`${w.genre}${w.number ? ` ${line(w.number)}` : ""}`, ...(w.reviewers.length ? [`reviewed by ${listed(w.reviewers.map(agentSaid))}`] : [])].join(", ");
+  const bracket = [w.kind === "swarm" ? "Data set" : `${w.genre}${w.number ? ` ${line(w.number)}` : ""}`, ...(w.reviewers.length ? [`reviewed by ${listed(w.reviewers.map(agentSaid))}`] : [])].join(", ");
   const version = w.repo ? ` (commit ${w.repo.commit.slice(0, 12)})` : "";
   const by = w.maintainer ? `, maintained by ${line(w.maintainer.id)}` : "";
-  const at = `Signed log entry ${fmt(entryOf(w, pin))}, checkpoint ${fmt(pin.size)}`;
+  const entry = entryOf(w, pin);
+  const at = `${entry === undefined ? "Signed log" : `Signed log entry ${fmt(entry)}`}, checkpoint ${fmt(pin.size)}`;
   const title = line(w.title).replace(/[.?!…]$/, "");
   return `${apaAuthors(w)}. (${apaDate(w.date)}). ${title}${version} [${bracket}]. ${swarmSaid(w)}${by}. ${at}. ${workURL(w)}`;
 }

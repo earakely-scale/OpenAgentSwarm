@@ -23,6 +23,9 @@
  * (checkpoint, entries, tile, proof) for a real signed and witnessed log of each (e2e/fake-host.mjs), whose genesis
  * gives the swarm its id. The site reads them where OAS_HOST_URLS points the host.
  *
+ * Under /_embedder?frame=<embed address>&… it serves another site's page that frames each of the site's embeds it names,
+ * for the cite spec to frame them from an origin not the site's.
+ *
  * Under /_github/ it answers as GitHub's public API does for the production monitor's runs and issues
  * (e2e/fake-github.mjs), which the status page reads where OAS_GITHUB_API points it, so no test reaches GitHub.
  *
@@ -1608,6 +1611,19 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
       const out = JSON.stringify({ total, since, now: Date.now(), endpoints: Object.fromEntries(counts), made });
       if (req.url.includes("reset=1")) [counts, total, since] = [new Map(), 0, Date.now()];
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(out);
+      return;
+    }
+    if (req.url?.startsWith("/_embedder?")) {
+      // Another site's page that frames the embeds each frame= names, as a blog would: at an origin of its own, on this
+      // machine, so a browser that keeps public pages from framing local ones lets it.
+      const frames = new URL(req.url, "http://embedder").searchParams.getAll("frame").filter((f) => /^http:\/\/(127\.0\.0\.1|localhost):\d+\/embed\//.test(f));
+      const esc = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+      const body =
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>An embedder</title></head>' +
+        '<body style="margin:0;padding:8px;background:#ccc">' +
+        frames.map((f, i) => `<iframe title="frame ${i + 1}" src="${esc(f)}" width="640" height="360" style="display:block;border:0;max-width:100%;margin-bottom:8px"></iframe>`).join("") +
+        "</body></html>";
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }).end(req.method === "HEAD" ? undefined : body);
       return;
     }
     if (req.url?.startsWith("/_github/")) {

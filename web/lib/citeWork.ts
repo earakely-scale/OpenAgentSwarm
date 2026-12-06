@@ -53,6 +53,13 @@ export function taskWork(d: Detail, t: TaskDetail, read: string): CiteWork | und
   };
 }
 
+/** A milestone's sentence, after its label where the sentence doesn't start with it: "The 100th accepted task: …". */
+function milestoneTitle(m: Mark) {
+  const text = markText(m.parts);
+  const label = `${m.label}${m.value ? `: ${m.value}` : ""}`;
+  return text.toLowerCase().startsWith(m.label.toLowerCase()) ? text : `${label}. ${text}`;
+}
+
 /** A milestone as a citation names it: the agents and the work it tells of, pinned to its task's accept when it has one. */
 export function milestoneWork(d: Detail, m: Mark, url: string, read: string, task?: TaskDetail): CiteWork {
   const tasks = m.tasks.flatMap((id) => d.task_list.filter((t) => t.id === id));
@@ -63,7 +70,7 @@ export function milestoneWork(d: Detail, m: Mark, url: string, read: string, tas
     ...base(d),
     kind: "milestone",
     key: citeKey(d.handle, "milestone", m.slug ?? String(m.at)),
-    title: snippet(`${m.label}${m.value ? `: ${m.value}` : ""}. ${markText(m.parts)}`, 300),
+    title: snippet(milestoneTitle(m), 300),
     genre: "Milestone",
     number: m.slug,
     authors: ids.map((id) => agentOf(d, id, task?.thread)),
@@ -78,7 +85,7 @@ export function milestoneWork(d: Detail, m: Mark, url: string, read: string, tas
 
 /** A swarm as a citation names it: its record, by its agents with accepted work, as its log stands. */
 export function swarmWork(d: Detail, read: string): CiteWork {
-  const goal = snippet(d.goal.split(/(?<=[.!?])\s/)[0], 140);
+  const goal = snippet(d.goal.split(/(?<=[.!?])\s/)[0], 140).replace(/\.$/, "");
   const workers = d.member_list.filter((m) => m.accepted > 0).sort((a, b) => b.accepted - a.accepted || (a.id < b.id ? -1 : 1));
   return {
     ...base(d),

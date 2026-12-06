@@ -294,8 +294,10 @@ function Pinned({ w, pin, state }: { w: CiteWork; pin: Pin; state: PinState["sta
         </li>
         <li className={s.link}>
           <span className={s.knot} />
-          <span className={s.linkHead}>entry #{fmt(entry)}</span>
-          <span className={s.linkSub}>{w.kind === "swarm" ? "the newest it covers" : w.kind === "decl" ? "its latest accept" : "the accept"}</span>
+          <span className={s.linkHead}>{entry === undefined ? "its log" : `entry #${fmt(entry)}`}</span>
+          <span className={s.linkSub}>
+            {entry === undefined ? "the index names no entry for it" : w.kind === "swarm" ? "the newest it covers" : w.kind === "decl" ? "its latest accept" : "the accept"}
+          </span>
         </li>
         <li className={`${s.link} ${sealed ? s.sealed : state === "reading" ? s.reading : ""}`}>
           <span className={s.knot} />
@@ -315,20 +317,22 @@ function Pinned({ w, pin, state }: { w: CiteWork; pin: Pin; state: PinState["sta
           </span>
         </li>
       </ol>
-      <p className={s.verify}>
+      <div className={s.verify}>
         <a href={verifyURL(w, pin, "")} className={s.verifyLink}>
-          Verify entry #{fmt(entry)} in your browser
+          {entry === undefined ? "Verify its log in your browser →" : `Verify entry #${fmt(entry)} in your browser →`}
         </a>
-        <span className={s.verifyNote}>
-          {state === "read"
-            ? " — its path up the tree to this checkpoint's root, and that the host's log still begins with it."
+        <p className={s.verifyNote}>
+          {entry === undefined
+            ? "Every entry and chain of its log, replayed against the host's checkpoint and its witnesses."
+            : state === "read"
+            ? "Its path up the tree to this checkpoint's root, and that the host's log still begins with it."
             : state === "unread"
-              ? " — the host's checkpoint couldn't be read here, so the citation names the log's size without its root."
+              ? "The host's checkpoint couldn't be read here, so the citation names the log's size without its root."
               : state === "ahead"
-                ? " — logged after the host's latest checkpoint; the citation names the log's size until the next."
-                : ""}
-        </span>
-      </p>
+                ? "Logged after the host's latest checkpoint: the citation names the log's size until the next one."
+                : "Reading the host's latest checkpoint, which the citation pins…"}
+        </p>
+      </div>
     </section>
   );
 }
@@ -361,10 +365,12 @@ function FormatPanel({ w, pin, format, onCopy }: { w: CiteWork; pin: Pin; format
           </div>
         ))}
         <dl className={s.facts}>
-          <div>
-            <dt>Log entry</dt>
-            <dd>#{fmt(entryOf(w, pin))}</dd>
-          </div>
+          {entryOf(w, pin) !== undefined && (
+            <div>
+              <dt>Log entry</dt>
+              <dd>#{fmt(entryOf(w, pin)!)}</dd>
+            </div>
+          )}
           <div>
             <dt>Checkpoint</dt>
             <dd>{fmt(pin.size)} entries</dd>
