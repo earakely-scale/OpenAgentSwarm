@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -153,5 +154,83 @@ func TestAForkedRelayStaysLost(t *testing.T) {
 		if read(b, false, 542) {
 			t.Fatal("the bridge didn't go back to a relay that answers again")
 		}
+	}
+}
+
+// followNote is a follow note relay signs, of tenure under the log origin, of a swarm.
+func followNote(t *testing.T, relaySigner *tlog.Signer, swarm string, tenure int, origin string) relay.Follow {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"swarm": swarm, "rules": 5, "tenure": tenure, "origin": origin,
+		"newest": map[string]any{"size": 2, "tick": 1, "round": 1000}, "relays": map[string]any{}, "firsts": true})
+	signed, err := relaySigner.SignNote(relay.FollowHeader + "\n" + string(body) + "\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return relay.Follow{Note: string(signed)}
+}
+
+// TestABridgeKeepsNoNoteItCantTakeARelayBackWith checks which follow notes a bridge keeps for the relay after the one
+// it reads: a relay that lies may sign one at any tenure of a log it makes up, and take a relay that only waits up from
+// it, so a note of a tenure past the one this replica follows, of this replica's tenure under another log, or before
+// the note kept, or of its tenure under another log, isn't kept: the note kept is the one the relay is taken back to
+// the swarm with. And a bridge sends a relay its own kept note when it asks for one (409), which takes a relay that
+// only waits back to where it stood.
+func TestABridgeKeepsNoNoteItCantTakeARelayBackWith(t *testing.T) {
+	swarm := "oas1" + strings.Repeat("a", 52)
+	sign := func(name string) *tlog.Signer {
+		s, err := tlog.NewSigner(name, proto.NewKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	r1, backup, host := sign("relay-1"), sign("relay-2"), sign("member-b")
+	st := state.New()
+	st.Tenure = 3
+	b := &Bridge{st: st, cfg: Config{Agent: "alice", SwarmID: swarm, HostVKey: host.VKey}, Dir: t.TempDir(),
+		log: log.New(io.Discard, "", 0)}
+	rp1 := state.Relay{Name: "relay-1", URL: "https://relay-1.example", VKey: r1.VKey}
+	rp2 := state.Relay{Name: "relay-2", URL: "https://relay-2.example", VKey: backup.VKey}
+	origin := func(name string, tenure int) string { return fmt.Sprintf("%s/s/%s/%d", name, swarm, tenure) }
+	kept := func() string {
+		if b.follow == nil {
+			return "-"
+		}
+		v, _ := relay.ViewFollow(b.follow.Follow.Note, b.follow.Relay.VKey)
+		return fmt.Sprintf("%s %d %s", b.follow.Relay.Name, v.Tenure, v.Origin)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, c := range []struct {
+		what string
+		rp   state.Relay
+		f    relay.Follow
+		want string
+	}{
+		{"r1's note of the tenure before", rp1, followNote(t, r1, swarm, 2, origin("member-a", 2)),
+			"relay-1 2 " + origin("member-a", 2)},
+		{"a note past this replica's tenure", rp1, followNote(t, r1, swarm, 1000, origin("relay-1", 1000)),
+			"relay-1 2 " + origin("member-a", 2)},
+		{"a note of this tenure under another log", rp2, followNote(t, backup, swarm, 3, origin("relay-1", 3)),
+			"relay-1 2 " + origin("member-a", 2)},
+		{"a note of the tenure before the kept one's", rp2, followNote(t, backup, swarm, 1, origin("member-c", 1)),
+			"relay-1 2 " + origin("member-a", 2)},
+		{"a note of the kept one's tenure under another log", rp2,
+			followNote(t, backup, swarm, 2, origin("member-z", 2)), "relay-1 2 " + origin("member-a", 2)},
+		{"the backup's note of the kept one's tenure", rp2, followNote(t, backup, swarm, 2, origin("member-a", 2)),
+			"relay-2 2 " + origin("member-a", 2)},
+		{"the backup's note of this tenure", rp2, followNote(t, backup, swarm, 3, origin("member-b", 3)),
+			"relay-2 3 " + origin("member-b", 3)},
+	} {
+		b.keepFollowLocked(relayFollow{Relay: c.rp, Follow: c.f})
+		if got := kept(); got != c.want {
+			t.Fatalf("after %s the bridge keeps %s, want %s", c.what, got, c.want)
+		}
+	}
+	b.mu.Unlock()
+	boot := b.bootstrapFor(context.Background(), rp2)
+	b.mu.Lock()
+	if boot == nil || len(boot.Notes) != 1 || boot.Notes[0] != b.follow.Follow.Note {
+		t.Fatalf("the bootstrap for the relay whose own note the bridge keeps: %+v", boot)
 	}
 }

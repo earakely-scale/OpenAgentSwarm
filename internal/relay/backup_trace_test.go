@@ -403,12 +403,12 @@ func (x *backupReplay) accepts(p *Proof) bool {
 	if err != nil {
 		x.fail("%v", err)
 	}
-	view, cached, booted, err := x.backup.trustView(x.w.swarm, &x.w.genesis, nil, meta.Key)
+	view, cached, booted, err := x.backup.trustView(x.w.swarm, &x.w.genesis, nil, meta.Key, p)
 	if err == nil {
 		_, err = x.backup.check(view, cached, x.w.swarm, meta, "msg.post", p)
 	}
 	if err != nil && !booted && needsBootstrap(&view, x.w.swarm, err, x.backup.VKey(), p) {
-		view, cached, _, err = x.backup.trustView(x.w.swarm, &x.w.genesis, x.bootstrap(), meta.Key)
+		view, cached, _, err = x.backup.trustView(x.w.swarm, &x.w.genesis, x.bootstrap(), meta.Key, p)
 		if err == nil {
 			_, err = x.backup.check(view, cached, x.w.swarm, meta, "msg.post", p)
 		}

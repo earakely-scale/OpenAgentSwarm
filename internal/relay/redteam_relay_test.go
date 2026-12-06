@@ -390,8 +390,8 @@ func lyingNote(t *testing.T, r *Relay, w *world, tenure int, relays map[string]a
 // own key hosts, and takes the relay that replaced it up from it with a proof of that log: no member is needed. The
 // relay that orders the swarm takes no bootstrap whose notes it signed none of, at the tenure it follows or later, so it
 // keeps the swarm; before, it took any bootstrap of a later tenure, and refused every member's proof for good after. A
-// backup still waiting to replace that relay is taken up from its note as from any, and is wedged: the residual of a
-// lying relay (docs/rules-5/relay-replacement.md, "A follow note that lies about its decision"), open.
+// backup still waiting to replace that relay is taken up from its note as from any; it comes back on the members' first
+// post (TestAWaitingBackupComesBackFromAFarLie).
 func TestARelayTheSwarmLeftCantTakeTheSwarmFromItsSuccessor(t *testing.T) {
 	r1, backup := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
 	w, win, winKey := relayedWorld(t, r1)
@@ -401,7 +401,7 @@ func TestARelayTheSwarmLeftCantTakeTheSwarmFromItsSuccessor(t *testing.T) {
 	}
 	note, _, _ := r1.Follow(w.swarm)
 
-	// While the backup waits, r1's lie takes it up: open.
+	// While the backup waits, r1's lie takes it up.
 	waiting := newRig(t, func(*Relay) {}).open()
 	lw := w.fork()
 	lw.policy["backup_relay"] = relayEntry(waiting)
@@ -636,14 +636,14 @@ func TestBackupFollowsTheReplacementTheMembersSignedPastAFaultyOne(t *testing.T)
 	}
 }
 
-// Open: the note's skip is still inherited on its word beside a witnessed decision. As in
-// TestNextRelayOrdersTheTenureAfterItsTakeoverItself, a relay whose voted change waits lies in its note, here about a
-// skip of the incoming member's tenure: a notice no mailbox holds, taking the tenure after from the frozen log to the
-// next member. The next relay follows the incoming member's log, which makes it the swarm's relay, and the skip becomes
-// its decision of the tenure after: it refuses the next member's log, begun by a handoff from the incoming member's, and
-// has no note to be taken further from. A skip is the old relay's order (its base is in the tenure that relay orders),
-// so the successor can't drop it as it drops a then; it needs the evidence a decision has (docs/rules-5/red-team-relay.md).
-func TestALyingNotesSkipStillWedgesTheNextRelay(t *testing.T) {
+// A relay whose voted change waits lies in its note about a skip of the incoming member's tenure: a notice no mailbox
+// holds, taking the tenure after from the frozen log to the next member. The next relay inherits a skip only on the
+// evidence that it is the first notice of its tenure in the deciding relay's witnessed mailbox, as a decision, and
+// there is none: it follows the incoming member's log, which makes it the swarm's relay, holding no decision of the
+// tenure after, orders it from its own mailbox, and follows the next member's log. Before, the skip became its decision
+// of the tenure after on the note's word: it refused the next member's log, begun by a handoff from the incoming
+// member's, and had no note to be taken further from, so the swarm froze for good.
+func TestALyingNotesSkipIsntInherited(t *testing.T) {
 	r1, n := newRig(t, func(*Relay) {}).open(), newRig(t, func(*Relay) {}).open()
 	w := newWorldOn(t, r1.VKey(), 5, true)
 	w.certified = true
@@ -674,9 +674,9 @@ func TestALyingNotesSkipStillWedgesTheNextRelay(t *testing.T) {
 	if err := c.boot(n, c.msg("alice", c.keys["alice"], "on win's log"), c.tick(1010, "alice"), lie); err != nil {
 		t.Fatalf("the next relay from r1's note: %v", err)
 	}
-	if d := n.heldTrust(c.swarm).Decided; d == nil || d.Notice != "sha256:made-up" {
-		t.Fatalf("the next relay's decision of tenure 2: %+v; the lying skip is no longer inherited, update the test "+
-			"and the red team's record", d)
+	if h := n.heldTrust(c.swarm); h.Tenure != 1 || h.Decided != nil || h.Inherited || h.Replacing {
+		t.Fatalf("the next relay follows tenure %d, deciding %+v (inherited %v, replacing %v)", h.Tenure, h.Decided,
+			h.Inherited, h.Replacing)
 	}
 	c.moving, c.handoff = &next, map[string]any{"round": 1011, "from": c.hostKey()}
 	if err := c.say(n, "alice", c.keys["alice"], c.tick(1011, "alice")); err != nil {
@@ -687,8 +687,8 @@ func TestALyingNotesSkipStillWedgesTheNextRelay(t *testing.T) {
 		t.Fatalf("next's move at the relay: %v", err)
 	}
 	d := c.takeOver(next, nextKey, "", nil)
-	if err := d.say(n, "alice", d.keys["alice"], d.tick(1020, "alice")); !errors.Is(err, ErrNeedProof) {
-		t.Fatalf("next's log at the relay holding the lying skip: %v", err)
+	if err := d.say(n, "alice", d.keys["alice"], d.tick(1020, "alice")); err != nil {
+		t.Fatalf("next's log at the relay: %v", err)
 	}
 }
 
