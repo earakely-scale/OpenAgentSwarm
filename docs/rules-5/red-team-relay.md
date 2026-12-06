@@ -36,6 +36,7 @@ relay's decision, so a relay that follows the wrong log only stops itself, and w
 | A faulty member's replacement to another member than `moving`, first at the backup | Held | No honest bridge signs it; the members' certificate moves the backup as a carried takeover | `TestBackupFollowsTheReplacementTheMembersSignedPastAFaultyOne` |
 | Backup restarts: after taking a note up in place of its own decision, between saving its trust and appending, with posts in flight | Held | A decision from the note it took the swarm up from survives a restart; its own is dropped with the notice a crash kept out | the yields test restarts the backup; `Backup.tla`'s trace replay |
 | Bootstraps as a denial of service; the pedigree and note bounds | Held, with a residual: 32 relay changes in a swarm's life | Verification is bounded and runs outside the lock; a note is bounded by the policy's own bounds | analysis below |
+| Made-up swarms use up a backup's mailboxes, or every relay's bytes | **Open** (liveness), a known limit whose cost replacement raises | A backup is a new swarm to its relay exactly when it is needed; bytes across mailboxes bind even a handoff's move | `TestMadeUpSwarmsLeaveABackupNoRoom`, analysis below |
 
 ## What broke
 
@@ -248,6 +249,29 @@ witnesses and map proofs; no state is kept unless the post is admitted. A note i
 standbys, 4 witnesses, 3 relays): about 3 KiB, well under 16 KiB. The pedigree bound, 32 relays in a swarm's life,
 counts every change, replacements and re-elections included: a swarm that changes relays more often can't bootstrap a
 relay after the 32nd. Residual, as designed.
+
+### Made-up swarms and the relay's room
+
+Anyone can make a swarm whose policy names a relay, with its own host key and witnesses, and post there: its genesis's
+host key checks its proofs, or its own made-up relay signs the notes that take another relay up. `docs/protocol.md`
+records that made-up swarms "can still use up its mailboxes, which takes it away from new swarms" (1,000 by default).
+Relay replacement makes that sharper. A backup, or a voted next relay, holds nothing of the swarm until the relay is
+lost: it is a new swarm to its relay exactly when it is needed, and a relay whose mailboxes made-up swarms used up
+refuses the replacement (507), for good. And the bytes across mailboxes (1 GiB by default) bind every post, a
+standby's `host.move` and the exits kept past the other limits included: sixteen made-up swarms of 64 MiB, posted from
+fresh keys in minutes, stop every committee that relay orders at its next handoff, while its reads still answer, so no
+bridge finds it lost. Open: the relay has no admission control a made-up swarm can't pass. Two mitigations within the
+current design: bridges take the backup up while the relay is fine (any member's post does it, so a backup always
+holds a mailbox for the swarms that name it), and a relay keeps room, within its bytes, for the swarms it already holds,
+refusing a new swarm's posts before an old one's move.
+
+### Re-electing a relay lost in a narrow window
+
+A relay that orders the swarm takes a later tenure up only from a bootstrap that carries a note it signed at the tenure
+it follows or later. A relay lost right after a post moved it to the next tenure, before any bridge fetched its note
+again, follows a tenure past the note the next relay took the swarm up from; named again later, it refuses every
+bootstrap and the swarm waits on it. A bridge fetches the note after each read that brought entries, so the window is
+one read; and the voters chose that relay. Residual.
 
 ## The model
 

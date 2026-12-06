@@ -691,3 +691,29 @@ func TestALyingNotesSkipStillWedgesTheNextRelay(t *testing.T) {
 		t.Fatalf("next's log at the relay holding the lying skip: %v", err)
 	}
 }
+
+// Open: made-up swarms use up a backup's mailboxes before the swarm that names it needs one. Anyone can make a swarm
+// whose genesis names the backup as its relay and post there on its genesis's host key; once the backup holds as many
+// mailboxes as it keeps, it refuses the replacement of a swarm it holds nothing of (507), as it refuses any new swarm.
+func TestMadeUpSwarmsLeaveABackupNoRoom(t *testing.T) {
+	r1 := newRig(t, func(*Relay) {}).open()
+	backup := newRig(t, func(r *Relay) { r.MaxSwarms = 2 }).open()
+	for i := 0; i < 2; i++ {
+		made := newWorldOn(t, backup.VKey(), 5, true)
+		if err := made.say(backup, "alice", made.keys["alice"], made.tick(1000, "alice")); err != nil {
+			t.Fatalf("made-up swarm %d at the backup: %v", i, err)
+		}
+	}
+	w, win, _ := relayedWorld(t, r1)
+	w.policy["backup_relay"] = relayEntry(backup)
+	if err := w.say(r1, "alice", w.keys["alice"], w.tick(1001, "alice")); err != nil {
+		t.Fatal(err)
+	}
+	note, _, _ := r1.Follow(w.swarm) // r1 is lost mid-term
+	w.moving, w.handoff = &win, map[string]any{"round": 1002, "from": w.hostKey()}
+	w.tick(1002, "alice")
+	if err := w.boot(backup, w.replacementNotice("alice", win, backup.VKey()),
+		w.withLeaves(w.fork().tick(1003, "alice")), note.Bootstrap()); !errors.Is(err, ErrFull) {
+		t.Fatalf("the replacement at a backup whose mailboxes made-up swarms used up: %v", err)
+	}
+}
