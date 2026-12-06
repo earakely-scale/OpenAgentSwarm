@@ -413,6 +413,10 @@ async function settled(page: Page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
+/** A state's masks, and every native select: its text is drawn by the platform, a pixel apart from one runner's CPU to
+ * the next (the log's author filter on a phone), so the layout around it is what's compared. */
+const masks = (s: State, page: Page) => [...(s.mask?.(page) ?? []), page.locator("select")];
+
 for (const s of STATES) {
   test(s.name, async ({ page }) => {
     if (s.slow) test.slow();
@@ -432,7 +436,7 @@ for (const s of STATES) {
     if (s.act) await s.act(page);
     if (s.screen?.(page)) {
       await settled(page);
-      await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: s.mask?.(page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
+      await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: masks(s, page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
       return;
     }
     const width = page.viewportSize()!.width;
@@ -447,6 +451,6 @@ for (const s of STATES) {
     const height = Math.max(view.height, Math.min(tall, cap));
     await page.setViewportSize({ width, height });
     await settled(page);
-    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: s.mask?.(page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
+    await expect(page).toHaveScreenshot(`${s.name}.png`, { clip: { x: 0, y: 0, width, height }, mask: masks(s, page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
   });
 }

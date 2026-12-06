@@ -169,6 +169,16 @@ code,
   --bars: 111px;
 }
 
+/* What is in the bars is in view wherever the page is, so its margins measure it --clear lower, clear of the root's
+   padding: Chromium, WebKit and Firefox on Linux would otherwise scroll the page up by the padding whenever a control of
+   the header or the tabs took focus. Moved whole rather than cut short from the top, which WebKit takes for a box
+   to scroll to as it brings a tab in from the side. */
+.site-head *,
+.swarm-tabs-bar * {
+  scroll-margin-top: calc(0px - var(--clear));
+  scroll-margin-bottom: var(--clear);
+}
+
 .site-head {
   position: sticky;
   top: 0;
