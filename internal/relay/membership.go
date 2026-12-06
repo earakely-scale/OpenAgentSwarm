@@ -156,6 +156,8 @@ type trust struct {
 	rules   int
 	hostKey string
 	members map[string]seenKey
+	// mine, on a bootstrap's trust, is the latest tenure of a note this relay signed among the bootstrap's, or -1.
+	mine int
 }
 
 // standby is a standby as a swarm's policy names it, and as an exit statement names its target.

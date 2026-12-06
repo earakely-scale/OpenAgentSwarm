@@ -138,12 +138,23 @@ type mailbox struct {
 	tree    tlog.Tree // the mailbox as a log: its receipts' leaves (mailbox.go)
 }
 
-// author is what one key has in a mailbox: its entries, the times of its posts in the last minute, and the latest
-// tenure it announced taking over (a standby's host.move), which the relay keeps past the limits (handoffLocked).
+// author is what one key has in a mailbox: its entries, the times of its posts in the last minute, and by kind the
+// latest tenure of its posts the relay keeps past the limits (pastLimitsLocked): a standby's host.move announcing the
+// tenure it takes over, a member's exit notice or exit signature.
 type author struct {
 	entries int
 	recent  []time.Time
-	handoff int
+	latest  map[string]int
+}
+
+// saw records that the key posted m, for pastLimitsLocked.
+func (a *author) saw(m proto.Message, key string) {
+	if kind, tenure, ok := pastLimitsTenure(m, key); ok {
+		if a.latest == nil {
+			a.latest = map[string]int{}
+		}
+		a.latest[kind] = max(a.latest[kind], tenure)
+	}
 }
 
 func newMailbox() *mailbox {
@@ -236,9 +247,7 @@ func (r *Relay) box(swarm string) (*mailbox, error) {
 		id, _, _ := proto.ID(m)
 		meta, _ := m.SwarmMeta()
 		b.author(meta.Key).entries++
-		if tenure, ok := moveTenure(m, meta.Key); ok {
-			b.author(meta.Key).handoff = max(b.author(meta.Key).handoff, tenure)
-		}
+		b.author(meta.Key).saw(m, meta.Key)
 		if err := b.tree.Add(receiptLeaf(e.Receipt)); err != nil {
 			return nil, err
 		}
@@ -271,8 +280,8 @@ func (b *mailbox) author(key string) *author {
 }
 
 // refuseLocked says why the relay won't keep a line of n bytes from key in a swarm's mailbox b (nil for a swarm it
-// has no mailbox for), or returns nil. A handoff's announcement (handoffLocked) is held only to the relay's own bytes
-// and the key's rate. Call with r.mu held.
+// has no mailbox for), or returns nil. A post kept past the limits (pastLimitsLocked) is held only to the relay's own
+// bytes and the key's rate. Call with r.mu held.
 func (r *Relay) refuseLocked(b *mailbox, key string, n int64, now time.Time, handoff bool) error {
 	if maxSwarms := orDefault(r.MaxSwarms, DefaultMaxSwarms); b == nil && len(r.boxes) >= maxSwarms {
 		return fmt.Errorf("%w: it keeps mailboxes for %d swarms, its limit, and takes no new swarm", ErrFull,
@@ -375,7 +384,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	}
 	v, err := r.check(t, cached, swarm, meta, kind, sub.Proof)
 	if err != nil && !booted && sub.Bootstrap == nil && needsBootstrap(&t, err, r.VKey(), sub.Proof) {
-		return Entry{}, fmt.Errorf("%w (%v)", ErrNeedBootstrap, err)
+		return Entry{}, fmt.Errorf("%w (%w)", ErrNeedBootstrap, err)
 	}
 	if err != nil {
 		return Entry{}, err
@@ -408,18 +417,23 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	line, _ := json.Marshal(e)
 	line = append(line, '\n')
 	now := time.Now()
-	handoff, err := r.handoffLocked(swarm, b, meta.Key, m)
-	if err != nil {
-		return Entry{}, err
+	// Held to the tenure and standbys this post's proof shows, which may be past what the relay held before it.
+	base, standbys := t.Tenure, t.Standbys
+	if v != nil {
+		standbys = v.standbys
+		if v.succeeds != nil {
+			base = max(base, v.succeeds.Tenure)
+		}
 	}
-	if err := r.refuseLocked(b, meta.Key, int64(len(line)), now, handoff); err != nil {
+	past := pastLimits(b, meta.Key, m, base, base+2, standbys)
+	if err := r.refuseLocked(b, meta.Key, int64(len(line)), now, past); err != nil {
 		return Entry{}, err
 	}
 	held, err := r.trustLocked(swarm)
 	if err != nil {
 		return Entry{}, err
 	}
-	if held == nil || booted && takesUp(held, &t) {
+	if held == nil || booted && takesUp(held, &t, r.VKey()) {
 		// The genesis this post carried, or the bootstrap it took the swarm up from, kept once the relay keeps a
 		// mailbox for the swarm.
 		held = &t
@@ -499,9 +513,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	}
 	a := b.author(meta.Key)
 	a.recent = append(a.recent, now)
-	if tenure, ok := moveTenure(m, meta.Key); ok {
-		a.handoff = max(a.handoff, tenure)
-	}
+	a.saw(m, meta.Key)
 	if err := b.append(filepath.Join(r.dir, "swarms", swarm+".jsonl"), line); err != nil {
 		undo() // the trust file still names it, and a restart drops it with the notice missing
 		return Entry{}, err
@@ -536,7 +548,7 @@ func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap,
 		r.mu.Unlock()
 		if boot != nil && genesis != nil {
 			if g, err := trustFromGenesis(swarm, *genesis); err == nil {
-				if b, err := r.bootstrap(swarm, g, boot); err == nil && takesUp(&view, b) {
+				if b, err := r.bootstrap(swarm, g, boot); err == nil && takesUp(&view, b, r.VKey()) {
 					return *b, nil, true, nil
 				}
 			}
@@ -564,11 +576,31 @@ func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap,
 	return *t, nil, false, nil
 }
 
-// takesUp says whether a bootstrap b takes a relay holding held further: to a later tenure, or, at the same tenure, to
-// a decision the relay waits for, having taken the swarm up from another relay's note that lacked one.
-func takesUp(held, b *trust) bool {
-	return b.Tenure > held.Tenure ||
-		b.Tenure == held.Tenure && (held.Inherited || held.Replacing) && held.Decided == nil && b.Decided != nil
+// takesUp says whether a bootstrap b takes the relay me, holding held, further: to a later tenure, or, at the same
+// tenure, to a decision the relay waits for, having taken the swarm up from another relay's note that lacked one, or in
+// place of its own replacement that the swarm didn't take (yields).
+//
+// A relay that orders the swarm, following a tenure as its relay, takes a later tenure up only from a bootstrap that
+// carries a note it signed itself at the tenure it follows or later: the notes of the relays that took the swarm over
+// from it. Any relay of the pedigree, the genesis's among them, signs notes the bootstrap check takes, and one the swarm
+// left (lost, or voted out) could otherwise sign one at a tenure past the swarm's, of a log it makes up, and take the
+// relay that orders the swarm up from it with a proof of that log: that relay then refuses every member for good.
+func takesUp(held, b *trust, me string) bool {
+	if b.Tenure > held.Tenure {
+		return held.Origin == "" || held.Inherited || held.Replacing || b.mine >= held.Tenure
+	}
+	return b.Tenure == held.Tenure && (held.Inherited || held.Replacing) && b.Decided != nil &&
+		(held.Decided == nil || held.Decided.yields(b.Decided, me))
+}
+
+// yields says whether d, a relay's own decision of a replacement that names it, gives way to e, the lost relay's
+// decision of the same tenure by the incoming member's move: the same member at the same frozen base, whose takeover
+// needs no signatures. Both give that member the tenure, and the members follow its host.exit of either kind; the swarm
+// may have taken the handoff while the replacement never gathered the quorum (a member that found the relay lost alone,
+// or a faulty one, posted it), and then no proof of the member's log carries the certificate d asks for.
+func (d *decision) yields(e *decision, me string) bool {
+	return d.Relay == me && d.Certify && d.Handoff && !e.Certify && e.Handoff && e.Relay == "" &&
+		e.Tenure == d.Tenure && e.Target == d.Target && e.Base == d.Base
 }
 
 // needsBootstrap says whether a proof p the relay refused with err might pass from a bootstrap: the relay holds only
@@ -579,8 +611,28 @@ func needsBootstrap(t *trust, err error, vkey string, p *Proof) bool {
 	if !errors.Is(err, ErrNeedProof) && !errors.Is(err, ErrForbidden) {
 		return false
 	}
-	fresh := t.Origin == "" && (t.rules >= 5 || p.namesCommittee()) && namesAnother(t, vkey)
-	return fresh || errors.Is(err, ErrNeedProof) && (t.Inherited || t.Replacing) && t.Decided == nil
+	committee := t.rules >= 5 || p.namesCommittee()
+	fresh := t.Origin == "" && committee && namesAnother(t, vkey)
+	return fresh || errors.Is(err, ErrNeedProof) && ((t.Inherited || t.Replacing) && t.Decided == nil ||
+		committee && t.Origin != "" && p.claimsTenure() > t.Tenure)
+}
+
+// claimsTenure is the tenure a proof's checkpoint claims by its origin (<host>/s/<swarm>/<tenure>), unchecked, or -1.
+// A relay that can't place a proof of a tenure past the one it follows asks for a note (409): it was left behind, as a
+// backup a faulty member took up from an old note, or a relay the voters name again after the swarm left it, and the
+// note every bridge keeps takes it to the swarm. The claim only turns the refusal into the request; the bootstrap is
+// checked on its own.
+func (p *Proof) claimsTenure() int {
+	if p == nil {
+		return -1
+	}
+	origin, _, _ := strings.Cut(p.Checkpoint, "\n")
+	i := strings.LastIndex(origin, "/")
+	n, err := strconv.Atoi(origin[i+1:])
+	if i < 0 || err != nil {
+		return -1
+	}
+	return n
 }
 
 // namesCommittee says whether a proof's policy leaf names a committee: a swarm that began on rules 4 runs one once it
@@ -624,49 +676,70 @@ func (r *Relay) precheck(swarm, id, key string, n int64, m proto.Message) (Entry
 			return b.entries[i], true, nil
 		}
 	}
-	handoff, err := r.handoffLocked(swarm, b, key, m)
-	if err != nil {
+	// Before the proof, which may take the relay past the tenure it holds (a note, or the next tenure's log), a notice
+	// or signature of any later tenure is let through to it; Submit holds it to the next two tenures after.
+	past := false
+	if t, err := r.trustLocked(swarm); err != nil {
 		return Entry{}, false, err
+	} else if t != nil {
+		past = pastLimits(b, key, m, t.Tenure, -1, t.Standbys)
 	}
-	return Entry{}, false, r.refuseLocked(b, key, n, time.Now(), handoff)
+	return Entry{}, false, r.refuseLocked(b, key, n, time.Now(), past)
 }
 
-// moveTenure is the tenure a host.move signed by key announces taking over, when key is its statement's target's.
-func moveTenure(m proto.Message, key string) (int, bool) {
+// pastLimitsTenure is, for a post the relay may keep past its limits, its kind and the tenure it is of: a host.move
+// signed by its statement's target, announcing the tenure it takes over, or a member's exit notice (host.failure) or
+// exit signature (exit.sign), of the tenure its statement names.
+func pastLimitsTenure(m proto.Message, key string) (string, int, bool) {
 	a, ok := m.Action()
-	var n noticeWire
-	if !ok || a.Kind != "host.move" || a.Decode(&n) != nil || n.Statement.Target.Key != key {
-		return 0, false
+	if !ok {
+		return "", 0, false
 	}
-	return n.Statement.Tenure, true
+	switch a.Kind {
+	case "host.move", "host.failure":
+		var n noticeWire
+		if a.Decode(&n) != nil || a.Kind == "host.move" && n.Statement.Target.Key != key {
+			return "", 0, false
+		}
+		return a.Kind, n.Statement.Tenure, true
+	case "exit.sign":
+		var x struct {
+			Tenure int `json:"tenure"`
+		}
+		if a.Decode(&x) != nil {
+			return "", 0, false
+		}
+		return a.Kind, x.Tenure, true
+	}
+	return "", 0, false
 }
 
-// handoffLocked says whether a post is a standby's announcement of a change of host the relay keeps past its key's
-// and its swarm's limits: a host.move by the standby its statement names, one the newest policy the relay verified
-// lists, of one of the next two tenures, and the first from its key for that tenure. A committee's member posts one
-// at each turn for the swarm's life, so with the limits a member's key, then the mailbox, would be full in time and no
-// handoff could be announced; this keeps at most one a standby a tenure. Call with r.mu held.
-func (r *Relay) handoffLocked(swarm string, b *mailbox, key string, m proto.Message) (bool, error) {
-	tenure, ok := moveTenure(m, key)
-	if !ok {
-		return false, nil
+// pastLimits says whether the relay keeps a post past its key's and its swarm's limits: a standby's host.move of a
+// standby the policy lists, or a member's exit notice or exit signature, of a tenure past base (and at most upTo, unless
+// negative), and the first of its kind from its key for that tenure. A committee's member posts a host.move at each turn
+// for the swarm's life, so with the limits a member's key, then the mailbox, would be full in time and no handoff could
+// be announced; and a faulty member who fills the swarm's mailbox within its key's limits (a backup's, which any member
+// may take up from the relay's note while the relay is fine) would leave no room for the exits, skips and relay
+// replacement that need the quorum's signatures. This keeps at most one of each a key a tenure.
+func pastLimits(b *mailbox, key string, m proto.Message, base, upTo int, standbys []standby) bool {
+	kind, tenure, ok := pastLimitsTenure(m, key)
+	if !ok || tenure <= base || upTo >= 0 && tenure > upTo {
+		return false
 	}
-	t, err := r.trustLocked(swarm)
-	if err != nil || t == nil || tenure <= t.Tenure || tenure > t.Tenure+2 {
-		return false, err
-	}
-	var n noticeWire
-	a, _ := m.Action()
-	a.Decode(&n)
-	if !slices.Contains(t.Standbys, n.Statement.Target) {
-		return false, nil
-	}
-	if b != nil {
-		if a := b.authors[key]; a != nil && a.handoff >= tenure {
-			return false, nil
+	if kind == "host.move" {
+		var n noticeWire
+		a, _ := m.Action()
+		a.Decode(&n)
+		if !slices.Contains(standbys, n.Statement.Target) {
+			return false
 		}
 	}
-	return true, nil
+	if b != nil {
+		if a := b.authors[key]; a != nil && a.latest[kind] >= tenure {
+			return false
+		}
+	}
+	return true
 }
 
 // append writes one entry's line and syncs it. A write that fails (a full disk) is cut back off, so the next entry

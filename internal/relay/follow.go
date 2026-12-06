@@ -177,10 +177,10 @@ func openFollow(note, vkey string) (followBody, error) {
 }
 
 // bootstrap checks a bootstrap for a swarm whose genesis g gave: each note signed by a relay the one before names,
-// the first by the genesis's relay, all of this swarm, and the last naming this relay. It returns the trust the
-// last note's relay held, taken over: its decision of the next tenure when this relay is named as the relay or a voted
-// next relay (Inherited, so it decides nothing until it follows that tenure), or none when it is named only as the
-// replacement (Replacing, so it decides only an exit that names it).
+// the first by the genesis's relay, and all of this swarm. It returns the trust the last note's relay held, taken over
+// with its decision of the next tenure: Inherited, deciding nothing until it follows a tenure of its own, when that note
+// names this relay as the relay; else Replacing, deciding only an exit that names it, as a voted next relay or the
+// backup, or a relay the post's proof shows named (a vote the note's relay never saw).
 func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) {
 	if b == nil || len(b.Notes) == 0 {
 		return nil, errors.New("an empty bootstrap")
@@ -200,12 +200,16 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 	}
 	signers := []string{gw.Policy.Relay.VKey}
 	var body followBody
+	mine := -1
 	for i, note := range b.Notes {
 		var err error
 		opened := false
 		for _, vkey := range signers {
 			if body, err = openFollow(note, vkey); err == nil {
 				opened = true
+				if vkey == r.VKey() {
+					mine = max(mine, body.Tenure)
+				}
 				break
 			}
 		}
@@ -219,10 +223,12 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 		}
 		signers = body.named().vkeys()
 	}
-	how := body.named().names(r.VKey())
-	if how == "" {
-		return nil, errors.New("the last follow note's relay doesn't find this relay named by the swarm's policy")
-	}
+	// The last note need not name this relay: a vote that named it may have passed after the last tick the note's
+	// relay verified, which learns ticks only from posts, and that relay may be lost before a post reached it. The post's
+	// own proof then shows it, a checkpoint of the log the note's relay followed, checked under that relay's trust (its
+	// host's key, its origin, its witnesses) as that relay would have checked it, whose tick's policy names this relay:
+	// verifyProof refuses any other, and the relay keeps the bootstrap only with a post it admitted.
+	named := body.named()
 	t := &trust{Genesis: g.Genesis, Mapped: true, Origin: body.Origin, Newest: body.Newest, Witnesses: body.Witnesses,
 		Quorum: body.Quorum, WitnessURLs: g.WitnessURLs, Standbys: body.Standbys, Tenure: body.Tenure, Host: body.Host,
 		Base:   body.Base,
@@ -232,8 +238,11 @@ func (r *Relay) bootstrap(swarm string, g *trust, b *Bootstrap) (*trust, error) 
 		t.hostKey = t.Host.Key
 	}
 	// The relay before's decision is taken over either way, so this relay follows the swarm to where that relay
-	// would have; it decides nothing more (Inherited), or only a replacement that names it (Replacing).
+	// would have; it decides nothing more (Inherited), or only a replacement that names it (Replacing). A voted next
+	// relay is the replacement relay while the relay that orders the takeover is lost (formal/relay's Rp under
+	// "staged"): it decides the replacement the members post it then, and no notice the relay before orders.
 	t.Decided, t.Skip, t.Then, t.Prior = body.Decided, body.Skip, body.Then, body.Prior
-	t.Inherited, t.Replacing = how == "relay", how == "backup"
+	t.Inherited = named.Relay != nil && named.Relay.VKey == r.VKey()
+	t.Replacing, t.mine = !t.Inherited, mine
 	return t, nil
 }
