@@ -10,6 +10,7 @@ import { SECTIONS, SITE, type Section } from "@/lib/sections";
 import { choiceSaid, choose, keptChoice, type Choice } from "@/lib/theme";
 import s from "./Search.module.css";
 import { useShownTabs } from "./shownTabs";
+import { leave } from "@/lib/leaving";
 
 const GROUP: Record<Kind | "recent" | "command", string> = {
   recent: "Recent",
@@ -352,6 +353,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
       return;
     }
     onClose(true);
+    leave();
     router.push(h.href);
   };
 
