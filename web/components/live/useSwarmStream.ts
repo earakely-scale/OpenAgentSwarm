@@ -26,7 +26,7 @@ export function useSwarmStream(swarm: string, after: number, on: FeedHandlers, {
   onRef.current = on;
   const afterRef = useRef(after);
   useEffect(
-    () => listen(swarm, afterRef.current, { arrival: (a) => onRef.current.events(a.events, a.live), gap: () => onRef.current.gap?.() }, { steady }),
+    () => listen(swarm, afterRef.current, { arrival: (a) => onRef.current.events(a.events, a.live), gap: () => onRef.current.gap?.() }, { steady, replay: true }),
     [swarm, steady],
   );
   return useSyncExternalStore(

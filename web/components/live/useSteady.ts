@@ -4,13 +4,12 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "
 
 type Order = { reset: string; keys: string[]; waiting: string[]; fresh: ReadonlySet<string> };
 
-/** Whether the top of the list is on screen below the sticky bars, and nothing in it has focus: a row added there moves
- * nothing the reader is looking at. */
+/** Whether the top of the list is below the sticky bars, on screen or further down, and nothing in it has focus: a row
+ * added there moves nothing the reader is looking at. */
 function open(list: HTMLElement | null) {
   if (!list) return false;
   const bars = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bars")) || 0;
-  const top = list.getBoundingClientRect().top;
-  return top >= bars - 4 && top < window.innerHeight && !list.contains(document.activeElement);
+  return list.getBoundingClientRect().top >= bars - 4 && !list.contains(document.activeElement);
 }
 
 /**

@@ -4,6 +4,12 @@
   margin-bottom: 12px;
 }
 
+/* A count that moves as events arrive keeps its width, so a row of them doesn't wrap anew under the reader. */
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
 /* Rows that change in place as a swarm's events arrive: one that arrived slides in and glows once, one that changed
    glows, one that no longer belongs where it is stays, dimmed, until the reader moves on. */
 

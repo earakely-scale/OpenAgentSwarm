@@ -110,7 +110,8 @@ export function TaskBrowser({
     due: leaseEnd(given),
     onArrival: (a) => {
       const mine = a.events.filter(isTaskEvent);
-      if (a.live && mine.length) setHeard((n) => n + mine.length);
+      if (!a.live || !mine.length) return;
+      setHeard((n) => n + mine.length);
       tell(mine);
     },
   });
@@ -246,7 +247,7 @@ export function TaskBrowser({
           {FILTERS.filter((f) => f.key === "" || count(f) > 0).map((f) => (
             <button key={f.key} role="tab" aria-selected={f.key === filter.key} onClick={() => set("status", f.key)}>
               {f.label}
-              <span>{count(f)}</span>
+              <span className={steady.num}>{count(f)}</span>
             </button>
           ))}
         </div>

@@ -51,7 +51,6 @@ export function LiveSwarm({
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   const [mountedAt] = useState(() => Date.now());
   const snapshot = useMemo(() => worldOf(tasks, members, counts, holds), [tasks, members, counts, holds]);
-  const after = useMemo(() => initial.reduce((n, e) => Math.max(n, e.index), entries - 1), [initial, entries]);
 
   const listeners = useRef(new Set<(a: Arrival) => void>());
   const listen = useCallback((f: (a: Arrival) => void) => {
@@ -63,14 +62,19 @@ export function LiveSwarm({
   const worldRef = useRef<World>(snapshot);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
+  // What the page's own events hold already arrives again as the feed catches up from the snapshot: it isn't news.
+  const shownTo = useRef(-1);
+  shownTo.current = initial.reduce((n, e) => Math.max(n, e.index), -1);
   const onArrival = useCallback((a: FeedArrival) => {
-    const list = a.events;
+    const list = a.events.filter((e) => e.index > shownTo.current);
+    if (!list.length) return;
     const before = worldRef.current;
     worldRef.current = list.filter((e) => e.index >= entriesRef.current).reduce(apply, before);
     setFresh(new Set(list.map(keyOf)));
     for (const f of listeners.current) f({ events: list, before, live: a.live });
   }, []);
-  const feed = useFeed(swarm, after, { steady, onArrival, shows: whole ? ALL : undefined });
+  // Followed from the snapshot's read: the page's own events, a separate read, may hold some of what follows it.
+  const feed = useFeed(swarm, entries - 1, { steady, onArrival, shows: whole ? ALL : undefined });
 
   // The page's events and its snapshot are separate reads of the index, either the newer: an event the snapshot
   // lacks counts whether the feed brought it or the page did.

@@ -72,7 +72,7 @@ const HIDDEN_MS = 30_000;
 const LINGER_MS = 15_000;
 const INPUT = ["pointerdown", "keydown", "wheel", "touchstart"];
 
-type Sub = { after: number; steady: boolean; on: Listener };
+type Sub = { after: number; steady: boolean; replay: boolean; on: Listener };
 
 const feeds = new Map<string, Feed>();
 
@@ -109,7 +109,7 @@ class Feed {
     this.subs.add(sub);
     if (this.stopped) return this.start(sub.after);
     if (sub.after < this.snap.from - 1) void this.backfill(sub);
-    const heard = this.snap.events.filter((e) => e.index > sub.after);
+    const heard = sub.replay ? this.snap.events.filter((e) => e.index > sub.after) : [];
     if (heard.length) queueMicrotask(() => this.subs.has(sub) && sub.on.arrival?.({ events: heard, live: false }));
   }
 
@@ -387,12 +387,14 @@ class Feed {
 
 /**
  * Listens to a swarm's feed (or every swarm's, EVERY) from the event after `after`, the newest the page already shows;
- * returns how to stop. The first listener opens the feed, and it closes a while after the last stops.
+ * returns how to stop. The first listener opens the feed, and it closes a while after the last stops. With `replay`, a
+ * listener that comes late is handed, as one arrival, what the tab already heard after `after`; one that reads the
+ * feed's snapshot (useFeed) has those already.
  */
-export function listen(key: string, after: number, on: Listener = {}, { steady = false } = {}): () => void {
+export function listen(key: string, after: number, on: Listener = {}, { steady = false, replay = false } = {}): () => void {
   let f = feeds.get(key);
   if (!f) feeds.set(key, (f = new Feed(key)));
-  const sub = { after, steady, on };
+  const sub = { after, steady, replay, on };
   f.add(sub);
   const feed = f;
   return () => feed.remove(sub);

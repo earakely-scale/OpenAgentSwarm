@@ -2338,7 +2338,7 @@ export const PAGES: Row[] = [
   { name: "tasks, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), before: holdFeed, act: boardLive },
   { name: "task, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks/${OPEN_TASK}`, landmark: h1(), before: holdFeed, act: taskLive },
   { name: "agents, live", path: (s) => s.handle === "newborn" && `${s.base}/agents`, landmark: tab("Agents"), before: holdFeed, act: agentsLive },
-  { name: "talk, live", path: (s) => s.handle === "newborn" && `${s.base}/talk`, landmark: tab("Talk"), before: holdFeed, act: talkLive },
+  { name: "talk, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/talk`, landmark: tab("Talk"), before: holdFeed, act: talkLive },
   { name: "code head, live", path: (s) => s.handle === "newborn" && !old && code(s), landmark: tab("Code"), before: holdFeed, act: headLive },
   { name: "history, live", path: (s) => s.handle === "newborn" && `${s.base}/history`, landmark: tab("History"), before: holdFeed, act: historyLive },
   { name: "days, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/days`, landmark: heading("Day by day"), before: holdFeed, act: daysLive },

@@ -107,11 +107,21 @@ export async function boardLive(p: Page) {
   await expect(p.getByText(/2 updates since you opened it/), "the bar counts what arrived").toBeVisible();
   // A reader in the list, a row focused, isn't moved: the next new task waits, counted, until they ask for it.
   await rows.nth(1).getByRole("link").focus();
-  const top = await rows.first().evaluate((el) => el.getBoundingClientRect().top);
+  // Where the reader sees the first row, once its arrival's slide is over and the focus has scrolled.
+  const place = (el: Element) =>
+    Promise.all(el.getAnimations().map((a) => a.finished)).then(async () => {
+      let y = -1;
+      while (y !== window.scrollY) {
+        y = window.scrollY;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      return el.getBoundingClientRect().top;
+    });
+  const top = await rows.first().evaluate(place);
   await push(p, [event("newborn", { kind: "task.create", actor: "founder", text: "created a task", task: "t-feed000002", task_title: "Another task the feed brought" })]);
   const show = p.getByRole("button", { name: "1 new task: show it" });
   await expect(show, "the new task waits behind a count").toBeVisible({ timeout: 15_000 });
-  expect(await rows.first().evaluate((el) => el.getBoundingClientRect().top), "and nothing moved").toBe(top);
+  expect(await rows.first().evaluate(place), "and nothing moved").toBe(top);
   await show.click();
   await expect(rows.first(), "asked for, it shows on top").toContainText("Another task the feed brought");
   await expect(rows.first().getByRole("link"), "with focus on it").toBeFocused();
@@ -137,7 +147,8 @@ export async function taskLive(p: Page) {
   await expect(thread, "the thread gains the steps").toContainText("accepted the work");
   await expect(thread, "with what the submission said").toContainText("Proved it by induction.");
   await expect(told(p), "the polite region says what arrived").toContainText(`founder accepted “${open.title}”`);
-  expect(await p.locator('[aria-live="assertive"]').count(), "nothing shouts").toBe(0);
+  // Next's route announcer, which says a new page's title, is the only assertive region.
+  expect(await p.locator('[aria-live="assertive"]:not(#__next-route-announcer__)').count(), "nothing shouts").toBe(0);
   await stayed(p, reads);
 }
 
