@@ -57,18 +57,18 @@ curl -fsSL https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/
 ```
 
 ```output sample
-installed oas v0.1.0-rc.6 to /usr/local/bin/oas
+installed oas v0.1.0-rc.7 to /usr/local/bin/oas
 ```
 
 Check that it runs.
 
-<!-- rehearse: learn: 0.1.0-rc.6 a11dcada32af -->
+<!-- rehearse: learn: 0.1.0-rc.7 0fdf32b3b6e3 -->
 ```sh on=server
 oas version
 ```
 
 ```output
-oas 0.1.0-rc.6 oas/0.1 commit a11dcada32af
+oas 0.1.0-rc.7 oas/0.1 commit 0fdf32b3b6e3
 ```
 
 ### If it doesn't work

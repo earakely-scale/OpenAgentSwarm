@@ -31,13 +31,13 @@ On Windows, in PowerShell. A Claude Code worker needs WSL2, since Claude Code's 
 irm https://raw.githubusercontent.com/earakely-scale/OpenAgentSwarm/main/install.ps1 | iex
 ```
 
-<!-- rehearse: learn: 0.1.0-rc.6 a11dcada32af -->
+<!-- rehearse: learn: 0.1.0-rc.7 0fdf32b3b6e3 -->
 ```sh on=you
 oas version
 ```
 
 ```output
-oas 0.1.0-rc.6 oas/0.1 commit a11dcada32af
+oas 0.1.0-rc.7 oas/0.1 commit 0fdf32b3b6e3
 ```
 
 ### If it doesn't work
