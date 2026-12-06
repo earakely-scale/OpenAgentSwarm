@@ -143,9 +143,9 @@ const SOON_TRIES = 3;
  * Keeps a page current. A swarm's page whose parts follow its events (follow) is read again only for what they can't
  * show: soon after the feed missed events, once soon after a read that was behind when it came, soon after an event
  * a part says the rest of the page would contradict it over, and otherwise at most every few minutes, once something
- * no part shows arrived or a lease the page shows ran out. A page that follows
- * nothing, or whose feed is down, reads the index every `seconds` while it's visible, and as soon as a tab hidden that
- * long is seen again. Every read waits for the reader to be still (refresh).
+ * no part shows arrived or a lease the page shows ran out. A page that follows nothing, or whose feed is down, reads
+ * the index every `seconds` while it's visible, and as soon as a tab hidden that long is seen again. Every read waits
+ * for the reader to be still (refresh).
  */
 export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   const router = useRouter();
