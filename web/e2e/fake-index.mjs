@@ -1005,7 +1005,8 @@ function arrival(s) {
  * repository does; `OTHER` claims the task, submits and has it accepted; or it pauses at its daily turn limit. Its
  * member endpoint and its task answer what it has done so far, as the index does: a release or renewal is in the
  * task's thread alone, and an accepted task's time is its submission's. The swarm's member list never names it, as an
- * older index's wouldn't. Left unasked for `idleMs`, it starts over.
+ * older index's wouldn't. Left unasked for `idleMs`, it starts over. On a stopped clock (serve's `stopped`) it still
+ * steps in real time, but its entries are timed so that its last step is the stopped moment, the same on every run.
  */
 export const SCRIPTED = {
   swarm: "newborn",
@@ -1036,11 +1037,12 @@ export const SCRIPTED = {
 /** The task a scripted newcomer works on. */
 export const scriptedTask = (agent) => "t-" + h(`script/${agent}`);
 const scripts = new Map();
-const isoAt = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const isoTime = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** A scripted newcomer as far as it has come: its member detail and its task's, or undefined before it joins. With
- * `start`, an ask that starts its script, as a page's first look at its member endpoint does. */
-function scriptedNow(s, agent, start) {
+ * `start`, an ask that starts its script, as a page's first look at its member endpoint does; with `stoppedAt`, the
+ * stopped clock its entries are timed by. */
+function scriptedNow(s, agent, start, stoppedAt) {
   const steps = SCRIPTED.agents[agent];
   const now = Date.now();
   let st = scripts.get(agent);
@@ -1058,6 +1060,7 @@ function scriptedNow(s, agent, start) {
   let index = (s.events.at(-1)?.index ?? 0) + 20 + ordinal * 10;
   const tid = scriptedTask(agent);
   const thread = "sha256:" + h(tid, 64);
+  const isoAt = (ms) => isoTime(stoppedAt === undefined ? ms : ms - joined + stoppedAt - steps.length * pace);
   const at = (k) => isoAt(joined + k * pace);
   const entry = (kind, actor, time, text, more = {}) => ({ swarm: s.id, handle: s.summary.handle, host: HOST, index: index++, time, kind, actor, harness: "claude-code", text, thread, ...more });
   const join = { ...entry("member.join", agent, isoAt(joined), "joined"), thread: s.id };
@@ -1125,15 +1128,15 @@ function scriptedNow(s, agent, start) {
 }
 
 /** A scripted newcomer's member endpoint and its task's, on its swarm; undefined for anything else. */
-function scripted(s, rest) {
+function scripted(s, rest, stoppedAt) {
   if (s.summary.handle !== SCRIPTED.swarm || rest.length !== 2) return undefined;
   if (rest[0] === "members" && Object.hasOwn(SCRIPTED.agents, rest[1])) {
-    const got = scriptedNow(s, rest[1], true);
+    const got = scriptedNow(s, rest[1], true, stoppedAt);
     return got ? [200, got.member] : [404, "not in this index"];
   }
   if (rest[0] === "tasks") {
     const agent = Object.keys(SCRIPTED.agents).find((a) => scriptedTask(a) === rest[1]);
-    const got = agent && scriptedNow(s, agent, false);
+    const got = agent && scriptedNow(s, agent, false, stoppedAt);
     return got ? [200, got.task] : agent ? [404, "not in this index"] : undefined;
   }
   return undefined;
@@ -1175,7 +1178,7 @@ function route(data, path, q) {
   const rest = parts.slice(3);
   const own = s.answer?.(rest, q, limit);
   if (own) return own;
-  const script = scripted(s, rest);
+  const script = scripted(s, rest, data.stoppedAt);
   if (script) return script;
   const at = rest.join("/");
   if (at === "") return [200, s.detail];
@@ -1589,6 +1592,7 @@ function liveTicks(data, ms) {
  */
 export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date(), { tick, scale = process.env.FAKE_INDEX_SCALE === "1", stopped = false } = {}) {
   const data = build(now, { scale });
+  if (stopped) data.stoppedAt = now.getTime();
   const dated = stopped ? now.toUTCString() : undefined;
   const made = tick ? liveTicks(data, tick) : [];
   let counts = new Map();
