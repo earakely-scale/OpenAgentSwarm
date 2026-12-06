@@ -204,15 +204,16 @@ func (b *Bridge) noteRelayReadLocked(failed bool) {
 // A relay can answer and still refuse every post, as a backup relay with a bug in its proof checks did in two soaks
 // (401 "needs a membership proof"): it took none of the members' messages, their exits or the incoming member's
 // host.move, and froze the swarm while bridges read it fine. A bridge sees only its own posts' answers, so it counts
-// the relay as refusing its posts once it refused refusingPosts of them in a row, in a tenure, with none taken since;
-// until it takes one, a RELAY alarm says so (refusalAlarmLocked), and a stalled handoff waits on the relay, not on the
-// incoming member (handoffHeldLocked).
+// the relay as refusing its posts once it refused refusingPosts of them in a row for their proofs, in a tenure, and
+// took none since, nor any one's proof; until it does, a RELAY alarm says so (refusalAlarmLocked), and a stalled
+// handoff waits on the relay, not on the incoming member (handoffHeldLocked). A relay that refuses a post it took the
+// proof of, as it refuses a member's late notice that decides nothing past what it holds, is no such relay.
 
-// refusingPosts is how many posts in a row, with none taken since, a relay refuses in a tenure before this bridge counts
-// it as refusing its posts. One refusal can be this bridge's own, a proof gone stale while it was away, which the next
-// post, made once its replica caught up, doesn't repeat (postRelay already catches up and proves again once). A relay
-// that refuses every post refuses the next ones too, and while a handoff stalls this bridge posts its exit notice again
-// every relay pass, so three come within two passes of the first.
+// refusingPosts is how many posts in a row, with none taken since, a relay refuses for their proofs (refusedStatus) in
+// a tenure before this bridge counts it as refusing its posts. One refusal can be this bridge's own, a proof gone stale
+// while it was away, which the next post, made once its replica caught up, doesn't repeat (postRelay already catches up
+// and proves again once). A relay that refuses every post refuses the next ones too, and while a handoff stalls this
+// bridge posts its exit notice again every relay pass, so three come within two passes of the first.
 const refusingPosts = 3
 
 // relayRefusals is a run of posts a relay answered and refused: the relay, the tenure they were posted in, how many in
@@ -225,16 +226,16 @@ type relayRefusals struct {
 	why    string
 }
 
-// refusedStatus says whether a relay's answer to a post refuses it, so that posting it again unchanged would be refused
-// again: any status but 2xx, except those that ask to try again (408, 429) or that a proxy gives for a relay behind it
-// that doesn't answer (502, 503, 504). 0 is no answer.
+// refusedStatus says whether a relay's answer to a post is a refusal that holds the way for every member: 401, a proof
+// of membership it doesn't take (a post's proof that its author is a member of the swarm's log, as the incoming
+// member's host.move carries too), or 409, a swarm it hasn't taken up from the relay before. Either says the relay
+// can't check posts against the swarm's log, as the soaks' backup relay couldn't. No other answer does: a 403 is the
+// relay's judgement of the post (an author it doesn't admit, or a notice that decides nothing past what the relay
+// holds, as a member's late exit notice may be); 422 and 428 are about the post; 429 and 507 are the relay's limits,
+// which a standby's host.move passes; and 408 and 5xx, or no answer, are a relay that doesn't answer, which the reads
+// find.
 func refusedStatus(status int) bool {
-	switch status {
-	case 0, http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable,
-		http.StatusGatewayTimeout:
-		return false
-	}
-	return status < 200 || status > 299
+	return status == http.StatusUnauthorized || status == http.StatusConflict
 }
 
 // refusalText is a relay's refusal as an alarm quotes it: one line of printable text, at most 200 characters.
@@ -246,31 +247,30 @@ func refusalText(s string) string {
 	return s
 }
 
-// noteRelayPostLocked records how relay rp answered a post of this bridge's: taken (err nil), refused (status, as
-// refusedStatus has it), or neither, a post it didn't answer or asked to try again, which leaves the run as it was. Once
-// a relay that refused refusingPosts posts in a row takes one, the way to a frozen log is clear again: a handoff's
-// incoming member has handoff_rounds from here. Call with b.mu held.
+// noteRelayPostLocked records how relay rp answered a post of this bridge's: taken (err nil); refused for its proof
+// (status, as refusedStatus has it); refused by a relay that took its proof (403), which checks posts against the
+// swarm's log as one that takes them does; or neither, which leaves the run as it was. Once a relay that refused
+// refusingPosts posts in a row takes one, or its proof, the way to a frozen log is clear again: a handoff's incoming
+// member has handoff_rounds from here. Call with b.mu held.
 func (b *Bridge) noteRelayPostLocked(rp state.Relay, status int, err error) {
 	r := &b.refusals
-	if err == nil {
+	switch {
+	case err == nil || status == http.StatusForbidden:
 		if r.relay == rp && r.tenure == b.st.Tenure && r.posts >= refusingPosts {
 			b.clearedAt = max(b.clearedAt, b.drandRound)
 		}
 		*r = relayRefusals{}
-		return
+	case refusedStatus(status):
+		if r.relay != rp || r.tenure != b.st.Tenure {
+			*r = relayRefusals{relay: rp, tenure: b.st.Tenure, since: b.drandRound}
+		}
+		r.posts++
+		r.why = refusalText(err.Error())
 	}
-	if !refusedStatus(status) {
-		return
-	}
-	if r.relay != rp || r.tenure != b.st.Tenure {
-		*r = relayRefusals{relay: rp, tenure: b.st.Tenure, since: b.drandRound}
-	}
-	r.posts++
-	r.why = refusalText(err.Error())
 }
 
 // refusingLocked says whether the relay this bridge posts to refuses its posts: its last refusingPosts posts there, in
-// this tenure, were refused, and none was taken since. Call with b.mu held.
+// this tenure, were refused for their proofs, and none was taken since, nor its proof. Call with b.mu held.
 func (b *Bridge) refusingLocked() bool {
 	rp, r := b.orderingRelayLocked(), b.refusals
 	return rp != nil && r.relay == *rp && r.tenure == b.st.Tenure && r.posts >= refusingPosts

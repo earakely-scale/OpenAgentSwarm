@@ -294,15 +294,19 @@ exit that came first meanwhile. Once the relay answers again or takes a post, or
 member has `handoff_rounds` from then. Members still exit on the handoff's own deadline: only the alarm waits.
 
 A bridge sees only its own posts' answers, so it counts the relay as refusing them once the relay refused three in a row
-in the tenure, with none taken since: a 401, 403 or 409, or any other answer but one that asks to try again (408, 429)
-or that a proxy gives for a relay that doesn't answer (502, 503, 504), which the bridge's reads find. One refusal can be
-the bridge's own, a proof gone stale while it was away, which its next post, made once it caught up, doesn't repeat; a
-relay that refuses every post refuses the next ones too, and while a handoff stalls the bridge posts its exit notice
-again every relay pass. A bridge that posted nothing since the log froze learns of the refusals only from that notice,
-posted once it finds the handoff stalled, so its alarm names the member for the three relay passes it takes to post that
-notice three times, and turns to the relay at the next. From the third refusal, in or out of a handoff, a `RELAY` alarm
-names the relay and its refusal too, until the relay takes a post or a stalled handoff's `HANDOFF` alarm names it
-instead.
+in the tenure for their proofs, and took none since, nor any one's proof: a 401, a proof of membership the relay doesn't
+take, or a 409, a swarm it hasn't taken up from the relay before. Either says the relay can't check posts against the
+swarm's log, the incoming member's `host.move` among them, as the soaks' backup relay couldn't. No other answer counts:
+a 403 is the relay's judgement of a post whose proof it took (an author it doesn't admit, or a notice that decides
+nothing past what it holds, as a member's late exit notice may be), and ends a run of refusals as a post taken does; 422
+and 428 are about the post; 429 and 507 are the relay's limits, which a standby's `host.move` passes; and 408 or a 5xx
+is a relay that doesn't answer, which the bridge's reads find. One refusal can be the bridge's own, a proof gone stale
+while it was away, which its next post, made once it caught up, doesn't repeat; a relay that refuses every proof refuses
+the next ones too, and while a handoff stalls the bridge posts its exit notice again every relay pass. A bridge that
+posted nothing since the log froze learns of the refusals only from that notice, posted once it finds the handoff
+stalled, so its alarm names the member for the three relay passes it takes to post that notice three times, and turns to
+the relay at the next. From the third refusal, in or out of a handoff, a `RELAY` alarm names the relay and its refusal
+too, until the relay takes a post or a stalled handoff's `HANDOFF` alarm names it instead.
 
 **Silent after winning.** An incoming member that posts its notice, is the relay's first, and never serves would hold
 the swarm for good: no notice behind it can decide that tenure, and a move's standby has this property today. So an
