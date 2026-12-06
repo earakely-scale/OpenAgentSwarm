@@ -293,7 +293,8 @@ it, is left to the model's next round; the unit and e2e tests here are the evide
 - `internal/e2e/relay_redteam_test.go`: `TestCommitteeReplacesARelayLostWhileAChangeWaits`,
   `TestCommitteeBackupRefusesADisowningNote` (with `relay_note_test.go`'s lying relay, which now also disowns) and
   `TestCommitteeRelayAndBackupDownAcrossAHandoff`. They skip under the race detector, like the other committee e2e
-  tests; the fullcheck's `e2e-norace` step runs them (`-run ...|TestCommittee|...`), and CI's e2e list names the first
-  two.
+  tests; the fullcheck's `e2e-norace` step runs them (`-run ...|TestCommittee|...`), and CI's e2e list names the first,
+  the one a minute long. With them and the witnessed notes' `TestCommitteeBackupRefusesALyingNote`, the `e2e-norace`
+  set runs past the fullcheck's 1,800 s budget for that step; it needs 3,600 s, or splitting.
 - No chaos test was needed: the attacks are posts any member or relay can make, which the unit tests make directly, and
   outages, which the e2e rigs' `relayGone` and `restartable` relays give.
