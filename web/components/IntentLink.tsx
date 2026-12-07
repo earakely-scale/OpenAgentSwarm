@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { useRef, type ComponentProps } from "react";
 import { leave } from "@/lib/leaving";
-import { navStarted, navTypes } from "@/lib/nav";
+import { navStarted } from "@/lib/nav";
 
 type Props = Omit<ComponentProps<typeof Link>, "href" | "prefetch"> & { href: string };
 
@@ -23,7 +23,7 @@ const REST_MS = 60;
  * marks the reader as leaving, so the page doesn't refresh itself over the move, a click React replays once the page
  * has hydrated included.
  */
-export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onFocus, onNavigate, transitionTypes, ...rest }: Props) {
+export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onFocus, onNavigate, ...rest }: Props) {
   const router = useRouter();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const drop = () => {
@@ -44,7 +44,6 @@ export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onF
       {...rest}
       href={href}
       prefetch={false}
-      transitionTypes={transitionTypes ?? navTypes()}
       onMouseEnter={(e) => {
         onMouseEnter?.(e);
         soon();

@@ -5,7 +5,8 @@ import { HOST } from "./fake-index.mjs";
 /**
  * Moving around a swarm (components/IntentLink.tsx, app/s/[host]/[handle]/template.tsx): a link fetches its whole page
  * as a reader reaches for it and the click answers from that, a move by a link fades the page while a refresh or Back
- * changes it in place and a reader who asks for less motion gets none, and a move that takes a moment shows a bar.
+ * changes it in place and a reader who asks for less motion gets none, and a move that takes a moment shows a bar and,
+ * to a task, an agent or code, a skeleton of the page (components/nav/Pending.tsx).
  */
 
 const BIG = `/s/${HOST}/big`;
@@ -22,18 +23,33 @@ function reads(p: Page) {
   return seen;
 }
 
-/** Records each view transition the page starts, by its types, from before the first script runs. */
+/** Records, from before the first script runs, each view transition the page starts and whether anything in it moves:
+ * React starts one whenever a swarm's page is placed anew, and only a move by a link animates. */
 function recordTransitions() {
-  const w = window as unknown as { __vt: string[][] };
+  const w = window as unknown as { __vt: boolean[] };
   w.__vt = [];
   const start = document.startViewTransition?.bind(document);
   if (start)
     document.startViewTransition = ((arg: StartViewTransitionOptions | ViewTransitionUpdateCallback) => {
-      w.__vt.push(typeof arg === "object" && arg?.types ? [...arg.types] : []);
-      return start(arg as StartViewTransitionOptions);
+      const t = start(arg as StartViewTransitionOptions);
+      const i = w.__vt.push(false) - 1;
+      t.ready.then(
+        () => {
+          w.__vt[i] = document.getAnimations().some((a) => {
+            const e = a.effect as KeyframeEffect | null;
+            return !!e?.pseudoElement?.startsWith("::view-transition") && Number(e.getComputedTiming().duration) > 0;
+          });
+        },
+        () => {},
+      );
+      return t;
     }) as typeof document.startViewTransition;
 }
-const transitions = (p: Page) => p.evaluate(() => (window as unknown as { __vt: string[][] }).__vt);
+/** How many of the view transitions so far animated, once those started have begun. */
+async function faded(p: Page) {
+  await p.waitForTimeout(300);
+  return p.evaluate(() => (window as unknown as { __vt: boolean[] }).__vt.filter(Boolean).length);
+}
 
 test.describe("moving around a swarm", () => {
   test("a tab a reader reaches for answers the click from what the reach fetched", async ({ page }, info) => {
@@ -62,18 +78,17 @@ test.describe("moving around a swarm", () => {
     const still = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
     await page.evaluate(() => (window as unknown as { next: { router: { refresh: () => void } } }).next.router.refresh());
     await page.waitForTimeout(500);
-    expect(await transitions(page), "a refresh changes the page in place").toEqual([]);
+    expect(await faded(page), "a refresh changes the page in place").toBe(0);
     const agents = tab(page, "/agents");
     if (info.project.use.hasTouch) await agents.tap();
     else await agents.click();
     await expect(page).toHaveURL(`${BIG}/agents`);
     await expect(agents).toHaveAttribute("aria-current", "page");
-    expect(await transitions(page), "a move by a link fades the page, unless the reader asks for less motion").toEqual(supported && !still ? [["nav"]] : []);
-    const before = (await transitions(page)).length;
+    const moved = supported && !still ? 1 : 0;
+    expect(await faded(page), "a move by a link fades the page, unless the reader asks for less motion").toBe(moved);
     await page.goBack();
     await expect(page).toHaveURL(`${BIG}/tasks`);
-    await page.waitForTimeout(300);
-    expect((await transitions(page)).length, "Back changes the page in place").toBe(before);
+    expect(await faded(page), "Back changes the page in place").toBe(moved);
   });
 
   test("a move that takes a moment shows a bar until its page is shown", async ({ page }, info) => {
@@ -94,5 +109,50 @@ test.describe("moving around a swarm", () => {
     await expect(bar).toHaveCSS("opacity", "1");
     await expect(page).toHaveURL(`${BIG}/days`, { timeout: 10_000 });
     await expect(bar).not.toHaveAttribute("data-on");
+  });
+
+  test("a move to a task that takes a moment shows a skeleton of it until it is shown, and a quick one shows none", async ({ page }, info) => {
+    const { problems } = listen(page, () => page.url());
+    await page.goto(`${BIG}/tasks`, { waitUntil: "load" });
+    await page.evaluate(() => {
+      const w = window as unknown as { __skeleton: boolean };
+      w.__skeleton = false;
+      new MutationObserver(() => {
+        if (document.querySelector("[data-skeleton]")) w.__skeleton = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const skeletonSeen = () => page.evaluate(() => (window as unknown as { __skeleton: boolean }).__skeleton);
+    const links = page.locator(`main a[href^="${BIG}/tasks/t-"]`);
+    const slow = (await links.nth(4).getAttribute("href"))!;
+    // The task's read held back, as a page no one has read since it changed would hold it.
+    await page.route(
+      (url) => url.pathname === slow,
+      async (route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      },
+    );
+    await links.nth(4).dispatchEvent("click");
+    const skeleton = page.locator('[data-skeleton="task"]');
+    await expect(skeleton).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Opening the task" })).toBeAttached();
+    await expect(page).toHaveURL(slow, { timeout: 10_000 });
+    await expect(skeleton).toHaveCount(0);
+    await expect(page.locator(".task-head h1")).toBeVisible();
+    if (!info.project.use.hasTouch) {
+      await page.goBack();
+      await expect(page).toHaveURL(`${BIG}/tasks`);
+      await page.evaluate(() => ((window as unknown as { __skeleton: boolean }).__skeleton = false));
+      const quick = links.nth(6);
+      const href = (await quick.getAttribute("href"))!;
+      const fetched = page.waitForResponse((r) => new URL(r.url()).pathname === href && !r.request().headers()["next-router-prefetch"]);
+      await quick.hover();
+      await fetched;
+      await quick.click();
+      await expect(page).toHaveURL(href);
+      await expect(page.locator(".task-head h1")).toBeVisible();
+      expect(await skeletonSeen(), "a move the reach fetched for shows its page at once, with no skeleton first").toBe(false);
+    }
+    expect(problems).toEqual([]);
   });
 });
