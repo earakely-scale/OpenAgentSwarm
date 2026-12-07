@@ -1,9 +1,22 @@
-/* Out of sight until it has focus, then over the header's brand, in the header's own place. */
+/* Clipped to nothing until it has focus, as .sr-only is, so that nothing takes it for a target beside its own; then
+   over the header's brand, in the header's own place. */
 .skip {
   position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.skip:focus {
   left: var(--gutter);
   top: 10px;
   z-index: 30;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
   display: inline-flex;
   align-items: center;
   min-height: 40px;
@@ -13,11 +26,6 @@
   color: var(--amber-ink);
   font-weight: 650;
   font-size: 15px;
-  transform: translateY(-200%);
-}
-
-.skip:focus {
-  transform: none;
 }
 
 .skip:hover {
