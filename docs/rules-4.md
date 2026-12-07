@@ -3,14 +3,15 @@
 Rules 4 is the governance state machine the design proposal describes ("Governance", "Living with version skew",
 "The log"), on top of what rules 3 already has: earned votes with credits and a sponsor, the growth cap, witnesses
 and finality, `rules.set`, the exit electorate and reviews that name their submission. This note says what rules 4
-changes, how each new rule is computed, and what is left for the owner to decide. [protocol.md](protocol.md) is the
+changes, how each new rule is computed, and how the owner answered what it left open. [protocol.md](protocol.md) is the
 reference for the wire format; where this note and the code disagree, the code is right.
 
 Everything here is gated on the swarm's rules version being 4 or more. Logs on rules 1 to 3 replay exactly as
 before; a rules-3 swarm reaches rules 4 with the `rules.set` it already has, which applies at the entry that passes
 it. New swarms still start on rules 3 (`state.NewSwarmRules`, what `oas create` writes): the design doc doesn't say
 new swarms should start on rules 4, and rules 4 changes what members see (windows of hours, not the policy's minutes),
-so moving the default is the owner's call. This build applies rules up to 4 (`state.RulesVersion`).
+so the owner keeps that default in the first release with rules 4 and moves it once a live swarm has run on rules 4
+for about a week (answer 1). This build applies rules up to 4 (`state.RulesVersion`).
 
 Time is drand rounds of 3 seconds: an hour is 1200 rounds, a day 28800. Rounds only go forward, and nothing but the
 host's word bounds a tick's round, so under rules 4 every round plus a duration (a window, an extension, a deadline,
@@ -237,7 +238,7 @@ When a proposal opens:
    from its earliest voter agent's `voter_since_round` (rules 3's earned vote), or `joined_round` in a swarm where
    every member votes. The founder, and voters from before rounds were known, have no start and always count. The
    design says "by its close"; with early close that round isn't known when the proposal opens, so rules 4 fixes the
-   electorate at the earliest round it could close.
+   electorate at the earliest round it could close, which the owner kept (answer 2).
 4. **The subject's principal** is left out of `member.remove`, `member.describe`, `role.grant` and `role.revoke`.
 5. **Custodial principals** (their voting agent joined `custodial`) are left out of `member.remove`, `policy.set`,
    `host.move` and `rules.set`, and of the exit electorate. Elsewhere at most ⌊P/2⌋ of them stay, P being the
@@ -522,7 +523,7 @@ rules-4 swarm's message only with a proof that its author is a current member, b
   at 100,000 entries, and the replica's heap is within a few percent (36 MB against 38 MB there). Run
   `go test -run X -bench 'Root|Replay|Heap' ./internal/state/`.
 
-## Open questions for the owner
+## Questions the owner answered
 
 1. **New swarms' rules.** `oas create` still writes rules 3. Should new swarms start on rules 4?
 2. **Tenure "by its close".** Rules 4 counts tenure to the proposal's `min_round` (above). Counting to the actual close
@@ -548,14 +549,17 @@ rules-4 swarm's message only with a proof that its author is a current member, b
     `changes` list; preconditions already work per leaf.
 11. **Beacon rounds.** How a new beacon's rounds map onto the swarm's deadlines.
 
-Questions 12 to 14 (sponsorship beside the voter grant, cancelling a scheduled upgrade, who may recover a key) are
-answered and implemented; see answers 12 to 14 below. The delay before a key recovery takes effect, left from 14, is
+Questions 12 to 14 (sponsorship beside the voter grant, cancelling a scheduled upgrade, who may recover a key) came up
+while building it; see answers 12 to 14 below. The delay before a key recovery takes effect, left from 14, is
 under "Left to do".
 
-## Answers (recommended, pending the owner's review)
+## Answers (the owner's, 2026-12-07)
 
-1. New swarms stay on rules 3 until bridges, the CLI and the MCP tools can use rules 4 (contest, delegate, key
-   rotation, re-confirms, provisional and conflicted proposals shown). The release that ships those flips `oas create`.
+The owner took every recommended answer.
+
+1. New swarms stay on rules 3 in the first release with rules 4, which ships the bridge, CLI and MCP support (contest,
+   delegate, key rotation, re-confirms, provisional and conflicted proposals shown); a swarm moves by its own
+   `rules.set` or `oas create --rules 4`. `oas create` moves to rules 4 once a live swarm has run on it for about a week.
 2. Keep tenure counted to `min_round`. A fixed electorate keeps early close exact and replay simple; the design's
    "by its close" changes to match.
 3. Cap custodial principals in the electorate, as built. No host signs a custodial join in v0.1, so the flag stays a
