@@ -1,4 +1,4 @@
-import type { EntryView } from "./logEntry";
+import type { EntryView } from "./logView";
 import { agentHref, proposalHref, taskHref, utcTime } from "./logPaths";
 import { goField } from "./verify/message";
 

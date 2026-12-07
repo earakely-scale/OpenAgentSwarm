@@ -9,7 +9,7 @@ import { SignedJson } from "@/components/log/SignedJson";
 import { getLogEntry } from "@/lib/hostlog";
 import { JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { entryEffects } from "@/lib/logEffects";
-import { entryLine, kindName } from "@/lib/logEntry";
+import { entryLine, kindName } from "@/lib/logView";
 import { reviewOutcome } from "@/lib/logReview";
 import { agentHref, entryPath, HOST_FAILED, logPath, utcTime } from "@/lib/logPaths";
 import { verifyProps } from "@/lib/logProps";
