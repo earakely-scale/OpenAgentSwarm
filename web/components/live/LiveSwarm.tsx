@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { refresh, wantRefresh } from "@/components/AutoRefresh";
-import { apply, keyOf, total, worldOf, type Counts, type HoldRow, type LiveEvent, type LiveMember, type LiveTask, type World } from "@/lib/live";
+import { apply, keyOf, total, worldOf, type Counts, type HoldRow, type LiveEvent, type LiveMember, type World } from "@/lib/live";
+import { unpackTasks, type PackedTasks } from "@/lib/livePack";
 import type { Event } from "@/lib/types";
 import { publishCounts } from "./liveCounts";
 import { useSwarmStream, type LiveStatus } from "./useSwarmStream";
@@ -61,9 +62,9 @@ export function LiveSwarm({
   /** How many its hourly counts reflect, when the index says; else as many as the snapshot. */
   timed?: number;
   initial: Event[];
-  /** The tasks the page holds (lib/liveProps.ts), and the counts of all the swarm's and what each agent holds of them,
-   * when those are fewer. */
-  tasks: LiveTask[];
+  /** The tasks the page holds (lib/liveProps.ts), packed (lib/livePack.ts), and the counts of all the swarm's and what
+   * each agent holds of them, when those are fewer. */
+  tasks: PackedTasks;
   counts?: Counts;
   holds?: HoldRow[];
   members: LiveMember[];
@@ -84,7 +85,7 @@ export function LiveSwarm({
     for (const e of initial) byIndex.set(e.index, { ...e, received: byIndex.get(e.index)?.received ?? mountedAt });
     return [...byIndex.values()].sort((a, b) => a.index - b.index);
   }, [got, initial, mountedAt]);
-  const snapshot = useMemo(() => worldOf(tasks, members, counts, holds), [tasks, members, counts, holds]);
+  const snapshot = useMemo(() => worldOf(unpackTasks(tasks), members, counts, holds), [tasks, members, counts, holds]);
   const since = useMemo(() => all.filter((e) => e.index >= entries), [all, entries]);
   const untimed = useMemo(() => all.filter((e) => e.index >= (timed ?? entries)), [all, timed, entries]);
   const world = useMemo(() => since.reduce(apply, snapshot), [since, snapshot]);

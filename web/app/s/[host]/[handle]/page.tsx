@@ -17,6 +17,7 @@ import { JsonLd, swarmCrumbs, swarmNode } from "@/lib/jsonld";
 import { pageMeta, pageTitle, snippet, swarmName } from "@/lib/seo";
 import { shareOf } from "@/lib/share";
 import { activitySeries, loadSwarm, taskPath, taskStatus, textContext, type SwarmParams } from "@/lib/swarm";
+import { packTasks } from "@/lib/livePack";
 import { liveHolds, liveMembers, liveTasks, SINCE_ACCEPTED } from "@/lib/liveProps";
 import { STATUSES, byProgress, findPlans } from "@/lib/planmap";
 import type { Detail, Task } from "@/lib/types";
@@ -63,7 +64,7 @@ export default async function SwarmOverview({ params }: Props) {
   const base = swarmPath(d);
 
   return (
-    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={liveTasks(d)} counts={d.tasks} holds={liveHolds(d)} members={liveMembers(d)}>
+    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={packTasks(liveTasks(d))} counts={d.tasks} holds={liveHolds(d)} members={liveMembers(d)}>
       <JsonLd data={[swarmCrumbs(d), swarmNode(d)]} />
       <KeepOffline swarm={{ id: d.id, host: d.host, handle: d.handle, name: clip(d.name, 60), goal: clip(d.goal, 220) }} />
       <LiveStats base={base} starterOpen={t.starter_open} voters={d.voters} week={d.week} />

@@ -24,20 +24,26 @@ function setOnly<T extends object>(o: T): T {
   return o;
 }
 
+/** A task as a live page holds it. Of accepted work, the bulk of a big swarm's set, a page reads only who did it, who
+ * accepted it and when: the orbit's core, and what the offline page keeps. */
 const live = (t: Task): LiveTask =>
-  setOnly({
-    id: t.id,
-    title: clip(t.title, TITLE),
-    status: t.status,
-    claimant: t.claimant,
-    worker: t.worker,
-    reviewer: t.reviewer,
-    starter: t.starter,
-    send_backs: t.send_backs,
-    claimed_at: t.claimed_at,
-    submitted_at: t.submitted_at,
-    accepted_at: t.accepted_at,
-  });
+  setOnly(
+    t.status === "accepted"
+      ? { id: t.id, title: clip(t.title, TITLE), status: t.status, worker: t.worker, reviewer: t.reviewer, accepted_at: t.accepted_at }
+      : {
+          id: t.id,
+          title: clip(t.title, TITLE),
+          status: t.status,
+          claimant: t.claimant,
+          worker: t.worker,
+          reviewer: t.reviewer,
+          starter: t.starter,
+          send_backs: t.send_backs,
+          claimed_at: t.claimed_at,
+          submitted_at: t.submitted_at,
+          accepted_at: t.accepted_at,
+        },
+  );
 
 const newest = (k: "accepted_at" | "updated") => (a: Task, b: Task) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
 
