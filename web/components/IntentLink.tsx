@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { useRef, type ComponentProps } from "react";
 import { leave } from "@/lib/leaving";
-import { NAV, navStarted } from "@/lib/nav";
+import { navStarted, navTypes } from "@/lib/nav";
 
 type Props = Omit<ComponentProps<typeof Link>, "href" | "prefetch"> & { href: string };
 
@@ -17,14 +17,12 @@ const REST_MS = 60;
 const TAP_MS = 120;
 /** How far a finger may move, in CSS pixels, and still be tapping rather than scrolling. */
 const SLOP_PX = 10;
-/** A reader who asks for less motion gets no transition at all, not one that runs in no time. */
-const still = typeof window === "undefined" ? undefined : window.matchMedia("(prefers-reduced-motion: reduce)");
 
 /**
  * A link that prefetches its whole page when a visitor reaches for it (a pointer resting on it, a finger on it that
  * doesn't scroll, keyboard focus) rather than whenever it is on screen: a page that refreshes itself would otherwise
  * fetch every visible link's page again on each refresh. A click then answers from what was fetched, as a navigation
- * the swarm's view transitions animate (NAV). Following it marks the reader as leaving, so the page doesn't refresh
+ * the swarm's view transitions animate (lib/nav.ts). Following it marks the reader as leaving, so the page doesn't refresh
  * itself over the move, a click React replays once the page has hydrated included.
  */
 export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onTouchMove, onTouchEnd, onFocus, onNavigate, transitionTypes, ...rest }: Props) {
@@ -49,7 +47,7 @@ export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onT
       {...rest}
       href={href}
       prefetch={false}
-      transitionTypes={transitionTypes ?? (still?.matches ? undefined : NAV)}
+      transitionTypes={transitionTypes ?? navTypes()}
       onMouseEnter={(e) => {
         onMouseEnter?.(e);
         soon(REST_MS);
