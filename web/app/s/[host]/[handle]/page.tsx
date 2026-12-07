@@ -8,7 +8,7 @@ import { LiveOrbit, LiveStats } from "@/components/live/LiveBits";
 import { LiveSwarm } from "@/components/live/LiveSwarm";
 import { KeepOffline } from "@/components/pwa/KeepOffline";
 import { SinceLastVisit } from "@/components/SinceLastVisit";
-import { TimelapseBar } from "@/components/TimelapseButton";
+import { TimelapseBar } from "@/components/TimelapseBar";
 import { PostItem } from "@/components/Thread";
 import { TravelBack } from "@/components/TravelBack";
 import { getDiscussion, getEvents } from "@/lib/api";
