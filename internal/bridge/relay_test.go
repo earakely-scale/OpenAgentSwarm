@@ -50,7 +50,7 @@ func TestRelayEntriesAreLookedForInWhatWasLoggedSince(t *testing.T) {
 	b.mu.Lock()
 	b.relayed = []*RelayedEntry{later}
 	b.mu.Unlock()
-	b.truncate(250)
+	b.truncate(250, nil)
 	if later.searched != 250 {
 		t.Fatalf("after a rewind to 250 the entry counts %d entries looked through", later.searched)
 	}

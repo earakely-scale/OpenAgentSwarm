@@ -1341,16 +1341,7 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 	}
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
-	mine := b.truncate(cert.Statement.BaseSize)
-	b.mu.Lock()
-	note := ""
-	if b.cp != nil && b.cp.Size == cert.Statement.BaseSize {
-		note = b.cpRaw // the old host's checkpoint of the base, before the membership forgets it
-	}
-	b.followHostLocked(cert, newURL, str("host_key"), str("host_vkey"), str("witness_vkey"))
-	b.tenureBaseNote = note
-	mine, b.carriedMine, b.carryCap = append(b.carriedMine, mine...), nil, 0
-	b.mu.Unlock()
+	mine := b.repointTo(cert, newURL, str("host_key"), str("host_vkey"), str("witness_vkey"))
 	os.Remove(filepath.Join(b.Dir, "exit-signed.json"))
 	if err := b.catchUp(ctx); err != nil {
 		b.log.Printf("exit: catching up with the new host: %v", err)
@@ -1375,6 +1366,37 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 			break
 		}
 	}
+}
+
+// faultCutPause, set by a test or in a build with the faults tag (faults.go), runs once an exit cut the replica back
+// below the entries it held, before the membership follows the new host: a bridge losing the CPU there, as one on a
+// loaded machine may.
+var faultCutPause func(agent string)
+
+// repointTo takes the replica back to the base of cert and points the membership at the host serving url, in one step
+// for catchUp: a catch-up that waited on the rebuild fetches from the new host. The host left may still serve its log
+// past the base, as a committee member whose term froze does until its own copy follows on; a catch-up that read its
+// address before the switch put that log back, and the replica then found the new host's checkpoints a FORK and its
+// entries against the rules, for good. It returns this member's own messages from after the base, those it carried
+// from earlier bases first. Call with sendMu held.
+func (b *Bridge) repointTo(cert ExitCert, url, key, vkey, witnessVKey string) []proto.Message {
+	var carried []proto.Message
+	cut := b.EntryCount() > cert.Statement.BaseSize
+	mine := b.truncate(cert.Statement.BaseSize, func() {
+		if cut && faultCutPause != nil {
+			faultCutPause(b.cfg.Agent)
+		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		note := ""
+		if b.cp != nil && b.cp.Size == cert.Statement.BaseSize {
+			note = b.cpRaw // the old host's checkpoint of the base, before the membership forgets it
+		}
+		b.followHostLocked(cert, url, key, vkey, witnessVKey)
+		b.tenureBaseNote = note
+		carried, b.carriedMine, b.carryCap = b.carriedMine, nil, 0
+	})
+	return append(carried, mine...)
 }
 
 // followHostLocked points this membership at the host an exit or move moved to, forgetting what it held against the
@@ -1439,19 +1461,28 @@ func (b *Bridge) carryTenure(ctx context.Context, cert ExitCert, handle string) 
 	}
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
-	mine := b.truncate(x.BaseSize)
-	if err := b.applyEntry(*exit, 0); err != nil {
-		b.log.Printf("exit: the host.exit of tenure %d, carried: %v", x.Tenure, err)
+	followed := false
+	// The host.exit and the switch go in before a catch-up waiting on the rebuild runs, as in repointTo.
+	mine := b.truncate(x.BaseSize, func() {
+		if err := b.applyEntry(*exit, 0); err != nil {
+			b.log.Printf("exit: the host.exit of tenure %d, carried: %v", x.Tenure, err)
+			return
+		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.st.Tenure != x.Tenure {
+			return
+		}
+		b.followHostLocked(cert, strings.TrimSuffix(x.Target.URL, "/")+"/s/"+handle, x.Target.Key, x.Target.VKey,
+			b.cfg.WitnessVKey)
+		b.carryCap, followed = b.entries.len(), true
+	})
+	if !followed {
 		return
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.st.Tenure != x.Tenure {
-		return
-	}
-	b.followHostLocked(cert, strings.TrimSuffix(x.Target.URL, "/")+"/s/"+handle, x.Target.Key, x.Target.VKey,
-		b.cfg.WitnessVKey)
-	b.carriedMine, b.carryCap = append(b.carriedMine, mine...), b.entries.len()
+	b.carriedMine = append(b.carriedMine, mine...)
 	os.Remove(filepath.Join(b.Dir, "exit-signed.json"))
 	b.log.Printf("exit: %s no longer serves tenure %d; carried its host.exit at entry %d from the swarm's log, and "+
 		"follows on to the tenure that serves it", x.Target.Name, x.Tenure, x.BaseSize)
@@ -1469,10 +1500,20 @@ func exitFor(e host.Entry, x state.ExitStatement) bool {
 }
 
 // truncate rebuilds the replica from its first n entries and returns this member's own messages from after them,
-// in order. Call with sendMu held.
-func (b *Bridge) truncate(n int64) []proto.Message {
+// in order. then, if not nil, runs after the rebuild and before any catch-up (catchMu held, b.mu not): what decides
+// where entries come from next goes there. Call with sendMu held.
+func (b *Bridge) truncate(n int64, then func()) []proto.Message {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
+	mine := b.rebuildTo(n)
+	if then != nil {
+		then()
+	}
+	return mine
+}
+
+// rebuildTo is truncate's rebuild. Call with sendMu and catchMu held.
+func (b *Bridge) rebuildTo(n int64) []proto.Message {
 	b.mu.Lock()
 	b.persistLocked() // the rebuild replays entries.jsonl
 	n = min(n, b.entries.len())

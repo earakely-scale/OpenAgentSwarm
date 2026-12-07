@@ -387,6 +387,86 @@ func TestCommitteeCopyDropsFilesOnlyALeftLogNamed(t *testing.T) {
 		"without it, and every copy cosigned the new tenure", at, o.base, o.name, o.frozen+1)
 }
 
+// TestCommitteeHostThatFrozeTakesItsNextTurn follows the host whose term froze, as a soak did: the witness comes back
+// before the exit completes and stays up, so that host's copy cosigns the frozen log, and the members take the swarm to
+// the target from the last witnessed checkpoint below it. That host keeps serving its frozen log until its copy follows
+// on. Its copy must go back to the base, follow the target with no FORK and no entry it finds against the rules,
+// cosign the new tenure, and take its next turn in the rotation, right after the target's when the exit is quick.
+//
+// An exit cut a replica back and only then pointed it at the new host: a catch-up that waited on the cut, or started
+// before the switch, fetched the old host's frozen log past the base again. In the soak the old host's copy then found
+// every checkpoint of the new host a FORK and its entries against the rules (the swarm still "moving" to the member
+// the log froze for), followed no later tenure, and was skipped at its next turn and every one after. Built with the
+// faults tag, the test has that copy's bridge pause after its cut, as one on a loaded machine may, which made it
+// certain.
+func TestCommitteeHostThatFrozeTakesItsNextTurn(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	o := startOutageExit(t, ctx, func(o *outageExit) {
+		for i := 0; i < 3; i++ {
+			sendThrough(t, ctx, o.fb, map[string]any{"oas": "msg.post"}, "during the outage")
+		}
+	})
+	old := o.c.members[o.host]
+	name := old.Info().Name
+	copyOfOld := func() standby.Kept {
+		for _, k := range old.Report().Swarms {
+			if k.Swarm == o.c.id {
+				return k
+			}
+		}
+		return standby.Kept{}
+	}
+	wait := func(what string, d time.Duration, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s; %s's copy follows %s, alarms %v", what, name, copyOfOld().Host,
+			copyOfOld().Alarms)
+	}
+	clean := func() {
+		t.Helper()
+		for _, a := range copyOfOld().Alarms {
+			if strings.Contains(a, "FORK") || strings.Contains(a, "breaks the rules") {
+				t.Fatalf("%s's copy raised %q", name, a)
+			}
+		}
+	}
+	o.wr.logsDown[0].Store(false)
+	wait(name+"'s copy cosigning the frozen log", 60*time.Second, func() bool {
+		return o.copyStatus(o.host).Cosigned >= o.size
+	})
+	if setCutPause(1500*time.Millisecond, old.Key()) {
+		defer setCutPause(0, "")
+	}
+	o.takeOver()
+	wait(name+"'s copy following "+o.name, 30*time.Second, func() bool {
+		return copyOfOld().Host == o.c.urls[o.target]
+	})
+	for i := 0; i < 2; i++ {
+		sendThrough(t, ctx, o.fb, map[string]any{"oas": "msg.post"}, "on "+o.name)
+	}
+	wait("both members counting every copy in tenure "+strconv.Itoa(o.frozen+1), 60*time.Second, func() bool {
+		return o.counted(o.base)
+	})
+	clean()
+	setCutPause(0, "")
+	wait(name+" hosting its next turn", 180*time.Second, func() bool {
+		st := o.fb.State()
+		return st.Tenure > o.frozen+1 && st.HostKey == old.Info().Key && st.Moving == nil
+	})
+	o.noFork()
+	clean()
+	t.Logf("tenure %d froze at %d entries; %s took tenure %d over from entry %d, and %s, whose term froze, followed "+
+		"it and took tenure %d", o.frozen, o.size, o.name, o.frozen+1, o.base, name, o.fb.State().Tenure)
+}
+
 // exitNoticeBase is the base of the relay's first notice of tenure, if it is a host.failure naming target; 0 otherwise.
 func exitNoticeBase(t *testing.T, c *committeeRig, tenure int, target string) int64 {
 	t.Helper()
