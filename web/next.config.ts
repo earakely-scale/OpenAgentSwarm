@@ -1,14 +1,11 @@
 import type { NextConfig } from "next";
-import { contentSecurityPolicy, CSP_ENFORCED } from "./lib/csp";
+import { contentSecurityPolicy } from "./lib/csp";
 
 const index = process.env.OAS_INDEX_URL?.replace(/\/$/, "");
 
 /** The dev server's refresh needs eval and a socket, which the policy refuses: it's sent by production builds only. */
 const PROD = process.env.NODE_ENV === "production";
-const csp = (framable: boolean) => ({
-  key: CSP_ENFORCED ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only",
-  value: contentSecurityPolicy({ framable }),
-});
+const csp = (framable: boolean, trustedTypes = true) => ({ key: "Content-Security-Policy", value: contentSecurityPolicy({ framable, trustedTypes }) });
 
 /** Browser features no page uses, refused to the site and to anything it frames. */
 const PERMISSIONS = [
@@ -26,6 +23,10 @@ const config: NextConfig = {
   // Turbopack's default chunking merges one route's CSS modules (the game's, an agent profile's) into a chunk every
   // page loads before it paints; the graph keeps each with the routes that use it.
   experimental: { cssChunking: "graph" },
+  // The page's Trusted Types policy, first of the client modules that run before hydration: a platform's build appends
+  // its own here (Vercel's sets its toolbar's script address), and on a page Next sends as a shell nothing else has
+  // made the policy by then. It's the file convention too, so it still runs, once, should a build replace the list.
+  instrumentationClientInject: ["./instrumentation-client.ts"],
   // The Index API's event stream is passed on as it comes: the index bounds streams itself. Its other reads go through
   // app/v1, which limits what reaches the index.
   async rewrites() {
@@ -53,6 +54,8 @@ const config: NextConfig = {
         ],
       },
       ...(PROD ? [{ source: "/embed/:path*", headers: [csp(true)] }] : []),
+      // A static file's policy applies only to a worker it starts (lib/csp.ts).
+      ...(PROD ? [{ source: "/_next/static/:path*", headers: [csp(false, false)] }] : []),
       // A badge is an image other sites show, and opened alone it runs nothing: its own policy replaces the site's.
       { source: "/badge/:path*", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" }] },
       // An embed sandboxed into an origin of its own, as WordPress frames one, loads the site's fonts cross-origin.
