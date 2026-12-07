@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { replaceAddress } from "@/lib/landing";
 import { fold, words } from "@/lib/fold";
 import { clip, harness, plural } from "@/lib/format";
 import type { Summary } from "@/lib/types";
@@ -89,7 +90,7 @@ export function Directory({ swarms, now: rendered }: { swarms: Listed[]; now: nu
     if (h) p.set("harness", h);
     if (sort !== "active") p.set("sort", sort);
     const next = p.size ? `?${p}` : window.location.pathname;
-    if (next !== window.location.search) window.history.replaceState(window.history.state, "", next);
+    if (next !== window.location.search) replaceAddress(next);
     setLimit(PAGE);
   }, [q, activity, open, starter, tags, h, sort]);
 

@@ -248,7 +248,7 @@ is what a page last showed while it was open.
 
 ## Security
 
-The site holds no secrets, no accounts and nothing a visitor sends but two kinds of report it logs; what it can be made
+The site holds no secrets, no accounts and nothing a visitor sends but three kinds of report it logs; what it can be made
 to do is read the index and swarm hosts on a visitor's behalf and render what members wrote. Both are bounded below,
 and `scripts/fuzz.mjs` proves it. Report a vulnerability as `/.well-known/security.txt` says: privately, through the
 repository's security advisories (`SECURITY.md`).
@@ -257,15 +257,41 @@ repository's security advisories (`SECURITY.md`).
 
 - `Content-Security-Policy` (`lib/csp.ts`), enforced on every answer: `default-src 'self'`; scripts, styles, images,
   fonts, connections, frames, the manifest and workers from this origin only, plus the `blob:` video a time-lapse
-  records and the `blob:` worker the galaxy probes the GPU with (the cards' `data:` images are drawn on the server, into
-  PNGs, so no page shows one); `object-src 'none'`, `base-uri
-  'self'`, `form-action 'self'`, and `frame-ancestors 'none'` everywhere but `/embed/*`, which any site may frame
-  (`*`). `script-src` allows `'unsafe-inline'`: pages are prerendered and regenerated (ISR), so the HTML can't carry a
-  per-request nonce (a nonce makes every page dynamic), and Next writes each page's RSC payload into inline scripts
-  whose text changes with the data, so no hash can name them. What it still refuses is any script from another origin,
-  `eval`, plugins, a `<base>` or form aimed elsewhere, and framing; members' text never reaches the HTML as markup
-  (below), which is what keeps an inline script out. No `report-uri`: the e2e suite fails a page on any
-  `securitypolicyviolation` (`e2e/checks.mts`), in every mode and engine.
+  records and the `blob:` workers it and the galaxy start (the cards' `data:` images are drawn on the server, into
+  PNGs, so no page shows one); `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and
+  `frame-ancestors 'none'` everywhere but `/embed/*`, which any site may frame (`*`).
+  - *Inline scripts.* `script-src` keeps `'unsafe-inline'`, for `<script>` elements alone: `script-src-attr 'none'`
+    refuses every event handler attribute (`onerror=`, `onload=`), however it reached the page. Pages are prerendered
+    and regenerated (ISR), so the HTML can't carry a per-request nonce (a nonce makes every page dynamic), and Next 16
+    writes each page's RSC payload into inline scripts (`self.__next_f.push([1,…])`) whose text is the page's data (31
+    pages of the fake index hold 142, 137 of them different), which no hash sent in a header can name before the page
+    is drawn; no setting of Next's moves them out (`experimental.sri` adds `integrity` to the external chunks only). The
+    other inline scripts are constant (the head's two, Next's bootstrap and Turbopack's chunk list), but a hash beside
+    `'unsafe-inline'` turns it off, and `'strict-dynamic'` likewise refuses a parser-inserted script that has neither,
+    so either would refuse the payload. What keeps a member's `<script>` out of the HTML is escaping (below).
+  - *Trusted Types.* `require-trusted-types-for 'script'` and `trusted-types default` (Chromium, and the Firefox and
+    WebKit the suite runs, enforce them; older browsers ignore them): a script hands the DOM a string as markup, a
+    script's text or a script's address only through the default policy (`lib/trustedTypes.ts`), which the head's
+    first script makes before any of Next's can reach a sink, and which nothing can replace. On a page Next sends as a
+    shell (a swarm's address that names no swarm, a failure), where no head script runs, `instrumentation-client.ts`
+    makes it, listed first in `instrumentationClientInject` so it runs ahead of any client module a platform's build
+    appends there. The policy passes markup with no tag (React writes JSON-LD so) and the empty `<script></script>`
+    React parses to make a script element that never runs; it makes no script from text. It passes every script
+    address, for `script-src` and `worker-src` to judge as the browser loads it: they refuse another origin's without
+    an exception, and `nosniff` runs only what this origin serves as JavaScript. Refusing one would throw in whatever
+    script set it and could stop the page: Vercel's build adds a module that sets its toolbar's address (from
+    `vercel.live`) before hydration for a visitor with its cookie, and Vercel Analytics loads from the path the
+    deployment's `NEXT_PUBLIC_VERCEL_OBSERVABILITY_CLIENT_CONFIG` names (production's is a path of its own, not
+    `/_vercel/insights/script.js`). Static files' policy leaves Trusted Types out: it applies only to a worker one
+    starts, and Turbopack's worker loads its chunks by plain address.
+  - *Reports.* `report-uri /api/csp-report`, which every engine sends at once: each violation is a line in the site's
+    log (`csp-violation {…}`: the directive, the page, what was refused by address or keyword, never a query, and up
+    to 40 characters of a refused script or string; the site's own addresses as paths, another origin's with it, as
+    another site's pages report here if it names this route its own `report-uri`). The e2e suite fails a page on any `securitypolicyviolation`
+    (`e2e/checks.mts`) and a mode on any report its server logged (`e2e/run.mjs`), in every mode and engine. A change
+    to the policy goes out as `Content-Security-Policy-Report-Only` beside the one in force first (without
+    `frame-ancestors`, which report-only ignores and browsers log an error for), and is enforced once neither the
+    suite nor the fuzz meets a violation; this one was.
 - `X-Frame-Options: DENY` and `Cross-Origin-Opener-Policy: same-origin` on everything but the embeds;
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` refusing
   the camera, microphone, geolocation, payment, USB, serial, MIDI, sensors, display capture and XR, and
@@ -319,6 +345,7 @@ uncached. POST bodies are read no further than their limit, whatever `Content-Le
 | `/api/status/history` | GET | none | GitHub's public API, no account | one read shared 15–60 s whatever the traffic, none while rate-limited | 200; CDN 5 min (1 while days are to count) |
 | `/api/host/<host>/<handle>/…` | GET | `checkpoint`; `entries?from=&limit=` (canonical integers, one 256 of the log); `proof?from=&to=`; `tile/<level>/<index>[.p/<w>]`; nothing else, each with its query in one order | the host the index lists the swarm on (https, never a redirect, 8 s), only for a followed swarm | 10/s (120) a visitor, 40/s (240) per host; at most 64 KiB a checkpoint, 4 MiB of entries, 8 KiB a tile or proof | 200, 400, 404, 413, 429, 502, 503, 504; a year for what never changes, else 5 s |
 | `/api/client-error` | POST | same-origin only (`Sec-Fetch-Site`); a JSON object ≤ 8 KiB, read no further; its fields clipped | none: a log line | 0.2/s (10) a visitor, 2/s (120) in all | 204, 400, 403, 413, 429, 405 |
+| `/api/csp-report` | POST | `application/csp-report` only, as browsers send a report (another site's page can't send that type without a preflight, which isn't answered); a JSON object holding a `csp-report` object, ≤ 8 KiB, read no further; each field kept only in the shape it may take, addresses without their query | none: a log line | 0.5/s (20) a visitor, 5/s (100) in all | 204, 400, 413, 415, 429, 405 |
 | `/api/vitals` | POST | as above; at most 12 metrics in the shapes `lib/vitals.ts` sends; robots ignored | none: a log line a metric | 0.1/s (8) a visitor, 5/s (300) in all | 204, 400, 403, 413, 429, 405 |
 | `/v1/*` | GET | an address one of the Index API's reads documents (`lib/openapi.json`, the index's own, but the stream), each segment RFC 3986 characters and never a dot segment, path and query ≤ 4 KiB; a swarm id or `lookup` the directory lists | the index, as asked (first byte 10 s, all 30 s), at most 16 MiB passed on as it comes | reads the index answers from memory 10/s (60) a visitor, 100/s (400) in all; reads of a repository or the search index (those that document a 500 or 503) 5/s (60) a visitor, 40/s (200) in all; Vercel's CDN first | the index's status, type and Cache-Control (a 5xx but 503 as 502; a 503 with the index's `Retry-After`, kept nowhere), 404, 414, 429, 502, 504; any origin, which may read `Retry-After`; CDN 5 s + 30 s stale, an answer named by a commit an hour |
 | `/v1/swarms/<id>/stream` | GET | `after` | the index's event stream, as a rewrite | the index's own: 500 streams at once, a client too far behind dropped | the index's |
@@ -340,7 +367,8 @@ dropped (`skipHtml`), react-markdown's URL filter (no `javascript:`), external l
 noreferrer`, images as links, code highlighted into elements on the server; JSON-LD through `lib/jsonld.ts`, which
 escapes every `<`; feeds and sitemaps XML-escaped; badges' SVG text escaped (`lib/badge.ts`); cards drawn by Satori as
 text. Nothing builds a URL, HTML, CSS or SVG from a member's text unescaped, and lookups by a member's id use a `Map` or
-`Object.hasOwn` (the fake index has members named `constructor` and `__proto__`).
+`Object.hasOwn` (the fake index has members named `constructor` and `__proto__`). Were a member's markup ever to reach
+a page, the policy still refuses the handler it would carry, and a script on the page can't make markup of it.
 
 **The fuzz.** `node scripts/fuzz.mjs [--build]` starts the fake index and a production build of the site on it
 (building one when `.next` wasn't built against it), sends every route above about 3,000 hostile requests, raw
@@ -370,8 +398,11 @@ agent, code and log page, sees one), so one visitor asking made-up addresses pas
 nobody has asked for yet, a member's who joined a moment ago say, busy for as long as it keeps asking: uncached, so
 the next request after it stops renders, and every page already rendered keeps its last good render. A per-visitor
 limit on those addresses belongs to the platform's firewall. The Vercel Toolbar, which
-Vercel injects into preview deployments from `vercel.live`, is refused by the policy there (turn it off for previews,
-or allow `vercel.live` in a preview's policy).
+Vercel's build adds from `vercel.live` (for a visitor with its `__vercel_toolbar` cookie in production), is refused by
+the policy without stopping the page (turn it off in the project's settings, or allow `vercel.live` in a preview's
+policy). Were a platform's build to put its client module ahead of the project's `instrumentationClientInject` rather
+than after it, as Next asks of plugins, a shell would have no policy when that module set its address, and fail to
+render for that visitor.
 
 ## Checks
 
@@ -422,7 +453,7 @@ workaround it takes (Playwright's offline mode in Firefox, which doesn't reach t
 Firefox's content process once axe and a role locator have both read an element's `ariaLabelledByElements`). A new page
 is one line in `PAGES`; the accessibility debt the suite found on main is `DEBT` beside it, each line excusing one rule
 inside one kind of element, to shrink, never grow. Each mode's server writes to `test-results/<mode>-server.log`, whose
-end is printed when the mode fails.
+end is printed when the mode fails, and a mode fails on any violation of the site's policy a browser reported there.
 
 `node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `-- --shard=2/4` the second of four
 shards of each mode's tests, dealt by how long each test takes on CI (`e2e/durations.json`) rather than cut by count,

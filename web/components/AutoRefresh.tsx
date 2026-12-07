@@ -1,8 +1,9 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId } from "react";
-import { isBusy, leave } from "@/lib/leaving";
+import { useEffect, useId, useTransition } from "react";
+import { isLanding, setLanding } from "@/lib/landing";
+import { isBusy, isLeaving, leave } from "@/lib/leaving";
 import type { LiveEvent } from "@/lib/live";
 import type { FeedSnap } from "./live/feed";
 
@@ -35,11 +36,36 @@ if (typeof document !== "undefined") {
   window.addEventListener("popstate", leave);
 }
 
+/** What a Navigation API navigate event says, where the browser has one. */
+type Navigate = Event & {
+  navigationType: "push" | "replace" | "reload" | "traverse";
+  userInitiated: boolean;
+  destination: { url: string; sameDocument: boolean };
+};
+
+/**
+ * As a navigation the browser starts (an address typed, a bookmark, Reload) sets off, Safari and Firefox cancel the
+ * page's requests in flight, before pagehide. Next takes a refresh cancelled so for one that failed and loads the page
+ * again, which calls off the reader's navigation and keeps them where they were. While they leave, such a load of the
+ * page they're leaving, which the page starts itself, is called off.
+ */
+function stayGone(e: Event) {
+  const n = e as Navigate;
+  if (!isLeaving() || n.userInitiated || !n.cancelable || n.destination.sameDocument || (n.navigationType !== "push" && n.navigationType !== "replace")) return;
+  const to = new URL(n.destination.url);
+  if (to.origin === location.origin && to.pathname + to.search === location.pathname + location.search) n.preventDefault();
+}
+
 type Router = { refresh: () => void };
 /** The refresh waiting for the reader to be still, and the page it is of: a move to another page drops it. */
 let pending: { router: Router; path: string } | undefined;
 let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 const STILL_CHECK_MS = 2000;
+/** AutoRefresh's transition, which says when a refresh it starts has landed (setLanding). */
+let land: ((read: () => void) => void) | undefined;
+/** However long a refresh takes to land, the next one waits no longer than this for it. */
+const LANDING_MS = 15_000;
+let landingSince = 0;
 
 function attempt() {
   clearTimeout(pendingTimer);
@@ -49,13 +75,21 @@ function attempt() {
     pending = undefined;
     return;
   }
-  if (document.visibilityState !== "visible" || isBusy()) {
+  // One at a time: a read that starts while the last is landing can leave Next with parts of the page that neither
+  // answer fills, which it takes for a tree it doesn't know and puts right by loading the whole page again.
+  if (document.visibilityState !== "visible" || isBusy() || (isLanding() && Date.now() - landingSince < LANDING_MS)) {
     pendingTimer = setTimeout(attempt, STILL_CHECK_MS);
     return;
   }
   pending = undefined;
   refreshedAt = Date.now();
-  p.router.refresh();
+  // The router reads the address it knows, and lands with it: the page may have written its own since (a filter, a
+  // picked item), which the router hasn't heard of, and the read would take the reader's back.
+  history.replaceState(null, "", location.href);
+  if (!land) return p.router.refresh();
+  landingSince = Date.now();
+  setLanding(true);
+  land(() => p.router.refresh());
 }
 
 /**
@@ -155,6 +189,27 @@ const SOON_TRIES = 2;
 export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   const router = useRouter();
   const path = usePathname();
+  const [reading, read] = useTransition();
+  useEffect(() => {
+    land = read;
+    return () => {
+      if (land === read) land = undefined;
+    };
+  }, [read]);
+  // A swarm's page, which reads itself again, hears of a navigation the browser starts: beforeunload is the reader
+  // leaving. The feed's stream it holds open keeps it out of the back-forward cache already, which a listener for it
+  // would in Firefox. An embed leaves with the page around it, which it mustn't keep out of that cache.
+  useEffect(() => {
+    if (window.top !== window) return;
+    const nav = (window as { navigation?: EventTarget }).navigation;
+    window.addEventListener("beforeunload", leave);
+    nav?.addEventListener("navigate", stayGone);
+    return () => {
+      window.removeEventListener("beforeunload", leave);
+      nav?.removeEventListener("navigate", stayGone);
+    };
+  }, []);
+  useEffect(() => setLanding(reading), [reading]);
   useEffect(() => {
     refreshedAt = Date.now();
     wanted = 0;
