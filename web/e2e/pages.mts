@@ -1891,6 +1891,8 @@ async function keysThroughLog(p: Tab) {
   await expect(p.getByRole("link", { name: `#${(n + 1).toLocaleString("en-US")} →` }), "the next entry's link says its key").toHaveAttribute("aria-keyshortcuts", "]");
   await p.keyboard.press("]");
   await p.waitForURL(new RegExp(`/log/${n + 1}$`));
+  // The address moves as the router sets off, the keys with the page it draws: they step from the entry shown.
+  await expect(p.getByRole("heading", { name: `#${(n + 1).toLocaleString("en-US")}` }), "the next entry shows").toBeVisible();
   await keysUp(p);
   await p.keyboard.press("[");
   await p.waitForURL(new RegExp(`/log/${n}$`));
