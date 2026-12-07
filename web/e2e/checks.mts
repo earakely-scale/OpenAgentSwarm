@@ -264,6 +264,8 @@ export type Expect = {
   storage?: Record<string, string>;
   /** Console errors it's allowed, matched against the message and the address it names. */
   allow?: RegExp;
+  /** What it's set up with before it opens: a live row holds the page's feed of its swarm (e2e/live.mts). */
+  before?: (p: Page) => Promise<void>;
   /** What it must do when used, tried once the rest holds. */
   act?: (p: Page) => Promise<void>;
   /** What axe leaves out of this page, which another row checks whole: a large file's linked code takes axe past a CI
@@ -287,6 +289,7 @@ export async function check(page: Page, path: string, row: Expect) {
     await page.addInitScript((entries) => {
       for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
     }, row.storage);
+  await row.before?.(page);
   const res = await page.goto(path, { waitUntil: "load" });
   expect(res, `${path} answered`).not.toBeNull();
   const got = res!.status();

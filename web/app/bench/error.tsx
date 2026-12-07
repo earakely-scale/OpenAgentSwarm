@@ -2,13 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect } from "react";
+import { isBusy } from "@/lib/leaving";
 
 /** A bench page with no good count to fall back on while its index isn't answering: it says so and tries again. */
 export default function BenchUnavailable({ reset }: { error: Error; reset: () => void }) {
   const router = useRouter();
   useEffect(() => {
     const t = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      // Never over a reader on their way elsewhere, typing or reading a selection: the next try comes soon enough.
+      if (document.visibilityState !== "visible" || isBusy()) return;
       startTransition(() => {
         router.refresh();
         reset();

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect } from "react";
 import { BUSY, BUSY_RETRY_MS } from "@/lib/busy";
+import { isBusy } from "@/lib/leaving";
 
 /**
  * What a swarm page shows when it fails to render: the rest of the site, and a way to try again. A page turned away
@@ -18,7 +19,12 @@ export default function SwarmError({ error, reset }: { error: Error & { digest?:
     });
   useEffect(() => {
     if (!busy) return;
-    const t = setTimeout(again, BUSY_RETRY_MS);
+    // Never over a reader on their way elsewhere: a busy reader puts the try off a few seconds at a time.
+    let t: ReturnType<typeof setTimeout>;
+    const later = (ms: number) => {
+      t = setTimeout(() => (isBusy() ? later(2000) : again()), ms);
+    };
+    later(BUSY_RETRY_MS);
     return () => clearTimeout(t);
   }, [busy]);
   return (
