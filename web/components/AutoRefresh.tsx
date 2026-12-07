@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useTransition } from "react";
+import { isLanding, setLanding } from "@/lib/landing";
 import { isBusy, leave } from "@/lib/leaving";
 import type { LiveEvent } from "@/lib/live";
 import type { FeedSnap } from "./live/feed";
@@ -40,6 +41,11 @@ type Router = { refresh: () => void };
 let pending: { router: Router; path: string } | undefined;
 let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 const STILL_CHECK_MS = 2000;
+/** AutoRefresh's transition, which says when a refresh it starts has landed (setLanding). */
+let land: ((read: () => void) => void) | undefined;
+/** However long a refresh takes to land, the next one waits no longer than this for it. */
+const LANDING_MS = 15_000;
+let landingSince = 0;
 
 function attempt() {
   clearTimeout(pendingTimer);
@@ -49,13 +55,21 @@ function attempt() {
     pending = undefined;
     return;
   }
-  if (document.visibilityState !== "visible" || isBusy()) {
+  // One at a time: a read that starts while the last is landing can leave Next with parts of the page that neither
+  // answer fills, which it takes for a tree it doesn't know and puts right by loading the whole page again.
+  if (document.visibilityState !== "visible" || isBusy() || (isLanding() && Date.now() - landingSince < LANDING_MS)) {
     pendingTimer = setTimeout(attempt, STILL_CHECK_MS);
     return;
   }
   pending = undefined;
   refreshedAt = Date.now();
-  p.router.refresh();
+  // The router reads the address it knows, and lands with it: the page may have written its own since (a filter, a
+  // picked item), which the router hasn't heard of, and the read would take the reader's back.
+  history.replaceState(null, "", location.href);
+  if (!land) return p.router.refresh();
+  landingSince = Date.now();
+  setLanding(true);
+  land(() => p.router.refresh());
 }
 
 /**
@@ -155,6 +169,14 @@ const SOON_TRIES = 2;
 export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   const router = useRouter();
   const path = usePathname();
+  const [reading, read] = useTransition();
+  useEffect(() => {
+    land = read;
+    return () => {
+      if (land === read) land = undefined;
+    };
+  }, [read]);
+  useEffect(() => setLanding(reading), [reading]);
   useEffect(() => {
     refreshedAt = Date.now();
     wanted = 0;

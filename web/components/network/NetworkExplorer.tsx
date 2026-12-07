@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { replaceAddress } from "@/lib/landing";
 import { ACCEPT, aggregate, BUILD, cut, KIND_INFO, lonely, partnersOf, SENDBACK, shownTies, SIDE, whenOf, type Agg, type Collab } from "@/lib/collab";
 import { GROUP_MIN, groupsOf, type Groups } from "@/lib/collabGroups";
 import { factsOf, sameTasks, type Seg } from "@/lib/collabStory";
@@ -160,7 +161,7 @@ export function NetworkExplorer({ c, base, name, note }: { c: Collab; base: stri
     if (sel !== null) parts.push(`a=${encodeURIComponent(c.nodes[sel].id)}`);
     if (!atEnd) parts.push(`t=${new Date(c.t0 + upto * 1000).toISOString().replace(/\.\d+Z$/, "Z")}`);
     const hash = parts.length ? `#${parts.join("&")}` : "";
-    if (hash !== location.hash && (hash || location.hash)) history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
+    if (hash !== location.hash && (hash || location.hash)) replaceAddress(`${location.pathname}${location.search}${hash}`);
   }, [sel, upto, atEnd, scrubbing, playing, c]);
 
   useEffect(() => {

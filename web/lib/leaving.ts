@@ -11,6 +11,25 @@ export function leave() {
 /** Whether the reader is on the way from this page to another. */
 export const isLeaving = () => Date.now() < leaving.until && here() === leaving.from;
 
+/** What a Navigation API navigate event says, where the browser has one. */
+type Navigate = Event & {
+  navigationType: "push" | "replace" | "reload" | "traverse";
+  userInitiated: boolean;
+  destination: { url: string; sameDocument: boolean };
+};
+
+if (typeof window !== "undefined") {
+  // As a navigation starts, Safari and Firefox cancel the page's requests in flight, and Next takes a read of the page
+  // cancelled so (lib/landing.ts) for one that failed: it loads the page again, which calls off the reader's navigation
+  // and keeps them here. While they leave, a load of the page they're leaving that the page starts itself is called off.
+  (window as { navigation?: EventTarget }).navigation?.addEventListener("navigate", (e) => {
+    const n = e as Navigate;
+    if (!isLeaving() || n.userInitiated || !n.cancelable || n.destination.sameDocument || (n.navigationType !== "push" && n.navigationType !== "replace")) return;
+    const to = new URL(n.destination.url);
+    if (to.origin === location.origin && to.pathname + to.search === leaving.from) n.preventDefault();
+  });
+}
+
 /** How long after the reader's last click, key, scroll or touch a page still counts them as busy with it. */
 const STILL_MS = 6000;
 let touched = 0;

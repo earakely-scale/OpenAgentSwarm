@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { replaceAddress } from "@/lib/landing";
 import { clip, harness, initials, plain, plural } from "@/lib/format";
 import { frameStep } from "@/lib/frame";
 import {
@@ -243,7 +244,7 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, h
   }, []);
   const writeHash = useCallback(() => {
     const href = hereHref();
-    if (href !== window.location.href) window.history.replaceState(window.history.state, "", href);
+    if (href !== window.location.href) replaceAddress(href);
     return href;
   }, [hereHref]);
   useEffect(() => {
