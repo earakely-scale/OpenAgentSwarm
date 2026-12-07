@@ -75,14 +75,15 @@ jobs:
         # replayed on the Go code: too slow under -race for its 300 s. The rules-5 ring's claims each wait out a claim
         # window and its audits draw a panel, about 4 minutes in all.
         if: contains(matrix.run, 'e2e')
-        run: go test -count=1 -timeout 1800s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestExitTraces' ./internal/e2e/
+        run: go test -count=1 -timeout 1500s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestExitTraces' ./internal/e2e/
       - name: committee e2e tests the race job skips
         # Every TestCommittee e2e test, the rules-5 committee's epochs, handoffs, exits and relay replacements, most of
-        # them too slow under -race for its 300 s: split in two by the order go test lists them, a leg each.
+        # them too slow under -race for its 300 s: split in two by the order go test lists them, a leg each. Each takes
+        # about 13 minutes; the 25 minutes go test gets end before the job's 35, so a test that hangs prints its stack.
         if: contains(matrix.run, 'committee')
         run: |
           tests=$(go test -list '^TestCommittee' ./internal/e2e/ | grep '^Test' | awk -v s=${{ matrix.part == 'committee-2' && 1 || 0 }} 'NR % 2 == s' | paste -sd'|' -)
-          go test -count=1 -timeout 1800s -run "^(${tests})\$" ./internal/e2e/
+          go test -count=1 -timeout 1500s -run "^(${tests})\$" ./internal/e2e/
       - name: committee red team
         # Attacks on a rules-5 committee's hosting with the host's fault modes (docs/rules-5/red-team-hosting.md): too
         # slow under -race for the chaos job's 600 s.
