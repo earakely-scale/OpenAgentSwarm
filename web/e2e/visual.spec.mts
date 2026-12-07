@@ -319,6 +319,9 @@ const STATES: State[] = [
       await expect(p.getByRole("dialog").getByText(/^root /)).toBeVisible();
     },
     screen: () => true,
+    // The sheet's soft shadow and rounded edges come out a colour level apart in a few pixels from one CI run to the
+    // next (3 to 24 pixels, never a level more); a moved line or box is hundreds.
+    tolerate: 30,
   },
   {
     name: "embed-decl",

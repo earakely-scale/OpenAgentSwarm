@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ago, clip } from "@/lib/format";
 import type { EmbedData } from "@/lib/embed";
+import { frameStep } from "@/lib/frame";
 import type { Counts as Whole } from "@/lib/live";
 import { MAX_MEMBERS, nowSnap, rankMembers, ringInitials, ringOrder, TALL, WIDE, type OrbitMember, type OrbitTask, type Snap } from "@/lib/orbit";
 import { INK, INK_LIGHT, loadFonts, OrbitMotion, pageFonts, paintOrbit, type Fonts, type Spark } from "@/lib/orbitCanvas";
@@ -176,7 +177,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
       raf = 0;
       if (!seen || document.visibilityState !== "visible") return;
       const t = now / 1000;
-      const dt = last ? (now - last) / 1000 : 1 / 60;
+      const dt = last ? frameStep(now, last, 64) / 1000 : 1 / 60;
       last = now;
       motion.order = st.order;
       if (st.replay) {

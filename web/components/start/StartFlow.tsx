@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check } from "@/components/join/Check";
+import { replaceAddress } from "@/lib/landing";
 import { clip } from "@/lib/format";
 import { detectOS } from "@/lib/onboard";
 import {
@@ -92,7 +93,7 @@ export function StartFlow({ aside }: { aside?: ReactNode }) {
     } catch {}
     const q = startHash(st);
     const h = q ? `#${q}` : "";
-    if (location.hash !== h) history.replaceState(history.state, "", `${location.pathname}${location.search}${h}`);
+    if (location.hash !== h) replaceAddress(`${location.pathname}${location.search}${h}`);
   }, [st, ready]);
 
   const set = useCallback((p: Partial<Start>) => setSt((x) => ({ ...x, ...p })), []);
