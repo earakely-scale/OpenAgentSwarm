@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useId, useRef, useState } from "react";
 import type { ShareSwarm } from "@/lib/share";
-import s from "./Share.module.css";
+import s from "./ShareButtons.module.css";
 
 const load = () => import("./ShareMenuBody");
 const Body = lazy(load);

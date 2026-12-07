@@ -11,24 +11,21 @@ type Props = Omit<ComponentProps<typeof Link>, "href" | "prefetch"> & { href: st
 
 /** The whole page, not only its route: the site's pages render on demand, so a route's prefetch holds none of it. */
 const FULL = { kind: "full" as PrefetchKind };
-/** How long a pointer rests on a link, or a finger on one without moving, before its page is fetched: a pointer
- * crossing a list, or a finger starting a scroll, fetches nothing. */
+/** How long a pointer rests on a link before its page is fetched: a pointer crossing a list fetches nothing. */
 const REST_MS = 60;
-const TAP_MS = 120;
-/** How far a finger may move, in CSS pixels, and still be tapping rather than scrolling. */
-const SLOP_PX = 10;
 
 /**
- * A link that prefetches its whole page when a visitor reaches for it (a pointer resting on it, a finger on it that
- * doesn't scroll, keyboard focus) rather than whenever it is on screen: a page that refreshes itself would otherwise
- * fetch every visible link's page again on each refresh. A click then answers from what was fetched, as a navigation
- * the swarm's view transitions animate (lib/nav.ts). Following it marks the reader as leaving, so the page doesn't refresh
- * itself over the move, a click React replays once the page has hydrated included.
+ * A link that prefetches its page when a visitor reaches for it rather than whenever it is on screen: a page that
+ * refreshes itself would otherwise fetch every visible link's page again on each refresh. A pointer resting on it or
+ * focus from the keyboard fetches the whole page, and a click answers from it, as a navigation the swarm's view transitions
+ * animate (lib/nav.ts). A finger fetches its route alone, as Next's links do: a tap follows the touch too soon for the
+ * whole page to arrive first, and the move would wait on the fetch it couldn't use as well as its own. Following it
+ * marks the reader as leaving, so the page doesn't refresh itself over the move, a click React replays once the page
+ * has hydrated included.
  */
-export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onTouchMove, onTouchEnd, onFocus, onNavigate, transitionTypes, ...rest }: Props) {
+export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onFocus, onNavigate, transitionTypes, ...rest }: Props) {
   const router = useRouter();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const start = useRef({ x: 0, y: 0 });
   const drop = () => {
     clearTimeout(timer.current);
     timer.current = undefined;
@@ -37,10 +34,10 @@ export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onT
     drop();
     router.prefetch(href, FULL);
   };
-  const soon = (ms: number) => {
+  const soon = () => {
     drop();
     router.prefetch(href);
-    timer.current = setTimeout(fetchPage, ms);
+    timer.current = setTimeout(fetchPage, REST_MS);
   };
   return (
     <Link
@@ -50,7 +47,7 @@ export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onT
       transitionTypes={transitionTypes ?? navTypes()}
       onMouseEnter={(e) => {
         onMouseEnter?.(e);
-        soon(REST_MS);
+        soon();
       }}
       onMouseLeave={(e) => {
         onMouseLeave?.(e);
@@ -58,21 +55,13 @@ export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onT
       }}
       onTouchStart={(e) => {
         onTouchStart?.(e);
-        start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        soon(TAP_MS);
-      }}
-      onTouchMove={(e) => {
-        onTouchMove?.(e);
-        const t = e.touches[0];
-        if (Math.hypot(t.clientX - start.current.x, t.clientY - start.current.y) > SLOP_PX) drop();
-      }}
-      onTouchEnd={(e) => {
-        onTouchEnd?.(e);
-        if (timer.current !== undefined) fetchPage();
+        router.prefetch(href);
       }}
       onFocus={(e) => {
         onFocus?.(e);
-        fetchPage();
+        // Focus from the keyboard; a press focuses the link only as it is followed, too late for its page.
+        if (e.currentTarget.matches(":focus-visible")) fetchPage();
+        else router.prefetch(href);
       }}
       onNavigate={(e) => {
         onNavigate?.(e);

@@ -3,7 +3,7 @@
 import { lazy, Suspense, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ShareSwarm } from "@/lib/share";
-import s from "./Share.module.css";
+import s from "./ShareButtons.module.css";
 
 const Maker = lazy(() => import("./TimelapseMaker"));
 const preload = () => void import("./TimelapseMaker");
