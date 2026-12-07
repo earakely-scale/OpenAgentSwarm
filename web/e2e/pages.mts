@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
+import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
 import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
@@ -1378,6 +1378,17 @@ async function onesShare(p: Tab) {
   expect(other.status(), "while another visitor reads the host").toBe(200);
 }
 
+/** What the site answers a routed request with, asked again once if the connection the fetch reused was reset: the
+ * site's server closes a kept-alive one left idle a few seconds, and a fetch that takes it up at that moment is cut. */
+async function fetchFor(route: Route) {
+  try {
+    return await route.fetch();
+  } catch (e) {
+    if (!/ECONNRESET|socket hang up/.test(String(e))) throw e;
+    return route.fetch();
+  }
+}
+
 /**
  * "Show older entries" by keyboard on big's log: a press keeps focus on the button while it fetches, a failed fetch is
  * said, every kind loaded counts under one filter (a member.status, which each older page is made to hold, under
@@ -1391,7 +1402,7 @@ async function olderByKeyboard(p: Tab) {
     fetched++;
     await new Promise((r) => setTimeout(r, 150));
     if (fail) return route.fulfill({ status: 504, json: { error: "the host isn't answering" } });
-    const res = await route.fetch();
+    const res = await fetchFor(route);
     await route.fulfill({ response: res, body: (await res.text()).replace('{"oas":"msg.post"}', '{"oas":"member.status","state":"paused"}') });
   });
   const more = p.getByRole("button", { name: /^(Show older entries|Loading…)$/ });
@@ -1446,7 +1457,7 @@ async function keepsItsRows(p: Tab) {
   // A small entry to copy: big's newest page holds messages of nearly a megabyte, which the site reads in parts.
   const last = [...log.entries].reverse().find((e) => e.message.length < 4096)!.message.toString("utf8");
   await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
-    const res = await route.fetch();
+    const res = await fetchFor(route);
     const body = await res.text();
     // Only the read that reaches the log's end grows, by the entries after it.
     const q = new URL(route.request().url()).searchParams;
