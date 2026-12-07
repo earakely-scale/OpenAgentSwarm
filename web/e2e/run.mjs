@@ -6,7 +6,8 @@
  * and in Firefox (webkit, firefox), then in the light scheme (light), an older one, 503 and none. Each server runs from a fresh copy of its build, so what
  * one mode renders and caches never reaches another; down is the outage build reading a closed port, from the server
  * and from the browser alike.
- * Each server's output goes to test-results/<mode>-server.log, and its end is printed when its mode fails.
+ * Each server's output goes to test-results/<mode>-server.log, and its end is printed when its mode fails. A mode fails
+ * too when a browser reported a violation of the site's policy to the server, as the log says.
  *
  * The visual mode runs alone and only when named: key pages' screenshots against their baselines (e2e/visual.spec.mts),
  * from a build and a server whose clock is VISUAL_NOW (e2e/fixed-clock.mjs) on a fake index pinned and stopped there,
@@ -185,6 +186,15 @@ async function plan(name) {
   return { list, count: mine.length };
 }
 
+/** The violations of the site's policy browsers reported to the server (app/api/csp-report), from any page, frame or
+ * worker, whatever a test watched: a mode fails on any but those the security spec makes on purpose, on its probe pages
+ * (`/csp-probe`, and `/s/<host>/csp-probe`, a shell) and by framing a page that refuses it, which is the framing site's
+ * doing. */
+const policyReports = (file) =>
+  readFileSync(file, "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("csp-violation ") && !/"page":"(\/s\/[^/"]+)?\/csp-probe"/.test(l) && !l.includes('"directive":"frame-ancestors"'));
+
 /** The last lines a server wrote, for a mode that failed. */
 const tail = (file, n = 40) => readFileSync(file, "utf8").trimEnd().split("\n").slice(-n).join("\n");
 
@@ -235,14 +245,19 @@ async function mode(name, part) {
         code = 1;
       }
     }
-    return code;
   } finally {
     server.kill("SIGTERM");
     await new Promise((r) => (server.exitCode !== null ? r() : server.once("exit", r)));
     children.delete(server);
     await new Promise((r) => log.end(r));
+    const reported = policyReports(logFile);
+    if (reported.length) {
+      console.log(`\n${name}: browsers reported ${reported.length} violations of the site's policy to /api/csp-report:\n${reported.slice(0, 20).join("\n")}`);
+      code = 1;
+    }
     if (code !== 0) console.log(`\n${name} failed; the end of its server's log (${logFile}):\n${tail(logFile)}\n`);
   }
+  return code;
 }
 
 const modes = asked.length ? asked : [...MODES.keys()].filter((m) => m !== "visual");

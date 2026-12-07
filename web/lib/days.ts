@@ -5,16 +5,12 @@
  */
 
 import { proposalKind } from "@/components/ProposalBits";
-import type { Counts } from "./dayNumbers";
 import { clip, duration, harness, plural } from "./format";
 import { milestones, ordinal } from "./milestones";
 import type { Part } from "./narrate";
 import { findPlans } from "./planmap";
 import { withRebases } from "./rebases";
 import type { Day, Member, Proposal, Task, Timeline } from "./types";
-
-export type { Counts } from "./dayNumbers";
-export { numbersLine } from "./dayNumbers";
 
 export const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -67,6 +63,7 @@ export type Accept = { task: string; title: string; at: number; worker?: string;
 export type Back = { task: string; title: string; at: number; worker?: string; reviewer?: string; nth: number };
 export type Join = { id: string; harness?: string; at: number; founder: boolean };
 export type AgentDay = { id: string; harness?: string; claimed: number; submitted: number; accepted: number; reviews: number; posted: number; messages: number };
+export type Counts = { created: number; claimed: number; submitted: number; accepted: number; sentBack: number; messages: number; agents: number; steps: number };
 export type Headline = { kind: string; score: number; parts: Part[] };
 
 export type DayFacts = {
@@ -507,6 +504,16 @@ export function topDays(days: Days, keys: string[], n: number): DayFacts[] {
     .slice(0, n);
 }
 
+/** A day's numbers in a line: "20 accepted · 39 submissions · 3 agents". */
+export function numbersLine(c: Counts): string {
+  const out = [`${c.accepted.toLocaleString("en-US")} accepted`];
+  if (c.submitted) out.push(plural(c.submitted, "submission"));
+  if (c.sentBack) out.push(`${c.sentBack.toLocaleString("en-US")} sent back`);
+  if (c.created) out.push(plural(c.created, "task") + " posted");
+  if (c.messages) out.push(plural(c.messages, "message"));
+  if (c.agents) out.push(plural(c.agents, "agent") + " at work");
+  return out.join(" · ");
+}
 
 /** The hour of the day's steps with the most in it, or undefined on a day with none. */
 export function busiestHour(f: DayFacts): { hour: number; n: number } | undefined {

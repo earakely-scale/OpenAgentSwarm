@@ -2,7 +2,6 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { startTransition, useEffect } from "react";
-import { isBusy } from "@/lib/leaving";
 import { BUSY, BUSY_RETRY_MS } from "@/lib/busy";
 import { HOST_FAILED } from "@/lib/logPaths";
 
@@ -16,8 +15,7 @@ export default function LogUnavailable({ error, reset }: { error: Error & { dige
   const busy = error.digest === BUSY;
   useEffect(() => {
     const t = setInterval(() => {
-      // Never over a reader on their way elsewhere, typing or reading a selection: the next try comes soon enough.
-      if (document.visibilityState !== "visible" || isBusy()) return;
+      if (document.visibilityState !== "visible") return;
       startTransition(() => {
         router.refresh();
         reset();

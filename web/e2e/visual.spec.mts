@@ -319,6 +319,9 @@ const STATES: State[] = [
       await expect(p.getByRole("dialog").getByText(/^root /)).toBeVisible();
     },
     screen: () => true,
+    // The sheet's soft shadow and rounded edges come out a colour level apart in a few pixels from one CI run to the
+    // next (3 to 24 pixels, never a level more); a moved line or box is hundreds.
+    tolerate: 30,
   },
   {
     name: "embed-decl",
@@ -448,9 +451,6 @@ for (const s of STATES) {
   test(s.name, async ({ page }) => {
     if (s.slow) test.slow();
     await page.clock.setFixedTime(now);
-    // A swarm's page follows its events on a stream that stays open, so the network would never go quiet (settled):
-    // the stream is turned away, as an index serving all it can turns one away, and the page polls instead.
-    await page.route(/\/v1\/swarms\/[^/]+\/stream/, (r) => r.fulfill({ status: 503, body: "busy" }));
     if (s.scheme) await page.emulateMedia({ colorScheme: s.scheme });
     await page.addInitScript(still);
     if (s.storage)

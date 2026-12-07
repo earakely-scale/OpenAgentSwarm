@@ -1,10 +1,26 @@
-import { ago, clip, plain, swarmPath } from "@/lib/format";
+import { ago, clip, harness, initials, plain, swarmPath } from "@/lib/format";
 import type { Event } from "@/lib/types";
-import { Avatar, HarnessChip } from "./Avatar";
 import { IntentLink } from "./IntentLink";
 import { proposalKind, proposalSummary } from "./ProposalBits";
 
-export { Avatar, HarnessChip } from "./Avatar";
+export function Avatar({ id, h, large }: { id: string; h?: string; large?: boolean }) {
+  return (
+    <span className={`avatar${large ? " lg" : ""}`} style={{ background: harness(h).color }} aria-hidden="true">
+      {initials(id)}
+    </span>
+  );
+}
+
+export function HarnessChip({ h, model }: { h?: string; model?: string }) {
+  const x = harness(h);
+  return (
+    <span className="chip">
+      <i style={{ background: x.color }} />
+      {x.label}
+      {model ? ` · ${model}` : ""}
+    </span>
+  );
+}
 
 /** The proposal a vote or a proposal entry is about: its change in words, linked to its page by the entry's thread. */
 function proposalOf(e: Event): { href?: string; kind: string; what: string } | undefined {

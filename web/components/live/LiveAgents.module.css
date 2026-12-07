@@ -1,9 +1,0 @@
-/* An agent who left since the page's read: its card stays where it was, dimmed, until the page is read again. */
-
-.gone {
-  color: var(--text-3);
-}
-
-:global(.agent-card):has(.gone) {
-  opacity: 0.55;
-}

@@ -315,13 +315,7 @@ async function load(browser, path, rate, regress, fonts, now, late) {
   let bytes = 0;
   const inFlight = new Set();
   let lastChange = Date.now();
-  // A swarm's page keeps a stream of its events open as long as it's open: that's not a load still going on.
-  const stream = /^\/v1\/swarms\/[^/]+\/stream$/;
-  cdp.on("Network.requestWillBeSent", (e) => {
-    if (stream.test(new URL(e.request.url).pathname)) return;
-    inFlight.add(e.requestId);
-    lastChange = Date.now();
-  });
+  cdp.on("Network.requestWillBeSent", (e) => (inFlight.add(e.requestId), (lastChange = Date.now())));
   cdp.on("Network.loadingFinished", (e) => ((bytes += e.encodedDataLength), inFlight.delete(e.requestId), (lastChange = Date.now())));
   cdp.on("Network.loadingFailed", (e) => (inFlight.delete(e.requestId), (lastChange = Date.now())));
   const start = Date.now();
