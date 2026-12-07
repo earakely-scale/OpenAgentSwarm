@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import { isBusy } from "@/lib/leaving";
 
 type Analytics = Window & { va?: (...args: unknown[]) => void; vaq?: unknown[][] };
 
@@ -62,7 +63,7 @@ export function EmbedRefresh({ seconds }: { seconds: number }) {
   const boxed = useSandboxed();
   useEffect(() => {
     const id = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || isBusy()) return;
       if (boxed) location.reload();
       else router.refresh();
     }, seconds * 1000);

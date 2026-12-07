@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { replaceAddress } from "@/lib/landing";
 import { FILTERS, isFilter, type Filter } from "@/lib/infra/model";
 import s from "./Infra.module.css";
 
@@ -17,7 +18,7 @@ export function useFilter(): [Filter, (f: Filter) => void] {
     const u = new URL(window.location.href);
     if (next === "all") u.searchParams.delete("show");
     else u.searchParams.set("show", next);
-    window.history.replaceState(window.history.state, "", u);
+    replaceAddress(u);
   };
   return [f, set];
 }

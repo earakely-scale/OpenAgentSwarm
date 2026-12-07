@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { ListKeys } from "@/components/keys/ListKeys";
+import { replaceAddress } from "@/lib/landing";
 import { agentHref, entryPath, hostApi, PAGE, proposalHref, taskHref, utcTime } from "@/lib/logPaths";
 import { entryLine, kindLabel, timeEntries, type EntryView } from "@/lib/logView";
 import s from "./Log.module.css";
@@ -116,7 +117,7 @@ export function LogExplorer({ host, handle, entries, pages: first, error, titles
     else q.delete("actor");
     const qs = q.toString();
     const next = `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`;
-    if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", next);
+    if (next !== `${location.pathname}${location.search}${location.hash}`) replaceAddress(next);
   }, [group, actor]);
 
   const list = useMemo(() => {

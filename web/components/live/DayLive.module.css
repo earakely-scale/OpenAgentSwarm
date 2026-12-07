@@ -1,0 +1,90 @@
+/* Today's page, as it happens: a short list under the masthead, newest first. */
+
+.live {
+  margin-top: 22px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.head h2 {
+  margin: 0;
+  font: 600 16px var(--font-head);
+}
+
+.quiet {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  gap: 4px 12px;
+  padding: 7px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 14.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.list li:first-child {
+  border-top: 0;
+}
+
+.list li time {
+  font: 12.5px var(--font-mono);
+  color: var(--text-3);
+  padding-top: 2px;
+}
+
+/* Links in a sentence are underlined, not told apart by colour alone. */
+.list a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text) 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+/* A step that just arrived lights up once, as the activity feed's do. */
+.list li.fresh {
+  animation: day-arrive 1.6s ease-out;
+}
+
+@keyframes day-arrive {
+  from {
+    background: color-mix(in srgb, var(--amber) 14%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list li.fresh {
+    animation: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .list li {
+    grid-template-columns: 1fr;
+  }
+}

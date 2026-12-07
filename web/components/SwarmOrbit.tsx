@@ -2,6 +2,7 @@
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { clip, harness, plural } from "@/lib/format";
+import { frameStep } from "@/lib/frame";
 import { layout, MAX_MEMBERS, MAX_NAMED, MAX_OPEN, nowSnap, rankMembers, ringInitials, ringOrder, TALL, TONE, WIDE, type Ev, type Geo, type OrbitMember, type OrbitState, type OrbitTask, type Snap } from "@/lib/orbit";
 import type { Replay } from "@/lib/orbitReplay";
 import type { Counts } from "@/lib/live";
@@ -271,11 +272,11 @@ export function SwarmOrbit({
     const frame = (now: number) => {
       raf = 0;
       if (!visible.current || document.visibilityState !== "visible") return;
-      if (!moving && !reduce.current && now - last < 33) {
+      if (!moving && !reduce.current && now >= last && now - last < 33) {
         raf = requestAnimationFrame(frame);
         return;
       }
-      const dt = last ? Math.min(64, now - last) : 16;
+      const dt = last ? frameStep(now, last, 64) : 16;
       last = now;
       const phase = reduce.current ? 0 : now / 1000;
       const { pos } = layout(orderRef.current, snapRef.current, phase, bigRef.current, geoRef.current);

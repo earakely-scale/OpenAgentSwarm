@@ -2,6 +2,7 @@
 
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { clip } from "@/lib/format";
+import { frameStep } from "@/lib/frame";
 import type { Ev, Snap } from "@/lib/orbit";
 import { eventsOf, replayStart, replayTo, type Replay } from "@/lib/orbitReplay";
 import type { Timeline } from "@/lib/types";
@@ -111,7 +112,7 @@ export function ReplayDriver({ ctl, events, speed }: { ctl: ReplayCtl; events: E
     };
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      const dt = Math.min(64, now - last);
+      const dt = frameStep(now, last, 64);
       last = now;
       ctl.vt.current = Math.min(total, ctl.vt.current + dt * rate);
       const from = ctl.cursor.current;

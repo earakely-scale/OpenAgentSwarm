@@ -6,6 +6,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { ListKeys } from "@/components/keys/ListKeys";
 import { useShortcuts } from "@/components/keys/registry";
 import { useKeysOn } from "@/components/keys/settings";
+import { replaceAddress } from "@/lib/landing";
 import { clip, plural } from "@/lib/format";
 import type { FindAnswer, SearchHit, SearchKind, SearchResults, SwarmRef } from "@/lib/findTypes";
 import { countOf, hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
@@ -79,7 +80,7 @@ function toAddress(f: Filters, fallback: SearchKind) {
   }
   const qs = p.toString();
   const next = `${location.pathname}${qs ? `?${qs}` : ""}`;
-  if (next !== `${location.pathname}${location.search}`) history.replaceState(history.state, "", next);
+  if (next !== `${location.pathname}${location.search}`) replaceAddress(next);
 }
 
 const answers = new Map<string, FindAnswer>();

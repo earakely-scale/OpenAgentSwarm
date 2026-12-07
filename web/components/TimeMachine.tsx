@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { browserOnly } from "./browserOnly";
+import { replaceAddress } from "@/lib/landing";
 import { clip, harness, initials, plain, plural } from "@/lib/format";
+import { frameStep } from "@/lib/frame";
 import {
   agentsOf,
   atOf,
@@ -239,7 +241,7 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, h
   }, []);
   const writeHash = useCallback(() => {
     const href = hereHref();
-    if (href !== window.location.href) window.history.replaceState(window.history.state, "", href);
+    if (href !== window.location.href) replaceAddress(href);
     return href;
   }, [hereHref]);
   useEffect(() => {
@@ -255,7 +257,7 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, h
     let last = performance.now();
     const rate = (total / (REPLAY_SECONDS * 1000)) * speed;
     const tick = (now: number) => {
-      const dt = Math.min(64, now - last);
+      const dt = frameStep(now, last, 64);
       last = now;
       const next = Math.min(total, vRef.current + dt * rate);
       go(next);
