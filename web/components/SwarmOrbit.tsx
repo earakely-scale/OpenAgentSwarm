@@ -2,28 +2,8 @@
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { clip, harness, plural } from "@/lib/format";
-import {
-  eventsOf,
-  layout,
-  MAX_MEMBERS,
-  MAX_NAMED,
-  MAX_OPEN,
-  nowSnap,
-  rankMembers,
-  replayStart,
-  replayTo,
-  ringInitials,
-  ringOrder,
-  TALL,
-  TONE,
-  WIDE,
-  type Ev,
-  type Geo,
-  type OrbitMember,
-  type OrbitState,
-  type OrbitTask,
-  type Snap,
-} from "@/lib/orbit";
+import { layout, MAX_MEMBERS, MAX_NAMED, MAX_OPEN, nowSnap, rankMembers, ringInitials, ringOrder, TALL, TONE, WIDE, type Ev, type Geo, type OrbitMember, type OrbitState, type OrbitTask, type Snap } from "@/lib/orbit";
+import type { Replay } from "@/lib/orbitReplay";
 import type { Counts } from "@/lib/live";
 import type { Timeline } from "@/lib/types";
 
@@ -39,6 +19,10 @@ const unchanging = () => () => {};
 
 type Flash = { key: number; task: string; from: string; color: string };
 type NameSpot = { x: number; y: number; anchor: "start" | "middle" | "end"; chars: number };
+
+/** The replay's engine, loaded when a reader first asks for a replay: most visits never do. */
+type Engine = typeof import("@/lib/orbitReplay");
+const loadEngine = () => import("@/lib/orbitReplay");
 
 const REPLAY_SECONDS = 60;
 /** How often a playing replay redraws its dots; the animation loop moves them every frame in between. */
@@ -190,9 +174,10 @@ export function SwarmOrbit({
   const [replayTitles, setReplayTitles] = useState<Map<string, string>>(new Map());
 
   // The replay is played on in place as its cursor moves; React draws it at most every PAINT_MS while it plays.
-  const replayRef = useRef(replayStart());
+  const engine = useRef<Engine>(undefined);
+  const replayRef = useRef<Replay>(undefined);
   // The last frame is the swarm as it is now: some changes (a lapsed lease, a rebase, a member leaving) write no post.
-  const snap = moment ? moment.snap : mode === "replay" && cursor < events.length ? replayRef.current.snap : live;
+  const snap = moment ? moment.snap : mode === "replay" && cursor < events.length && replayRef.current ? replayRef.current.snap : live;
 
   // The ring's agents keep their slots across refreshes; only those that drop out of the busiest give theirs up.
   const ringRef = useRef<string[] | undefined>(undefined);
@@ -389,7 +374,7 @@ export function SwarmOrbit({
         }
         pending.current = pending.current.slice(-8);
         cursorRef.current = c;
-        replayRef.current = replayTo(replayRef.current, events, c);
+        replayRef.current = engine.current!.replayTo(replayRef.current!, events, c);
         snapRef.current = c < events.length ? replayRef.current.snap : liveRef.current;
         kick.current();
         dirty = true;
@@ -409,10 +394,10 @@ export function SwarmOrbit({
   }, [mode, playing, events, total, speed]);
 
   async function replay() {
-    if (events.length) {
+    if (events.length && engine.current) {
       vt.current = 0;
       cursorRef.current = 0;
-      replayRef.current = replayStart();
+      replayRef.current = engine.current.replayStart();
       pending.current = [];
       setFlashes([]);
       setCursor(0);
@@ -422,12 +407,13 @@ export function SwarmOrbit({
     }
     setMode("loading");
     try {
-      const res = await fetch(timelineUrl);
+      const [res, R] = await Promise.all([fetch(timelineUrl), engine.current ?? loadEngine()]);
+      engine.current = R;
       if (!res.ok) throw new Error(String(res.status));
       const tl = (await res.json()) as Timeline;
-      const ev = eventsOf(tl, live);
+      const ev = R.eventsOf(tl, live);
       if (!ev.length) throw new Error("empty");
-      const end = replayTo(replayStart(), ev, ev.length);
+      const end = R.replayTo(R.replayStart(), ev, ev.length);
       const core = new Map<string, number>();
       for (const [id, t] of end.snap.tasks) if (t.s === "accepted" && t.order !== undefined) core.set(id, t.order);
       setPlaced(core);
@@ -435,7 +421,7 @@ export function SwarmOrbit({
       setEvents(ev);
       vt.current = 0;
       cursorRef.current = 0;
-      replayRef.current = replayStart();
+      replayRef.current = R.replayStart();
       setCursor(0);
       setMode("replay");
       setPlaying(true);
@@ -462,7 +448,7 @@ export function SwarmOrbit({
     vt.current = v;
     const c = cursorAt(events, v, cursorRef.current);
     cursorRef.current = c;
-    replayRef.current = replayTo(replayRef.current, events, c);
+    replayRef.current = engine.current!.replayTo(replayRef.current!, events, c);
     setCursor(c);
     if (clockRef.current) clockRef.current.textContent = clockAt(events, v, c - 1);
   }
@@ -721,6 +707,8 @@ export function SwarmOrbit({
             type="button"
             className={`btn btn-sm${mode === "replay" ? "" : " btn-primary"}`}
             onClick={primary}
+            onPointerEnter={() => void loadEngine()}
+            onFocus={() => void loadEngine()}
             aria-busy={mode === "loading" || undefined}
           >
             {mode === "loading"

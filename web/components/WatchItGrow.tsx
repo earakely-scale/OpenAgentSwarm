@@ -1,11 +1,11 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
+import { browserOnly } from "./browserOnly";
 import type { HistoryTimeline, Step } from "@/lib/history";
 import s from "./CodeGrowth.module.css";
 
-const CodeGrowth = dynamic(() => import("./CodeGrowth").then((m) => m.CodeGrowth), { ssr: false });
+const CodeGrowth = browserOnly(() => import("./CodeGrowth").then((m) => m.CodeGrowth));
 /** The history's reading of a timeline, which the player needs and the page doesn't until the button is pressed. */
 const history = () => import("@/lib/history");
 

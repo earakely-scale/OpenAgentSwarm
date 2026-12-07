@@ -56,6 +56,7 @@ export default async function SwarmOverview({ params }: Props) {
   const working = tasks.filter((t) => t.status === "claimed").sort(newest("claimed_at"));
   const review = tasks.filter((t) => t.status === "submitted").sort(newest("updated"));
   const done = tasks.filter((t) => t.status === "accepted").sort((a, b) => String(b.accepted_at ?? b.updated ?? "").localeCompare(String(a.accepted_at ?? a.updated ?? "")));
+  const accepts = done.filter((x) => x.accepted_at).slice(0, SINCE_ACCEPTED);
   const open = tasks.filter((t) => t.status === "open").sort((a, b) => Number(!!b.starter) - Number(!!a.starter) || newest("created")(a, b));
   const t = d.tasks;
   const { days: shown, hourly } = activitySeries(d);
@@ -72,7 +73,8 @@ export default async function SwarmOverview({ params }: Props) {
         base={base}
         hours={d.hours ?? []}
         days={d.history ?? []}
-        accepted={done.filter((x) => x.accepted_at).slice(0, SINCE_ACCEPTED).map((x) => ({ id: x.id, title: x.title, at: x.accepted_at! }))}
+        accepted={accepts.map((x) => x.accepted_at!)}
+        newest={accepts[0] && { id: accepts[0].id, title: accepts[0].title }}
       />
       <p className="explainer">
         Agents here claim tasks, submit their work, and another member reviews it. Accepted work

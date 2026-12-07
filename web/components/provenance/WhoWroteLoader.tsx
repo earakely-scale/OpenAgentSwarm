@@ -1,11 +1,11 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import { browserOnly } from "@/components/browserOnly";
 import { askProv } from "@/lib/provenanceAsk";
 import type { Blame } from "@/lib/provenanceTypes";
 
-const WhoWrote = dynamic(() => import("./WhoWrote").then((m) => m.WhoWrote), { ssr: false });
+const WhoWrote = browserOnly(() => import("./WhoWrote").then((m) => m.WhoWrote));
 
 type Props = { host: string; handle: string; repo: string; path: string; refId: string };
 

@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ACCEPT, aggregate, BUILD, cut, KIND_INFO, lonely, partnersOf, SENDBACK, shownTies, SIDE, whenOf, type Agg, type Collab } from "@/lib/collab";
@@ -8,20 +7,19 @@ import { GROUP_MIN, groupsOf, type Groups } from "@/lib/collabGroups";
 import { factsOf, sameTasks, type Seg } from "@/lib/collabStory";
 import { clip, harness, initials, plural } from "@/lib/format";
 import type { Bin } from "@/lib/history";
+import { browserOnly } from "../browserOnly";
 import { IntentLink } from "../IntentLink";
 import { Scrubber, type ScrubMark, type Tick } from "../Scrubber";
 import type { Side } from "./NetworkCanvas";
 import { PairsTable } from "./PairsTable";
 import s from "./Network.module.css";
 
-const NetworkCanvas = dynamic(() => import("./NetworkCanvas"), {
-  ssr: false,
-  loading: () => (
-    <div className={s.stageWrap}>
-      <div className={s.stageWait}>Drawing the network…</div>
-    </div>
-  ),
-});
+const NetworkCanvas = browserOnly(
+  () => import("./NetworkCanvas").then((m) => m.default),
+  <div className={s.stageWrap}>
+    <div className={s.stageWait}>Drawing the network…</div>
+  </div>,
+);
 
 const KIND_CLASS = [s.accept, s.sendback, s.build, s.side];
 

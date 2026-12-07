@@ -1,8 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { browserOnly } from "./browserOnly";
 import { clip, harness, initials, plain, plural } from "@/lib/format";
 import {
   agentsOf,
@@ -40,10 +40,7 @@ import s from "./TimeMachine.module.css";
 /** The orbit draws again only when the moment it is given changes, not on every frame the scrubber moves. */
 const Orbit = memo(SwarmOrbit);
 
-const CodeGrowth = dynamic(() => import("./CodeGrowth").then((m) => m.CodeGrowth), {
-  ssr: false,
-  loading: () => <div className={s.growthWait} aria-hidden="true" />,
-});
+const CodeGrowth = browserOnly(() => import("./CodeGrowth").then((m) => m.CodeGrowth), <div className={s.growthWait} aria-hidden="true" />);
 
 type Props = {
   id: string;
