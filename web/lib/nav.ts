@@ -2,11 +2,11 @@ import { leave } from "./leaving";
 
 const still = typeof window === "undefined" ? undefined : window.matchMedia("(prefers-reduced-motion: reduce)");
 
-/** How long a move takes before it shows that it is under way, with the bar (NavProgress) and a skeleton of the page it
- * goes to (Pending): a quicker one shows neither. */
+/** How long a move takes before it shows that it is under way, with the bar (NavProgress, whose delay moves.css
+ * repeats) and a skeleton of the page it goes to (Pending): a quicker one shows neither. */
 export const LATE_MS = 180;
 
-/** How long a move's view transition plays on once its page is shown: longer than any of a page's (navStyle.ts). */
+/** How long a move's view transition plays on once its page is shown: longer than any of a page's (moves.css). */
 const PLAYED_MS = 400;
 
 /** The address a link's move set off from, until the page it goes to is shown: what the progress bar waits on
@@ -22,7 +22,7 @@ const tell = () => watchers.forEach((w) => w());
 /**
  * Marks a move by a link as begun; a link to the page the reader is on moves nowhere. Unless the reader asks for less
  * motion, the root carries data-moving from now until the move's view transition has played: what the moves' styles
- * (navStyle.ts) and the swarm page's transition (PageTransition) key on, rather than the transition's types, which
+ * (moves.css) and the swarm page's transition (PageTransition) key on, rather than the transition's types, which
  * React gives whichever transition commits first, a lazy part of the page revealed while the move waits included.
  */
 export function navStarted(href: string) {
