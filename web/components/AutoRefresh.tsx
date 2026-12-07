@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useTransition } from "react";
 import { isLanding, setLanding } from "@/lib/landing";
-import { isBusy, leave } from "@/lib/leaving";
+import { isBusy, isLeaving, leave } from "@/lib/leaving";
 import type { LiveEvent } from "@/lib/live";
 import type { FeedSnap } from "./live/feed";
 
@@ -34,6 +34,26 @@ if (typeof document !== "undefined") {
     true,
   );
   window.addEventListener("popstate", leave);
+}
+
+/** What a Navigation API navigate event says, where the browser has one. */
+type Navigate = Event & {
+  navigationType: "push" | "replace" | "reload" | "traverse";
+  userInitiated: boolean;
+  destination: { url: string; sameDocument: boolean };
+};
+
+/**
+ * As a navigation the browser starts (an address typed, a bookmark, Reload) sets off, Safari and Firefox cancel the
+ * page's requests in flight, before pagehide. Next takes a refresh cancelled so for one that failed and loads the page
+ * again, which calls off the reader's navigation and keeps them where they were. While they leave, such a load of the
+ * page they're leaving, which the page starts itself, is called off.
+ */
+function stayGone(e: Event) {
+  const n = e as Navigate;
+  if (!isLeaving() || n.userInitiated || !n.cancelable || n.destination.sameDocument || (n.navigationType !== "push" && n.navigationType !== "replace")) return;
+  const to = new URL(n.destination.url);
+  if (to.origin === location.origin && to.pathname + to.search === location.pathname + location.search) n.preventDefault();
 }
 
 type Router = { refresh: () => void };
@@ -176,6 +196,19 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
       if (land === read) land = undefined;
     };
   }, [read]);
+  // A swarm's page, which reads itself again, hears of a navigation the browser starts: beforeunload is the reader
+  // leaving. The feed's stream it holds open keeps it out of the back-forward cache already, which a listener for it
+  // would in Firefox. An embed leaves with the page around it, which it mustn't keep out of that cache.
+  useEffect(() => {
+    if (window.top !== window) return;
+    const nav = (window as { navigation?: EventTarget }).navigation;
+    window.addEventListener("beforeunload", leave);
+    nav?.addEventListener("navigate", stayGone);
+    return () => {
+      window.removeEventListener("beforeunload", leave);
+      nav?.removeEventListener("navigate", stayGone);
+    };
+  }, []);
   useEffect(() => setLanding(reading), [reading]);
   useEffect(() => {
     refreshedAt = Date.now();
