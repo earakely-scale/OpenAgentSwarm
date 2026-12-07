@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import s from "./Attempts.module.css";
+import { isStill } from "@/lib/still";
 
 export type AttemptMeta = { n: number; tone: string; label: string; short: string; gap?: string };
 
@@ -49,7 +50,7 @@ export function AttemptStepper({ metas, panels }: { metas: AttemptMeta[]; panels
 
   useEffect(() => {
     if (!jump) return;
-    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const smooth = !isStill();
     document.getElementById("attempts")?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
   }, [jump]);
 

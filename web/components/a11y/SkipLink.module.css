@@ -1,0 +1,25 @@
+/* Out of sight until it has focus, then over the header's brand, in the header's own place. */
+.skip {
+  position: absolute;
+  left: var(--gutter);
+  top: 10px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font-weight: 650;
+  font-size: 15px;
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+.skip:hover {
+  color: var(--amber-ink);
+}

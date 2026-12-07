@@ -29,6 +29,7 @@ import { agentHref, commitHref, taskHref, type Blame, type BriefBlame } from "@/
 import type { FileLines } from "@/lib/reviewTypes";
 import { agentShades } from "@/lib/shades";
 import s from "./Life.module.css";
+import { isStill, stillQuery } from "@/lib/still";
 
 /** A file's text at a step, none and `gone` where the step deleted it. */
 type Lines = FileLines & { gone?: boolean };
@@ -116,13 +117,11 @@ async function readBlame<T extends BriefBlame>(host: string, handle: string, rep
   }
 }
 
-const REDUCE = "(prefers-reduced-motion: reduce)";
-
 /** Whether the reader asks for less motion: read as the player first draws, which only the browser does, and as it changes. */
 function useReducedMotion() {
-  const [on, setOn] = useState(() => matchMedia(REDUCE).matches);
+  const [on, setOn] = useState(() => isStill());
   useEffect(() => {
-    const mq = matchMedia(REDUCE);
+    const mq = stillQuery();
     const read = () => setOn(mq.matches);
     mq.addEventListener("change", read);
     return () => mq.removeEventListener("change", read);
@@ -267,7 +266,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     const kept = [...section.children].filter((c): c is HTMLElement => c instanceof HTMLElement && !c.contains(el) && !c.classList.contains("file-head") && c.style.display !== "none");
     for (const c of kept) c.style.display = "none";
     const top = section.getBoundingClientRect().top;
-    if (top < BELOW_TABS - 8 || top > innerHeight * 0.3) scrollTo({ top: scrollY + top - BELOW_TABS, behavior: matchMedia(REDUCE).matches ? "auto" : "smooth" });
+    if (top < BELOW_TABS - 8 || top > innerHeight * 0.3) scrollTo({ top: scrollY + top - BELOW_TABS, behavior: isStill() ? "auto" : "smooth" });
     return () => {
       for (const c of kept) c.style.display = "";
       try {
@@ -277,7 +276,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   }, []);
 
   useEffect(() => {
-    if (autoplay && n > 1 && !matchMedia(REDUCE).matches) setPlaying(true);
+    if (autoplay && n > 1 && !isStill()) setPlaying(true);
     if (focus) root.current?.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true });
   }, [autoplay, focus, n]);
 

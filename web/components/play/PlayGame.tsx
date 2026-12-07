@@ -26,6 +26,7 @@ import { PlayPuzzle } from "./PlayPuzzle";
 import { PlayStage } from "./PlayStage";
 import { announcement, asideText, clock, entryText, HARNESS_LABEL, HARNESSES, harnessColor, narrate, short, who } from "./playText";
 import s from "./Play.module.css";
+import { isStill } from "@/lib/still";
 
 const KEY = "oas-play";
 const TICK_MS = 200;
@@ -151,7 +152,7 @@ export function PlayGame({ swarms, target, reachable }: { swarms: RealSwarm[]; t
     const top = (stuck ? h : (consoleRef.current ?? h)).getBoundingClientRect().top;
     const heading = h.getBoundingClientRect().top;
     if (heading < cover + 4 || heading > innerHeight - 140)
-      window.scrollBy({ top: top - cover - 14, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      window.scrollBy({ top: top - cover - 14, behavior: isStill() ? "auto" : "smooth" });
   }, [st.step]);
 
   const n = narrate(st, resumed);

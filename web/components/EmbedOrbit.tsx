@@ -13,6 +13,7 @@ import { AutoRefresh } from "./AutoRefresh";
 import { useSandboxed } from "./EmbedDocument";
 import { Logo } from "./Logo";
 import s from "./Embed.module.css";
+import { stillQuery } from "@/lib/still";
 
 const REPLAY_S = 20;
 const REFRESH_S = 30;
@@ -146,7 +147,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
     const el = canvas.current!;
     const ctx = el.getContext("2d")!;
     const st = state.current;
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const reduce = stillQuery();
     let fonts: Fonts = pageFonts();
     let wide = true;
     // One motion for the embed's life: a refresh hands it the ring's order, and only work it hasn't seen pops in.

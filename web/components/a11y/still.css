@@ -1,0 +1,13 @@
+/* The site held still (lib/still.ts): what moves on its own stops, as it does for a system that asks for less motion,
+   and what would glide, from a sheet to a scroll, arrives at once. */
+html[data-still] *,
+html[data-still] *::before,
+html[data-still] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-still] {
+  scroll-behavior: auto !important;
+}

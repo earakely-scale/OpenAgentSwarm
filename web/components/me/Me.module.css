@@ -785,7 +785,7 @@
 .input {
   height: 44px;
   border-radius: 12px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--field);
   background: var(--ink-0);
   color: var(--text);
   font: inherit;

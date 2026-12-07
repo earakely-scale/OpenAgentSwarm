@@ -7,6 +7,7 @@ import { GROUP_MIN, type Groups } from "@/lib/collabGroups";
 import { ForceLayout, type Link } from "@/lib/forceLayout";
 import { clip, harness, initials } from "@/lib/format";
 import s from "./Network.module.css";
+import { stillQuery } from "@/lib/still";
 
 export type Side = "left" | "right";
 
@@ -261,7 +262,7 @@ class Engine {
     });
     scheme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     this.cleanup.push(() => scheme.disconnect());
-    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const motion = stillQuery();
     this.reduced = motion.matches;
     const onMotion = () => {
       this.reduced = motion.matches;
@@ -292,6 +293,12 @@ class Engine {
     const move = (ev: PointerEvent) => this.move(ev);
     const up = (ev: PointerEvent) => this.up(ev);
     const leave = () => this.setHover(null);
+    // A double click brings the spot it lands on to the middle, nearer: panning and zooming without a drag (WCAG 2.5.7).
+    const dbl = (ev: MouseEvent) => {
+      const r = this.el.getBoundingClientRect();
+      this.centerAt(ev.clientX - r.left, ev.clientY - r.top, 1.6);
+    };
+    el.addEventListener("dblclick", dbl);
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
@@ -307,6 +314,7 @@ class Engine {
       () => el.removeEventListener("pointerup", up),
       () => el.removeEventListener("pointercancel", up),
       () => el.removeEventListener("pointerleave", leave),
+      () => el.removeEventListener("dblclick", dbl),
     );
     this.resize();
     this.update();
@@ -558,6 +566,19 @@ class Engine {
 
   zoomBy(f: number) {
     this.zoomAt(f, this.w / 2, this.h / 2);
+  }
+
+  /** The spot at (sx, sy) on screen moved to the middle, zoomed by f. */
+  centerAt(sx: number, sy: number, f: number) {
+    const v = this.view;
+    const k = Math.max(0.04, Math.min(6, v.k * f));
+    const wx = (sx - v.x) / v.k;
+    const wy = (sy - v.y) / v.k;
+    this.goal = { k, x: this.w / 2 - wx * k, y: this.h / 2 - wy * k };
+    this.userView = true;
+    if (this.reduced) this.view = { ...this.goal };
+    this.kick();
+    this.draw();
   }
 
   zoomAt(f: number, sx: number, sy: number) {

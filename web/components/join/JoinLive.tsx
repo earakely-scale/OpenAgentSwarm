@@ -14,11 +14,13 @@ import { Accepted, FirstTask, FollowMine } from "./FirstTask";
 import { fromNow, useClock } from "./clock";
 import { JoinHelp } from "./JoinHelp";
 import s from "./JoinLive.module.css";
+import { isStill } from "@/lib/still";
 
 const BADGE: Record<LiveStatus, { label: string; means: string }> = {
   live: { label: "Live", means: "the page checks the swarm for new entries every few seconds" },
   connecting: { label: "Connecting", means: "reaching the index again" },
   offline: { label: "Offline", means: "the index isn't answering; the page keeps trying" },
+  held: { label: "Held still", means: "the site is held still, so the page checks nothing until it's let go" },
 };
 
 /** After this long with no join, the page opens its checklist of what to look at. */
@@ -116,7 +118,7 @@ export function JoinLive(p: Props) {
   }, [focusTitle]);
   useEffect(() => {
     if (burst?.kind !== "join") return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = isStill();
     requestAnimationFrame(() => stage.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" }));
   }, [burst]);
 

@@ -8,6 +8,7 @@ import { Film, FPS, FRAMES, SECONDS, SIZE, storyOf, type Shape, type Story } fro
 import type { Detail, Timeline } from "@/lib/types";
 import { Sheet } from "./Sheet";
 import s from "./Share.module.css";
+import { isStill } from "@/lib/still";
 
 type Kind = "mp4" | "live";
 type Phase =
@@ -52,7 +53,7 @@ export default function TimelapseMaker({ swarm, onClose }: { swarm: ShareSwarm; 
   const was = useRef(phase.at);
 
   useEffect(() => {
-    reduce.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    reduce.current = isStill();
     let gone = false;
     (async () => {
       try {

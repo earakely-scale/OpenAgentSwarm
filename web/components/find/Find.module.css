@@ -19,7 +19,7 @@
   height: 56px;
   padding: 0 14px 0 18px;
   background: var(--ink-1);
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--field);
   border-radius: 14px;
   color: var(--text-3);
 }
@@ -204,7 +204,7 @@
   width: 190px;
   max-width: 100%;
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field);
   border-radius: 8px;
   background: var(--ink-1);
   color: var(--text);

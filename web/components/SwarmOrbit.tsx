@@ -26,6 +26,8 @@ import {
 } from "@/lib/orbit";
 import type { Counts } from "@/lib/live";
 import type { Timeline } from "@/lib/types";
+import { stillQuery } from "@/lib/still";
+import { useEscape } from "./a11y/useEscape";
 
 export type { OrbitMember, OrbitTask };
 
@@ -187,6 +189,13 @@ export function SwarmOrbit({
   const [flashes, setFlashes] = useState<Flash[]>([]);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
+  useEscape(
+    !!hover || !!focus,
+    useCallback(() => {
+      setHover(null);
+      setFocus(null);
+    }, []),
+  );
   const [replayTitles, setReplayTitles] = useState<Map<string, string>>(new Map());
 
   // The replay is played on in place as its cursor moves; React draws it at most every PAINT_MS while it plays.
@@ -272,7 +281,7 @@ export function SwarmOrbit({
   }, []);
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mq = stillQuery();
     const onMotion = () => {
       reduce.current = mq.matches;
       kick.current();

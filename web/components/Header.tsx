@@ -1,4 +1,5 @@
 import { REPO } from "@/lib/format";
+import { SkipLink } from "./a11y/SkipLink";
 import { IntentLink } from "./IntentLink";
 import { Logo } from "./Logo";
 import { SearchTrigger } from "./search/SearchTrigger";
@@ -7,6 +8,7 @@ import { ThemeControl } from "./theme/ThemeControl";
 export function Header({ sample }: { sample: boolean }) {
   return (
     <header className="site-head">
+      <SkipLink />
       <div className="wrap">
         <IntentLink href="/" className="brand" aria-label="OpenAgentSwarms home">
           <Logo />

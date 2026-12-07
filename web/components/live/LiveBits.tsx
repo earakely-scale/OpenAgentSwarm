@@ -13,6 +13,7 @@ const BADGE: Record<LiveStatus, { label: string; means: string }> = {
   live: { label: "Live", means: "the page checks for new events every few seconds" },
   connecting: { label: "Connecting", means: "reaching the index" },
   offline: { label: "Offline", means: "the index isn't answering; the page keeps trying" },
+  held: { label: "Held still", means: "you held the site still, so the page shows what it had until you let it go" },
 };
 
 /** How the page follows its swarm, in a word, with what that means on hover and for screen readers. */

@@ -36,6 +36,9 @@ export function CommandLine({ cmd, name }: { cmd: string; name: string }) {
       >
         {copied ? "Copied" : "Copy"}
       </button>
+      <span role="status" className="sr-only">
+        {copied ? "Copied" : ""}
+      </span>
     </div>
   );
 }

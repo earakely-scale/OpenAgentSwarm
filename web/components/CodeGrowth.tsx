@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { clip, harness } from "@/lib/format";
 import {
   authorsOf,
@@ -26,6 +26,8 @@ import type { Scheme } from "@/lib/theme";
 import type { RepoMap } from "@/lib/types";
 import { useScheme } from "@/lib/useScheme";
 import s from "./CodeGrowth.module.css";
+import { isStill } from "@/lib/still";
+import { useEscape } from "./a11y/useEscape";
 
 type Props = {
   swarm: string;
@@ -135,6 +137,7 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
   const [problem, setProblem] = useState<"" | "old" | "error">("");
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [tip, setTip] = useState<{ x: number; y: number; f: GFile; below: boolean } | null>(null);
+  useEscape(!!tip, useCallback(() => setTip(null), []));
   const [k, setK] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -170,7 +173,7 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
   };
 
   useEffect(() => {
-    reduce.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    reduce.current = isStill();
     const el = box.current;
     if (!el) return;
     const io = new IntersectionObserver(([e]) => e.isIntersecting && setSeen(true), { rootMargin: "300px" });

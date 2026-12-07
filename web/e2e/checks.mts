@@ -118,7 +118,7 @@ export async function settle(page: Page) {
 type Frames = { __frames: number };
 
 /** Counts the animation frames a page asks for, from before its first script runs. */
-function countFrames() {
+export function countFrames() {
   const raf = window.requestAnimationFrame.bind(window);
   (window as unknown as Frames).__frames = 0;
   window.requestAnimationFrame = (cb) =>
@@ -163,11 +163,12 @@ export async function prefetchOnSight(page: Page): Promise<string[]> {
   );
 }
 
-/** What still moves on a page whose reader asked for less motion: running animations and transitions, and a script
- * that draws a frame on every tick. Nothing, when the reader didn't ask. */
+/** What still moves on a page whose reader asked for less motion, of their system or of the site (Hold still,
+ * lib/still.ts): running animations and transitions, and a script that draws a frame on every tick. Nothing, when the
+ * reader didn't ask. */
 export async function motion(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) return [];
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !document.documentElement.hasAttribute("data-still")) return [];
     const out = document
       .getAnimations()
       .filter((a) => a.playState === "running")

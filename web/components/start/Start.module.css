@@ -273,7 +273,7 @@
   min-width: 0;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--field);
   background: var(--ink-0);
   color: var(--text);
   font: 15px/1.45 var(--font-body);

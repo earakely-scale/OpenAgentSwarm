@@ -6,6 +6,8 @@ import { layout, TONE, type Geo, type OrbitMember, type OrbitState, type Snap } 
 import { asleep, BOTS, CREDITS_NEEDED, HERON, LEASE_MS, LYNX, OTTER, type State } from "@/lib/play";
 import { harnessColor } from "./playText";
 import s from "./Play.module.css";
+import { stillQuery } from "@/lib/still";
+import { useEscape } from "@/components/a11y/useEscape";
 
 const GEO: Geo = { w: 1000, h: 600, cx: 500, cy: 300, orx: 452, ory: 262, arx: 300, ary: 176 };
 
@@ -88,6 +90,7 @@ export function PlayStage({
   const snap = useMemo(() => snapOf(st), [st]);
   const view = layout(ring, snap, 0, big, geo);
   const [tip, setTip] = useState<{ id: string; x: number; y: number } | null>(null);
+  useEscape(!!tip, useCallback(() => setTip(null), []));
   const [flashes, setFlashes] = useState<Flash[]>([]);
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -111,7 +114,7 @@ export function PlayStage({
       if (e.isIntersecting) kick.current(true);
     });
     io.observe(el);
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mq = stillQuery();
     const onMotion = () => {
       reduce.current = mq.matches;
       kick.current(true);

@@ -277,6 +277,28 @@ const ringContrast = (p: Tab) =>
     return (hi + 0.05) / (lo + 0.05);
   });
 
+/** The statement's settings: Hold still marks the page and is kept, and the header's menu says so; the shortcuts' switch
+ * is the setting their help keeps. Each comes off again. */
+async function statementSettings(p: Tab) {
+  const still = p.getByRole("switch", { name: "Hold still" });
+  await expect(still, "the site moves until asked not to").toHaveAttribute("aria-checked", "false");
+  await still.click();
+  await expect(still).toHaveAttribute("aria-checked", "true");
+  await expect(p.locator("html"), "the page holds still at once").toHaveAttribute("data-still", "");
+  expect(await p.evaluate(() => localStorage.getItem("oas:still")), "the choice is kept").toBe("on");
+  await p.getByRole("button", { name: /^Theme:/ }).click();
+  await expect(p.getByRole("menuitemcheckbox", { name: "Hold still" }), "the header's menu has the same choice").toHaveAttribute("aria-checked", "true");
+  await p.keyboard.press("Escape");
+  await still.click();
+  await expect(p.locator("html")).not.toHaveAttribute("data-still");
+  const keys = p.getByRole("switch", { name: "Single-key shortcuts" });
+  await expect(keys).toHaveAttribute("aria-checked", "true");
+  await keys.click();
+  expect(await p.evaluate(() => localStorage.getItem("oas:keys")), "the shortcuts' setting is the one their help keeps").toBe("off");
+  await keys.click();
+  await expect(keys).toHaveAttribute("aria-checked", "true");
+}
+
 /** Every accessibility problem axe finds inside `within`, whatever its impact, once its entrance has ended. */
 async function axeIn(p: Tab, within: string) {
   await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
@@ -2323,6 +2345,7 @@ export const PAGES: Row[] = [
   { name: "open data of an unknown swarm", path: `/data/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // The reference renders from its own copy of the document, so it shows itself while the index is down.
   { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
+  { name: "accessibility", path: "/accessibility", landmark: h1("Accessibility statement"), static: true, says: /WCAG 2\.2, level AA/, act: statementSettings },
   // The CLI reference is built from its own copy, web/lib/docs/cli.json, which a Go test holds to the CLI.
   { name: "docs", path: "/docs", landmark: h1("Operator docs"), static: true, says: /What runs where[\s\S]*Run a host[\s\S]*Environment variables[\s\S]*OAS_HOME/, act: all(docsMap, headingsInOrder, docsFinder) },
   { name: "docs of a service", path: "/docs/host", landmark: h1("oas host"), static: true, says: /runs until stopped[\s\S]*oas host --url <url> \[flags\][\s\S]*required/, act: all(docsFlag, headingsInOrder, docsGroup) },

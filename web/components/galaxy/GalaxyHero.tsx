@@ -5,6 +5,7 @@ import { clip, plural } from "@/lib/format";
 import type { GalaxySystem } from "@/lib/galaxy";
 import type { StageProps } from "./GalaxyStage";
 import styles from "./GalaxyHero.module.css";
+import { stillQuery } from "@/lib/still";
 
 type Phase = "flat" | "shown" | "only";
 
@@ -51,7 +52,7 @@ export function GalaxyHero({
     const el = box.current;
     if (!el || !some) return;
     if (typeof WebGL2RenderingContext === "undefined" || sparing()) return setNever(true);
-    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const motion = stillQuery();
     if (motion.matches) return;
     let stop = false;
     let idle = 0;

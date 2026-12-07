@@ -7,7 +7,7 @@ import type { LiveEvent, LiveSnapshot } from "@/lib/live";
  * live: the page's polls are answered, so an event shows by its next poll after the index logs it. connecting:
  * the first poll hasn't come back yet. offline: the index isn't answering, and the page keeps trying, less and less often.
  */
-export type LiveStatus = "connecting" | "live" | "offline";
+export type LiveStatus = "connecting" | "live" | "offline" | "held";
 
 export type FeedHandlers = {
   /** New events, oldest first; `live` is false for those a page finds when it starts or comes back to following. */
@@ -38,13 +38,19 @@ const INPUT = ["pointerdown", "keydown", "wheel", "touchstart"];
  * Follows a swarm's events by polling /api/live, an answer every viewer of the swarm shares through the CDN, so it
  * costs the index the same however many watch. `after` is the newest event the page already shows.
  */
-export function useSwarmStream(swarm: string, after: number, on: FeedHandlers, { steady = false } = {}): LiveStatus {
+export function useSwarmStream(swarm: string, after: number, on: FeedHandlers, { steady = false, held = false } = {}): LiveStatus {
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const onRef = useRef(on);
   onRef.current = on;
   const afterRef = useRef(after);
 
   useEffect(() => {
+    // Held still (lib/still.ts), the page follows nothing until the reader lets it go, and then catches up from the last
+    // event it showed.
+    if (held) {
+      setStatus("held");
+      return;
+    }
     let stopped = false;
     let timer: number | undefined;
     let ctl: AbortController | undefined;
@@ -80,6 +86,7 @@ export function useSwarmStream(swarm: string, after: number, on: FeedHandlers, {
         if (fresh.length) {
           if (last >= 0 && list.length >= body.window && list[0].index > last) onRef.current.gap?.();
           last = fresh[fresh.length - 1].index;
+          afterRef.current = last;
           active = Date.now();
           const now = Date.now();
           onRef.current.events(
@@ -120,7 +127,7 @@ export function useSwarmStream(swarm: string, after: number, on: FeedHandlers, {
       for (const type of INPUT) window.removeEventListener(type, wake, opts);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [swarm, steady]);
+  }, [swarm, steady, held]);
 
   return status;
 }

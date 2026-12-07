@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId } from "react";
 import { isLeaving, leave } from "@/lib/leaving";
+import { heldStill } from "@/lib/still";
 
 /** When the page last read the index again, whichever part of it asked: each refresh puts off the next scheduled one. */
 let refreshedAt = 0;
@@ -64,7 +65,7 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   useEffect(() => {
     refreshedAt = Date.now();
     let id: ReturnType<typeof setTimeout>;
-    const worth = () => !wanted || wanted() || Date.now() - refreshedAt >= QUIET_REFRESH_MS;
+    const worth = () => !heldStill() && (!wanted || wanted() || Date.now() - refreshedAt >= QUIET_REFRESH_MS);
     const due = () => {
       const wait = refreshedAt + seconds * 1000 - Date.now();
       if (wait > 0) {

@@ -6,6 +6,7 @@ import type { Event } from "@/lib/types";
 import { EventRow } from "./EventRow";
 import { useLive } from "./live/LiveSwarm";
 import type { LiveStatus } from "./live/useSwarmStream";
+import { useKeptStill } from "@/lib/still";
 
 const key = (e: Event) => `${e.swarm}:${e.index}`;
 
@@ -13,6 +14,7 @@ const STATUS: Record<LiveStatus, string> = {
   live: "live",
   connecting: "connecting…",
   offline: "index unreachable",
+  held: "held still",
 };
 
 /** How often a feed outside a live swarm page asks for new events, while it's on screen. */
@@ -37,6 +39,7 @@ export function LiveFeed({
 }) {
   const live = useLive();
   const inside = live !== null;
+  const held = useKeptStill();
   const [polled, setPolled] = useState(initial.slice(0, limit));
   const [up, setUp] = useState(reachable);
   const [, tick] = useState(0);
@@ -44,7 +47,7 @@ export function LiveFeed({
   const [freshPolled, setFreshPolled] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (inside) {
+    if (inside || held) {
       const id = setInterval(() => tick((n) => n + 1), 15_000);
       return () => clearInterval(id);
     }
@@ -73,7 +76,7 @@ export function LiveFeed({
       stop = true;
       clearInterval(id);
     };
-  }, [swarm, limit, inside]);
+  }, [swarm, limit, inside, held]);
 
   const events = live ? live.events.slice(0, limit) : polled;
   const fresh = live ? live.fresh : freshPolled;

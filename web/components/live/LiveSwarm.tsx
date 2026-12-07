@@ -6,6 +6,7 @@ import { refresh, wantRefresh } from "@/components/AutoRefresh";
 import { apply, keyOf, total, worldOf, type Counts, type HoldRow, type LiveEvent, type LiveMember, type LiveTask, type World } from "@/lib/live";
 import type { Event } from "@/lib/types";
 import { publishCounts } from "./liveCounts";
+import { useKeptStill } from "@/lib/still";
 import { useSwarmStream, type LiveStatus } from "./useSwarmStream";
 
 /** A batch of events as it arrived, with the swarm as it stood just before it, which a play-by-play words them against. */
@@ -136,7 +137,8 @@ export function LiveSwarm({
   }, [catchUp]);
 
   const after = useMemo(() => initial.reduce((n, e) => Math.max(n, e.index), -1), [initial]);
-  const status = useSwarmStream(swarm, after, { events: onEvents, gap: onGap }, { steady });
+  const held = useKeptStill();
+  const status = useSwarmStream(swarm, after, { events: onEvents, gap: onGap }, { steady, held });
 
   const events = useMemo(() => all.slice(-SHOWN).reverse(), [all]);
 
