@@ -461,7 +461,8 @@
   padding: 6px 0;
   font-family: var(--font-mono);
   font-size: 12.8px;
-  line-height: 1.6;
+  /* Each line's number is a link to it: a row is at least a target's 24px. */
+  line-height: max(24px, 1.6em);
 }
 
 .row {

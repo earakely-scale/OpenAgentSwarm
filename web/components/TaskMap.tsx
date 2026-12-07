@@ -39,6 +39,7 @@ export function TaskMap({
   harnesses,
   matches,
   totals,
+  level = 3,
 }: {
   tasks: Task[];
   base: string;
@@ -47,6 +48,8 @@ export function TaskMap({
   matches?: Task[];
   /** For a big swarm, whose `tasks` are only those the map draws, how many are linked and how many alone in all. */
   totals?: { linked: number; alone: number };
+  /** The level of its headings: under a section's h2, as on a plan's page, or straight under the page's h1. */
+  level?: 2 | 3;
 }) {
   const g = useMemo(() => taskGraph(tasks), [tasks]);
   const draw = useMemo(() => drawing(g), [g]);
@@ -54,6 +57,7 @@ export function TaskMap({
   const [hotId, setHotId] = useState<string | null>(null);
   const [peek, setPeek] = useState<Task | null>(null);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const H = level === 2 ? "h2" : "h3";
 
   const hot = hotId === null ? null : (draw.at.get(hotId) ?? null);
   const { span, wide, narrow, indent, counts, alone, beadGroups } = draw;
@@ -222,7 +226,7 @@ export function TaskMap({
       {alone.length > 0 && (
         <section className={s.alone} aria-labelledby={`${uid}-alone`}>
           <div className={s.aloneHead}>
-            <h3 id={`${uid}-alone`}>On their own</h3>
+            <H id={`${uid}-alone`}>On their own</H>
             <span>
               {plural(totals?.alone ?? alone.length, "task")} that build on no other and that none build on
               {(totals?.alone ?? alone.length) > BEADS && `; the first ${BEADS} are here, the list has them all`}

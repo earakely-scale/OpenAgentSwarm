@@ -280,7 +280,7 @@ const ringContrast = (p: Tab) =>
 /** Every accessibility problem axe finds inside `within`, whatever its impact, once its entrance has ended. */
 async function axeIn(p: Tab, within: string) {
   await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
-  const r = await new AxeBuilder({ page: p }).include(within).analyze();
+  const r = await new AxeBuilder({ page: p }).include(within).options({ rules: { "target-size": { enabled: true } } }).analyze();
   return r.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html.replace(/\s+/g, " ").slice(0, 100)).join("; ")}`);
 }
 
@@ -2851,15 +2851,7 @@ export const PAGES: Row[] = [
  * What main already got wrong when this suite landed, by page, rule and place: a violation of the rule on one of these
  * pages, inside an element `within` matches, doesn't fail it. Fix one and delete its line; never add one for new work.
  */
-export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [
-  { pages: ["join", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
-  { pages: ["code", "folder"], rule: "nested-interactive", within: ".map-svg", why: "the code map is an image whose tiles are links" },
-  { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
-  { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
-  { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
-  { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
-  { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
-];
+export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [];
 
 const data = build(process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : undefined);
 

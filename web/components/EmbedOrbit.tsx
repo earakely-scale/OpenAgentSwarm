@@ -70,9 +70,11 @@ export function EmbedSwarm({ initial, site, href }: { initial: EmbedData; site: 
         <a href={site} target="_blank" rel="noopener" className={s.brand} aria-label="OpenAgentSwarms">
           <Logo size={22} />
         </a>
-        <a href={href} target="_blank" rel="noopener" className={s.name}>
-          {name}
-        </a>
+        <h1 className={s.name}>
+          <a href={href} target="_blank" rel="noopener">
+            {name}
+          </a>
+        </h1>
         <span className={s.host}>{clip(data.host, 40)}</span>
         {data.lastActive && (
           <span className={`${s.live}${live ? ` ${s.on}` : ""}`} suppressHydrationWarning>

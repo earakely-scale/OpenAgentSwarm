@@ -215,9 +215,9 @@ export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; 
         )
       ) : view === "map" ? (
         !paged ? (
-          <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} />
+          <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} level={2} />
         ) : mapped ? (
-          <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} />
+          <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} level={2} />
         ) : (
           waiting("the map", mapView)
         )

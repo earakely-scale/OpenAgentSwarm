@@ -238,7 +238,7 @@ test.describe("the site as an app", () => {
     await expect(page.getByRole("heading", { name: "What had just happened" })).toBeVisible();
     expect(await page.evaluate(() => (window as { __xss?: unknown }).__xss), "no member's script ran").toBeUndefined();
     expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
-    expect(await violations(page, "offline"), "no serious or critical accessibility violations").toEqual([]);
+    expect(await violations(page, "offline"), "no accessibility violations, at any impact").toEqual([]);
 
     // Search fetches nothing offline, even on its way to a click, and says why it doesn't open.
     const search = page.getByRole("button", { name: /^Search swarms/ });

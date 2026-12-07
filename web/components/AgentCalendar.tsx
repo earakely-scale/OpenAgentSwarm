@@ -167,9 +167,16 @@ export function AgentCalendar({ acts, from, now, color, id }: { acts: [number, n
                 <span className="sr-only">Day</span>
               </span>
               {hourTotals.map((n, h) => (
-                <span key={h} role="columnheader" className={s.hourHead} aria-label={`${hh(h)}:00`}>
+                <span key={h} role="columnheader" className={s.hourHead}>
                   <i style={{ height: `${Math.round((100 * n) / hourMax)}%` }} />
-                  {h % 6 === 0 && <b>{hh(h)}</b>}
+                  {h % 6 === 0 ? (
+                    <b>
+                      {hh(h)}
+                      <span className="sr-only">:00</span>
+                    </b>
+                  ) : (
+                    <span className="sr-only">{hh(h)}:00</span>
+                  )}
                 </span>
               ))}
             </div>

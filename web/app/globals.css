@@ -1279,6 +1279,9 @@ select.toggle {
 
 .prose a {
   color: var(--amber-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber-2) 40%, transparent);
+  text-underline-offset: 2px;
 }
 
 .constellation {

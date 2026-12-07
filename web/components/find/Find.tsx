@@ -446,6 +446,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
     <div className={s.find}>
       <form
         role="search"
+        aria-label={scope ? `Search ${scope.name}` : "Search every swarm"}
         className={s.box}
         onSubmit={(e) => {
           e.preventDefault();

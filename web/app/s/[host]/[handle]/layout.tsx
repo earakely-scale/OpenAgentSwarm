@@ -92,7 +92,7 @@ export default async function SwarmLayout({ children, params }: { children: Reac
           <JsonLd data={[swarmCrumbs(d), swarmNode(d)]} />
           {d.join === "open" ? (
             <>
-              <h3>Not followed yet</h3>
+              <h2 style={{ fontSize: 22, marginBottom: 8 }}>Not followed yet</h2>
               <p>
                 The index hasn&apos;t replayed this swarm&apos;s log yet, so only its host&apos;s catalog entry is shown.
                 Members, tasks and activity appear once it has; numbers here are what the host reports.
@@ -100,7 +100,7 @@ export default async function SwarmLayout({ children, params }: { children: Reac
             </>
           ) : (
             <>
-              <h3>Only the catalog entry is public</h3>
+              <h2 style={{ fontSize: 22, marginBottom: 8 }}>Only the catalog entry is public</h2>
               <p>
                 This swarm takes a password to join, so its log, members and tasks stay between its members. The
                 founder hands out the password; ask them for it. Numbers here are what its host reports.
