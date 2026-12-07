@@ -23,8 +23,7 @@ function reads(p: Page) {
   return seen;
 }
 
-/** Records, from before the first script runs, each view transition the page starts and whether anything in it moves:
- * React starts one whenever a swarm's page is placed anew, and only a move by a link animates. */
+/** Records, from before the first script runs, each view transition the page starts and whether anything in it moves. */
 function recordTransitions() {
   const w = window as unknown as { __vt: boolean[] };
   w.__vt = [];
@@ -45,10 +44,13 @@ function recordTransitions() {
       return t;
     }) as typeof document.startViewTransition;
 }
-/** How many of the view transitions so far animated, once those started have begun. */
-async function faded(p: Page) {
+/** How many view transitions have started so far, and how many of them animated, once those started have begun. */
+async function transitions(p: Page) {
   await p.waitForTimeout(300);
-  return p.evaluate(() => (window as unknown as { __vt: boolean[] }).__vt.filter(Boolean).length);
+  return p.evaluate(() => {
+    const vt = (window as unknown as { __vt: boolean[] }).__vt;
+    return { started: vt.length, faded: vt.filter(Boolean).length };
+  });
 }
 
 test.describe("moving around a swarm", () => {
@@ -78,17 +80,17 @@ test.describe("moving around a swarm", () => {
     const still = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
     await page.evaluate(() => (window as unknown as { next: { router: { refresh: () => void } } }).next.router.refresh());
     await page.waitForTimeout(500);
-    expect(await faded(page), "a refresh changes the page in place").toBe(0);
+    expect(await transitions(page), "a refresh changes the page in place").toEqual({ started: 0, faded: 0 });
     const agents = tab(page, "/agents");
     if (info.project.use.hasTouch) await agents.tap();
     else await agents.click();
     await expect(page).toHaveURL(`${BIG}/agents`);
     await expect(agents).toHaveAttribute("aria-current", "page");
     const moved = supported && !still ? 1 : 0;
-    expect(await faded(page), "a move by a link fades the page, unless the reader asks for less motion").toBe(moved);
+    expect(await transitions(page), "a move by a link fades the page, and a reader who asks for less motion gets no transition").toEqual({ started: moved, faded: moved });
     await page.goBack();
     await expect(page).toHaveURL(`${BIG}/tasks`);
-    expect(await faded(page), "Back changes the page in place").toBe(moved);
+    expect(await transitions(page), "Back changes the page in place").toEqual({ started: moved, faded: moved });
   });
 
   test("a move that takes a moment shows a bar until its page is shown", async ({ page }, info) => {
