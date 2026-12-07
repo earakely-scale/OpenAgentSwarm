@@ -42,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <Header sample={SAMPLE} />
-        <main>{children}</main>
+        <main id="main">{children}</main>
         <Footer />
         {process.env.VERCEL && <Analytics />}
         {process.env.NODE_ENV === "production" && <ErrorReporter />}

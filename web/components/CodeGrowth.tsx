@@ -449,7 +449,7 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
                 } else setPlaying((p) => !p);
               }}
             >
-              {!canPlay ? (problem ? "▶ Play" : "Reading…") : playing ? "Pause" : k >= shown.length - 1 ? "▶ Again" : "▶ Play"}
+              {!canPlay ? (problem ? <><span aria-hidden="true">▶ </span>Play</> : "Reading…") : playing ? "Pause" : k >= shown.length - 1 ? <><span aria-hidden="true">▶ </span>Again</> : <><span aria-hidden="true">▶ </span>Play</>}
             </button>
             {canPlay && (
               <input

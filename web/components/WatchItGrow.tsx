@@ -50,7 +50,7 @@ export function WatchItGrow({ swarm, repo, base, head, members, titles }: Props)
       {!shown && (
         <div className={`card ${s.launch}`}>
           <button type="button" className="btn btn-sm btn-primary" onClick={start} aria-disabled={state === "loading" || undefined} aria-busy={state === "loading" || undefined}>
-            {state === "loading" ? "Reading its history…" : "▶ Watch it grow"}
+            {state === "loading" ? "Reading its history…" : <><span aria-hidden="true">▶ </span>Watch it grow</>}
           </button>
           <span className="faint">
             {state === "old"

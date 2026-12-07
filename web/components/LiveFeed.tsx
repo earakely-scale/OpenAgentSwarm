@@ -6,7 +6,7 @@ import type { Event } from "@/lib/types";
 import { EventRow } from "./EventRow";
 import { useLive } from "./live/LiveSwarm";
 import type { LiveStatus } from "./live/useSwarmStream";
-import { useKeptStill } from "@/lib/still";
+import { heldStill, useKeptStill } from "@/lib/still";
 
 const key = (e: Event) => `${e.swarm}:${e.index}`;
 
@@ -47,7 +47,7 @@ export function LiveFeed({
   const [freshPolled, setFreshPolled] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (inside || held) {
+    if (inside || held || heldStill()) {
       const id = setInterval(() => tick((n) => n + 1), 15_000);
       return () => clearInterval(id);
     }

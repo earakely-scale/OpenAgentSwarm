@@ -21,7 +21,7 @@ export function CopyLink({ text, label = "Share" }: { text?: string; label?: str
     >
       {done ? "Link copied" : label}
     </button>
-    <span role="status" className="sr-only">
+    <span aria-live="polite" className="sr-only">
       {done ? "Link copied" : ""}
     </span>
     </>

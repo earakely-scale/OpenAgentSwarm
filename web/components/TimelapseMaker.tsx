@@ -331,7 +331,7 @@ export default function TimelapseMaker({ swarm, onClose }: { swarm: ShareSwarm; 
               Make the video
             </button>
             <button type="button" className="btn" onClick={playPreview} disabled={phase.at !== "ready"} aria-pressed={previewing}>
-              {previewing ? "Stop the preview" : "▶ Preview"}
+              {previewing ? "Stop the preview" : <><span aria-hidden="true">▶ </span>Preview</>}
             </button>
           </div>
           {phase.at === "failed" && (

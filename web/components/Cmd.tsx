@@ -58,7 +58,7 @@ export function Cmd({
       >
         {copied ? "Copied" : label}
       </button>
-      <span role="status" className="sr-only">
+      <span aria-live="polite" className="sr-only">
         {copied ? "Copied" : ""}
       </span>
     </div>

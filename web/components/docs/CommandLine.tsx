@@ -36,7 +36,7 @@ export function CommandLine({ cmd, name }: { cmd: string; name: string }) {
       >
         {copied ? "Copied" : "Copy"}
       </button>
-      <span role="status" className="sr-only">
+      <span aria-live="polite" className="sr-only">
         {copied ? "Copied" : ""}
       </span>
     </div>

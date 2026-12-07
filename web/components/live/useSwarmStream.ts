@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { LiveEvent, LiveSnapshot } from "@/lib/live";
+import { heldStill } from "@/lib/still";
 
 /**
  * live: the page's polls are answered, so an event shows by its next poll after the index logs it. connecting:
  * the first poll hasn't come back yet. offline: the index isn't answering, and the page keeps trying, less and less often.
+ * held: the reader holds the site still (lib/still.ts), and the page follows nothing until they let it go.
  */
 export type LiveStatus = "connecting" | "live" | "offline" | "held";
 
@@ -47,7 +49,7 @@ export function useSwarmStream(swarm: string, after: number, on: FeedHandlers, {
   useEffect(() => {
     // Held still (lib/still.ts), the page follows nothing until the reader lets it go, and then catches up from the last
     // event it showed.
-    if (held) {
+    if (held || heldStill()) {
       setStatus("held");
       return;
     }

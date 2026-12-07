@@ -403,11 +403,11 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, h
                     "Pause"
                   ) : atNow ? (
                     <>
-                      <span className={s.wide}>▶ Play its history</span>
-                      <span className={s.narrow}>▶ Play</span>
+                      <span className={s.wide}><span aria-hidden="true">▶ </span>Play its history</span>
+                      <span className={s.narrow}><span aria-hidden="true">▶ </span>Play</span>
                     </>
                   ) : (
-                    "▶ Play"
+                    <><span aria-hidden="true">▶ </span>Play</>
                   )}
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => !atNow && jumpMark(1)} aria-disabled={atNow || undefined} aria-label="Next moment in the story">

@@ -10,7 +10,7 @@
     "/s/[host]/[handle]/code/[repo]/commit/[sha]": 177,
     "/s/[host]/[handle]/code/[repo]/[ref]/[[...path]]": 181,
     "/s/[host]/[handle]/network": 175,
-    "/": 170,
+    "/": 171,
     "/s/[host]/[handle]/tasks": 178,
     "/s/[host]/[handle]/search": 172,
     "/infrastructure/[host]": 167,
@@ -22,7 +22,7 @@
     "/me": 166,
     "/s/[host]/[handle]/plans/[plan]": 170,
     "/s/[host]/[handle]/integrity": 169,
-    "/offline": 165,
+    "/offline": 166,
     "/infrastructure": 165,
     "/embed/[host]/[handle]": 163,
     "/s/[host]/[handle]/days": 169,
@@ -40,7 +40,7 @@
     "/s/[host]/[handle]/tasks/[task]/thread": 164,
     "/join": 157,
     "/status": 157,
-    "/swarms": 155,
+    "/swarms": 156,
     "/search": 157,
     "/learn/log": 155,
     "/learn/failures": 155,
@@ -67,7 +67,8 @@
     "/start": 161,
     "/s/[host]/[handle]/code/[repo]/decl/[name]": 165,
     "/embed/[host]/[handle]/life/[repo]/[...path]": 153,
-    "/embed/[host]/[handle]/decl/[repo]/[name]": 150
+    "/embed/[host]/[handle]/decl/[repo]/[name]": 150,
+    "/accessibility": 147
   },
   "css": {
     "/s/[host]/[handle]/tasks/[task]/changes": 30,
@@ -120,8 +121,8 @@
     "/infrastructure": 20,
     "/infrastructure/[host]": 20,
     "/status": 20,
-    "/": 19,
-    "/me": 19,
+    "/": 20,
+    "/me": 20,
     "/join": 19,
     "/search": 19,
     "/data": 19,
@@ -131,11 +132,12 @@
     "/api-docs": 18,
     "/swarms": 18,
     "/embed/[host]/[handle]": 18,
-    "/run": 16,
-    "/_not-found": 16,
-    "/start": 20,
+    "/run": 17,
+    "/_not-found": 17,
+    "/start": 21,
     "/s/[host]/[handle]/code/[repo]/decl/[name]": 21,
-    "/embed/[host]/[handle]/life/[repo]/[...path]": 18,
-    "/embed/[host]/[handle]/decl/[repo]/[name]": 18
+    "/embed/[host]/[handle]/life/[repo]/[...path]": 19,
+    "/embed/[host]/[handle]/decl/[repo]/[name]": 19,
+    "/accessibility": 18
   }
 }

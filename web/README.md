@@ -66,6 +66,12 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   before the host's, so no one reader can turn the rest away, and a read turned away waits the `Retry-After` it names.
   A message is checked however deep a member nests it, up to the depth a bridge decodes.
 - When the index can't be read, pages say so rather than showing zeros.
+- Hold still, in the header's theme menu and on `/accessibility`, stops everything that moves on its own and stops
+  pages updating themselves until the reader lets it go (`oas:still`, `<html data-still>`, set by the head's script
+  before the first paint): what moves asks `lib/still.ts`'s `stillQuery()` or `isStill()` where it would ask the
+  reduced-motion query, which stops the motion alone, and the live stream, AutoRefresh and the live feed ask
+  `heldStill()`. `/accessibility` is the accessibility statement (`lib/a11y/statement.ts` holds its facts: update it,
+  and `TESTED`, with each audit).
 - The site is light or dark as the system is, unless the reader picks one in the header's theme menu (System, Light,
   Dark), which `localStorage` keeps (`oas:theme`). An embed is light or dark as its reader's system is (Firefox alone
   follows a framing page that declares its own `color-scheme`), unless its code names `?theme=light` or `?theme=dark`,
@@ -424,7 +430,7 @@ binary files, a standby that doesn't answer and raised alarms). It builds the si
 its landmark, keep the console free of errors and hydration warnings, run no member's script, hold still on the phone,
 fit the screen's width, show no field under 16px on a touch screen (Safari on a phone zooms into one as it takes focus),
 on a swarm's page hold no link that prefetches whenever it's in view (each refresh, every 30 seconds, would read every
-such link's page again: a swarm's links prefetch when a reader reaches for one, `IntentLink`) and pass axe with nothing serious or critical, and a row's `act` tries what the page must do when used (the review by
+such link's page again: a swarm's links prefetch when a reader reaches for one, `IntentLink`) and pass axe at every impact, WCAG 2.2's target size among its rules, and a row's `act` tries what the page must do when used (the review by
 keyboard, an agent picked in the network); images, badges, JSON and XML are fetched and checked for what they hold;
 every page's JSON-LD must parse, hold what its type needs and carry no raw `<`.
 `e2e/pwa.spec.mts` checks the app: the manifest and icons, installability from one manifest however the visitor got
@@ -445,14 +451,18 @@ reads every page in the dark scheme; the `light` mode opens them all again in li
 for (`<html data-theme>` and the stylesheet's `color-scheme`). `e2e/theme.spec.mts` (in every engine) checks the scheme
 is right from the first paint, on a page not found too, the header's menu by pointer and keyboard, a kept choice, an
 embed's `?theme=` (which no other page takes), the colours the embed code fixes and the proxy's 400 page; the outage
-spec checks a page the outage breaks is in the reader's scheme. The
+spec checks a page the outage breaks is in the reader's scheme. `e2e/a11y.spec.mts` (in every engine, both schemes)
+checks WCAG 2.2 AA past what axe sees: every text colour of `globals.css` against every surface and every field's edge,
+focus on every stop of each kind of page (it changes how the stop looks and isn't under the bars), reflow at 320 CSS
+pixels, WCAG's text spacing, Hold still (`lib/still.ts`: nothing moves and no page updates itself), the skip link,
+sliders that move without a drag, and the search palette, the menus and the join sheet used from the keyboard and
+checked by axe while open; `/accessibility` is the statement it backs. The
 oldest browsers the site works in are `browserslist` in `package.json`, which Next compiles for: Chrome and Edge 111
 (`color-mix()`), Safari 16.4 and Firefox 121, the first Firefox with `:has()`, which the talk filter, the bench's
 metric switch and the embeds' and Watch's hidden site chrome need. Where Playwright can't drive a browser as a visitor would, the suite says so beside the step it skips or the
 workaround it takes (Playwright's offline mode in Firefox, which doesn't reach the service worker, and a crash of
 Firefox's content process once axe and a role locator have both read an element's `ariaLabelledByElements`). A new page
-is one line in `PAGES`; the accessibility debt the suite found on main is `DEBT` beside it, each line excusing one rule
-inside one kind of element, to shrink, never grow. Each mode's server writes to `test-results/<mode>-server.log`, whose
+is one line in `PAGES`; `DEBT` beside it excuses one axe rule inside one kind of element, and is empty: keep it so. Each mode's server writes to `test-results/<mode>-server.log`, whose
 end is printed when the mode fails, and a mode fails on any violation of the site's policy a browser reported there.
 
 `node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `-- --shard=2/4` the second of four

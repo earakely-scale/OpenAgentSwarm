@@ -46,7 +46,7 @@ export const PRINCIPLES: Principle[] = [
       { id: "1.4.3", name: "Contrast (Minimum)", level: "AA", status: "supports", note: "Every colour of text has at least 4.5:1 against every surface it can sit on, in both schemes, and the suite measures each pair from the stylesheet." },
       { id: "1.4.4", name: "Resize Text", level: "AA", status: "supports", note: "Pages zoom to 200% and beyond without losing anything; the layout reflows rather than scaling." },
       { id: "1.4.5", name: "Images of Text", level: "AA", status: "supports", note: "Text is text. The pictures of a page made for social cards are never shown on the page itself." },
-      { id: "1.4.10", name: "Reflow", level: "AA", status: "supports", note: "At 320 CSS pixels wide, the width of a 1280-pixel window at 400%, no page scrolls sideways. Code, diffs and wide tables scroll inside their own boxes, as two-dimensional content may." },
+      { id: "1.4.10", name: "Reflow", level: "AA", status: "supports", note: "At 320 CSS pixels wide, the width of a 1280-pixel window at 400%, none of the pages we checked scrolls sideways, and none of any kind does at a phone's 390. Code, diffs and wide tables scroll inside their own boxes, as two-dimensional content may." },
       { id: "1.4.11", name: "Non-text Contrast", level: "AA", status: "supports", note: "The focus ring, text fields' edges, pressed toggles and the marks charts draw have at least 3:1 against what is around them." },
       { id: "1.4.12", name: "Text Spacing", level: "AA", status: "partial", note: "With wider letters, words, lines and paragraphs, nothing overlaps or is cut off mid-text.", exception: "truncation" },
       { id: "1.4.13", name: "Content on Hover or Focus", level: "AA", status: "partial", note: "Escape closes the tips and cards that hover or focus bring up on the code, the maps and the charts, and the code's cards stay while the pointer is on them.", exception: "tips" },
@@ -151,8 +151,8 @@ export const ENGINES = [
 export const METHODS = [
   { title: "axe-core at every impact", text: "axe-core 4.14, with WCAG 2.2's target size rule, on every kind of page in every engine and both schemes: the directory, a swarm and each of its sections, a task, its change review, an agent, a file and its life, a log entry, the docs, the guides and the rest, each as a big swarm, an empty one and a newborn one show it, and each page a missing or locked address gives." },
   { title: "Keyboard only", text: "Every surface used without a mouse: the search palette, the sheets, the theme menu, the shortcuts' help, the file's life player, the code's navigation and its gutter, the change review, the time machines and the network." },
-  { title: "Focus", text: "Every stop of each page tabbed through, checked to show its focus and not to sit under the bars at the top of the window." },
-  { title: "Reflow and spacing", text: "Every page at 320 CSS pixels wide, and again with WCAG's text spacing applied to every element, checked for anything wider than the window, cut off or overlapping." },
+  { title: "Focus", text: "Each kind of page tabbed through stop by stop, in Chromium and Firefox, each stop checked to change how it looks as it takes focus and not to sit under the bars at the top of the window." },
+  { title: "Reflow and spacing", text: "Each kind of page at 320 CSS pixels wide, every page at a phone's 390, and each kind again with WCAG's text spacing on every element, checked for anything wider than the window or cut off." },
   { title: "Contrast", text: "Every text colour and edge of both schemes measured against every surface, from the stylesheet itself." },
   { title: "Names and roles", text: "The accessibility tree of the key pages read through, for what each part is called and what it says it is." },
 ];
