@@ -1907,6 +1907,8 @@ epoch, else at `TermEnd` itself. The standby `moving` names takes the frozen log
 its cosigned copy covers it, it posts a `host.move` notice to the relay, and if that notice is the next tenure's first,
 imports the log with its `host.exit`. A standby whose host handed the swarm on stops serving that tenure once its copy
 follows a later one (the folder is kept aside as `.retired-<handle>`) and takes the swarm over again at its next turn.
+Until then it serves that tenure's log, past the base of an exit that left it too: a bridge that goes back to an exit's
+base takes entries from the exit's host from then on, never again from the host it left.
 A standby's host holds every swarm it loads at start, logging nothing there, until the standby's copy has read the
 relay (or a minute has passed with the relay unreachable); if the copy holds an exit certificate of a later tenure
 naming another member, the standby stops serving the tenure it held.

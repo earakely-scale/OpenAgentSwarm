@@ -539,6 +539,17 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
   the new tenure holds kept it from cosigning for good). It cosigns a tenure's checkpoints in growing size only, never
   two of one tenure at one size. `TestCommitteeExitBelowAFrozenLogIsNoFork` checks the first two,
   `TestCommitteeCopyDropsFilesOnlyALeftLogNamed` the third.
+- The member whose term froze serves its frozen log, past such an exit's base too, until its own copy follows a later
+  tenure. An exit cut a replica back to its base and only then pointed it at the new host, so a catch-up that waited
+  on the rebuild, or started before the switch, fetched that log past the base again: in a soak the frozen member's own
+  copy did, under the load of every bridge rebuilding at once, then found every checkpoint of the new host a `FORK`
+  and its entries against the rules (the swarm still moving to the member the log froze for), followed no later
+  tenure, and was skipped at each of its turns after. Going back to the base and following the new host are now one
+  step for a catch-up (`repointTo`, `carryTenure`, `truncate`'s `then`). `TestAnExitsCutTakesOnlyTheNewHostsLog` has
+  the bridge lose the CPU after its cut (`faultCutPause`) and checks that a host that signs two checkpoints of one size
+  is still a fork; `TestCommitteeHostThatFrozeTakesItsNextTurn` runs the soak's case end to end, the frozen member
+  taking its next turn, and with `-tags faults` pauses that member's copy after its cut (`bridge.PauseAfterCut`),
+  which made the race certain before the fix.
 
 A committee's relay changes only at a takeover, a new relay takes the swarm up at a later tenure from the follow note of
 the relay before, and members replace a relay that is lost with the policy's backup by an exit the quorum signs:
