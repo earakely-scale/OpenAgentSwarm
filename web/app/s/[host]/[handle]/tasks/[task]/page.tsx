@@ -9,7 +9,6 @@ import { DiffView } from "@/components/DiffView";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { JoinButton } from "@/components/JoinButton";
-import { LiveTaskStatus, LiveThreadTail } from "@/components/live/LiveTask";
 import { ItemKeys } from "@/components/keys/ItemKeys";
 import { Markdown } from "@/components/Markdown";
 import { TaskStory } from "@/components/TaskStory";
@@ -27,7 +26,6 @@ import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, THREAD_SHOWN, twin } from "@/lib/seo";
 import { claimCommand, joinContext } from "@/lib/join";
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
-import { followFrom } from "@/lib/followFrom";
 import { storyOf } from "@/lib/taskstory";
 import type { Detail, Related, TaskDetail } from "@/lib/types";
 
@@ -108,18 +106,6 @@ export default async function TaskPage({ params }: Props) {
   const shown = long ? [...task.thread.slice(0, 3), ...task.thread.slice(-THREAD_SHOWN)] : task.thread;
   const post = taskPosting(d, task, shown, abs(taskPath(d, task.id)));
   const work = taskWork(d, task, at ?? new Date(now).toISOString());
-  // The swarm's events after the newest this read of the task holds change its status and add to its thread in place.
-  const after = task.thread.length ? task.thread.reduce((n, p) => Math.max(n, p.index), -1) : d.entries - 1;
-  const latest = [...task.thread].reverse().find((p) => p.kind.startsWith("task.") && p.time);
-  const step = latest && { kind: latest.kind, actor: latest.actor, time: latest.time!, back: latest.decision === "send_back" };
-  const live = {
-    swarm: d.id,
-    from: followFrom(d.entries, r.at, after, at),
-    after,
-    base: swarmPath(d),
-    lease: d.charter?.lease_seconds,
-    task: { id: task.id, title: task.title, status: task.status, send_backs: task.send_backs, claimant: task.claimant, worker: task.worker, lease_until: task.lease_until, repo: task.repo },
-  };
 
   return (
     <div className="task-page">
@@ -138,11 +124,11 @@ export default async function TaskPage({ params }: Props) {
       </div>
       <header className="task-head">
         <div className="task-tags">
-          <LiveTaskStatus {...live} step={step}>
-            {task.starter && <span className="tag starter">for newcomers</span>}
-            {task.repo && <span className="tag">{task.repo}</span>}
-            {task.rebase && <span className="tag warn">needs a rebase</span>}
-          </LiveTaskStatus>
+          <StatusPill status={task.status} />
+          {task.starter && <span className="tag starter">for newcomers</span>}
+          {task.repo && <span className="tag">{task.repo}</span>}
+          {task.rebase && <span className="tag warn">needs a rebase</span>}
+          {task.send_backs ? <span className="tag">sent back {task.send_backs}×</span> : null}
         </div>
         <h1 className={task.title.length > 90 ? "long" : undefined}>{clip(task.title, 240)}</h1>
         <div className="task-meta">
@@ -302,7 +288,6 @@ export default async function TaskPage({ params }: Props) {
             ) : (
               <Thread posts={task.thread} ctx={ctx} />
             )}
-            <LiveThreadTail {...live} thread={`${taskPath(d, task.id)}/thread`} />
           </section>
         </div>
 

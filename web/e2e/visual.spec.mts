@@ -448,9 +448,6 @@ for (const s of STATES) {
   test(s.name, async ({ page }) => {
     if (s.slow) test.slow();
     await page.clock.setFixedTime(now);
-    // A swarm's page follows its events on a stream that stays open, so the network would never go quiet (settled):
-    // the stream is turned away, as an index serving all it can turns one away, and the page polls instead.
-    await page.route(/\/v1\/swarms\/[^/]+\/stream/, (r) => r.fulfill({ status: 503, body: "busy" }));
     if (s.scheme) await page.emulateMedia({ colorScheme: s.scheme });
     await page.addInitScript(still);
     if (s.storage)

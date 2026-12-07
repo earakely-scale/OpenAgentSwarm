@@ -5,19 +5,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ago, clip, namesText, plain } from "@/lib/format";
-import { isTaskEvent } from "@/lib/liveEvent";
-import type { LiveEvent } from "@/lib/live";
-import { accepts, foldTask, foldTasks, rebased, type TaskFold } from "@/lib/liveFold";
 import { planTotals } from "@/lib/planmap";
 import { flat, workTrees, type WorkNode } from "@/lib/plans";
 import { FILTERS, filtered, LIST_MAX, PAGE, PLANS, type Filter, type ListPage, type MapPage, type PlansPage } from "@/lib/taskPage";
 import type { Task } from "@/lib/types";
 import { ListKeys } from "./keys/ListKeys";
-import steady from "./live/Steady.module.css";
-import { LiveBar, tell } from "./live/Tell";
-import { useFeed } from "./live/useFeed";
-import { useSteady } from "./live/useSteady";
-import { Waiting } from "./live/Waiting";
 import { TaskMap } from "./TaskMap";
 
 const TONE: Record<string, [string, string]> = {
@@ -41,17 +33,13 @@ function Query({ onChange }: { onChange: (query: string) => void }) {
   return null;
 }
 
-/** An answer, what it was asked (`at`, `tries`) and under which read of the page (`read`). */
-type Got<T> = { at: string; tries: number; read?: string; data?: T; error?: string };
+type Got<T> = { at: string; tries: number; data?: T; error?: string };
 
-/**
- * One of the tasks route's answers for a big swarm, read again whenever `at` (what it's asked) changes, and, without
- * the rows going busy, whenever `read` (the page's read of the swarm, which the live rows' events start after) does.
- */
-function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: Record<string, string>, delay = 0, read = ""): Got<T> & { busy: boolean; retry: () => void } {
+/** One of the tasks route's answers for a big swarm, read again whenever `at` (what it's asked) changes. */
+function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: Record<string, string>, delay = 0): Got<T> & { busy: boolean; retry: () => void } {
   const [got, setGot] = useState<Got<T>>({ at: "", tries: 0 });
   const [tries, setTries] = useState(0);
-  const want = paged && at !== undefined ? `${at} ${tries} ${read}` : undefined;
+  const want = paged && at !== undefined ? `${at} ${tries}` : undefined;
   const latest = useRef(params);
   latest.current = params;
   // A refresh of the page hands over a new `paged`; the swarm it names is what the reads depend on.
@@ -65,7 +53,7 @@ function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: 
         const res = await fetch(`/api/tasks?${new URLSearchParams({ host, handle, ...latest.current })}`, { signal: ctl.signal });
         const body = await res.json();
         if (!res.ok) throw new Error(res.status === 429 ? "too many reads just now; try again in a moment" : (body.error ?? `the site answered ${res.status}`));
-        setGot({ at, tries, read, data: body as T });
+        setGot({ at, tries, data: body as T });
       } catch (e) {
         if (!ctl.signal.aborted) setGot({ at, tries, error: e instanceof Error ? e.message : String(e) });
       }
@@ -74,64 +62,18 @@ function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: 
       ctl.abort();
       window.clearTimeout(timer);
     };
-  }, [host, handle, want, at, tries, delay, read]);
+  }, [host, handle, want, at, tries, delay]);
   return { ...got, busy: !!paged && at !== undefined && (got.at !== at || got.tries !== tries), retry: () => setTries((n) => n + 1) };
 }
-
-/** The board draws tasks alone, each of which the events bring in full but its text: none needs the page read again. */
-const ALL = () => true;
-/** A big swarm's board holds a page of its tasks: an accept, which sends every other submission on its repository
- * back to rebase with no event of its own, moves counts and rows it doesn't hold, which only a read of it puts right. */
-const ALL_BUT_ACCEPTS = (e: LiveEvent) => !accepts(e);
-
-/** The earliest lease the tasks held now run out at, as far as the page knows: past it, the list is out of date. */
-const leaseEnd = (tasks: Task[]) => tasks.reduce((n, t) => (t.status === "claimed" && t.lease_until ? Math.min(n, Date.parse(t.lease_until) || n) : n), Infinity);
 
 /**
  * Every task, filtered by status and text as the reader types; the filter lives in the address so it can be shared.
  * The page is prerendered unfiltered, and a filter in the address applies as the page starts. A big swarm's (`paged`)
  * comes with its first page only: its filters, its further pages, its plans and its map are each read from the server.
- * The swarm's events change the list in place (`entries` names the read they follow): rows change where they are, a
- * new one slides in on top while the reader is there and waits, counted, while they're down the list, and the counts
- * move with them.
  */
-export function TaskBrowser({
-  tasks: given,
-  base,
-  harnesses,
-  paged,
-  swarm,
-  entries,
-  lease,
-}: {
-  tasks: Task[];
-  base: string;
-  harnesses: Record<string, string>;
-  paged?: Paged;
-  swarm: string;
-  entries: number;
-  /** The swarm's lease, in seconds: a claim the feed brings runs out after it. */
-  lease?: number;
-}) {
+export function TaskBrowser({ tasks, base, harnesses, paged }: { tasks: Task[]; base: string; harnesses: Record<string, string>; paged?: Paged }) {
   const router = useRouter();
   const path = usePathname();
-  const [heard, setHeard] = useState(0);
-  const folded = useRef<TaskFold | undefined>(undefined);
-  const feed = useFeed(swarm, entries - 1, {
-    shows: paged ? ALL_BUT_ACCEPTS : ALL,
-    due: () => leaseEnd(folded.current?.tasks ?? given),
-    onArrival: (a) => {
-      const mine = a.events.filter(isTaskEvent);
-      if (!a.live || !mine.length) return;
-      setHeard((n) => n + mine.length);
-      tell(mine);
-    },
-  });
-  const fold = useMemo(() => foldTasks(given, feed.since, lease), [given, feed.since, lease]);
-  folded.current = fold;
-  const tasks = fold.tasks;
-  const lastSeen = feed.last;
-  const touched = useMemo(() => new Set((lastSeen?.events ?? []).filter(isTaskEvent).map((e) => e.task!)), [lastSeen]);
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const known = useRef<string | null>(null);
@@ -156,14 +98,7 @@ export function TaskBrowser({
   };
   const f: Filter = useMemo(() => ({ status: filter.key, starters, q: q.trim() }), [filter.key, starters, q]);
   const whole = useMemo(() => (paged ? [] : filtered(tasks, f)), [paged, tasks, f]);
-  const count = (x: (typeof FILTERS)[number]) =>
-    paged ? (x.key === "" ? paged.total + fold.created.size : Math.max(0, (paged.counts[x.key] ?? 0) + (fold.moved.get(x.key) ?? 0))) : tasks.filter(x.match).length;
-  // The statuses with tasks at the page's read have a tab, which stays while its count moves, even to none: a tab that
-  // came or went as events arrived would wrap the row of them anew on a narrow screen, and move the list under it.
-  const tabs = useMemo(
-    () => new Set(FILTERS.filter((x) => x.key === "" || (paged ? (paged.counts[x.key] ?? 0) > 0 : given.some(x.match))).map((x) => x.key)),
-    [paged, given],
-  );
+  const count = (x: (typeof FILTERS)[number]) => (paged ? (x.key === "" ? paged.total : (paged.counts[x.key] ?? 0)) : tasks.filter(x.match).length);
   const trees = useMemo(() => (paged ? [] : workTrees(tasks)), [paged, tasks]);
   const totals = useMemo(() => (paged ? new Map<string, { steps: number; accepted: number }>() : planTotals(tasks)), [paged, tasks]);
   const plans = paged ? paged.plans : trees.length;
@@ -187,34 +122,10 @@ export function TaskBrowser({
   // as many rows as the reader has asked to see. Typing waits for a pause; the rest asks at once.
   const own = !isFiltered && shown <= tasks.length;
   const fparams = { status: f.status, ...(f.starters && { starter: "1" }), ...(f.q && { q: f.q }) };
-  const list = useRemote<ListPage>(paged, paged && view === "list" && !own ? `${at} ${shown}` : undefined, { ...fparams, limit: String(shown) }, f.q ? TYPING_MS : 0, String(entries));
-  // Until the rows for a new filter come, the last ones read show, dimmed. Rows read from the server take the events
-  // after the page's read they were asked under too, but no counts: they may hold those already.
-  const rowsFrom = Number(list.read ?? entries) - 1;
-  const rowEvents = useMemo(() => feed.events.filter((e) => e.index > rowsFrom), [feed.events, rowsFrom]);
-  const created = useMemo(() => (paged ? filtered(tasks.filter((t) => fold.created.has(t.id)), f) : []), [paged, tasks, fold.created, f]);
-  const remote = useMemo(() => {
-    if (own) return { total: paged?.total ?? 0, rows: tasks };
-    if (!list.data) return undefined;
-    const repos = new Map([...tasks, ...list.data.rows].map((t) => [t.id, t.repo]));
-    const repoOf = (id: string) => repos.get(id);
-    const rows = list.data.rows.map((t) => rowEvents.reduce<Task>((x, e) => (e.task === t.id ? (foldTask(x, e, { counters: false, lease }) ?? x) : rebased(x, e, repoOf, lease)), t));
-    return { total: list.data.total + created.length, rows: [...created, ...rows.filter((t) => !fold.created.has(t.id))] };
-  }, [own, paged, tasks, list.data, rowEvents, created, fold.created, lease]);
-  const target = paged ? (remote?.rows ?? []) : whole;
-  // Each fresh read, of the page or of a filter's rows, lays the list out again; the events between keep it in place.
-  const gen = useRef({ given, data: list.data, n: 0 });
-  if (gen.current.given !== given || gen.current.data !== list.data) gen.current = { given, data: list.data, n: gen.current.n + 1 };
-  const seen = useRef(new Map<string, Task>());
-  for (const t of target) seen.current.set(t.id, t);
-  const byId = useMemo(() => new Map([...tasks, ...target].map((t) => [t.id, t])), [tasks, target]);
-  const ids = useMemo(() => target.map((t) => t.id), [target]);
-  const steadyList = useSteady(ids, `${view} ${at} ${gen.current.n}`, rows);
-  const belongs = (t: Task) => filter.match(t) && (!f.starters || t.starter);
-  const rowsShown = steadyList.keys
-    .map((id) => byId.get(id) ?? seen.current.get(id))
-    .filter((t): t is Task => !!t)
-    .slice(0, shown);
+  const list = useRemote<ListPage>(paged, paged && view === "list" && !own ? `${at} ${shown}` : undefined, { ...fparams, limit: String(shown) }, f.q ? TYPING_MS : 0);
+  // Until the rows for a new filter come, the last ones read show, dimmed.
+  const remote = own ? { total: paged?.total ?? 0, rows: tasks } : list.data;
+  const rowsShown = paged ? (remote?.rows ?? []).slice(0, shown) : whole.slice(0, shown);
   const total = paged ? (remote?.total ?? 0) : whole.length;
   const focusAt = useRef<number | null>(null);
   useEffect(() => {
@@ -236,14 +147,7 @@ export function TaskBrowser({
   const mapped = mapView.data;
   const mapMatches = useMemo(() => (mapped?.matches ? new Set(mapped.matches) : undefined), [mapped]);
 
-  const bar = <LiveBar status={feed.status} via={feed.via} count={heard} className={steady.bar} />;
-  if (tasks.length === 0)
-    return (
-      <div>
-        {bar}
-        <p className="faint card pad">No tasks yet.</p>
-      </div>
-    );
+  if (tasks.length === 0) return <p className="faint card pad">No tasks yet.</p>;
 
   const waiting = (what: string, got: { busy: boolean; error?: string; retry: () => void }) =>
     got.error && !got.busy ? (
@@ -263,13 +167,12 @@ export function TaskBrowser({
       <Suspense fallback={null}>
         <Query onChange={read} />
       </Suspense>
-      {bar}
       <div className="task-filters">
         <div className="seg-tabs" role="tablist" aria-label="Status">
-          {FILTERS.filter((f) => tabs.has(f.key) || f.key === filter.key).map((f) => (
+          {FILTERS.filter((f) => f.key === "" || count(f) > 0).map((f) => (
             <button key={f.key} role="tab" aria-selected={f.key === filter.key} onClick={() => set("status", f.key)}>
               {f.label}
-              <span className={steady.num}>{count(f)}</span>
+              <span>{count(f)}</span>
             </button>
           ))}
         </div>
@@ -332,15 +235,12 @@ export function TaskBrowser({
         <>
           {paged && list.error && !list.busy && waiting("the tasks", list)}
           <ListKeys one="task" />
-          <Waiting n={steadyList.waiting} one="task" many="tasks" onShow={steadyList.show} />
           <ul className="task-rows" ref={rows} aria-busy={list.busy || undefined} style={list.busy ? { opacity: 0.6 } : undefined}>
             {rowsShown.map((t) => {
               const [label, tone] = TONE[t.status] ?? [t.status, ""];
               const who = t.worker || t.claimant;
-              const arrived = steadyList.fresh.has(t.id);
-              const look = [arrived ? steady.arrived : touched.has(t.id) ? steady.changed : "", belongs(t) ? "" : steady.moved].filter(Boolean).join(" ");
               return (
-                <li key={t.id} className={look || undefined}>
+                <li key={t.id}>
                   <IntentLink href={`${base}/tasks/${t.id}`} className="card task-row" data-keys-item="">
                     <div className="task-row-top">
                       <span className={`pill sm ${tone}`}>

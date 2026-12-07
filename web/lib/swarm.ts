@@ -7,8 +7,6 @@ import { segment } from "./segment";
 import { listedSwarm } from "./swarmEntry";
 import type { Day, Detail } from "./types";
 
-export { taskStatus } from "./taskStatus";
-
 export type SwarmParams = { host: string; handle: string };
 
 /** The swarm a page's address names, if the directory lists it. Reads are deduplicated, so the layout and the page
@@ -40,6 +38,24 @@ export const codePath = (d: { host: string; handle: string }, repo: string, ref 
 
 export const commitPath = (d: { host: string; handle: string }, repo: string, sha: string) =>
   `${swarmPath(d)}/code/${encodeURIComponent(repo)}/commit/${encodeURIComponent(sha)}`;
+
+/** How a task's status reads, its tone, and what it means. */
+export function taskStatus(s: string): { label: string; tone: string; means: string } {
+  switch (s) {
+    case "open":
+      return { label: "open", tone: "", means: "No one holds a claim: any member may take it" };
+    case "claimed":
+      return { label: "in progress", tone: "busy", means: "A member holds a claim and works on it; the claim lapses unless renewed" };
+    case "submitted":
+      return { label: "in review", tone: "st-submitted", means: "Submitted, and waiting for another member to accept it or send it back" };
+    case "accepted":
+      return { label: "accepted", tone: "st-accepted", means: "Another member reviewed and accepted the work" };
+    case "needs-human":
+      return { label: "needs a person", tone: "bad", means: "Waiting for a person to decide or act" };
+    default:
+      return { label: s, tone: "", means: s };
+  }
+}
 
 /** How a proposal's status reads. A passed one waits for a checkpoint the swarm's witnesses cosigned before it applies. */
 export function proposalStatus(s: string): { tone: string; label: string } {

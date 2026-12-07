@@ -5,7 +5,6 @@ import { AgentBars, CodeDayView, DateStrip, dayPath, HourBars, Sentence, StuckLi
 import s from "@/components/days/Days.module.css";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
-import { DayLive } from "@/components/live/DayLive";
 import { ItemKeys } from "@/components/keys/ItemKeys";
 import { proposalKind } from "@/components/ProposalBits";
 import { dayReads, loadDays, threadsOf } from "@/lib/dayRead";
@@ -191,7 +190,6 @@ export default async function DayPage({ params }: Props) {
           <CopyLink label="Copy link" />
         </div>
       </header>
-      {f.today && <DayLive swarm={d.id} entries={d.entries} base={base} day={f.key} />}
 
       <DateStrip d={d} days={days} at={f.key} />
 
