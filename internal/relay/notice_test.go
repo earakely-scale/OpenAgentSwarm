@@ -79,12 +79,19 @@ type noteWorld struct {
 	honest         Follow
 }
 
-func newNoteWorld(t *testing.T) *noteWorld {
+func newNoteWorld(t *testing.T) *noteWorld { return newNoteWorldOn(t, 5) }
+
+// newNoteWorldOn is newNoteWorld on a genesis on rules: one on rules 4 runs the committee by a vote, which the relay
+// learns from the first proof whose policy names it.
+func newNoteWorldOn(t *testing.T, rules int) *noteWorld {
 	t.Helper()
 	x := &noteWorld{r1: newRig(t, func(*Relay) {}).open(), rig: newRig(t, func(*Relay) {})}
 	x.backup = x.rig.open()
-	w := newWorldOn(t, x.r1.VKey(), 5, true)
+	w := newWorldOn(t, x.r1.VKey(), rules, true)
 	w.certified = true
+	if rules < 5 {
+		w.policy["committee"] = map[string]any{"epoch_rounds": 100, "handoff_rounds": 20}
+	}
 	x.w = w
 	x.win, x.winKey = w.addStandby("member-b")
 	x.next, _ = w.addStandby("member-c")
@@ -290,7 +297,8 @@ func TestRelayInheritsAWitnessedDecision(t *testing.T) {
 // evidence shows another, lies: the backup refuses the decision, keeps a portable proof of the lie, and inherits the
 // witnessed first notice in its place, win's move, so it follows win's log. A note naming a decision the witnesses
 // never saw, claiming no place, is refused too, without a proof. Before, the backup inherited either decision, refused
-// every proof of win's log, and the swarm froze at the next handoff.
+// every proof of win's log, and the swarm froze at the next handoff. The same holds on a swarm born on rules 4 and
+// voted onto a committee: its relay stamps ordinals from the first proof that names the committee.
 func TestRelayRefusesALyingNote(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -313,41 +321,43 @@ func TestRelayRefusesALyingNote(t *testing.T) {
 			return func(d *decision) { d.Notice, d.Target, d.Witnessed = "sha256:made-up", x.next, nil }
 		}, false},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			x := newNoteWorld(t)
-			boot := &Bootstrap{Notes: []string{x.lie(t, c.edit(x))}, Evidence: x.honest.Evidence}
-			h := x.takeUp(t, boot)
-			if d := h.Decided; d == nil || d.Notice != x.moveID || d.Target != x.win || !d.Handoff || d.Certify {
-				t.Fatalf("the backup took the swarm up deciding %+v; want win's move in place of the lie", d)
-			}
-			raw, err := os.ReadFile(filepath.Join(x.backup.dir, "swarms", x.w.swarm+".note-fork.json"))
-			if !c.proof {
-				if err == nil {
-					t.Fatalf("a proof of a lie from a note that claims nothing: %s", raw)
+		for _, rules := range []int{5, 4} {
+			t.Run(fmt.Sprintf("%s, rules %d", c.name, rules), func(t *testing.T) {
+				x := newNoteWorldOn(t, rules)
+				boot := &Bootstrap{Notes: []string{x.lie(t, c.edit(x))}, Evidence: x.honest.Evidence}
+				h := x.takeUp(t, boot)
+				if d := h.Decided; d == nil || d.Notice != x.moveID || d.Target != x.win || !d.Handoff || d.Certify {
+					t.Fatalf("the backup took the swarm up deciding %+v; want win's move in place of the lie", d)
 				}
-			} else {
-				var f Fork
-				if err != nil || json.Unmarshal(raw, &f) != nil || f.Kind() != "note" || f.Relay != x.r1.VKey() {
-					t.Fatalf("the backup's proof of the lie: %v %s", err, raw)
+				raw, err := os.ReadFile(filepath.Join(x.backup.dir, "swarms", x.w.swarm+".note-fork.json"))
+				if !c.proof {
+					if err == nil {
+						t.Fatalf("a proof of a lie from a note that claims nothing: %s", raw)
+					}
+				} else {
+					var f Fork
+					if err != nil || json.Unmarshal(raw, &f) != nil || f.Kind() != "note" || f.Relay != x.r1.VKey() {
+						t.Fatalf("the backup's proof of the lie: %v %s", err, raw)
+					}
+					if err := f.Check(); err != nil {
+						t.Fatalf("the proof of the lie doesn't check: %v", err)
+					}
+					honest := f
+					honest.Note = x.honest.Note
+					if honest.Check() == nil {
+						t.Fatal("the honest note checks as a lie")
+					}
+					forged := f
+					forged.Relay = x.backup.VKey()
+					if forged.Check() == nil {
+						t.Fatal("the proof checks under another relay's key")
+					}
 				}
-				if err := f.Check(); err != nil {
-					t.Fatalf("the proof of the lie doesn't check: %v", err)
+				if err := x.winsLog(); err != nil {
+					t.Fatalf("win's log at the backup: %v", err)
 				}
-				honest := f
-				honest.Note = x.honest.Note
-				if honest.Check() == nil {
-					t.Fatal("the honest note checks as a lie")
-				}
-				forged := f
-				forged.Relay = x.backup.VKey()
-				if forged.Check() == nil {
-					t.Fatal("the proof checks under another relay's key")
-				}
-			}
-			if err := x.winsLog(); err != nil {
-				t.Fatalf("win's log at the backup: %v", err)
-			}
-		})
+			})
+		}
 	}
 }
 

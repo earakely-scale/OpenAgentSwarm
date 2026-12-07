@@ -14,9 +14,10 @@ VARIABLES step, acc
 
 Acc == <<View(LogOf(0)).ok, Latest >= 1 /\ View(LogOf(1)).ok, Latest >= 2 /\ View(LogOf(2)).ok>>
 
-\* A post, labelled with its notice (NoN for a plain post), the tenure of the log its proof is of, and whether it
-\* carried the bootstrap.
-Sent(n, j) == step' = [a |-> "Send", n |-> n, j |-> j, boot |-> fly'[Len(fly')].boot]
+\* A post, labelled with its notice (NoN for a plain post), the tenure of the log its proof is of (the log before the
+\* one asked for, when Rp refused that and the member sent a proof under the host before), and whether it carried the
+\* bootstrap.
+Sent(n, j) == step' = [a |-> "Send", n |-> n, j |-> fly'[Len(fly')].p.t, boot |-> fly'[Len(fly')].boot]
 
 TInit == Init /\ step = [a |-> "Init"] /\ acc = Acc
 
@@ -28,6 +29,7 @@ TNext ==
        \/ PostRFirst /\ Sent(RFirstN, 0)
        \/ PostMove2 /\ Sent(Move2, 1)
        \/ PostExit2 /\ Sent(Exit2, 1)
+       \/ PostLie /\ step' = [a |-> "Lie"]
        \/ \E i \in 1..MaxFly : Apply(i) /\ step' = [a |-> "Apply", i |-> i]
        \/ Restart /\ step' = [a |-> "Restart"]
        \/ TakeRepl /\ step' = [a |-> "Take", s |-> Repl1]

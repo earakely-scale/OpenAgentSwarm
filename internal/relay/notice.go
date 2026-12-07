@@ -46,6 +46,14 @@ func NoticeTenure(m proto.Message) (int, bool) {
 	return n.Statement.Tenure, true
 }
 
+// noticeKind is a message's action kind, or "".
+func noticeKind(m proto.Message) string {
+	if a, ok := m.Action(); ok {
+		return a.Kind
+	}
+	return ""
+}
+
 // rawNoticeTenure is NoticeTenure of a message as an entry holds it.
 func rawNoticeTenure(raw json.RawMessage) (int, bool) {
 	var m proto.Message
@@ -304,4 +312,33 @@ func (r *Relay) builtDecision(t *trust, swarm string, s *shownNotice, ev *Notice
 		d.Certify, d.StateRoot = true, root
 	}
 	return d, nil
+}
+
+// builtSkip is the skip a notice makes of the winner of t's decision of the next tenure, as far as the notice alone
+// fixes it, for a relay that inherits the witnessed first notice of the tenure after in place of a note's: an exit of
+// that tenure from the decision's frozen base, to another member, its base note checked against the trust the relay
+// takes the swarm up with, certified against the state root it names, as an exit at a rules-5 base is.
+func (r *Relay) builtSkip(t *trust, swarm string, s *shownNotice, ev *NoticeEvidence) (*decision, error) {
+	d, x := t.Decided, s.notice.Statement
+	switch {
+	case s.kind != "host.failure" || x.Swarm != swarm:
+		return nil, errors.New("it is no exit of this swarm")
+	case d == nil || !d.Handoff || x.Tenure != d.Tenure+1:
+		return nil, errors.New("it skips no winner the relay holds")
+	case x.BaseSize != d.Base.Size || x.BaseRoot != d.Base.Root || x.Target == d.Target:
+		return nil, errors.New("it doesn't skip the winner from the frozen log the winner's tenure would begin at")
+	}
+	cp, err := r.baseCheckpoint(*t, swarm, s.notice.BaseNote, false)
+	if err != nil {
+		return nil, fmt.Errorf("its base note: %v", err)
+	}
+	if cp.Size != x.BaseSize || base64.StdEncoding.EncodeToString(cp.Root[:]) != x.BaseRoot {
+		return nil, errors.New("its base note isn't of the statement's base")
+	}
+	root, err := cp.StateRoot()
+	if err != nil || root == "" {
+		return nil, errors.New("its base note names no state root to check its certificate against")
+	}
+	return &decision{Tenure: x.Tenure, Target: x.Target, Base: d.Base, Notice: s.id, Relay: x.Relay, By: ev.Relay,
+		Certify: true, StateRoot: root, Witnessed: &noticeClaim{Index: ev.Index, Checkpoint: ev.Checkpoint}}, nil
 }

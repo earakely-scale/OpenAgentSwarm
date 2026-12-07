@@ -390,7 +390,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	if e, ok, err := r.precheck(swarm, id, meta.Key, int64(len(canonical)), m); ok || err != nil {
 		return e, err
 	}
-	t, cached, booted, err := r.trustView(swarm, sub.Genesis, sub.Bootstrap, meta.Key)
+	t, cached, booted, err := r.trustView(swarm, sub.Genesis, sub.Bootstrap, meta.Key, sub.Proof)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -425,8 +425,14 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		}
 		idx = int64(len(b.entries))
 	}
+	held, err := r.trustLocked(swarm)
+	if err != nil {
+		return Entry{}, err
+	}
 	rec := Receipt{Swarm: swarm, Index: idx, ID: id, Round: beacon.Round}
-	if t.rules >= 5 {
+	// A swarm born on rules 5 has its notices stamped from the start; one voted onto a committee from an older genesis
+	// from the first post whose proof the relay verified names it, this one among them.
+	if t.stamps() || held != nil && held.stamps() || v != nil && v.committee {
 		var count noticeCount
 		if b != nil {
 			count = b.notices
@@ -453,12 +459,12 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	if err := r.refuseLocked(b, meta.Key, int64(len(line)), now, past); err != nil {
 		return Entry{}, err
 	}
-	held, err := r.trustLocked(swarm)
-	if err != nil {
-		return Entry{}, err
-	}
 	adopted := false
-	if held == nil || booted && takesUp(held, &t, r.VKey()) {
+	if held != nil && booted {
+		// The relay's own decisions, as it holds them now, come with it to the trust the bootstrap gives.
+		t.restoreOwn(held.Own, swarm, r.VKey())
+	}
+	if held == nil || booted && takesUp(held, &t, r.VKey(), swarm, sub.Proof) {
 		// The genesis this post carried, or the bootstrap it took the swarm up from, kept once the relay keeps a
 		// mailbox for the swarm.
 		held, adopted = &t, true
@@ -469,6 +475,7 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	// decides is whether this notice decided a tenure (decided also counts a mark that the winner served).
 	decided, decides, undo, whyNot := false, false, func() {}, error(nil)
 	lost := held.lostExit(r.VKey())
+	own := held.Own
 	if r.needsProof(held) && (held.Decided == nil || lost != nil) {
 		// Decided under the lock, after the post's own proof moved the relay on, so notices decide in mailbox order.
 		d, why := r.decide(*held, swarm, id, meta, m, sub.Proof)
@@ -477,8 +484,13 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			// In place of a lost relay's exit, the Then decided after it goes too: it was checked against that exit's
 			// base.
 			then := held.Then
+			log := held.Origin
+			if held.skipsFromPrior(noticeKind(m), d.Base.Size, d.Base.Root) {
+				log = held.Prior.Origin
+			}
+			held.keepOwn(d, log)
 			held.Decided, held.Then, decided, decides, undo = d, nil, true, true, func() {
-				held.Decided, held.Then = lost, then
+				held.Decided, held.Then, held.Own = lost, then, own
 			}
 			instead := ""
 			if lost != nil {
@@ -503,7 +515,8 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 			held.Decided, decided, undo = &then, true, func() { held.Decided = was }
 			r.log.Printf("%s: notice %s shows %s served tenure %d", swarm, id, d.Target.Name, d.Tenure)
 		case skip != nil:
-			held.Skip, decided, decides, undo = skip, true, true, func() { held.Skip = nil }
+			held.keepOwn(skip, held.Origin)
+			held.Skip, decided, decides, undo = skip, true, true, func() { held.Skip, held.Own = nil, own }
 			r.log.Printf("%s: tenure %d skips %s for %s at entry %d, by notice %s", swarm, skip.Tenure, d.Target.Name,
 				skip.Target.Name, skip.Base.Size, id)
 		case why != nil:
@@ -525,8 +538,9 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 		next, why := r.decideNext(*held, prev, swarm, id, meta, m, sub.Proof)
 		switch {
 		case next != nil:
-			was := undo
-			held.Then, decided, decides, undo = next, true, true, func() { was(); held.Then = nil }
+			was, own := undo, held.Own
+			held.keepOwn(next, next.From)
+			held.Then, decided, decides, undo = next, true, true, func() { was(); held.Then, held.Own = nil, own }
 			r.log.Printf("%s: tenure %d moves to %s at entry %d after tenure %d, by notice %s", swarm, next.Tenure,
 				next.Target.Name, next.Base.Size, prev.Tenure, id)
 		case why != nil:
@@ -539,9 +553,20 @@ func (r *Relay) Submit(ctx context.Context, swarm string, sub Submission) (Entry
 	// only a lost relay's exit a replacement may still decide in place of (lostExit), that doesn't decide it is
 	// refused, not kept, and its bridge posts it again on its next pass. A mark that a winner served is no decision:
 	// such a notice that decides no tenure after the winner's is refused, the mark undone.
+	if mine(held.Decided, r.VKey()) && !held.ownAt(held.Decided.Tenure) {
+		// A Then of the relay's own that this post's proof made the next tenure's decision.
+		was := undo
+		held.keepOwn(held.Decided, held.Origin)
+		undo = func() { was(); held.Own = own }
+		changed = true
+	}
 	var refused error
-	if tenure, ok := NoticeTenure(m); ok && held.rules >= 5 && r.needsProof(held) && !decides &&
-		(tenure > held.decidedUpTo() || tenure == held.Tenure+1 && lost != nil) {
+	// A relay that only waits refuses too a notice of a tenure no later than the one it follows: checked against a note
+	// a member holds, and kept while a note a relay that lies made up held the relay elsewhere, it would stand undecided
+	// ahead of the decision the relay makes of its tenure once a member's post takes it back.
+	if tenure, ok := NoticeTenure(m); ok && held.stamps() && r.needsProof(held) && !decides &&
+		(tenure > held.decidedUpTo() || tenure == held.Tenure+1 && lost != nil ||
+			held.waiting(r.VKey()) && tenure <= held.Tenure) {
 		if whyNot == nil {
 			whyNot = fmt.Errorf("the relay follows tenure %d", held.Tenure)
 		}
@@ -606,8 +631,8 @@ func (r *Relay) keepLie(swarm string, f *Fork) {
 // holds nothing yet, and the member cache's entry for key. The copy shares no map with the relay's.
 // A post may carry a bootstrap (follow.go), which takes the relay to the swarm at a later tenure when it holds nothing of
 // the swarm or less than the bootstrap shows (takesUp); booted says the view is the bootstrap's.
-func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap, key string) (trust, *seenKey, bool,
-	error) {
+func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap, key string, p *Proof) (trust,
+	*seenKey, bool, error) {
 	r.mu.Lock()
 	t, err := r.trustLocked(swarm)
 	if err == nil && t != nil {
@@ -620,8 +645,11 @@ func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap,
 		r.mu.Unlock()
 		if boot != nil && genesis != nil {
 			if g, err := trustFromGenesis(swarm, *genesis); err == nil {
-				if b, err := r.bootstrap(swarm, g, boot); err == nil && takesUp(&view, b, r.VKey()) {
-					return *b, nil, true, nil
+				if b, err := r.bootstrap(swarm, g, boot); err == nil {
+					b.restoreOwn(view.Own, swarm, r.VKey())
+					if takesUp(&view, b, r.VKey(), swarm, p) {
+						return *b, nil, true, nil
+					}
 				}
 			}
 		}
@@ -657,12 +685,22 @@ func (r *Relay) trustView(swarm string, genesis *proto.Message, boot *Bootstrap,
 // from it. Any relay of the pedigree, the genesis's among them, signs notes the bootstrap check takes, and one the swarm
 // left (lost, or voted out) could otherwise sign one at a tenure past the swarm's, of a log it makes up, and take the
 // relay that orders the swarm up from it with a proof of that log: that relay then refuses every member for good.
-func takesUp(held, b *trust, me string) bool {
-	if b.Tenure > held.Tenure {
-		return held.Origin == "" || held.Inherited || held.Replacing || b.mine >= held.Tenure
+//
+// A relay that only waits (waiting: taken up from a note, holding no decision of its own notice) also takes up, at any
+// tenure, a bootstrap with which a post comes whose proof the trust it holds can't place: the post is kept only if its
+// proof checks under the bootstrap's trust. A note signs no time, and any relay of the pedigree may sign one of a log it
+// makes up at any tenure, which a later tenure's note alone could never take the relay back from; while it waits, every
+// member's post that the relay can't place asks for the note the member holds (needsBootstrap). A relay that made a
+// decision of its own is taken elsewhere only as before, and its own decisions come with it (restoreOwn).
+func takesUp(held, b *trust, me, swarm string, p *Proof) bool {
+	if b.Tenure > held.Tenure && (held.Origin == "" || held.Inherited || held.Replacing || b.mine >= held.Tenure) {
+		return true
 	}
-	return b.Tenure == held.Tenure && (held.Inherited || held.Replacing) && b.Decided != nil &&
-		(held.Decided == nil || held.Decided.yields(b.Decided, me))
+	if b.Tenure == held.Tenure && (held.Inherited || held.Replacing) && b.Decided != nil &&
+		(held.Decided == nil || held.Decided.yields(b.Decided, me)) {
+		return true
+	}
+	return held.waiting(me) && p != nil && !held.places(swarm, p)
 }
 
 // yields says whether d, a relay's own decision of a replacement that names it, gives way to e, the lost relay's
@@ -683,11 +721,12 @@ func needsBootstrap(t *trust, swarm string, err error, vkey string, p *Proof) bo
 	if !errors.Is(err, ErrNeedProof) && !errors.Is(err, ErrForbidden) {
 		return false
 	}
-	committee := t.rules >= 5 || p.namesCommittee()
+	committee := t.stamps() || p.namesCommittee()
 	fresh := t.Origin == "" && committee && namesAnother(t, vkey)
 	return fresh || errors.Is(err, ErrNeedProof) && ((t.Inherited || t.Replacing) && t.Decided == nil ||
 		committee && t.Origin != "" && p.claimsTenure() > t.Tenure && (t.Inherited || t.Replacing ||
-			!t.decides(swarm, p)))
+			!t.decides(swarm, p)) ||
+		committee && t.waiting(vkey) && !t.places(swarm, p))
 }
 
 // decides says whether a proof's checkpoint is of the log of a tenure the relay decided (its next tenure's, or a

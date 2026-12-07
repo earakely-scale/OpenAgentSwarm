@@ -100,7 +100,7 @@ func TestRelayKeepsItsDecisionAgainstAStaleCarriedProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, cached, _, err := backup.trustView(c.swarm, &c.genesis, nil, meta.Key)
+	view, cached, _, err := backup.trustView(c.swarm, &c.genesis, nil, meta.Key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

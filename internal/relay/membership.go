@@ -155,6 +155,17 @@ type trust struct {
 	// Evidence is the evidence of a Decided taken over from another relay's note (notice.go), which this relay's own
 	// note passes on.
 	Evidence *NoticeEvidence `json:"evidence,omitempty"`
+	// NextEvidence is the same of a decision of the tenure after (a skip, or a Then) taken over so.
+	NextEvidence *NoticeEvidence `json:"next_evidence,omitempty"`
+	// Stamps marks a swarm whose genesis is on rules 4 or before once a proof the relay verified named a committee in
+	// its policy leaf: from then on the relay stamps notice ordinals and its notes say firsts, as for a swarm born on
+	// rules 5 (stamps). It never clears.
+	Stamps bool `json:"stamps,omitempty"`
+	// Own are the decisions this relay's own notices made, the first of each tenure, with the log their base is in.
+	// A relay taken up from another's note keeps them across the bootstraps that take it elsewhere, and holds one again
+	// when it is back at the tenure before it (restoreOwn): a note a relay that lies made up can take such a relay away,
+	// and the bootstrap that brings it back must not cost the decisions the members acted on in its mailbox.
+	Own []ownDecision `json:"own,omitempty"`
 
 	rules   int
 	hostKey string
@@ -214,6 +225,99 @@ type decision struct {
 	// its witnessed mailbox (notice.go).
 	By        string       `json:"by,omitempty"`
 	Witnessed *noticeClaim `json:"witnessed,omitempty"`
+}
+
+// ownDecision is a decision this relay's own notice made, and the origin of the log its base is in.
+type ownDecision struct {
+	D   decision `json:"d"`
+	Log string   `json:"log"`
+}
+
+// maxOwn bounds the own decisions a trust keeps: the newest tenures'.
+const maxOwn = 4
+
+// stamps says whether the relay stamps notice ordinals for the swarm (notice.go), says firsts in its notes and keeps
+// only a notice that decides a tenure it holds no decision of: a swarm born on rules 5, or one whose proofs named a
+// committee since.
+func (t *trust) stamps() bool { return t.rules >= 5 || t.Stamps }
+
+// mine says whether d is a decision this relay's own notice made.
+func mine(d *decision, me string) bool { return d != nil && d.By == me && !d.Carried }
+
+// waiting says whether the relay holds the swarm only as another relay's note left it: taken up from a note
+// (Inherited or Replacing), and holding no decision its own notice made. Nothing such a relay holds is in its own
+// mailbox, so a member's proof it can't place is no reason to keep it: the note may be one a relay that lies made up,
+// at any tenure, of a log no member holds.
+func (t *trust) waiting(me string) bool {
+	return (t.Inherited || t.Replacing) && !mine(t.Decided, me) && !mine(t.Skip, me) && !mine(t.Then, me)
+}
+
+// places says whether a proof's checkpoint is of a log the relay follows or decided, read unchecked.
+func (t *trust) places(swarm string, p *Proof) bool {
+	if p == nil {
+		return true
+	}
+	origin, _, _ := strings.Cut(p.Checkpoint, "\n")
+	return t.Origin != "" && origin == t.Origin || t.decides(swarm, p)
+}
+
+// keepOwn records d, a decision the relay's own notice made, its base in the log origin log, unless it holds one of
+// that tenure already.
+func (t *trust) keepOwn(d *decision, log string) {
+	if t.ownAt(d.Tenure) {
+		return
+	}
+	own := append(append([]ownDecision(nil), t.Own...), ownDecision{D: *d, Log: log})
+	slices.SortFunc(own, func(a, b ownDecision) int { return a.D.Tenure - b.D.Tenure })
+	t.Own = own[max(0, len(own)-maxOwn):]
+}
+
+// ownAt says whether the relay holds an own decision of tenure k.
+func (t *trust) ownAt(k int) bool {
+	return slices.ContainsFunc(t.Own, func(o ownDecision) bool { return o.D.Tenure == k })
+}
+
+// ownOf is the relay's own decision of tenure k whose base is in the log origin log, or nil.
+func (t *trust) ownOf(k int, log string) *decision {
+	for _, o := range t.Own {
+		if o.D.Tenure == k && o.Log == log {
+			d := o.D
+			return &d
+		}
+	}
+	return nil
+}
+
+// restoreOwn takes the relay's own decisions over into t, a trust a bootstrap of swarm gives, and holds again the one
+// of the tenure after t's when its base is in the log t follows: the relay's own decision is never replaced, unless it
+// gives way to the note's handoff the swarm may have taken instead (yields). Its own decision of the tenure after that,
+// a skip of the decision's winner or a Then from the decided log, comes back too.
+func (t *trust) restoreOwn(own []ownDecision, swarm, me string) {
+	t.Own = append([]ownDecision(nil), own...)
+	t.holdOwn(swarm, me, nil, true)
+}
+
+// holdOwn holds the relay's own decision of the tenure after the one t follows, as restoreOwn says, unless t follows a
+// takeover by its certificate alone (carried) from a base past that decision's, which the decision was checked against
+// another of; and its skip of that tenure's winner, and with then its Then.
+func (t *trust) holdOwn(swarm, me string, carried *decision, then bool) {
+	if t.Origin == "" {
+		return
+	}
+	if o := t.ownOf(t.Tenure+1, t.Origin); o != nil && !t.Decided.same(o) &&
+		(t.Decided == nil || !o.yields(t.Decided, me)) && (carried == nil || o.Base.Size > carried.Base.Size) {
+		t.Decided, t.Skip, t.Then, t.Evidence, t.NextEvidence = o, nil, nil, nil, nil
+	}
+	d := t.Decided
+	if d == nil {
+		return
+	}
+	if s := t.ownOf(t.Tenure+2, t.Origin); s != nil && d.Handoff && s.Base == d.Base && !t.Skip.same(s) {
+		t.Skip, t.Then, t.NextEvidence = s, nil, nil
+	}
+	if th := t.ownOf(t.Tenure+2, d.origin(swarm)); then && th != nil && t.Skip == nil && !t.Then.same(th) {
+		th.From, t.Then = d.origin(swarm), th
+	}
 }
 
 // decidedUpTo is the latest tenure the relay holds a decision of: the one it follows, or a decided one after it.
@@ -290,6 +394,7 @@ type verdict struct {
 	key       string
 	seen      seenKey
 	succeeds  *decision
+	committee bool // the tick's policy names a committee
 }
 
 // genesisWire is the part of a swarm.genesis the relay reads.
@@ -310,7 +415,8 @@ type policyWire struct {
 		URL  string `json:"url"`
 		VKey string `json:"vkey"`
 	} `json:"witnesses"`
-	WitnessQuorum int `json:"witness_quorum"`
+	WitnessQuorum int             `json:"witness_quorum"`
+	Committee     json.RawMessage `json:"committee"`
 }
 
 // urls are where the policy's witnesses serve, by key.
@@ -584,12 +690,13 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 	ws, q := pol.rule()
 	wu := pol.urls()
 	a := Anchor{Size: cp.Size, Tick: p.Tick.Index, Round: tick.Round, Leaf: hex.EncodeToString(leaf)}
+	committee := len(pol.Committee) > 0 && string(pol.Committee) != "null"
 	if kind == "host.move" {
 		for _, sb := range pol.Standbys {
 			if sb.Key == meta.Key {
 				return &verdict{origin: cp.Origin, anchor: a, witnesses: ws, quorum: q, wurls: wu, standbys: pol.Standbys,
 					relays: relays, key: meta.Key, seen: seenKey{standbyPost + meta.Author, tick.Round},
-					succeeds: next}, nil
+					succeeds: next, committee: committee}, nil
 			}
 		}
 		return nil, fmt.Errorf("%w: a host.move comes from a standby, and the swarm's policy at the tick at round %d "+
@@ -621,8 +728,8 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 			ErrForbidden, meta.Key, meta.Author, tick.Round, mem.Key)
 	}
 	return &verdict{origin: cp.Origin, anchor: a, witnesses: ws, quorum: q, wurls: wu, standbys: pol.Standbys,
-		relays: relays,
-		key:    meta.Key, seen: seenKey{meta.Author, tick.Round}, succeeds: next}, nil
+		relays: relays, key: meta.Key, seen: seenKey{meta.Author, tick.Round}, succeeds: next,
+		committee: committee}, nil
 }
 
 // extendsBase checks that a checkpoint's tree extends a tenure's base, by the consistency proof a proof carries.
@@ -1091,6 +1198,9 @@ func (t *trust) keep(v *verdict, swarm, me string) bool {
 	if v == nil {
 		return false
 	}
+	// A swarm voted onto a committee from an older genesis: notices are stamped from here on (stamps).
+	stamped := v.committee && !t.Stamps
+	t.Stamps = t.Stamps || v.committee
 	urls := false
 	for k, u := range v.wurls {
 		if t.WitnessURLs[k] != u {
@@ -1132,9 +1242,9 @@ func (t *trust) keep(v *verdict, swarm, me string) bool {
 		return true
 	}
 	if t.Origin != "" && v.origin != t.Origin {
-		return urls
+		return urls || stamped
 	}
-	changed := !t.Mapped || t.Origin == ""
+	changed := !t.Mapped || t.Origin == "" || stamped
 	t.Mapped, t.Origin = true, v.origin
 	if t.Newest.before(v.anchor) {
 		a := v.anchor
@@ -1190,6 +1300,10 @@ func (t *trust) follow(d *decision, swarm string, relays policyRelays, me string
 	}
 	host, base := d.Target, d.Base
 	t.Tenure, t.Host, t.hostKey, t.Base, t.Decided, t.Evidence = d.Tenure, &host, host.Key, &base, after, nil
+	if after != nil && t.NextEvidence != nil && receiptID(t.NextEvidence) == after.Notice {
+		t.Evidence = t.NextEvidence // the skip or Then taken over with it is the decision of the next tenure now
+	}
+	t.NextEvidence = nil
 	t.Skip, t.Prior, t.Then, t.Origin = nil, before, then, d.origin(swarm)
 	// A relay that took the swarm up from another's note orders the tenures after the one it now follows once it is
 	// the swarm's relay: named so, or by a voted change the takeover applied, or by the replacement it decided. Named
@@ -1198,6 +1312,15 @@ func (t *trust) follow(d *decision, swarm string, relays policyRelays, me string
 	if leaves != me && (relays.Relay == nil || relays.Relay.VKey != me) &&
 		(relays.Next == nil || relays.Next.VKey != me) && relays.Backup != nil && relays.Backup.VKey == me {
 		t.Replacing = true
+	}
+	if t.Decided == nil {
+		// Taken back to the tenure before by a bootstrap (restoreOwn), the relay's own decision of the next one is the
+		// tenure's decision again once it follows that tenure.
+		var carried *decision
+		if d.Carried {
+			carried = d
+		}
+		t.holdOwn(swarm, me, carried, false)
 	}
 }
 
@@ -1232,9 +1355,23 @@ func (r *Relay) trustLocked(swarm string) (*trust, error) {
 		saved.Decided
 	t.Skip, t.Prior, t.Then, t.WitnessURLs = saved.Skip, saved.Prior, saved.Then, saved.WitnessURLs
 	t.Relays, t.Pedigree, t.Inherited, t.Replacing = saved.Relays, saved.Pedigree, saved.Inherited, saved.Replacing
-	t.Evidence = saved.Evidence
+	t.Evidence, t.NextEvidence, t.Stamps, t.Own = saved.Evidence, saved.NextEvidence, saved.Stamps, saved.Own
 	if t.Host != nil {
 		t.hostKey = t.Host.Key
+	}
+	if len(t.Own) > 0 {
+		// An own decision is the relay's only with its notice in the mailbox: a crash may have kept the trust without it.
+		b, err := r.box(swarm)
+		if err != nil {
+			return nil, err
+		}
+		var own []ownDecision
+		for _, o := range t.Own {
+			if _, ok := b.lookup(o.D.Notice); ok {
+				own = append(own, o)
+			}
+		}
+		t.Own = own
 	}
 	if t.Decided != nil || t.Skip != nil || t.Then != nil {
 		// Saved just before the notice's entry is written: after a crash between the two the mailbox lacks the notice,

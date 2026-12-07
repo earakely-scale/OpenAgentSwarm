@@ -53,6 +53,9 @@ func TestRelayTakesUpASwarmThatMovedOntoRules5(t *testing.T) {
 		w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
 		t.Fatalf("the winner's host.move: %v", err)
 	}
+	// From the vote on r1 stamps notices, as for a swarm born on rules 5, so a successor inherits its decision on the
+	// evidence that it is the witnessed first notice of its tenure.
+	witnessMailbox(t, w, r1)
 	note, ok, err := r1.Follow(w.swarm)
 	if err != nil || !ok {
 		t.Fatalf("the rules-4 genesis's relay signs no follow note: %v", err)
@@ -180,7 +183,7 @@ func TestBackupFollowsACertifiedTakeoverCheckedBeforeTheReplacement(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, cached, _, err := x.backup.trustView(x.w.swarm, &x.w.genesis, nil, meta.Key)
+	view, cached, _, err := x.backup.trustView(x.w.swarm, &x.w.genesis, nil, meta.Key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
