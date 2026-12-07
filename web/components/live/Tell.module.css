@@ -1,0 +1,129 @@
+/* How a live page follows its swarm, and the reader's switch to be told what arrives. */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* As wide as its longest word, so a page that connects moves nothing beside it. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 124px;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  font: 600 11.5px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.status i {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.live {
+  color: var(--text);
+}
+
+.live i {
+  background: var(--ok);
+}
+
+.live i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ok) 55%, transparent);
+  animation: tell-beat 2.4s ease-out infinite;
+}
+
+.connecting i {
+  animation: tell-blink 1.2s ease-in-out infinite;
+}
+
+.offline i {
+  background: var(--bad);
+}
+
+/* How many updates arrived since the page opened, in the status's room to spare. */
+.count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 18%, transparent);
+  color: var(--text);
+  font: 600 11px var(--font-mono);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-2);
+  font: 500 13px var(--font-body);
+  cursor: pointer;
+}
+
+.tell:hover,
+.tell:focus-visible {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--amber) 55%, var(--line-2));
+}
+
+.tell[aria-pressed="true"] {
+  color: var(--amber-2);
+  border-color: color-mix(in srgb, var(--amber) 65%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+}
+
+@media (pointer: coarse) {
+  .tell {
+    min-height: 44px;
+  }
+}
+
+@keyframes tell-beat {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  70%,
+  100% {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+
+@keyframes tell-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live i::after,
+  .connecting i {
+    animation: none;
+  }
+}

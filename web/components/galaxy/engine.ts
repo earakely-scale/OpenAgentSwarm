@@ -19,6 +19,7 @@ import {
   type Object3D,
   type WebGLRenderTarget,
 } from "three";
+import { frameStep } from "@/lib/frame";
 import type { GalaxySystem } from "@/lib/galaxy";
 import { software } from "./gpu";
 import { armAngle, gauss, GALAXY_R, hash, MAX_SYSTEMS, planSystems, rng, type SystemPlan } from "./plan";
@@ -1045,7 +1046,7 @@ export class GalaxyEngine {
     // or 90 Hz one draws every frame rather than drop to half its rate.
     if (++this.skip < Math.max(1, Math.floor(FRAME_MS / this.interval + 0.1))) return;
     this.skip = 0;
-    const gap = this.last ? now - this.last : FRAME_MS;
+    const gap = this.last ? frameStep(now, this.last, Infinity) : FRAME_MS;
     const dt = Math.min(0.05, gap / 1000);
     this.last = now;
     this.clock += dt;

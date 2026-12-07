@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
+import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
+import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -93,6 +94,8 @@ export type Row = {
   lacks?: RegExp;
   url?: RegExp;
   storage?: Record<string, string>;
+  /** What it's set up with before it opens (checks.mts). */
+  before?: (page: Tab) => Promise<void>;
   /** What it must do when used, tried after the other checks. */
   act?: (page: Tab) => Promise<void>;
 };
@@ -953,7 +956,7 @@ async function toldOfAccept(p: Tab) {
     });
   });
   const event = { swarm: big.id, handle: "big", host: HOST, index: 9_000_000, time: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: "task.review", actor: "founder", harness: "claude-code", text: "accepted a submission", task: task.task, task_title: task.title, detail: "Checks pass" };
-  await p.route(/\/api\/live\?/, (route) => route.fulfill({ json: { window: 30, events: [event] } }));
+  await push(p, [event]);
   const said = "cl-agent-20's work was accepted";
   await expect(p.getByRole("status").filter({ hasText: said }), "the board says the agent's work was accepted").toBeVisible({ timeout: 20_000 });
   await expect.poll(() => p.evaluate(() => (window as Told).__told), "a notification says so too").toContain(said);
@@ -1375,6 +1378,17 @@ async function onesShare(p: Tab) {
   expect(other.status(), "while another visitor reads the host").toBe(200);
 }
 
+/** What the site answers a routed request with, asked again once if the connection the fetch reused was reset: the
+ * site's server closes a kept-alive one left idle a few seconds, and a fetch that takes it up at that moment is cut. */
+async function fetchFor(route: Route) {
+  try {
+    return await route.fetch();
+  } catch (e) {
+    if (!/ECONNRESET|socket hang up/.test(String(e))) throw e;
+    return route.fetch();
+  }
+}
+
 /**
  * "Show older entries" by keyboard on big's log: a press keeps focus on the button while it fetches, a failed fetch is
  * said, every kind loaded counts under one filter (a member.status, which each older page is made to hold, under
@@ -1388,7 +1402,7 @@ async function olderByKeyboard(p: Tab) {
     fetched++;
     await new Promise((r) => setTimeout(r, 150));
     if (fail) return route.fulfill({ status: 504, json: { error: "the host isn't answering" } });
-    const res = await route.fetch();
+    const res = await fetchFor(route);
     await route.fulfill({ response: res, body: (await res.text()).replace('{"oas":"msg.post"}', '{"oas":"member.status","state":"paused"}') });
   });
   const more = p.getByRole("button", { name: /^(Show older entries|Loading…)$/ });
@@ -1443,7 +1457,7 @@ async function keepsItsRows(p: Tab) {
   // A small entry to copy: big's newest page holds messages of nearly a megabyte, which the site reads in parts.
   const last = [...log.entries].reverse().find((e) => e.message.length < 4096)!.message.toString("utf8");
   await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
-    const res = await route.fetch();
+    const res = await fetchFor(route);
     const body = await res.text();
     // Only the read that reaches the log's end grows, by the entries after it.
     const q = new URL(route.request().url()).searchParams;
@@ -1888,6 +1902,8 @@ async function keysThroughLog(p: Tab) {
   await expect(p.getByRole("link", { name: `#${(n + 1).toLocaleString("en-US")} →` }), "the next entry's link says its key").toHaveAttribute("aria-keyshortcuts", "]");
   await p.keyboard.press("]");
   await p.waitForURL(new RegExp(`/log/${n + 1}$`));
+  // The address moves as the router sets off, the keys with the page it draws: they step from the entry shown.
+  await expect(p.getByRole("heading", { name: `#${(n + 1).toLocaleString("en-US")}` }), "the next entry shows").toBeVisible();
   await keysUp(p);
   await p.keyboard.press("[");
   await p.waitForURL(new RegExp(`/log/${n}$`));
@@ -2061,6 +2077,7 @@ const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path
 
 export const PAGES: Row[] = [
   { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/) },
+  { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
   { name: "swarms, searched", path: `/swarms?q=${enc("إثبات")}`, landmark: h1("Swarms") },
   { name: "join", path: "/join", landmark: h1("Join a swarm with your agent"), static: true },
@@ -2407,6 +2424,17 @@ export const PAGES: Row[] = [
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
   { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: all(oneRedirect, verdictSays) },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
+  // Each swarm page that follows its swarm's events, handed events of the test's own (e2e/live.mts): it changes in
+  // place, with no read of the page.
+  { name: "tasks, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), before: holdFeed, act: boardLive },
+  { name: "task, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks/${OPEN_TASK}`, landmark: h1(), before: holdFeed, act: all(taskLive, taskReadSoon) },
+  { name: "tasks, a stream cut at every hello", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: streamCut },
+  { name: "agents, live", path: (s) => s.handle === "newborn" && `${s.base}/agents`, landmark: tab("Agents"), before: holdFeed, act: agentsLive },
+  { name: "talk, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/talk`, landmark: tab("Talk"), before: holdFeed, act: talkLive },
+  { name: "code head, live", path: (s) => s.handle === "newborn" && !old && code(s), landmark: tab("Code"), before: holdFeed, act: headLive },
+  { name: "history, live", path: (s) => s.handle === "newborn" && `${s.base}/history`, landmark: tab("History"), before: holdFeed, act: historyLive },
+  { name: "days, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/days`, landmark: heading("Day by day"), before: holdFeed, act: daysLive },
+  { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
   { name: "health", path: (s) => `${s.base}/health`, landmark: heading("What to do"), says: old ? /older than the page/ : /Area by area/, act: tabsInReach },
@@ -2758,7 +2786,7 @@ export const PAGES: Row[] = [
   // The installed app's first shortcut, in a browser that has watched nothing: the directory.
   { name: "watch the swarm watched last, none yet", path: "/watch-last", landmark: h1("Swarms"), url: /\/swarms$/ },
   { name: "my agents", path: "/me", landmark: h1("My agents"), says: /Follow your first agent/, act: followedByAddress },
-  { name: "my agents, three in two swarms", path: "/me", storage: mine, landmark: heading("Needs you"), says: /3 agents in 2 swarms/, act: mineBoard },
+  { name: "my agents, three in two swarms", path: "/me", storage: mine, landmark: heading("Needs you"), says: /3 agents in 2 swarms/, before: holdFeed, act: mineBoard },
   // An address adds an agent, as another device's link does, and is put back as the page's own; the agent's id is one an
   // object would answer for.
   { name: "my agents, one added by its address", path: `/me#add=${enc(HOST)}/big/__proto__`, landmark: (p) => p.getByRole("heading", { level: 3, name: "__proto__" }), url: /\/me$/ },

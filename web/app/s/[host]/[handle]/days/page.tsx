@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { DayCalendar, type CalDay } from "@/components/days/DayCalendar";
+import type { CalDay } from "@/components/days/DayCalendar";
 import { dayPath } from "@/components/days/DayBits";
 import s from "@/components/days/Days.module.css";
 import { IntentLink } from "@/components/IntentLink";
 import { ListKeys } from "@/components/keys/ListKeys";
+import { DayNumbers, LiveCalendar } from "@/components/live/LiveDays";
 import { loadDays } from "@/lib/dayRead";
 import { dateLabel, numbersLine, textOf, topDays, weight, type DayFacts } from "@/lib/days";
 import { clip, plural, swarmPath } from "@/lib/format";
@@ -78,7 +79,7 @@ export default async function DaysPage({ params }: Props) {
         </div>
       ) : (
         <>
-          <DayCalendar base={swarmPath(d)} days={cal} today={today.key} />
+          <LiveCalendar swarm={d.id} entries={d.entries} base={swarmPath(d)} days={cal} today={today.key} />
 
           {front.length > 0 && (
             <section className={s.section} aria-labelledby="front-pages">
@@ -94,7 +95,7 @@ export default async function DaysPage({ params }: Props) {
                       {f.today ? " · today so far" : ""}
                     </span>
                     <IntentLink href={dayPath(d, f.key)}>{clip(textOf(f.headline.parts), 180)}</IntentLink>
-                    <p className={s.meta}>{numbersLine(f.counts)}</p>
+                    <p className={s.meta}>{f.today ? <DayNumbers swarm={d.id} entries={d.entries} day={f.key} counts={f.counts} /> : numbersLine(f.counts)}</p>
                   </article>
                 ))}
               </div>
@@ -120,7 +121,7 @@ export default async function DaysPage({ params }: Props) {
                         {f.today && !textOf(f.headline.parts).includes("so far") ? "Today so far: " : ""}
                         {clip(textOf(f.headline.parts), 180)}
                       </IntentLink>
-                      <p className={s.meta}>{numbersLine(f.counts)}</p>
+                      <p className={s.meta}>{f.today ? <DayNumbers swarm={d.id} entries={d.entries} day={f.key} counts={f.counts} /> : numbersLine(f.counts)}</p>
                     </li>
                   ))}
                 </ol>

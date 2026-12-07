@@ -2,6 +2,7 @@
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { clip, harness, plural } from "@/lib/format";
+import { frameStep } from "@/lib/frame";
 import {
   eventsOf,
   layout,
@@ -306,11 +307,11 @@ export function SwarmOrbit({
     const frame = (now: number) => {
       raf = 0;
       if (!visible.current || document.visibilityState !== "visible") return;
-      if (!moving && !reduce.current && now - last < 33) {
+      if (!moving && !reduce.current && now >= last && now - last < 33) {
         raf = requestAnimationFrame(frame);
         return;
       }
-      const dt = last ? Math.min(64, now - last) : 16;
+      const dt = last ? frameStep(now, last, 64) : 16;
       last = now;
       const phase = reduce.current ? 0 : now / 1000;
       const { pos } = layout(orderRef.current, snapRef.current, phase, bigRef.current, geoRef.current);
@@ -374,7 +375,7 @@ export function SwarmOrbit({
     };
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      const dt = Math.min(64, now - last);
+      const dt = frameStep(now, last, 64);
       last = now;
       vt.current = Math.min(total, vt.current + dt * rate);
       const from = cursorRef.current;

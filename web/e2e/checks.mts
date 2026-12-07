@@ -35,6 +35,13 @@ const explain = (text: string) => {
  * stack's first line is the whole message, with the address. */
 const REFUSED = /^Fetch API cannot load (\S+) due to access control checks\.$/m;
 
+/** Next's word for a read of the page whose request failed. Safari and Firefox cancel a page's requests as a navigation
+ * of it starts, before the pagehide Next waits for to keep quiet, so a refresh in flight as the test moves the page says
+ * it (and stays out of the way, components/AutoRefresh.tsx). Said within a moment of a navigation of the page, the read
+ * is the leaving page's; the test's servers drop no connection, so it can't be another failure. */
+const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. TypeError: (Load failed|NetworkError when attempting to fetch resource\.)/;
+const LEFT_MS = 2000;
+
 type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
 
 /** A worker's word that the policy refused it something, in each engine's words. */
@@ -83,15 +90,26 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
   const dialogs: string[] = [];
   watchPolicy(page, problems);
   const documents = new Set<string>();
+  let moved = 0;
+  /** Leaving reads said before the navigation that explains them was seen: taken back when it is. */
+  let unexplained: { at: number; said: string }[] = [];
   page.on("request", (r) => {
-    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) documents.add(r.url());
+    if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) return;
+    documents.add(r.url());
+    moved = Date.now();
+    for (const u of unexplained) if (moved - u.at <= LEFT_MS && problems.includes(u.said)) problems.splice(problems.indexOf(u.said), 1);
+    unexplained = [];
   });
   page.on("console", (m) => {
     if (m.type() !== "error" && !(m.type() === "warning" && /hydrat/i.test(m.text()))) return;
     const where = m.location().url;
     if (where && own && (where === own() || documents.has(where)) && m.text().startsWith("Failed to load resource")) return;
     if (allow?.test(`${m.text()} ${where}`)) return;
-    problems.push(`console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`);
+    const left = LEFT_READ.test(m.text());
+    if (left && Date.now() - moved <= LEFT_MS) return;
+    const said = `console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`;
+    problems.push(said);
+    if (left) unexplained.push({ at: Date.now(), said });
   });
   page.on("pageerror", (e) => {
     const refused = REFUSED.exec(e.stack ?? "")?.[1];
@@ -264,6 +282,8 @@ export type Expect = {
   storage?: Record<string, string>;
   /** Console errors it's allowed, matched against the message and the address it names. */
   allow?: RegExp;
+  /** What it's set up with before it opens: a live row holds the page's feed of its swarm (e2e/live.mts). */
+  before?: (p: Page) => Promise<void>;
   /** What it must do when used, tried once the rest holds. */
   act?: (p: Page) => Promise<void>;
   /** What axe leaves out of this page, which another row checks whole: a large file's linked code takes axe past a CI
@@ -287,6 +307,7 @@ export async function check(page: Page, path: string, row: Expect) {
     await page.addInitScript((entries) => {
       for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
     }, row.storage);
+  await row.before?.(page);
   const res = await page.goto(path, { waitUntil: "load" });
   expect(res, `${path} answered`).not.toBeNull();
   const got = res!.status();

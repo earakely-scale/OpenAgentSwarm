@@ -188,11 +188,9 @@ test.describe("the site as an app", () => {
     await page.goto(newborn.base);
     await expect(page.locator('[title^="Live:"]').first(), "the page is live").toBeVisible({ timeout: 30_000 });
     await expect.poll(() => saved(page), { timeout: 20_000 }).toEqual(["newborn"]);
-    // Firefox cancels a page's fetches as a navigation starts, before pagehide, so Next takes a refresh of the swarm's
-    // data in flight then for a failed one and loads the swarm's page again, which cancels the navigation: leave again.
-    await expect(async () => {
-      await page.goto("/swarms");
-    }, "the visitor leaves for the directory").toPass({ timeout: 30_000 });
+    // Firefox and Safari cancel a page's fetches as a navigation starts, before pagehide: a refresh of the swarm's data
+    // in flight then, which Next takes for a failed one, doesn't load the swarm's page again over the visitor's move.
+    await page.goto("/swarms");
     await expect.poll(() => saved(page)).toEqual(["newborn"]);
   });
 
@@ -205,8 +203,10 @@ test.describe("the site as an app", () => {
     });
     await page.goto(big.base);
     await controlled(page);
+    // Watch follows the swarm's stream, or polls /api/live where it can't: either is asked once the page loads.
+    const live = page.waitForResponse((r) => /\/api\/live|\/v1\/swarms\/[^/]+\/stream/.test(r.url()));
     await page.goto(`${big.base}/watch`);
-    await page.waitForResponse((r) => r.url().includes("/api/live"));
+    await live;
     await page.goto(`${big.base}/history`);
     // A click on a slow WebKit before the page has hydrated can be lost to the page's own work as it starts (an open
     // issue); this test is about the worker, so it clicks once the keyboard layer, which mounts after hydration, is up.
