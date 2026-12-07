@@ -28,6 +28,7 @@ import type { Counts } from "@/lib/live";
 import type { Timeline } from "@/lib/types";
 import { stillQuery } from "@/lib/still";
 import { useEscape } from "./a11y/useEscape";
+import { PlayMark } from "@/components/a11y/PlayMark";
 
 export type { OrbitMember, OrbitTask };
 
@@ -735,7 +736,7 @@ export function SwarmOrbit({
             {mode === "loading"
               ? "Loading the history…"
               : mode !== "replay"
-                ? <><span aria-hidden="true">▶ </span>Replay its history</>
+                ? <><PlayMark />Replay its history</>
                 : playing
                   ? "Pause"
                   : vt.current >= total

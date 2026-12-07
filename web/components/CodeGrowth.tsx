@@ -28,6 +28,7 @@ import { useScheme } from "@/lib/useScheme";
 import s from "./CodeGrowth.module.css";
 import { isStill } from "@/lib/still";
 import { useEscape } from "./a11y/useEscape";
+import { PlayMark } from "@/components/a11y/PlayMark";
 
 type Props = {
   swarm: string;
@@ -449,7 +450,7 @@ export function CodeGrowth({ swarm, repo, base, steps, head, members, titles, at
                 } else setPlaying((p) => !p);
               }}
             >
-              {!canPlay ? (problem ? <><span aria-hidden="true">▶ </span>Play</> : "Reading…") : playing ? "Pause" : k >= shown.length - 1 ? <><span aria-hidden="true">▶ </span>Again</> : <><span aria-hidden="true">▶ </span>Play</>}
+              {!canPlay ? (problem ? <><PlayMark />Play</> : "Reading…") : playing ? "Pause" : k >= shown.length - 1 ? <><PlayMark />Again</> : <><PlayMark />Play</>}
             </button>
             {canPlay && (
               <input

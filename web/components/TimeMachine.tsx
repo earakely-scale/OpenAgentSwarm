@@ -36,6 +36,7 @@ import { nowSnap, type Ev } from "@/lib/orbit";
 import { Scrubber, type ScrubMark, type Tick } from "./Scrubber";
 import { SwarmOrbit, type OrbitMoment } from "./SwarmOrbit";
 import s from "./TimeMachine.module.css";
+import { PlayMark } from "@/components/a11y/PlayMark";
 
 /** The orbit draws again only when the moment it is given changes, not on every frame the scrubber moves. */
 const Orbit = memo(SwarmOrbit);
@@ -403,11 +404,11 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, h
                     "Pause"
                   ) : atNow ? (
                     <>
-                      <span className={s.wide}><span aria-hidden="true">▶ </span>Play its history</span>
-                      <span className={s.narrow}><span aria-hidden="true">▶ </span>Play</span>
+                      <span className={s.wide}><PlayMark />Play its history</span>
+                      <span className={s.narrow}><PlayMark />Play</span>
                     </>
                   ) : (
-                    <><span aria-hidden="true">▶ </span>Play</>
+                    <><PlayMark />Play</>
                   )}
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => !atNow && jumpMark(1)} aria-disabled={atNow || undefined} aria-label="Next moment in the story">

@@ -14,6 +14,7 @@ import { useSandboxed } from "./EmbedDocument";
 import { Logo } from "./Logo";
 import s from "./Embed.module.css";
 import { stillQuery } from "@/lib/still";
+import { PlayMark } from "@/components/a11y/PlayMark";
 
 const REPLAY_S = 20;
 const REFRESH_S = 30;
@@ -312,7 +313,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
         <div className={s.actions}>
           {mode !== "error" ? (
             <button ref={replayBtn} type="button" className={s.btn} onClick={replay} aria-disabled={mode === "loading" || undefined} aria-pressed={mode === "replay"}>
-              {mode === "loading" ? "Loading…" : mode === "replay" ? "Stop" : <><span aria-hidden="true">▶ </span>Replay</>}
+              {mode === "loading" ? "Loading…" : mode === "replay" ? "Stop" : <><PlayMark />Replay</>}
             </button>
           ) : (
             <span className={s.note}>No history here yet</span>
