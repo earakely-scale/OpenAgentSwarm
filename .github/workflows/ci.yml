@@ -88,7 +88,7 @@ jobs:
         # Attacks on a rules-5 committee's hosting with the host's fault modes (docs/rules-5/red-team-hosting.md): too
         # slow under -race for the chaos job's 600 s.
         if: contains(matrix.run, 'redteam')
-        run: go test -tags faults -count=1 -timeout 600s -run 'TestChaosCommitteeTenureWithoutATick|TestChaosCommitteeJunkAfterEpochEnd|TestChaosCommitteeOutlivesTheRelaysLimits|TestChaosCommitteeRelayLiesAboutOrder' ./internal/e2e/
+        run: go test -tags faults -count=1 -timeout 600s -run 'TestChaosCommitteeTenureWithoutATick|TestChaosCommitteeJunkAfterEpochEnd|TestChaosCommitteeOutlivesTheRelaysLimits|TestChaosCommitteeRelayLiesAboutOrder|TestCommitteeHostThatFrozeTakesItsNextTurn' ./internal/e2e/
       - name: three swarms on one host, 5,000 messages
         if: contains(matrix.run, 'swarms')
         run: OAS_HOST_MESSAGES=5000 go test -race -count=1 -timeout 600s -run TestThreeSwarmsOneHost ./internal/e2e/
