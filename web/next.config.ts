@@ -22,9 +22,9 @@ const config: NextConfig = {
   env: { OAS_BUILD: Date.now().toString(36) },
   // Turbopack's default chunking merges one route's CSS modules (the game's, an agent profile's) into a chunk every
   // page loads before it paints; the graph keeps each with the routes that use it.
-  // A page a link fetched as the reader reached for it (IntentLink) is shown on the click for as long as its server's
-  // copy would be, the pages' revalidate, rather than five minutes.
-  experimental: { cssChunking: "graph", staleTimes: { static: 30 } },
+  // A page a link fetched as the reader reached for it (IntentLink), or one already read, is shown on the click for as
+  // long as Freshen (components/AutoRefresh.tsx, STALE_MS) counts its read fresh, rather than five minutes.
+  experimental: { cssChunking: "graph", staleTimes: { static: 90 } },
   // The page's Trusted Types policy, first of the client modules that run before hydration: a platform's build appends
   // its own here (Vercel's sets its toolbar's script address), and on a page Next sends as a shell nothing else has
   // made the policy by then. It's the file convention too, so it still runs, once, should a build replace the list.
