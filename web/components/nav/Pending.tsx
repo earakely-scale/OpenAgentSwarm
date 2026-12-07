@@ -39,8 +39,8 @@ export function Pending({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // A move begins inside the transition that carries it: this page renders nothing then, which would make React run a
-  // view transition of its own, and waits for the move to take a moment.
+  // A move is watched without a render as it begins, inside the transition that carries it: this renders only once
+  // the move has taken LATE_MS.
   useEffect(() => {
     let t: number | undefined;
     const stop = watchNav(() => {

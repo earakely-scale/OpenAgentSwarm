@@ -16,8 +16,10 @@ const GIVE_UP_MS = 15_000;
 export function NavProgress() {
   const path = usePathname();
   const from = useSyncExternalStore(watchNav, navFrom, () => undefined);
+  // A move to a page outside the swarm's ends as this leaves with them.
   useEffect(() => {
     void import("./moves");
+    return navDone;
   }, []);
   useEffect(() => {
     if (!from) return;

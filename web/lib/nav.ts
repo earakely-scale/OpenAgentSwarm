@@ -53,11 +53,15 @@ export function navDone() {
   tell();
 }
 
-/** A step through the history changes the page in place, however soon after a move. */
+/** A step through the history ends any move and changes the page in place, however soon after one. */
 if (typeof window !== "undefined")
   addEventListener("popstate", () => {
     window.clearTimeout(played);
     delete document.documentElement.dataset.moving;
+    if (from === undefined) return;
+    from = undefined;
+    to = undefined;
+    tell();
   });
 
 export function watchNav(f: () => void) {
