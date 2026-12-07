@@ -7,6 +7,7 @@ import { ACCEPT, aggregate, BUILD, cut, KIND_INFO, lonely, partnersOf, SENDBACK,
 import { GROUP_MIN, groupsOf, type Groups } from "@/lib/collabGroups";
 import { factsOf, sameTasks, type Seg } from "@/lib/collabStory";
 import { clip, harness, initials, plural } from "@/lib/format";
+import { frameStep } from "@/lib/frame";
 import type { Bin } from "@/lib/history";
 import { IntentLink } from "../IntentLink";
 import { Scrubber, type ScrubMark, type Tick } from "../Scrubber";
@@ -167,7 +168,7 @@ export function NetworkExplorer({ c, base, name, note }: { c: Collab; base: stri
     let raf = 0;
     let last = performance.now();
     const step = (t: number) => {
-      const dt = Math.min(0.1, (t - last) / 1000);
+      const dt = frameStep(t, last, 100) / 1000;
       last = t;
       const next = Math.min(clock.total, vRef.current + (clock.total / PLAY_S) * dt);
       vRef.current = next;
