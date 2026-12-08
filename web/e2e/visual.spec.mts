@@ -464,6 +464,9 @@ for (const s of STATES) {
     await page.goto(s.path, { waitUntil: "load" });
     if (s.ready) await expect(s.ready(page).first()).toBeVisible({ timeout: 30_000 });
     if (s.act) await s.act(page);
+    // The footer's keyboard line comes a moment after the page hydrates, and a page that settles fast was once shot
+    // without it (home and five others in Firefox): every page but an embed, which has none, waits for it.
+    if (!s.path.startsWith("/embed/")) await expect(page.locator("footer section[aria-labelledby]"), "the keyboard layer is up").toBeAttached();
     if (s.screen?.(page)) {
       await settled(page);
       await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: masks(s, page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });
