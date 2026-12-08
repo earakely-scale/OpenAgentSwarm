@@ -38,8 +38,9 @@ const REFUSED = /^Fetch API cannot load (\S+) due to access control checks\.$/m;
 /** Next's word for a read of the page whose request failed. Safari and Firefox cancel a page's requests as a navigation
  * of it starts, before the pagehide Next waits for to keep quiet, so a refresh in flight as the test moves the page says
  * it (and stays out of the way, components/AutoRefresh.tsx). Said within a moment of a navigation of the page, the read
- * is the leaving page's; the test's servers drop no connection, so it can't be another failure. */
-const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. TypeError: (Load failed|NetworkError when attempting to fetch resource\.)/;
+ * is the leaving page's; the test's servers drop no connection, so it can't be another failure. The error comes as its
+ * text, or, from a Firefox page already on its way out, as a handle Playwright can no longer read (JSHandle@object). */
+const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. (TypeError: (Load failed|NetworkError when attempting to fetch resource\.)|JSHandle@object$)/;
 const LEFT_MS = 2000;
 
 type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
