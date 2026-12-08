@@ -583,14 +583,26 @@ async function codeNavigation(p: Tab) {
     await p.keyboard.press("ArrowLeft");
     await p.keyboard.press("Escape");
     await expect(card, "Escape closes the card").toHaveCount(0);
-    await p.keyboard.press("Enter");
-  } else {
+  }
+  // Who wrote the file comes over its code after its names do; held until they have, it takes the room kept for it.
+  let credit!: () => void;
+  const credited = new Promise<void>((r) => (credit = r));
+  const blame = /\/api\/provenance\?op=blame&.*Basic\.lean/;
+  await p.route(blame, async (r) => (await credited, r.continue()));
+  if (wide(p)) await p.keyboard.press("Enter");
+  else {
     await sq.tap();
     await p.getByRole("dialog", { name: /What sq means/ }).getByRole("link", { name: "Go to definition" }).tap();
   }
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L10$/);
   await expect(p.locator('[id="L10"][data-line-target]'), "the declaration's line is marked").toBeVisible();
   const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+  await expect(own).toBeVisible();
+  const placed = (await own.boundingBox())!.y;
+  credit();
+  await expect(p.locator("[data-who-wrote]").getByText(/^Written by/), "who wrote the file comes over its code").toBeVisible();
+  expect((await own.boundingBox())!.y, "and the declaration's name stays under the reader's finger").toBe(placed);
+  await p.unroute(blame);
   if (wide(p)) await expect(own, "the keyboard goes on from the declaration's name").toBeFocused();
   // A phone taps: a name a touch focused shows no card of its own, which would cover the Outline button below.
   await (wide(p) ? own.click() : own.tap());
