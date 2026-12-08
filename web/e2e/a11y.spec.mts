@@ -322,6 +322,10 @@ test.describe("surfaces over a page", () => {
   /** Every accessibility problem axe finds inside `within`, at every impact. */
   async function axeIn(page: Page, within: string) {
     await settle(page);
+    // As checks.mts's violations(): Firefox's content process crashes once axe and a role locator have both read an
+    // element's ariaLabelledByElements, which hidden from the page's world leaves axe reading aria-labelledby instead.
+    if (engine(page) === "firefox")
+      await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
     const r = await new AxeBuilder({ page }).include(within).options({ rules: { "target-size": { enabled: true } } }).analyze();
     return r.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html.replace(/\s+/g, " ").slice(0, 100)).join("; ")}`);
   }
