@@ -27,13 +27,12 @@ export const DURATIONS = join(dirname(fileURLToPath(import.meta.url)), "duration
 /** A test as a line of Playwright's --test-list: "[project] › file › describe › title". */
 export const testLine = (project, file, titles) => [`[${project}]`, file, ...titles].join(" › ");
 
-/** What durations.json knows a test by: its line's digest, without the days and times some titles carry from the fake
- * index's data, which follows when each shard's run started. */
-export const testKey = (line) =>
-  createHash("sha256")
-    .update(line.replace(/\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z?)?/g, "<time>"))
-    .digest("hex")
-    .slice(0, 10);
+/** A test's line without the days and times some titles carry from the fake index's data, which follows when each
+ * shard's run started: the same test on another day. */
+export const timeless = (line) => line.replace(/\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z?)?/g, "<time>");
+
+/** What durations.json knows a test by: its timeless line's digest. */
+export const testKey = (line) => createHash("sha256").update(timeless(line)).digest("hex").slice(0, 10);
 
 /** The test-list lines of a `playwright test --list --reporter=json` report, in its order. */
 export function listed(report) {
