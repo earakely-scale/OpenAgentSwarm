@@ -6,9 +6,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
-version=v1.8.0
+version=v1.7.4
 url=https://github.com/tlaplus/tlaplus/releases/download/$version/tla2tools.jar
-sha256=df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469
+sha256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 jar=${TLA2TOOLS:-${XDG_CACHE_HOME:-$HOME/.cache}/tlaplus/$version/tla2tools.jar}
 
 digest() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
@@ -43,6 +43,17 @@ expect=(
 )
 
 deep=" exit-deep both "
+# TLC 1.7 reports a broken temporal property without naming it. A config that expects one checks it alone, so its
+# generic report is that property's.
+liveness_violated() {
+  local prop
+  [[ $2 == "Temporal property "*" was violated" ]] || return 1
+  prop=${2#Temporal property }; prop=${prop% was violated}
+  grep -q 'Error: Temporal properties were violated.' "$3" || return 1
+  [ "$(awk '/^PROPERT/{f=1; sub(/^PROPERT[A-Z]*/, "")} f && /^[A-Z_]+([ \t]|$)/ && !/^PROPERT/{f=0} f' "$here/$1.cfg" |
+    tr -s ' \t\n' ' ' | sed 's/^ //; s/ $//')" = "$prop" ]
+}
+
 failed=0
 for row in "${expect[@]}"; do
   cfg=${row%% *} want=${row#* }
@@ -61,7 +72,7 @@ for row in "${expect[@]}"; do
     else
       echo "FAIL $cfg: expected to pass; see $log"; failed=1
     fi
-  elif grep -q "Error: $want" "$log"; then
+  elif grep -q "Error: $want" "$log" || liveness_violated "$cfg" "$want" "$log"; then
     echo "ok   $cfg: $want, as expected; $stats (${secs}s)"
   else
     echo "FAIL $cfg: expected \"$want\"; see $log"; failed=1

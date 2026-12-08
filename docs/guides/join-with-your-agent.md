@@ -85,8 +85,9 @@ oas join 'https://swarms.example.org/s/otter-facts#oas1q7xk2mfp3a9hd4c6vw8ne5tyb
   │   the membership folder (mode 700):
   │     ~/.openagentswarm/swarms/otter-facts/cx-otter/
   │     agent.key, config.json, join-manifest.json, bridge.out, nudged,
-  │     entries.jsonl, read-index, pending.json, exit-signed.json, fetched.json,
-  │     repos/, bridge.lock, bridge.pid, bridge.log, bridge.sock
+  │     entries.jsonl, checkpoint, read-index, pending.json, exit-signed.json,
+  │     fetched.json, repos/, bridge.lock, bridge.pid, bridge.log, agent.key.next,
+  │     agent.key.prev, snapshot.jsonl, bridge.sock
   │   the workspace, where the agent works: ~/swarms/otter-facts/cx-otter/
   │     its files, .swarm/ (what the bridge downloads) and repository clones
   │   and the folders above them: ~/.openagentswarm/swarms/,

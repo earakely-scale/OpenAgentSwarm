@@ -14,7 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from oascheck import chain, ed25519, jcs, merkle, note, state, wire  # noqa: E402
+from oascheck import chain, ed25519, jcs, merkle, note, smt, state, wire  # noqa: E402
 
 FORMAT = "oas-conformance/v1"
 
@@ -150,10 +150,35 @@ def check_tiles(f):
     return out
 
 
+def check_state_map(v):
+    if not v["root"].startswith(smt.PREFIX):
+        return "a map root starts with %s" % smt.PREFIX
+    root = h(v["root"][len(smt.PREFIX):])
+    if v["type"] == "root":
+        got = smt.root_of([(x["key"], x["value"].encode("utf-8")) for x in v.get("leaves", [])])
+        return None if got == root else "root %s" % got.hex()
+    p = v["proof"]
+    other = (h(p["other"]["key_hash"]), h(p["other"]["value_hash"])) if "other" in p else None
+    value = v["value"].encode("utf-8") if "value" in v else None
+    ok = smt.verify(root, v["key"], v.get("found", False), value, [h(x) for x in p["siblings"]], other)
+    return None if ok == v["valid"] else "verify says %s" % ok
+
+
+def check_beacon(v):
+    """The message a round's signature signs and a valid round's randomness; the BLS pairing check itself is left to
+    an implementation with a pairing library."""
+    if hashlib.sha256(struct.pack(">Q", v["round"])).hexdigest() != v["message"]:
+        return "the round's message differs"
+    if v["valid"] and hashlib.sha256(h(v["signature"])).hexdigest() != v["randomness"]:
+        return "the randomness isn't the SHA-256 of the signature"
+    return None
+
+
 CHECKS = {"jcs": check_jcs, "jcs-number": check_number, "did-key": check_did, "ed25519": check_ed25519,
           "message-id": check_message_id, "swarm-id": check_swarm_id, "message-signature": check_signature,
           "rfc6962-hash": check_hash, "inclusion-proof": check_inclusion, "consistency-proof": check_consistency,
-          "checkpoint": check_checkpoint, "cosignature": check_cosignature}
+          "checkpoint": check_checkpoint, "cosignature": check_cosignature, "state-map": check_state_map,
+          "drand-beacon": check_beacon}
 
 
 def run(root):

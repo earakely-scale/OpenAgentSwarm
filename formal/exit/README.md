@@ -78,6 +78,16 @@ are bounded by `MaxRestarts`, so they are finitely many.
   (tenure 1 to 2).
 - Restarts are instantaneous (a crash and start in one step); a standby down for a while is not modelled.
 - Timing: stall detection is a finding with no clock; `RelayAfter`, `stall_after` and polling intervals are absent.
+- The relay admits every notice and signature. On rules 4 it admits a post only with a proof from the log: a member's
+  (a checkpoint, a tick in it and the member's and the policy's state-map leaves), or for a `host.move` the move's
+  standby's (the policy leaf naming its key). The proofs need a checkpoint the poster verified: a bridge keeps its last
+  on disk across restarts and takes a notice's base note as one, so a proof is at hand wherever the model posts. The
+  relay follows each change of host by the first notice in its mailbox it can check, the order the model's relay
+  already stands for, and takes the new host's proofs once one shows its log extends the base; the model's one change
+  of host needs nothing more of it. It checks a notice against the state at its base as a bridge does, by the `moving`
+  leaf proved against the state root the base checkpoint names, so the first notice it can check is the bridges'
+  first: an exit notice past a passed move to another standby, or a `host.move` whose move hadn't taken effect by its
+  base, decides for neither, as the model's bridges skip it.
 - The relay is honest: one order of notices that every reader sees a prefix of. A relay that shows readers different
   first notices could split an exit before these fixes too.
 - A stale `exit-signed.json` after a crash between `tryRepoint`'s config write and the file's removal: it matters only
@@ -177,9 +187,9 @@ formal/exit/check.sh race stuck       # some
 formal/exit/check.sh exit-deep both   # the two long ones, about half an hour each
 ```
 
-It needs Java (checked with OpenJDK 21) and curl. It uses tla2tools.jar from TLA+ v1.8.0
+It needs Java (checked with OpenJDK 21) and curl. It uses tla2tools.jar from TLA+ v1.7.4
 (`https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar`), whose SHA-256 the GitHub release
 publishes as `df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469`; v1.7.4, the last release not marked
 pre-release, publishes no digest. The script downloads the jar to `TLA2TOOLS` (default
-`~/.cache/tlaplus/v1.8.0/tla2tools.jar`) if it is missing and refuses one whose digest differs. Each config must pass,
+`~/.cache/tlaplus/v1.7.4/tla2tools.jar`) if it is missing and refuses one whose digest differs. Each config must pass,
 or fail with the error the script names; `TLC_OUT` keeps TLC's logs and traces.

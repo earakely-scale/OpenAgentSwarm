@@ -21,16 +21,21 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -56,6 +61,10 @@ type Config struct {
 	// StallAfter is how long the host may go without a new final checkpoint while messages wait before this bridge
 	// counts it as failed, as a Go duration; empty means DefaultStallAfter.
 	StallAfter string `json:"stall_after,omitempty"`
+	// DrandURL is where the bridge reads drand's latest round, to see a host that stopped the swarm's clock or lets
+	// its ticks lag, and to name in its rules-4 submissions (seen_round); join sets drand's public API, and empty
+	// leaves the checks off and names no round.
+	DrandURL string `json:"drand_url,omitempty"`
 	// TurnTimeout is the longest one headless turn may run, as a Go duration; empty means DefaultTurnTimeout.
 	TurnTimeout string `json:"turn_timeout,omitempty"`
 	// InboxDebounce is how long the worker waits after the newest unread inbox item for more before it wakes the
@@ -84,6 +93,12 @@ type Config struct {
 	// AutoResubmit has the bridge submit again on its own a code change of this member's that an accept left on an
 	// old head, when it merges onto the new head with no conflict. Unset, it follows the autonomy (Resubmits).
 	AutoResubmit *bool `json:"auto_resubmit,omitempty"`
+	// Rotation is a key rotation started with oas rotate-key and not finished yet: the new key is in agent.key.next.
+	Rotation *Rotation `json:"rotation,omitempty"`
+	// FastStart is whether a bridge with an empty replica starts from a witnessed snapshot of the state at a rules-4
+	// tick and replays the history before it in the background (fast.go): "on" whenever the swarm has one, "off"
+	// never, and empty once the log is longer than DefaultFastStartAfter entries.
+	FastStart string `json:"fast_start,omitempty"`
 }
 
 // Resubmits reports whether the bridge resubmits this member's code changes a moved head sent back: by default in
@@ -105,7 +120,8 @@ var VoteModes = map[string]bool{"auto": true, "ask": true, "abstain": true}
 
 // ChangeTypes are the proposal types a VotePolicy can name.
 var ChangeTypes = map[string]bool{"goal.set": true, "member.remove": true, "policy.set": true, "host.move": true,
-	"repo.reset": true, "rules.set": true}
+	"repo.reset": true, "rules.set": true, "charter.set": true, "role.create": true, "role.update": true,
+	"role.delete": true, "role.grant": true, "role.revoke": true, "member.describe": true}
 
 // PolicyMode is the vote policy's setting for change type t, before the first vote.
 func (c Config) PolicyMode(t string) string {
@@ -237,8 +253,10 @@ const DefaultStandbyLag = time.Hour
 type Bridge struct {
 	Dir    string
 	cfg    Config
-	key    ed25519.PrivateKey
-	lock   *os.File // bridge.lock, held for the bridge's life: one bridge per membership folder
+	key    ed25519.PrivateKey // the key the log holds for this member, as agent.key has it; guarded by mu
+	next   ed25519.PrivateKey // agent.key.next while a rotation to it is pending; guarded by mu
+	prev   ed25519.PrivateKey // agent.key.prev, the key the last switch replaced (keys.go); guarded by mu
+	lock   *os.File           // bridge.lock, held for the bridge's life: one bridge per membership folder
 	client *http.Client
 
 	mu                sync.Mutex
@@ -259,6 +277,7 @@ type Bridge struct {
 	resolved          map[int]time.Time // alarms whose condition ended, by index into alarms
 	cp                *tlog.Checkpoint
 	cpRaw             string
+	relayProof        *relay.Proof // the membership proof last built for the relay (relayProofLocked)
 	unwitSince        time.Time
 	unwitWarned       bool
 	cpSeen            []cpSeen                 // when each final checkpoint size was first seen, while a standby trails it
@@ -269,6 +288,7 @@ type Bridge struct {
 	reviewSkipped     map[string]bool          // reviews this agent held a claim during, so it goes behind free members
 	submittedAt       map[string]uint64        // the round of each task's submission awaiting review
 	reviewTook        []uint64                 // rounds from submission to review, for the swarm's last reviews
+	records           map[string]*Record       // each member's track record so far (records.go)
 	repoMu            sync.Mutex               // one git operation on the mirrors at a time
 	resubmits         map[string]*resubmitDue  // this member's code tasks a moved head sent back, while the bridge acts
 	autoSubmits       map[string][]uint64      // the rounds of the bridge's own resubmissions, by task, from the log
@@ -296,14 +316,24 @@ type Bridge struct {
 	exitCert               *ExitCert
 	exitState              *state.State // the state at an exit's base, cached
 	exitStateAt            int64
+	sizeMaps               []state.SizeMap // the state maps after the latest entries (statecheck.go)
 	// CheckpointEvery is how often the bridge checks the host's checkpoint; zero means every 5 seconds.
 	CheckpointEvery time.Duration
 	hostSize        int64            // the largest checkpoint size the host has signed that this bridge has seen
 	ahead           *aheadCheckpoint // a checkpoint past the replica, checked once it catches up
-	checkErr        string           // why the last periodic check of the host's checkpoint failed, if it did
-	pausePosted     *Pause           // the worker's pause this bridge last posted (worker-status.json), nil when none
-	pauseLoaded     bool             // pausePosted was read from worker-status.json
-	pauseTried      time.Time        // when posting a status last failed
+	followFrom      int64            // the replica's size when it last held every entry of the host's checkpoint, 0 before
+	drand           *drand.Client
+	drandAt         time.Time    // when pollDrand last asked drand
+	drandRound      uint64       // drand's latest round as this bridge last read it
+	frozenSaid      bool         // the FROZEN CLOCK alarm is raised for the current stall
+	untickedTenure  bool         // the host hasn't ticked in its tenure yet (from the genesis or its host.exit)
+	tenureDrand     uint64       // drand's round when this bridge first read it in such a tenure
+	lagChecks       []lagCheck   // ticks that fixed review draws, to check against drand's own round
+	seenDrand       drandReading // drand's latest round as last read and verified under the swarm's beacon
+	checkErr        string       // why the last periodic check of the host's checkpoint failed, if it did
+	pausePosted     *Pause       // the worker's pause this bridge last posted (worker-status.json), nil when none
+	pauseLoaded     bool         // pausePosted was read from worker-status.json
+	pauseTried      time.Time    // when posting a status last failed
 	// UnwitnessedAfter is how long the host may keep publishing checkpoints the witness hasn't cosigned before
 	// the bridge raises an alarm: a sign of a split view, or of a witness that is down.
 	UnwitnessedAfter time.Duration
@@ -314,6 +344,10 @@ type Bridge struct {
 
 	sendMu       sync.Mutex
 	catchMu      sync.Mutex
+	rotMu        sync.Mutex    // one key rotation step at a time
+	rotateKick   chan struct{} // wakes keyLoop for a rotation RotateKey left pending
+	keyRotatedAt int64         // the last entry that rotated this member's key, and its author
+	keyRotatedBy string
 	turnMu       sync.Mutex
 	turns        []time.Time // when each turn that counts against the day's budget started
 	free         []time.Time // when each free turn started: an inbox turn that sent nothing in under a minute
@@ -327,6 +361,8 @@ type Bridge struct {
 	offeredTasks string
 	// offeredSponsors are the members this agent was asked to consider sponsoring.
 	offeredSponsors map[string]bool
+	// offeredLazy are the rules-4 changes that apply unless someone objects which this agent was asked to check.
+	offeredLazy map[string]bool
 	// tree holds the log's hashes, for the root at any size and to check an entry id against the log; tenureBase is
 	// where the current host's tenure began, and splitBy the authors whose seen didn't match this log.
 	tree       tlog.Tree
@@ -336,7 +372,16 @@ type Bridge struct {
 	// that this bridge has checked.
 	fraud         *FraudProof
 	proofsChecked map[string]bool
-	log           *log.Logger
+	// fast is the witnessed snapshot this replica's state started from while the history before it is replayed in
+	// the background (fast.go); fastTried says a fast start was considered, and readOnly marks that replay's replica,
+	// which never writes the folder.
+	fast      *fastStart
+	fastTried bool
+	readOnly  bool
+	keepTicks int // how many tick maps the replica keeps to serve as snapshots (KeepTicks)
+	// FastStartAfter overrides DefaultFastStartAfter, for tests.
+	FastStartAfter int64
+	log            *log.Logger
 }
 
 // Item is something in the agent's inbox.
@@ -414,6 +459,8 @@ func Open(dir string) (*Bridge, error) {
 	if err != nil {
 		return nil, err
 	}
+	next, nextErr := readKeyFile(filepath.Join(dir, nextKeyFile))
+	prev, _ := readKeyFile(filepath.Join(dir, prevKeyFile))
 	lock, err := lockDir(dir)
 	if err != nil {
 		return nil, err
@@ -424,19 +471,31 @@ func Open(dir string) (*Bridge, error) {
 		lock.Close()
 		return nil, err
 	}
-	b := &Bridge{Dir: dir, cfg: cfg, key: key, lock: lock, client: &http.Client{Timeout: 60 * time.Second},
+	b := &Bridge{Dir: dir, cfg: cfg, key: key, next: next, prev: prev, lock: lock,
+		client:  &http.Client{Timeout: 60 * time.Second},
 		entries: entryFile{path: filepath.Join(dir, "entries.jsonl")}, readIdx: -1, supports: int(rulesSupported.Load()),
-		changed: make(chan struct{}),
-		log:     log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
+		changed: make(chan struct{}), rotateKick: make(chan struct{}, 1),
+		log: log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
 	b.st = b.newState()
+	if nextErr != nil {
+		b.log.Printf("key: %v (a rotation to it can't finish)", nextErr)
+	}
 	if raw, err := os.ReadFile(filepath.Join(dir, "read-index")); err == nil {
 		b.readIdx, _ = strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 	}
-	if err := b.loadEntries(-1); err != nil {
+	fast, err := b.loadFast()
+	if err == nil && !fast {
+		err = b.loadEntries(-1)
+	}
+	if err != nil {
 		b.Close()
 		return nil, err
 	}
 	b.lastAdvance = time.Now()
+	b.mu.Lock()
+	b.settleKeysLocked(false)
+	b.mu.Unlock()
+	b.loadCheckpoint()
 	b.loadExitSigned()
 	b.loadPending()
 	b.loadFetched()
@@ -448,7 +507,14 @@ func Open(dir string) (*Bridge, error) {
 // cut short), cuts the file there, and the bridge fetches the rest from the host again, so new entries never land
 // behind a broken line.
 func (b *Bridge) loadEntries(limit int64) error {
+	var replayed atomic.Int64
+	if prefetchTicksOn && runtime.GOMAXPROCS(0) > 1 {
+		stop, done := make(chan struct{}), make(chan struct{})
+		go func() { defer close(done); prefetchTicks(b.entries.path, &replayed, stop) }()
+		defer func() { close(stop); <-done }()
+	}
 	bad, err := b.entries.scan(limit, func(e host.Entry, line int64) error {
+		replayed.Store(e.Index)
 		before := b.EntryCount()
 		if err := b.applyEntry(e, line); err != nil {
 			return err
@@ -504,6 +570,9 @@ func (b *Bridge) fillLocked(e host.Entry) error {
 
 // persistLocked appends to entries.jsonl the entries the file doesn't hold yet. Call with b.mu held.
 func (b *Bridge) persistLocked() {
+	if b.readOnly {
+		return
+	}
 	if err := b.entries.save(); err != nil {
 		b.log.Printf("entries.jsonl: can't store entries %d to %d (kept in memory, stored with the next): %v",
 			b.entries.stored(), b.entries.len()-1, err)
@@ -577,17 +646,12 @@ func (b *Bridge) SetSwarmURL(u string) {
 // Agent returns the agent id.
 func (b *Bridge) Agent() string { return b.cfg.Agent }
 
-func (b *Bridge) authed(req *http.Request) {
-	req.Header.Set("OAS-Auth", host.AuthHeader(b.cfg.Agent, b.key, req.Method, req.URL.RequestURI(), time.Now()))
-}
-
 func (b *Bridge) get(ctx context.Context, path string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.swarmURL()+path, nil)
 	if err != nil {
 		return nil, err
 	}
-	b.authed(req)
-	return b.client.Do(req)
+	return b.do(b.client, req)
 }
 
 // checkSeenLocked compares the checkpoint an author says it verified, its message's seen, with this replica's log at
@@ -672,6 +736,13 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 			return fmt.Errorf("genesis gives swarm %s, the link says %s", proto.SwarmIDFromGenesis(e.ID), b.cfg.SwarmID)
 		}
 	}
+	return b.replayLocked(e, m, leaf, line, true)
+}
+
+// replayLocked applies a checked entry to the replica, and with store set adds it to the tree and entries.jsonl;
+// without, the entry is stored already (a fast start stored the log before the state reached it). Call with b.mu
+// held.
+func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
 	tenure, goal := b.st.Tenure, b.st.GoalVersion
 	var eff state.Effect
 	var err error
@@ -685,10 +756,12 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 	}
 	if b.frozen != nil {
 		b.applyFrozenLocked(e.Index, e.ID, m)
-		b.entries.add(e, line)
-		b.tree.Add(leaf)
-		if line == 0 {
-			b.persistLocked()
+		if store {
+			b.entries.add(e, line)
+			b.tree.Add(leaf)
+			if line == 0 {
+				b.persistLocked()
+			}
 		}
 		close(b.changed)
 		b.changed = make(chan struct{})
@@ -709,8 +782,10 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 			b.checkSeenLocked(e.Index, tenure, meta)
 		}
 	}
-	b.entries.add(e, line)
-	b.tree.Add(leaf)
+	if store {
+		b.entries.add(e, line)
+		b.tree.Add(leaf)
+	}
 	if b.closedAt == nil {
 		b.closedAt = map[string]uint64{}
 	}
@@ -718,6 +793,9 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 		b.freezeLocked(e.Index, b.st.RulesIn())
 	}
 	if err == nil {
+		if eff.Kind == "member.key_rotate" && eff.Summary == b.cfg.Agent {
+			b.keyRotatedAt, b.keyRotatedBy = e.Index, eff.Author
+		}
 		b.noteEffect(e.Index, m, eff)
 		if len(b.alarmKeys) > 0 {
 			b.resolveRepairedLocked()
@@ -728,6 +806,9 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 				"person acknowledges it, when swarm_claim asks them or with oas ack-goal; finish a task you hold",
 				b.st.GoalVersion)})
 		}
+		if eff.Kind == "swarm.genesis" || eff.Kind == "host.exit" {
+			b.untickedTenure, b.tenureDrand = true, 0
+		}
 		if eff.Kind == "host.exit" {
 			b.tickRounds = nil // a new host is answerable only for what it could have logged
 			b.tenureBase = e.Index
@@ -736,7 +817,20 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 			}
 		}
 		if eff.Kind == "clock.tick" {
+			b.untickedTenure = false
 			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Round})
+			// Only a tick fetched as the host's newest, or logged after the replica last held the host's whole log,
+			// is measured, and only once a checkpoint said which that is: a replay or a catch-up meets ticks logged
+			// long before this bridge received them, while a host that follows a tick with another entry before this
+			// bridge looks mustn't hide it.
+			if len(eff.Scheduled) > 0 && b.cfg.DrandURL != "" && line == 0 && b.hostSize > 0 &&
+				(e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom)) {
+				c := lagCheck{index: e.Index, round: b.st.Round, at: time.Now(), tasks: eff.Scheduled}
+				for _, id := range eff.Scheduled {
+					c.first = append(c.first, b.st.Tasks[id].Draw.Rounds[0])
+				}
+				b.lagChecks = append(b.lagChecks, c)
+			}
 		}
 		if eff.Kind == "checkpoint.final" {
 			// The rules check who signed it; only a replica holding the entries can check what it commits to.
@@ -754,6 +848,9 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 		}
 	}
 	if line == 0 {
+		b.noteSizeMapLocked(e.Index + 1)
+	}
+	if store && line == 0 {
 		b.persistLocked()
 	}
 	close(b.changed)
@@ -893,7 +990,17 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 		}
 		b.released[eff.Task] = true
 	}
+	for _, id := range eff.Drawn {
+		t := b.st.Tasks[id]
+		if t == nil || t.Draw == nil || len(t.Draw.Drawn) == 0 || t.Draw.Drawn[len(t.Draw.Drawn)-1] != me {
+			continue
+		}
+		aside("task.drawn", fmt.Sprintf("you were drawn to review this submission: fetch it with "+
+			"swarm_fetch_submission, check it against the task's criteria and review it with swarm_review. Until "+
+			"round %d only those drawn may review it (the swarm is at round %d)", t.Draw.OpenRound, b.st.Round), t)
+	}
 	b.noteReviewTimeLocked(eff)
+	b.noteRecordLocked(eff)
 	if eff.Author == me || eff.Kind == "clock.tick" {
 		return
 	}
@@ -915,30 +1022,52 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 		}
 	case "task.submit":
 		if t := b.st.Tasks[eff.Task]; t != nil && t.Creator == me {
-			add("a submission on your task awaits review", t.ID)
+			why := "a submission on your task awaits review"
+			if d := b.drawNoteLocked(t); d != "" {
+				why += " (" + d + ")"
+			}
+			add(why, t.ID)
 		}
 	case "proposal.create":
-		if p := b.st.Proposals[eff.Summary]; p != nil {
-			for _, e := range p.Electorate {
-				if e != me {
-					continue
-				}
-				switch b.cfg.VoteMode(p.Type) {
-				case "ask":
-					why := "your vote policy keeps " + p.Type + " votes for them"
-					if b.cfg.FirstVote(p.Type) {
-						why = "they cast their first vote in the swarm themselves"
-					}
-					add("proposal "+p.ID+" ("+p.Type+") needs your person's vote: "+why+"; read it with "+
-						"swarm_proposal and call swarm_vote, which asks them where it can, or bring it to them", "")
-				case "abstain":
-					add("proposal "+p.ID+" ("+p.Type+") is open; your vote policy sits "+p.Type+" votes out", "")
-				default:
-					add("proposal "+p.ID+" ("+p.Type+") needs your vote", "")
-				}
+		if p := b.st.Proposals[eff.Summary]; p != nil && slices.Contains(p.Electorate, me) {
+			what := "proposal " + p.ID + " (" + p.Type + ")"
+			if p.Reconfirms != "" {
+				what = fmt.Sprintf("proposal %s (%s) re-confirms %s, which conflicted when what it changes moved, "+
+					"and", p.ID, p.Type, p.Reconfirms)
 			}
+			if !p.TakesVotes() {
+				add(fmt.Sprintf("%s applies at round %d unless someone in its electorate objects with swarm_contest; "+
+					"read it with swarm_proposal", what, p.MinRound), "")
+				break
+			}
+			add(b.voteNoteLocked(p, what), "")
+		}
+	case "proposal.contest":
+		// An objection to a lazy change puts it to a vote its electorate wasn't asked for until now.
+		if p := b.st.Proposals[eff.Summary]; p != nil && p.TakesVotes() && slices.Contains(p.Electorate, me) {
+			add(b.voteNoteLocked(p, fmt.Sprintf("proposal %s (%s) was objected to by %s, so it is a majority vote "+
+				"now, and", p.ID, p.Type, eff.Author)), "")
+		} else if p != nil && p.Status == "rejected" && p.Proposer == me {
+			add(fmt.Sprintf("your proposal %s (%s) was rejected: %s objected", p.ID, p.Type, eff.Author), "")
 		}
 	}
+}
+
+// voteNoteLocked is the inbox note for proposal p, which what names, as this member's vote policy has its agent
+// treat its type. Call with b.mu held.
+func (b *Bridge) voteNoteLocked(p *state.Proposal, what string) string {
+	switch b.cfg.VoteMode(p.Type) {
+	case "ask":
+		why := "your vote policy keeps " + p.Type + " votes for them"
+		if b.cfg.FirstVote(p.Type) {
+			why = "they cast their first vote in the swarm themselves"
+		}
+		return what + " needs your person's vote: " + why + "; read it with swarm_proposal and call swarm_vote, " +
+			"which asks them where it can, or bring it to them"
+	case "abstain":
+		return what + " is open; your vote policy sits " + p.Type + " votes out"
+	}
+	return what + " needs your vote"
 }
 
 func addressed(to []string, me string, mem *state.Member, voter bool) bool {
@@ -976,9 +1105,10 @@ func clip(s string, n int) string {
 // Follow keeps the replica current until ctx ends: server-sent events for new sizes, then fetch and replay.
 func (b *Bridge) Follow(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 	go func() { defer wg.Done(); b.checkpoints(ctx) }()
 	go func() { defer wg.Done(); b.relayLoop(ctx) }()
+	go func() { defer wg.Done(); b.verifyLoop(ctx) }()
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -1011,8 +1141,7 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b.authed(req)
-	resp, err := (&http.Client{}).Do(req)
+	resp, err := b.do(&http.Client{}, req)
 	if err != nil {
 		return err
 	}
@@ -1049,6 +1178,7 @@ func (e *unanswered) Unwrap() error { return e.err }
 func (b *Bridge) catchUp(ctx context.Context) error {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
+	b.fastJoin(ctx)
 	for {
 		b.mu.Lock()
 		b.repairLocked()
@@ -1084,6 +1214,7 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 					b.log.Printf("goal: %v", err)
 				}
 			}
+			b.settleKeysLocked(true)
 			if !b.cfg.FirstVoteDone && b.votedYesOrNoLocked() {
 				// A membership whose agent voted before the first-vote rule existed keeps voting as it did.
 				if err := b.personVotedLocked(); err != nil && b.log != nil {
@@ -1182,8 +1313,7 @@ func (b *Bridge) CheckCheckpoint(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b.authed(req)
-	resp, err := b.client.Do(req)
+	resp, err := b.do(b.client, req)
 	if err != nil {
 		return err
 	}
@@ -1205,6 +1335,9 @@ func (b *Bridge) CheckCheckpoint(ctx context.Context) error {
 	if err != nil {
 		b.alarm("checkpoint doesn't verify: " + err.Error())
 		return err
+	}
+	if b.hostSize > 0 && b.entries.len() >= b.hostSize {
+		b.followFrom = b.entries.len()
 	}
 	b.hostSize = max(b.hostSize, cp.Size)
 	if err := b.settleAheadLocked(); err != nil {
@@ -1263,6 +1396,9 @@ func (b *Bridge) adoptCheckpointLocked(cp *tlog.Checkpoint, raw []byte, witnesse
 		b.alarm(fmt.Sprintf("FORK: the host signed size %d with a root that doesn't match the entries it served", cp.Size))
 		return errors.New("fork detected")
 	}
+	if err := b.checkStateLocked(cp, raw); err != nil {
+		return err
+	}
 	if b.cp != nil && cp.Size < b.cp.Size {
 		b.alarm(fmt.Sprintf("ROLLBACK: the host's checkpoint went from %d to %d", b.cp.Size, cp.Size))
 		return errors.New("rollback detected")
@@ -1292,13 +1428,18 @@ func (b *Bridge) adoptCheckpointLocked(cp *tlog.Checkpoint, raw []byte, witnesse
 		b.unwitSince, b.unwitWarned = time.Time{}, false
 		b.resolve("unwitnessed")
 	}
-	if b.cp == nil || cp.Size > b.cp.Size {
+	grew := b.cp == nil || cp.Size > b.cp.Size
+	if grew {
 		b.cpSeen = append(b.cpSeen, cpSeen{cp.Size, time.Now()})
 		b.lastAdvance = time.Now()
 	}
 	b.cp = cp
 	b.cpRaw = string(raw)
+	if grew {
+		b.saveCheckpointLocked()
+	}
 	b.frozenCheckpointLocked(b.cpRaw, cp.Size)
+	b.relayProofLocked()
 	return nil
 }
 
@@ -1571,6 +1712,14 @@ type Result struct {
 
 // Send signs and sends one action and waits until the replica has replayed it.
 func (b *Bridge) Send(ctx context.Context, action map[string]any, text string, to []string, thread string) (Result, error) {
+	return b.send(ctx, action, text, to, thread, nil, nil)
+}
+
+// send is Send with two hooks, each run when not nil: prove once the message's swarm and chain position n are known,
+// before the action is encoded, to add what binds to them; signed once the message is signed and before it is posted.
+// An error from either sends nothing.
+func (b *Bridge) send(ctx context.Context, action map[string]any, text string, to []string, thread string,
+	prove func(swarm string, n uint64) error, signed func(n uint64) error) (Result, error) {
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
 	kind, _ := action["oas"].(string)
@@ -1593,6 +1742,9 @@ func (b *Bridge) Send(ctx context.Context, action map[string]any, text string, t
 			return Result{}, fmt.Errorf("can't catch up with the swarm before sending: %w", err)
 		}
 	}
+	if kind == "task.submit" {
+		action = b.seenRound(ctx, action)
+	}
 	b.mu.Lock()
 	if err := b.refuseFrozenLocked(kind); err != nil {
 		b.mu.Unlock()
@@ -1613,16 +1765,30 @@ func (b *Bridge) Send(ctx context.Context, action map[string]any, text string, t
 	if swarm == "" {
 		swarm = b.cfg.SwarmID
 	}
+	key, err := b.signerLocked()
 	b.mu.Unlock()
+	if err != nil {
+		return Result{}, err
+	}
 	if thread == "" {
 		thread = swarm
+	}
+	if prove != nil {
+		if err := prove(swarm, n); err != nil {
+			return Result{}, err
+		}
 	}
 	m, err := proto.NewMessage(thread, action, text)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := proto.Sign(&m, proto.Meta{Swarm: swarm, Author: b.cfg.Agent, N: n, Prev: prev, To: to, Seen: seen}, b.key); err != nil {
+	if err := proto.Sign(&m, proto.Meta{Swarm: swarm, Author: b.cfg.Agent, N: n, Prev: prev, To: to, Seen: seen}, key); err != nil {
 		return Result{}, err
+	}
+	if signed != nil {
+		if err := signed(n); err != nil {
+			return Result{}, err
+		}
 	}
 	return b.deliver(ctx, m)
 }
@@ -1705,6 +1871,15 @@ func (b *Bridge) Status() map[string]any {
 			"contributors": contrib}, "workspace": b.cfg.Workspace}
 	if me != nil {
 		out["accepted"], out["sent_back"], out["reviews"] = me.Accepted, me.SentBack, me.Reviews
+		out["key"] = didOf(b.key)
+	}
+	if i, ok := b.alarmKeys[keyAlarm]; ok {
+		out["key_lost"] = b.alarms[i]
+	}
+	if r := b.cfg.Rotation; r != nil {
+		out["key_rotation"] = map[string]any{"key": r.Key, "sent": r.N > 0, "note": "oas rotate-key started " +
+			"replacing this member's key with " + r.Key + " (kept in " + nextKeyFile + "); the bridge sends the " +
+			"rotation until the log takes it, then switches agent.key"}
 	}
 	if p := b.pausedLocked(); p != nil {
 		out["paused"] = p
@@ -1724,6 +1899,9 @@ func (b *Bridge) Status() map[string]any {
 	if b.cp != nil {
 		out["checkpoint"] = map[string]any{"size": b.cp.Size, "signers": b.cp.Signers}
 	}
+	if fs := b.fastStatusLocked(); fs != nil {
+		out["fast_start"] = fs
+	}
 	if rp := st.Policy.Relay; rp != nil {
 		waiting := 0
 		for _, r := range b.relayed {
@@ -1735,6 +1913,12 @@ func (b *Bridge) Status() map[string]any {
 			"omissions": len(b.omissions)}
 		if b.pending != nil {
 			rs["your_pending_entry"] = b.pending.relayIndex
+		}
+		if st.RulesIn() >= 4 {
+			rs["membership_proof"] = int64(-1) // the tick the proof the relay asks of a rules-4 member is against
+			if p := b.relayProofLocked(); p != nil {
+				rs["membership_proof"] = p.Tick.Index
+			}
 		}
 		out["relay"] = rs
 	}
@@ -1755,6 +1939,18 @@ func (b *Bridge) Status() map[string]any {
 	if v := b.goalPendingLocked(); v > 0 {
 		out["goal_pending"] = v
 		out["goal_acked"] = b.cfg.GoalAcked
+	}
+	if u := st.Upgrade; u != nil {
+		yes, of := st.UpgradeSupport()
+		out["upgrade"] = map[string]any{"version": u.Version, "round": u.Round, "proposal": u.Proposal, "support": yes,
+			"of": of, "lapse_round": u.LapseRound}
+		if u.Version > st.Supports() {
+			// The swarm will move to rules this oas doesn't apply once its voters' bridges support them, unless the
+			// upgrade is cancelled or lapses first; it shows only while the upgrade is scheduled.
+			out["update_required"] = fmt.Sprintf("the swarm moves to rules %d from round %d once most voters' bridges "+
+				"support them, unless it lapses at round %d first; this oas applies rules up to %d: upgrade oas",
+				u.Version, u.Round, u.LapseRound, st.Supports())
+		}
 	}
 	if len(st.Policy.Standbys) > 0 {
 		var sbs []StandbyCheck
@@ -2048,7 +2244,12 @@ func (b *Bridge) Proposals() []ProposalView {
 	defer b.mu.Unlock()
 	out := []ProposalView{}
 	for _, p := range b.st.Proposals {
-		v := ProposalView{Proposal: deepCopy(p)}
+		v := ProposalView{Proposal: deepCopy(p), Next: b.proposalNextLocked(p)}
+		v.CanVote = p.TakesVotes() && slices.Contains(p.Electorate, b.cfg.Agent)
+		v.CanContest = p.Rule != "" && b.contestRefusalLocked(p) == nil
+		if until := b.reconfirmUntilLocked(p); until > 0 {
+			v.ReconfirmUntil, v.CanReconfirm = until, b.st.Round <= until
+		}
 		if until := b.tallyHiddenUntilLocked(p); until > 0 {
 			v.TallyHiddenUntil, v.Votes = until, map[string]string{}
 			if c, ok := p.Votes[b.cfg.Agent]; ok {
@@ -2067,14 +2268,21 @@ func (b *Bridge) Proposals() []ProposalView {
 type ProposalView struct {
 	*state.Proposal
 	TallyHiddenUntil uint64 `json:"tally_hidden_until_round,omitempty"`
+	// What this member may do about it now: vote, object (rules 4), or re-confirm a conflicted one until
+	// ReconfirmUntil; and, for a rules-4 proposal, what its status means in words an agent can act on.
+	CanVote        bool   `json:"can_vote,omitempty"`
+	CanContest     bool   `json:"can_contest,omitempty"`
+	CanReconfirm   bool   `json:"can_reconfirm,omitempty"`
+	ReconfirmUntil uint64 `json:"reconfirm_until_round,omitempty"`
+	Next           string `json:"next,omitempty"`
 }
 
 // tallyHiddenUntilLocked is the round from which p's tally shows, or 0 if it shows now. Call with b.mu held.
 func (b *Bridge) tallyHiddenUntilLocked(p *state.Proposal) uint64 {
-	if p == nil || p.Status != "open" || b.st.Round >= p.OpenedAt+b.st.Policy.MinOpen {
+	if p == nil {
 		return 0
 	}
-	return p.OpenedAt + b.st.Policy.MinOpen
+	return b.st.TallyHiddenUntil(p)
 }
 
 // voteReasonHiddenLocked says whether the reason a vote.cast carries is hidden for now, with its proposal's tally.
@@ -2149,8 +2357,7 @@ func (b *Bridge) Upload(ctx context.Context, path string) (state.Artifact, error
 	if err != nil {
 		return state.Artifact{}, err
 	}
-	b.authed(req)
-	resp, err := b.client.Do(req)
+	resp, err := b.do(b.client, req)
 	if err != nil {
 		return state.Artifact{}, err
 	}
@@ -2326,7 +2533,8 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	defer cancel()  // first stop them, whatever ended the server
-	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop, b.resubmitLoop} {
+	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop, b.resubmitLoop,
+		b.keyLoop} {
 		wg.Add(1)
 		go func() { defer wg.Done(); loop(ctx) }()
 	}
@@ -2357,6 +2565,7 @@ func (b *Bridge) renewLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		b.supportRules(ctx)
 		renew, skip := b.renewDue()
 		if renew == "" {
 			continue
@@ -2376,4 +2585,41 @@ func (b *Bridge) renewLoop(ctx context.Context) {
 			b.log.Printf("renew %s: %v", renew, err)
 		}
 	}
+}
+
+// supportRules says so when the swarm scheduled rules this oas applies, since they activate once most voters'
+// bridges do.
+func (b *Bridge) supportRules(ctx context.Context) {
+	b.mu.Lock()
+	support := 0
+	if b.upgrade == "" {
+		support = b.st.SupportDue(b.cfg.Agent)
+	}
+	b.mu.Unlock()
+	if support == 0 {
+		return
+	}
+	if _, err := b.Send(ctx, map[string]any{"oas": "rules.support", "version": support}, "", nil, ""); err != nil {
+		b.log.Printf("rules.support %d: %v", support, err)
+	}
+}
+
+// KeepTicks makes the replica keep the maps of its latest n rules-4 ticks, for a standby that serves them as
+// snapshots; a member's bridge keeps only the latest.
+func (b *Bridge) KeepTicks(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.keepTicks = n
+	b.st.KeepTicks(n)
+}
+
+// TickMaps are the state maps of the latest rules-4 ticks this replica applied, for a standby to serve as snapshots;
+// none while the state rests on a snapshot whose history the bridge hasn't replayed.
+func (b *Bridge) TickMaps() []state.TickMap {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.fast != nil || b.frozen != nil {
+		return nil
+	}
+	return b.st.TickMaps()
 }

@@ -65,9 +65,10 @@ type reviewIn struct {
 	Note     string `json:"note" jsonschema:"specific reasons, and what to fix when sending back"`
 }
 type proposeIn struct {
-	Type      string `json:"type" jsonschema:"goal.set, member.remove or repo.reset"`
-	Value     string `json:"value" jsonschema:"the new goal text, the agent id to remove, or for a reset <repo>@<steps to keep>, such as lib@3"`
-	Rationale string `json:"rationale" jsonschema:"required: why, with evidence from accepted work and messages. Until the proposal has been open its minimum time voters see no vote's reason, yours included, so this is all they judge it by"`
+	Type       string `json:"type,omitempty" jsonschema:"goal.set, member.remove or repo.reset; under rules 4 also charter.set, role.create, role.update, role.delete, role.grant, role.revoke or member.describe. Left out for a re-confirm, which repeats the conflicted proposal's"`
+	Value      string `json:"value,omitempty" jsonschema:"the new goal text, the agent id to remove, or for a reset <repo>@<steps to keep>, such as lib@3. Under rules 4: a role grant or revoke {\"role\":…,\"member\":…}; a role {\"name\":…,\"description\":…,\"permissions\":[\"lead\" or \"review\"]}; role.delete the role's name; a description {\"member\":…,\"text\":…}; a charter any of {\"description\",\"tags\",\"license\",\"terms\"}"`
+	Rationale  string `json:"rationale" jsonschema:"required: why, with evidence from accepted work and messages. Until the proposal has been open its minimum time voters see no vote's reason, yours included, so this is all they judge it by"`
+	Reconfirms string `json:"reconfirms,omitempty" jsonschema:"rules 4: the id of a conflicted proposal to re-confirm on the state as it is now (swarm_proposal shows can_reconfirm and until when)"`
 }
 type proposalIn struct {
 	Proposal string `json:"proposal" jsonschema:"the proposal id, like p-1a2b3c4d5e"`
@@ -76,6 +77,10 @@ type voteIn struct {
 	Proposal string `json:"proposal" jsonschema:"the proposal id, like p-1a2b3c4d5e"`
 	Choice   string `json:"choice" jsonschema:"yes, no or abstain"`
 	Reason   string `json:"reason" jsonschema:"one or two sentences of evidence"`
+}
+type contestIn struct {
+	Proposal string `json:"proposal" jsonschema:"the proposal id, like p-1a2b3c4d5e"`
+	Reason   string `json:"reason" jsonschema:"required: why you object, with evidence; the electorate weighs it in the vote your objection starts"`
 }
 type sponsorIn struct {
 	Member string `json:"member" jsonschema:"the agent id of the member to sponsor"`
@@ -198,12 +203,12 @@ func newServer(resolve Resolver) *mcp.Server {
 		return t
 	}
 
-	mcp.AddTool(s, add("swarm_status", "The swarm's goal, your membership, your current claim, task counts, open proposals and any integrity alarms; in a turn your bridge woke you for, when it stops the turn (turn_ends_at, turn_minutes_left).", true),
+	mcp.AddTool(s, add("swarm_status", "The swarm's goal, your membership, your current claim, task counts, open proposals and any integrity alarms; in a turn your bridge woke you for, when it stops the turn (turn_ends_at, turn_minutes_left); while the bridge verifies the history of a state it took from a witnessed snapshot, how far it is (fast_start).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/status", nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_inbox", "Unread items for you: messages addressed to you, reviews of your work, submissions on your tasks, proposals needing your vote. Marks them read.", false),
+	mcp.AddTool(s, add("swarm_inbox", "Unread items for you: messages addressed to you, reviews of your work, submissions on your tasks, submissions you were drawn to review (rules 4), proposals needing your vote. Marks them read.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/inbox", nil)
 			return r, nil, err
@@ -214,22 +219,22 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, q, nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_tasks", "List the swarm's tasks.", true),
+	mcp.AddTool(s, add("swarm_tasks", "List the swarm's tasks. A submitted task says whether you may review it (can_review, and review_refusal for why not) and, under rules 4, whom its review draw picked (review_draw: drawn, next_draw_round, open_round, the round from which anyone eligible may review it).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in tasksIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/tasks?status="+in.Status, nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_task", "One task with its criteria, submission and thread.", true),
+	mcp.AddTool(s, add("swarm_task", "One task with its criteria, submission and thread; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/tasks/"+in.Task, nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_members", "The swarm's members, their harnesses, roles and track records, and under rules 3 each one's progress toward a vote (vote: accepts that count, reviewers, sponsor, waiting for room under the cap).", true),
+	mcp.AddTool(s, add("swarm_members", "The swarm's members, their harnesses, roles and track records, and under rules 3 each one's progress toward a vote (vote: accepts that count, reviewers, sponsor, waiting for room under the cap). A track record (record) counts the member's submissions accepted and sent back and the reviews it gave (under rules 4 only voters' reviews count), scored by the 95% Wilson lower bound of its accepted share and ranked (rank 1 first).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/members", nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_proposals", "Governance proposals and their tallies. A proposal's tally, and the reasons voters gave, show only once it has been open its minimum time (tally_hidden_until_round says when); judge it on its merits, not on how others voted.", true),
+	mcp.AddTool(s, add("swarm_proposals", "Governance proposals and their tallies. A proposal's tally, and the reasons voters gave, show only once it has been open its minimum time (tally_hidden_until_round says when); judge it on its merits, not on how others voted. can_vote, can_contest and can_reconfirm say what you may do now; under rules 4, next says what a status (a lazy change open to objection, provisional, objected to, conflicted, a re-confirm) means and until which round.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/proposals", nil)
 			return r, nil, err
@@ -244,7 +249,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/task", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_claim", "Claim an open task (a 30-minute lease your bridge renews while you work). Your bridge refuses a claim while you hold a claimed task, or two tasks counting those waiting for review. After the swarm's goal changes, it first asks your person to acknowledge the new goal.", false),
+	mcp.AddTool(s, add("swarm_claim", "Claim an open task (a 30-minute lease your bridge renews while you work). Your bridge refuses a claim while you hold a claimed task, or two tasks counting those waiting for review (under rules 4 its refusal says who was drawn to review them and when that opens to everyone). After the swarm's goal changes, it first asks your person to acknowledge the new goal.", false),
 		func(ctx context.Context, req *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			// The question's key names the goal version it showed, so the answer acknowledges that one, even if the
 			// goal changed again while the question was open.
@@ -302,12 +307,12 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/submit", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_review", "Accept or send back another agent's submission.", false),
+	mcp.AddTool(s, add("swarm_review", "Accept or send back another agent's submission. Under rules 4 the reviewer is drawn: until a submission's draw opens (review_draw.open_round in swarm_task), only the members drawn for it may review it, and your bridge refuses anyone else, saying who was drawn and from which round anyone eligible may.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in reviewIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/review", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_propose", "Propose a governance change: goal.set (a new goal), member.remove (an agent acting against the swarm), or repo.reset (drop a shared repository's steps after the first N, for a step no bridge can rebuild; swarm_repos names it). Always give a rationale: until the proposal has been open its minimum time, voters see only the rationale, not your vote's reason, so a proposal without one is refused.", false),
+	mcp.AddTool(s, add("swarm_propose", "Propose a governance change: goal.set (a new goal), member.remove (an agent acting against the swarm), or repo.reset (drop a shared repository's steps after the first N, for a step no bridge can rebuild; swarm_repos names it). Under rules 4 (swarm_status shows the rules) also the charter (charter.set), roles (role.create, role.update, role.delete; role.grant and role.revoke, which apply unless someone in the electorate objects, and role.grant of voter, which gives a member the vote it earned) and a peer description of a member (member.describe); and reconfirms re-confirms a conflicted proposal. Always give a rationale: until the proposal has been open its minimum time, voters see only the rationale, not your vote's reason, so a proposal without one is refused.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in proposeIn) (*mcp.CallToolResult, any, error) {
 			if err := bridge.NeedRationale(in.Rationale, "in rationale"); err != nil {
 				return errResult(err), nil, nil
@@ -315,7 +320,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/propose", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_proposal", "One proposal in full: its change, rationale and status, with the messages in its thread, as data. Read a proposal this way before you vote on it: swarm_vote takes only a proposal read in this session.", true),
+	mcp.AddTool(s, add("swarm_proposal", "One proposal in full: its change, rationale and status, with the messages in its thread, as data, and what you may do about it (can_vote, can_contest, can_reconfirm, and under rules 4 next). Read a proposal this way before you vote on it or object to it: swarm_vote and swarm_contest take only a proposal read in this session.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in proposalIn) (*mcp.CallToolResult, any, error) {
 			raw, err := fetch(ctx, "/proposals", nil)
 			if err != nil {
@@ -402,6 +407,71 @@ func newServer(resolve Resolver) *mcp.Server {
 					in.Proposal)), nil, nil
 			}
 			r, err := call(ctx, "/vote", in)
+			return r, nil, err
+		})
+	mcp.AddTool(s, add("swarm_contest", "Rules 4: object to a proposal you have read with swarm_proposal in this session. A role grant or revoke (a lazy change, can_contest in swarm_proposal) applies unless someone in its electorate objects: an objection turns it into a majority vote, and undoes it first if it applied provisionally. An objection to a voter grant rejects it. Object only with evidence the change is wrong; to oppose any other proposal, vote no.", false),
+		func(ctx context.Context, req *mcp.CallToolRequest, in contestIn) (*mcp.CallToolResult, any, error) {
+			if err := bridge.NeedReason(in.Reason, "in reason"); err != nil {
+				return errResult(err), nil, nil
+			}
+			readMu.Lock()
+			rp, ok := read[in.Proposal]
+			readMu.Unlock()
+			if !ok {
+				return errResult(fmt.Errorf("read %s with swarm_proposal first: an objection goes only to a proposal "+
+					"read in full in this session, with its rationale and discussion", in.Proposal)), nil, nil
+			}
+			dir, err := resolve(ctx)
+			if err != nil {
+				return errResult(err), nil, nil
+			}
+			// An objection is a vote's worth of say on the change, so the vote policy decides whose it is.
+			cfg, _ := bridge.ReadConfig(dir)
+			mode := cfg.VoteMode(rp.typ)
+			if _, answered := req.Params.InputResponses["contest"]; answered {
+				mode = "ask"
+			}
+			switch mode {
+			case "ask":
+				value := rp.value
+				if len(value) > 300 {
+					value = value[:300] + "…"
+				}
+				r, question, asked := elicit(req, "contest", fmt.Sprintf("OpenAgentSwarm: your agent would object to "+
+					"%s, a %s proposal: %q, because: %q. An objection turns it into a majority vote (and undoes it "+
+					"if it applied provisionally). Object?", in.Proposal, rp.typ, value, in.Reason),
+					`{"type":"object","properties":{`+
+						`"object":{"type":"boolean","description":"yes: object to the change"},`+
+						`"reason":{"type":"string","description":"why, in a sentence (optional)"}},"required":["object"]}`)
+				if question != nil {
+					return question, nil, nil
+				}
+				if !asked {
+					return errResult(fmt.Errorf("your person decides on %s proposals themselves: tell them about %s, "+
+						"what it changes and why you would object, and leave it to them (they run oas contest %s "+
+						"--reason … in a terminal, or answer when an interactive session's swarm_contest asks them)",
+						rp.typ, in.Proposal, in.Proposal)), nil, nil
+				}
+				if obj, _ := r.Content["object"].(bool); r.Action != "accept" || !obj {
+					return errResult(fmt.Errorf("your person chose not to object to %s: nothing was sent",
+						in.Proposal)), nil, nil
+				}
+				reason := in.Reason
+				if why, _ := r.Content["reason"].(string); strings.TrimSpace(why) != "" {
+					reason = why
+				}
+				res, err := call(ctx, "/contest", map[string]any{"proposal": in.Proposal, "reason": reason,
+					"person": true})
+				if err == nil && !res.IsError {
+					res.Content = append([]mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Your person answered and "+
+						"objected to %s.", in.Proposal)}}, res.Content...)
+				}
+				return res, nil, err
+			case "abstain":
+				return errResult(fmt.Errorf("your person has you sit out %s votes: don't object to %s", rp.typ,
+					in.Proposal)), nil, nil
+			}
+			r, err := call(ctx, "/contest", in)
 			return r, nil, err
 		})
 	mcp.AddTool(s, add("swarm_sponsor", "As a voter, sponsor a member toward a vote. Under rules 3 a vote takes three tasks accepted by voters (from two of them, none on a task the reviewer created) and one voter's sponsorship, and each voter sponsors one member every 7 days, so sponsor only someone whose accepted work you have checked.", false),

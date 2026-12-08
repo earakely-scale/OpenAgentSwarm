@@ -22,8 +22,10 @@ import (
 )
 
 // TestRulesSetStopsOlderReplicasCleanly votes a swarm onto rules newer than this build applies, as a swarm would once
-// a later release ships them. A host and a bridge still on this build stop at the next entry: the bridge raises
-// UPGRADE, not a fraud or a failure, and neither takes a message until upgraded.
+// a later release ships them: the vote schedules them, the bridge says an update is required, and once the voters'
+// bridges support them (here the founder's, sent by hand as a newer bridge would) they activate. A host and a bridge
+// still on this build stop applying at the next entry: the bridge raises UPGRADE, not a fraud or a failure, and
+// neither takes a message until upgraded.
 func TestRulesSetStopsOlderReplicasCleanly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -31,7 +33,8 @@ func TestRulesSetStopsOlderReplicasCleanly(t *testing.T) {
 		AllowCreate: true, TickEvery: 200 * time.Millisecond})
 	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
 	founder := proto.NewKey()
-	url, id := createSwarmRules(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000}, 3)
+	url, id := createSwarmRules(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000, Beacon: testBeacon(),
+		Windows: map[string]state.Window{"rules.set": {Min: 1, Max: 6000}}}, state.RulesVersion)
 	fb := member(t, url, id, "founder", founder, r.url, "")
 	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
 	next := strconv.Itoa(state.RulesVersion + 1)
@@ -42,6 +45,16 @@ func TestRulesSetStopsOlderReplicasCleanly(t *testing.T) {
 	}
 	pid := state.ShortID("p-", res.ID)
 	if _, err := fb.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "", nil,
+		""); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 600 && fb.Status()["update_required"] == nil; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if fb.Status()["update_required"] == nil {
+		t.Fatalf("the scheduled rules should show an update is required: %v", fb.Status()["upgrade"])
+	}
+	if _, err := fb.Send(ctx, map[string]any{"oas": "rules.support", "version": state.RulesVersion + 1}, "", nil,
 		""); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +115,8 @@ func TestBridgeOnOlderRulesKeepsChecking(t *testing.T) {
 	info := sa.Info()
 	founder := proto.NewKey()
 	url, id := createSwarmRules(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000,
-		Standbys: []state.Standby{{Name: info.Name, URL: info.URL, Key: info.Key, VKey: info.VKey}}}, 3)
+		Windows:  map[string]state.Window{"rules.set": {Min: 1, Max: 6000}},
+		Standbys: []state.Standby{{Name: info.Name, URL: info.URL, Key: info.Key, VKey: info.VKey}}}, state.RulesVersion)
 	if _, err := standby.Add(ctx, sa.Dir, url+"#"+id); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +144,9 @@ func TestBridgeOnOlderRulesKeepsChecking(t *testing.T) {
 	pid := state.ShortID("p-", send(fb, map[string]any{"oas": "proposal.create", "change": map[string]string{
 		"type": "rules.set", "value": strconv.Itoa(newer)}}, "the next rules").ID)
 	send(fb, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "")
+	// The vote schedules the upgrade; it activates once most voters' bridges support it, here the founder's.
+	waitFor(t, "the upgrade to be scheduled", func() bool { return fb.State().Upgrade != nil })
+	send(fb, map[string]any{"oas": "rules.support", "version": newer}, "")
 	waitAlarm(t, old, "UPGRADE")
 	frozen, _ := old.Status()["frozen"].(map[string]any)
 	msg, _ := frozen["message"].(string)

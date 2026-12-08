@@ -51,7 +51,7 @@ func freezableDrand(t *testing.T) (string, func(bool)) {
 		}
 		n := round
 		mu.Unlock()
-		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"00"}`, n)
+		serveDrand(w, r, n)
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL, func(on bool) {
@@ -663,7 +663,7 @@ func TestChaos(t *testing.T) {
 			"statement": state.ExitStatement{Swarm: c.id, Tenure: 1}, "base_note": "",
 			"proof": bridge.FraudProof{Index: 5, ID: first[5].ID, Reason: "made up"}}, "")
 		proto.Sign(&m, proto.Meta{Swarm: c.id, Author: "mallory"}, mal.key)
-		body, _ := json.Marshal(map[string]any{"message": m})
+		body, _ := json.Marshal(relay.Submission{Message: m, Genesis: swarmGenesis(t, c.url)})
 		resp, err := http.Post(c.relayURL+"/relay/v1/"+c.id+"/messages", "application/json", bytes.NewReader(body))
 		if err != nil {
 			t.Fatal(err)

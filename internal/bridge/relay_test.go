@@ -16,7 +16,7 @@ import (
 func TestRelayEntriesAreLookedForInWhatWasLoggedSince(t *testing.T) {
 	path, g := genLog(t, 400, 0.5)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 300)
+	dir := loadMembership(t, path, g, 300)
 	b, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
 			if a.Kind != kind || (len(state.NamedFiles(m)) > 0) != files {
 				continue
 			}
-			b, err := Open(loadMembership(t, path, g.st.SwarmID, int64(i)))
+			b, err := Open(loadMembership(t, path, g, int64(i)))
 			if err != nil {
 				t.Fatal(err)
 			}

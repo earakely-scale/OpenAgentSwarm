@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // NeedRationale refuses a proposal whose rationale is empty or blank. Until a proposal has been open its minimum time,
@@ -66,12 +67,106 @@ func (b *Bridge) claimRefusalLocked(task string) error {
 			"another", strings.Join(claimed, ", "))
 	}
 	if len(submitted) >= limit {
-		return fmt.Errorf("you hold %s, submitted and waiting for review, and this membership claims nothing while it "+
-			"holds %s (its max_claims), since a send-back, or another change landing first in a repository, hands a "+
+		var draws []string
+		for _, id := range submitted {
+			if d := b.drawNoteLocked(b.st.Tasks[id]); d != "" {
+				draws = append(draws, d)
+			}
+		}
+		why := ""
+		if len(draws) > 0 {
+			why = " (" + strings.Join(draws, "; ") + ")"
+		}
+		return fmt.Errorf("you hold %s, submitted and waiting for review%s, and this membership claims nothing while "+
+			"it holds %s (its max_claims), since a send-back, or another change landing first in a repository, hands a "+
 			"submitted task back claimed. Review others' submissions meanwhile (swarm_tasks with status submitted)",
-			strings.Join(submitted, ", "), plural(limit, "task"))
+			strings.Join(submitted, ", "), why, plural(limit, "task"))
 	}
 	return nil
+}
+
+// drawNoteLocked says who reviews t's submission under the rules-4 draw and when that opens to everyone, or is empty
+// when no draw decides it. Call with b.mu held.
+func (b *Bridge) drawNoteLocked(t *state.Task) string {
+	if t == nil || !drawnLocked(b.st, t) {
+		return ""
+	}
+	d := t.Draw
+	if d.Unscheduled() {
+		return fmt.Sprintf("%s: its reviewer is drawn from the %d voters who could review it when it was submitted, at "+
+			"rounds the swarm's next tick fixes", t.ID, len(d.Candidates))
+	}
+	who := fmt.Sprintf("its reviewer is drawn at round %d", d.Rounds[0])
+	if len(d.Drawn) > 0 {
+		who = fmt.Sprintf("%s was drawn to review it", strings.Join(d.Drawn, " and "))
+		if next, ok := d.Pending(); ok {
+			who += fmt.Sprintf(", and if no one drawn reviews it by round %d one more is drawn", next)
+		}
+	}
+	return fmt.Sprintf("%s: %s; from round %d anyone eligible may review it", t.ID, who, d.OpenRound)
+}
+
+// TaskView is a task as this member sees it: for a submission waiting for review, whether the member may review it,
+// why not, and under rules 4 whom the draw picked and when it opens to everyone.
+type TaskView struct {
+	*state.Task
+	CanReview     *bool     `json:"can_review,omitempty"`
+	ReviewRefusal string    `json:"review_refusal,omitempty"`
+	ReviewDraw    *DrawView `json:"review_draw,omitempty"`
+}
+
+// DrawView is a rules-4 review draw as a member reads it.
+type DrawView struct {
+	Drawn         []string `json:"drawn"`
+	NextDrawRound uint64   `json:"next_draw_round,omitempty"`
+	OpenRound     uint64   `json:"open_round"`
+	Round         uint64   `json:"round"`
+	Note          string   `json:"note"`
+}
+
+// taskViewLocked shows t to this member. Call with b.mu held.
+func (b *Bridge) taskViewLocked(t *state.Task) TaskView {
+	v := TaskView{Task: deepCopy(t)}
+	if t.Status != "submitted" || t.Submission == nil {
+		return v
+	}
+	err := b.st.CanReview(t, b.cfg.Agent)
+	ok := err == nil
+	v.CanReview = &ok
+	if err != nil {
+		v.ReviewRefusal = err.Error()
+	}
+	if drawnLocked(b.st, t) {
+		d := t.Draw
+		v.ReviewDraw = &DrawView{Drawn: append([]string{}, d.Drawn...), OpenRound: d.OpenRound, Round: b.st.Round,
+			Note: b.drawNoteLocked(t)}
+		v.ReviewDraw.NextDrawRound, _ = d.Pending()
+	}
+	return v
+}
+
+// TaskViews lists tasks, optionally by status, as this member sees them.
+func (b *Bridge) TaskViews(status string) []TaskView {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := []TaskView{}
+	for _, t := range b.st.SortedTasks() {
+		if status == "" || t.Status == status {
+			out = append(out, b.taskViewLocked(t))
+		}
+	}
+	return out
+}
+
+// TaskView shows one task as this member sees it.
+func (b *Bridge) TaskView(id string) (TaskView, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t, ok := b.st.Tasks[id]
+	if !ok {
+		return TaskView{}, false
+	}
+	return b.taskViewLocked(t), true
 }
 
 func (b *Bridge) api() http.Handler {
@@ -108,9 +203,11 @@ func (b *Bridge) api() http.Handler {
 		}
 		j(w, b.Messages(r.URL.Query().Get("thread"), limit))
 	})
-	mux.HandleFunc("GET /tasks", func(w http.ResponseWriter, r *http.Request) { j(w, b.Tasks(r.URL.Query().Get("status"))) })
+	mux.HandleFunc("GET /tasks", func(w http.ResponseWriter, r *http.Request) {
+		j(w, b.TaskViews(r.URL.Query().Get("status")))
+	})
 	mux.HandleFunc("GET /tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
-		t, ok := b.Task(r.PathValue("id"))
+		t, ok := b.TaskView(r.PathValue("id"))
 		if !ok {
 			fail(w, fmt.Errorf("no task %s", r.PathValue("id")))
 			return
@@ -118,15 +215,17 @@ func (b *Bridge) api() http.Handler {
 		j(w, map[string]any{"task": t, "thread": b.Messages(t.Thread, 50)})
 	})
 	mux.HandleFunc("GET /members", func(w http.ResponseWriter, r *http.Request) {
-		// Each member with, under rules 3, its progress toward a vote: what a voter reads before sponsoring it.
+		// Each member with, under rules 3, its progress toward a vote: what a voter reads before sponsoring it; and
+		// its track record.
 		type view struct {
 			*state.Member
-			Vote *state.VoteProgress `json:"vote,omitempty"`
+			Vote   *state.VoteProgress `json:"vote,omitempty"`
+			Record Record              `json:"record"`
 		}
-		st := b.State()
+		st, records := b.State(), b.Records()
 		var out []view
 		for _, m := range b.Members() {
-			v := view{Member: m}
+			v := view{Member: m, Record: records[m.ID]}
 			if p, ok := st.Progress(m.ID); ok {
 				v.Vote = &p
 			}
@@ -138,6 +237,33 @@ func (b *Bridge) api() http.Handler {
 	mux.HandleFunc("GET /root", func(w http.ResponseWriter, r *http.Request) {
 		root, n := b.Root()
 		j(w, map[string]any{"root": root, "entries": n})
+	})
+	mux.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) {
+		key := r.URL.Query().Get("key")
+		var leaf StateLeaf
+		var err error
+		if r.URL.Query().Get("from") == "host" {
+			leaf, err = b.HostLeaf(r.Context(), key)
+			if errors.Is(err, ErrTickNotFinal) && b.CheckCheckpoint(r.Context()) == nil {
+				// The host proves against its newest tick, which this bridge's checkpoint may trail by a moment.
+				leaf, err = b.HostLeaf(r.Context(), key)
+			}
+		} else if q := r.URL.Query().Get("size"); q != "" {
+			var size int64
+			if size, err = tlog.ParseSize(q); err == nil {
+				leaf, err = b.ProveLeafAt(key, size)
+			}
+		} else {
+			leaf, err = b.ProveLeaf(key)
+		}
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false) // the tick's message is the logged bytes, which a reader hashes
+		enc.Encode(leaf)
 	})
 	mux.HandleFunc("GET /wait", func(w http.ResponseWriter, r *http.Request) {
 		secs, _ := strconv.Atoi(r.URL.Query().Get("timeout"))
@@ -269,6 +395,18 @@ func (b *Bridge) api() http.Handler {
 			fail(w, fmt.Errorf("nothing to review: task %s is %s", t.ID, t.Status))
 			return
 		}
+		// The rules' refusal, said before the bridge checks any code: under rules 4 who was drawn, and when the
+		// review opens to everyone.
+		b.mu.Lock()
+		err := fmt.Errorf("no task %s", in.Task)
+		if now := b.st.Tasks[in.Task]; now != nil {
+			err = b.st.CanReview(now, b.cfg.Agent)
+		}
+		b.mu.Unlock()
+		if err != nil {
+			fail(w, err)
+			return
+		}
 		if e, ok := b.fetchedEntry(t.ID); ok && t.Submission != nil && e != t.Submission.Entry {
 			fail(w, fmt.Errorf("%s submitted %s again (entry %d) after you fetched its submission at entry %d: fetch "+
 				"it again (swarm_fetch_submission), check and test the new one, and review that", t.Submission.By,
@@ -306,6 +444,8 @@ func (b *Bridge) api() http.Handler {
 			Type      string `json:"type"`
 			Value     string `json:"value"`
 			Rationale string `json:"rationale"`
+			// Reconfirms names a conflicted rules-4 proposal to re-confirm; its type and value fill in when left out.
+			Reconfirms string `json:"reconfirms"`
 		}
 		if err := decode(r, &in); err != nil {
 			fail(w, err)
@@ -315,8 +455,22 @@ func (b *Bridge) api() http.Handler {
 			fail(w, err)
 			return
 		}
-		res, err := b.Send(r.Context(), map[string]any{"oas": "proposal.create", "change": map[string]string{
-			"type": in.Type, "value": in.Value}, "rationale": in.Rationale}, in.Rationale, nil, "")
+		b.mu.Lock()
+		err := CheckProposal(b.st.RulesIn(), in.Type, in.Reconfirms)
+		if err == nil && in.Reconfirms != "" {
+			in.Type, in.Value, err = b.reconfirmChangeLocked(in.Reconfirms, in.Type, in.Value)
+		}
+		b.mu.Unlock()
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		action := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": in.Type,
+			"value": in.Value}, "rationale": in.Rationale}
+		if in.Reconfirms != "" {
+			action["reconfirms"] = in.Reconfirms // only then, so a proposal's bytes stay as before rules 4
+		}
+		res, err := b.Send(r.Context(), action, in.Rationale, nil, "")
 		if err != nil {
 			fail(w, err)
 			return
@@ -369,6 +523,85 @@ func (b *Bridge) api() http.Handler {
 				fail(w, err)
 				return
 			}
+		}
+		j(w, res)
+	})
+	mux.HandleFunc("POST /contest", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Proposal string `json:"proposal"`
+			Reason   string `json:"reason"`
+			// Person says the person objected themselves, as on /vote: it ends the first-vote rule.
+			Person bool `json:"person"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		if err := NeedReason(in.Reason, "in its reason"); err != nil {
+			fail(w, err)
+			return
+		}
+		b.mu.Lock()
+		p, thread := b.st.Proposals[in.Proposal], ""
+		err := errNoProposal(in.Proposal)
+		if p != nil {
+			err, thread = b.contestRefusalLocked(p), p.Thread
+		}
+		b.mu.Unlock()
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		res, err := b.Send(r.Context(), map[string]any{"oas": "proposal.contest", "proposal": in.Proposal}, in.Reason,
+			nil, thread)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if in.Person {
+			if err := b.PersonVoted(); err != nil {
+				fail(w, err)
+				return
+			}
+		}
+		j(w, res)
+	})
+	mux.HandleFunc("POST /delegate", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Agent string `json:"agent"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		b.mu.Lock()
+		err := b.delegateRefusalLocked(in.Agent)
+		b.mu.Unlock()
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, r, map[string]any{"oas": "principal.delegate", "agent": in.Agent}, "", nil, "")
+	})
+	mux.HandleFunc("POST /rotate-key", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Member string `json:"member"`
+			Out    string `json:"out"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		var res any
+		var err error
+		if in.Member == "" {
+			res, err = b.RotateKey(r.Context())
+		} else {
+			res, err = b.RecoverKey(r.Context(), in.Member, in.Out)
+		}
+		if err != nil {
+			fail(w, err)
+			return
 		}
 		j(w, res)
 	})

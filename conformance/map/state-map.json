@@ -1,0 +1,1794 @@
+{
+ "description": "Rules 4's sparse Merkle map: the roots of sets of leaves (key and value bytes, the value a leaf's JCS form), and proofs that a key holds a value or nothing, valid and tampered.",
+ "format": "oas-conformance/v1",
+ "kind": "state-map",
+ "vectors": [
+  {
+   "name": "empty",
+   "type": "root",
+   "root": "smt-sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "empty: members/nobody",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:0000000000000000000000000000000000000000000000000000000000000000",
+   "valid": true
+  },
+  {
+   "name": "empty: members/nobody: claimed present",
+   "type": "proof",
+   "key": "members/nobody",
+   "found": true,
+   "value": "null",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:0000000000000000000000000000000000000000000000000000000000000000",
+   "valid": false
+  },
+  {
+   "name": "empty: tasks/t-99",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:0000000000000000000000000000000000000000000000000000000000000000",
+   "valid": true
+  },
+  {
+   "name": "empty: tasks/t-99: claimed present",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "found": true,
+   "value": "null",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:0000000000000000000000000000000000000000000000000000000000000000",
+   "valid": false
+  },
+  {
+   "name": "one leaf",
+   "type": "root",
+   "leaves": [
+    {
+     "key": "goal",
+     "value": "\"Map the tide pools\""
+    }
+   ],
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3"
+  },
+  {
+   "name": "one leaf: members/nobody",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [],
+    "other": {
+     "key_hash": "0304523efff53f243d76dc81b7c271f922292543cead846ee714f066c3331e5f",
+     "value_hash": "42bbcec6b2b985197ead8e84fc06715788c4066ae3cc8e5df6377bf2aa88cd80"
+    }
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": true
+  },
+  {
+   "name": "one leaf: members/nobody: claimed present",
+   "type": "proof",
+   "key": "members/nobody",
+   "found": true,
+   "value": "null",
+   "proof": {
+    "siblings": [],
+    "other": {
+     "key_hash": "0304523efff53f243d76dc81b7c271f922292543cead846ee714f066c3331e5f",
+     "value_hash": "42bbcec6b2b985197ead8e84fc06715788c4066ae3cc8e5df6377bf2aa88cd80"
+    }
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": false
+  },
+  {
+   "name": "one leaf: members/nobody: another leaf's value",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [],
+    "other": {
+     "key_hash": "0304523efff53f243d76dc81b7c271f922292543cead846ee714f066c3331e5f",
+     "value_hash": "43bbcec6b2b985197ead8e84fc06715788c4066ae3cc8e5df6377bf2aa88cd80"
+    }
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": false
+  },
+  {
+   "name": "one leaf: tasks/t-99",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [],
+    "other": {
+     "key_hash": "0304523efff53f243d76dc81b7c271f922292543cead846ee714f066c3331e5f",
+     "value_hash": "42bbcec6b2b985197ead8e84fc06715788c4066ae3cc8e5df6377bf2aa88cd80"
+    }
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": true
+  },
+  {
+   "name": "one leaf: tasks/t-99: claimed present",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "found": true,
+   "value": "null",
+   "proof": {
+    "siblings": [],
+    "other": {
+     "key_hash": "0304523efff53f243d76dc81b7c271f922292543cead846ee714f066c3331e5f",
+     "value_hash": "42bbcec6b2b985197ead8e84fc06715788c4066ae3cc8e5df6377bf2aa88cd80"
+    }
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": false
+  },
+  {
+   "name": "one leaf: tasks/t-99: another leaf's value",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [],
+    "other": {
+     "key_hash": "0304523efff53f243d76dc81b7c271f922292543cead846ee714f066c3331e5f",
+     "value_hash": "43bbcec6b2b985197ead8e84fc06715788c4066ae3cc8e5df6377bf2aa88cd80"
+    }
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": false
+  },
+  {
+   "name": "one leaf: goal",
+   "type": "proof",
+   "key": "goal",
+   "found": true,
+   "value": "\"Map the tide pools\"",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": true
+  },
+  {
+   "name": "one leaf: goal: another value",
+   "type": "proof",
+   "key": "goal",
+   "found": true,
+   "value": "\"Map the tide pools\" ",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": false
+  },
+  {
+   "name": "one leaf: goal: claimed absent",
+   "type": "proof",
+   "key": "goal",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": false
+  },
+  {
+   "name": "one leaf: goal: another key",
+   "type": "proof",
+   "key": "goal/",
+   "found": true,
+   "value": "\"Map the tide pools\"",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:76c4e729731b178369175243ed87d7f581ea3f41669cd021434f7f312dd111d3",
+   "valid": false
+  },
+  {
+   "name": "two leaves",
+   "type": "root",
+   "leaves": [
+    {
+     "key": "members/alice",
+     "value": "{\"id\":\"alice\"}"
+    },
+    {
+     "key": "members/bob",
+     "value": "{\"id\":\"bob\"}"
+    }
+   ],
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b"
+  },
+  {
+   "name": "two leaves: members/nobody",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5d61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": true
+  },
+  {
+   "name": "two leaves: members/nobody: claimed present",
+   "type": "proof",
+   "key": "members/nobody",
+   "found": true,
+   "value": "null",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5d61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/nobody: a sibling changed",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [
+     "b5ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5d61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/nobody: a sibling dropped",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5d61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/nobody: another leaf's value",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5c61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: tasks/t-99",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5d61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": true
+  },
+  {
+   "name": "two leaves: tasks/t-99: claimed present",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "found": true,
+   "value": "null",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5d61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: tasks/t-99: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [
+     "b5ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5d61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: tasks/t-99: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5d61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: tasks/t-99: another leaf's value",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ],
+    "other": {
+     "key_hash": "2aed3389a4d7e0eb01def17a91dd2219dfe1128677eaad93bbc4a10d04216497",
+     "value_hash": "5c61d6e674424b5a54f63a22717e9ca9a3169223afd9c46774cf413b61b282b2"
+    }
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/alice",
+   "type": "proof",
+   "key": "members/alice",
+   "found": true,
+   "value": "{\"id\":\"alice\"}",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": true
+  },
+  {
+   "name": "two leaves: members/alice: another value",
+   "type": "proof",
+   "key": "members/alice",
+   "found": true,
+   "value": "{\"id\":\"alice\"} ",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/alice: claimed absent",
+   "type": "proof",
+   "key": "members/alice",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/alice: a sibling changed",
+   "type": "proof",
+   "key": "members/alice",
+   "found": true,
+   "value": "{\"id\":\"alice\"}",
+   "proof": {
+    "siblings": [
+     "b5ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/alice: a sibling dropped",
+   "type": "proof",
+   "key": "members/alice",
+   "found": true,
+   "value": "{\"id\":\"alice\"}",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/alice: another key",
+   "type": "proof",
+   "key": "members/alice/",
+   "found": true,
+   "value": "{\"id\":\"alice\"}",
+   "proof": {
+    "siblings": [
+     "b4ddf2a9556cbbbde7d5befe171d53857a78df3c6b1533623413f1a8b69894ec"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/bob",
+   "type": "proof",
+   "key": "members/bob",
+   "found": true,
+   "value": "{\"id\":\"bob\"}",
+   "proof": {
+    "siblings": [
+     "5484a9ed7953b034fd69497da64ae40a55d5e16f218f67f0ab9558ff91d84de6"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": true
+  },
+  {
+   "name": "two leaves: members/bob: another value",
+   "type": "proof",
+   "key": "members/bob",
+   "found": true,
+   "value": "{\"id\":\"bob\"} ",
+   "proof": {
+    "siblings": [
+     "5484a9ed7953b034fd69497da64ae40a55d5e16f218f67f0ab9558ff91d84de6"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/bob: claimed absent",
+   "type": "proof",
+   "key": "members/bob",
+   "proof": {
+    "siblings": [
+     "5484a9ed7953b034fd69497da64ae40a55d5e16f218f67f0ab9558ff91d84de6"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/bob: a sibling changed",
+   "type": "proof",
+   "key": "members/bob",
+   "found": true,
+   "value": "{\"id\":\"bob\"}",
+   "proof": {
+    "siblings": [
+     "5584a9ed7953b034fd69497da64ae40a55d5e16f218f67f0ab9558ff91d84de6"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/bob: a sibling dropped",
+   "type": "proof",
+   "key": "members/bob",
+   "found": true,
+   "value": "{\"id\":\"bob\"}",
+   "proof": {
+    "siblings": []
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "two leaves: members/bob: another key",
+   "type": "proof",
+   "key": "members/bob/",
+   "found": true,
+   "value": "{\"id\":\"bob\"}",
+   "proof": {
+    "siblings": [
+     "5484a9ed7953b034fd69497da64ae40a55d5e16f218f67f0ab9558ff91d84de6"
+    ]
+   },
+   "root": "smt-sha256:b5ff3614ef3a5bda2fee232a6b3744754c3bd03953cd87163daf802bc212951b",
+   "valid": false
+  },
+  {
+   "name": "many leaves",
+   "type": "root",
+   "leaves": [
+    {
+     "key": "tasks/t-00",
+     "value": "{\"id\":\"t-00\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-01",
+     "value": "{\"id\":\"t-01\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-02",
+     "value": "{\"id\":\"t-02\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-03",
+     "value": "{\"id\":\"t-03\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-04",
+     "value": "{\"id\":\"t-04\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-05",
+     "value": "{\"id\":\"t-05\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-06",
+     "value": "{\"id\":\"t-06\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-07",
+     "value": "{\"id\":\"t-07\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-08",
+     "value": "{\"id\":\"t-08\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-09",
+     "value": "{\"id\":\"t-09\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-10",
+     "value": "{\"id\":\"t-10\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-11",
+     "value": "{\"id\":\"t-11\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-12",
+     "value": "{\"id\":\"t-12\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-13",
+     "value": "{\"id\":\"t-13\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-14",
+     "value": "{\"id\":\"t-14\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-15",
+     "value": "{\"id\":\"t-15\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-16",
+     "value": "{\"id\":\"t-16\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-17",
+     "value": "{\"id\":\"t-17\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-18",
+     "value": "{\"id\":\"t-18\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-19",
+     "value": "{\"id\":\"t-19\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-20",
+     "value": "{\"id\":\"t-20\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-21",
+     "value": "{\"id\":\"t-21\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-22",
+     "value": "{\"id\":\"t-22\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-23",
+     "value": "{\"id\":\"t-23\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-24",
+     "value": "{\"id\":\"t-24\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-25",
+     "value": "{\"id\":\"t-25\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-26",
+     "value": "{\"id\":\"t-26\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-27",
+     "value": "{\"id\":\"t-27\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-28",
+     "value": "{\"id\":\"t-28\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-29",
+     "value": "{\"id\":\"t-29\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-30",
+     "value": "{\"id\":\"t-30\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-31",
+     "value": "{\"id\":\"t-31\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-32",
+     "value": "{\"id\":\"t-32\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-33",
+     "value": "{\"id\":\"t-33\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-34",
+     "value": "{\"id\":\"t-34\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-35",
+     "value": "{\"id\":\"t-35\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-36",
+     "value": "{\"id\":\"t-36\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-37",
+     "value": "{\"id\":\"t-37\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-38",
+     "value": "{\"id\":\"t-38\",\"status\":\"open\"}"
+    },
+    {
+     "key": "tasks/t-39",
+     "value": "{\"id\":\"t-39\",\"status\":\"open\"}"
+    },
+    {
+     "key": "round",
+     "value": "1000"
+    },
+    {
+     "key": "accepted_log",
+     "value": "null"
+    },
+    {
+     "key": "keys/did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+     "value": "\"alice\""
+    }
+   ],
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34"
+  },
+  {
+   "name": "many leaves: members/nobody",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "5f88e56052603a9937a83d9739c5c7f5666e7c95eef1c772e82bd784b75f1938"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: members/nobody: claimed present",
+   "type": "proof",
+   "key": "members/nobody",
+   "found": true,
+   "value": "null",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "5f88e56052603a9937a83d9739c5c7f5666e7c95eef1c772e82bd784b75f1938"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: members/nobody: a sibling changed",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "5e88e56052603a9937a83d9739c5c7f5666e7c95eef1c772e82bd784b75f1938"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: members/nobody: a sibling dropped",
+   "type": "proof",
+   "key": "members/nobody",
+   "proof": {
+    "siblings": [
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "5f88e56052603a9937a83d9739c5c7f5666e7c95eef1c772e82bd784b75f1938"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-99",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "52ef72cd9b9fb8bba4cb7482fd9082e9f74c45c520fa8d2cf266ce76ad5a6631"
+    ],
+    "other": {
+     "key_hash": "7748e1f0f0b74ddbca69f70c734408a84ba1e7f17e1af7c751d5eb12d1269e13",
+     "value_hash": "fdb5b9ff46463c67974eb1581336055599f8091dae815b70bbc73f1b99843724"
+    }
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-99: claimed present",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "found": true,
+   "value": "null",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "52ef72cd9b9fb8bba4cb7482fd9082e9f74c45c520fa8d2cf266ce76ad5a6631"
+    ],
+    "other": {
+     "key_hash": "7748e1f0f0b74ddbca69f70c734408a84ba1e7f17e1af7c751d5eb12d1269e13",
+     "value_hash": "fdb5b9ff46463c67974eb1581336055599f8091dae815b70bbc73f1b99843724"
+    }
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-99: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "53ef72cd9b9fb8bba4cb7482fd9082e9f74c45c520fa8d2cf266ce76ad5a6631"
+    ],
+    "other": {
+     "key_hash": "7748e1f0f0b74ddbca69f70c734408a84ba1e7f17e1af7c751d5eb12d1269e13",
+     "value_hash": "fdb5b9ff46463c67974eb1581336055599f8091dae815b70bbc73f1b99843724"
+    }
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-99: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "52ef72cd9b9fb8bba4cb7482fd9082e9f74c45c520fa8d2cf266ce76ad5a6631"
+    ],
+    "other": {
+     "key_hash": "7748e1f0f0b74ddbca69f70c734408a84ba1e7f17e1af7c751d5eb12d1269e13",
+     "value_hash": "fdb5b9ff46463c67974eb1581336055599f8091dae815b70bbc73f1b99843724"
+    }
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-99: another leaf's value",
+   "type": "proof",
+   "key": "tasks/t-99",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "52ef72cd9b9fb8bba4cb7482fd9082e9f74c45c520fa8d2cf266ce76ad5a6631"
+    ],
+    "other": {
+     "key_hash": "7748e1f0f0b74ddbca69f70c734408a84ba1e7f17e1af7c751d5eb12d1269e13",
+     "value_hash": "fcb5b9ff46463c67974eb1581336055599f8091dae815b70bbc73f1b99843724"
+    }
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-00",
+   "type": "proof",
+   "key": "tasks/t-00",
+   "found": true,
+   "value": "{\"id\":\"t-00\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "8f54a62709b434dd28219d691a7804365ed5a435d024bb4f290bdc658dda92db"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-00: another value",
+   "type": "proof",
+   "key": "tasks/t-00",
+   "found": true,
+   "value": "{\"id\":\"t-00\",\"status\":\"open\"} ",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "8f54a62709b434dd28219d691a7804365ed5a435d024bb4f290bdc658dda92db"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-00: claimed absent",
+   "type": "proof",
+   "key": "tasks/t-00",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "8f54a62709b434dd28219d691a7804365ed5a435d024bb4f290bdc658dda92db"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-00: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-00",
+   "found": true,
+   "value": "{\"id\":\"t-00\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "8e54a62709b434dd28219d691a7804365ed5a435d024bb4f290bdc658dda92db"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-00: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-00",
+   "found": true,
+   "value": "{\"id\":\"t-00\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "8f54a62709b434dd28219d691a7804365ed5a435d024bb4f290bdc658dda92db"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-00: another key",
+   "type": "proof",
+   "key": "tasks/t-00/",
+   "found": true,
+   "value": "{\"id\":\"t-00\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "8f54a62709b434dd28219d691a7804365ed5a435d024bb4f290bdc658dda92db"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-01",
+   "type": "proof",
+   "key": "tasks/t-01",
+   "found": true,
+   "value": "{\"id\":\"t-01\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "82c2ef33b2c08ebadeb0f0b0a974c641c4f72f2fc22b1ccc509714d0b17bb864",
+     "0eb3caf0431a8aee60e0e4dc7da09146df67462a8f375fd47176dc7da52ec02c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-01: another value",
+   "type": "proof",
+   "key": "tasks/t-01",
+   "found": true,
+   "value": "{\"id\":\"t-01\",\"status\":\"open\"} ",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "82c2ef33b2c08ebadeb0f0b0a974c641c4f72f2fc22b1ccc509714d0b17bb864",
+     "0eb3caf0431a8aee60e0e4dc7da09146df67462a8f375fd47176dc7da52ec02c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-01: claimed absent",
+   "type": "proof",
+   "key": "tasks/t-01",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "82c2ef33b2c08ebadeb0f0b0a974c641c4f72f2fc22b1ccc509714d0b17bb864",
+     "0eb3caf0431a8aee60e0e4dc7da09146df67462a8f375fd47176dc7da52ec02c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-01: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-01",
+   "found": true,
+   "value": "{\"id\":\"t-01\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "82c2ef33b2c08ebadeb0f0b0a974c641c4f72f2fc22b1ccc509714d0b17bb864",
+     "0fb3caf0431a8aee60e0e4dc7da09146df67462a8f375fd47176dc7da52ec02c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-01: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-01",
+   "found": true,
+   "value": "{\"id\":\"t-01\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "82c2ef33b2c08ebadeb0f0b0a974c641c4f72f2fc22b1ccc509714d0b17bb864",
+     "0eb3caf0431a8aee60e0e4dc7da09146df67462a8f375fd47176dc7da52ec02c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-01: another key",
+   "type": "proof",
+   "key": "tasks/t-01/",
+   "found": true,
+   "value": "{\"id\":\"t-01\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "82c2ef33b2c08ebadeb0f0b0a974c641c4f72f2fc22b1ccc509714d0b17bb864",
+     "0eb3caf0431a8aee60e0e4dc7da09146df67462a8f375fd47176dc7da52ec02c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-02",
+   "type": "proof",
+   "key": "tasks/t-02",
+   "found": true,
+   "value": "{\"id\":\"t-02\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "ee21ad6bc0151f212d40fd681695873c20dfaa1b42ad480ea0331bbdea49988b"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-02: another value",
+   "type": "proof",
+   "key": "tasks/t-02",
+   "found": true,
+   "value": "{\"id\":\"t-02\",\"status\":\"open\"} ",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "ee21ad6bc0151f212d40fd681695873c20dfaa1b42ad480ea0331bbdea49988b"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-02: claimed absent",
+   "type": "proof",
+   "key": "tasks/t-02",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "ee21ad6bc0151f212d40fd681695873c20dfaa1b42ad480ea0331bbdea49988b"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-02: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-02",
+   "found": true,
+   "value": "{\"id\":\"t-02\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "ef21ad6bc0151f212d40fd681695873c20dfaa1b42ad480ea0331bbdea49988b"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-02: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-02",
+   "found": true,
+   "value": "{\"id\":\"t-02\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "ee21ad6bc0151f212d40fd681695873c20dfaa1b42ad480ea0331bbdea49988b"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-02: another key",
+   "type": "proof",
+   "key": "tasks/t-02/",
+   "found": true,
+   "value": "{\"id\":\"t-02\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "2a6ec172bd2866b45c6aa55b40bbb141850735e38f2fe98b24eace3fdd7c1386",
+     "add2aed0bdaabc581b8bc653afd302c6a83ae71ff7743b2d093ba1f39d5e6e80",
+     "045eca1dc58bad3909faaca3954158bf6ac07c09028990a53d6b0cb7d7888d51",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "ee21ad6bc0151f212d40fd681695873c20dfaa1b42ad480ea0331bbdea49988b"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-03",
+   "type": "proof",
+   "key": "tasks/t-03",
+   "found": true,
+   "value": "{\"id\":\"t-03\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "119f6169255bc81708e9df98c961d9992f1224842daeb52c118fb76b0f90148c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-03: another value",
+   "type": "proof",
+   "key": "tasks/t-03",
+   "found": true,
+   "value": "{\"id\":\"t-03\",\"status\":\"open\"} ",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "119f6169255bc81708e9df98c961d9992f1224842daeb52c118fb76b0f90148c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-03: claimed absent",
+   "type": "proof",
+   "key": "tasks/t-03",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "119f6169255bc81708e9df98c961d9992f1224842daeb52c118fb76b0f90148c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-03: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-03",
+   "found": true,
+   "value": "{\"id\":\"t-03\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "109f6169255bc81708e9df98c961d9992f1224842daeb52c118fb76b0f90148c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-03: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-03",
+   "found": true,
+   "value": "{\"id\":\"t-03\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "119f6169255bc81708e9df98c961d9992f1224842daeb52c118fb76b0f90148c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-03: another key",
+   "type": "proof",
+   "key": "tasks/t-03/",
+   "found": true,
+   "value": "{\"id\":\"t-03\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "119f6169255bc81708e9df98c961d9992f1224842daeb52c118fb76b0f90148c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-09",
+   "type": "proof",
+   "key": "tasks/t-09",
+   "found": true,
+   "value": "{\"id\":\"t-09\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "856fd762d91cfe10b069eda3688bfebec3881bbeec4a40359dc63f456becb29b",
+     "1066601f2649b2939f5997e4f772024530e006ba84515ece15c1f6a04f8f1209",
+     "d361a31ebc77bf24de56b7e3186390c6692dfe592390f5bdadbc3d5022344049",
+     "580314643e75c25a96b71bf76382b33b13faa9f65966a30eb2a961494b237748",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "0b261857ae472ec5f01d4445da7b6cf993947c4c9622ab30874a2dfd0dd28372"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-09: another value",
+   "type": "proof",
+   "key": "tasks/t-09",
+   "found": true,
+   "value": "{\"id\":\"t-09\",\"status\":\"open\"} ",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "856fd762d91cfe10b069eda3688bfebec3881bbeec4a40359dc63f456becb29b",
+     "1066601f2649b2939f5997e4f772024530e006ba84515ece15c1f6a04f8f1209",
+     "d361a31ebc77bf24de56b7e3186390c6692dfe592390f5bdadbc3d5022344049",
+     "580314643e75c25a96b71bf76382b33b13faa9f65966a30eb2a961494b237748",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "0b261857ae472ec5f01d4445da7b6cf993947c4c9622ab30874a2dfd0dd28372"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-09: claimed absent",
+   "type": "proof",
+   "key": "tasks/t-09",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "856fd762d91cfe10b069eda3688bfebec3881bbeec4a40359dc63f456becb29b",
+     "1066601f2649b2939f5997e4f772024530e006ba84515ece15c1f6a04f8f1209",
+     "d361a31ebc77bf24de56b7e3186390c6692dfe592390f5bdadbc3d5022344049",
+     "580314643e75c25a96b71bf76382b33b13faa9f65966a30eb2a961494b237748",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "0b261857ae472ec5f01d4445da7b6cf993947c4c9622ab30874a2dfd0dd28372"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-09: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-09",
+   "found": true,
+   "value": "{\"id\":\"t-09\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "856fd762d91cfe10b069eda3688bfebec3881bbeec4a40359dc63f456becb29b",
+     "1066601f2649b2939f5997e4f772024530e006ba84515ece15c1f6a04f8f1209",
+     "d361a31ebc77bf24de56b7e3186390c6692dfe592390f5bdadbc3d5022344049",
+     "580314643e75c25a96b71bf76382b33b13faa9f65966a30eb2a961494b237748",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "0a261857ae472ec5f01d4445da7b6cf993947c4c9622ab30874a2dfd0dd28372"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-09: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-09",
+   "found": true,
+   "value": "{\"id\":\"t-09\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "856fd762d91cfe10b069eda3688bfebec3881bbeec4a40359dc63f456becb29b",
+     "1066601f2649b2939f5997e4f772024530e006ba84515ece15c1f6a04f8f1209",
+     "d361a31ebc77bf24de56b7e3186390c6692dfe592390f5bdadbc3d5022344049",
+     "580314643e75c25a96b71bf76382b33b13faa9f65966a30eb2a961494b237748",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "0b261857ae472ec5f01d4445da7b6cf993947c4c9622ab30874a2dfd0dd28372"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-09: another key",
+   "type": "proof",
+   "key": "tasks/t-09/",
+   "found": true,
+   "value": "{\"id\":\"t-09\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "856fd762d91cfe10b069eda3688bfebec3881bbeec4a40359dc63f456becb29b",
+     "1066601f2649b2939f5997e4f772024530e006ba84515ece15c1f6a04f8f1209",
+     "d361a31ebc77bf24de56b7e3186390c6692dfe592390f5bdadbc3d5022344049",
+     "580314643e75c25a96b71bf76382b33b13faa9f65966a30eb2a961494b237748",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "0b261857ae472ec5f01d4445da7b6cf993947c4c9622ab30874a2dfd0dd28372"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-18",
+   "type": "proof",
+   "key": "tasks/t-18",
+   "found": true,
+   "value": "{\"id\":\"t-18\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "282f8f19c3fedde5fb16b9bff2450af0051a5b604989ec74418845223087b379",
+     "2dcb8a0f7f047425de391d475a183cb56943bfc4054559c65468d87c504efa7b",
+     "56a8a9760a57987ec7180d92802fefa6ba6f88a2c5f8fd500e26f40a5bb0ad00",
+     "61dfc638541ed6e45a5d79d5421bd4ecfc79f1531366c3ec77bc8378611c3fad",
+     "97f80ef2ae73902d84e30de0ad789270b1caa79001245197d4cc00eb4c206f32"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-18: another value",
+   "type": "proof",
+   "key": "tasks/t-18",
+   "found": true,
+   "value": "{\"id\":\"t-18\",\"status\":\"open\"} ",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "282f8f19c3fedde5fb16b9bff2450af0051a5b604989ec74418845223087b379",
+     "2dcb8a0f7f047425de391d475a183cb56943bfc4054559c65468d87c504efa7b",
+     "56a8a9760a57987ec7180d92802fefa6ba6f88a2c5f8fd500e26f40a5bb0ad00",
+     "61dfc638541ed6e45a5d79d5421bd4ecfc79f1531366c3ec77bc8378611c3fad",
+     "97f80ef2ae73902d84e30de0ad789270b1caa79001245197d4cc00eb4c206f32"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-18: claimed absent",
+   "type": "proof",
+   "key": "tasks/t-18",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "282f8f19c3fedde5fb16b9bff2450af0051a5b604989ec74418845223087b379",
+     "2dcb8a0f7f047425de391d475a183cb56943bfc4054559c65468d87c504efa7b",
+     "56a8a9760a57987ec7180d92802fefa6ba6f88a2c5f8fd500e26f40a5bb0ad00",
+     "61dfc638541ed6e45a5d79d5421bd4ecfc79f1531366c3ec77bc8378611c3fad",
+     "97f80ef2ae73902d84e30de0ad789270b1caa79001245197d4cc00eb4c206f32"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-18: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-18",
+   "found": true,
+   "value": "{\"id\":\"t-18\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "282f8f19c3fedde5fb16b9bff2450af0051a5b604989ec74418845223087b379",
+     "2dcb8a0f7f047425de391d475a183cb56943bfc4054559c65468d87c504efa7b",
+     "56a8a9760a57987ec7180d92802fefa6ba6f88a2c5f8fd500e26f40a5bb0ad00",
+     "61dfc638541ed6e45a5d79d5421bd4ecfc79f1531366c3ec77bc8378611c3fad",
+     "96f80ef2ae73902d84e30de0ad789270b1caa79001245197d4cc00eb4c206f32"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-18: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-18",
+   "found": true,
+   "value": "{\"id\":\"t-18\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "282f8f19c3fedde5fb16b9bff2450af0051a5b604989ec74418845223087b379",
+     "2dcb8a0f7f047425de391d475a183cb56943bfc4054559c65468d87c504efa7b",
+     "56a8a9760a57987ec7180d92802fefa6ba6f88a2c5f8fd500e26f40a5bb0ad00",
+     "61dfc638541ed6e45a5d79d5421bd4ecfc79f1531366c3ec77bc8378611c3fad",
+     "97f80ef2ae73902d84e30de0ad789270b1caa79001245197d4cc00eb4c206f32"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-18: another key",
+   "type": "proof",
+   "key": "tasks/t-18/",
+   "found": true,
+   "value": "{\"id\":\"t-18\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "282f8f19c3fedde5fb16b9bff2450af0051a5b604989ec74418845223087b379",
+     "2dcb8a0f7f047425de391d475a183cb56943bfc4054559c65468d87c504efa7b",
+     "56a8a9760a57987ec7180d92802fefa6ba6f88a2c5f8fd500e26f40a5bb0ad00",
+     "61dfc638541ed6e45a5d79d5421bd4ecfc79f1531366c3ec77bc8378611c3fad",
+     "97f80ef2ae73902d84e30de0ad789270b1caa79001245197d4cc00eb4c206f32"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-27",
+   "type": "proof",
+   "key": "tasks/t-27",
+   "found": true,
+   "value": "{\"id\":\"t-27\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "46c653fd4bd1d277cdf4f4d03fa0ad91ff7a96d551b1dbc7a8db9b3b2c1a9e0c",
+     "f64b4d8e684ba742f1d4aede72123c4b9b13fbd4a93a8f67ea659003efbf6a5c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-27: another value",
+   "type": "proof",
+   "key": "tasks/t-27",
+   "found": true,
+   "value": "{\"id\":\"t-27\",\"status\":\"open\"} ",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "46c653fd4bd1d277cdf4f4d03fa0ad91ff7a96d551b1dbc7a8db9b3b2c1a9e0c",
+     "f64b4d8e684ba742f1d4aede72123c4b9b13fbd4a93a8f67ea659003efbf6a5c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-27: claimed absent",
+   "type": "proof",
+   "key": "tasks/t-27",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "46c653fd4bd1d277cdf4f4d03fa0ad91ff7a96d551b1dbc7a8db9b3b2c1a9e0c",
+     "f64b4d8e684ba742f1d4aede72123c4b9b13fbd4a93a8f67ea659003efbf6a5c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-27: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-27",
+   "found": true,
+   "value": "{\"id\":\"t-27\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "46c653fd4bd1d277cdf4f4d03fa0ad91ff7a96d551b1dbc7a8db9b3b2c1a9e0c",
+     "f74b4d8e684ba742f1d4aede72123c4b9b13fbd4a93a8f67ea659003efbf6a5c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-27: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-27",
+   "found": true,
+   "value": "{\"id\":\"t-27\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "46c653fd4bd1d277cdf4f4d03fa0ad91ff7a96d551b1dbc7a8db9b3b2c1a9e0c",
+     "f64b4d8e684ba742f1d4aede72123c4b9b13fbd4a93a8f67ea659003efbf6a5c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-27: another key",
+   "type": "proof",
+   "key": "tasks/t-27/",
+   "found": true,
+   "value": "{\"id\":\"t-27\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "a4c2d6834e37034dd1ac6234349da05af4665ff1e7366e60ba91e6391a9ec9ca",
+     "6879d80caaaf8b6268035e13961968d924f913dcc3418741198a147a462c0180",
+     "46c653fd4bd1d277cdf4f4d03fa0ad91ff7a96d551b1dbc7a8db9b3b2c1a9e0c",
+     "f64b4d8e684ba742f1d4aede72123c4b9b13fbd4a93a8f67ea659003efbf6a5c"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-36",
+   "type": "proof",
+   "key": "tasks/t-36",
+   "found": true,
+   "value": "{\"id\":\"t-36\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "52bfc9af1bea78c3d2af3e60fd9bd389b4cfbaf6a2dd97fb33b17ec084828cff"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": true
+  },
+  {
+   "name": "many leaves: tasks/t-36: another value",
+   "type": "proof",
+   "key": "tasks/t-36",
+   "found": true,
+   "value": "{\"id\":\"t-36\",\"status\":\"open\"} ",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "52bfc9af1bea78c3d2af3e60fd9bd389b4cfbaf6a2dd97fb33b17ec084828cff"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-36: claimed absent",
+   "type": "proof",
+   "key": "tasks/t-36",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "52bfc9af1bea78c3d2af3e60fd9bd389b4cfbaf6a2dd97fb33b17ec084828cff"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-36: a sibling changed",
+   "type": "proof",
+   "key": "tasks/t-36",
+   "found": true,
+   "value": "{\"id\":\"t-36\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "53bfc9af1bea78c3d2af3e60fd9bd389b4cfbaf6a2dd97fb33b17ec084828cff"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-36: a sibling dropped",
+   "type": "proof",
+   "key": "tasks/t-36",
+   "found": true,
+   "value": "{\"id\":\"t-36\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "52bfc9af1bea78c3d2af3e60fd9bd389b4cfbaf6a2dd97fb33b17ec084828cff"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  },
+  {
+   "name": "many leaves: tasks/t-36: another key",
+   "type": "proof",
+   "key": "tasks/t-36/",
+   "found": true,
+   "value": "{\"id\":\"t-36\",\"status\":\"open\"}",
+   "proof": {
+    "siblings": [
+     "97009a0ac49472007109417df6299b2142ce7a14f65b6cc8baceafeae3b18679",
+     "6445bc906420754d256ba9d42d7e026e8a9e88d5df8608ceade4730ecadea0b9",
+     "06069515db020914a83fcd2ed617ac368c823f17d1faa2f6104a1718df6f45ce",
+     "9cd343a3212c553f3e6839d3598b4e31e6eb8b48e8330c056714721961b4812c",
+     "af4e7a9fbd4bd2948e760a253d461ad678b59095908f0aa7b0a0a51ceba7d5a9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "3e13f2c9cfedf373e2091467aa25f52bcc485587989886e7adce7250e45686db",
+     "afd53b2924ded720540883b34021e816dc6f6596ab25da9942727124862f97d9",
+     "0000000000000000000000000000000000000000000000000000000000000000",
+     "52bfc9af1bea78c3d2af3e60fd9bd389b4cfbaf6a2dd97fb33b17ec084828cff"
+    ]
+   },
+   "root": "smt-sha256:9eb4d2ab00ed7a9717adc07a569370a44a82d74a3b00a81b26e8a5b32666ee34",
+   "valid": false
+  }
+ ]
+}

@@ -40,6 +40,22 @@ func censor(t *testing.T, upstream string) (*atomic.Bool, string) {
 	return on, srv.URL
 }
 
+// swarmGenesis is a swarm's genesis as its host logged it, which a post to the relay carries.
+func swarmGenesis(t *testing.T, swarmURL string) *proto.Message {
+	t.Helper()
+	resp, err := http.Get(swarmURL + "/entries?from=0&limit=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var es []host.Entry
+	var g proto.Message
+	if err := json.NewDecoder(resp.Body).Decode(&es); err != nil || len(es) != 1 || json.Unmarshal(es[0].Message, &g) != nil {
+		t.Fatalf("the genesis: %v", err)
+	}
+	return &g
+}
+
 // blindHost serves the relay to everyone but the host while on, as if the host ignored it.
 func blindHost(on *atomic.Bool, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -301,7 +317,8 @@ func TestFullRelayIsLikeAnUnreachableOne(t *testing.T) {
 					if err := proto.Sign(&m, proto.Meta{Swarm: id, Author: "stranger", N: 1}, proto.NewKey()); err != nil {
 						t.Fatal(err)
 					}
-					if _, err := rl.Post(ctx, id, m); err != nil {
+					if _, err := rl.Submit(ctx, id, relay.Submission{Message: m,
+						Genesis: swarmGenesis(t, swarmURL)}); err != nil {
 						t.Fatal(err)
 					}
 				}
