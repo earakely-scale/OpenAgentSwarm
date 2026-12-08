@@ -13,7 +13,7 @@ export default defineConfig({
   workers: process.env.CI ? 4 : 6,
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  reporter: [[process.env.CI ? "github" : "line"], ["html", { open: "never", outputFolder: `../playwright-report/${mode}` }], ["./durations.mjs"]],
+  reporter: [[process.env.CI ? "github" : "line"], ["html", { open: "never", outputFolder: `../playwright-report/${mode}` }], ["./durations.mjs"], ["./outcomes.mjs"]],
   use: {
     baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 3100}`,
     browserName: "chromium",
