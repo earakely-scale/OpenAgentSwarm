@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import s from "./Finder.module.css";
 
@@ -82,7 +82,12 @@ export function DocsFinder({
   placeholder?: string;
 }) {
   const [q, setQ] = useState("");
+  const box = useRef<HTMLInputElement>(null);
   const id = useId();
+  // What a reader typed before the page hydrated is in the box, and React never heard it.
+  useEffect(() => {
+    if (box.current?.value) setQ(box.current.value);
+  }, []);
   const words = useMemo(() => fold(q).split(/\s+/).filter(Boolean), [q]);
   const found = useMemo(() => {
     if (!words.length) return [];
@@ -97,6 +102,7 @@ export function DocsFinder({
       <label htmlFor={`${id}-q`}>{label}</label>
       <div className={s.finderBox}>
         <input
+          ref={box}
           id={`${id}-q`}
           type="search"
           value={q}

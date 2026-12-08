@@ -1030,13 +1030,22 @@ async function docsFinder(p: Tab) {
   await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "which marks it").toBe("flag-listen");
 }
 
-/** The guides' finder finds a fix by the words of the error it fixes, and opens it on its guide's page, unfolded and
- * marked. */
+/** The guides' finder finds a fix by the words of the error it fixes, typed before the page hydrated too, as on a slow
+ * phone, and opens it on its guide's page, unfolded and marked. */
 async function guidesFinder(p: Tab) {
   const box = p.getByLabel("Find a guide, a step, or what to do about an error");
-  await box.fill("permission denied");
   const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /host\.key: permission denied/ });
-  await expect(hit, "a fix is found by its error's words").toBeVisible();
+  let hydrate!: () => void;
+  const held = new Promise<void>((r) => (hydrate = r));
+  const scripts = /\/_next\/static\/.+\.js(\?|$)/;
+  await p.route(scripts, async (r) => (await held, r.continue()));
+  await p.reload({ waitUntil: "domcontentloaded" });
+  await box.fill("permission denied");
+  hydrate();
+  await expect(hit, "a fix is found by its error's words, typed before the page hydrated").toBeVisible();
+  await p.unroute(scripts);
+  await box.fill("host key permission");
+  await expect(hit, "and as they're typed").toBeVisible();
   await hit.click();
   await expect(p, "it opens on its guide's page").toHaveURL(/\/docs\/guides\/run-a-host#service-fix-1$/);
   const fix = p.locator("#service-fix-1");
