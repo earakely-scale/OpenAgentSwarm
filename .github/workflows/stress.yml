@@ -7,6 +7,9 @@ on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
+  push:
+    branches: [ux8/flake]
+    paths: [.github/workflows/stress.yml]
 permissions:
   contents: read
 concurrency:
