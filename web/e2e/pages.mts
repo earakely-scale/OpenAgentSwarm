@@ -1856,8 +1856,24 @@ async function keysTheme(p: Tab) {
   await p.keyboard.press("Control+k");
   const palette = p.getByRole("dialog", { name: "Search OpenAgentSwarms" });
   const box = palette.getByRole("combobox", { name: /^Search swarms/ });
+  // The commands come once the search answers, and none is offered before, to be taken away from under an Enter.
+  let answer!: () => void;
+  const held = new Promise<void>((r) => (answer = r));
+  const search = /\/api\/search\?/;
+  await p.route(search, async (r) => (await held, r.continue()));
+  await p.evaluate((query) => {
+    const seen: string[] = [];
+    (window as { __offered?: string[] }).__offered = seen;
+    const typed = () => document.querySelector<HTMLInputElement>('[role="dialog"] [role="combobox"]')?.value === query;
+    new MutationObserver(() => typed() && document.querySelectorAll('[role="option"]').forEach((o) => seen.push(o.textContent ?? ""))).observe(document.body, { childList: true, subtree: true });
+  }, `theme ${other}`);
+  const asked = p.waitForRequest(search);
   await box.fill(`theme ${other}`);
+  await asked;
+  expect(await p.evaluate(() => (window as { __offered?: string[] }).__offered), "nothing is offered while the search is out").toEqual([]);
+  answer();
   await expect(palette.getByRole("option").first(), "the palette offers the theme").toContainText(`Theme: ${other}`);
+  await p.unroute(search);
   await p.keyboard.press("Enter");
   await expect.poll(theme, "the palette keeps it").toEqual({ shown: other, kept: other });
   const said = p.locator("[data-keys-said]");
