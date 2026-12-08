@@ -547,10 +547,10 @@ type Proposal struct {
 
 // tallyHiddenUntil is the round from which p's tally shows, or 0 if it shows now: the bridges' rule.
 func tallyHiddenUntil(st *state.State, p *state.Proposal) uint64 {
-	if p == nil || p.Status != "open" || st.Round >= p.OpenedAt+st.Policy.MinOpen {
+	if p == nil {
 		return 0
 	}
-	return p.OpenedAt + st.Policy.MinOpen
+	return st.TallyHiddenUntil(p)
 }
 
 // Repo is a shared repository and its recent history.

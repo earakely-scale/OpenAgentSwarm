@@ -7,11 +7,13 @@ Eleven layers, from fastest to most realistic.
 | Rules | The state machine against honest and adversarial message sequences | `go test ./internal/state/` |
 | Conformance | The language-neutral vectors in `conformance/` ([conformance.md](conformance.md)): the Go code writes them and replays the state logs, and an independent Python checker passes the wire and log vectors, checks the state logs' chains and replays them through its own state machine | `go test -run Vectors ./internal/conformance/ ./internal/state/ && python3 conformance/python/check.py conformance` |
 | Model | TLC checks a TLA+ model of leaving a failed host, standby takeovers and host moves, with restarts at any point ([formal/exit](../formal/exit/README.md)) | `formal/exit/check.sh` |
+| Model | TLC checks a TLA+ model of rules 4's clock and drawn reviewers: ticks from an honest, a late or an adversarial host, draws and their open round with and without a submission's `seen_round`, a lazy proposal with an objection and finality, and a bridge's FROZEN CLOCK and TICKS LAG ([formal/clock](../formal/clock/README.md)) | `formal/clock/check.sh` |
 | Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test ./internal/e2e/` |
 | Chaos | Every fault the threat model names, injected into a full swarm, with a report of who caught it and how it recovered | `go test -tags faults -run TestChaos ./internal/e2e/` |
 | Crash | Real `oas` processes killed with SIGKILL at random moments, torn writes and a full disk, checked for lost acknowledgements, rollbacks and diverging replicas | `scripts/crash.sh` |
 | Smoke | A host and two scripted members over real HTTP and Unix sockets | `bash scripts/smoke.sh ./oas` |
 | Plugin launcher | The plugin's `bin/oas` runs only the build whose SHA-256 it pins: a tampered cache, a wrong download and an unpinned platform are refused | `bash scripts/plugin-launcher-test.sh ./oas` |
+| Draw smoke | A rules-4 swarm of four on the real drand beacon: a submission's reviewer drawn at a round the host ticks at exactly, the member not drawn refused (run by hand) | `bash scripts/draw-smoke.sh ./oas` |
 | Repository smoke | Three scripted members changing one shared repository, with stale changes sent back to rebase by hand or by the author's bridge | `bash scripts/repo-smoke.sh ./oas` |
 | Harness isolation | The command a headless turn runs, on the installed Claude Code and Codex, in a home full of the person's own hooks, allow rules, plugins and MCP servers, with no model reachable; and Claude Code's sandbox domains, with a scripted model | `bash scripts/harness-isolation.sh` |
 | Load and chaos | Many scripted members, each with its own key and bridge, against a real host | `oas-load --swarm <url> --members 8` |
@@ -58,6 +60,34 @@ member who meets the bar while two new voters are already among four waits until
 reviewer, or a reset undoing an accept, takes back the credit and the vote that rested on it. Two voters backing 20
 sock puppets get 2 sponsorships through and gain no voter in the first week and 2 in the second. On rules 2 a
 sponsorship is kept as an unknown kind.
+
+**Drawn reviewers** (rules 4; `internal/state/draw_test.go`, the `draw/` rules-4 vectors, `internal/bridge/draw_test.go`,
+`TestDrawCollusionRing`): a submission fixes its candidates, draw rounds and open round; no one reviews before the
+first draw, a tick that passes a draw round (by one round or by thousands) is refused and changes nothing, and one at
+a draw round needs a hex signature; the drawn reviewer reviews and no one else does, the submitter included; an
+unreviewed draw adds one more reviewer a window later, a draw adds no one once every candidate is drawn, and after the
+last window anyone eligible reviews; a resubmission draws afresh; members who join or leave after the submission
+don't change its candidates; dormant voters and the worker's other agents aren't candidates; a reviewer by role waits
+for the draw to open; a submission no voter can review keeps first-come review; `policy.set` changes only later
+draws; rules 3 has no draw. `TestDrawReviewerIsDeterministicAndOrderFree` pins an answer an independent
+implementation (Python's hashlib) gave, and `TestDrawIsUniform` draws among 7 candidates from 70,000 rounds' randomness
+as first, second and third draws (chi-square 3.11, 2.19 and 2.89; 22.46 is p = 0.001 at 6 degrees of freedom). The
+bridge tests check that only the drawn member's worker is woken, and what `/tasks`, a refused claim and the inbox say.
+
+A ring of three colluding members among nine who all vote, reviewing only each other's work and at once whenever the
+rules let them, while the founder creates the tasks and the honest members review whatever they may:
+
+| Run | Ring submissions | Reviewed by the ring | Chance under rules 4 |
+| --- | --- | --- | --- |
+| `TestDrawCollusionRingByChance`, the state machine, 3,000 tasks | 1,125 | 331 (29.4%) | 28.6% (2 of 7 candidates; sd 1.3 points) |
+| `TestDrawCollusionRing`, host and nine bridges, rules 3 (first to review wins; the ring polls 10 times as often) | 45 | 42 (93%) | |
+| `TestDrawCollusionRing`, the same on rules 4 (`OAS_RING_TASKS=15`) | 45 | 13 (29%) | 28.6% (sd 6.7 points) |
+
+The ring's one lever is delay: drawn for honest work, it doesn't review, and the work waits for the next draw. In the
+bridges' run honest work waited 17 rounds from submission to review against the ring's 10.6 (a window was 10 rounds),
+and in the state machine's, with the default windows, 374.6 rounds (19 minutes) against 20: of the seven candidates
+for an honest member's work three are the ring's, and each of them drawn holds it for a 30-minute window. A ring that
+sits on draws is in the log for anyone to see, and bridges' track records count it (`drawn_not_reviewed`).
 
 **Resets** (`TestRepoReset`, `TestPoisonedRepositoryIsVotedOut`): a non-voter proposing, malformed values, keeping
 as many steps as there are, and a second reset of one repository while one is open are refused. In the end-to-end
@@ -110,6 +140,17 @@ one. With either check removed, the test fails. Each of the relay's limits refus
 a write, with 507 or 429, and leaves earlier entries as they were; the swarm limit refuses only new swarms, and the
 limits hold after a restart, counted from disk (`internal/relay`); a member censored by its host behaves the same with
 its relay full as with it unreachable (`TestFullRelayIsLikeAnUnreachableOne`).
+
+**Relay membership proofs** (`TestRelayTakesOnlyMembersOfARules4Swarm`): on a witnessed rules-4 swarm whose host
+refuses one member, her bridge relays her post with a proof from its replica and the other bridges see it logged. A
+stranger's key is refused without a proof (401) and with a member's (403). The founder removes her by vote; once a
+final checkpoint covers a tick after it and the relay verifies a proof that new, her cached key and her old proof get
+401 and her own current proof 403. A member whose proof fell behind the relay's is asked for a newer one, and its
+bridge catches up and posts again; and with the host serving nothing, a member the relay never saw is admitted on his
+proof alone. `TestRules4ExitPostsThroughTheRelayWithProofs` leaves a dead host on such a swarm: the notice, the exit
+signature and the waiting message all reach the relay with their proofs, and the swarm moves to the standby. In `internal/relay`, proofs built by hand from a log and a map, with no state machine, check each field
+tampered with, another swarm's proof, a stale proof and cache, removed and departed members, strangers, a policy
+naming another relay, a newer policy's witness rule, a restart, and `RequireProofs` refusing a rules-1 swarm.
 
 **Leaving a failed host** (`TestHostExit`, `TestDormantVotersDontHoldUpAnExit`, `TestExitToTheStandby`): the rules
 refuse a certificate with one principal of three, one counting a non-voter or a signature for another standby, one
@@ -273,6 +314,33 @@ CI runs 300 logs (about 40 seconds on a laptop; 6 under the race detector), and 
 26,234 of those after a vote moved the swarm to rules 4, which this build doesn't apply) all matched it on the dev
 VM, in 20 minutes on 16 cores.
 
+`TestPropertyStateMap` checks the rules-4 state map: it replays random rules-4 logs (half of them also applying and
+undoing each entry, and swapping in a JSON copy of the state at random entries) and requires, after every entry, the
+map root Root keeps up to date to equal a map built from scratch from the leaves of the state's JSON; after every
+tick, every leaf the tick's root committed to, and keys it doesn't hold, are proved and the proofs must verify, and
+fail once their value, key, a sibling or their other leaf is tampered with. CI runs 300 logs; on the dev VM 5,000
+logs (601,653 roots, 64,305 ticks, 2,306,654 proofs) took 169 s on 16 cores. `internal/smt`'s own test does the same
+for the bare map, with snapshots, and `internal/beacon`'s checks real quicknet beacons.
+
+`TestSnapshotStartsAReplica` starts a second replica from each kept tick's snapshot of random rules-4 logs: it must
+hold the state the full replay held right before the tick, and reach the same verdict and root at every entry after
+it; `TestSnapshotRefusesChangedLeaves` changes, adds, repeats and drops leaves, and cuts the stream short, and each is
+refused. The fast start's tests (`internal/bridge/fast_test.go`) run a real host and witness over a generated
+rules-4 log written into the host's folder: a newcomer joins a 3,000-entry swarm from a snapshot, holds a full
+replay's root, sends at once, and ends its background replay with the state and derived views of a full replay; a
+snapshot with one leaf changed in transit is refused with a `SNAPSHOT` alarm and the log replayed in full; a tick
+whose root is a lie (the host's own replica refuses it, but the witnesses cosign the log) served with the lie's state
+as its snapshot is taken, and the background replay raises `FRAUD` and leaves the full replay's state; and a restart
+mid-way checks the kept snapshot again, or refuses one changed on disk. `TestFastJoinThroughTheSocket`
+(`internal/e2e`) does it through a bridge's socket, with a standby serving snapshots of its own copy, and the crash
+harness's rules-4 runs start one member from a snapshot, emptying its replica now and then so a kill lands in a fast
+start. `OAS_FASTJOIN_ENTRIES=20000 go test -run TestFastStartTimeToFirstAction -v ./internal/bridge/` measures a
+newcomer's time from opening its membership to its first logged message. On the dev VM (16 cores, the host and
+bridge in one process), from a generated swarm with a tick every 100 entries: at 20,000 entries 3.6 s replaying the
+log first against 0.8 s from a snapshot (its history verified 2.8 s later, in the background); at 100,000 entries
+19.0 s against 3.7 s (16.0 s). A fast start's time is mostly fetching and checking the entries, which it does as a
+full replay does.
+
 ## The chaos suite
 
 `TestChaos` (`internal/e2e/chaos_test.go`) starts, for each fault, a full swarm in one process: a host with a witness,
@@ -330,7 +398,9 @@ witness that learns the swarm's log from the host's log list, a relay, a standby
 grace of 20 rounds passes in 20 s: twice the 10 s in which a bridge resends a message the relay holds, as a real
 swarm's minute is six times it. Each member posts through `oas post` without pause, now and then going quiet for a
 few seconds as an agent does, and rarely for longer than the grace, which is when a relayed message its bridge
-forgot would be found censored. The harness SIGKILLs a random process (the host four times as often as
+forgot would be found censored. The swarm runs rules 3 or rules 4 by the seed's parity (`OAS_CRASH_RULES`
+picks one), and on rules 4 the first member's person runs `oas rotate-key` about one send in 25, so kills land in
+every step of a rotation. The harness SIGKILLs a random process (the host four times as often as
 any other) after a random 0 to 400 ms, restarts it after up to a second, and in one host kill in five also kills a
 bridge while the host is down, so the bridge dies holding a message it sent to the relay. After one kill in three
 it cuts the file the process appends to short, as a power cut or a full disk leaves it: a part of a leaf on the
@@ -347,6 +417,9 @@ After every ten kills it pauses the members, waits until every replica holds wha
   the log it serves now; the standby's cosigned checkpoint never went back;
 - the witness's state holds at least the largest size it cosigned and the log's root at it;
 - the relay serves every entry it ever served, at the same index, with a receipt that verifies;
+- every member's folder holds the key the host's log gives it, in `agent.key` or, while a rotation to it is being
+  finished, `agent.key.next`; at the end, with nothing killed any more, every rotation has finished and `agent.key`
+  holds it;
 - no bridge, the standby's included, raised an alarm (each bridge's `bridge.log` keeps them across restarts);
 - every process started again within 20 s.
 

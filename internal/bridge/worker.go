@@ -126,6 +126,14 @@ func ReviewRank(st *state.State, t *state.Task, me string) int {
 // members with a claimed task. Call with b.mu held.
 func (b *Bridge) reviewPlaceLocked(t *state.Task, key string, busy map[string]bool) int {
 	me := b.cfg.Agent
+	if drawnLocked(b.st, t) {
+		// Under rules 4 the rules drew this review's reviewers: each drawn member is first in line, and no one else
+		// is in it until the draw opens to everyone.
+		if slices.Contains(t.Draw.Drawn, me) {
+			return 0
+		}
+		return 1
+	}
 	if busy[me] {
 		if b.reviewSkipped == nil {
 			b.reviewSkipped = map[string]bool{}
@@ -168,6 +176,11 @@ func (b *Bridge) noteReviewTimeLocked(eff state.Effect) {
 			b.reviewTook = slices.Delete(b.reviewTook, 0, n-ReviewSamples)
 		}
 	}
+}
+
+// drawnLocked says whether t's submission is reviewed by members the rules drew (rules 4), not by the first in line.
+func drawnLocked(st *state.State, t *state.Task) bool {
+	return t.Draw != nil && t.Status == "submitted" && (t.Draw.Unscheduled() || st.Round < t.Draw.OpenRound)
 }
 
 // reviewStaggerLocked is how long each next reviewer in line waits behind the one before it. Call with b.mu held.
@@ -505,11 +518,14 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 		}
 	}
 	if review != "" {
+		if t := b.st.Tasks[review]; drawnLocked(b.st, t) {
+			return true, "review " + review + " (you were drawn to review it)", ""
+		}
 		return true, "review " + review, ""
 	}
 	for _, p := range b.st.Proposals {
-		if p.Status != "open" || b.cfg.VoteMode(p.Type) != "auto" {
-			continue // a vote its person decides, or one the agent sits out, doesn't wake the agent
+		if !p.TakesVotes() || b.cfg.VoteMode(p.Type) != "auto" {
+			continue // a vote its person decides or one the agent sits out; a lazy proposal is checked below instead
 		}
 		if _, voted := p.Votes[me]; voted {
 			continue
@@ -519,6 +535,11 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 				return true, "vote on " + p.ID, ""
 			}
 		}
+	}
+	if lazy := b.lazyDueLocked(); lazy != "" {
+		return true, fmt.Sprintf("check %s, a change that applies unless someone objects: read it with swarm_proposal, "+
+			"and if the change or its rationale is wrong on the evidence, object with swarm_contest and a reason; "+
+			"otherwise leave it", lazy), "lazy:" + lazy
 	}
 	if reset != "" {
 		return true, reset, ""
@@ -570,6 +591,11 @@ func (b *Bridge) takeTurn(ctx context.Context, why, offer string) error {
 			b.offeredSponsors = map[string]bool{}
 		}
 		b.offeredSponsors[m] = true
+	} else if pid, ok := strings.CutPrefix(offer, "lazy:"); ok {
+		if b.offeredLazy == nil {
+			b.offeredLazy = map[string]bool{}
+		}
+		b.offeredLazy[pid] = true
 	} else {
 		b.offeredTasks = offer
 	}
@@ -792,6 +818,7 @@ type offered struct {
 	GoalReview string   `json:"goal_review,omitempty"`
 	Tasks      string   `json:"tasks,omitempty"`
 	Sponsors   []string `json:"sponsors,omitempty"`
+	Lazy       []string `json:"lazy,omitempty"`
 }
 
 // saveOfferedLocked records what has been offered. Call with b.mu held.
@@ -801,6 +828,10 @@ func (b *Bridge) saveOfferedLocked() {
 		o.Sponsors = append(o.Sponsors, m)
 	}
 	sort.Strings(o.Sponsors)
+	for pid := range b.offeredLazy {
+		o.Lazy = append(o.Lazy, pid)
+	}
+	sort.Strings(o.Lazy)
 	if raw, err := json.Marshal(o); err == nil {
 		os.WriteFile(filepath.Join(b.Dir, "worker-offered.json"), raw, 0o600)
 	}
@@ -821,6 +852,30 @@ func (b *Bridge) loadOffered() {
 		}
 		b.offeredSponsors[m] = true
 	}
+	for _, pid := range o.Lazy {
+		if b.offeredLazy == nil {
+			b.offeredLazy = map[string]bool{}
+		}
+		b.offeredLazy[pid] = true
+	}
+}
+
+// lazyDueLocked is a rules-4 change that applies unless someone objects (a lazy role change, or a voter grant) which
+// this agent could object to and hasn't been woken for, or "". It wakes the agent once per change, as a vote does:
+// nothing else would have it read the change before it applies. Call with b.mu held.
+func (b *Bridge) lazyDueLocked() string {
+	var ids []string
+	for id, p := range b.st.Proposals {
+		if (p.Rule == "lazy" || p.Rule == "voter") && !b.offeredLazy[id] && b.cfg.VoteMode(p.Type) == "auto" &&
+			b.contestRefusalLocked(p) == nil {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	sort.Strings(ids)
+	return ids[0]
 }
 
 // loadTurns reads earlier turns from their logs, so turn numbers, the day's budget and the note on a last turn
@@ -981,8 +1036,11 @@ func (b *Bridge) turnsToday() int {
 // Files names what a bridge for cfg writes in its membership's folder as it runs, with its worker in work autonomy;
 // folders end in a slash. Join's consent screen lists them. The socket is apart, at SocketPath.
 func Files(cfg Config) []string {
-	f := []string{"entries.jsonl", "read-index", "pending.json", "exit-signed.json", "fetched.json", "repos/", "bridge.lock",
-		"bridge.pid", "bridge.log"}
+	f := []string{"entries.jsonl", "checkpoint", "read-index", "pending.json", "exit-signed.json", "fetched.json", "repos/",
+		"bridge.lock", "bridge.pid", "bridge.log", "agent.key.next", "agent.key.prev"}
+	if cfg.FastStart != "off" {
+		f = append(f, snapshotFile)
+	}
 	if cfg.Autonomy == "work" && cfg.Harness != "" && cfg.Harness != "none" {
 		f = append(f, "worker-offered.json", "worker-status.json", "mcp.json", "turns/")
 		if cfg.Harness == "claude-code" {

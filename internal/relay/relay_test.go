@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -27,7 +28,7 @@ func TestRelayCutsATornEntry(t *testing.T) {
 	}))
 	defer drand.Close()
 	dir := t.TempDir()
-	swarm := proto.SwarmIDFromGenesis("sha256:" + fmt.Sprintf("%064x", 1))
+	swarm := swarmID(1)
 	key := proto.NewKey()
 	msg := func(n uint64) proto.Message {
 		m, err := proto.NewMessage(swarm, map[string]any{"oas": "msg.post"}, fmt.Sprint("message ", n))
@@ -48,7 +49,7 @@ func TestRelayCutsATornEntry(t *testing.T) {
 	}
 	r := open()
 	for n := uint64(1); n <= 2; n++ {
-		if _, err := r.Post(context.Background(), swarm, msg(n)); err != nil {
+		if _, err := submit(r, swarm, msg(n)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +58,7 @@ func TestRelayCutsATornEntry(t *testing.T) {
 	f.WriteString(`{"index":2,"message":{"kind":"mess`)
 	f.Close()
 	r = open()
-	e, err := r.Post(context.Background(), swarm, msg(3))
+	e, err := submit(r, swarm, msg(3))
 	if err != nil || e.Index != 2 {
 		t.Fatalf("after a torn entry the next message is entry %d (%v), want 2", e.Index, err)
 	}
@@ -108,7 +109,43 @@ func (g *rig) open() *Relay {
 	return r
 }
 
-func swarmID(i int) string { return proto.SwarmIDFromGenesis("sha256:" + fmt.Sprintf("%064x", i)) }
+var geneses sync.Map // swarm number → testSwarm
+
+type testSwarm struct {
+	id      string
+	genesis proto.Message
+}
+
+// swarmID is the id of test swarm i, on rules 1, whose genesis genesisOf gives.
+func swarmID(i int) string {
+	if s, ok := geneses.Load(i); ok {
+		return s.(testSwarm).id
+	}
+	m, _ := proto.NewMessage("", map[string]any{"oas": "swarm.genesis", "name": fmt.Sprint("swarm ", i), "goal": "test",
+		"join": map[string]string{"mode": "open"}, "host_key": proto.DIDKey(proto.NewKey().Public().(ed25519.PublicKey)),
+		"policy": map[string]any{"listed": true}}, "")
+	proto.Sign(&m, proto.Meta{Author: "founder", N: 1}, proto.NewKey())
+	id, _, _ := proto.ID(m)
+	s, _ := geneses.LoadOrStore(i, testSwarm{id: proto.SwarmIDFromGenesis(id), genesis: m})
+	return s.(testSwarm).id
+}
+
+func genesisOf(swarm string) *proto.Message {
+	var out *proto.Message
+	geneses.Range(func(_, v any) bool {
+		if s := v.(testSwarm); s.id == swarm {
+			out = &s.genesis
+			return false
+		}
+		return true
+	})
+	return out
+}
+
+// submit posts m to the relay with the swarm's genesis, as bridges do.
+func submit(r *Relay, swarm string, m proto.Message) (Entry, error) {
+	return r.Submit(context.Background(), swarm, Submission{Message: m, Genesis: genesisOf(swarm)})
+}
 
 func (g *rig) msg(swarm string, key ed25519.PrivateKey, text string) proto.Message {
 	g.t.Helper()
@@ -125,7 +162,7 @@ func (g *rig) msg(swarm string, key ed25519.PrivateKey, text string) proto.Messa
 // post posts m and fails the test unless the relay takes it.
 func (g *rig) post(r *Relay, swarm string, m proto.Message) Entry {
 	g.t.Helper()
-	e, err := r.Post(context.Background(), swarm, m)
+	e, err := submit(r, swarm, m)
 	if err != nil {
 		g.t.Fatalf("the relay refused a post within its limits: %v", err)
 	}
@@ -136,7 +173,7 @@ func (g *rig) post(r *Relay, swarm string, m proto.Message) Entry {
 func (g *rig) refused(r *Relay, swarm string, m proto.Message, want error) {
 	g.t.Helper()
 	reads, files := g.reads.Load(), g.files()
-	if _, err := r.Post(context.Background(), swarm, m); !errors.Is(err, want) {
+	if _, err := submit(r, swarm, m); !errors.Is(err, want) {
 		g.t.Fatalf("got %v, want a refusal with %v", err, want)
 	}
 	if g.reads.Load() != reads {
@@ -264,7 +301,7 @@ func TestRelayLimitsRefuseAtTheirBound(t *testing.T) {
 		m := g.msg(a, proto.NewKey(), "held")
 		e := g.post(r, a, m)
 		g.refused(r, a, g.msg(a, proto.NewKey(), "not held"), ErrFull)
-		again, err := r.Post(context.Background(), a, m)
+		again, err := submit(r, a, m)
 		if err != nil || again.Receipt != e.Receipt {
 			t.Fatalf("a full relay refused a message it holds: %v", err)
 		}
@@ -314,7 +351,7 @@ func TestRelayAnswersRefusalsByKind(t *testing.T) {
 	defer srv.Close()
 	post := func(swarm string, m proto.Message) int {
 		t.Helper()
-		body, _ := json.Marshal(map[string]any{"message": m})
+		body, _ := json.Marshal(Submission{Message: m, Genesis: genesisOf(swarm)})
 		resp, err := http.Post(srv.URL+"/relay/v1/"+swarm+"/messages", "application/json", bytes.NewReader(body))
 		if err != nil {
 			t.Fatal(err)

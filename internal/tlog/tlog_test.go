@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	sumtlog "golang.org/x/mod/sumdb/tlog"
@@ -179,5 +180,66 @@ func TestTreeFindsLeavesByTheirRecordHash(t *testing.T) {
 	defer reopened.Close()
 	if reopened.Size() != 300 || !bytes.Equal(reopened.Leaf(299), leaves[299]) {
 		t.Fatalf("reopened at size %d", reopened.Size())
+	}
+}
+
+// A checkpoint with a state line keeps it as an extension after the root, which the host's signature and a witness's
+// cosignature both cover; one without is byte for byte the checkpoint Checkpoint has always signed.
+func TestCheckpointStateLine(t *testing.T) {
+	host := signer(t, "host")
+	w, err := NewCosigner("witness.example/w1", host.priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := "smt-sha256:" + strings.Repeat("ab", 32)
+	cp, err := host.CheckpointWith("origin", 3, sumtlog.Hash{1}, []string{StateLine(root)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "origin\n3\nAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\noas-state " + root + "\n\n"; !bytes.HasPrefix(cp,
+		[]byte(want)) {
+		t.Fatalf("the note reads %q", cp)
+	}
+	cosigned, err := w.Cosign(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseCheckpoint(cosigned, host.VKey, w.VKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := got.StateRoot(); err != nil || r != root || got.Size != 3 || len(got.Extensions) != 1 {
+		t.Fatalf("parsed %+v, state root %q (%v)", got, r, err)
+	}
+	if n := Cosigners(cosigned, []string{w.VKey}); n != 1 {
+		t.Fatalf("the witness's cosignature counted %d times", n)
+	}
+	changed := bytes.Replace(cosigned, []byte("abab"), []byte("abac"), 1)
+	if _, err := ParseCheckpoint(changed, host.VKey); err == nil {
+		t.Fatal("the host's signature doesn't cover the state line")
+	}
+	if n := Cosigners(changed, []string{w.VKey}); n != 0 {
+		t.Fatal("the witness's cosignature doesn't cover the state line")
+	}
+
+	plain, _ := host.Checkpoint("origin", 3, sumtlog.Hash{1})
+	none, _ := host.CheckpointWith("origin", 3, sumtlog.Hash{1}, nil)
+	if !bytes.Equal(plain, none) || !bytes.HasPrefix(plain, []byte("origin\n3\nAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n\n— host ")) {
+		t.Fatalf("a checkpoint without extensions reads %q", plain)
+	}
+	if p, err := ParseCheckpoint(plain, host.VKey); err != nil || p.Extensions != nil {
+		t.Fatalf("%v %+v", err, p)
+	}
+	if r, err := (&Checkpoint{}).StateRoot(); r != "" || err != nil {
+		t.Fatalf("no state line: %q %v", r, err)
+	}
+	two, _ := ParseCheckpointText("o\n1\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\noas-state a\nother\noas-state b\n")
+	if _, err := two.StateRoot(); err == nil {
+		t.Fatal("two state lines")
+	}
+	for _, bad := range [][]string{{""}, {"a\nb"}} {
+		if _, err := host.CheckpointWith("origin", 3, sumtlog.Hash{1}, bad); err == nil {
+			t.Errorf("signed the extension %q", bad)
+		}
 	}
 }

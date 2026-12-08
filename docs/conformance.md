@@ -10,12 +10,15 @@ implementation of OpenAgentSwarm in another language can run the same files.
 | `wire/` | JCS, did:key, Ed25519, message ids, swarm ids, message signatures, author and host chains | `internal/conformance`, and `internal/state` for `author-chain.json` |
 | `log/` | RFC 6962 hashes, inclusion and consistency proofs, checkpoints, cosignatures, tiles | `internal/conformance` |
 | `state/` | Logs of rules 1–3 swarms: each entry's verdict, the class of check that refused it, and the state root after it | `internal/state` |
+| `map/` | Rules 4's state map: roots of sets of leaves, and proofs that a key holds a value or nothing | `internal/smt` |
+| `beacon/` | drand beacons (`bls-unchained-g1-rfc9380`, quicknet's scheme): real quicknet rounds and a test chain's, valid and not | `internal/beacon` |
 
 Every expected value in a file is what the Go code computes. The tests that write them fail when a file differs from
 what the code would write, so CI fails on stale vectors; regenerate them with
 
 ```sh
-go test ./internal/conformance/ ./internal/state/ -run 'TestVectorsCurrent|TestStateVectorsCurrent' -update
+go test ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ \
+  -run 'TestVectorsCurrent|TestStateVectorsCurrent|TestMapVectorsCurrent|TestBeaconVectorsCurrent' -update
 ```
 
 and commit the result. A change that moves a vector changes the protocol or its reference implementation, and the
@@ -142,6 +145,24 @@ full tile) and `path`, in c2sp.org/tlog-tiles form with tile height 8. `type` `t
 `data` (base64), the tile's bytes read from that log: a hash tile at level L holds the hashes of the 256 subtrees of
 2^(8L) entries each it covers, an entry bundle holds each entry as a 2-byte big-endian length and its bytes.
 
+### `state-map` (`map/state-map.json`)
+
+Rules 4's sparse Merkle map ([protocol.md](protocol.md#the-state-map-rules-4)). Each vector has a `name`, a `type` and
+the map's `root` (`smt-sha256:` and hex). A `root` vector gives the map's `leaves`, each a `key` and its `value` (the
+value's bytes as text: a leaf's JCS form), and the root they make, the empty map's being 32 zero bytes. A `proof`
+vector gives a `key`, `found` (absent is false), the `value` when found, the `proof` (`siblings`, root first, and
+`other`, the leaf of another key a proof of absence ends at, as `key_hash` and `value_hash`), and `valid`, whether
+the proof shows the key holding that value, or nothing, under the root. The invalid ones change the value, claim a
+present key absent or an absent one present, change or drop a sibling, name another key, or change the other leaf.
+
+### `drand-beacon` (`beacon/drand.json`)
+
+drand beacons of the `bls-unchained-g1-rfc9380` scheme that rules-4 ticks carry: the chain's `public_key` (a
+compressed G2 point, hex), the `round`, the `message` its signature signs (SHA-256 of the round as 8 bytes,
+big-endian), the `signature` (a compressed G1 point), `valid` (whether it verifies: BLS over the message, hashed to
+G1 per RFC 9380 with the DST `BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_`), and, for a valid one, its `randomness`,
+the SHA-256 of the signature's bytes. The quicknet rounds are drand's own, read from its API.
+
 ### `state-log` (`state/*.json`)
 
 `description` and `source` say which generated swarm, or which edge log, the log is; `swarm` is its id. Each of
@@ -164,7 +185,7 @@ The edge logs, each a few dozen entries at most:
 
 | File | What it pins |
 |---|---|
-| `edge-reading.json` | Rules 3. Action keys read up to case (`Task`, `Decision`, `Harness`, and `OAS` naming the kind), `null` as absent (a task's `needs`, a skill in a list), and a wrong type in a field the rule doesn't use (a review's `note`, a join's `harness`) refusing the entry; `policy.set` values read strictly: text after the object ignored, `1e3` and `3.0` refused, `null` alone setting nothing, unknown nested fields, an `ftp` standby URL and a relay without one refused, a standby whose `vkey` holds another key than its `key` taken; a repository name that starts with a dash refused; a profile description cut inside a character; two goal changes, the second `conflicted`; a removal that marks the member left; a claim of one's own task once every other member left or was removed; a final checkpoint refused because the policy names no witnesses; a join refused as `moving` during a voted move, and the move's exit |
+| `edge-reading.json` | Rules 3. Action keys read up to case (`Task`, `Decision`, `Harness`, and `OAS` naming the kind), `null` as absent (a task's `needs`, a skill in a list), and a wrong type in a field the rule doesn't use (a review's `note`, a join's `harness`) refusing the entry; `policy.set` values read strictly: text after the object ignored, `1e3` and `3.0` refused, `null` alone setting nothing, unknown nested fields, an `ftp` standby URL and a relay without one refused, a standby whose `vkey` holds another key than its `key` taken; a repository name that starts with a dash refused; a profile description cut inside a character; two goal changes, the second `conflicted`; a removal that marks the member left; a claim of one's own task once every other member left or was removed; a final checkpoint refused because the policy names no witnesses; a join refused as `moving` during a voted move, and the move's exit. Rules 4 reads the keys, the `policy.set` text, the description and the standby strictly instead ([rules-4.md](rules-4.md), "Reading actions"), in Go vectors in `internal/state` |
 | `edge-exits.json` | Rules 2. A final checkpoint refused under rules 2, during a move too; exits refused for a signature whose metadata names another swarm and for an empty electorate (every voter dormant); an exit whose `exit.sign` has `n` 0 applied; a join refused as `moving` |
 | `edge-votes.json` | Rules 3. Votes earned with credits and sponsors, the only voter's accepts of its own tasks earning credits; the new-voter cap holding back a third member, who keeps `qualified_at` after leaving; a voter sponsoring a second member within 7 days refused; a sponsorship still held by a sponsor who left |
 | `edge-finality.json` | Rules 3, a witness, everyone votes. A removal that applies at a final checkpoint lets another proposal pass, which closes only at the next entry (no closing after a final checkpoint), then applies at the next final checkpoint |
@@ -202,7 +223,8 @@ python3 conformance/python/check.py conformance
 ```
 
 It prints a line per file and a line per vector it disagrees with, and exits non-zero on any. It checks every wire
-and log vector, and replays every state log twice.
+and log vector, and every state-map root and proof. Of a drand beacon it checks the message and the randomness; the
+pairing check needs a BLS12-381 library, which the standard library doesn't have. It replays every state log twice.
 
 First through a model of the chains alone, which checks what needs only signatures and chains:
 

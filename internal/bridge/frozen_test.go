@@ -1,238 +1,311 @@
 package bridge
 
 import (
+	"bufio"
+	"context"
 	"crypto/ed25519"
 	"encoding/hex"
-	"io"
-	"log"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
-	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
+	sumdbnote "golang.org/x/mod/sumdb/note"
 )
 
-// skewLog feeds hand-made entries to a bridge through applyEntry, as catchUp does.
-type skewLog struct {
-	t    *testing.T
-	b    *Bridge
-	host ed25519.PrivateKey
-	keys map[string]ed25519.PrivateKey
-	last map[string]string // each author's last entry, for the next one's prev
-	n    map[string]uint64
+// TestAFrozenClockIsAStall checks that a bridge caught up with its host finds the host failed when drand has moved a
+// stall's worth of rounds past the last tick while a lease waits on the clock, and not when it is behind the host,
+// when nothing waits on the clock, or before drand moved that far.
+func TestAFrozenClockIsAStall(t *testing.T) {
+	st := state.New()
+	st.Round = 1000
+	st.Tasks["t-1"] = &state.Task{ID: "t-1", Status: "claimed", Claimant: "bob", LeaseUntil: 1100}
+	b := &Bridge{st: st, cfg: Config{Agent: "alice", StallAfter: "1m"}} // 20 rounds
+	if f := b.failureLocked(); f != "" {
+		t.Fatalf("without a drand reading: %q", f)
+	}
+	b.drandRound = 1015
+	if f := b.failureLocked(); f != "" {
+		t.Fatalf("drand 15 rounds past the last tick: %q", f)
+	}
+	b.drandRound = 1030
+	if f := b.failureLocked(); f != "stall" {
+		t.Fatalf("drand 30 rounds past the last tick with a lease waiting: %q", f)
+	}
+	b.hostSize = 5
+	if f := b.failureLocked(); f != "" {
+		t.Fatalf("a bridge behind its host: %q", f)
+	}
+	b.hostSize = 0
+	st.Tasks["t-1"].Status = "submitted"
+	if f := b.failureLocked(); f != "" {
+		t.Fatalf("nothing waiting on the clock: %q", f)
+	}
+	if b.stallAfter() != time.Minute {
+		t.Fatalf("stall after %s", b.stallAfter())
+	}
 }
 
-func newSkewLog(t *testing.T, supports, rules int) *skewLog {
-	t.Helper()
-	dir := t.TempDir()
-	l := &skewLog{t: t, host: proto.NewKey(), keys: map[string]ed25519.PrivateKey{"founder": proto.NewKey()},
-		last: map[string]string{}, n: map[string]uint64{}}
-	l.b = &Bridge{Dir: dir, cfg: Config{Agent: "founder"}, entries: entryFile{path: filepath.Join(dir,
-		"entries.jsonl")}, supports: supports, changed: make(chan struct{}), log: log.New(io.Discard, "", 0)}
-	l.b.st = l.b.newState()
-	g := state.Genesis{Kind: "swarm.genesis", Name: "skew", Goal: "Follow newer rules", Rules: rules,
-		Join: state.Join{Mode: "open"}, HostKey: proto.DIDKey(l.host.Public().(ed25519.PublicKey))}
-	m, _ := proto.NewMessage("", g, "")
-	if err := proto.Sign(&m, proto.Meta{Author: "founder", N: 1}, l.keys["founder"]); err != nil {
+// TestPollDrandRaisesAFrozenClock checks that a bridge reading drand itself raises FROZEN CLOCK once, when drand has
+// moved past a stalled host's last tick, and that a membership naming no drand never asks it.
+func TestPollDrandRaisesAFrozenClock(t *testing.T) {
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		fmt.Fprint(w, `{"round":1300,"randomness":"00","signature":"00"}`)
+	}))
+	defer srv.Close()
+	st := state.New()
+	st.Round = 1000
+	st.Proposals["p-1"] = &state.Proposal{ID: "p-1", Status: "open"}
+	off := &Bridge{st: st, cfg: Config{Agent: "alice"}}
+	off.pollDrand(context.Background())
+	if asked != 0 || off.drandRound != 0 {
+		t.Fatalf("a membership naming no drand asked it %d times", asked)
+	}
+	b := &Bridge{st: st, cfg: Config{Agent: "alice", DrandURL: srv.URL}}
+	b.pollDrand(context.Background())
+	b.drandAt = time.Time{}
+	b.pollDrand(context.Background())
+	frozen := 0
+	for _, a := range b.alarms {
+		if strings.Contains(a, "FROZEN CLOCK") {
+			frozen++
+		}
+	}
+	if b.drandRound != 1300 || frozen != 1 || b.failureLocked() != "stall" {
+		t.Fatalf("drand round %d, %d FROZEN CLOCK alarms, finding %q", b.drandRound, frozen, b.failureLocked())
+	}
+}
+
+// TestTicksLag checks that a tick which fixed review draws while drand was already well past its round raises TICKS
+// LAG, allowing for the time since the bridge received it, and that one within the delay doesn't.
+func TestTicksLag(t *testing.T) {
+	st := state.New()
+	st.Rules = 4
+	b := &Bridge{st: st, cfg: Config{Agent: "alice"}}
+	delay, _, _ := st.ReviewPolicy()
+	now := time.Now()
+	b.lagChecks = []lagCheck{{index: 7, round: 1000, at: now.Add(-30 * time.Second), tasks: []string{"t-1"},
+		first: []uint64{1000 + delay}}}
+	b.checkLagLocked(1000+10+delay-1, now) // 10 rounds of that is the 30 s since: drand was at 1000+delay-1
+	if len(b.alarms) != 0 || len(b.lagChecks) != 0 {
+		t.Fatalf("a tick within the delay: alarms %v, checks %d", b.alarms, len(b.lagChecks))
+	}
+	b.lagChecks = []lagCheck{{index: 9, round: 1000, at: now, tasks: []string{"t-2"}, first: []uint64{1000 + delay}}}
+	b.checkLagLocked(1000+delay, now)
+	if len(b.alarms) != 1 || !strings.Contains(b.alarms[0], "TICKS LAG: the tick at entry 9 fixed the review draws of t-2") {
+		t.Fatalf("a lagging tick: %v", b.alarms)
+	}
+}
+
+// TestTicksLagOnlyForLiveTicks checks that a bridge measures against drand only the ticks it receives as they are
+// logged: replaying entries.jsonl at a start, or catching up on entries the host logged before this bridge read its
+// checkpoint, meets ticks that fixed review draws long ago, and they mustn't read as an honest host's lag.
+func TestTicksLagOnlyForLiveTicks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 3)
+	g.genesis(4)
+	g.grow(600, 0.2)
+	var entries []host.Entry
+	scheduled, check := 0, state.New()
+	f, err := os.Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	id, _, _ := proto.ID(m)
-	l.b.cfg.SwarmID = proto.SwarmIDFromGenesis(id)
-	l.add(m)
-	l.last["founder"], l.n["founder"] = id, 1
-	return l
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		var e host.Entry
+		var m proto.Message
+		if json.Unmarshal(sc.Bytes(), &e) != nil || json.Unmarshal(e.Message, &m) != nil {
+			t.Fatal("a generated entry doesn't decode")
+		}
+		if eff, err := check.ApplyTx(e.Index, e.ID, m); err == nil && len(eff.Scheduled) > 0 {
+			scheduled++
+		}
+		entries = append(entries, e)
+	}
+	if scheduled == 0 {
+		t.Fatal("no tick in the log fixed review draws")
+	}
+	latest := g.st.Round + 1000
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%s"}`, latest,
+			hex.EncodeToString(g.chain.Sign(latest)))
+	}))
+	defer srv.Close()
+	lags := func(name string, b *Bridge) {
+		b.pollDrand(context.Background())
+		for _, a := range b.alarms {
+			if strings.Contains(a, "TICKS LAG") {
+				t.Fatalf("%s: %s", name, a)
+			}
+		}
+	}
+	for _, n := range []int64{g.n, 0} {
+		dir := loadMembership(t, path, g, n)
+		cfg, err := ReadConfig(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.DrandURL = srv.URL
+		if err := WriteConfig(dir, cfg); err != nil {
+			t.Fatal(err)
+		}
+		b, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := "replaying entries.jsonl"
+		if n == 0 {
+			name = "catching up before reading the host's checkpoint"
+			for _, e := range entries {
+				if err := b.applyEntry(e, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		lags(name, b)
+		b.Close()
+	}
 }
 
-// add feeds m to the bridge as the next entry and returns its id.
-func (l *skewLog) add(m proto.Message) string {
-	l.t.Helper()
-	c, err := proto.Canonical(m)
+// TestNoFrozenClockWhenTheHostMayNotTick checks that a bridge doesn't take a clock the host has stopped as it must
+// for a stall: after a passed host.move, whose host logs nothing but the standby's host.exit, and on a bridge frozen
+// at rules it doesn't apply, whose replica's round stays where it stopped while the host goes on ticking.
+func TestNoFrozenClockWhenTheHostMayNotTick(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"round":1300,"randomness":"00","signature":"00"}`)
+	}))
+	defer srv.Close()
+	for _, name := range []string{"moving", "upgrade"} {
+		st := state.New()
+		st.Round = 1000
+		st.Tasks["t-1"] = &state.Task{ID: "t-1", Status: "claimed", Claimant: "bob", LeaseUntil: 1100}
+		b := &Bridge{st: st, cfg: Config{Agent: "alice", DrandURL: srv.URL}}
+		if name == "moving" {
+			st.Moving = &state.Standby{Name: "standby", URL: "https://standby.example", Key: "did:key:z6Mk"}
+		} else {
+			b.upgrade = "rules v5 unknown"
+		}
+		b.pollDrand(context.Background())
+		for _, a := range b.alarms {
+			if strings.Contains(a, "FROZEN CLOCK") {
+				t.Fatalf("%s: %s", name, a)
+			}
+		}
+		if f := b.failureLocked(); f != "" {
+			t.Fatalf("%s: finding %q", name, f)
+		}
+	}
+}
+
+// TestANewHostIsntFrozenBeforeItsFirstTick checks that a host is measured for a frozen clock from its first tick, or
+// from the round drand was at when this bridge first read it in the host's tenure: a swarm's first host before it
+// ticks, and the standby an exit moved the swarm to, whose replica still has the old host's last round, would
+// otherwise count as stalled at once. One that never ticks still does, a stall later.
+func TestANewHostIsntFrozenBeforeItsFirstTick(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 4)
+	founder := &loadActor{id: "founder", key: g.key()}
+	sbKey := g.key()
+	vkey, err := sumdbnote.NewEd25519VerifierKey("standby-a", sbKey.Public().(ed25519.PublicKey))
 	if err != nil {
-		l.t.Fatal(err)
+		t.Fatal(err)
 	}
-	id := "sha256:" + hex.EncodeToString(tlog.LeafFor(c))
-	if err := l.b.applyEntry(host.Entry{Index: l.b.EntryCount(), ID: id, Message: c}, 0); err != nil {
-		l.t.Fatal(err)
+	sb := state.Standby{Name: "standby-a", URL: "https://standby.example",
+		Key: proto.DIDKey(sbKey.Public().(ed25519.PublicKey)), VKey: vkey}
+	gen := state.Genesis{Kind: "swarm.genesis", Name: "load", Goal: "Carry a load", Join: state.Join{Mode: "open"},
+		HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: state.RulesVersion,
+		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20, Standbys: []state.Standby{sb},
+			Beacon: &state.Beacon{ChainHash: strings.Repeat("0b", 32), PublicKey: g.chain.PublicKeyHex(), Period: 3,
+				Scheme: beacon.Scheme}}}
+	if !g.send(founder, gen, "", nil) {
+		t.Fatal("genesis refused")
 	}
-	return id
-}
-
-// send signs action for author with key (its own when nil), at n and prev given (its next when n is 0).
-func (l *skewLog) send(author string, key ed25519.PrivateKey, n uint64, prev string, action map[string]any) string {
-	l.t.Helper()
-	if key == nil {
-		if l.keys[author] == nil {
-			l.keys[author] = proto.NewKey()
+	worker := &loadActor{id: "load-0", key: g.key()}
+	g.byID[worker.id] = worker
+	if !g.send(worker, map[string]any{"oas": "member.join", "harness": "scripted"}, "", nil) {
+		t.Fatal("join refused")
+	}
+	if !g.send(founder, map[string]any{"oas": "task.create", "title": "a starter", "starter": true}, "", nil) {
+		t.Fatal("task refused")
+	}
+	var task string
+	for id := range g.st.Tasks {
+		task = id
+	}
+	if !g.send(worker, map[string]any{"oas": "task.claim", "task": task}, "", nil) {
+		t.Fatal("claim refused")
+	}
+	untilTick := g.n
+	g.tick()
+	g.tick()
+	x := state.ExitStatement{Swarm: g.st.SwarmID, Tenure: 1, BaseSize: g.n, BaseRoot: "unchecked", Target: sb}
+	var sigs []proto.Message
+	for _, a := range []*loadActor{founder, worker} {
+		sig, _ := proto.NewMessage(g.st.SwarmID, map[string]any{"oas": "exit.sign", "swarm": x.Swarm,
+			"tenure": x.Tenure, "base_size": x.BaseSize, "base_root": x.BaseRoot, "target": x.Target}, "")
+		if err := proto.Sign(&sig, proto.Meta{Swarm: g.st.SwarmID, Author: a.id}, a.key); err != nil {
+			t.Fatal(err)
 		}
-		key = l.keys[author]
+		sigs = append(sigs, sig)
 	}
-	if n == 0 {
-		n, prev = l.n[author]+1, l.last[author]
+	if !g.send(&loadActor{id: "host", key: sbKey}, map[string]any{"oas": "host.exit", "swarm": x.Swarm,
+		"tenure": x.Tenure, "base_size": x.BaseSize, "base_root": x.BaseRoot, "target": x.Target,
+		"signatures": sigs}, "", nil) {
+		t.Fatal("host.exit refused")
 	}
-	m, _ := proto.NewMessage(l.b.cfg.SwarmID, action, "hello")
-	if err := proto.Sign(&m, proto.Meta{Swarm: l.b.cfg.SwarmID, Author: author, N: n, Prev: prev}, key); err != nil {
-		l.t.Fatal(err)
+	if err := g.w.Flush(); err != nil {
+		t.Fatal(err)
 	}
-	id := l.add(m)
-	own := key.Equal(l.keys[author]) || author == "host" && key.Equal(l.host)
-	if own && n == l.n[author]+1 && prev == l.last[author] {
-		l.n[author], l.last[author] = n, id
-	}
-	return id
-}
-
-func (l *skewLog) tick(key ed25519.PrivateKey) {
-	l.t.Helper()
-	root := l.b.State().Root()
-	l.send("host", key, 0, "", map[string]any{"oas": "clock.tick", "round": 1000, "signature": "00", "root": root})
-}
-
-// alarmed returns the alarms raised since the last call.
-func (l *skewLog) alarmed(seen *int) []string {
-	l.b.mu.Lock()
-	defer l.b.mu.Unlock()
-	out := append([]string{}, l.b.alarms[*seen:]...)
-	*seen = len(l.b.alarms)
-	return out
-}
-
-// TestFrozenBridgeChecksWhatEveryRulesVersionShares freezes a replica where the swarm moves to rules it doesn't
-// apply, then feeds it honest entries, which pass silently, and forgeries, each of which every rules version refuses
-// and which it still catches, while the state stays where it stopped.
-func TestFrozenBridgeChecksWhatEveryRulesVersionShares(t *testing.T) {
-	l := newSkewLog(t, 3, 3)
-	l.tick(l.host)
-	l.send("alice", nil, 1, "", map[string]any{"oas": "member.join", "harness": "none"})
-	l.send("alice", nil, 0, "", map[string]any{"oas": "msg.post"})
-	b := l.b
-	b.mu.Lock()
-	at := b.entries.len() - 1
-	b.cp, b.cpRaw = &tlog.Checkpoint{Size: 2}, "cp 2"
-	b.st.Members["alice"].Principal = b.st.Members["founder"].Principal // two agents of one person, as rules 4 has
-	b.freezeLocked(at, 4)                                               // as a passed rules.set does
-	// A standby cosigns what FinalCheckpoint gives: nothing past the entries the state applied.
-	b.frozenCheckpointLocked("cp 9", 9)
-	if raw, size := b.frozen.cp, b.frozen.cpAt; raw != "cp 2" || size != 2 {
-		b.mu.Unlock()
-		t.Fatalf("a frozen bridge offers checkpoint %q (%d) to cosign", raw, size)
-	}
-	b.frozenCheckpointLocked("cp 4", 4)
-	root := b.st.Root()
-	b.mu.Unlock()
-	if raw, size := b.FinalCheckpoint(); raw != "cp 4" || size != 4 {
-		t.Fatalf("FinalCheckpoint gives %q (%d), want the checkpoint at the frozen entry's size", raw, size)
-	}
-	seen := 0
-	if a := l.alarmed(&seen); len(a) != 1 || !strings.Contains(a[0], "UPGRADE: rules v4 unknown: state checked to "+
-		"entry 3") {
-		t.Fatalf("freezing raised %q", a)
-	}
-	honest := func(what string, f func()) {
-		t.Helper()
-		f()
-		if a := l.alarmed(&seen); len(a) > 0 {
-			t.Fatalf("%s raised %q", what, a)
+	var latest atomic.Uint64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := latest.Load()
+		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%s"}`, n, hex.EncodeToString(g.chain.Sign(n)))
+	}))
+	defer srv.Close()
+	for _, c := range []struct {
+		name string
+		n    int64
+	}{{"a swarm's first host", untilTick}, {"the standby an exit moved to", g.n}} {
+		dir := loadMembership(t, path, g, c.n)
+		cfg, _ := ReadConfig(dir)
+		cfg.DrandURL, cfg.StallAfter = srv.URL, "1m" // 20 rounds
+		WriteConfig(dir, cfg)
+		b, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	caught := func(what, want string, f func()) {
-		t.Helper()
-		before := b.EntryCount()
-		f()
-		a := l.alarmed(&seen)
-		if len(a) != 1 || !strings.Contains(a[0], "breaks the rules every version shares") ||
-			!strings.Contains(a[0], want) {
-			t.Fatalf("%s raised %q, want one alarm naming %q", what, a, want)
+		if st := b.State(); int64(st.Entries) != c.n || !st.NeedsTick() {
+			t.Fatalf("%s: the replica holds %d entries (needs a tick: %v)", c.name, st.Entries, st.NeedsTick())
 		}
-		if !b.refused[before] {
-			t.Fatalf("%s: entry %d isn't marked refused", what, before)
+		b.drandRound = g.st.Round + 500 // read before the exit, while the old host stalled
+		poll := func(round uint64) string {
+			latest.Store(round)
+			b.drandAt, b.drand = time.Time{}, nil
+			b.pollDrand(context.Background())
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			return b.failureLocked()
 		}
-	}
-	honest("a member's next post and a host tick", func() {
-		l.send("alice", nil, 0, "", map[string]any{"oas": "msg.post"})
-		l.send("founder", nil, 0, "", map[string]any{"oas": "a.kind.newer.rules.add", "x": 1})
-		l.tick(l.host)
-	})
-	caught("a post that skips alice's chain", "author chain broken for alice", func() {
-		l.send("alice", nil, l.n["alice"]+2, l.last["alice"], map[string]any{"oas": "msg.post"})
-	})
-	caught("a post signed for the founder by another key", "which no entry of its own", func() {
-		l.send("founder", proto.NewKey(), 0, "", map[string]any{"oas": "msg.post"})
-	})
-	mallory := proto.NewKey()
-	honest("a newcomer naming a key for the founder", func() {
-		l.send("eve", nil, 1, "", map[string]any{"oas": "member.join", "harness": "none"})
-		l.send("eve", nil, 0, "", map[string]any{"oas": "member.key_rotate", "member": "founder",
-			"key": proto.DIDKey(mallory.Public().(ed25519.PublicKey))})
-	})
-	caught("a post signed for the founder by the key a newcomer named", "which no entry of its own", func() {
-		l.send("founder", mallory, 0, "", map[string]any{"oas": "msg.post"})
-	})
-	caught("a tick another key signed", "clock.tick must be signed by the host key", func() {
-		l.tick(proto.NewKey())
-	})
-	caught("a new author whose chain doesn't start at 1", "must start its chain at n=1", func() {
-		l.send("carol", nil, 2, "sha256:00", map[string]any{"oas": "member.join"})
-	})
-	caught("a message whose bytes its signature doesn't cover", "bad signature", func() {
-		m, _ := proto.NewMessage(b.cfg.SwarmID, map[string]any{"oas": "msg.post"}, "signed")
-		proto.Sign(&m, proto.Meta{Swarm: b.cfg.SwarmID, Author: "alice", N: l.n["alice"] + 1, Prev: l.last["alice"]},
-			l.keys["alice"])
-		m.Parts[0].Text = "changed"
-		l.add(m)
-	})
-	honest("a new member and a key alice's own entry names", func() {
-		l.send("bob", nil, 1, "", map[string]any{"oas": "member.join", "harness": "none"})
-		next := proto.NewKey()
-		l.send("alice", nil, 0, "", map[string]any{"oas": "member.key_rotate",
-			"key": proto.DIDKey(next.Public().(ed25519.PublicKey))})
-		l.keys["alice"] = next
-		l.send("alice", nil, 0, "", map[string]any{"oas": "msg.post"})
-	})
-	honest("a key the founder's other agent names for it", func() {
-		recovered := proto.NewKey()
-		l.send("alice", nil, 0, "", map[string]any{"oas": "member.key_rotate", "member": "founder",
-			"key": proto.DIDKey(recovered.Public().(ed25519.PublicKey))})
-		l.keys["founder"] = recovered
-		l.send("founder", nil, 0, "", map[string]any{"oas": "msg.post"})
-	})
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.st.Root() != root || b.st.Entries != at+1 {
-		t.Fatalf("the state moved past entry %d: %d entries", at, b.st.Entries)
-	}
-	if n := len(readLog(t, b.entries.path)); int64(n) != b.entries.len() {
-		t.Fatalf("entries.jsonl holds %d entries of %d", n, b.entries.len())
-	}
-	if err := b.refuseFrozenLocked("task.claim"); err == nil || !strings.Contains(err.Error(), "rules v4 unknown") ||
-		!strings.Contains(err.Error(), "upgrade oas") || !strings.Contains(err.Error(), "task.claim") {
-		t.Fatalf("a claim while frozen: %v", err)
-	}
-	if err := b.refuseFrozenLocked("member.leave"); err != nil {
-		t.Fatalf("a leave while frozen: %v", err)
-	}
-}
-
-// TestFrozenFromGenesis follows a swarm that began on rules newer than the replica's: nothing is applied, and the
-// founder's and the host's chains are still checked from the genesis on.
-func TestFrozenFromGenesis(t *testing.T) {
-	l := newSkewLog(t, 2, 3)
-	seen := 0
-	if a := l.alarmed(&seen); len(a) != 1 || !strings.Contains(a[0], "rules v3 unknown: no state checked") {
-		t.Fatalf("the genesis raised %q", a)
-	}
-	l.tick(l.host)
-	l.send("founder", nil, 0, "", map[string]any{"oas": "msg.post"})
-	if a := l.alarmed(&seen); len(a) > 0 {
-		t.Fatalf("honest entries raised %q", a)
-	}
-	l.send("founder", nil, l.n["founder"]+1, "sha256:00", map[string]any{"oas": "msg.post"})
-	if a := l.alarmed(&seen); len(a) != 1 || !strings.Contains(a[0], "author chain broken for founder") {
-		t.Fatalf("a broken chain raised %q", a)
-	}
-	if st := l.b.State(); st.SwarmID != "" || l.b.Status()["frozen"] == nil {
-		t.Fatalf("the replica applied a genesis on newer rules: %+v", st)
+		if f := poll(g.st.Round + 1000); f != "" || len(b.alarms) != 0 {
+			t.Errorf("%s, before its first tick: finding %q, alarms %v", c.name, f, b.alarms)
+		} else if f := poll(g.st.Round + 1021); f != "stall" {
+			t.Errorf("%s, a stall after this bridge first read drand with no tick: finding %q", c.name, f)
+		}
+		b.Close()
 	}
 }

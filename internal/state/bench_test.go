@@ -7,9 +7,11 @@ import (
 	"testing"
 )
 
-// Benchmarks of the state machine on generated rules-3 logs, every entry accepted. Sizes are named by the members
-// and tasks the log reaches and its entries; pick one by its whole name, as -bench 'Replay/members=50/tasks=500/'
-// (members=50 alone also matches members=500).
+// Benchmarks of the state machine on generated logs, every entry accepted, on rules 3 (the flat root) and rules 4
+// (the state map). Sizes are named by the rules, the members and tasks the log reaches and its entries; pick one by
+// its whole name, as -bench 'Replay/rules=3/members=50/tasks=500/' (members=50 alone also matches members=500).
+
+var benchRules = []int{3, 4}
 
 var benchSizes = []struct{ members, tasks, entries int }{
 	{50, 500, 2500},
@@ -22,20 +24,32 @@ var (
 	benchLogs   = map[string]*gen{}
 )
 
-func benchLog(members, tasks, entries int) *gen {
+func benchLog(rules, members, tasks, entries int) *gen {
 	benchLogsMu.Lock()
 	defer benchLogsMu.Unlock()
-	k := fmt.Sprint(members, tasks, entries)
+	k := fmt.Sprint(rules, members, tasks, entries)
 	if g := benchLogs[k]; g != nil {
 		return g
 	}
-	g := bigLog(1, members, tasks, entries)
+	g := bigLogRules(1, rules, members, tasks, entries)
 	benchLogs[k] = g
 	return g
 }
 
-func sizeName(members, tasks, entries int) string {
-	return fmt.Sprintf("members=%d/tasks=%d/entries=%d", members, tasks, entries)
+type ruleSize struct{ rules, members, tasks, entries int }
+
+func benchRuleSizes(sizes []struct{ members, tasks, entries int }) []ruleSize {
+	var out []ruleSize
+	for _, sz := range sizes {
+		for _, r := range benchRules {
+			out = append(out, ruleSize{r, sz.members, sz.tasks, sz.entries})
+		}
+	}
+	return out
+}
+
+func sizeName(rules, members, tasks, entries int) string {
+	return fmt.Sprintf("rules=%d/members=%d/tasks=%d/entries=%d", rules, members, tasks, entries)
 }
 
 func replay(tb testing.TB, log []genEntry) *State {
@@ -50,9 +64,9 @@ func replay(tb testing.TB, log []genEntry) *State {
 
 // BenchmarkReplay replays a whole log from genesis, as a bridge does when it starts.
 func BenchmarkReplay(b *testing.B) {
-	for _, sz := range benchSizes {
-		b.Run(sizeName(sz.members, sz.tasks, sz.entries), func(b *testing.B) {
-			g := benchLog(sz.members, sz.tasks, sz.entries)
+	for _, sz := range benchRuleSizes(benchSizes) {
+		b.Run(sizeName(sz.rules, sz.members, sz.tasks, sz.entries), func(b *testing.B) {
+			g := benchLog(sz.rules, sz.members, sz.tasks, sz.entries)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
@@ -68,9 +82,9 @@ func BenchmarkReplay(b *testing.B) {
 
 // largeState forks the cached log's generator into one with a replica of its own, at the log's size, which the
 // benchmark may extend.
-func largeState(b *testing.B, members, tasks, entries int) (*gen, *State) {
+func largeState(b *testing.B, rules, members, tasks, entries int) (*gen, *State) {
 	b.Helper()
-	src := benchLog(members, tasks, entries)
+	src := benchLog(rules, members, tasks, entries)
 	g := &gen{r: src.r, cfg: src.cfg, st: New(), host: &gActor{}, hostNotes: src.hostNotes, byID: map[string]*gActor{},
 		log: append([]genEntry(nil), src.log...), msgs: src.msgs + 1<<40, names: src.names}
 	g.cfg.strict = false
@@ -91,9 +105,9 @@ func largeState(b *testing.B, members, tasks, entries int) (*gen, *State) {
 // BenchmarkAppend applies one more entry to a large state, as the host does for each message it logs: a post that
 // is accepted, a claim the rules refuse, and a tick (which hashes the state twice: once to sign it, once to check it).
 func BenchmarkAppend(b *testing.B) {
-	for _, sz := range benchSizes[1:] {
-		b.Run(sizeName(sz.members, sz.tasks, sz.entries), func(b *testing.B) {
-			g, st := largeState(b, sz.members, sz.tasks, sz.entries)
+	for _, sz := range benchRuleSizes(benchSizes[1:]) {
+		b.Run(sizeName(sz.rules, sz.members, sz.tasks, sz.entries), func(b *testing.B) {
+			g, st := largeState(b, sz.rules, sz.members, sz.tasks, sz.entries)
 			author := g.members[len(g.members)/2]
 			b.Run("post", func(b *testing.B) {
 				b.ReportAllocs()
@@ -139,9 +153,9 @@ func BenchmarkAppend(b *testing.B) {
 
 // BenchmarkRoot hashes a large state: after one change, as at every tick, and cold, as on a fresh copy.
 func BenchmarkRoot(b *testing.B) {
-	for _, sz := range benchSizes[1:] {
-		b.Run(sizeName(sz.members, sz.tasks, sz.entries), func(b *testing.B) {
-			g, st := largeState(b, sz.members, sz.tasks, sz.entries)
+	for _, sz := range benchRuleSizes(benchSizes[1:]) {
+		b.Run(sizeName(sz.rules, sz.members, sz.tasks, sz.entries), func(b *testing.B) {
+			g, st := largeState(b, sz.rules, sz.members, sz.tasks, sz.entries)
 			author := g.members[len(g.members)/3]
 			b.Run("after-post", func(b *testing.B) {
 				b.ReportAllocs()
@@ -169,9 +183,9 @@ func BenchmarkRoot(b *testing.B) {
 
 // BenchmarkHeap reports the heap a replayed state holds.
 func BenchmarkHeap(b *testing.B) {
-	for _, sz := range benchSizes {
-		b.Run(sizeName(sz.members, sz.tasks, sz.entries), func(b *testing.B) {
-			g := benchLog(sz.members, sz.tasks, sz.entries)
+	for _, sz := range benchRuleSizes(benchSizes) {
+		b.Run(sizeName(sz.rules, sz.members, sz.tasks, sz.entries), func(b *testing.B) {
+			g := benchLog(sz.rules, sz.members, sz.tasks, sz.entries)
 			var st *State
 			var before, after runtime.MemStats
 			for i := 0; i < b.N; i++ {

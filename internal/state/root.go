@@ -17,7 +17,8 @@ import (
 // Root hashes the state's JCS form without building it in one piece: the members, tasks, proposals and
 // repositories are each encoded with proto.Canonical once and kept until Apply changes them (see change.go), and
 // the rest is encoded on every call. The bytes are exactly proto.Canonical(s)'s; the property test checks that after
-// every entry of every generated log.
+// every entry of every generated log. Under rules 4 the root is a sparse Merkle map's instead (statemap.go), which
+// follows the same marks.
 
 type objKind int
 
@@ -33,7 +34,8 @@ const (
 // JCS order, and the sorted keys of the state's key map.
 type rootCache struct {
 	objs [nKinds]objCache
-	keys []string // the Keys map's keys in JCS order; nil to sort again
+	keys []string  // the Keys map's keys in JCS order; nil to sort again
+	smap *stateMap // the state map, once a Root ran under rules 4
 }
 
 type objCache struct {
@@ -43,14 +45,19 @@ type objCache struct {
 }
 
 func (c *rootCache) changed(k objKind, id string) {
-	if c != nil {
+	if c == nil {
+		return
+	}
+	if c.smap != nil {
+		c.smap.dirty[k][id] = true
+	} else {
 		c.objs[k].dirty[id] = true
 	}
 }
 
 func (c *rootCache) added(k objKind, id string) {
 	if c != nil {
-		c.objs[k].dirty[id] = true
+		c.changed(k, id)
 		c.objs[k].sorted = nil
 	}
 }
@@ -58,11 +65,15 @@ func (c *rootCache) added(k objKind, id string) {
 func (c *rootCache) keysChanged() {
 	if c != nil {
 		c.keys = nil
+		if c.smap != nil {
+			c.smap.keysDirty = true
+		}
 	}
 }
 
-// Root is the state root: the SHA-256 of the state's canonical JSON. It updates the state's cache of encodings, so
-// it needs the same exclusive hold on the state as Apply (every caller already holds its swarm's or bridge's mutex).
+// Root is the state root: the SHA-256 of the state's canonical JSON, or under rules 4 the root of the state map
+// (statemap.go). It updates the state's cache of encodings, so it needs the same exclusive hold on the state as Apply
+// (every caller already holds its swarm's or bridge's mutex).
 func (s *State) Root() string {
 	if s.cache == nil {
 		s.cache = &rootCache{}
@@ -70,6 +81,10 @@ func (s *State) Root() string {
 			s.cache.objs[k] = objCache{enc: map[string][]byte{}, dirty: map[string]bool{}}
 		}
 	}
+	if s.mapped() {
+		return s.mapRoot()
+	}
+	s.cache.smap = nil
 	h := sha256.New()
 	if !s.writeCanonical(h) {
 		s.cache = nil

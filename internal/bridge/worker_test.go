@@ -981,6 +981,77 @@ func TestAStoppedTurnIsToldToTheNext(t *testing.T) {
 	}
 }
 
+// TestALazyProposalDoesntWakeAVote checks that under rules 4 a lazy proposal, which takes objections and no votes until
+// someone objects, doesn't wake the agent to vote, and that once an objection makes it a majority vote it does, as a
+// re-confirm does.
+func TestALazyProposalDoesntWakeAVote(t *testing.T) {
+	st, task := reviewSwarm(2)
+	task.Status = "accepted"
+	st.Members["a1"].Voter = true
+	p := &state.Proposal{ID: "p-1", Type: "role.grant", Status: "open", Rule: "lazy",
+		Electorate: []string{"founder", "a1"}, Votes: map[string]string{}}
+	st.Proposals["p-1"] = p
+	b := &Bridge{Dir: t.TempDir(), st: st, cfg: Config{Agent: "a1"}}
+	if err := b.PersonVoted(); err != nil {
+		t.Fatal(err)
+	}
+	if _, why, _ := b.actionable(); why == "vote on p-1" {
+		t.Fatal("the agent was woken to vote on a lazy proposal")
+	}
+	p.Rule = "majority"
+	if ok, why, _ := b.actionable(); !ok || why != "vote on p-1" {
+		t.Fatalf("a contested grant is a vote: %v %q", ok, why)
+	}
+	// A re-confirm of a conflicted proposal opens as a proposal of its own, and wakes the agent as any vote does.
+	p.Status, p.ConflictedRound = "conflicted", 10
+	st.Proposals["p-2"] = &state.Proposal{ID: "p-2", Type: "role.grant", Status: "open", Rule: "majority",
+		Reconfirms: "p-1", Electorate: []string{"founder", "a1"}, Votes: map[string]string{}}
+	if ok, why, _ := b.actionable(); !ok || why != "vote on p-2" {
+		t.Fatalf("a re-confirm is a vote: %v %q", ok, why)
+	}
+}
+
+// TestUpdateRequiredOnlyWhileScheduled checks that a bridge says an update is required, and when the upgrade would
+// lapse, only while an upgrade it can't apply is scheduled: once a cancel or the lapse clears it, it says nothing.
+func TestUpdateRequiredOnlyWhileScheduled(t *testing.T) {
+	st, _ := reviewSwarm(1)
+	b := &Bridge{Dir: t.TempDir(), st: st, cfg: Config{Agent: "a0"}}
+	st.Upgrade = &state.Upgrade{Version: state.RulesVersion + 1, Round: 10, LapseRound: 403210}
+	s := b.Status()
+	if u, _ := s["update_required"].(string); !strings.Contains(u, "lapses at round 403210") {
+		t.Fatalf("update_required: %q", u)
+	}
+	if u, _ := s["upgrade"].(map[string]any); u["lapse_round"] != uint64(403210) {
+		t.Fatalf("upgrade: %v", s["upgrade"])
+	}
+	st.Upgrade = nil
+	if s := b.Status(); s["update_required"] != nil || s["upgrade"] != nil {
+		t.Fatalf("nothing is scheduled: %v %v", s["update_required"], s["upgrade"])
+	}
+}
+
+// TestSupportDueForRulesThisBuildApplies checks when a bridge signals support for a scheduled rules version: only for
+// one this software applies, once, and only for a current member.
+func TestSupportDueForRulesThisBuildApplies(t *testing.T) {
+	st, _ := reviewSwarm(1)
+	if st.SupportDue("a0") != 0 {
+		t.Fatal("nothing is scheduled")
+	}
+	st.Upgrade = &state.Upgrade{Version: state.RulesVersion, Round: 10}
+	if st.SupportDue("a0") != state.RulesVersion || st.SupportDue("nobody") != 0 {
+		t.Fatal("a scheduled version this build applies is due")
+	}
+	st.Members["a0"].RulesSupport = state.RulesVersion
+	if st.SupportDue("a0") != 0 {
+		t.Fatal("support already signalled")
+	}
+	st.Upgrade.Version = state.RulesVersion + 1
+	st.Members["a0"].RulesSupport = 0
+	if st.SupportDue("a0") != 0 {
+		t.Fatal("rules this build doesn't apply get no support")
+	}
+}
+
 // TestAuthHint checks that a turn that couldn't reach a model says why, for each harness's message, and nothing else.
 func TestAuthHint(t *testing.T) {
 	for _, c := range []struct {

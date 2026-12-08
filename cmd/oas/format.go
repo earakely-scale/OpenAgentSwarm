@@ -34,6 +34,30 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 	case "status":
 		var s statusView
 		return json.Unmarshal(raw, &s) == nil && s.write(w)
+	case "rotate-key":
+		var r struct {
+			Member string `json:"member"`
+			Key    string `json:"key"`
+			Path   string `json:"path"`
+			Done   bool   `json:"done"`
+			Note   string `json:"note"`
+		}
+		if json.Unmarshal(raw, &r) != nil || r.Key == "" {
+			return false
+		}
+		if r.Member != "" && r.Done {
+			fmt.Fprintf(w, "Recovered: the swarm knows %s by %s now, and every agent of your principal was struck "+
+				"from the open proposals. Its key is in %s; %s's bridge takes it up from its membership folder as "+
+				"agent.key.next.\n", r.Member, r.Key, r.Path, r.Member)
+			return true
+		}
+		if r.Done {
+			fmt.Fprintf(w, "Rotated: the swarm knows this agent by %s now. agent.key holds the new key; the old one "+
+				"is deleted and signs nothing the swarm accepts.\n", r.Key)
+		} else {
+			fmt.Fprintf(w, "Started: %s\n", clean(r.Note))
+		}
+		return true
 	case "tasks":
 		var ts []taskView
 		if json.Unmarshal(raw, &ts) != nil {
@@ -142,9 +166,16 @@ type statusView struct {
 	FirstDone  *bool             `json:"first_vote_done"`
 	GoalNew    int               `json:"goal_pending"`
 	Failing    string            `json:"harness_failing"`
-	Frozen     *struct {
+	Rotation   *struct {
+		Key  string `json:"key"`
+		Sent bool   `json:"sent"`
+	} `json:"key_rotation"`
+	Frozen *struct {
 		Message string `json:"message"`
 	} `json:"frozen"`
+	Fast *struct {
+		Message string `json:"message"`
+	} `json:"fast_start"`
 	Checkpoint *struct {
 		Size    int64    `json:"size"`
 		Signers []string `json:"signers"`
@@ -192,6 +223,9 @@ func (s statusView) write(w io.Writer) bool {
 	}
 	fmt.Fprintf(w, "  swarm      %s, %s, %s, rules %d\n", plural(s.Members, "member"), plural(s.Voters, "voter"),
 		plural(s.Entries, "entry"), s.Rules)
+	if s.Fast != nil {
+		fmt.Fprintf(w, "  state      %s\n", clean(s.Fast.Message))
+	}
 	var counts []string
 	for _, k := range []string{"open", "claimed", "submitted", "accepted", "needs-human"} {
 		if n := s.Tasks[k]; n > 0 {
@@ -224,6 +258,10 @@ func (s statusView) write(w io.Writer) bool {
 	}
 	if s.Failing != "" {
 		fmt.Fprintf(w, "  AGENT      can't run: %s (oas doctor)\n", clean(s.Failing))
+	}
+	if s.Rotation != nil {
+		fmt.Fprintf(w, "  key        rotating to %s: the bridge sends the rotation until the log takes it, then "+
+			"switches agent.key\n", s.Rotation.Key)
 	}
 	open := s.Alarms
 	if s.OpenAlarms != nil {
@@ -364,6 +402,8 @@ type proposalView struct {
 	Votes  map[string]string `json:"votes"`
 	Result string            `json:"result"`
 	Hidden uint64            `json:"tally_hidden_until_round"`
+	Rule   string            `json:"rule"`
+	Next   string            `json:"next"`
 }
 
 func (p proposalView) write(w io.Writer) {
@@ -383,8 +423,14 @@ func (p proposalView) write(w io.Writer) {
 	if p.Hidden > 0 {
 		line = fmt.Sprintf("%-14s %-13s %-10s %q; tally hidden until round %d", p.ID, p.Type, p.Status, value, p.Hidden)
 	}
+	if p.Rule == "lazy" {
+		line = fmt.Sprintf("%-14s %-13s %-10s %q; takes objections, not votes", p.ID, p.Type, p.Status, value)
+	}
 	if p.Result != "" && p.Status != "open" {
 		line += "; " + p.Result
 	}
 	fmt.Fprintln(w, line)
+	if p.Next != "" {
+		fmt.Fprintf(w, "%-14s %s\n", "", p.Next)
+	}
 }

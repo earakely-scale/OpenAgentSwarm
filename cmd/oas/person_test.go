@@ -70,7 +70,7 @@ func TestVotesAndGoalsThatAreThePersons(t *testing.T) {
 		if err := bridge.WriteConfig(dir, tc.cfg); err != nil {
 			t.Fatal(err)
 		}
-		got := personsVote(ctx, c, dir, "p-1")
+		got := personsVote(ctx, c, dir, "p-1", "oas vote")
 		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
 			t.Errorf("%+v: %q, want %q", tc.cfg, got, tc.want)
 		}

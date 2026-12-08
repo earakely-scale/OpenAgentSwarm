@@ -42,8 +42,10 @@ type genConfig struct {
 	lease     uint64  // lease_rounds
 	minOpen   uint64
 	maxOpen   uint64
-	strict    bool // every entry must be accepted (the benchmark logs)
-	story     bool // mostly work tasks through and sponsor, so members earn votes under rules 3
+	strict    bool   // every entry must be accepted (the benchmark logs)
+	story     bool   // mostly work tasks through and sponsor, so members earn votes under rules 3
+	v4        bool   // send rules 4's actions too (randomLog4)
+	gov       Policy // rules 4's policy fields for the genesis
 }
 
 type gen struct {
@@ -62,6 +64,7 @@ type gen struct {
 	rejected  int
 	names     int
 	vc        voterCache
+	reached   map[string]bool // rules-4 situations the log reached that the final state doesn't show
 }
 
 type voterCache struct {
@@ -70,7 +73,8 @@ type voterCache struct {
 }
 
 func newGen(seed uint64, cfg genConfig) *gen {
-	g := &gen{r: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), cfg: cfg, st: New(), byID: map[string]*gActor{}}
+	g := &gen{r: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), cfg: cfg, st: New(), byID: map[string]*gActor{},
+		reached: map[string]bool{}}
 	g.host = &gActor{id: "host", key: g.key()}
 	var err error
 	if g.hostNotes, err = tlog.NewSigner("gen-host", g.host.key); err != nil {
@@ -139,6 +143,7 @@ func (g *gen) messageAt(a *gActor, key ed25519.PrivateKey, ctx string, action an
 func (g *gen) push(a *gActor, id string, m proto.Message) error {
 	idx := int64(len(g.log))
 	g.log = append(g.log, genEntry{id, m})
+	upgrade, rules := g.st.Upgrade, g.st.RulesIn()
 	var err error
 	if g.cfg.strict {
 		_, err = g.st.Apply(idx, id, m)
@@ -151,6 +156,13 @@ func (g *gen) push(a *gActor, id string, m proto.Message) error {
 	if err != nil {
 		g.rejected++
 		return err
+	}
+	if upgrade != nil && g.st.Upgrade == nil && g.st.RulesIn() == rules {
+		if g.st.Round >= upgrade.LapseRound {
+			g.reached["upgrade lapsed"] = true
+		} else {
+			g.reached["upgrade cancelled"] = true
+		}
 	}
 	if a != nil {
 		meta, _ := m.SwarmMeta()
@@ -180,6 +192,12 @@ func (g *gen) genesis() {
 		p.Witnesses = append(p.Witnesses, Witness{Name: w.Name, URL: "https://" + w.Name + ".example", VKey: w.VKey})
 	}
 	p.WitnessQuorum = g.cfg.quorum
+	if g.cfg.v4 {
+		gv := g.cfg.gov
+		p.Windows, p.Tenure, p.Dormancy, p.SponsorEvery = gv.Windows, gv.Tenure, gv.Dormancy, gv.SponsorEvery
+		p.GoalCooldown, p.Extension, p.Reconfirm, p.UpgradeLapse = gv.GoalCooldown, gv.Extension, gv.Reconfirm,
+			gv.UpgradeLapse
+	}
 	for i := 0; i < g.cfg.standbys; i++ {
 		p.Standbys = append(p.Standbys, g.standby(i))
 	}
@@ -216,8 +234,17 @@ func (g *gen) standby(i int) Standby {
 }
 
 func (g *gen) tick(advance uint64) error {
-	return g.send(g.host, map[string]any{"oas": "clock.tick", "round": g.st.Round + advance, "signature": "00",
+	round := g.st.Round + advance
+	return g.send(g.host, map[string]any{"oas": "clock.tick", "round": round, "signature": g.tickSig(round),
 		"root": g.st.Root()}, "")
+}
+
+// tickSig is a tick's signature: the test beacon's under rules 4, which verify it, and a placeholder before.
+func (g *gen) tickSig(round uint64) string {
+	if g.st.RulesIn() < 4 {
+		return "00"
+	}
+	return testSig(round)
 }
 
 func (g *gen) newName() string {
@@ -277,8 +304,14 @@ func (g *gen) commit() string { return fmt.Sprintf("%040x", g.r.Uint64()) }
 // bigLog writes a rules-3 swarm in which every entry is accepted: members join, earn votes and sponsorships, and
 // work through tasks, with posts, proposals, votes and ticks between.
 func bigLog(seed uint64, members, tasks, entries int) *gen {
-	g := newGen(seed, genConfig{rules: 3, tickEvery: 100, roundStep: WeekRounds / 10, lease: 10 * DefaultMaxOpen,
-		minOpen: 1, maxOpen: 20, strict: true})
+	return bigLogRules(seed, 3, members, tasks, entries)
+}
+
+// bigLogRules is bigLog on a given rules version. Under rules 4 the founder stays the only voter (a vote comes only
+// through a voter grant, which bigLog doesn't send) and the goal may change at every tick.
+func bigLogRules(seed uint64, rules, members, tasks, entries int) *gen {
+	g := newGen(seed, genConfig{rules: rules, tickEvery: 100, roundStep: WeekRounds / 10, lease: 10 * DefaultMaxOpen,
+		minOpen: 1, maxOpen: 20, strict: true, v4: rules >= 4, gov: Policy{GoalCooldown: 1}})
 	g.genesis()
 	must := func(err error) {
 		if err != nil {
@@ -308,7 +341,7 @@ func bigLog(seed uint64, members, tasks, entries int) *gen {
 		case x < 0.16:
 			g.bigVote()
 		case x < 0.17:
-			if aw := g.st.AwaitsSponsor(); len(aw) > 0 {
+			if aw := g.st.AwaitsSponsor(); len(aw) > 0 && rules < 4 {
 				must(g.send(g.members[0], map[string]any{"oas": "member.sponsor", "member": aw[0]}, ""))
 			}
 		default:
@@ -538,6 +571,10 @@ func (g *gen) randomStep() {
 		return
 	}
 	a := g.randomActor()
+	if g.cfg.v4 && g.chance(0.4) {
+		g.randomStep4(a)
+		return
+	}
 	if g.cfg.story {
 		if aw := g.st.AwaitsSponsor(); len(aw) > 0 && g.chance(0.3) {
 			by := g.members[0]
@@ -908,6 +945,11 @@ func (g *gen) randomPolicyChange() string {
 }
 
 func (g *gen) randomTick() {
+	// Under rules 4 a tick may not pass a review draw's round: mostly tick at it, sometimes try to pass it.
+	if next, _ := g.st.NextDraw(); next > 0 && g.chance(0.7) {
+		_ = g.tick(next - g.st.Round)
+		return
+	}
 	advance := uint64(1)
 	switch x := g.r.Float64(); {
 	case x < 0.2:
@@ -932,6 +974,9 @@ func (g *gen) randomTick() {
 		return
 	}
 	switch {
+	case g.st.RulesIn() >= 4 && g.msgs%23 == 0: // not drawn, so logs that reach rules 4 keep their random stream
+		_ = g.send(g.host, map[string]any{"oas": "clock.tick", "round": g.st.Round + advance,
+			"signature": g.tickSig(g.st.Round + advance + 1), "root": g.st.Root()}, "")
 	case g.chance(0.04):
 		_ = g.send(g.host, map[string]any{"oas": "clock.tick", "round": g.st.Round + 1, "root": "sha256:00"}, "")
 	case g.chance(0.04) && g.st.Round > 0:

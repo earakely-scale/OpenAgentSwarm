@@ -17,7 +17,7 @@ import (
 func TestOneBridgePerFolder(t *testing.T) {
 	path, g := genLog(t, 260, 0.5)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 200)
+	dir := loadMembership(t, path, g, 200)
 	a, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestFolderLockGoesWithTheProcess(t *testing.T) {
 		os.Exit(0)
 	}
 	path, g := genLog(t, 50, 0.5)
-	dir := loadMembership(t, path, g.st.SwarmID, 50)
+	dir := loadMembership(t, path, g, 50)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestFolderLockGoesWithTheProcess$")
 	cmd.Env = append(os.Environ(), "OAS_TEST_HOLD_FOLDER="+dir)
 	out, err := cmd.StdoutPipe()

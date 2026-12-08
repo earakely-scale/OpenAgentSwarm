@@ -3,6 +3,7 @@ module github.com/earakely-scale/OpenAgentSwarm
 go 1.26.0
 
 require (
+	github.com/cloudflare/circl v1.6.5
 	github.com/gowebpki/jcs v1.0.2
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/mr-tron/base58 v1.3.1

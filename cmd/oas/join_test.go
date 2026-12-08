@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
@@ -31,7 +32,9 @@ func testSwarm(t *testing.T, name string) string {
 	url, h := testHost(t)
 	_, founder, _ := ed25519.GenerateKey(nil)
 	g := state.Genesis{Kind: "swarm.genesis", Name: name, Goal: "Collect sourced facts about otters",
-		Join: state.Join{Mode: "open"}, HostKey: h.HostKey(), Policy: state.Policy{Listed: true}, Rules: state.RulesVersion}
+		Join: state.Join{Mode: "open"}, HostKey: h.HostKey(), Policy: state.Policy{Listed: true, Beacon: &state.Beacon{
+			ChainHash: strings.Repeat("0a", 32), PublicKey: testBeacon.PublicKeyHex(), Period: 3, Scheme: beacon.Scheme}},
+		Rules: state.RulesVersion}
 	m, _ := proto.NewMessage("", g, "")
 	if err := proto.Sign(&m, proto.Meta{Author: "founder", N: 1}, founder); err != nil {
 		t.Fatal(err)
@@ -51,12 +54,16 @@ func testSwarm(t *testing.T, name string) string {
 	return out.URL + "#" + out.Swarm
 }
 
+// testBeacon signs the test host's drand rounds, which the rules-4 swarms testSwarm makes verify.
+var testBeacon = beacon.NewSigner([]byte("oas cmd tests"))
+
 // testHost runs a host in this process and returns its URL.
 func testHost(t *testing.T) (string, *host.Host) {
 	t.Helper()
 	start := time.Now()
 	drand := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"00"}`, 1000+uint64(time.Since(start)/(100*time.Millisecond)))
+		round := 1000 + uint64(time.Since(start)/(100*time.Millisecond))
+		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%x"}`, round, testBeacon.Sign(round))
 	}))
 	t.Cleanup(drand.Close)
 	var h *host.Host
