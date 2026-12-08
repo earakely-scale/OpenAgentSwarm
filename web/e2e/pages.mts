@@ -1550,7 +1550,15 @@ async function infraFilters(p: Tab) {
   await look.click();
   await expect(look).toHaveAttribute("aria-pressed", "true");
   await expect(p, "the address names the filter").toHaveURL(/[?&]show=look$/);
-  await expect(p.getByRole("status").filter({ hasText: /^Showing the \d+ parts failing or to watch/ })).toBeVisible();
+  // How many parts are to look at is what the status read could check: six on this suite's swarms, or the one catalog
+  // that doesn't check out when, on a busy runner, a swarm's view didn't come in time and its parts are unchecked. The
+  // status says the count the button does.
+  const said = p.getByRole("status").filter({ hasText: /^Showing the .+ failing or to watch/ });
+  const counted = async () => {
+    const n = Number((await look.textContent())?.match(/\d+$/)?.[0]);
+    return `Showing the ${n === 1 ? "one part" : `${n} parts`} failing or to watch; the graph dims the rest.`;
+  };
+  await expect.poll(async () => (await said.textContent()) === (await counted()), "it says how many it shows, as its button counts them").toBe(true);
   await expect(table, "a swarm with nothing to look at leaves the table").not.toContainText("quiet-1");
   const graph = p.getByRole("group", { name: wide(p) ? "The graph, column by column" : "The graph, tier by tier" });
   await expect(graph.getByRole("link", { name: /^Swarm quiet-1, / }), "the graph dims a swarm with nothing to look at").toHaveCSS("opacity", "0.18");
