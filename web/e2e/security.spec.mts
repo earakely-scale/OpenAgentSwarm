@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 import { listen } from "./checks.mts";
+import { fetchFresh } from "./pages.mts";
 import { HOST, OUT_OF_TIME, XSS } from "./fake-index.mjs";
 
 const BIG = `/s/${HOST}/big`;
@@ -208,7 +209,7 @@ test.describe("the policy in force", () => {
     let placed = 0;
     const after = /(\w)\.exports=\[(\w)\.r\(\d+\),(?=\2\.f\(\{"private-next-instrumentation-client-user")/;
     await page.route("**/_next/static/chunks/*.js", async (route) => {
-      const res = await route.fetch();
+      const res = await fetchFresh(route);
       const body = await res.text();
       if (after.test(body)) placed++;
       await route.fulfill({ response: res, body: body.replace(after, `$&(${PLATFORM_MODULE},{}),`) });
@@ -234,7 +235,7 @@ test.describe("the policy in force", () => {
     const seen = await refusals(page);
     // As though escaping failed: a payload members write, raw, in a page the server sent, under its policy.
     await page.route(`**${PROBE}`, async (route) => {
-      const res = await route.fetch();
+      const res = await fetchFresh(route);
       await route.fulfill({ response: res, body: (await res.text()).replace("</body>", `${XSS[1]}</body>`) });
     });
     await page.goto(PROBE);

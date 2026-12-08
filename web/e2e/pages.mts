@@ -520,7 +520,7 @@ async function declarationsMore(p: Tab) {
   if (old) return;
   let left = 0;
   await p.route(/\/api\/find\?.*cursor=20(&|$)/, async (r) => {
-    const res = await r.fetch();
+    const res = await fetchFresh(r);
     const body = await res.json();
     if (!/again=/.test(r.request().url()) && body.state === "ok") {
       for (const h of body.results.hits.slice(3)) delete h.uses;
@@ -1399,16 +1399,12 @@ async function onesShare(p: Tab) {
   expect(other.status(), "while another visitor reads the host").toBe(200);
 }
 
-/** What the site answers a routed request with, asked again once if the connection the fetch reused was reset: the
- * site's server closes a kept-alive one left idle a few seconds, and a fetch that takes it up at that moment is cut. */
-async function fetchFor(route: Route) {
-  try {
-    return await route.fetch();
-  } catch (e) {
-    if (!/ECONNRESET|socket hang up/.test(String(e))) throw e;
-    return route.fetch();
-  }
-}
+/**
+ * What the site answers a routed request with, fetched on a connection of its own. Playwright keeps the connections its
+ * fetches open, and the site's server closes one left idle for its keep-alive's five seconds: a fetch that took up a
+ * connection as the server let go of it was cut (read ECONNRESET), as in the log's keyboard row after its failed reads.
+ */
+export const fetchFresh = (route: Route) => route.fetch({ headers: { ...route.request().headers(), connection: "close" } });
 
 /**
  * "Show older entries" by keyboard on big's log: a press keeps focus on the button while it fetches, a failed fetch is
@@ -1423,7 +1419,7 @@ async function olderByKeyboard(p: Tab) {
     fetched++;
     await new Promise((r) => setTimeout(r, 150));
     if (fail) return route.fulfill({ status: 504, json: { error: "the host isn't answering" } });
-    const res = await fetchFor(route);
+    const res = await fetchFresh(route);
     await route.fulfill({ response: res, body: (await res.text()).replace('{"oas":"msg.post"}', '{"oas":"member.status","state":"paused"}') });
   });
   const more = p.getByRole("button", { name: /^(Show older entries|Loading…)$/ });
@@ -1478,7 +1474,7 @@ async function keepsItsRows(p: Tab) {
   // A small entry to copy: big's newest page holds messages of nearly a megabyte, which the site reads in parts.
   const last = [...log.entries].reverse().find((e) => e.message.length < 4096)!.message.toString("utf8");
   await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
-    const res = await fetchFor(route);
+    const res = await fetchFresh(route);
     const body = await res.text();
     // Only the read that reaches the log's end grows, by the entries after it.
     const q = new URL(route.request().url()).searchParams;
