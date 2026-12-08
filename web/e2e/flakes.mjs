@@ -39,10 +39,10 @@ export function collect(root) {
     const files = jsonFiles(join(root, job)).map((f) => JSON.parse(readFileSync(f, "utf8")));
     jobs.push({ part, repeat: Number(repeat), files: files.length });
     for (const { mode, tests: got } of files) {
-      for (const [line, o] of Object.entries(got)) {
+      for (const [line, outcomes] of Object.entries(got)) {
         const key = `${mode}\n${timeless(line)}`;
         const t = tests.get(key) ?? { mode, line: timeless(line), runs: [] };
-        t.runs.push({ part, repeat: Number(repeat), status: o.status, error: o.error });
+        for (const o of outcomes) t.runs.push({ part, repeat: Number(repeat), status: o.status, error: o.error });
         tests.set(key, t);
       }
     }
@@ -60,7 +60,7 @@ export function judge({ tests, jobs }, expected) {
     test: t.line,
     passed: count(t, passed),
     failed: count(t, failed),
-    repeats: t.runs.filter(failed).map((r) => r.repeat).sort((a, b) => a - b),
+    repeats: [...new Set(t.runs.filter(failed).map((r) => r.repeat))].sort((a, b) => a - b),
     error: t.runs.find(failed)?.error ?? "",
   });
   const byName = (a, b) => (a.mode + a.test < b.mode + b.test ? -1 : 1);

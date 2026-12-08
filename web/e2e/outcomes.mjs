@@ -6,9 +6,9 @@ import { testLine } from "./shards.mjs";
 const ANSI = /\u001b\[[0-9;]*m/g;
 
 /**
- * Each test's outcome in a run, by its test-list line, with the first line of its first error, to
- * test-results/outcomes/<mode>[-<shard>].json: what the stress workflow compares its repeats by (e2e/flakes.mjs), a
- * test that passed in one and failed in another being a flake.
+ * Each test's outcomes in a run, by its test-list line, with the first line of each one's first error, to
+ * test-results/outcomes/<mode>[-<shard>].json: one outcome each, or one per repeat with --repeat-each. What the stress
+ * workflow compares its repeats by (e2e/flakes.mjs), a test that passed in one and failed in another being a flake.
  */
 export default class Outcomes {
   outcomes = new Map();
@@ -20,7 +20,8 @@ export default class Outcomes {
   onTestEnd(test, result) {
     const [, project, file, ...titles] = test.titlePath();
     const error = result.errors[0]?.message?.replace(ANSI, "").trim().split("\n")[0];
-    this.outcomes.set(testLine(project, file, titles), { status: result.status, ...(error && { error: error.slice(0, 300) }) });
+    const line = testLine(project, file, titles);
+    this.outcomes.set(line, [...(this.outcomes.get(line) ?? []), { status: result.status, ...(error && { error: error.slice(0, 300) }) }]);
   }
 
   onEnd(result) {
