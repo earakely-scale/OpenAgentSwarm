@@ -3,34 +3,21 @@
  * page hydrates (NavProgress) rather than before its first paint.
  *
  * A move by a link (lib/nav.ts, while the root carries data-moving): the page fades out quickly and the next fades in
- * where it lands, rather than the old sliding to the new's place, while the header and tabs, captured apart from it,
- * take their new form at once rather than fading through the old one (the overview's full header gives way to the
- * compact one); their names exist only during such a move, so they never make a stacking context for the tabs' menu to
- * sit in. Any other view transition, which React starts as a swarm's pages are entered anew (Back to another swarm's
- * page), runs still. A move that takes a moment shows a bar across the top, but only once it has taken lib/nav.ts's
- * LATE_MS, 180 ms, so an instant move shows none. A reader who asks for less motion sees neither move nor sweep.
+ * where it lands, rather than the old sliding to the new's place. The rest of the document isn't captured, so the
+ * header and tabs take their new form at once (the overview's full header gives way to the compact one) and the
+ * browser snapshots only the page: the move's first frame comes 20 to 40 ms sooner than with the whole document
+ * captured and cross-faded. Any other view transition, which React starts as a swarm's pages are entered anew (Back
+ * to another swarm's page), runs still. A move that takes a moment shows a bar across the top, but only once it has
+ * taken lib/nav.ts's LATE_MS, 180 ms, so an instant move shows none. A reader who asks for less motion sees neither
+ * move nor sweep.
  */
-:root[data-moving] .swarm-head {
-  view-transition-name: swarm-head;
-}
-:root[data-moving] .swarm-tabs-bar {
-  view-transition-name: swarm-tabs;
+:root[data-moving] {
+  view-transition-name: none;
 }
 :root:not([data-moving])::view-transition-group(*),
 :root:not([data-moving])::view-transition-old(*),
 :root:not([data-moving])::view-transition-new(*) {
   animation: none;
-}
-::view-transition-group(swarm-head),
-::view-transition-group(swarm-tabs),
-::view-transition-new(swarm-head),
-::view-transition-new(swarm-tabs) {
-  animation: none;
-}
-::view-transition-old(swarm-head),
-::view-transition-old(swarm-tabs) {
-  animation: none;
-  opacity: 0;
 }
 ::view-transition-group(.swarm-page) {
   animation: none;
