@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { setTracker } from "@/lib/nav";
 import { navDone, navFrom, tracker, watchNav } from "./track";
 
@@ -18,8 +18,9 @@ export function NavProgress() {
   const path = usePathname();
   const from = useSyncExternalStore(watchNav, navFrom, () => undefined);
   // A swarm's page follows its moves while it is shown; a move to a page outside the swarm's ends as this leaves with
-  // them.
-  useEffect(() => {
+  // them. Installed as the page is put in place, so that a click a reader made while it hydrated, which React replays
+  // once its part has, is followed too: a passive effect comes after that replay.
+  useLayoutEffect(() => {
     void import("./moves");
     setTracker(tracker);
     return () => {

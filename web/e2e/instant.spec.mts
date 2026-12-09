@@ -24,6 +24,14 @@ function reads(p: Page) {
   return seen;
 }
 
+/** Opens a page of the swarm and waits until it has hydrated, its keyboard layer up: a click that comes while it is
+ * hydrating is replayed once its part is, before the move tracker the page installs is, and moves with no bar or
+ * skeleton, which is what these tests look at. */
+async function open(p: Page, path: string) {
+  await p.goto(path, { waitUntil: "load" });
+  await expect(p.locator("footer section[aria-labelledby]"), "the keyboard layer is up").toBeAttached();
+}
+
 /** Resolves once the whole page at path, fetched as a link to it is reached for, has arrived, and the page knows it
  * has: the page learns of the fetch from its resource timing (components/nav/track.ts), which a busy browser writes a
  * moment after the network is done with it, and a move before that is one that waits on the server. */
@@ -119,7 +127,7 @@ test.describe("moving around a swarm", () => {
 
   test("a move by a link fades the page; a refresh, Back and less motion change it in place", async ({ page }, info) => {
     await page.addInitScript(recordTransitions);
-    await page.goto(`${BIG}/tasks`, { waitUntil: "load" });
+    await open(page, `${BIG}/tasks`);
     const supported = await page.evaluate(() => typeof document.startViewTransition === "function");
     const still = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
     await page.evaluate(() => (window as unknown as { next: { router: { refresh: () => void } } }).next.router.refresh());
@@ -146,7 +154,7 @@ test.describe("moving around a swarm", () => {
   test("a move that waits on the server shows a bar until its page is shown, unfaded", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "the bar is the same in every browser and at every size");
     await page.addInitScript(recordTransitions);
-    await page.goto(`${BIG}/tasks`, { waitUntil: "load" });
+    await open(page, `${BIG}/tasks`);
     const bar = page.locator(".nav-progress");
     await expect(bar).toHaveCSS("opacity", "0");
     // The page's read held back, as a slow network or a page no one read lately would hold it.
@@ -168,7 +176,7 @@ test.describe("moving around a swarm", () => {
   test("a click that comes before the reach's page has arrived reads the page once, and shows its skeleton unfaded", async ({ page }, info) => {
     test.skip(!!info.project.use.hasTouch, "a finger fetches a link's route alone");
     await page.addInitScript(recordTransitions);
-    await page.goto(`${BIG}/tasks`, { waitUntil: "load" });
+    await open(page, `${BIG}/tasks`);
     const link = page.locator(`main a[href^="${BIG}/tasks/t-"]`).nth(3);
     const href = (await link.getAttribute("href"))!;
     // Every read of the task held back, its route's included, so the click comes while the reach still waits on it.
@@ -193,8 +201,7 @@ test.describe("moving around a swarm", () => {
 
   test("keys stepping through a list fetch the whole page only of the item they stop on", async ({ page }, info) => {
     test.skip(!!info.project.use.hasTouch, "the list's keys are a keyboard's");
-    await page.goto(`${BIG}/tasks`, { waitUntil: "load" });
-    await expect(page.locator("footer section[aria-labelledby]"), "the keyboard layer is up").toBeAttached();
+    await open(page, `${BIG}/tasks`);
     const all = reads(page);
     // Pressed one after another, each well inside the 250 ms a reach rests before it fetches the whole page.
     for (let i = 0; i < 10; i++) await page.keyboard.press("j");
@@ -217,7 +224,7 @@ test.describe("moving around a swarm", () => {
 
   test("a move to a task that takes a moment shows a skeleton of it until it is shown, and a quick one shows none", async ({ page }, info) => {
     const { problems } = listen(page, () => page.url());
-    await page.goto(`${BIG}/tasks`, { waitUntil: "load" });
+    await open(page, `${BIG}/tasks`);
     await page.evaluate(() => {
       const w = window as unknown as { __skeleton: boolean };
       w.__skeleton = false;
