@@ -526,9 +526,11 @@ npx playwright show-report playwright-report/visual                # each diff's
 
 CI's `web-visual` runs the mode in Playwright's image, a runner per engine (Chromium at both sizes, WebKit,
 Firefox), and passes only when every engine does. Its baselines aren't in the repository, which they would grow by
-tens of MB with each change to shared styles: they are the screenshots of main's last run that passed, kept as that
+tens of MB with each change to shared styles: they are the screenshots of a run on main that passed, kept as that
 run's artifact `web-visual-baselines-<engine>-playwright-<image tag>` for 90 days, and each run on main that passes
-keeps its own. The runs are in Playwright's own image, whose tag names the baselines, so a new image starts them afresh.
+keeps its own. A run compares against the newest of those whose commit the commit under test contains (a pull
+request's merge, a branch, main itself), found with the compare API, so a re-run, or a branch behind main, meets the
+pages of the main it was built on and its verdict doesn't change as main's pages do. The runs are in Playwright's own image, whose tag names the baselines, so a new image starts them afresh.
 Each run's log names its runner's CPU, which varies from job to job, so a diff can be read beside the CPU that drew the
 baselines.
 
