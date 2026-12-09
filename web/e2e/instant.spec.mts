@@ -62,14 +62,18 @@ function recordTransitions() {
                 () => (over = true),
                 () => (over = true),
               );
+              const ready = `the root ${document.documentElement.hasAttribute("data-moving") ? "moving" : "not moving"} at ready, its animations ${document.getAnimations().map((a) => `${(a.effect as KeyframeEffect | null)?.pseudoElement ?? "element"} ${(a as CSSAnimation).animationName ?? ""}`).join(", ") || "none"}`;
               const look = () => {
                 if (moving()) vt.faded = true;
-                if (vt.faded || over) return done();
+                if (vt.faded || over) {
+                  if (!vt.faded) vt.why = ready;
+                  return done();
+                }
                 requestAnimationFrame(look);
               };
               look();
             }),
-          (e) => void (vt.why = String(e)),
+          (e) => void (vt.why = `skipped, ${e}`),
         ),
       );
       return t;
@@ -85,7 +89,7 @@ async function transitions(p: Page) {
     await Promise.all(w.__vtBegun);
     return w.__vt;
   });
-  return { started: vt.length, faded: vt.filter((t) => t.faded).length, said: vt.map((t) => `${t.as}${t.why ? ` (skipped: ${t.why})` : t.faded ? "" : " (nothing moved)"}`).join(", ") };
+  return { started: vt.length, faded: vt.filter((t) => t.faded).length, said: vt.map((t) => `${t.as}${t.faded ? "" : ` (nothing moved: ${t.why ?? "not ready yet"})`}`).join(", ") };
 }
 /** Checks the transitions so far against what's wanted, saying each one's class and fate when they differ. */
 async function expectTransitions(p: Page, what: string, want: { started: number; faded: number }) {
