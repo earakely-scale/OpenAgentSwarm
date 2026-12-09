@@ -16,9 +16,9 @@ const load = () =>
 /**
  * A swarm's page, and in its place, once a move by a link to a page that renders when it's first read (a task, an
  * agent, a file) has waited on the server for track.ts's LATE_MS, a skeleton of that page until the page is shown in
- * its place. A quick move, one the reach fetched for, a move to a tab, and one before the skeleton has loaded (once the
- * first page is idle, or as a move sets off) leave the page as it is, under the bar. The skeleton is drawn in the
- * browser only, so a page's own HTML never holds one.
+ * its place. A quick move, one whose page its reach has fetched, a move to a tab, and one before the skeleton has
+ * loaded (once the first page is idle, or as a move sets off) leave the page as it is, under the bar. The skeleton is
+ * drawn in the browser only, so a page's own HTML never holds one.
  */
 export function Pending({ children }: { children: React.ReactNode }) {
   const path = usePathname();
