@@ -46,23 +46,38 @@ function recordTransitions() {
       const t = start(arg as StartViewTransitionOptions);
       const vt: { as: string; faded: boolean; why?: string } = { as, faded: false };
       w.__vt.push(vt);
+      const moving = () =>
+        document.getAnimations().some((a) => {
+          const e = a.effect as KeyframeEffect | null;
+          return !!e?.pseudoElement?.startsWith("::view-transition") && Number(e.getComputedTiming().duration) > 0;
+        });
+      // Looked for from the moment it's ready until it has finished, a frame at a time: Firefox can start its
+      // pseudo-elements' animations a frame or more after ready.
       w.__vtBegun.push(
         t.ready.then(
-          () => {
-            vt.faded = document.getAnimations().some((a) => {
-              const e = a.effect as KeyframeEffect | null;
-              return !!e?.pseudoElement?.startsWith("::view-transition") && Number(e.getComputedTiming().duration) > 0;
-            });
-          },
+          () =>
+            new Promise<void>((done) => {
+              let over = false;
+              t.finished.then(
+                () => (over = true),
+                () => (over = true),
+              );
+              const look = () => {
+                if (moving()) vt.faded = true;
+                if (vt.faded || over) return done();
+                requestAnimationFrame(look);
+              };
+              look();
+            }),
           (e) => void (vt.why = String(e)),
         ),
       );
       return t;
     }) as typeof document.startViewTransition;
 }
-/** How many view transitions have started so far, and how many of them animated, once those started have begun: their
- * animations are known as each is ready, however long a busy browser takes to get there. `said` names each one's class
- * as it started, and why it was skipped if it was, for a failure to say. */
+/** How many view transitions have started so far, and how many of them animated, once those started have begun to move
+ * or have finished without moving, however long a busy browser takes to get there. `said` names each one's class as it
+ * started, and why it was skipped if it was, for a failure to say. */
 async function transitions(p: Page) {
   await p.waitForTimeout(300);
   const vt = await p.evaluate(async () => {
