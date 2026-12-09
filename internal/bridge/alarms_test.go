@@ -249,6 +249,41 @@ func TestAnUnwitnessedFrozenLogHoldsAHandoffUp(t *testing.T) {
 	}
 }
 
+// TestAFinalCheckpointBeforeTheStallWasDueStillHeldTheHandoff checks a handoff whose frozen log a final checkpoint
+// covered only after the epoch's end but before this bridge would find the stall, as in a soak where the witness came
+// back just before: no HANDOFF alarm named the checkpoint, yet the member has handoff_rounds from the read that found
+// it, not from the freeze. An exit the members posted meanwhile is what the handoff waits on, and the member isn't
+// named.
+func TestAFinalCheckpointBeforeTheStallWasDueStillHeldTheHandoff(t *testing.T) {
+	for _, exit := range []bool{false, true} {
+		b := frozenForSBB()
+		b.finalDrand = 0
+		if open := alarmsAt(b, 158, false); len(open) != 0 {
+			t.Fatalf("before the stall is due: %q", open)
+		}
+		b.finalDrand = 160
+		if exit {
+			b.firstNotice = &exitNotice{Kind: "handoff", Author: "alice", Round: 163,
+				Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[2]}}
+		}
+		open := alarmsAt(b, 165, false)
+		if !exit && len(open) != 0 {
+			t.Fatalf("handoff_rounds haven't passed since a final checkpoint covered the frozen log: %q", open)
+		}
+		if exit && (len(open) != 1 || !strings.Contains(open[0], "alice's exit to sb-c at entry 9, received at round "+
+			"163, before sb-b") || !strings.Contains(open[0], "with the way clear (from round 160") ||
+			!strings.Contains(open[0], "waits on that exit, not on sb-b")) {
+			t.Fatalf("an exit posted before the member had handoff_rounds from the final checkpoint: %q", open)
+		}
+		open = alarmsAt(b, 171, false)
+		named := len(open) == 1 && strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") &&
+			strings.Contains(open[0], "past round 160,")
+		if named == exit {
+			t.Fatalf("handoff_rounds after the final checkpoint, an exit first %v: %q", exit, open)
+		}
+	}
+}
+
 // postsAt sets drand's round and has the bridge note n of its posts to relay rp answered with status: taken (200) or,
 // as a relay answers a post it refuses, status and why.
 func postsAt(b *Bridge, round uint64, rp state.Relay, n, status int, why string) {

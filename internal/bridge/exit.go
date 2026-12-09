@@ -185,7 +185,11 @@ func (b *Bridge) handoffAlarmLocked() {
 	if raised {
 		return
 	}
-	from := max(b.handoffDrand, b.clearedAt)
+	// The way is clear from the latest of the handoff's first read, what a relay pass found let go, and the first read
+	// after a final checkpoint covered the frozen log, whether or not a HANDOFF alarm named the checkpoint meanwhile:
+	// a witness back just before the stall was due lets go of a hold no alarm named.
+	clear := max(b.clearedAt, b.finalDrand)
+	from := max(b.handoffDrand, clear)
 	stalled := b.handoffDrand > 0 && b.drandRound > satAdd(from, c.Handoff())
 	first := b.firstNotice
 	// An exit notice first decides the tenure, so the member's own notice, if it posted one, decides nothing: when the
@@ -205,7 +209,7 @@ func (b *Bridge) handoffAlarmLocked() {
 			"handoff waits on that exit, which members sign once they find it stalled. One such exit may be an honest "+
 			"finding against the host; a member whose exits hold up handoff after handoff is one voters can remove",
 			x.Tenure, first.Author, x.Target.Name, x.BaseSize, why, first.Round, who, size, round))
-	case exit && first.Statement.Target != *b.st.Moving && first.Round < satAdd(b.clearedAt, c.Handoff()):
+	case exit && first.Statement.Target != *b.st.Moving && first.Round < satAdd(clear, c.Handoff()):
 		// Posted once members found the handoff stalled, while something else held the member up.
 		x := first.Statement
 		b.handoffBlame = "exit"
@@ -213,7 +217,7 @@ func (b *Bridge) handoffAlarmLocked() {
 			"received at round %d, before %s, for whom the log froze at entry %d (round %d), had handoff_rounds (%d) "+
 			"with the way clear (from round %d as this bridge saw it: the relay answering, the frozen log and its "+
 			"host.move witnessed): the handoff waits on that exit, not on %s", x.Tenure, first.Author, x.Target.Name,
-			x.BaseSize, first.Round, who, size, round, c.Handoff(), b.clearedAt, who))
+			x.BaseSize, first.Round, who, size, round, c.Handoff(), clear, who))
 	case b.silentWinnerLocked():
 		b.handoffBlame = "member"
 		b.alarmFor(key, fmt.Sprintf("STANDBY %s won the relay for tenure %d at round %d and hasn't taken the swarm "+
