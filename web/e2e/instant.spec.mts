@@ -32,31 +32,36 @@ async function arrival(p: Page, path: string) {
 
 /** Records, from before the first script runs, each view transition the page starts and whether anything in it moves. */
 function recordTransitions() {
-  const w = window as unknown as { __vt: boolean[] };
+  const w = window as unknown as { __vt: boolean[]; __vtBegun: Promise<void>[] };
   w.__vt = [];
+  w.__vtBegun = [];
   const start = document.startViewTransition?.bind(document);
   if (start)
     document.startViewTransition = ((arg: StartViewTransitionOptions | ViewTransitionUpdateCallback) => {
       const t = start(arg as StartViewTransitionOptions);
       const i = w.__vt.push(false) - 1;
-      t.ready.then(
-        () => {
-          w.__vt[i] = document.getAnimations().some((a) => {
-            const e = a.effect as KeyframeEffect | null;
-            return !!e?.pseudoElement?.startsWith("::view-transition") && Number(e.getComputedTiming().duration) > 0;
-          });
-        },
-        () => {},
+      w.__vtBegun.push(
+        t.ready.then(
+          () => {
+            w.__vt[i] = document.getAnimations().some((a) => {
+              const e = a.effect as KeyframeEffect | null;
+              return !!e?.pseudoElement?.startsWith("::view-transition") && Number(e.getComputedTiming().duration) > 0;
+            });
+          },
+          () => {},
+        ),
       );
       return t;
     }) as typeof document.startViewTransition;
 }
-/** How many view transitions have started so far, and how many of them animated, once those started have begun. */
+/** How many view transitions have started so far, and how many of them animated, once those started have begun: their
+ * animations are known as each is ready, however long a busy browser takes to get there. */
 async function transitions(p: Page) {
   await p.waitForTimeout(300);
-  return p.evaluate(() => {
-    const vt = (window as unknown as { __vt: boolean[] }).__vt;
-    return { started: vt.length, faded: vt.filter(Boolean).length };
+  return p.evaluate(async () => {
+    const w = window as unknown as { __vt: boolean[]; __vtBegun: Promise<void>[] };
+    await Promise.all(w.__vtBegun);
+    return { started: w.__vt.length, faded: w.__vt.filter(Boolean).length };
   });
 }
 
@@ -157,14 +162,13 @@ test.describe("moving around a swarm", () => {
   test("keys stepping through a list fetch the whole page only of the item they stop on", async ({ page }, info) => {
     test.skip(!!info.project.use.hasTouch, "the list's keys are a keyboard's");
     await page.goto(`${BIG}/tasks`, { waitUntil: "load" });
-    await page.waitForTimeout(500);
+    await expect(page.locator("footer section[aria-labelledby]"), "the keyboard layer is up").toBeAttached();
     const all = reads(page);
-    for (let i = 0; i < 10; i++) {
-      await page.keyboard.press("j");
-      await page.waitForTimeout(40);
-    }
-    await page.waitForTimeout(1000);
+    // Pressed one after another, each well inside the 250 ms a reach rests before it fetches the whole page.
+    for (let i = 0; i < 10; i++) await page.keyboard.press("j");
     const focused = await page.evaluate(() => new URL((document.activeElement as HTMLAnchorElement).href).pathname);
+    // The task focus rests on is read once its rest is over, whenever the router gets to it.
+    await expect.poll(() => all.includes(focused), "the task focus rests on is read").toBe(true);
     expect(all.filter((p) => p.startsWith(`${BIG}/tasks/t-`)), "only the task focus rests on is read").toEqual([focused]);
   });
 
