@@ -51,7 +51,8 @@ export function navStarted(href: string) {
   late = false;
   window.clearTimeout(played);
   window.clearTimeout(lateTimer);
-  if (!(Date.now() - (reached.get(url.pathname + url.search) ?? -Infinity) < REACHED_MS))
+  const answered = Date.now() - (reached.get(url.pathname + url.search) ?? -Infinity) < REACHED_MS;
+  if (!answered)
     lateTimer = window.setTimeout(() => {
       late = true;
       tell();
