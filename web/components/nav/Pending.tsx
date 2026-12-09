@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { navFrom, navLate, navTo, watchNav } from "@/lib/nav";
+import { navFrom, navLate, navTo, watchNav } from "./track";
 import { shapeOf } from "./shapes";
 
 /** The skeleton, once loaded: held as itself rather than through React's lazy, whose first render suspends even on a
@@ -15,7 +15,7 @@ const load = () =>
 
 /**
  * A swarm's page, and in its place, once a move by a link to a page that renders when it's first read (a task, an
- * agent, a file) has waited on the server for lib/nav.ts's LATE_MS, a skeleton of that page until the page is shown in
+ * agent, a file) has waited on the server for track.ts's LATE_MS, a skeleton of that page until the page is shown in
  * its place. A quick move, one the reach fetched for, a move to a tab, and one before the skeleton has loaded (once the
  * first page is idle, or as a move sets off) leave the page as it is, under the bar. The skeleton is drawn in the
  * browser only, so a page's own HTML never holds one.
