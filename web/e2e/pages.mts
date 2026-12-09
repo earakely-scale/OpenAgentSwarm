@@ -1933,7 +1933,7 @@ async function keysTheme(p: Tab) {
 }
 
 /** The log by keyboard: j marks the row of the entry in focus; Enter opens it, whose page steps with ] and [, and its
- * links to either say which. */
+ * links to either say which; a key pressed the moment the next entry is drawn steps from that one. */
 async function keysThroughLog(p: Tab) {
   await keysUp(p);
   // Past the newest, so that the entry has one after it; a fold of clock ticks is a stop of its own.
@@ -1957,6 +1957,25 @@ async function keysThroughLog(p: Tab) {
   await keysUp(p);
   await p.keyboard.press("[");
   await p.waitForURL(new RegExp(`/log/${n}$`));
+  // [ in the first task after ] has drawn the next entry, the soonest a reader's key can come: it answered, once, for
+  // the entry before, the shortcuts declared only in the move's passive effects, and went two back.
+  await expect(p.getByRole("heading", { name: `#${n.toLocaleString("en-US")}` }), "the entry shows again").toBeVisible();
+  await p.evaluate((next) => {
+    const w = window as { __pressed?: boolean };
+    const drawn = new MutationObserver(() => {
+      if (![...document.querySelectorAll("main h2")].some((h) => h.textContent === next)) return;
+      drawn.disconnect();
+      setTimeout(() => {
+        w.__pressed = true;
+        dispatchEvent(new KeyboardEvent("keydown", { key: "[" }));
+      });
+    });
+    drawn.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, `#${(n + 1).toLocaleString("en-US")}`);
+  await p.keyboard.press("]");
+  await expect.poll(() => p.evaluate(() => (window as { __pressed?: boolean }).__pressed), "[ was pressed as the next entry was drawn").toBe(true);
+  await p.waitForURL(new RegExp(`/log/(${n}|${n - 1})$`));
+  expect(new URL(p.url()).pathname, "it stepped back from the entry drawn").toMatch(new RegExp(`/log/${n}$`));
 }
 
 /** Search's results by keyboard: / goes to its box, j along its results and k back, which the help lists. */
