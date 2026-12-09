@@ -386,29 +386,56 @@ function still() {
  * Scrolls down the part compared and back, a half screen at a time, so whatever waits to be seen to draw itself (the
  * orbit's dots, a lazy section) has drawn as a visitor scrolling would see it. Meanwhile the sticky bars stay where they
  * rest at the top (relative, with no offset), sticky again for the shot: one that stuck during the scroll, Chromium as a
- * phone draws back a device pixel off as often as not.
+ * phone draws back a device pixel off as often as not. Each step is the test's own, so a page that stops drawing (as
+ * Chromium as a phone has, a few times in a hundred runs, for the rest of a test's 90 s) fails saying where, and whether
+ * the page still answers at all.
  */
 async function scrolledThrough(page: Page, cap: number) {
-  await page.evaluate(async (cap) => {
-    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const sticky = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => getComputedStyle(el).position === "sticky");
-    for (const el of sticky) {
-      el.style.setProperty("position", "relative", "important");
-      el.style.setProperty("inset", "auto", "important");
+  const step = async (what: string, run: () => Promise<unknown>) => {
+    let stuck: ReturnType<typeof setTimeout> | undefined;
+    const quiet = new Promise<never>((_, fail) => {
+      stuck = setTimeout(async () => {
+        const answers = await Promise.race([page.evaluate(() => document.visibilityState).catch((e) => `no: ${e}`), new Promise((r) => setTimeout(() => r("no answer in 2 s"), 2000))]);
+        fail(new Error(`the page drew no frame for 20 s ${what}; asked its visibility, it said: ${answers}`));
+      }, 20_000);
+    });
+    try {
+      await Promise.race([run(), quiet]);
+    } finally {
+      clearTimeout(stuck);
     }
-    const end = Math.min(cap, document.documentElement.scrollHeight) - innerHeight;
-    for (let y = 0; y < end + innerHeight / 2; y += innerHeight / 2) {
-      scrollTo(0, Math.min(y, end));
-      await frames();
-    }
-    scrollTo(0, 0);
-    await frames();
-    for (const el of sticky) {
-      el.style.removeProperty("position");
-      el.style.removeProperty("inset");
-    }
-    await frames();
+  };
+  const { end, inner } = await page.evaluate((cap) => {
+    for (const el of document.querySelectorAll<HTMLElement>("body *"))
+      if (getComputedStyle(el).position === "sticky") {
+        el.dataset.e2eSticky = "";
+        el.style.setProperty("position", "relative", "important");
+        el.style.setProperty("inset", "auto", "important");
+      }
+    return { end: Math.min(cap, document.documentElement.scrollHeight) - innerHeight, inner: innerHeight };
   }, cap);
+  for (let y = 0; y < end + inner / 2; y += inner / 2) {
+    const at = Math.min(y, end);
+    await step(`after a scroll to ${at} of ${end}`, () =>
+      page.evaluate((at) => {
+        scrollTo(0, at);
+        return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }, at),
+    );
+  }
+  await step("after the scroll back to the top", () =>
+    page.evaluate(async () => {
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      scrollTo(0, 0);
+      await frames();
+      for (const el of document.querySelectorAll<HTMLElement>("[data-e2e-sticky]")) {
+        el.style.removeProperty("position");
+        el.style.removeProperty("inset");
+        delete el.dataset.e2eSticky;
+      }
+      await frames();
+    }),
+  );
 }
 
 /** Waits until nothing more arrives or changes: the network quiet, the fonts in, every image decoded, nothing busy,
