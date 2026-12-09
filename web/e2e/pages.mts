@@ -1006,18 +1006,27 @@ async function followedAsMine(p: Tab) {
 
 /**
  * A big swarm's tasks page holds its first rows and reads the rest from the server: the filter in the address applies
- * as the page starts, a word typed reads the rows it keeps, and Show more reads the next page with focus on its first.
+ * as the page starts, a word typed reads the rows it keeps, leaving the box writes them to the address where the page
+ * is, and Show more reads the next page with focus on its first.
  */
 async function pagedTasks(p: Tab) {
   const rows = p.locator("ul.task-rows > li");
   await expect(rows.first(), "the filtered rows show").toBeVisible();
   await expect(rows.first().locator(".pill"), "and are the status the address names").toHaveText(/in review/);
   const read = p.waitForResponse((r) => r.url().includes("/api/tasks?") && r.url().includes("q=lemma+4"));
-  await p.getByLabel("Filter tasks").fill("lemma 4");
+  const box = p.getByLabel("Filter tasks");
+  await box.fill("lemma 4");
   expect((await read).status(), "the typed words are read from the server").toBe(200);
   await expect(p.locator("ul.task-rows").first(), "the list settles on what it read").not.toHaveAttribute("aria-busy", "true");
   const more = p.getByRole("button", { name: /^Show \d+ more$/ });
   if (!(await more.count())) return;
+  // The page stays where the reader went as the words go to the address: once it went to its top, and in WebKit a tap
+  // on Show more that left the box went there between its press and its release, and was lost.
+  await more.scrollIntoViewIfNeeded();
+  const y = await p.evaluate(() => scrollY);
+  await box.blur();
+  await expect(p, "the address names the words").toHaveURL(/[?&]q=lemma\+4(&|$)/);
+  expect(await p.evaluate(() => scrollY), "and the page stays where the reader is").toBe(y);
   const before = await rows.count();
   await more.click();
   await expect.poll(() => rows.count(), "Show more reads the next page").toBeGreaterThan(before);

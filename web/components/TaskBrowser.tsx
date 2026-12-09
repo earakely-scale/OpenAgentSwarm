@@ -1,10 +1,11 @@
 "use client";
 
 import { IntentLink } from "./IntentLink";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ago, clip, namesText, plain } from "@/lib/format";
+import { replaceAddress } from "@/lib/landing";
 import { isTaskEvent } from "@/lib/liveEvent";
 import type { LiveEvent } from "@/lib/live";
 import { accepts, foldTask, foldTasks, rebased, type TaskFold } from "@/lib/liveFold";
@@ -116,7 +117,6 @@ export function TaskBrowser({
   /** The swarm's lease, in seconds: a claim the feed brings runs out after it. */
   lease?: number;
 }) {
-  const router = useRouter();
   const path = usePathname();
   const [heard, setHeard] = useState(0);
   const folded = useRef<TaskFold | undefined>(undefined);
@@ -155,7 +155,9 @@ export function TaskBrowser({
     const search = next.toString();
     known.current = search;
     setQuery(search);
-    router.replace(`${path}${search ? `?${search}` : ""}`, { scroll: false });
+    // Written as the page's own address, as every filter is: a navigation of the router to it would read the page
+    // again and scroll it to its top, from under a reader who left the words box for a row or Show more.
+    replaceAddress(`${path}${search ? `?${search}` : ""}`);
   };
   const f: Filter = useMemo(() => ({ status: filter.key, starters, q: q.trim() }), [filter.key, starters, q]);
   const whole = useMemo(() => (paged ? [] : filtered(tasks, f)), [paged, tasks, f]);
