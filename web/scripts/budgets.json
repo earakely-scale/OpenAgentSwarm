@@ -55,7 +55,7 @@
     "/bench/harnesses/[harness]": 151,
     "/bench/models/[model]": 151,
     "/bench/s/[host]/[handle]": 151,
-    "/embed/[host]/[handle]/decl/[repo]/[name]": 151,
+    "/embed/[host]/[handle]/decl/[repo]/[name]": 150,
     "/docs/guides/[guide]": 153,
     "/watch-last": 149,
     "/docs": 149,
