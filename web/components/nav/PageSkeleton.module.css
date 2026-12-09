@@ -1,0 +1,172 @@
+.page {
+  padding-bottom: 48px;
+}
+
+.frame {
+  display: contents;
+}
+
+.bar {
+  display: block;
+  max-width: 100%;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--ink-3);
+}
+
+.crumbs {
+  align-items: center;
+}
+
+.crumbs .bar {
+  height: 13px;
+}
+
+.mono {
+  height: 11px;
+  border-radius: 4px;
+}
+
+.tags,
+.buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.pill {
+  height: 24px;
+  border-radius: 999px;
+}
+
+.button {
+  height: 34px;
+  border-radius: 10px;
+}
+
+.title {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.title .bar {
+  height: clamp(26px, 3.4vw, 36px);
+  border-radius: 9px;
+}
+
+.meta {
+  margin-top: 14px;
+  height: 13px;
+}
+
+.card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+}
+
+.card + .card {
+  margin-top: 16px;
+}
+
+.first {
+  margin-top: 28px;
+}
+
+.heading {
+  height: 16px;
+}
+
+.lines {
+  display: grid;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  gap: 14px;
+  align-items: start;
+  padding-top: 4px;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 36px;
+}
+
+.stats > div {
+  display: grid;
+  gap: 8px;
+}
+
+.stat {
+  height: 22px;
+  border-radius: 7px;
+}
+
+.track {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.span {
+  height: 10px;
+  margin-left: 20%;
+}
+
+.agent {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  margin-top: 18px;
+}
+
+.avatar {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--ink-3);
+}
+
+.name {
+  height: 34px;
+  border-radius: 9px;
+}
+
+.fileHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.code {
+  display: grid;
+  gap: 9px;
+}
+
+.blank {
+  height: 11px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar,
+  .avatar {
+    animation: breathe 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.5;
+  }
+}

@@ -5,10 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { ListKeys } from "@/components/keys/ListKeys";
 import { replaceAddress } from "@/lib/landing";
-import { describeEntries, entryLine, kindLabel, timeEntries, type EntryView } from "@/lib/logEntry";
 import { agentHref, entryPath, hostApi, PAGE, proposalHref, taskHref, utcTime } from "@/lib/logPaths";
-import { parseEntries } from "@/lib/verify/page";
-import { proxySource } from "@/lib/verify/source";
+import { entryLine, kindLabel, timeEntries, type EntryView } from "@/lib/logView";
 import s from "./Log.module.css";
 
 type Props = {
@@ -67,8 +65,13 @@ function rows(list: EntryView[], fold: boolean): Row[] {
   return out;
 }
 
+/** What reads the host's entries and describes them, which the page needs only once it fetches more than the server
+ * gave it: a poll, or older entries. */
+const reader = () => Promise.all([import("@/lib/verify/page"), import("@/lib/verify/source"), import("@/lib/logEntry")]);
+
 /** A page of the log through the site's pass-through, read in parts where it is too large to pass on whole. */
 async function fetchRange(base: string, from: number, limit: number): Promise<EntryView[]> {
+  const [{ parseEntries }, { proxySource }, { describeEntries }] = await reader();
   const list = parseEntries(await proxySource(base).entries(from, limit));
   if (typeof list === "string") throw new Error("the host's entries don't parse");
   return describeEntries(list);

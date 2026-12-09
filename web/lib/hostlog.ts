@@ -1,5 +1,6 @@
 import "server-only";
-import { describeEntries, type EntryView } from "./logEntry";
+import { describeEntries } from "./logEntry";
+import type { EntryView } from "./logView";
 import { PAGE } from "./logPaths";
 import { parseEntries, readInParts, TooLarge, type RawEntry } from "./verify/page";
 

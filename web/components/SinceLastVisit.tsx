@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { SINCE_ACCEPTED } from "@/lib/liveProps";
 import type { Day } from "@/lib/types";
 
-type Done = { id: string; title: string; at: string };
+type Newest = { id: string; title: string };
 
 const KEY = (swarm: string) => `oas:last-visit:${swarm}`;
 /** A visit counts as new after this long away, so moving between a swarm's pages doesn't reset it. */
@@ -20,9 +20,11 @@ function plural(n: number, one: string) {
 
 /**
  * What happened in a swarm since this browser last looked at it: counted from the swarm's hourly and daily activity,
- * with the tasks accepted since. The time is kept in this browser only.
+ * with the tasks accepted since. The time is kept in this browser only. `accepted` holds when each of the newest accepts
+ * was, newest first, and `newest` names the first, the one a visit names whenever any is since it: every other title
+ * would go to every reader for one only a returning one reads.
  */
-export function SinceLastVisit({ swarm, base, hours, days, accepted }: { swarm: string; base: string; hours: Day[]; days: Day[]; accepted: Done[] }) {
+export function SinceLastVisit({ swarm, base, hours, days, accepted, newest }: { swarm: string; base: string; hours: Day[]; days: Day[]; accepted: string[]; newest?: Newest }) {
   const [since, setSince] = useState<number | null>(null);
   useEffect(() => {
     let prev: number | null = null;
@@ -58,9 +60,9 @@ export function SinceLastVisit({ swarm, base, hours, days, accepted }: { swarm: 
   const after = (d: Day) => Date.parse(d.day.length > 10 ? d.day + ":00:00Z" : d.day + "T23:59:59Z") >= since;
   const span = hours.length && Date.parse(hours[0].day + ":00:00Z") <= since ? hours : days;
   const sum = (k: keyof Omit<Day, "day">) => span.filter(after).reduce((n, d) => n + d[k], 0);
-  const done = accepted.filter((a) => Date.parse(a.at) > since).sort((a, b) => b.at.localeCompare(a.at));
+  const done = accepted.filter((at) => Date.parse(at) > since).length;
   // A page sends the newest SINCE_ACCEPTED accepts: when every one is since the visit, the counts say how many in all.
-  const all = accepted.length >= SINCE_ACCEPTED && done.length === accepted.length ? Math.max(done.length, sum("accepted")) : done.length;
+  const all = accepted.length >= SINCE_ACCEPTED && done === accepted.length ? Math.max(done, sum("accepted")) : done;
   const parts = [
     all && plural(all, "task") + " accepted",
     sum("submitted") && plural(sum("submitted"), "submission"),
@@ -74,11 +76,11 @@ export function SinceLastVisit({ swarm, base, hours, days, accepted }: { swarm: 
     <p className="since">
       <span className="since-dot" aria-hidden="true" />
       Since your last visit {when}: {parts.join(", ")}
-      {done.length > 0 && (
+      {done > 0 && newest && (
         <>
           {". "}Newest:{" "}
-          <IntentLink href={`${base}/tasks/${done[0].id}`} className="task-link">
-            {done[0].title.length > 90 ? done[0].title.slice(0, 89) + "…" : done[0].title}
+          <IntentLink href={`${base}/tasks/${encodeURIComponent(newest.id)}`} className="task-link">
+            {newest.title.length > 90 ? newest.title.slice(0, 89) + "…" : newest.title}
           </IntentLink>
         </>
       )}
