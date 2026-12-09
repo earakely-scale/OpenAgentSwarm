@@ -1029,6 +1029,8 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 	}
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
+	b.setSecondhand(true)
+	defer b.setSecondhand(false)
 	for _, e := range batch {
 		if e.Index >= x.BaseSize {
 			break
@@ -1038,6 +1040,14 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 			return
 		}
 	}
+}
+
+// setSecondhand marks the entries applied until it's unset as not received from the host as it logged them, so no
+// tick among them is measured against drand. Call with catchMu held.
+func (b *Bridge) setSecondhand(on bool) {
+	b.mu.Lock()
+	b.secondhand = on
+	b.mu.Unlock()
 }
 
 // maxCarriedPages bounds how many pages of a standby's copy postNotice fetches to reach the base it would propose.
@@ -1559,12 +1569,14 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 	if err := b.loadEntries(n); err != nil {
 		b.log.Printf("exit: rebuilding the replica: %v", err)
 	}
+	b.setSecondhand(true)
 	for _, e := range unsaved {
 		if err := b.applyEntry(e, 0); err != nil {
 			b.log.Printf("exit: rebuilding the replica: %v", err)
 			break
 		}
 	}
+	b.setSecondhand(false)
 	b.mu.Lock()
 	b.settleKeysLocked(false) // the base may be before a rotation of this member's key
 	// Entries past the rebuilt replica are the new host's to log: relay entries are looked for there afresh.

@@ -405,6 +405,7 @@ type Bridge struct {
 	frozenAt     uint64
 	forcedBelow  uint64
 	lagChecks    []lagCheck   // ticks that fixed review draws, to check against drand's own round
+	secondhand   bool         // the entries being applied didn't come from the host as it logged them
 	seenDrand    drandReading // drand's latest round as last read and verified under the swarm's beacon
 	checkErr     string       // why the last periodic check of the host's checkpoint failed, if it did
 	pausePosted  *Pause       // the worker's pause this bridge last posted (worker-status.json), nil when none
@@ -971,9 +972,10 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			// Only a tick fetched as the host's newest, or logged after the replica last held the host's whole log,
 			// is measured, and only once a checkpoint said which that is: a replay or a catch-up meets ticks logged
 			// long before this bridge received them, while a host that follows a tick with another entry before this
-			// bridge looks mustn't hide it.
-			measured := b.cfg.DrandURL != "" && line == 0 && b.hostSize > 0 &&
-				(e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
+			// bridge looks mustn't hide it. One logged before the tenure's base, or that an exit's target carried
+			// after the host stopped serving it, was received from another host than the one that logged it.
+			measured := b.cfg.DrandURL != "" && line == 0 && !b.secondhand && b.hostSize > 0 &&
+				e.Index >= b.tenureBase && (e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
 			if c, ok := drawLagCheck(b.st, e.Index, eff.Scheduled); ok && measured {
 				b.lagChecks = append(b.lagChecks, c)
 			}
