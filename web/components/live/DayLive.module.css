@@ -63,9 +63,14 @@
   text-underline-offset: 3px;
 }
 
-/* A step that just arrived lights up once, as the activity feed's do. */
+/* A step that just arrived lights up once, as the activity feed's do. Its time, faint at rest, reads brighter while the
+   light fades, so it keeps its contrast on the tint (--text-3 on it falls under 4.5:1 in the dark scheme). */
 .list li.fresh {
   animation: day-arrive 1.6s ease-out;
+}
+
+.list li.fresh time {
+  animation: day-arrive-faint 1.6s ease-out;
 }
 
 @keyframes day-arrive {
@@ -77,8 +82,15 @@
   }
 }
 
+@keyframes day-arrive-faint {
+  from {
+    color: var(--text-2);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .list li.fresh {
+  .list li.fresh,
+  .list li.fresh time {
     animation: none;
   }
 }

@@ -5,6 +5,7 @@
  * sees them, and the fake index's data stays as it is.
  */
 import { expect, type Page, type Request, type Route } from "@playwright/test";
+import { contrastAsItArrives } from "./checks.mts";
 import { build, HOST } from "./fake-index.mjs";
 
 const data = build(process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date());
@@ -280,4 +281,6 @@ export async function todayLive(p: Page) {
   const list = p.getByRole("region", { name: "As it happens" });
   await expect(list.locator("li").first(), "what happened shows at once").toContainText("claimed", { timeout: 15_000 });
   await stayed(p, reads);
+  // It lights up as it arrives, and its time, faint at rest, stays readable on the light: axe once saw it mid-fade.
+  expect(await contrastAsItArrives(p, 'section[aria-labelledby="day-live"] ol > li:first-child'), "what just arrived keeps its contrast as it lights up").toEqual([]);
 }
