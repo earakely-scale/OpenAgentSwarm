@@ -284,6 +284,20 @@ func TestAFinalCheckpointBeforeTheStallWasDueStillHeldTheHandoff(t *testing.T) {
 	}
 }
 
+// TestAnExitJustBeforeThisBridgesDeadlineStillNamesTheMember checks a handoff nothing held up: a final checkpoint
+// covered the frozen log at this bridge's first read, and the incoming member, down in a soak, never took it. An exit
+// another member posted once it found the handoff stalled, before this bridge's own deadline (its first read came a
+// round after the freeze), doesn't make the alarm say the handoff waits on that exit: the member is named.
+func TestAnExitJustBeforeThisBridgesDeadlineStillNamesTheMember(t *testing.T) {
+	b := frozenForSBB()
+	b.firstNotice = &exitNotice{Kind: "handoff", Author: "alice", Round: 160,
+		Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[2]}}
+	open := alarmsAt(b, 165, false)
+	if len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") {
+		t.Fatalf("an exit after the stall was due, with nothing holding the member: %q", open)
+	}
+}
+
 // postsAt sets drand's round and has the bridge note n of its posts to relay rp answered with status: taken (200) or,
 // as a relay answers a post it refuses, status and why.
 func postsAt(b *Bridge, round uint64, rp state.Relay, n, status int, why string) {
