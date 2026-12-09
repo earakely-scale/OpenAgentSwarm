@@ -60,6 +60,9 @@ export async function holdFeed(p: Page) {
  */
 export async function push(p: Page, events: object[]) {
   const h = held.get(p)!;
+  // A page a cache kept from long ago reads itself again a few times as it opens (Freshen), and a read waits for the
+  // reader to be still: those go out first, so that a read after the events is one they brought.
+  await expect(p.locator("html"), "the page has no read of its own still to go out").not.toHaveAttribute("data-reading", { timeout: 20_000 });
   h.events.push(...(events as Ev[]));
   // Each swarm's newest ask the page still waits on; its older ones it gave up on, or will.
   const newest = new Map<string | null, Route>();

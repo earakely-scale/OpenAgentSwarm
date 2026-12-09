@@ -67,7 +67,21 @@ let land: ((read: () => void) => void) | undefined;
 const LANDING_MS = 15_000;
 let landingSince = 0;
 
+/**
+ * Marks the document (data-reading) while the page has a read of itself decided on and still to go out: a copy a cache
+ * kept from long ago catching up (Freshen), or a read waiting for the reader to be still. Once it's gone, a read that
+ * follows is one the page decided on later, for what it heard since.
+ */
+function marked() {
+  document.documentElement.toggleAttribute("data-reading", !!(pending || timer));
+}
+
 function attempt() {
+  tryRead();
+  marked();
+}
+
+function tryRead() {
   clearTimeout(pendingTimer);
   const p = pending;
   if (!p) return;
@@ -271,10 +285,12 @@ function retry(again: () => void) {
   tries++;
   timer = setTimeout(() => {
     timer = undefined;
+    marked();
     if (!stale()) return;
     again();
     retry(again);
   }, 1500 * tries);
+  marked();
 }
 
 /**
