@@ -33,39 +33,49 @@ async function arrival(p: Page, path: string) {
   await p.waitForFunction((url) => performance.getEntriesByName(url).length > 0, r.url());
 }
 
-/** Records, from before the first script runs, each view transition the page starts and whether anything in it moves. */
+/** Records, from before the first script runs, each view transition the page starts, the class its page carried as it
+ * started (whether the site meant it to fade), and whether anything in it moves. */
 function recordTransitions() {
-  const w = window as unknown as { __vt: boolean[]; __vtBegun: Promise<void>[] };
+  const w = window as unknown as { __vt: { as: string; faded: boolean; why?: string }[]; __vtBegun: Promise<void>[] };
   w.__vt = [];
   w.__vtBegun = [];
   const start = document.startViewTransition?.bind(document);
   if (start)
     document.startViewTransition = ((arg: StartViewTransitionOptions | ViewTransitionUpdateCallback) => {
+      const as = [...new Set([...document.querySelectorAll("body *")].map((e) => getComputedStyle(e).viewTransitionClass).filter((c) => c && c !== "none"))].join(" ") || "none";
       const t = start(arg as StartViewTransitionOptions);
-      const i = w.__vt.push(false) - 1;
+      const vt: { as: string; faded: boolean; why?: string } = { as, faded: false };
+      w.__vt.push(vt);
       w.__vtBegun.push(
         t.ready.then(
           () => {
-            w.__vt[i] = document.getAnimations().some((a) => {
+            vt.faded = document.getAnimations().some((a) => {
               const e = a.effect as KeyframeEffect | null;
               return !!e?.pseudoElement?.startsWith("::view-transition") && Number(e.getComputedTiming().duration) > 0;
             });
           },
-          () => {},
+          (e) => void (vt.why = String(e)),
         ),
       );
       return t;
     }) as typeof document.startViewTransition;
 }
 /** How many view transitions have started so far, and how many of them animated, once those started have begun: their
- * animations are known as each is ready, however long a busy browser takes to get there. */
+ * animations are known as each is ready, however long a busy browser takes to get there. `said` names each one's class
+ * as it started, and why it was skipped if it was, for a failure to say. */
 async function transitions(p: Page) {
   await p.waitForTimeout(300);
-  return p.evaluate(async () => {
-    const w = window as unknown as { __vt: boolean[]; __vtBegun: Promise<void>[] };
+  const vt = await p.evaluate(async () => {
+    const w = window as unknown as { __vt: { as: string; faded: boolean; why?: string }[]; __vtBegun: Promise<void>[] };
     await Promise.all(w.__vtBegun);
-    return { started: w.__vt.length, faded: w.__vt.filter(Boolean).length };
+    return w.__vt;
   });
+  return { started: vt.length, faded: vt.filter((t) => t.faded).length, said: vt.map((t) => `${t.as}${t.why ? ` (skipped: ${t.why})` : t.faded ? "" : " (nothing moved)"}`).join(", ") };
+}
+/** Checks the transitions so far against what's wanted, saying each one's class and fate when they differ. */
+async function expectTransitions(p: Page, what: string, want: { started: number; faded: number }) {
+  const { said, ...got } = await transitions(p);
+  expect(got, `${what}: ${said || "none started"}`).toEqual(want);
 }
 
 test.describe("moving around a swarm", () => {
@@ -95,7 +105,7 @@ test.describe("moving around a swarm", () => {
     const still = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
     await page.evaluate(() => (window as unknown as { next: { router: { refresh: () => void } } }).next.router.refresh());
     await page.waitForTimeout(500);
-    expect(await transitions(page), "a refresh changes the page in place").toEqual({ started: 0, faded: 0 });
+    await expectTransitions(page, "a refresh changes the page in place", { started: 0, faded: 0 });
     const agents = tab(page, "/agents");
     if (info.project.use.hasTouch) await agents.tap();
     else {
@@ -108,10 +118,10 @@ test.describe("moving around a swarm", () => {
     await expect(page).toHaveURL(`${BIG}/agents`);
     await expect(agents).toHaveAttribute("aria-current", "page");
     const moved = supported && !still ? 1 : 0;
-    expect(await transitions(page), "a move by a link fades the page, and a reader who asks for less motion gets no transition").toEqual({ started: moved, faded: moved });
+    await expectTransitions(page, "a move by a link fades the page, and a reader who asks for less motion gets no transition", { started: moved, faded: moved });
     await page.goBack();
     await expect(page).toHaveURL(`${BIG}/tasks`);
-    expect(await transitions(page), "Back changes the page in place").toEqual({ started: moved, faded: moved });
+    await expectTransitions(page, "Back changes the page in place", { started: moved, faded: moved });
   });
 
   test("a move that waits on the server shows a bar until its page is shown, unfaded", async ({ page }, info) => {
@@ -133,7 +143,7 @@ test.describe("moving around a swarm", () => {
     await expect(bar).toHaveCSS("opacity", "1");
     await expect(page).toHaveURL(`${BIG}/days`, { timeout: 10_000 });
     await expect(bar).not.toHaveAttribute("data-on");
-    expect(await transitions(page), "the page appears as it arrives, without the fade").toEqual({ started: 0, faded: 0 });
+    await expectTransitions(page, "the page appears as it arrives, without the fade", { started: 0, faded: 0 });
   });
 
   test("a click that comes before the reach's page has arrived reads the page once, and shows its skeleton unfaded", async ({ page }, info) => {
@@ -159,7 +169,7 @@ test.describe("moving around a swarm", () => {
     await expect(page.locator(".task-head h1")).toBeVisible();
     await page.waitForTimeout(800);
     expect(all.filter((p) => p === href), "the click read the page itself, and the reach sent no read of it after").toEqual([href]);
-    expect(await transitions(page), "the page appears as it arrives, without the fade").toEqual({ started: 0, faded: 0 });
+    await expectTransitions(page, "the page appears as it arrives, without the fade", { started: 0, faded: 0 });
   });
 
   test("keys stepping through a list fetch the whole page only of the item they stop on", async ({ page }, info) => {
