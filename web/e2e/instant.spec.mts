@@ -24,10 +24,13 @@ function reads(p: Page) {
   return seen;
 }
 
-/** Resolves once the whole page at path, fetched as a link to it is reached for, has arrived. */
+/** Resolves once the whole page at path, fetched as a link to it is reached for, has arrived, and the page knows it
+ * has: the page learns of the fetch from its resource timing (components/nav/track.ts), which a busy browser writes a
+ * moment after the network is done with it, and a move before that is one that waits on the server. */
 async function arrival(p: Page, path: string) {
   const r = await p.waitForResponse((r) => new URL(r.url()).pathname === path && !r.request().headers()["next-router-prefetch"]);
   await r.finished();
+  await p.waitForFunction((url) => performance.getEntriesByName(url).length > 0, r.url());
 }
 
 /** Records, from before the first script runs, each view transition the page starts and whether anything in it moves. */
