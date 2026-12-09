@@ -2841,6 +2841,7 @@ export const PAGES: Row[] = [
   { name: "a big swarm's tasks, a page", path: `/api/tasks?host=${HOST}&handle=big&status=open&q=lemma&offset=50`, fetch: "json", down: 503 },
   { name: "a big swarm's tasks by plan", path: `/api/tasks?host=${HOST}&handle=big&view=plans`, fetch: "json", down: 503 },
   { name: "a big swarm's tasks on the map", path: `/api/tasks?host=${HOST}&handle=big&view=map&q=${enc("<script>")}`, fetch: "json", down: 503 },
+  { name: "the titles of a swarm's accepted work, as its overview reads them once loaded", path: `/api/tasks?host=${HOST}&handle=big&view=titles`, fetch: "json", down: 503 },
   { name: "an embed's refresh", path: (s) => `/api/embed?host=${HOST}&handle=${s.handle}`, fetch: "json", down: 503 },
   { name: "a change for the review", path: (s) => !!s.repo && `/api/diff?${new URLSearchParams({ swarm: s.id, repo: s.repo, to: s.commit! })}`, fetch: "json" },
   { name: "a file's lines for the review", path: (s) => !!s.repo && `/api/blob?${new URLSearchParams({ swarm: s.id, repo: s.repo, ref: s.commit!, path: "README.md" })}`, fetch: "json" },

@@ -43,7 +43,8 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
     };
     const record = (): SavedSwarm => {
       const { live, swarm } = latest.current;
-      return { v: 1, ...swarm, at: Date.now(), tasks: [...live.world.tasks.values()], counts: live.world.counts, holds: holdRows(live.world.holds), members: [...live.world.members.values()], events: live.events.slice(0, EVENTS) };
+      const tasks = [...live.world.tasks.values()].map((t) => (t.title || !live.titles.has(t.id) ? t : { ...t, title: live.titles.get(t.id)! }));
+      return { v: 1, ...swarm, at: Date.now(), tasks, counts: live.world.counts, holds: holdRows(live.world.holds), members: [...live.world.members.values()], events: live.events.slice(0, EVENTS) };
     };
     const write = (leaving: boolean) => {
       window.clearTimeout(timer);
@@ -85,7 +86,7 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
   useEffect(() => {
     dirty.current = true;
     flush.current();
-  }, [live.world, live.events]);
+  }, [live.world, live.events, live.titles]);
 
   return null;
 }

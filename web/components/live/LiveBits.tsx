@@ -102,14 +102,14 @@ export function useOrbitData() {
     return [...all.filter((t) => t.status !== "accepted"), ...all.filter((t) => t.status === "accepted").sort((a, b) => at(a.id) - at(b.id))];
   }, [live.world.tasks]);
   const members = useMemo(() => [...live.world.members.values()], [live.world.members]);
-  return { tasks, members, counts: live.world.counts, status: live.status };
+  return { tasks, members, counts: live.world.counts, status: live.status, titles: live.titles };
 }
 
 export function LiveOrbit({ name, base, timelineUrl }: { name: string; base: string; timelineUrl: string }) {
-  const { tasks, members, counts, status } = useOrbitData();
+  const { tasks, members, counts, status, titles } = useOrbitData();
   return (
     <div className={styles.orbitWrap}>
-      <SwarmOrbit name={name} base={base} timelineUrl={timelineUrl} members={members} tasks={tasks} counts={counts} />
+      <SwarmOrbit name={name} base={base} timelineUrl={timelineUrl} members={members} tasks={tasks} counts={counts} lateTitles={titles} />
       <div className={styles.corner}>
         <LiveBadge status={status} />
         <IntentLink href={`${base}/watch`} className={styles.watch} aria-label="Watch this swarm full screen">

@@ -119,6 +119,7 @@ export function SwarmOrbit({
   counts: all,
   compact,
   moment,
+  lateTitles,
 }: {
   name: string;
   base: string;
@@ -135,11 +136,13 @@ export function SwarmOrbit({
    * as often as not, and at a big swarm's size they'd be most of the page.
    */
   moment?: OrbitMoment;
+  /** The titles of work `tasks` names without one, read once the page has loaded. */
+  lateTitles?: ReadonlyMap<string, string>;
 }) {
   const inBrowser = useSyncExternalStore(unchanging, () => true, () => false);
   const [placed, setPlaced] = useState<Map<string, number>>();
   const live = useMemo(() => nowSnap(tasks, members, placed), [tasks, members, placed]);
-  const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title])), [tasks]);
+  const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title || lateTitles?.get(t.id) || ""])), [tasks, lateTitles]);
   const [mode, setMode] = useState<"live" | "loading" | "replay" | "error">("live");
   const [events, setEvents] = useState<Ev[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -569,7 +572,7 @@ export function SwarmOrbit({
         )}
         {hover && hoverTask && (
           <div className={`orbit-tip${hover.y < H * 0.25 ? " below" : ""}`} style={{ left: `${(hover.x / W) * 100}%`, top: `${(hover.y / H) * 100}%` }} role="tooltip">
-            <b>{clip(allTitles.get(hover.id) ?? hover.id, 90)}</b>
+            <b>{clip(allTitles.get(hover.id) || hover.id, 90)}</b>
             <span>
               {hoverTask.s === "claimed" ? `held by ${hoverTask.who}` : hoverTask.s === "submitted" ? `in review, by ${hoverTask.who}` : hoverTask.s === "accepted" ? "accepted" : hoverTask.s === "human" ? "waiting for a person" : "open"}
             </span>
