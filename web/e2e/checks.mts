@@ -42,6 +42,10 @@ const REFUSED = /^Fetch API cannot load (\S+) due to access control checks\.$/m;
  * text, or, from a Firefox page already on its way out, as a handle Playwright can no longer read (JSHandle@object). */
 const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. (TypeError: (Load failed|NetworkError when attempting to fetch resource\.)|JSHandle@object$)/;
 const LEFT_MS = 2000;
+/** Firefox's word for a static file the site's worker answers (lib/pwa/worker.ts) whose load a navigation of the page
+ * called off (NS_BINDING_ABORTED): the worker's fetch of it is cancelled with it, its answer fails, and Firefox says so
+ * of the page it leaves. Within a moment of a navigation of the page, it is the leaving page's, as LEFT_READ is. */
+const LEFT_LOAD = /^\[JavaScript Error: "Failed to load ‘\S+\/_next\/static\/\S+’\. A ServiceWorker intercepted the request and encountered an unexpected error\."/;
 
 type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
 
@@ -106,7 +110,7 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
     const where = m.location().url;
     if (where && own && (where === own() || documents.has(where)) && m.text().startsWith("Failed to load resource")) return;
     if (allow?.test(`${m.text()} ${where}`)) return;
-    const left = LEFT_READ.test(m.text());
+    const left = LEFT_READ.test(m.text()) || LEFT_LOAD.test(m.text());
     if (left && Date.now() - moved <= LEFT_MS) return;
     const said = `console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`;
     problems.push(said);
