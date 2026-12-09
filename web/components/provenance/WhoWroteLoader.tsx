@@ -1,7 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import { browserOnly } from "@/components/browserOnly";
 import { askProv } from "@/lib/provenanceAsk";
 import type { Blame } from "@/lib/provenanceTypes";
 import p from "./WhoWroteLoader.module.css";
@@ -17,7 +17,7 @@ function Held() {
   );
 }
 
-const WhoWrote = dynamic(() => import("./WhoWrote").then((m) => m.WhoWrote), { ssr: false, loading: Held });
+const WhoWrote = browserOnly(() => import("./WhoWrote").then((m) => m.WhoWrote), <Held />);
 
 type Props = { host: string; handle: string; repo: string; path: string; refId: string };
 

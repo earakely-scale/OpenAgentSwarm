@@ -6,7 +6,8 @@
 
 import type { Hold } from "./live";
 import { milestones, type Milestone } from "./milestones";
-import { eventsOf, nowSnap, replayStart, replayTo, type Ev, type OrbitMember, type OrbitTask, type Replay, type Snap } from "./orbit";
+import { nowSnap, type Ev, type OrbitMember, type OrbitTask, type Snap } from "./orbit";
+import { eventsOf, replayStart, replayTo, type Replay } from "./orbitReplay";
 import type { Post, Timeline } from "./types";
 
 export type StepLife = { head: string; task?: string; author?: string; at?: string; dropped?: string };

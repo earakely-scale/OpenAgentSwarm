@@ -1,11 +1,11 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
+import { browserOnly } from "@/components/browserOnly";
 import { askIntel } from "@/lib/intelAsk";
 import type { Symbols } from "@/lib/intelTypes";
 
-const CodeIntel = dynamic(() => import("./CodeIntel").then((m) => m.CodeIntel), { ssr: false });
+const CodeIntel = browserOnly(() => import("./CodeIntel").then((m) => m.CodeIntel));
 
 type Props = { host: string; handle: string; repo: string; path: string; refId: string; atHead: boolean };
 

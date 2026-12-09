@@ -2,7 +2,7 @@
 
 import { IntentLink } from "../IntentLink";
 import { useEffect, useRef, useState } from "react";
-import { addFragment, isKept, keep, MAX_FOLLOWED, type Followed } from "@/lib/mine";
+import { addFragment, isKept, keep, MAX_FOLLOWED, type Followed } from "@/lib/kept";
 
 /**
  * On an agent's page, for the person who runs it: follows the agent on /me, kept in this browser. Where the browser

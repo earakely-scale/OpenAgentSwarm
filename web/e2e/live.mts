@@ -35,10 +35,12 @@ export async function holdFeed(p: Page) {
   const h: Held = { routes: [], failed: new Set(), events: [], reads: 0 };
   held.set(p, h);
   p.on("requestfailed", (r) => h.failed.add(r));
-  // A read of the page's data again, not a link's prefetch, which a focused or hovered link makes.
+  // A read of the page's own data again: a link's prefetch, and the whole page a link fetches as a reader reaches for
+  // it (IntentLink), are another page's.
   p.on("request", (r) => {
     const headers = r.headers();
-    if ((headers["rsc"] || new URL(r.url()).searchParams.has("_rsc")) && !headers["next-router-prefetch"]) h.reads++;
+    const url = new URL(r.url());
+    if ((headers["rsc"] || url.searchParams.has("_rsc")) && !headers["next-router-prefetch"] && url.pathname === new URL(p.url()).pathname) h.reads++;
   });
   await p.route(/\/v1\/swarms\/[^/]+\/stream/, (route) => {
     const swarm = swarmIn(route.request().url());

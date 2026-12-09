@@ -2,7 +2,7 @@
 
 import { IntentLink } from "./IntentLink";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ago, clip, namesText, plain } from "@/lib/format";
 import { isTaskEvent } from "@/lib/liveEvent";
@@ -18,7 +18,10 @@ import { LiveBar, tell } from "./live/Tell";
 import { useFeed } from "./live/useFeed";
 import { useSteady } from "./live/useSteady";
 import { Waiting } from "./live/Waiting";
-import { TaskMap } from "./TaskMap";
+
+/** The map of tasks, which few readers open, loaded as its tab is reached for. */
+const loadMap = () => import("./TaskMap");
+const TaskMap = lazy(() => loadMap().then((m) => ({ default: m.TaskMap })));
 
 const TONE: Record<string, [string, string]> = {
   open: ["open", ""],
@@ -282,7 +285,7 @@ export function TaskBrowser({
               <button role="tab" aria-selected={view === "plans"} onClick={() => set("view", "plans")}>
                 By plan<span>{plans}</span>
               </button>
-              <button role="tab" aria-selected={view === "map"} onClick={() => set("view", "map")}>
+              <button role="tab" aria-selected={view === "map"} onClick={() => set("view", "map")} onPointerEnter={() => void loadMap()} onFocus={() => void loadMap()}>
                 Map
               </button>
             </div>
@@ -311,13 +314,15 @@ export function TaskBrowser({
           waiting("the plans", planView)
         )
       ) : view === "map" ? (
-        !paged ? (
-          <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} />
-        ) : mapped ? (
-          <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} />
-        ) : (
-          waiting("the map", mapView)
-        )
+        <Suspense fallback={waiting("the map", { busy: true, retry: () => {} })}>
+          {!paged ? (
+            <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} />
+          ) : mapped ? (
+            <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} />
+          ) : (
+            waiting("the map", mapView)
+          )}
+        </Suspense>
       ) : paged && !remote ? (
         waiting("the tasks", list)
       ) : rowsShown.length === 0 ? (

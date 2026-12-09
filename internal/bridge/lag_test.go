@@ -22,11 +22,9 @@ import (
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 )
 
-// TestTicksLagSeesATickTheHostFollowedAtOnce checks that a bridge following its host measures every tick that fixed
-// review draws logged since it last held the host's whole log, not only the host's newest entry: a host that logs a
-// lagging tick, sends no event and logs one more entry before the bridge's next checkpoint check would otherwise hide
-// the tick behind that entry.
-func TestTicksLagSeesATickTheHostFollowedAtOnce(t *testing.T) {
+// drawTickLog writes a generated rules-4 log and returns it, its entries, the first tick in it that fixed review
+// draws with an entry after it, and that tick's round.
+func drawTickLog(t *testing.T) (string, *loadLog, []host.Entry, int64, uint64) {
 	path := filepath.Join(t.TempDir(), "log.jsonl")
 	g := newLoadLog(t, path, 5)
 	g.genesis(4)
@@ -64,7 +62,16 @@ func TestTicksLagSeesATickTheHostFollowedAtOnce(t *testing.T) {
 	if a, ok := m.Action(); !ok || a.Decode(&tick) != nil {
 		t.Fatal("the tick's action doesn't decode")
 	}
-	latest := tick.Round + 1000
+	return path, g, entries, at, tick.Round
+}
+
+// TestTicksLagSeesATickTheHostFollowedAtOnce checks that a bridge following its host measures every tick that fixed
+// review draws logged since it last held the host's whole log, not only the host's newest entry: a host that logs a
+// lagging tick, sends no event and logs one more entry before the bridge's next checkpoint check would otherwise hide
+// the tick behind that entry.
+func TestTicksLagSeesATickTheHostFollowedAtOnce(t *testing.T) {
+	path, g, entries, at, round := drawTickLog(t)
+	latest := round + 1000
 	drandSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%s"}`, latest,
 			hex.EncodeToString(g.chain.Sign(latest)))
@@ -126,7 +133,7 @@ func TestTicksLagSeesATickTheHostFollowedAtOnce(t *testing.T) {
 	}
 	if !lag {
 		t.Fatalf("the tick at entry %d fixed draws from round %d with drand at %d, and the host logged entry %d "+
-			"after it before the bridge looked: alarms %v", at, tick.Round, latest, at+1, b.alarms)
+			"after it before the bridge looked: alarms %v", at, round, latest, at+1, b.alarms)
 	}
 }
 
@@ -148,5 +155,87 @@ func TestTicksLagFromTheDelay(t *testing.T) {
 			t.Fatalf("drand %d rounds past a tick whose first draw is %d rounds after it: alarms %v", lag, delay,
 				b.alarms)
 		}
+	}
+}
+
+// TestTicksLagNotForATickAnExitCarried checks that a bridge doesn't measure a tick it gets from another host than the
+// one that logged it: the host logged it and a checkpoint covering it, then stopped answering before the bridge
+// fetched it, and the bridge received it only from the standby an exit moves to, from its copy as the exit is
+// signed or from the swarm it serves once the bridge follows it, long after the host could have logged it on time.
+func TestTicksLagNotForATickAnExitCarried(t *testing.T) {
+	path, g, entries, at, round := drawTickLog(t)
+	latest := round + 1000
+	drandSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%s"}`, latest,
+			hex.EncodeToString(g.chain.Sign(latest)))
+	}))
+	defer drandSrv.Close()
+	signer, err := tlog.NewSigner("standby.example", g.host.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/checkpoint"):
+			cp, err := signer.Checkpoint("standby.example/s/"+g.st.SwarmID+"/1", at+1, sumtlog.Hash{})
+			if err != nil {
+				t.Error(err)
+			}
+			w.Write(cp)
+		case strings.HasSuffix(r.URL.Path, "/entries"):
+			from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+			out := []host.Entry{}
+			for i := from; i <= at; i++ {
+				out = append(out, entries[i])
+			}
+			json.NewEncoder(w).Encode(out)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer target.Close()
+	for _, via := range []string{"the target's copy", "the swarm the target serves"} {
+		dir := loadMembership(t, path, g, at)
+		cfg, err := ReadConfig(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.DrandURL, cfg.SwarmURL = drandSrv.URL, "http://stopped.example/s/lag"
+		if err := WriteConfig(dir, cfg); err != nil {
+			t.Fatal(err)
+		}
+		b, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.mu.Lock()
+		b.hostSize, b.followFrom = at+1, at // the host's last checkpoint covered the tick, its newest entry
+		b.mu.Unlock()
+		ctx := context.Background()
+		if via == "the target's copy" {
+			b.fetchCarried(ctx, state.ExitStatement{BaseSize: at + 1, Target: state.Standby{Name: "standby",
+				URL: target.URL}})
+		} else {
+			b.mu.Lock() // following the exit, as tryRepoint does
+			b.cfg.SwarmURL, b.cfg.HostVKey = target.URL+"/s/lag", signer.VKey
+			b.cp, b.cpRaw, b.hostSize, b.followFrom, b.tenureBase = nil, "", 0, 0, at+1
+			b.mu.Unlock()
+			if err := b.CheckCheckpoint(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.catchUp(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := b.EntryCount(); n != at+1 {
+			t.Fatalf("%s: the replica holds %d entries after the carried tick, want %d", via, n, at+1)
+		}
+		b.pollDrand(ctx)
+		for _, a := range b.alarms {
+			if strings.Contains(a, "TICKS LAG") {
+				t.Fatalf("a tick from %s: %s", via, a)
+			}
+		}
+		b.Close()
 	}
 }
