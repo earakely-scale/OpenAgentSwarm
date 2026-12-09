@@ -4,9 +4,9 @@ import { HOST } from "./fake-index.mjs";
 
 /**
  * Moving around a swarm (components/IntentLink.tsx, app/s/[host]/[handle]/template.tsx): a link fetches its whole page
- * as a reader reaches for it and the click answers from that, a move by a link fades the page while a refresh or Back
- * changes it in place and a reader who asks for less motion gets none, and a move that takes a moment shows a bar and,
- * to a task, an agent or code, a skeleton of the page (components/nav/Pending.tsx).
+ * as a reader reaches for it and the click answers from that, a quick move by a link fades the page while a refresh or
+ * Back changes it in place and a reader who asks for less motion gets none, and a move that takes a moment shows a bar
+ * and, to a task, an agent or code, a skeleton of the page (components/nav/Pending.tsx), then the page unfaded.
  */
 
 const BIG = `/s/${HOST}/big`;
@@ -83,7 +83,13 @@ test.describe("moving around a swarm", () => {
     expect(await transitions(page), "a refresh changes the page in place").toEqual({ started: 0, faded: 0 });
     const agents = tab(page, "/agents");
     if (info.project.use.hasTouch) await agents.tap();
-    else await agents.click();
+    else {
+      // A move the reach fetched for fades; one that waits on the server shows its page unfaded.
+      const fetched = page.waitForResponse((r) => new URL(r.url()).pathname === `${BIG}/agents` && !r.request().headers()["next-router-prefetch"]);
+      await agents.hover();
+      await fetched;
+      await agents.click();
+    }
     await expect(page).toHaveURL(`${BIG}/agents`);
     await expect(agents).toHaveAttribute("aria-current", "page");
     const moved = supported && !still ? 1 : 0;
@@ -93,8 +99,9 @@ test.describe("moving around a swarm", () => {
     expect(await transitions(page), "Back changes the page in place").toEqual({ started: moved, faded: moved });
   });
 
-  test("a move that takes a moment shows a bar until its page is shown", async ({ page }, info) => {
+  test("a move that waits on the server shows a bar until its page is shown, unfaded", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "the bar is the same in every browser and at every size");
+    await page.addInitScript(recordTransitions);
     await page.goto(`${BIG}/tasks`, { waitUntil: "load" });
     const bar = page.locator(".nav-progress");
     await expect(bar).toHaveCSS("opacity", "0");
@@ -111,6 +118,7 @@ test.describe("moving around a swarm", () => {
     await expect(bar).toHaveCSS("opacity", "1");
     await expect(page).toHaveURL(`${BIG}/days`, { timeout: 10_000 });
     await expect(bar).not.toHaveAttribute("data-on");
+    expect(await transitions(page), "the page appears as it arrives, without the fade").toEqual({ started: 0, faded: 0 });
   });
 
   test("a move to a task that takes a moment shows a skeleton of it until it is shown, and a quick one shows none", async ({ page }, info) => {

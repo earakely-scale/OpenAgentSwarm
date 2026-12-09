@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LATE_MS, navFrom, navTo, watchNav } from "@/lib/nav";
+import { navFrom, navLate, navTo, watchNav } from "@/lib/nav";
 import { shapeOf } from "./shapes";
 
 /** The skeleton, once loaded: held as itself rather than through React's lazy, whose first render suspends even on a
@@ -15,10 +15,10 @@ const load = () =>
 
 /**
  * A swarm's page, and in its place, once a move by a link to a page that renders when it's first read (a task, an
- * agent, a file) has taken LATE_MS, a skeleton of that page until it is shown, which the move's view transition fades
- * into it. A quick move, a move to a tab, and one before the skeleton has loaded (once the first page is idle, or as a
- * move sets off) leave the page as it is, under the bar. The skeleton is drawn in the browser only, so a page's own
- * HTML never holds one.
+ * agent, a file) has waited on the server for lib/nav.ts's LATE_MS, a skeleton of that page until the page is shown in
+ * its place. A quick move, one the reach fetched for, a move to a tab, and one before the skeleton has loaded (once the
+ * first page is idle, or as a move sets off) leave the page as it is, under the bar. The skeleton is drawn in the
+ * browser only, so a page's own HTML never holds one.
  */
 export function Pending({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -40,22 +40,17 @@ export function Pending({ children }: { children: React.ReactNode }) {
   }, []);
 
   // A move is watched without a render as it begins, inside the transition that carries it: this renders only once
-  // the move has taken LATE_MS.
-  useEffect(() => {
-    let t: number | undefined;
-    const stop = watchNav(() => {
-      window.clearTimeout(t);
-      const from = navFrom();
-      const to = navTo();
-      if (!from || !to) return setLate(undefined);
-      if (!PageSkeleton) void load().then(() => setReady(true), () => {});
-      t = window.setTimeout(() => setLate(to), LATE_MS);
-    });
-    return () => {
-      stop();
-      window.clearTimeout(t);
-    };
-  }, []);
+  // the move has waited LATE_MS.
+  useEffect(
+    () =>
+      watchNav(() => {
+        const to = navTo();
+        if (!navFrom() || !to) return setLate(undefined);
+        if (!PageSkeleton) void load().then(() => setReady(true), () => {});
+        if (navLate()) setLate(to);
+      }),
+    [],
+  );
 
   // The router shows the page in the render that gives the new path: the skeleton leaves in that one.
   const shape = ready && late && late !== new URL(path, location.href).pathname ? shapeOf(path, late) : undefined;

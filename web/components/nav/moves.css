@@ -8,8 +8,8 @@
  * browser snapshots only the page: the move's first frame comes 20 to 40 ms sooner than with the whole document
  * captured and cross-faded. Any other view transition, which React starts as a swarm's pages are entered anew (Back
  * to another swarm's page), runs still. A move that takes a moment shows a bar across the top, but only once it has
- * taken lib/nav.ts's LATE_MS, 180 ms, so an instant move shows none. A reader who asks for less motion sees neither
- * move nor sweep.
+ * taken lib/nav.ts's LATE_MS, 180 ms, so an instant move shows none; one that waits on the server that long shows its
+ * page as it arrives, unfaded. A reader who asks for less motion sees neither move nor sweep.
  */
 :root[data-moving] {
   view-transition-name: none;

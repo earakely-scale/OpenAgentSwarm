@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { useRef, type ComponentProps } from "react";
 import { leave } from "@/lib/leaving";
-import { navStarted } from "@/lib/nav";
+import { navReached, navStarted } from "@/lib/nav";
 
 type Props = Omit<ComponentProps<typeof Link>, "href" | "prefetch"> & { href: string };
 
@@ -33,6 +33,7 @@ export function IntentLink({ href, onMouseEnter, onMouseLeave, onTouchStart, onF
   const fetchPage = () => {
     drop();
     router.prefetch(href, FULL);
+    navReached(href);
   };
   const soon = () => {
     drop();
