@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { countFrames, listen, motion, overflow, settle } from "./checks.mts";
 import { SWARMS } from "./pages.mts";
@@ -311,15 +311,36 @@ test.describe("held still", () => {
     await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
     await page.clock.install();
     let reads: string[] = [];
+    let asked = 0;
+    const arriving = new Set<Request>();
     page.on("request", (r) => {
+      asked++;
+      arriving.add(r);
       const at = new URL(r.url()).pathname;
       const h = r.headers();
       if (at.startsWith("/api/") || at.endsWith("/stream") || (!!h["rsc"] && !h["next-router-prefetch"])) reads.push(at);
     });
+    page.on("requestfinished", (r) => arriving.delete(r));
+    page.on("requestfailed", (r) => arriving.delete(r));
     const says = () => page.evaluate(() => document.querySelector("main")!.innerText);
+    const hydrated = () => page.evaluate(() => [...document.querySelectorAll("main, main *")].every((e) => Object.keys(e).some((k) => k.startsWith("__reactFiber"))));
     for (const path of ["/status", "/infrastructure", "/swarms", `/me#add=${big.base.slice(3)}/founder`, `${big.base}/agents`, `${big.base}/history`, `${big.base}/watch`, `${big.base}/log`, big.base]) {
       await open(page, path);
-      await page.waitForLoadState("networkidle");
+      // What a page held still says and reads from then on is its hydrated self's, once it has all it opens with: the
+      // server draws it before it knows it's held (the status page's "every 30 s"), and once hydrated a part reads what
+      // the render left out or had older (a swarm's titles, the monitor's record) and a part drawn in the browser alone
+      // arrives (history's code growth), which on a slow runner all come after the network has first gone quiet. So the
+      // count starts once every element of the page's main has hydrated and, for a second, nothing has been asked for
+      // or is still arriving and the page has said the same.
+      await expect.poll(hydrated, { message: `${path} hydrates` }).toBe(true);
+      let was: string | undefined;
+      const settled = async () => {
+        const now = arriving.size ? undefined : `${asked}\n${await says()}`;
+        const same = now !== undefined && now === was;
+        was = now;
+        return same;
+      };
+      await expect.poll(settled, { message: `${path}: settles as it opens`, intervals: [1000], timeout: 20_000 }).toBe(true);
       reads = [];
       const before = await says();
       for (let i = 0; i < 14; i++) await page.clock.runFor(5000);
