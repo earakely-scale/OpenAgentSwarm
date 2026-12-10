@@ -261,7 +261,9 @@ func TestAFinalCheckpointBeforeTheStallWasDueStillHeldTheHandoff(t *testing.T) {
 		if open := alarmsAt(b, 158, false); len(open) != 0 {
 			t.Fatalf("before the stall is due: %q", open)
 		}
-		b.finalDrand = 160
+		// The witness came back as the stall came due (handoffDrand 151 + 10), and this bridge's next read, at 162, was
+		// its first with a final checkpoint covering the frozen log; no pass named the checkpoint meanwhile.
+		b.finalDrand = 162
 		if exit {
 			b.firstNotice = &exitNotice{Kind: "handoff", Author: "alice", Round: 163,
 				Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[2]}}
@@ -271,13 +273,13 @@ func TestAFinalCheckpointBeforeTheStallWasDueStillHeldTheHandoff(t *testing.T) {
 			t.Fatalf("handoff_rounds haven't passed since a final checkpoint covered the frozen log: %q", open)
 		}
 		if exit && (len(open) != 1 || !strings.Contains(open[0], "alice's exit to sb-c at entry 9, received at round "+
-			"163, before sb-b") || !strings.Contains(open[0], "with the way clear (from round 160") ||
+			"163, before sb-b") || !strings.Contains(open[0], "with the way clear (from round 162") ||
 			!strings.Contains(open[0], "waits on that exit, not on sb-b")) {
 			t.Fatalf("an exit posted before the member had handoff_rounds from the final checkpoint: %q", open)
 		}
-		open = alarmsAt(b, 171, false)
+		open = alarmsAt(b, 173, false)
 		named := len(open) == 1 && strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") &&
-			strings.Contains(open[0], "past round 160,")
+			strings.Contains(open[0], "past round 162,")
 		if named == exit {
 			t.Fatalf("handoff_rounds after the final checkpoint, an exit first %v: %q", exit, open)
 		}
@@ -295,6 +297,42 @@ func TestAnExitJustBeforeThisBridgesDeadlineStillNamesTheMember(t *testing.T) {
 	open := alarmsAt(b, 165, false)
 	if len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") {
 		t.Fatalf("an exit after the stall was due, with nothing holding the member: %q", open)
+	}
+}
+
+// TestAWinnerHeldByTheRelayIsntSilent checks a handoff whose winner posted its host.move just before the relay went
+// down, as in a soak where the relay was down three minutes right after the win: the winner claims the frozen log only
+// once it reads its move as the relay's first notice, so it has handoff_rounds from when the relay answers again, and
+// isn't named (nor its tenure skipped) the moment it does.
+func TestAWinnerHeldByTheRelayIsntSilent(t *testing.T) {
+	b := frozenForSBB()
+	b.firstNotice = &exitNotice{Move: true, Kind: "host.move", Author: "sb-b", Round: 152,
+		Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[1]}}
+	b.winnerRound = 152
+	alarmsAt(b, 153, true)
+	alarmsAt(b, 170, true)
+	if open := alarmsAt(b, 172, false); len(open) != 0 || b.silentWinnerLocked() {
+		t.Fatalf("the relay answers again 20 rounds after the win: %q", open)
+	}
+	open := alarmsAt(b, 183, false)
+	if len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b won the relay for tenure 2 at round 152") ||
+		!b.silentWinnerLocked() {
+		t.Fatalf("handoff_rounds after the relay answered, the winner silent: %q", open)
+	}
+}
+
+// TestAFinalCheckpointSecondsAfterTheFreezeHoldsNothing checks the handoff of the fast-clock soaks' false HANDOFF: the
+// frozen log's final checkpoint came a few rounds after this bridge's first read, as the witness cosigns any freeze, and
+// the member the log froze for was down. Members find the stall handoff_rounds after their first read and exit; the
+// alarm names the member, not the exit, since nothing held the member up when the stall came due.
+func TestAFinalCheckpointSecondsAfterTheFreezeHoldsNothing(t *testing.T) {
+	b := frozenForSBB()
+	b.finalDrand = 154
+	b.firstNotice = &exitNotice{Kind: "handoff", Author: "alice", Round: 162,
+		Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[2]}}
+	open := alarmsAt(b, 165, false)
+	if len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") {
+		t.Fatalf("an exit after the stall was due, the final checkpoint long since there: %q", open)
 	}
 }
 

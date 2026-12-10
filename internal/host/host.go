@@ -414,6 +414,7 @@ func (s *Swarm) freshen() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	s.DrainRelay(ctx) // as before an interval's tick, so a relayed message doesn't wait behind this one past its grace
 	if err := s.Tick(ctx, true); err != nil {
 		log.Printf("swarm %s: tick before an entry: %v", s.Handle, err)
 	}
@@ -924,6 +925,7 @@ func (h *Host) Run(ctx context.Context) {
 		case <-wake.C:
 			for _, s := range h.list() {
 				if d, ok := s.deadline(); ok && d <= h.drandNow() {
+					s.DrainRelay(ctx)
 					if err := s.tick(ctx, true, d); err != nil {
 						log.Printf("swarm %s: tick at a deadline: %v", s.Handle, err)
 						s.mu.Lock()

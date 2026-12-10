@@ -185,12 +185,13 @@ func (b *Bridge) handoffAlarmLocked() {
 	if raised {
 		return
 	}
-	// The way is clear from the latest of the handoff's first read, what a relay pass found let go, and, when no final
-	// checkpoint covered the frozen log at that first read, the first read after one did, whether or not a HANDOFF
-	// alarm named the checkpoint meanwhile: a witness back just before the stall was due lets go of a hold no alarm
-	// named.
+	// The way is clear from the latest of the handoff's first read, what a relay pass found let go, and, when the frozen
+	// log had no final checkpoint yet when the stall came due, the first read after one covered it, whether or not a
+	// HANDOFF alarm named the checkpoint meanwhile: a witness back just as the stall came due lets go of a hold no
+	// alarm named. A checkpoint that came before then, as a witness's cosignature does a few seconds after any
+	// freeze, held nothing the exit rule counts: members find the stall handoff_rounds after their first read.
 	clear := b.clearedAt
-	if b.finalDrand > b.handoffDrand {
+	if b.finalDrand > satAdd(b.handoffDrand, c.Handoff()) {
 		clear = max(clear, b.finalDrand)
 	}
 	from := max(b.handoffDrand, clear)
@@ -309,8 +310,11 @@ func (b *Bridge) heldAlarmLocked(held string, handoff uint64) string {
 // Members then skip its tenure (tenure + 2). Call with b.mu held.
 func (b *Bridge) silentWinnerLocked() bool {
 	c := b.st.CommitteeOn()
+	// The winner's handoff_rounds count from its win, or from when the relay this bridge reads answered again: the
+	// winner claims the frozen log only once it reads its host.move as the relay's first notice, so a relay down
+	// across the win holds it as it holds the members.
 	return c != nil && b.st.Handoff != nil && b.firstNotice != nil && b.firstNotice.Move && b.winnerRound > 0 &&
-		!b.winnerServed && b.drandRound > satAdd(b.winnerRound, c.Handoff())
+		!b.winnerServed && b.drandRound > satAdd(max(b.winnerRound, b.clearedAt), c.Handoff())
 }
 
 func satAdd(a, b uint64) uint64 {
@@ -1132,12 +1136,15 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 	b.mu.Lock()
 	standbys := b.exitTargetsLocked()
 	relay, target, base, frozenAt, baseNote := "", (*state.Standby)(nil), int64(0), int64(0), ""
-	if r := b.st.ReplacementRelay(); kind == "relay" && b.st.Moving != nil && r != nil {
+	if r := b.st.ReplacementRelay(); b.relayLostLocked() && b.st.Moving != nil && r != nil {
 		frozenAt = b.movedAt // a replacement's base holds the frozen log, the entry that froze it included
 		// The replacement of a lost relay takes the frozen log to the member it is frozen for, as a takeover without
 		// signatures would, its base note any member's copy of the frozen log should that member not answer; once
 		// this bridge holds the replacement's certificate and that member hasn't served for handoff_rounds, the skip of
-		// its tenure goes to the next member in rotation that answers, from the replacement's base.
+		// its tenure goes to the next member in rotation that answers, from the replacement's base. It goes out
+		// whatever this bridge found first: members whose messages wait find the host stalled too, and an exit that
+		// names no relay is one no relay orders once the swarm's is lost (ordersLocked), so posting that instead
+		// would leave the swarm frozen.
 		relay = r.VKey
 		if b.skippingLocked() {
 			tenure++
@@ -1569,7 +1576,7 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 	if s := b.entries.stored(); s < n && b.entries.missing == 0 {
 		unsaved = append(unsaved, b.entries.unsaved[:n-s]...)
 	}
-	b.st, b.entries, b.tree, b.tenureBase = b.newState(), entryFile{path: b.entries.path}, tlog.Tree{}, 0
+	b.st, b.entries, b.tree, b.tenureBase, b.tenureBases = b.newState(), entryFile{path: b.entries.path}, tlog.Tree{}, 0, nil
 	b.refused, b.frozen, b.upgrade = nil, nil, ""
 	b.closedAt, b.tickRounds, b.exitState, b.sizeMaps, b.movedAt = nil, nil, nil, nil, 0
 	b.submittedAt, b.reviewTook, b.records = nil, nil, nil
