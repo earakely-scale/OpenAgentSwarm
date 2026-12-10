@@ -251,7 +251,7 @@ export function StatusBoard({ initial }: { initial: Snapshot }) {
         {snap.unchecked > 0 && (
           <p className={s.note}>
             {plural(snap.unchecked, "more swarm")} the index follows {snap.unchecked === 1 ? "isn't" : "aren't"} checked here; each one&apos;s
-            integrity page shows its checks.
+            Checks page shows its checks.
           </p>
         )}
         {snap.oldIndex && (

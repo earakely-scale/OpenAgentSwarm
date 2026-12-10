@@ -48,7 +48,7 @@ export default async function SwarmLayout({ children, params }: { children: Reac
             )}
           </div>
           <SwarmName base={base} name={clip(d.name, 60)} />
-          <Goal text={clip(d.goal, 420)} />
+          <Goal text={d.goal} />
           {(d.tags?.length ?? 0) > 0 && (
             <div className="tags">
               {d.tags!.slice(0, 8).map((x) => (

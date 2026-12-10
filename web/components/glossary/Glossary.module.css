@@ -58,6 +58,7 @@
 .entry:target {
   background: linear-gradient(90deg, color-mix(in srgb, var(--amber) 9%, transparent), transparent 70%);
   box-shadow: inset 2px 0 0 var(--amber);
+  margin-left: -12px;
   padding-left: 12px;
 }
 
@@ -98,7 +99,7 @@
 }
 
 .more::after {
-  content: " →";
+  content: "\00a0→";
 }
 
 .more:hover {

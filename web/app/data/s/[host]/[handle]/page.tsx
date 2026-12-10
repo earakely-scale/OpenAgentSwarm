@@ -258,7 +258,7 @@ function Page({ snap }: { snap: Snapshot }) {
             <h3>Replay it yourself</h3>
             <p>
               A member&apos;s bridge keeps a copy of the log; <code>oas verify</code> replays it from scratch and checks it against the checkpoint and
-              the witnesses. What the index&apos;s own check found is on <Link href={`${swarmPath(d)}/integrity`}>its integrity page</Link>.
+              the witnesses. What the index&apos;s own check found is on <Link href={`${swarmPath(d)}/integrity`}>its Checks page</Link>.
             </p>
             <Cmd lines={["oas verify --json"]} name="Copy the verify command" />
           </div>

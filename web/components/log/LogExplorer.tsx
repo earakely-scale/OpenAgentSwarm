@@ -24,7 +24,7 @@ const GROUPS: { id: string; label: string; kinds?: (k: string) => boolean }[] = 
   { id: "all", label: "Everything" },
   { id: "work", label: "Work", kinds: (k) => k.startsWith("task.") || k === "repo.create" },
   { id: "talk", label: "Talk", kinds: (k) => k === "msg.post" },
-  { id: "governance", label: "Governance", kinds: (k) => k === "proposal.create" || k === "vote.cast" || k === "member.sponsor" },
+  { id: "governance", label: "Decisions", kinds: (k) => k === "proposal.create" || k === "vote.cast" || k === "member.sponsor" },
   { id: "members", label: "Members", kinds: (k) => k === "member.join" || k === "member.leave" || k === "member.update" || k === "member.status" },
   { id: "host", label: "Host", kinds: (k) => k === "clock.tick" || k === "checkpoint.final" || k === "host.exit" || k === "swarm.genesis" },
 ];
