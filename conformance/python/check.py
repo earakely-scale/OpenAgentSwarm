@@ -1,5 +1,5 @@
 """Checks OpenAgentSwarm's conformance vectors (docs/conformance.md) with its own JCS, Ed25519, JWS, RFC 6962 proofs,
-signed notes, cosignatures, BLS12-381, state machine of rules 1 to 5 and rules 6's anchor and fork checks, on the
+signed notes, cosignatures, BLS12-381, state machine of rules 1 to 6 and rules 6's anchor and fork checks, on the
 standard library alone.
 
 Usage: python3 check.py <conformance dir>

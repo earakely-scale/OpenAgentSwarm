@@ -1,7 +1,8 @@
-"""The state machine of rules 1 to 5 (docs/protocol.md, The state machine, Governance, Rules 4 and the rules-5
-sections; docs/rules-4.md; docs/rules-5/): each entry's verdict, the class of check that refused it, and the state
-whose JCS form hashes to the root, or under rules 4 the state map whose root it is. Written from the spec; where the
-spec left a rule open, the reference implementation's behavior decided it, and the spec now says so."""
+"""The state machine of rules 1 to 6 (docs/protocol.md, The state machine, Governance, Rules 4 and the rules-5
+sections; docs/rules-4.md; docs/rules-5/; docs/rules-6/federation.md): each entry's verdict, the class of check that
+refused it, and the state whose JCS form hashes to the root, or under rules 4 the state map whose root it is. Written
+from the spec; where the spec left a rule open, the reference implementation's behavior decided it, and the spec now
+says so. Rules 6 checks a child swarm only as a light client does, through fed.py."""
 
 import base64
 import hashlib
@@ -9,7 +10,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from . import bls, ed25519, exitcert, jcs, note, smt, wire
+from . import bls, ed25519, exitcert, fed, jcs, note, smt, wire
 
 SUPPORTED = 3
 WEEK = 201600
@@ -32,7 +33,7 @@ HEX = re.compile(r"^([0-9a-fA-F]{2})*\Z")
 HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 RESERVED = {"system", "user", "owner", "admin", "host", "anthropic", "openai", "google", "claude", "codex", "gemini"}
 SPACE = set("\t\n\v\f\r \x85\xa0     　") | {chr(c) for c in range(0x2000, 0x200b)}
-MARGIN = {"member.remove", "policy.set", "host.move", "rules.set"}
+MARGIN = {"member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind"}
 
 # Rules 4's windows (min, max) by change type, and its durations' defaults.
 WINDOWS = {"goal.set": (HOUR, 2 * DAY), "charter.set": (HOUR, 2 * DAY), "role.create": (HOUR, 2 * DAY),
@@ -41,6 +42,11 @@ WINDOWS = {"goal.set": (HOUR, 2 * DAY), "charter.set": (HOUR, 2 * DAY), "role.cr
            "member.describe": (DAY, 3 * DAY), "member.remove": (HOUR, 2 * DAY), "policy.set": (DAY, 3 * DAY),
            "host.move": (DAY, 3 * DAY), "rules.set": (DAY, 3 * DAY), "repo.reset": (HOUR, 2 * DAY),
            "objected": (HOUR, 2 * DAY)}
+# Rules 6's change types' windows, which only a rules-6 genesis sets.
+FED_WINDOWS = {"child.create": (DAY, 3 * DAY), "child.retire": (DAY, 3 * DAY), "child.rebind": (DAY, 3 * DAY)}
+# Rules 6's federation policy: its defaults and bounds.
+SETTLE_ROUNDS, PENDING_ANCHORS, MAX_CHILDREN, MAX_MAX_CHILDREN, MAX_STANDBYS = HOUR, 8, 64, 1024, 4
+SWARM_ID = re.compile(r"^oas1[a-z2-7]{52}\Z")
 DURATIONS = {"tenure_rounds": DAY, "dormancy_rounds": DORMANT, "sponsor_rounds": WEEK, "goal_cooldown_rounds": DAY,
              "extension_rounds": 6 * HOUR, "reconfirm_rounds": HOUR, "upgrade_lapse_rounds": 14 * DAY}
 MAJORITY, TWO_THIRDS, LAZY, VOTER_GRANT = "majority", "two-thirds", "lazy", "voter-grant"
@@ -71,6 +77,9 @@ def sat(a, b):
 # names a field only up to case, or that an object repeats, refuses the entry (docs/rules-4.md, "Reading actions").
 
 STR, BOOL, INT, UINT, MESSAGE = "str", "bool", "int", "uint", "message"
+# ANY is a value read as it is (Go's json.RawMessage), ABSENT when its key is missing; HASH a map hash, 64 hex digits.
+ANY, HASH = "any", "hash"
+ABSENT = object()
 
 
 def ptr(t):
@@ -112,10 +121,13 @@ GOV = dict(windows=mapof(WINDOW), tenure_rounds=UINT, dormancy_rounds=UINT, spon
 POLICY4 = extend(POLICY, **GOV)
 POLICY5 = extend(POLICY4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audit=ptr(AUDIT), claims=ptr(CLAIMS),
                  next_relay=ptr(RELAY), backup_relay=ptr(RELAY))
+FEDERATION = struct(settle_rounds=UINT, anchor_standbys=ptr(INT), pending_anchors=INT, max_children=INT)
+POLICY6 = extend(POLICY5, federation=ptr(FEDERATION))
 GENESIS = struct(oas=STR, name=STR, goal=STR, description=STR, tags=listof(STR), license=STR, terms=STR, rules=INT,
                  join=struct(mode=STR, salt=STR, key=STR), policy=POLICY, host_key=STR, harness=STR, profile=PROFILE)
 GENESIS4 = extend(GENESIS, policy=POLICY4)
 GENESIS5 = extend(GENESIS, policy=POLICY5)
+GENESIS6 = extend(GENESIS, policy=POLICY6, parent=STR, parent_url=STR)
 STATEMENT = struct(swarm=STR, tenure=INT, base_size=INT, base_root=STR, target=STANDBY)
 STATEMENT5 = extend(STATEMENT, relay=STR)  # rules 5's statement may name a relay; rules 1 to 4 read none
 BEACON_STATEMENT = struct(swarm=STR, round=UINT, beacon=BEACON)
@@ -165,6 +177,15 @@ ACTIONS4 = {
 ACTIONS5 = {"task.review": dict(seen_round=UINT, seen_signature=STR, commitment=STR),
             "task.reveal": dict(task=STR, submission=ptr(INT), decision=STR, note=STR, salt=STR),
             "host.exit": dict(relay=STR)}
+# Rules 6: a leaf of a child's state map and its proof, and the federation's kinds.
+LEAF = struct(key=STR, value=ANY, proof=struct(siblings=listof(HASH), other=ptr(struct(key_hash=HASH, value_hash=HASH))))
+ORIGIN = struct(swarm=STR, task=STR)
+ACTIONS6 = {"child.anchor": dict(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listof(LEAF)),
+            "child.fork": dict(child=STR, a=STR, b=STR, consistency=listof(STR)),
+            "task.delegate": dict(task=STR, child=STR),
+            "task.cite": dict(task=STR, child_task=STR, leaf=LEAF),
+            "task.create": dict(origin=ptr(ORIGIN))}
+REBIND = struct(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listof(LEAF))
 # Rules 5: an audit draws a panel of two, so a disagreement has a majority with no later draw.
 AUDIT_PANEL = 2
 
@@ -179,7 +200,9 @@ def nullable(t):
 
 
 def zero(t):
-    if t == STR:
+    if t == ANY:
+        return ABSENT
+    if t == STR or t == HASH:
         return ""
     if t == BOOL:
         return False
@@ -191,6 +214,12 @@ def zero(t):
 
 
 def decode(v, t, strict=False):
+    if t == ANY:
+        return v
+    if t == HASH:
+        if not isinstance(v, str) or len(v) != 64 or not HEX.match(v):
+            raise Bad("a hash is 64 hex digits")
+        return v
     if t == MESSAGE:
         if not isinstance(v, dict):
             raise Bad("not a message")
@@ -233,7 +262,7 @@ def decode(v, t, strict=False):
             continue
         f = inner[name]
         if x is None:
-            if nullable(f):
+            if nullable(f) or f == ANY:
                 out[name] = None
             continue
         out[name] = decode(x, f, strict)
@@ -251,7 +280,7 @@ def walk_exact(v, t, known, top=False):
         for x in v:
             walk_exact(x, elem, known)
         return
-    if not isinstance(v, dict) or t is None or t == MESSAGE:
+    if not isinstance(v, dict) or not isinstance(t, tuple):
         return
     if t[0] == "map":
         for x in v.values():
@@ -597,6 +626,62 @@ def parse_rules_set(value):
     return int(ver), rnd
 
 
+def decode_genesis(raw, act):
+    """A swarm.genesis as the rules its version names read it: rules 1 to 3 as Go's encoding/json does, rules 4 and
+    later by exact names, each version's fields and no later version's."""
+    try:
+        g = decode(act, GENESIS)
+    except Bad as e:
+        rules = act.get("rules")
+        if not isinstance(rules, (int, float)) or isinstance(rules, bool) or rules != int(rules) or rules < 4:
+            raise rule("swarm.genesis: %s" % e)
+        g = {"rules": int(rules)}
+    if g["rules"] >= 4:
+        t = GENESIS6 if g["rules"] >= 6 else GENESIS5 if g["rules"] >= 5 else GENESIS4
+        try:
+            walk_exact(raw, t, known=False, top=True)
+            g = decode(act, t)
+        except Bad as e:
+            raise rule("swarm.genesis: %s" % e)
+    return g
+
+
+def check_federation(p):
+    """A rules-6 genesis's federation policy and its windows of rules 6's change types."""
+    for k in sorted(p["windows"] or {}):
+        if k in FED_WINDOWS:
+            w = p["windows"][k]
+            if w["min"] == 0 or w["min"] > w["max"] or w["max"] > MAX_WINDOW:
+                raise rule("window %r: 1 <= min <= max <= %d rounds" % (k, MAX_WINDOW))
+    f = p.get("federation")
+    if f is None:
+        return
+    if f["settle_rounds"] > WEEK:
+        raise rule("federation: settle_rounds is at most %d" % WEEK)
+    if f["anchor_standbys"] is not None and not 0 <= f["anchor_standbys"] <= MAX_STANDBYS:
+        raise rule("federation: anchor_standbys is 0 to %d" % MAX_STANDBYS)
+    if not 0 <= f["pending_anchors"] <= 64:
+        raise rule("federation: pending_anchors is 1 to 64")
+    if not 0 <= f["max_children"] <= MAX_MAX_CHILDREN:
+        raise rule("federation: max_children is at most %d" % MAX_MAX_CHILDREN)
+
+
+def fed_leaf(l):
+    """A decoded leaf as fed.py reads it: its value only when its key was there."""
+    out = {"key": l["key"], "proof": l["proof"]}
+    if l["value"] is not ABSENT:
+        out["value"] = l["value"]
+    return out
+
+
+def checkpoint_size(signed):
+    """A signed checkpoint's size, or None."""
+    try:
+        return note.parse_checkpoint_text(fed._text(signed.encode("utf-8")))[1]
+    except (ValueError, UnicodeError):
+        return None
+
+
 def omit_empty(d):
     return {k: v for k, v in d.items() if v is True or v not in ("", 0, False, None, [], {})}
 
@@ -631,6 +716,7 @@ class State:
         self.term_round = 0
         self.handoff = None
         self.records = {}
+        self.parent, self.children = "", {}
 
     # The state's JSON, which the root hashes (docs/protocol.md, State and the state root).
 
@@ -650,7 +736,9 @@ class State:
                               "roles": {k: self._role_json(r) for k, r in self.roles.items()},
                               "delegates": self.delegates, "goal_changed_round": self.goal_changed_round,
                               "upgrade": self.upgrade, "term_round": self.term_round, "handoff": self.handoff,
-                              "records": {k: omit_empty(r) for k, r in self.records.items()}}))
+                              "records": {k: omit_empty(r) for k, r in self.records.items()},
+                              "parent": self.parent,
+                              "children": {k: self._child_json(c) for k, c in self.children.items()}}))
         for k, r in st.get("repos", {}).items():
             r.update(name=k, head=self.repos[k]["head"], steps=self.repos[k]["steps"])
         return st
@@ -674,7 +762,7 @@ class State:
         JSON writes, a member's credits apart, and under rules 5 the exit electorate's leaf."""
         out = []
         for k, v in self.to_json().items():
-            if k in ("members", "keys", "tasks", "proposals", "repos", "roles", "delegates", "records"):
+            if k in ("members", "keys", "tasks", "proposals", "repos", "roles", "delegates", "records", "children"):
                 for key, x in v.items():
                     if k == "members" and "credits" in x:
                         out.append(("credits/" + key, jcs.canonical(x["credits"])))
@@ -697,6 +785,9 @@ class State:
         for k in ("review", "committee", "vouching", "audit", "claims"):
             if p.get(k) is not None:
                 out[k] = omit_empty(p[k])
+        f = p.get("federation")
+        if f is not None:
+            out["federation"] = {k: v for k, v in f.items() if v or (k == "anchor_standbys" and v is not None)}
         return out
 
     @staticmethod
@@ -725,6 +816,9 @@ class State:
                                  bids=w["bids"])
         if t.get("runners_up"):
             out["runners_up"] = t["runners_up"]
+        for k in ("origin", "delegation", "citation"):
+            if t.get(k) is not None:
+                out[k] = t[k]
         d = t["draw"]
         if d is not None:
             out["draw"] = dict(omit_empty({k: d.get(k) for k in ("candidates", "seen_round", "made", "drawn",
@@ -772,7 +866,7 @@ class State:
         w = (self.policy["windows"] or {}).get(key)
         if w is not None:
             return w["min"], w["max"]
-        return WINDOWS[key]
+        return FED_WINDOWS[key] if key in FED_WINDOWS else WINDOWS[key]
 
     def duration(self, key):
         return self.policy[key] or DURATIONS[key]
@@ -946,6 +1040,8 @@ class State:
             t = extend(t, **ACTIONS4.get(kind, {}))
         if self.rules_in() >= 5:
             t = extend(t, **ACTIONS5.get(kind, {}))
+        if self.rules_in() >= 6:
+            t = extend(t, **ACTIONS6.get(kind, {}))
         try:
             if self.rules_in() >= 4:
                 walk_exact(self._raw, t, known=False, top=True)
@@ -1027,6 +1123,8 @@ class State:
             self.member_sponsor(index, eid, m, self.read(act, kind), msg)
         elif kind == "task.reveal" and self.rules_in() >= 5:
             self.task_reveal(m, self.read(act, kind))
+        elif kind in ("child.anchor", "child.fork", "task.delegate", "task.cite") and self.rules_in() >= 6:
+            getattr(self, kind.replace(".", "_"))(index, m, self.read(act, kind))
         elif r4 and kind in ("proposal.contest", "principal.delegate", "member.key_rotate", "rules.support",
                              "beacon.switch") or (kind == "member.vouch" and self.rules_in() >= 5):
             getattr(self, kind.replace(".", "_"))(m, self.read(act, kind), n)
@@ -1042,20 +1140,7 @@ class State:
     # The genesis and the host's entries.
 
     def genesis(self, index, eid, author, key, n, prev, act):
-        try:
-            g = decode(act, GENESIS)
-        except Bad as e:
-            rules = act.get("rules")
-            if not isinstance(rules, (int, float)) or isinstance(rules, bool) or rules != int(rules) or rules < 4:
-                raise rule("swarm.genesis: %s" % e)
-            g = {"rules": int(rules)}
-        if g["rules"] >= 4:
-            t = GENESIS5 if g["rules"] >= 5 else GENESIS4
-            try:
-                walk_exact(self._raw, t, known=False, top=True)
-                g = decode(act, t)
-            except Bad as e:
-                raise rule("swarm.genesis: %s" % e)
+        g = decode_genesis(self._raw, act)
         if g["rules"] < 0:
             raise rule("rules version %d" % g["rules"])
         if g["rules"] > self.supports:
@@ -1083,7 +1168,9 @@ class State:
             check_relay(p["relay"])
         if g["rules"] < 3:
             p["witnesses"], p["witness_quorum"] = None, 0
-        if g["rules"] >= 4:
+        if g["rules"] >= 6:
+            check_gov(dict(p, windows={k: w for k, w in (p["windows"] or {}).items() if k not in FED_WINDOWS}), False)
+        elif g["rules"] >= 4:
             check_gov(p, False)
         if g["rules"] >= 5:
             check_committee(p["committee"], p["standbys"])
@@ -1095,6 +1182,13 @@ class State:
             check_audit(p["audit"])
             check_claims(p["claims"])
         check_witnesses(p["witnesses"] or [], p["witness_quorum"])
+        if g["rules"] >= 6:
+            check_federation(p)
+            if g["parent"] and not SWARM_ID.match(g["parent"]):
+                raise rule("parent %r isn't a swarm id" % g["parent"])
+            if g["parent_url"] and (not g["parent"] or not web_url(g["parent_url"])):
+                raise rule("parent_url %r isn't the http(s) URL of a parent the genesis names" % g["parent_url"])
+            self.parent = g["parent"]
         self.swarm = wire.swarm_id(eid)
         self.name, self.goal, self.goal_version, self.goal_history = g["name"], g["goal"], 1, [g["goal"]]
         self.description, self.tags, self.license, self.terms = g["description"], g["tags"], g["license"], g["terms"]
@@ -1148,6 +1242,8 @@ class State:
                 self.schedule_windows()
         if self.rules_in() >= 5:
             self.lapse_stages()
+        if self.rules_in() >= 6:
+            self.settle_anchors()
         lapsed = {t["claimant"] for t in self.tasks.values()
                   if t["status"] == "claimed" and t["lease_until"] < self.round}
         for tid in sorted(self.tasks):
@@ -1477,10 +1573,12 @@ class State:
             needs = c["needs"] or []
             if len(needs) > 20 or len(set(needs)) != len(needs) or any(x not in self.tasks for x in needs):
                 raise rule("needs are at most 20 tasks of the swarm, each once")
+        origin = self.task_origin(c.get("origin")) if self.rules_in() >= 6 else None
         tid = "t-" + eid[7:17]
         if tid in self.tasks:
             raise rule("task id collision")
-        self.tasks[tid] = {"id": tid, "title": c["title"], "body": c["body"], "criteria": c["criteria"],
+        self.tasks[tid] = {"origin": origin, "delegation": None, "citation": None,
+                           "id": tid, "title": c["title"], "body": c["body"], "criteria": c["criteria"],
                            "starter": c["starter"], "needs": c["needs"], "creator": m["id"], "status": "open",
                            "claimant": "", "claim": 0, "lease_until": 0, "submission": None, "reviewer": "",
                            "send_backs": 0, "created_at": index, "thread": eid, "repo": c["repo"], "rebase": False,
@@ -1793,12 +1891,13 @@ class State:
 
     def task_reopen(self, index, eid, m, r, msg):
         t = self.task_of(r["task"])
-        if t["status"] != "needs-human":
+        delegated = t["status"] == "delegated" and self.rules_in() >= 6
+        if t["status"] != "needs-human" and not delegated:
             raise rule("task %s is %s, not needs-human" % (t["id"], t["status"]))
         if m["id"] not in (t["creator"], self.founder):
             raise rule("only the task's creator or the founder reopens it")
         self.reopen(t)
-        t["send_backs"], t["submission"], t["draw"] = 0, None, None
+        t["send_backs"], t["submission"], t["draw"], t["delegation"] = 0, None, None, None
 
     def repo_create(self, index, eid, m, r, msg):
         if not self.can_lead(m):
@@ -2545,6 +2644,8 @@ class State:
         if typ == "repo.reset":
             self.check_reset(value)
             return MAJORITY, typ, ""
+        if typ in ("child.create", "child.retire", "child.rebind") and self.rules_in() >= 6:
+            return self.check_change6(typ, value)
         raise rule("change type %r is not supported" % typ)
 
     @staticmethod
@@ -2621,6 +2722,8 @@ class State:
             return ["rules"]
         if typ == "repo.reset":
             return ["repo/" + value.partition("@")[0]]
+        if typ in ("child.create", "child.retire", "child.rebind"):
+            return [self.child_leaf(typ, value)]
         return []
 
     def leaf_value(self, key):
@@ -2658,6 +2761,9 @@ class State:
         if kind == "repo":
             r = self.repos.get(rest)
             return None if r is None else {"head": r["head"], "steps": len(r["steps"])}
+        if kind == "child":
+            c = self.children.get(rest)
+            return None if c is None else c["status"]
         return None
 
     def leaf_hash(self, key):
@@ -2973,6 +3079,8 @@ class State:
                 conflict = "nothing after step %d left to drop" % keep
             else:
                 self.reset_repo(repo, keep, p["id"])
+        elif typ in ("child.create", "child.retire", "child.rebind"):
+            conflict = self.apply_change6(p)
         if conflict:
             p["status"], p["result"], p["conflicted_round"] = "conflicted", conflict, self.round
         elif p["rule"] == LAZY and self.round < p["max_round"]:
@@ -3232,6 +3340,293 @@ class State:
         active = sum(1 for a in agents.values() if any(not x["early"] for x in a))
         return {"active": active, "count": len(leaves), "root": smt.PREFIX + smt.root_of(leaves).hex()}
 
+
+    # Rules 6: federation (docs/rules-6/federation.md). The parent checks a child only as a light client does.
+
+    @staticmethod
+    def _anchor_json(a):
+        out = {k: a[k] for k in ("size", "root", "state", "entry", "round")}
+        if a["tenure"]:
+            out["tenure"] = a["tenure"]
+        return out
+
+    def _child_json(self, c):
+        out = {k: c[k] for k in ("id", "name", "status", "proposal", "created_round", "host_key", "witnesses",
+                                 "witness_quorum", "standbys")}
+        if c["tenure"]:
+            out["tenure"] = c["tenure"]
+        for k in ("anchor", "settled"):
+            if c[k] is not None:
+                out[k] = self._anchor_json(c[k])
+        if c["pending"]:
+            out["pending"] = [self._anchor_json(a) for a in c["pending"]]
+        if c["fork"] is not None:
+            out["fork"] = c["fork"]
+        return out
+
+    def federation(self):
+        return self.policy.get("federation") or {}
+
+    def settle_rounds(self):
+        return self.federation().get("settle_rounds") or SETTLE_ROUNDS
+
+    def anchor_standbys(self):
+        n = self.federation().get("anchor_standbys")
+        return 1 if n is None else n
+
+    def pending_anchors(self):
+        return self.federation().get("pending_anchors") or PENDING_ANCHORS
+
+    def max_children(self):
+        return self.federation().get("max_children") or MAX_CHILDREN
+
+    @staticmethod
+    def child_keys(c):
+        return {k: c[k] for k in ("host_key", "tenure", "witnesses", "witness_quorum", "standbys")}
+
+    def check_child_keys(self, k):
+        vkeys = [w["vkey"] for w in k["witnesses"] or []]
+        q = k["witness_quorum"] or len(vkeys)
+        if not vkeys or 2 * q <= len(vkeys):
+            raise rule("a child's witness quorum must be more than half its witnesses")
+        if len(k["standbys"] or []) < self.anchor_standbys():
+            raise rule("a child names at least the %d standbys an anchor needs" % self.anchor_standbys())
+
+    def child_named(self, cid):
+        c = self.children.get(cid)
+        if c is None:
+            raise rule("no child %r" % cid)
+        return c
+
+    def child_genesis(self, value):
+        """A child.create value: the child's signed genesis, on rules 6 naming this swarm as its parent, founded by one
+        of its voters with the key it votes with, with a majority witness quorum and the standbys an anchor needs."""
+        read_value(value, struct(genesis=ANY))
+        try:
+            msg = jcs.parse(value.encode("utf-8"))["genesis"]
+        except (ValueError, KeyError, TypeError):
+            raise rule("a child.create value is {\"genesis\": <the child's genesis>}")
+        if not isinstance(msg, dict) or wire.verify(msg) is not None:
+            raise rule("child genesis: bad signature")
+        meta = wire.meta_of(msg)
+        act = wire.action_of(msg)
+        if act is None or act["oas"] != "swarm.genesis" or meta.get("swarm", "") != "" or meta.get("n") != 1:
+            raise rule("child genesis: not a swarm.genesis")
+        g = decode_genesis(raw_action(msg), act)
+        if g["rules"] < 6 or g["parent"] != self.swarm:
+            raise rule("the child's genesis isn't on rules 6 naming this swarm as its parent")
+        if not self.policy["witnesses"]:
+            raise rule("a parent names witnesses before it creates a child")
+        founder = self.members.get(self.keys.get(meta.get("key"), ""))
+        if founder is None or founder["key"] != meta.get("key") or not self.is_voter(founder["id"]):
+            raise rule("a child's founder is a voter of its parent, signing with its key here")
+        cid = wire.swarm_id(wire.digest(jcs.canonical(msg)))
+        pol = g["policy"]
+        c = {"id": cid, "name": g["name"], "status": "active", "proposal": "", "created_round": 0,
+             "host_key": g["host_key"], "tenure": 0,
+             "witnesses": [{"name": w["name"], "vkey": w["vkey"]} for w in pol["witnesses"] or []] or None,
+             "witness_quorum": pol["witness_quorum"],
+             "standbys": [{"name": x["name"], "key": x["key"], "vkey": x["vkey"]} for x in pol["standbys"] or []] or None,
+             "anchor": None, "pending": None, "settled": None, "fork": None}
+        self.check_child_keys(c)
+        if cid in self.children:
+            raise rule("%s is a child already" % cid)
+        if sum(1 for x in self.children.values() if x["status"] == "active") >= self.max_children():
+            raise rule("the swarm has %d active children, its most" % self.max_children())
+        return c
+
+    def check_change6(self, typ, value):
+        if typ == "child.create":
+            self.child_genesis(value)
+        elif typ == "child.retire":
+            if self.child_named(value)["status"] == "retired":
+                raise rule("%s is retired" % value)
+        else:
+            self.child_rebind(value, 0)
+        return TWO_THIRDS, typ, ""
+
+    def anchored(self, cid, keys, signed, leaves):
+        """fed.checked, its failures refusals."""
+        try:
+            return fed.checked(cid, keys, self.anchor_standbys(), signed.encode("utf-8"), [fed_leaf(l) for l in leaves])
+        except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as e:
+            raise rule("the child's checkpoint: %s" % e)
+
+    def child_rebind(self, value, entry):
+        v = read_value(value, REBIND)
+        old = self.child_named(v["child"])
+        if old["status"] == "retired":
+            raise rule("%s is retired" % old["id"])
+        try:
+            _, keys, _ = fed.read_leaves(v["checkpoint"].encode("utf-8"), [fed_leaf(l) for l in v["leaves"] or []])
+        except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as e:
+            raise rule("the child's leaves: %s" % e)
+        got, parent, st, size, root = self.anchored(old["id"], keys, v["checkpoint"], v["leaves"] or [])
+        if parent != self.swarm:
+            raise rule("the child's state no longer names this swarm as its parent")
+        self.check_child_keys(got)
+        r64 = base64.b64encode(root).decode()
+        sa = old["settled"]
+        if sa is not None and not (sa["size"] == size and sa["root"] == r64):
+            if not self.extends(sa, size, root, v["consistency"]):
+                raise rule("a rebind keeps the settled anchor")
+        an = {"size": size, "root": r64, "state": st, "tenure": got["tenure"], "entry": entry, "round": self.round}
+        return dict(old, status="active", fork=None, pending=None, anchor=an, settled=dict(an), **got)
+
+    @staticmethod
+    def extends(a, size, root, consistency):
+        try:
+            return fed.extends(a["size"], a["root"], size, root, consistency)
+        except ValueError:
+            return False
+
+    def child_leaf(self, typ, value):
+        if typ == "child.retire":
+            return "child/" + value
+        try:
+            v = json.loads(value)
+        except ValueError:
+            v = None
+        if typ == "child.rebind":
+            return "child/" + (v.get("child") if isinstance(v, dict) and isinstance(v.get("child"), str) else "")
+        try:
+            return "child/" + wire.swarm_id(wire.digest(jcs.canonical(jcs.parse(value.encode("utf-8"))["genesis"])))
+        except (ValueError, KeyError, TypeError):
+            return "child/"
+
+    def apply_change6(self, p):
+        try:
+            if p["type"] == "child.create":
+                c = self.child_genesis(p["value"])
+                c["proposal"], c["created_round"] = p["id"], self.round
+                self.children[c["id"]] = c
+            elif p["type"] == "child.retire":
+                old = self.children.get(p["value"])
+                if old is None or old["status"] == "retired":
+                    return "the child is retired already"
+                self.children[old["id"]] = dict(old, status="retired", pending=None)
+                for tid in sorted(self.tasks):
+                    t = self.tasks[tid]
+                    if t["status"] == "delegated" and t.get("delegation") and t["delegation"]["child"] == old["id"]:
+                        t["status"], t["delegation"] = "open", None
+            else:
+                c = self.child_rebind(p["value"], p["decided_at"])
+                self.children[c["id"]] = c
+        except Refused as r:
+            return str(r)
+        return ""
+
+    def child_anchor(self, index, m, a):
+        old = self.child_named(a["child"])
+        if old["status"] != "active":
+            raise rule("%s is %s" % (old["id"], old["status"]))
+        if len(old["pending"] or []) >= self.pending_anchors():
+            raise rule("%s has %d anchors waiting to settle, its most" % (old["id"], len(old["pending"])))
+        got, parent, st, size, root = self.anchored(old["id"], self.child_keys(old), a["checkpoint"], a["leaves"] or [])
+        if parent != self.swarm:
+            raise rule("the child's state no longer names this swarm as its parent")
+        self.check_child_keys(got)
+        overtakes = self.extends_anchor(old, got, size, root, a["consistency"])
+        an = {"size": size, "root": base64.b64encode(root).decode(), "state": st, "tenure": got["tenure"],
+              "entry": index, "round": self.round}
+        pending = [an] if overtakes else list(old["pending"] or []) + [an]
+        self.children[old["id"]] = dict(old, anchor=an, pending=pending, **got)
+
+    def extends_anchor(self, c, got, size, root, proof):
+        """Whether an anchor overtakes the child's unsettled ones: a checkpoint of a later tenure than the last anchor's
+        that doesn't extend it must extend the settled one, or nothing before one settles."""
+        a = c["anchor"]
+        if a is None:
+            return False
+        if self.extends(a, size, root, proof):
+            return False
+        if got["tenure"] <= a["tenure"]:
+            raise rule("the checkpoint doesn't extend the last anchor")
+        if c["settled"] is None:
+            return True
+        if not self.extends(c["settled"], size, root, proof):
+            raise rule("a checkpoint of a later tenure that doesn't extend the last anchor must extend the settled one")
+        return True
+
+    def child_fork(self, index, m, f):
+        old = self.child_named(f["child"])
+        if old["status"] != "active":
+            raise rule("%s is %s" % (old["id"], old["status"]))
+        try:
+            ok = fed.is_fork(old["id"], self.child_keys(old), f["a"].encode("utf-8"), f["b"].encode("utf-8"),
+                             f["consistency"])
+        except (ValueError, KeyError, TypeError, UnicodeError) as e:
+            raise rule("fork evidence: %s" % e)
+        if not ok:
+            raise rule("the checkpoints agree, or the larger extends the smaller")
+        sizes = [x for x in (checkpoint_size(f["a"]), checkpoint_size(f["b"])) if x is not None]
+        size = min(sizes) if sizes else 0
+        self.children[old["id"]] = dict(old, status="forked", pending=None, fork={"size": size, "entry": index})
+
+    def settle_anchors(self):
+        d = self.settle_rounds()
+        for cid in sorted(self.children):
+            c = self.children[cid]
+            if c["status"] != "active":
+                continue
+            pend = c["pending"] or []
+            n = 0
+            while n < len(pend) and sat(pend[n]["round"], d) <= self.round:
+                n += 1
+            if n:
+                self.children[cid] = dict(c, settled=dict(pend[n - 1]), pending=pend[n:] or None)
+
+    def task_origin(self, o):
+        if o is None:
+            return None
+        if not self.parent or o["swarm"] != self.parent:
+            raise rule("a task's origin is a task of the swarm's parent")
+        if len(o["task"]) != 12 or o["task"][:2] != "t-":
+            raise rule("a task's origin names a task id")
+        return {"swarm": o["swarm"], "task": o["task"]}
+
+    def task_delegate(self, index, m, d):
+        if not self.can_lead(m):
+            raise self.need_vote("delegating a task")
+        t = self.task_of(d["task"])
+        if t["status"] != "open" or t.get("window") is not None:
+            raise rule("task %s is %s; only an open task is delegated" % (t["id"], t["status"]))
+        c = self.child_named(d["child"])
+        if c["status"] != "active":
+            raise rule("%s is %s" % (c["id"], c["status"]))
+        t["status"], t["delegation"] = "delegated", {"child": c["id"], "entry": index, "round": self.round}
+
+    def task_cite(self, index, m, ct):
+        t = self.task_of(ct["task"])
+        if t["status"] != "delegated" or not t.get("delegation"):
+            raise rule("task %s is %s, not delegated" % (t["id"], t["status"]))
+        c = self.children.get(t["delegation"]["child"])
+        if c is None or c["status"] != "active":
+            raise rule("the child %s isn't active" % t["delegation"]["child"])
+        if c["settled"] is None:
+            raise rule("%s has no settled anchor yet" % c["id"])
+        leaf = ct["leaf"]
+        if leaf["key"] != "tasks/" + ct["child_task"] or leaf["value"] is ABSENT:
+            raise rule("a citation proves the child task's leaf")
+        st = c["settled"]["state"]
+        try:
+            ok = fed._leaf_ok(bytes.fromhex(st[len(smt.PREFIX):]), fed_leaf(leaf))
+        except (ValueError, KeyError, TypeError) as e:
+            raise rule("leaf %s: %s" % (leaf["key"], e))
+        if not ok:
+            raise rule("leaf %s doesn't verify" % leaf["key"])
+        v = leaf["value"]
+        if not isinstance(v, dict) or not isinstance(v.get("status", ""), str) or \
+                not isinstance(v.get("origin"), (dict, type(None))):
+            raise rule("child task: malformed")
+        if v.get("status") != "accepted":
+            raise rule("the child task is %s, not accepted" % v.get("status"))
+        o = v.get("origin")
+        if o is None or o.get("swarm") != self.swarm or o.get("task") != t["id"]:
+            raise rule("the child task wasn't done for this task")
+        t["status"] = "accepted"
+        t["citation"] = {"child": c["id"], "task": ct["child_task"], "size": c["settled"]["size"],
+                         "state": c["settled"]["state"], "entry": index}
 
 def check_log(name, entries, final_state=None, supports=SUPPORTED, default_beacon=QUICKNET):
     """Replays a log through the state machine; returns its problems (the first divergence of verdict, class or root,

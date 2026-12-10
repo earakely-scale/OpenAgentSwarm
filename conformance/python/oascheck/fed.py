@@ -57,10 +57,19 @@ def _leaf_ok(root, leaf):
     return smt.verify(root, leaf["key"], found, value, [bytes.fromhex(x) for x in p["siblings"] or []], other)
 
 
-def check_anchor(child, keys, standbys, signed, leaves, last=None, consistency=None):
-    """The keys the parent holds next, the parent the child names and its state root, or raises ValueError."""
+def _int(v):
+    """An integer as Go reads one into an int: a JSON number without a fraction (a parsed entry's numbers are doubles),
+    else None."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v):
+        return None
+    return int(v)
+
+
+def read_leaves(signed, leaves):
+    """The state root a checkpoint names and the keys and parent its leaves prove under it, or raises ValueError. It
+    checks no signature (a rebind takes a child's keys from its own leaves)."""
     text = _text(signed)
-    origin, size, root = note.parse_checkpoint_text(text)
+    note.parse_checkpoint_text(text)
     lines = text[:-1].split("\n")[3:]
     states = [l[len(STATE_PREFIX):] for l in lines if l.startswith(STATE_PREFIX)]
     if len(states) != 1 or not states[0].startswith(smt.PREFIX):
@@ -73,13 +82,22 @@ def check_anchor(child, keys, standbys, signed, leaves, last=None, consistency=N
         if not _leaf_ok(sroot, l):
             raise ValueError("leaf %s doesn't verify" % l["key"])
     vals = {l["key"]: l.get("value") for l in leaves}
-    host, tenure, pol, parent = vals["host_key"], vals["tenure"] or 0, vals["policy"], vals["parent"] or ""
-    if not isinstance(host, str) or not isinstance(tenure, int) or not isinstance(pol, dict):
+    host, tenure, pol, parent = vals["host_key"], _int(vals["tenure"] or 0), vals["policy"], vals["parent"] or ""
+    if not isinstance(host, str) or tenure is None or tenure < 0 or not isinstance(pol, dict) or \
+            not isinstance(parent, str) or _int(pol.get("witness_quorum") or 0) is None:
         raise ValueError("malformed leaves")
     got = {"host_key": host, "tenure": tenure,
            "witnesses": [{"name": w["name"], "vkey": w["vkey"]} for w in pol.get("witnesses") or []] or None,
-           "witness_quorum": pol.get("witness_quorum", 0),
+           "witness_quorum": _int(pol.get("witness_quorum") or 0),
            "standbys": [{"name": s["name"], "key": s["key"], "vkey": s["vkey"]} for s in pol.get("standbys") or []] or None}
+    return state, got, parent
+
+
+def checked(child, keys, standbys, signed, leaves):
+    """A child checkpoint checked for an anchor under the keys the parent holds: the keys it names, which the parent
+    holds next, the parent it names, its state root, size and root; or raises ValueError."""
+    state, got, parent = read_leaves(signed, leaves)
+    tenure, host = got["tenure"], got["host_key"]
     if tenure < keys.get("tenure", 0):
         raise ValueError("an earlier tenure")
     if tenure == keys.get("tenure", 0) and host != keys["host_key"]:
@@ -96,6 +114,28 @@ def check_anchor(child, keys, standbys, signed, leaves, last=None, consistency=N
     sbs = [s["vkey"] for s in keys.get("standbys") or [] if s["key"] != host]
     if note.cosigners(signed, sbs) < standbys:
         raise ValueError("short of the standbys")
+    return got, parent, state, size, root
+
+
+def extends(old_size, old_root, size, root, consistency):
+    """Whether a checkpoint of size and root extends an anchor of old_size and old_root (base64) by its consistency
+    proof; any checkpoint extends a size of 0. Raises ValueError for a malformed proof."""
+    if old_size == 0:
+        return True
+    if size <= old_size:
+        return False
+    proof = []
+    for x in consistency or []:
+        h = base64.b64decode(x, validate=True)
+        if len(h) != 32:
+            raise ValueError("a hash is 32 bytes")
+        proof.append(h)
+    return merkle.verify_consistency(old_size, size, base64.b64decode(old_root), root, proof)
+
+
+def check_anchor(child, keys, standbys, signed, leaves, last=None, consistency=None):
+    """The keys the parent holds next, the parent the child names and its state root, or raises ValueError."""
+    got, parent, state, size, root = checked(child, keys, standbys, signed, leaves)
     if last is not None:
         if size <= last["size"]:
             raise ValueError("not past the last anchor")
