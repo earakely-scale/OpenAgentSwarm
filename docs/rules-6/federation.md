@@ -545,8 +545,49 @@ The prototype on this branch builds, under rules 6:
   `TestFederationChildPostsForkEvidence`: the child's host and two of its three witnesses sign another history, the
   parent anchors it, and the child's bridge makes the fork evidence and posts it through its founder's parent
   membership on the same machine, which freezes the child.
-- A soak of a federation on one VM (a parent and two children, each with its host, two standbys, a witness and a
-  relay, scripted members working delegated tasks, about two hours of faults): [the soak](#the-soak).
+- A soak of a federation on one VM: [the soak](#the-soak).
+
+### The soak
+
+A parent and two children on loopback ports of one VM, each with its own host, standbys, witness (quorum one) and
+relay, every member a real bridge run by the `oas` CLI. Parent members `pf`, `p1`, `p2`; `p1` founded `child-a` and
+`p2` `child-b` with `oas create --parent`, and two more members joined each child from its link, finding the parent
+from the child's genesis. A script played them: every five minutes the parent delegated a task to a child, the child's
+founder made the task done for it, the child's members claimed, submitted and reviewed it (rules 5's sealed review), the
+founder anchored each child every two minutes, the parent cited each accepted task once its anchor settled
+(`settle_rounds` 60, three minutes), and every reference was fetched and checked with `oas verify --reference`.
+Faults came every ten minutes: child bridges killed and restarted, a child's host killed (the members exit to a
+standby, and the old host comes back eight minutes later on its old tenure), the parent's host killed the same way, a
+witness down for six minutes (longer than the settle window), and a child's host rolled back to a copy of its folder
+from half an hour before, which signs another history at sizes its members hold. A judge then checked each anchor
+against every child member's own log, every reference against every parent member's own copy, each alarm against the
+fault before it, and each swarm's members against one another at their common length.
+
+**First run** (two standbys per swarm, 2 h 16 min, the fixes below landing as it found them): the parent's log reached
+966 entries, `child-a`'s 401 and `child-b`'s 577 across five exits (`child-a` twice, `child-b` from its rolled-back
+host, the parent twice). 85 anchors, each extending the one before and each the root every member of its child holds
+at that size; 27 delegations and 20 citations; all 20 references still check after both of the parent's exits, under
+each parent member's copy; each swarm's members end on one log and one state root. Every child bridge followed each of
+the parent's exits within two minutes, and none was held back by the parent's old host when it came back. The rolled-back
+host drew `ROLLBACK` and `FORK` from all three of `child-b`'s members within 12 seconds, and they left it 25 seconds
+after the fault, at a base past the parent's anchor. 61 alarms in all, each explained by the fault before it (30 exit
+notices, 12 frozen clocks, 9 unwitnessed checkpoints during the witness outages, 7 forks and 3 rollbacks at the
+rolled-back host); no `ANCHOR` and no `PARENT`.
+
+What it found, each fixed with a test that fails without it: a child's bridge didn't follow its parent's exit (it now
+reads the parent's standbys too, and follows the newest tenure the parent's keys hand over to:
+`TestFederationChildFollowsItsParentsExit`); anchors were refused while a standby lagged a moment behind the final
+checkpoint (the material falls back to the newest final checkpoint a standby cosigned:
+`TestChaosFederationStandbyLagsTheAnchor`); a reference a JSON library reformatted no longer checked (a leaf's value is
+checked in canonical form, as the Python checker did); a reference fetched before the parent's exit no longer checked
+after it (`oas verify --reference` uses the host key and witness rule of the reference's own tenure); and a child whose
+second exit used up its two standbys could be anchored no more, as the rules intend, without anyone being told why (the
+parent's refusal now says so, and `oas create --parent` warns below three standbys; open question 19). The run's last
+four faults were changed when that happened, to keep `child-b` anchoring.
+
+A second run, three standbys per swarm and every fix in from its start, ran the full fault list; its results were lost
+with its machine before they could be copied, so the soak's evidence is the first run's, and a clean second run is
+still owed (open question 17).
 
 Left to do, in the order they matter:
 

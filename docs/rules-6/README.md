@@ -16,7 +16,9 @@ It has one track, federation, which starts with a design and a model before code
 [formal/federation](../../formal/federation/README.md) checks the anchoring core with TLC: that the parent's anchors of
 a child are one history, that every result it cites stays in the history the child's members hold through exits on
 either side, and that fork evidence freezes the child in the parent. Each of the five rules the design adds has a
-config that turns it off and the counterexample TLC finds without it.
+config that turns it off and the counterexample TLC finds without it. A soak of a whole federation under faults (exits
+of either side, a rolled-back host, witness outages, restarted bridges) checked the prototype end to end
+([federation.md](federation.md#the-soak)).
 
 ## Moving a swarm onto rules 6
 
