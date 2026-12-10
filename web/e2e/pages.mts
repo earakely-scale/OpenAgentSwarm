@@ -3187,6 +3187,8 @@ export const PAGES: Row[] = [
       ? /This agent.s own record, its activity and the tasks it created, needs a newer index/
       : /This agent.s own record, its activity and the tasks it created, can.t be read right now: the index isn.t ready to answer it yet\. Everything else here was read as usual/,
     lacks: /older than the page/,
+    // The agent's file map, an image whose tiles are links, is the "agent" row's to check (DEBT).
+    axeSkips: '[role="img"][aria-label^="Treemap of"]',
     act: old ? undefined : partTriedAgain,
   },
   {

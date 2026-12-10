@@ -26,7 +26,8 @@ async function read(params: Props["params"]) {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const { key, r, g } = await read(params);
-  if (key === undefined || (r?.ok && !g)) notFound();
+  // A group no swarm the bench could read holds may be in one it couldn't: that's an outage, not a 404.
+  if (key === undefined || (r?.ok && !g && !r.data.skipped.length)) notFound();
   if (!g) return { title: "Bench" };
   const one = g.agents.length === 1;
   const who = `${one ? "states" : "state"} ${key ? `the model ${clip(g.name, 60)}` : "no model"}`;
@@ -42,6 +43,10 @@ export default async function ModelPage({ params }: Props) {
   if (key === undefined || !r) notFound();
   keepLastGood(r, "the bench");
   if (!r.ok) return <BenchDown error={r.error} />;
+  if (!g && r.data.skipped.length) {
+    keepLastGood({ ok: false, error: r.data.skipped[0].why }, "the bench");
+    return <BenchDown error={r.data.skipped[0].why} />;
+  }
   if (!g) notFound();
   return (
     <>

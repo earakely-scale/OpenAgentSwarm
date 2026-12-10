@@ -12,8 +12,14 @@ import { PAGES, SWARMS, visits } from "./pages.mts";
  */
 
 /** The browser's word for a read of the partial index it made itself (a part read in the browser), which the page
- * says in its own words, and React's that a page with nothing to fall back on didn't render on the server. */
-const ALLOW = new RegExp(`^Failed to load resource: the server responded with a status of 503 \\(Service Unavailable\\)|${SERVER_RENDER_FAILED.source}`);
+ * says in its own words; for a page it prefetched that has nothing to show without its read, which answers 500; and
+ * React's that such a page didn't render on the server. */
+const ALLOW = new RegExp(
+  `^Failed to load resource: the server responded with a status of (503 \\(Service Unavailable\\)|500 \\(Internal Server Error\\) \\S+\\?_rsc=)|${SERVER_RENDER_FAILED.source}`,
+);
+/** What a page with nothing to show without its read says: the index isn't answering, or, of a declaration, that the
+ * index is still reading the code (its 503's meaning there). */
+const SAYS_WHY = new RegExp(`${OUTAGE.source}|Catching up with the latest change`);
 
 /** What the page's document answered. */
 function documentStatus(page: Page) {
@@ -36,15 +42,17 @@ for (const row of PAGES) {
     test.skip(info.project.name !== "desktop", "what a loaded index leaves out shows in what a page holds; the states' rows below are at both sizes");
     if (row.slow) test.slow();
     const status = documentStatus(page);
-    await check(page, one.path, { name: row.name, status: [200, 500], storage: row.storage, allow: ALLOW, axeSkips: row.axeSkips });
-    if (status() === 500) await expect(page.locator("main"), "a page with nothing to show without its read says the index isn't answering").toContainText(OUTAGE);
+    // An item the lists don't name may be one the reads that didn't answer would have found: its page can say so rather
+    // than that it isn't there.
+    await check(page, one.path, { name: row.name, status: [row.status ?? 200, 200, 500], storage: row.storage, allow: ALLOW, axeSkips: row.axeSkips });
+    if (status() === 500 || (row.status === 404 && status() === 200)) await expect(page.locator("body"), "a page with nothing to show without its read says why").toContainText(SAYS_WHY);
     await expect(page.locator("main"), "a failed read is never passed off as an older index").not.toContainText(/older than the page/);
   });
 }
 
-/** The parts each kind of page couldn't read, said where they'd be, at both sizes. */
+/** The parts each kind of a swarm's pages couldn't read, said where they'd be, at both sizes. (The site's own pages are
+ * prerendered by the build from the current index, and served as built until they regenerate.) */
 const STATES: { name: string; path: string; status?: number; says: RegExp[] }[] = [
-  { name: "home", path: "/", says: [/The live numbers can.t be read right now: the index isn.t ready to answer it yet/] },
   { name: "overview", path: newborn.base, says: [/The latest talk can.t be read right now/] },
   { name: "agent", path: `${newborn.base}/agents/founder`, says: [/This agent.s own record, its activity and the tasks it created, can.t be read right now/, /Its history over time, from the swarm.s timeline, can.t be read right now/, /What it said can.t be read right now/] },
   { name: "talk", path: `${newborn.base}/talk`, says: [/The swarm.s talk can.t be read right now/] },

@@ -47,7 +47,7 @@ async function load(params: Props["params"]) {
   const days = await loadDays(r.data, now);
   if (!days.ok) {
     if (days.error === "not found") notFound();
-    throw new IndexDown(days.error);
+    return { down: days.error };
   }
   const f = days.data.byKey.get(key);
   if (!f) notFound();
@@ -57,7 +57,7 @@ async function load(params: Props["params"]) {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const x = await load(params);
-  if (!x) return { title: "A day" };
+  if (!x || "down" in x) return { title: "A day" };
   const { d, f } = x;
   const head = textOf(f.headline.parts);
   // A milestone's headline opens with the swarm's name, so the title and description don't name it again.
@@ -76,6 +76,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function DayPage({ params }: Props) {
   const x = await load(params);
   if (!x) return null;
+  if ("down" in x) throw new IndexDown(x.down!);
   const { d, days, tl, f, now } = x;
   const base = swarmPath(d);
   const { talk, notes, code } = await dayReads(d, tl, f, days, now);

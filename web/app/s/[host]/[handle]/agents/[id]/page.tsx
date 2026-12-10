@@ -27,6 +27,7 @@ import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
 import type { Detail, MemberDetail, TaskRef } from "@/lib/types";
 import { readMember } from "@/lib/unnamed";
+import { IndexDown } from "@/lib/states";
 
 export const revalidate = 30;
 
@@ -44,7 +45,8 @@ async function load(params: Props["params"]) {
   const row = r.data.member_list.find((x) => x.id === id);
   const full = await readMember(r.data, id);
   if (full.ok) return { r, id, m: full.data, at: full.at };
-  if (!row) return { r, id };
+  // One who left is in no list: the index not answering for them is an outage, not a 404.
+  if (!row) return { r, id, down: full.error === "not found" ? undefined : full.error };
   // An index older than this page has no member view, and a loaded one may not answer for it in time: build what the
   // swarm's view says, and say which.
   const t = r.data.task_list;
@@ -63,8 +65,9 @@ async function load(params: Props["params"]) {
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
-  const { r, m } = await load(params);
+  const { r, m, down } = await load(params);
   if (!r.ok) return unloaded(r, "Agent");
+  if (down) return { title: "Agent" };
   // A member the swarm doesn't have; a swarm the index doesn't follow has none.
   if (!m) notFound();
   const d = r.data;
@@ -78,8 +81,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function AgentPage({ params }: Props) {
-  const { r, m, partial, at } = await load(params);
+  const { r, m, partial, at, down } = await load(params);
   if (!r.ok) return null;
+  if (down) throw new IndexDown(down);
   if (!m) notFound();
   const d = r.data;
   const ctx = await textContext(d);

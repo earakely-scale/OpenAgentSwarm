@@ -19,6 +19,7 @@ import type { Detail } from "@/lib/types";
 import { spelled } from "@/lib/segment";
 import { WorkPointer } from "@/components/WorkPointer";
 import { Nothing } from "@/components/states/StateCard";
+import { PartFailed } from "@/components/states/PartFailed";
 
 export const revalidate = 30;
 
@@ -82,6 +83,7 @@ export default async function ProgressPage({ params }: Props) {
       <JsonLd data={sectionCrumbs(d, "Progress", "progress")} />
       <div className="col-main">
         <WorkPointer d={d} about="This is how its work went, from its log: who did what, and when." />
+        {!tl.ok && tl.error !== "not found" && <PartFailed what="Its story and how its work flows, from the swarm's timeline," error={tl.error} style={{ marginTop: 16 }} />}
         {story.length > 2 && (
           <section className="panel tight">
             <div className="section-title">
