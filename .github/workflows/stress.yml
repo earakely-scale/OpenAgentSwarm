@@ -2,10 +2,12 @@ name: stress
 # Every e2e mode and the visual one, three times over on main, on the runners, image and steps CI's runs take, so that a
 # test that passes in one repeat and fails in another shows here before it fails a merge: the flake list, written by
 # web/e2e/flakes.mjs from each job's outcomes (web/e2e/outcomes.mjs), is the summary job's summary and its artifact
-# stress-flakes. Nightly, when the account's runners are free, and by hand; it takes no secrets and writes nothing.
+# stress-flakes. Daily at 15:07 UTC, the hour in which fewest of this repository's runs started in the days before it
+# was set (14, where 03 UTC had 39), so that a merge's CI seldom waits behind it for runners, and by hand; it takes no
+# secrets and writes nothing.
 on:
   schedule:
-    - cron: "41 3 * * *"
+    - cron: "7 15 * * *"
   workflow_dispatch:
 permissions:
   contents: read
