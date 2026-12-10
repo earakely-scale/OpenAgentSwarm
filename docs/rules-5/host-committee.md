@@ -217,7 +217,7 @@ every bridge sees, so the new leader can't pick the winner.
 
 *Why bridges check the order, at the run's first wrong entry.* A check that only asked, at the new host's first clock
 entry, whether each forced message the rules still take is in the log can't see a choice: a new leader that logs the
-second of two competing claims first leaves the first one refused by the rules, so superseded, not omitted, and the
+second of two competing claims first leaves the first one refused by the rules, so refused, not omitted, and the
 leader picked the winner after all. Nor can it see a forced message the leader made the rules refuse by logging a later
 message first (the same author's next entry, a vote that closes the proposal). Walking the relay's order from the state
 after the `host.exit` finds both at the entry where the run goes wrong, and an honest leader, which logs everything the
@@ -231,7 +231,7 @@ the frozen log existed, so any new leader that reads the relay after taking over
 read the relay doesn't take over yet.
 
 *What it can't do.* A message the old leader held back until its own clock closed the window (a vote on a proposal
-that closed within its term) is superseded before the handoff; forced inclusion can't revive it. That is `DISPUTED`
+that closed within its term) is refused by the rules before the handoff; forced inclusion can't revive it. That is `DISPUTED`
 today and stays so. The bound below is for messages the rules still take at the handoff: a vote sent at least an epoch
 before its proposal closes.
 
