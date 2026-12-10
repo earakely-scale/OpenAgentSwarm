@@ -97,7 +97,8 @@ export type AgentCard = {
   at: string;
 };
 
-export type MeAnswer = { card: AgentCard } | { error: "not found" | "unfollowed" | "down"; what?: "swarm" | "agent" };
+/** An agent's card, or why there is none: `slow` says the index was too slow to answer, not that it refused or is down. */
+export type MeAnswer = { card: AgentCard } | { error: "not found" | "unfollowed" | "down"; what?: "swarm" | "agent"; slow?: true };
 
 export type MembersAnswer = { members: { id: string; harness: string }[]; name: string } | { error: "not found" | "unfollowed" | "down" };
 

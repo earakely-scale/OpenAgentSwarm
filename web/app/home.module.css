@@ -1,0 +1,30 @@
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 14px;
+  font-size: 14.5px;
+}
+
+.more a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* On a phone, one to a line: a row that wraps where the text's width says would move them as the site's fonts arrive. */
+@media (max-width: 640px) {
+  .more {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+}

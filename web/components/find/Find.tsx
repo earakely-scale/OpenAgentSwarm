@@ -570,6 +570,15 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         )}
       </p>
 
+      {f.kind === "code" && answer?.state === "ok" && counts && (countOf(counts, "decls") ?? 0) > 0 && (
+        <p className={s.declsToo}>
+          {plural(countOf(counts, "decls")!, "declaration")} (theorems, lemmas, definitions) {countOf(counts, "decls") === 1 ? "is" : "are"} named like &ldquo;
+          <bdi>{clip(f.q, 60)}</bdi>&rdquo;, with who wrote each.{" "}
+          <button type="button" onClick={() => set({ kind: "decls" })}>
+            Show the declarations
+          </button>
+        </p>
+      )}
       {building.length > 0 && (
         <p className={s.notice}>
           The index is reading {building.map((r) => r.name).join(", ")} at {building.length === 1 ? "its" : "their"} newest change; until it has, these are

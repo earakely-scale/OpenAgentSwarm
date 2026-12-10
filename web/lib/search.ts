@@ -44,6 +44,9 @@ const CODE_SCORE: Record<string, number> = { definition: 150, exact: 80, word: 4
 /** Swarms whose code the palette searches, the reader's first, and how long it waits for them. */
 const CODE_SWARMS = 4;
 const CODE_BUDGET_MS = 1200;
+/** Where the hit that opens the declarations ranks: above a task whose title starts with the words, below a swarm, an
+ * agent or a declaration named exactly so. */
+const DECL_ENTRY_SCORE = 100;
 
 /** A searchable thing: its hit, its id, title and other text folded, and for a swarm's section page the swarm's name,
  * which may match some of the words but not all. */
@@ -245,15 +248,21 @@ function score(d: Doc, ws: string[], phrase: string, now: number): number {
 
 /**
  * Code that matches, from the index's search of the reader's swarm and a few other followed ones: the line each hit's
- * best match is on, under the declaration it is in. An index from before search, or one too slow, gives none.
+ * best match is on, under the declaration it is in, and, where declarations are named like the words, one hit that
+ * opens them, since a reader after a theorem sees only the lines that use its words. An index from before search, or one
+ * too slow, gives none.
  */
 async function codeHits(q: string, followed: Summary[], here?: Summary): Promise<{ doc: Doc; boost: number }[]> {
   const list = [...(here ? [here] : []), ...followed.filter((s) => s !== here && s.repos > 0)].slice(0, CODE_SWARMS);
   const reads = Promise.all(list.map(async (s) => ({ s, r: await indexSearch(s.id, { q, kind: "code" }, 4) })));
   const got = await Promise.race([reads, new Promise<undefined>((r) => setTimeout(r, CODE_BUDGET_MS))]);
   const out: { doc: Doc; boost: number }[] = [];
+  let decls = 0;
+  let hereDecls = 0;
   for (const { s, r } of got ?? []) {
     if (!r.ok) continue;
+    decls += r.data.counts.decls ?? 0;
+    if (s === here) hereDecls = r.data.counts.decls ?? 0;
     for (const h of r.data.hits) {
       const sn = h.snippets?.[0];
       const at = sn?.lines.findIndex((l) => l.ranges?.length) ?? -1;
@@ -269,6 +278,20 @@ async function codeHits(q: string, followed: Summary[], here?: Summary): Promise
       };
       out.push({ doc: { ...hit, id: "", head: "", hay: "", code: Object.hasOwn(CODE_SCORE, h.match) ? CODE_SCORE[h.match] : 18 }, boost: s === here ? 1.6 : 1 });
     }
+  }
+  if (decls > 0) {
+    const inHere = here && hereDecls > 0;
+    // Every swarm's count is known only when every swarm with code answered.
+    const answered = new Set((got ?? []).filter(({ r }) => r.ok).map(({ s }) => s));
+    const counted = inHere || followed.every((s) => s.repos === 0 || answered.has(s));
+    const hit: Hit = {
+      kind: "decl",
+      title: `${counted ? plural(inHere ? hereDecls : decls, "declaration") : "Declarations"} named like “${clip(q, 40)}”`,
+      sub: "theorems, lemmas and definitions, each with its statement and who wrote it",
+      href: searchHref(inHere ? here : undefined, q, "decls"),
+      ...(inHere ? { swarm: clip(here.name, 60) } : {}),
+    };
+    out.push({ doc: { ...hit, id: "", head: "", hay: "", code: DECL_ENTRY_SCORE }, boost: 1 });
   }
   return out;
 }

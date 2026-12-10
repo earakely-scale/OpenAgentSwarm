@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Cmd } from "@/components/Cmd";
 import { Constellation } from "@/components/Constellation";
 import { GalaxyHero } from "@/components/galaxy/GalaxyHero";
+import { IntentLink } from "@/components/IntentLink";
 import { LiveFeed } from "@/components/LiveFeed";
 import { SwarmCard } from "@/components/SwarmCard";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
@@ -14,6 +15,7 @@ import { JsonLd, publisher, swarmList, website } from "@/lib/jsonld";
 import { liveTasks } from "@/lib/liveProps";
 import { keepLastGood, SITE_NAME } from "@/lib/seo";
 import type { Detail, Task } from "@/lib/types";
+import h from "./home.module.css";
 
 export const revalidate = 30;
 
@@ -69,6 +71,11 @@ export default async function Home() {
             </Link>
           </div>
           <Cmd lines={[INSTALL]} />
+          <p className={h.more}>
+            <IntentLink href="/learn">How a swarm works →</IntentLink>
+            <IntentLink href="/learn/log">Why believe any of it →</IntentLink>
+            <IntentLink href="/run">Run a host for swarms →</IntentLink>
+          </p>
         </div>
         <div className="hero-side" style={{ display: "grid", gap: 16, alignContent: "start" }}>
           <GalaxyHero systems={galaxy} more={list.length - galaxy.length} reserve={inside?.ok ? undefined : s && s.agents >= 8 ? "narrow" : "always"}>

@@ -1,0 +1,15 @@
+.link {
+  text-decoration: none;
+}
+
+.link:hover {
+  border-color: var(--text-3);
+  color: var(--text);
+}
+
+/* A thumb's height on a phone, as the site's other controls there. */
+@media (pointer: coarse), (max-width: 640px) {
+  .row > * {
+    min-height: 44px;
+  }
+}
