@@ -86,6 +86,7 @@ type Host struct {
 type Swarm struct {
 	recent    recentEntries
 	nsubs     atomic.Int64 // len(subs), read by each subscriber's event stream without the swarm's lock
+	open      atomic.Bool  // the join mode is open, so reads need no member's signature; read without the swarm's lock
 	Handle    string
 	ID        string
 	dir       string
@@ -98,9 +99,17 @@ type Swarm struct {
 	sinceTick int
 	tickTry   time.Time // when this host last ticked the swarm, or tried to before a member's entry
 	stuck     bool      // a tick at a deadline failed: deadlines wait until an interval's tick goes through
-	rate      map[string][]time.Time
-	cosigned  map[int64][]byte
-	maps      []sizeMap // the state maps at the latest checkpoints signed, oldest first
+	// The rate limiter and the checkpoints have locks of their own, so a member's message or poll doesn't wait on the
+	// swarm's lock, which an append holds while it writes to disk.
+	rateMu   sync.Mutex
+	rate     map[string][]time.Time // guarded by rateMu
+	cpMu     sync.Mutex             // guards cosigned, lastCP, lastAt, witnessed and failed
+	cosigned map[int64][]byte
+	// lastCP is the latest checkpoint every witness cosigned, and lastAt when, which a member's poll in a large swarm
+	// may take (checkpointReuse).
+	lastCP []byte
+	lastAt time.Time
+	maps   []sizeMap // the state maps at the latest checkpoints signed, oldest first
 	// round lets one witness round run at a time, for the latest size: rounds for older sizes that reach a witness
 	// after a newer one are refused there, and a refusal rests the witness.
 	round     sync.Mutex
@@ -243,6 +252,7 @@ func (h *Host) load(handle string) (*Swarm, error) {
 	}
 	s.ID = s.st.SwarmID
 	s.tenure.Store(int64(s.st.Tenure))
+	s.open.Store(s.st.Join.Mode == "open")
 	return s, nil
 }
 
@@ -467,6 +477,7 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 	s.st.Keep()
 	s.recent.put(index, canonical)
 	s.tenure.Store(int64(s.st.Tenure))
+	s.open.Store(s.st.Join.Mode == "open")
 	if a, ok := m.Action(); ok && a.Kind != "clock.tick" {
 		s.sinceTick++
 		if a.Kind == "host.exit" {
@@ -895,6 +906,8 @@ func (h *Host) Run(ctx context.Context) {
 	defer t.Stop()
 	wake := time.NewTimer(h.cfg.TickEvery)
 	defer wake.Stop()
+	looked := time.Now()                  // when the earliest deadline was last looked for
+	wakeAt := looked.Add(h.cfg.TickEvery) // when wake fires
 	for {
 		select {
 		case <-ctx.Done():
@@ -914,6 +927,16 @@ func (h *Host) Run(ctx context.Context) {
 				}
 			}
 		case <-h.poke:
+			// Every entry pokes, and looking for the earliest deadline walks every task and proposal of every swarm, with
+			// the swarm locked: in a busy swarm, wake at most pokeGap after the last look, which looks again, rather
+			// than look once per entry.
+			if wait := pokeGap - time.Since(looked); wait > 0 {
+				if at := time.Now().Add(wait); at.Before(wakeAt) {
+					wake.Reset(wait)
+					wakeAt = at
+				}
+				continue
+			}
 			if !wake.Stop() {
 				select {
 				case <-wake.C:
@@ -932,7 +955,10 @@ func (h *Host) Run(ctx context.Context) {
 				}
 			}
 		}
-		wake.Reset(h.nextWake())
+		next := h.nextWake()
+		looked = time.Now()
+		wakeAt = looked.Add(next)
+		wake.Reset(next)
 	}
 }
 
@@ -965,6 +991,10 @@ func (h *Host) drandNow() uint64 {
 	}
 	return b.Round + uint64(time.Since(at)/(proto.DrandPeriod*time.Second))
 }
+
+// pokeGap is the least time between two looks for the earliest deadline while entries keep arriving: the floor
+// nextWake keeps between wakes.
+const pokeGap = 250 * time.Millisecond
 
 // nextWake is how long until the earliest swarm deadline's round is published, so a lease lapses, a proposal closes
 // or a reviewer is drawn at its round rather than at the next interval; between a quarter second, so a deadline the
@@ -1088,13 +1118,12 @@ func (h *Host) withSwarm(f swarmHandler) http.HandlerFunc {
 	}
 }
 
-// member requires a member's signature on reads of a password swarm's content.
+// member requires a member's signature on reads of a password swarm's content. Whether the swarm is open is read
+// without its lock: every member's every read comes through here, and the lock is the one appends hold while they
+// write to disk.
 func (h *Host) member(f swarmHandler) swarmHandler {
 	return func(w http.ResponseWriter, r *http.Request, s *Swarm) {
-		s.mu.Lock()
-		gated := s.st.Join.Mode != "open"
-		s.mu.Unlock()
-		if gated || r.Method == http.MethodPost {
+		if !s.open.Load() || r.Method == http.MethodPost {
 			if err := s.checkAuth(r); err != nil {
 				http.Error(w, err.Error(), http.StatusUnauthorized)
 				return
@@ -1401,8 +1430,8 @@ func (h *Host) a2a(w http.ResponseWriter, r *http.Request, s *Swarm) {
 }
 
 func (s *Swarm) allow(author string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.rateMu.Lock()
+	defer s.rateMu.Unlock()
 	now := time.Now()
 	var keep []time.Time
 	for _, t := range s.rate[author] {
@@ -1445,14 +1474,29 @@ func (s *Swarm) witnesses() []witnessTarget {
 	return out
 }
 
+// checkpointReuse is how old a checkpoint every witness cosigned may be and still answer a member's poll, in a swarm
+// with more than batchAbove subscribers. Each member polls every few seconds and the log grows between any two polls,
+// so a checkpoint at the newest size for every poll is a witness round per poll, one round at a time: with a thousand
+// members, two hundred rounds a second. A bridge checks a checkpoint behind its replica as well as one at its size.
+const checkpointReuse = time.Second
+
 // Checkpoint returns the signed checkpoint at the current size, with the cosignatures of every witness that gave
 // one. It's cached once all of them have; until then each call asks the rest again.
-func (s *Swarm) Checkpoint() ([]byte, error) {
+func (s *Swarm) Checkpoint() ([]byte, error) { return s.checkpoint(false) }
+
+// checkpoint is Checkpoint; with reuse, a checkpoint every witness cosigned within checkpointReuse answers too.
+func (s *Swarm) checkpoint(reuse bool) ([]byte, error) {
 	if c, ok := s.cosignedAt(s.log.Size()); ok {
+		return c, nil
+	}
+	if c, ok := s.recentCheckpoint(reuse); ok {
 		return c, nil
 	}
 	s.round.Lock()
 	defer s.round.Unlock()
+	if c, ok := s.recentCheckpoint(reuse); ok {
+		return c, nil // a round that ran while this one waited
+	}
 	// The size and the state are read together: every entry is applied and appended under s.mu.
 	s.mu.Lock()
 	n := s.log.Size()
@@ -1504,15 +1548,29 @@ func (s *Swarm) Checkpoint() ([]byte, error) {
 			return cp, nil
 		}
 	}
-	s.mu.Lock()
+	s.cpMu.Lock()
 	for size := range s.cosigned {
 		if size < n {
 			delete(s.cosigned, size)
 		}
 	}
 	s.cosigned[n] = cp
-	s.mu.Unlock()
+	s.lastCP, s.lastAt = cp, time.Now()
+	s.cpMu.Unlock()
 	return cp, nil
+}
+
+// recentCheckpoint is, with reuse, the latest checkpoint every witness cosigned if it is within checkpointReuse old.
+func (s *Swarm) recentCheckpoint(reuse bool) ([]byte, bool) {
+	if !reuse {
+		return nil, false
+	}
+	s.cpMu.Lock()
+	defer s.cpMu.Unlock()
+	if s.lastCP == nil || time.Since(s.lastAt) > checkpointReuse {
+		return nil, false
+	}
+	return s.lastCP, true
 }
 
 // sizeMap is the state map at a checkpoint the host signed, kept so leaves prove against the state root the checkpoint
@@ -1541,30 +1599,30 @@ func (s *Swarm) keepMap(m state.SizeMap, note []byte) {
 }
 
 func (s *Swarm) cosignedAt(n int64) ([]byte, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.cpMu.Lock()
+	defer s.cpMu.Unlock()
 	c, ok := s.cosigned[n]
 	return c, ok
 }
 
 func (s *Swarm) witness(w witnessTarget, cp []byte, n int64) ([]byte, error) {
-	s.mu.Lock()
+	s.cpMu.Lock()
 	if s.witnessed == nil {
 		s.witnessed, s.failed = map[string]int64{}, map[string]time.Time{}
 	}
 	old, failed := s.witnessed[w.vkey], s.failed[w.vkey]
-	s.mu.Unlock()
+	s.cpMu.Unlock()
 	if time.Since(failed) < witnessRetry {
 		return nil, errWitnessResting
 	}
 	signed, err := s.askWitness(w, cp, n, old)
-	s.mu.Lock()
+	s.cpMu.Lock()
 	if err != nil {
 		s.failed[w.vkey] = time.Now()
 	} else if n > s.witnessed[w.vkey] {
 		s.witnessed[w.vkey] = n
 	}
-	s.mu.Unlock()
+	s.cpMu.Unlock()
 	return signed, err
 }
 
@@ -1681,7 +1739,7 @@ func (h *Host) witnessLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Host) checkpoint(w http.ResponseWriter, r *http.Request, s *Swarm) {
-	cp, err := s.Checkpoint()
+	cp, err := s.checkpoint(s.nsubs.Load() > batchAbove)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -1729,7 +1787,8 @@ func (h *Host) entries(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		limit = 1000
 	}
 	var out []Entry
-	for i := max(from, 0); i < s.log.Size() && len(out) < limit; i++ {
+	size := s.log.Size()
+	for i := max(from, 0); i < size && len(out) < limit; i++ {
 		e, err := s.entry(i)
 		if err != nil {
 			// Never a short page: a member takes an empty one for caught up, on a partial replica.
@@ -1742,6 +1801,9 @@ func (h *Host) entries(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	if faultServe != nil {
 		out = faultServe(s, out)
 	}
+	// The size the page was read at: a member whose page reaches it is caught up, and needn't ask again for the empty
+	// page that says so, which in a large swarm was half the host's requests.
+	w.Header().Set("OAS-Log-Size", strconv.FormatInt(size, 10))
 	writeEntries(w, out)
 }
 

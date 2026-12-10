@@ -27,6 +27,9 @@ import (
 
 // Log is a file-backed append-only log.
 type Log struct {
+	// wmu orders appends, which write and sync the file holding only it, so readers of the entries in memory, under
+	// mu, don't wait for the disk.
+	wmu    sync.Mutex
 	mu     sync.RWMutex
 	dir    string
 	f      *os.File
@@ -85,8 +88,8 @@ func (l *Log) rewind() error {
 
 // Close closes the log's file.
 func (l *Log) Close() error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
 	return l.f.Close()
 }
 
@@ -119,8 +122,8 @@ func (l *Log) Append(leaf []byte) (int64, error) {
 	if len(leaf) != 32 {
 		return 0, errors.New("entries are 32-byte commitments")
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
 	if l.broken != nil {
 		return 0, l.broken
 	}
@@ -137,6 +140,8 @@ func (l *Log) Append(leaf []byte) (int64, error) {
 		}
 		return 0, err
 	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	return l.add(leaf)
 }
 
