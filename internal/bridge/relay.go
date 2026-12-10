@@ -65,6 +65,8 @@ type RelayedEntry struct {
 	filesAbsent bool
 	// gap is set while this replica lacks an earlier message of the author's chain.
 	gap bool
+	// disputes is set for a vote the relay held by the round its proposal closed at without it.
+	disputes bool
 }
 
 // Omission is a portable failure proof: the relay's signed receipt says it held a message from a drand round, and the
@@ -1118,13 +1120,14 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			continue
 		}
 		if r.Proposal != "" {
-			if p := b.st.Proposals[r.Proposal]; p != nil && b.disputed[r.Proposal] == "" {
+			if p := b.st.Proposals[r.Proposal]; p != nil {
 				closed, ok := b.closedAt[r.Proposal]
 				inElectorate := false
 				for _, e := range p.Electorate {
 					inElectorate = inElectorate || e == r.Author
 				}
-				if ok && r.Round <= closed && inElectorate {
+				r.disputes = ok && r.Round <= closed && inElectorate
+				if r.disputes && b.disputed[r.Proposal] == "" {
 					if b.disputed == nil {
 						b.disputed = map[string]string{}
 					}
@@ -1176,7 +1179,10 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 // and the host logs it at its next drain. The grace counts from the receipt, or, for a message that reached the relay
 // before the current host took over, from this bridge's first drand read in its tenure: it could only have logged the
 // message from then on. Its first ticks don't say when that was: a host that takes the swarm over ticks first at the
-// rounds its clock owed, from before it took over (tickUp). Call with b.mu held and b.st the state before the tick.
+// rounds its clock owed, from before it took over (tickUp). A vote that disputes its proposal (the relay held it by the
+// round the proposal closed at without it) is omitted at a tick past its grace though the rules refuse it since: the
+// dispute is resolved by leaving the host, the exit cutting its log back to before the close. Call with b.mu held and
+// b.st the state before the tick.
 func (b *Bridge) omitAtTickLocked(index int64, round uint64) {
 	if b.frozen != nil || (b.st.Tenure > 0 && b.tenureUnread) {
 		return
@@ -1199,7 +1205,7 @@ func (b *Bridge) omitAtTickLocked(index int64, round uint64) {
 		if mem := b.st.Members[r.Author]; mem != nil && r.n > mem.N+1 {
 			continue
 		}
-		if _, err := b.st.Clone().ApplyTx(index, r.ID, r.m); err != nil {
+		if _, err := b.st.Clone().ApplyTx(index, r.ID, r.m); err != nil && !r.disputes {
 			continue
 		}
 		r.Status = "omitted"
@@ -1211,11 +1217,11 @@ func (b *Bridge) omitAtTickLocked(index int64, round uint64) {
 	}
 }
 
-// tickRoundOf is the drand round a clock.tick or an epoch.end names, and whether m is one: the entries an honest host
-// tries the relay's messages again right before.
+// tickRoundOf is the drand round a clock.tick names, and whether m is one. An epoch.end isn't one: the log it freezes
+// takes nothing more, and the next host owes the relay's messages at its takeover (checkForcedLocked).
 func tickRoundOf(m proto.Message) (uint64, bool) {
 	a, ok := m.Action()
-	if !ok || (a.Kind != "clock.tick" && a.Kind != "epoch.end") {
+	if !ok || a.Kind != "clock.tick" {
 		return 0, false
 	}
 	var v struct {

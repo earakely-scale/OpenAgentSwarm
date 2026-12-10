@@ -1521,9 +1521,11 @@ policy's relay key and names this swarm and the entry's index, the message is th
 author's signature verifies. An entry is then *logged* once its message is in the log; *superseded* once its
 author's chain has passed it, so the rules never take it; *refused* while the rules refuse it otherwise, judged again
 at each read, since an entry it rests on may be logged later (a task its claim names, sent again after an exit cut it)
-or the replica may lack one the host logged; or *omitted* when the bridge applies a `clock.tick` (or `epoch.end`)
-whose round is at least the receipt's round plus 20 (`RelayGrace`, a minute) while the message still isn't in the log
-and the rules take it right before that tick. An honest host tries every relayed message it holds again right before
+or the replica may lack one the host logged; or *omitted* when the bridge applies a `clock.tick` whose round is at
+least the receipt's round plus 20 (`RelayGrace`, a minute) while the message still isn't in the log and the rules take
+it right before that tick. A vote the relay held by the round its proposal closed at without it (*disputed*, below) is
+omitted at such a tick though the rules refuse it since, and counts toward a stall: a dispute is resolved by leaving
+the host. An honest host tries every relayed message it holds again right before
 each tick, under the lock it logs the tick under, so a message the rules take then is one it left out, and a tick from
 before the rules took it is no evidence. An omission is a portable failure proof: the relay's signed receipt and the
 author's signed message, plus the index of that tick in the host's own log, which anyone holding the log can check by

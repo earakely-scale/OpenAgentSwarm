@@ -115,9 +115,10 @@ func (b *Bridge) failureLocked() string {
 // until a final checkpoint covers it, not only until the host logs it: a host that logs messages and never has its
 // checkpoints witnessed stalls. One past a gap in its author's chain, or that the rules refuse here, waits on the host
 // only while this replica isn't caught up with a host that answers (caught): a host that never served the entries it
-// rests on, or a dead one, stalls, while a host this replica holds whole can't log it either. One naming a file waits
-// unless the host answers that it lacks the file (probeRelayedFiles): its author's own bridge counts its pending
-// message, and a host that doesn't answer stalls. Call with b.mu held.
+// rests on, or a dead one, stalls, while a host this replica holds whole can't log it either; a vote that disputes its
+// proposal waits regardless, the dispute being resolved by leaving the host. One naming a file waits unless the host
+// answers that it lacks the file (probeRelayedFiles): its author's own bridge counts its pending message, and a host
+// that doesn't answer stalls. Call with b.mu held.
 func (b *Bridge) relayedWaitsLocked(r *RelayedEntry, caught bool, final int64) bool {
 	switch r.Status {
 	case "waiting":
@@ -126,7 +127,7 @@ func (b *Bridge) relayedWaitsLocked(r *RelayedEntry, caught bool, final int64) b
 		}
 		return len(state.NamedFiles(r.m)) == 0 || !(r.filesAbsent && b.hostAnswered)
 	case "refused":
-		return !caught
+		return !caught || r.disputes
 	case "logged":
 		return b.st.RulesIn() >= 5 && r.Logged >= final
 	}
