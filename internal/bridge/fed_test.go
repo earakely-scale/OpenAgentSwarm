@@ -1,9 +1,14 @@
 package bridge
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed/fedtest"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // An exit below the newest anchor the parent holds isn't signed, and says why.
@@ -92,4 +97,40 @@ func TestParentHosts(t *testing.T) {
 	if parentHosts(policy, "http://host.example/parent") != nil {
 		t.Fatal("hosts for a URL with no swarm handle")
 	}
+}
+
+// The parent's bridge checks fork evidence as the rules will before it sends child.fork: evidence of a child it doesn't
+// have, of a child frozen already, or of two checkpoints one of which extends the other, is refused.
+func TestForkEvidenceIsCheckedBeforeItIsSent(t *testing.T) {
+	ch := fedtest.New("oas1"+strings.Repeat("c", 52), "oas1"+strings.Repeat("p", 52), "child", 3, 2, 0)
+	ch.Sync()
+	ch.Append("e", 4)
+	a := ch.Checkpoint(2, 0)
+	ch.Append("e", 3)
+	ext := &fed.Fork{Child: ch.Swarm, A: string(a), B: string(ch.Checkpoint(2, 0)),
+		Consistency: fed.EncodeProof(must(fed.ForkProof(4, ch.Size(), ch.Log)))}
+	st := state.New()
+	st.Rules = 6
+	b := &Bridge{st: st, cfg: Config{Agent: "alice"}}
+	if code, msg := apiCall(t, b, "POST", "/fork", ext); code != http.StatusBadRequest || !strings.Contains(msg,
+		"isn't a child") {
+		t.Fatalf("a stranger's evidence: %d %q", code, msg)
+	}
+	st.Children = map[string]*state.Child{ch.Swarm: {ID: ch.Swarm, Status: "active", Keys: ch.Keys()}}
+	if code, msg := apiCall(t, b, "POST", "/fork", ext); code != http.StatusBadRequest || !strings.Contains(msg,
+		"extends") {
+		t.Fatalf("an extension as a fork: %d %q", code, msg)
+	}
+	st.Children[ch.Swarm].Status = "forked"
+	if code, msg := apiCall(t, b, "POST", "/fork", ext); code != http.StatusBadRequest || !strings.Contains(msg,
+		"is forked") {
+		t.Fatalf("a frozen child: %d %q", code, msg)
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

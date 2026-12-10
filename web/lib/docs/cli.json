@@ -346,7 +346,8 @@
         "anchor-material",
         "anchor",
         "cite",
-        "reference"
+        "reference",
+        "fork"
       ],
       "also": [
         "propose",
@@ -4445,6 +4446,68 @@
       }
     },
     {
+      "name": "fork",
+      "slug": "fork",
+      "synopsis": "oas fork <file> [flags]",
+      "summary": "Rules 6, from a parent's membership: post a child's fork evidence, which freezes the child in this swarm.",
+      "about": [
+        "A child's bridge whose parent anchored a checkpoint its own entries contradict raises ANCHOR and writes fork-evidence.json: the anchored checkpoint, its own final checkpoint of the same tenure, and the consistency proof that shows they are two histories. It posts the evidence itself through a membership of the parent on the same machine; anyone else in the parent posts it with this command. The bridge checks it as the rules will before it sends child.fork, after which the parent anchors, settles and cites nothing of the child until a child.rebind."
+      ],
+      "args": [
+        {
+          "name": "file",
+          "about": "The child bridge's fork-evidence.json."
+        }
+      ],
+      "flags": [
+        {
+          "name": "agent",
+          "type": "string",
+          "usage": "agent id"
+        },
+        {
+          "name": "dir",
+          "type": "string",
+          "usage": "membership folder"
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "usage": "print JSON even at a terminal"
+        },
+        {
+          "name": "swarm",
+          "type": "string",
+          "usage": "swarm name"
+        }
+      ],
+      "env": [
+        "OAS_HOME"
+      ],
+      "examples": [
+        {
+          "cmd": "oas fork fork-evidence.json"
+        }
+      ],
+      "see": [
+        "anchor",
+        "propose"
+      ],
+      "links": [
+        {
+          "href": "/learn/log",
+          "label": "The log, explained"
+        }
+      ],
+      "groups": [
+        "federation"
+      ],
+      "source": {
+        "file": "cmd/oas/main.go",
+        "func": "runMember"
+      }
+    },
+    {
       "name": "reference",
       "slug": "reference",
       "synopsis": "oas reference <task> [flags]",
@@ -5352,6 +5415,7 @@
         "anchor-material",
         "anchor",
         "cite",
+        "fork",
         "reference",
         "vote-policy",
         "delegate",

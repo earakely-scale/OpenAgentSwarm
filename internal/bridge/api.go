@@ -715,6 +715,28 @@ func (b *Bridge) api() http.Handler {
 		}
 		send(w, r, action, "", nil, "")
 	})
+	mux.HandleFunc("POST /fork", func(w http.ResponseWriter, r *http.Request) {
+		var in fed.Fork
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+			fail(w, err)
+			return
+		}
+		b.mu.Lock()
+		c := b.st.Children[in.Child]
+		err := fmt.Errorf("%s isn't a child of this swarm", in.Child)
+		if c != nil && c.Status != "active" {
+			err = fmt.Errorf("%s is %s", c.ID, c.Status)
+		} else if c != nil {
+			err = fed.CheckFork(c.ID, c.Keys, []byte(in.A), []byte(in.B), in.Consistency)
+		}
+		b.mu.Unlock()
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, r, map[string]any{"oas": "child.fork", "child": in.Child, "a": in.A, "b": in.B,
+			"consistency": in.Consistency}, "", nil, "")
+	})
 	mux.HandleFunc("POST /task-delegate", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Task  string `json:"task"`

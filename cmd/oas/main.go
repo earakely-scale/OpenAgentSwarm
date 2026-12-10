@@ -1897,7 +1897,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
 	"rotate-key": true, "vouch": true, "task-delegate": true, "anchor-material": true, "anchor": true, "cite": true,
-	"reference": true}
+	"reference": true, "fork": true}
 
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
@@ -2182,6 +2182,19 @@ func runMember(cmd string, args []string) error {
 			return fmt.Errorf("%s holds no leaf of the child task %s", pos[2], pos[1])
 		}
 		err = c.Call(ctx, "/cite", map[string]any{"task": pos[0], "child_task": pos[1], "leaf": m.Tasks[i]}, &out)
+	case "fork":
+		if len(pos) != 1 {
+			return errors.New("usage: oas fork <evidence file>")
+		}
+		raw, rerr := os.ReadFile(pos[0])
+		if rerr != nil {
+			return rerr
+		}
+		var f fed.Fork
+		if err := json.Unmarshal(raw, &f); err != nil || f.Child == "" {
+			return fmt.Errorf("%s: not fork evidence: %v", pos[0], err)
+		}
+		err = c.Call(ctx, "/fork", f, &out)
 	case "reference":
 		if len(pos) != 1 {
 			return errors.New("usage: oas reference <task>")

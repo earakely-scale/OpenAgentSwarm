@@ -1947,6 +1947,9 @@ type FederationLeaves struct {
 	Leaves     []fed.Leaf    `json:"leaves"`
 	Child      fed.Leaf      `json:"child"`
 	Genesis    proto.Message `json:"genesis"`
+	// Anchored is the signed checkpoint of the child's newest anchor, as its child.anchor carried it: the child's
+	// replicas make fork evidence of it when it isn't their history.
+	Anchored string `json:"anchored,omitempty"`
 }
 
 // federation serves FederationLeaves: a federation's public record, served without sign-in.
@@ -1971,6 +1974,20 @@ func (h *Host) federation(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		out.Leaves = append(out.Leaves, leafOf(k.m.Prove(key)))
 	}
 	out.Child = leafOf(k.m.Prove("children/" + r.PathValue("child")))
+	var c state.Child
+	if out.Child.Value != nil && json.Unmarshal(out.Child.Value, &c) == nil && c.Anchor != nil {
+		if e, err := s.entry(c.Anchor.Entry); err == nil {
+			var m proto.Message
+			var a struct {
+				Checkpoint string `json:"checkpoint"`
+			}
+			if json.Unmarshal(e.Message, &m) == nil {
+				if act, ok := m.Action(); ok && act.Decode(&a) == nil {
+					out.Anchored = a.Checkpoint
+				}
+			}
+		}
+	}
 	e, err := s.entry(0)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

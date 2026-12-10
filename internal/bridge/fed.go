@@ -276,16 +276,19 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	if held != nil {
 		next.Size, next.Root, next.Status = held.Size, held.Root, held.Status
 	}
-	var c struct {
-		Status string             `json:"status"`
-		Anchor *state.ChildAnchor `json:"anchor"`
-	}
+	var c state.Child
 	if fl.Child.Value != nil {
 		if err := json.Unmarshal(fl.Child.Value, &c); err != nil {
 			return err
 		}
 		next.Status = c.Status
 	}
+	var fork *fed.Fork
+	defer func() { // after the lock is let go: posting goes through another membership's bridge
+		if fork != nil {
+			b.postFork(ctx, parent, fork)
+		}
+	}()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.parentUnread = time.Time{}
@@ -298,8 +301,14 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	if a := c.Anchor; a != nil && a.Size > next.Size {
 		if a.Size <= b.tree.Size() {
 			if root, err := b.tree.Root(a.Size); err == nil && base64.StdEncoding.EncodeToString(root[:]) != a.Root {
-				b.alarmFor("anchor", fmt.Sprintf("ANCHOR: the parent anchored this swarm's checkpoint of size %d, "+
-					"whose root this replica's entries don't give: the host showed the parent another history", a.Size))
+				msg := fmt.Sprintf("ANCHOR: the parent anchored this swarm's checkpoint of size %d, whose root this "+
+					"replica's entries don't give: the host showed the parent another history", a.Size)
+				if f := b.forkEvidenceLocked(c, fl.Anchored); f != nil {
+					fork = f
+					msg += "; the fork evidence is in fork-evidence.json, for a member of the parent to post with " +
+						"oas fork, which freezes this swarm in the parent"
+				}
+				b.alarmFor("anchor", msg)
 				return errors.New("the parent anchored another history")
 			}
 		}
@@ -313,6 +322,45 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	}
 	b.parentAnchor = &next
 	return nil
+}
+
+// forkEvidenceLocked makes fork evidence of an anchored checkpoint this replica's history contradicts and its latest
+// final checkpoint, of the same tenure and at least as large, and keeps it in fork-evidence.json; nil when it can't
+// yet (the replica's final checkpoint is below the anchor, or of another tenure). Call with b.mu held.
+func (b *Bridge) forkEvidenceLocked(c state.Child, anchored string) *fed.Fork {
+	if b.cp == nil || anchored == "" {
+		return nil
+	}
+	f, err := fed.BuildFork(b.cfg.SwarmID, c.Keys, []byte(anchored), []byte(b.cpRaw), b.tree.Reader())
+	if err != nil {
+		b.log.Printf("parent: no fork evidence of the anchor yet: %v", err)
+		return nil
+	}
+	raw, _ := json.MarshalIndent(f, "", "  ")
+	if err := durable.WriteFile(filepath.Join(b.Dir, "fork-evidence.json"), raw, 0o600); err != nil {
+		b.log.Printf("parent: fork evidence: %v", err)
+	}
+	return f
+}
+
+// postFork posts fork evidence through a membership of the parent on this machine, if there is one; otherwise it
+// waits in fork-evidence.json for a parent member to post it.
+func (b *Bridge) postFork(ctx context.Context, parent string, f *fed.Fork) {
+	paths, _ := filepath.Glob(filepath.Join(Home(), "swarms", "*", "*", "config.json"))
+	for _, p := range paths {
+		dir := filepath.Dir(p)
+		cfg, err := ReadConfig(dir)
+		if err != nil || cfg.SwarmID != parent {
+			continue
+		}
+		var res Result
+		if err := NewClient(dir).Call(ctx, "/fork", f, &res); err != nil {
+			b.log.Printf("parent: posting the fork evidence as %s in the parent: %v", cfg.Agent, err)
+			continue
+		}
+		b.log.Printf("parent: posted the fork evidence as %s in the parent (%s)", cfg.Agent, res.ID)
+		return
+	}
 }
 
 // parentRecordAt reads and checks the parent's record of this swarm at a parent swarm URL.

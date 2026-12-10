@@ -174,7 +174,7 @@ var cmdGroups = []docGroup{
 		ID:       "federation",
 		Title:    "Federate swarms",
 		Summary:  "Rules 6: a parent swarm creates child swarms by vote, anchors their checkpoints, delegates tasks to them and accepts a task on a child's result, which anyone can check from a reference.",
-		Commands: []string{"task-delegate", "anchor-material", "anchor", "cite", "reference"},
+		Commands: []string{"task-delegate", "anchor-material", "anchor", "cite", "reference", "fork"},
 		Also:     []string{"propose", "verify"},
 		Links:    []docLink{learnLog},
 	},
@@ -933,6 +933,18 @@ var cmdDocs = []cmdText{
 		env:      memberEnv,
 		examples: []docExample{{"oas cite t-1a2b3c t-9f8e7d material.json", ""}},
 		see:      []string{"task-delegate", "anchor", "reference"},
+		links:    []docLink{learnLog},
+	},
+	{
+		name:    "fork",
+		summary: "Rules 6, from a parent's membership: post a child's fork evidence, which freezes the child in this swarm.",
+		about: []string{
+			"A child's bridge whose parent anchored a checkpoint its own entries contradict raises ANCHOR and writes fork-evidence.json: the anchored checkpoint, its own final checkpoint of the same tenure, and the consistency proof that shows they are two histories. It posts the evidence itself through a membership of the parent on the same machine; anyone else in the parent posts it with this command. The bridge checks it as the rules will before it sends child.fork, after which the parent anchors, settles and cites nothing of the child until a child.rebind.",
+		},
+		args:     []argText{{name: "file", about: "The child bridge's fork-evidence.json."}},
+		env:      memberEnv,
+		examples: []docExample{{"oas fork fork-evidence.json", ""}},
+		see:      []string{"anchor", "propose"},
 		links:    []docLink{learnLog},
 	},
 	{

@@ -190,6 +190,36 @@ func TestForkEvidence(t *testing.T) {
 	}
 }
 
+// A replica that holds another history than the anchored checkpoint's makes fork evidence of it, at the same size or
+// past it; of its own history, or below the anchor, it makes none.
+func TestBuildFork(t *testing.T) {
+	a, b := newChild(t), newChild(t)
+	k := a.Keys()
+	a.Append("a", 3)
+	anchored := a.Checkpoint(2, 0)
+	b.Append("b", 3)
+	f, err := fed.BuildFork(child, k, anchored, b.Checkpoint(2, 0), b.Log)
+	if err != nil || f.Consistency != nil {
+		t.Fatalf("same size: %+v, %v", f, err)
+	}
+	b.Append("b", 6)
+	f, err = fed.BuildFork(child, k, anchored, b.Checkpoint(2, 0), b.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fed.CheckFork(f.Child, k, []byte(f.A), []byte(f.B), f.Consistency); err != nil {
+		t.Fatal(err)
+	}
+	a.Append("a", 6)
+	if _, err := fed.BuildFork(child, k, anchored, a.Checkpoint(2, 0), a.Log); err == nil {
+		t.Error("an extension of the anchored checkpoint made fork evidence")
+	}
+	small := newChild(t)
+	if _, err := fed.BuildFork(child, k, anchored, small.Checkpoint(2, 0), small.Log); err == nil {
+		t.Error("a checkpoint below the anchored one made fork evidence")
+	}
+}
+
 // A standby's copy of a checkpoint and a member's, whose lines differ, merge into one that carries both.
 func TestMergeLines(t *testing.T) {
 	c := newChild(t)

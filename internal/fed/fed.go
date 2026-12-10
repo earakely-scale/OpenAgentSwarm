@@ -382,6 +382,44 @@ func CheckFork(child string, k Keys, a, b []byte, proof []string) error {
 	return nil
 }
 
+// Fork is a child.fork's evidence: two checkpoints of one tenure of the child that no consistency proof joins, and the
+// proof from the smaller's size in the larger's history (fed.CheckFork).
+type Fork struct {
+	Child       string   `json:"child"`
+	A           string   `json:"a"`
+	B           string   `json:"b"`
+	Consistency []string `json:"consistency,omitempty"`
+}
+
+// BuildFork makes fork evidence from a checkpoint the parent anchored and a final checkpoint at least as large of
+// another history, whose tree r reads: what a child's replica holds when its parent anchored a root its entries don't
+// give. It checks the evidence as the parent's rules will.
+func BuildFork(child string, k Keys, anchored, own []byte, r sumtlog.HashReader) (*Fork, error) {
+	ca, _, _, err := parseUnder(anchored, child, k.HostKey, k)
+	if err != nil {
+		return nil, fmt.Errorf("the anchored checkpoint: %w", err)
+	}
+	cb, _, _, err := parseUnder(own, child, k.HostKey, k)
+	if err != nil {
+		return nil, fmt.Errorf("this replica's checkpoint: %w", err)
+	}
+	if cb.Size < ca.Size {
+		return nil, fmt.Errorf("this replica's checkpoint, at %d, is below the anchored one at %d", cb.Size, ca.Size)
+	}
+	f := &Fork{Child: child, A: string(anchored), B: string(own)}
+	if cb.Size > ca.Size {
+		p, err := ForkProof(ca.Size, cb.Size, r)
+		if err != nil {
+			return nil, err
+		}
+		f.Consistency = EncodeProof(p)
+	}
+	if err := CheckFork(child, k, anchored, own, f.Consistency); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
 // roots runs RFC 9162's consistency verification (2.1.4.2) from size m to n over a path whose first hash is the
 // subtree at m, and returns the two roots it computes.
 func roots(path sumtlog.TreeProof, m, n int64) (old, root sumtlog.Hash, err error) {
