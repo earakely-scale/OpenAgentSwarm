@@ -682,11 +682,11 @@ What is left. The host's ceiling is its disk: about 115 entries a second on this
 committing several appends with one round of syncs would raise it, but an append's state then runs ahead of the disk
 for a moment, which the checkpoint's state maps, the full-disk handling and the crash harness have to allow for.
 Following the log costs a member's bridge about half a millisecond of CPU an entry at 1,000 members (a millisecond
-before these changes): checking the signature
-(27%), the rules (a claim counts the claimant's claims across every task, 15%; the earned vote walks every member,
-13%; a tick hashes the state and walks every task, 11%) and JSON. A bridge's memory grows by about 0.6 KB an entry
-in this mix, most of it the state's tasks and the encoded objects its root caches. A member joining a rules-3 swarm
-replays the whole log, about 40 s at 46,000 entries; rules 4 and 5 start from a snapshot.
+before these changes): checking the signature (27%), the rules (a claim counts the claimant's claims across every
+task, 15%; the earned vote walks every member, 13%; a tick hashes the state and walks every task, 11%) and JSON. A
+bridge's memory grows by 0.6 to 0.9 KB an entry in this mix, most of it the state's tasks and the encoded objects its
+root caches. A member joining a rules-3 swarm replays the whole log, 18 s at 36,000 entries and 40 s at 46,000 on
+these VMs; rules 4 and 5 start from a snapshot.
 
 ## Results of the first test campaign (2026-11-29)
 
