@@ -24,9 +24,8 @@ function reads(p: Page) {
   return seen;
 }
 
-/** Opens a page of the swarm and waits until it has hydrated, its keyboard layer up: a click that comes while it is
- * hydrating is replayed once its part is, before the move tracker the page installs is, and moves with no bar or
- * skeleton, which is what these tests look at. */
+/** Opens a page of the swarm and waits until it has hydrated, its keyboard layer up: what these tests look at (a reach's
+ * fetch, a bar, a skeleton, a fade) is the hydrated page's. A click while the page hydrates has a test of its own. */
 async function open(p: Page, path: string) {
   await p.goto(path, { waitUntil: "load" });
   await expect(p.locator("footer section[aria-labelledby]"), "the keyboard layer is up").toBeAttached();
@@ -197,6 +196,51 @@ test.describe("moving around a swarm", () => {
     await page.waitForTimeout(800);
     expect(all.filter((p) => p === href), "the click read the page itself, and the reach sent no read of it after").toEqual([href]);
     await expectTransitions(page, "the page appears as it arrives, without the fade", { started: 0, faded: 0 });
+  });
+
+  test("a click that comes while the page hydrates moves with its bar and its page's skeleton", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "the CPU is slowed through Chromium's own protocol, so that the page still hydrates once it has loaded");
+    // Slowed fourfold on purpose, as a slow phone is: the test is as slow.
+    test.slow();
+    await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    // The page clicks a task in the first moment after its load, every script in: whether React had reached the link by
+    // then, and what the move showed.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __click?: { href: string; hydrating: boolean }; __seen: { bar: boolean; skeleton: boolean } };
+      w.__seen = { bar: false, skeleton: false };
+      new MutationObserver(() => {
+        if (document.querySelector(".nav-progress[data-on]")) w.__seen.bar = true;
+        if (document.querySelector('[data-skeleton="task"]')) w.__seen.skeleton = true;
+      }).observe(document, { childList: true, subtree: true, attributes: true });
+      const fiber = (n: object) => Object.keys(n).some((k) => k.startsWith("__reactFiber"));
+      addEventListener("load", () => {
+        const next = new MessageChannel();
+        next.port1.onmessage = () => {
+          const a = document.querySelectorAll<HTMLAnchorElement>('main a[href*="/tasks/t-"]')[4];
+          if (!a || !Object.keys(document).some((k) => k.startsWith("__reactContainer"))) return void next.port2.postMessage(0);
+          w.__click = { href: a.getAttribute("href")!, hydrating: !fiber(a) };
+          a.click();
+        };
+        next.port2.postMessage(0);
+      });
+    });
+    // A task's read held a moment, so the move waits on the server.
+    await page.route(
+      (url) => /\/tasks\/t-/.test(url.pathname),
+      async (route) => {
+        if (!route.request().isNavigationRequest()) await new Promise((r) => setTimeout(r, 1500));
+        await route.continue().catch(() => {});
+      },
+    );
+    const loads: string[] = [];
+    page.on("request", (r) => r.isNavigationRequest() && r.frame() === page.mainFrame() && loads.push(new URL(r.url()).pathname));
+    await page.goto(`${BIG}/tasks`, { waitUntil: "commit" });
+    const click = await (await page.waitForFunction(() => (window as unknown as { __click?: { href: string; hydrating: boolean } }).__click)).jsonValue();
+    expect(click!.hydrating, "the click came while React hydrated the page").toBe(true);
+    await expect(page).toHaveURL(click!.href, { timeout: 30_000 });
+    await expect(page.locator(".task-head h1")).toBeVisible({ timeout: 30_000 });
+    expect(await page.evaluate(() => (window as unknown as { __seen: unknown }).__seen), "the move showed its bar, then its page's skeleton").toEqual({ bar: true, skeleton: true });
+    expect(loads, "the router made the move: the browser loaded no page of its own").toEqual([`${BIG}/tasks`]);
   });
 
   test("keys stepping through a list fetch the whole page only of the item they stop on", async ({ page }, info) => {
