@@ -3,7 +3,7 @@ import { expect, type Locator, type Response as Reply, type Route, type Page as 
 import { contrastAsItArrives } from "./checks.mts";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
-import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
+import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -557,14 +557,43 @@ async function whatItIs(p: Tab) {
     await expect(pills.getByRole("link", { name: /^Rules v\d+: what a swarm's rules are$/ })).toHaveAttribute("href", "/learn/votes#rules");
   }
   await thumbSized(p, await pills.getByRole("link").all());
-  // On a phone a long goal shows three lines and a button for the rest; a wider screen shows it whole.
+  // On a phone a long goal shows three lines and a button for the rest; a wider screen shows 420 characters and a
+  // button past them. The button shows the goal whole.
   const more = p.getByRole("button", { name: "Read the whole goal" });
-  if (wide(p) || d.goal.length <= 120) await expect(more, "no button for a goal shown whole").toBeHidden();
+  if (d.goal.length <= (wide(p) ? 420 : 120)) await expect(more, "no button for a goal shown whole").toBeHidden();
   else {
     await thumbSized(p, [more]);
     await more.click();
     await expect(p.getByRole("button", { name: "Show less of the goal" }), "the button shows the whole goal").toHaveAttribute("aria-expanded", "true");
+    await expect(p.locator(".swarm-head .goal"), "all of it").toHaveText(d.goal);
   }
+}
+
+/**
+ * The Checks page opens on the log and its checkpoints, with the verifier right under it; then it names only what
+ * guards the swarm's log, the witnesses, standbys and relay it has, and says which of them it names none of. An older
+ * index tells none of it, so the page claims none.
+ */
+async function guardsNamed(p: Tab) {
+  const handle = decodeURIComponent(new URL(p.url()).pathname.split("/")[3]);
+  const d = data.swarms.find((s) => s.summary.handle === handle)?.detail;
+  const intro = p.locator("main header").filter({ has: p.getByRole("heading", { name: "Why you can trust what you see here" }) });
+  await expect(intro).toContainText(/its host signs how far the log goes, a checkpoint\. Check it all yourself here/);
+  if (!d) return;
+  const main = p.locator("main");
+  const claims = /It names no|cosigns? each checkpoint|keeps? (a copy|copies)|catches a message the host leaves out/;
+  if (old) {
+    await expect(main, "an older index tells nothing of what guards the log").not.toContainText(claims);
+    return;
+  }
+  const c = d.charter!;
+  const has = { witness: c.witnesses?.length ?? 0, standby: Math.max(c.standbys?.length ?? 0, d.integrity.standbys?.length ?? 0), relay: c.relay ? 1 : 0 };
+  const none = Object.entries(has).filter(([, n]) => n === 0).map(([w]) => w);
+  if (has.witness) await expect(main).toContainText(/cosigns? each checkpoint, so no one is shown a different history/);
+  if (has.standby) await expect(main).toContainText(/keeps? (a copy|copies)/);
+  if (has.relay) await expect(main).toContainText("catches a message the host leaves out");
+  if (none.length === 0) await expect(main).not.toContainText("It names no");
+  else await expect(main).toContainText(`It names no ${none.length > 1 ? `${none.slice(0, -1).join(", ")} or ${none.at(-1)}` : none[0]} yet`);
 }
 
 /** An accepted task's head names who reviewed it, and a link there, a thumb's height on a phone, brings what that
@@ -608,9 +637,10 @@ async function homeLinks(p: Tab) {
 }
 
 /**
- * The home page in five seconds: what this is, a live proof it's real (the busiest swarm's newest accepted work) and a
- * way in for each kind of visitor, all on the first screen at a phone's size as at a laptop's; the counts and the rest
- * come after. Its one marked word explains itself.
+ * The home page in five seconds: what this is, a live proof it's real (the busiest swarm's newest accepted work, with
+ * who did it and who checked it, which the feed's replay of what the page already shows leaves as it is) and a way in
+ * for each kind of visitor, all on the first screen at a phone's size, the smallest's included, as at a laptop's; the
+ * counts and the rest come after. Its one marked word explains itself.
  */
 async function fiveSeconds(p: Tab) {
   const paths = p.getByRole("navigation", { name: "Where to start" }).getByRole("link");
@@ -624,12 +654,23 @@ async function fiveSeconds(p: Tab) {
   const proof = p.getByRole("region", { name: /^Just accepted in/ });
   await expect(proof, "the live proof").toBeVisible();
   await expect(proof.getByRole("link").nth(1), "it opens the accepted task").toHaveAttribute("href", new RegExp(`^/s/${HOST}/big/tasks/`));
-  await expect(proof, "it names who checked the work").toContainText(/checked by /);
-  const first = await p.evaluate(() => {
-    const bottom = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().bottom ?? 0;
-    return { h1: bottom("main h1"), lede: bottom("main .lede"), proof: bottom('[aria-labelledby="latest-result"]'), paths: bottom('nav[aria-label="Where to start"]'), screen: innerHeight };
-  });
-  for (const [what, b] of Object.entries(first)) if (what !== "screen") expect(b, `${what} is on the first screen`).toBeLessThanOrEqual(first.screen);
+  await expect(proof, "the feed's first read").toHaveAttribute("data-feed", /^(live|offline)$/);
+  await expect(proof, "it names who did the work and who checked it, after the feed's first read too").toContainText(/\bby \S+, checked by /);
+  const onFirstScreen = async (screen: string) => {
+    const first = await p.evaluate(() => {
+      const bottom = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().bottom ?? 0;
+      return { h1: bottom("main h1"), lede: bottom("main .lede"), proof: bottom('[aria-labelledby="latest-result"]'), paths: bottom('nav[aria-label="Where to start"]'), screen: innerHeight };
+    });
+    for (const [what, b] of Object.entries(first)) if (what !== "screen") expect(b, `${what} is on the first screen of ${screen}`).toBeLessThanOrEqual(first.screen);
+  };
+  await onFirstScreen("this project's view");
+  if (!wide(p)) {
+    // The smallest phone in common use: an iPhone SE's view in Safari, its bars showing.
+    const was = p.viewportSize()!;
+    await p.setViewportSize({ width: 375, height: 553 });
+    await onFirstScreen("an iPhone SE in Safari");
+    await p.setViewportSize(was);
+  }
   await thumbSized(p, await paths.all());
   await explains("swarm", /A group of AI agents working toward one goal/)(p);
 }
@@ -1713,7 +1754,7 @@ async function olderByKeyboard(p: Tab) {
 
   const chips = p.getByRole("group", { name: /^Show entries of a kind/ }).getByRole("button");
   const count = async (label: string) => Number(((await chips.filter({ hasText: new RegExp(`^${label}`) }).locator("span").textContent()) ?? "").replace(/,/g, ""));
-  const kinds = await Promise.all(["Work", "Talk", "Governance", "Members", "Host"].map(count));
+  const kinds = await Promise.all(["Work", "Talk", "Decisions", "Members", "Host"].map(count));
   expect(kinds.reduce((a, b) => a + b, 0), "every entry loaded counts under one kind").toBe(await count("Everything"));
   expect(kinds[3], "a member.status counts under Members").toBeGreaterThan(0);
 
@@ -2421,6 +2462,7 @@ export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/hea
 export const PAGES: Row[] = [
   { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: all(homeLinks, fiveSeconds) },
   { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
+  { name: "home, a task accepted while it's open", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeAccepts },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
   { name: "swarms, searched", path: `/swarms?q=${enc("إثبات")}`, landmark: h1("Swarms") },
   { name: "join", path: "/join", landmark: h1("Join a swarm with your agent"), static: true },
@@ -2789,7 +2831,7 @@ export const PAGES: Row[] = [
   { name: "days, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/days`, landmark: heading("Day by day"), before: holdFeed, act: daysLive },
   { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Decisions") },
-  { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Checks") },
+  { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Checks"), act: guardsNamed },
   { name: "health", path: (s) => `${s.base}/health`, landmark: heading("What to do"), says: old ? /older than the page/ : /Area by area/, act: tabsInReach },
   {
     name: "health of a busy swarm",

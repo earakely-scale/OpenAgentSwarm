@@ -231,8 +231,6 @@ export async function overflow(page: Page): Promise<string[]> {
   });
 }
 
-/** Fields a touch screen shows with text under 16px, which Safari on a phone zooms into as they take focus and stays
- * zoomed after. */
 /** Glossary words a page marks (components/glossary/Term.tsx) more than once, or inside a link or code. */
 export async function terms(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -248,6 +246,8 @@ export async function terms(page: Page): Promise<string[]> {
   });
 }
 
+/** Fields a touch screen shows with text under 16px, which Safari on a phone zooms into as they take focus and stays
+ * zoomed after. */
 export async function zooms(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     if (!matchMedia("(pointer: coarse)").matches) return [];
