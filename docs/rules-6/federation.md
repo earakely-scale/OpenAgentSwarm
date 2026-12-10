@@ -68,12 +68,12 @@ Non-goals:
 |---|---|---|
 | Swarms in one effort | Unrelated | A parent and its children, created by the parent's vote |
 | Parent's view of a child | None | `children/<id>` in the parent's state map: its keys, its witness rule, its anchors |
-| Anchors | None | `child.anchor`: a child checkpoint with its witness quorum and a standby's cosignature, a consistency proof from the last anchor, and proofs of the child's `host_key`, `tenure`, `policy` and `parent` |
+| Anchors | None | `child.anchor`: a child checkpoint with its witness quorum and a standby's cosignature, a consistency proof from the last anchor (or, from a later tenure, from the settled one, overtaking the rest), and proofs of the child's `host_key`, `tenure`, `policy` and `parent` |
 | Settling | None | An anchor settles `settle_rounds` after it is logged (an hour by default), unless fork evidence came first |
 | Parent tasks | Claimed and reviewed in the parent | Also `task.delegate`d to a child and accepted by `task.cite`, a proof that the child accepted a task done for it |
 | Child tasks | No origin | `task.create` may name `origin`, the parent task it is done for |
-| Fork in a child | Child's own alarms | Also `child.fork`, which freezes the child in the parent until a rebind |
-| Child bridges | Follow their swarm | Also read their parent's public record of their swarm, raise `ANCHOR` when an anchor isn't in their log, and sign no exit whose base is below the newest anchor |
+| Fork in a child | Child's own alarms | Also `child.fork`, which freezes the child in the parent until `child.rebind` |
+| Child bridges | Follow their swarm | Also read their parent's public record of their swarm, raise `ANCHOR` when an anchor isn't in their log and `PARENT` when the record trails the parent's witnesses, and sign no exit whose base is below the newest anchor |
 | Policy and genesis | | Parent: `policy.federation`, and the windows of `child.create` and `child.retire`; child: the genesis's `parent` |
 
 ## Threat model
