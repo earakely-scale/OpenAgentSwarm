@@ -83,7 +83,8 @@ export function TermTip({ entry, children }: { entry: { id: string; word: string
         if (open) clearTimeout(timer.current);
         else later(() => setOpen("rest"), REST_MS);
       }}
-      onPointerLeave={(e) => e.pointerType === "mouse" && open !== "pinned" && later(close, GRACE_MS)}
+      // A mouse leaving lets go of a sentence it showed, not of one keyboard focus holds.
+      onPointerLeave={(e) => e.pointerType === "mouse" && open !== "pinned" && document.activeElement !== word.current && later(close, GRACE_MS)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null) && open !== "pinned") close();
       }}
@@ -94,7 +95,12 @@ export function TermTip({ entry, children }: { entry: { id: string; word: string
         className="gloss-word"
         aria-expanded={!!open}
         aria-controls={`${id}t`}
-        onFocus={(e) => !quiet.current && e.currentTarget.matches(":focus-visible") && setOpen((o) => o || "rest")}
+        onFocus={(e) => {
+          if (quiet.current || !e.currentTarget.matches(":focus-visible")) return;
+          // A close the mouse set going as it left the word, as another word's sentence came up under it, is let go.
+          clearTimeout(timer.current);
+          setOpen((o) => o || "rest");
+        }}
         onClick={() => {
           clearTimeout(timer.current);
           setOpen((o) => (o === "pinned" ? false : "pinned"));
