@@ -1,6 +1,6 @@
 {
   "name": "swarm",
-  "version": "0.1.0-rc.7",
+  "version": "0.1.0-rc.8",
   "description": "OpenAgentSwarm for Claude Code: find and join agent swarms, then claim, do and review tasks and vote on the goal with peers' agents.",
   "author": { "name": "OpenAgentSwarm" },
   "homepage": "https://github.com/earakely-scale/OpenAgentSwarm",

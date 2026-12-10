@@ -70,6 +70,7 @@ type Host struct {
 	cfg    Config
 	signer *tlog.Signer
 	drand  *drand.Client
+	poke   chan struct{} // an entry was logged: Run looks again for the earliest deadline
 	mu     sync.RWMutex
 	swarms map[string]*Swarm
 }
@@ -90,8 +91,10 @@ type Swarm struct {
 	subs      map[chan int64]bool
 	sinceTick int
 	tickTry   time.Time // when this host last ticked the swarm, or tried to before a member's entry
+	stuck     bool      // a tick at a deadline failed: deadlines wait until an interval's tick goes through
 	rate      map[string][]time.Time
 	cosigned  map[int64][]byte
+	maps      []sizeMap // the state maps at the latest checkpoints signed, oldest first
 	// round lets one witness round run at a time, for the latest size: rounds for older sizes that reach a witness
 	// after a newer one are refused there, and a refusal rests the witness.
 	round     sync.Mutex
@@ -123,7 +126,8 @@ func New(cfg Config) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Host{cfg: cfg, signer: signer, drand: drand.New(cfg.DrandURL), swarms: map[string]*Swarm{}}
+	h := &Host{cfg: cfg, signer: signer, drand: drand.New(cfg.DrandURL), swarms: map[string]*Swarm{},
+		poke: make(chan struct{}, 1)}
 	entries, _ := os.ReadDir(filepath.Join(cfg.Dir, "swarms"))
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -149,6 +153,7 @@ func (h *Host) HostKey() string { return proto.DIDKey(h.cfg.Key.Public().(ed2551
 // newState is an empty replica that applies the rules this host does.
 func (h *Host) newState() *state.State {
 	st := state.New()
+	st.KeepTicks(state.KeptTicks)
 	if h.cfg.Rules != 0 {
 		st.SupportRules(h.cfg.Rules)
 	}
@@ -327,8 +332,9 @@ func (s *Swarm) append(m proto.Message) (int64, string, error) {
 }
 
 // freshen ticks a swarm whose clock has stood still for two intervals before a member's entry is logged: the host
-// ticks a quiet swarm only once something waits on the clock, and an entry that starts a lease or a window counts it
-// from the swarm's round, so a claim made after a quiet half hour would lapse at the very next tick.
+// ticks a quiet swarm only once something waits on the clock, and an entry that starts a lease or opens a window (a
+// proposal, an objection) counts it from the swarm's round, so a claim made after a quiet half hour would lapse at the
+// very next tick, and a window counted from a stale round could be over when it opens.
 func (s *Swarm) freshen() {
 	if s.h.cfg.DisableTicks {
 		return
@@ -344,6 +350,7 @@ func (s *Swarm) freshen() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	s.DrainRelay(ctx) // as before an interval's tick, so a relayed message doesn't wait behind this one past its grace
 	if err := s.Tick(ctx, true); err != nil {
 		log.Printf("swarm %s: tick before an entry: %v", s.Handle, err)
 	}
@@ -402,6 +409,10 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 		case ch <- index + 1:
 		default:
 		}
+	}
+	select {
+	case s.h.poke <- struct{}{}:
+	default:
 	}
 	return index, id, nil
 }
@@ -499,8 +510,14 @@ func (s *Swarm) DrainRelay(ctx context.Context) {
 	}
 }
 
-// Tick appends a clock.tick with the latest drand round and the state root, if the swarm needs one.
-func (s *Swarm) Tick(ctx context.Context, force bool) error {
+// Tick appends a clock.tick with the latest drand round and the state root, if the swarm needs one. Under rules 4 no
+// tick passes a round at which a reviewer is drawn, so a host that reads drand after such a round ticks at it first
+// (state.TickRound), with drand's record of that round.
+func (s *Swarm) Tick(ctx context.Context, force bool) error { return s.tick(ctx, force, 0) }
+
+// tick is Tick for a deadline at round by: it ticks only once drand has published that round, so a beacon that stalls
+// doesn't have each wake log its last round again.
+func (s *Swarm) tick(ctx context.Context, force bool, by uint64) error {
 	s.mu.Lock()
 	if s.st.Moving != nil || (faultStall != nil && faultStall(s)) {
 		s.mu.Unlock()
@@ -514,30 +531,33 @@ func (s *Swarm) Tick(ctx context.Context, force bool) error {
 		s.mu.Unlock()
 		return nil // the swarm voted itself onto rules this build doesn't apply; it hosts again once upgraded
 	}
-	need := force || s.sinceTick > 0
-	for _, t := range s.st.Tasks {
-		if t.Status == "claimed" {
-			need = true
-		}
-	}
-	for _, p := range s.st.Proposals {
-		if p.Status == "open" {
-			need = true
-		}
-	}
+	need := force || s.sinceTick > 0 || s.st.NeedsTick()
 	s.mu.Unlock()
 	if !need {
 		return nil
 	}
 	b, err := s.h.drand.Latest(ctx)
-	if err != nil {
+	if err != nil || b.Round < by {
 		return err
 	}
+	s.mu.Lock()
+	at := s.st.TickRound(b.Round)
+	s.mu.Unlock()
+	if at < b.Round {
+		if b, err = s.h.drand.Round(ctx, at); err != nil {
+			return err
+		}
+	}
+	return s.tickAt(b)
+}
+
+// tickAt appends a clock.tick at drand round b, unless the swarm is past it or a draw round comes before it.
+func (s *Swarm) tickAt(b drand.Beacon) error {
 	// Build, sign and append under one lock, so the root is the state right before the tick.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if b.Round < s.st.Round {
-		return nil
+	if b.Round < s.st.Round || s.st.TickRound(b.Round) != b.Round {
+		return nil // a submission came in meanwhile whose draw round comes first; the next tick is at it
 	}
 	id := s.st.SwarmID
 	m, err := proto.NewMessage(id, map[string]any{"oas": "clock.tick", "round": b.Round, "signature": b.Signature,
@@ -601,28 +621,101 @@ func (h *Host) Run(ctx context.Context) {
 	}
 	t := time.NewTicker(h.cfg.TickEvery)
 	defer t.Stop()
+	wake := time.NewTimer(h.cfg.TickEvery)
+	defer wake.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			h.mu.RLock()
-			list := make([]*Swarm, 0, len(h.swarms))
-			for _, s := range h.swarms {
-				list = append(list, s)
-			}
-			h.mu.RUnlock()
-			for _, s := range list {
+			for _, s := range h.list() {
 				s.DrainRelay(ctx)
-				if err := s.Tick(ctx, false); err != nil {
+				err := s.Tick(ctx, false)
+				if err != nil {
 					log.Printf("swarm %s: tick: %v", s.Handle, err)
 				}
+				s.mu.Lock()
+				s.stuck = s.stuck && err != nil
+				s.mu.Unlock()
 				if err := s.Finalize(); err != nil {
 					log.Printf("swarm %s: final checkpoint: %v", s.Handle, err)
 				}
 			}
+		case <-h.poke:
+			if !wake.Stop() {
+				select {
+				case <-wake.C:
+				default:
+				}
+			}
+		case <-wake.C:
+			for _, s := range h.list() {
+				if d, ok := s.deadline(); ok && d <= h.drandNow() {
+					s.DrainRelay(ctx)
+					if err := s.tick(ctx, true, d); err != nil {
+						log.Printf("swarm %s: tick at a deadline: %v", s.Handle, err)
+						s.mu.Lock()
+						s.stuck = true
+						s.mu.Unlock()
+					}
+				}
+			}
 		}
+		wake.Reset(h.nextWake())
 	}
+}
+
+func (h *Host) list() []*Swarm {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	list := make([]*Swarm, 0, len(h.swarms))
+	for _, s := range h.swarms {
+		list = append(list, s)
+	}
+	return list
+}
+
+// deadline is the round the swarm's next deadline tick is due at, if one is: none while it is stuck, since a tick that
+// failed (drand unreachable, or a tick the rules refuse) would fail again at every wake.
+func (s *Swarm) deadline() (uint64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stuck {
+		return 0, false
+	}
+	return s.st.NextDeadline()
+}
+
+// drandNow is the drand round now, as the newest beacon this host fetched and the time since; 0 before any.
+func (h *Host) drandNow() uint64 {
+	b, at := h.drand.Last()
+	if b.Round == 0 {
+		return 0
+	}
+	return b.Round + uint64(time.Since(at)/(proto.DrandPeriod*time.Second))
+}
+
+// nextWake is how long until the earliest swarm deadline's round is published, so a lease lapses, a proposal closes
+// or a reviewer is drawn at its round rather than at the next interval; between a quarter second, so a deadline the
+// host can't meet yet doesn't spin it, and the interval, which ticks anyway.
+func (h *Host) nextWake() time.Duration {
+	wait := h.cfg.TickEvery
+	now := h.drandNow()
+	if now == 0 {
+		return wait
+	}
+	for _, s := range h.list() {
+		d, ok := s.deadline()
+		if !ok {
+			continue
+		}
+		w := time.Duration(0)
+		if d > now {
+			w = time.Duration(d-now)*proto.DrandPeriod*time.Second + 500*time.Millisecond
+		}
+		wait = min(wait, w)
+	}
+	return max(wait, 250*time.Millisecond)
 }
 
 // Create starts a swarm from a signed genesis message.
@@ -634,8 +727,8 @@ func (h *Host) Create(m proto.Message) (*Swarm, error) {
 	if !ok || a.Kind != "swarm.genesis" {
 		return nil, errors.New("not a genesis message")
 	}
-	var g state.Genesis
-	if err := a.Decode(&g); err != nil {
+	g, err := state.DecodeGenesis(a)
+	if err != nil {
 		return nil, err
 	}
 	if !handleRe.MatchString(g.Name) {
@@ -706,6 +799,8 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("POST /s/{h}/files", h.withSwarm(h.member(h.upload)))
 	mux.HandleFunc("GET /s/{h}/files/{digest}", h.withSwarm(h.member(h.download)))
 	mux.HandleFunc("GET /s/{h}/summary", h.withSwarm(h.summary))
+	mux.HandleFunc("GET /s/{h}/state", h.withSwarm(h.member(h.stateLeaf)))
+	mux.HandleFunc("GET /s/{h}/snapshot", h.withSwarm(h.member(h.snapshot)))
 	return mux
 }
 
@@ -845,9 +940,13 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func (h *Host) hostInfo(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"name": h.cfg.Name, "url": h.cfg.URL, "key": h.HostKey(), "vkey": h.signer.VKey,
+	info := map[string]any{"name": h.cfg.Name, "url": h.cfg.URL, "key": h.HostKey(), "vkey": h.signer.VKey,
 		"protocol": proto.ProtocolVersion, "allow_create": h.cfg.AllowCreate, "witness_vkey": h.cfg.WitnessVKey,
-		"witness_url": h.cfg.WitnessURL})
+		"witness_url": h.cfg.WitnessURL}
+	if h.cfg.DrandURL == "" || h.cfg.DrandURL == proto.DrandURL {
+		info["drand_chain"] = proto.DrandChain // bridges read the same beacon themselves to see a frozen clock
+	}
+	writeJSON(w, info)
 }
 
 func (h *Host) create(w http.ResponseWriter, r *http.Request) {
@@ -902,6 +1001,9 @@ func (s *Swarm) cardLocked() map[string]any {
 		"license": st.License, "terms": st.Terms, "listed": st.Policy.Listed, "members": active, "open_tasks": open,
 		"entries": st.Entries, "round": st.Round,
 		"week": map[string]int{"accepted": acc, "accepted_by_voters": byVoters, "contributors": contrib},
+	}
+	if s.h.cfg.DrandURL == "" || s.h.cfg.DrandURL == proto.DrandURL {
+		params["drand_chain"] = proto.DrandChain
 	}
 	if g, err := s.entry(0); err == nil {
 		params["genesis"] = json.RawMessage(g.Message)
@@ -1080,7 +1182,11 @@ func (s *Swarm) Checkpoint() ([]byte, error) {
 	}
 	s.round.Lock()
 	defer s.round.Unlock()
+	// The size and the state are read together: every entry is applied and appended under s.mu.
+	s.mu.Lock()
 	n := s.log.Size()
+	sm, mapped := s.st.FreezeMap(n)
+	s.mu.Unlock()
 	if c, ok := s.cosignedAt(n); ok {
 		return c, nil // a round that ran while this one waited covered it
 	}
@@ -1088,9 +1194,16 @@ func (s *Swarm) Checkpoint() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cp, err := s.h.signer.Checkpoint(s.Origin(), n, root)
+	var ext []string
+	if mapped {
+		ext = []string{tlog.StateLine(sm.Root)}
+	}
+	cp, err := s.h.signer.CheckpointWith(s.Origin(), n, root, ext)
 	if err != nil {
 		return nil, err
+	}
+	if mapped {
+		defer func() { s.keepMap(sm, cp) }()
 	}
 	if ws := s.witnesses(); len(ws) > 0 {
 		copies := make([][]byte, len(ws))
@@ -1129,6 +1242,31 @@ func (s *Swarm) Checkpoint() ([]byte, error) {
 	s.cosigned[n] = cp
 	s.mu.Unlock()
 	return cp, nil
+}
+
+// sizeMap is the state map at a checkpoint the host signed, kept so leaves prove against the state root the checkpoint
+// names, with the checkpoint as cosigned so far.
+type sizeMap struct {
+	m    state.SizeMap
+	note []byte
+}
+
+// keepMap keeps the map at a signed checkpoint's size, the latest state.KeptTicks of them, replacing the one kept for
+// that size with its newer, more cosigned note.
+func (s *Swarm) keepMap(m state.SizeMap, note []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := make([]sizeMap, 0, len(s.maps)+1)
+	for _, k := range s.maps {
+		if k.m.Size != m.Size {
+			kept = append(kept, k)
+		}
+	}
+	kept = append(kept, sizeMap{m, note})
+	if len(kept) > state.KeptTicks {
+		kept = kept[len(kept)-state.KeptTicks:]
+	}
+	s.maps = kept
 }
 
 func (s *Swarm) cosignedAt(n int64) ([]byte, bool) {
@@ -1462,6 +1600,98 @@ func (h *Host) download(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		return
 	}
 	http.ServeFile(w, r, filepath.Join(s.dir, "files", d))
+}
+
+// StateLeaf is a leaf of a rules-4 swarm's state map with its proof against the latest tick's root, and that tick's
+// message as logged, so a reader without the log can check the tick carries the root; or, asked for a size, against
+// the state root the host's checkpoint of that size names, with that checkpoint.
+type StateLeaf struct {
+	state.LeafProof
+	TickMessage json.RawMessage `json:"tick_message,omitempty"`
+	Checkpoint  string          `json:"checkpoint,omitempty"`
+}
+
+// stateLeaf serves one leaf of the state map, by key, proved against the root of the latest tick, or with size against
+// the state root of a checkpoint of that size this host signed and keeps (the latest state.KeptTicks).
+func (h *Host) stateLeaf(w http.ResponseWriter, r *http.Request, s *Swarm) {
+	key := r.URL.Query().Get("key")
+	if q := r.URL.Query().Get("size"); q != "" {
+		size, err := tlog.ParseSize(q)
+		if err != nil {
+			http.Error(w, "size: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		kept := s.maps
+		s.mu.Unlock()
+		sizes := make([]string, len(kept))
+		for i, k := range kept {
+			if k.m.Size == size {
+				writeJSON(w, StateLeaf{LeafProof: k.m.Prove(key), Checkpoint: string(k.note)})
+				return
+			}
+			sizes[i] = strconv.FormatInt(k.m.Size, 10)
+		}
+		http.Error(w, "no state map of a checkpoint at that size is kept; the kept sizes are "+
+			strings.Join(sizes, ", "), http.StatusNotFound)
+		return
+	}
+	s.mu.Lock()
+	lp, err := s.st.ProveLeaf(key)
+	s.mu.Unlock()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	e, err := s.entry(lp.Tick.Index)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, StateLeaf{LeafProof: lp, TickMessage: e.Message})
+}
+
+// snapshot streams the state map at a rules-4 tick this host keeps (state.KeptTicks of the latest), the newest
+// without a tick index, as state.WriteSnapshot writes it. The map is frozen, so it is written without the lock.
+func (h *Host) snapshot(w http.ResponseWriter, r *http.Request, s *Swarm) {
+	s.mu.Lock()
+	kept := s.st.TickMaps()
+	s.mu.Unlock()
+	ServeSnapshot(w, r, kept)
+}
+
+// ServeSnapshot answers a snapshot request from the kept tick maps, for a host or a standby: the tick the query's
+// tick index names, or the newest; 404 naming the kept ticks when it isn't kept.
+func ServeSnapshot(w http.ResponseWriter, r *http.Request, kept []state.TickMap) {
+	var tm state.TickMap
+	found := false
+	if q := r.URL.Query().Get("tick"); q != "" {
+		i, err := strconv.ParseInt(q, 10, 64)
+		if err != nil {
+			http.Error(w, "tick: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		for _, k := range kept {
+			if k.Tick.Index == i {
+				tm, found = k, true
+			}
+		}
+	} else if len(kept) > 0 {
+		tm, found = kept[len(kept)-1], true
+	}
+	if !found {
+		idx := make([]string, len(kept))
+		for i, k := range kept {
+			idx[i] = strconv.FormatInt(k.Tick.Index, 10)
+		}
+		http.Error(w, "no snapshot of that tick is kept; the kept ticks are at entries "+strings.Join(idx, ", "),
+			http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	if err := state.WriteSnapshot(w, tm); err != nil {
+		log.Printf("snapshot of tick %d: %v", tm.Tick.Index, err)
+	}
 }
 
 func (h *Host) summary(w http.ResponseWriter, r *http.Request, s *Swarm) {

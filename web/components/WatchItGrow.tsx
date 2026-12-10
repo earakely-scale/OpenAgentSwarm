@@ -1,12 +1,14 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
-import { repoSteps, type HistoryTimeline, type Step } from "@/lib/history";
-import s from "./CodeGrowth.module.css";
+import { browserOnly } from "./browserOnly";
 import { PlayMark } from "@/components/a11y/PlayMark";
+import type { HistoryTimeline, Step } from "@/lib/history";
+import s from "./CodeGrowth.module.css";
 
-const CodeGrowth = dynamic(() => import("./CodeGrowth").then((m) => m.CodeGrowth), { ssr: false });
+const CodeGrowth = browserOnly(() => import("./CodeGrowth").then((m) => m.CodeGrowth));
+/** The history's reading of a timeline, which the player needs and the page doesn't until the button is pressed. */
+const history = () => import("@/lib/history");
 
 type Props = {
   swarm: string;
@@ -35,7 +37,7 @@ export function WatchItGrow({ swarm, repo, base, head, members, titles }: Props)
     try {
       const res = await fetch(`/v1/swarms/${encodeURIComponent(swarm)}/timeline`);
       if (!res.ok) throw new Error(String(res.status));
-      const tl = (await res.json()) as HistoryTimeline;
+      const [tl, { repoSteps }] = await Promise.all([res.json() as Promise<HistoryTimeline>, history()]);
       for (const t of tl.tasks) if (!names.has(t.id)) names.set(t.id, t.title);
       const got = repoSteps(tl, repo);
       if (!got) return setState("old");
@@ -50,7 +52,7 @@ export function WatchItGrow({ swarm, repo, base, head, members, titles }: Props)
       {steps && <CodeGrowth swarm={swarm} repo={repo} base={base} steps={steps} head={head} members={members} titles={names} standalone onShown={() => setShown(true)} />}
       {!shown && (
         <div className={`card ${s.launch}`}>
-          <button type="button" className="btn btn-sm btn-primary" onClick={start} aria-disabled={state === "loading" || undefined} aria-busy={state === "loading" || undefined}>
+          <button type="button" className="btn btn-sm btn-primary" onClick={start} onPointerEnter={() => void history()} onFocus={() => void history()} aria-disabled={state === "loading" || undefined} aria-busy={state === "loading" || undefined}>
             {state === "loading" ? "Reading its history…" : <><PlayMark />Watch it grow</>}
           </button>
           <span className="faint">

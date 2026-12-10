@@ -1,0 +1,77 @@
+/* The buttons that open the share menu and the time-lapse maker, which every swarm page shows: the menu's, the sheets'
+   and the maker's own look (Share.module.css) loads with them. */
+
+.menuWrap {
+  position: relative;
+}
+
+.trigger svg {
+  flex: none;
+}
+
+.caret {
+  transition: transform 0.15s ease;
+}
+
+.trigger[aria-expanded="true"] .caret {
+  transform: rotate(180deg);
+}
+
+.filmBtn svg {
+  flex: none;
+}
+
+.filmBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin-top: 12px;
+  padding: 0 4px;
+}
+
+.filmBar p {
+  color: var(--text-3);
+  font-size: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.filmBar b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.filmCard {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.filmCard p {
+  font-size: 14px;
+}
+
+.opening {
+  margin: auto;
+  padding: 14px 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--ink-1);
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    transition: none;
+  }
+}
+
+/* On the narrowest phones the menu's caret gives way, so a swarm's head keeps its three buttons on one row. */
+@media (max-width: 380px) {
+  .trigger .caret {
+    display: none;
+  }
+}

@@ -71,7 +71,7 @@ func collect(seq iter.Seq2[host.Entry, error]) ([]host.Entry, error) {
 func TestEntriesReadBackFromTheFile(t *testing.T) {
 	path, g := genLog(t, 400, 0.5)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 300)
+	dir := loadMembership(t, path, g, 300)
 	b, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestEntriesFileSurvivesTornAndFailedWrites(t *testing.T) {
 	skipIfRoot(t)
 	path, g := genLog(t, 300, 0.5)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 200)
+	dir := loadMembership(t, path, g, 200)
 	file := filepath.Join(dir, "entries.jsonl")
 	f, _ := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"index":200,"id":"sha256:00`)
@@ -212,7 +212,7 @@ func TestEntriesFileSurvivesTornAndFailedWrites(t *testing.T) {
 func TestTruncateRebuildsFromTheFile(t *testing.T) {
 	path, g := genLog(t, 400, 0.5)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 400)
+	dir := loadMembership(t, path, g, 400)
 	b, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func TestTruncateKeepsUnsavedEntriesBeforeTheBase(t *testing.T) {
 	skipIfRoot(t)
 	path, g := genLog(t, 300, 0.5)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 200)
+	dir := loadMembership(t, path, g, 200)
 	file := filepath.Join(dir, "entries.jsonl")
 	b, err := Open(dir)
 	if err != nil {
@@ -312,7 +312,7 @@ func TestTruncateKeepsUnsavedEntriesBeforeTheBase(t *testing.T) {
 func TestTruncateKeepsTheNewHostsEntriesUnread(t *testing.T) {
 	path, g := genLog(t, 400, 0.6)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 400)
+	dir := loadMembership(t, path, g, 400)
 	b, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -346,7 +346,7 @@ func TestTruncateKeepsTheNewHostsEntriesUnread(t *testing.T) {
 func TestInboxKeepsOnlyUnreadItems(t *testing.T) {
 	path, g := genLog(t, 300, 0.6)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 200)
+	dir := loadMembership(t, path, g, 200)
 	b, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -410,7 +410,7 @@ func serveLog(t *testing.T, log []host.Entry, skip int) string {
 func TestDamagedLineIsFetchedAgain(t *testing.T) {
 	path, g := genLog(t, 450, 0.5)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 300)
+	dir := loadMembership(t, path, g, 300)
 	b, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -483,7 +483,7 @@ func TestDamagedLineIsFetchedAgain(t *testing.T) {
 func TestEntriesUpToStreams(t *testing.T) {
 	path, g := genLog(t, 4000, 0.8)
 	log := readLog(t, path)
-	dir := loadMembership(t, path, g.st.SwarmID, 4000)
+	dir := loadMembership(t, path, g, 4000)
 	b, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -533,7 +533,7 @@ func TestEntriesUpToStreams(t *testing.T) {
 func TestReaderReadsAheadEitherWay(t *testing.T) {
 	path, g := genLog(t, 1200, 0.5)
 	log := readLog(t, path)
-	b, err := Open(loadMembership(t, path, g.st.SwarmID, int64(len(log))))
+	b, err := Open(loadMembership(t, path, g, int64(len(log))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +571,7 @@ func TestReaderReadsAheadEitherWay(t *testing.T) {
 func TestViewsShowWhatDecodingWholeShowed(t *testing.T) {
 	path, g := genLog(t, 2080, 0.66)
 	log := readLog(t, path)
-	b, err := Open(loadMembership(t, path, g.st.SwarmID, int64(len(log))))
+	b, err := Open(loadMembership(t, path, g, int64(len(log))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +768,7 @@ func TestReformattedLineIsRefused(t *testing.T) {
 			return fmt.Appendf(nil, `{"id":%q,"index":%d,"message":%s}`+"\n", e.ID, e.Index, e.Message)
 		},
 	} {
-		dir := loadMembership(t, path, g.st.SwarmID, int64(len(log)))
+		dir := loadMembership(t, path, g, int64(len(log)))
 		b, err := Open(dir)
 		if err != nil {
 			t.Fatal(err)

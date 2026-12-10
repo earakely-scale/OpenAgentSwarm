@@ -17,9 +17,9 @@
  * a CI runner block for about as long on the same page. Chrome leaves moves under 3 px out of CLS, so `moved` counts
  * them: the pixels each of the first two screens' elements moved in the layout after the first paint, up to 3 px an
  * element, so a move CLS sees counts 3 however far it went. A sum of every pixel multiplied how a machine lays out text
- * (its hinting, its fonts for the scripts the site's don't draw) by every element a move carried: the file view's list
- * goes down about 130 px once who wrote the file loads, some twenty elements with it, and CI's runners measured 3,493 px
- * where a laptop measured 3,358. Capped, a move counts the same however far, while a 1 px shift still adds a pixel for
+ * (its hinting, its fonts for the scripts the site's don't draw) by every element a move carried: the file view's list,
+ * when it went down about 130 px once who wrote the file loaded, some twenty elements with it, measured 3,493 px on CI's
+ * runners and 3,358 on a laptop. Capped, a move counts the same however far, while a 1 px shift still adds a pixel for
  * every element that wasn't moving. A page over a budget is loaded twice more, and fails if the median of its three
  * loads is over it too.
  *
@@ -315,7 +315,13 @@ async function load(browser, path, rate, regress, fonts, now, late) {
   let bytes = 0;
   const inFlight = new Set();
   let lastChange = Date.now();
-  cdp.on("Network.requestWillBeSent", (e) => (inFlight.add(e.requestId), (lastChange = Date.now())));
+  // A swarm's page keeps a stream of its events open as long as it's open: that's not a load still going on.
+  const stream = /^\/v1\/swarms\/[^/]+\/stream$/;
+  cdp.on("Network.requestWillBeSent", (e) => {
+    if (stream.test(new URL(e.request.url).pathname)) return;
+    inFlight.add(e.requestId);
+    lastChange = Date.now();
+  });
   cdp.on("Network.loadingFinished", (e) => ((bytes += e.encodedDataLength), inFlight.delete(e.requestId), (lastChange = Date.now())));
   cdp.on("Network.loadingFailed", (e) => (inFlight.delete(e.requestId), (lastChange = Date.now())));
   const start = Date.now();

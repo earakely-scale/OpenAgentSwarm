@@ -40,6 +40,39 @@ func censor(t *testing.T, upstream string) (*atomic.Bool, string) {
 	return on, srv.URL
 }
 
+// latestRound is the fake beacon's round now.
+func latestRound(t *testing.T, drandURL string) uint64 {
+	t.Helper()
+	resp, err := http.Get(drandURL + "/public/latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var latest struct {
+		Round uint64 `json:"round"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&latest); err != nil {
+		t.Fatal(err)
+	}
+	return latest.Round
+}
+
+// swarmGenesis is a swarm's genesis as its host logged it, which a post to the relay carries.
+func swarmGenesis(t *testing.T, swarmURL string) *proto.Message {
+	t.Helper()
+	resp, err := http.Get(swarmURL + "/entries?from=0&limit=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var es []host.Entry
+	var g proto.Message
+	if err := json.NewDecoder(resp.Body).Decode(&es); err != nil || len(es) != 1 || json.Unmarshal(es[0].Message, &g) != nil {
+		t.Fatalf("the genesis: %v", err)
+	}
+	return &g
+}
+
 // blindHost serves the relay to everyone but the host while on, as if the host ignored it.
 func blindHost(on *atomic.Bool, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +204,16 @@ func TestRelayCatchesACensoringHost(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "on the relay as entry 0") {
 		t.Fatalf("a censored vote should go to the relay: %v", err)
 	}
+	// Her vote is disputed only if the relay held it by the round the proposal closes at. The relay stamps it with the
+	// beacon's round as it arrives; the log's rounds are its ticks', which may lag the beacon by a tick, so the log
+	// reaches the beacon's round of now before the votes that close it are cast.
+	held := latestRound(t, drandURL)
+	for i := 0; i < 100 && fb.State().Round < held; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if fb.State().Round < held {
+		t.Fatalf("the log never ticked to round %d, where the relay held alice's vote", held)
+	}
 	for _, b := range []*bridge.Bridge{fb, bob} {
 		if _, err := b.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "", nil,
 			""); err != nil {
@@ -301,7 +344,8 @@ func TestFullRelayIsLikeAnUnreachableOne(t *testing.T) {
 					if err := proto.Sign(&m, proto.Meta{Swarm: id, Author: "stranger", N: 1}, proto.NewKey()); err != nil {
 						t.Fatal(err)
 					}
-					if _, err := rl.Post(ctx, id, m); err != nil {
+					if _, err := rl.Submit(ctx, id, relay.Submission{Message: m,
+						Genesis: swarmGenesis(t, swarmURL)}); err != nil {
 						t.Fatal(err)
 					}
 				}

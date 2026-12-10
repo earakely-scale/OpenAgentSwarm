@@ -3,6 +3,7 @@ package bridge
 import (
 	"bufio"
 	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -11,8 +12,10 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"sort"
+	"strings"
 	"testing"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -20,6 +23,9 @@ import (
 
 // A generated swarm under load, written as a bridge's entries.jsonl: members post to everyone, create, claim, submit
 // and review tasks, propose and vote, and the host ticks. Every entry is one the rules accept.
+
+// loadBeacon signs the generated swarm's rounds, as its genesis pins.
+var loadBeacon = beacon.NewSigner([]byte("oas load"))
 
 type loadActor struct {
 	id   string
@@ -39,6 +45,7 @@ type loadLog struct {
 	enc     *json.Encoder
 	n       int64
 	created int
+	chain   *beacon.Signer // signs the rounds; the genesis pins its key
 }
 
 func newLoadLog(tb testing.TB, path string, seed uint64) *loadLog {
@@ -48,7 +55,7 @@ func newLoadLog(tb testing.TB, path string, seed uint64) *loadLog {
 	}
 	tb.Cleanup(func() { f.Close() })
 	g := &loadLog{tb: tb, r: rand.New(rand.NewPCG(seed, seed)), st: state.New(), byID: map[string]*loadActor{},
-		w: bufio.NewWriter(f)}
+		w: bufio.NewWriter(f), chain: loadBeacon}
 	g.enc = json.NewEncoder(g.w)
 	g.enc.SetEscapeHTML(false)
 	g.host = &loadActor{id: "host", key: g.key()}
@@ -94,7 +101,8 @@ func (g *loadLog) genesis(members int) {
 	founder := &loadActor{id: "founder", key: g.key()}
 	gen := state.Genesis{Kind: "swarm.genesis", Name: "load", Goal: "Carry a load", Join: state.Join{Mode: "open"},
 		HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: state.RulesVersion,
-		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20}}
+		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20, Beacon: &state.Beacon{
+			ChainHash: strings.Repeat("0b", 32), PublicKey: g.chain.PublicKeyHex(), Period: 3, Scheme: beacon.Scheme}}}
 	if !g.send(founder, gen, "", nil) {
 		g.tb.Fatal("genesis refused")
 	}
@@ -115,8 +123,7 @@ func (g *loadLog) genesis(members int) {
 func (g *loadLog) grow(n int64, posts float64) {
 	for g.n < n {
 		if g.n%100 == 0 {
-			g.send(g.host, map[string]any{"oas": "clock.tick", "round": g.st.Round + 20, "signature": "00",
-				"root": g.st.Root()}, "", nil)
+			g.tick()
 			continue
 		}
 		a := g.members[1+g.r.IntN(len(g.members)-1)]
@@ -128,6 +135,15 @@ func (g *loadLog) grow(n int64, posts float64) {
 	}
 	if err := g.w.Flush(); err != nil {
 		g.tb.Fatal(err)
+	}
+}
+
+// tick logs a tick 20 rounds on.
+func (g *loadLog) tick() {
+	round := g.st.Round + 20
+	if !g.send(g.host, map[string]any{"oas": "clock.tick", "round": round,
+		"signature": hex.EncodeToString(g.chain.Sign(round)), "root": g.st.Root()}, "", nil) {
+		g.tb.Fatal("tick refused")
 	}
 }
 
@@ -184,13 +200,14 @@ func sortedIDs[V any](m map[string]V) []string {
 	return out
 }
 
-// loadMembership writes a membership folder for agent load-0 holding the first n entries of the log at path.
-func loadMembership(tb testing.TB, path, swarm string, n int64) string {
+// loadMembership writes a membership folder for agent load-0, with its key, holding the first n entries of the log
+// g wrote to path.
+func loadMembership(tb testing.TB, path string, g *loadLog, n int64) string {
 	dir := tb.TempDir()
-	if _, err := LoadKey(dir, true); err != nil {
+	if err := writeKeyFile(filepath.Join(dir, "agent.key"), g.byID["load-0"].key); err != nil {
 		tb.Fatal(err)
 	}
-	if err := WriteConfig(dir, Config{SwarmID: swarm, Agent: "load-0", Harness: "none", Autonomy: "watch",
+	if err := WriteConfig(dir, Config{SwarmID: g.st.SwarmID, Agent: "load-0", Harness: "none", Autonomy: "watch",
 		Workspace: tb.TempDir()}); err != nil {
 		tb.Fatal(err)
 	}
@@ -243,7 +260,7 @@ func TestReplicaMemoryPerEntry(t *testing.T) {
 
 	var heap [2]uint64
 	for i, size := range []int64{n / 2, n} {
-		dir := loadMembership(t, path, g.st.SwarmID, size)
+		dir := loadMembership(t, path, g, size)
 		base := heapInUse()
 		b, err := Open(dir)
 		if err != nil {

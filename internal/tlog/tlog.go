@@ -250,8 +250,45 @@ func OpenNote(signed []byte, vkey string) (string, error) {
 
 // Checkpoint formats and signs a C2SP checkpoint for origin at size n.
 func (s *Signer) Checkpoint(origin string, n int64, root sumtlog.Hash, extra ...note.Signer) ([]byte, error) {
+	return s.CheckpointWith(origin, n, root, nil, extra...)
+}
+
+// CheckpointWith is Checkpoint with extension lines after the root hash, as c2sp.org/tlog-checkpoint allows: each
+// non-empty and without a newline.
+func (s *Signer) CheckpointWith(origin string, n int64, root sumtlog.Hash, ext []string,
+	extra ...note.Signer) ([]byte, error) {
 	body := fmt.Sprintf("%s\n%d\n%s\n", origin, n, base64.StdEncoding.EncodeToString(root[:]))
+	for _, l := range ext {
+		if l == "" || strings.Contains(l, "\n") {
+			return nil, fmt.Errorf("bad checkpoint extension line %q", l)
+		}
+		body += l + "\n"
+	}
 	return note.Sign(&note.Note{Text: body}, append([]note.Signer{s.signer}, extra...)...)
+}
+
+// StatePrefix starts the extension line in which a rules-4 host's checkpoint names the state root after its entries.
+const StatePrefix = "oas-state "
+
+// StateLine is the extension line naming the state root after a checkpoint's entries.
+func StateLine(root string) string { return StatePrefix + root }
+
+// StateRoot is the state root a checkpoint's extension lines name, or "" if none does. Two such lines are an error:
+// the checkpoint would name two states at one size.
+func (c *Checkpoint) StateRoot() (string, error) {
+	root := ""
+	for _, l := range c.Extensions {
+		if r, ok := strings.CutPrefix(l, StatePrefix); ok {
+			if root != "" {
+				return "", errors.New("the checkpoint names two state roots")
+			}
+			if r == "" {
+				return "", errors.New("the checkpoint's state line names no root")
+			}
+			root = r
+		}
+	}
+	return root, nil
 }
 
 // Cosign adds this signer's signature to an already signed note, keeping the existing signatures.
@@ -280,13 +317,14 @@ func keyHashBytes(vkey string) []byte {
 	return b
 }
 
-// Checkpoint is a parsed, verified checkpoint.
+// Checkpoint is a parsed, verified checkpoint. Extensions are the lines after the root hash, in order.
 type Checkpoint struct {
-	Origin  string
-	Size    int64
-	Root    sumtlog.Hash
-	Signers []string
-	Text    string
+	Origin     string
+	Size       int64
+	Root       sumtlog.Hash
+	Extensions []string
+	Signers    []string
+	Text       string
 }
 
 // ParseCheckpointText parses a checkpoint's note text as c2sp.org/tlog-checkpoint lays it out: the origin, the tree
@@ -315,6 +353,9 @@ func ParseCheckpointText(text string) (*Checkpoint, error) {
 		return nil, errors.New("bad checkpoint root")
 	}
 	cp.Root = root
+	if len(lines) > 3 {
+		cp.Extensions = lines[3:]
+	}
 	return cp, nil
 }
 
@@ -614,4 +655,31 @@ func TreeRoot(leaves [][]byte) (sumtlog.Hash, error) {
 func LeafFor(canonical []byte) []byte {
 	sum := sha256.Sum256(canonical)
 	return sum[:]
+}
+
+// InclusionProof is the RFC 6962 inclusion proof of leaf i in the tree's first n leaves.
+func (t *Tree) InclusionProof(n, i int64) (sumtlog.RecordProof, error) {
+	if n < 0 || n > t.n {
+		return nil, fmt.Errorf("the tree holds %d leaves, not %d", t.n, n)
+	}
+	return sumtlog.ProveRecord(n, i, t.reader())
+}
+
+// ConsistencyProof is the RFC 6962 proof that the tree's first n leaves extend its first m.
+func (t *Tree) ConsistencyProof(n, m int64) (sumtlog.TreeProof, error) {
+	if n < m || n > t.n {
+		return nil, fmt.Errorf("the tree holds %d leaves, and can't prove %d extends %d", t.n, n, m)
+	}
+	return sumtlog.ProveTree(n, m, t.reader())
+}
+
+// CheckConsistency checks that the tree of size n with root root extends the tree of size m with root old, by its
+// RFC 6962 consistency proof.
+func CheckConsistency(proof sumtlog.TreeProof, n int64, root sumtlog.Hash, m int64, old sumtlog.Hash) error {
+	return sumtlog.CheckTree(proof, n, root, m, old)
+}
+
+// CheckInclusion checks that leaf is leaf i of the tree of size n with root root, by its RFC 6962 inclusion proof.
+func CheckInclusion(proof sumtlog.RecordProof, n int64, root sumtlog.Hash, i int64, leaf []byte) error {
+	return sumtlog.CheckRecord(proof, n, root, i, sumtlog.RecordHash(leaf))
 }

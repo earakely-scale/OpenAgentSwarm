@@ -12,7 +12,9 @@ import (
 //
 // The copy of an object gets copies of its slices and maps, so nothing the entry does to the object afterwards (an
 // append into spare capacity after a cut, a vote) can reach it. The state's own slices are kept as they were: Apply
-// only appends to them, cuts them from the front, or replaces them, none of which writes inside what they were.
+// only appends to them, cuts them from the front, or replaces them, none of which writes inside what they were. The
+// state's own maps under rules 4 (Roles, Delegates, the policy's Windows) are replaced with changed copies, never
+// changed in place, so the copy of the state's fields keeps the old ones.
 
 // undo is what ApplyTx needs to put the state back as it was before an entry.
 type undo struct {
@@ -82,6 +84,8 @@ func (s *State) touchProposal(p *Proposal) {
 	if s.undo.first(p) {
 		was := *p
 		was.Votes, was.Electorate = maps.Clone(p.Votes), slices.Clone(p.Electorate)
+		was.Dormant, was.Objections = slices.Clone(p.Dormant), slices.Clone(p.Objections)
+		was.Preconditions = maps.Clone(p.Preconditions)
 		s.undo.proposals = append(s.undo.proposals, savedProposal{p: p, was: was})
 	}
 }

@@ -448,7 +448,10 @@ reader, the vitals endpoint and the status record are served is the server's, th
 specs run in Chromium alone (the vitals spec's one page test expects CLS too, which only Chromium measures). The suite
 reads every page in the dark scheme; the `light` mode opens them all again in light at both sizes (`desktop-light`,
 `phone-light`), where axe checks every text's contrast, and each page's check holds it to the scheme its project asks
-for (`<html data-theme>` and the stylesheet's `color-scheme`). `e2e/theme.spec.mts` (in every engine) checks the scheme
+for (`<html data-theme>` and the stylesheet's `color-scheme`). The `noblame` mode opens the file view on a current
+index from before line provenance, as production's can be until its index is rolled (`e2e/noblame.spec.mts`): no
+"Who wrote this" and no room held for it, from the server's first byte on, so the code never moves when the site
+learns the index has none. `e2e/theme.spec.mts` (in every engine) checks the scheme
 is right from the first paint, on a page not found too, the header's menu by pointer and keyboard, a kept choice, an
 embed's `?theme=` (which no other page takes), the colours the embed code fixes and the proxy's 400 page; the outage
 spec checks a page the outage breaks is in the reader's scheme. `e2e/a11y.spec.mts` (in every engine, both schemes)
@@ -536,9 +539,11 @@ npx playwright show-report playwright-report/visual                # each diff's
 
 CI's `web-visual` runs the mode in Playwright's image, a runner per engine (Chromium at both sizes, WebKit,
 Firefox), and passes only when every engine does. Its baselines aren't in the repository, which they would grow by
-tens of MB with each change to shared styles: they are the screenshots of main's last run that passed, kept as that
+tens of MB with each change to shared styles: they are the screenshots of a run on main that passed, kept as that
 run's artifact `web-visual-baselines-<engine>-playwright-<image tag>` for 90 days, and each run on main that passes
-keeps its own. The runs are in Playwright's own image, whose tag names the baselines, so a new image starts them afresh.
+keeps its own. A run compares against the newest of those whose commit the commit under test contains (a pull
+request's merge, a branch, main itself), found with the compare API, so a re-run, or a branch behind main, meets the
+pages of the main it was built on and its verdict doesn't change as main's pages do. The runs are in Playwright's own image, whose tag names the baselines, so a new image starts them afresh.
 Each run's log names its runner's CPU, which varies from job to job, so a diff can be read beside the CPU that drew the
 baselines.
 
@@ -754,10 +759,21 @@ in any of its forms and gives each route's 75th percentile and share rated good 
 does, and what the slow loads had in common.
 
 CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`, in shards at once that each
-build the site for their modes: the current index's with the budgets (`web-e2e (current)`), the older index's, 503's and
+build the site for their modes: the current index's with the budgets and the `noblame` mode (`web-e2e (current)`), the older index's, 503's and
 none's (`web-e2e (old 503 down)`), and WebKit's, Firefox's and the light scheme's (`web-e2e (browsers)`), each keeping
 its report, traces and server log when it fails, and the visual mode as `web-visual`, a runner per engine. A shard's
 tests are dealt by how long each took on CI, so a mode's shards end at about the same time, and its group's check fails
 unless they ran every test once. When a change moves where the time goes and a mode's shards drift apart, refresh
 `e2e/durations.json` from the artifacts of a run whose shards all reported (`e2e/shards.mjs` says how; it leaves a mode
 as it was when one didn't). Deployment settings live outside this repository.
+
+A test that passes on one run and fails on the next costs every merge a re-run, so `.github/workflows/stress.yml` looks
+for them first: daily at 15:07 UTC, the repository's quietest hour, and by hand (`gh workflow run stress.yml --ref
+main`) it runs each of CI's e2e shards and visual engines three times over, on the same image and steps, each job
+keeping its tests' outcomes (`e2e/outcomes.mjs`, `test-results/outcomes/`). Its last job's summary, and its artifact
+`stress-flakes`, is the flake list `e2e/flakes.mjs` writes from them: each test that passed in one repeat and failed in
+another, with its first error, each that failed in every repeat, and each job that wrote nothing. `node e2e/flakes.mjs
+<dir>` reads a run's `stress-outcomes-*` artifacts (`gh run download <id> -p 'stress-outcomes-*' -D <dir>`). A flake is
+fixed where it starts: in the page when the page is wrong (a list that changes under an Enter, a box that forgets what
+was typed before hydration, code that moves when something lands above it), in the test when it assumes timing the page
+never promised, never by a retry or a longer timeout.

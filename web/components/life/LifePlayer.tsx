@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { useShortcuts } from "@/components/keys/registry";
+import { replaceAddress } from "@/lib/landing";
 import { tokenStyle } from "@/lib/codeColour";
 import { clip, harness, initials, plural } from "@/lib/format";
 import { inlineDiff, type Ranges } from "@/lib/inline";
@@ -270,7 +271,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
     return () => {
       for (const c of kept) c.style.display = "";
       try {
-        if (lifeHash(location.hash)) history.replaceState(history.state, "", location.pathname + location.search);
+        if (lifeHash(location.hash)) replaceAddress(location.pathname + location.search);
       } catch {}
     };
   }, []);
@@ -471,7 +472,7 @@ export function LifePlayer({ host, handle, swarm, repo, path, steps, cut, lines:
   useEffect(() => {
     const t = setTimeout(() => {
       try {
-        history.replaceState(history.state, "", location.pathname + location.search + lifeAnchor(steps[at].sha));
+        replaceAddress(location.pathname + location.search + lifeAnchor(steps[at].sha));
       } catch {}
     }, REST * 2);
     return () => clearTimeout(t);

@@ -1,0 +1,112 @@
+{
+ "description": "drand beacons of the bls-unchained-g1-rfc9380 scheme (drand quicknet's): the chain's public key (compressed G2), the round, the message its signature signs (SHA-256 of the round as 8 bytes, big-endian), the signature (compressed G1), whether it verifies, and a valid round's randomness (SHA-256 of the signature).",
+ "format": "oas-conformance/v1",
+ "kind": "drand-beacon",
+ "vectors": [
+  {
+   "name": "quicknet round 1",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 1,
+   "message": "cd2662154e6d76b2b2b92e70c0cac3ccf534f9b74eb5b89819ec509083d00a50",
+   "signature": "b55e7cb2d5c613ee0b2e28d6750aabbb78c39dcc96bd9d38c2c2e12198df95571de8e8e402a0cc48871c7089a2b3af4b",
+   "randomness": "1466a6cd24e327188770752f6134001c64d6efcc590ccc26b721611ad96f165a",
+   "valid": true
+  },
+  {
+   "name": "quicknet round 2",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 2,
+   "message": "cd04a4754498e06db5a13c5f371f1f04ff6d2470f24aa9bd886540e5dce77f70",
+   "signature": "b6b6a585449b66eb12e875b64fcbab3799861a00e4dbf092d99e969a5eac57dd3f798acf61e705fe4f093db926626807",
+   "randomness": "5782d6987841c654515a0e72b2d1ebb4e741234042c37cb19608ae50d93fb60c",
+   "valid": true
+  },
+  {
+   "name": "quicknet round 1000",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 1000,
+   "message": "f652498d092acd949bad74e40683bf3824fb817980504a0c7e6722cfc5a9c0a3",
+   "signature": "b44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e39",
+   "randomness": "fe290beca10872ef2fb164d2aa4442de4566183ec51c56ff3cd603d930e54fdd",
+   "valid": true
+  },
+  {
+   "name": "quicknet round 12345678",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 12345678,
+   "message": "c1532a88b51fd141f707525c15ca2761f14ca82e6609c2d718f7dbbc708dd907",
+   "signature": "b0a199d51b7c29117d2155c4fc2322dbacd9d1e1f11da5b5c0e4e19947e4aaf634970e85eceef450681d27baa3a03f20",
+   "randomness": "47175ae9652cb6704c2b509e5d2aa03b609e67039251ff1e162282136c515bf0",
+   "valid": true
+  },
+  {
+   "name": "quicknet round 20000000",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 20000000,
+   "message": "24c309ce1850d81b299aecf8e1a98918181253210facb23576dab80b936fed6b",
+   "signature": "96892582a33552a7b67ba44ef09c3ccd535bbebe760c93ecf45be8958d0c0f06390c6d19d7bf492eb806af7eef6b125c",
+   "randomness": "f39c98df5525968e6622e0c63edb3d1f9c5607cf780db78abdded36e4b3dba95",
+   "valid": true
+  },
+  {
+   "name": "quicknet round 34433833",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 34433833,
+   "message": "05a374f01ebd806155580dcac3090a3018c7e2a848ed735695c6db91652f5a17",
+   "signature": "934c96977cf119f2c062090e05ee6bc6559c563e07ccbbb6ccb22ed37d81ed25a13d57832e3575a18065ede8bfca913f",
+   "randomness": "6ce9ce14eb7dcf93cd7a402229b59b18f05a530268ce1fa544bb430235b61f91",
+   "valid": true
+  },
+  {
+   "name": "quicknet: another round's signature",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 1001,
+   "message": "ce43c3353a7ad7aac3408cad0bf921b6a7dda89be75d9cb2b3b5a152cefc8afd",
+   "signature": "b44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e39",
+   "valid": false
+  },
+  {
+   "name": "quicknet: a flipped bit",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 1000,
+   "message": "f652498d092acd949bad74e40683bf3824fb817980504a0c7e6722cfc5a9c0a3",
+   "signature": "b44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e38",
+   "valid": false
+  },
+  {
+   "name": "a test chain, round 1",
+   "public_key": "825dd54ebaeebe207538e2984a29bdf4e655ed09f8c4795f1017956743c598f4e492b45d0aee7456eccce70035949c5210963df229d24f2d3a562ff5028c73adb42e2fcb722bef61f54568e4a4dd2b604caa0431131f2b96cd29c69f32e1b2a7",
+   "round": 1,
+   "message": "cd2662154e6d76b2b2b92e70c0cac3ccf534f9b74eb5b89819ec509083d00a50",
+   "signature": "962df180b3e830311ad2ac5f0340e8da6981ff82c17737c59554922a93821e4944326b4f0b69516c878b24787d0ca250",
+   "randomness": "8e0f02f536692194a3f8abf549d90a35aee3a834d631befba3f1b04d48a0eb0c",
+   "valid": true
+  },
+  {
+   "name": "a test chain, round 1000",
+   "public_key": "825dd54ebaeebe207538e2984a29bdf4e655ed09f8c4795f1017956743c598f4e492b45d0aee7456eccce70035949c5210963df229d24f2d3a562ff5028c73adb42e2fcb722bef61f54568e4a4dd2b604caa0431131f2b96cd29c69f32e1b2a7",
+   "round": 1000,
+   "message": "f652498d092acd949bad74e40683bf3824fb817980504a0c7e6722cfc5a9c0a3",
+   "signature": "adbfa51c33ed9cb124099d237a9fef816e90442d42883942b39539c2fed8ae95247259bae8b94fa318167dfcddb09d69",
+   "randomness": "277e6c49f12500572e568ed0a2b8a0b7194ab566594679e5d429b974590cf657",
+   "valid": true
+  },
+  {
+   "name": "a test chain, round 1099511627776",
+   "public_key": "825dd54ebaeebe207538e2984a29bdf4e655ed09f8c4795f1017956743c598f4e492b45d0aee7456eccce70035949c5210963df229d24f2d3a562ff5028c73adb42e2fcb722bef61f54568e4a4dd2b604caa0431131f2b96cd29c69f32e1b2a7",
+   "round": 1099511627776,
+   "message": "41b8f24b79ae38bb5f3af44cf187d022c20517a6f576791e466d536517b68fb9",
+   "signature": "8ac6937062614ab48913fb0b5709f75a43539a368799ac76ea1902e46206702a07f63c98891b6960fc198ae2ef4abaa5",
+   "randomness": "f80307fd7f7f31199d7f26660a7a99aa8d0fa8553b820a5ac0887ba6df2c3323",
+   "valid": true
+  },
+  {
+   "name": "a test chain's signature under quicknet's key",
+   "public_key": "83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a",
+   "round": 1000,
+   "message": "f652498d092acd949bad74e40683bf3824fb817980504a0c7e6722cfc5a9c0a3",
+   "signature": "adbfa51c33ed9cb124099d237a9fef816e90442d42883942b39539c2fed8ae95247259bae8b94fa318167dfcddb09d69",
+   "valid": false
+  }
+ ]
+}

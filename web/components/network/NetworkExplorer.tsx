@@ -1,13 +1,15 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { replaceAddress } from "@/lib/landing";
 import { ACCEPT, aggregate, BUILD, cut, KIND_INFO, lonely, partnersOf, SENDBACK, shownTies, SIDE, whenOf, type Agg, type Collab } from "@/lib/collab";
 import { GROUP_MIN, groupsOf, type Groups } from "@/lib/collabGroups";
 import { factsOf, sameTasks, type Seg } from "@/lib/collabStory";
 import { clip, harness, initials, plural } from "@/lib/format";
+import { frameStep } from "@/lib/frame";
 import type { Bin } from "@/lib/history";
+import { browserOnly } from "../browserOnly";
 import { IntentLink } from "../IntentLink";
 import { Scrubber, type ScrubMark, type Tick } from "../Scrubber";
 import type { Side } from "./NetworkCanvas";
@@ -15,14 +17,12 @@ import { PairsTable } from "./PairsTable";
 import s from "./Network.module.css";
 import { isStill } from "@/lib/still";
 
-const NetworkCanvas = dynamic(() => import("./NetworkCanvas"), {
-  ssr: false,
-  loading: () => (
-    <div className={s.stageWrap}>
-      <div className={s.stageWait}>Drawing the network…</div>
-    </div>
-  ),
-});
+const NetworkCanvas = browserOnly(
+  () => import("./NetworkCanvas").then((m) => m.default),
+  <div className={s.stageWrap}>
+    <div className={s.stageWait}>Drawing the network…</div>
+  </div>,
+);
 
 const KIND_CLASS = [s.accept, s.sendback, s.build, s.side];
 
@@ -160,7 +160,7 @@ export function NetworkExplorer({ c, base, name, note }: { c: Collab; base: stri
     if (sel !== null) parts.push(`a=${encodeURIComponent(c.nodes[sel].id)}`);
     if (!atEnd) parts.push(`t=${new Date(c.t0 + upto * 1000).toISOString().replace(/\.\d+Z$/, "Z")}`);
     const hash = parts.length ? `#${parts.join("&")}` : "";
-    if (hash !== location.hash && (hash || location.hash)) history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
+    if (hash !== location.hash && (hash || location.hash)) replaceAddress(`${location.pathname}${location.search}${hash}`);
   }, [sel, upto, atEnd, scrubbing, playing, c]);
 
   useEffect(() => {
@@ -168,7 +168,7 @@ export function NetworkExplorer({ c, base, name, note }: { c: Collab; base: stri
     let raf = 0;
     let last = performance.now();
     const step = (t: number) => {
-      const dt = Math.min(0.1, (t - last) / 1000);
+      const dt = frameStep(t, last, 100) / 1000;
       last = t;
       const next = Math.min(clock.total, vRef.current + (clock.total / PLAY_S) * dt);
       vRef.current = next;

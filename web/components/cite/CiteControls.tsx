@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
+import { replaceAddress } from "@/lib/landing";
 import type { CiteWork } from "@/lib/citation";
 import type { EmbedSpec, Tab } from "./CiteSheet";
 import { EmbedIcon, QuoteIcon } from "./icons";
@@ -61,7 +62,7 @@ export function CiteControls({ work, load, embed, name, className = "btn btn-sm"
             returnTo={(open === "embed" ? embedBack.current : back.current) ?? undefined}
             onClose={() => {
               setOpen(undefined);
-              if (fromHash && (location.hash === "#cite" || location.hash === "#embed")) history.replaceState(history.state, "", location.pathname + location.search);
+              if (fromHash && (location.hash === "#cite" || location.hash === "#embed")) replaceAddress(location.pathname + location.search);
             }}
           />
         </Suspense>

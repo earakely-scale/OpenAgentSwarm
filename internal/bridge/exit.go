@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -51,6 +54,14 @@ type FraudProof struct {
 	Reason string `json:"reason"`
 }
 
+// stallAfter is how long the host may stall before this bridge counts it as failed.
+func (b *Bridge) stallAfter() time.Duration {
+	if d, err := time.ParseDuration(b.cfg.StallAfter); err == nil && d > 0 {
+		return d
+	}
+	return DefaultStallAfter
+}
+
 // failureLocked is this bridge's own finding that the host failed, or "". Call with b.mu held.
 func (b *Bridge) failureLocked() string {
 	if b.upgrade != "" {
@@ -65,10 +76,7 @@ func (b *Bridge) failureLocked() string {
 	if b.fraud != nil {
 		return "fraud"
 	}
-	stall := DefaultStallAfter
-	if d, err := time.ParseDuration(b.cfg.StallAfter); err == nil && d > 0 {
-		stall = d
-	}
+	stall := b.stallAfter()
 	waiting := b.pending != nil
 	for _, r := range b.relayed {
 		waiting = waiting || r.Status == "waiting"
@@ -76,7 +84,176 @@ func (b *Bridge) failureLocked() string {
 	if waiting && !b.lastAdvance.IsZero() && time.Since(b.lastAdvance) > stall {
 		return "stall"
 	}
+	if b.frozenLocked(stall) {
+		return "stall"
+	}
 	return ""
+}
+
+// frozenLocked reports whether the host stopped the swarm's clock: this replica holds everything the host signed,
+// the state waits on the clock (a lease, a proposal's window, an upgrade), and drand has moved more than stall past
+// the last tick. A host that freezes time keeps a claim from lapsing and a proposal from closing without anyone's
+// message waiting, so the waiting-message check alone misses it. drand's own round, not this machine's clock, is
+// the measure: during a drand outage the host can't tick either, and nobody is at fault. A passed host.move stops
+// the host's ticks, and a replica frozen at newer rules stops its round, so neither counts. A host that hasn't
+// ticked in its tenure (a new swarm's, or the standby an exit moved to, whose replica still has the old host's last
+// round) is measured from drand's round when this bridge first read it in that tenure. Call with b.mu held.
+func (b *Bridge) frozenLocked(stall time.Duration) bool {
+	if b.drandRound == 0 || b.hostSize > b.entries.len() || b.entries.bad > 0 || b.entries.missing > 0 ||
+		b.st.Moving != nil || b.upgrade != "" || !b.st.NeedsTick() {
+		return false
+	}
+	last := b.st.Round
+	if b.untickedTenure {
+		if b.tenureDrand == 0 {
+			return false
+		}
+		last = max(last, b.tenureDrand)
+	}
+	return b.drandRound > last+uint64(stall/(proto.DrandPeriod*time.Second))
+}
+
+// lagCheck is a tick, received as the newest entry, that fixed review draws' rounds (rules 4): the first draw round
+// of each submission it scheduled should still be to come when the host logged it.
+type lagCheck struct {
+	index int64
+	round uint64
+	at    time.Time
+	tasks []string
+	first []uint64 // each task's first draw round
+}
+
+// checkLagLocked raises TICKS LAG for each pending check that fixed a first draw round drand had already reached: the
+// host knew that round's randomness, so it could have chosen whom it draws. A submission's draws count from the later
+// of the tick's round and the round its author read (seen_round), so a tick that lags drand gains nothing against an
+// author who names a fresh round, and is flagged only when the host held the submission, or the tick, until drand
+// reached its first draw. drand is measured at the tick's receipt, which only overstates it. latest was drand's
+// round at now. Call with b.mu held.
+func (b *Bridge) checkLagLocked(latest uint64, now time.Time) {
+	for _, c := range b.lagChecks {
+		then := latest - min(latest, uint64(now.Sub(c.at)/(proto.DrandPeriod*time.Second)))
+		var seen []string
+		for i, t := range c.tasks {
+			if then >= c.first[i] {
+				seen = append(seen, fmt.Sprintf("%s (first drawn at round %d)", t, c.first[i]))
+			}
+		}
+		if len(seen) > 0 {
+			b.alarm(fmt.Sprintf("TICKS LAG: the tick at entry %d fixed the review draws of %s at round %d, while "+
+				"drand was at round %d or later: the host could already see the first draw's randomness", c.index,
+				strings.Join(seen, ", "), c.round, then))
+		}
+	}
+	b.lagChecks = nil
+}
+
+// drandReading is a drand round and its signature, verified under key, the swarm's beacon key when read.
+type drandReading struct {
+	round uint64
+	sig   string
+	key   string
+}
+
+// drandClientLocked is this bridge's drand client, or nil for a membership that names no drand. Call with b.mu held.
+func (b *Bridge) drandClientLocked() *drand.Client {
+	if b.cfg.DrandURL == "" {
+		return nil
+	}
+	if b.drand == nil {
+		b.drand = drand.New(b.cfg.DrandURL)
+	}
+	return b.drand
+}
+
+// noteDrandLocked keeps latest as the round a rules-4 task.submit names (seen_round) if it verifies under key, the
+// swarm's beacon key, and says whether it did. Call with b.mu held.
+func (b *Bridge) noteDrandLocked(latest drand.Beacon, key string) bool {
+	if beacon.VerifyHex(key, latest.Round, latest.Signature) != nil {
+		return false
+	}
+	if b.seenDrand.key != key || latest.Round > b.seenDrand.round {
+		b.seenDrand = drandReading{round: latest.Round, sig: latest.Signature, key: key}
+	}
+	return true
+}
+
+// seenRound adds to a rules-4 task.submit the drand round this bridge read last, with its signature (seen_round and
+// seen_signature), reading drand first: the submission's draws then count from no earlier than that round, whatever
+// the round of the tick that schedules them. A bridge with no reading verified under the swarm's beacon adds nothing.
+func (b *Bridge) seenRound(ctx context.Context, action map[string]any) map[string]any {
+	if _, named := action["seen_round"]; named {
+		return action
+	}
+	b.mu.Lock()
+	if b.st.RulesIn() < 4 {
+		b.mu.Unlock()
+		return action
+	}
+	key, c := b.st.BeaconKey(), b.drandClientLocked()
+	b.mu.Unlock()
+	if c != nil {
+		rctx, cancel := context.WithTimeout(ctx, proto.DrandPeriod*time.Second)
+		latest, err := c.Latest(rctx)
+		cancel()
+		if err == nil {
+			b.mu.Lock()
+			b.noteDrandLocked(latest, key)
+			b.mu.Unlock()
+		}
+	}
+	b.mu.Lock()
+	r := b.seenDrand
+	b.mu.Unlock()
+	if r.round == 0 || r.key != key {
+		return action
+	}
+	out := maps.Clone(action)
+	out["seen_round"], out["seen_signature"] = r.round, r.sig
+	return out
+}
+
+// pollDrand records drand's latest round for frozenLocked, at most once a minute, for a membership that names drand,
+// and at once while a tick that fixed review draws waits to be checked against it.
+func (b *Bridge) pollDrand(ctx context.Context) {
+	b.mu.Lock()
+	checks := len(b.lagChecks) > 0
+	c := b.drandClientLocked()
+	b.mu.Unlock()
+	if c == nil || (time.Since(b.drandAt) < time.Minute && !checks) {
+		return
+	}
+	b.drandAt = time.Now()
+	latest, err := c.Latest(ctx)
+	if err != nil {
+		return
+	}
+	b.mu.Lock()
+	key := ""
+	if b.st.RulesIn() >= 4 {
+		key = b.st.BeaconKey()
+	}
+	// Under rules 4 the swarm pins its chain's key, so a beacon that isn't the chain's can't make a host look stalled;
+	// nor can it measure a tick, so the ticks waiting for one are dropped rather than kept for every later poll.
+	if key != "" && !b.noteDrandLocked(latest, key) {
+		b.lagChecks = nil
+		b.mu.Unlock()
+		return
+	}
+	b.drandRound = max(b.drandRound, latest.Round)
+	if b.untickedTenure && b.tenureDrand == 0 {
+		b.tenureDrand = latest.Round
+	}
+	b.checkLagLocked(latest.Round, time.Now())
+	frozen := b.frozenLocked(b.stallAfter())
+	at := b.st.Round
+	b.mu.Unlock()
+	if frozen && !b.frozenSaid {
+		b.frozenSaid = true
+		b.alarm(fmt.Sprintf("FROZEN CLOCK: the host's last tick is at drand round %d, drand is at %d, and the swarm "+
+			"has a lease, a proposal or an upgrade waiting on the clock", at, latest.Round))
+	} else if !frozen {
+		b.frozenSaid = false
+	}
 }
 
 // stateAtLocked replays the first n entries into a fresh state. Call with b.mu held.
@@ -146,9 +323,10 @@ func (b *Bridge) baseNoteLocked(n exitNotice) (*tlog.Checkpoint, bool) {
 }
 
 // checkNoticeLocked validates a notice against this replica: the base note checks out (baseNoteLocked), its root
-// matches this bridge's own entries, and the target is a standby the policy names; a move's notice needs the state at
-// the base to be moving to its target, and an exit's needs it to be moving nowhere else. It returns false while this
-// bridge lacks the entries to check. Call with b.mu held.
+// matches this bridge's own entries and the state root it names, if any, this replica's state at the base, and the
+// target is a standby the policy names; a move's notice needs the state at the base to be moving to its target, and
+// an exit's needs it to be moving nowhere else. It returns false while this bridge lacks the entries to check. Call
+// with b.mu held.
 func (b *Bridge) checkNoticeLocked(n exitNotice) bool {
 	x := n.Statement
 	cp, ok := b.baseNoteLocked(n)
@@ -163,7 +341,7 @@ func (b *Bridge) checkNoticeLocked(n exitNotice) bool {
 	for _, sb := range b.st.Policy.Standbys {
 		named = named || sb == x.Target
 	}
-	if !named {
+	if !named || !b.baseStateLocked(cp) {
 		return false
 	}
 	if !n.Move && (b.st.Moving == nil || *b.st.Moving == x.Target) {
@@ -243,6 +421,13 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		b.mu.Unlock()
 		b.fetchCarried(ctx, behind.Statement)
 		return
+	}
+	if notice != nil {
+		// The base note is a final checkpoint of this host, checked against these entries: one the host may no longer
+		// serve, which keeps this member's proof of membership to a rules-4 relay as fresh as the base.
+		if cp, ok := b.baseNoteLocked(*notice); ok {
+			b.keepCheckpointLocked(notice.BaseNote, cp)
+		}
 	}
 	if notice != nil && notice.Move {
 		b.mu.Unlock()
@@ -368,6 +553,8 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 	}
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
+	b.setSecondhand(true)
+	defer b.setSecondhand(false)
 	for _, e := range batch {
 		if e.Index >= x.BaseSize {
 			break
@@ -379,6 +566,14 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 	}
 }
 
+// setSecondhand marks the entries applied until it's unset as not received from the host as it logged them, so no
+// tick among them is measured against drand. Call with catchMu held.
+func (b *Bridge) setSecondhand(on bool) {
+	b.mu.Lock()
+	b.secondhand = on
+	b.mu.Unlock()
+}
+
 // maxCarriedPages bounds how many pages of a standby's copy postNotice fetches to reach the base it would propose.
 const maxCarriedPages = 100
 
@@ -388,8 +583,7 @@ func (b *Bridge) carried(ctx context.Context, url string) []host.Entry {
 	if err != nil {
 		return nil
 	}
-	b.authed(req)
-	resp, err := b.client.Do(req)
+	resp, err := b.do(b.client, req)
 	if err != nil {
 		return nil
 	}
@@ -467,6 +661,9 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 		}
 		b.mu.Lock()
 		ok := b.checkNoticeLocked(n)
+		if ok {
+			b.keepCheckpointLocked(cpRaw, cp)
+		}
 		b.mu.Unlock()
 		if !ok {
 			continue
@@ -503,7 +700,7 @@ func (b *Bridge) signedOutOfChain(action map[string]any) (proto.Message, error) 
 	if err != nil {
 		return m, err
 	}
-	return m, proto.Sign(&m, proto.Meta{Swarm: b.cfg.SwarmID, Author: b.cfg.Agent}, b.key)
+	return m, proto.Sign(&m, proto.Meta{Swarm: b.cfg.SwarmID, Author: b.cfg.Agent}, b.signingKey())
 }
 
 func (b *Bridge) postToRelay(ctx context.Context, m proto.Message) (int64, error) {
@@ -536,8 +733,7 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 	if err != nil {
 		return
 	}
-	b.authed(req)
-	resp, err := b.client.Do(req)
+	resp, err := b.do(b.client, req)
 	if err != nil {
 		return
 	}
@@ -572,7 +768,7 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 	b.mu.Lock()
 	b.cfg.SwarmURL, b.cfg.HostKey, b.cfg.HostVKey, b.cfg.WitnessVKey = newURL, str("host_key"), str("host_vkey"),
 		str("witness_vkey")
-	b.cp, b.cpRaw, b.hostSize, b.cpSeen, b.lastAdvance = nil, "", 0, nil, time.Now()
+	b.cp, b.cpRaw, b.hostSize, b.followFrom, b.cpSeen, b.lastAdvance = nil, "", 0, 0, nil, time.Now()
 	b.omissions, b.forkSeen, b.noticePosted, b.exitCert, b.exitSigned = nil, false, false, nil, nil
 	b.firstNotice, b.moveClaimed = nil, false
 	b.fraud, b.tenureBase = nil, cert.Statement.BaseSize // the new host answers only for what it logs
@@ -629,19 +825,26 @@ func (b *Bridge) truncate(n int64) []proto.Message {
 	}
 	b.st, b.entries, b.tree, b.tenureBase = b.newState(), entryFile{path: b.entries.path}, tlog.Tree{}, 0
 	b.refused, b.frozen, b.upgrade = nil, nil, ""
-	b.closedAt, b.tickRounds, b.exitState = nil, nil, nil
-	b.submittedAt, b.reviewTook = nil, nil
+	b.closedAt, b.tickRounds, b.exitState, b.sizeMaps = nil, nil, nil, nil
+	b.submittedAt, b.reviewTook, b.records = nil, nil, nil
+	if b.fast != nil {
+		b.fast = nil // the rebuild replays the whole log kept
+		os.Remove(filepath.Join(b.Dir, snapshotFile))
+	}
 	b.mu.Unlock()
 	if err := b.loadEntries(n); err != nil {
 		b.log.Printf("exit: rebuilding the replica: %v", err)
 	}
+	b.setSecondhand(true)
 	for _, e := range unsaved {
 		if err := b.applyEntry(e, 0); err != nil {
 			b.log.Printf("exit: rebuilding the replica: %v", err)
 			break
 		}
 	}
+	b.setSecondhand(false)
 	b.mu.Lock()
+	b.settleKeysLocked(false) // the base may be before a rotation of this member's key
 	// Entries past the rebuilt replica are the new host's to log: relay entries are looked for there afresh.
 	for _, r := range b.relayed {
 		r.searched = min(r.searched, b.entries.len())

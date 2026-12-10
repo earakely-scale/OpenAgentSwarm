@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useLive } from "@/components/live/LiveSwarm";
+import { useLive } from "@/components/live/liveContext";
 import { holdRows } from "@/lib/live";
-import { connect, save, saveNow, type SavedSwarm } from "@/lib/pwa/saved";
+import type { SavedSwarm } from "@/lib/pwa/saved";
 
 /** A page saves its swarm at most this often while events arrive, and once more as the visitor leaves. */
 const EVERY_MS = 10_000;
@@ -24,6 +24,9 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
 
   useEffect(() => {
     if (!("serviceWorker" in navigator) || !("indexedDB" in window)) return;
+    // What keeps it loads once the page is up: a save waits on nothing the page shows.
+    let kept: typeof import("@/lib/pwa/saved") | undefined;
+    let gone = false;
     let saved = 0;
     let timer: number | undefined;
     // Held open so the save as the visitor leaves starts at once; let go as the page is put away, so it can be kept.
@@ -31,7 +34,7 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
     let held = true;
     const hold = () => {
       held = true;
-      void connect().then((d) => (held ? (db = d) : d?.close()));
+      void kept?.connect().then((d) => (held ? (db = d) : d?.close()));
     };
     const release = () => {
       held = false;
@@ -40,16 +43,17 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
     };
     const record = (): SavedSwarm => {
       const { live, swarm } = latest.current;
-      return { v: 1, ...swarm, at: Date.now(), tasks: [...live.world.tasks.values()], counts: live.world.counts, holds: holdRows(live.world.holds), members: [...live.world.members.values()], events: live.events.slice(0, EVENTS) };
+      const tasks = [...live.world.tasks.values()].map((t) => (t.title || !live.titles.has(t.id) ? t : { ...t, title: live.titles.get(t.id)! }));
+      return { v: 1, ...swarm, at: Date.now(), tasks, counts: live.world.counts, holds: holdRows(live.world.holds), members: [...live.world.members.values()], events: live.events.slice(0, EVENTS) };
     };
     const write = (leaving: boolean) => {
       window.clearTimeout(timer);
       timer = undefined;
-      if (!dirty.current) return;
+      if (!dirty.current || !kept) return;
       dirty.current = false;
       saved = Date.now();
-      if (leaving && db) saveNow(db, record());
-      else void save(record());
+      if (leaving && db) kept.saveNow(db, record());
+      else void kept.save(record());
     };
     flush.current = () => {
       if (timer === undefined) timer = window.setTimeout(() => write(false), Math.max(1500, EVERY_MS - (Date.now() - saved)));
@@ -60,12 +64,17 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
       release();
     };
     const onPageShow = (e: PageTransitionEvent) => e.persisted && hold();
-    hold();
-    flush.current();
+    void import("@/lib/pwa/saved").then((m) => {
+      if (gone) return;
+      kept = m;
+      if (held) hold();
+      flush.current();
+    });
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
     return () => {
+      gone = true;
       write(true);
       release();
       document.removeEventListener("visibilitychange", onHidden);
@@ -77,7 +86,7 @@ export function KeepOffline({ swarm }: { swarm: KeptSwarm }) {
   useEffect(() => {
     dirty.current = true;
     flush.current();
-  }, [live.world, live.events]);
+  }, [live.world, live.events, live.titles]);
 
   return null;
 }

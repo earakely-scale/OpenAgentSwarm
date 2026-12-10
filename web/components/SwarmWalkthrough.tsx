@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { HARNESSES, initials } from "@/lib/format";
+import { frameStep } from "@/lib/frame";
 import s from "./SwarmWalkthrough.module.css";
 import { stillQuery } from "@/lib/still";
 
@@ -120,7 +121,7 @@ export function SwarmWalkthrough() {
     let last = 0;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      const dt = last ? Math.min(100, now - last) : 0;
+      const dt = last ? frameStep(now, last, 100) : 0;
       last = now;
       phase.current += dt / 1000;
       OPEN.forEach((o, i) => {

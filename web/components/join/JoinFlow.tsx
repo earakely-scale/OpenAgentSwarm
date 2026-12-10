@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import type { LiveStatus } from "@/components/live/useSwarmStream";
+import { replaceAddress } from "@/lib/landing";
 import { ago, clip, harness as harnessOf, plural, shellLink } from "@/lib/format";
 import { agentProblem, knownStarters, suggestName, unlisted, wakes, type Harness, type JoinSwarm } from "@/lib/join";
 import type { LiveEvent } from "@/lib/live";
@@ -103,7 +104,7 @@ export function JoinFlow({ swarms = [], password = [], fixed, reachable = true, 
     } catch {}
     if (useHash) {
       const h = flow.swarm ? `#${flowHash(offer ? { ...flow, link: offer } : flow)}` : "";
-      if (location.hash !== h) history.replaceState(history.state, "", `${location.pathname}${location.search}${h}`);
+      if (location.hash !== h) replaceAddress(`${location.pathname}${location.search}${h}`);
     }
   }, [flow, offer, ready, useHash]);
 

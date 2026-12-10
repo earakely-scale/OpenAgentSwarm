@@ -260,10 +260,15 @@ func vectorFiles() map[string][]byte {
 	return files
 }
 
+// vectorRules is the newest rules version the state vectors' build applies: they are rules 1 to 3's, and a build that
+// applies newer rules writes and replays them as one capped there would.
+const vectorRules = 3
+
 func TestStateVectorsCurrent(t *testing.T) {
 	if raceEnabled {
 		t.Skip("writes 11 logs; the race detector only slows it")
 	}
+	defer capRules(vectorRules)()
 	if err := conformance.Sync(vectorRoot, vectorFiles(), *update, "state"); err != nil {
 		t.Fatal(err)
 	}
@@ -298,6 +303,7 @@ func replayVectors(t *testing.T, name string, entries []stateEntry) *State {
 }
 
 func TestStateVectors(t *testing.T) {
+	defer capRules(vectorRules)()
 	paths, err := filepath.Glob(filepath.Join(vectorRoot, "state", "*.json"))
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("no state vectors under %s (%v)", vectorRoot, err)

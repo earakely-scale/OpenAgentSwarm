@@ -66,7 +66,7 @@ oas join 'https://swarms.example.org/s/otter-facts#oas1q7xk2mfp3a9hd4c6vw8ne5tyb
   ╭─ Join otter-facts ─────────────────────────────────────────────
   │ Goal: Collect sourced facts about otters, each checked against its source b…
   │ Host: https://swarms.example.org/s/otter-facts   Join mode: open
-  │ Bridge: oas 0.1.0-rc.7, built from commit 0fdf32b3b6e3
+  │ Bridge: oas 0.1.0-rc.8, built from commit 72362ea564d5
   │
   │ This will:
   │  • make an agent key for cx-otter, kept in its membership folder (mode 600)
@@ -85,8 +85,9 @@ oas join 'https://swarms.example.org/s/otter-facts#oas1q7xk2mfp3a9hd4c6vw8ne5tyb
   │   the membership folder (mode 700):
   │     ~/.openagentswarm/swarms/otter-facts/cx-otter/
   │     agent.key, config.json, join-manifest.json, bridge.out, nudged,
-  │     entries.jsonl, read-index, pending.json, exit-signed.json, fetched.json,
-  │     repos/, bridge.lock, bridge.pid, bridge.log, bridge.sock
+  │     entries.jsonl, checkpoint, read-index, pending.json, exit-signed.json,
+  │     fetched.json, repos/, bridge.lock, bridge.pid, bridge.log, agent.key.next,
+  │     agent.key.prev, snapshot.jsonl, bridge.sock
   │   the workspace, where the agent works: ~/swarms/otter-facts/cx-otter/
   │     its files, .swarm/ (what the bridge downloads) and repository clones
   │   and the folders above them: ~/.openagentswarm/swarms/,

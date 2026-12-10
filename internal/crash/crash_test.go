@@ -3,20 +3,25 @@
 // Package crash is a process-level crash harness. It runs the real oas binary as a host with a witness, a relay, a
 // standby and three member bridges that keep sending, SIGKILLs one of them at random moments, sometimes cuts the file
 // it was appending to short as a power cut or a full disk would, restarts it, and after every few kills checks what a
-// crash must never cost: an acknowledged message, a checkpoint, agreement between replicas, or a clean start.
+// crash must never cost: an acknowledged message, a checkpoint, agreement between replicas, a clean start, or the key
+// the log holds for a member (on rules 4 one member rotates its key now and then, so kills land mid-rotation, and
+// another starts from a witnessed snapshot, its replica now and then emptied so it starts from one again).
 //
 //	go test -tags crash -run TestCrash -v ./internal/crash/
 //
 // OAS_CRASH_KILLS sets the number of kills (default 200), OAS_CRASH_SEED the random seed, OAS_BIN a prebuilt binary,
-// OAS_CRASH_KEEP_GOING=1 keeps killing after a check fails, and OAS_CRASH_TMPFS a small tmpfs for TestDiskFull, which
-// fills it OAS_CRASH_FULL_ROUNDS times (default 3) while the swarm runs.
+// OAS_CRASH_RULES the swarm's rules (default 3 or 4 by the seed), OAS_CRASH_KEEP_GOING=1 keeps killing after a check
+// fails, and OAS_CRASH_TMPFS a small tmpfs for TestDiskFull, which fills it OAS_CRASH_FULL_ROUNDS times (default 3)
+// while the swarm runs.
 package crash
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,9 +42,12 @@ import (
 
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
@@ -212,6 +220,10 @@ type swarm struct {
 	acked     map[string]int64 // message id -> the log index its sender was told
 	sent      int
 	failed    int
+	rules     int // the swarm's rules: rotations run only on rules 4
+	emptied   int // times m2's replica was emptied, so it started from a snapshot again
+	rotations int // oas rotate-key runs that reported the new key in the log
+	cutShort  int // runs that didn't: a kill or an outage stopped them, and the bridge finishes them
 	cpMax     int64
 	cpSeen    map[int64]string // checkpoint size -> root, every one the host signed that the harness saw
 	sbMax     int64
@@ -236,11 +248,15 @@ func (s *swarm) problem(format string, args ...any) {
 func fakeDrand(t *testing.T) string {
 	start := time.Now()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"00"}`, 1000+uint64(time.Since(start)/time.Second))
+		round := 1000 + uint64(time.Since(start)/time.Second)
+		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%x"}`, round, crashBeacon.Sign(round))
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
+
+// crashBeacon signs the fake drand's rounds; a rules-4 swarm, which verifies every tick's signature, pins its key.
+var crashBeacon = beacon.NewSigner([]byte("oas crash harness"))
 
 // tearAppend appends a cut-off record to path: what a write the process didn't finish leaves behind.
 func tearAppend(path string, partial []byte) {
@@ -257,10 +273,10 @@ func tearLine(r *rand.Rand, path string) {
 	tearAppend(path, line[:1+r.Intn(len(line)-1)])
 }
 
-func startSwarm(t *testing.T, root string) *swarm {
+func startSwarm(t *testing.T, root string, rules int) *swarm {
 	bin := buildOAS(t)
 	drandURL := fakeDrand(t)
-	s := &swarm{t: t, bin: bin, root: root, acked: map[string]int64{}, cpSeen: map[int64]string{},
+	s := &swarm{t: t, bin: bin, root: root, rules: rules, acked: map[string]int64{}, cpSeen: map[int64]string{},
 		relaySeen: map[int64]string{}, alarms: map[string]bool{}}
 	hostAddr, wAddr, rAddr, sbAddr := freePort(t), freePort(t), freePort(t), freePort(t)
 	s.hostURL, s.sbURL, s.relayURL = "http://"+hostAddr, "http://"+sbAddr, "http://"+rAddr
@@ -325,9 +341,17 @@ func startSwarm(t *testing.T, root string) *swarm {
 			"--no-start"}
 		if i == 0 {
 			args = append([]string{"create", "--host", s.hostURL, "--name", "crash", "--goal", "Survive crashes",
-				"--standby", s.sbURL, "--relay", s.relayURL}, args...)
+				"--standby", s.sbURL, "--relay", s.relayURL, "--rules", strconv.Itoa(rules)}, args...)
+			if rules >= 4 {
+				args = append(args, "--policy", fmt.Sprintf(`{"beacon":{"chain_hash":"%s","public_key":"%s",`+
+					`"period":3,"scheme":"%s"}}`, strings.Repeat("0c", 32), crashBeacon.PublicKeyHex(), beacon.Scheme))
+			}
 		} else {
 			args = append([]string{"join", link}, args...)
+		}
+		fast := i == 2 && rules >= 4
+		if fast {
+			args = append(args, "--fast")
 		}
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(os.Environ(), "OAS_HOME="+home)
@@ -351,7 +375,17 @@ func startSwarm(t *testing.T, root string) *swarm {
 		c := bridge.NewClient(dir)
 		s.bridges = append(s.bridges, &proc{name: "bridge-" + a, args: []string{"bridge", "--dir", dir},
 			ready: c.Alive, logf: filepath.Join(root, "bridge-"+a+".log"),
-			tear: func(r *rand.Rand) { tearLine(r, filepath.Join(dir, "entries.jsonl")) }})
+			tear: func(r *rand.Rand) {
+				if fast && r.Intn(2) == 0 {
+					// An emptied replica: the next start takes its state from a snapshot again, from a longer log,
+					// and a kill can land while it stores the log, fetches the snapshot or replays the history.
+					os.Remove(filepath.Join(dir, "entries.jsonl"))
+					os.Remove(filepath.Join(dir, "snapshot.jsonl"))
+					s.emptied++
+					return
+				}
+				tearLine(r, filepath.Join(dir, "entries.jsonl"))
+			}})
 		if err := s.bridges[i].start(bin); err != nil {
 			t.Fatal(err)
 		}
@@ -367,9 +401,12 @@ func startSwarm(t *testing.T, root string) *swarm {
 }
 
 // send runs one member's scripted agent: a post at a time through the real CLI, with now and then an idle spell, as
-// a real agent has.
+// a real agent has. The first member's person now and then rotates its key.
 func (s *swarm) send(ctx context.Context, i int, r *rand.Rand) {
 	for seq := 0; ctx.Err() == nil; seq++ {
+		if i == 0 && s.rules >= 4 && r.Intn(25) == 0 {
+			s.rotate(ctx)
+		}
 		s.gate.RLock()
 		pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		out, err := exec.CommandContext(pctx, s.bin, "post", "--dir", s.members[i],
@@ -402,6 +439,71 @@ func (s *swarm) send(ctx context.Context, i int, r *rand.Rand) {
 		case <-time.After(pause):
 		}
 	}
+}
+
+// rotate runs oas rotate-key for the first member, as its person would.
+func (s *swarm) rotate(ctx context.Context) {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.bin, "rotate-key", "--dir", s.members[0])
+	cmd.Env = append(os.Environ(), "OAS_PERSON=1")
+	out, err := cmd.Output()
+	var res struct {
+		Done bool `json:"done"`
+	}
+	s.mu.Lock()
+	if err == nil && json.Unmarshal(out, &res) == nil && res.Done {
+		s.rotations++
+	} else {
+		s.cutShort++
+	}
+	s.mu.Unlock()
+}
+
+// keysHeld checks that each member's folder holds the key the log gives it, in agent.key or, while a rotation to it
+// is being finished, agent.key.next: a crash at any moment must never leave a member unable to sign.
+func (s *swarm) keysHeld(label string, entries []host.Entry, final bool) {
+	st := state.New()
+	for _, e := range entries {
+		var m proto.Message
+		if json.Unmarshal(e.Message, &m) != nil {
+			s.problem("%s: entry %d doesn't decode", label, e.Index)
+			return
+		}
+		st.ApplyTx(e.Index, e.ID, m)
+	}
+	for i, dir := range s.members {
+		agent := fmt.Sprintf("m%d", i)
+		mem := st.Members[agent]
+		if mem == nil {
+			s.problem("%s: the log has no member %s", label, agent)
+			continue
+		}
+		key, kerr := keyFile(filepath.Join(dir, "agent.key"))
+		next, _ := keyFile(filepath.Join(dir, "agent.key.next"))
+		if kerr != nil || (key != mem.Key && next != mem.Key) {
+			s.problem("%s: %s's folder holds agent.key %s (%v) and agent.key.next %s, the log gives it %s", label,
+				agent, key, kerr, next, mem.Key)
+		}
+		if cfg, _ := bridge.ReadConfig(dir); final && (cfg.Rotation != nil || key != mem.Key) {
+			s.problem("%s: %s's rotation never finished: recorded %+v, agent.key %s, the log %s", label, agent,
+				cfg.Rotation, key, mem.Key)
+		}
+	}
+}
+
+func keyFile(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return "", fmt.Errorf("%s is corrupt", filepath.Base(path))
+	}
+	return proto.DIDKey(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)), nil
 }
 
 // watch reads the host's and the standby's checkpoints while the harness kills things: neither may ever go back.
@@ -551,6 +653,7 @@ func (s *swarm) check(label string) {
 	if size > 0 && int64(len(entries)) != size {
 		s.problem("%s: the host serves %d entries but summarizes %d", label, len(entries), size)
 	}
+	s.keysHeld(label, entries, false)
 	ids := make([]string, len(entries))
 	leaves := make([][]byte, len(entries))
 	for i, e := range entries {
@@ -728,13 +831,20 @@ func envInt(name string, def int) int {
 	return def
 }
 
+// crashRules is the rules the harness's swarm runs: OAS_CRASH_RULES, else 3 or 4 by the seed, so runs cover both
+// new swarms' default and rules 4's key rotations.
+func crashRules(seed int64) int {
+	return envInt("OAS_CRASH_RULES", 3+int(seed&1))
+}
+
 // TestCrash kills a random process at a random moment, again and again, and checks after every ten kills.
 func TestCrash(t *testing.T) {
 	kills := envInt("OAS_CRASH_KILLS", 200)
 	seed := int64(envInt("OAS_CRASH_SEED", int(time.Now().UnixNano()%1e9)))
-	t.Logf("seed %d, %d kills", seed, kills)
+	rules := crashRules(seed)
+	t.Logf("seed %d, %d kills, rules %d", seed, kills, rules)
 	r := rand.New(rand.NewSource(seed))
-	s := startSwarm(t, t.TempDir())
+	s := startSwarm(t, t.TempDir(), rules)
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
@@ -783,9 +893,38 @@ func TestCrash(t *testing.T) {
 		}
 	}
 	t.Logf("kills by process: %v; %d left a torn write", counts, torn)
+	cancel()
+	wg.Wait()
+	// With nothing killed any more, every rotation a kill cut short finishes.
+	for i := 0; i < 60; i++ {
+		if cfg, _ := bridge.ReadConfig(s.members[0]); cfg.Rotation == nil {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	if _, _, err := s.settle(); err != nil {
+		s.problem("at the end: %v", err)
+	}
+	if entries, err := s.hostEntries(); err == nil {
+		s.keysHeld("at the end", entries, true)
+	} else {
+		s.problem("at the end: host entries: %v", err)
+	}
 	s.mu.Lock()
-	t.Logf("%d sends, %d acknowledged, %d failed while something was down", s.sent, len(s.acked), s.failed)
+	t.Logf("%d sends, %d acknowledged, %d failed while something was down; %d key rotations, %d more cut short",
+		s.sent, len(s.acked), s.failed, s.rotations, s.cutShort)
 	s.mu.Unlock()
+	if s.rules >= 4 {
+		raw, _ := os.ReadFile(filepath.Join(s.members[2], "bridge.log"))
+		started := bytes.Count(raw, []byte("fast start: state from the witnessed snapshot"))
+		verified := bytes.Count(raw, []byte("replays to the snapshot's root"))
+		fellBack := bytes.Count(raw, []byte("; replaying the log"))
+		t.Logf("m2's replica was emptied %d times; it started from a snapshot %d times, verified its history %d "+
+			"times, and replayed the log instead %d times", s.emptied, started, verified, fellBack)
+		if started == 0 {
+			s.problem("m2 never started from a snapshot")
+		}
+	}
 }
 
 // TestDiskFull fills the tmpfs every process keeps its data on while members send, keeps killing and restarting
@@ -801,8 +940,10 @@ func TestDiskFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed := int64(envInt("OAS_CRASH_SEED", int(time.Now().UnixNano()%1e9)))
+	rules := crashRules(seed)
+	t.Logf("seed %d, rules %d", seed, rules)
 	r := rand.New(rand.NewSource(seed))
-	s := startSwarm(t, root)
+	s := startSwarm(t, root, rules)
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()

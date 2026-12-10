@@ -32,8 +32,9 @@ func notThePerson(what string) error {
 		"OAS_PERSON=1). An agent tells them instead", what)
 }
 
-// personsVote says why a vote on proposal pid is the person's own, or "" when the agent may cast it.
-func personsVote(ctx context.Context, c *bridge.Client, dir, pid string) string {
+// personsVote says why a vote on proposal pid is the person's own, or "" when the agent may cast it. An objection
+// (oas contest) is gated the same way, as the vote the person keeps or leaves to their agent; how names the command.
+func personsVote(ctx context.Context, c *bridge.Client, dir, pid, how string) string {
 	cfg, err := bridge.ReadConfig(dir)
 	if err != nil {
 		return ""
@@ -60,9 +61,9 @@ func personsVote(ctx context.Context, c *bridge.Client, dir, pid string) string 
 		default:
 			return ""
 		}
-		return fmt.Sprintf("%s is a %s proposal, and %s: the person votes on it with oas vote in a terminal (a "+
-			"script acting for them sets OAS_PERSON=1), or by answering when swarm_vote asks them in an interactive "+
-			"session. An agent tells them about it instead", pid, p.Type, why)
+		return fmt.Sprintf("%s is a %s proposal, and %s: the person decides on it with %s in a terminal (a "+
+			"script acting for them sets OAS_PERSON=1), or by answering when the MCP tool asks them in an interactive "+
+			"session. An agent tells them about it instead", pid, p.Type, why, how)
 	}
 	return ""
 }

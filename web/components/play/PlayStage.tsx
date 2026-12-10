@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { harness as harnessOf, initials } from "@/lib/format";
+import { frameStep } from "@/lib/frame";
 import { layout, TONE, type Geo, type OrbitMember, type OrbitState, type Snap } from "@/lib/orbit";
 import { asleep, BOTS, CREDITS_NEEDED, HERON, LEASE_MS, LYNX, OTTER, type State } from "@/lib/play";
 import { harnessColor } from "./playText";
@@ -137,7 +138,7 @@ export function PlayStage({
     const frame = (now: number) => {
       raf = 0;
       if (!visible.current || document.visibilityState !== "visible") return;
-      const dt = last ? Math.min(64, now - last) : 16;
+      const dt = last ? frameStep(now, last, 64) : 16;
       last = now;
       const { ring: r, snap: sn, big: b, geo: g } = live.current;
       const { pos } = layout(r, sn, reduce.current ? 0 : now / 1000, b, g);

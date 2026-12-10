@@ -1,7 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
+import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
+import { contrastAsItArrives } from "./checks.mts";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
+import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -93,11 +95,13 @@ export type Row = {
   lacks?: RegExp;
   url?: RegExp;
   storage?: Record<string, string>;
+  /** What it's set up with before it opens (checks.mts). */
+  before?: (page: Tab) => Promise<void>;
   /** What it must do when used, tried after the other checks. */
   act?: (page: Tab) => Promise<void>;
 };
 
-const tab = (label: string) => (p: Tab) =>
+export const tab = (label: string) => (p: Tab) =>
   p.getByRole("navigation", { name: "Swarm sections" }).locator('a[aria-current="page"]').filter({ hasText: new RegExp(`^${label}`) });
 const h1 = (name?: string | RegExp) => (p: Tab) => p.getByRole("heading", { level: 1, name });
 const heading = (name: string | RegExp) => (p: Tab) => p.getByRole("heading", { name });
@@ -539,7 +543,7 @@ async function declarationsMore(p: Tab) {
   if (old) return;
   let left = 0;
   await p.route(/\/api\/find\?.*cursor=20(&|$)/, async (r) => {
-    const res = await r.fetch();
+    const res = await fetchFresh(r);
     const body = await res.json();
     if (!/again=/.test(r.request().url()) && body.state === "ok") {
       for (const h of body.results.hits.slice(3)) delete h.uses;
@@ -574,7 +578,7 @@ async function noDeclarations(p: Tab) {
 }
 
 /** A file whose names the index navigates: its outline beside it on a wide screen, behind a button on a phone. */
-const navigated = (p: Tab) => (wide(p) ? p.getByRole("navigation", { name: "Outline" }) : p.getByRole("button", { name: /^Outline \d/ }));
+export const navigated = (p: Tab) => (wide(p) ? p.getByRole("navigation", { name: "Outline" }) : p.getByRole("button", { name: /^Outline \d/ }));
 
 /**
  * Code navigation on big's fixtures (e2e/fake-intel.mjs): a name's card says what it means, by hover and by keyboard,
@@ -602,14 +606,26 @@ async function codeNavigation(p: Tab) {
     await p.keyboard.press("ArrowLeft");
     await p.keyboard.press("Escape");
     await expect(card, "Escape closes the card").toHaveCount(0);
-    await p.keyboard.press("Enter");
-  } else {
+  }
+  // Who wrote the file comes over its code after its names do; held until they have, it takes the room kept for it.
+  let credit!: () => void;
+  const credited = new Promise<void>((r) => (credit = r));
+  const blame = /\/api\/provenance\?op=blame&.*Basic\.lean/;
+  await p.route(blame, async (r) => (await credited, r.continue()));
+  if (wide(p)) await p.keyboard.press("Enter");
+  else {
     await sq.tap();
     await p.getByRole("dialog", { name: /What sq means/ }).getByRole("link", { name: "Go to definition" }).tap();
   }
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L10$/);
   await expect(p.locator('[id="L10"][data-line-target]'), "the declaration's line is marked").toBeVisible();
   const own = p.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+  await expect(own).toBeVisible();
+  const placed = (await own.boundingBox())!.y;
+  credit();
+  await expect(p.locator("[data-who-wrote]").getByText(/^Written by/), "who wrote the file comes over its code").toBeVisible();
+  expect((await own.boundingBox())!.y, "and the declaration's name stays under the reader's finger").toBe(placed);
+  await p.unroute(blame);
   if (wide(p)) await expect(own, "the keyboard goes on from the declaration's name").toBeFocused();
   // A phone taps: a name a touch focused shows no card of its own, which would cover the Outline button below.
   await (wide(p) ? own.click() : own.tap());
@@ -975,7 +991,7 @@ async function toldOfAccept(p: Tab) {
     });
   });
   const event = { swarm: big.id, handle: "big", host: HOST, index: 9_000_000, time: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: "task.review", actor: "founder", harness: "claude-code", text: "accepted a submission", task: task.task, task_title: task.title, detail: "Checks pass" };
-  await p.route(/\/api\/live\?/, (route) => route.fulfill({ json: { window: 30, events: [event] } }));
+  await push(p, [event]);
   const said = "cl-agent-20's work was accepted";
   await expect(p.getByRole("status").filter({ hasText: said }), "the board says the agent's work was accepted").toBeVisible({ timeout: 20_000 });
   await expect.poll(() => p.evaluate(() => (window as Told).__told), "a notification says so too").toContain(said);
@@ -1013,18 +1029,27 @@ async function followedAsMine(p: Tab) {
 
 /**
  * A big swarm's tasks page holds its first rows and reads the rest from the server: the filter in the address applies
- * as the page starts, a word typed reads the rows it keeps, and Show more reads the next page with focus on its first.
+ * as the page starts, a word typed reads the rows it keeps, leaving the box writes them to the address where the page
+ * is, and Show more reads the next page with focus on its first.
  */
 async function pagedTasks(p: Tab) {
   const rows = p.locator("ul.task-rows > li");
   await expect(rows.first(), "the filtered rows show").toBeVisible();
   await expect(rows.first().locator(".pill"), "and are the status the address names").toHaveText(/in review/);
   const read = p.waitForResponse((r) => r.url().includes("/api/tasks?") && r.url().includes("q=lemma+4"));
-  await p.getByLabel("Filter tasks").fill("lemma 4");
+  const box = p.getByLabel("Filter tasks");
+  await box.fill("lemma 4");
   expect((await read).status(), "the typed words are read from the server").toBe(200);
   await expect(p.locator("ul.task-rows").first(), "the list settles on what it read").not.toHaveAttribute("aria-busy", "true");
   const more = p.getByRole("button", { name: /^Show \d+ more$/ });
   if (!(await more.count())) return;
+  // The page stays where the reader went as the words go to the address: once it went to its top, and in WebKit a tap
+  // on Show more that left the box went there between its press and its release, and was lost.
+  await more.scrollIntoViewIfNeeded();
+  const y = await p.evaluate(() => scrollY);
+  await box.blur();
+  await expect(p, "the address names the words").toHaveURL(/[?&]q=lemma\+4(&|$)/);
+  expect(await p.evaluate(() => scrollY), "and the page stays where the reader is").toBe(y);
   const before = await rows.count();
   await more.click();
   await expect.poll(() => rows.count(), "Show more reads the next page").toBeGreaterThan(before);
@@ -1049,13 +1074,22 @@ async function docsFinder(p: Tab) {
   await expect.poll(() => p.evaluate(() => document.querySelector(":target")?.id), "which marks it").toBe("flag-listen");
 }
 
-/** The guides' finder finds a fix by the words of the error it fixes, and opens it on its guide's page, unfolded and
- * marked. */
+/** The guides' finder finds a fix by the words of the error it fixes, typed before the page hydrated too, as on a slow
+ * phone, and opens it on its guide's page, unfolded and marked. */
 async function guidesFinder(p: Tab) {
   const box = p.getByLabel("Find a guide, a step, or what to do about an error");
-  await box.fill("permission denied");
   const hit = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /host\.key: permission denied/ });
-  await expect(hit, "a fix is found by its error's words").toBeVisible();
+  let hydrate!: () => void;
+  const held = new Promise<void>((r) => (hydrate = r));
+  const scripts = /\/_next\/static\/.+\.js(\?|$)/;
+  await p.route(scripts, async (r) => (await held, r.continue()));
+  await p.reload({ waitUntil: "domcontentloaded" });
+  await box.fill("permission denied");
+  hydrate();
+  await expect(hit, "a fix is found by its error's words, typed before the page hydrated").toBeVisible();
+  await p.unroute(scripts);
+  await box.fill("host key permission");
+  await expect(hit, "and as they're typed").toBeVisible();
   await hit.click();
   await expect(p, "it opens on its guide's page").toHaveURL(/\/docs\/guides\/run-a-host#service-fix-1$/);
   const fix = p.locator("#service-fix-1");
@@ -1398,6 +1432,16 @@ async function onesShare(p: Tab) {
 }
 
 /**
+ * What the site answers a routed request with, on a connection that closes once it has answered. Playwright keeps the
+ * connections its fetches leave idle, and the site's server closes one idle for its keep-alive's five seconds: a fetch
+ * that took up a connection as the server let go of it was cut (read ECONNRESET), as in the log's keyboard row after
+ * its failed reads. Each fetch gets a connection of its own only while none is left idle for it to take: every fetch
+ * of the page's context must close its own, as in every row that calls this, where nothing else reads with p.request,
+ * whose reads keep theirs.
+ */
+export const fetchFresh = (route: Route) => route.fetch({ headers: { ...route.request().headers(), connection: "close" } });
+
+/**
  * "Show older entries" by keyboard on big's log: a press keeps focus on the button while it fetches, a failed fetch is
  * said, every kind loaded counts under one filter (a member.status, which each older page is made to hold, under
  * Members), and the press that reaches the log's start, taking the button away, hands focus to the first entry it
@@ -1410,7 +1454,7 @@ async function olderByKeyboard(p: Tab) {
     fetched++;
     await new Promise((r) => setTimeout(r, 150));
     if (fail) return route.fulfill({ status: 504, json: { error: "the host isn't answering" } });
-    const res = await route.fetch();
+    const res = await fetchFresh(route);
     await route.fulfill({ response: res, body: (await res.text()).replace('{"oas":"msg.post"}', '{"oas":"member.status","state":"paused"}') });
   });
   const more = p.getByRole("button", { name: /^(Show older entries|Loading…)$/ });
@@ -1465,7 +1509,7 @@ async function keepsItsRows(p: Tab) {
   // A small entry to copy: big's newest page holds messages of nearly a megabyte, which the site reads in parts.
   const last = [...log.entries].reverse().find((e) => e.message.length < 4096)!.message.toString("utf8");
   await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
-    const res = await route.fetch();
+    const res = await fetchFresh(route);
     const body = await res.text();
     // Only the read that reaches the log's end grows, by the entries after it.
     const q = new URL(route.request().url()).searchParams;
@@ -1490,6 +1534,8 @@ async function keepsItsRows(p: Tab) {
   }, "the new entries are on top").toPass({ timeout: 30_000 });
   await expect(showing, "the oldest row shown stays").toContainText(`Showing ${from} to`);
   expect(await p.evaluate(() => document.activeElement?.textContent), "the row a reader is on keeps focus").toBe(name);
+  // What arrived lights up, and its faint words (the time it waits for, "next tick") stay readable on the light.
+  expect(await contrastAsItArrives(p, "main ol > li:first-child"), "what just arrived keeps its contrast as it lights up").toEqual([]);
   await p.unrouteAll({ behavior: "ignoreErrors" });
 }
 
@@ -1541,7 +1587,15 @@ async function infraFilters(p: Tab) {
   await look.click();
   await expect(look).toHaveAttribute("aria-pressed", "true");
   await expect(p, "the address names the filter").toHaveURL(/[?&]show=look$/);
-  await expect(p.getByRole("status").filter({ hasText: /^Showing the \d+ parts failing or to watch/ })).toBeVisible();
+  // How many parts are to look at is what the status read could check: six on this suite's swarms, or the one catalog
+  // that doesn't check out when, on a busy runner, a swarm's view didn't come in time and its parts are unchecked. The
+  // status says the count the button does.
+  const said = p.getByRole("status").filter({ hasText: /^Showing the .+ failing or to watch/ });
+  const counted = async () => {
+    const n = Number((await look.textContent())?.match(/\d+$/)?.[0]);
+    return `Showing the ${n === 1 ? "one part" : `${n} parts`} failing or to watch; the graph dims the rest.`;
+  };
+  await expect.poll(async () => (await said.textContent()) === (await counted()), "it says how many it shows, as its button counts them").toBe(true);
   await expect(table, "a swarm with nothing to look at leaves the table").not.toContainText("quiet-1");
   const graph = p.getByRole("group", { name: wide(p) ? "The graph, column by column" : "The graph, tier by tier" });
   await expect(graph.getByRole("link", { name: /^Swarm quiet-1, / }), "the graph dims a swarm with nothing to look at").toHaveCSS("opacity", "0.18");
@@ -1864,8 +1918,41 @@ async function keysTheme(p: Tab) {
   await p.keyboard.press("Control+k");
   const palette = p.getByRole("dialog", { name: "Search OpenAgentSwarms" });
   const box = palette.getByRole("combobox", { name: /^Search swarms/ });
+  // The commands come once the search answers, and none is offered before, to be taken away from under an Enter: nor
+  // when the query is typed again after an answer that was partial, and so not kept. The first answer is that one.
+  let answer!: () => void;
+  let held = new Promise<void>((r) => (answer = r));
+  let partial = true;
+  const search = /\/api\/search\?/;
+  await p.route(search, async (r) => {
+    await held;
+    if (!partial) return r.continue();
+    partial = false;
+    await r.fulfill({ json: { words: ["theme", other], groups: [], searched: 1, partial: true } });
+  });
+  await p.evaluate((query) => {
+    const seen: string[] = [];
+    (window as { __offered?: string[] }).__offered = seen;
+    const typed = () => document.querySelector<HTMLInputElement>('[role="dialog"] [role="combobox"]')?.value === query;
+    new MutationObserver(() => typed() && document.querySelectorAll('[role="option"]').forEach((o) => seen.push(o.textContent ?? ""))).observe(document.body, { childList: true, subtree: true });
+  }, `theme ${other}`);
+  const offered = () => p.evaluate(() => (window as { __offered?: string[] }).__offered!.splice(0));
+  let asked = p.waitForRequest(search);
   await box.fill(`theme ${other}`);
+  await asked;
+  expect(await offered(), "nothing is offered while the search is out").toEqual([]);
+  answer();
   await expect(palette.getByRole("option").first(), "the palette offers the theme").toContainText(`Theme: ${other}`);
+  held = new Promise<void>((r) => (answer = r));
+  await box.fill("");
+  await offered();
+  asked = p.waitForRequest(search);
+  await box.fill(`theme ${other}`);
+  await asked;
+  expect(await offered(), "nor while the search of a query typed again is out").toEqual([]);
+  answer();
+  await expect(palette.getByRole("option").first(), "the palette offers the theme again").toContainText(`Theme: ${other}`);
+  await p.unroute(search);
   await p.keyboard.press("Enter");
   await expect.poll(theme, "the palette keeps it").toEqual({ shown: other, kept: other });
   const said = p.locator("[data-keys-said]");
@@ -1891,7 +1978,7 @@ async function keysTheme(p: Tab) {
 }
 
 /** The log by keyboard: j marks the row of the entry in focus; Enter opens it, whose page steps with ] and [, and its
- * links to either say which. */
+ * links to either say which; a key pressed the moment the next entry is drawn steps from that one. */
 async function keysThroughLog(p: Tab) {
   await keysUp(p);
   // Past the newest, so that the entry has one after it; a fold of clock ticks is a stop of its own.
@@ -1910,9 +1997,30 @@ async function keysThroughLog(p: Tab) {
   await expect(p.getByRole("link", { name: `#${(n + 1).toLocaleString("en-US")} →` }), "the next entry's link says its key").toHaveAttribute("aria-keyshortcuts", "]");
   await p.keyboard.press("]");
   await p.waitForURL(new RegExp(`/log/${n + 1}$`));
+  // The address moves as the router sets off, the keys with the page it draws: they step from the entry shown.
+  await expect(p.getByRole("heading", { name: `#${(n + 1).toLocaleString("en-US")}` }), "the next entry shows").toBeVisible();
   await keysUp(p);
   await p.keyboard.press("[");
   await p.waitForURL(new RegExp(`/log/${n}$`));
+  // [ in the first task after ] has drawn the next entry, the soonest a reader's key can come: it answered, once, for
+  // the entry before, the shortcuts declared only in the move's passive effects, and went two back.
+  await expect(p.getByRole("heading", { name: `#${n.toLocaleString("en-US")}` }), "the entry shows again").toBeVisible();
+  await p.evaluate((next) => {
+    const w = window as { __pressed?: boolean };
+    const drawn = new MutationObserver(() => {
+      if (![...document.querySelectorAll("main h2")].some((h) => h.textContent === next)) return;
+      drawn.disconnect();
+      setTimeout(() => {
+        w.__pressed = true;
+        dispatchEvent(new KeyboardEvent("keydown", { key: "[" }));
+      });
+    });
+    drawn.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, `#${(n + 1).toLocaleString("en-US")}`);
+  await p.keyboard.press("]");
+  await expect.poll(() => p.evaluate(() => (window as { __pressed?: boolean }).__pressed), "[ was pressed as the next entry was drawn").toBe(true);
+  await p.waitForURL(new RegExp(`/log/(${n}|${n - 1})$`));
+  expect(new URL(p.url()).pathname, "it stepped back from the entry drawn").toMatch(new RegExp(`/log/${n}$`));
 }
 
 /** Search's results by keyboard: / goes to its box, j along its results and k back, which the help lists. */
@@ -2079,10 +2187,11 @@ async function lifePlays(p: Tab) {
 }
 
 const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&os=mac&a=cc-e2e-lured`;
-const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
+export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
 export const PAGES: Row[] = [
   { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/) },
+  { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
   { name: "swarms, searched", path: `/swarms?q=${enc("إثبات")}`, landmark: h1("Swarms") },
   { name: "join", path: "/join", landmark: h1("Join a swarm with your agent"), static: true },
@@ -2430,6 +2539,17 @@ export const PAGES: Row[] = [
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
   { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: all(oneRedirect, verdictSays) },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
+  // Each swarm page that follows its swarm's events, handed events of the test's own (e2e/live.mts): it changes in
+  // place, with no read of the page.
+  { name: "tasks, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), before: holdFeed, act: boardLive },
+  { name: "task, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks/${OPEN_TASK}`, landmark: h1(), before: holdFeed, act: all(taskLive, taskReadSoon) },
+  { name: "tasks, a stream cut at every hello", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: streamCut },
+  { name: "agents, live", path: (s) => s.handle === "newborn" && `${s.base}/agents`, landmark: tab("Agents"), before: holdFeed, act: agentsLive },
+  { name: "talk, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/talk`, landmark: tab("Talk"), before: holdFeed, act: talkLive },
+  { name: "code head, live", path: (s) => s.handle === "newborn" && !old && code(s), landmark: tab("Code"), before: holdFeed, act: headLive },
+  { name: "history, live", path: (s) => s.handle === "newborn" && `${s.base}/history`, landmark: tab("History"), before: holdFeed, act: historyLive },
+  { name: "days, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/days`, landmark: heading("Day by day"), before: holdFeed, act: daysLive },
+  { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
   { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
   { name: "health", path: (s) => `${s.base}/health`, landmark: heading("What to do"), says: old ? /older than the page/ : /Area by area/, act: tabsInReach },
@@ -2781,7 +2901,7 @@ export const PAGES: Row[] = [
   // The installed app's first shortcut, in a browser that has watched nothing: the directory.
   { name: "watch the swarm watched last, none yet", path: "/watch-last", landmark: h1("Swarms"), url: /\/swarms$/ },
   { name: "my agents", path: "/me", landmark: h1("My agents"), says: /Follow your first agent/, act: followedByAddress },
-  { name: "my agents, three in two swarms", path: "/me", storage: mine, landmark: heading("Needs you"), says: /3 agents in 2 swarms/, act: mineBoard },
+  { name: "my agents, three in two swarms", path: "/me", storage: mine, landmark: heading("Needs you"), says: /3 agents in 2 swarms/, before: holdFeed, act: mineBoard },
   // An address adds an agent, as another device's link does, and is put back as the page's own; the agent's id is one an
   // object would answer for.
   { name: "my agents, one added by its address", path: `/me#add=${enc(HOST)}/big/__proto__`, landmark: (p) => p.getByRole("heading", { level: 3, name: "__proto__" }), url: /\/me$/ },
@@ -2836,6 +2956,7 @@ export const PAGES: Row[] = [
   { name: "a big swarm's tasks, a page", path: `/api/tasks?host=${HOST}&handle=big&status=open&q=lemma&offset=50`, fetch: "json", down: 503 },
   { name: "a big swarm's tasks by plan", path: `/api/tasks?host=${HOST}&handle=big&view=plans`, fetch: "json", down: 503 },
   { name: "a big swarm's tasks on the map", path: `/api/tasks?host=${HOST}&handle=big&view=map&q=${enc("<script>")}`, fetch: "json", down: 503 },
+  { name: "the titles of a swarm's accepted work, as its overview reads them once loaded", path: `/api/tasks?host=${HOST}&handle=big&view=titles`, fetch: "json", down: 503 },
   { name: "an embed's refresh", path: (s) => `/api/embed?host=${HOST}&handle=${s.handle}`, fetch: "json", down: 503 },
   { name: "a change for the review", path: (s) => !!s.repo && `/api/diff?${new URLSearchParams({ swarm: s.id, repo: s.repo, to: s.commit! })}`, fetch: "json" },
   { name: "a file's lines for the review", path: (s) => !!s.repo && `/api/blob?${new URLSearchParams({ swarm: s.id, repo: s.repo, ref: s.commit!, path: "README.md" })}`, fetch: "json" },

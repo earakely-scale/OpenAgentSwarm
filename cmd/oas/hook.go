@@ -166,7 +166,9 @@ func personVotesDue(ctx context.Context, client *bridge.Client, dir, me string, 
 	var ps []struct {
 		Type       string            `json:"type"`
 		Status     string            `json:"status"`
+		Rule       string            `json:"rule"`
 		OpenedAt   uint64            `json:"opened_round"`
+		MaxRound   uint64            `json:"max_round"`
 		Electorate []string          `json:"electorate"`
 		Votes      map[string]string `json:"votes"`
 	}
@@ -180,10 +182,13 @@ func personVotesDue(ctx context.Context, client *bridge.Client, dir, me string, 
 		for _, e := range p.Electorate {
 			in = in || e == me
 		}
-		if p.Status != "open" || !in || p.Votes[me] != "" || cfg.VoteMode(p.Type) != "ask" {
+		if p.Status != "open" || p.Rule == "lazy" || !in || p.Votes[me] != "" || cfg.VoteMode(p.Type) != "ask" {
 			continue
 		}
 		closes := p.OpenedAt + maxOpen
+		if p.MaxRound != 0 {
+			closes = p.MaxRound // rules 4 fixes each proposal's window when it opens
+		}
 		if closes <= round || closes-round > window {
 			continue
 		}
