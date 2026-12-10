@@ -130,6 +130,11 @@ func (b *Bridge) refusalShared(ctx context.Context, m proto.Message) bool {
 	if b.replicaRejects(m) {
 		return true
 	}
+	// A vote is judged on the replica it was signed against: one the host refused in its proposal's closing round must
+	// reach the relay, where it shows the proposal disputed, even once a catch-up would read the close.
+	if a, ok := m.Action(); ok && a.Kind == "vote.cast" {
+		return false
+	}
 	if b.catchUp(ctx) != nil {
 		return false
 	}

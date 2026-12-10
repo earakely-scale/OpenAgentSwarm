@@ -436,3 +436,102 @@ func TestALostRaceIsNotRelayed(t *testing.T) {
 		t.Fatalf("alice's replica after the refusal: %+v, want bob's claim", task)
 	}
 }
+
+// TestACensoredVoteGoesToTheRelayOnceItsProposalCloses: the host refuses alice's vote with a rules error the rules
+// don't make, and closes the proposal before it answers. Her bridge judges the vote on the replica she signed it
+// against, where the proposal is open, so the vote reaches the relay, the evidence that shows the proposal disputed.
+// Catching up first, as a lost race is judged, would read the close and drop the vote.
+func TestACensoredVoteGoesToTheRelayOnceItsProposalCloses(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	drandURL := fakeDrand(t)
+	// No clock loop: the host ticks only before a member's entry after 600 ms without one, so the test decides when.
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,
+		AllowCreate: true, TickEvery: 300 * time.Millisecond})
+	rl, err := relay.Open(t.TempDir(), "relay-1", drandURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaySrv := httptest.NewServer(rl.Handler())
+	t.Cleanup(relaySrv.Close)
+	founder := proto.NewKey()
+	swarmURL, id := createSwarmPolicy(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000,
+		Relay: &state.Relay{Name: rl.Name(), URL: relaySrv.URL, VKey: rl.VKey()}})
+	fb := member(t, swarmURL, id, "founder", founder, r.url, "")
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
+	// Alice reaches the host through a proxy that, once armed, has the proposal closed and then refuses her message.
+	var closeThenRefuse atomic.Pointer[func()]
+	target, _ := url.Parse(r.url)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.FlushInterval = -1
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/a2a") {
+			if f := closeThenRefuse.Swap(nil); f != nil {
+				(*f)()
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"the rules rejected this message"}}`)
+				return
+			}
+		}
+		proxy.ServeHTTP(w, req)
+	}))
+	t.Cleanup(front.Close)
+	alice := joined(t, ctx, front.URL+"/s/integrity", id, "alice", r.url, t.TempDir())
+	bob := joined(t, ctx, swarmURL, id, "bob", r.url, t.TempDir())
+	for _, b := range []*bridge.Bridge{alice, bob} {
+		res, err := fb.Send(ctx, map[string]any{"oas": "task.create", "title": "say hello", "starter": true}, "", nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := state.ShortID("t-", res.ID)
+		if _, err := b.Send(ctx, map[string]any{"oas": "task.claim", "task": task}, "", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		tk := waitTask(t, b, task, "claimed")
+		if _, err := b.Send(ctx, map[string]any{"oas": "task.submit", "task": task, "claim": tk.Claim, "summary": "hi"},
+			"", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		waitTask(t, fb, task, "submitted")
+		if _, err := fb.Send(ctx, map[string]any{"oas": "task.review", "task": task, "decision": "accept"}, "", nil,
+			""); err != nil {
+			t.Fatal(err)
+		}
+		waitTask(t, fb, task, "accepted")
+	}
+	res, err := fb.Send(ctx, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "goal.set",
+		"value": "A goal alice would vote against"}}, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := state.ShortID("p-", res.ID)
+	for _, b := range []*bridge.Bridge{fb, bob} {
+		if _, err := b.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "", nil,
+			""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closeIt := func() {
+		// Each entry after 600 ms without one is logged after a tick, which closes the decided proposal.
+		for i := 0; i < 10 && fb.State().Proposals[pid].Status == "open"; i++ {
+			time.Sleep(700 * time.Millisecond)
+			if _, err := bob.Send(ctx, map[string]any{"oas": "msg.post"}, "after the vote", nil, ""); err != nil {
+				t.Error(err)
+			}
+			for j := 0; j < 40 && fb.State().Proposals[pid].Status == "open"; j++ {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		if fb.State().Proposals[pid].Status == "open" {
+			t.Error("the proposal didn't close")
+		}
+	}
+	closeThenRefuse.Store(&closeIt)
+	_, err = alice.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "no"}, "", nil, "")
+	if closeThenRefuse.Load() != nil {
+		t.Fatal("alice's vote didn't reach the proxy")
+	}
+	if err == nil || !strings.Contains(err.Error(), "on the relay as entry 0") {
+		t.Fatalf("a vote the host refused as its proposal closed should go to the relay: %v", err)
+	}
+}
