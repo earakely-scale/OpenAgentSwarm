@@ -791,3 +791,80 @@ func TestCommitteeMemberCatchesUpAfterSleeping(t *testing.T) {
 	}
 	t.Logf("alice slept from tenure %d to %d and caught up", slept.Tenure, fb.State().Tenure)
 }
+
+// TestCommitteeMemberInATenureItDoesntFollowFindsItsHost is the validation soak's second wedge. A member's replica took
+// a tenure's host.exit from a copy, as fetchCarried takes it while the bridge checks a later notice, while the
+// membership still pointed at the host before, which had retired once it handed the swarm on. The tenure's host was
+// killed the moment it took over, and the relay was then lost for good, so no notice led the member on: it read the
+// retired host's 404s for good, signed nothing, and the swarm stayed frozen. Here alice's replica is put in that state,
+// in the current tenure with her membership pointed at the previous tenure's host, and the relay is gone; she follows
+// the tenure's host on her own.
+func TestCommitteeMemberInATenureItDoesntFollowFindsItsHost(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommittee(t, ctx, true)
+	start := func(ctx context.Context, b *bridge.Bridge) *bridge.Bridge {
+		b.RelayEvery, b.CheckpointEvery, b.DrandEvery = 300*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b
+	}
+	fb := start(ctx, c.founderMember(t))
+	until := func(what string, d time.Duration, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s; founder's alarms %v", what, alarms(fb))
+	}
+	until("the first leader", 60*time.Second, func() bool { st := fb.State(); return st.Tenure >= 1 && st.Moving == nil })
+	actx, stop := context.WithCancel(ctx)
+	alice := joinThrough(t, ctx, fb, c.id, "alice")
+	alice.RelayEvery, alice.CheckpointEvery, alice.DrandEvery = 300*time.Millisecond, 300*time.Millisecond,
+		500*time.Millisecond
+	stopped := make(chan struct{})
+	go func() { alice.Follow(actx); close(stopped) }()
+	following := func() bool {
+		st, at := fb.State(), alice.State()
+		return st.Moving == nil && at.Tenure == st.Tenure && alice.Config().HostKey == st.HostKey
+	}
+	until("alice following the host", 60*time.Second, following)
+	before, tenure := alice.Config(), alice.State().Tenure
+	until("the next handoff, alice with it", 60*time.Second, func() bool {
+		return following() && alice.State().Tenure > tenure
+	})
+	stop()
+	<-stopped
+	alice.Close()
+	c.relayGone.Store(true)
+	cfg, err := bridge.ReadConfig(alice.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SwarmURL, cfg.HostKey, cfg.HostVKey, cfg.WitnessVKey = before.SwarmURL, before.HostKey, before.HostVKey,
+		before.WitnessVKey
+	if err := bridge.WriteConfig(alice.Dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	woke, err := bridge.Open(alice.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice = start(ctx, woke)
+	if st := alice.State(); st.HostKey == alice.Config().HostKey {
+		t.Fatalf("alice's replica is in tenure %d, the membership's host's", st.Tenure)
+	}
+	until("alice following her tenure's host", 60*time.Second, func() bool {
+		at := alice.State()
+		return alice.Config().HostKey == at.HostKey && at.Tenure >= tenure+1
+	})
+	for _, a := range alarms(alice) {
+		if strings.Contains(a, "FORK") || strings.Contains(a, "CENSORED") || strings.Contains(a, "breaks the rules") {
+			t.Fatalf("alice raised %q", a)
+		}
+	}
+}

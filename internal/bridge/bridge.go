@@ -424,6 +424,9 @@ type Bridge struct {
 	// the bases it went back to, to send again then.
 	carryCap    int64
 	carriedMine []proto.Message
+	// unfollowedSince is when this replica was first found in a tenure whose host the membership doesn't follow
+	// (unfollowedTenureLocked), zero while it follows the tenure's host.
+	unfollowedSince time.Time
 	// cutTo is the fewest entries a takeover from an earlier base left the replica with since a standby last took it
 	// (TakeCut), and cut says there was one.
 	cutTo int64

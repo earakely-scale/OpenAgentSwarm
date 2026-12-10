@@ -707,6 +707,12 @@ func (b *Bridge) servedNoteLocked(n exitNotice, won state.ExitStatement) bool {
 // a relay can't exit, and follows a passed move alone.
 func (b *Bridge) progressExit(ctx context.Context) {
 	b.mu.Lock()
+	unfollowed := b.unfollowedTenureLocked()
+	b.mu.Unlock()
+	if unfollowed != nil {
+		b.tryRepoint(ctx, *unfollowed)
+	}
+	b.mu.Lock()
 	if b.st.Policy.Relay == nil {
 		b.handoffAlarmLocked()
 		b.mu.Unlock()
@@ -1310,6 +1316,44 @@ func (b *Bridge) postToRelay(ctx context.Context, m proto.Message) (int64, error
 	id, _, _ := proto.ID(m)
 	e, err := b.postRelay(ctx, *rp, m, id)
 	return e.Index, err
+}
+
+// unfollowedGrace is how long a replica may stay in a tenure whose host its membership doesn't follow before
+// unfollowedTenureLocked has it follow that host: a takeover passes through that state for a moment, between taking
+// the tenure's host.exit and pointing the membership at the new host.
+const unfollowedGrace = 5 * time.Second
+
+// unfollowedTenureLocked is, for a replica in a tenure whose host this membership doesn't follow, the statement of
+// that tenure's host.exit, for tryRepoint to follow. A replica takes a tenure's first entries from a copy while it
+// checks a later notice (fetchCarried), still pointed at the host before, which retired once it handed the swarm on:
+// with the tenure's host down at that moment and the relay then lost, as in a validation soak, no notice would lead
+// it there again, and it would read the retired host for good. Call with b.mu held.
+func (b *Bridge) unfollowedTenureLocked() *ExitCert {
+	if b.st.Tenure == 0 || b.frozen != nil || b.carryCap > 0 || b.st.HostKey == "" || b.cfg.HostKey == b.st.HostKey ||
+		b.tenureBase < 1 || b.tenureBase >= b.entries.len() {
+		b.unfollowedSince = time.Time{}
+		return nil
+	}
+	if b.unfollowedSince.IsZero() {
+		b.unfollowedSince = time.Now()
+	}
+	if time.Since(b.unfollowedSince) < unfollowedGrace {
+		return nil
+	}
+	r := b.entries.reader(&b.tree)
+	m, err := r.decoded(b.tenureBase)
+	r.close()
+	if err != nil {
+		return nil
+	}
+	var x struct {
+		state.ExitStatement
+		Signatures []proto.Message `json:"signatures"`
+	}
+	if a, ok := m.Action(); !ok || a.Kind != "host.exit" || a.Decode(&x) != nil || x.Tenure != b.st.Tenure {
+		return nil
+	}
+	return &ExitCert{Statement: x.ExitStatement, Signatures: x.Signatures}
 }
 
 // tryRepoint moves this membership to the exit's new host once that host serves the swarm with the certificate
