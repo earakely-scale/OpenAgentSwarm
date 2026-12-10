@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -52,11 +54,19 @@ func newDrainBed(t *testing.T, seed string) *drainBed {
 	held := &atomic.Value{}
 	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := held.Load().([]byte)
-		if !strings.HasSuffix(r.URL.Path, "/messages") || b == nil {
-			w.Write([]byte("[]"))
-			return
+		var entries []map[string]any
+		if strings.HasSuffix(r.URL.Path, "/messages") && b != nil {
+			json.Unmarshal(b, &entries)
 		}
-		w.Write(b)
+		var from int
+		fmt.Sscan(r.URL.Query().Get("from"), &from)
+		out := []map[string]any{}
+		for i, e := range entries {
+			if i >= from {
+				out = append(out, e)
+			}
+		}
+		json.NewEncoder(w).Encode(out)
 	}))
 	t.Cleanup(relaySrv.Close)
 
@@ -219,5 +229,51 @@ func TestARelayedMessageTheRulesRefusedIsLoggedOnceTheyTake(t *testing.T) {
 	if secondAt < 0 || tickAt < 0 || secondAt > tickAt {
 		t.Fatalf("entries %v: alice's first post is at %d, the tick after it at %d, her relayed second post at %d; "+
 			"the relayed post should come before that tick", kinds, firstAt, tickAt, secondAt)
+	}
+}
+
+// TestATakeoverHoldsARelayedMessageNamingAFileItLacks checks that a takeover's forced drain holds a relayed message
+// naming a file the host doesn't hold yet, and logs it before the next tick once the file is here. It used to read past
+// it: its author's bridge uploads the file and then sends the message, and when the send never came (the bridge stopped
+// between the two) the host held the file and never logged the message, which bridges that see the host serve the file
+// count toward a stall.
+func TestATakeoverHoldsARelayedMessageNamingAFileItLacks(t *testing.T) {
+	d := newDrainBed(t, "held without its file")
+	s := d.s
+	d.put(d.founder, d.sign(d.founder, s.ID, map[string]any{"oas": "task.create", "title": "work", "starter": true}, ""))
+	tid := state.ShortID("t-", d.founder.last)
+	claim := d.sign(d.alice, s.ID, map[string]any{"oas": "task.claim", "task": tid}, "")
+	d.put(d.alice, claim)
+	claimAt := s.log.Size() - 1
+	data := []byte("artifact")
+	digest := proto.Digest(data)
+	submit := d.sign(d.alice, s.ID, map[string]any{"oas": "task.submit", "task": tid, "claim": claimAt,
+		"summary": "done, relayed", "artifacts": []map[string]any{{"name": "a", "digest": digest, "size": len(data)}}}, "")
+	d.relay(submit)
+
+	s.mu.Lock()
+	err := s.drainForced(context.Background(), s.st.Policy.Relay, s.st.Round+1)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, at := d.entries("done, relayed"); at["done, relayed"] >= 0 {
+		t.Fatal("the host logged alice's submit without its file")
+	}
+
+	// Her bridge uploads the file and stops before it sends the message again.
+	if err := os.MkdirAll(filepath.Join(s.dir, "files"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, "files", strings.TrimPrefix(digest, "sha256:")), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.latest.Store(1100)
+	if err := s.Tick(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	kinds, at := d.entries("done, relayed")
+	if at["done, relayed"] < 0 || kinds[len(kinds)-1] != "clock.tick" || at["done, relayed"] > int64(len(kinds)-1) {
+		t.Fatalf("entries %v: alice's relayed submit at %d; it should come before the tick", kinds, at["done, relayed"])
 	}
 }

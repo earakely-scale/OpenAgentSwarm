@@ -898,11 +898,13 @@ func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64)
 				refused := faultRefuse != nil && faultRefuse(s, meta.Author)
 				if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !refused {
 					var missing missingFile
-					if _, _, err := s.appendLocked(m); errors.As(err, &missing) {
-						// The relay carries no files: its author's bridge uploads the file here and sends it again.
-						log.Printf("swarm %s: relay entry %d, %s's %s, names %s, which this host doesn't hold yet",
-							s.Handle, e.Index, meta.Author, a.Kind, string(missing))
-					} else if err != nil {
+					if _, _, err := s.appendLocked(m); err != nil {
+						if errors.As(err, &missing) {
+							// The relay carries no files: its author's bridge uploads the file here and sends it again,
+							// and the retry before each tick logs it once the file is here, should the send not come.
+							log.Printf("swarm %s: relay entry %d, %s's %s, names %s, which this host doesn't hold yet",
+								s.Handle, e.Index, meta.Author, a.Kind, string(missing))
+						}
 						s.holdRefusedLocked(e.Index, m, meta)
 					}
 				}
