@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { build, HOST, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { build, HOST, RESUBMITTED, SCRIPTED, UNREAD } from "./fake-index.mjs";
 import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
 
@@ -55,6 +55,9 @@ type State = {
   slow?: true;
   /** The scheme the browser asks for; the config's dark when not given. */
   scheme?: "light";
+  /** A move under way, its page held by the server: the network never goes quiet and the page says it's busy, by
+   * design, so only the fonts and two frames are waited for, and the screen it's in compared. */
+  pending?: true;
 };
 
 /**
@@ -355,11 +358,38 @@ const STATES: State[] = [
   },
 ];
 
+/** A move from big's tasks to its first task, whose page the server holds for good; `shows` is what the state waits for. */
+const heldMove = (shows: (p: Page) => Locator, slow = false) => async (p: Page) => {
+  const href = (await p.locator('ul.task-rows > li a[href*="/tasks/"]').first().getAttribute("href"))!;
+  await p.route((u) => u.pathname === href, () => new Promise<void>(() => {}));
+  const link = p.locator(`a[href="${href}"]`).first();
+  await (wide(p) ? link.click() : link.tap());
+  await expect(shows(p)).toBeVisible({ timeout: 10_000 });
+  // The move's bar sweeps on while it waits, and is hidden: where it is in its sweep is the moment's. So, before three
+  // seconds, is the line that comes at three, which a slow runner could reach while the skeleton is shot.
+  await p.evaluate((slow) => {
+    document.querySelector<HTMLElement>(".nav-progress")?.style.setProperty("visibility", "hidden");
+    if (!slow) document.querySelector<HTMLElement>("[data-slow-move]")?.style.setProperty("display", "none", "important");
+  }, slow);
+};
+
+/** Every state designed (docs/ux-states.md), each kind on a page that stands for it: nothing there yet, a move the
+ * server holds (a skeleton, then past three seconds a line saying which page is on its way), a part the index didn't
+ * answer while the rest shows, and a page with nothing to show without the read the index didn't answer. */
+STATES.push(
+  { name: "state-empty", path: `${empty.base}/tasks`, ready: heading("No tasks yet") },
+  { name: "state-loading", path: `${big.base}/tasks`, ready: (p) => p.locator("ul.task-rows > li").first(), act: heldMove((p) => p.locator('[data-skeleton="task"]')), pending: true },
+  { name: "state-slow", path: `${big.base}/tasks`, ready: (p) => p.locator("ul.task-rows > li").first(), act: heldMove((p) => p.getByText(/^Still opening the task/), true), pending: true },
+  { name: "state-partial", path: `${big.base}/agents/${UNREAD.member}`, ready: (p) => p.locator('[data-state="partial"]') },
+  { name: "state-down", path: `${big.base}/code/${enc(big.repo!)}/decl/${UNREAD.decl}`, ready: heading("This declaration can't be read right now"), screen: () => true },
+);
+
 /** Key states again in the light scheme, each as its dark state is made, named <state>-light. */
 const LIGHT = [
   ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
   ...["file-hover", "file-who-wrote", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command"],
   ...["guides", "guides-find", "guide", "guide-step", "keys", "cite", "embed-decl", "embed-life"],
+  ...["state-empty", "state-loading", "state-slow", "state-partial", "state-down"],
 ];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 
@@ -540,6 +570,14 @@ for (const s of STATES) {
     // The footer's keyboard line comes a moment after the page hydrates, and a page that settles fast was once shot
     // without it (home and five others in Firefox): every page but an embed, which has none, waits for it.
     if (!s.path.startsWith("/embed/")) await expect(page.locator("footer section[aria-labelledby]"), "the keyboard layer is up").toBeAttached();
+    if (s.pending) {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      });
+      await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: masks(s, page) });
+      return;
+    }
     if (s.screen?.(page)) {
       await settled(page);
       await expect(page).toHaveScreenshot(`${s.name}.png`, { mask: masks(s, page), ...(s.tolerate ? { maxDiffPixels: s.tolerate } : {}) });

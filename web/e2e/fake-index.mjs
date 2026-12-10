@@ -20,7 +20,8 @@
  * and its counts name none.
  *
  * On big, UNREAD names a member and a task whose own reads answer 503, as an index too loaded to answer them in time
- * does, while the swarm's lists name both: their pages show what the lists hold and say what couldn't be read.
+ * does, while the swarm's lists name both: their pages show what the lists hold and say what couldn't be read. Its
+ * declaration's definition answers 500, so that page has nothing to show and says the index isn't answering.
  *
  * Big, empty and newborn are on a host it fakes too: under /_host/s/<handle>/ it serves the host's public GETs
  * (checkpoint, entries, tile, proof) for a real signed and witnessed log of each (e2e/fake-host.mjs), whose genesis
@@ -984,8 +985,9 @@ const UNCREDITED = { ...DESCRIBED, paths: Object.fromEntries(Object.entries(DESC
 
 export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, idleMs: 90_000 };
 
-/** On big, a member and a task the lists name whose own reads answer 503. */
-export const UNREAD = { swarm: "big", member: "co-agent-41", task: "t-2c9cddf82a" };
+/** On big, a member and a task the lists name whose own reads answer 503, and a declaration whose definition the index
+ * fails to read (500), so its page has nothing to show. */
+export const UNREAD = { swarm: "big", member: "co-agent-41", task: "t-2c9cddf82a", decl: "ErdosSwarm.Unread.answer" };
 
 /** What an index too loaded to answer every read leaves out under /partial: the site's counts and events, and each
  * swarm's activity, talk, timeline, search, members, proposals, pending changes and repository maps and histories. */
@@ -1205,6 +1207,7 @@ function route(data, path, q) {
   const rest = parts.slice(3);
   if (s.summary.handle === UNREAD.swarm && rest.length === 2 && ((rest[0] === "members" && rest[1] === UNREAD.member) || (rest[0] === "tasks" && rest[1] === UNREAD.task)))
     return [503, "the index couldn't read this in time"];
+  if (s.summary.handle === UNREAD.swarm && rest.join("/") === "definition" && q.get("name") === UNREAD.decl) return [500, "internal error"];
   const own = s.answer?.(rest, q, limit);
   if (own) return own;
   const script = scripted(s, rest, data.stoppedAt);

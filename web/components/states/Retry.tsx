@@ -6,13 +6,14 @@ import { isBusy } from "@/lib/leaving";
 import { RETRY_S } from "@/lib/states";
 import s from "./States.module.css";
 
-/** When this page last tried again, across the boundary's renders: one that fails again mounts this afresh. */
+/** When the reader last tried this page again, across the boundary's renders: one that fails again mounts this
+ * afresh. A try of its own the page doesn't say: the note says how often it makes them. */
 let lastTry: string | undefined;
 
 const clock = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-function tryAgain(router: { refresh: () => void }, reset: () => void) {
-  lastTry = clock();
+function tryAgain(router: { refresh: () => void }, reset: () => void, asked = true) {
+  if (asked) lastTry = clock();
   startTransition(() => {
     router.refresh();
     reset();
@@ -32,7 +33,7 @@ export function Retry({ reset, label = "Try again now", every = RETRY_S }: { res
     const t = setInterval(() => {
       // Never over a reader on their way elsewhere, typing or reading a selection: the next try comes soon enough.
       if (document.visibilityState !== "visible" || isBusy()) return;
-      tryAgain(router, reset);
+      tryAgain(router, reset, false);
     }, every * 1000);
     return () => clearInterval(t);
   }, [router, reset, every]);

@@ -59,7 +59,7 @@ export function SlowMove() {
     return () => clearTimeout(t);
   }, [from]);
   return (
-    <div className={s.slowMove} role="status" data-on={slow ? "" : undefined}>
+    <div className={s.slowMove} role="status" data-slow-move="" data-on={slow ? "" : undefined}>
       {slow && (
         <>
           <Glyph kind="slow" size={18} />

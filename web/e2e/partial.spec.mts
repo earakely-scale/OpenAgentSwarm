@@ -1,0 +1,68 @@
+import { expect, test, type Page } from "@playwright/test";
+import { check, OUTAGE, SERVER_RENDER_FAILED } from "./checks.mts";
+import { PAGES, SWARMS, visits } from "./pages.mts";
+
+/**
+ * Every page on an index too loaded to answer all of its reads (e2e/fake-index.mjs's /partial): the directory, each
+ * swarm's detail, its tasks and its files answer, its activity, talk, timeline, search, members, proposals, pending
+ * changes and repository maps don't, and its host doesn't answer at all. A page shows what it read and says, part by
+ * part, what it couldn't and why, never passing a failed read off as nothing there or as an older index; a page with
+ * nothing to show without its read says the index isn't answering (and answers 500, so a render cached from before
+ * keeps being served). Nothing breaks, overflows or fails axe meanwhile.
+ */
+
+/** The browser's word for a read of the partial index it made itself (a part read in the browser), which the page
+ * says in its own words, and React's that a page with nothing to fall back on didn't render on the server. */
+const ALLOW = new RegExp(`^Failed to load resource: the server responded with a status of 503 \\(Service Unavailable\\)|${SERVER_RENDER_FAILED.source}`);
+
+/** What the page's document answered. */
+function documentStatus(page: Page) {
+  let status = 0;
+  page.on("response", (r) => {
+    if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) status = r.status();
+  });
+  return () => status;
+}
+
+const newborn = SWARMS.find((s) => s.handle === "newborn")!;
+const seen = new Set<string>();
+for (const row of PAGES) {
+  if (row.fetch || row.static || row.name.startsWith("states: ")) continue;
+  const all = visits(row);
+  const one = all.find((v) => v.swarm === "newborn") ?? all[0];
+  if (!one || seen.has(one.path)) continue;
+  seen.add(one.path);
+  test(`${row.name}${one.swarm ? ` on ${one.swarm}` : ""} (${one.path})`, async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "what a loaded index leaves out shows in what a page holds; the states' rows below are at both sizes");
+    if (row.slow) test.slow();
+    const status = documentStatus(page);
+    await check(page, one.path, { name: row.name, status: [200, 500], storage: row.storage, allow: ALLOW, axeSkips: row.axeSkips });
+    if (status() === 500) await expect(page.locator("main"), "a page with nothing to show without its read says the index isn't answering").toContainText(OUTAGE);
+    await expect(page.locator("main"), "a failed read is never passed off as an older index").not.toContainText(/older than the page/);
+  });
+}
+
+/** The parts each kind of page couldn't read, said where they'd be, at both sizes. */
+const STATES: { name: string; path: string; status?: number; says: RegExp[] }[] = [
+  { name: "home", path: "/", says: [/The live numbers can.t be read right now: the index isn.t ready to answer it yet/] },
+  { name: "overview", path: newborn.base, says: [/The latest talk can.t be read right now/] },
+  { name: "agent", path: `${newborn.base}/agents/founder`, says: [/This agent.s own record, its activity and the tasks it created, can.t be read right now/, /Its history over time, from the swarm.s timeline, can.t be read right now/, /What it said can.t be read right now/] },
+  { name: "talk", path: `${newborn.base}/talk`, says: [/The swarm.s talk can.t be read right now/] },
+  { name: "history", path: `${newborn.base}/history`, says: [/Its history, the swarm.s timeline, can.t be read right now/, /What its agents said can.t be read right now/] },
+  { name: "code", path: `${newborn.base}/code`, says: [/The map of its files can.t be read right now/] },
+  { name: "days", path: `${newborn.base}/days`, status: 500, says: [/The days can.t be read right now/, /It tries again every 20 seconds on its own/] },
+  { name: "log", path: `${newborn.base}/log`, status: 500, says: [/The log can.t be read right now/, /The swarm.s host, which keeps its log, isn.t answering/] },
+  { name: "search", path: `${newborn.base}/search?q=bound`, says: [/Search can.t be read right now/] },
+];
+
+for (const s of STATES) {
+  test(`states: ${s.name}, partly read (${s.path})`, async ({ page }) => {
+    await check(page, s.path, { name: s.name, status: s.status ?? 200, allow: ALLOW });
+    for (const said of s.says) await expect(page.locator("main"), "the part says what couldn't be read and why").toContainText(said);
+    if (s.status !== 500 && s.name !== "search") {
+      const part = page.locator('[data-state="partial"]').first();
+      await part.getByRole("button", { name: "Try again" }).click();
+      await expect(part.getByRole("status"), "a try the index doesn't answer either says when it was").toHaveText(/^Tried again at \d\d:\d\d:\d\d: still not answering\.$/, { timeout: 20_000 });
+    }
+  });
+}
