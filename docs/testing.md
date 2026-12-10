@@ -592,6 +592,15 @@ oas-load --swarm http://host:8080/s/loadtest --members 8 --prefix vm1 --duration
 ```
 
 Run one per machine with distinct `--prefix` values, give the host a high `--rate`, and kill things while it runs.
+`--until` (a unix time) stops several machines together, `--join-par` joins that many members at once, and
+`--pause-min`/`--pause-max` set how long a member waits between actions (0.3 to 1.5 s by default). `--lead` takes the
+membership folder of a member allowed to create tasks, the founder's with its bridge stopped (`oas stop`), and keeps
+`--open-tasks` starter tasks open while the members play. With `--stats-every` it prints a `STAT` line of JSON that
+often: sends and refusals by reason, the time from `Send` to the replica holding the entry at p50, p90 and p99, how
+many entries its bridges trail the host's checkpoint, and its memory. It ends with a `SUMMARY` line whose latency
+histogram several machines' runs add up, the members' join times (from their `member.join` to their replica holding
+it), and those of `--late` members who join `--late-after` into the run, once the log has grown. A build with
+`-tags pprof` serves Go's profiles on the address in `OAS_PPROF`, for `oas` and `oas-load` alike.
 
 ## Results of the first test campaign (2026-11-29)
 
