@@ -66,12 +66,14 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   before the host's, so no one reader can turn the rest away, and a read turned away waits the `Retry-After` it names.
   A message is checked however deep a member nests it, up to the depth a bridge decodes.
 - When the index can't be read, pages say so rather than showing zeros.
-- Hold still, in the header's theme menu and on `/accessibility`, stops everything that moves on its own and stops
-  pages updating themselves until the reader lets it go (`oas:still`, `<html data-still>`, set by the head's script
-  before the first paint): what moves asks `lib/still.ts`'s `stillQuery()` or `isStill()` where it would ask the
+- Hold still, in the header's theme menu, on Watch and on `/accessibility`, stops everything that moves on its own and
+  stops pages updating themselves until the reader lets it go (`oas:still`, `<html data-still>`, set by the head's
+  script before the first paint): what moves asks `lib/still.ts`'s `stillQuery()` or `isStill()` where it would ask the
   reduced-motion query, which stops the motion alone, and whatever reads or counts on by itself (the tab's feed of a
-  swarm, AutoRefresh and Freshen, the status and infrastructure pages, the log's newest entries, the start and join
-  watches after their first answer, every "12s ago") asks `heldStill()`. `/accessibility` is the accessibility statement (`lib/a11y/statement.ts` holds its facts: update it,
+  swarm, AutoRefresh and Freshen, the status and infrastructure pages, My agents, the log's newest entries, the start and
+  join watches after their first answer, the error pages' tries again, every "12s ago") asks `heldStill()`, and catches
+  up on `onLetGo()`. What a page held says of time stays true: its live badge, Watch's clock, the status, infrastructure,
+  directory and My agents pages say the time it was held at (`useHeldAt()`), which their "3 min ago" counts from. `/accessibility` is the accessibility statement (`lib/a11y/statement.ts` holds its facts: update it,
   and `TESTED`, with each audit).
 - The site is light or dark as the system is, unless the reader picks one in the header's theme menu (System, Light,
   Dark), which `localStorage` keeps (`oas:theme`). An embed is light or dark as its reader's system is (Firefox alone
@@ -459,11 +461,11 @@ embed's `?theme=` (which no other page takes), the colours the embed code fixes 
 spec checks a page the outage breaks is in the reader's scheme. `e2e/a11y.spec.mts` (in every engine, both schemes:
 the light-engines mode runs WebKit and Firefox in light) checks WCAG 2.2 AA past what axe sees: every text colour of
 `globals.css` against every surface and every field's edge, focus on every stop of each kind of page (it changes how the
-stop looks and isn't under the bars), reflow at 320 CSS pixels, WCAG's text spacing, Hold still (`lib/still.ts`:
-nothing moves and no page reads itself again), the skip link, scrubbers that move without a drag, each surface over a
+stop looks and isn't under the bars), reflow at 320 CSS pixels and on a phone held on its side, WCAG's text spacing, Hold still (`lib/still.ts`:
+nothing moves, and over a minute on a fast clock no page reads itself again or changes what it says), the skip link, scrubbers that move without a drag, each surface over a
 page (the palette, the menus, the join and cite sheets, the code's cards, uses and outline, the gutter's cards, the
-orbit's replay, the review with its lines opened) used from the keyboard and checked by axe while open, and the
-accessibility tree of key pages for names and landmarks; `/accessibility` is the statement it backs. The
+orbit's replay, the review with its lines opened) used from the keyboard and checked by axe while open, the
+accessibility tree of key pages for names and landmarks, and no name run into its count (`components/a11y/NameBreak.tsx`); `/accessibility` is the statement it backs. The
 oldest browsers the site works in are `browserslist` in `package.json`, which Next compiles for: Chrome and Edge 111
 (`color-mix()`), Safari 16.4 and Firefox 121, the first Firefox with `:has()`, which the talk filter, the bench's
 metric switch and the embeds' and Watch's hidden site chrome need. Where Playwright can't drive a browser as a visitor would, the suite says so beside the step it skips or the
