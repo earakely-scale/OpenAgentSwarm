@@ -281,9 +281,11 @@ async function codeHits(q: string, followed: Summary[], here?: Summary): Promise
   }
   if (decls > 0) {
     const inHere = here && hereDecls > 0;
+    // Every swarm's count is known only when every swarm with code was searched.
+    const counted = inHere || list.length === followed.filter((s) => s.repos > 0).length;
     const hit: Hit = {
       kind: "decl",
-      title: `${plural(inHere ? hereDecls : decls, "declaration")} named like “${clip(q, 40)}”`,
+      title: `${counted ? plural(inHere ? hereDecls : decls, "declaration") : "Declarations"} named like “${clip(q, 40)}”`,
       sub: "theorems, lemmas and definitions, each with its statement and who wrote it",
       href: searchHref(inHere ? here : undefined, q, "decls"),
       ...(inHere ? { swarm: clip(here.name, 60) } : {}),
