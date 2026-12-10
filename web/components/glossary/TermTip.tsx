@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import st from "./Term.module.css";
 
 /** How long a mouse rests on a word before its sentence shows, and how long the sentence waits for the mouse to reach it. */
 const REST_MS = 150;
@@ -77,7 +76,7 @@ export function TermTip({ entry, children }: { entry: { id: string; word: string
 
   return (
     <span
-      className={st.term}
+      className="gloss-term"
       data-term={entry.id}
       onPointerEnter={(e) => {
         if (e.pointerType !== "mouse") return;
@@ -92,7 +91,7 @@ export function TermTip({ entry, children }: { entry: { id: string; word: string
       <button
         ref={word}
         type="button"
-        className={st.word}
+        className="gloss-word"
         aria-expanded={!!open}
         aria-controls={`${id}t`}
         onFocus={(e) => !quiet.current && e.currentTarget.matches(":focus-visible") && setOpen((o) => o || "rest")}
@@ -105,9 +104,9 @@ export function TermTip({ entry, children }: { entry: { id: string; word: string
       </button>
       <span id={`${id}t`} role="status">
         {open && (
-          <span ref={tip} className={st.tip} style={at}>
+          <span ref={tip} className="gloss-tip" style={at}>
             <b>{entry.word}</b> {entry.says}{" "}
-            <IntentLink href={entry.href} className={st.more} onClick={close} tabIndex={open === "pinned" ? undefined : -1}>
+            <IntentLink href={entry.href} className="gloss-more" onClick={close} tabIndex={open === "pinned" ? undefined : -1}>
               In the glossary
             </IntentLink>
           </span>

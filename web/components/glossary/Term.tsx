@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { glossaryHref, TERMS, type TermId } from "@/lib/glossary";
+import { TERM_CSS } from "./termStyle";
 import { TermTip } from "./TermTip";
 
 /**
@@ -8,5 +9,12 @@ import { TermTip } from "./TermTip";
  */
 export function Term({ t, children }: { t: TermId; children?: ReactNode }) {
   const { id, word, says } = TERMS.get(t)!;
-  return <TermTip entry={{ id, word, says, href: glossaryHref(id) }}>{children ?? word}</TermTip>;
+  return (
+    <>
+      <style href="gloss-term" precedence="medium">
+        {TERM_CSS}
+      </style>
+      <TermTip entry={{ id, word, says, href: glossaryHref(id) }}>{children ?? word}</TermTip>
+    </>
+  );
 }
