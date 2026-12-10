@@ -1,0 +1,79 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 14px;
+}
+
+/* The section's pages as one control, set apart from a page's own filters, which are pills. */
+.pages {
+  display: flex;
+  gap: 2px;
+  max-width: 100%;
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ink-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pages li {
+  flex: none;
+}
+
+.pages a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--text-2);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.pages a:hover {
+  color: var(--text);
+  background: var(--ink-2);
+}
+
+.pages a[aria-current="page"] {
+  color: var(--text);
+  background: var(--ink-3);
+  box-shadow: inset 0 -2px 0 var(--amber);
+  font-weight: 600;
+}
+
+.pages a span {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.about {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .pages {
+    padding: 2px;
+  }
+
+  .pages a {
+    min-height: 44px;
+    padding: 0 11px;
+  }
+}
+
+@media print {
+  .row {
+    display: none;
+  }
+}

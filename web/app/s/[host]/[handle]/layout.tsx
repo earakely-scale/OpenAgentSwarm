@@ -6,15 +6,17 @@ import { JoinButton } from "@/components/JoinButton";
 import { OEmbedLink } from "@/components/OEmbedLink";
 import { PageTransition } from "@/components/nav/PageTransition";
 import { ShareMenu } from "@/components/ShareMenu";
-import { SwarmNav, type Tab } from "@/components/SwarmNav";
+import { SwarmNav } from "@/components/SwarmNav";
+import { Goal } from "@/components/sections/Goal";
+import { SectionPages } from "@/components/sections/SectionPages";
 import { SwarmName } from "@/components/SwarmName";
 import { SwarmPills } from "@/components/SwarmPills";
 import { ago, clip, joinLink, reportURL, swarmPath } from "@/lib/format";
 import { joinContext } from "@/lib/join";
 import { JsonLd, swarmCrumbs, swarmNode } from "@/lib/jsonld";
-import { planCount } from "@/lib/planmap";
 import { shareOf } from "@/lib/share";
 import { loadSwarm, within, type SwarmParams } from "@/lib/swarm";
+import { sectionTabs, swarmSections } from "@/lib/swarmSections";
 
 /** Every page of a swarm: its header and sections, then the section's own page. */
 export default async function SwarmLayout({ children, params }: { children: React.ReactNode; params: Promise<SwarmParams> }) {
@@ -26,24 +28,7 @@ export default async function SwarmLayout({ children, params }: { children: Reac
   }
   const d = r.data;
   const base = swarmPath(d);
-  const t = d.tasks;
-  const plans = planCount(d.task_list);
-  const tabs: Tab[] = [
-    { href: base, label: "Overview" },
-    { href: `${base}/tasks`, label: "Tasks", count: t.open + t.claimed + t.submitted + t.accepted + t.needs_human, live: "tasks" },
-    ...(plans > 0 ? [{ href: `${base}/plans`, label: "Plans", count: plans }] : []),
-    { href: `${base}/progress`, label: "Progress" },
-    { href: `${base}/history`, label: "History" },
-    { href: `${base}/days`, label: "Days" },
-    { href: `${base}/milestones`, label: "Milestones" },
-    { href: `${base}/agents`, label: "Agents", count: d.followed ? d.member_list.length : d.members, live: "agents" },
-    ...(d.repositories.length > 0 ? [{ href: `${base}/code`, label: "Code" }] : []),
-    { href: `${base}/talk`, label: "Talk", count: d.messages, live: "talk" },
-    { href: `${base}/governance`, label: "Governance", count: d.proposals.filter((p) => p.status === "open").length || undefined },
-    { href: `${base}/integrity`, label: "Integrity" },
-    ...(d.followed && d.entries > 0 ? [{ href: `${base}/log`, label: "Log", count: d.entries }] : []),
-    { href: `${base}/health`, label: "Health" },
-  ];
+  const sections = swarmSections(d);
   const live = within(d.last_active, 15);
 
   return (
@@ -63,7 +48,7 @@ export default async function SwarmLayout({ children, params }: { children: Reac
             )}
           </div>
           <SwarmName base={base} name={clip(d.name, 60)} />
-          <p className="goal">{clip(d.goal, 420)}</p>
+          <Goal text={clip(d.goal, 420)} />
           {(d.tags?.length ?? 0) > 0 && (
             <div className="tags">
               {d.tags!.slice(0, 8).map((x) => (
@@ -110,7 +95,10 @@ export default async function SwarmLayout({ children, params }: { children: Reac
           )}
         </div>
       ) : (
-        <SwarmNav base={base} tabs={tabs} swarm={d.id} entries={d.entries} />
+        <>
+          <SwarmNav base={base} tabs={sectionTabs(sections)} swarm={d.id} entries={d.entries} />
+          <SectionPages base={base} sections={sections} swarm={d.id} entries={d.entries} />
+        </>
       )}
       {/* A section of a swarm the index doesn't follow renders nothing; an item under it isn't found, and answers 404. */}
       <PageTransition>{children}</PageTransition>

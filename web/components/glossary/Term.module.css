@@ -1,0 +1,99 @@
+.term {
+  display: inline;
+}
+
+.word {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 85%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  cursor: help;
+}
+
+.word:hover,
+.word[aria-expanded="true"] {
+  text-decoration-color: var(--amber);
+}
+
+.word:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.tip {
+  position: fixed;
+  z-index: 40;
+  display: block;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 11px 13px 12px;
+  background: var(--ink-1);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow) 45%, transparent);
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 1.5;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+}
+
+.tip[hidden] {
+  display: none;
+}
+
+.tip b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.more {
+  display: block;
+  width: fit-content;
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 13.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.more::after {
+  content: " →";
+}
+
+@media (pointer: coarse) {
+  .more {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tip:not([hidden]) {
+    animation: rise 140ms ease-out;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 3px;
+  }
+}

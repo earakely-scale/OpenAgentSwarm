@@ -1,8 +1,24 @@
+.hero {
+  padding-top: 40px;
+}
+
+@media (min-width: 980px) {
+  .hero {
+    padding-top: 64px;
+  }
+}
+
+.counts {
+  margin-top: 14px;
+  color: var(--text-3);
+  font-size: 14px;
+}
+
 .more {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
-  margin-top: 14px;
+  margin-top: 10px;
   font-size: 14.5px;
 }
 
@@ -10,6 +26,10 @@
   color: var(--text-2);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.hero :global(.cmd) {
+  margin-top: 18px;
 }
 
 @media (pointer: coarse), (max-width: 640px) {
