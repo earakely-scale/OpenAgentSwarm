@@ -1,10 +1,15 @@
 package bridge
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -311,4 +316,69 @@ func TestRelayGraceCountsFromTheTakeoverNotACatchUpTick(t *testing.T) {
 	if s := status(false, 995, 1020); s != "omitted" {
 		t.Fatalf("a tick the grace after the takeover: %s", s)
 	}
+}
+
+// TestARelayedMessageNamingAFileStallsTheHostOnlyOnceItServesTheFile checks that a relayed message the rules take,
+// naming a file the host doesn't hold, doesn't find the host stalled: the relay carries no files, so a host that took
+// the swarm over holds only those authors upload to it, and an author gone for good would have every host found
+// stalled in turn until the standbys ran out. Once the host serves the file, the message it still doesn't log does.
+func TestARelayedMessageNamingAFileStallsTheHostOnlyOnceItServesTheFile(t *testing.T) {
+	path, g, log := submitsLog(t)
+	for i := 150; i < len(log); i++ {
+		var m proto.Message
+		if json.Unmarshal(log[i].Message, &m) != nil {
+			continue
+		}
+		a, _ := m.Action()
+		meta, _ := m.SwarmMeta()
+		files := state.NamedFiles(m)
+		if a.Kind != "task.submit" || len(files) == 0 {
+			continue
+		}
+		var served atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, d := range files {
+				if r.URL.Path == "/s/x/files/"+strings.TrimPrefix(d, "sha256:") && served.Load() {
+					return
+				}
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+		b, err := Open(loadMembership(t, path, g, int64(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer b.Close()
+		id, _, err := proto.ID(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.mu.Lock()
+		b.cfg.SwarmURL = srv.URL + "/s/x"
+		r := &RelayedEntry{ID: id, Author: meta.Author, Kind: a.Kind, Round: 1 << 40, Status: "waiting", m: m, n: meta.N}
+		b.relayed = []*RelayedEntry{r}
+		b.checkRelayedLocked("relay-1")
+		b.mu.Unlock()
+		if r.Status != "waiting" {
+			t.Fatalf("a relayed task.submit the rules take: %s", r.Status)
+		}
+		ctx := context.Background()
+		stalled := func() string {
+			b.probeRelayedFiles(ctx)
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.lastAdvance, b.waitingSince = time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)
+			return b.failureLocked()
+		}
+		if f := stalled(); f != "" {
+			t.Fatalf("an hour on, the host, which doesn't hold %v, is found failed: %s", files, f)
+		}
+		served.Store(true)
+		if f := stalled(); f != "stall" {
+			t.Fatalf("an hour on, the host serves %v and hasn't logged the message: found %q, want stall", files, f)
+		}
+		return
+	}
+	t.Fatal("no task.submit naming a file past entry 150")
 }

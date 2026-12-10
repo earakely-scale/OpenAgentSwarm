@@ -61,6 +61,8 @@ type RelayedEntry struct {
 	key      string // the did:key that signed it
 	n        uint64 // its place in its author's chain
 	searched int64  // how much of the log was looked through for it
+	// filesServed is set once the host this membership follows served every file the message names.
+	filesServed bool
 }
 
 // Omission is a portable failure proof: the relay's signed receipt says it held a message from a drand round, and the
@@ -824,6 +826,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 		if read != nil && !errors.Is(read, errRelayForked) {
 			b.log.Printf("relay: %v", read)
 		}
+		b.probeRelayedFiles(ctx)
 		b.pollDrand(ctx)
 		b.mu.Lock()
 		b.noteRelayReadLocked(read != nil)
@@ -853,6 +856,62 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 		b.resendCarried(ctx)
 		b.waitOn(ctx, nil, every)
 	}
+}
+
+// maxFileProbes bounds the files a relay pass asks the host about.
+const maxFileProbes = 16
+
+// probeRelayedFiles asks the host this membership follows whether it serves the files that the relayed messages still
+// waiting name. Such a message counts toward a stall only once it does (failureLocked): the relay carries no files,
+// so a host that took the swarm over holds only those authors upload to it, and a message naming one its author never
+// uploaded, its bridge gone for good, would otherwise find every host stalled in turn until the standbys ran out. A
+// host that holds the file and doesn't log the message still stalls.
+func (b *Bridge) probeRelayedFiles(ctx context.Context) {
+	type probe struct {
+		r     *RelayedEntry
+		files []string
+	}
+	b.mu.Lock()
+	var probes []probe
+	n := 0
+	for _, r := range b.relayed {
+		if r.Status != "waiting" || r.filesServed {
+			continue
+		}
+		if files := state.NamedFiles(r.m); len(files) > 0 && n+len(files) <= maxFileProbes {
+			n += len(files)
+			probes = append(probes, probe{r, files})
+		}
+	}
+	base := b.cfg.SwarmURL
+	b.mu.Unlock()
+	for _, p := range probes {
+		served := true
+		for _, d := range p.files {
+			served = served && b.hostServes(ctx, base, d)
+		}
+		if served {
+			b.mu.Lock()
+			if b.cfg.SwarmURL == base { // not moved to another host meanwhile
+				p.r.filesServed = true
+			}
+			b.mu.Unlock()
+		}
+	}
+}
+
+// hostServes says whether the host at base serves the file with digest d.
+func (b *Bridge) hostServes(ctx context.Context, base, d string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, base+"/files/"+strings.TrimPrefix(d, "sha256:"), nil)
+	if err != nil {
+		return false
+	}
+	resp, err := b.do(b.client, req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 // ReadRelay fetches new relay entries, checks each one (the relay's receipt, the author's signature, the swarm), and

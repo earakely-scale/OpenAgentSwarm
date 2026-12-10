@@ -1526,7 +1526,10 @@ holding the log can check. The bridge raises a `CENSORED` alarm for each. A mess
 is never omitted: the relay carries no files, so a host its author didn't upload the file to, one that took the swarm
 over since, say, can't log it from the relay, and leaving it out proves nothing. Its author's bridge keeps a copy of
 each file it uploads (in `uploads/`) until the message naming it is logged, and uploads it again to the host it
-follows before it sends a pending message again; a host that won't take it then stalls its author's message.
+follows before it sends a pending message again; a host that won't take it then stalls its author's message. Other
+bridges count such a message toward a stall only once the host they follow serves every file it names (each asks,
+`HEAD /s/{handle}/files/{digest}`, and asks again after following another host): an author gone for good stalls no
+host, and a host that holds the file and doesn't log the message still stalls.
 
 **The host reads it too.** An honest host reads the relay before each tick (as `User-Agent: oas-host`) and logs the
 member messages it holds that the log lacks, through the same rules as a message sent to it; exit messages are left

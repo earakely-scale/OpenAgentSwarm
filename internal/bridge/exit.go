@@ -84,10 +84,12 @@ func (b *Bridge) failureLocked() string {
 	stall := b.stallAfter()
 	waiting := b.pending != nil
 	// Under rules 5 a relayed message waits until a final checkpoint covers it, not only until the host logs it: a host
-	// that logs messages and never has its checkpoints witnessed stalls.
+	// that logs messages and never has its checkpoints witnessed stalls. One naming a file waits on the host only once
+	// the host serves the file (probeRelayedFiles): the author's own bridge counts its pending message as before.
 	final := sizeOf(b.cp)
 	for _, r := range b.relayed {
-		waiting = waiting || r.Status == "waiting" || (b.st.RulesIn() >= 5 && r.Status == "logged" && r.Logged >= final)
+		waiting = waiting || (r.Status == "waiting" && (r.filesServed || len(state.NamedFiles(r.m)) == 0)) ||
+			(b.st.RulesIn() >= 5 && r.Status == "logged" && r.Logged >= final)
 	}
 	// The host gets stall_after from when this bridge first saw a message wait, too: in a swarm quiet for longer, a
 	// message relayed once isn't a stall before the host could have logged it.
@@ -1533,6 +1535,9 @@ func (b *Bridge) repointTo(cert ExitCert, url, key, vkey, witnessVKey string) []
 func (b *Bridge) followHostLocked(cert ExitCert, url, key, vkey, witnessVKey string) {
 	b.cfg.SwarmURL, b.cfg.HostKey, b.cfg.HostVKey, b.cfg.WitnessVKey = url, key, vkey, witnessVKey
 	b.cp, b.cpRaw, b.hostSize, b.followFrom, b.cpSeen, b.lastAdvance = nil, "", 0, 0, nil, time.Now()
+	for _, r := range b.relayed {
+		r.filesServed = false // the new host holds only the files authors upload to it
+	}
 	b.omissions, b.forkSeen, b.noticePosted, b.exitCert, b.exitSigned = nil, false, false, nil, nil
 	b.firstNotice, b.moveClaimed = nil, false
 	b.fraud, b.tenureBase = nil, cert.Statement.BaseSize // the new host answers only for what it logs

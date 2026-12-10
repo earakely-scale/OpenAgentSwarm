@@ -199,8 +199,9 @@ member's bridge sends each message it checks against the state as it will be onc
 after this member's messages the relay already holds, and answers with the relay entry and that the next host logs it
 (`relay_entry`, `relayed`): the CLI and the MCP tools report it as sent, not as a failure. A message the rules refuse is
 still refused. The next host logs them, in the relay's order, right after its `host.exit`. The next host can't log a
-message that names a file from the relay, which carries no files, and no bridge counts that against it: its author's
-bridge uploads the file to the new host and sends the message again.
+message that names a file from the relay, which carries no files, and no bridge counts that against it while it
+doesn't hold the file: its author's bridge uploads the file to the new host and sends the message again, and from when
+the host serves it, a member whose message it still doesn't log finds it stalled.
 
 *Why before its first clock entry.* So the censored messages land at the clock the old term ended at, and a deadline
 that passed only because the term changed (a vote whose proposal the new leader's first tick would close, a claim its
