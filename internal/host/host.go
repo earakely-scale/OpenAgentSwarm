@@ -1917,6 +1917,9 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 			buf = appendEntries(append(buf[:0], "event: entries\ndata: "...), out)
 			buf = append(buf, "\n\n"...)
 			_, err = w.Write(buf)
+			if cap(buf) > 64<<10 {
+				buf = nil // a large event's buffer isn't kept for every subscriber
+			}
 		} else {
 			_, err = fmt.Fprintf(w, "event: size\ndata: %d\n\n", n)
 		}
