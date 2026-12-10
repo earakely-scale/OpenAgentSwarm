@@ -305,7 +305,9 @@ keys the quorums before it didn't cosign. `TestFederationChildFollowsItsParentsN
 
 This is what a host does, not a rule: the state machine doesn't change, and a `checkpoint.final` was already the
 rules' record of a witnessed checkpoint. A parent whose old witnesses are all gone before one cosigns past the change
-can't hand over: its children's bridges stay on the old keys and raise `PARENT` after five minutes (open question 28).
+can't hand over, nor one that exits to a standby a `policy.set` added before a handover named it: its children's bridges
+stay on the old keys and raise `PARENT` after five minutes (open question 28), and its host logs no final that hands
+nothing over (`TestChaosFederationNoFinalHandsNothingOver`; it used to log one every tick).
 A parent replacing its witnesses should do so while the old ones still run, and, where it can, keep enough of them
 that the new quorum is an old quorum too, so that every checkpoint hands over.
 
@@ -827,7 +829,8 @@ Questions 21 to 27 are built as recommended, for the owner's review.
 27. **Should the rules refuse cycles?** *Recommended: only the one they can see: adopting this swarm's own parent.*
     A longer cycle needs other swarms' state to see and breaks nothing the rules rely on; each anchor is still checked
     on its own.
-28. **What if a parent's old witnesses are gone before any cosigns past its change of witnesses?** No handover exists,
+28. **What if a parent's old witnesses are gone before any cosigns past its change of witnesses** (or it exits to a
+    standby a `policy.set` added before a handover named it)? No handover exists,
     and a child's bridge, a light client, has no other way to the new keys. *Recommended, not built: a bridge with a
     membership of the parent on its machine takes the parent's keys from that replica, which replayed the parent from
     its genesis and needs no handover (as anchor material takes the anchor from it); the child's other members follow

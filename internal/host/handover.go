@@ -235,16 +235,16 @@ func (s *Swarm) handoverDueLocked() (due bool, oldVKeys []string, oldQuorum int)
 	return true, oldVKeys, oldQuorum
 }
 
-// tookHandoverLocked records a checkpoint.final this host just logged as a handover, when it is one: its state names
-// keys the newest handover's accept and differ from them. The map at its size is the one the checkpoint kept. Call
-// with s.mu held.
-func (s *Swarm) tookHandoverLocked(note []byte, entry int64) {
+// handoverLeavesLocked is a checkpoint's four anchor leaves when it would be a handover: the keys of the newest
+// handover accept it and its state names others. The map at its size is the one the checkpoint kept. Call with s.mu
+// held.
+func (s *Swarm) handoverLeavesLocked(note []byte) []fed.Leaf {
 	if due, _, _ := s.handoverDueLocked(); !due {
-		return
+		return nil
 	}
 	_, size, err := handoverPos(string(note))
 	if err != nil {
-		return
+		return nil
 	}
 	for _, k := range s.maps {
 		if k.m.Size != size {
@@ -254,10 +254,20 @@ func (s *Swarm) tookHandoverLocked(note []byte, entry int64) {
 		for _, key := range fed.AnchorLeaves {
 			leaves = append(leaves, leafOf(k.m.Prove(key)))
 		}
-		if s.ho.add(s.ID, Handover{Checkpoint: string(note), Leaves: leaves, Entry: entry}) {
-			s.saveHandoversLocked(s.ho.list)
+		if got, err := fed.CheckAnchor(s.ID, s.ho.keys, 0, note, leaves); err != nil || got.Keys.Same(s.ho.keys) {
+			return nil
 		}
-		return
+		return leaves
+	}
+	return nil
+}
+
+// tookHandoverLocked records a checkpoint.final this host just logged as a handover, when it is one. Call with s.mu
+// held.
+func (s *Swarm) tookHandoverLocked(note []byte, entry int64) {
+	if leaves := s.handoverLeavesLocked(note); leaves != nil &&
+		s.ho.add(s.ID, Handover{Checkpoint: string(note), Leaves: leaves, Entry: entry}) {
+		s.saveHandoversLocked(s.ho.list)
 	}
 }
 

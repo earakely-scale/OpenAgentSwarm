@@ -1011,6 +1011,11 @@ func (s *Swarm) Finalize() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !wait && s.handoverLeavesLocked(cp) == nil {
+		// Not a handover the last one's keys accept (a host its standbys didn't name): a final would hand nothing
+		// over, and one would follow every tick.
+		return nil
+	}
 	id := s.st.SwarmID
 	m, err := proto.NewMessage(id, map[string]any{"oas": "checkpoint.final", "note": string(cp),
 		"host_vkey": s.h.signer.VKey}, "")
