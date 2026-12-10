@@ -349,6 +349,30 @@ func fedVectors() []vector {
 			mustFailWith(c.t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "For another",
 				"origin": map[string]string{"swarm": "oas1elsewhere", "task": "t-0123456789"}}, ""), "parent")
 		}},
+		{"fed/a child's genesis may name where its parent is, an http(s) URL beside the parent it names", func(c *vctx) {
+			parent := "oas1" + strings.Repeat("b", 52)
+			v := c.world("all", 1, func(g *Genesis) {
+				g.Rules, g.Parent, g.ParentURL = 6, parent, "https://parent.example/s/parent"
+			})
+			if v.st.Parent != parent {
+				c.t.Fatalf("parent %q", v.st.Parent)
+			}
+			for _, bad := range []func(*Genesis){
+				func(g *Genesis) { g.Parent = "" },
+				func(g *Genesis) { g.ParentURL = "ftp://parent.example/s/parent" },
+				func(g *Genesis) { g.ParentURL = "https:///s/parent" },
+			} {
+				host, founder := &actor{id: "host", key: newKey()}, &actor{id: "founder", key: newKey()}
+				g := Genesis{Kind: "swarm.genesis", Name: "child", Goal: "Start", Join: Join{Mode: "open"}, Rules: 6,
+					HostKey: did(host.key), Policy: c.p.policy(), Parent: parent,
+					ParentURL: "https://parent.example/s/parent"}
+				bad(&g)
+				w := &world{t: c.t, st: New(), host: host}
+				id, m := founder.msg(c.t, "", g, "")
+				_, err := w.applyTx(0, id, m)
+				mustFailWith(c.t, err, "parent_url")
+			}
+		}},
 		{"fed/rules 5 keeps rules 6's kinds as unknown ones", func(c *vctx) {
 			v := c.world("all", 1, func(g *Genesis) { g.Rules = 5; g.Parent = "oas1whatever" })
 			if v.st.Parent != "" {

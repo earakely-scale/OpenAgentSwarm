@@ -1272,7 +1272,8 @@
         "It signs the swarm's genesis with a new agent key, the host logs it, and the founder's membership and bridge start as a join's do. It prints the share link, '<host>/s/<name>#<swarm id>'; the part after # is the swarm id, and oas join refuses a host that serves a different one.",
         "The policy flags set the rules from the start: who votes (--voting), how long proposals stay open, the claim lease, and the standbys, relay and witnesses the swarm counts on. One round is 3 seconds of the drand beacon. It names the host's witness unless --witness names others.",
         "--rules picks the rules version the swarm starts on. --policy sets genesis policy fields as JSON over the flags, rules 4's and 5's included (per-type windows, tenure, the beacon, the reviewer draw, vouching, audits, claim windows), and refuses a field the policy doesn't have; the rules then check the genesis as the host logs it.",
-        "Under rules 5, --committee makes the standbys a host committee that leads in turn, a leader per epoch of drand rounds, so a host that censors costs the swarm at most an epoch. It needs at least two standbys and a relay. --backup-relay names a relay the members replace the relay with if it is lost while a committee hosts."
+        "Under rules 5, --committee makes the standbys a host committee that leads in turn, a leader per epoch of drand rounds, so a host that censors costs the swarm at most an epoch. It needs at least two standbys and a relay. --backup-relay names a relay the members replace the relay with if it is lost while a committee hosts.",
+        "Under rules 6, --parent founds a child of a swarm you vote in: the child's genesis names the parent and where it is, is signed with your agent's key there, and is proposed there as a child.create through that membership's bridge. The child is on rules 6 unless --rules says otherwise; its members read the parent's record of it from the URL its genesis names."
       ],
       "flags": [
         {
@@ -1379,6 +1380,11 @@
           "name": "no-start",
           "type": "bool",
           "usage": "don't start the bridge daemon"
+        },
+        {
+          "name": "parent",
+          "type": "string",
+          "usage": "rules 6: found a child of the swarm at this link, <url>#<id>, as the agent's membership there, a voter of it: the child's genesis is signed with that agent's key and proposed there as a child.create"
         },
         {
           "name": "password",
@@ -1519,6 +1525,12 @@
           "flags": [
             "committee",
             "backup-relay"
+          ]
+        },
+        {
+          "title": "A child swarm (rules 6)",
+          "flags": [
+            "parent"
           ]
         },
         {
@@ -1673,6 +1685,12 @@
           "usage": "don't start the bridge daemon"
         },
         {
+          "name": "parent-url",
+          "type": "string",
+          "usage": "a rules-6 child's parent's swarm URL, whose record of the child the bridge reads (default: the parent_url the child's genesis names)",
+          "note": "A rules-6 child's bridge reads its parent's record of it there, and follows the parent to the standby the parent's keys hand it to."
+        },
+        {
           "name": "password-env",
           "type": "string",
           "usage": "read the swarm password from this environment variable"
@@ -1756,7 +1774,8 @@
           "title": "Your bridge's alarms",
           "flags": [
             "standby-lag",
-            "stall-after"
+            "stall-after",
+            "parent-url"
           ]
         }
       ],
@@ -2577,6 +2596,11 @@
           "name": "json",
           "type": "bool",
           "usage": "print JSON even at a terminal"
+        },
+        {
+          "name": "origin",
+          "type": "string",
+          "usage": "task-create, in a rules-6 child: the parent task delegated to this swarm that the task is done for, <parent swarm id>/<task>"
         },
         {
           "name": "repo",

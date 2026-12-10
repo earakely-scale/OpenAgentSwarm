@@ -72,8 +72,10 @@ type Genesis struct {
 	HostKey     string   `json:"host_key"`
 	Harness     string   `json:"harness,omitempty"`
 	Profile     Profile  `json:"profile"`
-	// Parent is the swarm a rules-6 child names as its parent (fed6.go).
-	Parent string `json:"parent,omitempty"`
+	// Parent is the swarm a rules-6 child names as its parent (fed6.go), and ParentURL where its members first find
+	// the parent's record of it; the rules keep neither URL nor check it, as with the standbys' and relay's.
+	Parent    string `json:"parent,omitempty"`
+	ParentURL string `json:"parent_url,omitempty"`
 }
 
 // Join is the swarm's join mode and, for password swarms, the public join key every member can check.
@@ -185,8 +187,9 @@ type policy3 struct {
 func DecodeGenesis(a proto.Action) (Genesis, error) {
 	var old struct {
 		Genesis
-		Policy policy3         `json:"policy"`
-		Parent json.RawMessage `json:"parent,omitempty"`
+		Policy    policy3         `json:"policy"`
+		Parent    json.RawMessage `json:"parent,omitempty"`
+		ParentURL json.RawMessage `json:"parent_url,omitempty"`
 	}
 	if err := a.Decode(&old); err != nil {
 		var r struct {
@@ -205,8 +208,9 @@ func DecodeGenesis(a proto.Action) (Genesis, error) {
 	if old.Rules == 5 {
 		var g5 struct {
 			Genesis
-			Policy policy5         `json:"policy"`
-			Parent json.RawMessage `json:"parent,omitempty"`
+			Policy    policy5         `json:"policy"`
+			Parent    json.RawMessage `json:"parent,omitempty"`
+			ParentURL json.RawMessage `json:"parent_url,omitempty"`
 		}
 		err := readAction(a, &g5)
 		g := g5.Genesis
@@ -216,8 +220,9 @@ func DecodeGenesis(a proto.Action) (Genesis, error) {
 	if old.Rules == 4 {
 		var g4 struct {
 			Genesis
-			Policy policy4         `json:"policy"`
-			Parent json.RawMessage `json:"parent,omitempty"`
+			Policy    policy4         `json:"policy"`
+			Parent    json.RawMessage `json:"parent,omitempty"`
+			ParentURL json.RawMessage `json:"parent_url,omitempty"`
 		}
 		err := readAction(a, &g4)
 		g := g4.Genesis
@@ -1373,6 +1378,12 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 		}
 		if g.Parent != "" && !swarmIDRe.MatchString(g.Parent) {
 			return fmt.Errorf("parent %q isn't a swarm id", g.Parent)
+		}
+		if g.ParentURL != "" {
+			u, err := url.Parse(g.ParentURL)
+			if g.Parent == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+				return fmt.Errorf("parent_url %q isn't the http(s) URL of a parent the genesis names", g.ParentURL)
+			}
 		}
 	}
 	s.SwarmID = proto.SwarmIDFromGenesis(id)
