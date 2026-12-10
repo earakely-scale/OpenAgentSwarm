@@ -189,9 +189,11 @@ func (b *Bridge) handoffAlarmLocked() {
 	// log had no final checkpoint yet when the stall came due, the first read after one covered it, whether or not a
 	// HANDOFF alarm named the checkpoint meanwhile: a witness back just as the stall came due lets go of a hold no
 	// alarm named. A checkpoint that came before then, as a witness's cosignature does a few seconds after any
-	// freeze, held nothing the exit rule counts: members find the stall handoff_rounds after their first read.
+	// freeze, held nothing the exit rule counts: members find the stall handoff_rounds after their first read. Unless
+	// the witnesses held it: the host served the frozen log's checkpoint without their cosignatures, as with a witness
+	// down across the freeze, and the member couldn't claim the log until they cosigned it, however close to the stall.
 	clear := b.clearedAt
-	if b.finalDrand > satAdd(b.handoffDrand, c.Handoff()) {
+	if b.finalDrand > satAdd(b.handoffDrand, c.Handoff()) || b.finalHeld && b.finalDrand > b.handoffDrand {
 		clear = max(clear, b.finalDrand)
 	}
 	from := max(b.handoffDrand, clear)

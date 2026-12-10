@@ -336,6 +336,32 @@ func TestAFinalCheckpointSecondsAfterTheFreezeHoldsNothing(t *testing.T) {
 	}
 }
 
+// TestAFinalCheckpointTheWitnessesHeldHoldsTheMember checks the handoff of the fast-clock soaks' false STANDBY: the
+// witness was down across the freeze and back a few rounds before the stall was due, so the frozen log's final
+// checkpoint came before then, but the host had served it without the witness's cosignature: the witness held it, and
+// the member couldn't claim the log until then. A member's exit, posted once it found the stall, came first. The alarm
+// names the exit, not the member, which had no handoff_rounds with the way clear. A checkpoint the witness cosigned at
+// once (the case above) still holds nothing.
+func TestAFinalCheckpointTheWitnessesHeldHoldsTheMember(t *testing.T) {
+	exitFirst := func(held bool) *Bridge {
+		b := frozenForSBB()
+		b.finalDrand, b.finalHeld = 158, held
+		b.firstNotice = &exitNotice{Kind: "stall", Author: "alice", Round: 160,
+			Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[2]}}
+		return b
+	}
+	open := alarmsAt(exitFirst(true), 165, false)
+	if len(open) != 1 || !strings.Contains(open[0], "HANDOFF: the relay's first notice of tenure 2 is alice's exit to "+
+		"sb-c at entry 9, received at round 160, before sb-b") || !strings.Contains(open[0], "from round 158") ||
+		!strings.Contains(open[0], "not on sb-b") || strings.Contains(open[0], "--remove") {
+		t.Fatalf("an exit while the witness held the final checkpoint: %q", open)
+	}
+	if open := alarmsAt(exitFirst(false), 165, false); len(open) != 1 ||
+		!strings.Contains(open[0], "STANDBY sb-b hasn't taken") {
+		t.Fatalf("an exit after a final checkpoint the witness cosigned at once: %q", open)
+	}
+}
+
 // postsAt sets drand's round and has the bridge note n of its posts to relay rp answered with status: taken (200) or,
 // as a relay answers a post it refuses, status and why.
 func postsAt(b *Bridge, round uint64, rp state.Relay, n, status int, why string) {
