@@ -298,6 +298,27 @@ func TestAnExitJustBeforeThisBridgesDeadlineStillNamesTheMember(t *testing.T) {
 	}
 }
 
+// TestAWinnerHeldByTheRelayIsntSilent checks a handoff whose winner posted its host.move just before the relay went
+// down, as in a soak where the relay was down three minutes right after the win: the winner claims the frozen log only
+// once it reads its move as the relay's first notice, so it has handoff_rounds from when the relay answers again, and
+// isn't named (nor its tenure skipped) the moment it does.
+func TestAWinnerHeldByTheRelayIsntSilent(t *testing.T) {
+	b := frozenForSBB()
+	b.firstNotice = &exitNotice{Move: true, Kind: "host.move", Author: "sb-b", Round: 152,
+		Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[1]}}
+	b.winnerRound = 152
+	alarmsAt(b, 153, true)
+	alarmsAt(b, 170, true)
+	if open := alarmsAt(b, 172, false); len(open) != 0 || b.silentWinnerLocked() {
+		t.Fatalf("the relay answers again 20 rounds after the win: %q", open)
+	}
+	open := alarmsAt(b, 183, false)
+	if len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b won the relay for tenure 2 at round 152") ||
+		!b.silentWinnerLocked() {
+		t.Fatalf("handoff_rounds after the relay answered, the winner silent: %q", open)
+	}
+}
+
 // postsAt sets drand's round and has the bridge note n of its posts to relay rp answered with status: taken (200) or,
 // as a relay answers a post it refuses, status and why.
 func postsAt(b *Bridge, round uint64, rp state.Relay, n, status int, why string) {

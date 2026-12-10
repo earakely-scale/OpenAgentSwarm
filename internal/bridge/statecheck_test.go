@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -128,5 +129,39 @@ func TestLeafProofsAtACheckpointSize(t *testing.T) {
 	}
 	if _, err := b.ProveLeafAt("policy", r.g.n-100); err == nil {
 		t.Fatal("the replica proved against a size it keeps no map of")
+	}
+}
+
+// TestTenureCertIsTheBaseEntrys checks that the exit certificate a bridge keeps for its tenure is the base entry's, not
+// the base index's. In a validation soak every member followed a handoff's winner, whose host.exit at the frozen log
+// carries no certificate, and kept that; then they skipped the winner's tenure by an exit from the same frozen log,
+// whose host.exit at the same index carries one. Kept by index, their proofs went to the relay without it, the relay
+// never followed the new tenure, and the swarm froze at the next epoch's end until a restarted bridge sent it.
+func TestTenureCertIsTheBaseEntrys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 9)
+	g.genesis(4)
+	g.grow(80, 0.2)
+	b, err := Open(loadMembership(t, path, g, g.n))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	base := b.entries.len() / 2
+	b.st.Tenure, b.tenureBase = 1, base
+	if c := b.tenureCertLocked(); c != nil {
+		t.Fatalf("entry %d isn't a host.exit, yet it certifies one: %+v", base, c)
+	}
+	// What a bridge kept for the winner's host.exit, another entry at the same index.
+	kept := &exitcert.Certificate{}
+	b.tenureCert, b.tenureCertAt, b.tenureCertID = kept, base, "the winner's host.exit"
+	if c := b.tenureCertLocked(); c == kept {
+		t.Fatal("the certificate kept for another entry at the base was used for the entry there now")
+	}
+	b.tenureCert = kept
+	if c := b.tenureCertLocked(); c != kept {
+		t.Fatal("the certificate kept for the entry at the base wasn't reused")
 	}
 }
