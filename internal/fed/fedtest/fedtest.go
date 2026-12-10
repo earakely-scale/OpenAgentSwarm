@@ -231,9 +231,10 @@ func (c *Child) Leaves(keys ...string) []fed.Leaf {
 // AnchorLeaves proves the leaves an anchor carries.
 func (c *Child) AnchorLeaves() []fed.Leaf { return c.Leaves(fed.AnchorLeaves...) }
 
-// Consistency is the consistency proof from size m to the log's size, in base64.
+// Consistency is the consistency proof from size m to the log's size, in base64; none from 0 or from the log's size
+// or past it.
 func (c *Child) Consistency(m int64) []string {
-	if m == 0 {
+	if m == 0 || m >= c.size {
 		return nil
 	}
 	p, err := sumtlog.ProveTree(c.size, m, c.Log)

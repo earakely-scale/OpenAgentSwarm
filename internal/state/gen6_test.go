@@ -236,8 +236,12 @@ func (g *gen) fedProgress(a *gActor) {
 			"origin": map[string]string{"swarm": g.st.SwarmID, "task": tid}}))
 	case !held:
 		ch.Append(fmt.Sprintf("p%d", g.r.Uint64()), 1)
+		from := f.anchored
+		if from >= ch.Size() && c.Settled != nil { // an exit cut the log below the last anchor: overtake it
+			from = c.Settled.Size
+		}
 		err := g.send(a, map[string]any{"oas": "child.anchor", "child": ch.Swarm, "checkpoint": string(ch.Checkpoint(2, 2)),
-			"consistency": ch.Consistency(f.anchored), "leaves": ch.AnchorLeaves()}, "")
+			"consistency": ch.Consistency(from), "leaves": ch.AnchorLeaves()}, "")
 		if c := g.st.Children[ch.Swarm]; err == nil && c.Anchor != nil {
 			f.anchored = c.Anchor.Size
 			at := map[string]fed.Leaf{}
