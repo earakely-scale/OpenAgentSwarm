@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gowebpki/jcs"
 	"golang.org/x/mod/sumdb/note"
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 
@@ -83,13 +84,21 @@ type Leaf struct {
 	Proof smt.Proof       `json:"proof"`
 }
 
-// Verify checks the leaf against a state root.
+// Verify checks the leaf against a state root. The value is checked in its canonical form (JCS), the form the state
+// map holds, as the Python checker checks it: a reference a JSON tool reformatted still checks. In a log entry, which is
+// canonical whole, the value is canonical already.
 func (l Leaf) Verify(root string) error {
 	h, err := smt.ParseRoot(root)
 	if err != nil {
 		return err
 	}
-	if err := smt.Verify(h, l.Key, l.Value != nil, l.Value, l.Proof); err != nil {
+	value := l.Value
+	if value != nil {
+		if value, err = jcs.Transform(value); err != nil {
+			return fmt.Errorf("leaf %s: its value: %w", l.Key, err)
+		}
+	}
+	if err := smt.Verify(h, l.Key, l.Value != nil, value, l.Proof); err != nil {
 		return fmt.Errorf("leaf %s: %w", l.Key, err)
 	}
 	return nil

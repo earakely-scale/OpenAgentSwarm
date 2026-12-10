@@ -1,6 +1,8 @@
 package fed_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -260,6 +262,20 @@ func TestVerifyReference(t *testing.T) {
 	}
 	if found.Parent != parent || found.Task != "t-p000000001" || found.ChildStatus != "active" || found.ChildSize != 5 {
 		t.Fatalf("found %+v", found)
+	}
+	// A reference a JSON tool reformatted, its leaves' values indented, still checks.
+	raw, _ := json.Marshal(ref)
+	var pretty bytes.Buffer
+	json.Indent(&pretty, raw, "", "  ")
+	var reformatted fed.Reference
+	if err := json.Unmarshal(pretty.Bytes(), &reformatted); err != nil {
+		t.Fatal(err)
+	}
+	if string(reformatted.Parent.Leaves[0].Value) == string(ref.Parent.Leaves[0].Value) {
+		t.Fatal("the reformatted reference holds the same bytes")
+	}
+	if _, err := fed.VerifyReference(reformatted, k.HostKey, vkeys, q); err != nil {
+		t.Fatalf("a reformatted reference: %v", err)
 	}
 	bad := func(why string, change func(r *fed.Reference), host string, quorum int) {
 		t.Helper()
