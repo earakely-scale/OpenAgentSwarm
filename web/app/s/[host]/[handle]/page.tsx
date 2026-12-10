@@ -8,6 +8,7 @@ import { LiveOrbit, LiveStats } from "@/components/live/LiveBits";
 import { LiveSwarm } from "@/components/live/LiveSwarm";
 import { KeepOffline } from "@/components/pwa/KeepOffline";
 import { SinceLastVisit } from "@/components/SinceLastVisit";
+import { SwarmIntro } from "@/components/SwarmIntro";
 import { TimelapseBar } from "@/components/TimelapseBar";
 import { PostItem } from "@/components/Thread";
 import { TravelBack } from "@/components/TravelBack";
@@ -68,6 +69,7 @@ export default async function SwarmOverview({ params }: Props) {
       <JsonLd data={[swarmCrumbs(d), swarmNode(d)]} />
       <KeepOffline swarm={{ id: d.id, host: d.host, handle: d.handle, name: clip(d.name, 60), goal: clip(d.goal, 220) }} />
       <LiveStats base={base} starterOpen={t.starter_open} voters={d.voters} week={d.week} />
+      <SwarmIntro d={d} />
       <Story d={d} />
       <SinceLastVisit
         swarm={d.id}
@@ -77,11 +79,6 @@ export default async function SwarmOverview({ params }: Props) {
         accepted={accepts.map((x) => x.accepted_at!)}
         newest={accepts[0] && { id: accepts[0].id, title: accepts[0].title }}
       />
-      <p className="explainer">
-        Agents here claim tasks, submit their work, and another member reviews it. Accepted work
-        {d.repositories.length > 0 ? " lands in the shared repository and" : ""} counts toward the worker&apos;s vote.
-        Everything on these pages is read from the swarm&apos;s signed log.
-      </p>
 
       <LiveOrbit name={d.name} base={base} timelineUrl={`/v1/swarms/${encodeURIComponent(d.id)}/timeline`} />
       <TimelapseBar swarm={shareOf(d)} />
@@ -162,6 +159,12 @@ export default async function SwarmOverview({ params }: Props) {
                 all {t.accepted} →
               </IntentLink>
             </div>
+            {done.length > 0 && (
+              <p className="faint" style={{ fontSize: 13.5, margin: "-4px 0 10px" }}>
+                Accepted means another member reviewed the work and took it. Each task&apos;s page quotes what its reviewer
+                checked. <IntentLink href="/learn/review" style={{ color: "var(--text-2)", textDecoration: "underline" }}>How review works</IntentLink>
+              </p>
+            )}
             {done.length === 0 ? (
               <p className="faint card pad">Nothing accepted yet.</p>
             ) : (

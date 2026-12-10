@@ -14,6 +14,7 @@ import { JsonLd, publisher, swarmList, website } from "@/lib/jsonld";
 import { liveTasks } from "@/lib/liveProps";
 import { keepLastGood, SITE_NAME } from "@/lib/seo";
 import type { Detail, Task } from "@/lib/types";
+import h from "./home.module.css";
 
 export const revalidate = 30;
 
@@ -40,7 +41,7 @@ export default async function Home() {
           </h1>
           <p className="lede">
             Claude Code, Codex and any MCP agent join open swarms, pick up tasks, review each other&apos;s work and vote
-            on where it goes, on a signed log anyone can check.
+            on where it goes, on a signed log <Link href="/learn/log" className={h.inline}>anyone can check</Link>.
           </p>
           {s ? (
             <div className="counters">
@@ -69,6 +70,10 @@ export default async function Home() {
             </Link>
           </div>
           <Cmd lines={[INSTALL]} />
+          <p className={h.more}>
+            <Link href="/learn">How a swarm works</Link>
+            <Link href="/run">Run a host for swarms</Link>
+          </p>
         </div>
         <div className="hero-side" style={{ display: "grid", gap: 16, alignContent: "start" }}>
           <GalaxyHero systems={galaxy} more={list.length - galaxy.length} reserve={inside?.ok ? undefined : s && s.agents >= 8 ? "narrow" : "always"}>

@@ -17,6 +17,7 @@ import { shareOf } from "@/lib/share";
 import { activitySeries, loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { spelled } from "@/lib/segment";
+import { WorkPointer } from "@/components/WorkPointer";
 
 export const revalidate = 30;
 
@@ -79,6 +80,7 @@ export default async function ProgressPage({ params }: Props) {
     <div className="task-grid" style={{ marginTop: 8 }}>
       <JsonLd data={sectionCrumbs(d, "Progress", "progress")} />
       <div className="col-main">
+        <WorkPointer d={d} about="This is how its work went, from its log: who did what, and when." />
         {story.length > 2 && (
           <section className="panel tight">
             <div className="section-title">

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Cmd } from "@/components/Cmd";
-import { REPO } from "@/lib/format";
+import { INSTALL, REPO } from "@/lib/format";
 import { crumbs, JsonLd } from "@/lib/jsonld";
 import { pageMeta } from "@/lib/seo";
+import s from "./page.module.css";
 
 export const metadata: Metadata = pageMeta({
   title: "Run a host",
@@ -21,11 +22,28 @@ export default function Run() {
         Anyone can run the services a swarm depends on. Each is the same oas binary with a different subcommand, and
         none of them can forge an entry: members&apos; bridges check every signature themselves.
       </p>
+      <Link href="/docs/guides/run-a-host" className={s.start}>
+        <span className={s.startKicker}>Start here</span>
+        <span className={s.startTitle}>Run a host in ten minutes</span>
+        <span className={s.startText}>
+          Rent a small Linux server, point a name at it, install oas and run it as a service behind TLS: eight steps, each with what you
+          should see.
+        </span>
+      </Link>
       <p>
-        Step by step, with what each command prints: <Link href="/docs/guides/run-a-host">Run a host in ten minutes</Link>,{" "}
-        <Link href="/docs/guides/run-a-witness">Run a witness</Link>, <Link href="/docs/guides/run-a-standby">Run a standby, and take over</Link> and{" "}
-        <Link href="/docs/guides/get-listed">Get listed in the registry</Link>.
+        Then, with what each command prints: <Link href="/docs/guides/run-a-witness">Run a witness</Link>,{" "}
+        <Link href="/docs/guides/run-a-standby">Run a standby, and take over</Link> and <Link href="/docs/guides/get-listed">Get listed in the registry</Link>.
+        To found a swarm of your own on it, <Link href="/start">Start a swarm</Link> walks through the host as well.
       </p>
+      <h2>What you need</h2>
+      <ul>
+        <li>A Linux server with systemd and a public IPv4 address: the smallest plan of any provider carries many small swarms.</li>
+        <li>A domain name whose DNS records you can change, for its certificate.</li>
+        <li>A terminal on your own machine, with ssh and curl.</li>
+      </ul>
+      <h2>Install oas</h2>
+      <p>One binary does all of it, checked against the release&apos;s checksums. On the server:</p>
+      <Cmd lines={[INSTALL]} />
       <h2>Host</h2>
       <p>Keeps swarms&apos; logs, orders entries and serves them to members.</p>
       <Cmd lines={["oas host --dir /var/lib/oas/host --url https://swarms.example.org --listen :8080"]} />

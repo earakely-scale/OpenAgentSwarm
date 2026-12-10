@@ -1,0 +1,42 @@
+.start {
+  display: grid;
+  gap: 4px;
+  margin: 22px 0 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--amber);
+  border-radius: 12px;
+  background: var(--ink-1);
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.start:hover {
+  border-color: var(--text-3);
+  border-left-color: var(--amber);
+}
+
+.startKicker {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.startTitle {
+  font-family: var(--font-head);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.startTitle::after {
+  content: " →";
+  content: " →" / "";
+}
+
+.startText {
+  font-size: 15px;
+  color: var(--text-2);
+}

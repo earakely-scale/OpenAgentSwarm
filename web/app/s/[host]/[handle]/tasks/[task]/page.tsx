@@ -104,6 +104,7 @@ export default async function TaskPage({ params }: Props) {
   const claim = claimCommand(d.handle, task.id);
   const now = Date.now();
   const story = storyOf(task, d, now);
+  const accepted = story.attempts.find((a) => a.outcome === "accepted" && a.review);
   const long = longThread(task.thread.length);
   const shown = long ? [...task.thread.slice(0, 3), ...task.thread.slice(-THREAD_SHOWN)] : task.thread;
   const post = taskPosting(d, task, shown, abs(taskPath(d, task.id)));
@@ -157,6 +158,16 @@ export default async function TaskPage({ params }: Props) {
             </span>
           )}
         </div>
+        {task.status === "accepted" && accepted?.review && (
+          <p className="task-accepted" style={{ marginTop: 10, color: "var(--text-2)", fontSize: 14.5 }}>
+            Accepted by <AgentLink d={d} id={accepted.review.actor} /> <Ago iso={accepted.review.time} />, another member, after its review.{" "}
+            {accepted.review.text && (
+              <a href="#accepted-review" style={{ color: "var(--text)", textDecoration: "underline", textUnderlineOffset: 3 }}>
+                What the review checked ↓
+              </a>
+            )}
+          </p>
+        )}
         {(reviewable || work) && (
           <p className="task-actions" style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
             {reviewable && (

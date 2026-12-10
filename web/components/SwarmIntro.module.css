@@ -1,0 +1,45 @@
+.intro {
+  margin-top: 16px;
+  max-width: 60em;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.intro b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.links a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.links a::after {
+  content: " →";
+  content: " →" / "";
+}
+
+.links a:hover {
+  color: var(--amber-2);
+  text-decoration-color: currentColor;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,44 @@
+.inline {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.inline:hover {
+  color: var(--amber-2);
+  text-decoration-color: currentColor;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 14px;
+  font-size: 14.5px;
+}
+
+.more a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.more a::after {
+  content: " →";
+  content: " →" / "";
+}
+
+.more a:hover {
+  color: var(--amber-2);
+  text-decoration-color: currentColor;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

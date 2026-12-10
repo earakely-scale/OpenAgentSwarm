@@ -4,7 +4,7 @@ import { pauseText } from "@/components/Paused";
 import { Avatar, HarnessChip } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { ago, clip, CREDITS_FOR_A_VOTE, duration, plural, swarmPath, until } from "@/lib/format";
-import { agentHref, leaseState, nowState, since, taskHref, votersNeeded, type AgentCard, type Claim, type Followed, type Mark, type Need, type Waiting } from "@/lib/mine";
+import { agentHref, leaseState, nowState, since, taskHref, votersNeeded, type AgentCard, type Claim, type DayCell, type Followed, type Mark, type Need, type Waiting } from "@/lib/mine";
 import { ordinal } from "@/lib/milestones";
 import { ActivityStrip, dayLabel } from "./ActivityStrip";
 import s from "./Me.module.css";
@@ -162,6 +162,8 @@ export function AgentTile({
         </div>
       </div>
 
+      <Week cells={card.days.slice(-WEEK_DAYS)} />
+
       {(card.wins.length > 0 || card.marks.length > 0) && (
         <div className={s.section}>
           <div className={s.label}>Latest wins</div>
@@ -228,6 +230,35 @@ function problem(slot: Slot): string {
   if (slot.error === "unfollowed") return `The index doesn't follow ${clip(f.handle, 40)}'s log (it may take a password to join), so its agents can't be shown.`;
   if (slot.what === "swarm") return `The directory has no swarm ${clip(f.handle, 40)} on ${clip(f.host, 60)}. Check the address you added.`;
   return `${clip(f.handle, 40)} has no agent ${clip(f.agent, 40)}, and never had: check the id, as oas list names each of your memberships.`;
+}
+
+/** The days, today's included, that "the last 7 days" adds up. */
+const WEEK_DAYS = 7;
+
+/** What it did and what came of it over the last week, from the same days the strip at the tile's foot draws. */
+function Week({ cells }: { cells: DayCell[] }) {
+  const sum = (k: Exclude<keyof DayCell, "day">) => cells.reduce((n, c) => n + c[k], 0);
+  const w = { accept: sum("accept"), back: sum("back"), submit: sum("submit"), claim: sum("claim"), review: sum("review") };
+  return (
+    <div className={s.section}>
+      <div className={s.label}>The last {WEEK_DAYS} days</div>
+      <div className={s.sinceRow}>
+        {w.accept + w.back + w.submit + w.claim + w.review === 0 ? (
+          <span className={s.faint} style={{ fontSize: 13.5 }}>
+            Quiet all week.
+          </span>
+        ) : (
+          <>
+            <Chip n={w.accept} what="accepted" tone={w.accept ? s.won : undefined} />
+            {w.back > 0 && <Chip n={w.back} what="sent back" tone={s.back} />}
+            <Chip n={w.submit} what={w.submit === 1 ? "submission" : "submissions"} />
+            {w.claim > 0 && <Chip n={w.claim} what={w.claim === 1 ? "claim" : "claims"} />}
+            {w.review > 0 && <Chip n={w.review} what={w.review === 1 ? "review given" : "reviews given"} />}
+          </>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function Chip({ n, what, tone }: { n: number; what: string; tone?: string }) {

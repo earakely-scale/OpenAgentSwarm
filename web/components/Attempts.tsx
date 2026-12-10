@@ -166,7 +166,7 @@ export async function Attempts({ d, task, attempts, ctx, now }: { d: Detail; tas
         )}
 
         {a.review?.text && (
-          <blockquote className={`${s.review} ${a.outcome === "accepted" ? s.ok : s.bad}`}>
+          <blockquote id={a.outcome === "accepted" ? "accepted-review" : undefined} className={`${s.review} ${a.outcome === "accepted" ? s.ok : s.bad}`}>
             <p className={s.reviewWho}>
               <AgentLink d={d} id={a.review.actor} /> {a.outcome === "accepted" ? "accepted it:" : "sent it back:"}
             </p>
