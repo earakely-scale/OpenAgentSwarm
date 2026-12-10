@@ -430,6 +430,21 @@ func fedVectors() []vector {
 			_, err := v.propose(v.founder, "child.create", "{}")
 			mustFailWith(c.t, err, "not supported")
 		}},
+		{"fed/older rules read no rules-6 genesis key, in any case", func(c *vctx) {
+			genesis := func(rules int, key string, value any) error {
+				act := map[string]any{"oas": "swarm.genesis", "name": "demo", "goal": "g", "rules": rules,
+					"join": map[string]string{"mode": "open"}, "host_key": did(newKey())}
+				act[key] = value
+				return applyGenesis(c.t, act)
+			}
+			for _, rules := range []int{4, 5} {
+				mustOK(c.t, genesis(rules, "Parent", "x"))
+				mustOK(c.t, genesis(rules, "PARENT_URL", 5))
+				mustOK(c.t, genesis(rules, "policy", map[string]any{"Federation": 1}))
+			}
+			mustFailWith(c.t, genesis(6, "Parent", "x"), "only up to case")
+			mustFailWith(c.t, genesis(6, "policy", map[string]any{"Federation": 1}), "only up to case")
+		}},
 	}
 }
 

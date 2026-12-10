@@ -18,7 +18,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
-// The rules-4 and rules-5 state vectors in conformance/state4/ and conformance/state5/ (docs/conformance.md): random
+// The rules-4, rules-5 and rules-6 state vectors in conformance/state4/, state5/ and state6/ (docs/conformance.md): random
 // logs of each version, and the logs the hand-written vectors in this package drive, recorded entry by entry as they
 // run. A file's "applies" is the newest rules the replica that wrote it applies, and "default_beacon" the drand key
 // it verifies ticks under when a swarm's policy names no beacon: the test chain's, as every test here does
@@ -28,9 +28,13 @@ import (
 // vectorSeeds4 and vectorSeeds5 are the random logs written as state vectors (randomLog4(seed, logLength45) and
 // randomLogRules(seed, logLength45, 5)), picked so that together they reach every situation reached4 (reached5, and a
 // member.vouch sent, for rules 5) reports of the first 400 seeds, every kind applied and every class of refusal.
+// vectorSeeds6 (randomLogRules(seed, logLength45, 6)) reach every federation situation reached6 reports of the first
+// 160 seeds: a child created, conflicted, rejected, still open and passed, active, forked and retired, a retirement
+// rejected, a rebind open, a task delegated and cited, and anchors settled, after an exit too.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
+	vectorSeeds6 = []uint64{3, 7, 13, 40, 43, 69}
 )
 
 const logLength45 = 240
@@ -105,6 +109,8 @@ func vectorGroups() []vectorGroup {
 			"released, a claim renewed without end, a principal's second bid"},
 		{"edge", 5, edgeVectors5, "rules no other rules-5 log reaches: exit.sign in another form, a voted move " +
 			"under a committee, a record back at zero"},
+		{"fed", 6, fedVectors, "rules 6's federation: children created, retired and rebound by vote, anchors and " +
+			"their settling, overtaking anchors, fork evidence, delegations and citations"},
 	}
 }
 
@@ -310,6 +316,9 @@ func describe4(g *gen) string {
 		b.WriteString(")")
 	}
 	found := reached4(g)
+	if g.fed != nil {
+		found = reached6(g)
+	}
 	if len(found) > 0 {
 		fmt.Fprintf(&b, "; reaches %s", strings.Join(sortedKeys(found), ", "))
 	}
@@ -339,6 +348,10 @@ func vectorFiles45(t *testing.T) (map[string][]byte, []skippedVector) {
 	}
 	for _, seed := range vectorSeeds5 {
 		name, data := stateFile45(seed, 5)
+		files[name] = data
+	}
+	for _, seed := range vectorSeeds6 {
+		name, data := stateFile45(seed, 6)
 		files[name] = data
 	}
 	var skipped []skippedVector
@@ -383,7 +396,7 @@ func TestStateVectors45Current(t *testing.T) {
 	for _, s := range skipped {
 		t.Logf("not written: %s: %s", s.name, s.why)
 	}
-	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5"); err != nil {
+	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -422,7 +435,7 @@ func replayVectors45(t *testing.T, name string, entries []stateEntry) *State {
 
 func TestStateVectors45(t *testing.T) {
 	var paths []string
-	for _, dir := range []string{"state4", "state5"} {
+	for _, dir := range []string{"state4", "state5", "state6"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)

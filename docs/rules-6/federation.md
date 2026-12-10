@@ -533,7 +533,9 @@ The prototype on this branch builds, under rules 6:
 - Tests: state vectors for every rule under both profiles (`TestFed6Vectors`), their logs replayed in place and through
   copies (`TestFed6InPlaceMatchesCopies`), 300 generated rules-6 logs that create, anchor (across an exit too),
   delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
-  `internal/fed`'s unit tests and conformance vectors (`conformance/fed`, which the Python checker also passes),
+  `internal/fed`'s unit tests and conformance vectors (`conformance/fed`, which the Python checker also passes), the
+  state vectors in `conformance/state6` (`fedVectors`' logs and six generated logs), which the Python checker's own
+  rules-6 state machine replays entry by entry,
   `TestExitKeepsTheParentsAnchor`, and two end-to-end tests. `TestFederationParentAndChild`: a parent and a child on
   one host, three witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a
   reference checked offline, the child's bridge reading the anchor on the way. `TestFederationChildExitKeepsTheAnchor`: the parent and the child on hosts of their own, the child's
@@ -595,8 +597,7 @@ Left to do, in the order they matter:
    the chaos suite's faults on a federation in CI (the soak's run by hand; `TestChaosFederationStandbyLagsTheAnchor`
    is the first in the suite).
 2. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows.
-3. The Python checker's rules-6 state machine and `state6` vectors.
-4. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
+3. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.
 
 ## Open questions

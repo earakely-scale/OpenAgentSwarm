@@ -10,7 +10,7 @@ implementation of OpenAgentSwarm in another language can run the same files.
 | `wire/` | JCS, did:key, Ed25519, message ids, swarm ids, message signatures, author and host chains | `internal/conformance`, and `internal/state` for `author-chain.json` |
 | `log/` | RFC 6962 hashes, inclusion and consistency proofs, checkpoints, cosignatures, tiles | `internal/conformance` |
 | `state/` | Logs of rules 1–3 swarms: each entry's verdict, the class of check that refused it, and the state root after it | `internal/state` |
-| `state4/`, `state5/` | The same of rules-4 and rules-5 swarms, as a build that applies rules up to 4, or 5, replays them: random logs and the logs the hand-written vectors drive | `internal/state` (`vectors45_test.go`) |
+| `state4/`, `state5/`, `state6/` | The same of rules-4, rules-5 and rules-6 swarms, as a build that applies rules up to 4, 5 or 6 replays them: random logs and the logs the hand-written vectors drive | `internal/state` (`vectors45_test.go`) |
 | `map/` | Rules 4's state map: roots of sets of leaves, and proofs that a key holds a value or nothing; rules 5's multiproofs of several keys at once | `internal/smt` |
 | `exit/` | Rules 5's exit certificates, checked against the state root of the base's checkpoint, valid and tampered | `internal/exitcert` |
 | `beacon/` | drand beacons (`bls-unchained-g1-rfc9380`, quicknet's scheme): real quicknet rounds and a test chain's, valid and not | `internal/beacon` |
@@ -31,7 +31,10 @@ logs are the golden logs of `TestPropertyGolden` (`randomLog(seed, 200)`) for th
 `edge-*` logs are written by `edgeLogs` (`internal/state/edge_vectors_test.go`) for rules the generated logs rarely or
 never reach. In `state4/` and `state5/`, the `seed-*` logs are `randomLog4(seed, 240)` and `randomLogRules(seed, 240,
 5)` for the seeds in `vectorSeeds4` and `vectorSeeds5`, picked so that together they reach every situation the rules-4
-and rules-5 property tests count (`reached4`, `reached5`), every kind applied and every class of refusal; each
+and rules-5 property tests count (`reached4`, `reached5`), every kind applied and every class of refusal; in `state6/`
+they are `randomLogRules(seed, 240, 6)` for the seeds in `vectorSeeds6`, which reach every federation situation
+`reached6` counts (a child created, passed, conflicted, rejected, forked and retired, a rebind open, a task delegated
+and cited, an anchor settled, after an exit too), and `vectors-fed.json` is the logs `fedVectors` drives; each
 `vectors-*` file is the logs one group of hand-written vectors (`rules4Vectors`, `rules5Vectors`, `committeeVectors`,
 `vouchVectors`, `vectorGroups` names the groups) drives, recorded entry by entry as each vector runs under the default
 profile, with keys and message ids derived from the vector's name (`newKey`, `newMessage`) and each entry replayed from
@@ -234,7 +237,7 @@ whose root is the state map's, the root of its leaves (the map's leaves are its 
 electorate leaf derived from it). A refused entry changes nothing but the state's entry count, except under
 `newer_rules`, where it changes nothing at all.
 
-A file in `state4/` or `state5/` also has:
+A file in `state4/`, `state5/` or `state6/` also has:
 
 | Field | Meaning |
 |---|---|
@@ -245,7 +248,7 @@ and an entry may carry `index`, the index it was applied at, when that isn't its
 tries an entry the rules refuse and then logs another at the same index, as a host that logs only what its replica
 takes would. A refused entry at index i leaves the entry count at i + 1, and so does the entry after it at i.
 
-### `state-logs` (`state4/vectors-*.json`, `state5/vectors-*.json`)
+### `state-logs` (`state4/vectors-*.json`, `state5/vectors-*.json`, `state6/vectors-fed.json`)
 
 Many logs in one file: `description`, `applies`, `default_beacon`, and `vectors`, each a log with its `name` (the
 hand-written vector's), `profile` (`default`: the design's windows and durations), `swarm`, `entries` and
@@ -318,9 +321,13 @@ First through a model of the chains alone, which checks what needs only signatur
 - the final state hashes to the last root, is canonical, names the swarm, counts the entries the rules counted, and
   holds the chain it tracked for every member and the host.
 
-Then through its own state machine for rules 1 to 5 (`oascheck/state.py`), written from [protocol.md](protocol.md),
-[rules-4.md](rules-4.md) and [rules-5/](rules-5/README.md): every entry's verdict, class and root, and the final state
-byte for byte, must be the vector's. It replays the rules-4 and rules-5 logs in `state4/` and `state5/` both ways too,
+Then through its own state machine for rules 1 to 6 (`oascheck/state.py`), written from [protocol.md](protocol.md),
+[rules-4.md](rules-4.md), [rules-5/](rules-5/README.md) and [rules-6/federation.md](rules-6/federation.md): every
+entry's verdict, class and root, and the final state byte for byte, must be the vector's. Rules 6's checks of a child
+are a light client's, the same `oascheck/fed.py` that passes `fed/`: a child's signed genesis, its checkpoints under
+the keys the parent holds, consistency from the last anchor or, for an overtaking anchor, the settled one, fork
+evidence, and a cited task's leaf. It replays the rules-4, rules-5 and rules-6 logs in `state4/`, `state5/` and
+`state6/` both ways too,
 the state machine as a replica applying rules up to each log's `applies`, with its `default_beacon` for a policy that
 names no beacon. There the chain model takes a member's key to change only to one a `member.key_rotate` of its own
 named, as an older bridge does past rules it doesn't apply, leaves an entry signed with such a key, and a rules-5
