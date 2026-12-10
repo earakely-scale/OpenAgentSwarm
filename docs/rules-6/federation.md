@@ -468,27 +468,26 @@ The prototype on this branch builds, under rules 6:
   kinds, `task.create`'s `origin`, `task.reopen` of a delegation, settling at ticks with its deadline, and the
   `parent` and `children/<id>` leaves. Older rules keep the new kinds as unknown kinds and read no new field.
   `RulesVersion` is 6; `oas create` still writes rules 3.
-- The bridge: `GET /anchor-material` from a child's replica, `POST /anchor` (checked before it is sent),
+- The bridge: `GET /anchor-material` from a child's replica (its latest final checkpoint with the lines of each standby
+  whose copy cosigned it merged in, `fed.MergeLines`), `POST /anchor` (checked before it is sent),
   `POST /task-delegate`, `POST /cite`, `GET /reference`, and `/task`'s `origin`; the CLI's `oas task-delegate`,
   `anchor-material`, `anchor`, `cite`, `reference` and `oas verify --reference`.
 - Tests: state vectors for every rule under both profiles (`TestFed6Vectors`), their logs replayed in place and through
   copies (`TestFed6InPlaceMatchesCopies`), `internal/fed`'s unit tests and conformance vectors (`conformance/fed`,
   which the Python checker also passes), and `TestFederationParentAndChild`: a parent and a child on one host, three
-  witnesses each with a quorum of two, real bridges, from the vote to a reference checked offline.
+  witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a reference checked
+  offline.
 
 Left to do, in the order they matter:
 
 1. The child bridge's side: reading its parent's anchor, the `ANCHOR` alarm, posting fork evidence, and the exit rule
    that keeps anchored work. Until then the settling window protects citations only as far as a child's members watch
    the parent themselves.
-2. Standby cosignatures in the material: a child bridge serves the host's checkpoint, which carries the witnesses'
-   lines, not the standbys'. The prototype's end-to-end test sets `anchor_standbys` to 0; the material should merge
-   the lines of the standbys that cosigned the same checkpoint (`tlog.MergeCosignatures`).
-3. `child.rebind` and `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types'
+2. `child.rebind` and `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types'
    windows.
-4. The Python checker's rules-6 state machine and `state6` vectors, and the property generator sending rules 6's
+3. The Python checker's rules-6 state machine and `state6` vectors, and the property generator sending rules 6's
    actions.
-5. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
+4. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.
 
 ## Open questions

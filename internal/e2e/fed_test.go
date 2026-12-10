@@ -15,6 +15,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/standby"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -55,9 +56,10 @@ func checkpointSize(t *testing.T, signed string) int64 {
 }
 
 // TestFederationParentAndChild runs a rules-6 parent and child on one host, each witnessed by three witnesses with a
-// quorum of two, over real bridges: the parent votes the child in on its signed genesis and delegates a task to it;
+// quorum of two, the child kept by a standby, over real bridges: the parent votes the child in on its signed genesis and delegates a task to it;
 // in the child a member does the task, done for the parent's, and the founder's review accepts it; the child's
-// bridge gives the material to anchor its final checkpoint, the parent's bridge checks it and logs the anchor, which
+// bridge gives the material to anchor its final checkpoint, which the standby cosigned too, the parent's bridge checks
+// it and logs the anchor, which
 // settles after its window; the citation accepts the parent task; and the reference the parent's bridge builds checks
 // with nothing but the parent's host key and witness rule, and fails once tampered with.
 func TestFederationParentAndChild(t *testing.T) {
@@ -70,20 +72,25 @@ func TestFederationParentAndChild(t *testing.T) {
 	for _, w := range wr.ws {
 		w.AddLogList(ctx, r.url+"/witness/logs")
 	}
+	sa, _, _ := startStandby(t, ctx, "standby-a", fakeDrand(t))
+	info := sa.Info()
 	founder := proto.NewKey()
-	zero := 0
 	pp := state.Policy{Listed: true, Voting: "all", Beacon: testBeacon(),
 		Windows:    map[string]state.Window{"child.create": {Min: 1, Max: 200}},
-		Federation: &state.Federation{SettleRounds: 20, AnchorStandbys: &zero}}
+		Federation: &state.Federation{SettleRounds: 20}}
 	wr.policy(&pp, 2)
 	_, purl, pid := postSignedGenesis(t, r, founder, state.Genesis{Kind: "swarm.genesis", Name: "parent",
 		Goal: "One effort", Join: state.Join{Mode: "open"}, HostKey: r.h.HostKey(), Policy: pp, Rules: 6})
 	cp := state.Policy{Listed: true, Voting: "all", Beacon: testBeacon(), Lease: 6000,
-		Review: &state.ReviewPolicy{Delay: 3, Window: 2000, Draws: 3}, Claims: &state.ClaimsPolicy{Window: 20}}
+		Review: &state.ReviewPolicy{Delay: 3, Window: 2000, Draws: 3}, Claims: &state.ClaimsPolicy{Window: 20},
+		Standbys: []state.Standby{{Name: info.Name, URL: info.URL, Key: info.Key, VKey: info.VKey}}}
 	wr.policy(&cp, 2)
 	genesis, curl, cid := postSignedGenesis(t, r, founder, state.Genesis{Kind: "swarm.genesis", Name: "child",
 		Goal: "The parent's seals", Join: state.Join{Mode: "open"}, HostKey: r.h.HostKey(), Policy: cp, Rules: 6,
 		Parent: pid})
+	if _, err := standby.Add(ctx, sa.Dir, curl+"#"+cid); err != nil {
+		t.Fatal(err)
+	}
 
 	pb := member(t, purl, pid, "founder", founder, r.url, "")
 	goWait(t, ctx, func(ctx context.Context) { pb.Serve(ctx) })
@@ -154,16 +161,18 @@ func TestFederationParentAndChild(t *testing.T) {
 	}
 	waitWindow(t, "the child's accept", func() bool { return cb.State().Tasks[ctask].Status == "accepted" })
 
-	// The child's bridge gives the material once its final checkpoint covers the accept; the parent anchors it.
+	// The child's bridge gives the material once its final checkpoint covers the accept and the standby has cosigned
+	// it; the parent anchors it.
 	var m *bridge.AnchorMaterial
-	waitWindow(t, "anchor material covering the accept", func() bool {
+	waitWindow(t, "anchor material covering the accept, cosigned by the standby", func() bool {
 		var err error
-		m, err = cb.AnchorMaterial(0, []string{ctask})
+		m, err = cb.AnchorMaterial(ctx, 0, []string{ctask})
 		if err != nil {
 			return false
 		}
 		var tk struct{ Status string }
-		return m.Tasks[0].Value != nil && json.Unmarshal(m.Tasks[0].Value, &tk) == nil && tk.Status == "accepted"
+		return m.Tasks[0].Value != nil && json.Unmarshal(m.Tasks[0].Value, &tk) == nil && tk.Status == "accepted" &&
+			tlog.Cosigners([]byte(m.Checkpoint), []string{info.VKey}) == 1
 	})
 	if err := pc.Call(ctx, "/cite", map[string]any{"task": ptask, "child_task": ctask, "leaf": m.Tasks[0]},
 		nil); err == nil {

@@ -424,3 +424,42 @@ func ForkProof(m, n int64, r sumtlog.HashReader) (sumtlog.TreeProof, error) {
 	}
 	return p, nil
 }
+
+// MergeLines adds to a signed note the signature lines of each copy of the same note text that it lacks, one line per
+// key name and key ID: a standby's copy of a checkpoint and a member's carry the same host and witness lines in any
+// order, so neither need extend the other's bytes.
+func MergeLines(signed []byte, copies ...[]byte) []byte {
+	text, err := noteText(signed)
+	if err != nil {
+		return signed
+	}
+	out := append([]byte(nil), signed...)
+	have := map[string]bool{}
+	key := func(line string) string {
+		name, rest, _ := strings.Cut(strings.TrimPrefix(line, "— "), " ")
+		sig, err := base64.StdEncoding.DecodeString(rest)
+		if err != nil || len(sig) < 4 {
+			return ""
+		}
+		return name + " " + string(sig[:4])
+	}
+	lines := func(b []byte) []string {
+		return strings.SplitAfter(strings.TrimSuffix(string(b[len(text)+1:]), "\n"), "\n")
+	}
+	for _, l := range lines(signed) {
+		have[key(strings.TrimSuffix(l, "\n"))] = true
+	}
+	for _, c := range copies {
+		if t, err := noteText(c); err != nil || t != text {
+			continue
+		}
+		for _, l := range lines(c) {
+			l = strings.TrimSuffix(l, "\n")
+			if k := key(l); k != "" && strings.HasPrefix(l, "— ") && !have[k] {
+				have[k] = true
+				out = append(out, l+"\n"...)
+			}
+		}
+	}
+	return out
+}

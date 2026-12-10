@@ -695,7 +695,7 @@ func (b *Bridge) api() http.Handler {
 		if t := r.URL.Query().Get("tasks"); t != "" {
 			tasks = strings.Split(t, ",")
 		}
-		m, err := b.AnchorMaterial(from, tasks)
+		m, err := b.AnchorMaterial(r.Context(), from, tasks)
 		if err != nil {
 			fail(w, err)
 			return

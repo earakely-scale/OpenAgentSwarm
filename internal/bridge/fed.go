@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,8 +36,19 @@ func fedLeaf(lp state.LeafProof) fed.Leaf {
 }
 
 // AnchorMaterial builds the material to anchor this bridge's swarm from size from (0 for a first anchor), with the
-// leaves of tasks.
-func (b *Bridge) AnchorMaterial(from int64, tasks []string) (*AnchorMaterial, error) {
+// leaves of tasks. The checkpoint carries the cosignature of every standby the policy names whose latest cosigned
+// checkpoint is the same, so that the parent sees the state checked; a standby still behind adds none, and the parent
+// refuses the material until enough have.
+func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string) (*AnchorMaterial, error) {
+	b.mu.Lock()
+	list := append([]state.Standby(nil), b.st.Policy.Standbys...)
+	b.mu.Unlock()
+	var copies [][]byte
+	for _, sb := range list {
+		if _, raw, err := b.fetchStandbyNote(ctx, sb); err == nil && raw != nil {
+			copies = append(copies, raw)
+		}
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.st.RulesIn() < 6 || b.st.Parent == "" {
@@ -49,7 +61,7 @@ func (b *Bridge) AnchorMaterial(from int64, tasks []string) (*AnchorMaterial, er
 	if err != nil {
 		return nil, err
 	}
-	out := &AnchorMaterial{Child: b.cfg.SwarmID, Checkpoint: b.cpRaw}
+	out := &AnchorMaterial{Child: b.cfg.SwarmID, Checkpoint: string(fed.MergeLines([]byte(b.cpRaw), copies...))}
 	for _, k := range fed.AnchorLeaves {
 		out.Leaves = append(out.Leaves, fedLeaf(m.Prove(k)))
 	}

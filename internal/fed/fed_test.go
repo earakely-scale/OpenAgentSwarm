@@ -189,3 +189,20 @@ func TestForkEvidence(t *testing.T) {
 		t.Error("a made-up path made a fork")
 	}
 }
+
+// A standby's copy of a checkpoint and a member's, whose lines differ, merge into one that carries both.
+func TestMergeLines(t *testing.T) {
+	c := newChild(t)
+	witnessed, standby := c.Checkpoint(2, 0), c.Checkpoint(0, 1)
+	if _, err := fed.CheckAnchor(child, c.Keys(), 1, witnessed, c.AnchorLeaves()); err == nil {
+		t.Fatal("a checkpoint without a standby's line passed")
+	}
+	c.Append("later", 1)
+	merged := fed.MergeLines(witnessed, standby, c.Checkpoint(3, 2))
+	if _, err := fed.CheckAnchor(child, c.Keys(), 1, merged, newChild(t).AnchorLeaves()); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(merged), "\n— "); n != 4 {
+		t.Fatalf("%d signature lines, want the host's, two witnesses' and a standby's:\n%s", n, merged)
+	}
+}
