@@ -58,15 +58,14 @@ func TestFederationChildPostsForkEvidence(t *testing.T) {
 		Goal: "The parent's seals", Join: state.Join{Mode: "open"}, HostKey: c.h.HostKey(), Policy: cp, Rules: 6,
 		Parent: pid, ParentURL: purl})
 
-	// The founder's membership of the parent is on this machine, where the child's bridge finds it.
-	pb := member(t, purl, pid, "founder", founder, p.url, "")
+	// The founder's membership of the parent is on this machine, where the child's bridge finds it, in its own folder:
+	// a bridge's socket under /tmp is named by the folder's path, so a link to it elsewhere wouldn't reach it.
+	pdir := filepath.Join(home, "swarms", "parent", "founder")
+	if err := os.MkdirAll(pdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pb := memberAt(t, pdir, purl, pid, "founder", founder, p.url, "")
 	goWait(t, ctx, func(ctx context.Context) { pb.Serve(ctx) })
-	if err := os.MkdirAll(filepath.Join(home, "swarms", "parent"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(pb.Dir, filepath.Join(home, "swarms", "parent", "founder")); err != nil {
-		t.Fatal(err)
-	}
 	pc := bridge.NewClient(pb.Dir)
 	cb := childMember(t, curl, cid, founder, c.url, purl)
 	cb.CheckpointEvery = 300 * time.Millisecond
