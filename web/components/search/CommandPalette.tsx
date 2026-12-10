@@ -341,6 +341,8 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
     list.current?.querySelector(`#${id}-o${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, id]);
 
+  /** The full search of what was typed, kept in reach at the foot however long the list or late its answer. */
+  const all = found?.groups.find((g) => g.kind === "search")?.hits[0];
   const go = (h: Item, tab?: boolean) => {
     if (h.kind === "command") {
       onClose();
@@ -502,6 +504,19 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
               ? `${searched} ${searched === 1 ? "swarm" : "swarms"} searched${found.partial ? ", more still loading" : ""}`
               : "tasks, agents, code and messages in every followed swarm"}
           </span>
+          {typed && all && (
+            <a
+              href={all.href}
+              className={s.all}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                e.preventDefault();
+                go(all);
+              }}
+            >
+              All results
+            </a>
+          )}
         </div>
         <p className="sr-only" aria-live="polite">
           {said}

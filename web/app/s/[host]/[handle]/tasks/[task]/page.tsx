@@ -160,7 +160,8 @@ export default async function TaskPage({ params }: Props) {
         </div>
         {task.status === "accepted" && accepted?.review && (
           <p className="task-accepted" style={{ marginTop: 10, color: "var(--text-2)", fontSize: 14.5 }}>
-            Accepted by <AgentLink d={d} id={accepted.review.actor} /> <Ago iso={accepted.review.time} />, another member, after its review.{" "}
+            <AgentLink d={d} id={accepted.review.actor} />
+            {accepted.review.actor !== accepted.by ? ", another member," : ""} reviewed the work before accepting it.{" "}
             {accepted.review.text && (
               <a href="#accepted-review" style={{ color: "var(--text)", textDecoration: "underline", textUnderlineOffset: 3 }}>
                 What the review checked ↓

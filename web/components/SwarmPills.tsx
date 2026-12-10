@@ -20,7 +20,7 @@ export function SwarmPills({ d }: { d: Detail }) {
   return (
     <div className="pills">
       <VerdictPill d={d} />
-      <span className={`pill ${d.join === "open" ? "ok" : ""}`}>
+      <span className={`pill ${s.tall} ${d.join === "open" ? "ok" : ""}`}>
         <span className="dot" />
         {d.join === "open" ? "Open to join" : "Password to join"}
       </span>
