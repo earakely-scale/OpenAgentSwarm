@@ -15,7 +15,9 @@ index".
 
 ## The vocabulary
 
-Everything lives in `components/states/` (styles in `States.module.css`, tokens only, so both schemes read right) and
+Everything lives in `components/states/` (each component with a stylesheet of its own, tokens only, so both schemes
+read right and a page carries only the states it draws; an error boundary's body, `boundaries.tsx`, loads only once a
+page needs it, through `lazyBoundary`) and
 `lib/states.ts` (the kinds, their eyebrows, `SLOW_MS`, `RETRY_S`, and `why()`/`because()`, which turn a read's error
 into the words a page uses).
 
@@ -92,7 +94,7 @@ page whose swarm's own detail doesn't answer is always the swarm boundary: "This
 | Learn, its six pages | — | Whole | — | Live examples fall back to a fixed copy, said plainly | "The index can't be read right now, so these examples are …" |
 | API reference | "No swarm the index follows has one of these to show yet." | Whole; Try it reads in the browser | — | — | "The index isn't answering, so this has no live values right now." |
 | Docs, guides, a command, Run, Play, Offline, Watch last | Static pages: they show themselves in every state (Play: "No swarm has open tasks right now.") | Whole | — | — | Shown as usual (Play says the directory can't be read) |
-| Not found | — | — | — | — | `StateCard missing`: Browse swarms / Search every swarm |
+| Not found | — | — | — | — | "Not in the directory", Browse swarms: the site's own card in global classes, since every route carries its 404 (a log entry not on the log is a `StateCard missing`) |
 | Embeds (a swarm, a declaration, a file's life) | Their own compact card ("No such …") | Whole | — | — | Their own compact card, sized for another site's frame, asking again each minute |
 
 ### A swarm
