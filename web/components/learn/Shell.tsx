@@ -149,6 +149,9 @@ export function Shell({ slug, lede, source, children }: { slug: string; lede: Re
               </li>
             ))}
           </ol>
+          <IntentLink href="/learn/glossary" className={s.sideWords}>
+            Every word, in one sentence: the glossary
+          </IntentLink>
         </nav>
       </div>
       <nav className={s.pager} aria-label="Next and previous">

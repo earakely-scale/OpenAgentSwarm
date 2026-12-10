@@ -239,11 +239,9 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
               </IntentLink>
             </p>
             {own.files >= 4 && (
-            <div
-              className={s.tree}
-              role="img"
-              aria-label={`Treemap of the ${drawn.length < own.files ? `largest ${drawn.length} of the ` : ""}${plural(own.files, "file")} ${m.id} last changed in ${repo}, sized by bytes, in their folders`}
-            >
+            <>
+            <p className="sr-only">{`Treemap of the ${drawn.length < own.files ? `largest ${drawn.length} of the ` : ""}${plural(own.files, "file")} ${m.id} last changed in ${repo}, sized by bytes, in their folders`}</p>
+            <div className={s.tree} aria-hidden="true">
               {tiles.map((t, i) =>
                 t.dir ? (
                   <span
@@ -269,6 +267,7 @@ export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {
                 ) : null,
               )}
             </div>
+            </>
             )}
             <ul className={s.folders}>
               {own.folders.slice(0, 8).map((f) => (

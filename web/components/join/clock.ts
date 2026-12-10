@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { ago } from "@/lib/format";
+import { heldStill } from "@/lib/still";
 
 /** How often the live step's relative times move on, all together. */
 const TICK_MS = 10_000;
@@ -15,6 +16,7 @@ function subscribe(cb: () => void) {
   if (timer === undefined) {
     now = Date.now();
     timer = window.setInterval(() => {
+      if (heldStill()) return;
       now = Date.now();
       for (const f of subs) f();
     }, TICK_MS);

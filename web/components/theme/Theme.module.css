@@ -83,6 +83,28 @@
   color: var(--text);
 }
 
+/* The motion choice, apart from the schemes. */
+.group {
+  display: grid;
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid var(--line);
+}
+
+.group .item {
+  height: auto;
+  min-height: 44px;
+  padding-block: 4px;
+}
+
+.sub {
+  display: block;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
 .check {
   visibility: hidden;
   color: var(--amber);

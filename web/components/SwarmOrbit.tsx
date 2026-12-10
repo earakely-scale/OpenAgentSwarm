@@ -7,6 +7,9 @@ import { layout, MAX_MEMBERS, MAX_NAMED, MAX_OPEN, nowSnap, rankMembers, ringIni
 import type { Replay } from "@/lib/orbitReplay";
 import type { Counts } from "@/lib/live";
 import type { Flash, ReplayCtl } from "./orbit/OrbitReplay";
+import { stillQuery } from "@/lib/still";
+import { useEscape } from "./a11y/useEscape";
+import { PlayMark } from "@/components/a11y/PlayMark";
 
 export type { OrbitMember, OrbitTask };
 
@@ -151,6 +154,13 @@ export function SwarmOrbit({
   const [flashes, setFlashes] = useState<Flash[]>([]);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
+  useEscape(
+    !!hover || !!focus,
+    useCallback(() => {
+      setHover(null);
+      setFocus(null);
+    }, []),
+  );
   const [replayTitles, setReplayTitles] = useState<Map<string, string>>(new Map());
 
   // The replay is played on in place as its cursor moves; React draws it a few times a second while it plays.
@@ -241,7 +251,7 @@ export function SwarmOrbit({
   }, []);
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mq = stillQuery();
     const onMotion = () => {
       reduce.current = mq.matches;
       kick.current();
@@ -621,7 +631,7 @@ export function SwarmOrbit({
             {mode === "loading"
               ? "Loading the history…"
               : mode !== "replay"
-                ? "▶ Replay its history"
+                ? <PlayMark>Replay its history</PlayMark>
                 : playing
                   ? "Pause"
                   : vt.current >= total

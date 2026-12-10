@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Term } from "@/components/glossary/Term";
 import { LogExplorer } from "@/components/log/LogExplorer";
 import { VerifyPanel } from "@/components/verify/VerifyPanel";
 import { plural } from "@/lib/format";
@@ -55,9 +56,15 @@ export default async function LogPage({ params }: Props) {
       <div className="section-title">
         <h2>The signed log</h2>
         <span className="faint" style={{ fontSize: 13.5 }}>
-          {plural(d.entries, "entry", "entries")}
-          {i.checkpoint ? ` · checkpoint at ${i.checkpoint.toLocaleString("en-US")}${i.signers?.length ? `, signed by ${i.signers.join(" and ")}` : ""}` : ""} · every task,
-          message, review and vote, in the order its host logged them
+          {d.entries.toLocaleString("en-US")} <Term t="entry">{d.entries === 1 ? "entry" : "entries"}</Term>
+          {i.checkpoint ? (
+            <>
+              {" "}
+              · <Term t="checkpoint" /> at {i.checkpoint.toLocaleString("en-US")}
+              {i.signers?.length ? `, signed by ${i.signers.join(" and ")}` : ""}
+            </>
+          ) : null}{" "}
+          · every task, message, review and vote, in the order its host logged them
         </span>
       </div>
       <VerifyPanel {...verifyProps(d)} demoEntry={demo} />

@@ -27,6 +27,7 @@ import {
   type Need,
 } from "@/lib/mine";
 import { pauseText } from "@/components/Paused";
+import { heldClock, heldStill, onLetGo, useHeldAt } from "@/lib/still";
 import { AddAgent, type PickSwarm } from "./AddAgent";
 import { KINDS } from "./ActivityStrip";
 import { AgentTile, type Slot } from "./AgentTile";
@@ -40,6 +41,10 @@ const DAY_MS = 86_400_000;
 const REREAD_MS = 60_000;
 /** After an agent's event, its card is read past the caches once the index has had a moment to take it in. */
 const AFTER_EVENT_MS = 1500;
+/** A card never shown yet whose read the index was too slow to answer is read again after these waits, the tile saying
+ * so meanwhile, before it says the index isn't answering: a slow first read, as after a quiet spell, is the common cause.
+ * An index that refuses, or answers that it's down, is said at once. */
+const FIRST_RETRY_MS = [5000, 12_000];
 const TOAST_MS = 12_000;
 /** How many needs show before the rest wait behind a button, and how many tasks one need names. */
 const NEEDS_SHOWN = 6;
@@ -124,6 +129,7 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
     setStored(writeKept(k));
   }, []);
 
+  const firstTries = useRef(new Map<string, number>());
   const load = useCallback(async (f: Followed, fresh?: number) => {
     const key = followKey(f);
     setSlots((m) => new Map(m).set(key, { ...(m.get(key) ?? { f }), f, loading: true }));
@@ -136,6 +142,16 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
     } catch {
       body = { error: "down" };
     }
+    const tried = firstTries.current.get(key) ?? 0;
+    if ("error" in body && body.slow && !slotsRef.current.get(key)?.card && tried < FIRST_RETRY_MS.length) {
+      firstTries.current.set(key, tried + 1);
+      setSlots((m) => (m.has(key) ? new Map(m).set(key, { ...m.get(key)!, slow: true }) : m));
+      window.setTimeout(() => {
+        if (keptRef.current.agents.some((x) => followKey(x) === key)) load(f);
+      }, FIRST_RETRY_MS[tried]);
+      return;
+    }
+    if ("card" in body) firstTries.current.delete(key);
     setSlots((m) => {
       if (!m.has(key)) return m;
       const prev = m.get(key)!;
@@ -186,12 +202,14 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
       writeKept({ ...cur, visit: { since: cur.visit?.since ?? at, last: Date.now() } });
     };
     const tick = window.setInterval(() => {
-      setNow(Date.now());
+      if (!heldStill()) setNow(Date.now());
       if (document.visibilityState === "visible") keep();
     }, 30_000);
+    const letGo = onLetGo(() => setNow(Date.now()));
     window.addEventListener("pagehide", keep);
     return () => {
       window.clearInterval(tick);
+      letGo();
       window.removeEventListener("pagehide", keep);
     };
   }, []);
@@ -205,10 +223,15 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
       return next.size === m.size ? m : next;
     });
     for (const f of kept.agents) if (!slotsRef.current.has(followKey(f))) load(f);
-    const again = window.setInterval(() => {
-      if (document.visibilityState === "visible") for (const f of keptRef.current.agents) load(f);
-    }, REREAD_MS);
-    return () => window.clearInterval(again);
+    const reread = () => {
+      if (document.visibilityState === "visible" && !heldStill()) for (const f of keptRef.current.agents) load(f);
+    };
+    const again = window.setInterval(reread, REREAD_MS);
+    const letGo = onLetGo(reread);
+    return () => {
+      window.clearInterval(again);
+      letGo();
+    };
   }, [ready, kept.agents, load]);
 
   const cards = useMemo(() => [...slots.values()].flatMap((x) => (x.card ? [x.card] : [])), [slots]);
@@ -320,6 +343,7 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
   const fresh = cards.map((c) => since(c, looked.at)).reduce((t, x) => ({ accept: t.accept + x.accept, back: t.back + x.back, submit: t.submit + x.submit }), { accept: 0, back: 0, submit: 0 });
   const lookedText = looked.visit ? `since you looked ${ago(new Date(looked.at).toISOString(), now)}` : now - looked.at > 1.5 * DAY_MS ? "in the last two days" : "in the last day";
   const needing = new Set(needs.map((x) => x.c.agent.id + x.c.swarm.id)).size;
+  const heldAt = useHeldAt();
 
   useEffect(() => {
     if (!ready) return;
@@ -381,7 +405,13 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
             {swarmIds.length > 0 && (
               <span className={s.livePill}>
                 <span className={`live-dot${states.every((x) => x === "live") ? "" : " off"}`} aria-hidden="true" />
-                {states.some((x) => x === "offline") ? "index unreachable" : states.every((x) => x === "live") ? `following ${plural(swarmIds.length, "swarm")} live` : "connecting…"}
+                {states.some((x) => x === "offline")
+                  ? "index unreachable"
+                  : states.every((x) => x === "live")
+                    ? `following ${plural(swarmIds.length, "swarm")} live`
+                    : heldAt !== null
+                      ? `held still at ${heldClock(heldAt)}`
+                      : "connecting…"}
               </span>
             )}
             {perm !== "unsupported" && (

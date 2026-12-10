@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Fragment } from "react";
+import { Term } from "@/components/glossary/Term";
 import { IntentLink } from "@/components/IntentLink";
 import { ItemKeys } from "@/components/keys/ItemKeys";
 import s from "@/components/log/Entry.module.css";
@@ -190,7 +191,7 @@ export default async function EntryPage({ params }: Props) {
           </div>
         <div className={`card pad ${s.inTree}`}>
           <h3 className={s.cardTitle}>Its place in the tree</h3>
-          <EntryProof host={d.host} handle={d.handle} swarm={d.id} index={index} id={v.id} message={e.raw} genesis={e.genesis} witnesses={vp.witnessKeys} />
+          <EntryProof host={d.host} handle={d.handle} swarm={d.id} index={index} id={v.id} message={e.raw} genesis={e.genesis} witnesses={vp.witnessKeys} tiles={<Term t="tile">tiles</Term>} />
           <p className="faint" style={{ fontSize: 13, marginTop: 14 }}>
             Checked in your browser against the host&apos;s latest checkpoint.{" "}
             <IntentLink href={logPath(d)} style={{ textDecoration: "underline" }}>

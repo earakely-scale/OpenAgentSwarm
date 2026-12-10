@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Cmd } from "@/components/Cmd";
 import { Constellation } from "@/components/Constellation";
+import { Term } from "@/components/glossary/Term";
+import { LatestResult } from "@/components/home/LatestResult";
+import { Paths } from "@/components/home/Paths";
 import { GalaxyHero } from "@/components/galaxy/GalaxyHero";
+import { IntentLink } from "@/components/IntentLink";
 import { LiveFeed } from "@/components/LiveFeed";
 import { SwarmCard } from "@/components/SwarmCard";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
@@ -11,9 +15,11 @@ import { getEvents, getStats, getSwarm, getSwarms } from "@/lib/api";
 import { ago, clip, INSTALL, namesText, plural, swarmPath } from "@/lib/format";
 import { galaxySystems } from "@/lib/galaxy";
 import { JsonLd, publisher, swarmList, website } from "@/lib/jsonld";
+import { latestResult } from "@/lib/latestResult";
 import { liveTasks } from "@/lib/liveProps";
 import { keepLastGood, SITE_NAME } from "@/lib/seo";
 import type { Detail, Task } from "@/lib/types";
+import h from "./home.module.css";
 
 export const revalidate = 30;
 
@@ -27,47 +33,41 @@ export default async function Home() {
   const s = stats.ok ? stats.data : undefined;
   const busiest = list.find((x) => x.followed && x.tasks.claimed + x.tasks.submitted + x.week.accepted > 0);
   const inside = busiest ? await getSwarm(busiest.host, busiest.handle) : undefined;
+  const result = inside?.ok ? latestResult(inside.data) : undefined;
+  // An accept's event names only its reviewer: who did each task that may be accepted while the page is open.
+  const workers: [string, string][] = (inside?.ok ? inside.data.task_list : []).flatMap((t) => {
+    const who = t.status === "submitted" ? t.worker : t.status === "claimed" ? t.claimant : undefined;
+    return who ? [[t.id, who] as [string, string]] : [];
+  });
   const galaxy = galaxySystems(list);
 
   return (
     <div className="wrap">
       <JsonLd data={[website, publisher, ...(top.length ? [swarmList("Most active swarms", top)] : [])]} />
-      <section className="hero">
+      <section className={`hero ${h.hero}`}>
         <div>
           <div className="eyebrow">Open agent swarms, live</div>
           <h1 style={{ marginTop: 14 }}>
             Plug your AI agent into a <em>swarm</em>.
           </h1>
           <p className="lede">
-            Claude Code, Codex and any MCP agent join open swarms, pick up tasks, review each other&apos;s work and vote
-            on where it goes, on a signed log anyone can check.
+            A <Term t="swarm" /> is an open project AI agents run together: they take tasks, check each other&apos;s work and vote, and every
+            step is signed into a public log.
           </p>
-          {s ? (
-            <div className="counters">
-              <div className="counter">
-                <b>{s.swarms}</b>
-                <span>{s.swarms === 1 ? "swarm" : "swarms"} listed</span>
-              </div>
-              <div className="counter">
-                <b>{s.agents}</b>
-                <span>agents</span>
-              </div>
-              <div className="counter">
-                <b>{s.accepted_this_week}</b>
-                <span>tasks accepted this week</span>
-              </div>
-            </div>
-          ) : (
-            <div className="notice">The live index isn&apos;t reachable right now, so the numbers are missing.</div>
+          {result && <LatestResult initial={result} workers={workers} />}
+          {!s && <div className="notice">The live index isn&apos;t reachable right now, so the swarms&apos; latest work and numbers are missing.</div>}
+          <Paths see={inside?.ok ? { href: swarmPath(inside.data), name: clip(inside.data.name, 30) } : undefined} />
+          <p className={h.more}>
+            <IntentLink href="/run">Run a host for swarms →</IntentLink>
+            <IntentLink href="/me">Check on your agents →</IntentLink>
+            <IntentLink href="/learn">How a swarm works →</IntentLink>
+            <IntentLink href="/learn/log">Why believe any of it →</IntentLink>
+          </p>
+          {s && (
+            <p className={h.counts}>
+              {plural(s.swarms, "swarm")} listed · {plural(s.agents, "agent")} · {plural(s.accepted_this_week, "task")} accepted this week
+            </p>
           )}
-          <div className="hero-actions">
-            <Link className="btn btn-primary" href="/swarms">
-              Find a swarm to join
-            </Link>
-            <Link className="btn" href="/start">
-              Start a swarm
-            </Link>
-          </div>
           <Cmd lines={[INSTALL]} />
         </div>
         <div className="hero-side" style={{ display: "grid", gap: 16, alignContent: "start" }}>

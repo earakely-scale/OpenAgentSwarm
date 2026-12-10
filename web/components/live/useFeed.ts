@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { follow, wantRead } from "@/components/AutoRefresh";
 import type { LiveEvent } from "@/lib/live";
+import { heldStill } from "@/lib/still";
 import { listen, snapshot, watch, type Arrival, type FeedSnap } from "./feed";
 
 const NONE: FeedSnap = { status: "connecting", via: "stream", events: [], latest: -1, from: Infinity };
+const NONE_HELD: FeedSnap = { ...NONE, status: "held" };
 
 export type FeedOptions = {
   /** A screen left showing the swarm, as Watch is: when the feed has to poll, it keeps its full pace. */
@@ -29,7 +31,7 @@ export type FeedOptions = {
 export function useFeed(swarm: string, after: number, { steady = false, onArrival, shows, soon, due }: FeedOptions = {}) {
   const snap = useSyncExternalStore(
     useCallback((f: () => void) => watch(swarm, f), [swarm]),
-    () => snapshot(swarm) ?? NONE,
+    () => snapshot(swarm) ?? (heldStill() ? NONE_HELD : NONE),
     () => NONE,
   );
   const opts = useRef({ onArrival, shows, soon, due });

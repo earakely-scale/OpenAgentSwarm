@@ -8,6 +8,7 @@ import { replaceAddress } from "@/lib/landing";
 import { agentHref, entryPath, hostApi, PAGE, proposalHref, taskHref, utcTime } from "@/lib/logPaths";
 import { entryLine, kindLabel, timeEntries, type EntryView } from "@/lib/logView";
 import s from "./Log.module.css";
+import { heldStill } from "@/lib/still";
 
 type Props = {
   host: string;
@@ -24,7 +25,7 @@ const GROUPS: { id: string; label: string; kinds?: (k: string) => boolean }[] = 
   { id: "all", label: "Everything" },
   { id: "work", label: "Work", kinds: (k) => k.startsWith("task.") || k === "repo.create" },
   { id: "talk", label: "Talk", kinds: (k) => k === "msg.post" },
-  { id: "governance", label: "Governance", kinds: (k) => k === "proposal.create" || k === "vote.cast" || k === "member.sponsor" },
+  { id: "governance", label: "Decisions", kinds: (k) => k === "proposal.create" || k === "vote.cast" || k === "member.sponsor" },
   { id: "members", label: "Members", kinds: (k) => k === "member.join" || k === "member.leave" || k === "member.update" || k === "member.status" },
   { id: "host", label: "Host", kinds: (k) => k === "clock.tick" || k === "checkpoint.final" || k === "host.exit" || k === "swarm.genesis" },
 ];
@@ -154,7 +155,7 @@ export function LogExplorer({ host, handle, entries, pages: first, error, titles
   // changes an entry it has, so nothing is read twice. With none loaded yet, the page the index says is newest.
   useEffect(() => {
     const t = setInterval(async () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || heldStill()) return;
       try {
         for (let n = 0; n < 2; n++) {
           const from = seenMax.current >= 0 ? seenMax.current + 1 : Math.floor(Math.max(0, entries - 1) / PAGE) * PAGE;

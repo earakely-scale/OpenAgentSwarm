@@ -200,7 +200,8 @@
 }
 
 /* On the marked row's tinted ground the dim tone falls short of the small text's contrast. */
-.item[aria-current] .space {
+.item[aria-current] .space,
+.item[aria-current] .itemLine {
   color: var(--text-2);
 }
 

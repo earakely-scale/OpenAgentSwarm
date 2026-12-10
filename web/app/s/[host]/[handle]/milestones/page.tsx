@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { MonthList, OnThisDay, RecordCard, Ribbon, RibbonLegend, StoryList, ToCome, marksPath, markPath } from "@/components/milestones/MarkBits";
 import s from "@/components/milestones/Marks.module.css";
 import { ShareBar } from "@/components/milestones/ShareBar";
+import { WorkPointer } from "@/components/WorkPointer";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip, plural } from "@/lib/format";
 import { abs, JsonLd, sectionCrumbs } from "@/lib/jsonld";
@@ -71,6 +72,7 @@ export default async function MilestonesPage({ params }: Props) {
         </div>
         <h2 className={s.title}>{story.accepted ? "Its firsts, its records and how it got here" : "Its story starts here"}</h2>
         <p className={s.dek}>{summaryLine(d, story, now)}</p>
+        <WorkPointer d={d} about="These are its firsts and records, counted from its log." />
         <dl className={s.numbers}>
           <div>
             <dt>{firsts.length === 1 ? "milestone" : "milestones"}</dt>

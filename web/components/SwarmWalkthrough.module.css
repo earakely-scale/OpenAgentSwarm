@@ -580,6 +580,24 @@
   }
 }
 
+/* The site held still (lib/still.ts) tells the story as the still strip too. */
+:global(html[data-still]) .story {
+  display: none;
+}
+
+:global(html[data-still]) .strip {
+  display: grid;
+}
+
+:global(html[data-still]) .stripLegend {
+  display: flex;
+}
+
+:global(html[data-still]) .stripCta {
+  display: inline-block;
+  margin-top: 14px;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

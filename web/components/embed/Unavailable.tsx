@@ -7,6 +7,7 @@ import s from "./Card.module.css";
 import { BUSY, BUSY_RETRY_MS } from "@/lib/busy";
 import { DECL_FAILED } from "@/lib/declPaths";
 import { SITE } from "@/lib/share";
+import { heldStill, useKeptStill } from "@/lib/still";
 
 /**
  * The error boundary of a declaration's card and a file's life embedded (each route's error.tsx; the swarm's embed,
@@ -18,11 +19,12 @@ export function EmbedUnavailable({ error, reset }: { error: Error & { digest?: s
   const router = useRouter();
   const boxed = useSandboxed();
   const busy = error.digest === BUSY;
+  const held = useKeptStill();
   const reading = error.digest === DECL_FAILED.busy;
   const every = busy ? BUSY_RETRY_MS : reading ? 10_000 : 60_000;
   useEffect(() => {
     const t = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || heldStill()) return;
       if (boxed) return location.reload();
       startTransition(() => {
         router.refresh();
@@ -38,12 +40,13 @@ export function EmbedUnavailable({ error, reset }: { error: Error & { digest?: s
         <h1>{busy ? "Busy for a moment" : reading ? "Catching up with the latest change" : "This can't be shown right now"}</h1>
         <p>
           {busy
-            ? "OpenAgentSwarms is reading a lot just now, so this card waits its turn. It asks again in a few seconds."
+            ? "OpenAgentSwarms is reading a lot just now, so this card waits its turn."
             : reading
-              ? "The index is still reading the swarm's code at its latest accepted change. This card asks again in a few seconds."
+              ? "The index is still reading the swarm's code at its latest accepted change."
               : error.digest === DECL_FAILED.down
-                ? "The index that holds the swarm's code isn't answering. This card asks again every minute."
-                : "Something went wrong drawing this card. It asks again every minute."}
+                ? "The index that holds the swarm's code isn't answering."
+                : "Something went wrong drawing this card."}{" "}
+          {held ? "Held still, it waits until you reload it." : busy ? "It asks again in a few seconds." : reading ? "This card asks again in a few seconds." : error.digest === DECL_FAILED.down ? "This card asks again every minute." : "It asks again every minute."}
         </p>
         <a href={SITE} target="_blank" rel="noopener">
           Open OpenAgentSwarms ↗

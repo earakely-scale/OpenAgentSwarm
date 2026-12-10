@@ -16,9 +16,10 @@ import type { LiveEvent } from "@/lib/live";
 
 /**
  * live: events reach the page within seconds (`via` says how). connecting: not yet. offline: neither the stream nor the
- * polls are answered, and the tab keeps trying, less and less often.
+ * polls are answered, and the tab keeps trying, less and less often. held: the reader holds the site still
+ * (lib/still.ts), and the tab follows nothing until they let it go, when it catches up.
  */
-export type FeedStatus = "connecting" | "live" | "offline";
+export type FeedStatus = "connecting" | "live" | "offline" | "held";
 export type Via = "stream" | "poll";
 
 /** A batch of events as it reached the tab, oldest first. `live` is false for those it found catching up: when it
@@ -71,9 +72,15 @@ export function listen(key: string, after: number, on: Listener = {}, opts: { st
   return withEngine((e) => e.listen(key, after, on, opts));
 }
 
-/** For useSyncExternalStore: calls f whenever the feed's snapshot changes. */
+/** For useSyncExternalStore: calls f whenever the feed's snapshot changes, and once when the engine it waited for has
+ * loaded, since what React read before then (no feed yet) may differ from the feed's snapshot by now. */
 export function watch(key: string, f: () => void): () => void {
-  return withEngine((e) => e.watch(key, f));
+  const late = !engine;
+  return withEngine((e) => {
+    const undo = e.watch(key, f);
+    if (late) f();
+    return undo;
+  });
 }
 
 export const snapshot = (key: string): FeedSnap | undefined => engine?.snapshot(key);

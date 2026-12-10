@@ -70,7 +70,7 @@ export default async function DaysPage({ params }: Props) {
       {!days ? (
         <div className="card empty-state" style={{ marginTop: 20 }}>
           <h3>The days can&apos;t be told from this index yet</h3>
-          <p>This index doesn&apos;t give the swarm&apos;s timeline, which its days are told from. Its Progress and Talk pages show what it has done.</p>
+          <p>This index doesn&apos;t give the swarm&apos;s timeline, which its days are told from. Its Story and Talk pages show what it has done.</p>
         </div>
       ) : !today ? (
         <div className="card empty-state" style={{ marginTop: 20 }}>

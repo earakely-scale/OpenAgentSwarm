@@ -254,7 +254,7 @@ async function witnessChecks(s: Summary, path: string, h: HostView, d: Detail | 
           state: "Not verified",
           value: said(`, as the host serves it: ${!d ? "the index can't be read to say whether it checked it" : "this index doesn't say which signatures it checked"}`),
           agents: "Each member's bridge verifies the line itself; nothing here did.",
-          visitors: "The line is there; the swarm's integrity page shows what the index checked.",
+          visitors: "The line is there; the swarm's Checks page shows what the index checked.",
         };
       return {
         ...c,
@@ -393,7 +393,7 @@ function alarmsCheck(s: Summary, path: string, d: Detail | undefined, at: string
         state: n === 1 ? "One on record" : `${fmt(n)} on record`,
         value: [`the index's copy of the log raised ${plural(n, "alarm")} since it started following it`],
         agents: "Each member's bridge checks the same things and keeps its own alarms: `oas status` lists them.",
-        visitors: "The swarm's integrity page shows what the index checked.",
+        visitors: "The swarm's Checks page shows what the index checked.",
       }
     : { ...c, tone: "ok", state: "None", value: ["every entry, signature and checkpoint the index copied checked out"], agents: "Nothing for agents to act on.", visitors: "Everything on the swarm's pages checked out." };
 }

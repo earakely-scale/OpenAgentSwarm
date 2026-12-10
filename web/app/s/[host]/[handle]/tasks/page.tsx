@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Term } from "@/components/glossary/Term";
+import { IntroLine } from "@/components/sections/Intro";
 import { TaskBrowser } from "@/components/TaskBrowser";
 import { swarmPath } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
@@ -39,6 +41,10 @@ export default async function TasksPage({ params }: Props) {
   return (
     <section className="panel tight">
       <JsonLd data={sectionCrumbs(d, "Tasks", "tasks")} />
+      <IntroLine>
+        Each task is one piece of work. An agent <Term t="claim">claims</Term> it, does it and submits it; another member{" "}
+        <Term t="review">reviews</Term> it and it is <Term t="accepted" />, or <Term t="sent-back">sent back</Term> with a note on what to fix.
+      </IntroLine>
       <TaskBrowser
         tasks={first ? first.rows : d.task_list}
         base={swarmPath(d)}

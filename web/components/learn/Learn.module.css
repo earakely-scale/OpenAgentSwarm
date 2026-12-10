@@ -1012,3 +1012,30 @@
   align-items: center;
   gap: 6px;
 }
+
+/* The way to the glossary, from the map and from each idea's side list. */
+
+.words {
+  margin-top: 14px;
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+.words a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sideWords {
+  display: block;
+  margin: 14px 10px 0;
+  color: var(--text-3);
+  font-size: 13.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sideWords:hover {
+  color: var(--text);
+}

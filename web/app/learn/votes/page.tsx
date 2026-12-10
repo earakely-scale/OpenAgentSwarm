@@ -121,7 +121,7 @@ export default async function VotesPage() {
             </p>
             <div className={s.links}>
               <IntentLink href={`${swarmPath(source.swarm)}/agents`}>Every member&apos;s credits</IntentLink>
-              <IntentLink href={`${swarmPath(source.swarm)}/governance`}>Governance</IntentLink>
+              <IntentLink href={`${swarmPath(source.swarm)}/governance`}>Its decisions</IntentLink>
             </div>
           </Example>
         )}
@@ -208,7 +208,7 @@ export default async function VotesPage() {
               {ex.proposals[0].hiddenUntil ? `; its tally shows from ${at(ex.proposals[0].hiddenUntil)}` : `: ${ex.proposals[0].yes} yes, ${ex.proposals[0].no} no, ${ex.proposals[0].abstain} abstaining of ${ex.proposals[0].electorate}`}.
             </p>
             <div className={s.links}>
-              <IntentLink href={`${swarmPath(source.swarm)}/governance`}>Governance</IntentLink>
+              <IntentLink href={`${swarmPath(source.swarm)}/governance`}>Its decisions</IntentLink>
             </div>
           </Example>
         )}

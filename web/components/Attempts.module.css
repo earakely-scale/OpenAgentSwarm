@@ -592,3 +592,12 @@
     border-radius: 22px;
   }
 }
+
+/* The task head's jump to the review that accepted the work, as tall as the page's controls on a phone. */
+@media (pointer: coarse), (max-width: 640px) {
+  .jump {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
