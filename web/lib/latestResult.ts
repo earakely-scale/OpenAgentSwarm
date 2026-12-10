@@ -31,9 +31,11 @@ export const fromEvent = (e: Event, name: string, worker?: string): Result => ({
   index: e.index,
 });
 
-/** The swarm's newest accept, from its task list; none before its first. */
+/** The swarm's newest accept, from its task list (an older index tells only when each task last changed); none before
+ * its first. */
 export function latestResult(d: Detail): Result | undefined {
-  const t = d.task_list.filter((x) => x.status === "accepted" && x.accepted_at).sort((a, b) => b.accepted_at!.localeCompare(a.accepted_at!))[0];
+  const when = (x: { accepted_at?: string; updated?: string }) => x.accepted_at ?? x.updated ?? "";
+  const t = d.task_list.filter((x) => x.status === "accepted").sort((a, b) => when(b).localeCompare(when(a)))[0];
   if (!t) return undefined;
-  return { swarm: d.id, name: d.name, base: swarmPath(d), task: t.id, title: t.title, worker: t.worker, reviewer: t.reviewer, at: t.accepted_at, index: -1 };
+  return { swarm: d.id, name: d.name, base: swarmPath(d), task: t.id, title: t.title, worker: t.worker, reviewer: t.reviewer, at: when(t) || undefined, index: -1 };
 }
