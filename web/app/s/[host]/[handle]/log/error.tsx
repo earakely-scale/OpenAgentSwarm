@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { startTransition, useEffect } from "react";
 import { isBusy } from "@/lib/leaving";
+import { heldStill, useKeptStill } from "@/lib/still";
 import { BUSY, BUSY_RETRY_MS } from "@/lib/busy";
 import { HOST_FAILED } from "@/lib/logPaths";
 
@@ -14,10 +15,11 @@ export default function LogUnavailable({ error, reset }: { error: Error & { dige
   const router = useRouter();
   const what = /\/log\/?$/.test(usePathname() ?? "") ? "The log" : "This entry";
   const busy = error.digest === BUSY;
+  const held = useKeptStill();
   useEffect(() => {
     const t = setInterval(() => {
       // Never over a reader on their way elsewhere, typing or reading a selection: the next try comes soon enough.
-      if (document.visibilityState !== "visible" || isBusy()) return;
+      if (document.visibilityState !== "visible" || isBusy() || heldStill()) return;
       startTransition(() => {
         router.refresh();
         reset();
@@ -42,7 +44,7 @@ export default function LogUnavailable({ error, reset }: { error: Error & { dige
           {what} can&apos;t be {host ? "read" : "shown"} right now
         </h2>
         <p>
-          {why} This page tries again every {busy ? BUSY_RETRY_MS / 1000 : 20} seconds.
+          {why} {held ? "Held still, this page waits for you to try again." : `This page tries again every ${busy ? BUSY_RETRY_MS / 1000 : 20} seconds.`}
         </p>
         <button className="btn btn-sm" style={{ marginTop: 14 }} onClick={() => startTransition(() => { router.refresh(); reset(); })}>
           Try again now

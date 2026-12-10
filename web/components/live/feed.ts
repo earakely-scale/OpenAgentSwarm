@@ -72,9 +72,15 @@ export function listen(key: string, after: number, on: Listener = {}, opts: { st
   return withEngine((e) => e.listen(key, after, on, opts));
 }
 
-/** For useSyncExternalStore: calls f whenever the feed's snapshot changes. */
+/** For useSyncExternalStore: calls f whenever the feed's snapshot changes, and once when the engine it waited for has
+ * loaded, since what React read before then (no feed yet) may differ from the feed's snapshot by now. */
 export function watch(key: string, f: () => void): () => void {
-  return withEngine((e) => e.watch(key, f));
+  const late = !engine;
+  return withEngine((e) => {
+    const undo = e.watch(key, f);
+    if (late) f();
+    return undo;
+  });
 }
 
 export const snapshot = (key: string): FeedSnap | undefined => engine?.snapshot(key);

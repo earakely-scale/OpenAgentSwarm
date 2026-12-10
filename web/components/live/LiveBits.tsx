@@ -5,6 +5,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { SwarmOrbit } from "@/components/SwarmOrbit";
 import { plural } from "@/lib/format";
 import { holding, sentBack, total } from "@/lib/live";
+import { heldBadge, useHeldAt } from "@/lib/still";
 import styles from "./Live.module.css";
 import { useLive } from "./liveContext";
 import type { LiveStatus } from "./useSwarmStream";
@@ -18,7 +19,8 @@ const BADGE: Record<LiveStatus, { label: string; means: string }> = {
 
 /** How the page follows its swarm, in a word, with what that means on hover and for screen readers. */
 export function LiveBadge({ status, className }: { status: LiveStatus; className?: string }) {
-  const b = BADGE[status];
+  const at = useHeldAt();
+  const b = status === "held" && at !== null ? heldBadge(at) : BADGE[status];
   return (
     <span className={`${styles.badge} ${styles[status]}${className ? ` ${className}` : ""}`} title={`${b.label}: ${b.means}`}>
       <i aria-hidden="true" />

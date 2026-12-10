@@ -6,7 +6,7 @@ import { plural } from "@/lib/format";
 import { minutes, RULES, since, tiles, TONE_WORD, worst, type Bit, type Check, type Snapshot, type SwarmChecks } from "@/lib/status/model";
 import { SystemMap } from "./SystemMap";
 import s from "./Status.module.css";
-import { heldStill } from "@/lib/still";
+import { heldClock, heldStill, useHeldAt } from "@/lib/still";
 
 /** How often the page reads the status again while it's on screen: the route's answer is kept 30 s. */
 const POLL_MS = 30_000;
@@ -146,6 +146,7 @@ export function StatusBoard({ initial }: { initial: Snapshot }) {
   const [now, setNow] = useState(() => Date.parse(initial.at));
   const [unreachable, setUnreachable] = useState(false);
   const [said, setSaid] = useState("");
+  const held = useHeldAt();
   const last = useRef(0);
   const shown = useRef(initial.headline);
 
@@ -193,7 +194,7 @@ export function StatusBoard({ initial }: { initial: Snapshot }) {
       <header className={s.hero}>
         <p className={s.kicker}>
           <span className={`${s.live}${unreachable ? ` ${s.lost}` : ""}`} aria-hidden="true" />
-          Status · checked <Ago at={snap.at} now={now} /> · every 30 s
+          Status · checked <Ago at={snap.at} now={now} /> · {held === null ? "every 30 s" : `held still at ${heldClock(held)}`}
         </p>
         <h1 className={s.verdict}>
           <span className={s.orb} aria-hidden="true" />

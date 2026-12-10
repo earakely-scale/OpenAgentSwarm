@@ -18,6 +18,12 @@ html[data-still]::view-transition-new(*) {
   animation: none !important;
 }
 
+/* What an animation draws in, where motion is welcome, shows whole: the import graph's edges. */
+html[data-still] .map-svg.imports .edges path {
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+}
+
 /* A move under way still shows that it is, as a bar that stays put. */
 html[data-still] .nav-progress[data-on]::before {
   width: auto;

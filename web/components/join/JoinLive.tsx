@@ -14,7 +14,7 @@ import { Accepted, FirstTask, FollowMine } from "./FirstTask";
 import { fromNow, useClock } from "./clock";
 import { JoinHelp } from "./JoinHelp";
 import s from "./JoinLive.module.css";
-import { heldStill, isStill } from "@/lib/still";
+import { heldClock, heldStill, isStill, useHeldAt } from "@/lib/still";
 
 const BADGE: Record<LiveStatus, { label: string; means: string }> = {
   live: { label: "Live", means: "the page checks the swarm for new entries every few seconds" },
@@ -281,7 +281,8 @@ function StageLine({ target, agent, member, status, since, armed, taken, onDismi
 }
 
 function Badge({ status }: { status: LiveStatus }) {
-  const b = BADGE[status];
+  const at = useHeldAt();
+  const b = status === "held" && at !== null ? { label: `Held still · ${heldClock(at)}`, means: `the site is held still since ${heldClock(at)}, so the page checks nothing until it's let go` } : BADGE[status];
   return (
     <span className={`${liveStyles.badge} ${liveStyles[status]}`} title={`${b.label}: ${b.means}`}>
       <i aria-hidden="true" />

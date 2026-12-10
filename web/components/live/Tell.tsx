@@ -4,6 +4,7 @@ import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { LiveEvent } from "@/lib/live";
 import { keyOf } from "@/lib/liveEvent";
 import { sayArrival } from "@/lib/liveSay";
+import { heldBadge, useHeldAt } from "@/lib/still";
 import type { FeedStatus, Via } from "./feed";
 import s from "./Tell.module.css";
 
@@ -75,13 +76,16 @@ export function LiveBar({ status, via, count, className }: { status: FeedStatus;
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const id = useId();
+  const at = useHeldAt();
   const counted = count > 0 ? `; ${count === 1 ? "1 update" : `${count.toLocaleString("en-US")} updates`} since you opened it` : "";
-  const says = `${STATUS[status]}: ${means(status, via)}${counted}`;
+  const held = status === "held" && at !== null ? heldBadge(at) : undefined;
+  const label = held?.label ?? STATUS[status];
+  const says = `${label}: ${held?.means ?? means(status, via)}${counted}`;
   return (
     <div className={`${s.bar}${className ? ` ${className}` : ""}`}>
       <span className={`${s.status} ${s[status]}`} title={says}>
         <i aria-hidden="true" />
-        <span aria-hidden="true">{STATUS[status]}</span>
+        <span aria-hidden="true">{label}</span>
         {count > 0 && (
           <b className={s.count} aria-hidden="true">
             +{count.toLocaleString("en-US")}

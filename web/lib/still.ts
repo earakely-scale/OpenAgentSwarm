@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** The localStorage key that holds "on" while a reader holds the site still. */
 export const STILL_KEY = "oas:still";
@@ -81,3 +81,34 @@ function onKept(cb: () => void) {
 
 /** The reader's own choice to hold the site still, as a component renders it. */
 export const useKeptStill = () => useSyncExternalStore(onKept, keptStill, () => false);
+
+/** Calls `cb` when the reader lets the site go, in this tab or another: a page that read nothing meanwhile catches up. */
+export function onLetGo(cb: () => void) {
+  let held = keptStill();
+  return onKept(() => {
+    const was = held;
+    held = keptStill();
+    if (was && !held) cb();
+  });
+}
+
+/**
+ * When what the part shows was held still: the moment the reader held the site, or the part first showed held (a page
+ * opened or moved to while held reads as it was then); null while it isn't held. Its relative times ("3 min ago") hold
+ * as of then, and the part says so.
+ */
+export function useHeldAt(): number | null {
+  const held = useKeptStill();
+  const [at, setAt] = useState<number | null>(null);
+  useEffect(() => setAt(held ? Date.now() : null), [held]);
+  return at;
+}
+
+/** The reader's time of day a part was held still at, as "14:03". */
+export const heldClock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** A status held still says since when, which is the moment its times ("3 min ago") count from. */
+export const heldBadge = (at: number) => ({
+  label: `Held still · ${heldClock(at)}`,
+  means: `you held the site still at ${heldClock(at)}, so the page shows what it had then, its times as they stood then, until you let it go`,
+});
