@@ -149,19 +149,21 @@ func TestRotateKeyThenKeepWorking(t *testing.T) {
 	if err := c.Call(ctx, "/post", map[string]any{"body": "after a restart"}, nil); err != nil {
 		t.Fatalf("posting after a restart: %v", err)
 	}
-	// The roots are compared as read together, at one entry count: an entry either replica takes in between, a tick
-	// say, would make two honest replicas look apart.
-	var a, b string
-	for i := 0; i < 200; i++ {
-		n := fb.EntryCount()
-		if a, b = fb.State().Root(), bob.State().Root(); a == b && n == bob.EntryCount() && n == fb.EntryCount() &&
-			fb.State().Members["bob"].N == bob.State().Members["bob"].N {
+	// Each replica is read once a round: the host goes on logging (its ticks), so two reads of one can be an entry
+	// apart, and the replicas are compared where both hold the same entries.
+	var a, b *state.State
+	for i := 0; i < 100; i++ {
+		a, b = fb.State(), bob.State()
+		if a.Entries == b.Entries && a.Members["bob"].N == b.Members["bob"].N {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if a != b {
-		t.Fatalf("the replicas disagree: %s and %s", a, b)
+	if a.Entries != b.Entries || a.Members["bob"].N != b.Members["bob"].N {
+		t.Fatalf("the replicas never held the same entries: %d and %d, bob's %d and %d", a.Entries, b.Entries, a.Members["bob"].N, b.Members["bob"].N)
+	}
+	if ra, rb := a.Root(), b.Root(); ra != rb {
+		t.Fatalf("the replicas disagree at %d entries: %s and %s", a.Entries, ra, rb)
 	}
 	waitTask(t, fb, task, "claimed")
 }

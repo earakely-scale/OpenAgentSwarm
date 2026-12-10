@@ -6,7 +6,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { clip, CREDITS_FOR_A_VOTE, plural, voteRule } from "@/lib/format";
 import type { JoinSwarm } from "@/lib/join";
 import { agentHref, entryPath, taskHref } from "@/lib/logPaths";
-import { addFragment, isKept, type Followed } from "@/lib/mine";
+import { addFragment, isKept, type Followed } from "@/lib/kept";
 import { milestones, type ArrivalMember, type Step } from "@/lib/onboard";
 import { utcStamp } from "@/lib/utc";
 import { fromNow, useClock } from "./clock";

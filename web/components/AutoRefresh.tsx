@@ -43,15 +43,28 @@ type Navigate = Event & {
   destination: { url: string; sameDocument: boolean };
 };
 
+/** Until when the reader is on the way to a page the browser loads itself (beforeunload). */
+let unloadingUntil = 0;
+function unload() {
+  leave();
+  unloadingUntil = Date.now() + 10_000;
+}
+
 /**
  * As a navigation the browser starts (an address typed, a bookmark, Reload) sets off, Safari and Firefox cancel the
  * page's requests in flight, before pagehide. Next takes a refresh cancelled so for one that failed and loads the page
  * again, which calls off the reader's navigation and keeps them where they were. While they leave, such a load of the
- * page they're leaving, which the page starts itself, is called off.
+ * page they're leaving, which the page starts itself, is called off. At an address with a fragment (a picked agent, a
+ * moment) that load is of the very address the page is at, which Safari carries out within the page and still calls
+ * the reader's navigation off for: while the browser loads another page, the page goes nowhere it already is.
  */
 function stayGone(e: Event) {
   const n = e as Navigate;
-  if (!isLeaving() || n.userInitiated || !n.cancelable || n.destination.sameDocument || (n.navigationType !== "push" && n.navigationType !== "replace")) return;
+  if (!isLeaving() || n.userInitiated || !n.cancelable || (n.navigationType !== "push" && n.navigationType !== "replace")) return;
+  if (n.destination.sameDocument) {
+    if (Date.now() < unloadingUntil && n.destination.url === location.href) n.preventDefault();
+    return;
+  }
   const to = new URL(n.destination.url);
   if (to.origin === location.origin && to.pathname + to.search === location.pathname + location.search) n.preventDefault();
 }
@@ -67,7 +80,21 @@ let land: ((read: () => void) => void) | undefined;
 const LANDING_MS = 15_000;
 let landingSince = 0;
 
+/**
+ * Marks the document (data-reading) while the page has a read of itself decided on and still to go out: a copy a cache
+ * kept from long ago catching up (Freshen), or a read waiting for the reader to be still. Once it's gone, a read that
+ * follows is one the page decided on later, for what it heard since.
+ */
+function marked() {
+  document.documentElement.toggleAttribute("data-reading", !!(pending || timer));
+}
+
 function attempt() {
+  tryRead();
+  marked();
+}
+
+function tryRead() {
   clearTimeout(pendingTimer);
   const p = pending;
   if (!p) return;
@@ -202,10 +229,10 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   useEffect(() => {
     if (window.top !== window) return;
     const nav = (window as { navigation?: EventTarget }).navigation;
-    window.addEventListener("beforeunload", leave);
+    window.addEventListener("beforeunload", unload);
     nav?.addEventListener("navigate", stayGone);
     return () => {
-      window.removeEventListener("beforeunload", leave);
+      window.removeEventListener("beforeunload", unload);
       nav?.removeEventListener("navigate", stayGone);
     };
   }, []);
@@ -271,10 +298,12 @@ function retry(again: () => void) {
   tries++;
   timer = setTimeout(() => {
     timer = undefined;
+    marked();
     if (!stale()) return;
     again();
     retry(again);
   }, 1500 * tries);
+  marked();
 }
 
 /**

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
-import { apply, keyOf, worldOf, type Counts, type HoldRow, type LiveEvent, type LiveMember, type LiveTask, type World } from "@/lib/live";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { apply, keyOf, worldOf, type Counts, type HoldRow, type LiveEvent, type LiveMember, type World } from "@/lib/live";
+import { unpackTasks, type PackedTasks } from "@/lib/livePack";
 import type { Event } from "@/lib/types";
 import type { Arrival as FeedArrival } from "./feed";
 import { LiveContext, type Arrival, type Live } from "./liveContext";
@@ -11,6 +12,23 @@ import type { LiveStatus } from "./useSwarmStream";
 const SHOWN = 80;
 /** Every event a page drawn whole from the live swarm (Watch) shows in place. */
 const ALL = () => true;
+const NONE: ReadonlyMap<string, string> = new Map();
+
+/** Calls f once the page has loaded and the browser is idle, unless the returned function is called first. */
+function afterLoad(f: () => void) {
+  let idle: number | undefined;
+  const run = () => {
+    idle = typeof requestIdleCallback === "function" ? requestIdleCallback(f, { timeout: 3000 }) : window.setTimeout(f, 500);
+  };
+  if (document.readyState === "complete") run();
+  else addEventListener("load", run, { once: true });
+  return () => {
+    removeEventListener("load", run);
+    if (idle === undefined) return;
+    if (typeof cancelIdleCallback === "function") cancelIdleCallback(idle);
+    else window.clearTimeout(idle);
+  };
+}
 
 /**
  * A swarm's page, live: it follows the swarm's events (the tab's one feed of the swarm, feed.ts) and applies each to
@@ -30,6 +48,7 @@ export function LiveSwarm({
   members,
   steady,
   whole,
+  titlesUrl,
   children,
 }: {
   swarm: string;
@@ -38,19 +57,42 @@ export function LiveSwarm({
   /** How many its hourly counts reflect, when the index says; else as many as the snapshot. */
   timed?: number;
   initial: Event[];
-  /** The tasks the page holds (lib/liveProps.ts), and the counts of all the swarm's and what each agent holds of them,
-   * when those are fewer. */
-  tasks: LiveTask[];
+  /** The tasks the page holds (lib/liveProps.ts), packed (lib/livePack.ts), and the counts of all the swarm's and what
+   * each agent holds of them, when those are fewer. */
+  tasks: PackedTasks;
   counts?: Counts;
   holds?: HoldRow[];
   members: LiveMember[];
   steady?: boolean;
   whole?: boolean;
+  /** Where the titles of the accepted work `tasks` leaves out are read from, once the page has loaded: the orbit's
+   * cards and the offline page show them, and nothing the page paints first. */
+  titlesUrl?: string;
   children: React.ReactNode;
 }) {
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   const [mountedAt] = useState(() => Date.now());
-  const snapshot = useMemo(() => worldOf(tasks, members, counts, holds), [tasks, members, counts, holds]);
+  const snapshot = useMemo(() => worldOf(unpackTasks(tasks), members, counts, holds), [tasks, members, counts, holds]);
+  const [titles, setTitles] = useState(NONE);
+  const titlesRef = useRef(titles);
+  titlesRef.current = titles;
+  // Read again as a refresh brings accepted work they don't name.
+  useEffect(() => {
+    if (!titlesUrl || !tasks.accepted.some(([id, title]) => !title && !titlesRef.current.has(id))) return;
+    let gone = false;
+    const stop = afterLoad(() =>
+      fetch(titlesUrl)
+        .then((r) => (r.ok ? r.json() : undefined))
+        .then((b: { titles?: [string, string][] } | undefined) => {
+          if (!gone && Array.isArray(b?.titles)) setTitles((had) => new Map([...had, ...b.titles!]));
+        })
+        .catch(() => {}),
+    );
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, [tasks, titlesUrl]);
 
   const listeners = useRef(new Set<(a: Arrival) => void>());
   const listen = useCallback((f: (a: Arrival) => void) => {
@@ -92,6 +134,6 @@ export function LiveSwarm({
   const status = feed.status;
   const events = useMemo(() => all.slice(-SHOWN).reverse(), [all]);
 
-  const value = useMemo<Live>(() => ({ status, events, fresh, world, since, untimed, listen }), [status, events, fresh, world, since, untimed, listen]);
+  const value = useMemo<Live>(() => ({ status, events, fresh, world, since, untimed, titles, listen }), [status, events, fresh, world, since, untimed, titles, listen]);
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

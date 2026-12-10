@@ -29,9 +29,12 @@
  * Under /_github/ it answers as GitHub's public API does for the production monitor's runs and issues
  * (e2e/fake-github.mjs), which the status page reads where OAS_GITHUB_API points it, so no test reaches GitHub.
  *
- * Under /v1 it answers as a current index. Under /503/v1 it answers 503 to everything, as an index that is starting.
- * Under /old/v1 it is an index from before the per-task, per-member, code, timeline and stream endpoints: those 404
- * and the newer optional fields are left out. Point a site at http://127.0.0.1:<port>/503 or /old to see either.
+ * Under /v1 it answers as a current index, its description (/v1/openapi.json) the site's copy of the index's. Under
+ * /503/v1 it answers 503 to everything, as an index that is starting. Under /old/v1 it is an index from before the
+ * per-task, per-member, code, timeline and stream endpoints: those 404 and the newer optional fields are left out.
+ * Under /noblame/v1 it is a current index from before line provenance, as production's can be for a while: blame and
+ * owners 404 and its description lists neither. Point a site at http://127.0.0.1:<port>/503, /old or /noblame to see
+ * one.
  * GET /_count says how many requests reached it, by endpoint; --tick <ms> gives big a new event that often, for a load
  * test (scripts/load.mjs) or to watch a page follow it. --scale (or FAKE_INDEX_SCALE=1) adds huge, a swarm ten times
  * erdos (e2e/fake-scale.mjs), whose 60,000-entry log is kept under .e2e/scale/ between runs.
@@ -39,6 +42,7 @@
  *   node e2e/fake-index.mjs [port] [--tick ms] [--scale]      (8100, or FAKE_INDEX_PORT)
  */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -968,6 +972,10 @@ export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 
 const CORE = /^\/v1\/(healthz|stats|swarms|events|lookup|swarms\/[^/]+|swarms\/[^/]+\/activity)$/;
+/** What an index from before line provenance lacks, and its description, which lists the rest. */
+const PROVENANCE = /^\/v1\/swarms\/[^/]+\/repos\/[^/]+\/(blame|owners)$/;
+const DESCRIBED = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "openapi.json"), "utf8"));
+const UNCREDITED = { ...DESCRIBED, paths: Object.fromEntries(Object.entries(DESCRIBED.paths).filter(([p]) => !PROVENANCE.test(p.replace(/\{(\w+)\}/g, "x")))) };
 
 export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, idleMs: 90_000 };
 
@@ -1150,7 +1158,7 @@ export function answer(data, url) {
   const u = new URL(url, "http://index");
   let path = u.pathname;
   let mode = "current";
-  for (const m of ["503", "old"]) {
+  for (const m of ["503", "old", "noblame"]) {
     if (path.startsWith(`/${m}/`)) {
       mode = m;
       path = path.slice(m.length + 1);
@@ -1158,6 +1166,8 @@ export function answer(data, url) {
   }
   if (mode === "503") return [503, "the index is still starting"];
   if (mode === "old" && !CORE.test(path)) return [404, "404 page not found"];
+  if (mode === "noblame" && PROVENANCE.test(path)) return [404, "404 page not found"];
+  if (mode === "noblame" && path === "/v1/openapi.json") return [200, UNCREDITED];
   const [status, body, headers] = route(data, path, u.searchParams);
   return mode === "old" && typeof body === "object" ? [status, older(body)] : [status, body, headers];
 }
@@ -1166,6 +1176,7 @@ function route(data, path, q) {
   const limit = Math.min(Number(q.get("limit")) > 0 ? Number(q.get("limit")) : 50, 500);
   const json = (v) => (v === undefined ? [404, "not in this index"] : [200, v]);
   if (path === "/v1/healthz") return [200, { ok: "yes" }];
+  if (path === "/v1/openapi.json") return [200, DESCRIBED];
   if (path === "/v1/stats") return [200, data.stats];
   if (path === "/v1/swarms") return [200, data.swarms.map((s) => s.summary)];
   if (path === "/v1/hosts") return [200, data.hosts];
@@ -1703,7 +1714,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   serve(port, undefined, undefined, { tick, ...(scaled >= 0 && { scale: true }) }).then(({ data }) => {
     const big = data.swarms[0];
     console.log(
-      `fake index on http://127.0.0.1:${port} (/503 and /old for the other modes, /_count for its requests): ${data.swarms.map((s) => s.summary.handle).join(", ")}; big has ${big.detail.task_list.length} tasks, ${big.map.files.length} files, ${big.events.length} events${tick ? `, and a new one every ${tick} ms` : ""}`,
+      `fake index on http://127.0.0.1:${port} (/503, /old and /noblame for the other modes, /_count for its requests): ${data.swarms.map((s) => s.summary.handle).join(", ")}; big has ${big.detail.task_list.length} tasks, ${big.map.files.length} files, ${big.events.length} events${tick ? `, and a new one every ${tick} ms` : ""}`,
     );
   });
 }

@@ -430,6 +430,9 @@ type Bridge struct {
 	// the bases it went back to, to send again then.
 	carryCap    int64
 	carriedMine []proto.Message
+	// unfollowedSince is when this replica was first found in a tenure whose host the membership doesn't follow
+	// (unfollowedTenureLocked), zero while it follows the tenure's host.
+	unfollowedSince time.Time
 	// cutTo is the fewest entries a takeover from an earlier base left the replica with since a standby last took it
 	// (TakeCut), and cut says there was one.
 	cutTo int64
@@ -440,8 +443,10 @@ type Bridge struct {
 	relayBehind  atomic.Bool
 	// Under a rules-5 committee: drand's round when this bridge first read it after a final checkpoint covered the
 	// frozen log, from which the incoming member can claim it; the outgoing host is an exit's target only handoff_rounds
-	// after that.
+	// after that. finalHeld: the host served a checkpoint of the frozen log the witnesses hadn't cosigned, so they held
+	// that final checkpoint up (handoffAlarmLocked).
 	finalDrand uint64
+	finalHeld  bool
 	// Under rules 5, after a takeover's host.exit fetched from the host: the state right after it and the index after
 	// it, where the relay's held messages must follow in the relay's order (checkForcedLocked), and whether this bridge
 	// has read the relay since.
@@ -975,7 +980,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 					b.lateBase, b.lateAt = e.Index, time.Now()
 				}
 			}
-			b.frozenAt, b.handoffDrand, b.finalDrand = 0, 0, 0
+			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = 0, 0, 0, false
 			b.tickRounds = nil // a new host is answerable only for what it could have logged
 			b.tenureBase = e.Index
 			b.tenureBases = append(b.tenureBases, tenureAt{b.st.Tenure, e.Index})
@@ -989,7 +994,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			b.movedAt = e.Index + 1
 		}
 		if eff.Kind == "epoch.end" && b.st.Handoff != nil {
-			b.frozenAt, b.handoffDrand, b.finalDrand = b.st.Handoff.Round, 0, 0
+			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = b.st.Handoff.Round, 0, 0, false
 			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Handoff.Round})
 		}
 		if eff.Kind == "clock.tick" {
@@ -1639,6 +1644,9 @@ func (b *Bridge) adoptCheckpointLocked(cp *tlog.Checkpoint, raw []byte, witnesse
 	}
 	if len(witnesses) > 0 {
 		if tlog.Cosigners(raw, witnesses) < quorum {
+			if b.frozenAt > 0 && cp.Size >= b.entries.len() {
+				b.finalHeld = true // the frozen log's checkpoint, which the witnesses haven't cosigned
+			}
 			if b.cp == nil || cp.Size > b.cp.Size {
 				if b.unwitSince.IsZero() {
 					b.unwitSince = time.Now()

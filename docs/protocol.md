@@ -1907,8 +1907,12 @@ after when the host leads the next too).
 (logging what it holds, as before a tick) and logs `epoch.end`: at drand's latest round when another member leads its
 epoch, else at `TermEnd` itself. The standby `moving` names takes the frozen log over as a voted move's standby does: once
 its cosigned copy covers it, it posts a `host.move` notice to the relay, and if that notice is the next tenure's first,
-imports the log with its `host.exit`. A standby whose host handed the swarm on stops serving that tenure once its copy
+imports the log with its `host.exit`. A standby whose host handed the swarm on stops hosting that tenure once its copy
 follows a later one (the folder is kept aside as `.retired-<handle>`) and takes the swarm over again at its next turn.
+It still serves that tenure read-only, its entries, tiles, proofs, latest witnessed checkpoint and card as they stood
+(no send, upload or event stream, nothing new logged or signed), until its copy follows a tenure two past it or the
+standby restarts, so that a member that missed the `epoch.end` reaches the freeze
+([relay-replacement.md](rules-5/relay-replacement.md#replacing-a-relay-that-is-lost)).
 Until then it serves that tenure's log, past the base of an exit that left it too: a bridge that goes back to an exit's
 base takes entries from the exit's host from then on, never again from the host it left.
 A standby's host holds every swarm it loads at start, logging nothing there, until the standby's copy has read the

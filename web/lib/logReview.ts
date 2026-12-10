@@ -1,7 +1,7 @@
 import "server-only";
 import { getMember, getTask } from "./api";
 import type { ReviewOutcome } from "./logEffects";
-import type { EntryView } from "./logEntry";
+import type { EntryView } from "./logView";
 import type { Detail, Post } from "./types";
 
 /** The posts a task's thread keeps, newest (MaxThreadPosts in internal/index). */

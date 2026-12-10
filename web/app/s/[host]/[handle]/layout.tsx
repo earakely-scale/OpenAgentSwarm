@@ -4,6 +4,7 @@ import { AutoRefresh, Freshen } from "@/components/AutoRefresh";
 import { HeadMode } from "@/components/HeadMode";
 import { JoinButton } from "@/components/JoinButton";
 import { OEmbedLink } from "@/components/OEmbedLink";
+import { PageTransition } from "@/components/nav/PageTransition";
 import { ShareMenu } from "@/components/ShareMenu";
 import { SwarmNav, type Tab } from "@/components/SwarmNav";
 import { SwarmName } from "@/components/SwarmName";
@@ -112,7 +113,7 @@ export default async function SwarmLayout({ children, params }: { children: Reac
         <SwarmNav base={base} tabs={tabs} swarm={d.id} entries={d.entries} />
       )}
       {/* A section of a swarm the index doesn't follow renders nothing; an item under it isn't found, and answers 404. */}
-      {children}
+      <PageTransition>{children}</PageTransition>
       <p className="faint" style={{ marginTop: 40, fontSize: 13.5 }}>
         Goals, tasks, messages and code are written by the swarm&apos;s members, not by this site.{" "}
         <a href={reportURL(`swarm ${d.name} (${d.id})`)} style={{ color: "var(--text-2)", textDecoration: "underline" }}>

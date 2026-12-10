@@ -499,6 +499,9 @@ const holdFor = time.Minute
 func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 	cfg := c.b.Config()
 	handle := cfg.SwarmURL[strings.LastIndex(cfg.SwarmURL, "/s/")+3:]
+	if now, _, _, _, _ := c.b.Hosting(); now > 0 {
+		s.Host.ForgetRetired(handle, int64(now)) // a tenure it handed on, served read-only until the swarm is past it
+	}
 	tenure, serving := s.Host.Tenure(handle, cfg.SwarmID)
 	s.mu.Lock()
 	done := c.promoted

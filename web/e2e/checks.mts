@@ -38,9 +38,14 @@ const REFUSED = /^Fetch API cannot load (\S+) due to access control checks\.$/m;
 /** Next's word for a read of the page whose request failed. Safari and Firefox cancel a page's requests as a navigation
  * of it starts, before the pagehide Next waits for to keep quiet, so a refresh in flight as the test moves the page says
  * it (and stays out of the way, components/AutoRefresh.tsx). Said within a moment of a navigation of the page, the read
- * is the leaving page's; the test's servers drop no connection, so it can't be another failure. */
-const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. TypeError: (Load failed|NetworkError when attempting to fetch resource\.)/;
+ * is the leaving page's; the test's servers drop no connection, so it can't be another failure. The error comes as its
+ * text, or, from a Firefox page already on its way out, as a handle Playwright can no longer read (JSHandle@object). */
+const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. (TypeError: (Load failed|NetworkError when attempting to fetch resource\.)|JSHandle@object$)/;
 const LEFT_MS = 2000;
+/** Firefox's word for a static file the site's worker answers (lib/pwa/worker.ts) whose load a navigation of the page
+ * called off (NS_BINDING_ABORTED): the worker's fetch of it is cancelled with it, its answer fails, and Firefox says so
+ * of the page it leaves. Within a moment of a navigation of the page, it is the leaving page's, as LEFT_READ is. */
+const LEFT_LOAD = /^\[JavaScript Error: "Failed to load ‘\S+\/_next\/static\/\S+’\. A ServiceWorker intercepted the request and encountered an unexpected error\."/;
 
 type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
 
@@ -105,7 +110,7 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
     const where = m.location().url;
     if (where && own && (where === own() || documents.has(where)) && m.text().startsWith("Failed to load resource")) return;
     if (allow?.test(`${m.text()} ${where}`)) return;
-    const left = LEFT_READ.test(m.text());
+    const left = LEFT_READ.test(m.text()) || LEFT_LOAD.test(m.text());
     if (left && Date.now() - moved <= LEFT_MS) return;
     const said = `console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`;
     problems.push(said);
@@ -237,6 +242,37 @@ export async function zooms(page: Page): Promise<string[]> {
       .slice(0, 5)
       .map((el) => `${el.tagName.toLowerCase()} "${el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? el.id}" is ${getComputedStyle(el).fontSize}`);
   });
+}
+
+/**
+ * The colour-contrast problems in `scope` at the first frame of its arrival: what a row that has just arrived says while
+ * its light is brightest, which axe on a settled page never sees. Its animations are started again and held there,
+ * however long ago it arrived, so a slow runner checks what a fast one does; a row that lights nothing up says so,
+ * unless the reader asked for less motion, when it stays as it rests.
+ */
+export async function contrastAsItArrives(page: Page, scope: string): Promise<string[]> {
+  const at = page.locator(scope).first();
+  const { held, still } = await at.evaluate((el) => {
+    const each = [el, ...el.querySelectorAll("*")] as HTMLElement[];
+    for (const e of each) e.style.setProperty("animation-name", "none");
+    void el.getBoundingClientRect();
+    for (const e of each) {
+      e.style.removeProperty("animation-name");
+      if (!e.getAttribute("style")) e.removeAttribute("style");
+    }
+    const all = each.flatMap((e) => e.getAnimations());
+    for (const a of all) {
+      a.pause();
+      a.currentTime = 0;
+    }
+    return { held: all.length, still: matchMedia("(prefers-reduced-motion: reduce)").matches };
+  });
+  if (!held) return still ? [] : [`${scope} lights nothing up as it arrives`];
+  if (page.context().browser()?.browserType().name() === "firefox")
+    await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
+  const r = await new AxeBuilder({ page }).include(scope).withRules(["color-contrast"]).analyze();
+  await at.evaluate((el) => [el, ...el.querySelectorAll("*")].flatMap((e) => e.getAnimations()).forEach((a) => a.finish()));
+  return r.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} ${n.html.replace(/\s+/g, " ").slice(0, 100)}`));
 }
 
 /** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */

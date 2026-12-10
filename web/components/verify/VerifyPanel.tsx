@@ -1,7 +1,6 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { hostApi, logPath, savedKey } from "@/lib/logPaths";
 import type { Job, JobEvent } from "@/lib/verify/job";
@@ -11,7 +10,9 @@ import { fmt, mb, secs, when } from "./format";
 import s from "./VerifyPanel.module.css";
 
 const loadVerdict = () => import("./Verdict");
-const VerdictView = dynamic(loadVerdict, { ssr: false });
+/** React's lazy rather than next/dynamic: a verdict exists only after a run, and next/dynamic's runtime would load
+ * with every page that shows the panel. */
+const VerdictView = lazy(loadVerdict);
 
 type Props = {
   host: string;
@@ -356,7 +357,13 @@ export function VerifyPanel({ host, handle, swarm, entries, witnessKeys, quorum,
       <div className="sr-only" aria-live="polite">
         {said}
       </div>
-      <div role="status">{(v || st.crash) && <VerdictView v={v} crash={st.crash} tamper={st.tamper} changed={st.changed} host={host} handle={handle} />}</div>
+      <div role="status">
+        {(v || st.crash) && (
+          <Suspense>
+            <VerdictView v={v} crash={st.crash} tamper={st.tamper} changed={st.changed} host={host} handle={handle} />
+          </Suspense>
+        )}
+      </div>
 
       <details className={s.demo}>
         <summary>Tamper demo: watch the check catch a change</summary>

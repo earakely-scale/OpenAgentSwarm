@@ -1,15 +1,18 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as Click, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as Click, type ReactNode } from "react";
 import { useShortcuts } from "@/components/keys/registry";
 import { openHelp } from "@/components/keys/settings";
 import { plural } from "@/lib/format";
 import type { ChangeSource, FileLines, RangeOption, ReviewChange, ReviewFile } from "@/lib/reviewTypes";
-import { Sheet } from "../Sheet";
 import { CAP, FileDiff } from "./FileDiff";
 import { FileTree } from "./FileTree";
 import s from "./Review.module.css";
+
+/** The sheets a phone opens the files and the rail in, loaded as one is reached for: a desk never opens them. */
+const loadSheet = () => import("../Sheet");
+const Sheet = lazy(() => loadSheet().then((m) => ({ default: m.Sheet })));
 
 const HEX = /^[0-9a-f]{7,64}$/;
 const VIEW = "oas:review:view";
@@ -651,7 +654,7 @@ export function ChangeReview({ initial, source, ranges = [], defaultLabel, brows
       </div>
 
       <div className={`${s.dock}${docked ? "" : ` ${s.dockAway}`}`}>
-        <button type="button" className={s.dockBtn} onClick={() => setTreeSheet(true)} disabled={!n}>
+        <button type="button" className={s.dockBtn} onPointerDown={() => void loadSheet()} onClick={() => setTreeSheet(true)} disabled={!n}>
           Files <b>{n}</b>
         </button>
         <div className={s.dockNav}>
@@ -664,23 +667,25 @@ export function ChangeReview({ initial, source, ranges = [], defaultLabel, brows
           </button>
         </div>
         {rail && (
-          <button type="button" className={s.dockBtn} onClick={() => setRailSheet(true)}>
+          <button type="button" className={s.dockBtn} onPointerDown={() => void loadSheet()} onClick={() => setRailSheet(true)}>
             <span className={`${s.dot} ${tone}`} aria-hidden="true" />
             {railLabel}
           </button>
         )}
       </div>
 
-      {treeSheet && (
-        <Sheet eyebrow={plural(n, "file")} title="Changed files" onClose={() => setTreeSheet(false)}>
-          <FileTree files={files} current={current} viewed={seen} onPick={pick} />
-        </Sheet>
-      )}
-      {railSheet && rail && (
-        <Sheet title={railLabel} onClose={() => setRailSheet(false)} wide>
-          <div className={s.railSheet}>{rail}</div>
-        </Sheet>
-      )}
+      <Suspense>
+        {treeSheet && (
+          <Sheet eyebrow={plural(n, "file")} title="Changed files" onClose={() => setTreeSheet(false)}>
+            <FileTree files={files} current={current} viewed={seen} onPick={pick} />
+          </Sheet>
+        )}
+        {railSheet && rail && (
+          <Sheet title={railLabel} onClose={() => setRailSheet(false)} wide>
+            <div className={s.railSheet}>{rail}</div>
+          </Sheet>
+        )}
+      </Suspense>
     </div>
   );
 }

@@ -1,24 +1,9 @@
 /** A swarm's history as a 30-second film: a title card, the orbit's replay with its clock and counters, an end card. */
 
 import { swarmPath } from "./format";
-import {
-  eventsOf,
-  MAX_MEMBERS,
-  nowSnap,
-  rankMembers,
-  replayStart,
-  replayTo,
-  ringInitials,
-  TALL,
-  WIDE,
-  type Ev,
-  type Geo,
-  type OrbitMember,
-  type OrbitTask,
-  type Replay,
-  type Snap,
-} from "./orbit";
+import { MAX_MEMBERS, nowSnap, rankMembers, ringInitials, TALL, WIDE, type Ev, type Geo, type OrbitMember, type OrbitTask, type Snap } from "./orbit";
 import { fit, INK, OrbitMotion, paintOrbit, type Fonts, type Spark } from "./orbitCanvas";
+import { eventsOf, replayStart, replayTo, type Replay } from "./orbitReplay";
 import type { Detail, Timeline } from "./types";
 
 export const FPS = 30;

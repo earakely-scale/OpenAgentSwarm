@@ -124,8 +124,10 @@ of an epoch long gone.
 4. Bridges follow the relay's first notice as for a move, and repoint once the new leader serves the swarm with the
    `host.exit` at the base and a card naming its key. A replica that holds exactly the frozen log keeps its state rather
    than replaying from the genesis: the state at the base is the state it holds.
-5. The outgoing host stops serving the frozen tenure once its own standby copy follows the new leader, and keeps a copy
-   as a standby until its next turn, when it imports again under that tenure's origin.
+5. The outgoing host stops hosting the frozen tenure once its own standby copy follows the new leader, and keeps a copy
+   as a standby until its next turn, when it imports again under that tenure's origin. It goes on serving the frozen
+   tenure read-only (its entries, tiles, latest witnessed checkpoint and card, nothing logged or signed) until its copy
+   follows a tenure two past it, so that a member that missed the `epoch.end` reaches the freeze.
 
 `host.exit` under rules 5 with a committee: its target stays in `standbys` (rules 4 drops it), and must not be the
 current host but during a handoff. During a handoff the target `moving` names needs no signatures; any other member,
@@ -291,7 +293,10 @@ alarm names that instead: the relay, while the bridge can't read it and hasn't f
 next tenure, with its refusal; the frozen log, while no final checkpoint covers it (the member's copy cosigns only final
 checkpoints, so it can't claim the log); the relay's witnesses, while the member's `host.move` waits for them; or an
 exit that came first meanwhile. Once the relay answers again or takes a post, or what the alarm named lets go, the
-member has `handoff_rounds` from then. Members still exit on the handoff's own deadline: only the alarm waits.
+member has `handoff_rounds` from then. Members still exit on the handoff's own deadline: only the alarm waits. A final
+checkpoint that came before the stall was due holds nothing, as the witnesses cosign any freeze within a few rounds,
+unless the host served the frozen log's checkpoint without their cosignatures first: then the witnesses held it, the
+member couldn't claim the log before they cosigned, and it has `handoff_rounds` from then, however close to the stall.
 
 A bridge sees only its own posts' answers, so it counts the relay as refusing them once the relay refused three in a row
 in the tenure for their proofs, and took none since, nor any one's proof: a 401, a proof of membership the relay doesn't
