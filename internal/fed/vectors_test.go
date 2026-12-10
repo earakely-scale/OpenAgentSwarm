@@ -36,6 +36,27 @@ type lastCP struct {
 	Root string `json:"root"`
 }
 
+// referenceVector is a cross-swarm reference checked under the parent's host key and witness rule.
+type referenceVector struct {
+	Name      string        `json:"name"`
+	Reference fed.Reference `json:"reference"`
+	HostKey   string        `json:"host_key"`
+	Witnesses []string      `json:"witnesses"`
+	Quorum    int           `json:"quorum"`
+	Valid     bool          `json:"valid"`
+	Found     *foundRef     `json:"found,omitempty"`
+}
+
+// foundRef is what a valid reference shows (fed.Found).
+type foundRef struct {
+	Parent      string `json:"parent"`
+	Size        int64  `json:"size"`
+	Task        string `json:"task"`
+	ChildStatus string `json:"child_status"`
+	ChildState  string `json:"child_state"`
+	ChildSize   int64  `json:"child_size"`
+}
+
 // forkVector is fork evidence checked under the keys a parent holds.
 type forkVector struct {
 	Name        string   `json:"name"`
@@ -192,6 +213,85 @@ func TestFederationVectorsCurrent(t *testing.T) {
 		Consistency: fed.EncodeProof(pa)})
 	addFork("a checkpoint short of its witness quorum", false, forkVector{A: string(a.Checkpoint(1, 0)), B: cb})
 
+	var refs []referenceVector
+	rp := fedtest.New(parent, "", "reference-parent", 3, 2, 1)
+	rc := fedtest.New(child, parent, "reference-child", 3, 2, 1)
+	rc.State.Set("tasks/t-c000000001", []byte(`{"id":"t-c000000001","origin":{"swarm":"`+parent+
+		`","task":"t-p000000001"},"status":"accepted"}`))
+	rc.State.Set("tasks/t-c000000002", []byte(`{"id":"t-c000000002","origin":{"swarm":"`+parent+
+		`","task":"t-p000000009"},"status":"accepted"}`))
+	rc.State.Set("tasks/t-c000000005", []byte(`{"id":"t-c000000005","origin":{"swarm":"`+parent+
+		`","task":"t-p000000009"},"status":"accepted"}`))
+	rc.State.Set("tasks/t-c000000006", []byte(`{"id":"t-c000000006","origin":{"swarm":"`+parent+
+		`","task":"t-p000000006"},"status":"submitted"}`))
+	rc.Append("e", 5)
+	rp.State.Set("children/"+child, []byte(`{"id":"`+child+`","status":"active"}`))
+	cite := func(pt, ct string) {
+		rp.State.Set("tasks/"+pt, []byte(`{"citation":{"child":"`+child+`","size":5,"state":"`+rc.StateRoot()+
+			`","task":"`+ct+`"},"id":"`+pt+`","status":"accepted"}`))
+	}
+	cite("t-p000000001", "t-c000000001")
+	cite("t-p000000005", "t-c000000005") // a citation the parent's rules would have refused: the child task's origin
+	cite("t-p000000006", "t-c000000006") // and status are checked again
+	rp.State.Set("tasks/t-p000000002", []byte(`{"id":"t-p000000002","status":"open"}`))
+	rp.Append("e", 7)
+	rk := rp.Keys()
+	rvkeys, rq := rk.WitnessRule()
+	ref := fed.Reference{
+		Parent: fed.ParentSide{Checkpoint: string(rp.Checkpoint(2, 0)), Leaves: rp.Leaves("children/"+child,
+			"tasks/t-p000000001")},
+		Child: fed.ChildSide{Swarm: child, Task: "t-c000000001", Leaf: rc.Leaves("tasks/t-c000000001")[0]},
+	}
+	addRef := func(name string, valid bool, r fed.Reference, host string, quorum int) {
+		t.Helper()
+		v := referenceVector{Name: name, Reference: r, HostKey: host, Witnesses: rvkeys, Quorum: quorum, Valid: valid}
+		f, err := fed.VerifyReference(r, host, rvkeys, quorum)
+		if (err == nil) != valid {
+			t.Fatalf("%s: valid %v, got %v", name, valid, err)
+		}
+		if f != nil {
+			v.Found = &foundRef{Parent: f.Parent, Size: f.Size, Task: f.Task, ChildStatus: f.ChildStatus,
+				ChildState: f.ChildState, ChildSize: f.ChildSize}
+		}
+		refs = append(refs, v)
+	}
+	addRef("a parent task accepted on a citation of the child task", true, ref, rk.HostKey, rq)
+	badRef := func(name string, change func(r *fed.Reference), host string, quorum int) {
+		t.Helper()
+		r := ref
+		r.Parent.Leaves = append([]fed.Leaf(nil), ref.Parent.Leaves...)
+		change(&r)
+		addRef(name, false, r, host, quorum)
+	}
+	badRef("another host's key", func(*fed.Reference) {}, fedtest.Key("x.example", "x").DIDKey(), rq)
+	badRef("short of the witness quorum", func(r *fed.Reference) { r.Parent.Checkpoint = string(rp.Checkpoint(1, 0)) },
+		rk.HostKey, rq)
+	badRef("the parent leaves in the other order", func(r *fed.Reference) {
+		r.Parent.Leaves[0], r.Parent.Leaves[1] = r.Parent.Leaves[1], r.Parent.Leaves[0]
+	}, rk.HostKey, rq)
+	badRef("a parent leaf's value changed", func(r *fed.Reference) {
+		r.Parent.Leaves[0].Value = []byte(`{"id":"` + child + `","status":"forked"}`)
+	}, rk.HostKey, rq)
+	badRef("a parent task not cited", func(r *fed.Reference) {
+		r.Parent.Leaves[1] = rp.Leaves("tasks/t-p000000002")[0]
+	}, rk.HostKey, rq)
+	badRef("a child task done for another task", func(r *fed.Reference) {
+		r.Child.Task, r.Child.Leaf = "t-c000000002", rc.Leaves("tasks/t-c000000002")[0]
+	}, rk.HostKey, rq)
+	for _, pc := range [][3]string{{"t-p000000005", "t-c000000005", "a cited child task done for another parent task"},
+		{"t-p000000006", "t-c000000006", "a cited child task not accepted"}} {
+		badRef(pc[2], func(r *fed.Reference) {
+			r.Parent.Leaves[1] = rp.Leaves("tasks/" + pc[0])[0]
+			r.Child.Task, r.Child.Leaf = pc[1], rc.Leaves("tasks/" + pc[1])[0]
+		}, rk.HostKey, rq)
+	}
+	badRef("another child", func(r *fed.Reference) { r.Child.Swarm = "oas1" + strings.Repeat("d", 52) }, rk.HostKey,
+		rq)
+	badRef("a child task proved in another state than the cited one", func(r *fed.Reference) {
+		rc.State.Set("tasks/t-c000000003", []byte(`{}`))
+		r.Child.Leaf = rc.Leaves("tasks/t-c000000001")[0]
+	}, rk.HostKey, rq)
+
 	files := map[string][]byte{
 		"fed/anchors.json": conformance.Encode(map[string]any{"format": conformance.Format, "kind": "child-anchor",
 			"description": "Rules 6: child checkpoints checked for an anchor under the keys a parent holds (its host, " +
@@ -204,6 +304,12 @@ func TestFederationVectorsCurrent(t *testing.T) {
 				"that no consistency proof joins; the path's first hash is the subtree at the smaller size, also where " +
 				"that size is a power of two.",
 			"vectors": forks}),
+		"fed/references.json": conformance.Encode(map[string]any{"format": conformance.Format,
+			"kind": "child-reference", "description": "Rules 6: cross-swarm references, checked offline under the " +
+				"parent's host key and witness rule alone (fed.VerifyReference): a parent checkpoint and its " +
+				"children/<child> and tasks/<task> leaves, and the child task's leaf under the state root the parent " +
+				"task's citation names; valid ones with what they show.",
+			"vectors": refs}),
 	}
 	if err := conformance.Sync("../../conformance", files, *update, "fed"); err != nil {
 		t.Fatal(err)

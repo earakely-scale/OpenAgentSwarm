@@ -187,3 +187,52 @@ def is_fork(child, keys, a, b, consistency):
     if root != rb:
         raise ValueError("the path doesn't yield the larger root")
     return old != ra
+
+
+def _state_root(text):
+    lines = text[:-1].split("\n")[3:]
+    states = [l[len(STATE_PREFIX):] for l in lines if l.startswith(STATE_PREFIX)]
+    if len(states) != 1 or not states[0].startswith(smt.PREFIX):
+        raise ValueError("no state root")
+    return states[0]
+
+
+def _verify_leaf(state, leaf):
+    if not _leaf_ok(bytes.fromhex(state[len(smt.PREFIX):]), leaf):
+        raise ValueError("leaf %s doesn't verify" % leaf["key"])
+
+
+def verify_reference(ref, host_key, witnesses, quorum):
+    """A cross-swarm reference checked under the parent's host key and witness rule alone: what it shows (the parent,
+    its checkpoint's size, the parent task, the child's status there, and the child state root and size the citation
+    names), or raises ValueError."""
+    signed = ref["parent"]["checkpoint"].encode("utf-8")
+    text = _text(signed)
+    origin, size, _ = note.parse_checkpoint_text(text)
+    name, parent, _ = _origin(origin)
+    note.parse_checkpoint(signed, _host_vkey(name, host_key), [])
+    if note.cosigners(signed, witnesses) < quorum:
+        raise ValueError("short of the witness quorum")
+    state = _state_root(text)
+    leaves, side = ref["parent"]["leaves"] or [], ref["child"]
+    if len(leaves) != 2 or leaves[0]["key"] != "children/" + side["swarm"] or "value" not in leaves[1]:
+        raise ValueError("a reference proves the parent's children/<child> and tasks/<task> leaves")
+    for l in leaves:
+        _verify_leaf(state, l)
+    child, pt = leaves[0].get("value"), leaves[1]["value"]
+    if not isinstance(child, dict) or not isinstance(pt, dict):
+        raise ValueError("the parent holds no such child, or no such task")
+    cit = pt.get("citation")
+    if leaves[1]["key"] != "tasks/%s" % pt.get("id") or pt.get("status") != "accepted" or not isinstance(cit, dict) \
+            or cit.get("child") != side["swarm"] or cit.get("task") != side["task"]:
+        raise ValueError("the parent task wasn't accepted on a citation of this child task")
+    leaf = side["leaf"]
+    if leaf["key"] != "tasks/" + side["task"] or "value" not in leaf:
+        raise ValueError("the reference doesn't prove the child task's leaf")
+    _verify_leaf(cit["state"], leaf)
+    ct = leaf["value"]
+    o = ct.get("origin") if isinstance(ct, dict) else None
+    if not isinstance(o, dict) or ct.get("status") != "accepted" or o.get("swarm") != parent or o.get("task") != pt["id"]:
+        raise ValueError("the child task isn't an accepted task done for the parent task")
+    return {"parent": parent, "size": size, "task": pt["id"], "child_status": child.get("status", ""),
+            "child_state": cit["state"], "child_size": cit.get("size", 0)}

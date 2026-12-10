@@ -1,6 +1,6 @@
 """Checks OpenAgentSwarm's conformance vectors (docs/conformance.md) with its own JCS, Ed25519, JWS, RFC 6962 proofs,
-signed notes, cosignatures, BLS12-381, state machine of rules 1 to 6 and rules 6's anchor and fork checks, on the
-standard library alone.
+signed notes, cosignatures, BLS12-381, state machine of rules 1 to 6 and rules 6's anchor, fork and reference checks,
+on the standard library alone.
 
 Usage: python3 check.py <conformance dir>
 """
@@ -243,12 +243,23 @@ def check_bytes(name, entries, final_state):
     return problems
 
 
+def check_child_reference(v):
+    try:
+        got = fed.verify_reference(v["reference"], v["host_key"], v["witnesses"], v["quorum"])
+    except (ValueError, KeyError, TypeError) as e:
+        return None if not v["valid"] else "refused: %s" % e
+    if not v["valid"]:
+        return "the reference checks; the vector refuses it"
+    return None if got == v["found"] else "shows %r" % got
+
+
 CHECKS = {"jcs": check_jcs, "jcs-number": check_number, "did-key": check_did, "ed25519": check_ed25519,
           "message-id": check_message_id, "swarm-id": check_swarm_id, "message-signature": check_signature,
           "rfc6962-hash": check_hash, "inclusion-proof": check_inclusion, "consistency-proof": check_consistency,
           "checkpoint": check_checkpoint, "cosignature": check_cosignature, "state-map": check_state_map,
           "state-multiproof": check_multiproof, "exit-certificate": check_exit_certificate,
-          "drand-beacon": check_beacon, "child-anchor": check_child_anchor, "child-fork": check_child_fork}
+          "drand-beacon": check_beacon, "child-anchor": check_child_anchor, "child-fork": check_child_fork,
+          "child-reference": check_child_reference}
 
 
 def run(root):

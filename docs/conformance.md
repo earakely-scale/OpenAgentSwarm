@@ -14,7 +14,7 @@ implementation of OpenAgentSwarm in another language can run the same files.
 | `map/` | Rules 4's state map: roots of sets of leaves, and proofs that a key holds a value or nothing; rules 5's multiproofs of several keys at once | `internal/smt` |
 | `exit/` | Rules 5's exit certificates, checked against the state root of the base's checkpoint, valid and tampered | `internal/exitcert` |
 | `beacon/` | drand beacons (`bls-unchained-g1-rfc9380`, quicknet's scheme): real quicknet rounds and a test chain's, valid and not | `internal/beacon` |
-| `fed/` | Rules 6's federation: child checkpoints checked for an anchor under the keys a parent holds, and fork evidence | `internal/fed` |
+| `fed/` | Rules 6's federation: child checkpoints checked for an anchor under the keys a parent holds, fork evidence, and cross-swarm references checked offline under the parent's host key and witness rule | `internal/fed` |
 
 Every expected value in a file is what the Go code computes. The tests that write them fail when a file differs from
 what the code would write, so CI fails on stale vectors; regenerate them with
@@ -303,8 +303,9 @@ python3 conformance/python/check.py conformance
 ```
 
 It prints a line per file and a line per vector it disagrees with, and exits non-zero on any. It checks every wire
-and log vector, every state-map root and proof, every multiproof, every exit certificate, signatures included, and
-every drand beacon, its pairing check included. It replays every rules 1–3 state log twice.
+and log vector, every state-map root and proof, every multiproof, every exit certificate, signatures included, every
+drand beacon, its pairing check included, and every rules-6 anchor, fork evidence and cross-swarm reference. It replays
+every rules 1–3 state log twice.
 
 First through a model of the chains alone, which checks what needs only signatures and chains:
 
