@@ -311,12 +311,13 @@ func (b *Bridge) keepsAnchorLocked(base int64) bool {
 	return false
 }
 
-// parentLoop reads the parent's record of this swarm every 10 seconds, when the config names the parent.
+// parentLoop reads the parent's record of this swarm every minute, when the config names the parent: well inside
+// the hour an anchor waits to settle, at about 10 KB a read.
 func (b *Bridge) parentLoop(ctx context.Context) {
 	for ctx.Err() == nil {
 		if err := b.ReadParent(ctx); err != nil && ctx.Err() == nil {
 			b.log.Printf("parent: %v", err)
 		}
-		b.waitOn(ctx, nil, 10*time.Second)
+		b.waitOn(ctx, nil, time.Minute)
 	}
 }

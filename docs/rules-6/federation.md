@@ -232,7 +232,7 @@ held; with the window, their bridges never keep that anchor and it never settles
 ### What bridges check
 
 - A **child's bridge** whose config names its parent's swarm URL (`parent_url`) reads its swarm's record in the parent
-  every 10 seconds: `GET /s/{h}/federation/<child>`, which a parent's host serves to anyone, gives the newest
+  every minute: `GET /s/{h}/federation/<child>`, which a parent's host serves to anyone, gives the newest
   checkpoint the parent's witnesses cosigned, the parent's own four anchor leaves and the child's `children/<id>` leaf
   under it, and the parent's genesis. The bridge is a light client of its parent as the parent is of it: it takes the
   parent's first keys from that genesis, once its id is the parent the child's state names, checks the checkpoint
@@ -397,7 +397,9 @@ of the child's own, also still to come.
 
 **What a member follows.** A member's bridge replays the parent and each child it works in. For any other child it
 needs nothing: its anchors and citations are parent entries, checked by the parent's rules with signatures and hashes.
-A child's bridge also reads one leaf of the parent every few minutes (one map proof and one checkpoint, about 3 KB).
+A child's bridge also reads its record in the parent every minute: a checkpoint, five leaves with their map proofs and
+the parent's genesis, about 10 KB, or 14 MB a day; a read that names the checkpoint it last checked, answered "not
+modified", would cut that to almost nothing, and is the obvious next step.
 
 **Anchor size and cost.** Measured with `internal/fed` on a child of four witnesses and four standbys, a state of
 100,000 leaves and a log of a million entries, an anchor is about 8 KB: the checkpoint with its eight cosignatures,

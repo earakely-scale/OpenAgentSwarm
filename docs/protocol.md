@@ -2155,7 +2155,7 @@ is `accepted` with `citation` and no `reviewer`; no credit, accept record or rev
 swarm it keeps a state map of that its witness quorum cosigned (else the newest), the swarm's `host_key`, `tenure`,
 `policy` and `parent` leaves and the leaf `children/<child>` under it, each `{"key", "value", "proof"}`, and the
 swarm's genesis message. A child's bridge checks it as the parent's rules check an anchor, with keys from that genesis
-first, keeps the newest anchor of its swarm, raises `ANCHOR` for one its entries contradict, and signs no exit whose
+first, every minute, keeps the newest anchor of its swarm, raises `ANCHOR` for one its entries contradict, and signs no exit whose
 base is below it.
 
 Under rules 5 and earlier, `child.anchor`, `child.fork`, `task.delegate` and `task.cite` are unknown kinds, a
