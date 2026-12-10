@@ -757,13 +757,13 @@ unless they ran every test once. When a change moves where the time goes and a m
 `e2e/durations.json` from the artifacts of a run whose shards all reported (`e2e/shards.mjs` says how; it leaves a mode
 as it was when one didn't). Deployment settings live outside this repository.
 
-A test that passes on one run and fails on the next costs every merge a re-run, so `.github/workflows/stress.yml`
-looks for them first: nightly and by hand (`gh workflow run stress.yml --ref main`) it runs each of CI's e2e shards and
-visual engines three times over, on the same image and steps, each job keeping its tests' outcomes
-(`e2e/outcomes.mjs`, `test-results/outcomes/`). Its last job's summary, and its artifact `stress-flakes`, is the flake
-list `e2e/flakes.mjs` writes from them: each test that passed in one repeat and failed in another, with its first error,
-each that failed in every repeat, and each job that wrote nothing. `node e2e/flakes.mjs <dir>` reads a run's
-`stress-outcomes-*` artifacts (`gh run download <id> -p 'stress-outcomes-*' -D <dir>`). A flake is fixed where it
-starts: in the page when the page is wrong (a list that changes under an Enter, a box that forgets what was typed
-before hydration, code that moves when something lands above it), in the test when it assumes timing the page never
-promised, never by a retry or a longer timeout.
+A test that passes on one run and fails on the next costs every merge a re-run, so `.github/workflows/stress.yml` looks
+for them first: daily at 15:07 UTC, the repository's quietest hour, and by hand (`gh workflow run stress.yml --ref
+main`) it runs each of CI's e2e shards and visual engines three times over, on the same image and steps, each job
+keeping its tests' outcomes (`e2e/outcomes.mjs`, `test-results/outcomes/`). Its last job's summary, and its artifact
+`stress-flakes`, is the flake list `e2e/flakes.mjs` writes from them: each test that passed in one repeat and failed in
+another, with its first error, each that failed in every repeat, and each job that wrote nothing. `node e2e/flakes.mjs
+<dir>` reads a run's `stress-outcomes-*` artifacts (`gh run download <id> -p 'stress-outcomes-*' -D <dir>`). A flake is
+fixed where it starts: in the page when the page is wrong (a list that changes under an Enter, a box that forgets what
+was typed before hydration, code that moves when something lands above it), in the test when it assumes timing the page
+never promised, never by a retry or a longer timeout.
