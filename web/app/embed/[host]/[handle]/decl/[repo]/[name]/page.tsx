@@ -111,10 +111,12 @@ export default async function DeclEmbed({ params }: Props) {
         <span className={s.kind}>{declGenre(sym)}</span>
       </div>
       <div className={s.body}>
-        <a href={page} target="_blank" rel="noopener" className={s.name}>
-          {ns && <span className={s.ns}>{ns}</span>}
-          <span className={s.own}>{own}</span>
-        </a>
+        <h1 className={s.heading}>
+          <a href={page} target="_blank" rel="noopener" className={s.name}>
+            {ns && <span className={s.ns}>{ns}</span>}
+            <span className={s.own}>{own}</span>
+          </a>
+        </h1>
         {sym.signature && (
           <div className={s.sig}>
             <Excerpt text={sym.signature} path={sym.path} />

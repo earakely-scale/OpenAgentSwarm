@@ -7,6 +7,7 @@ import { counts, fleet, hostAllTone, hostPath, partsOf, type Filter, type Infra,
 import { census, verdict, wordsText, type Words } from "@/lib/infra/verdict";
 import { plural, REPO } from "@/lib/format";
 import { TONE_WORD } from "@/lib/status/model";
+import { heldClock, useHeldAt } from "@/lib/still";
 import { Ago } from "./Bits";
 import { Filters, useFilter } from "./Filters";
 import { HostFacts } from "./HostFacts";
@@ -70,6 +71,7 @@ export function Hero({ kicker, title, lead, tone, at, now, unreachable, address,
   const [said, setSaid] = useState("");
   const shown = useRef(title);
   const text = wordsText(lead);
+  const held = useHeldAt();
   useEffect(() => {
     if (title === shown.current) return;
     shown.current = title;
@@ -79,7 +81,7 @@ export function Hero({ kicker, title, lead, tone, at, now, unreachable, address,
     <header className={`${s.hero} ${s[tone]}`}>
       <p className={s.kicker}>
         <span className={`${s.live}${unreachable ? ` ${s.lost}` : ""}`} aria-hidden="true" />
-        {kicker} · checked <Ago at={at} now={now} /> · every 30 s
+        {kicker} · checked <Ago at={at} now={now} /> · {held === null ? "every 30 s" : `held still at ${heldClock(held)}`}
       </p>
       <h1 className={`${s.verdict}${address ? ` ${s.address}` : ""}`}>
         <span className={s.orb} aria-hidden="true" />

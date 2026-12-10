@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import s from "./AgentProfile.module.css";
+import { NameBreak } from "@/components/a11y/NameBreak";
 
 const KINDS = [
   { key: "claimed", one: "claim", many: "claims", tab: "Claims" },
@@ -137,12 +138,15 @@ export function AgentCalendar({ acts, from, now, color, id }: { acts: [number, n
     <div className={s.calendar} style={{ ["--cal" as string]: color }}>
       <div className="seg-tabs" role="group" aria-label="Which steps">
         <button aria-pressed={kind < 0} onClick={() => setKind(-1)}>
-          All<span>{acts.length}</span>
+          All
+          <NameBreak />
+          <span>{acts.length}</span>
         </button>
         {KINDS.map((k, i) =>
           counts[i] ? (
             <button key={k.key} aria-pressed={kind === i} onClick={() => setKind(i)}>
               {k.tab}
+              <NameBreak />
               <span>{counts[i]}</span>
             </button>
           ) : null,
@@ -167,9 +171,16 @@ export function AgentCalendar({ acts, from, now, color, id }: { acts: [number, n
                 <span className="sr-only">Day</span>
               </span>
               {hourTotals.map((n, h) => (
-                <span key={h} role="columnheader" className={s.hourHead} aria-label={`${hh(h)}:00`}>
+                <span key={h} role="columnheader" className={s.hourHead}>
                   <i style={{ height: `${Math.round((100 * n) / hourMax)}%` }} />
-                  {h % 6 === 0 && <b>{hh(h)}</b>}
+                  {h % 6 === 0 ? (
+                    <b>
+                      {hh(h)}
+                      <span className="sr-only">:00</span>
+                    </b>
+                  ) : (
+                    <span className="sr-only">{hh(h)}:00</span>
+                  )}
                 </span>
               ))}
             </div>

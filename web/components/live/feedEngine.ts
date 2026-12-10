@@ -3,6 +3,7 @@
  */
 
 import type { LiveSnapshot } from "@/lib/live";
+import { heldStill, STILL_KEY } from "@/lib/still";
 import type { Event } from "@/lib/types";
 import { holdPlace } from "./anchor";
 import { EVERY, type Arrival, type FeedSnap, type Listener } from "./feed";
@@ -55,6 +56,7 @@ class Feed {
   private hiddenTimer: number | undefined;
   private lingerTimer: number | undefined;
   private paused = false;
+  private held = false;
   private stopped = true;
   private polled = 0;
 
@@ -131,6 +133,10 @@ class Feed {
     for (const t of INPUT) window.addEventListener(t, this.wake, { passive: true, capture: true });
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("online", this.onOnline);
+    window.addEventListener(STILL_KEY, this.onHold);
+    window.addEventListener("storage", this.onHold);
+    this.held = heldStill();
+    if (this.held) this.set({ status: "held" });
     this.onVisibility();
     this.connect();
   }
@@ -142,6 +148,8 @@ class Feed {
     for (const t of INPUT) window.removeEventListener(t, this.wake, { capture: true });
     document.removeEventListener("visibilitychange", this.onVisibility);
     window.removeEventListener("online", this.onOnline);
+    window.removeEventListener(STILL_KEY, this.onHold);
+    window.removeEventListener("storage", this.onHold);
     if (feeds.get(this.key) === this) feeds.delete(this.key);
   }
 
@@ -163,7 +171,7 @@ class Feed {
 
   private connect() {
     this.timer = undefined;
-    if (this.stopped || this.paused) return;
+    if (this.stopped || this.paused || this.held) return;
     // A feed that starts knowing no event first reads the newest, as catching up, then follows from there.
     const stream = this.key !== EVERY && this.snap.latest >= 0 && (this.streamFails < STREAM_FAILS || Date.now() >= this.streamAt);
     if (stream) void this.openStream();
@@ -341,6 +349,21 @@ class Feed {
     const wasQuiet = Date.now() - this.active > QUIET_AFTER_MS;
     this.active = Date.now();
     if (wasQuiet && this.snap.via === "poll" && this.timer !== undefined && this.fails === 0) this.schedule(POLL_MS / 5);
+  };
+
+  /** Held still, the tab lets go of the swarm; let go, it catches up from the newest event it showed. */
+  private onHold = () => {
+    const held = heldStill();
+    if (held === this.held) return;
+    this.held = held;
+    if (held) {
+      this.disconnect();
+      this.set({ status: "held" });
+      return;
+    }
+    this.fails = 0;
+    this.set({ status: "connecting" });
+    this.connect();
   };
 
   /** A browser back online tries again at once, however long the backoff had grown. */

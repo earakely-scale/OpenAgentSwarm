@@ -27,6 +27,7 @@ import {
   type Need,
 } from "@/lib/mine";
 import { pauseText } from "@/components/Paused";
+import { heldClock, heldStill, onLetGo, useHeldAt } from "@/lib/still";
 import { AddAgent, type PickSwarm } from "./AddAgent";
 import { KINDS } from "./ActivityStrip";
 import { AgentTile, type Slot } from "./AgentTile";
@@ -201,12 +202,14 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
       writeKept({ ...cur, visit: { since: cur.visit?.since ?? at, last: Date.now() } });
     };
     const tick = window.setInterval(() => {
-      setNow(Date.now());
+      if (!heldStill()) setNow(Date.now());
       if (document.visibilityState === "visible") keep();
     }, 30_000);
+    const letGo = onLetGo(() => setNow(Date.now()));
     window.addEventListener("pagehide", keep);
     return () => {
       window.clearInterval(tick);
+      letGo();
       window.removeEventListener("pagehide", keep);
     };
   }, []);
@@ -220,10 +223,15 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
       return next.size === m.size ? m : next;
     });
     for (const f of kept.agents) if (!slotsRef.current.has(followKey(f))) load(f);
-    const again = window.setInterval(() => {
-      if (document.visibilityState === "visible") for (const f of keptRef.current.agents) load(f);
-    }, REREAD_MS);
-    return () => window.clearInterval(again);
+    const reread = () => {
+      if (document.visibilityState === "visible" && !heldStill()) for (const f of keptRef.current.agents) load(f);
+    };
+    const again = window.setInterval(reread, REREAD_MS);
+    const letGo = onLetGo(reread);
+    return () => {
+      window.clearInterval(again);
+      letGo();
+    };
   }, [ready, kept.agents, load]);
 
   const cards = useMemo(() => [...slots.values()].flatMap((x) => (x.card ? [x.card] : [])), [slots]);
@@ -335,6 +343,7 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
   const fresh = cards.map((c) => since(c, looked.at)).reduce((t, x) => ({ accept: t.accept + x.accept, back: t.back + x.back, submit: t.submit + x.submit }), { accept: 0, back: 0, submit: 0 });
   const lookedText = looked.visit ? `since you looked ${ago(new Date(looked.at).toISOString(), now)}` : now - looked.at > 1.5 * DAY_MS ? "in the last two days" : "in the last day";
   const needing = new Set(needs.map((x) => x.c.agent.id + x.c.swarm.id)).size;
+  const heldAt = useHeldAt();
 
   useEffect(() => {
     if (!ready) return;
@@ -396,7 +405,13 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
             {swarmIds.length > 0 && (
               <span className={s.livePill}>
                 <span className={`live-dot${states.every((x) => x === "live") ? "" : " off"}`} aria-hidden="true" />
-                {states.some((x) => x === "offline") ? "index unreachable" : states.every((x) => x === "live") ? `following ${plural(swarmIds.length, "swarm")} live` : "connecting…"}
+                {states.some((x) => x === "offline")
+                  ? "index unreachable"
+                  : states.every((x) => x === "live")
+                    ? `following ${plural(swarmIds.length, "swarm")} live`
+                    : heldAt !== null
+                      ? `held still at ${heldClock(heldAt)}`
+                      : "connecting…"}
               </span>
             )}
             {perm !== "unsupported" && (

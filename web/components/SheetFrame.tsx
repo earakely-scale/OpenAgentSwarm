@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { isStill } from "@/lib/still";
 
 /**
  * A modal sheet as the join sheet draws it: from the bottom on a phone, centred on a wider screen. Tab stays inside,
@@ -122,7 +123,7 @@ const EASE = "cubic-bezier(0.2, 0.8, 0.3, 1)";
 
 /** The sheet in or out, and the backdrop with it: a promise that the motion has ended, or none when nothing moves. */
 function motion(sheet: HTMLElement | null, backdrop: HTMLElement | null, out: boolean): Promise<unknown> | undefined {
-  if (!sheet || !backdrop || typeof sheet.animate !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+  if (!sheet || !backdrop || typeof sheet.animate !== "function" || isStill()) return undefined;
   const phone = !matchMedia("(min-width: 720px)").matches;
   const away = phone ? { transform: `translateY(${Math.min(sheet.offsetHeight, innerHeight)}px)` } : { transform: "translateY(12px) scale(0.98)", opacity: 0 };
   const here = phone ? { transform: "none" } : { transform: "none", opacity: 1 };

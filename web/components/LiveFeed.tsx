@@ -6,6 +6,7 @@ import { EventRow } from "./EventRow";
 import { EVERY } from "./live/feed";
 import { useLive } from "./live/liveContext";
 import { useSwarmStream, type LiveStatus } from "./live/useSwarmStream";
+import { useKeptStill } from "@/lib/still";
 
 const key = (e: Event) => `${e.swarm}:${e.index}`;
 
@@ -13,6 +14,7 @@ const STATUS: Record<LiveStatus, string> = {
   live: "live",
   connecting: "connecting…",
   offline: "index unreachable",
+  held: "held still",
 };
 
 /**
@@ -76,20 +78,22 @@ function Feed({
   polled?: boolean;
 }) {
   const [, tick] = useState(0);
+  const held = useKeptStill();
   useEffect(() => {
+    if (held) return;
     const id = setInterval(() => tick((n) => n + 1), 15_000);
     return () => clearInterval(id);
-  }, []);
+  }, [held]);
   const on = status === "connecting" ? reachable : status !== "offline";
   return (
     <section className="card feed" aria-label={title}>
       <div className="feed-head">
         <h2>
-          <span className={`live-dot${on ? "" : " off"}`} aria-hidden="true" />
+          <span className={`live-dot${on && status !== "held" ? "" : " off"}`} aria-hidden="true" />
           {title}
         </h2>
         <span className="faint" style={{ fontSize: 13 }}>
-          {!on ? STATUS.offline : polled ? "updates every 5 s" : STATUS[status]}
+          {!on ? STATUS.offline : polled && status !== "held" ? "updates every 5 s" : STATUS[status]}
         </span>
       </div>
       {events.length === 0 && (

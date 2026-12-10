@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { browserOnly } from "./browserOnly";
+import { PlayMark } from "@/components/a11y/PlayMark";
 import type { HistoryTimeline, Step } from "@/lib/history";
 import s from "./CodeGrowth.module.css";
 
@@ -52,7 +53,7 @@ export function WatchItGrow({ swarm, repo, base, head, members, titles }: Props)
       {!shown && (
         <div className={`card ${s.launch}`}>
           <button type="button" className="btn btn-sm btn-primary" onClick={start} onPointerEnter={() => void history()} onFocus={() => void history()} aria-disabled={state === "loading" || undefined} aria-busy={state === "loading" || undefined}>
-            {state === "loading" ? "Reading its history…" : "▶ Watch it grow"}
+            {state === "loading" ? "Reading its history…" : <PlayMark>Watch it grow</PlayMark>}
           </button>
           <span className="faint">
             {state === "old"

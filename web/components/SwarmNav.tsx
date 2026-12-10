@@ -7,6 +7,7 @@ import { TabSearch } from "./nav/TabSearch";
 import { useLiveCounts, type LiveCounts } from "./live/liveCounts";
 import { useShowTabs } from "./search/shownTabs";
 import st from "./SwarmNav.module.css";
+import { NameBreak } from "@/components/a11y/NameBreak";
 
 /** A tab and its count; `live` names the count a live page moves with what it streams. */
 export type Tab = { href: string; label: string; count?: number; live?: keyof Omit<LiveCounts, "swarm" | "entries"> };
@@ -156,7 +157,12 @@ export function SwarmNav({ base, tabs, swarm, entries }: { base: string; tabs: T
               aria-current={here(decodeURIComponent(t.href)) ? "page" : undefined}
             >
               {t.label}
-              {count(t) !== undefined && <span>{count(t)}</span>}
+              {count(t) !== undefined && (
+                <>
+                  <NameBreak />
+                  <span>{count(t)}</span>
+                </>
+              )}
             </IntentLink>
           ))}
         </div>
@@ -180,7 +186,12 @@ export function SwarmNav({ base, tabs, swarm, entries }: { base: string; tabs: T
                   <li key={t.href}>
                     <IntentLink href={t.href} onClick={() => setOpen(false)}>
                       {t.label}
-                      {count(t) !== undefined && <span>{count(t)}</span>}
+                      {count(t) !== undefined && (
+                        <span>
+                          <NameBreak />
+                          {count(t)}
+                        </span>
+                      )}
                     </IntentLink>
                   </li>
                 ) : null,

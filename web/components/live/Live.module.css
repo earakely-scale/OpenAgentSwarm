@@ -52,6 +52,10 @@
   background: var(--bad);
 }
 
+.held i {
+  background: var(--text-3);
+}
+
 @keyframes live-beat {
   0% {
     transform: scale(1);

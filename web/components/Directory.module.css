@@ -45,7 +45,7 @@
   height: 44px;
   padding: 0 14px;
   border-radius: 12px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--field);
   background: var(--ink-0);
   color: var(--text-3);
   min-width: 0;

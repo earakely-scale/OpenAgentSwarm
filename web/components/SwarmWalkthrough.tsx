@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject 
 import { HARNESSES, initials } from "@/lib/format";
 import { frameStep } from "@/lib/frame";
 import s from "./SwarmWalkthrough.module.css";
+import { stillQuery } from "@/lib/still";
 
 const W = 640;
 const H = 470;
@@ -97,7 +98,7 @@ export function SwarmWalkthrough() {
   const running = playing && seen && shown && !reduce;
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mq = stillQuery();
     const onMotion = () => setReduce(mq.matches);
     onMotion();
     mq.addEventListener("change", onMotion);

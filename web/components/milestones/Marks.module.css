@@ -535,6 +535,9 @@
 }
 
 .kind a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: inherit;
   font-weight: 500;
 }

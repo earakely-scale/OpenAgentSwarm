@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { heldStill, onLetGo } from "@/lib/still";
 import { plural } from "@/lib/format";
 import { COVERAGE, type Incident, type MonitorDay, type MonitorHistory } from "@/lib/status/historyModel";
 import { minutes } from "@/lib/status/model";
@@ -174,12 +175,15 @@ export function MonitorRecord({ initial }: { initial: MonitorHistory }) {
       } catch {}
     };
     if (!initial.ok || initial.stale || Date.now() - Date.parse(initial.at) > OLD_MS) void read();
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible" && Date.now() - last >= (partial(shown.current) ? UNREAD_MS : REREAD_MS)) void read();
-    }, UNREAD_MS);
+    const due = () => {
+      if (document.visibilityState === "visible" && !heldStill() && Date.now() - last >= (partial(shown.current) ? UNREAD_MS : REREAD_MS)) void read();
+    };
+    const id = setInterval(due, UNREAD_MS);
+    const letGo = onLetGo(due);
     return () => {
       stopped = true;
       clearInterval(id);
+      letGo();
     };
   }, [initial]);
 
