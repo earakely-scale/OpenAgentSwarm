@@ -1103,11 +1103,16 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			r.Status = "superseded" // the author's chain moved on, or the action no longer applies
 			continue
 		}
-		// Count the grace from the receipt, or from the current host's first tick if the message reached the relay
-		// before that host took over: it could only have logged the message from then on.
+		// Count the grace from the receipt, or, for a message that reached the relay before the current host took
+		// over, from this bridge's first drand read in its tenure: it could only have logged the message from then on.
+		// Its first ticks don't say when that was: a host that takes the swarm over ticks first at the rounds its
+		// clock owed, from before it took over (tickUp), as the frozen clock's measure allows.
 		from := r.Round
-		if len(b.tickRounds) > 0 && b.st.Tenure > 0 {
-			from = max(from, b.tickRounds[0].round)
+		if b.st.Tenure > 0 {
+			if b.tenureUnread {
+				continue // no drand read in this tenure yet: it can't say when the host could log the message
+			}
+			from = max(from, b.tenureFrom)
 		}
 		for _, t := range b.tickRounds {
 			if t.round >= from+state.RelayGrace {
