@@ -130,8 +130,8 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const { data } = await github.rest.actions.listArtifactsForRepo({ ...context.repo, name: process.env.BASELINES, per_page: 50 });
-            const kept = data.artifacts.filter((a) => !a.expired && a.workflow_run?.head_branch === "main");
+            const all = await github.paginate(github.rest.actions.listArtifactsForRepo, { ...context.repo, name: process.env.BASELINES, per_page: 100 });
+            const kept = all.filter((a) => !a.expired && a.workflow_run?.head_branch === "main");
             kept.sort((a, b) => b.created_at.localeCompare(a.created_at));
             let last;
             for (const a of kept) {

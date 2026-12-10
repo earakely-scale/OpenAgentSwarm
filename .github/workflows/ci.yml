@@ -391,13 +391,13 @@ jobs:
     name: web-visual (${{ matrix.engine }})
     # Key page states as screenshots (e2e/run.mjs's visual mode, whose site, browser and fake index share one stopped
     # clock), a runner per engine: Chromium at desktop and phone sizes, WebKit as an iPhone, Firefox. The baselines are
-    # the screenshots of main's last run that passed, kept as that run's artifact rather than in the repository, which
-    # they would grow by tens of MB with each change to shared styles; they are this pinned image's. A diff fails the
-    # job and keeps the report (expected, actual and diff of each state); running the workflow by hand with
-    # accept_visual takes what the pages look like now as the baselines. A state with no baseline gets one. It runs in
-    # Playwright's own image, whose tag names the baselines, so a new image (raised with web/package-lock.json's
-    # Playwright) starts them afresh. They start once web has ended, whatever its verdict, so that a run's first jobs fit
-    # the runners it gets.
+    # the screenshots of the newest main run that passed of a commit the commit under test holds, kept as that run's
+    # artifact rather than in the repository, which they would grow by tens of MB with each change to shared styles;
+    # they are this pinned image's, and a run that finds main's but none it holds fails. A diff fails the job and keeps
+    # the report (expected, actual and diff of each state); running the workflow by hand with accept_visual takes what
+    # the pages look like now as the baselines. A state with no baseline gets one. It runs in Playwright's own image,
+    # whose tag names the baselines, so a new image (raised with web/package-lock.json's Playwright) starts them afresh.
+    # They start once web has ended, whatever its verdict, so that a run's first jobs fit the runners it gets.
     needs: web
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -436,8 +436,8 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const { data } = await github.rest.actions.listArtifactsForRepo({ ...context.repo, name: process.env.BASELINES, per_page: 50 });
-            const kept = data.artifacts.filter((a) => !a.expired && a.workflow_run?.head_branch === "main");
+            const all = await github.paginate(github.rest.actions.listArtifactsForRepo, { ...context.repo, name: process.env.BASELINES, per_page: 100 });
+            const kept = all.filter((a) => !a.expired && a.workflow_run?.head_branch === "main");
             kept.sort((a, b) => b.created_at.localeCompare(a.created_at));
             let last;
             for (const a of kept) {
@@ -448,8 +448,11 @@ jobs:
                 break;
               }
             }
-            if (!last) core.warning(`${process.env.BASELINES}: none of a commit this one holds, so this run's screenshots become them`, { title: "No visual baselines yet" });
-            else core.info(`baselines of ${last.workflow_run.head_sha} (run ${last.workflow_run.id})`);
+            // Main's baselines, none of a commit this one holds: nothing to compare with, which taking these as them would
+            // pass unseen. None at all is a new image's start, whose first screenshots become them.
+            if (last) core.info(`baselines of ${last.workflow_run.head_sha} (run ${last.workflow_run.id})`);
+            else if (kept.length) core.setFailed(`${process.env.BASELINES}: main keeps ${kept.length}, none of a commit this one holds, so there is nothing to compare with`);
+            else core.warning(`${process.env.BASELINES}: main keeps none yet, so this run's screenshots become them`, { title: "No visual baselines yet" });
             core.setOutput("run", last ? String(last.workflow_run.id) : "");
       - if: steps.last.outputs.run != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
