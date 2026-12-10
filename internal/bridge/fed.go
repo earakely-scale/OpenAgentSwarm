@@ -1,12 +1,22 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
@@ -145,4 +155,175 @@ func (b *Bridge) Reference(task string) (*fed.Reference, error) {
 			fedLeaf(m.Prove("tasks/" + task))}},
 		Child: fed.ChildSide{Swarm: t.Citation.Child, Task: t.Citation.Task, Leaf: cite.Leaf},
 	}, nil
+}
+
+// ParentAnchor is what a rules-6 child's bridge keeps of its parent in parent-anchor.json: the parent's keys as it
+// last checked them (taken first from the parent's genesis, then from each checkpoint it checks, as a parent takes
+// its child's), and the newest anchor of this swarm it saw there. No exit this bridge signs goes below that anchor,
+// even once the parent's own exit drops it.
+type ParentAnchor struct {
+	Keys   fed.Keys `json:"keys"`
+	Size   int64    `json:"size,omitempty"`
+	Root   string   `json:"root,omitempty"`
+	Status string   `json:"status,omitempty"`
+}
+
+func (b *Bridge) loadParentAnchor() {
+	raw, err := os.ReadFile(filepath.Join(b.Dir, "parent-anchor.json"))
+	if err != nil {
+		return
+	}
+	var p ParentAnchor
+	if err := json.Unmarshal(raw, &p); err != nil {
+		b.log.Printf("parent: parent-anchor.json: %v", err)
+		return
+	}
+	b.mu.Lock()
+	b.parentAnchor = &p
+	b.mu.Unlock()
+}
+
+// ParentAnchorSeen is the newest anchor of this swarm this bridge saw in its parent, if any.
+func (b *Bridge) ParentAnchorSeen() *ParentAnchor {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.parentAnchor == nil {
+		return nil
+	}
+	p := *b.parentAnchor
+	return &p
+}
+
+// ReadParent reads this swarm's record in its rules-6 parent, at the parent's swarm URL the config names: it checks
+// the parent's checkpoint and its own leaves as a light client (fed.CheckAnchor, under the keys it last held, or the
+// parent genesis's, which must hash to the parent the state names), then this swarm's leaf under it, and keeps the
+// newest anchor. An anchor whose root this replica's entries don't give raises ANCHOR and isn't kept.
+func (b *Bridge) ReadParent(ctx context.Context) error {
+	b.mu.Lock()
+	parent, rules, url := b.st.Parent, b.st.RulesIn(), b.cfg.ParentURL
+	var held *ParentAnchor
+	if b.parentAnchor != nil {
+		p := *b.parentAnchor
+		held = &p
+	}
+	b.mu.Unlock()
+	if rules < 6 || parent == "" || url == "" {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(url, "/")+"/federation/"+
+		b.cfg.SwarmID, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("the parent answered %s: %s", resp.Status, bytes.TrimSpace(msg))
+	}
+	var fl host.FederationLeaves
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&fl); err != nil {
+		return err
+	}
+	keys := fed.Keys{}
+	if held != nil {
+		keys = held.Keys
+	} else if keys, err = parentGenesisKeys(fl.Genesis, parent); err != nil {
+		return err
+	}
+	got, err := fed.CheckAnchor(parent, keys, 0, []byte(fl.Checkpoint), fl.Leaves)
+	if err != nil {
+		return fmt.Errorf("the parent's checkpoint: %w", err)
+	}
+	if fl.Child.Key != "children/"+b.cfg.SwarmID {
+		return errors.New("the parent proved another leaf than this swarm's")
+	}
+	if err := fl.Child.Verify(got.State); err != nil {
+		return err
+	}
+	next := ParentAnchor{Keys: got.Keys}
+	if held != nil {
+		next.Size, next.Root, next.Status = held.Size, held.Root, held.Status
+	}
+	var c struct {
+		Status string             `json:"status"`
+		Anchor *state.ChildAnchor `json:"anchor"`
+	}
+	if fl.Child.Value != nil {
+		if err := json.Unmarshal(fl.Child.Value, &c); err != nil {
+			return err
+		}
+		next.Status = c.Status
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if a := c.Anchor; a != nil && a.Size > next.Size {
+		if a.Size <= b.tree.Size() {
+			if root, err := b.tree.Root(a.Size); err == nil && base64.StdEncoding.EncodeToString(root[:]) != a.Root {
+				b.alarmFor("anchor", fmt.Sprintf("ANCHOR: the parent anchored this swarm's checkpoint of size %d, "+
+					"whose root this replica's entries don't give: the host showed the parent another history", a.Size))
+				return errors.New("the parent anchored another history")
+			}
+		}
+		// An anchor past this replica's entries is kept too: the parent's rules checked it against this swarm's
+		// witness quorum, and an exit below it would drop what the parent holds.
+		next.Size, next.Root = a.Size, a.Root
+	}
+	raw, _ := json.Marshal(next)
+	if err := durable.WriteFile(filepath.Join(b.Dir, "parent-anchor.json"), raw, 0o600); err != nil {
+		return err
+	}
+	b.parentAnchor = &next
+	return nil
+}
+
+// parentGenesisKeys is the keys a parent's genesis names, once its id is the parent's swarm id.
+func parentGenesisKeys(g proto.Message, parent string) (fed.Keys, error) {
+	if _, err := proto.Verify(g); err != nil {
+		return fed.Keys{}, fmt.Errorf("the parent's genesis: %w", err)
+	}
+	id, _, err := proto.ID(g)
+	if err != nil || proto.SwarmIDFromGenesis(id) != parent {
+		return fed.Keys{}, errors.New("the parent served a genesis that isn't its own")
+	}
+	act, ok := g.Action()
+	if !ok {
+		return fed.Keys{}, errors.New("the parent's genesis carries no action")
+	}
+	gen, err := state.DecodeGenesis(act)
+	if err != nil {
+		return fed.Keys{}, err
+	}
+	k := fed.Keys{HostKey: gen.HostKey, WitnessQuorum: gen.Policy.WitnessQuorum}
+	for _, w := range gen.Policy.Witnesses {
+		k.Witnesses = append(k.Witnesses, fed.Witness{Name: w.Name, VKey: w.VKey})
+	}
+	for _, s := range gen.Policy.Standbys {
+		k.Standbys = append(k.Standbys, fed.Standby{Name: s.Name, Key: s.Key, VKey: s.VKey})
+	}
+	return k, nil
+}
+
+// keepsAnchorLocked says whether an exit at base keeps the newest anchor of this swarm the bridge saw in its parent;
+// one that doesn't raises ANCHOR, once per base. Call with b.mu held.
+func (b *Bridge) keepsAnchorLocked(base int64) bool {
+	if b.parentAnchor == nil || base >= b.parentAnchor.Size {
+		return true
+	}
+	b.alarmFor("anchor-exit", fmt.Sprintf("ANCHOR: not signing the exit at base %d, below the checkpoint of size %d "+
+		"the parent anchored; an exit from there would drop work the parent may cite", base, b.parentAnchor.Size))
+	return false
+}
+
+// parentLoop reads the parent's record of this swarm every 10 seconds, when the config names the parent.
+func (b *Bridge) parentLoop(ctx context.Context) {
+	for ctx.Err() == nil {
+		if err := b.ReadParent(ctx); err != nil && ctx.Err() == nil {
+			b.log.Printf("parent: %v", err)
+		}
+		b.waitOn(ctx, nil, 10*time.Second)
+	}
 }

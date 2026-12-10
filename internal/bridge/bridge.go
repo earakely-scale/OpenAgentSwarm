@@ -100,6 +100,9 @@ type Config struct {
 	// tick and replays the history before it in the background (fast.go): "on" whenever the swarm has one, "off"
 	// never, and empty once the log is longer than DefaultFastStartAfter entries.
 	FastStart string `json:"fast_start,omitempty"`
+	// ParentURL is a rules-6 child's parent's swarm URL, whose public record of this swarm the bridge reads
+	// (parent-anchor.json): it raises ANCHOR for an anchor its entries contradict, and signs no exit below the newest.
+	ParentURL string `json:"parent_url,omitempty"`
 }
 
 // Resubmits reports whether the bridge resubmits this member's code changes a moved head sent back: by default in
@@ -279,8 +282,9 @@ type Bridge struct {
 	resolved          map[int]time.Time // alarms whose condition ended, by index into alarms
 	cp                *tlog.Checkpoint
 	cpRaw             string
-	relayProof        *relay.Proof // the membership proof last built for the relay (relayProofLocked)
-	relayProofBefore  *relay.Proof // under rules 5, the one before the tenure changed, for a relay still on that tenure
+	parentAnchor      *ParentAnchor // rules 6: the newest anchor of this swarm seen in its parent (fed.go)
+	relayProof        *relay.Proof  // the membership proof last built for the relay (relayProofLocked)
+	relayProofBefore  *relay.Proof  // under rules 5, the one before the tenure changed, for a relay still on that tenure
 	unwitSince        time.Time
 	unwitWarned       bool
 	cpSeen            []cpSeen                 // when each final checkpoint size was first seen, while a standby trails it
@@ -610,6 +614,7 @@ func Open(dir string) (*Bridge, error) {
 	b.loadFollow()
 	b.loadFork()
 	b.loadFetched()
+	b.loadParentAnchor()
 	return b, nil
 }
 
@@ -2980,7 +2985,7 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	defer cancel()  // first stop them, whatever ended the server
 	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop, b.resubmitLoop,
-		b.keyLoop} {
+		b.keyLoop, b.parentLoop} {
 		wg.Add(1)
 		go func() { defer wg.Done(); loop(ctx) }()
 	}

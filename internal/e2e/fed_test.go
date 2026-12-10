@@ -55,12 +55,30 @@ func checkpointSize(t *testing.T, signed string) int64 {
 	return cp.Size
 }
 
+// childMember is member for a child's founder, with the parent's swarm URL in the config.
+func childMember(t *testing.T, swarmURL, swarmID string, key ed25519.PrivateKey, hostURL, parentURL string) *bridge.Bridge {
+	t.Helper()
+	dir := t.TempDir()
+	hk, vk := hostVKey(t, hostURL)
+	writeKey(t, dir, key)
+	if err := bridge.WriteConfig(dir, bridge.Config{SwarmURL: swarmURL, SwarmID: swarmID, Agent: "founder", HostKey: hk,
+		HostVKey: vk, Harness: "none", Autonomy: "watch", Workspace: t.TempDir(), ParentURL: parentURL}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := bridge.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // TestFederationParentAndChild runs a rules-6 parent and child on one host, each witnessed by three witnesses with a
 // quorum of two, the child kept by a standby, over real bridges: the parent votes the child in on its signed genesis and delegates a task to it;
 // in the child a member does the task, done for the parent's, and the founder's review accepts it; the child's
 // bridge gives the material to anchor its final checkpoint, which the standby cosigned too, the parent's bridge checks
 // it and logs the anchor, which
-// settles after its window; the citation accepts the parent task; and the reference the parent's bridge builds checks
+// the child's bridge reads the parent's public record of its swarm and keeps the anchor; the anchor settles after its
+// window; the citation accepts the parent task; and the reference the parent's bridge builds checks
 // with nothing but the parent's host key and witness rule, and fails once tampered with.
 func TestFederationParentAndChild(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -94,7 +112,7 @@ func TestFederationParentAndChild(t *testing.T) {
 
 	pb := member(t, purl, pid, "founder", founder, r.url, "")
 	goWait(t, ctx, func(ctx context.Context) { pb.Serve(ctx) })
-	cb := member(t, curl, cid, "founder", founder, r.url, "")
+	cb := childMember(t, curl, cid, founder, r.url, purl)
 	goWait(t, ctx, func(ctx context.Context) { cb.Follow(ctx) })
 	worker := joined(t, ctx, curl, cid, "worker", r.url, t.TempDir())
 	goWait(t, ctx, func(ctx context.Context) { worker.Follow(ctx) })
@@ -187,6 +205,19 @@ func TestFederationParentAndChild(t *testing.T) {
 	})
 	if err := pc.Call(ctx, "/anchor", m, nil); err == nil {
 		t.Fatal("the same anchor passed twice")
+	}
+	// The child's bridge reads the parent's public record of it and keeps the anchor, below which it signs no exit.
+	waitWindow(t, "the child's bridge reading its anchor", func() bool {
+		if err := cb.ReadParent(ctx); err != nil {
+			t.Logf("reading the parent: %v", err)
+		}
+		a := cb.ParentAnchorSeen()
+		return a != nil && a.Size == checkpointSize(t, m.Checkpoint) && a.Status == "active"
+	})
+	for _, a := range alarms(cb) {
+		if strings.Contains(a, "ANCHOR") {
+			t.Fatalf("an anchor of the child's own history raised %s", a)
+		}
 	}
 	waitWindow(t, "the anchor settled", func() bool { return pb.State().Children[cid].Settled != nil })
 	if err := pc.Call(ctx, "/cite", map[string]any{"task": ptask, "child_task": ctask, "leaf": m.Tasks[0]},

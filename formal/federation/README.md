@@ -14,7 +14,7 @@ rules the design adds; with one off, the `*-prefix` config keeps the counterexam
 | Its checkpoints | `signed`, each `[t, log]` a host signed; a faulty first host (`FaultyHost`) signs any log over two values | `tlog.Signer.CheckpointWith` |
 | Its witnesses | `cos`, `<<witness, checkpoint>>`; an honest witness cosigns only an extension of what it cosigned for the tenure's origin, one in `FaultyW` anything | `witness.Witness` (`409`/`422` refusals) |
 | An exit | the next tenure's honest host carries a witnessed base of the tenure and appends its `host.exit` (`"x"`) | rules 5's exit to a standby (`hostExit`, `tryRepoint`) |
-| The child's bridges | `seen`, the newest anchor of their swarm they read in the parent, kept on disk | designed, not built (`parent-anchor.json`, the exit rule) |
+| The child's bridges | `seen`, the newest anchor of their swarm they read in the parent, kept on disk | `Bridge.ReadParent`, `parent-anchor.json`, `keepsAnchorLocked` in the exit's signing |
 | The parent's log | `plog`, events `anchor`, `settle`, `cite`, `fork`, `rebind`; a parent exit cuts it back to any length | `child.anchor`, a tick's `settleAnchors`, `task.cite`, `child.fork`, `child.rebind` |
 
 | Action | What the parent's rules or the child do |

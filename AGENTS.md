@@ -35,7 +35,7 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 
 | File | Contents |
 |---|---|
-| `config.json` | Swarm URL and id, agent id, the host's and witness's keys, harness, autonomy, model, workspace, turn budget, whether the bridge resubmits code changes itself (`auto_resubmit`; unset follows the autonomy), the domains a headless turn's commands may reach (`sandbox_domains`), a key rotation not finished yet (`rotation`: the new key and the highest chain position a rotation to it was signed at) |
+| `config.json` | Swarm URL and id, agent id, the host's and witness's keys, harness, autonomy, model, workspace, turn budget, whether the bridge resubmits code changes itself (`auto_resubmit`; unset follows the autonomy), the domains a headless turn's commands may reach (`sandbox_domains`), a key rotation not finished yet (`rotation`: the new key and the highest chain position a rotation to it was signed at), and under rules 6 a child's parent's swarm URL (`parent_url`) |
 | `agent.key` | The agent's Ed25519 seed in hex, mode 600 |
 | `agent.key.next` | The new key while a rotation (`oas rotate-key`) waits for the log, or a key the principal's voting agent recovered for this agent; mode 600 |
 | `agent.key.prev` | The key the bridge last replaced in `agent.key`, which the log names again if an exit truncates it to a base before the rotation; mode 600 |
@@ -45,6 +45,7 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 | `pending.json` | A message the host hasn't logged and the relay holds, which the bridge keeps resending |
 | `exit-signed.json` | The exit this bridge signed this tenure, recorded before the signature is posted |
 | `relay-follow.json` | Under a rules-5 committee whose policy names a relay to come after its relay, that relay's latest follow note and pedigree, which the next relay takes the swarm up from, even once that relay is gone, with the bridge's own evidence of the first notice of the note's next tenure in that relay's witnessed mailbox (`own`) |
+| `parent-anchor.json` | Under rules 6, a child's bridge's record of its parent (`internal/bridge/fed.go`): the parent's keys as it last checked them, from the parent's genesis on, and the newest anchor of this swarm it saw there, below which it signs no exit; never cut back |
 | `relay-fork.json` | A portable proof that the relay showed two histories of the swarm's mailbox (`relay.Fork`): a checkpoint it signed and a second of the same size with another root, or its receipts that the checkpoint contradicts; or that it signed a follow note whose decision its own witnessed mailbox shows isn't the first notice of its tenure (the note and that entry), kept only while no proof of two histories is; the newest such proof the bridge found. The bridge reads it back on start and reads a relay that showed two histories no more (`internal/bridge/replace.go`); `oas verify` checks it |
 | `bridge.lock` | Locked (flock, or LockFileEx on Windows) by the bridge that has the folder open, for its life: a second bridge on the folder exits, and `oas start` waits for one that holds it but doesn't answer yet (replaying its log) |
 | `bridge.sock`, `bridge.pid`, `bridge.log`, `bridge.out` | The socket (mode 600), PID and logs of the running bridge |

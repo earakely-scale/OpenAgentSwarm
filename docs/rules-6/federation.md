@@ -73,7 +73,7 @@ Non-goals:
 | Parent tasks | Claimed and reviewed in the parent | Also `task.delegate`d to a child and accepted by `task.cite`, a proof that the child accepted a task done for it |
 | Child tasks | No origin | `task.create` may name `origin`, the parent task it is done for |
 | Fork in a child | Child's own alarms | Also `child.fork`, which freezes the child in the parent until a rebind |
-| Child bridges | Follow their swarm | Also read their parent's anchor of their swarm, raise `ANCHOR` when it isn't in their log, and sign no exit whose base is below it |
+| Child bridges | Follow their swarm | Also read their parent's public record of their swarm, raise `ANCHOR` when an anchor isn't in their log, and sign no exit whose base is below the newest anchor |
 | Policy and genesis | | Parent: `policy.federation`, and the windows of `child.create` and `child.retire`; child: the genesis's `parent` |
 
 ## Threat model
@@ -220,16 +220,21 @@ held; with the window, their bridges never keep that anchor and it never settles
 
 ### What bridges check
 
-(The child's side is designed here and not built yet; the parent's is.)
-
-- A **child's bridge** reads its swarm's leaf in the parent, `children/<id>`, from a witnessed parent checkpoint
-  (`GET /s/{h}/state?key=children/<id>` and the checkpoint), every few minutes. It keeps the newest anchor it saw in
-  `parent-anchor.json`. An anchor whose size and root its own tree doesn't hold raises `ANCHOR` ("the parent anchored a
-  checkpoint of size 812 this replica doesn't hold"); if the bridge holds a witnessed checkpoint of that tenure that
-  contradicts it, it posts `child.fork` to the parent through any parent member's bridge it belongs to, or keeps the
-  evidence for anyone to post.
-- The **exit rule**: a child's bridge signs no exit, and posts no exit notice, whose base is below `parent-anchor.json`'s
-  size, and picks a target that holds that much (a standby that cosigned it, or one that fetched its copy from one).
+- A **child's bridge** whose config names its parent's swarm URL (`parent_url`) reads its swarm's record in the parent
+  every 10 seconds: `GET /s/{h}/federation/<child>`, which a parent's host serves to anyone, gives the newest
+  checkpoint the parent's witnesses cosigned, the parent's own four anchor leaves and the child's `children/<id>` leaf
+  under it, and the parent's genesis. The bridge is a light client of its parent as the parent is of it: it takes the
+  parent's first keys from that genesis, once its id is the parent the child's state names, checks the checkpoint
+  and leaves with `fed.CheckAnchor` (so the parent's exits and witness changes follow the same handover), and keeps
+  the newest anchor of its swarm in `parent-anchor.json`. An anchor whose root its own entries don't give raises
+  `ANCHOR` ("the parent anchored this swarm's checkpoint of size 812, whose root this replica's entries don't give")
+  and isn't kept. An anchor past its entries is kept: the parent's rules checked it against the child's witnesses.
+- The **exit rule**: a child's bridge signs no exit whose base is below the anchor in `parent-anchor.json`, and says
+  so (`ANCHOR: not signing the exit at base …`). The file is never cut back, so a parent exit that drops anchors
+  doesn't loosen it.
+- Still to come on the child's side: posting fork evidence itself (a bridge that holds a witnessed checkpoint
+  contradicting the anchor keeps it for a parent member to post), and preferring an exit target that holds the
+  anchor (a standby that cosigned it).
 - A **parent's bridge** applies anchors and citations by the rules. If it also follows the child, it checks each anchor
   against its child replica, as a child's bridge does.
 
@@ -473,6 +478,8 @@ The prototype on this branch builds, under rules 6:
   kinds, `task.create`'s `origin`, `task.reopen` of a delegation, settling at ticks with its deadline, and the
   `parent` and `children/<id>` leaves. Older rules keep the new kinds as unknown kinds and read no new field.
   `RulesVersion` is 6; `oas create` still writes rules 3.
+- The child's side: the host's public `GET /s/{h}/federation/<child>`, a child bridge's `ReadParent` and
+  `parent-anchor.json`, the `ANCHOR` alarm, and the exit rule (`keepsAnchorLocked`).
 - The bridge: `GET /anchor-material` from a child's replica (its latest final checkpoint with the lines of each standby
   whose copy cosigned it merged in, `fed.MergeLines`), `POST /anchor` (checked before it is sent),
   `POST /task-delegate`, `POST /cite`, `GET /reference`, and `/task`'s `origin`; the CLI's `oas task-delegate`,
@@ -486,9 +493,9 @@ The prototype on this branch builds, under rules 6:
 
 Left to do, in the order they matter:
 
-1. The child bridge's side: reading its parent's anchor, the `ANCHOR` alarm, posting fork evidence, and the exit rule
-   that keeps anchored work. Until then the settling window protects citations only as far as a child's members watch
-   the parent themselves.
+1. The rest of the child's side: posting fork evidence from a child bridge, choosing an exit target that holds the
+   anchor, `parent_url` set at join (today it is a config field), and following a parent past keys its genesis and
+   later checkpoints don't hand over.
 2. `child.rebind` and `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types'
    windows.
 3. The Python checker's rules-6 state machine and `state6` vectors.
@@ -537,13 +544,13 @@ The owner delegated these; each has the answer the model and the prototype use, 
 14. **Should child creation be one step?** *Recommended: two (genesis, then vote).* The child must consent to its parent
     in its own genesis (or later by `parent.set`), and the parent must vote; neither can stand in for the other.
 15. **How does a child's bridge read its parent's anchor?** A host serves its state map's leaves to members only, and
-    most of a child's members aren't the parent's. *Recommended: a parent's host serves the `children/<id>` leaves,
-    with the checkpoint they are proved against, to anyone.* They are the federation's public record, and a child's
-    bridge checks them against the parent's host key and witness rule, which it learns once, from the parent's genesis
-    the child's members can fetch and check against the parent's swarm id.
+    most of a child's members aren't the parent's. *Recommended, and built: a parent's host serves the `children/<id>`
+    leaf, the parent's anchor leaves and its genesis, with the checkpoint they are proved against, to anyone*
+    (`GET /s/{h}/federation/<child>`). They are the federation's public record, and a child's bridge checks them as the
+    parent checks a child, starting from the parent's genesis, whose id is the parent's swarm id.
 16. **Who anchors, and how often?** *Recommended: any bridge in both swarms, when a citation waits on the child, and
     otherwise hourly while the child's log grows.* Anchors carry their own proof, so a race between two posters costs
     one refused entry.
-17. **Should the branch merge before the child's side is built?** *Recommended: no.* Without the child's bridges
-    reading the parent, the window protects citations only as far as members watch by hand; the safety argument and the
-    model assume they do. The child's side is the next piece of work.
+17. **Should the branch merge before the rest of the child's side is built?** *Recommended: not before the exit
+    target's choice and a chaos run of a child exit under a parent's anchor.* The exit rule is built, but an exit whose
+    only reachable target lags the anchor now waits; the target's choice decides how long.

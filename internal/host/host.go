@@ -31,6 +31,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -1071,6 +1072,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{h}/files/{digest}", h.withSwarm(h.member(h.download)))
 	mux.HandleFunc("GET /s/{h}/summary", h.withSwarm(h.summary))
 	mux.HandleFunc("GET /s/{h}/state", h.withSwarm(h.member(h.stateLeaf)))
+	mux.HandleFunc("GET /s/{h}/federation/{child}", h.withSwarm(h.federation))
 	mux.HandleFunc("GET /s/{h}/snapshot", h.withSwarm(h.member(h.snapshot)))
 	return mux
 }
@@ -1933,6 +1935,60 @@ func (h *Host) stateLeaf(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		return
 	}
 	writeJSON(w, StateLeaf{LeafProof: lp, TickMessage: e.Message})
+}
+
+// FederationLeaves is what a rules-6 parent's host serves anyone about one of its children: the newest checkpoint it
+// keeps a state map of with its cosignatures so far, the parent's own anchor leaves (host_key, tenure, policy and
+// parent) and the child's leaf children/<child> under it, and the parent's genesis, whose id is the swarm id the
+// child names, so a child's bridge can take the parent's first keys from it (docs/rules-6/federation.md, open
+// question 15).
+type FederationLeaves struct {
+	Checkpoint string        `json:"checkpoint"`
+	Leaves     []fed.Leaf    `json:"leaves"`
+	Child      fed.Leaf      `json:"child"`
+	Genesis    proto.Message `json:"genesis"`
+}
+
+// federation serves FederationLeaves: a federation's public record, served without sign-in.
+func (h *Host) federation(w http.ResponseWriter, r *http.Request, s *Swarm) {
+	s.mu.Lock()
+	kept, rules := s.maps, s.st.RulesIn()
+	vkeys, quorum := s.st.Policy.WitnessRule()
+	s.mu.Unlock()
+	if rules < 6 || len(kept) == 0 {
+		http.Error(w, "no rules-6 state map is kept", http.StatusNotFound)
+		return
+	}
+	k := kept[len(kept)-1]
+	for i := len(kept) - 1; i >= 0; i-- { // the newest the witnesses have cosigned, if any
+		if tlog.Cosigners(kept[i].note, vkeys) >= quorum {
+			k = kept[i]
+			break
+		}
+	}
+	out := FederationLeaves{Checkpoint: string(k.note)}
+	for _, key := range fed.AnchorLeaves {
+		out.Leaves = append(out.Leaves, leafOf(k.m.Prove(key)))
+	}
+	out.Child = leafOf(k.m.Prove("children/" + r.PathValue("child")))
+	e, err := s.entry(0)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := json.Unmarshal(e.Message, &out.Genesis); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func leafOf(lp state.LeafProof) fed.Leaf {
+	l := fed.Leaf{Key: lp.Key, Proof: lp.Proof}
+	if lp.Found {
+		l.Value = lp.Value
+	}
+	return l
 }
 
 // snapshot streams the state map at a rules-4 tick this host keeps (state.KeptTicks of the latest), the newest

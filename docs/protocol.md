@@ -2144,6 +2144,13 @@ the swarm's `parent`, and `task` a task id.
 anchor's state root; and its value has status `accepted` and `origin` naming this swarm and `task`. Effects: the task
 is `accepted` with `citation` and no `reviewer`; no credit, accept record or review record moves.
 
+**The public record.** A rules-6 host serves `GET /s/{h}/federation/<child>` to anyone: the newest checkpoint of the
+swarm it keeps a state map of that its witness quorum cosigned (else the newest), the swarm's `host_key`, `tenure`,
+`policy` and `parent` leaves and the leaf `children/<child>` under it, each `{"key", "value", "proof"}`, and the
+swarm's genesis message. A child's bridge checks it as the parent's rules check an anchor, with keys from that genesis
+first, keeps the newest anchor of its swarm, raises `ANCHOR` for one its entries contradict, and signs no exit whose
+base is below it.
+
 Under rules 5 and earlier, `child.anchor`, `child.fork`, `task.delegate` and `task.cite` are unknown kinds, a
 genesis's `parent` and `federation` and a `task.create`'s `origin` aren't read, and `child.create` and `child.retire`
 are refused as types the rules don't support.

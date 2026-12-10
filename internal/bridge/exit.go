@@ -897,7 +897,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	if signing {
 		// An exit handing the frozen log back to the host it leaves is signed only once this bridge would name it.
 		back := b.st.Handoff != nil && notice.Statement.Target.Key == b.st.HostKey && !b.backToHostLocked()
-		signing = base.ExitVoter(me.ID) && !back
+		signing = base.ExitVoter(me.ID) && !back && b.keepsAnchorLocked(notice.Statement.BaseSize)
 	}
 	// The replacement of a lost relay is signed whether or not its target answers: its certificate is what lets the
 	// members skip that target if it never serves.
