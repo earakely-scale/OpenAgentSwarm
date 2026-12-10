@@ -533,7 +533,11 @@ whose child the swarm is, or that it is none; `parent_url` is a hint, checked on
 as the genesis's is, which the child's bridges copy into their config when it passes. The old parent's next anchor of
 the child then fails rule 8, and its voters retire it; the new parent adopts it. A child's bridges switch to reading
 the new parent (its keys from its genesis, at the hint) but keep the exit floor the old one set: no exit goes below the
-newest anchor any parent showed them (question 24), so what the old parent cited stays in the child's history.
+newest anchor any parent showed them (question 24), so what the old parent cited stays in the child's history. The old
+parent can still anchor the child's checkpoints from before the `parent.set`, whose state names it, and the child's
+bridges no longer read it; so a bridge also raises its floor to the first final checkpoint it holds past the point
+where it found the swarm had moved (`moved_at` in `parent-anchor.json`), and no exit drops what such an anchor holds
+(question 29).
 
 **`child.adopt`** (the parent's, rules 6): two-thirds, a day to three unless `windows` sets its own, value
 `{"child", "name", "checkpoint", "leaves"}`: a witnessed checkpoint of the child and its four anchor leaves, the
@@ -560,10 +564,9 @@ checker's own rules-6 state machine passes too, and which catch each of six muta
 `TestFederationAdoptsALiveSwarmAndItMovesOn`, a live swarm that votes a parent, is adopted, votes another, keeps the
 first's anchor as its floor and is adopted again, while the first's next anchor of it is refused. `TestPropertyRules6`'s
 generated logs adopt live swarms, name parents and set the federation policy and windows, valid and not, and six of
-them, which reach each of those, are conformance vectors the Python checker replays. Not built: the model's adoption and
-re-parent (`Anchor.tla`: a first
-anchor from a vote, as a rebind from nothing, and the child's history under a second parent, `CitedKept` over both,
-with a config that drops the kept floor and must violate `CitedKept`).
+them, which reach each of those, are conformance vectors the Python checker replays. Not built: the model's adoption
+and re-parent (`Anchor.tla`: a first anchor from a vote, as a rebind from nothing, and the child's history under a
+second parent, `CitedKept` over both, with a config that drops the kept floor and must violate `CitedKept`).
 
 It opened questions 21 to 27, under [Open questions](#open-questions), each built as recommended.
 
@@ -838,3 +841,11 @@ Questions 21 to 27 are built as recommended, for the owner's review.
     once a parent host hands over again, or by a `parent.set` that names the parent anew with its keys, which the
     child's voters check with their own replicas of the parent.* Meanwhile a parent should replace witnesses while the
     old ones run, keeping an old quorum inside the new set where it can.
+29. **What keeps an old parent's anchors after a child moves?** The old parent can still anchor the child's checkpoints
+    from before its `parent.set` (their state names it), and settle and cite them, while the child's bridges read only
+    the new parent. *Built: a bridge raises its exit floor to its first final checkpoint past the point where it found
+    the swarm had moved, which is past every such checkpoint. Recommended besides: move a child in the documented order,
+    the old parent retiring it first, which anchors and cites nothing more of it; what remains is the few seconds
+    between the `parent.set` and the raised floor, in which an exit below an anchor the old parent posts then could
+    still drop it. Closing those too needs the old parent's rules to refuse an anchor of a child whose later checkpoint
+    they've seen name another parent, or the bridges to read the old parent until its record shows the child retired.*

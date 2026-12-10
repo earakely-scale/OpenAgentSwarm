@@ -19,7 +19,8 @@ import (
 // could be its parent. The live swarm votes the first its parent (parent.set), and the first adopts it (child.adopt)
 // on a checkpoint of its own; the swarm's bridge reads that first anchor, pending like any other. Then the swarm votes
 // the second its parent instead: its bridge reads the second from its genesis at the URL the vote named, keeps the
-// first's anchor as the floor of its exits, and reads the second's adoption; the first's next anchor of it is refused,
+// first's anchor as the floor of its exits and raises it past the move, past a checkpoint from before the move that the
+// first anchors after it, and reads the second's adoption; the first's anchor of a checkpoint past the move is refused,
 // its state naming another parent.
 func TestFederationAdoptsALiveSwarmAndItMovesOn(t *testing.T) {
 	if raceEnabled {
@@ -123,7 +124,7 @@ func TestFederationAdoptsALiveSwarmAndItMovesOn(t *testing.T) {
 		var last error
 		for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 			last = lb.ReadParent(ctx)
-			if a := lb.ParentAnchorSeen(); a != nil && a.Parent == parent && a.Size == size {
+			if a := lb.ParentAnchorSeen(); a != nil && a.Parent == parent && a.Status == "active" && a.Size >= size {
 				return
 			}
 		}
@@ -140,24 +141,38 @@ func TestFederationAdoptsALiveSwarmAndItMovesOn(t *testing.T) {
 		t.Fatalf("the bridge reads its parent at %q, not %q", got, purl)
 	}
 
-	// It moves to the second: its bridge reads the second from its genesis and keeps the first's anchor as its floor.
+	// It moves to the second: its bridge reads the second from its genesis, keeps the first's anchor as its floor, and
+	// raises the floor past the move, past every checkpoint whose state still names the first.
+	if _, err := lb.Send(ctx, map[string]any{"oas": "msg.post"}, "more of our own", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	pre := material(first, pid) // a checkpoint from before the move, which the first can still anchor after it
 	pass(lb, "parent.set", map[string]string{"parent": qid, "parent_url": qurl})
 	waitWindow(t, "the second parent.set applied", func() bool { return lb.State().Parent == qid })
+	moved := lb.State().Entries
 	var held *bridge.ParentAnchor
 	waitWindow(t, "the bridge reading the second parent", func() bool {
 		lb.ReadParent(ctx)
 		held = lb.ParentAnchorSeen()
 		return held != nil && held.Parent == qid
 	})
-	if held.Size != first || lb.Config().ParentURL != qurl || held.Keys.Witnesses[0].VKey != wq.vkeys[0] {
+	if held.Size < first || lb.Config().ParentURL != qurl || held.Keys.Witnesses[0].VKey != wq.vkeys[0] {
 		t.Fatalf("after the move the bridge holds %+v at %s", held, lb.Config().ParentURL)
 	}
-	m := material(first, qid)
+	if err := bridge.NewClient(pb.Dir).Call(ctx, "/anchor", pre, nil); err != nil {
+		t.Fatalf("the first parent's anchor of a checkpoint from before the move: %v", err)
+	}
+	waitWindow(t, "the exit floor past the move", func() bool {
+		lb.ReadParent(ctx)
+		a := lb.ParentAnchorSeen()
+		return a.MovedAt == 0 && a.Size >= moved && a.Size >= checkpointSize(t, pre.Checkpoint)
+	})
+	m := material(checkpointSize(t, pre.Checkpoint), qid)
 	second := adopt(qb, m)
 	reads(qid, second)
 	if err := bridge.NewClient(pb.Dir).Call(ctx, "/anchor", m, nil); err == nil ||
 		!strings.Contains(err.Error(), "no longer names this swarm as its parent") {
-		t.Fatalf("the first parent's anchor of a swarm that moved on: %v", err)
+		t.Fatalf("the first parent's anchor of a checkpoint past the move: %v", err)
 	}
 	for _, a := range alarms(lb) {
 		if strings.Contains(a, "PARENT") || strings.Contains(a, "ANCHOR") {
