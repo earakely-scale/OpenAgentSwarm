@@ -189,8 +189,8 @@ func (b *Bridge) reviewStaggerLocked() time.Duration {
 		return ReviewStagger
 	}
 	took := slices.Sorted(slices.Values(b.reviewTook))
-	median := min(took[(len(took)-1)/2], uint64(MaxReviewStagger/(proto.DrandPeriod*time.Second)))
-	return min(max(time.Duration(median)*proto.DrandPeriod*time.Second*3/2, ReviewStagger), MaxReviewStagger)
+	median := min(took[(len(took)-1)/2], uint64(MaxReviewStagger/proto.RoundDuration))
+	return min(max(time.Duration(median)*proto.RoundDuration*3/2, ReviewStagger), MaxReviewStagger)
 }
 
 // OffersTask says whether the worker offers me an open task (under rules 5, one whose needs are all accepted): a
@@ -747,7 +747,7 @@ func (b *Bridge) renewDue() (task, skip string) {
 			task = tk.ID
 		}
 	}
-	lease := time.Duration(b.st.Policy.Lease) * proto.DrandPeriod * time.Second
+	lease := time.Duration(b.st.Policy.Lease) * proto.RoundDuration
 	b.mu.Unlock()
 	if task == "" {
 		return "", ""

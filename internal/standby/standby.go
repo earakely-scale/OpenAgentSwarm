@@ -203,9 +203,9 @@ func (s *Standby) open(dir string) error {
 	if err != nil {
 		return err
 	}
-	b.CheckpointEvery = time.Second // a standby cosigns promptly; the design asks for 10 s under load
-	b.KeepTicks(state.KeptTicks)    // and serves snapshots of its copy, as a host does
-	b.RelayEvery = time.Second      // and takes a swarm over as soon as an exit names it
+	b.CheckpointEvery = proto.Paced(time.Second) // a standby cosigns promptly; the design asks for 10 s under load
+	b.KeepTicks(state.KeptTicks)                 // and serves snapshots of its copy, as a host does
+	b.RelayEvery = proto.Paced(time.Second)      // and takes a swarm over as soon as an exit names it
 	os.MkdirAll(filepath.Join(dir, "files"), 0o700)
 	c := &copyOf{b: b, dir: dir, need: map[string]int64{}, opened: time.Now(), signedTenure: -1}
 	if raw, err := os.ReadFile(filepath.Join(dir, "promoted")); err == nil {
@@ -279,7 +279,7 @@ func (s *Standby) Run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(proto.Paced(time.Second)):
 		}
 	}
 }
@@ -301,7 +301,7 @@ var namedClient = &http.Client{Timeout: 10 * time.Second}
 func (s *Standby) followNamed(ctx context.Context) {
 	every := s.FollowEvery
 	if every <= 0 {
-		every = time.Minute
+		every = proto.Paced(time.Minute)
 	}
 	for ctx.Err() == nil && len(s.Hosts) > 0 {
 		for _, h := range s.Hosts {
@@ -369,7 +369,7 @@ func (s *Standby) keep(ctx context.Context, c *copyOf) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(proto.Paced(time.Second)):
 		}
 	}
 }
@@ -526,7 +526,7 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 			s.log.Printf("stopped serving %s's tenure %d, which the members left for tenure %d while this standby was "+
 				"down", cfg.SwarmID, tenure, back.Statement.Tenure)
 			return nil
-		case !c.b.RelayChecked() && time.Since(c.opened) < holdFor:
+		case !c.b.RelayChecked() && time.Since(c.opened) < proto.Paced(holdFor):
 			return nil
 		}
 		s.Host.Release(handle)

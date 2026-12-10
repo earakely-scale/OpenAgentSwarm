@@ -338,7 +338,7 @@ func rateLocked(a *author, now time.Time) error {
 	}
 	recent := a.recent[:0]
 	for _, t := range a.recent {
-		if now.Sub(t) < time.Minute {
+		if now.Sub(t) < proto.Paced(time.Minute) {
 			recent = append(recent, t)
 		}
 	}

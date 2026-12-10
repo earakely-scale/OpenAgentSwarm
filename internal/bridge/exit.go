@@ -64,7 +64,7 @@ func (b *Bridge) stallAfter() time.Duration {
 	if d, err := time.ParseDuration(b.cfg.StallAfter); err == nil && d > 0 {
 		return d
 	}
-	return DefaultStallAfter
+	return proto.Paced(DefaultStallAfter)
 }
 
 // failureLocked is this bridge's own finding that the host failed, or "". Call with b.mu held.
@@ -330,9 +330,9 @@ func (b *Bridge) drandEvery() time.Duration {
 	c := b.st.CommitteeOn()
 	b.mu.Unlock()
 	if c == nil {
-		return time.Minute
+		return proto.Paced(time.Minute)
 	}
-	return min(time.Minute, max(time.Second, time.Duration(c.Handoff())*proto.DrandPeriod*time.Second/4))
+	return min(proto.Paced(time.Minute), max(proto.Paced(time.Second), time.Duration(c.Handoff())*proto.RoundDuration/4))
 }
 
 // frozenLocked reports whether the host stopped the swarm's clock: this replica holds everything the host signed,
@@ -352,7 +352,7 @@ func (b *Bridge) frozenLocked(stall time.Duration) bool {
 		return false
 	}
 	last := max(b.st.Round, b.tenureFrom)
-	return b.drandRound > last+uint64(stall/(proto.DrandPeriod*time.Second))
+	return b.drandRound > last+uint64(stall/proto.RoundDuration)
 }
 
 // lagCheck is a tick, received as the newest entry, that fixed review draws' rounds (rules 4): the first draw round
@@ -374,7 +374,7 @@ type lagCheck struct {
 // round at now. Call with b.mu held.
 func (b *Bridge) checkLagLocked(latest uint64, now time.Time) {
 	for _, c := range b.lagChecks {
-		then := latest - min(latest, uint64(now.Sub(c.at)/(proto.DrandPeriod*time.Second)))
+		then := latest - min(latest, uint64(now.Sub(c.at)/proto.RoundDuration))
 		var seen []string
 		for i, t := range c.tasks {
 			if then >= c.first[i] && c.claims {
@@ -442,7 +442,7 @@ func (b *Bridge) seenRound(ctx context.Context, kind string, action map[string]a
 	key, c := b.st.BeaconKey(), b.drandClientLocked()
 	b.mu.Unlock()
 	if c != nil {
-		rctx, cancel := context.WithTimeout(ctx, proto.DrandPeriod*time.Second)
+		rctx, cancel := context.WithTimeout(ctx, proto.RoundDuration)
 		latest, err := c.Latest(rctx)
 		cancel()
 		if err == nil {

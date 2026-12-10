@@ -19,7 +19,7 @@ type Beacon struct {
 	Signature  string `json:"signature"`
 }
 
-// Client fetches beacons, caching for a second.
+// Client fetches beacons, caching for a second (a third of a round).
 type Client struct {
 	URL  string
 	HTTP *http.Client
@@ -47,7 +47,7 @@ func (c *Client) Last() (Beacon, time.Time) {
 func (c *Client) Latest(ctx context.Context) (Beacon, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if time.Since(c.at) < time.Second && c.last.Round > 0 {
+	if time.Since(c.at) < proto.Paced(time.Second) && c.last.Round > 0 {
 		return c.last, nil
 	}
 	b, err := c.get(ctx, "/public/latest")
