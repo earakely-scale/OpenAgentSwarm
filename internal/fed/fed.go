@@ -192,52 +192,46 @@ func parseUnder(signed []byte, child, hostKey string, k Keys) (*tlog.Checkpoint,
 	return cp, name, tenure, nil
 }
 
-// CheckAnchor checks a child checkpoint for an anchor under the keys the parent recorded, k: its origin names child; its
-// state root's leaves (host_key, tenure, policy and parent, in that order) verify; its tenure is k's or later, and its
-// host is k's host in k's tenure or, in a later one, one of k's standbys; k's witness quorum cosigns it, and the
-// quorum of the witnesses its policy names too when they differ (a handover); and at least standbys of k's standbys,
-// other than its host, cosign it. It returns the keys the checkpoint's state names, which the parent records next.
-func CheckAnchor(child string, k Keys, standbys int, signed []byte, leaves []Leaf) (*Checked, error) {
+// readLeaves parses a signed checkpoint's text, its state root and the leaves an anchor proves under it (host_key,
+// tenure, policy and parent, in that order), and returns the keys and parent they name. It checks no signature.
+func readLeaves(signed []byte, leaves []Leaf) (state string, got Keys, parent string, err error) {
 	text, err := noteText(signed)
 	if err != nil {
-		return nil, err
+		return "", got, "", err
 	}
 	cp, err := tlog.ParseCheckpointText(text)
 	if err != nil {
-		return nil, err
+		return "", got, "", err
 	}
-	state, err := cp.StateRoot()
-	if err != nil {
-		return nil, err
+	if state, err = cp.StateRoot(); err != nil {
+		return "", got, "", err
 	}
 	if state == "" {
-		return nil, errors.New("the checkpoint names no state root")
+		return "", got, "", errors.New("the checkpoint names no state root")
 	}
 	if len(leaves) != len(AnchorLeaves) {
-		return nil, fmt.Errorf("an anchor proves the leaves %s", strings.Join(AnchorLeaves, ", "))
+		return "", got, "", fmt.Errorf("an anchor proves the leaves %s", strings.Join(AnchorLeaves, ", "))
 	}
 	for i, l := range leaves {
 		if l.Key != AnchorLeaves[i] {
-			return nil, fmt.Errorf("an anchor proves the leaves %s, in order", strings.Join(AnchorLeaves, ", "))
+			return "", got, "", fmt.Errorf("an anchor proves the leaves %s, in order", strings.Join(AnchorLeaves, ", "))
 		}
 		if err := l.Verify(state); err != nil {
-			return nil, err
+			return "", got, "", err
 		}
 	}
-	var got Keys
-	var parent string
 	var pol childPolicy
 	if leaves[0].Value == nil || json.Unmarshal(leaves[0].Value, &got.HostKey) != nil {
-		return nil, errors.New("the child's host_key leaf isn't a key")
+		return "", got, "", errors.New("the child's host_key leaf isn't a key")
 	}
 	if leaves[1].Value != nil && (json.Unmarshal(leaves[1].Value, &got.Tenure) != nil || got.Tenure < 0) {
-		return nil, errors.New("the child's tenure leaf isn't a tenure")
+		return "", got, "", errors.New("the child's tenure leaf isn't a tenure")
 	}
 	if leaves[2].Value == nil || json.Unmarshal(leaves[2].Value, &pol) != nil {
-		return nil, errors.New("the child's policy leaf isn't a policy")
+		return "", got, "", errors.New("the child's policy leaf isn't a policy")
 	}
 	if leaves[3].Value != nil && json.Unmarshal(leaves[3].Value, &parent) != nil {
-		return nil, errors.New("the child's parent leaf isn't a swarm id")
+		return "", got, "", errors.New("the child's parent leaf isn't a swarm id")
 	}
 	for _, w := range pol.Witnesses {
 		got.Witnesses = append(got.Witnesses, Witness{Name: w.Name, VKey: w.VKey})
@@ -245,6 +239,27 @@ func CheckAnchor(child string, k Keys, standbys int, signed []byte, leaves []Lea
 	got.WitnessQuorum = pol.WitnessQuorum
 	for _, sb := range pol.Standbys {
 		got.Standbys = append(got.Standbys, Standby{Name: sb.Name, Key: sb.Key, VKey: sb.VKey})
+	}
+	return state, got, parent, nil
+}
+
+// ProvedKeys is the keys a checkpoint's own leaves name, for a parent's voters to take a child's checkpoint on its own
+// word (a rebind or an adoption): CheckAnchor under them then checks that the checkpoint is signed and cosigned as
+// its own state says it must be.
+func ProvedKeys(signed []byte, leaves []Leaf) (Keys, error) {
+	_, k, _, err := readLeaves(signed, leaves)
+	return k, err
+}
+
+// CheckAnchor checks a child checkpoint for an anchor under the keys the parent recorded, k: its origin names child; its
+// state root's leaves (host_key, tenure, policy and parent, in that order) verify; its tenure is k's or later, and its
+// host is k's host in k's tenure or, in a later one, one of k's standbys; k's witness quorum cosigns it, and the
+// quorum of the witnesses its policy names too when they differ (a handover); and at least standbys of k's standbys,
+// other than its host, cosign it. It returns the keys the checkpoint's state names, which the parent records next.
+func CheckAnchor(child string, k Keys, standbys int, signed []byte, leaves []Leaf) (*Checked, error) {
+	state, got, parent, err := readLeaves(signed, leaves)
+	if err != nil {
+		return nil, err
 	}
 	if got.Tenure < k.Tenure {
 		return nil, fmt.Errorf("the checkpoint's state is at tenure %d, before the %d the parent holds", got.Tenure, k.Tenure)

@@ -156,7 +156,8 @@ type Citation struct {
 var swarmIDRe = regexp.MustCompile(`^oas1[a-z2-7]{52}$`)
 
 // fedWindows are rules 6's change types' windows, policy.set's; a rules-6 genesis may set them in its windows.
-var fedWindows = map[string]Window{"child.create": {DayRounds, 3 * DayRounds}, "child.retire": {DayRounds, 3 * DayRounds}}
+var fedWindows = map[string]Window{"child.create": {DayRounds, 3 * DayRounds}, "child.retire": {DayRounds, 3 * DayRounds},
+	"child.rebind": {DayRounds, 3 * DayRounds}}
 
 // withoutFedWindows is a policy whose windows rules 4 checks: under rules 6 those of rules 6's change types are
 // checked here and left out, so a rules-5 genesis naming them is still refused as it was.
@@ -299,14 +300,81 @@ func (s *State) checkChange6(typ, value string) (rule, window, subject string, e
 		if c.Status == "retired" {
 			return "", "", "", fmt.Errorf("%s is retired", value)
 		}
+	case "child.rebind":
+		if _, err := s.childRebind(value, 0); err != nil {
+			return "", "", "", err
+		}
 	}
 	return ruleMargin, typ, "", nil
+}
+
+// rebindValue is a child.rebind's value: a checkpoint of the child, its consistency proof from the child's settled
+// anchor, and the leaves an anchor proves.
+type rebindValue struct {
+	Child       string     `json:"child"`
+	Checkpoint  string     `json:"checkpoint"`
+	Consistency []string   `json:"consistency"`
+	Leaves      []fed.Leaf `json:"leaves"`
+}
+
+// childRebind reads a child.rebind and returns the child it makes: the voters name a checkpoint of a child that isn't
+// retired, which is checked as an anchor under the keys its own leaves name (the vote is the trust, as for a genesis)
+// and must extend the child's settled anchor, so that nothing cited is dropped. The child is active again with those
+// keys, its fork forgotten, and the checkpoint its anchor and its settled one, entry the entry that passed the vote.
+func (s *State) childRebind(value string, entry int64) (*Child, error) {
+	var v rebindValue
+	if err := readValue(value, &v); err != nil {
+		return nil, fmt.Errorf("a child.rebind value is {\"child\", \"checkpoint\", \"consistency\", \"leaves\"}: %w", err)
+	}
+	old, err := s.childNamed(v.Child)
+	if err != nil {
+		return nil, err
+	}
+	if old.Status == "retired" {
+		return nil, fmt.Errorf("%s is retired", old.ID)
+	}
+	keys, err := fed.ProvedKeys([]byte(v.Checkpoint), v.Leaves)
+	if err != nil {
+		return nil, err
+	}
+	got, err := fed.CheckAnchor(old.ID, keys, s.anchorStandbys(), []byte(v.Checkpoint), v.Leaves)
+	if err != nil {
+		return nil, err
+	}
+	if got.Parent != s.SwarmID {
+		return nil, errors.New("the child's state no longer names this swarm as its parent")
+	}
+	if err := s.checkChildKeys(got.Keys); err != nil {
+		return nil, err
+	}
+	cp := got.Checkpoint
+	root := base64.StdEncoding.EncodeToString(cp.Root[:])
+	if st := old.Settled; st != nil && !(st.Size == cp.Size && st.Root == root) {
+		r, err := tlog.ParseHash(st.Root)
+		if err != nil {
+			return nil, err
+		}
+		if err := fed.Extends(st.Size, r, cp, v.Consistency); err != nil {
+			return nil, fmt.Errorf("a rebind keeps the settled anchor: %w", err)
+		}
+	}
+	an := ChildAnchor{Size: cp.Size, Root: root, State: got.State, Tenure: got.Keys.Tenure, Entry: entry, Round: s.Round}
+	c := *old
+	c.Status, c.Fork, c.Pending, c.Keys, c.Anchor, c.Settled = "active", nil, nil, got.Keys, &an, &an
+	return &c, nil
 }
 
 // childLeaf is the precondition leaf a rules-6 change writes: the child's id.
 func childLeaf(typ, value string) string {
 	if typ == "child.retire" {
 		return "child/" + value
+	}
+	if typ == "child.rebind" {
+		var v struct {
+			Child string `json:"child"`
+		}
+		_ = json.Unmarshal([]byte(value), &v)
+		return "child/" + v.Child
 	}
 	var v struct {
 		Genesis json.RawMessage `json:"genesis"`
@@ -352,6 +420,12 @@ func (s *State) applyChange6(p *Proposal) string {
 				t.Status, t.Delegation = "open", nil
 			}
 		}
+	case "child.rebind":
+		c, err := s.childRebind(p.Value, p.DecidedAt)
+		if err != nil {
+			return err.Error()
+		}
+		s.setChild(c)
 	}
 	return ""
 }
@@ -387,14 +461,9 @@ func (s *State) childAnchor(index int64, act proto.Action) (string, error) {
 	if err := s.checkChildKeys(got.Keys); err != nil {
 		return "", err
 	}
-	if old.Anchor != nil {
-		root, err := tlog.ParseHash(old.Anchor.Root)
-		if err != nil {
-			return "", err
-		}
-		if err := fed.Extends(old.Anchor.Size, root, got.Checkpoint, a.Consistency); err != nil {
-			return "", err
-		}
+	overtakes, err := extendsAnchor(old, got, a.Consistency)
+	if err != nil {
+		return "", err
 	}
 	cp := got.Checkpoint
 	an := ChildAnchor{Size: cp.Size, Root: base64.StdEncoding.EncodeToString(cp.Root[:]), State: got.State,
@@ -402,8 +471,42 @@ func (s *State) childAnchor(index int64, act proto.Action) (string, error) {
 	c := *old
 	c.Keys, c.Anchor = got.Keys, &an
 	c.Pending = append(slices.Clone(old.Pending), an)
+	if overtakes {
+		c.Pending = []ChildAnchor{an}
+	}
 	s.setChild(&c)
 	return fmt.Sprintf("anchored %s at size %d", c.ID, cp.Size), nil
+}
+
+// extendsAnchor checks an anchor's consistency proof from the child's last anchor, or, for a checkpoint of a later
+// tenure than the last anchor's, from its settled anchor (from nothing, before one settles). The second is an exit
+// that took the child below anchors that hadn't settled: no child bridge saw them, or it would have refused to sign
+// such an exit, and nothing was cited from them, so the new tenure's anchor overtakes them and they are dropped
+// (overtakes). Without it the dropped anchors would settle within the hour, long before a vote could rebind the child.
+func extendsAnchor(c *Child, got *fed.Checked, proof []string) (overtakes bool, err error) {
+	if c.Anchor == nil {
+		return false, nil
+	}
+	root, err := tlog.ParseHash(c.Anchor.Root)
+	if err != nil {
+		return false, err
+	}
+	err = fed.Extends(c.Anchor.Size, root, got.Checkpoint, proof)
+	if err == nil || got.Keys.Tenure <= c.Anchor.Tenure {
+		return false, err
+	}
+	if c.Settled == nil {
+		return true, nil
+	}
+	sroot, serr := tlog.ParseHash(c.Settled.Root)
+	if serr != nil {
+		return false, serr
+	}
+	if serr := fed.Extends(c.Settled.Size, sroot, got.Checkpoint, proof); serr != nil {
+		return false, fmt.Errorf("a checkpoint of a later tenure that doesn't extend the last anchor must extend the "+
+			"settled one: %w", serr)
+	}
+	return true, nil
 }
 
 // childFork applies a child.fork: two checkpoints of the child's recorded tenure that no consistency proof joins. The
@@ -590,6 +693,11 @@ func (s *State) taskOrigin(act proto.Action) (*TaskOrigin, error) {
 		return nil, errors.New("a task's origin names a task id")
 	}
 	return o.Origin, nil
+}
+
+// ExtendsAnchor is extendsAnchor, for a bridge that checks an anchor before it sends it.
+func ExtendsAnchor(c *Child, got *fed.Checked, proof []string) (bool, error) {
+	return extendsAnchor(c, got, proof)
 }
 
 // AnchorStandbys is how many of a child's standbys must cosign an anchored checkpoint, for bridges that check an

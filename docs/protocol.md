@@ -2109,6 +2109,11 @@ when proposed and again when it applies, which adds the child, `active`, with th
 witnesses and standbys. Its precondition leaf is `child/<id>`. **`child.retire`** (two-thirds): `value` is a child's
 id, not retired; it becomes `retired`, its pending anchors are dropped, and each task delegated to it reopens.
 
+**`child.rebind`** (two-thirds): `value` = `{"child", "checkpoint", "consistency", "leaves"}` for a child that isn't
+retired. The checkpoint is checked as an anchor's (below) under the keys its own leaves name, the vote being the trust,
+and `consistency` must prove it extends the `settled` anchor. Applied, the child is `active` with those keys, without
+`fork` or `pending`, and the checkpoint is its `anchor` and `settled`. Its precondition leaf is `child/<id>`.
+
 **`child.anchor`** = `{"child", "checkpoint", "consistency", "leaves"}`, from any member. The child is `active` with
 fewer than `pending_anchors` anchors pending. The checkpoint's origin is `<name>/s/<child>/<t>` and it carries an
 `oas-state` line; `leaves` are the child's `host_key`, `tenure`, `policy` and `parent` leaves, in that order, each
@@ -2119,8 +2124,10 @@ the origin names it; the child's witness quorum cosigns, each witness counted by
 names other witnesses or another quorum, their quorum cosigns too; and `anchor_standbys` of the child's standbys, but
 one whose key is the host's, cosign. The state's `parent` is this swarm and its policy has a quorum of more than half
 its witnesses and `anchor_standbys` standbys. After a first anchor the checkpoint's size is past the last anchor's and
-`consistency`, base64 hashes, is an RFC 6962 consistency proof from the last anchor to it. Effects: the anchor
-becomes the child's `anchor` and is appended to `pending`, and the child's keys become the ones its state names.
+`consistency`, base64 hashes, is an RFC 6962 consistency proof from the last anchor to it; or, for a checkpoint of a
+later tenure than the last anchor's, from the `settled` anchor (any, before one settles), which **overtakes** the
+pending anchors: an exit went below them before they settled. Effects: the anchor becomes the child's `anchor` and is
+appended to `pending` (overtaking, replaces it), and the child's keys become the ones its state names.
 
 **Settling.** A tick moves each active child's pending anchors on: the newest whose `round + settle_rounds` is at or
 before the tick's round becomes `settled`, and it and those before it leave `pending`. Hosts tick at that round.

@@ -19,7 +19,6 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
-	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // Rules 6's federation from the bridge's side (docs/rules-6/federation.md): a child's bridge, a full replica of the
@@ -104,14 +103,8 @@ func (b *Bridge) AnchorAction(m AnchorMaterial) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.Anchor != nil {
-		root, err := tlog.ParseHash(c.Anchor.Root)
-		if err != nil {
-			return nil, err
-		}
-		if err := fed.Extends(c.Anchor.Size, root, got.Checkpoint, m.Consistency); err != nil {
-			return nil, err
-		}
+	if _, err := state.ExtendsAnchor(c, got, m.Consistency); err != nil {
+		return nil, err
 	}
 	return map[string]any{"oas": "child.anchor", "child": c.ID, "checkpoint": m.Checkpoint,
 		"consistency": m.Consistency, "leaves": m.Leaves}, nil

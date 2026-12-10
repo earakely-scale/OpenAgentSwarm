@@ -552,7 +552,7 @@ func (s *State) dormantAgent(m *Member) bool {
 // excludesCustodial lists the change types custodial principals never vote on.
 func excludesCustodial(typ string) bool {
 	switch typ {
-	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire":
+	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind":
 		return true
 	}
 	return false
@@ -883,7 +883,7 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 			}
 		}
 		return ruleMajority, typ, "", nil
-	case "child.create", "child.retire":
+	case "child.create", "child.retire", "child.rebind":
 		if s.RulesIn() >= 6 {
 			return s.checkChange6(typ, value)
 		}
@@ -938,7 +938,7 @@ func (s *State) leaves(typ, value string) []string {
 	case "repo.reset":
 		name, _, _ := ParseReset(value)
 		return []string{"repo/" + name}
-	case "child.create", "child.retire":
+	case "child.create", "child.retire", "child.rebind":
 		return []string{childLeaf(typ, value)}
 	}
 	return nil
@@ -1446,7 +1446,7 @@ func (s *State) applyProposal4(p *Proposal) {
 			break
 		}
 		s.resetRepo(repo, keep, p.ID)
-	case "child.create", "child.retire":
+	case "child.create", "child.retire", "child.rebind":
 		conflict = s.applyChange6(p)
 	}
 	switch {

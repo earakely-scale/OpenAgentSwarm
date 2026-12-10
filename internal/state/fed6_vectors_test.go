@@ -218,6 +218,83 @@ func fedVectors() []vector {
 			mustFailWith(c.t, f.anchor(), "forked")
 			mustFailWith(c.t, f.cite(tid, "t-c000000001"), "isn't active")
 		}},
+		{"fed/a rebind takes a forked child back from a checkpoint that keeps the settled anchor", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			tid := f.parentTask()
+			mustOK(c.t, f.delegate(tid))
+			f.childTask("t-c000000001", "accepted", tid)
+			f.child.Append("e", 1)
+			mustOK(c.t, f.anchor()) // size 2
+			f.settle()
+			settled := f.anchors
+			f.child.Append("a", 2)
+			twin := fedtest.New(f.child.Swarm, f.st.SwarmID, "child", 3, 2, 2)
+			twin.Append("genesis", 1)
+			twin.Append("b", 3) // the same size as the child's, 4, from its second entry on another history
+			mustOK(c.t, f.apply(f.by["m00"], map[string]any{"oas": "child.fork", "child": f.child.Swarm,
+				"a": string(f.child.Checkpoint(2, 0)), "b": string(twin.Checkpoint(2, 0))}, ""))
+			rebind := func(ch *fedtest.Child) string {
+				return jsonOf(map[string]any{"child": ch.Swarm, "checkpoint": string(ch.Checkpoint(2, 1)),
+					"consistency": ch.Consistency(settled), "leaves": ch.AnchorLeaves()})
+			}
+			_, err := f.propose(f.founder, "child.rebind", rebind(twin))
+			mustFailWith(c.t, err, "keeps the settled anchor")
+			f.child.Append("more", 1)
+			f.pass(f.founder, "child.rebind", rebind(f.child))
+			ch := f.st.Children[f.child.Swarm]
+			if ch.Status != "active" || ch.Fork != nil || ch.Settled == nil || ch.Settled.Size != f.child.Size() ||
+				ch.Anchor.Size != f.child.Size() {
+				c.t.Fatalf("child after the rebind: %+v", ch)
+			}
+			f.anchors = f.child.Size()
+			mustOK(c.t, f.apply(f.founder, map[string]any{"oas": "task.cite", "task": tid,
+				"child_task": "t-c000000001", "leaf": f.child.Leaves("tasks/t-c000000001")[0]}, ""))
+			f.child.Append("later", 2)
+			mustOK(c.t, f.anchor())
+		}},
+		{"fed/the next tenure's anchor overtakes anchors an exit went below before they settled", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			f.child.Append("s", 1)
+			mustOK(c.t, f.anchor()) // size 2, settled
+			f.settle()
+			f.child.Append("e", 3)
+			mustOK(c.t, f.anchor()) // size 5, not settled
+			exit := func(base int, tag string) *fedtest.Child {
+				ch := fedtest.New(f.child.Swarm, f.st.SwarmID, "child", 3, 2, 2)
+				ch.Append("genesis", 1)
+				ch.Append(tag, base-1)
+				ch.Host, ch.Tenure = ch.Standbys[0], 1
+				ch.Sync()
+				ch.Append("exit", 3)
+				return ch
+			}
+			below := exit(1, "s") // a base below the settled anchor
+			mustFailWith(c.t, f.apply(f.founder, f.anchorAction(below, 2, 2, 2), ""), "doesn't extend")
+			sameTenure := fedtest.New(f.child.Swarm, f.st.SwarmID, "child", 3, 2, 2)
+			sameTenure.Append("genesis", 1)
+			sameTenure.Append("s", 1)
+			sameTenure.Append("x", 4)
+			mustFailWith(c.t, f.apply(f.founder, f.anchorAction(sameTenure, 2, 1, 2), ""), "doesn't extend")
+			after := fedtest.New(f.child.Swarm, f.st.SwarmID, "child", 3, 2, 2)
+			after.Append("genesis", 1)
+			after.Append("s", 1)
+			after.Append("e", 1) // the base, 3 entries: past the settled anchor, below the one at 5
+			after.Host, after.Tenure = after.Standbys[0], 1
+			after.Sync()
+			after.Append("exit", 3)
+			mustOK(c.t, f.apply(f.founder, f.anchorAction(after, 2, 2, 2), ""))
+			ch := f.st.Children[f.child.Swarm]
+			if ch.Tenure != 1 || ch.Anchor.Size != 6 || len(ch.Pending) != 1 || ch.Pending[0].Size != 6 ||
+				ch.Settled.Size != 2 {
+				c.t.Fatalf("child after the next tenure's anchor: %+v", ch)
+			}
+			f.settle()
+			if ch := f.st.Children[f.child.Swarm]; ch.Settled.Size != 6 {
+				c.t.Fatalf("the next tenure's anchor didn't settle: %+v", ch)
+			}
+		}},
 		{"fed/fork evidence must be a fork", func(c *vctx) {
 			f := c.fedWorld(2)
 			f.create()

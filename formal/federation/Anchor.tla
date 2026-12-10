@@ -13,9 +13,9 @@
 (* The child's bridges remember the newest anchor they saw, which an      *)
 (* anchor's window lets them see before it settles.                       *)
 (*                                                                         *)
-(* Consistency, Settle, KeepAnchors and SameTenure switch on the rules    *)
-(* the design adds; off, the model is a parent without them, whose        *)
-(* counterexamples the *-prefix configs keep.                             *)
+(* Consistency, Settle, KeepAnchors, SameTenure and KeepSettled switch on *)
+(* the rules the design adds; off, the model is a parent without them,    *)
+(* whose counterexamples the *-prefix configs keep.                       *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
@@ -34,11 +34,12 @@ CONSTANTS
     Consistency,    \* the parent's rules take an anchor only if it extends the last one
     Settle,         \* a citation needs a settled anchor: one the child's bridges saw in its window
     KeepAnchors,    \* a child bridge signs no exit whose base is below the newest anchor it saw
-    SameTenure      \* fork evidence is two checkpoints of one tenure, the tenure of the last anchor
+    SameTenure,     \* fork evidence is two checkpoints of one tenure, the tenure of the last anchor
+    KeepSettled     \* an anchor of a later tenure overtakes the unsettled ones only if it extends the settled one
 
 ASSUME Quorum \in 1..Cardinality(Witnesses) /\ FaultyW \subseteq Witnesses
 ASSUME MaxLen >= 2 /\ MaxSigned >= 1 /\ MaxTenure \in Nat /\ MaxParent \in Nat /\ MaxParentExits \in Nat
-ASSUME {FaultyHost, Rebind, Consistency, Settle, KeepAnchors, SameTenure} \subseteq BOOLEAN
+ASSUME {FaultyHost, Rebind, Consistency, Settle, KeepAnchors, SameTenure, KeepSettled} \subseteq BOOLEAN
 
 Genesis == <<"g">>
 ExitEntry == "x"
@@ -65,9 +66,12 @@ Witnessed(cp) == Cardinality(Cosigners(cp)) >= Quorum
 Event(k, cp, i) == [k |-> k, cp |-> cp, i |-> i]
 
 Idx(k) == {j \in 1..Len(plog) : plog[j].k = k}
-\* A rebind starts the parent's anchors of the child again from the checkpoint its voters named.
-EpochStart == IF Idx("rebind") = {} THEN 0 ELSE Max(Idx("rebind"))
-ChainIdx == {j \in Idx("anchor") \cup Idx("rebind") : j >= EpochStart}
+\* A rebind, or an anchor of a later tenure that overtakes the unsettled ones, starts the parent's anchors of the child
+\* again from its checkpoint.
+EpochIdx == Idx("rebind") \cup Idx("overtake")
+EpochStart == IF EpochIdx = {} THEN 0 ELSE Max(EpochIdx)
+AnchorIdx == Idx("anchor") \cup Idx("rebind") \cup Idx("overtake")
+ChainIdx == {j \in AnchorIdx : j >= EpochStart}
 Last == IF ChainIdx = {} THEN NoCp ELSE plog[Max(ChainIdx)].cp
 Forked == \E j \in Idx("fork") : j > EpochStart
 Settled(cp) == \E j \in Idx("settle") : plog[j].cp = cp
@@ -75,7 +79,7 @@ SettledCps == {plog[j].cp : j \in Idx("settle")}
 LastSettled == IF SettledCps = {} THEN NoCp
                ELSE CHOOSE c \in SettledCps : \A d \in SettledCps : Len(d.log) <= Len(c.log)
 Cited(log) == \E j \in Idx("cite") : SubSeq(plog[j].cp.log, 1, plog[j].i) = log
-Full == Cardinality(Idx("anchor") \cup Idx("settle") \cup Idx("cite")) >= MaxParent
+Full == Cardinality(Idx("anchor") \cup Idx("overtake") \cup Idx("settle") \cup Idx("cite")) >= MaxParent
 \* Two witnessed checkpoints of one tenure that neither extends: proof that the child's host showed two histories and
 \* that the witnesses' quorum let it.
 ForkPair(c1, c2) == c1 \in signed /\ c2 \in signed /\ Witnessed(c1) /\ Witnessed(c2)
@@ -89,7 +93,7 @@ TypeOK ==
     /\ \A c \in signed : c.t \in 0..MaxTenure /\ Len(c.log) <= MaxLen
     /\ cos \subseteq Witnesses \X signed
     /\ seen \in Seq(Vals \cup {"g", ExitEntry})
-    /\ \A j \in 1..Len(plog) : plog[j].k \in {"anchor", "settle", "cite", "fork", "rebind"}
+    /\ \A j \in 1..Len(plog) : plog[j].k \in {"anchor", "settle", "cite", "fork", "rebind", "overtake"}
     /\ pexits \in 0..MaxParentExits
 
 Init ==
@@ -142,20 +146,24 @@ Exit(cp) ==
 (******************************* The parent *******************************)
 
 \* child.anchor: the parent's rules check the checkpoint's signatures and its witness quorum, that it is of the last
-\* anchor's tenure or a later one, and, with Consistency, a consistency proof from the last anchor.
+\* anchor's tenure or a later one, and, with Consistency, a consistency proof from the last anchor; or, for a
+\* checkpoint of a later tenure, from the last settled anchor, when the child's exit went below anchors that hadn't
+\* settled: the new anchor overtakes them.
+Extending(cp) == IsPrefix(Last.log, cp.log) /\ cp.log /= Last.log
+Overtaking(cp) == cp.t > Last.t /\ (KeepSettled => IsPrefix(LastSettled.log, cp.log)) /\ ~IsPrefix(Last.log, cp.log)
 Anchor(cp) ==
     /\ cp \in signed /\ Witnessed(cp) /\ ~Forked /\ ~Full
     /\ cp.t >= Last.t
-    /\ IF Consistency THEN IsPrefix(Last.log, cp.log) /\ cp.log /= Last.log
+    /\ IF Consistency THEN Extending(cp) \/ Overtaking(cp)
        ELSE cp.t > Last.t \/ Len(cp.log) > Len(Last.log)
-    /\ plog' = Append(plog, Event("anchor", cp, 0))
+    /\ plog' = Append(plog, Event(IF Consistency /\ Overtaking(cp) THEN "overtake" ELSE "anchor", cp, 0))
     /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
 
 \* A tick past an anchor's window settles it. With Settle, the window is long enough for the child's bridges to see the
 \* anchor and to object to one their replicas don't hold; the model gives them that time by settling only an anchor
 \* they kept.
 SettleAnchor(j) ==
-    /\ j \in Idx("anchor") \cup Idx("rebind") /\ j >= EpochStart /\ ~Forked /\ ~Full
+    /\ j \in AnchorIdx /\ j >= EpochStart /\ ~Forked /\ ~Full
     /\ ~Settled(plog[j].cp)
     /\ Settle => IsPrefix(plog[j].cp.log, seen)
     /\ plog' = Append(plog, Event("settle", plog[j].cp, 0))
@@ -164,7 +172,7 @@ SettleAnchor(j) ==
 \* task.cite: a parent task delegated to the child is accepted on a proof that the child accepted its result, the
 \* entry at position i, in an anchor's state: with Settle a settled anchor, without it any.
 Cite(j, i) ==
-    /\ j \in Idx("anchor") \cup Idx("rebind") /\ ~Forked /\ ~Full
+    /\ j \in AnchorIdx /\ ~Forked /\ ~Full
     /\ Settle => Settled(plog[j].cp)
     /\ i \in 2..Len(plog[j].cp.log) /\ plog[j].cp.log[i] \in Vals
     /\ ~Cited(SubSeq(plog[j].cp.log, 1, i))
@@ -225,7 +233,7 @@ AnchorChain ==
 
 \* A settled anchor stays under every anchor and rebind the parent logs after it.
 SettledKept ==
-    \A s \in Idx("settle"), j \in Idx("anchor") \cup Idx("rebind") :
+    \A s \in Idx("settle"), j \in AnchorIdx :
         s < j => IsPrefix(plog[s].cp.log, plog[j].cp.log)
 
 \* Every result the parent cites is in a checkpoint the child's witness quorum cosigned.
@@ -239,7 +247,7 @@ CitedKept ==
 
 \* Once fork evidence is logged, the parent anchors, settles and cites nothing of the child until its voters rebind it.
 ForkFreezes ==
-    \A f \in Idx("fork"), j \in Idx("anchor") \cup Idx("settle") \cup Idx("cite") :
+    \A f \in Idx("fork"), j \in AnchorIdx \cup Idx("settle") \cup Idx("cite") :
         (f < j) => \E r \in Idx("rebind") : f < r /\ r < j
 
 \* Fork evidence the parent logged shows two witnessed checkpoints of one tenure.

@@ -3,7 +3,7 @@
 `Anchor.tla` models the safety core of rules 6's federation ([docs/rules-6/federation.md](../../docs/rules-6/federation.md)):
 a child swarm's log, which a faulty first host may fork and some faulty witnesses may cosign at will; the child's exits
 to an honest standby; and the parent's log of anchors, settlings, citations, fork evidence and rebinds, which the
-parent's own exit may cut back at any point. TLC checks it at small bounds with `check.sh`. Four flags switch on the
+parent's own exit may cut back at any point. TLC checks it at small bounds with `check.sh`. Five flags switch on the
 rules the design adds; with one off, the `*-prefix` config keeps the counterexample TLC finds.
 
 ## What is modelled
@@ -24,7 +24,7 @@ rules the design adds; with one off, the `*-prefix` config keeps the counterexam
 | `Cosign(w, cp)` | a witness cosigns a checkpoint of the current tenure |
 | `SeeAnchor` | the child's bridges read the parent's newest anchor and keep it if their replica holds it |
 | `Exit(cp)` | an exit from a witnessed base of the tenure; with `KeepAnchors`, never below the anchor the bridges saw |
-| `Anchor(cp)` | `child.anchor`: a witnessed checkpoint of the last anchor's tenure or a later one; with `Consistency`, one that extends the last anchor |
+| `Anchor(cp)` | `child.anchor`: a witnessed checkpoint of the last anchor's tenure or a later one; with `Consistency`, one that extends the last anchor, or, of a later tenure, one that overtakes the unsettled anchors (with `KeepSettled`, only if it extends the settled one) |
 | `SettleAnchor(j)` | a tick past the window; with `Settle`, the window is the time the child's bridges take to read the anchor, so only an anchor they kept settles |
 | `Cite(j, i)` | `task.cite` of the entry at `i` in an anchor: with `Settle` a settled one |
 | `ReportFork(c1, c2)` | `child.fork`: two witnessed checkpoints that neither extends, with `SameTenure` of the last anchor's tenure |
@@ -70,6 +70,7 @@ rebinds besides. Symmetry over the honest witnesses, but for `forks-live`.
 | `keep-prefix` | none, without `KeepAnchors` | `CitedKept` | `CitedKept` violated, as expected (5,702 distinct states) |
 | `tenure-prefix` | none, without `SameTenure` | `NoFalseFork` | `NoFalseFork` violated, as expected (3,052 distinct states) |
 | `quorum-prefix` | as `collude` | `OneWitnessedHistory` | `OneWitnessedHistory` violated, as expected (17,478 distinct states) |
+| `overtake-prefix` | none, without `KeepSettled` or `KeepAnchors` | `SettledKept` | RESULT_OVERTAKE |
 | `deep` | as `faulty`, logs of four entries, two exits of the child, four events in the parent's log | `Safety`, `OneWitnessedHistory` | RESULT_DEEP |
 
 What the counterexamples show:
@@ -83,13 +84,16 @@ What the counterexamples show:
   it (an earlier witnessed checkpoint the target standby held), and the settled, cited result is gone.
 - `tenure-prefix`: an exit's truncation, the old tenure's witnessed checkpoint past the base against the new tenure's,
   read as fork evidence, freezes an honest child.
+- `overtake-prefix`: child bridges that sign an exit below a settled anchor, and a parent whose next tenure's anchor
+  overtakes it anyway: the parent's own record of what settled is no longer one history.
 - `quorum-prefix`: with a quorum two of three and one faulty witness, two histories of one tenure are both witnessed.
   `collude` checks that the parent's citations hold anyway: the settling window and the exit rule, not the witnesses,
   carry `CitedKept` there.
 
 ## What the model changed in the design
 
-The design and the model were written together; the model fixed three things.
+The design and the model were written together; the model fixed three things, and took a fourth from the state
+vectors.
 
 1. Settling first meant "an hour after the anchor". The model has no clock, so the window had to say what it waits
    for: that the child's bridges have read the anchor (`settle-prefix` is a citation without it), which is the watch
@@ -97,6 +101,9 @@ The design and the model were written together; the model fixed three things.
 2. The exit rule names the anchor a child bridge saw and keeps on disk, not the parent's current anchor: a parent exit
    that drops an anchor never lets a child exit drop what it held. `ParentExit` leaves `seen` alone for that reason.
 3. Fork evidence is of the last anchor's tenure (`tenure-prefix`); the rules check it under the keys of that tenure.
+4. Overtaking: an anchor of a later tenure may start from the settled anchor, dropping unsettled ones an exit went
+   below. The state vectors found the need (a rebind vote takes a day, settling an hour); the model's `Overtaking`
+   bounds it by the settled anchor (`overtake-prefix`).
 
 ## Running it
 

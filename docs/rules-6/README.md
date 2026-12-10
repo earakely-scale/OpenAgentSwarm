@@ -15,12 +15,12 @@ It has one track, federation, which starts with a design and a model before code
 
 [formal/federation](../../formal/federation/README.md) checks the anchoring core with TLC: that the parent's anchors of
 a child are one history, that every result it cites stays in the history the child's members hold through exits on
-either side, and that fork evidence freezes the child in the parent. Each of the four rules the design adds has a
+either side, and that fork evidence freezes the child in the parent. Each of the five rules the design adds has a
 config that turns it off and the counterexample TLC finds without it.
 
 ## Moving a swarm onto rules 6
 
 A swarm on rules 5 schedules `rules.set 6@<round>` as it scheduled rules 5 ([rules-4.md](../rules-4.md#activation-and-version-skew));
 nothing changes for it until it creates a child or names a parent. A swarm becomes a parent with its first
-`child.create`, and a child by naming its parent in its policy (`policy.parent`), then being adopted by the parent's
-vote. [federation.md](federation.md#migration) has the steps.
+`child.create`, and a live swarm a child by naming its parent (`parent.set`, still to come), then being adopted by
+the parent's vote; a new child names its parent in its genesis. [federation.md](federation.md#migration) has the steps.

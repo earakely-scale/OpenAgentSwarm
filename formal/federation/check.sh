@@ -37,6 +37,7 @@ expect=(
   "keep-prefix Invariant CitedKept is violated"
   "tenure-prefix Invariant NoFalseFork is violated"
   "quorum-prefix Invariant OneWitnessedHistory is violated"
+  "overtake-prefix Invariant SettledKept is violated"
 )
 
 deep=" deep "

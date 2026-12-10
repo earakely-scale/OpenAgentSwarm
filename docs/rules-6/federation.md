@@ -92,7 +92,7 @@ bridges that poll every few seconds, and a swarm that wants a longer one sets it
 | **A dishonest child host shows the parent one history and its members another** | The parent anchors only a checkpoint the child's witness quorum cosigned. Under the child's witness rule there is one witnessed history per tenure, and the child's members hold it (a bridge raises `FORK` on a checkpoint its log contradicts). If the witness rule is broken too, the child's bridges find the anchor isn't in their log (`ANCHOR`), post the two checkpoints as `child.fork` within the window, and the anchor never settles. |
 | **A dishonest child host signs a false state root** | The anchor needs a standby's cosignature as well as the witnesses', and a standby cosigns only a checkpoint whose state root its own replay reached. The child's bridges raise `FORK` on a false `oas-state` line and exit to a standby; a citation needs a settled anchor, so the window covers the exit. A host, a witness quorum and a standby that collude can get a false root anchored; then only the child's bridges see it, and their recourse is the parent's vote (`child.retire` or `child.rebind`), not a rule (see [False state](#false-state-in-a-child)). |
 | **A child host stalls or withholds** | The child's members exit or hand off as under rules 5. Anchors stop; nothing in the parent waits on them but the tasks delegated to that child, which the task's creator reopens. |
-| **A child exit that drops anchored work** | An exit truncates the child's log to its base. A child bridge signs no exit whose base is below the newest anchor of its swarm it saw in the parent, so with fewer than a third of the exit electorate faulty no exit drops a settled anchor, and so no cited result. An exit below an unsettled anchor leaves the parent unable to anchor the next tenure until its voters rebind; nothing was cited from it. |
+| **A child exit that drops anchored work** | An exit truncates the child's log to its base. A child bridge signs no exit whose base is below the newest anchor of its swarm it saw in the parent, so with fewer than a third of the exit electorate faulty no exit drops a settled anchor, and so no cited result. An exit below an unsettled anchor is overtaken by the next tenure's anchor, which drops it; nothing was cited from it. |
 | **A dishonest parent host logs an anchor or citation the rules refuse** | Every parent replica refuses it: `FRAUD`, a fraud proof, and the parent's exit, as for any refused entry. |
 | **A dishonest parent host censors anchors, citations or fork evidence** | They are ordinary member messages: the relay, forced inclusion under a committee, and the parent's exit apply. Anyone can post them; they carry their own proof. |
 | **A dishonest parent host forks the parent's log** | The parent's witnesses and bridges catch it as for any swarm. Child bridges read their anchor from a witnessed parent checkpoint, so a fork they act on is a witnessed one. |
@@ -177,12 +177,15 @@ With `c` = `children/<child>` and `a` = `c.anchor`:
 5. **Witnesses.** At least `c.witness_quorum` of `c.witnesses` cosign, each counted by its key. If the proved policy
    names another witness set or quorum, at least its quorum of its witnesses cosign as well: a **handover**.
 6. **Standbys.** At least `anchor_standbys` of `c.standbys`, other than the one whose key is `host_key`, cosign.
-7. **Consistency.** The proof verifies from `(a.size, a.root)` to the checkpoint's size and root.
+7. **Consistency.** The proof verifies from `(a.size, a.root)` to the checkpoint's size and root; or, for a
+   checkpoint of a later tenure than `a`'s, from the settled anchor (from nothing before one settles). The second is
+   an **overtaking** anchor: the child's exit went below anchors that hadn't settled, and they are dropped.
 8. **Parent and policy.** The proved `parent` names this swarm, and the proved policy meets the parent's constraints (a
    strict-majority witness quorum, at least `anchor_standbys` standbys).
 
 Effects: `c.anchor` = `{"size", "root", "state", "tenure", "entry", "round"}` (the checkpoint's size, base64 root and
-state root, its tenure, the parent entry and round); the anchor is appended to `c.pending`; `c.host_key`, `c.tenure`,
+state root, its tenure, the parent entry and round); the anchor is appended to `c.pending`, or replaces it when it
+overtakes; `c.host_key`, `c.tenure`,
 `c.witnesses`, `c.witness_quorum` and `c.standbys` become the proved ones. The rules never read a cosignature's
 timestamp.
 
@@ -201,6 +204,13 @@ cosigns. Taking it on the new set's word alone would let a host with a made-up p
 the old quorum on the first checkpoint that names the new set lets the old witnesses pass the trust on, as a key
 rollover does. A child host whose policy changed its witnesses asks both sets for that checkpoint; if the old ones are
 gone, the parent's voters rebind ([Governance](#governance)).
+
+*Why overtaking.* A child bridge signs no exit below an anchor it read, so an exit below an unsettled anchor is one
+the bridges took before they read it, and nothing was cited from it. Without overtaking, the parent couldn't anchor
+the child's new tenure, the dropped anchor would settle within the hour, and only a vote, which takes a day, could
+move the child on, too late: the settled anchor would be one the child's history no longer holds. The state vectors
+found this; the model's `overtake-prefix` shows that the settled anchor is the line an overtaking anchor may not
+cross.
 
 *Why the new host must be a standby the last anchored policy named.* That is the rule every exit, move and handoff
 already follows in the child. The parent doesn't check the child's exit certificate, which needs the child's base
@@ -295,7 +305,8 @@ wants the child's side too adds the anchored child checkpoint and checks its wit
 |---|---|---|---|
 | Child host stalls | No new anchors | `STALL`, `HANDOFF` | The child exits or hands off (rules 5); the next anchor is of the next tenure, checked by rule 4 above. Delegated tasks wait or are reopened |
 | Child host exits to a standby | An anchor of tenure `t+1` | The exit | Anchoring resumes once a checkpoint of the new tenure extends the last anchor; the child's exit rule keeps the base at or past the anchor its bridges saw |
-| Child exit below an unsettled anchor | The next anchor fails the consistency check | Its bridges hadn't read the anchor | The parent can't anchor the child until its voters rebind it at a checkpoint that extends the last settled anchor; nothing was cited from the dropped part |
+| Child exit below an unsettled anchor | The next tenure's anchor doesn't extend it | Its bridges hadn't read the anchor | The next tenure's anchor overtakes it, by a consistency proof from the settled anchor; the unsettled anchors are dropped, and nothing was cited from them |
+| Child exit below a settled anchor | No anchor of the next tenure checks | `ANCHOR` at the bridges that saw it, which refused to sign | Two-thirds of the exit electorate signed below what they were shown, past the threat model; the parent's voters retire the child, or rebind it at a checkpoint that keeps the settled anchor, if one exists |
 | Child host forks, witness rule holds | Nothing: one witnessed history | `FORK` at the bridges shown the other | The child exits; the parent anchors the witnessed history only |
 | Child host forks, witness rule broken | `child.fork`: two checkpoints of one tenure, both valid under the child's recorded keys, that no consistency proof joins | `FORK`, `ANCHOR` | The child is `forked`: its pending anchors are dropped, nothing more is anchored or cited, and settled anchors and citations stay. The parent's voters rebind or retire it |
 | False state root in a child | Nothing the rules can check | `FORK` with `false-state-<size>.checkpoint` | The child exits; see below |
@@ -351,7 +362,7 @@ own rules. Joining a child is joining a swarm.
   checkpoint of the child, with its four anchor leaves, to anchor from. The rules check it as an
   anchor's checkpoint under the keys its own leaves name (the voters are the trust), require it to extend the last
   settled anchor (by a consistency proof in the value), set `c.status` back to `active`, take its keys, and make it
-  `c.anchor` and `c.settled`. It is the way past a fork, a lost witness set, or an exit below an unsettled anchor.
+  `c.anchor` and `c.settled`. It is the way past a fork or a lost witness set.
 - **Policy, inherited by constraint.** A parent can't change a child's state; each child votes its own policy. The
   parent's `federation` policy states what every child's policy must meet to be anchored, checked at creation and at
   every anchor from the proved `policy` leaf: today a strict-majority witness quorum and `anchor_standbys` standbys;
@@ -444,16 +455,17 @@ standbys, and at most `pending_anchors` small anchor records each.
 
 [formal/federation/Anchor.tla](../../formal/federation/Anchor.tla) models a child log whose first host may sign any
 history, witnesses some of which cosign anything, exits of the child to an honest standby from any witnessed base, and
-the parent's log of anchors, settlings, citations, fork evidence and rebinds, with the parent's host exiting at any
-point. Its invariants are `AnchorChain` (a parent's anchors of a child are one history), `SettledKept` (a settled
+the parent's log of anchors (overtaking ones among them), settlings, citations, fork evidence and rebinds, with the
+parent's host exiting at any point. Its invariants are `AnchorChain` (a parent's anchors of a child are one history), `SettledKept` (a settled
 anchor is under every later anchor and rebind), `CitedWitnessed`, `CitedKept` (every cited result is in the history
 the child's members hold, after every exit of either side), `ForkFreezes` and `NoFalseFork`; `OneWitnessedHistory`
 holds where the witness rule does, and `ForkDetected` is the liveness property that a checkable fork is reported.
 The results and each config are in [its README](../../formal/federation/README.md).
 
-Each of the four rules the design adds to anchoring (a consistency proof, the settling window, the exit rule, fork
-evidence of one tenure) has a config that turns it off, and TLC finds the counterexample: two histories anchored, a
-cited result an exit drops, or an honest child frozen. `collude` breaks the witness rule outright, so a tenure has two
+Each of the five rules the design adds to anchoring (a consistency proof, the settling window, the exit rule, fork
+evidence of one tenure, and an overtaking anchor that keeps the settled one) has a config that turns it off, and TLC
+finds the counterexample: two histories anchored, a cited result an exit drops, an honest child frozen, or a settled
+anchor overtaken. `collude` breaks the witness rule outright, so a tenure has two
 witnessed histories, and the citations still hold: the window and the exit rule carry them.
 
 What the model changed in the design, which was written with it:
@@ -465,6 +477,8 @@ What the model changed in the design, which was written with it:
    exit that drops anchors never lets a child exit drop what they held.
 3. Fork evidence is of the last anchor's tenure only (`tenure-prefix`): an exit's truncation looks like a fork across
    tenures.
+4. Overtaking, which the state vectors found (above), is in the model too, bounded by the settled anchor
+   (`overtake-prefix`).
 
 ## Implementation
 
@@ -475,7 +489,7 @@ The prototype on this branch builds, under rules 6:
   (RFC 9162's two roots from one path) and `ForkProof`, `Leaf.Verify`, and `VerifyReference`. `internal/fed/fedtest`
   builds made-up child swarms for tests.
 - `internal/state/fed6.go`: the genesis's `parent` and `policy.federation` (and the change types' windows), the
-  `child.create` and `child.retire` change types, the `child.anchor`, `child.fork`, `task.delegate` and `task.cite`
+  `child.create`, `child.retire` and `child.rebind` change types, overtaking anchors, the `child.anchor`, `child.fork`, `task.delegate` and `task.cite`
   kinds, `task.create`'s `origin`, `task.reopen` of a delegation, settling at ticks with its deadline, and the
   `parent` and `children/<id>` leaves. Older rules keep the new kinds as unknown kinds and read no new field.
   `RulesVersion` is 6; `oas create` still writes rules 3.
@@ -500,8 +514,7 @@ Left to do, in the order they matter:
 1. The rest of the child's side: posting fork evidence from a child bridge, `parent_url` set at join (today it is a
    config field), following a parent past keys its genesis and later checkpoints don't hand over, and the chaos
    suite's faults on a federation (a standby that lags the anchor, a parent that exits during a child's exit).
-2. `child.rebind` and `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types'
-   windows.
+2. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows.
 3. The Python checker's rules-6 state machine and `state6` vectors.
 4. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.
