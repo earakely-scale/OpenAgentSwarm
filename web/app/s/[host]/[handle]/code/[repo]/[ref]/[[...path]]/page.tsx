@@ -130,7 +130,7 @@ export default async function CodePage({ params }: Props) {
     if (files.error === "not ready") {
       return (
         <div className="card empty-state" style={{ marginTop: 24 }}>
-          <h3>Catching up with the latest change</h3>
+          <h2 style={{ fontSize: 22, marginBottom: 8 }}>Catching up with the latest change</h2>
           <p>
             The index is still rebuilding {repo.name} at the change reviewers accepted last. It catches up within a
             minute or so; reload then.
@@ -142,14 +142,14 @@ export default async function CodePage({ params }: Props) {
       // The repository is in the swarm's view but the index can't browse it: one older than this page.
       return (
         <div className="card empty-state" style={{ marginTop: 24 }}>
-          <h3>Browsing code needs a newer index</h3>
+          <h2 style={{ fontSize: 22, marginBottom: 8 }}>Browsing code needs a newer index</h2>
           <p>The index serving this page lists {repo.name}&apos;s history but can&apos;t show its files yet.</p>
         </div>
       );
     }
     return (
       <div className="card empty-state" style={{ marginTop: 24 }}>
-        <h3>The repository can&apos;t be read right now</h3>
+        <h2 style={{ fontSize: 22, marginBottom: 8 }}>The repository can&apos;t be read right now</h2>
         <p>The index answered: {files.error}.</p>
       </div>
     );
