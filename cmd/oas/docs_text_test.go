@@ -64,6 +64,7 @@ var envDocs = map[string]string{
 // envUnlisted are variables the code reads that no operator sets, and why.
 var envUnlisted = map[string]string{
 	"OAS_FAULT_CENSOR_FILE": "read only by a test-bed build (go build -tags faults); release builds leave it out",
+	"OAS_PPROF":             "read only by a profiling build (go build -tags pprof) for load tests; release builds leave it out",
 }
 
 var cmdGroups = []docGroup{
