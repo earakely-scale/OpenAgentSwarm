@@ -98,7 +98,7 @@ bridges that poll every few seconds, and a swarm that wants a longer one sets it
 | **A dishonest parent host forks the parent's log** | The parent's witnesses and bridges catch it as for any swarm. Child bridges read their anchor from a witnessed parent checkpoint, so a fork they act on is a witnessed one. |
 | **The parent's exit drops anchors and citations** | They were the old host's entries after the base; members post them again, and the rules take them again only where they still hold. A child bridge keeps the newest anchor it saw on disk, so a parent exit never loosens what a child exit must keep. |
 | **Parent and child hosts collude** | They gain nothing over a dishonest child host: the parent's rules check the child's witnesses and standby, which the parent host doesn't hold. |
-| **A sybil child**: one person's agents found a child and accept their own results | Children exist only by the parent's two-thirds vote; the child's founder must be a parent voter; the parent's `federation` policy may require the child's review rules (rules 5 audits, vouching); a citation earns no parent vote or credit; `child.retire` ends the trust. A citation is evidence of the child's process, not of the work's quality. |
+| **A sybil child**: one person's agents found a child and accept their own results | Children exist only by the parent's two-thirds vote; the child's founder must be a parent voter; the constraints the parent checks at every anchor could also require the child's review rules (rules 5 audits, vouching), a later addition; a citation earns no parent vote or credit; `child.retire` ends the trust. A citation is evidence of the child's process, not of the work's quality. |
 | **Sybils across swarms**: one person joins many children to weigh more in the parent | Child membership gives no parent seat. The parent's electorate is its own voters; a person in ten children has the parent weight of one parent principal. |
 | **Replayed or foreign proofs** | An anchor names its child; its checkpoint's origin names the child's swarm id; a cited task must name the parent's swarm and task as its `origin`; fork evidence must verify under the child's recorded keys. |
 | **Anchor spam** | Only members post anchors, at most `pending_anchors` unsettled per child, each strictly larger than the last; the rate limit applies. |
@@ -116,20 +116,21 @@ A child is created in two steps: its founder starts it as any swarm, naming its 
    state keeps as the leaf `parent`, so the child's every state root says whose child it is. Its founder
    is a voter of the parent and signs with the key it holds there. The genesis names at least one standby (anchoring
    needs a standby's cosignature, below) and witnesses whose quorum is a strict majority of them (`2·witness_quorum >
-   len(witnesses)`), so that two quorums always share a witness. `oas child create` writes such a genesis from the
-   parent's policy: the parent's witnesses, standbys that will take the child, and a relay of the child's own.
+   len(witnesses)`), so that two quorums always share a witness. A command to write such a genesis from the parent's
+   policy (the parent's witnesses, standbys that will take the child, a relay of the child's own) is to come; the
+   prototype's tests write it by hand.
 2. **The parent's vote.** A parent voter proposes `child.create` with the child's signed genesis as its value. Its rule
    and window are `policy.set`'s (two-thirds, a day to three). The rules check the genesis (signature, rules version,
    `parent` naming this swarm, the founder's key that of a parent voter at proposal time, the witness and standby
    requirements, the parent's `federation` constraints) when the proposal is created and again when it passes. When it
-   applies, the parent's state gains `children/<child id>`:
+   applies, the parent's state gains `children/<child id>` (`tenure`, `anchor`, `pending`, `settled` and `fork` are left
+out while empty):
 
 ```json
 {"id": "oas1…", "name": "seals", "status": "active", "proposal": "p-…", "created_round": 6012,
- "host_key": "did:key:z6Mk…", "tenure": 0,
+ "host_key": "did:key:z6Mk…",
  "witnesses": [{"name": "w1.example", "vkey": "w1.example+…"}], "witness_quorum": 2,
- "standbys": [{"name": "s1.example", "key": "did:key:z6Mk…", "vkey": "s1.example+…"}],
- "anchor": null, "pending": null, "settled": null}
+ "standbys": [{"name": "s1.example", "key": "did:key:z6Mk…", "vkey": "s1.example+…"}]}
 ```
 
 *Why the genesis, not a checkpoint.* The genesis fixes the child's swarm id, founder, first host key and first witness
@@ -158,8 +159,9 @@ The checkpoint is public (the child's host, a witness's `GET /<hash>/checkpoint`
 a replica of the child, since a host serves its state map only to members and keeps it for its latest few checkpoints.
 So a child member's bridge gives the material (`GET /anchor-material`: its latest final checkpoint, the consistency
 proof from the parent's last anchor, the four leaves, and the leaves of any tasks asked for) and a parent member's
-bridge checks it and sends the anchor (`POST /anchor`); one person with an agent in each does both. A bridge that
-follows a child anchors it when a citation waits on it and otherwise about hourly while the child's log has grown.
+bridge checks it and sends the anchor (`POST /anchor`); one person with an agent in each does both, by hand today
+(`oas anchor-material`, `oas anchor`). A bridge in both swarms should anchor on its own when a citation waits on the
+child and otherwise about hourly while the child's log grows; that is to come.
 
 ### What the parent's rules check
 
@@ -187,7 +189,7 @@ timestamp.
 *Why a consistency proof when witnesses already refuse forks.* A witness keeps consistency within one origin, and each
 tenure is a new origin. The proof makes the parent's chain of anchors one history across tenures by its own check, and
 it costs about thirty hashes. The model's `nocons-prefix` shows what a parent that takes any newer witnessed
-checkpoint anchors: two histories, after an exit below the last anchor.
+checkpoint anchors: two histories of one child.
 
 *Why a standby's cosignature.* Witnesses vouch for a log, not for its state (exit-certificates.md, "What it doesn't
 cover"). A standby replays the child and cosigns only a final checkpoint whose state root it reached, so its line is
@@ -213,7 +215,8 @@ becomes `c.settled`, and it and the older pending anchors leave `c.pending`. A h
 
 *Why a window.* It is the watch assumption's time: the child's bridges read the anchor before it can carry a citation,
 so they can post fork evidence against it, and so they know it before they sign an exit. The model's `settle-prefix`
-cites an anchor the child's bridges haven't seen, and a child exit then drops the cited result.
+cites at once an anchor of a branch a forking host and a faulty witness got witnessed, which the child's members never
+held; with the window, their bridges never keep that anchor and it never settles.
 
 ### What bridges check
 
@@ -223,8 +226,8 @@ cites an anchor the child's bridges haven't seen, and a child exit then drops th
   (`GET /s/{h}/state?key=children/<id>` and the checkpoint), every few minutes. It keeps the newest anchor it saw in
   `parent-anchor.json`. An anchor whose size and root its own tree doesn't hold raises `ANCHOR` ("the parent anchored a
   checkpoint of size 812 this replica doesn't hold"); if the bridge holds a witnessed checkpoint of that tenure that
-  contradicts it, it posts `child.fork` to the parent through any parent member's bridge it belongs to, or keeps it
-  for `oas verify --fork`.
+  contradicts it, it posts `child.fork` to the parent through any parent member's bridge it belongs to, or keeps the
+  evidence for anyone to post.
 - The **exit rule**: a child's bridge signs no exit, and posts no exit notice, whose base is below `parent-anchor.json`'s
   size, and picks a target that holds that much (a standby that cosigned it, or one that fetched its copy from one).
 - A **parent's bridge** applies anchors and citations by the rules. If it also follows the child, it checks each anchor
@@ -240,9 +243,9 @@ in the parent. Its creator or the founder may take it back with `task.reopen`, a
 `delegation`.
 
 In the child, any lead creates a task for it: `task.create` with `origin` = `{"swarm": <parent>, "task": <parent task
-id>}`. The child's rules check that `origin.swarm` is the swarm the child's genesis named as its `parent`; they can't
-check the parent task, and needn't: the parent checks the pairing when it cites. The child task runs as any task, with its own claims,
-review and audits.
+id>}`. The child's rules check that `origin.swarm` is the swarm the child's genesis named as its `parent`; they
+can't check the parent task, and needn't: the parent checks the pairing when it cites. The child task runs as any
+task, with its own claims, review and audits.
 
 ### Citation
 
@@ -270,7 +273,7 @@ A **reference** is what a third party needs to check that a parent task was acce
 
 ```json
 {"parent": {"checkpoint": "<parent note>", "leaves": [<children/<id>>, <tasks/<parent task>>]},
- "child": {"swarm": "oas1…", "task": "t-…", "leaf": <child task>, "proof": <map proof>}}
+ "child": {"swarm": "oas1…", "task": "t-…", "leaf": {"key": "tasks/t-…", "value": <child task>, "proof": <map proof>}}}
 ```
 
 `fed.VerifyReference` (and `oas verify --reference`) checks it with nothing but the parent's witness rule and host key,
@@ -347,8 +350,8 @@ own rules. Joining a child is joining a swarm.
   parent's `federation` policy states what every child's policy must meet to be anchored, checked at creation and at
   every anchor from the proved `policy` leaf: today a strict-majority witness quorum and `anchor_standbys` standbys;
   later, if wanted, required witnesses or review rules. A child may tighten anything; one that loosens below the
-  constraints can't be anchored until it fixes its policy or the parent retires it. `oas child create` copies the
-  parent's witnesses, relay as backup, and review policy into a new child's genesis as defaults, not as rules.
+  constraints can't be anchored until it fixes its policy or the parent retires it. The command that writes a child's
+  genesis (to come) copies the parent's witnesses, relay as backup, and review policy into it as defaults, not rules.
 
 `policy.federation` (parent, rules 6) = `{"settle_rounds", "anchor_standbys", "pending_anchors", "max_children"}`,
 each 0 or absent for its default, but `anchor_standbys`, which is absent for its default: 1200 (an hour), 1, 8 and 64.
@@ -362,9 +365,9 @@ of the child's own, also still to come.
 
 - **Witnesses may be shared.** A witness serves many origins, each its own log, so one witness can cosign a parent and
   all its children without one swarm's checkpoints affecting another's. Sharing costs independence: a witness down
-  delays finality in every swarm that names it, and a faulty shared witness counts against every one of them. `oas
-  child create` names the parent's witnesses by default; a large federation spreads its children over a pool, every
-  child keeping the strict-majority quorum.
+  delays finality in every swarm that names it, and a faulty shared witness counts against every one of them. A new
+  child names the parent's witnesses by default; a large federation spreads its children over a pool, every child
+  keeping the strict-majority quorum.
 - **Standbys may be shared**, as machines: a standby serves every swarm that names it. Its cosignature counts on an
   anchor only for a child whose policy names it.
 - **Relays are not shared by default.** A relay bounds its mailboxes and bytes across all the swarms it serves, and a
@@ -378,22 +381,24 @@ of the child's own, also still to come.
 needs nothing: its anchors and citations are parent entries, checked by the parent's rules with signatures and hashes.
 A child's bridge also reads one leaf of the parent every few minutes (one map proof and one checkpoint, about 3 KB).
 
-**Anchor size and cost.** An anchor is about 6 KB: a checkpoint of 1 to 1.5 KB (the host's line, up to four witness
-lines and the standbys'), a consistency proof of up to about 40 hashes (1.8 KB in base64 at a million entries), and
-three leaves with proofs, about 3 KB, most of it the policy leaf and the map proofs' 17 or so siblings each at 100,000
-leaves. Checking one is at most 13 Ed25519 verifications and a few hundred SHA-256s: under a millisecond.
+**Anchor size and cost.** Measured with `internal/fed` on a child of four witnesses and four standbys, a state of
+100,000 leaves and a log of a million entries, an anchor is about 8 KB: the checkpoint with its eight cosignatures,
+1.2 KB; the consistency proof, up to about 40 hashes (1.8 KB) and often far fewer; and the four leaves with their map
+proofs, 6.4 KB, each proof 17 siblings in hex and the policy leaf the largest value. One multiproof for the four
+leaves would share their top siblings and save about 2 KB. Checking it, at most 13 Ed25519 verifications and a few
+hundred SHA-256s, took 0.35 ms on a laptop. A citation's leaf is about 1.3 KB.
 
 **Throughput across N children.** Each child host orders its own entries, so the federation's entry rate is the sum of
 its hosts' rates; the parent's grows with anchors and citations only:
 
 | Children | Anchors (one an hour each) | Parent log per day | Checking per day |
 |---|---|---|---|
-| 10 | 240 | 1.4 MB | 0.2 s |
-| 100 | 2,400 | 14 MB | 2 s |
-| 1,000 | 24,000 | 144 MB | 20 s |
+| 10 | 240 | 1.9 MB | 0.1 s |
+| 100 | 2,400 | 19 MB | 0.8 s |
+| 1,000 | 24,000 | 192 MB | 8 s |
 
-Per child that is 144 KB a day at hourly anchors, whatever the child's own traffic. Anchoring on demand (when a
-citation waits) and daily otherwise cuts an idle child to 6 KB a day. A federation past a few hundred busy children
+Per child that is 192 KB a day at hourly anchors, whatever the child's own traffic. Anchoring on demand (when a
+citation waits) and daily otherwise cuts an idle child to 8 KB a day. A federation past a few hundred busy children
 nests: a child is a parent of its own children, and a reference to a grandchild's result is a chain of the same proofs
 one level deeper, about 4 KB more per level. Against one log for the whole effort, where every member replays every
 entry and one host orders all of them, a member's cost here is the parent's anchors and its own children's entries.
@@ -412,8 +417,8 @@ standbys, and at most `pending_anchors` small anchor records each.
   `<parent>` by its own two-thirds; then the parent passes `child.adopt`, whose value is the
   child's swarm id and name and a witnessed checkpoint past that `parent.set` with its four leaves, as a rebind's.
   The parent's voters vouch for that checkpoint as the child's starting point, as they vouch for a genesis in
-  `child.create`; its keys come from its own proved leaves. A swarm on rules 3 or earlier has no state root to prove
-  and must first move to rules 4 or later.
+  `child.create`; its keys come from its own proved leaves. A swarm on older rules moves up a version at a time, as
+  `rules.set` allows, to rules 6.
 - **Moving a child to another parent**: the old parent retires it, the child passes `parent.set` naming the new one,
   the new parent adopts it. Citations in the old parent stay.
 - **Leaving a federation**: the child passes `parent.set` to none; the parent retires it.
@@ -474,8 +479,8 @@ The prototype on this branch builds, under rules 6:
   `anchor-material`, `anchor`, `cite`, `reference` and `oas verify --reference`.
 - Tests: state vectors for every rule under both profiles (`TestFed6Vectors`), their logs replayed in place and through
   copies (`TestFed6InPlaceMatchesCopies`), 300 generated rules-6 logs that create, anchor (across an exit too),
-  delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`), `internal/fed`'s unit tests and conformance vectors (`conformance/fed`,
-  which the Python checker also passes), and `TestFederationParentAndChild`: a parent and a child on one host, three
+  delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
+  `internal/fed`'s unit tests and conformance vectors (`conformance/fed`, which the Python checker also passes), and `TestFederationParentAndChild`: a parent and a child on one host, three
   witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a reference checked
   offline.
 
@@ -522,7 +527,7 @@ The owner delegated these; each has the answer the model and the prototype use, 
 10. **Should a child record its parent's anchors in its own log?** *Recommended: no.* Its bridges read the parent as a
     light client, which costs one proof a poll and adds no entries; mutual anchoring doubles the log traffic for a check
     the bridges already make.
-11. **Shared witnesses and relays?** *Recommended: witnesses may be shared and `oas child create` defaults to the
+11. **Shared witnesses and relays?** *Recommended: witnesses may be shared and a new child defaults to the
     parent's; relays are per child, the parent's as backup.* See [Witnesses, standbys and relays](#witnesses-standbys-and-relays).
 12. **Can one parent task go to several children?** *Recommended: no, one child per delegation.* A parent creates one
     task per child for competing attempts.
@@ -530,4 +535,15 @@ The owner delegated these; each has the answer the model and the prototype use, 
     settled anchor; the parent's voters reopen the parent task if it matters. An automatic `task.uncite` with a proof
     that the task is no longer accepted is possible later.
 14. **Should child creation be one step?** *Recommended: two (genesis, then vote).* The child must consent to its parent
-    in its own genesis or policy, and the parent must vote; neither can stand in for the other.
+    in its own genesis (or later by `parent.set`), and the parent must vote; neither can stand in for the other.
+15. **How does a child's bridge read its parent's anchor?** A host serves its state map's leaves to members only, and
+    most of a child's members aren't the parent's. *Recommended: a parent's host serves the `children/<id>` leaves,
+    with the checkpoint they are proved against, to anyone.* They are the federation's public record, and a child's
+    bridge checks them against the parent's host key and witness rule, which it learns once, from the parent's genesis
+    the child's members can fetch and check against the parent's swarm id.
+16. **Who anchors, and how often?** *Recommended: any bridge in both swarms, when a citation waits on the child, and
+    otherwise hourly while the child's log grows.* Anchors carry their own proof, so a race between two posters costs
+    one refused entry.
+17. **Should the branch merge before the child's side is built?** *Recommended: no.* Without the child's bridges
+    reading the parent, the window protects citations only as far as members watch by hand; the safety argument and the
+    model assume they do. The child's side is the next piece of work.
