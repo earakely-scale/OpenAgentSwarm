@@ -53,30 +53,32 @@ quorum and a standby agree on is outside the model, as it is outside what the pa
 
 ## Results
 
-Run on 16 cores, TLC 1.7.4, `check.sh` (`deep` only when named). Three witnesses throughout; logs of up to three
-entries, genesis included, over the values `a` and `b`; one exit of the child and one of the parent unless the config
-says otherwise; at most three anchors, settlings and citations in the parent's log (`MaxParent`), any number of fork
-reports and up to two rebinds.
+Run on 16 cores (a c6i.4xlarge), TLC 1.7.4, `check.sh` (`deep` only when named). Three witnesses throughout; logs of
+up to three entries, genesis included, over the values `a` and `b` (`a` alone where the host is honest); at most four
+checkpoints signed in all (`MaxSigned`, five where the host is honest); one exit of the child and one of the parent;
+at most three anchors, settlings and citations in the parent's log (`MaxParent`), with fork reports and up to two
+rebinds besides. Symmetry over the honest witnesses, but for `forks-live`.
 
 | Config | Faults | What | Result |
 |---|---|---|---|
-| `honest` | none | `Safety`, `OneWitnessedHistory` | pass: RESULT_HONEST |
-| `faulty` | a forking first host, one faulty witness, quorum 3 of 3 | `Safety`, `OneWitnessedHistory` | pass: RESULT_FAULTY |
-| `collude` | a forking first host and one faulty witness past the quorum rule (2 of 3) | `Safety` | RESULT_COLLUDE |
-| `forks-live` | as `collude`, no parent exit or rebind | `ForkDetected` | RESULT_LIVE |
-| `nocons-prefix` | as `collude`, without `Consistency` | `AnchorChain` | RESULT_NOCONS |
-| `settle-prefix` | as `collude`, without `Settle` | `CitedKept` | RESULT_SETTLE |
-| `keep-prefix` | none, without `KeepAnchors` | `CitedKept` | RESULT_KEEP |
-| `tenure-prefix` | none, without `SameTenure` | `NoFalseFork` | RESULT_TENURE |
-| `quorum-prefix` | as `collude` | `OneWitnessedHistory` | RESULT_QUORUM |
-| `deep` | as `collude`, logs of four entries, two exits on each side | `Safety` | RESULT_DEEP |
+| `honest` | none | `Safety`, `OneWitnessedHistory` | pass: 473,875 distinct states (1,788,021 generated), depth 32, 26 s |
+| `faulty` | a forking first host, one faulty witness, quorum 3 of 3 | `Safety`, `OneWitnessedHistory` | pass: 1,907,388 distinct states (9,754,228 generated), depth 30, 76 s |
+| `collude` | a forking first host and one faulty witness past the quorum rule (2 of 3) | `Safety` | pass: 12,432,515 distinct states (70,809,815 generated), depth 26, 13 min |
+| `forks-live` | as `collude`, no parent exit or rebind | `ForkDetected` | pass: 648,263 distinct states (2,710,540 generated), depth 20, 70 s |
+| `nocons-prefix` | as `collude`, without `Consistency` | `AnchorChain` | `AnchorChain` violated, as expected (106,617 distinct states) |
+| `settle-prefix` | as `collude`, without `Settle` | `CitedKept` | `CitedKept` violated, as expected (10,317 distinct states) |
+| `keep-prefix` | none, without `KeepAnchors` | `CitedKept` | `CitedKept` violated, as expected (5,702 distinct states) |
+| `tenure-prefix` | none, without `SameTenure` | `NoFalseFork` | `NoFalseFork` violated, as expected (3,052 distinct states) |
+| `quorum-prefix` | as `collude` | `OneWitnessedHistory` | `OneWitnessedHistory` violated, as expected (17,478 distinct states) |
+| `deep` | as `faulty`, logs of four entries, two exits of the child, four events in the parent's log | `Safety`, `OneWitnessedHistory` | RESULT_DEEP |
 
 What the counterexamples show:
 
 - `nocons-prefix`: a parent that takes any newer witnessed checkpoint anchors two histories of the child: an anchor,
   then a witnessed checkpoint of another branch, or of the next tenure from a base below it.
-- `settle-prefix`: a citation of an anchor the child's bridges haven't read yet; the child's exit, signed before they
-  read it, takes a base below it, and the cited result is no longer in the child's history.
+- `settle-prefix`: the forking host and the faulty witness get a branch the child's members never held witnessed by
+  two of three; the parent anchors it and cites it at once. With the window, the members' bridges, which don't hold
+  the branch, never keep that anchor, and it never settles.
 - `keep-prefix`: with honest hosts and witnesses, a child exit signed by bridges that saw the anchor takes a base below
   it (an earlier witnessed checkpoint the target standby held), and the settled, cited result is gone.
 - `tenure-prefix`: an exit's truncation, the old tenure's witnessed checkpoint past the base against the new tenure's,

@@ -304,9 +304,9 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 - Rules 6 (`internal/state/fed6.go`, [docs/rules-6/federation.md](docs/rules-6/federation.md)) is federation. A parent
   checks a child only through `internal/fed`, as a light client would: signatures, consistency and map proofs, never the
   child's rules, and with no clock (cosignature timestamps are never read). Its `Children` map is replaced with a changed
-  copy, never changed in place, like `Roles`, and a child's `Pending` is cloned before it grows. The generator doesn't
-  send rules 6's actions yet; `TestFed6InPlaceMatchesCopies` replays every rules-6 vector's log in place and through
-  copies instead.
+  copy, never changed in place, like `Roles`, and a child's `Pending` is cloned before it grows. `randomLog6` sends rules 6's
+  actions (`gen6_test.go`, `TestPropertyRules6`), and `TestFed6InPlaceMatchesCopies` replays every rules-6 vector's
+  log in place and through copies.
 
 ## Standby hosts
 

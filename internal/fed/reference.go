@@ -29,7 +29,8 @@ type ChildSide struct {
 	Leaf  Leaf   `json:"leaf"`
 }
 
-// Checked reference: what VerifyReference found.
+// Found is what VerifyReference found: the parent, its checkpoint's size, the cited task, and the child's status there
+// and state root the citation names.
 type Found struct {
 	Parent      string // the parent's swarm id
 	Size        int64  // the parent checkpoint's size

@@ -473,7 +473,8 @@ The prototype on this branch builds, under rules 6:
   `POST /task-delegate`, `POST /cite`, `GET /reference`, and `/task`'s `origin`; the CLI's `oas task-delegate`,
   `anchor-material`, `anchor`, `cite`, `reference` and `oas verify --reference`.
 - Tests: state vectors for every rule under both profiles (`TestFed6Vectors`), their logs replayed in place and through
-  copies (`TestFed6InPlaceMatchesCopies`), `internal/fed`'s unit tests and conformance vectors (`conformance/fed`,
+  copies (`TestFed6InPlaceMatchesCopies`), 300 generated rules-6 logs that create, anchor (across an exit too),
+  delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`), `internal/fed`'s unit tests and conformance vectors (`conformance/fed`,
   which the Python checker also passes), and `TestFederationParentAndChild`: a parent and a child on one host, three
   witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a reference checked
   offline.
@@ -485,8 +486,7 @@ Left to do, in the order they matter:
    the parent themselves.
 2. `child.rebind` and `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types'
    windows.
-3. The Python checker's rules-6 state machine and `state6` vectors, and the property generator sending rules 6's
-   actions.
+3. The Python checker's rules-6 state machine and `state6` vectors.
 4. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.
 

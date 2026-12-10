@@ -275,7 +275,7 @@ func (s *State) checkChildKeys(k fed.Keys) error {
 	return nil
 }
 
-// childFor reads a change's child id.
+// childNamed is the child a change or an action names.
 func (s *State) childNamed(id string) (*Child, error) {
 	c := s.Children[id]
 	if c == nil {
