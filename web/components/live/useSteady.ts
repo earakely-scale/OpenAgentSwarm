@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { isStill } from "@/lib/still";
 
 type Order = { reset: string; keys: string[]; waiting: string[]; fresh: ReadonlySet<string> };
 
@@ -44,7 +45,7 @@ export function useSteady(keys: string[], reset: string, list: RefObject<HTMLEle
     setOrder({ ...o, keys: [...o.waiting, ...o.keys], waiting: [], fresh: new Set(o.waiting) });
     requestAnimationFrame(() => {
       const first = list.current?.querySelector<HTMLElement>("a[href], button");
-      list.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      list.current?.scrollIntoView({ block: "start", behavior: isStill() ? "auto" : "smooth" });
       first?.focus({ preventScroll: true });
     });
   }, [list]);
