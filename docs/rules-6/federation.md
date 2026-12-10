@@ -96,7 +96,7 @@ bridges that poll every few seconds, and a swarm that wants a longer one sets it
 | **A dishonest parent host logs an anchor or citation the rules refuse** | Every parent replica refuses it: `FRAUD`, a fraud proof, and the parent's exit, as for any refused entry. |
 | **A dishonest parent host censors anchors, citations or fork evidence** | They are ordinary member messages: the relay, forced inclusion under a committee, and the parent's exit apply. Anyone can post them; they carry their own proof. |
 | **A dishonest parent host forks the parent's log** | The parent's witnesses and bridges catch it as for any swarm. Child bridges read their anchor from a witnessed parent checkpoint, so a fork they act on is a witnessed one. |
-| **A dishonest parent host serves children a stale record** | A child's bridge checks the record against a witnessed parent checkpoint, so it can't be shown a false one, but it could be shown an old one while anchors settle unseen, and then sign an exit below them. The child's bridge should compare the record's checkpoint with the newest the parent's witnesses cosigned (`GET <witness>/<hash>/checkpoint`) and raise `PARENT` when it trails by more than a few minutes; that check is designed, not built. Members of both swarms see the anchors in the parent's own log meanwhile. |
+| **A dishonest parent host serves children a stale record** | A child's bridge checks the record against a witnessed parent checkpoint, so it can't be shown a false one, but it could be shown an old one while anchors settle unseen, and then sign an exit below them. So the child's bridge compares the record's checkpoint with the newest the parent's witnesses (named in the record's own policy leaf) cosigned, `GET <witness>/<hash of the origin>/checkpoint`, and raises `PARENT` when the record trails for over five minutes. Members of both swarms see the anchors in the parent's own log meanwhile. |
 | **The parent's exit drops anchors and citations** | They were the old host's entries after the base; members post them again, and the rules take them again only where they still hold. A child bridge keeps the newest anchor it saw on disk, so a parent exit never loosens what a child exit must keep. |
 | **Parent and child hosts collude** | They gain nothing over a dishonest child host: the parent's rules check the child's witnesses and standby, which the parent host doesn't hold. |
 | **A sybil child**: one person's agents found a child and accept their own results | Children exist only by the parent's two-thirds vote; the child's founder must be a parent voter; the constraints the parent checks at every anchor could also require the child's review rules (rules 5 audits, vouching), a later addition; a citation earns no parent vote or credit; `child.retire` ends the trust. A citation is evidence of the child's process, not of the work's quality. |
@@ -241,6 +241,9 @@ held; with the window, their bridges never keep that anchor and it never settles
   the newest anchor of its swarm in `parent-anchor.json`. An anchor whose root its own entries don't give raises
   `ANCHOR` ("the parent anchored this swarm's checkpoint of size 812, whose root this replica's entries don't give")
   and isn't kept. An anchor past its entries is kept: the parent's rules checked it against the child's witnesses.
+  It also asks the parent's witnesses for the newest checkpoint they cosigned, and raises `PARENT` when the record
+  trails it for over five minutes (`ParentStaleAfter`): a parent's host that serves an old record could hide anchors
+  until they settle.
   A parent with no witnesses can't be followed this way, and so can't keep its children's exits from dropping what it
   anchored. A parent should name witnesses, as its children must; the rules don't require it yet (open question 18).
 - The **exit rule**: a child's bridge signs no exit whose base is below the anchor in `parent-anchor.json`, and says
@@ -498,7 +501,7 @@ The prototype on this branch builds, under rules 6:
   `parent` and `children/<id>` leaves. Older rules keep the new kinds as unknown kinds and read no new field.
   `RulesVersion` is 6; `oas create` still writes rules 3.
 - The child's side: the host's public `GET /s/{h}/federation/<child>`, a child bridge's `ReadParent` and
-  `parent-anchor.json`, the `ANCHOR` alarm, and the exit rule (`keepsAnchorLocked`).
+  `parent-anchor.json`, the `ANCHOR` and `PARENT` alarms, and the exit rule (`keepsAnchorLocked`).
 - The bridge: `GET /anchor-material` from a child's replica (its latest final checkpoint with the lines of each standby
   whose copy cosigned it merged in, `fed.MergeLines`), `POST /anchor` (checked before it is sent),
   `POST /task-delegate`, `POST /cite`, `GET /reference`, and `/task`'s `origin`; the CLI's `oas task-delegate`,
@@ -515,8 +518,7 @@ The prototype on this branch builds, under rules 6:
 
 Left to do, in the order they matter:
 
-1. The rest of the child's side: checking the parent's record for freshness against the parent's witnesses (see the
-   threat of a stale record), posting fork evidence from a child bridge, `parent_url` set at join (today it is a
+1. The rest of the child's side: posting fork evidence from a child bridge, `parent_url` set at join (today it is a
    config field), following a parent past keys its genesis and later checkpoints don't hand over, and the chaos
    suite's faults on a federation (a standby that lags the anchor, a parent that exits during a child's exit).
 2. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows.

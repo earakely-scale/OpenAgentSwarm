@@ -3,7 +3,9 @@ package bridge
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +21,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // Rules 6's federation from the bridge's side (docs/rules-6/federation.md): a child's bridge, a full replica of the
@@ -237,6 +240,7 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	if err := fl.Child.Verify(got.State); err != nil {
 		return err
 	}
+	witnessed := b.parentWitnessed(ctx, got.Checkpoint.Origin, fl.Leaves[2].Value, got.Keys)
 	next := ParentAnchor{Keys: got.Keys}
 	if held != nil {
 		next.Size, next.Root, next.Status = held.Size, held.Root, held.Status
@@ -253,6 +257,7 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.checkParentFreshLocked(got.Checkpoint.Size, witnessed, time.Now())
 	if a := c.Anchor; a != nil && a.Size > next.Size {
 		if a.Size <= b.tree.Size() {
 			if root, err := b.tree.Root(a.Size); err == nil && base64.StdEncoding.EncodeToString(root[:]) != a.Root {
@@ -271,6 +276,79 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	}
 	b.parentAnchor = &next
 	return nil
+}
+
+// ParentStaleAfter is how long the parent's record of this swarm may trail the newest checkpoint its witnesses cosigned
+// before a child's bridge raises PARENT: a host keeps state maps of its latest checkpoints only, and the newest the
+// witnesses cosigned lags a little, but one that serves an old record for long may be hiding anchors that settle unseen.
+const ParentStaleAfter = 5 * time.Minute
+
+// parentLag is since when, and behind what size, the parent's record has trailed its witnesses.
+type parentLag struct {
+	since  time.Time
+	target int64
+}
+
+// parentWitnessed is the largest size of the parent's log any of its witnesses (from the policy leaf the record proved)
+// says it cosigned, by its own cosigned checkpoint of the origin: 0 when none answers.
+func (b *Bridge) parentWitnessed(ctx context.Context, origin string, policy json.RawMessage, k fed.Keys) int64 {
+	var p struct {
+		Witnesses []struct {
+			URL  string `json:"url"`
+			VKey string `json:"vkey"`
+		} `json:"witnesses"`
+	}
+	if json.Unmarshal(policy, &p) != nil {
+		return 0
+	}
+	name, _, _, err := fed.Origin(origin)
+	if err != nil {
+		return 0
+	}
+	hostVKey, err := fed.HostVKey(name, k.HostKey)
+	if err != nil {
+		return 0
+	}
+	sum := sha256.Sum256([]byte(origin))
+	best := int64(0)
+	for _, w := range p.Witnesses {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(w.URL, "/")+"/"+
+			hex.EncodeToString(sum[:])+"/checkpoint", nil)
+		if err != nil {
+			continue
+		}
+		resp, err := b.client.Do(req)
+		if err != nil {
+			continue
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			continue
+		}
+		cp, err := tlog.ParseCheckpoint(raw, hostVKey)
+		if err != nil || cp.Origin != origin || tlog.Cosigners(raw, []string{w.VKey}) < 1 {
+			continue
+		}
+		best = max(best, cp.Size)
+	}
+	return best
+}
+
+// checkParentFreshLocked raises PARENT once the parent's record of this swarm, at size record, has trailed the size its
+// witnesses cosigned for longer than ParentStaleAfter, and resolves it once the record catches up. Call with b.mu held.
+func (b *Bridge) checkParentFreshLocked(record, witnessed int64, now time.Time) {
+	switch {
+	case witnessed <= record || (b.parentBehind.target > 0 && record >= b.parentBehind.target):
+		b.parentBehind = parentLag{}
+		b.resolve("parent")
+	case b.parentBehind.since.IsZero():
+		b.parentBehind = parentLag{since: now, target: witnessed}
+	case now.Sub(b.parentBehind.since) > ParentStaleAfter:
+		b.alarmFor("parent", fmt.Sprintf("PARENT: the parent's host serves this swarm's record at size %d, and its "+
+			"witnesses cosigned size %d over %s ago: it may be hiding anchors, which settle unseen", record,
+			b.parentBehind.target, ParentStaleAfter))
+	}
 }
 
 // parentGenesisKeys is the keys a parent's genesis names, once its id is the parent's swarm id.
