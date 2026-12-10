@@ -524,8 +524,8 @@ what comes after it: a raised `anchor_standbys` or a tightened constraint is che
 child that no longer meets it can't be anchored until it fixes its policy, as now); a lowered `max_children` or
 `pending_anchors` refuses new children or anchors past it and drops none; and each anchor keeps the settle window it
 was posted under: `ChildAnchor.settles`, the round it settles at, fixed when it is posted, and `settle_rounds` is at
-least 100 rounds wherever it is set (question 22). (The parent's bridge naming, when a member proposes such a change,
-the active children whose last anchored policy wouldn't meet it, a warning and not a rule, is still to build.)
+least 100 rounds wherever it is set (question 22). The parent's bridge, when a member proposes such a change, names
+the active children that name fewer standbys than its `anchor_standbys`: a warning, not a rule.
 
 **`parent.set`** (the child's, rules 6): two-thirds of its electorate in `policy.set`'s window, value
 `{"parent": "<swarm id>" or "", "parent_url": "<hint>"}`. It sets the `parent` leaf, so every later state root says
@@ -728,8 +728,7 @@ material without a standby's cosignature the parent needs (`TestChaosFederationS
 
 Left to do, in the order they matter:
 
-1. The model for adoption and re-parenting, and the parent bridge's warning about children a
-   proposed federation policy wouldn't anchor ([Adopting, re-parenting and the federation
+1. The model for adoption and re-parenting ([Adopting, re-parenting and the federation
    policy](#adopting-re-parenting-and-the-federation-policy)).
 2. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.

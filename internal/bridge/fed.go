@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -521,6 +522,33 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	}
 	b.parentAnchor = &next
 	return nil
+}
+
+// FederationPolicyWarning names the active children a proposed rules-6 policy.set's federation policy wouldn't anchor:
+// those that name fewer standbys than its anchor_standbys. It is a warning, not a rule: the change applies, and their
+// anchors are refused until their own policies name more.
+func FederationPolicyWarning(st *state.State, typ, value string) string {
+	if typ != "policy.set" {
+		return ""
+	}
+	var v struct {
+		Federation *state.Federation `json:"federation"`
+	}
+	if json.Unmarshal([]byte(value), &v) != nil || v.Federation == nil {
+		return ""
+	}
+	need := (&state.State{Policy: state.Policy{Federation: v.Federation}}).AnchorStandbys()
+	var short []string
+	for _, id := range slices.Sorted(maps.Keys(st.Children)) {
+		if c := st.Children[id]; c.Status == "active" && len(c.Standbys) < need {
+			short = append(short, fmt.Sprintf("%s (%s, %d)", c.Name, c.ID, len(c.Standbys)))
+		}
+	}
+	if len(short) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("once this applies, anchors need %d standby cosignatures, and these active children name fewer "+
+		"standbys, so their anchors are refused until their policies name more: %s", need, strings.Join(short, ", "))
 }
 
 // parentSetURLLocked is the parent_url the newest applied parent.set naming parent gave, if any. Call with b.mu held.

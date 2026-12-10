@@ -173,3 +173,25 @@ func TestStandbysShortSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// A policy.set raising anchor_standbys names the active children it would leave unanchorable; one that doesn't, none.
+func TestFederationPolicyWarningNamesShortChildren(t *testing.T) {
+	st := &state.State{Children: map[string]*state.Child{
+		"oas1a": {ID: "oas1a", Name: "seals", Status: "active", Keys: fed.Keys{Standbys: make([]fed.Standby, 1)}},
+		"oas1b": {ID: "oas1b", Name: "otters", Status: "active", Keys: fed.Keys{Standbys: make([]fed.Standby, 3)}},
+		"oas1c": {ID: "oas1c", Name: "gone", Status: "retired"},
+	}}
+	got := FederationPolicyWarning(st, "policy.set", `{"federation":{"anchor_standbys":2}}`)
+	if !strings.Contains(got, "seals (oas1a, 1)") || strings.Contains(got, "otters") || strings.Contains(got, "gone") ||
+		!strings.Contains(got, "need 2 standby cosignatures") {
+		t.Fatalf("warning %q", got)
+	}
+	for _, v := range []string{`{"federation":{}}`, `{"federation":{"anchor_standbys":1}}`, `{"listed":true}`} {
+		if got := FederationPolicyWarning(st, "policy.set", v); got != "" {
+			t.Fatalf("%s: warning %q", v, got)
+		}
+	}
+	if got := FederationPolicyWarning(st, "goal.set", `{"federation":{"anchor_standbys":4}}`); got != "" {
+		t.Fatalf("goal.set: warning %q", got)
+	}
+}

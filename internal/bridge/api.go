@@ -532,6 +532,11 @@ func (b *Bridge) api() http.Handler {
 		} else if err != nil {
 			warning = "sent anyway: " + err.Error()
 		}
+		b.mu.Lock()
+		if fw := FederationPolicyWarning(b.st, in.Type, in.Value); fw != "" && b.st.RulesIn() >= 6 {
+			warning = strings.TrimPrefix(warning+"; "+fw, "; ")
+		}
+		b.mu.Unlock()
 		action := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": in.Type,
 			"value": in.Value}, "rationale": in.Rationale}
 		if in.Reconfirms != "" {
