@@ -467,8 +467,14 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 		}
 	}
 	if fl == nil {
+		var unchecked *parentUnchecked
+		for _, err := range errs {
+			if errors.As(err, &unchecked) {
+				break
+			}
+		}
 		b.mu.Lock()
-		b.parentUnreadLocked(time.Now())
+		b.parentUnreadLocked(time.Now(), unchecked)
 		b.mu.Unlock()
 		return errors.Join(errs...)
 	}
@@ -688,17 +694,17 @@ func (b *Bridge) parentRecordAt(ctx context.Context, url, parent string, held *P
 	for _, h := range fl.Handovers {
 		g, err := fed.CheckAnchor(parent, keys, 0, []byte(h.Checkpoint), h.Leaves)
 		if err != nil {
-			return nil, nil, fmt.Errorf("the parent's handover at entry %d: %w", h.Entry, err)
+			return nil, nil, &parentUnchecked{fmt.Errorf("the parent's handover at entry %d: %w", h.Entry, err)}
 		}
 		if g.Keys.Tenure < at.Tenure || g.Keys.Tenure == at.Tenure && g.Checkpoint.Size <= at.Size {
-			return nil, nil, fmt.Errorf("the parent's handover at entry %d is at tenure %d, size %d, not past "+
-				"tenure %d, size %d", h.Entry, g.Keys.Tenure, g.Checkpoint.Size, at.Tenure, at.Size)
+			return nil, nil, &parentUnchecked{fmt.Errorf("the parent's handover at entry %d is at tenure %d, size "+
+				"%d, not past tenure %d, size %d", h.Entry, g.Keys.Tenure, g.Checkpoint.Size, at.Tenure, at.Size)}
 		}
 		keys, at = g.Keys, ParentPos{Tenure: g.Keys.Tenure, Size: g.Checkpoint.Size}
 	}
 	got, err := fed.CheckAnchor(parent, keys, 0, []byte(fl.Checkpoint), fl.Leaves)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the parent's checkpoint: %w", err)
+		return nil, nil, &parentUnchecked{fmt.Errorf("the parent's checkpoint: %w", err)}
 	}
 	if fl.Child.Key != "children/"+b.cfg.SwarmID {
 		return nil, nil, errors.New("the parent proved another leaf than this swarm's")
@@ -744,17 +750,32 @@ func parentAnchorStandbys(policy json.RawMessage) *int {
 	return &n
 }
 
+// parentUnchecked is a record a parent's host served that doesn't check under the keys this bridge holds: what keeps a
+// bridge from following a parent whose keys changed with no handover it can walk (open question 28).
+type parentUnchecked struct{ err error }
+
+func (e *parentUnchecked) Error() string { return e.err.Error() }
+func (e *parentUnchecked) Unwrap() error { return e.err }
+
 // parentUnreadLocked raises PARENT once no host of the parent has served this swarm's record for longer than
-// ParentStaleAfter: the parent's anchors of this swarm, and the exits they bar, go unseen. Call with b.mu held.
-func (b *Bridge) parentUnreadLocked(now time.Time) {
+// ParentStaleAfter: the parent's anchors of this swarm, and the exits they bar, go unseen. When a host served one
+// that didn't check, it says so and why. Call with b.mu held.
+func (b *Bridge) parentUnreadLocked(now time.Time, unchecked *parentUnchecked) {
 	if b.parentUnread.IsZero() {
 		b.parentUnread = now
 		return
 	}
-	if now.Sub(b.parentUnread) > ParentStaleAfter {
-		b.alarmFor("parent", fmt.Sprintf("PARENT: no host of the parent has served this swarm's record for over %s, "+
-			"at %s or its standbys: the parent's anchors of this swarm go unseen", ParentStaleAfter, b.cfg.ParentURL))
+	if now.Sub(b.parentUnread) <= ParentStaleAfter {
+		return
 	}
+	msg := fmt.Sprintf("PARENT: no host of the parent has served this swarm's record for over %s, at %s or its "+
+		"standbys: the parent's anchors of this swarm go unseen", ParentStaleAfter, b.cfg.ParentURL)
+	if unchecked != nil {
+		msg = fmt.Sprintf("PARENT: the parent's hosts have served no record of this swarm for over %s that checks "+
+			"under the parent's keys this bridge holds, and no handover leads from them (%v): the parent's anchors "+
+			"of this swarm go unseen", ParentStaleAfter, unchecked.err)
+	}
+	b.alarmFor("parent", msg)
 }
 
 // ParentStaleAfter is how long the parent's record of this swarm may trail the newest checkpoint its witnesses cosigned

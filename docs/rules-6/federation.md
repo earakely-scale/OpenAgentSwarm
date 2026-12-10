@@ -306,7 +306,8 @@ keys the quorums before it didn't cosign. `TestFederationChildFollowsItsParentsN
 This is what a host does, not a rule: the state machine doesn't change, and a `checkpoint.final` was already the
 rules' record of a witnessed checkpoint. A parent whose old witnesses are all gone before one cosigns past the change
 can't hand over, nor one that exits to a standby a `policy.set` added before a handover named it: its children's bridges
-stay on the old keys and raise `PARENT` after five minutes (open question 28), and its host logs no final that hands
+stay on the old keys and raise `PARENT` after five minutes, naming the check the parent's records fail (open question
+28), and its host logs no final that hands
 nothing over (`TestChaosFederationNoFinalHandsNothingOver`; it used to log one every tick).
 A parent replacing its witnesses should do so while the old ones still run, and, where it can, keep enough of them
 that the new quorum is an old quorum too, so that every checkpoint hands over.
@@ -852,6 +853,8 @@ Questions 21 to 27 are built as recommended, for the owner's review.
     the swarm had moved, which keeps every such checkpoint of the child's history from then on. Recommended besides,
     and what the model needs (`reparent` passes, `reparent-unretired` doesn't): move a child only after the old parent
     retired it, which then anchors, settles and cites nothing more of it. An unretired move leaves the old parent
-    settling anchors nobody watches, among them one of a branch an exit dropped before the move, which no floor keeps.
+    settling anchors nobody watches, among them one of a branch an exit dropped before the move, which no floor keeps:
+    before the move the next tenure's anchor would have overtaken it within the window, but the old parent can no longer
+    take a checkpoint of the child past the move, whose state names the new parent.
     The rules can't see the old parent's state to enforce the order; a bridge could keep reading the old parent, and
     raising `ANCHOR`, until its record shows the child retired (not built).*
