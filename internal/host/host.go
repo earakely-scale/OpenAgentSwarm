@@ -118,6 +118,10 @@ type Swarm struct {
 	relayDown time.Time
 	retired   atomic.Bool // the host handed the swarm on (Retire): its event streams end
 	held      atomic.Bool // loaded at start under Config.HoldLoaded and not yet released: nothing is logged
+	// relayRefused holds the relay's messages the rules refused when this host read them and whose authors' chains
+	// haven't passed them: the rules can take one later, once an entry it rests on is logged (a task its claim names,
+	// sent again after an exit dropped it), and every bridge holds it as left out from then on.
+	relayRefused []relayedMsg
 }
 
 var handleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
@@ -529,13 +533,15 @@ var relayClient = &http.Client{Timeout: 2 * time.Second}
 
 // DrainRelay logs the messages the swarm's relay holds that its log lacks, before a tick: a message that reached
 // only the relay, because a member couldn't reach this host for a while or the host was down, is logged rather than
-// left to become an omission members would hold against an honest host. A message the rules refuse (one logged
-// already, or one its author's chain has moved past) is skipped, as are exit messages, which never enter a log.
+// left to become an omission members would hold against an honest host. A message the rules refuse is held and tried
+// again before each tick until they take it or its author's chain has moved past it (one logged already included);
+// exit messages, which never enter a log, are skipped.
 func (s *Swarm) DrainRelay(ctx context.Context) {
 	s.mu.Lock()
 	rel, id := s.st.Policy.Relay, s.st.SwarmID
 	if rel != nil && rel.Name+" "+rel.URL != s.relayAt {
 		s.relayAt, s.relayNext, s.relayDown = rel.Name+" "+rel.URL, 0, time.Time{} // another relay: read it from the start
+		s.relayRefused = nil
 	}
 	from, down, at := s.relayNext, s.relayDown, s.relayAt
 	s.mu.Unlock()
@@ -578,7 +584,13 @@ func (s *Swarm) DrainRelay(ctx context.Context) {
 			refused := faultRefuse != nil && faultRefuse(s, meta.Author)
 			if verr == nil && meta.Swarm == id && a.Kind != "host.failure" && a.Kind != "exit.sign" && !refused &&
 				!(faultStall != nil && faultStall(s)) {
-				s.append(m)
+				if _, _, err := s.append(m); err != nil {
+					s.mu.Lock()
+					if s.relayAt == at {
+						s.holdRefusedLocked(e.Index, m, meta)
+					}
+					s.mu.Unlock()
+				}
 			}
 		}
 		s.mu.Lock()
@@ -586,6 +598,66 @@ func (s *Swarm) DrainRelay(ctx context.Context) {
 			s.relayNext = max(s.relayNext, e.Index+1)
 		}
 		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	s.retryRefusedLocked()
+	s.mu.Unlock()
+}
+
+// relayedMsg is a relay's message the rules refused when the host read it.
+type relayedMsg struct {
+	index  int64
+	m      proto.Message
+	author string
+	n      uint64
+}
+
+// maxRelayRefused bounds the relay's refused messages a host holds to try again: the oldest go first.
+const maxRelayRefused = 256
+
+// holdRefusedLocked keeps a relay's message the rules refused, to try again before each tick, unless its author's
+// chain has passed it already.
+func (s *Swarm) holdRefusedLocked(index int64, m proto.Message, meta proto.Meta) {
+	if mem := s.st.Members[meta.Author]; mem != nil && meta.N <= mem.N {
+		return
+	}
+	for _, r := range s.relayRefused {
+		if r.index == index {
+			return
+		}
+	}
+	s.relayRefused = append(s.relayRefused, relayedMsg{index: index, m: m, author: meta.Author, n: meta.N})
+	if len(s.relayRefused) > maxRelayRefused {
+		s.relayRefused = s.relayRefused[len(s.relayRefused)-maxRelayRefused:]
+	}
+}
+
+// retryRefusedLocked logs the held relay messages the rules take now, in the relay's order and again while one goes
+// in, and lets go of those logged or passed by their authors' chains. It runs right before each tick and epoch.end,
+// under the lock they are logged under: a bridge holds a relayed message the rules take as left out once the log
+// ticks past its grace without it, however long ago the host first read it.
+func (s *Swarm) retryRefusedLocked() {
+	if len(s.relayRefused) == 0 || s.st.Moving != nil || s.held.Load() || (faultStall != nil && faultStall(s)) {
+		return
+	}
+	for progress := true; progress; {
+		progress = false
+		kept := s.relayRefused[:0]
+		for _, r := range s.relayRefused {
+			if faultRefuse != nil && faultRefuse(s, r.author) {
+				kept = append(kept, r)
+				continue
+			}
+			if _, _, err := s.appendLocked(r.m); err == nil {
+				progress = true
+				continue
+			}
+			if mem := s.st.Members[r.author]; mem != nil && r.n <= mem.N {
+				continue // its author's chain passed it: the rules never take it now
+			}
+			kept = append(kept, r)
+		}
+		s.relayRefused = kept
 	}
 }
 
@@ -670,6 +742,7 @@ func (s *Swarm) tickAt(b drand.Beacon) error {
 	// Build, sign and append under one lock, so the root is the state right before the tick.
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.retryRefusedLocked()
 	if b.Round < s.st.Round || s.st.TickRound(b.Round) != b.Round {
 		return nil // a submission came in meanwhile whose draw round comes first; the next tick is at it
 	}
@@ -709,6 +782,7 @@ func (s *Swarm) endTerm(ctx context.Context, latest drand.Beacon) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.retryRefusedLocked()
 	if r, ok := s.st.EpochEndRound(latest.Round); !ok || r != round {
 		return nil // the swarm moved on meanwhile
 	}
@@ -812,6 +886,7 @@ func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64)
 	if err != nil {
 		return err
 	}
+	s.relayRefused = nil // the mailbox is read whole again
 	from := int64(0)
 	for _, e := range entries {
 		var m proto.Message
@@ -827,6 +902,8 @@ func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64)
 						// The relay carries no files: its author's bridge uploads the file here and sends it again.
 						log.Printf("swarm %s: relay entry %d, %s's %s, names %s, which this host doesn't hold yet",
 							s.Handle, e.Index, meta.Author, a.Kind, string(missing))
+					} else if err != nil {
+						s.holdRefusedLocked(e.Index, m, meta)
 					}
 				}
 			}
