@@ -538,6 +538,9 @@ The prototype on this branch builds, under rules 6:
   `TestFederationChildFollowsItsParentsExit`: the parent's host killed, its members' exit to its standby, and the
   child's bridge following it there and reading its next anchor. `TestChaosFederationStandbyLagsTheAnchor` (`-tags
   faults`): a standby that lags while the child's log grows, and the material of its checkpoint the parent takes.
+  `TestFederationChildPostsForkEvidence`: the child's host and two of its three witnesses sign another history, the
+  parent anchors it, and the child's bridge makes the fork evidence and posts it through its founder's parent
+  membership on the same machine, which freezes the child.
 - A soak of a federation on one VM (a parent and two children, each with its host, two standbys, a witness and a
   relay, scripted members working delegated tasks, about two hours of faults): [the soak](#the-soak).
 

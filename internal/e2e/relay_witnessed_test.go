@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,16 +31,19 @@ type witnessRig struct {
 	mailboxDown []*atomic.Bool
 	logsDown    []*atomic.Bool
 	ws          []*witness.Witness
+	keys        []ed25519.PrivateKey
 }
 
 func startWitnessRig(t *testing.T, n int) *witnessRig {
 	t.Helper()
 	wr := &witnessRig{}
 	for i := 0; i < n; i++ {
-		w, err := witness.New(t.TempDir(), fmt.Sprintf("witness.example/w%d", i), proto.NewKey())
+		key := proto.NewKey()
+		w, err := witness.New(t.TempDir(), fmt.Sprintf("witness.example/w%d", i), key)
 		if err != nil {
 			t.Fatal(err)
 		}
+		wr.keys = append(wr.keys, key)
 		down, mailboxDown, logsDown := &atomic.Bool{}, &atomic.Bool{}, &atomic.Bool{}
 		h := w.Handler()
 		srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
