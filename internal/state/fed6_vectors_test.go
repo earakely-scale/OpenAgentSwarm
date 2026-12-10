@@ -430,6 +430,26 @@ func fedVectors() []vector {
 			_, err := v.propose(v.founder, "child.create", "{}")
 			mustFailWith(c.t, err, "not supported")
 		}},
+		{"fed/a rules-5 swarm moves onto rules 6 by vote, then creates a child and anchors it", func(c *vctx) {
+			f := c.fedWorld(2, func(g *Genesis) { g.Rules, g.Policy.Federation = 5, nil })
+			_, err := f.propose(f.founder, "child.create", createValue(f.genesis))
+			mustFailWith(c.t, err, "not supported")
+			f.passFinal(f.founder, "rules.set", "6")
+			for _, a := range append([]*actor{f.founder}, f.m...) {
+				if f.st.RulesIn() < 6 { // a majority of the voters' support activates it
+					mustOK(c.t, f.apply(a, map[string]any{"oas": "rules.support", "version": 6}, ""))
+				}
+			}
+			if f.st.RulesIn() != 6 || f.st.Policy.Federation != nil {
+				c.t.Fatalf("rules %d, federation %+v", f.st.RulesIn(), f.st.Policy.Federation)
+			}
+			f.create()
+			mustOK(c.t, f.anchor())
+			f.tickBy(DefaultSettleRounds) // its policy names no federation: an hour under either profile
+			if s := f.st.Children[f.child.Swarm].Settled; s == nil || s.Size != f.child.Size() {
+				c.t.Fatalf("settled %+v after the default hour", s)
+			}
+		}},
 		{"fed/rules 6 reads its kinds by exact names", func(c *vctx) {
 			f := c.fedWorld(2)
 			f.create()
