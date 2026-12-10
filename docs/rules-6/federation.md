@@ -432,11 +432,11 @@ own rules. Joining a child is joining a swarm.
 
 `policy.federation` (parent, rules 6) = `{"settle_rounds", "anchor_standbys", "pending_anchors", "max_children"}`,
 each 0 or absent for its default, but `anchor_standbys`, which is absent for its default: 1200 (an hour), 1, 8 and 64.
-`settle_rounds` is at most 201,600; `anchor_standbys` 0 to 4; `pending_anchors` 1 to 64; `max_children` at most 1024.
-`child.create` and `child.retire` take `policy.set`'s window, a day to three, unless the genesis's `windows` sets
-theirs. In the prototype a rules-6 genesis sets both; a `policy.set` of them is still to come. A child's `parent` is
-set by its genesis, and changed by `parent.set` (its value the new parent's id, or empty to leave), a two-thirds change
-of the child's own, also still to come.
+`settle_rounds` is 100 to 201,600 when set; `anchor_standbys` 0 to 4; `pending_anchors` 1 to 64; `max_children` at
+most 1024. `child.create`, `child.retire`, `child.rebind` and `child.adopt` take a day to three, unless the policy's
+`windows` sets theirs. A rules-6 genesis sets both, and so does a `policy.set` (below). A child's `parent` is set by its
+genesis, and changed by `parent.set` (its value the new parent's id, or empty to leave), a two-thirds change of the
+child's own.
 
 ## Witnesses, standbys and relays
 
@@ -506,12 +506,13 @@ standbys, and at most `pending_anchors` small anchor records each.
   the new parent adopts it. Citations in the old parent stay.
 - **Leaving a federation**: the child passes `parent.set` to none; the parent retires it.
 
-### Adopting, re-parenting and the federation policy (design, to build)
+### Adopting, re-parenting and the federation policy
 
-Left to do 2: `child.adopt`, `parent.set`, and `policy.set` of rules 6's new fields. Today a child can be made only
-from a genesis that names its parent, never leave or change parent, and a parent's `federation` and its `child.*`
-windows are fixed by its genesis: under rules 6 `policy.set` reads its value as rules 5 does, by exact names, and
-refuses both. What follows is the design; nothing of it is built.
+`child.adopt`, `parent.set`, and `policy.set` of rules 6's new fields, built on the recommended answers to open
+questions 21 to 27, which the owner approved building on and reviews here. Before them a child could be made only from
+a genesis that named its parent, never leave or change parent, and a parent's `federation` and its `child.*` windows
+were fixed by its genesis. Rules 5 and earlier read none of it: `parent.set` and `child.adopt` are change types they
+don't support, and their `policy.set` refuses `federation` and the `child.*` windows as before.
 
 **`policy.set` of the new fields** (rules 6). The value may name `federation`, which replaces the whole object, `{}`
 going back to every default (as `committee` and `audit` do), checked as a genesis's is; and `windows` may name
@@ -520,8 +521,9 @@ going back to the default. Rules 5 and earlier keep refusing both, as they read 
 what comes after it: a raised `anchor_standbys` or a tightened constraint is checked at each child's next anchor (a
 child that no longer meets it can't be anchored until it fixes its policy, as now); a lowered `max_children` or
 `pending_anchors` refuses new children or anchors past it and drops none; and each anchor keeps the settle window it
-was posted under (question 22). The parent's bridge, when a member proposes such a change, names the active children
-whose last anchored policy wouldn't meet it: a warning, not a rule.
+was posted under: `ChildAnchor.settles`, the round it settles at, fixed when it is posted, and `settle_rounds` is at
+least 100 rounds wherever it is set (question 22). (The parent's bridge naming, when a member proposes such a change,
+the active children whose last anchored policy wouldn't meet it, a warning and not a rule, is still to build.)
 
 **`parent.set`** (the child's, rules 6): two-thirds of its electorate in `policy.set`'s window, value
 `{"parent": "<swarm id>" or "", "parent_url": "<hint>"}`. It sets the `parent` leaf, so every later state root says
@@ -531,28 +533,35 @@ the child then fails rule 8, and its voters retire it; the new parent adopts it.
 the new parent (its keys from its genesis, at the hint) but keep the exit floor the old one set: no exit goes below the
 newest anchor any parent showed them (question 24), so what the old parent cited stays in the child's history.
 
-**`child.adopt`** (the parent's, rules 6): two-thirds, `child.create`'s window by default, value
+**`child.adopt`** (the parent's, rules 6): two-thirds, a day to three unless `windows` sets its own, value
 `{"child", "name", "checkpoint", "leaves"}`: a witnessed checkpoint of the child and its four anchor leaves, the
 material `oas anchor-material 0` prints. The rules check it as a rebind's: under the keys its own leaves name (the
 parent's voters vouch for them, as for a genesis), cosigned by `anchor_standbys` of the standbys its policy names, the
 `parent` leaf naming this swarm (the child's consent, by its own vote), and the parent's `federation` constraints on
 its policy leaf; and `max_children`. It adds `children/<child>` with those keys and the checkpoint as its first,
 pending anchor (question 26), `proposal` and `created_round` as `child.create` sets them. It is refused for an id the
-parent holds already, whatever its status (question 25), and for the parent's own parent (question 27).
+parent holds already, whatever its status (question 25: a retired child comes back by `child.rebind`, which now takes a
+retired child too, from a checkpoint that extends its settled anchor), and for the parent's own parent (question 27).
+`oas adopt <material file> <name>` proposes it from the material `oas anchor-material 0` printed in the swarm.
 
 The child's side of an adoption is a `parent.set` and nothing else: its bridges read the new parent's record from then
 on, and a member in both swarms asks for the material and proposes the adoption. Moving a child is a `child.retire`
 in the old parent (or nothing, once the old parent's anchors fail rule 8), `parent.set` in the child, and
 `child.adopt` in the new one; leaving is `parent.set` to `""`.
 
-To build, in order: the state's `policy.set` of rules 6 and the four windows; `parent.set`; `child.adopt`; the
-bridges' re-parenting (parent-anchor.json keyed by parent, the floor kept); `oas propose parent.set` and
-`oas propose child.adopt <material file>`; state vectors of each, which the Python checker's rules-6 state machine
-must pass too; generated logs that re-parent and adopt (`TestPropertyRules6`); and the model: `Anchor.tla` gains an
-adoption (a first anchor from a vote, as a rebind from nothing) and a re-parent (the child's history under a second
-parent, `CitedKept` over both), with a config that drops the kept floor and must violate `CitedKept`.
+Built: the state's `policy.set` of rules 6 and the four windows, `parent.set`, `child.adopt`, a rebind of a retired
+child, each anchor's settle round and the floor (`internal/state/fed6.go`, `rules5.go`); the bridges' re-parenting
+(`parent-anchor.json` names the parent its keys are of; after a `parent.set` the bridge reads the new parent from its
+genesis at the vote's `parent_url` and keeps the anchor it held as the floor of its exits); `oas adopt`, and
+`oas propose parent.set '{"parent": …, "parent_url": …}'`; state vectors of each (`fedVectors`), which the Python
+checker's own rules-6 state machine passes too, and which catch each of six mutations of its new code; and
+`TestFederationAdoptsALiveSwarmAndItMovesOn`, a live swarm that votes a parent, is adopted, votes another, keeps the
+first's anchor as its floor and is adopted again, while the first's next anchor of it is refused. Not built: generated
+logs that re-parent and adopt (`TestPropertyRules6`), and the model's adoption and re-parent (`Anchor.tla`: a first
+anchor from a vote, as a rebind from nothing, and the child's history under a second parent, `CitedKept` over both,
+with a config that drops the kept floor and must violate `CitedKept`).
 
-It opens questions 21 to 27, under [Open questions](#open-questions).
+It opened questions 21 to 27, under [Open questions](#open-questions), each built as recommended.
 
 ## Alternatives
 
@@ -621,7 +630,7 @@ The prototype on this branch builds, under rules 6:
   delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
   `internal/fed`'s unit tests and conformance vectors (`conformance/fed`: anchors, fork evidence and references, which
   the Python checker also passes), the
-  state vectors in `conformance/state6` (`fedVectors`' logs and six generated logs), which the Python checker's own
+  state vectors in `conformance/state6` (`fedVectors`' logs and ten generated logs), which the Python checker's own
   rules-6 state machine replays entry by entry,
   `TestExitKeepsTheParentsAnchor`, and two end-to-end tests. `TestFederationParentAndChild`: a parent and a child on
   one host, three witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a
@@ -715,9 +724,9 @@ material without a standby's cosignature the parent needs (`TestChaosFederationS
 
 Left to do, in the order they matter:
 
-1. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows: designed in
-   [Adopting, re-parenting and the federation policy](#adopting-re-parenting-and-the-federation-policy-design-to-build),
-   not built.
+1. Generated logs and the model for adoption and re-parenting, and the parent bridge's warning about children a
+   proposed federation policy wouldn't anchor ([Adopting, re-parenting and the federation
+   policy](#adopting-re-parenting-and-the-federation-policy)).
 2. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.
 
@@ -794,6 +803,8 @@ The owner delegated these; each has the answer the model and the prototype use, 
     and a host that holds the file and doesn't log the message still stalls.* The author's own bridge counts its
     pending message as it does now. It is rules 5's question; under rules 6 it would spend a child's standbys, and with
     them its anchors.
+Questions 21 to 27 are built as recommended, for the owner's review.
+
 21. **Does `policy.set` replace `federation` whole or field by field?** *Recommended: whole, `{}` for the defaults*,
     as `committee` and `audit` are set, so a proposal shows the whole of what it makes.
 22. **Does a lowered `settle_rounds` shorten the windows of anchors already pending?** Today pending anchors settle by

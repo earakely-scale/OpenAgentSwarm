@@ -139,6 +139,9 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
                                         the parent's last anchored size (without one, as a membership of the parent on
                                         this machine holds it), with the leaves of the tasks named, as JSON
   oas anchor <material file>            rules 6, from the parent's membership: check the material and anchor the child
+  oas adopt <material file> <name>      rules 6, from a membership of the parent: propose adopting a live swarm whose
+                                        own vote (parent.set) named this swarm its parent, from material its
+                                        membership printed with oas anchor-material 0
   oas cite <task> <child task> <material file>
                                         rules 6: accept a delegated task on the child task the material proves accepted,
                                         once an anchor at or past it has settled
@@ -1902,7 +1905,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
 	"rotate-key": true, "vouch": true, "task-delegate": true, "anchor-material": true, "anchor": true, "cite": true,
-	"reference": true, "fork": true}
+	"reference": true, "fork": true, "adopt": true}
 
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
@@ -2168,6 +2171,22 @@ func runMember(cmd string, args []string) error {
 			}
 		}
 		err = c.Call(ctx, "/anchor-material?"+q+"tasks="+url.QueryEscape(strings.Join(tasks, ",")), nil, &out)
+	case "adopt":
+		if len(pos) != 2 {
+			return errors.New("usage: oas adopt <material file> <name>")
+		}
+		raw, rerr := os.ReadFile(pos[0])
+		if rerr != nil {
+			return rerr
+		}
+		var m bridge.AnchorMaterial
+		if err := json.Unmarshal(raw, &m); err != nil || m.Child == "" {
+			return fmt.Errorf("%s: not anchor material: %v", pos[0], err)
+		}
+		value, _ := json.Marshal(map[string]any{"child": m.Child, "name": pos[1], "checkpoint": m.Checkpoint,
+			"leaves": m.Leaves})
+		err = c.Call(ctx, "/propose", map[string]any{"type": "child.adopt", "value": string(value),
+			"rationale": *rationale}, &out)
 	case "anchor", "cite":
 		if (cmd == "anchor" && len(pos) != 1) || (cmd == "cite" && len(pos) != 3) {
 			return errors.New("usage: oas anchor <material file> | oas cite <task> <child task> <material file>")

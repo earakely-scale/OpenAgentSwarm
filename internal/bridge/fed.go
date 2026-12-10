@@ -363,6 +363,9 @@ type ParentAnchor struct {
 	// Checked is the tenure and size of the parent's checkpoint Keys come from: the bridge asks for the parent's
 	// handovers after it.
 	Checked *ParentPos `json:"checked,omitempty"`
+	// Parent is the parent swarm Keys, Hosts and Checked are of. After a parent.set the bridge reads the new parent
+	// from its genesis, and keeps Size and Root: no exit goes below an anchor any parent showed it (open question 24).
+	Parent string `json:"parent,omitempty"`
 }
 
 // ParentPos is a parent checkpoint's tenure and size.
@@ -406,12 +409,25 @@ func (b *Bridge) ParentAnchorSeen() *ParentAnchor {
 // don't give raises ANCHOR and isn't kept; a parent no host of which answers for ParentStaleAfter raises PARENT.
 func (b *Bridge) ReadParent(ctx context.Context) error {
 	b.mu.Lock()
-	parent, rules, url := b.st.Parent, b.st.RulesIn(), b.cfg.ParentURL
-	var held *ParentAnchor
+	parent, rules := b.st.Parent, b.st.RulesIn()
+	var held, floor *ParentAnchor
 	if b.parentAnchor != nil {
 		p := *b.parentAnchor
 		held = &p
+		if held.Parent != "" && held.Parent != parent {
+			// The swarm's vote named another parent: its keys come from that parent's genesis, at the URL the vote
+			// named, and only the anchor this bridge saw stays, as the floor of its exits.
+			floor, held = &ParentAnchor{Size: p.Size, Root: p.Root}, nil
+		}
 	}
+	if (held == nil || floor != nil) && parent != "" {
+		if hint := b.parentSetURLLocked(parent); hint != "" && hint != b.cfg.ParentURL {
+			b.log.Printf("parent: reading the parent the swarm voted for, %s, at %s", parent, hint)
+			b.cfg.ParentURL = hint
+			WriteConfig(b.Dir, b.cfg)
+		}
+	}
+	url := b.cfg.ParentURL
 	b.mu.Unlock()
 	if rules < 6 || parent == "" || url == "" {
 		return nil
@@ -453,9 +469,11 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	witnessed := b.parentWitnessed(ctx, got.Checkpoint.Origin, fl.Leaves[2].Value, got.Keys)
 	next := ParentAnchor{Keys: got.Keys, Hosts: parentHosts(fl.Leaves[2].Value, at),
 		AnchorStandbys: parentAnchorStandbys(fl.Leaves[2].Value), Checked: &ParentPos{Tenure: got.Keys.Tenure,
-			Size: got.Checkpoint.Size}}
+			Size: got.Checkpoint.Size}, Parent: parent}
 	if held != nil {
 		next.Size, next.Root, next.Status = held.Size, held.Root, held.Status
+	} else if floor != nil {
+		next.Size, next.Root = floor.Size, floor.Root
 	}
 	var c state.Child
 	if fl.Child.Value != nil {
@@ -503,6 +521,27 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	}
 	b.parentAnchor = &next
 	return nil
+}
+
+// parentSetURLLocked is the parent_url the newest applied parent.set naming parent gave, if any. Call with b.mu held.
+func (b *Bridge) parentSetURLLocked(parent string) string {
+	var best *state.Proposal
+	for _, p := range b.st.Proposals {
+		if p.Type == "parent.set" && p.Status == "applied" && (best == nil || p.DecidedAt > best.DecidedAt) {
+			best = p
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	var v struct {
+		Parent    string `json:"parent"`
+		ParentURL string `json:"parent_url"`
+	}
+	if json.Unmarshal([]byte(best.Value), &v) != nil || v.Parent != parent {
+		return ""
+	}
+	return v.ParentURL
 }
 
 // forkEvidenceLocked makes fork evidence of an anchored checkpoint this replica's history contradicts and its latest

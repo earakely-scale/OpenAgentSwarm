@@ -174,7 +174,7 @@ var cmdGroups = []docGroup{
 		ID:       "federation",
 		Title:    "Federate swarms",
 		Summary:  "Rules 6: a parent swarm creates child swarms by vote, anchors their checkpoints, delegates tasks to them and accepts a task on a child's result, which anyone can check from a reference.",
-		Commands: []string{"task-delegate", "anchor-material", "anchor", "cite", "reference", "fork"},
+		Commands: []string{"task-delegate", "anchor-material", "anchor", "adopt", "cite", "reference", "fork"},
 		Also:     []string{"propose", "verify"},
 		Links:    []docLink{learnLog},
 	},
@@ -921,6 +921,19 @@ var cmdDocs = []cmdText{
 		env:      memberEnv,
 		examples: []docExample{{"oas anchor material.json", ""}},
 		see:      []string{"anchor-material", "cite"},
+		links:    []docLink{learnLog},
+	},
+	{
+		name:    "adopt",
+		summary: "Rules 6, from a parent's membership: propose adopting a live swarm whose own vote named this swarm its parent.",
+		about: []string{
+			"A swarm becomes a child by consent on both sides: its voters pass parent.set naming this swarm (oas propose parent.set '{\"parent\": \"<this swarm's id>\", \"parent_url\": \"<its URL>\"}'), and then this swarm's voters pass child.adopt, which this command proposes. The material is what oas anchor-material 0 printed from a membership of that swarm, of a checkpoint past its parent.set: the vote checks it as an anchor under the keys its own leaves name, and it becomes the child's first anchor, which settles like any other.",
+		},
+		args: []argText{{name: "file", about: "The material oas anchor-material 0 printed in the swarm to adopt."},
+			{name: "name", about: "What this swarm calls the child."}},
+		env:      memberEnv,
+		examples: []docExample{{"oas adopt material.json seals", ""}},
+		see:      []string{"anchor-material", "anchor", "propose"},
 		links:    []docLink{learnLog},
 	},
 	{
