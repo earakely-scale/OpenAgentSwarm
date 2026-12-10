@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,15 +50,36 @@ func fedLeaf(lp state.LeafProof) fed.Leaf {
 }
 
 // AnchorMaterial builds the material to anchor this bridge's swarm from size from (0 for a first anchor), with the
-// leaves of tasks. The checkpoint carries the cosignature of every standby the policy names whose latest cosigned
+// leaves of tasks; a negative from takes it from how a membership of the parent on this machine holds this swarm
+// (anchoredFromLocked). The checkpoint carries the cosignature of every standby the policy names whose latest cosigned
 // checkpoint is the same, so that the parent sees the state checked. Standbys cosign a final checkpoint a moment after
 // it is final, so when none has cosigned this replica's latest yet, the material is of the newest final checkpoint a
-// standby has cosigned, if this replica holds it and it is past from; the parent refuses material without enough.
+// standby has cosigned, if this replica holds it and it is past from. When the bridge knows how many standby
+// cosignatures the parent's anchors need (from that membership, or the parent's policy as its record last proved it)
+// and the material would carry fewer, it says so rather than give material the parent refuses.
 func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string) (*AnchorMaterial, error) {
 	b.mu.Lock()
 	list := append([]state.Standby(nil), b.st.Policy.Standbys...)
-	hostVKey := b.cfg.HostVKey
+	hostVKey, parent := b.cfg.HostVKey, b.st.Parent
+	if b.st.RulesIn() < 6 {
+		parent = ""
+	}
+	need := -1
+	if b.parentAnchor != nil && b.parentAnchor.AnchorStandbys != nil {
+		need = *b.parentAnchor.AnchorStandbys
+	}
 	b.mu.Unlock()
+	if parent == "" {
+		return nil, errors.New("this swarm names no parent")
+	}
+	var held *ChildHeld
+	if from < 0 {
+		h, err := b.parentHeld(ctx, parent)
+		if err != nil {
+			return nil, err
+		}
+		held, need = h, h.AnchorStandbys
+	}
 	var copies [][]byte
 	var sbKeys []string
 	for _, sb := range list {
@@ -68,11 +90,14 @@ func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.st.RulesIn() < 6 || b.st.Parent == "" {
-		return nil, errors.New("this swarm names no parent")
-	}
 	if b.cp == nil {
 		return nil, errors.New("this bridge holds no final checkpoint yet")
+	}
+	if held != nil {
+		var err error
+		if from, err = b.anchoredFromLocked(held.Child); err != nil {
+			return nil, err
+		}
 	}
 	signed, size := fed.MergeLines([]byte(b.cpRaw), copies...), b.cp.Size
 	if tlog.Cosigners(signed, sbKeys) == 0 {
@@ -94,6 +119,9 @@ func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string)
 			signed, size = best, bestSize
 		}
 	}
+	if n := tlog.Cosigners(signed, sbKeys); n < need {
+		return nil, standbysShort(n, need, len(list), from)
+	}
 	m, err := b.mapAtLocked(size)
 	if err != nil {
 		return nil, err
@@ -113,6 +141,112 @@ func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string)
 		out.Consistency = fed.EncodeProof(p)
 	}
 	return out, nil
+}
+
+// standbysShort says why no material this bridge holds can be anchored yet: n standbys cosigned the newest final
+// checkpoint past from, the parent's anchors need the cosignatures of need, and the policy names named.
+func standbysShort(n, need, named int, from int64) error {
+	if named < need {
+		return fmt.Errorf("this swarm's policy names %d standbys (each exit spends one), and the parent's anchors need "+
+			"the cosignatures of %d: the parent can anchor it again once its voters name more (oas propose-standby <url>)",
+			named, need)
+	}
+	past := ""
+	if from > 0 {
+		past = fmt.Sprintf(" past size %d, the parent's last anchor,", from)
+	}
+	who := "no standby of this swarm has"
+	if n > 0 {
+		who = fmt.Sprintf("only %d of this swarm's standbys have", n)
+	}
+	return fmt.Errorf("%s cosigned a final checkpoint%s yet, and the parent's anchors need the cosignatures of %d: "+
+		"ask again in a moment (a standby cosigns a final checkpoint shortly after it is final; if none does, see "+
+		"whether the standbys are up)", who, past, need)
+}
+
+// ChildHeld is a child as a replica of its parent holds it, entries past the latest final checkpoint applied, with how
+// many of the child's standbys must cosign a checkpoint the parent anchors: what the child's bridge on the same
+// machine builds anchor material from (GET /child), fresher than the parent's public record, which trails its
+// witnesses.
+type ChildHeld struct {
+	Child          state.Child `json:"child"`
+	AnchorStandbys int         `json:"anchor_standbys"`
+}
+
+// ChildHeld is the child id as this replica holds it.
+func (b *Bridge) ChildHeld(id string) (*ChildHeld, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c := b.st.Children[id]
+	if c == nil {
+		return nil, fmt.Errorf("%s isn't a child of this swarm", id)
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return nil, err
+	}
+	out := &ChildHeld{AnchorStandbys: b.st.AnchorStandbys()}
+	return out, json.Unmarshal(raw, &out.Child)
+}
+
+// parentHeld asks a membership of this swarm's parent on this machine how its replica holds this swarm.
+func (b *Bridge) parentHeld(ctx context.Context, parent string) (*ChildHeld, error) {
+	paths, _ := filepath.Glob(filepath.Join(Home(), "swarms", "*", "*", "config.json"))
+	var errs []error
+	for _, p := range paths {
+		dir := filepath.Dir(p)
+		cfg, err := ReadConfig(dir)
+		if err != nil || cfg.SwarmID != parent {
+			continue
+		}
+		var held ChildHeld
+		if err := NewClient(dir).Call(ctx, "/child?id="+url.QueryEscape(b.cfg.SwarmID), nil, &held); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", dir, err))
+			continue
+		}
+		return &held, nil
+	}
+	if len(errs) == 0 {
+		return nil, errors.New("no membership of the parent is on this machine to read its last anchor of this " +
+			"swarm from: name the size of that anchor (0 for none)")
+	}
+	return nil, fmt.Errorf("no membership of the parent on this machine answered: %w", errors.Join(errs...))
+}
+
+// anchoredFromLocked is the size new anchor material extends, given this swarm as its parent holds it: the newest
+// anchor, when this replica's log holds it; else, once this swarm has left the anchor's tenure, the settled anchor,
+// which an anchor of a later tenure may extend instead (an exit went below the unsettled ones), or none before one
+// settled. Call with b.mu held.
+func (b *Bridge) anchoredFromLocked(c state.Child) (int64, error) {
+	if c.Status != "active" {
+		return 0, fmt.Errorf("the parent holds this swarm as %s", c.Status)
+	}
+	if c.Anchor == nil {
+		return 0, nil
+	}
+	holds := func(a *state.ChildAnchor) bool {
+		if a.Size > b.tree.Size() {
+			return false
+		}
+		root, err := b.tree.Root(a.Size)
+		return err == nil && base64.StdEncoding.EncodeToString(root[:]) == a.Root
+	}
+	switch {
+	case holds(c.Anchor):
+		return c.Anchor.Size, nil
+	case b.st.Tenure <= c.Anchor.Tenure && c.Anchor.Size > b.tree.Size():
+		return 0, fmt.Errorf("the parent's last anchor of this swarm is at size %d, past the %d entries this replica "+
+			"holds: ask again once it has caught up", c.Anchor.Size, b.tree.Size())
+	case b.st.Tenure <= c.Anchor.Tenure:
+		return 0, fmt.Errorf("this replica's log doesn't hold the parent's last anchor of this swarm, at size %d",
+			c.Anchor.Size)
+	case c.Settled == nil:
+		return 0, nil
+	case holds(c.Settled):
+		return c.Settled.Size, nil
+	}
+	return 0, fmt.Errorf("this replica's log holds neither the parent's last anchor of this swarm (size %d) nor its "+
+		"settled one (size %d)", c.Anchor.Size, c.Settled.Size)
 }
 
 // AnchorAction checks anchor material against what this replica holds of the child, as the rules will, and returns
@@ -208,6 +342,9 @@ type ParentAnchor struct {
 	// Hosts are where the parent's standbys, as its last record named them, serve it once one takes it over: where
 	// the bridge looks for the parent when its URL stops answering.
 	Hosts []string `json:"hosts,omitempty"`
+	// AnchorStandbys is how many of this swarm's standbys must cosign a checkpoint the parent anchors, by the parent's
+	// policy as its last record proved it.
+	AnchorStandbys *int `json:"anchor_standbys,omitempty"`
 }
 
 func (b *Bridge) loadParentAnchor() {
@@ -290,7 +427,8 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 		return errors.Join(errs...)
 	}
 	witnessed := b.parentWitnessed(ctx, got.Checkpoint.Origin, fl.Leaves[2].Value, got.Keys)
-	next := ParentAnchor{Keys: got.Keys, Hosts: parentHosts(fl.Leaves[2].Value, at)}
+	next := ParentAnchor{Keys: got.Keys, Hosts: parentHosts(fl.Leaves[2].Value, at),
+		AnchorStandbys: parentAnchorStandbys(fl.Leaves[2].Value)}
 	if held != nil {
 		next.Size, next.Root, next.Status = held.Size, held.Root, held.Status
 	}
@@ -443,6 +581,17 @@ func parentHosts(policy json.RawMessage, url string) []string {
 		}
 	}
 	return hosts
+}
+
+// parentAnchorStandbys is how many standby cosignatures a parent's anchors need, by its policy leaf; nil for a leaf
+// that isn't a policy.
+func parentAnchorStandbys(policy json.RawMessage) *int {
+	var p state.Policy
+	if json.Unmarshal(policy, &p) != nil {
+		return nil
+	}
+	n := (&state.State{Policy: p}).AnchorStandbys()
+	return &n
 }
 
 // parentUnreadLocked raises PARENT once no host of the parent has served this swarm's record for longer than

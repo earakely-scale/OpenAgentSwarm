@@ -690,7 +690,14 @@ func (b *Bridge) api() http.Handler {
 		send(w, r, map[string]any{"oas": "member.vouch", "member": in.Member}, "", nil, "")
 	})
 	mux.HandleFunc("GET /anchor-material", func(w http.ResponseWriter, r *http.Request) {
-		from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+		from := int64(-1) // as a membership of the parent on this machine holds this swarm
+		if q := r.URL.Query().Get("from"); q != "" {
+			var err error
+			if from, err = strconv.ParseInt(q, 10, 64); err != nil || from < 0 {
+				fail(w, fmt.Errorf("from: %q isn't a size", q))
+				return
+			}
+		}
 		var tasks []string
 		if t := r.URL.Query().Get("tasks"); t != "" {
 			tasks = strings.Split(t, ",")
@@ -701,6 +708,14 @@ func (b *Bridge) api() http.Handler {
 			return
 		}
 		j(w, m)
+	})
+	mux.HandleFunc("GET /child", func(w http.ResponseWriter, r *http.Request) {
+		c, err := b.ChildHeld(r.URL.Query().Get("id"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, c)
 	})
 	mux.HandleFunc("POST /anchor", func(w http.ResponseWriter, r *http.Request) {
 		var in AnchorMaterial

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -21,11 +23,13 @@ import (
 // a relay and two standbys for the child. The parent anchors the child; every child bridge reads the anchor. Then the
 // child's host dies: its members exit to a standby from a base at or past the anchor, the new host's checkpoint is
 // anchored in the parent across the tenure, by a consistency proof from the old anchor and under the standby's key,
-// which the parent takes as the child's host from then on.
+// which the parent takes as the child's host from then on; the material for it extends the anchor the founder's
+// membership of the parent on the same machine holds.
 func TestFederationChildExitKeepsTheAnchor(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
 	}
+	t.Setenv("OAS_HOME", t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	drandURL := fakeDrand(t)
@@ -75,7 +79,11 @@ func TestFederationChildExitKeepsTheAnchor(t *testing.T) {
 		}
 	}
 
-	pb := member(t, purl, pid, "founder", founder, p.url, "")
+	pdir := filepath.Join(bridge.Home(), "swarms", "parent", "founder")
+	if err := os.MkdirAll(pdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pb := memberAt(t, pdir, purl, pid, "founder", founder, p.url, "")
 	goWait(t, ctx, func(ctx context.Context) { pb.Serve(ctx) })
 	pc := bridge.NewClient(pb.Dir)
 	fast := func(b *bridge.Bridge) *bridge.Bridge {
@@ -118,7 +126,7 @@ func TestFederationChildExitKeepsTheAnchor(t *testing.T) {
 				return false
 			}
 			return tlog.Cosigners([]byte(m.Checkpoint), standbys) == len(standbys) &&
-				checkpointSize(t, m.Checkpoint) > from
+				checkpointSize(t, m.Checkpoint) > max(from, 0)
 		})
 		if err := pc.Call(ctx, "/anchor", m, nil); err != nil {
 			t.Fatal(err)
@@ -174,8 +182,9 @@ func TestFederationChildExitKeepsTheAnchor(t *testing.T) {
 		}
 	}
 
-	// The new host's checkpoint is anchored across the tenure, from the old anchor, cosigned by the other standby.
-	second := anchor(first, []string{other.VKey})
+	// The new host's checkpoint is anchored across the tenure, cosigned by the other standby, by material from the old
+	// anchor as the founder's membership of the parent holds it.
+	second := anchor(-1, []string{other.VKey})
 	ch := pb.State().Children[cid]
 	if ch.Tenure != 1 || ch.HostKey != target.Key || second <= first {
 		t.Fatalf("the parent's child after the exit: tenure %d, host %s, anchors %d then %d", ch.Tenure, ch.HostKey,

@@ -166,7 +166,12 @@ a replica of the child, since a host serves its state map only to members and ke
 So a child member's bridge gives the material (`GET /anchor-material`: its latest final checkpoint, the consistency
 proof from the parent's last anchor, the four leaves, and the leaves of any tasks asked for) and a parent member's
 bridge checks it and sends the anchor (`POST /anchor`); one person with an agent in each does both, by hand today
-(`oas anchor-material`, `oas anchor`). A bridge in both swarms should anchor on its own when a citation waits on the
+(`oas anchor-material`, `oas anchor`). The child's bridge takes the parent's last anchor from that person's
+membership of the parent on the same machine (`GET /child`), whose replica holds every entry it has fetched, rather
+than from the parent's public record, which trails the parent's witnesses: from the newest anchor when its own log
+holds it, else, past an exit that went below unsettled anchors, from the settled one. It also knows how many standby
+cosignatures the parent's anchors need (from that membership, or the parent's policy leaf in the record), and when no
+standby has cosigned a final checkpoint past the anchor yet it says so rather than give material the parent refuses. A bridge in both swarms should anchor on its own when a citation waits on the
 child and otherwise about hourly while the child's log grows; that is to come.
 
 ### What the parent's rules check
@@ -616,7 +621,9 @@ outages, 8 forks and 3 rollbacks at the rolled-back host); no `ANCHOR` and no `P
 parent's bridge before it posted them, none by the rules, and each next one took: one just after `child-b`'s exit,
 before a remaining standby had cosigned a newer checkpoint; one while a fault had stopped the founder's parent bridge;
 and two during the parent's witness outage, when the parent's public record, proved under its newest witnessed
-checkpoint, still named the anchor before the last, from which the script asked for material.
+checkpoint, still named the anchor before the last, from which the script asked for material. Since then the child's
+bridge takes the anchor to extend from a membership of the parent on its machine, and says why rather than give
+material without a standby's cosignature the parent needs (`TestChaosFederationStandbyLagsTheAnchor`).
 
 Left to do, in the order they matter:
 

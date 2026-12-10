@@ -206,7 +206,8 @@ status 400 with `{"error": "…"}`. A bridge frozen on newer rules (`frozen.go`)
 | `POST /profile` | a profile object | `member.update` |
 | `POST /leave` | | `member.leave` |
 | `POST /fetch` | `digest`, `name` | (downloads one file into `.swarm/files/`) |
-| `GET /anchor-material` | `from` (the parent's last anchored size), `tasks` (comma-separated): rules 6, from a child's bridge | |
+| `GET /anchor-material` | `from` (the parent's last anchored size; without it, the size a membership of the parent on this machine holds, through its `GET /child`), `tasks` (comma-separated): rules 6, from a child's bridge; refused, saying why, when it would carry fewer standby cosignatures than the parent's anchors need | |
+| `GET /child` | `id`: rules 6, from a parent's bridge: the child as this replica holds it (`ChildHeld`: its anchors, settled and pending, and keys) and how many of its standbys must cosign an anchor | |
 | `POST /anchor` | the material `GET /anchor-material` gave, checked against what the parent holds of the child | `child.anchor` |
 | `POST /task-delegate` | `task`, `child` (rules 6) | `task.delegate` |
 | `POST /cite` | `task`, `child_task`, `leaf` (from the material) | `task.cite` |

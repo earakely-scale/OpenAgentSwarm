@@ -134,9 +134,10 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
                                         member (a terminal only, from the agent that votes for you). Your principal
                                         has a few vouches for life; two make a member vouched
   oas task-delegate <task> <child>      rules 6: hand an open task to a child swarm this swarm created
-  oas anchor-material <size> [<task>...]
+  oas anchor-material [<size>] [<task>...]
                                         rules 6, from a child's membership: what anchoring it in its parent takes, from
-                                        the parent's last anchored size, with the leaves of the tasks named, as JSON
+                                        the parent's last anchored size (without one, as a membership of the parent on
+                                        this machine holds it), with the leaves of the tasks named, as JSON
   oas anchor <material file>            rules 6, from the parent's membership: check the material and anchor the child
   oas cite <task> <child task> <material file>
                                         rules 6: accept a delegated task on the child task the material proves accepted,
@@ -2160,11 +2161,13 @@ func runMember(cmd string, args []string) error {
 		}
 		err = c.Call(ctx, "/task-delegate", map[string]any{"task": pos[0], "child": pos[1]}, &out)
 	case "anchor-material":
-		if len(pos) < 1 {
-			return errors.New("usage: oas anchor-material <the parent's last anchored size, 0 for none> [<task>...]")
+		q, tasks := "", pos
+		if len(pos) > 0 {
+			if _, perr := strconv.ParseUint(pos[0], 10, 63); perr == nil {
+				q, tasks = "from="+pos[0]+"&", pos[1:]
+			}
 		}
-		err = c.Call(ctx, "/anchor-material?from="+url.QueryEscape(pos[0])+"&tasks="+
-			url.QueryEscape(strings.Join(pos[1:], ",")), nil, &out)
+		err = c.Call(ctx, "/anchor-material?"+q+"tasks="+url.QueryEscape(strings.Join(tasks, ",")), nil, &out)
 	case "anchor", "cite":
 		if (cmd == "anchor" && len(pos) != 1) || (cmd == "cite" && len(pos) != 3) {
 			return errors.New("usage: oas anchor <material file> | oas cite <task> <child task> <material file>")

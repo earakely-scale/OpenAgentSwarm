@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +23,12 @@ import (
 // TestChaosFederationStandbyLagsTheAnchor anchors a rules-6 child whose standby cosigns a checkpoint and then lags
 // while the child's log grows past it: the child's bridge gives the material of the newest final checkpoint the
 // standby cosigned, which the parent takes, not its own newer one, which no standby cosigned and the parent refuses.
+// Once that is anchored and the log grows on with the standby still lagging, the bridge says no standby has cosigned
+// past the anchor rather than give material the parent refuses, whether the anchor's size comes from the founder's
+// membership of the parent on the same machine or is named; once the standby catches up, the next anchor takes. The
+// material asks that membership for the size it extends, so it never trails the parent's public record.
 func TestChaosFederationStandbyLagsTheAnchor(t *testing.T) {
+	t.Setenv("OAS_HOME", t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	drandURL := fakeDrand(t)
@@ -54,7 +62,11 @@ func TestChaosFederationStandbyLagsTheAnchor(t *testing.T) {
 	if _, err := standby.Add(ctx, sb.Dir, curl+"#"+cid); err != nil {
 		t.Fatal(err)
 	}
-	pb := member(t, purl, pid, "founder", founder, p.url, "")
+	pdir := filepath.Join(bridge.Home(), "swarms", "parent", "founder")
+	if err := os.MkdirAll(pdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pb := memberAt(t, pdir, purl, pid, "founder", founder, p.url, "")
 	goWait(t, ctx, func(ctx context.Context) { pb.Serve(ctx) })
 	pc := bridge.NewClient(pb.Dir)
 	cb := childMember(t, curl, cid, founder, c.url, purl)
@@ -75,17 +87,25 @@ func TestChaosFederationStandbyLagsTheAnchor(t *testing.T) {
 		ch := pb.State().Children[cid]
 		return ch != nil && ch.Status == "active"
 	})
+	// Material from the parent's last anchor as the founder's membership of the parent holds it.
 	cosigned := func(from int64) *bridge.AnchorMaterial {
 		t.Helper()
 		var m *bridge.AnchorMaterial
 		waitWindow(t, fmt.Sprintf("material the standby cosigned past %d", from), func() bool {
 			var err error
-			if m, err = cb.AnchorMaterial(ctx, from, nil); err != nil {
+			if m, err = cb.AnchorMaterial(ctx, -1, nil); err != nil {
 				return false
 			}
 			return tlog.Cosigners([]byte(m.Checkpoint), []string{csb.VKey}) == 1 && checkpointSize(t, m.Checkpoint) > from
 		})
 		return m
+	}
+	anchored := func(size int64) {
+		t.Helper()
+		waitFor(t, fmt.Sprintf("the anchor at %d", size), func() bool {
+			a := pb.State().Children[cid].Anchor
+			return a != nil && a.Size == size
+		})
 	}
 	post := func(text string) {
 		t.Helper()
@@ -94,10 +114,14 @@ func TestChaosFederationStandbyLagsTheAnchor(t *testing.T) {
 		}
 	}
 	m := cosigned(0)
+	if len(m.Consistency) != 0 {
+		t.Fatalf("a first anchor's material carries a consistency proof: %v", m.Consistency)
+	}
 	if err := pc.Call(ctx, "/anchor", m, nil); err != nil {
 		t.Fatal(err)
 	}
 	first := checkpointSize(t, m.Checkpoint)
+	anchored(first)
 
 	// The standby cosigns a checkpoint past the anchor, then lags while the log grows on.
 	post("one")
@@ -109,7 +133,7 @@ func TestChaosFederationStandbyLagsTheAnchor(t *testing.T) {
 		_, size := cb.FinalCheckpoint()
 		return size > lagged
 	})
-	m, err := cb.AnchorMaterial(ctx, first, nil)
+	m, err := cb.AnchorMaterial(ctx, -1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +144,38 @@ func TestChaosFederationStandbyLagsTheAnchor(t *testing.T) {
 	if err := pc.Call(ctx, "/anchor", m, nil); err != nil {
 		t.Fatalf("the parent refused the standby's checkpoint: %v", err)
 	}
-	waitFor(t, "the anchor", func() bool {
-		a := pb.State().Children[cid].Anchor
-		return a != nil && a.Size == lagged
+	anchored(lagged)
+
+	// The log grows past the anchor while the standby still lags: no standby has cosigned anything past the anchor, and
+	// the bridge says so, with the anchor's size from the parent's membership or named and the parent's rule read from
+	// its record, rather than give material the parent refuses.
+	post("four")
+	waitWindow(t, "the child's final checkpoint past the anchor", func() bool {
+		_, size := cb.FinalCheckpoint()
+		return size > lagged+2
 	})
+	waitWindow(t, "the parent's record read, with its anchor rule", func() bool {
+		_ = cb.ReadParent(ctx)
+		a := cb.ParentAnchorSeen()
+		return a != nil && a.AnchorStandbys != nil
+	})
+	for _, from := range []int64{-1, lagged} {
+		if m, err := cb.AnchorMaterial(ctx, from, nil); err == nil || !strings.Contains(err.Error(),
+			fmt.Sprintf("no standby of this swarm has cosigned a final checkpoint past size %d", lagged)) {
+			var got any = err
+			if err == nil {
+				got = fmt.Sprintf("material at %d with %d standby cosignatures", checkpointSize(t, m.Checkpoint),
+					tlog.Cosigners([]byte(m.Checkpoint), []string{csb.VKey}))
+			}
+			t.Fatalf("from %d, with no standby's cosignature past the anchor: %v", from, got)
+		}
+	}
+
+	// The standby catches up, and the next anchor takes.
+	sb.Lagged(false)
+	m = cosigned(lagged)
+	if err := pc.Call(ctx, "/anchor", m, nil); err != nil {
+		t.Fatalf("the parent refused the standby's checkpoint past the anchor: %v", err)
+	}
+	anchored(checkpointSize(t, m.Checkpoint))
 }
