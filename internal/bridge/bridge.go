@@ -427,6 +427,9 @@ type Bridge struct {
 	// (TakeCut), and cut says there was one.
 	cutTo int64
 	cut   bool
+	// cutGen counts the times the replica went back to a base (rebuildTo) or followed another host
+	// (followHostLocked): an event stream opened before either is the old replica's, and ends.
+	cutGen uint64
 	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened;
 	// relayBehind: the last read left entries no witnessed checkpoint covered yet (ReadRelay).
 	relayChecked atomic.Bool
@@ -1314,12 +1317,14 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 		b.sendMu.Unlock()
 	}
 	// The host sends the new entries themselves in each event to a bridge that asks with the entries it holds, so the
-	// bridge follows the log without a fetch per event; a host that doesn't sends sizes, and the bridge fetches.
+	// bridge follows the log without a fetch per event; a host that doesn't sends sizes, and the bridge fetches. The
+	// stream belongs to this host and this replica: once an exit points the membership elsewhere or takes the replica
+	// back to a base, its events would be the old host's, and it ends (Follow opens another).
 	b.mu.Lock()
-	held := b.entries.len()
+	held, stream := b.entries.len(), streamOf{url: b.cfg.SwarmURL, gen: b.cutGen}
 	b.mu.Unlock()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		b.swarmURL()+"/events?entries=1&from="+strconv.FormatInt(held, 10), nil)
+		stream.url+"/events?entries=1&from="+strconv.FormatInt(held, 10), nil)
 	if err != nil {
 		return err
 	}
@@ -1351,12 +1356,18 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 		if event == "entries" {
 			var batch []host.Entry
 			if json.Unmarshal([]byte(data), &batch) == nil {
-				if done, err := b.applyPushed(batch); err != nil {
+				if done, err := b.applyPushed(stream, batch); err != nil {
 					return err
 				} else if done {
 					continue
 				}
 			}
+		}
+		b.mu.Lock()
+		stale := b.staleLocked(stream)
+		b.mu.Unlock()
+		if stale != nil {
+			return stale
 		}
 		if err := b.catchUp(ctx); err != nil {
 			return err
@@ -1371,13 +1382,35 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 // maxEvent is the longest event line a bridge reads: a host sends at most 1 MiB of entries in one.
 const maxEvent = 2 << 20
 
-// applyPushed replays entries the host sent in an event, which reach the host's size when it sent them, and says
-// whether it did. Entries that don't follow on from the replica (one was missed), a replica that lacks entries or
-// carries a tenure, and an empty event are left to a catch-up.
-func (b *Bridge) applyPushed(batch []host.Entry) (bool, error) {
+// streamOf is what an event stream was opened for: the host's address and the replica's cut generation.
+type streamOf struct {
+	url string
+	gen uint64
+}
+
+// errStaleStream ends an event stream opened before the membership followed another host or the replica went back
+// to a base.
+var errStaleStream = errors.New("event stream of a host or replica this bridge has left")
+
+// staleLocked is errStaleStream if the stream opened for s no longer belongs to this membership. Call with b.mu held.
+func (b *Bridge) staleLocked(s streamOf) error {
+	if b.cfg.SwarmURL != s.url || b.cutGen != s.gen {
+		return errStaleStream
+	}
+	return nil
+}
+
+// applyPushed replays entries the host sent in an event on stream s, which reach the host's size when it sent them,
+// and says whether it did. Entries that don't follow on from the replica (one was missed), a replica that lacks entries
+// or carries a tenure, and an empty event are left to a catch-up; a stream this bridge has left is an error.
+func (b *Bridge) applyPushed(s streamOf, batch []host.Entry) (bool, error) {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
 	b.mu.Lock()
+	if err := b.staleLocked(s); err != nil {
+		b.mu.Unlock()
+		return false, err
+	}
 	have, whole := b.entries.len(), b.entries.missing == 0 && b.entries.bad == 0 && b.carryCap == 0
 	b.mu.Unlock()
 	if !whole || len(batch) == 0 || batch[0].Index > have {

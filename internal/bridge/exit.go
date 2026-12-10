@@ -1424,6 +1424,7 @@ func (b *Bridge) repointTo(cert ExitCert, url, key, vkey, witnessVKey string) []
 // host before. Call with b.mu held.
 func (b *Bridge) followHostLocked(cert ExitCert, url, key, vkey, witnessVKey string) {
 	b.cfg.SwarmURL, b.cfg.HostKey, b.cfg.HostVKey, b.cfg.WitnessVKey = url, key, vkey, witnessVKey
+	b.cutGen++
 	b.cp, b.cpRaw, b.hostSize, b.followFrom, b.cpSeen, b.lastAdvance = nil, "", 0, 0, nil, time.Now()
 	b.omissions, b.forkSeen, b.noticePosted, b.exitCert, b.exitSigned = nil, false, false, nil, nil
 	b.firstNotice, b.moveClaimed = nil, false
@@ -1536,6 +1537,7 @@ func (b *Bridge) truncate(n int64, then func()) []proto.Message {
 // rebuildTo is truncate's rebuild. Call with sendMu and catchMu held.
 func (b *Bridge) rebuildTo(n int64) []proto.Message {
 	b.mu.Lock()
+	b.cutGen++
 	b.persistLocked() // the rebuild replays entries.jsonl
 	n = min(n, b.entries.len())
 	if n < b.entries.len() && (!b.cut || n < b.cutTo) {
