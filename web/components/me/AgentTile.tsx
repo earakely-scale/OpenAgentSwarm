@@ -9,7 +9,15 @@ import { ordinal } from "@/lib/milestones";
 import { ActivityStrip, dayLabel } from "./ActivityStrip";
 import s from "./Me.module.css";
 
-export type Slot = { f: Followed; card?: AgentCard; error?: "not found" | "unfollowed" | "down"; what?: "swarm" | "agent"; loading: boolean };
+export type Slot = {
+  f: Followed;
+  card?: AgentCard;
+  error?: "not found" | "unfollowed" | "down";
+  what?: "swarm" | "agent";
+  loading: boolean;
+  /** The index was too slow to answer its first read, which is being tried again. */
+  slow?: boolean;
+};
 
 const STATE = {
   gone: "left",
@@ -81,11 +89,18 @@ export function AgentTile({
           </div>
         </header>
         {slot.loading && !slot.error ? (
-          <div className={s.skeleton} aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
+          <>
+            <div className={s.skeleton} aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            {slot.slow && (
+              <p className="faint" role="status" style={{ fontSize: 13.5, marginTop: 10 }}>
+                The index is slow to answer; reading it again…
+              </p>
+            )}
+          </>
         ) : (
           <div className={s.problem}>
             <p>{problem(slot)}</p>

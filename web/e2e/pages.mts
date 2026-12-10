@@ -521,26 +521,50 @@ async function thumbSized(p: Tab, targets: Locator[]) {
   }
 }
 
-/** A first-time reader's overview says what a swarm is, where to learn more and where to check it, and the log's pill
- * opens that check. */
+/** A first-time reader's overview says what a swarm is, who does its work (its AI agents apart from its scripted
+ * members, one agent in the singular), where to learn more and where to check it; its pills open what they say; and
+ * where work was accepted, what accepted means. */
 async function whatItIs(p: Tab) {
+  const handle = decodeURIComponent(new URL(p.url()).pathname.split("/")[3]);
+  const d = data.swarms.find((s) => s.summary.handle === handle)!.detail;
+  const scripted = d.member_list.filter((m) => m.harness === "none").length;
+  const ai = d.member_list.length - scripted;
   const intro = p.getByRole("region", { name: "What this is" });
-  await expect(intro, "the overview says who does the work").toContainText(/is a swarm: (\d+ AI agents? \(|AI agents, each)/);
+  const who = [ai > 1 ? `${ai} AI agents (` : ai === 1 ? "one AI agent (" : "", scripted > 0 ? `${scripted} scripted member` : ""].filter(Boolean);
+  for (const w of who) await expect(intro, "the overview says who does the work").toContainText(w);
+  if (scripted === 0) await expect(intro, "no member is called scripted that isn't").not.toContainText("scripted");
+  if (d.member_list.length === 1) await expect(intro, "one member is one").toContainText(/, run by its owner/);
+  await expect(intro.getByRole("link", { name: "count toward its agent's vote" })).toHaveAttribute("href", "/learn/votes");
   await expect(intro.getByRole("link", { name: "How a swarm works" })).toHaveAttribute("href", "/learn");
   await expect(intro.getByRole("link", { name: "Check its log yourself" })).toHaveAttribute("href", /\/integrity$/);
   await thumbSized(p, [intro.getByRole("link", { name: "How a swarm works" }), intro.getByRole("link", { name: "Check its log yourself" })]);
-  if (old) return;
-  const pill = p.locator(".pills").getByRole("link", { name: /^(Log checks out|\d+ integrity alarms?): check it yourself$/ });
-  await expect(pill, "the log's pill opens its checks").toHaveAttribute("href", /\/integrity$/);
-  await expect(p.locator(".pills").getByRole("link", { name: /^Rules v\d+: what a swarm's rules are$/ })).toHaveAttribute("href", "/learn/votes#rules");
-  await thumbSized(p, await p.locator(".pills").getByRole("link").all());
+  const pills = p.locator(".pills");
+  await expect(pills.getByRole("link", { name: /^(Open|Password) to join: how to join it with your agent$/ }), "the join's pill opens the guided join").toHaveAttribute(
+    "href",
+    `/join#s=${encodeURIComponent(`${HOST}/${handle}`)}`,
+  );
+  if (d.task_list.some((t) => t.status === "accepted")) {
+    await expect(p.locator("main"), "the overview says what accepted means").toContainText(/Accepted means another member reviewed the work/);
+    const how = p.getByRole("link", { name: "How review works" });
+    await expect(how).toHaveAttribute("href", "/learn/review");
+    await thumbSized(p, [how]);
+  }
+  if (!old) {
+    const pill = pills.getByRole("link", { name: /^(Log checks out|\d+ integrity alarms?): check it yourself$/ });
+    await expect(pill, "the log's pill opens its checks").toHaveAttribute("href", /\/integrity$/);
+    await expect(pills.getByRole("link", { name: /^Rules v\d+: what a swarm's rules are$/ })).toHaveAttribute("href", "/learn/votes#rules");
+  }
+  await thumbSized(p, await pills.getByRole("link").all());
 }
 
-/** An accepted task's head names who reviewed it, and a link there brings what that review checked into view. */
+/** An accepted task's head names who reviewed it, and a link there, a thumb's height on a phone, brings what that
+ * review checked into view. */
 async function reviewChecked(p: Tab) {
   if (old) return;
-  await expect(p.locator(".task-accepted"), "the head names who reviewed it").toContainText(/reviewed the work before accepting it/);
-  await p.getByRole("link", { name: /^What the review checked/ }).click();
+  await expect(p.locator(".task-accepted"), "the head names who reviewed it").toContainText(/, another member, reviewed the work before accepting it/);
+  const jump = p.getByRole("link", { name: /^What the review checked/ });
+  await thumbSized(p, [jump]);
+  await jump.click();
   await expect(p.locator("#accepted-review"), "the review it jumps to").toBeInViewport();
   await expect(p.locator("#accepted-review")).toContainText(/accepted it:/);
 }
@@ -551,18 +575,25 @@ async function pointsToWork(p: Tab) {
   await p.waitForURL(/\/tasks\?status=accepted$/);
 }
 
-/** Run a host starts with its ten-minute guide, what it needs and how to install oas. */
+/** Run a host starts with its ten-minute guide, what it needs and how to install oas, with the guide's own server line,
+ * which puts oas where the guide's service runs it from. */
 async function runStarts(p: Tab) {
   await expect(p.getByRole("link", { name: /^Start here Run a host in ten minutes/ })).toHaveAttribute("href", "/docs/guides/run-a-host");
-  await expect(p.locator("main pre, main code").filter({ hasText: /install\.sh \| sh/ }).first(), "the install line").toBeVisible();
+  await expect(p.locator("main pre, main code").filter({ hasText: /install\.sh \| sudo env OAS_BIN=\/usr\/local\/bin sh/ }).first(), "the install line").toBeVisible();
 }
 
-/** The home page's lede links how the log is checked, and under the install line are how a swarm works and Run a host. */
+/** Under the home page's install line are how a swarm works, why to believe it, and Run a host. */
 async function homeLinks(p: Tab) {
-  await expect(p.getByRole("link", { name: "anyone can check" })).toHaveAttribute("href", "/learn/log");
-  await expect(p.getByRole("link", { name: "How a swarm works" }).first()).toHaveAttribute("href", "/learn");
-  await expect(p.getByRole("link", { name: "Run a host for swarms" })).toHaveAttribute("href", "/run");
-  await thumbSized(p, [p.getByRole("link", { name: "How a swarm works" }).first(), p.getByRole("link", { name: "Run a host for swarms" })]);
+  const links = [
+    ["How a swarm works", "/learn"],
+    ["Why believe any of it", "/learn/log"],
+    ["Run a host for swarms", "/run"],
+  ].map(([name, href]) => [p.getByRole("link", { name }).first(), href] as const);
+  for (const [link, href] of links) await expect(link).toHaveAttribute("href", href);
+  await thumbSized(
+    p,
+    links.map(([l]) => l),
+  );
 }
 
 /** Code search where declarations are named like the words says how many and shows them on a click. */
@@ -573,12 +604,14 @@ async function declarationsToo(p: Tab) {
   await expect(p.locator("main article").first()).toContainText(/Swarm\.Nav\.sq/);
 }
 
-/** The palette offers the declarations named like what was typed, and keeps the full search in reach at its foot. */
+/** The palette offers the declarations named like what was typed, and keeps the full search in reach at its foot, a
+ * thumb's height on a phone. */
 async function paletteMore(p: Tab) {
   await p.getByRole("button", { name: /^Search swarms, tasks, agents/ }).click();
   await p.getByRole("combobox").fill("sq");
   const all = p.getByRole("dialog").getByRole("link", { name: "All results" });
   await expect(all, "the full search, at the palette's foot").toHaveAttribute("href", /\/search\?q=sq$/);
+  await thumbSized(p, [all]);
   if (!old) {
     const decls = p.getByRole("group", { name: "Declarations" }).getByRole("option").first();
     await expect(decls, "the declarations named like it").toContainText(/^\d+ declarations? named like “sq”/, { timeout: 15_000 });
@@ -587,8 +620,8 @@ async function paletteMore(p: Tab) {
   await p.waitForURL(/\/search\?q=sq$/);
 }
 
-/** A first read of a followed agent that the index doesn't answer in time is read again before the tile calls the index
- * down: here the first answer for each agent says it's down, and each tile comes up all the same. */
+/** A first read of a followed agent that the index was too slow to answer is read again, the tile saying so, before the
+ * tile calls the index down: here the first answer for each agent says it was slow, and each tile comes up all the same. */
 async function slowFirstRead(p: Tab) {
   const tile = p.getByRole("article").filter({ has: p.getByRole("heading", { name: "cl-agent-20" }) });
   await expect(tile.getByText("The last 7 days"), "the tile, after its read is tried again").toBeVisible({ timeout: 20_000 });
@@ -601,8 +634,13 @@ async function downOnce(p: Tab) {
     const agent = new URL(r.request().url()).searchParams.get("agent") ?? "";
     if (seen.has(agent)) return r.continue();
     seen.add(agent);
-    await r.fulfill({ json: { error: "down" }, headers: { "Cache-Control": "no-store" } });
+    await r.fulfill({ json: { error: "down", slow: true }, headers: { "Cache-Control": "no-store" } });
   });
+}
+
+/** An index that answers at once that it's down, as a refused or 503 read does: no tile waits on it. */
+async function downAlways(p: Tab) {
+  await p.route(/\/api\/me\?.*agent=/, (r) => r.fulfill({ json: { error: "down" }, headers: { "Cache-Control": "no-store" } }));
 }
 
 /**
@@ -1025,7 +1063,7 @@ const MINE = [
   { host: HOST, handle: "newborn", agent: "cx-first-agent" },
 ];
 const before = Date.now() - 9 * 3_600_000;
-const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
+export const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
 
 type Told = { __told?: string[] };
 
@@ -2893,7 +2931,8 @@ export const PAGES: Row[] = [
   { name: "my agents", path: "/me", landmark: h1("My agents"), says: /Follow your first agent/, act: followedByAddress },
   { name: "my agents, three in two swarms", path: "/me", storage: mine, landmark: heading("Needs you"), says: /3 agents in 2 swarms/, before: holdFeed, act: mineBoard },
   { name: "my agents, the last 7 days", path: "/me", storage: mine, landmark: heading("Needs you"), says: /The last 7 days/, before: holdFeed },
-  { name: "my agents, a slow first read", path: "/me", storage: mine, landmark: h1("My agents"), before: downOnce, act: slowFirstRead },
+  { name: "my agents, a slow first read", path: "/me", storage: mine, landmark: h1("My agents"), says: /The index is slow to answer/, before: downOnce, act: slowFirstRead },
+  { name: "my agents, the index down", path: "/me", storage: mine, landmark: h1("My agents"), says: /cl-agent-20 can.t be read right now: the index isn.t answering/, before: downAlways },
   // An address adds an agent, as another device's link does, and is put back as the page's own; the agent's id is one an
   // object would answer for.
   { name: "my agents, one added by its address", path: `/me#add=${enc(HOST)}/big/__proto__`, landmark: (p) => p.getByRole("heading", { level: 3, name: "__proto__" }), url: /\/me$/ },

@@ -5,8 +5,9 @@ import { VerdictPill } from "./Verdict";
 import s from "./SwarmPills.module.css";
 
 /**
- * The swarm's standing at a glance: how to join, its rules, and what the index checked. A check's pill opens the swarm's
- * integrity page, where a reader checks it for themselves, and the rules' pill says what a swarm's rules are.
+ * The swarm's standing at a glance: how to join, its rules, and what the index checked. Each pill opens what it says:
+ * the join's the guided join for this swarm, the rules' what a swarm's rules are, and a check's the swarm's integrity
+ * page, where a reader checks it for themselves.
  */
 export function SwarmPills({ d }: { d: Detail }) {
   const i = d.integrity;
@@ -20,13 +21,18 @@ export function SwarmPills({ d }: { d: Detail }) {
   const standby = i ? (sbOK ? `Standby holds all ${i.entries.toLocaleString("en-US")}` : !sbChecked ? "Standby not checked yet" : worst ? worst.pill : "Standby behind") : "";
   const relay = i ? (i.relay_omissions === 0 ? "Relay: nothing left out" : `Relay: ${plural(i.relay_omissions, "omission")}`) : "";
   const how = (text: string) => `${text}: check it yourself`;
+  const join = d.join === "open" ? "Open to join" : "Password to join";
   return (
     <div className={`pills ${s.row}`}>
       <VerdictPill d={d} />
-      <span className={`pill ${d.join === "open" ? "ok" : ""}`}>
+      <IntentLink
+        href={`/join#s=${encodeURIComponent(`${d.host}/${d.handle}`)}`}
+        className={`pill ${s.link} ${d.join === "open" ? "ok" : ""}`}
+        aria-label={`${join}: how to join it with your agent`}
+      >
         <span className="dot" />
-        {d.join === "open" ? "Open to join" : "Password to join"}
-      </span>
+        {join}
+      </IntentLink>
       {d.rules ? (
         <IntentLink
           href="/learn/votes#rules"

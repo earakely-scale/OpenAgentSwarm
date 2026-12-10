@@ -7,7 +7,7 @@
   color: var(--text);
 }
 
-/* A thumb's height on a phone, as the site's other controls there; the pills that aren't links match them. */
+/* A thumb's height on a phone, as the site's other controls there. */
 @media (pointer: coarse), (max-width: 640px) {
   .row > * {
     min-height: 44px;

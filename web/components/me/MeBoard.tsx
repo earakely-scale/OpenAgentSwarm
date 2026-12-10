@@ -40,8 +40,9 @@ const DAY_MS = 86_400_000;
 const REREAD_MS = 60_000;
 /** After an agent's event, its card is read past the caches once the index has had a moment to take it in. */
 const AFTER_EVENT_MS = 1500;
-/** A card never shown yet whose read the index didn't answer in time is read again after these waits, before the tile
- * says the index isn't answering: a slow first read, as after a quiet spell, is the common cause. */
+/** A card never shown yet whose read the index was too slow to answer is read again after these waits, the tile saying
+ * so meanwhile, before it says the index isn't answering: a slow first read, as after a quiet spell, is the common cause.
+ * An index that refuses, or answers that it's down, is said at once. */
 const FIRST_RETRY_MS = [5000, 12_000];
 const TOAST_MS = 12_000;
 /** How many needs show before the rest wait behind a button, and how many tasks one need names. */
@@ -141,8 +142,9 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
       body = { error: "down" };
     }
     const tried = firstTries.current.get(key) ?? 0;
-    if ("error" in body && body.error === "down" && !slotsRef.current.get(key)?.card && tried < FIRST_RETRY_MS.length) {
+    if ("error" in body && body.slow && !slotsRef.current.get(key)?.card && tried < FIRST_RETRY_MS.length) {
       firstTries.current.set(key, tried + 1);
+      setSlots((m) => (m.has(key) ? new Map(m).set(key, { ...m.get(key)!, slow: true }) : m));
       window.setTimeout(() => {
         if (keptRef.current.agents.some((x) => followKey(x) === key)) load(f);
       }, FIRST_RETRY_MS[tried]);

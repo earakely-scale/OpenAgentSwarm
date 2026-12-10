@@ -23,6 +23,7 @@ import { liveHolds, liveMembers, liveTasks, SINCE_ACCEPTED } from "@/lib/livePro
 import { STATUSES, byProgress, findPlans } from "@/lib/planmap";
 import type { Detail, Task } from "@/lib/types";
 import { spelled } from "@/lib/segment";
+import th from "@/components/Thumb.module.css";
 
 export const revalidate = 30;
 
@@ -162,7 +163,10 @@ export default async function SwarmOverview({ params }: Props) {
             {done.length > 0 && (
               <p className="faint" style={{ fontSize: 13.5, margin: "-4px 0 10px" }}>
                 Accepted means another member reviewed the work and took it. Each task&apos;s page quotes what its reviewer
-                checked. <IntentLink href="/learn/review" style={{ color: "var(--text-2)", textDecoration: "underline" }}>How review works</IntentLink>
+                checked.{" "}
+                <IntentLink href="/learn/review" className={th.thumb} style={{ color: "var(--text-2)", textDecoration: "underline" }}>
+                  How review works
+                </IntentLink>
               </p>
             )}
             {done.length === 0 ? (

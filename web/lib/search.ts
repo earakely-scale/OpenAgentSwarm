@@ -281,8 +281,9 @@ async function codeHits(q: string, followed: Summary[], here?: Summary): Promise
   }
   if (decls > 0) {
     const inHere = here && hereDecls > 0;
-    // Every swarm's count is known only when every swarm with code was searched.
-    const counted = inHere || list.length === followed.filter((s) => s.repos > 0).length;
+    // Every swarm's count is known only when every swarm with code answered.
+    const answered = new Set((got ?? []).filter(({ r }) => r.ok).map(({ s }) => s));
+    const counted = inHere || followed.every((s) => s.repos === 0 || answered.has(s));
     const hit: Hit = {
       kind: "decl",
       title: `${counted ? plural(inHere ? hereDecls : decls, "declaration") : "Declarations"} named like “${clip(q, 40)}”`,

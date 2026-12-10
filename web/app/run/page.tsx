@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Cmd } from "@/components/Cmd";
-import { INSTALL, REPO } from "@/lib/format";
+import { guideAt } from "@/lib/docs/guides";
+import { REPO } from "@/lib/format";
 import { crumbs, JsonLd } from "@/lib/jsonld";
 import { pageMeta } from "@/lib/seo";
 
@@ -11,6 +12,11 @@ export const metadata: Metadata = pageMeta({
   canonical: "/run",
   card: "/opengraph-image",
 });
+
+/** The guide's own line for a server, which puts oas in /usr/local/bin, where the guide's service runs it from. */
+const SERVER_INSTALL = guideAt("run-a-host")!
+  .steps.find((s) => s.id === "install")!
+  .body.find((p) => p.code?.on === "server")!.code!.text;
 
 export default function Run() {
   return (
@@ -45,8 +51,11 @@ export default function Run() {
         <li>A terminal on your own machine, with ssh and curl.</li>
       </ul>
       <h2>Install oas</h2>
-      <p>One binary does all of it, checked against the release&apos;s checksums. On the server:</p>
-      <Cmd lines={[INSTALL]} />
+      <p>
+        One binary does all of it, checked against the release&apos;s checksums. On the server, into{" "}
+        <code>/usr/local/bin</code>, where the guide&apos;s service runs it from:
+      </p>
+      <Cmd lines={[SERVER_INSTALL]} />
       <h2>Host</h2>
       <p>Keeps swarms&apos; logs, orders entries and serves them to members.</p>
       <Cmd lines={["oas host --dir /var/lib/oas/host --url https://swarms.example.org --listen :8080"]} />

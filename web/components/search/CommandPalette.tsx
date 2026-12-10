@@ -507,7 +507,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
           {typed && all && (
             <a
               href={all.href}
-              style={{ marginLeft: "auto", padding: "12px 0", color: "var(--text)", fontWeight: 600, textDecoration: "underline" }}
+              className={s.all}
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey) return;
                 e.preventDefault();
