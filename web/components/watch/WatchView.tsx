@@ -14,6 +14,7 @@ import { apply, holding, sentBack, type LiveTask } from "@/lib/live";
 import { doneOf, narrate, type Effort, type Line, type Part, type Tone } from "@/lib/narrate";
 import type { Day } from "@/lib/types";
 import styles from "./Watch.module.css";
+import { heldStill } from "@/lib/still";
 
 const SOUND_KEY = "oas:watch:sound";
 const IDLE_MS = 2500;
@@ -81,7 +82,7 @@ const Clock = memo(function Clock() {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 1000);
+    const id = setInterval(() => heldStill() || setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
   // Until it knows the viewer's time, the clock holds its place, so nothing moves when it shows.
@@ -239,7 +240,7 @@ export function WatchView({
   // The ages shown ("12 min ago") move on every 15 seconds.
   const [, tick] = useState(0);
   useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 15_000);
+    const id = setInterval(() => heldStill() || tick((n) => n + 1), 15_000);
     return () => clearInterval(id);
   }, []);
 

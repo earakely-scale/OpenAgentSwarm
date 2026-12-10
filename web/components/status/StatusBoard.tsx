@@ -6,6 +6,7 @@ import { plural } from "@/lib/format";
 import { minutes, RULES, since, tiles, TONE_WORD, worst, type Bit, type Check, type Snapshot, type SwarmChecks } from "@/lib/status/model";
 import { SystemMap } from "./SystemMap";
 import s from "./Status.module.css";
+import { heldStill } from "@/lib/still";
 
 /** How often the page reads the status again while it's on screen: the route's answer is kept 30 s. */
 const POLL_MS = 30_000;
@@ -170,6 +171,7 @@ export function StatusBoard({ initial }: { initial: Snapshot }) {
       }
     };
     const tick = () => {
+      if (heldStill()) return;
       setNow(Date.now());
       if (document.visibilityState === "visible" && Date.now() - last.current >= POLL_MS) void read();
     };

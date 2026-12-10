@@ -9,6 +9,7 @@ import type { Summary } from "@/lib/types";
 import { DirectoryCard } from "./DirectoryCard";
 import { ListKeys } from "./keys/ListKeys";
 import s from "./Directory.module.css";
+import { heldStill } from "@/lib/still";
 
 /** A swarm as the directory lists it; `started`, when the index gives it, is when its log began. */
 export type Listed = Summary & { started?: string };
@@ -61,7 +62,7 @@ export function Directory({ swarms, now: rendered }: { swarms: Listed[]; now: nu
 
   useEffect(() => {
     setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 60_000);
+    const t = setInterval(() => heldStill() || setNow(Date.now()), 60_000);
     const p = new URLSearchParams(window.location.search);
     setQ((p.get("q") ?? "").slice(0, 200));
     const a = p.get("activity");

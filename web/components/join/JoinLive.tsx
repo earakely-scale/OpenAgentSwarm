@@ -14,7 +14,7 @@ import { Accepted, FirstTask, FollowMine } from "./FirstTask";
 import { fromNow, useClock } from "./clock";
 import { JoinHelp } from "./JoinHelp";
 import s from "./JoinLive.module.css";
-import { isStill } from "@/lib/still";
+import { heldStill, isStill } from "@/lib/still";
 
 const BADGE: Record<LiveStatus, { label: string; means: string }> = {
   live: { label: "Live", means: "the page checks the swarm for new entries every few seconds" },
@@ -305,7 +305,7 @@ function Elapsed({ since, armed }: { since?: number; armed: boolean }) {
   const [now, setNow] = useState<number>();
   useEffect(() => {
     setNow(Date.now());
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    const t = window.setInterval(() => heldStill() || setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, []);
   if (!now || !since) return null;
