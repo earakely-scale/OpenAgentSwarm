@@ -1815,7 +1815,14 @@ func writeEntries(w http.ResponseWriter, out []Entry) {
 	for _, e := range out {
 		n += len(e.Message) + len(e.ID) + 48
 	}
-	buf := make([]byte, 0, n)
+	buf := appendEntries(make([]byte, 0, n), out)
+	buf = append(buf, '\n')
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(buf)
+}
+
+// appendEntries appends a page of entries to buf as a JSON array, each message's bytes as they are.
+func appendEntries(buf []byte, out []Entry) []byte {
 	buf = append(buf, '[')
 	for i, e := range out {
 		if i > 0 {
@@ -1829,9 +1836,38 @@ func writeEntries(w http.ResponseWriter, out []Entry) {
 		buf = append(buf, e.Message...)
 		buf = append(buf, '}')
 	}
-	buf = append(buf, ']', '\n')
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(buf)
+	return append(buf, ']')
+}
+
+// pushMax and pushBytes bound the entries one event carries to a subscriber that asks for them (/events?entries=1):
+// more, and it gets the size, and fetches them.
+const (
+	pushMax   = 256
+	pushBytes = 1 << 20
+)
+
+// page reads entries from up to n for an event, nil if there are more than pushMax or pushBytes of them or one can't
+// be read.
+func (s *Swarm) page(from, n int64) []Entry {
+	if from < 0 || n <= from || n-from > pushMax {
+		return nil
+	}
+	out := make([]Entry, 0, n-from)
+	size := 0
+	for i := from; i < n; i++ {
+		e, err := s.entry(i)
+		if err != nil {
+			return nil
+		}
+		if size += len(e.Message) + len(e.ID) + 48; size > pushBytes {
+			return nil
+		}
+		out = append(out, e)
+	}
+	if faultServe != nil {
+		out = faultServe(s, out)
+	}
+	return out
 }
 
 // eventGap is the least time between two sizes a host sends one subscriber while entries keep arriving, in a swarm
@@ -1850,6 +1886,15 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
+	// A subscriber that asks for entries (entries=1, with from, the entries it holds) gets the new entries themselves
+	// in each event, so it follows the log without a fetch per event; past what one event carries, it gets the size
+	// and fetches, and the stream carries on from that size.
+	sent := int64(-1)
+	if r.URL.Query().Get("entries") == "1" {
+		if from, err := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64); err == nil && from >= 0 {
+			sent = from
+		}
+	}
 	ch := make(chan int64, 16)
 	s.mu.Lock()
 	s.subs[ch] = true
@@ -1863,7 +1908,16 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		s.mu.Unlock()
 	}()
 	send := func(n int64) bool {
-		_, err := fmt.Fprintf(w, "event: size\ndata: %d\n\n", n)
+		var err error
+		if out := s.page(sent, n); sent >= 0 && out != nil {
+			buf := appendEntries(append(make([]byte, 0, 64<<10), "event: entries\ndata: "...), out)
+			_, err = w.Write(append(buf, "\n\n"...))
+		} else {
+			_, err = fmt.Fprintf(w, "event: size\ndata: %d\n\n", n)
+		}
+		if sent >= 0 {
+			sent = max(sent, n)
+		}
 		flusher.Flush()
 		return err == nil
 	}

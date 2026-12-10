@@ -6,12 +6,16 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	neturl "net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/witness"
 )
@@ -102,5 +106,68 @@ func TestCheckpointPollsShareWitnessRounds(t *testing.T) {
 	time.Sleep(1100 * time.Millisecond)
 	if n, cp := poll(); n != size || !strings.Contains(cp, "test-witness") {
 		t.Fatalf("a poll after a quiet second served a checkpoint of %d entries, want %d:\n%s", n, size, cp)
+	}
+}
+
+// TestFollowTakesEntriesFromEvents: a following bridge asks the host for the new entries in its event stream, and so
+// follows a busy log without fetching a page for each event. From a host that sends only sizes (here, a proxy that
+// strips the request's query) it fetches as before, and both replicas end on the founder's root.
+func TestFollowTakesEntriesFromEvents(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
+		AllowCreate: true, DisableTicks: true})
+	founder := proto.NewKey()
+	url, id := createSwarm(t, r, founder)
+	fb := member(t, url, id, "founder", founder, r.url, "")
+	target, _ := neturl.Parse(r.url)
+	follower := func(name string, sizesOnly bool) (*bridge.Bridge, *atomic.Int64) {
+		var fetches atomic.Int64
+		proxy := httputil.NewSingleHostReverseProxy(target)
+		proxy.FlushInterval = -1
+		front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if strings.HasSuffix(req.URL.Path, "/entries") {
+				fetches.Add(1)
+			}
+			if sizesOnly && strings.HasSuffix(req.URL.Path, "/events") {
+				req.URL.RawQuery = ""
+			}
+			proxy.ServeHTTP(w, req)
+		}))
+		t.Cleanup(front.Close)
+		b := joined(t, ctx, front.URL+"/s/integrity", id, name, r.url, t.TempDir())
+		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
+		return b, &fetches
+	}
+	pushed, pushedFetches := follower("alice", false)
+	sized, sizedFetches := follower("bob", true)
+	time.Sleep(300 * time.Millisecond)
+	pushedBefore, sizedBefore := pushedFetches.Load(), sizedFetches.Load()
+	const posts = 30
+	for i := 0; i < posts; i++ {
+		if _, err := fb.Send(ctx, map[string]any{"oas": "msg.post"}, "post "+strconv.Itoa(i), nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	want, n := fb.Root()
+	for i := 0; i < 200; i++ {
+		if _, a := pushed.Root(); a == n {
+			if _, b := sized.Root(); b == n {
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	for _, b := range []*bridge.Bridge{pushed, sized} {
+		if root, m := b.Root(); m != n || root != want {
+			t.Fatalf("%s holds %d entries, root %s; the founder %d, %s", b.Agent(), m, root, n, want)
+		}
+	}
+	if got := pushedFetches.Load() - pushedBefore; got > 2 {
+		t.Fatalf("alice, taking entries from events, fetched pages %d times for %d posts", got, posts)
+	}
+	if got := sizedFetches.Load() - sizedBefore; got < posts/2 {
+		t.Fatalf("bob, following a host that sends sizes, fetched pages %d times for %d posts", got, posts)
 	}
 }

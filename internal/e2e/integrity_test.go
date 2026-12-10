@@ -268,6 +268,7 @@ func TestHonestHostRaisesNoAlarm(t *testing.T) {
 // tamperProxy forwards to the host but rewrites the text of the last msg.post it serves from /entries.
 func tamperProxy(t *testing.T, upstream string, recomputeID bool) string {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sizesOnly(r)
 		req, _ := http.NewRequestWithContext(r.Context(), r.Method, upstream+r.URL.RequestURI(), r.Body)
 		req.Header = r.Header
 		resp, err := http.DefaultClient.Do(req)

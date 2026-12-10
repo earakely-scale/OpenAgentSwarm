@@ -13,7 +13,7 @@ const (
 // recentEntries holds the canonical bytes of a swarm's newest entries, the ones append wrote, by index. Entries never
 // change once logged, so a copy here is the file's bytes and needs no check against its leaf.
 type recentEntries struct {
-	mu    sync.Mutex
+	mu    sync.RWMutex // read by every subscriber's event stream and every member's fetch
 	first int64
 	msgs  [][]byte // msgs[i] is entry first+i
 	bytes int
@@ -39,8 +39,8 @@ func (r *recentEntries) put(i int64, msg []byte) {
 }
 
 func (r *recentEntries) get(i int64) ([]byte, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	if i < r.first || i >= r.first+int64(len(r.msgs)) {
 		return nil, false
 	}

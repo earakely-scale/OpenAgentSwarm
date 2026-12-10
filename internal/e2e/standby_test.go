@@ -54,6 +54,14 @@ func (wh *withholder) set(from int64, file string) {
 	wh.mu.Unlock()
 }
 
+// sizesOnly has a proxy's event stream carry only sizes, as a host's that doesn't send entries in events does, so a
+// bridge behind it fetches every entry through the proxy's /entries, which the proxy changes.
+func sizesOnly(r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/events") {
+		r.URL.RawQuery = ""
+	}
+}
+
 func startWithholder(t *testing.T, upstream string) (*withholder, string) {
 	wh := &withholder{fromIndex: -1}
 	target, _ := url.Parse(upstream)
@@ -97,6 +105,7 @@ func startWithholder(t *testing.T, upstream string) (*withholder, string) {
 			http.Error(w, "withheld", http.StatusServiceUnavailable)
 			return
 		}
+		sizesOnly(r)
 		proxy.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
