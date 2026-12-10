@@ -76,6 +76,13 @@ func newGen4(seed uint64, rules int) *gen {
 		gov.Review = &ReviewPolicy{Delay: uint64(1 + cr.IntN(3)), Window: uint64(10 + cr.IntN(40)),
 			Draws: uint64(1 + cr.IntN(3))}
 	}
+	if rules >= 6 {
+		for _, k := range []string{"child.create", "child.retire"} {
+			lo := uint64(1 + cr.IntN(3))
+			gov.Windows[k] = Window{Min: lo, Max: lo + uint64(cr.IntN(24))}
+		}
+		gov.Federation = &Federation{SettleRounds: uint64(1 + cr.IntN(20))}
+	}
 	cfg.gov = gov
 	if rules >= 5 {
 		cfg.lease += ClaimWindowRounds // so a claim's lease can outlast its window, and contested claims are drawn
@@ -87,6 +94,10 @@ func newGen4(seed uint64, rules int) *gen {
 }
 
 func (g *gen) randomStep4(a *gActor) {
+	if g.cfg.rules >= 6 && g.chance(0.35) {
+		g.randomFed(a)
+		return
+	}
 	if g.cfg.rules >= 5 && g.chance(0.3) {
 		g.randomStageVerdict()
 		return

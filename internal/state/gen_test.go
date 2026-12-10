@@ -69,6 +69,7 @@ type gen struct {
 	vc        voterCache
 	reached   map[string]bool   // rules-4 situations the log reached that the final state doesn't show
 	seals     map[string]*gSeal // rules 5: what members' bridges keep of their sealed verdicts, by commitment
+	fed       *genFed           // rules 6: the child the generator creates and anchors (gen6_test.go)
 }
 
 // gSeal is what a generated member's bridge keeps of a sealed rules-5 verdict until it reveals it.
@@ -280,6 +281,9 @@ func (g *gen) genesis() {
 		p.Vouching = gv.Vouching
 		if g.cfg.rules >= 5 {
 			p.Audit, p.Review = gv.Audit, gv.Review
+		}
+		if g.cfg.rules >= 6 {
+			p.Federation = gv.Federation
 		}
 	}
 	for i := 0; i < g.cfg.standbys; i++ {
