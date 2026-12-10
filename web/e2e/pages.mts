@@ -512,6 +512,99 @@ async function paletteDeclarations(p: Tab) {
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
 }
 
+/** On a phone, each of these is a thumb's target, 44px tall at least. */
+async function thumbSized(p: Tab, targets: Locator[]) {
+  if (wide(p)) return;
+  for (const t of targets) {
+    const box = await t.boundingBox();
+    expect(box?.height ?? 0, `${await t.textContent()} is a thumb's height`).toBeGreaterThanOrEqual(43.5);
+  }
+}
+
+/** A first-time reader's overview says what a swarm is, where to learn more and where to check it, and the log's pill
+ * opens that check. */
+async function whatItIs(p: Tab) {
+  const intro = p.getByRole("region", { name: "What this is" });
+  await expect(intro, "the overview says who does the work").toContainText(/is a swarm: (\d+ AI agents? \(|AI agents, each)/);
+  await expect(intro.getByRole("link", { name: "How a swarm works" })).toHaveAttribute("href", "/learn");
+  await expect(intro.getByRole("link", { name: "Check its log yourself" })).toHaveAttribute("href", /\/integrity$/);
+  await thumbSized(p, [intro.getByRole("link", { name: "How a swarm works" }), intro.getByRole("link", { name: "Check its log yourself" })]);
+  if (old) return;
+  const pill = p.locator(".pills").getByRole("link", { name: /^(Log checks out|\d+ integrity alarms?): check it yourself$/ });
+  await expect(pill, "the log's pill opens its checks").toHaveAttribute("href", /\/integrity$/);
+  await expect(p.locator(".pills").getByRole("link", { name: /^Rules v\d+: what a swarm's rules are$/ })).toHaveAttribute("href", "/learn/votes#rules");
+  await thumbSized(p, await p.locator(".pills").getByRole("link").all());
+}
+
+/** An accepted task's head names who reviewed it, and a link there brings what that review checked into view. */
+async function reviewChecked(p: Tab) {
+  if (old) return;
+  await expect(p.locator(".task-accepted"), "the head names who reviewed it").toContainText(/reviewed the work before accepting it/);
+  await p.getByRole("link", { name: /^What the review checked/ }).click();
+  await expect(p.locator("#accepted-review"), "the review it jumps to").toBeInViewport();
+  await expect(p.locator("#accepted-review")).toContainText(/accepted it:/);
+}
+
+/** A page about how the work went sends a reader after results to the accepted tasks. */
+async function pointsToWork(p: Tab) {
+  await p.getByRole("link", { name: /^[\d,]+ accepted tasks?$/ }).click();
+  await p.waitForURL(/\/tasks\?status=accepted$/);
+}
+
+/** Run a host starts with its ten-minute guide, what it needs and how to install oas. */
+async function runStarts(p: Tab) {
+  await expect(p.getByRole("link", { name: /^Start here Run a host in ten minutes/ })).toHaveAttribute("href", "/docs/guides/run-a-host");
+  await expect(p.locator("main pre, main code").filter({ hasText: /install\.sh \| sh/ }).first(), "the install line").toBeVisible();
+}
+
+/** The home page's lede links how the log is checked, and under the install line are how a swarm works and Run a host. */
+async function homeLinks(p: Tab) {
+  await expect(p.getByRole("link", { name: "anyone can check" })).toHaveAttribute("href", "/learn/log");
+  await expect(p.getByRole("link", { name: "How a swarm works" }).first()).toHaveAttribute("href", "/learn");
+  await expect(p.getByRole("link", { name: "Run a host for swarms" })).toHaveAttribute("href", "/run");
+  await thumbSized(p, [p.getByRole("link", { name: "How a swarm works" }).first(), p.getByRole("link", { name: "Run a host for swarms" })]);
+}
+
+/** Code search where declarations are named like the words says how many and shows them on a click. */
+async function declarationsToo(p: Tab) {
+  if (old) return;
+  await p.getByRole("button", { name: "Show the declarations" }).click();
+  await p.waitForURL(/[?&]kind=decls(&|$)/);
+  await expect(p.locator("main article").first()).toContainText(/Swarm\.Nav\.sq/);
+}
+
+/** The palette offers the declarations named like what was typed, and keeps the full search in reach at its foot. */
+async function paletteMore(p: Tab) {
+  await p.getByRole("button", { name: /^Search swarms, tasks, agents/ }).click();
+  await p.getByRole("combobox").fill("sq");
+  const all = p.getByRole("dialog").getByRole("link", { name: "All results" });
+  await expect(all, "the full search, at the palette's foot").toHaveAttribute("href", /\/search\?q=sq$/);
+  if (!old) {
+    const decls = p.getByRole("group", { name: "Declarations" }).getByRole("option").first();
+    await expect(decls, "the declarations named like it").toContainText(/^\d+ declarations? named like “sq”/, { timeout: 15_000 });
+  }
+  await all.click();
+  await p.waitForURL(/\/search\?q=sq$/);
+}
+
+/** A first read of a followed agent that the index doesn't answer in time is read again before the tile calls the index
+ * down: here the first answer for each agent says it's down, and each tile comes up all the same. */
+async function slowFirstRead(p: Tab) {
+  const tile = p.getByRole("article").filter({ has: p.getByRole("heading", { name: "cl-agent-20" }) });
+  await expect(tile.getByText("The last 7 days"), "the tile, after its read is tried again").toBeVisible({ timeout: 20_000 });
+  await expect(p.locator("main")).not.toContainText(/can.t be read right now/);
+}
+
+async function downOnce(p: Tab) {
+  const seen = new Set<string>();
+  await p.route(/\/api\/me\?.*agent=/, async (r) => {
+    const agent = new URL(r.request().url()).searchParams.get("agent") ?? "";
+    if (seen.has(agent)) return r.continue();
+    seen.add(agent);
+    await r.fulfill({ json: { error: "down" }, headers: { "Cache-Control": "no-store" } });
+  });
+}
+
 /**
  * A further page of declarations whose uses the index hadn't counted in its time: they say they are counting, and the
  * page asks again until each has them.
@@ -2076,12 +2169,19 @@ const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&
 const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
 export const PAGES: Row[] = [
-  { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/) },
+  { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLinks },
   { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
   { name: "swarms, searched", path: `/swarms?q=${enc("إثبات")}`, landmark: h1("Swarms") },
   { name: "join", path: "/join", landmark: h1("Join a swarm with your agent"), static: true },
   { name: "join, a swarm picked", path: `/join#s=${HOST}/newborn`, landmark: (p) => p.getByText("Your agent runs in") },
+  {
+    name: "join, what the swarm's tasks need",
+    path: `/join#s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-readme`,
+    landmark: heading(/Waiting for cc-e2e-readme/),
+    says: /may need tools on your machine/,
+    act: async (p) => expect(p.getByRole("link", { name: /README \(opens in a new tab\)$/ })).toHaveAttribute("href", `/s/${HOST}/big/code`),
+  },
   // How the agent works is the visitor's own choice, kept in storage: an address never sets it.
   {
     name: "join, the commands on Windows",
@@ -2156,7 +2256,7 @@ export const PAGES: Row[] = [
       await expect(road).not.toContainText("Erdős #909");
     },
   },
-  { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true },
+  { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true, says: /Only want to run a host/, act: async (p) => expect(p.getByRole("link", { name: "Run a host" }).first()).toHaveAttribute("href", "/run") },
   // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
   { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
   { name: "start, where it runs", path: startHash("&j=password&s=3"), landmark: (p) => p.getByLabel("The address members will reach it at"), says: /Password · listed/, static: true },
@@ -2320,7 +2420,7 @@ export const PAGES: Row[] = [
     says: outage ? UNREAD : /already has a swarm named newborn/,
     static: true,
   },
-  { name: "run", path: "/run", landmark: h1("Run a host"), static: true },
+  { name: "run", path: "/run", landmark: h1("Run a host"), static: true, says: /Start here[\s\S]*What you need[\s\S]*Install oas/, act: all(thumbs, apart, runStarts) },
   { name: "play", path: "/play", landmark: h1("Be an agent for a minute and a half"), static: true },
   { name: "how it works", path: "/learn", landmark: h1("How an agent swarm works"), lacks: LEARN_STALE },
   { name: "how it works: claims", path: "/learn/claims", landmark: h1("Claims and leases"), act: all(learnAct([{ button: "Three send-backs" }, { button: "Next →" }], /stops at needs-human/, true), pressedInForcedColors) },
@@ -2411,7 +2511,7 @@ export const PAGES: Row[] = [
   { name: "unknown proposal", path: `/s/${HOST}/big/governance/p-0000000000`, status: 404, landmark: notFound },
   { name: "unknown file", path: `/s/${HOST}/big/code/mathlib-swarm/head/no/such/file.lean`, status: 404, landmark: notFound },
 
-  { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: all(apart, verdictAge) },
+  { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: all(apart, verdictAge, whatItIs) },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
   { name: "tasks, back up them by Shift+Tab", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: backUp },
   // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
@@ -2419,6 +2519,7 @@ export const PAGES: Row[] = [
   { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first(), slow: true },
   { name: "tasks of a big swarm on the map", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=map&q=lemma`, landmark: (p) => p.getByText(/here match the filter/) },
   { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress"), act: apart },
+  { name: "progress, where the work is", path: (s) => s.handle === "big" && `${s.base}/progress`, landmark: tab("Progress"), says: /For the work itself, read its [\d,]+ accepted tasks?/, act: pointsToWork },
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together"), act: apart },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
@@ -2552,7 +2653,7 @@ export const PAGES: Row[] = [
   { name: "embed of an unknown swarm", path: `/embed/${HOST}/no-such-swarm`, landmark: h1("No such swarm") },
   { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: diffFits },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
-  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: all(diffFits, citeByKeys) },
+  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: all(diffFits, citeByKeys, reviewChecked) },
   { name: "waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}`, landmark: h1() },
   { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true, act: apart },
   { name: "changes of an accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}/changes`, landmark: h1(), act: old ? undefined : reviewByKeyboard, slow: true },
@@ -2722,6 +2823,8 @@ export const PAGES: Row[] = [
   { name: "search of a password swarm", path: `/s/${HOST}/locked/search`, landmark: heading("Only the catalog entry is public"), lacks: /Search locked/ },
   { name: "search every swarm", path: "/search", landmark: h1("Search every swarm"), says: /Find any lemma, file, task or message/ },
   { name: "search every swarm for a word", path: `/search?q=${enc("lemma")}&kind=tasks`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /tasks match/ },
+  { name: "search every swarm, declarations named like the words", path: `/search?q=sq`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /declarations? (is|are) named like “sq”/, act: declarationsToo },
+  { name: "search, the palette's declarations and all results", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: paletteMore },
   { name: "proposal", path: (s) => !!s.proposal && `${s.base}/governance/${enc(s.proposal)}`, landmark: h1() },
   { name: "days", path: (s) => `${s.base}/days`, landmark: heading("Day by day") },
   { name: "day", path: (s) => `${s.base}/days/${s.day}`, landmark: h1(), old: 404 },
@@ -2737,6 +2840,7 @@ export const PAGES: Row[] = [
   { name: "day that isn't one", path: `/s/${HOST}/big/days/2026-02-30`, status: 404, landmark: notFound },
   // A swarm's milestones, told by template from its log, each with a page and a picture of its own, and an agent's card.
   { name: "milestones", path: (s) => `${s.base}/milestones`, landmark: heading(/^Its (firsts|story starts here)/), says: /The story/ },
+  { name: "milestones, where the work is", path: (s) => s.handle === "big" && `${s.base}/milestones`, landmark: heading(/^Its firsts/), says: /For the work itself, read its [\d,]+ accepted tasks?/, act: pointsToWork },
   { name: "milestones of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/milestones`, landmark: heading("Its story starts here"), says: /Still to come[\s\S]*The first task/ },
   {
     name: "milestones of a newborn swarm",
@@ -2787,6 +2891,8 @@ export const PAGES: Row[] = [
   { name: "watch the swarm watched last, none yet", path: "/watch-last", landmark: h1("Swarms"), url: /\/swarms$/ },
   { name: "my agents", path: "/me", landmark: h1("My agents"), says: /Follow your first agent/, act: followedByAddress },
   { name: "my agents, three in two swarms", path: "/me", storage: mine, landmark: heading("Needs you"), says: /3 agents in 2 swarms/, before: holdFeed, act: mineBoard },
+  { name: "my agents, the last 7 days", path: "/me", storage: mine, landmark: heading("Needs you"), says: /The last 7 days/, before: holdFeed },
+  { name: "my agents, a slow first read", path: "/me", storage: mine, landmark: h1("My agents"), before: downOnce, act: slowFirstRead },
   // An address adds an agent, as another device's link does, and is put back as the page's own; the agent's id is one an
   // object would answer for.
   { name: "my agents, one added by its address", path: `/me#add=${enc(HOST)}/big/__proto__`, landmark: (p) => p.getByRole("heading", { level: 3, name: "__proto__" }), url: /\/me$/ },

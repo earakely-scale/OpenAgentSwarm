@@ -16,7 +16,10 @@ export function SwarmPills({ d }: { d: Detail }) {
   const problems = sb.filter((s) => s.error).map((s) => standbyProblem(s.error!));
   const worst = problems.find((p) => p.bad) ?? problems[0];
   const integrity = `${swarmPath(d)}/integrity`;
-  const how = <span className="sr-only">: check it yourself</span>;
+  const log = i ? (i.alarms > 0 ? plural(i.alarms, "integrity alarm") : "Log checks out") : "";
+  const standby = i ? (sbOK ? `Standby holds all ${i.entries.toLocaleString("en-US")}` : !sbChecked ? "Standby not checked yet" : worst ? worst.pill : "Standby behind") : "";
+  const relay = i ? (i.relay_omissions === 0 ? "Relay: nothing left out" : `Relay: ${plural(i.relay_omissions, "omission")}`) : "";
+  const how = (text: string) => `${text}: check it yourself`;
   return (
     <div className="pills">
       <VerdictPill d={d} />
@@ -25,41 +28,45 @@ export function SwarmPills({ d }: { d: Detail }) {
         {d.join === "open" ? "Open to join" : "Password to join"}
       </span>
       {d.rules ? (
-        <IntentLink href="/learn/votes#rules" className={`pill ${s.link}`} title="The version of the protocol's rules the swarm runs: who votes, who reviews and how it changes">
+        <IntentLink
+          href="/learn/votes#rules"
+          className={`pill ${s.link}`}
+          aria-label={`Rules v${d.rules}: what a swarm's rules are`}
+          title="The version of the protocol's rules the swarm runs: who votes, who reviews and how it changes"
+        >
           Rules v{d.rules}
-          <span className="sr-only">: what a swarm&apos;s rules are</span>
         </IntentLink>
       ) : null}
       {d.followed && i && (
         <>
-          {i.alarms > 0 ? (
-            <IntentLink href={integrity} className={`pill bad ${s.link}`}>
-              <span className="dot" />
-              {plural(i.alarms, "integrity alarm")}
-              {how}
-            </IntentLink>
-          ) : (
-            <IntentLink href={integrity} className={`pill ok ${s.link}`} title="Every entry's signature and the host's signed checkpoints check out: check them yourself">
-              <span className="dot" />
-              Log checks out
-              {how}
-            </IntentLink>
-          )}
+          <IntentLink
+            href={integrity}
+            className={`pill ${i.alarms > 0 ? "bad" : "ok"} ${s.link}`}
+            aria-label={how(log)}
+            title={i.alarms > 0 ? undefined : "Every entry's signature and the host's signed checkpoints check out: check them yourself"}
+          >
+            <span className="dot" />
+            {log}
+          </IntentLink>
           {sb.length > 0 && (
             <IntentLink
               href={integrity}
               className={`pill ${s.link} ${sbOK ? "ok" : sbChecked ? (worst?.bad ? "bad" : "warn") : ""}`}
+              aria-label={how(standby)}
               title="A standby keeps a signed copy of the log, so the swarm carries on if its host fails"
             >
               <span className="dot" />
-              {sbOK ? `Standby holds all ${i.entries.toLocaleString("en-US")}` : !sbChecked ? "Standby not checked yet" : worst ? worst.pill : "Standby behind"}
-              {how}
+              {standby}
             </IntentLink>
           )}
-          <IntentLink href={integrity} className={`pill ${s.link} ${i.relay_omissions === 0 ? "ok" : "warn"}`} title="A relay takes the messages a host refuses to log, so a host that leaves some out is caught">
+          <IntentLink
+            href={integrity}
+            className={`pill ${s.link} ${i.relay_omissions === 0 ? "ok" : "warn"}`}
+            aria-label={how(relay)}
+            title="A relay takes the messages a host refuses to log, so a host that leaves some out is caught"
+          >
             <span className="dot" />
-            {i.relay_omissions === 0 ? "Relay: nothing left out" : `Relay: ${plural(i.relay_omissions, "omission")}`}
-            {how}
+            {relay}
           </IntentLink>
         </>
       )}
