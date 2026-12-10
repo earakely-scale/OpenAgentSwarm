@@ -555,7 +555,8 @@ test.describe("surfaces over a page", () => {
   test("a run's card in the gutter passes axe open, and gives the keyboard back", async ({ page }) => {
     test.slow();
     const problems = await open(page, file(big.lean!));
-    await expect(page.getByText(/^Written by \d+ agents in \d+ tasks/)).toBeVisible({ timeout: 30_000 });
+    // Firefox on a loaded runner can take 40 s to hydrate the 2,008 lines the summary is asked after.
+    await expect(page.getByText(/^Written by \d+ agents in \d+ tasks/)).toBeVisible({ timeout: 60_000 });
     await page.getByRole("button", { name: "Who wrote this" }).click();
     const strip = page.getByRole("toolbar", { name: /^Who wrote each/ });
     const runs = strip.getByRole("button");

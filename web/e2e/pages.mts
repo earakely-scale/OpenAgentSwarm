@@ -806,7 +806,7 @@ async function whoWrote(p: Tab) {
     await expect(whoToggle(p), "an older index's file view is as it was").toHaveCount(0);
     return;
   }
-  await expect(p.getByText(/^Written by \d+ agents in \d+ tasks/), "the summary over the code").toBeVisible({ timeout: 30_000 });
+  await expect(p.getByText(/^Written by \d+ agents in \d+ tasks/), "the summary over the code").toBeVisible({ timeout: 60_000 });
   await whoToggle(p).click();
   await expect(whoToggle(p)).toHaveAttribute("aria-pressed", "true");
   const runs = p.getByRole("toolbar", { name: /^Who wrote each of the file's [\d,]+ runs of lines/ }).getByRole("button");
