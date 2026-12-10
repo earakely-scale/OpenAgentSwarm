@@ -82,7 +82,11 @@ export function Term({ t, children }: { t: TermId; children?: ReactNode }) {
     <span
       className={st.term}
       data-term={t}
-      onPointerEnter={(e) => e.pointerType === "mouse" && !open && later(() => setOpen("rest"), REST_MS)}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "mouse") return;
+        if (open) clearTimeout(timer.current);
+        else later(() => setOpen("rest"), REST_MS);
+      }}
       onPointerLeave={(e) => e.pointerType === "mouse" && open !== "pinned" && later(close, GRACE_MS)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null) && open !== "pinned") close();
@@ -104,7 +108,7 @@ export function Term({ t, children }: { t: TermId; children?: ReactNode }) {
       </button>
       <span id={`${id}t`} role="status">
         {open && (
-          <span ref={tip} className={st.tip} style={at} onPointerEnter={() => clearTimeout(timer.current)}>
+          <span ref={tip} className={st.tip} style={at}>
             <b>{entry.word}</b> {entry.says}{" "}
             <IntentLink href={glossaryHref(entry.id)} className={st.more} onClick={close} tabIndex={open === "pinned" ? undefined : -1}>
               In the glossary

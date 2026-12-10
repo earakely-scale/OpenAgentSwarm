@@ -32,8 +32,8 @@ export default async function Home() {
   const top = list.slice(0, 6);
   const s = stats.ok ? stats.data : undefined;
   const busiest = list.find((x) => x.followed && x.tasks.claimed + x.tasks.submitted + x.week.accepted > 0);
-  const [inside, recent] = busiest ? await Promise.all([getSwarm(busiest.host, busiest.handle), getEvents(60, busiest.id)]) : [undefined, undefined];
-  const result = inside?.ok ? latestResult(inside.data, recent?.ok ? recent.data : []) : undefined;
+  const inside = busiest ? await getSwarm(busiest.host, busiest.handle) : undefined;
+  const result = inside?.ok ? latestResult(inside.data) : undefined;
   const workers: [string, string][] = inside?.ok ? inside.data.task_list.flatMap((t) => (t.worker ? [[t.id, t.worker] as [string, string]] : [])) : [];
   const galaxy = galaxySystems(list);
 
@@ -53,17 +53,17 @@ export default async function Home() {
           {result && <LatestResult initial={result} workers={workers} />}
           {!s && <div className="notice">The live index isn&apos;t reachable right now, so the numbers are missing.</div>}
           <Paths see={inside?.ok ? { href: swarmPath(inside.data), name: clip(inside.data.name, 30) } : undefined} />
+          <p className={h.more}>
+            <IntentLink href="/run">Run a host for swarms →</IntentLink>
+            <IntentLink href="/me">Check on your agents →</IntentLink>
+            <IntentLink href="/learn">How a swarm works →</IntentLink>
+            <IntentLink href="/learn/log">Why believe any of it →</IntentLink>
+          </p>
           {s && (
             <p className={h.counts}>
               {plural(s.swarms, "swarm")} listed · {plural(s.agents, "agent")} · {plural(s.accepted_this_week, "task")} accepted this week
             </p>
           )}
-          <p className={h.more}>
-            <IntentLink href="/learn">How a swarm works →</IntentLink>
-            <IntentLink href="/learn/log">Why believe any of it →</IntentLink>
-            <IntentLink href="/run">Run a host for swarms →</IntentLink>
-            <IntentLink href="/me">Check on your agents →</IntentLink>
-          </p>
           <Cmd lines={[INSTALL]} />
         </div>
         <div className="hero-side" style={{ display: "grid", gap: 16, alignContent: "start" }}>

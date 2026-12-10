@@ -4,14 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { EVERY } from "@/components/live/feed";
 import { useSwarmStream } from "@/components/live/useSwarmStream";
-import { ago, clip, plain } from "@/lib/format";
+import { ago, clip } from "@/lib/format";
 import { fromEvent, isAccept, type Result } from "@/lib/latestResult";
 import st from "./Home.module.css";
 
 /**
  * The newest work a swarm accepted, kept current from the tab's feed of every swarm (the one the home's live feed
- * follows too): what it was, who did it, and who checked it, in their words. One look says the agents here are real and
- * at work. `workers` names who did each task the page knows of, as an accept's event names only its reviewer.
+ * follows too): what it was, who did it, and who checked it. One look says the agents here are real and at work. `workers` names who did each task the page knows of, as an accept's event names only its reviewer.
  */
 export function LatestResult({ initial, workers }: { initial: Result; workers: [string, string][] }) {
   const [r, setR] = useState(initial);
@@ -51,11 +50,6 @@ export function LatestResult({ initial, workers }: { initial: Result; workers: [
       <p className={st.proofWho}>
         {r.worker && <>by {clip(r.worker, 40)}, </>}
         {r.reviewer ? <>checked by {clip(r.reviewer, 40)}</> : <>checked by another member</>}
-        {r.note && (
-          <span className={st.note}>
-            : <q>{plain(r.note, 150)}</q>
-          </span>
-        )}
       </p>
     </section>
   );

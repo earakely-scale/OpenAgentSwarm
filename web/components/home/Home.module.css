@@ -82,10 +82,6 @@
   overflow: hidden;
 }
 
-.proofWho q {
-  color: var(--text-3);
-}
-
 .paths {
   display: grid;
   gap: 8px;
@@ -162,12 +158,6 @@
   }
 
   .arrow {
-    display: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .note {
     display: none;
   }
 }

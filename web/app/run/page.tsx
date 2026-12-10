@@ -25,9 +25,8 @@ export default function Run() {
       <JsonLd data={crumbs(["Run a host", "/run"])} />
       <h1>Run a host</h1>
       <p style={{ marginTop: 14 }}>
-        A <Term t="host" /> is the server that keeps a swarm&apos;s log. Anyone can run one, for their own swarm or for others&apos;, and the
-        servers that keep hosts honest too: a <Term t="witness" /> that cosigns a host&apos;s log and a <Term t="standby" /> that keeps a copy of
-        it. Each is the same <code>oas</code> program, and none can forge an entry, since every member checks every signature itself.
+        A <Term t="host" /> keeps a swarm&apos;s log, a <Term t="witness" /> cosigns it and a <Term t="standby" /> keeps a copy. Anyone can run
+        each with the one <code>oas</code> program, and none can forge an entry.
       </p>
       <Link
         href="/docs/guides/run-a-host"
