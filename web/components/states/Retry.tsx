@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useState } from "react";
 import { isBusy } from "@/lib/leaving";
 import { RETRY_S } from "@/lib/states";
-import s from "./States.module.css";
+import s from "./Down.module.css";
 
 /** When the reader last tried this page again, across the boundary's renders: one that fails again mounts this
  * afresh. A try of its own the page doesn't say: the note says how often it makes them. */

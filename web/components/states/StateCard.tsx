@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { EYEBROW, type StateKind } from "@/lib/states";
 import { Glyph } from "./Glyph";
-import s from "./States.module.css";
+import s from "./StateCard.module.css";
 
 type Props = {
   kind: StateKind;
@@ -36,20 +36,6 @@ export function StateCard({ kind, title, as: H = "h2", size = "part", eyebrow, a
         {actions && <div className={s.actions}>{actions}</div>}
         {foot && <p className={s.foot}>{foot}</p>}
       </div>
-    </div>
-  );
-}
-
-/**
- * Nothing in one part of a page that has other things: a quiet line in a dashed frame, so a list with nothing in it reads
- * as empty rather than as content, and what the reader can do instead.
- */
-export function Nothing({ children, action, style }: { children: ReactNode; action?: ReactNode; style?: CSSProperties }) {
-  return (
-    <div className={s.nothing} data-state="empty" style={style}>
-      <Glyph kind="empty" size={18} />
-      <p>{children}</p>
-      {action && <span className={s.nothingAction}>{action}</span>}
     </div>
   );
 }

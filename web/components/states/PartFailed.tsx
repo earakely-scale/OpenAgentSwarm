@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { why } from "@/lib/states";
 import { Glyph } from "./Glyph";
-import s from "./States.module.css";
+import s from "./PartFailed.module.css";
 import { TryAgain } from "./TryAgain";
 
 /**

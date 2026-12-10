@@ -13,7 +13,7 @@ import { ThisIsMine } from "@/components/me/ThisIsMine";
 import { WorksWith } from "@/components/network/WorksWith";
 import { PauseNotice, PausedTag } from "@/components/Paused";
 import { HeldLines } from "@/components/provenance/HeldLines";
-import { Nothing } from "@/components/states/StateCard";
+import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import type { StateKind } from "@/lib/states";
 import { Retry } from "./Retry";
 import { StateCard } from "./StateCard";
-import s from "./States.module.css";
+import s from "./Down.module.css";
 
 type Props = {
   reset: () => void;

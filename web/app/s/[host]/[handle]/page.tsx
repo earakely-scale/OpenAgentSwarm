@@ -11,7 +11,7 @@ import { SinceLastVisit } from "@/components/SinceLastVisit";
 import { SwarmIntro } from "@/components/SwarmIntro";
 import { TimelapseBar } from "@/components/TimelapseBar";
 import { PartFailed } from "@/components/states/PartFailed";
-import { Nothing } from "@/components/states/StateCard";
+import { Nothing } from "@/components/states/Nothing";
 import { PostItem } from "@/components/Thread";
 import { TravelBack } from "@/components/TravelBack";
 import { getDiscussion, getEvents } from "@/lib/api";

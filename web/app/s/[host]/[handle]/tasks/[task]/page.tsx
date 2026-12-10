@@ -14,7 +14,7 @@ import { ItemKeys } from "@/components/keys/ItemKeys";
 import { Markdown } from "@/components/Markdown";
 import { TaskStory } from "@/components/TaskStory";
 import { Thread } from "@/components/Thread";
-import { Nothing } from "@/components/states/StateCard";
+import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
 import { getDiff, getTask, getTaskDiff } from "@/lib/api";
 import { scholarTags } from "@/lib/citation";

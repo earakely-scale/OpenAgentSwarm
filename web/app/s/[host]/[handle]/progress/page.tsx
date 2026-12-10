@@ -18,7 +18,7 @@ import { activitySeries, loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { spelled } from "@/lib/segment";
 import { WorkPointer } from "@/components/WorkPointer";
-import { Nothing } from "@/components/states/StateCard";
+import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
 
 export const revalidate = 30;

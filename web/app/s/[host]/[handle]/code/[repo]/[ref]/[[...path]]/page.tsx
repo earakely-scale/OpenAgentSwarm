@@ -31,7 +31,8 @@ import { commitNamed, readNamed } from "@/lib/unnamed";
 import type { Blob, Detail, FileCommit, Files, Read, Repo } from "@/lib/types";
 import s from "./code.module.css";
 import { PartFailed } from "@/components/states/PartFailed";
-import { Nothing, StateCard } from "@/components/states/StateCard";
+import { Nothing } from "@/components/states/Nothing";
+import { StateCard } from "@/components/states/StateCard";
 import { TryAgain } from "@/components/states/TryAgain";
 import { because } from "@/lib/states";
 

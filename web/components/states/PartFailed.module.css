@@ -1,0 +1,40 @@
+/* A part that couldn't be read, among those that could: its words, and the try beside them or, where the part is
+   narrow, under them. */
+
+.partFailed {
+  --tone: var(--warn);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--line));
+  border-left-width: 3px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 6%, var(--ink-1));
+  color: var(--tone);
+}
+
+.partText {
+  flex: 1 1 16em;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 14.5px;
+}
+
+.partFailed[data-state="old"] {
+  --tone: var(--h-other);
+  border-left-width: 1px;
+}
+
+.tried {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.tried:empty {
+  display: none;
+}

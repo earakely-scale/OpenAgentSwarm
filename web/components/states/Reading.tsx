@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { SLOW_MS } from "@/lib/states";
 import { Glyph } from "./Glyph";
-import s from "./States.module.css";
+import s from "./Reading.module.css";
 
 /** The widths of a placeholder's lines: a paragraph's ragged edge. */
 const WIDTHS = ["94%", "82%", "68%", "88%", "56%"];

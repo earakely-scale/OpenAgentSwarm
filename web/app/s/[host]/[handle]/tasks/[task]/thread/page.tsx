@@ -10,7 +10,7 @@ import { unloaded } from "@/lib/missing";
 import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, twin } from "@/lib/seo";
 import { loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
-import { Nothing } from "@/components/states/StateCard";
+import { Nothing } from "@/components/states/Nothing";
 
 export const revalidate = 30;
 

@@ -3,8 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { navFrom, navTo, watchNav } from "@/components/nav/track";
 import { SLOW_MS } from "@/lib/states";
-import { Glyph } from "./Glyph";
-import s from "./States.module.css";
+import s from "./SlowMove.module.css";
 
 /** What a swarm's section is called in a sentence, by its path segment. */
 const SECTIONS = new Map([
@@ -62,7 +61,10 @@ export function SlowMove() {
     <div className={s.slowMove} role="status" data-slow-move="" data-on={slow ? "" : undefined}>
       {slow && (
         <>
-          <Glyph kind="slow" size={18} />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="7.5" />
+            <path d="M12 7.5V12l3.2 2" />
+          </svg>
           <span>
             Still opening {slow}: the index is slow right now. It shows as soon as the index answers, or says why it can&apos;t.
           </span>

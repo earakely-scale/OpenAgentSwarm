@@ -15,7 +15,7 @@ import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, sentences, snippet, swarmCard, swarmName, twin } from "@/lib/seo";
 import { loadSwarm, proposalStatus, textContext, type SwarmParams } from "@/lib/swarm";
 import type { ProposalDetail } from "@/lib/types";
-import { Nothing } from "@/components/states/StateCard";
+import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
 
 export const revalidate = 30;

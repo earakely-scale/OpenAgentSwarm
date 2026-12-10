@@ -21,7 +21,8 @@ import { useSteady } from "./live/useSteady";
 import { Waiting } from "./live/Waiting";
 import { Reading } from "./states/Reading";
 import { ReadFailed } from "./states/ReadFailed";
-import { Nothing, StateCard } from "./states/StateCard";
+import { Nothing } from "./states/Nothing";
+import { StateCard } from "./states/StateCard";
 
 /** The map of tasks, which few readers open, loaded as its tab is reached for. */
 const loadMap = () => import("./TaskMap");

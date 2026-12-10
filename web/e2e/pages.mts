@@ -2301,6 +2301,9 @@ const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&
  * served. */
 const RENDER_FAILED = /Minified React error #441\b/;
 
+/** The same, as Firefox logs it: an Error with no message, from the chunk that threw it. */
+const RENDER_FAILED_FIREFOX = /^Error \S+\/_next\/static\/chunks\/\S+\.js$/;
+
 /** lib/states.ts's SLOW_MS: past this, a move says which page is on its way. */
 const SLOW_MS = 3000;
 
@@ -3204,7 +3207,7 @@ export const PAGES: Row[] = [
     old: 404,
     landmark: heading("This declaration can't be read right now"),
     says: old ? undefined : /Not answering[\s\S]*The index that holds the swarm.s code isn.t answering[\s\S]*It tries again every 30 seconds on its own/,
-    allow: RENDER_FAILED,
+    allow: new RegExp(`${RENDER_FAILED.source}|${RENDER_FAILED_FIREFOX.source}`),
   },
   {
     name: "states: down, a search the index doesn't answer",

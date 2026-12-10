@@ -10,7 +10,7 @@ import { LiveBar, tell } from "./Tell";
 import { useFeed } from "./useFeed";
 import { useSteady } from "./useSteady";
 import { Waiting } from "./Waiting";
-import { Nothing } from "@/components/states/StateCard";
+import { Nothing } from "@/components/states/Nothing";
 
 type Talk = {
   posts: Map<string, LiveEvent>;

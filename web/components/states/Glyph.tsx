@@ -1,5 +1,5 @@
 import type { StateKind } from "@/lib/states";
-import s from "./States.module.css";
+import s from "./Glyph.module.css";
 
 /** Each state's mark, drawn in its tone's colour: an orbit no one is on, a read's dots, a clock, a grid missing a
  * square, a link broken between two nodes, a lens over nothing, a turn waited for, and an arrow up to a newer index. */

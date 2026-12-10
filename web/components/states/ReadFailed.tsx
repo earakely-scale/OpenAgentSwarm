@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { Glyph } from "./Glyph";
-import s from "./States.module.css";
+import s from "./PartFailed.module.css";
 
 /**
  * A part a page reads in the browser that couldn't be read, as PartFailed says it of a part the server read: which part,
