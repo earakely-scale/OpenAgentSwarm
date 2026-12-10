@@ -2,7 +2,8 @@
 
 `Anchor.tla` models the safety core of rules 6's federation ([docs/rules-6/federation.md](../../docs/rules-6/federation.md)):
 a child swarm's log, which a faulty first host may fork and some faulty witnesses may cosign at will; the child's exits
-to an honest standby; and the parent's log of anchors, settlings, citations, fork evidence and rebinds, which the
+to an honest standby; and the parent's log of anchors (overtaking ones among them), settlings, citations, fork
+evidence and rebinds, which the
 parent's own exit may cut back at any point. TLC checks it at small bounds with `check.sh`. Five flags switch on the
 rules the design adds; with one off, the `*-prefix` config keeps the counterexample TLC finds.
 
@@ -15,7 +16,7 @@ rules the design adds; with one off, the `*-prefix` config keeps the counterexam
 | Its witnesses | `cos`, `<<witness, checkpoint>>`; an honest witness cosigns only an extension of what it cosigned for the tenure's origin, one in `FaultyW` anything | `witness.Witness` (`409`/`422` refusals) |
 | An exit | the next tenure's honest host carries a witnessed base of the tenure and appends its `host.exit` (`"x"`) | rules 5's exit to a standby (`hostExit`, `tryRepoint`) |
 | The child's bridges | `seen`, the newest anchor of their swarm they read in the parent, kept on disk | `Bridge.ReadParent`, `parent-anchor.json`, `keepsAnchorLocked` in the exit's signing |
-| The parent's log | `plog`, events `anchor`, `settle`, `cite`, `fork`, `rebind`; a parent exit cuts it back to any length | `child.anchor`, a tick's `settleAnchors`, `task.cite`, `child.fork`, `child.rebind` |
+| The parent's log | `plog`, events `anchor`, `overtake`, `settle`, `cite`, `fork`, `rebind`; a parent exit cuts it back to any length | `child.anchor` (overtaking or not), a tick's `settleAnchors`, `task.cite`, `child.fork`, `child.rebind` |
 
 | Action | What the parent's rules or the child do |
 |---|---|
@@ -40,7 +41,7 @@ quorum and a standby agree on is outside the model, as it is outside what the pa
 
 | Property | What it says |
 |---|---|
-| `AnchorChain` | From its last rebind on, each anchor the parent logs extends the one before |
+| `AnchorChain` | From its last rebind or overtaking anchor on, each anchor the parent logs extends the one before |
 | `SettledKept` | A settled anchor is under every anchor and rebind the parent logs after it |
 | `CitedWitnessed` | Every cited result is in a checkpoint the child's witness quorum cosigned |
 | `CitedKept` | Every result the parent's log cites is in the history the child's members hold, through every exit of the child and of the parent |
@@ -56,9 +57,8 @@ quorum and a standby agree on is outside the model, as it is outside what the pa
 Run on 16 cores (a c6i.4xlarge), TLC 1.7.4, `check.sh` (`deep` only when named). Three witnesses throughout; logs of
 up to three entries, genesis included, over the values `a` and `b` (`a` alone where the host is honest); at most five
 checkpoints signed in all where the host is honest, four for `faulty` and three for `collude` (`MaxSigned`); one exit
-of the child and one of the parent;
-at most three anchors, settlings and citations in the parent's log (`MaxParent`), with fork reports and up to two
-rebinds besides. Symmetry over the honest witnesses, but for `forks-live`.
+of the child and one of the parent; at most three anchors, settlings and citations in the parent's log (`MaxParent`),
+with fork reports and up to two rebinds besides. Symmetry over the honest witnesses, but for `forks-live`.
 
 | Config | Faults | What | Result |
 |---|---|---|---|
