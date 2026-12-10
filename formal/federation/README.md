@@ -72,7 +72,7 @@ with fork reports and up to two rebinds besides. Symmetry over the honest witnes
 | `tenure-prefix` | none, without `SameTenure` | `NoFalseFork` | `NoFalseFork` violated, as expected (6,204 distinct states) |
 | `quorum-prefix` | as `collude` | `OneWitnessedHistory` | `OneWitnessedHistory` violated, as expected (19,949 distinct states) |
 | `overtake-prefix` | none, without `KeepSettled` or `KeepAnchors` | `SettledKept` | `SettledKept` violated, as expected (20,093 distinct states) |
-| `deep` | as `faulty`, logs of four entries, two exits of the child, four events in the parent's log | `Safety`, `OneWitnessedHistory` | RESULT_DEEP |
+| `deep` | as `faulty`, logs of four entries, two exits of the child, four events in the parent's log | `Safety`, `OneWitnessedHistory` | no violation in a bounded run stopped after 45 min: 176,089,046 distinct states (1,097,162,733 generated), not exhaustive (39,579,688 left on the queue) |
 
 What the counterexamples show:
 
