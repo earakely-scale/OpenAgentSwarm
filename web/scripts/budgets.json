@@ -120,7 +120,7 @@
     "/search": 19,
     "/join": 19,
     "/s/[host]/[handle]/tasks": 20,
-    "/s/[host]/[handle]/agents": 19,
+    "/s/[host]/[handle]/agents": 20,
     "/data": 19,
     "/data/s/[host]/[handle]": 19,
     "/offline": 19,
