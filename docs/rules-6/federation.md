@@ -616,6 +616,6 @@ The owner delegated these; each has the answer the model and the prototype use, 
     rules refuse it.
 19. **How many standbys must a child name?** Each exit spends one: the standby that takes the child over leaves the
     policy's standbys, and with none left no anchor can carry a standby's cosignature. *Recommended: `child.create`
-    keeps requiring `anchor_standbys` (one by default), `oas create --parent` warns below three, and a child's bridge
-    says, when asked for anchor material with none left, that its voters must name one.* Counting the new host's own
+    keeps requiring `anchor_standbys` (one by default), `oas create --parent` warns below three, and the parent's bridge,
+    refusing an anchor of a child whose policy names none, says that its voters must name one.* Counting the new host's own
     standby key would let a host vouch for its own state, which is what the standby's cosignature rules out.

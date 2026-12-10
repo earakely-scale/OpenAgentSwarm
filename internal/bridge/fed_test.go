@@ -135,12 +135,18 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-// A child whose exits used up its standbys gets no anchor material, and is told how to get anchored again.
-func TestAnchorMaterialWithoutStandbys(t *testing.T) {
+// The parent's bridge refusing an anchor of a child whose exits used up its standbys says why, and what to do.
+func TestAnchorOfAChildWithoutStandbys(t *testing.T) {
+	ch := fedtest.New("oas1"+strings.Repeat("c", 52), "oas1"+strings.Repeat("p", 52), "child", 3, 2, 0)
+	ch.Sync()
+	ch.Append("e", 4)
 	st := state.New()
-	st.Rules, st.Parent = 6, "oas1"+strings.Repeat("p", 52)
+	st.Rules = 6
+	st.Children = map[string]*state.Child{ch.Swarm: {ID: ch.Swarm, Status: "active", Keys: ch.Keys()}}
 	b := &Bridge{st: st}
-	if _, err := b.AnchorMaterial(t.Context(), 0, nil); err == nil || !strings.Contains(err.Error(), "propose-standby") {
-		t.Fatalf("material without standbys: %v", err)
+	_, err := b.AnchorAction(AnchorMaterial{Child: ch.Swarm, Checkpoint: string(ch.Checkpoint(2, 0)),
+		Leaves: ch.AnchorLeaves()})
+	if err == nil || !strings.Contains(err.Error(), "propose-standby") {
+		t.Fatalf("an anchor without a standby's cosignature, of a child naming none: %v", err)
 	}
 }

@@ -71,10 +71,6 @@ func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string)
 	if b.st.RulesIn() < 6 || b.st.Parent == "" {
 		return nil, errors.New("this swarm names no parent")
 	}
-	if len(list) == 0 {
-		return nil, errors.New("this swarm's policy names no standby, and an anchor needs a standby's cosignature: " +
-			"the parent can anchor it again once its voters name one (oas propose-standby <url>)")
-	}
 	if b.cp == nil {
 		return nil, errors.New("this bridge holds no final checkpoint yet")
 	}
@@ -133,6 +129,10 @@ func (b *Bridge) AnchorAction(m AnchorMaterial) (map[string]any, error) {
 	}
 	got, err := fed.CheckAnchor(c.ID, c.Keys, b.st.AnchorStandbys(), []byte(m.Checkpoint), m.Leaves)
 	if err != nil {
+		if b.st.AnchorStandbys() > 0 && namesNoStandby(m.Leaves) {
+			return nil, fmt.Errorf("%w; the child's policy names no standby now (each exit spends one), so no anchor "+
+				"of it can carry a standby's cosignature until its voters name one (oas propose-standby <url>)", err)
+		}
 		return nil, err
 	}
 	if _, err := state.ExtendsAnchor(c, got, m.Consistency); err != nil {
@@ -140,6 +140,20 @@ func (b *Bridge) AnchorAction(m AnchorMaterial) (map[string]any, error) {
 	}
 	return map[string]any{"oas": "child.anchor", "child": c.ID, "checkpoint": m.Checkpoint,
 		"consistency": m.Consistency, "leaves": m.Leaves}, nil
+}
+
+// namesNoStandby says whether anchor leaves prove a policy that names no standby.
+func namesNoStandby(leaves []fed.Leaf) bool {
+	for _, l := range leaves {
+		if l.Key != "policy" {
+			continue
+		}
+		var p struct {
+			Standbys []json.RawMessage `json:"standbys"`
+		}
+		return json.Unmarshal(l.Value, &p) == nil && len(p.Standbys) == 0
+	}
+	return false
 }
 
 // Reference builds a reference to a cited task: this replica's latest final checkpoint, the leaves of the task and
