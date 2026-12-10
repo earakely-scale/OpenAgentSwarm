@@ -1703,9 +1703,13 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 	b.setSecondhand(false)
 	b.mu.Lock()
 	b.settleKeysLocked(false) // the base may be before a rotation of this member's key
-	// Entries past the rebuilt replica are the new host's to log: relay entries are looked for there afresh.
+	// Entries past the rebuilt replica are the new host's to log: relay entries are looked for there afresh, those the
+	// old host logged past it included, which the new host logs again, lower or not at all.
 	for _, r := range b.relayed {
 		r.searched = min(r.searched, b.entries.len())
+		if r.Status == "logged" && r.Logged >= b.entries.len() {
+			r.Status, r.Logged = "waiting", 0
+		}
 	}
 	for _, p := range b.pendingChainLocked() {
 		p.searched = min(p.searched, b.entries.len())

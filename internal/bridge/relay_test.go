@@ -382,3 +382,46 @@ func TestARelayedMessageNamingAFileStallsTheHostOnlyOnceItServesTheFile(t *testi
 	}
 	t.Fatal("no task.submit naming a file past entry 150")
 }
+
+// TestARelayedMessageAnExitCutWaitsAgain checks that an exit's rebuild puts a relayed message the old host logged past
+// the base back to waiting, to be looked for in what the new host logs. It used to stay logged at its old index: the
+// new host logs it again lower, its log shorter than that index, and under rules 5 a logged message waits until a final
+// checkpoint covers its index, so a bridge found a quiet swarm's honest new host stalled.
+func TestARelayedMessageAnExitCutWaitsAgain(t *testing.T) {
+	path, g := genLog(t, 400, 0.5)
+	log := readLog(t, path)
+	b, err := Open(loadMembership(t, path, g, 400))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	var m proto.Message
+	if err := json.Unmarshal(log[350].Message, &m); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := m.SwarmMeta()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &RelayedEntry{ID: log[350].ID, Author: meta.Author, Round: 1 << 40, Status: "logged", Logged: 350, m: m,
+		n: meta.N, searched: 400}
+	b.mu.Lock()
+	b.relayed = []*RelayedEntry{r}
+	b.mu.Unlock()
+	b.truncate(250, nil)
+	if r.Status != "waiting" || r.Logged != 0 || r.searched != 250 {
+		t.Fatalf("after a rewind to 250, a relayed message logged at 350: status %s, logged %d, looked through %d",
+			r.Status, r.Logged, r.searched)
+	}
+	for _, e := range log[250:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.mu.Lock()
+	b.checkRelayedLocked("relay-1")
+	b.mu.Unlock()
+	if r.Status != "logged" || r.Logged != 350 {
+		t.Fatalf("once logged again: status %s at %d", r.Status, r.Logged)
+	}
+}
