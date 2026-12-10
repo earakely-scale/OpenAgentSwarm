@@ -348,6 +348,9 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
                 const top = tops[i];
                 const h = tops[i + 1] - top;
                 const tall = h >= 17;
+                const label = !narrow && tall;
+                // The words a label shows start the run's name, so a reader who says what they see reaches it (WCAG 2.5.3).
+                const shows = ch ? `${ch.author ? clip(ch.author, 28) : "an unknown worker"} ${shortAge(ch.accepted || ch.submitted)}`.trim() : "no task";
                 return (
                   <button
                     key={i}
@@ -356,7 +359,7 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
                     className={`${s.run}${shown?.run === i ? ` ${s.on}` : ""}${i > 0 ? ` ${s.next}` : ""}`}
                     style={{ top, height: h, "--c": color(r), "--o": glow(r) } as CSSProperties}
                     tabIndex={i === active ? 0 : -1}
-                    aria-label={runLabel(blame, r)}
+                    aria-label={label ? `${shows}, ${runLabel(blame, r)}` : runLabel(blame, r)}
                     aria-describedby={card?.run === i ? cardId : undefined}
                     onFocus={() => {
                       setActive(i);
@@ -382,9 +385,9 @@ export function WhoWrote({ blame, host, handle, anchor }: Props) {
                     }}
                     onKeyDown={(e) => onKey(e, i)}
                   >
-                    {!narrow && tall && (
+                    {label && (
                       <span className={s.label} aria-hidden="true">
-                        {ch ? <Who id={ch.author} h={ch.harness} /> : <span className={s.none}>no task</span>}
+                        {ch ? <Who id={ch.author} h={ch.harness} plain /> : <span className={s.none}>no task</span>}{" "}
                         <span className={s.age}>{ch ? shortAge(ch.accepted || ch.submitted) : ""}</span>
                       </span>
                     )}

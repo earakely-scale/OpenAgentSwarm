@@ -1109,6 +1109,12 @@ a.cell:hover {
   outline-offset: 1px;
 }
 
+/* The day shown is outlined already, the one with focus too: focus draws the site's ring over it. */
+.cell:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
 .cell.out {
   background: transparent;
   color: var(--text-3);

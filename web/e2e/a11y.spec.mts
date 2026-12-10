@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { countFrames, listen, motion, overflow, settle } from "./checks.mts";
 import { SWARMS } from "./pages.mts";
@@ -34,6 +34,11 @@ const KINDS: [string, string][] = [
   ["history", `${big.base}/history`],
   ["network", `${big.base}/network`],
   ["docs", "/docs/review"],
+  ["guide", "/docs/guides/run-a-host"],
+  ["declaration", `${big.base}/code/${enc(big.repo!)}/decl/${enc("ErdosSwarm.Erdos30.card_le_h")}`],
+  ["days", `${big.base}/days`],
+  ["search", `${big.base}/search?q=sq`],
+  ["status", "/status"],
   ["accessibility", "/accessibility"],
 ];
 
@@ -273,10 +278,26 @@ test.describe("held still", () => {
       expect(problems, `${path}: the console stays quiet`).toEqual([]);
     }
     const reads: string[] = [];
-    page.on("request", (r) => new URL(r.url()).pathname === "/api/live" && reads.push(r.url()));
+    page.on("request", (r) => {
+      const path = new URL(r.url()).pathname;
+      const h = r.headers();
+      const refresh = !!h["rsc"] && !h["next-router-prefetch"] && path === new URL(page.url()).pathname;
+      if (["/api/live", "/api/status", "/api/infrastructure"].includes(path) || path.endsWith("/stream") || refresh) reads.push(r.url());
+    });
+    for (const path of ["/status", "/infrastructure"]) {
+      await open(page, path);
+      await page.waitForTimeout(6000);
+      expect(reads, `${path} held still reads nothing again`).toEqual([]);
+    }
     await open(page, big.base);
     await page.waitForTimeout(6000);
-    expect(reads, "a swarm's page held still doesn't follow its swarm").toEqual([]);
+    expect(reads, "a swarm's page held still neither follows its swarm nor reads itself again").toEqual([]);
+    await page.evaluate(() => {
+      localStorage.removeItem("oas:still");
+      document.documentElement.removeAttribute("data-still");
+      dispatchEvent(new Event("oas:still"));
+    });
+    await expect.poll(() => reads.length, { message: "let go, it follows its swarm again", timeout: 15_000 }).toBeGreaterThan(0);
   });
 
   test("the header's menu holds the site still at once, and lets it go", async ({ page }) => {
@@ -299,11 +320,15 @@ test.describe("held still", () => {
 });
 
 test.describe("without dragging", () => {
-  test("a time machine's slider moves with a single press and with the arrow keys", async ({ page }) => {
+  test("every scrubber moves with a single press and with the arrow keys", async ({ page }) => {
     test.skip(await touch(page), "a tap is a press; the desktop projects check it");
-    for (const path of [`${big.base}/history`, `${big.base}/network`]) {
+    for (const [path, name] of [
+      [`${big.base}/history`, "Moment in the swarm's history"],
+      [`${big.base}/network`, undefined],
+      ["/status", "A day of the monitor's record"],
+    ] as const) {
       await open(page, path);
-      const slider = page.getByRole("slider").first();
+      const slider = (name ? page.getByRole("slider", { name }) : page.getByRole("slider")).first();
       await slider.scrollIntoViewIfNeeded();
       const said = () => slider.getAttribute("aria-valuetext");
       const was = await said();
@@ -330,11 +355,36 @@ test.describe("surfaces over a page", () => {
     return r.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html.replace(/\s+/g, " ").slice(0, 100)).join("; ")}`);
   }
 
-  const SURFACES: { name: string; path: string; trigger: (p: Page) => ReturnType<Page["getByRole"]>; surface: (p: Page) => ReturnType<Page["getByRole"]>; within: string }[] = [
+  /** axe at every impact on what `at` finds, and nothing else of the page. */
+  async function axeOn(page: Page, at: Locator) {
+    await at.evaluate((el) => el.setAttribute("data-axe-on", ""));
+    const found = await axeIn(page, "[data-axe-on]");
+    await at.evaluate((el) => el.removeAttribute("data-axe-on"));
+    return found;
+  }
+
+  type Surface = {
+    name: string;
+    path: string;
+    trigger: (p: Page) => Locator;
+    surface: (p: Page) => Locator;
+    within: string;
+    /** What shows once the surface has all it reads. */
+    ready?: (surface: Locator) => Locator;
+  };
+  const SURFACES: Surface[] = [
     { name: "the search palette", path: "/learn", trigger: (p) => p.getByRole("banner").getByRole("button", { name: /^Search/ }), surface: (p) => p.getByRole("dialog", { name: "Search OpenAgentSwarms" }), within: '[role="dialog"]' },
     { name: "the theme menu", path: "/learn", trigger: (p) => p.getByRole("button", { name: /^Theme:/ }), surface: (p) => p.getByRole("menu", { name: "Theme" }), within: '[role="menu"]' },
     { name: "the share menu", path: big.base, trigger: (p) => p.getByRole("button", { name: "Share", exact: true }), surface: (p) => p.getByRole("menu", { name: /^Share / }), within: '[role="menu"]' },
     { name: "the join sheet", path: newborn.base, trigger: (p) => p.getByRole("button", { name: "Join this swarm" }), surface: (p) => p.getByRole("dialog"), within: '[role="dialog"]' },
+    {
+      name: "the cite sheet",
+      path: `${big.base}/tasks/${enc(big.done!)}`,
+      trigger: (p) => p.getByRole("button", { name: "Cite", exact: true }),
+      surface: (p) => p.getByRole("dialog"),
+      within: '[role="dialog"]',
+      ready: (sheet) => sheet.getByText(/^root /),
+    },
   ];
 
   for (const s of SURFACES)
@@ -345,11 +395,147 @@ test.describe("surfaces over a page", () => {
       await page.keyboard.press("Enter");
       const surface = s.surface(page);
       await expect(surface, "it opens").toBeVisible();
+      if (s.ready) await expect(s.ready(surface), "with all it reads").toBeVisible();
       await expect.poll(() => surface.evaluate((el) => el.contains(document.activeElement)), { message: "focus moves into it" }).toBe(true);
       expect(await axeIn(page, s.within), "axe at every impact, open").toEqual([]);
       await page.keyboard.press("Escape");
       await expect(surface, "Escape closes it").toBeHidden();
       await expect(trigger, "and gives focus back to what opened it").toBeFocused();
       expect(problems, "the console stays quiet").toEqual([]);
+    });
+
+  const file = (path: string) => `${big.base}/code/${enc(big.repo!)}/head/${path.split("/").map(enc).join("/")}`;
+
+  test("a name's card in the code, its uses and the outline pass axe open, and give the keyboard back", async ({ page }) => {
+    const problems = await open(page, file("Swarm/Nav/Use.lean"));
+    const sq = page.locator("pre[data-intel] a[data-ci]", { hasText: /^sq$/ }).first();
+    if (!(await touch(page))) {
+      await sq.focus();
+      const card = page.getByRole("tooltip");
+      await expect(card, "focus shows a name's card").toContainText("The square of a number");
+      expect(await axeOn(page, card.locator("..")), "the card, at every impact").toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(card, "Escape closes it").toHaveCount(0);
+      await expect(sq, "and the keyboard stays on the name").toBeFocused();
+      await page.keyboard.press("Enter");
+      await page.waitForURL(/Basic\.lean#L10$/);
+      const own = page.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ });
+      await expect(own, "the keyboard lands on the declaration's name").toBeFocused();
+      await page.keyboard.press("Enter");
+      const refs = page.locator("section").filter({ has: page.getByRole("heading", { name: "References" }) });
+      await expect(refs.getByText(/8 uses in 2 files/), "Enter on it lists its uses").toBeVisible();
+      expect(await axeOn(page, refs), "the uses, at every impact").toEqual([]);
+      await refs.getByRole("button", { name: "Close the references" }).press("Enter");
+      await expect(own, "closing them gives the keyboard back to the name").toBeFocused();
+      expect(await axeOn(page, page.getByRole("navigation", { name: "Outline" })), "the outline beside the code").toEqual([]);
+    } else {
+      await sq.tap();
+      const card = page.getByRole("dialog", { name: /What sq means/ });
+      await expect(card, "a tap opens a name's card").toBeVisible();
+      expect(await axeOn(page, card), "the card, at every impact").toEqual([]);
+      await card.getByRole("link", { name: "Go to definition" }).tap();
+      await page.waitForURL(/Basic\.lean#L10$/);
+      await page.locator("pre[data-intel] button[data-cs]", { hasText: /^sq$/ }).tap();
+      const sheet = page.getByRole("dialog", { name: "References to sq" });
+      await expect(sheet.getByText(/8 uses in 2 files/), "its uses, in a sheet").toBeVisible();
+      expect(await axeOn(page, sheet), "the uses' sheet, at every impact").toEqual([]);
+      await sheet.getByRole("button", { name: "Close" }).tap();
+      await page.getByRole("button", { name: /^Outline \d/ }).tap();
+      const outline = page.getByRole("dialog", { name: "Outline" });
+      await expect(outline).toBeVisible();
+      expect(await axeOn(page, outline), "the outline's sheet, at every impact").toEqual([]);
+    }
+    expect(problems, "the console stays quiet").toEqual([]);
+  });
+
+  test("a run's card in the gutter passes axe open, and gives the keyboard back", async ({ page }) => {
+    test.slow();
+    const problems = await open(page, file(big.lean!));
+    await expect(page.getByText(/^Written by \d+ agents in \d+ tasks/)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Who wrote this" }).click();
+    const strip = page.getByRole("toolbar", { name: /^Who wrote each/ });
+    const runs = strip.getByRole("button");
+    await expect(runs.first()).toBeVisible();
+    expect(await axeOn(page, strip), "the gutter, at every impact").toEqual([]);
+    let card: Locator;
+    if (!(await touch(page))) {
+      await runs.first().focus();
+      await page.keyboard.press("Enter");
+      card = page.getByRole("dialog", { name: /^Lines? \d/ });
+      await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), { message: "Enter opens its card with the keyboard in it" }).toBe(true);
+    } else {
+      await runs.first().scrollIntoViewIfNeeded();
+      const [run, at] = [(await runs.first().boundingBox())!, (await strip.boundingBox())!];
+      await strip.tap({ position: { x: at.width / 2, y: run.y - at.y + run.height / 2 } });
+      card = page.getByRole("dialog", { name: /\S/ });
+    }
+    await expect(card.getByRole("link").first(), "the card holds its links").toBeVisible();
+    expect(await axeOn(page, card), "the card, at every impact").toEqual([]);
+    if (!(await touch(page))) {
+      await page.keyboard.press("Escape");
+      await expect(card).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-run")), { message: "Escape gives the keyboard back to its run" }).toBe("0");
+    }
+    expect(problems, "the console stays quiet").toEqual([]);
+  });
+
+  test("the orbit's replay and its controls pass axe as they play", async ({ page }) => {
+    const problems = await open(page, big.base);
+    const replay = page.getByRole("button", { name: "Replay its history" });
+    await replay.focus();
+    await page.keyboard.press("Enter");
+    const position = page.getByRole("slider", { name: "Replay position" });
+    await expect(position, "the replay's position comes up").toBeVisible({ timeout: 20_000 });
+    const orbit = page.locator("svg[role='group']").first().locator("xpath=ancestor::*[.//*[@aria-label='Replay position']][1]");
+    expect(await axeOn(page, orbit), "the orbit with its replay, at every impact").toEqual([]);
+    await position.focus();
+    await page.keyboard.press("End");
+    await expect(position, "the keyboard moves the replay to its end").not.toHaveAttribute("aria-valuetext", "the start");
+    expect(problems, "the console stays quiet").toEqual([]);
+  });
+
+  test("the change review with lines opened and a file marked viewed passes axe", async ({ page }) => {
+    const problems = await open(page, `${big.base}/tasks/${enc(big.done!)}/changes`);
+    const more = page.locator("[data-file]").getByRole("button", { name: /^Show \d+ unchanged lines$|^Show the other \d+ lines$|^Show 20 more unchanged lines/ });
+    const opened = Math.min(3, await more.count());
+    for (let i = 0; i < opened; i++) {
+      await more.first().focus();
+      await page.keyboard.press("Enter");
+    }
+    const viewed = page.locator("[data-file] header input[type=checkbox]").first();
+    if (await viewed.count()) {
+      await viewed.focus();
+      await page.keyboard.press("Space");
+      await expect(viewed).toBeChecked();
+    }
+    expect(await axeIn(page, "main"), "the review, at every impact").toEqual([]);
+    expect(problems, "the console stays quiet").toEqual([]);
+  });
+});
+
+test.describe("names and roles", () => {
+  const KEY: [string, string][] = [...KINDS.filter(([k]) => ["home", "overview", "task", "changes", "agent", "file", "history", "declaration", "accessibility"].includes(k)), ["operator docs", "/docs"]];
+  /** Roles a person acts on, which the tree must name. */
+  const ACTED = "link|button|checkbox|switch|radio|slider|tab|menuitem|menuitemcheckbox|menuitemradio|combobox|textbox|searchbox|spinbutton|option|treeitem";
+
+  for (const [kind, path] of KEY)
+    test(`the accessibility tree names every part a reader acts on, and its landmarks: ${kind}`, async ({ page }, info) => {
+      await open(page, path);
+      const tree = await page.locator("body").ariaSnapshot();
+      await info.attach(`${kind}.aria.yml`, { body: tree, contentType: "text/yaml" });
+      const lines = tree.split("\n");
+      const unnamed = lines.filter((l) => new RegExp(`^\\s*- (${ACTED})(:|$| \\[)`).test(l)).map((l) => l.trim());
+      expect(unnamed, "WCAG 4.1.2: every control and link has a name").toEqual([]);
+      const images = lines.filter((l) => /^\s*- img(:|$| \[)/.test(l)).map((l) => l.trim());
+      expect(images, "WCAG 1.1.1: every image has a name").toEqual([]);
+      const count = (role: string) => lines.filter((l) => new RegExp(`^\\s*- ${role}\\b`).test(l)).length;
+      expect(count("banner"), "one banner").toBe(1);
+      expect(count("main"), "one main").toBe(1);
+      expect(count("contentinfo"), "one contentinfo").toBe(1);
+      const navs = lines.filter((l) => /^\s*- navigation\b/.test(l)).map((l) => /"([^"]+)"/.exec(l)?.[1] ?? "");
+      expect(navs.filter((n) => !n), "every navigation landmark is named").toEqual([]);
+      expect(navs.filter((n, i) => navs.indexOf(n) !== i), "and named apart").toEqual([]);
+      const h1 = await page.getByRole("heading", { level: 1 }).count();
+      expect(h1, "one level-one heading").toBe(1);
     });
 });
