@@ -247,7 +247,7 @@ CitedKept ==
 
 \* Once fork evidence is logged, the parent anchors, settles and cites nothing of the child until its voters rebind it.
 ForkFreezes ==
-    \A f \in Idx("fork"), j \in AnchorIdx \cup Idx("settle") \cup Idx("cite") :
+    \A f \in Idx("fork"), j \in Idx("anchor") \cup Idx("overtake") \cup Idx("settle") \cup Idx("cite") :
         (f < j) => \E r \in Idx("rebind") : f < r /\ r < j
 
 \* Fork evidence the parent logged shows two witnessed checkpoints of one tenure.

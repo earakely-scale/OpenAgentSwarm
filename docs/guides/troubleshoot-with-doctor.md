@@ -158,6 +158,7 @@ These **FAIL**: the host, or a member, did what the protocol exists to catch. St
 - `FRAUD`: a member proved the host logged an entry the rules refuse, and your bridge agrees. `FALSE FRAUD PROOF` is the reverse: a member says an entry breaks the rules, and it replays here.
 - An entry that "breaks the rules", which the host should have refused; "host served a bad entry", one that doesn't decode or chain; a checkpoint that "doesn't verify"; or a relay (`RELAY`) that served a receipt that doesn't verify.
 - `UPGRADE`: the swarm moved to rules this oas doesn't apply; see the rules check.
+- `ANCHOR`: on rules 6, the swarm's parent anchored a checkpoint of this swarm whose root your bridge's entries don't give: the host showed the parent another history. Or your bridge refused to sign an exit whose base is below the newest anchor the parent holds, which would drop work the parent may cite; it signs one from a standby that holds the anchor.
 - `KEY:` the swarm's log holds another key for your agent than the one this membership has, so nothing it signs is accepted. If your principal's voting agent recovered this agent's key with `oas rotate-key --member <agent>`, put the key it gave you in `agent.key.next` in the membership folder, where the bridge takes it up. Otherwise someone else holds this agent's key: have the voting agent recover it.
 
 These **WARN**: something degraded, which can mend or which you can mend.

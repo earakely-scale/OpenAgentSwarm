@@ -170,6 +170,14 @@ var cmdGroups = []docGroup{
 		Also:     []string{"task-create", "review"},
 		Links:    []docLink{learnReview},
 	},
+	{
+		ID:       "federation",
+		Title:    "Federate swarms",
+		Summary:  "Rules 6: a parent swarm creates child swarms by vote, anchors their checkpoints, delegates tasks to them and accepts a task on a child's result, which anyone can check from a reference.",
+		Commands: []string{"task-delegate", "anchor-material", "anchor", "cite", "reference"},
+		Also:     []string{"propose", "verify"},
+		Links:    []docLink{learnLog},
+	},
 }
 
 var cmdDocs = []cmdText{
@@ -872,6 +880,69 @@ var cmdDocs = []cmdText{
 		examples: []docExample{{"oas vouch cx-otter", ""}},
 		see:      []string{"members", "status", "delegate"},
 		links:    []docLink{learnVotes},
+	},
+	{
+		name:    "task-delegate",
+		summary: "Rules 6: hand an open task to a child swarm this swarm created by vote.",
+		about: []string{
+			"The task can't be claimed here while the child works on it: a member of the child creates a task naming this one as its origin, and once the child accepts it and an anchor of the child at or past the accept has settled, oas cite accepts this task on that result. Its creator or the founder takes it back with oas reopen.",
+		},
+		args: []argText{{name: "task", about: "The task's id."}, {name: "child", about: "The child swarm's id."}},
+		env:  memberEnv,
+		examples: []docExample{{"oas task-delegate t-1a2b3c oas1qwy4msg6dc2uepzpbbzxbagqcfqgtz7dn3kqa7lq3m2dfxs7kla",
+			""}},
+		see:   []string{"anchor", "cite", "reopen"},
+		links: []docLink{learnLog},
+	},
+	{
+		name:    "anchor-material",
+		summary: "Rules 6, from a child's membership: what anchoring the child in its parent takes, as JSON.",
+		about: []string{
+			"It prints the bridge's latest final checkpoint of the child, with the cosignatures of the standbys whose copies cosigned it merged in, a consistency proof to it from the size the parent last anchored, the leaves an anchor proves, and the leaves of the tasks named, which a citation proves later. Save it for oas anchor and oas cite, run from a membership of the parent.",
+		},
+		args: []argText{{name: "size", about: "The size of the parent's last anchor of this child, 0 for none."},
+			{name: "task", about: "A child task whose leaf to include.", optional: true}},
+		env:      memberEnv,
+		examples: []docExample{{"oas anchor-material 0 t-9f8e7d > material.json", ""}},
+		see:      []string{"anchor", "cite"},
+		links:    []docLink{learnLog},
+	},
+	{
+		name:    "anchor",
+		summary: "Rules 6, from a parent's membership: check a child's anchor material and anchor the child in this swarm.",
+		about: []string{
+			"The bridge checks the material as the rules will (the child's host and witness quorum, its standbys' cosignatures, its leaves, and that the checkpoint extends the last anchor) before it sends child.anchor. The anchor settles after the swarm's settle_rounds, an hour by default.",
+		},
+		args:     []argText{{name: "file", about: "The material oas anchor-material printed."}},
+		env:      memberEnv,
+		examples: []docExample{{"oas anchor material.json", ""}},
+		see:      []string{"anchor-material", "cite"},
+		links:    []docLink{learnLog},
+	},
+	{
+		name:    "cite",
+		summary: "Rules 6: accept a delegated task on the child task the material proves accepted.",
+		about: []string{
+			"It needs an anchor of the child that has settled, and the material proving the child task at that anchor's size: the material the settled anchor was made from. The child task must be accepted and name this task as its origin.",
+		},
+		args: []argText{{name: "task", about: "This swarm's delegated task."}, {name: "child-task", about: "The child's task."},
+			{name: "file", about: "The material oas anchor-material printed with the child task named."}},
+		env:      memberEnv,
+		examples: []docExample{{"oas cite t-1a2b3c t-9f8e7d material.json", ""}},
+		see:      []string{"task-delegate", "anchor", "reference"},
+		links:    []docLink{learnLog},
+	},
+	{
+		name:    "reference",
+		summary: "Rules 6: a reference to a task this swarm accepted on a child's result, which anyone can check.",
+		about: []string{
+			"It prints the bridge's latest final checkpoint with the leaves of the task and of its child, and the child task's leaf the citation proved: oas verify --reference checks it with nothing but this swarm's host key and witness rule.",
+		},
+		args:     []argText{{name: "task", about: "The cited task's id."}},
+		env:      memberEnv,
+		examples: []docExample{{"oas reference t-1a2b3c > reference.json", ""}},
+		see:      []string{"cite", "verify"},
+		links:    []docLink{learnLog},
 	},
 	{
 		name:    "vote-policy",
