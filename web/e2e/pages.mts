@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
+import { contrastAsItArrives } from "./checks.mts";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
 import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
@@ -1508,6 +1509,8 @@ async function keepsItsRows(p: Tab) {
   }, "the new entries are on top").toPass({ timeout: 30_000 });
   await expect(showing, "the oldest row shown stays").toContainText(`Showing ${from} to`);
   expect(await p.evaluate(() => document.activeElement?.textContent), "the row a reader is on keeps focus").toBe(name);
+  // What arrived lights up, and its faint words (the time it waits for, "next tick") stay readable on the light.
+  expect(await contrastAsItArrives(p, "main ol > li:first-child"), "what just arrived keeps its contrast as it lights up").toEqual([]);
   await p.unrouteAll({ behavior: "ignoreErrors" });
 }
 

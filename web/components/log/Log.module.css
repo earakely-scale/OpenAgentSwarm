@@ -165,8 +165,10 @@
 }
 
 .fresh .muted,
+.fresh .faint,
 .fresh .preview,
-.fresh .meta {
+.fresh .meta,
+.fresh :global(.faint) {
   animation: arrive-faint 2.4s ease-out;
 }
 
@@ -407,8 +409,10 @@ a.who:hover,
 @media (prefers-reduced-motion: reduce) {
   .fresh,
   .fresh .muted,
+  .fresh .faint,
   .fresh .preview,
-  .fresh .meta {
+  .fresh .meta,
+  .fresh :global(.faint) {
     animation: none;
   }
 }

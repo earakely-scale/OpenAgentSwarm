@@ -244,22 +244,30 @@ export async function zooms(page: Page): Promise<string[]> {
   });
 }
 
-/** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */
 /**
- * The colour-contrast problems in `scope` with the animations in it held at their first frame: what a row that has
- * just arrived says while its light is brightest, which axe on a settled page never sees. Nothing held, nothing to say.
+ * The colour-contrast problems in `scope` at the first frame of its arrival: what a row that has just arrived says while
+ * its light is brightest, which axe on a settled page never sees. Its animations are started again and held there,
+ * however long ago it arrived, so a slow runner checks what a fast one does; a row that lights nothing up says so,
+ * unless the reader asked for less motion, when it stays as it rests.
  */
 export async function contrastAsItArrives(page: Page, scope: string): Promise<string[]> {
   const at = page.locator(scope).first();
-  const held = await at.evaluate((el) => {
-    const all = [el, ...el.querySelectorAll("*")].flatMap((e) => e.getAnimations());
+  const { held, still } = await at.evaluate((el) => {
+    const each = [el, ...el.querySelectorAll("*")] as HTMLElement[];
+    for (const e of each) e.style.setProperty("animation-name", "none");
+    void el.getBoundingClientRect();
+    for (const e of each) {
+      e.style.removeProperty("animation-name");
+      if (!e.getAttribute("style")) e.removeAttribute("style");
+    }
+    const all = each.flatMap((e) => e.getAnimations());
     for (const a of all) {
       a.pause();
       a.currentTime = 0;
     }
-    return all.length;
+    return { held: all.length, still: matchMedia("(prefers-reduced-motion: reduce)").matches };
   });
-  if (!held) return [];
+  if (!held) return still ? [] : [`${scope} lights nothing up as it arrives`];
   if (page.context().browser()?.browserType().name() === "firefox")
     await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
   const r = await new AxeBuilder({ page }).include(scope).withRules(["color-contrast"]).analyze();
@@ -267,6 +275,7 @@ export async function contrastAsItArrives(page: Page, scope: string): Promise<st
   return r.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} ${n.html.replace(/\s+/g, " ").slice(0, 100)}`));
 }
 
+/** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */
 export async function violations(page: Page, name: string, skips?: string): Promise<string[]> {
   // Firefox's content process crashes once an element's ariaLabelledByElements has been read in the page's world and
   // then in Playwright's, as axe and then a role or label locator read it. Hidden from the page's world, axe reads
