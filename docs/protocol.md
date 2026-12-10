@@ -2163,6 +2163,14 @@ first, every minute, raises `PARENT` when the record trails the newest checkpoin
 over five minutes, keeps the newest anchor of its swarm, raises `ANCHOR` for one its entries contradict, and signs no exit whose
 base is below it.
 
+**Handovers.** After each change of a rules-6 swarm's `host_key`, `tenure`, witnesses, witness quorum or standbys,
+its host logs a `checkpoint.final` of the first checkpoint past the change that the keys before it accept (checked as
+an anchor is, with no standby cosignatures): when the witnesses changed, the earlier witnesses' quorum cosigns it too.
+The record takes `?since=<tenure>.<size>` and adds `handovers`, those after that tenure and size, oldest first, each
+`{"checkpoint", "leaves", "entry"}`: the final's checkpoint, the swarm's four anchor leaves under it and the final's
+index. A child's bridge asks for those past the checkpoint its keys come from and walks them, each checked under the
+keys before it, before it checks the record. Nothing in the rules changes.
+
 Under rules 5 and earlier, `child.anchor`, `child.fork`, `task.delegate` and `task.cite` are unknown kinds, a
 genesis's `parent` and `federation` and a `task.create`'s `origin` aren't read, and `child.create` and `child.retire`
 are refused as types the rules don't support.

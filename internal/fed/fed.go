@@ -69,6 +69,22 @@ func (k Keys) sameWitnesses(o Keys) bool {
 	return qa == qb && slices.Equal(a, b)
 }
 
+// SameWitnesses says whether two keys name one witness rule: the same witnesses, by note key, and the same quorum.
+func (k Keys) SameWitnesses(o Keys) bool { return k.sameWitnesses(o) }
+
+// Same says whether two keys hold a checkpoint to the same things: host, tenure, witness rule and standbys' keys.
+func (k Keys) Same(o Keys) bool {
+	sb := func(k Keys) []string {
+		var out []string
+		for _, s := range k.Standbys {
+			out = append(out, s.Key+" "+s.VKey)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return k.HostKey == o.HostKey && k.Tenure == o.Tenure && k.sameWitnesses(o) && slices.Equal(sb(k), sb(o))
+}
+
 // MajorityQuorum says whether any two of the rule's quorums share a witness: 2·quorum > witnesses. A parent anchors
 // only children whose witness rule meets it.
 func (k Keys) MajorityQuorum() bool {

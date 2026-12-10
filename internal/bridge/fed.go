@@ -360,6 +360,15 @@ type ParentAnchor struct {
 	// AnchorStandbys is how many of this swarm's standbys must cosign a checkpoint the parent anchors, by the parent's
 	// policy as its last record proved it.
 	AnchorStandbys *int `json:"anchor_standbys,omitempty"`
+	// Checked is the tenure and size of the parent's checkpoint Keys come from: the bridge asks for the parent's
+	// handovers after it.
+	Checked *ParentPos `json:"checked,omitempty"`
+}
+
+// ParentPos is a parent checkpoint's tenure and size.
+type ParentPos struct {
+	Tenure int   `json:"tenure"`
+	Size   int64 `json:"size"`
 }
 
 func (b *Bridge) loadParentAnchor() {
@@ -443,7 +452,8 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	}
 	witnessed := b.parentWitnessed(ctx, got.Checkpoint.Origin, fl.Leaves[2].Value, got.Keys)
 	next := ParentAnchor{Keys: got.Keys, Hosts: parentHosts(fl.Leaves[2].Value, at),
-		AnchorStandbys: parentAnchorStandbys(fl.Leaves[2].Value)}
+		AnchorStandbys: parentAnchorStandbys(fl.Leaves[2].Value), Checked: &ParentPos{Tenure: got.Keys.Tenure,
+			Size: got.Checkpoint.Size}}
 	if held != nil {
 		next.Size, next.Root, next.Status = held.Size, held.Root, held.Status
 	}
@@ -534,11 +544,22 @@ func (b *Bridge) postFork(ctx context.Context, parent string, f *fed.Fork) {
 	}
 }
 
-// parentRecordAt reads and checks the parent's record of this swarm at a parent swarm URL.
+// parentRecordAt reads and checks the parent's record of this swarm at a parent swarm URL. It asks for the parent's
+// handovers after the checkpoint its keys come from and walks them, each checked under the keys before it, so it
+// follows the parent past key changes no record it read showed: a witness set the parent replaced, or a standby its
+// policy added that then took it over.
 func (b *Bridge) parentRecordAt(ctx context.Context, url, parent string, held *ParentAnchor) (*host.FederationLeaves,
 	*fed.Checked, error) {
+	from, q := ParentPos{}, ""
+	switch {
+	case held == nil:
+		q = "?since=0.0"
+	case held.Checked != nil:
+		from = *held.Checked
+		q = fmt.Sprintf("?since=%d.%d", from.Tenure, from.Size)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(url, "/")+"/federation/"+
-		b.cfg.SwarmID, nil)
+		b.cfg.SwarmID+q, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -560,6 +581,18 @@ func (b *Bridge) parentRecordAt(ctx context.Context, url, parent string, held *P
 		keys = held.Keys
 	} else if keys, err = parentGenesisKeys(fl.Genesis, parent); err != nil {
 		return nil, nil, err
+	}
+	at := from
+	for _, h := range fl.Handovers {
+		g, err := fed.CheckAnchor(parent, keys, 0, []byte(h.Checkpoint), h.Leaves)
+		if err != nil {
+			return nil, nil, fmt.Errorf("the parent's handover at entry %d: %w", h.Entry, err)
+		}
+		if g.Keys.Tenure < at.Tenure || g.Keys.Tenure == at.Tenure && g.Checkpoint.Size <= at.Size {
+			return nil, nil, fmt.Errorf("the parent's handover at entry %d is at tenure %d, size %d, not past "+
+				"tenure %d, size %d", h.Entry, g.Keys.Tenure, g.Checkpoint.Size, at.Tenure, at.Size)
+		}
+		keys, at = g.Keys, ParentPos{Tenure: g.Keys.Tenure, Size: g.Checkpoint.Size}
 	}
 	got, err := fed.CheckAnchor(parent, keys, 0, []byte(fl.Checkpoint), fl.Leaves)
 	if err != nil {
