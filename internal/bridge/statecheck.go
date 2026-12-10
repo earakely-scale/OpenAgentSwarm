@@ -181,10 +181,14 @@ func (b *Bridge) tenureCertLocked() *exitcert.Certificate {
 	if b.st.Tenure == 0 || b.frozen != nil || b.tenureBase < 1 || b.tenureBase >= b.entries.len() {
 		return nil
 	}
-	if b.tenureCertAt == b.tenureBase {
+	// The cache is the base entry's, not the base index's: an exit that skips a handoff's winner starts from the
+	// frozen log the winner took over, and the rebuild puts its host.exit, which carries the certificate, at the same
+	// index as the winner's, which carries none.
+	id := b.idAtLocked(b.tenureBase)
+	if b.tenureCertAt == b.tenureBase && b.tenureCertID == id {
 		return b.tenureCert
 	}
-	b.tenureCert, b.tenureCertAt = nil, b.tenureBase
+	b.tenureCert, b.tenureCertAt, b.tenureCertID = nil, b.tenureBase, id
 	r := b.entries.reader(&b.tree)
 	m, err := r.decoded(b.tenureBase)
 	r.close()
