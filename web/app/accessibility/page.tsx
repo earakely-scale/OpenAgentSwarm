@@ -98,15 +98,15 @@ export default function Accessibility() {
 
       <section className={s.section} aria-labelledby="easier">
         <h2 id="easier">Make it easier to read</h2>
-        <p className={s.intro}>Two settings of the site&apos;s own, kept in this browser. Your system&apos;s settings for motion, contrast and text size work too.</p>
+        <p className={s.intro}>Two settings of the site&apos;s own, kept in this browser. Your system&apos;s settings for motion and text size work too.</p>
         <Settings />
       </section>
 
       <section className={s.section} aria-labelledby="how">
         <h2 id="how">How it was tested</h2>
         <p className={s.intro}>
-          The site&apos;s own end-to-end suite holds it to most of this on every change, against a fake index of three swarms: a big one,
-          an empty one and a newborn one. A new problem axe finds on any page fails the build.
+          The site&apos;s own end-to-end suite holds it to most of this on every change, against a fake index of a big swarm, an empty one,
+          a newborn one, a locked one and quiet ones. A new problem axe finds on any page fails the build.
         </p>
         <ol className={s.methods}>
           {METHODS.map((m) => (

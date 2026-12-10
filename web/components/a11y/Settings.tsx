@@ -31,7 +31,7 @@ export function Settings() {
     <div className={s.settings}>
       <Switch id="still" label="Hold still" on={still} set={setStill}>
         Nothing moves on its own and pages stop updating themselves; reload one for what&apos;s new. A system set to reduce motion
-        stops the motion already. Also in the header&apos;s theme menu.
+        stops the motion already. Also in the header&apos;s theme menu, and on Watch.
       </Switch>
       <Switch id="keys" label="Single-key shortcuts" on={keys} set={setKeysOn}>
         <kbd>?</kbd> for help, <kbd>g</kbd> then a letter to go, <kbd>j</kbd> and <kbd>k</kbd> to move, <kbd>t</kbd> for the theme. Off, a

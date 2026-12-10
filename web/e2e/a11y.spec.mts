@@ -91,6 +91,21 @@ test.describe("colour", () => {
     expect(short, "WCAG 1.4.3 and 1.4.11, pair by pair").toEqual([]);
   });
 
+  test("with forced colours, the statement's switches still show on and off", async ({ page }) => {
+    test.skip(engine(page) !== "chromium", "forced colours are emulated in Chromium");
+    await open(page, "/accessibility");
+    await page.emulateMedia({ forcedColors: "active" });
+    const look = (name: string) =>
+      page.getByRole("switch", { name }).evaluate((el) => ({ on: el.getAttribute("aria-checked"), fill: getComputedStyle(el).backgroundColor, knob: getComputedStyle(el.querySelector("i")!).backgroundColor }));
+    const off = await look("Single-key shortcuts");
+    await page.getByRole("switch", { name: "Single-key shortcuts" }).click();
+    const on = await look("Single-key shortcuts");
+    await page.getByRole("switch", { name: "Single-key shortcuts" }).click();
+    expect(on.on, "the click turned it over").not.toBe(off.on);
+    for (const x of [on, off]) expect(x.knob, `${x.on}: the knob shows against the switch`).not.toBe(x.fill);
+    expect(on.fill, "on looks unlike off").not.toBe(off.fill);
+  });
+
   test("a text field's edge has 3:1 against what is around it", async ({ page }) => {
     for (const path of ["/swarms", `${big.base}/tasks`, `${big.base}/search`, "/start", "/docs"]) {
       await open(page, path);
@@ -230,6 +245,14 @@ test.describe("reflow and spacing", () => {
       expect(await overflow(page), "WCAG 1.4.10").toEqual([]);
     });
 
+  for (const [kind, path] of KINDS)
+    test(`a phone on its side scrolls nothing sideways: ${kind}`, async ({ page }) => {
+      test.skip(!(await touch(page)), "a phone's layout turned; the desktop projects check 320 pixels");
+      await page.setViewportSize({ width: 734, height: 343 });
+      await open(page, path);
+      expect(await overflow(page), "WCAG 1.3.4 and 1.4.10").toEqual([]);
+    });
+
   /** WCAG 1.4.12's spacing, on every element, as its bookmarklet sets it. */
   const SPACING = "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }";
 
@@ -279,30 +302,85 @@ test.describe("held still", () => {
     }
   });
 
-  // Each page once, in a context of its own: Firefox revalidates a page it has cached in the background when it's opened
-  // again, which Playwright takes for a navigation that never ends.
-  test("held still, no page reads itself again, until it's let go", async ({ page }) => {
+  // Each page once: Firefox revalidates a page it has cached in the background when it's opened again, which Playwright
+  // takes for a navigation that never ends. The page's clock runs a minute and more at once, past every interval a page
+  // reads or redraws itself on.
+  test("held still, no page reads itself again or changes what it says, until it's let go", async ({ page }) => {
     test.skip(await touch(page), "what a page reads is its script's, the same at every size; the desktop projects check it");
     test.slow();
     await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
-    const reads: string[] = [];
+    await page.clock.install();
+    let reads: string[] = [];
     page.on("request", (r) => {
       const at = new URL(r.url()).pathname;
       const h = r.headers();
-      const refresh = !!h["rsc"] && !h["next-router-prefetch"] && at === new URL(page.url()).pathname;
-      if (["/api/live", "/api/status", "/api/infrastructure"].includes(at) || at.endsWith("/stream") || refresh) reads.push(r.url());
+      if (at.startsWith("/api/") || at.endsWith("/stream") || (!!h["rsc"] && !h["next-router-prefetch"])) reads.push(at);
     });
-    for (const path of ["/status", "/infrastructure", big.base]) {
+    const says = () => page.evaluate(() => document.querySelector("main")!.innerText);
+    for (const path of ["/status", "/infrastructure", "/swarms", `/me#add=${big.base.slice(3)}/founder`, `${big.base}/agents`, `${big.base}/history`, `${big.base}/watch`, `${big.base}/log`, big.base]) {
       await open(page, path);
-      await page.waitForTimeout(6000);
+      await page.waitForLoadState("networkidle");
+      reads = [];
+      const before = await says();
+      for (let i = 0; i < 14; i++) await page.clock.runFor(5000);
       expect(reads, `${path} held still reads nothing again`).toEqual([]);
+      expect(await says(), `${path} held still says what it said`).toBe(before);
     }
     await page.evaluate(() => {
       localStorage.removeItem("oas:still");
       document.documentElement.removeAttribute("data-still");
       dispatchEvent(new Event("oas:still"));
     });
+    await page.clock.runFor(5000);
     await expect.poll(() => reads.length, { message: "let go, the swarm's page follows its swarm again", timeout: 15_000 }).toBeGreaterThan(0);
+  });
+
+  test("held still, a page says the time it was held at, which its times count from", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
+    for (const path of [big.base, `${big.base}/history`, `${big.base}/watch`, `${big.base}/days`]) {
+      await open(page, path);
+      const status = page.locator("[title^='Held still · ']").first();
+      await expect(status, `${path}: held still, not connecting`).toBeAttached();
+      await expect(page.locator("[title^='Connecting'], [title^='Live:']"), `${path}: nothing says it follows the swarm`).toHaveCount(0);
+    }
+    for (const path of ["/status", "/infrastructure"]) {
+      await open(page, path);
+      await expect(page.getByText(/held still at \d/i).first(), `${path}: when it was held, not how often it reads`).toBeVisible();
+    }
+  });
+
+  test("held still, the home page tells how a swarm works as a strip, with no Play or Pause", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
+    await open(page, "/");
+    await expect(page.getByRole("list", { name: "How a swarm works, step by step" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Pause|Play)$/ })).toHaveCount(0);
+  });
+
+  test("held still, the import graph draws its edges whole", async ({ page }) => {
+    test.skip(await touch(page), "the graph is the same at every size; the desktop projects check it");
+    await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
+    await open(page, `${big.base}/code/${enc(big.repo!)}`);
+    await page.getByRole("group", { name: "Map view" }).getByRole("button", { name: "Imports" }).click();
+    const edges = page.locator(".map-svg.imports .edges path");
+    await expect(edges.first()).toBeAttached();
+    const hidden = await edges.evaluateAll((ps) => ps.filter((p) => parseFloat(getComputedStyle(p).strokeDashoffset) !== 0 || getComputedStyle(p).strokeDasharray !== "none").length);
+    expect(hidden, "no edge waits on an animation that won't run").toBe(0);
+  });
+
+  test("Watch holds still from its own controls, where the header isn't", async ({ page }) => {
+    test.skip(!!test.info().project.use.reducedMotion, "a system that asks for less motion stops the motion already");
+    await open(page, `${big.base}/watch`);
+    const hold = page.getByRole("button", { name: "Hold still" });
+    await expect(hold).toHaveAttribute("aria-pressed", "false");
+    await hold.click();
+    await expect(page.locator("html")).toHaveAttribute("data-still", "");
+    await expect(hold).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("[title^='Held still · ']").first()).toBeAttached();
+    await expect(page.getByText(/^Held still · /).first(), "the clock says it's held, not ticking").toBeVisible();
+    await page.mouse.move(10, 10);
+    await page.mouse.move(640, 400);
+    await hold.click();
+    await expect(page.locator("html")).not.toHaveAttribute("data-still");
   });
 
   test("the header's menu holds the site still at once, and lets it go", async ({ page }) => {
@@ -545,4 +623,14 @@ test.describe("names and roles", () => {
       const h1 = await page.getByRole("heading", { level: 1 }).count();
       expect(h1, "one level-one heading").toBe(1);
     });
+
+  test("no control's name runs its words into the count drawn beside them", async ({ page }) => {
+    test.skip(await touch(page), "a name is the same at every size; the desktop projects check it");
+    for (const path of [big.base, `${big.base}/tasks`, `${big.base}/agents/founder`, `${big.base}/talk`, "/swarms", "/bench", `${big.base}/search?q=sq`]) {
+      await open(page, path);
+      const tree = await page.locator("body").ariaSnapshot();
+      const run = tree.split("\n").filter((l) => /- (link|button|tab|radio) "[A-Za-z][A-Za-z ]*[a-z][0-9][0-9,]*"/.test(l)).map((l) => l.trim());
+      expect(run, `${path}: WCAG 2.5.3, a name that begins with the words shown and says the count apart`).toEqual([]);
+    }
+  });
 });
