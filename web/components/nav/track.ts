@@ -48,6 +48,10 @@ function reached(href: string) {
 
 /** How long a move's view transition plays on once its page is shown: longer than any of a page's (moves.css). */
 const PLAYED_MS = 400;
+/** How long the root waits, once a fading move's page is shown, for the move's view transition to begin: a busy browser
+ * readies one well after it has drawn the page (Firefox on a loaded machine, over 400 ms after), and the fade's styles
+ * apply only while the root carries data-moving. */
+const BEGINS_MS = 4000;
 
 /** The address a link's move set off from, until the page it goes to is shown: what the progress bar waits on
  * (NavProgress). The router writes the new address as it shows the page, a move to another query on the same path
@@ -56,6 +60,11 @@ let from: string | undefined;
 /** The path that move goes to. */
 let to: string | undefined;
 let played: number | undefined;
+/** Which move is under way, and whether its view transition has begun (navBegins) and not yet ended. */
+let move = 0;
+let begun = false;
+let playing = false;
+const unmark = () => delete document.documentElement.dataset.moving;
 /** Whether the move under way waits on the server and has taken LATE_MS. */
 let late = false;
 let lateTimer: number | undefined;
@@ -79,6 +88,9 @@ function started(href: string) {
   from = location.href;
   to = url.pathname;
   late = false;
+  move++;
+  begun = false;
+  playing = false;
   window.clearTimeout(played);
   window.clearTimeout(lateTimer);
   if (!(Date.now() - (arrived.get(at) ?? -Infinity) < REACHED_MS))
@@ -106,15 +118,34 @@ export const navLate = () => late;
  * reader who doesn't ask for less motion. */
 export const navFades = () => from !== undefined && !late && !still?.matches;
 
-/** Marks the move done: its page is shown, or it gave up. */
+/** Marks the move done: its page is shown, or it gave up. The root keeps data-moving while the move's view transition
+ * plays, and for a fading move whose transition hasn't begun yet, until it begins or BEGINS_MS has passed. */
 export function navDone() {
   if (from === undefined) return;
+  const fading = navFades() && "startViewTransition" in document;
   from = undefined;
   to = undefined;
   late = false;
   window.clearTimeout(lateTimer);
-  played = window.setTimeout(() => delete document.documentElement.dataset.moving, PLAYED_MS);
+  window.clearTimeout(played);
+  if (!playing) played = window.setTimeout(unmark, fading && !begun ? BEGINS_MS : PLAYED_MS);
   tell();
+}
+
+/**
+ * Says that the fading move's view transition has begun (PageTransition's onUpdate), and returns what ends it, which
+ * React calls once the transition has finished: from then the root takes data-moving away, once the move is done.
+ */
+export function navBegins() {
+  const at = move;
+  begun = true;
+  playing = true;
+  window.clearTimeout(played);
+  return () => {
+    if (at !== move) return;
+    playing = false;
+    if (from === undefined) unmark();
+  };
 }
 
 /** A step through the history ends any move and changes the page in place, however soon after one. */

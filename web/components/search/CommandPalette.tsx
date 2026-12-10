@@ -195,9 +195,10 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   const router = useRouter();
   const here = useHere();
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<Found | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [answer, setAnswer] = useState<Found | null>(null);
   const [failed, setFailed] = useState("");
+  /** The query whose own search last answered or failed, since the palette last showed it. */
+  const [settled, setSettled] = useState("");
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState<Hit[]>([]);
   const [kept, setKept] = useState<Choice>("system");
@@ -237,23 +238,34 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   const query = q.trim().slice(0, 100);
   /** A # alone asks for declarations, by the name still to come. */
   const hashOnly = /^#+$/.test(query);
+  const typed = words(query).length > 0 && !hashOnly;
+  const key = `${here?.key ?? ""}\n${query}`;
+  const cached = typed ? answers.get(key) : undefined;
+  const found = typed ? (cached ?? answer) : null;
+  // A query shown again, after an answer that was partial or failed and so not kept, waits for the search it sets off:
+  // what settled is let go in the render that changes the query, before anything is drawn.
+  const [shown, setShown] = useState(key);
+  if (shown !== key) {
+    setShown(key);
+    setSettled("");
+  }
+  // Loading from the render that first shows a query, not from the effect after it: a list drawn in between would offer
+  // commands that the next render takes away, from under an Enter.
+  const loading = typed && !cached && settled !== key;
   useEffect(() => {
-    if (!words(query).length || hashOnly) {
-      setFound(null);
-      setLoading(false);
+    if (!typed) {
+      setAnswer(null);
       setFailed("");
       return;
     }
-    const key = `${here?.key ?? ""}\n${query}`;
     const known = answers.get(key);
     if (known) {
-      setFound(known);
+      setAnswer(known);
       setFailed("");
-      setLoading(false);
+      setSettled(key);
       return;
     }
     const ctl = new AbortController();
-    setLoading(true);
     const t = setTimeout(async () => {
       try {
         const p = new URLSearchParams({ q: query });
@@ -273,24 +285,23 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
         if (body.error) throw new Error(body.error);
         if (!body.partial) answers.set(key, body);
         if (answers.size > 40) answers.delete(answers.keys().next().value!);
-        setFound(body);
+        setAnswer(body);
         setFailed("");
       } catch (e) {
         if ((e as Error).name !== "AbortError") {
-          setFound(null);
+          setAnswer(null);
           setFailed((e as Error).message === BUSY ? "Search is busy right now; try again in a moment." : "Search can't reach the index right now.");
         }
       } finally {
-        if (!ctl.signal.aborted) setLoading(false);
+        if (!ctl.signal.aborted) setSettled(key);
       }
     }, DEBOUNCE_MS);
     return () => {
       clearTimeout(t);
       ctl.abort();
     };
-  }, [query, here?.key, hashOnly]);
+  }, [key, query, here?.key, typed]);
 
-  const typed = words(query).length > 0 && !hashOnly;
   const commands = useMemo((): Command[] => {
     const pick = (c: Choice) => () => {
       choose(c);

@@ -14,6 +14,7 @@ import { VerdictCard } from "@/components/Verdict";
 import { Markdown } from "@/components/Markdown";
 import { WatchItGrow } from "@/components/WatchItGrow";
 import { getFileLog, getFiles, getMap, getPaths } from "@/lib/api";
+import { creditsLines } from "@/lib/indexServes";
 import { clip, swarmPath } from "@/lib/format";
 import { intelLang } from "@/lib/intelTypes";
 import { codeNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
@@ -156,10 +157,11 @@ export default async function CodePage({ params }: Props) {
   const f = files.data;
   const pinned = ref !== "head";
   const atTree = f.type === "tree" && !pinned;
-  const [fileLog, map, ctx] = await Promise.all([
+  const [fileLog, map, ctx, credits] = await Promise.all([
     f.type === "blob" && f.path ? getFileLog(d.id, repo.name, f.path) : undefined,
     atTree ? getMap(d.id, repo.name) : undefined,
     textContext(d),
+    f.type === "blob" && !!f.blob?.text && !f.blob.binary && creditsLines(),
   ]);
   const life: LifeProps | undefined =
     f.type === "blob" && f.blob?.text && !f.blob.binary && fileLog?.ok && fileLog.data.length > 0
@@ -281,7 +283,7 @@ export default async function CodePage({ params }: Props) {
           ) : (
             <LatestCommit d={d} repo={repo} sha={f.ref} />
           )}
-          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} where={{ host: d.host, handle: d.handle, repo: repo.name }} life={life} changes={changes} />}
+          {f.type === "tree" ? <Tree d={d} repo={repo} f={f} refSeg={ref} /> : <FileBlob f={f} blob={f.blob!} ctx={ctx} navigable={navigable} credits={credits} where={{ host: d.host, handle: d.handle, repo: repo.name }} life={life} changes={changes} />}
           {f.type === "tree" && f.readme?.text && (
             <section className="card pad prose-card" style={{ marginTop: 16 }}>
               <h2 className="card-title mono">{f.readme.path.split("/").pop()}</h2>
@@ -345,6 +347,7 @@ async function FileBlob({
   blob,
   ctx,
   navigable,
+  credits,
   where,
   life,
   changes,
@@ -353,6 +356,8 @@ async function FileBlob({
   blob: Blob;
   ctx: Awaited<ReturnType<typeof textContext>>;
   navigable: boolean;
+  /** Whether the index credits the file's lines, so who wrote it is asked for. */
+  credits: boolean;
   where: { host: string; handle: string; repo: string };
   life?: LifeProps;
   changes: number;
@@ -385,7 +390,7 @@ async function FileBlob({
         </span>
       </div>
       {life && <div data-life-slot="" />}
-      {!blob.binary && !!blob.text && <WhoWroteLoader key={`${f.path}@${f.ref}`} host={where.host} handle={where.handle} repo={where.repo} path={f.path} refId={f.ref} />}
+      {credits && <WhoWroteLoader key={`${f.path}@${f.ref}`} host={where.host} handle={where.handle} repo={where.repo} path={f.path} refId={f.ref} />}
       {blob.binary ? (
         <p className="faint pad">
           A binary file; the index doesn&apos;t show its contents.

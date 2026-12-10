@@ -158,13 +158,29 @@
   background: var(--ink-2);
 }
 
+/* An entry that just arrived lights up once; its faint text reads brighter while the light fades, so it keeps its
+   contrast on the tint. */
 .fresh {
   animation: arrive 2.4s ease-out;
+}
+
+.fresh .muted,
+.fresh .faint,
+.fresh .preview,
+.fresh .meta,
+.fresh :global(.faint) {
+  animation: arrive-faint 2.4s ease-out;
 }
 
 @keyframes arrive {
   from {
     background: color-mix(in srgb, var(--amber) 16%, transparent);
+  }
+}
+
+@keyframes arrive-faint {
+  from {
+    color: var(--text-2);
   }
 }
 
@@ -391,7 +407,12 @@ a.who:hover,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fresh {
+  .fresh,
+  .fresh .muted,
+  .fresh .faint,
+  .fresh .preview,
+  .fresh .meta,
+  .fresh :global(.faint) {
     animation: none;
   }
 }

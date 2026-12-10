@@ -1,0 +1,36 @@
+/* The room the summary over the code takes, held while the index is asked who wrote the file, so that the code and its
+   names don't move under a reader when it comes: WhoWrote.module.css's .summary drawn empty, its bar, a line of its
+   words (two on a phone, where they wrap), and its toggle's height. */
+.slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+}
+
+.bar {
+  grid-column: 1 / -1;
+  height: 4px;
+}
+
+.said {
+  min-height: 1lh;
+}
+
+.toggle {
+  visibility: hidden;
+}
+
+@media (max-width: 640px) {
+  .slot {
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 14px;
+  }
+
+  .said {
+    min-height: 2lh;
+  }
+}

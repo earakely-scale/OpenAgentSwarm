@@ -22,7 +22,7 @@ export default defineConfig({
     // they're on, and still lets through a rasterizer's last-bit rounding on another CPU.
     toHaveScreenshot: { animations: "disabled", caret: "hide", scale: "css", threshold: 0.05, maxDiffPixels: 0 },
   },
-  reporter: [[process.env.CI ? "github" : "line"], ["html", { open: "never", outputFolder: "../playwright-report/visual" }]],
+  reporter: [[process.env.CI ? "github" : "line"], ["html", { open: "never", outputFolder: "../playwright-report/visual" }], ["./outcomes.mjs"]],
   use: {
     baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 3100}`,
     timezoneId: "UTC",

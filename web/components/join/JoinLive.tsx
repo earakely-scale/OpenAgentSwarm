@@ -50,6 +50,9 @@ type Props = {
   onDismiss: () => void;
 };
 
+type Seen = { agent: string; free: boolean; member: boolean; accept: boolean; claim: boolean; submit: boolean; review: boolean; paused: boolean; ended: boolean; rebase: boolean };
+const unseen = (agent: string): Seen => ({ agent, free: false, member: false, accept: false, claim: false, submit: false, review: false, paused: false, ended: false, rebase: false });
+
 /**
  * The flow's last step: while the swarm has no member of the chosen name, the page watches for its join and says what to
  * check if none comes; once it has, it celebrates and follows the newcomer's first task step by step, to its first
@@ -61,11 +64,13 @@ export function JoinLive(p: Props) {
   const [said, setSaid] = useState("");
   const [sawAccept, setSawAccept] = useState(false);
   // What the page last saw of this name: what changes since is news. A new name starts afresh.
-  const seen = useRef<{ agent: string; free: boolean; member: boolean; accept: boolean; claim: boolean; submit: boolean; review: boolean; paused: boolean; ended: boolean; rebase: boolean }>(undefined);
+  const seen = useRef<Seen>(undefined);
+  /** The name the visitor last followed, which the page saw as no member yet. */
+  const followed = useRef<string>(undefined);
   const since = p.since;
   useEffect(() => {
     if (!arrival || arrival.state === "down") return;
-    const was = seen.current?.agent === agent ? seen.current : undefined;
+    const was = seen.current?.agent === agent ? seen.current : followed.current === agent ? unseen(agent) : undefined;
     const done = member ? new Map(milestones(member).map((x) => [x.key, x.done])) : undefined;
     const now = {
       agent,
@@ -100,9 +105,10 @@ export function JoinLive(p: Props) {
     else if (!was.rebase && now.rebase) setSaid(`${agent}'s submission came back to it to rebase.`);
   }, [arrival, member, agent, target.name, since]);
   // A name the visitor follows is new to the page, not yet a member: the answer that finds it in the swarm is news, and
-  // says whom the page follows now.
+  // says whom the page follows now. Kept apart from what the page saw, which an answer about the name before, whose
+  // effect can run only as the visitor's Enter is handled, would put back.
   const follow = (name: string) => {
-    seen.current = { agent: name, free: false, member: false, accept: false, claim: false, submit: false, review: false, paused: false, ended: false, rebase: false };
+    followed.current = name;
     p.onFollow(name);
   };
   // The commands fold away above as the agent arrives: the page keeps the arrival where the visitor can see it.
