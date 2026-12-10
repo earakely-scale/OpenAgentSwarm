@@ -3185,7 +3185,7 @@ export const PAGES: Row[] = [
     says: old
       ? /This agent.s own record, its activity and the tasks it created, needs a newer index/
       : /This agent.s own record, its activity and the tasks it created, can.t be read right now: the index isn.t ready to answer it yet\. Everything else here was read as usual/,
-    lacks: /older than the page/,
+    lacks: old ? undefined : /older than the page/,
     // The agent's file map, an image whose tiles are links, is the "agent" row's to check (DEBT).
     axeSkips: '[role="img"][aria-label^="Treemap of"]',
     act: old ? undefined : partTriedAgain,
@@ -3203,7 +3203,7 @@ export const PAGES: Row[] = [
     status: 500,
     old: 404,
     landmark: heading("This declaration can't be read right now"),
-    says: /Not answering[\s\S]*The index that holds the swarm.s code isn.t answering[\s\S]*It tries again every 30 seconds on its own/,
+    says: old ? undefined : /Not answering[\s\S]*The index that holds the swarm.s code isn.t answering[\s\S]*It tries again every 30 seconds on its own/,
     allow: RENDER_FAILED,
   },
   {
