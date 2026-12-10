@@ -16,6 +16,17 @@
 (* Consistency, Settle, KeepAnchors, SameTenure and KeepSettled switch on *)
 (* the rules the design adds; off, the model is a parent without them,    *)
 (* whose counterexamples the *-prefix configs keep.                       *)
+(*                                                                         *)
+(* With Reparent the child may move to a second parent (parent.set),      *)
+(* which adopts it (child.adopt: a first anchor from a vote, as a rebind  *)
+(* from nothing) and anchors, settles and cites it in a log of its own.   *)
+(* The first parent can still anchor the child's checkpoints from before  *)
+(* the move, whose state names it, and settle and cite them, unseen: the  *)
+(* child's bridges read only the parent they name. KeepFloor keeps the    *)
+(* newest anchor they saw across the move and raises it to a witnessed    *)
+(* checkpoint past the move; HoldExits has them sign no exit until it has *)
+(* risen; RetireFirst moves the child only after the first parent retired *)
+(* it, after which it anchors, settles and cites nothing more of it.      *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
@@ -35,11 +46,17 @@ CONSTANTS
     Settle,         \* a citation needs a settled anchor: one the child's bridges saw in its window
     KeepAnchors,    \* a child bridge signs no exit whose base is below the newest anchor it saw
     SameTenure,     \* fork evidence is two checkpoints of one tenure, the tenure of the last anchor
-    KeepSettled     \* an anchor of a later tenure overtakes the unsettled ones only if it extends the settled one
+    KeepSettled,    \* an anchor of a later tenure overtakes the unsettled ones only if it extends the settled one
+    Reparent,       \* the child may move to a second parent, which adopts it
+    KeepFloor,      \* the child's bridges keep their floor across the move and raise it past the move
+    HoldExits,      \* they sign no exit after the move until the floor has risen
+    RetireFirst,    \* the first parent retires the child before it moves
+    MaxParent2      \* bound on the second parent's anchors, settlings and citations
 
 ASSUME Quorum \in 1..Cardinality(Witnesses) /\ FaultyW \subseteq Witnesses
 ASSUME MaxLen >= 2 /\ MaxSigned >= 1 /\ MaxTenure \in Nat /\ MaxParent \in Nat /\ MaxParentExits \in Nat
 ASSUME {FaultyHost, Rebind, Consistency, Settle, KeepAnchors, SameTenure, KeepSettled} \subseteq BOOLEAN
+ASSUME {Reparent, KeepFloor, HoldExits, RetireFirst} \subseteq BOOLEAN /\ MaxParent2 \in Nat
 
 Genesis == <<"g">>
 ExitEntry == "x"
@@ -54,9 +71,15 @@ VARIABLES
     cos,     \* the cosignatures: <<witness, checkpoint>>
     seen,    \* the newest anchor the child's bridges saw (kept on disk, so a parent exit doesn't take it back)
     plog,    \* the parent's log of federation events: [k, cp, i]
-    pexits
+    pexits,
+    moved,   \* the child's state names the second parent
+    moveAt,  \* the child's log's length at the move: its checkpoints up to it name the first parent
+    raised,  \* the bridges' floor has risen past the move
+    retired, \* the first parent retired the child
+    plog2    \* the second parent's log of the child's anchors, settlings and citations
 
-vars == <<ten, hlog, signed, cos, seen, plog, pexits>>
+fedvars == <<moved, moveAt, raised, retired, plog2>>
+vars == <<ten, hlog, signed, cos, seen, plog, pexits, moved, moveAt, raised, retired, plog2>>
 
 IsPrefix(s, t) == Len(s) <= Len(t) /\ SubSeq(t, 1, Len(s)) = s
 Compatible(s, t) == IsPrefix(s, t) \/ IsPrefix(t, s)
@@ -95,10 +118,13 @@ TypeOK ==
     /\ seen \in Seq(Vals \cup {"g", ExitEntry})
     /\ \A j \in 1..Len(plog) : plog[j].k \in {"anchor", "settle", "cite", "fork", "rebind", "overtake"}
     /\ pexits \in 0..MaxParentExits
+    /\ moved \in BOOLEAN /\ raised \in BOOLEAN /\ retired \in BOOLEAN /\ moveAt \in 0..MaxLen
+    /\ \A j \in 1..Len(plog2) : plog2[j].k \in {"anchor", "settle", "cite"}
 
 Init ==
     /\ ten = 0 /\ hlog = Genesis /\ signed = {} /\ cos = {} /\ seen = <<>>
     /\ plog = <<>> /\ pexits = 0
+    /\ moved = FALSE /\ moveAt = 0 /\ raised = FALSE /\ retired = FALSE /\ plog2 = <<>>
 
 (******************************* The child ********************************)
 
@@ -106,7 +132,7 @@ Init ==
 Send(v) ==
     /\ Len(hlog) < MaxLen
     /\ hlog' = Append(hlog, v)
-    /\ UNCHANGED <<ten, signed, cos, seen, plog, pexits>>
+    /\ UNCHANGED <<ten, signed, cos, seen, plog, pexits>> /\ UNCHANGED fedvars
 
 \* The host signs a checkpoint of the log it serves; a faulty first host signs any log it likes.
 Sign(log) ==
@@ -114,7 +140,7 @@ Sign(log) ==
        \/ FaultyHost /\ ten = 0 /\ log \in ZeroLogs
     /\ [t |-> ten, log |-> log] \notin signed /\ Cardinality(signed) < MaxSigned
     /\ signed' = signed \cup {[t |-> ten, log |-> log]}
-    /\ UNCHANGED <<ten, hlog, cos, seen, plog, pexits>>
+    /\ UNCHANGED <<ten, hlog, cos, seen, plog, pexits>> /\ UNCHANGED fedvars
 
 \* A witness cosigns a checkpoint of the tenure's origin only if it extends the last one it cosigned there; a faulty
 \* witness cosigns anything. (Cosigning an earlier tenure's checkpoints after an exit adds nothing a cosignature before
@@ -123,15 +149,15 @@ Cosign(w, cp) ==
     /\ cp \in signed /\ cp.t = ten /\ <<w, cp>> \notin cos
     /\ w \in FaultyW \/ \A c \in signed : <<w, c>> \in cos /\ c.t = cp.t => IsPrefix(c.log, cp.log)
     /\ cos' = cos \cup {<<w, cp>>}
-    /\ UNCHANGED <<ten, hlog, signed, seen, plog, pexits>>
+    /\ UNCHANGED <<ten, hlog, signed, seen, plog, pexits>> /\ UNCHANGED fedvars
 
 \* The child's bridges read the parent's newest anchor and keep it if their replica holds it. One that doesn't is the
 \* evidence ReportFork posts, or a reason not to let the anchor settle.
 SeeAnchor ==
-    /\ Last /= NoCp
+    /\ ~moved /\ Last /= NoCp
     /\ IsPrefix(Last.log, hlog) /\ ~IsPrefix(Last.log, seen)
     /\ seen' = Last.log
-    /\ UNCHANGED <<ten, hlog, signed, cos, plog, pexits>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, plog, pexits>> /\ UNCHANGED fedvars
 
 \* An exit: two-thirds of the child's exit electorate sign a base, a witnessed checkpoint of this tenure that the target
 \* standby cosigned, and the standby takes over from it, logging its host.exit at the base.
@@ -139,9 +165,10 @@ Exit(cp) ==
     /\ ten < MaxTenure
     /\ cp \in signed /\ cp.t = ten /\ Witnessed(cp) /\ Len(cp.log) < MaxLen
     /\ KeepAnchors => IsPrefix(seen, cp.log)
+    /\ HoldExits /\ moved => raised
     /\ ten' = ten + 1
     /\ hlog' = Append(cp.log, ExitEntry)
-    /\ UNCHANGED <<signed, cos, seen, plog, pexits>>
+    /\ UNCHANGED <<signed, cos, seen, plog, pexits>> /\ UNCHANGED fedvars
 
 (******************************* The parent *******************************)
 
@@ -153,21 +180,23 @@ Extending(cp) == IsPrefix(Last.log, cp.log) /\ cp.log /= Last.log
 Overtaking(cp) == cp.t > Last.t /\ (KeepSettled => IsPrefix(LastSettled.log, cp.log)) /\ ~IsPrefix(Last.log, cp.log)
 Anchor(cp) ==
     /\ cp \in signed /\ Witnessed(cp) /\ ~Forked /\ ~Full
+    /\ ~retired /\ (moved => Len(cp.log) <= moveAt)
     /\ cp.t >= Last.t
     /\ IF Consistency THEN Extending(cp) \/ Overtaking(cp)
        ELSE cp.t > Last.t \/ Len(cp.log) > Len(Last.log)
     /\ plog' = Append(plog, Event(IF Consistency /\ Overtaking(cp) THEN "overtake" ELSE "anchor", cp, 0))
-    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>> /\ UNCHANGED fedvars
 
 \* A tick past an anchor's window settles it. With Settle, the window is long enough for the child's bridges to see the
 \* anchor and to object to one their replicas don't hold; the model gives them that time by settling only an anchor
 \* they kept.
 SettleAnchor(j) ==
     /\ j \in AnchorIdx /\ j >= EpochStart /\ ~Forked /\ ~Full
-    /\ ~Settled(plog[j].cp)
-    /\ Settle => IsPrefix(plog[j].cp.log, seen)
+    /\ ~Settled(plog[j].cp) /\ ~retired
+    \* After the move the child's bridges read the first parent no more: its windows pass unwatched.
+    /\ Settle => IsPrefix(plog[j].cp.log, seen) \/ moved
     /\ plog' = Append(plog, Event("settle", plog[j].cp, 0))
-    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>> /\ UNCHANGED fedvars
 
 \* task.cite: a parent task delegated to the child is accepted on a proof that the child accepted its result, the
 \* entry at position i, in an anchor's state: with Settle a settled anchor, without it any.
@@ -175,34 +204,99 @@ Cite(j, i) ==
     /\ j \in AnchorIdx /\ ~Forked /\ ~Full
     /\ Settle => Settled(plog[j].cp)
     /\ i \in 2..Len(plog[j].cp.log) /\ plog[j].cp.log[i] \in Vals
-    /\ ~Cited(SubSeq(plog[j].cp.log, 1, i))
+    /\ ~Cited(SubSeq(plog[j].cp.log, 1, i)) /\ ~retired
     /\ plog' = Append(plog, Event("cite", plog[j].cp, i))
-    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>> /\ UNCHANGED fedvars
 
 \* child.fork: anyone posts two checkpoints the parent's rules can check; the child is frozen.
 ReportFork(c1, c2) ==
-    /\ ~Forked /\ ForkPair(c1, c2)
+    /\ ~Forked /\ ForkPair(c1, c2) /\ ~moved /\ ~retired
     /\ plog' = Append(plog, Event("fork", c1, 0))
-    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>> /\ UNCHANGED fedvars
 
 \* child.rebind: the parent's voters name a witnessed checkpoint of the child's current tenure to anchor from, when the
 \* child is frozen or its log no longer extends the last anchor. The rules take it only if it extends every settled
 \* anchor, so what was cited stays.
 DoRebind(cp) ==
-    /\ Rebind
+    /\ Rebind /\ ~moved /\ ~retired
     /\ Forked \/ ~IsPrefix(Last.log, hlog)
     /\ cp \in signed /\ cp.t = ten /\ Witnessed(cp) /\ IsPrefix(cp.log, hlog)
     /\ IsPrefix(LastSettled.log, cp.log)
     /\ Cardinality(Idx("rebind")) < MaxTenure + 1
     /\ plog' = Append(plog, Event("rebind", cp, 0))
-    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>> /\ UNCHANGED fedvars
 
 \* The parent's host fails and its members leave it: the log goes back to a base, and what came after is posted again.
 ParentExit(k) ==
     /\ pexits < MaxParentExits /\ k < Len(plog)
     /\ plog' = SubSeq(plog, 1, k)
     /\ pexits' = pexits + 1
-    /\ UNCHANGED <<ten, hlog, signed, cos, seen>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen>> /\ UNCHANGED fedvars
+
+(*************************** Moving to a second parent ***************************)
+
+\* child.retire in the first parent: it anchors, settles and cites nothing more of the child.
+Retire ==
+    /\ RetireFirst /\ ~retired /\ ~moved
+    /\ retired' = TRUE
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, plog, pexits, moved, moveAt, raised, plog2>>
+
+\* parent.set in the child: its later states name the second parent. Its bridges read the second from now on and keep
+\* their floor, or, without KeepFloor, start again from nothing.
+Move ==
+    /\ Reparent /\ ~moved /\ (RetireFirst => retired)
+    /\ moved' = TRUE /\ moveAt' = Len(hlog)
+    /\ seen' = IF KeepFloor THEN seen ELSE <<>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, plog, pexits, raised, retired, plog2>>
+
+\* The bridges raise their floor to a witnessed checkpoint of the tenure at or past the move.
+Raise(cp) ==
+    /\ moved /\ KeepFloor /\ ~raised
+    /\ cp \in signed /\ cp.t = ten /\ Witnessed(cp) /\ IsPrefix(cp.log, hlog) /\ Len(cp.log) >= moveAt
+    /\ IsPrefix(seen, cp.log)
+    /\ seen' = cp.log /\ raised' = TRUE
+    /\ UNCHANGED <<ten, hlog, signed, cos, plog, pexits, moved, moveAt, retired, plog2>>
+
+Idx2(k) == {j \in 1..Len(plog2) : plog2[j].k = k}
+Last2 == IF Idx2("anchor") = {} THEN NoCp ELSE plog2[Max(Idx2("anchor"))].cp
+Settled2(cp) == \E j \in Idx2("settle") : plog2[j].cp = cp
+Cited2(log) == \E j \in Idx2("cite") : SubSeq(plog2[j].cp.log, 1, plog2[j].i) = log
+Full2 == Len(plog2) >= MaxParent2
+
+\* child.adopt in the second parent: its voters name a witnessed checkpoint of the child's tenure past the move.
+Adopt(cp) ==
+    /\ moved /\ plog2 = <<>> /\ ~Full2
+    /\ cp \in signed /\ cp.t = ten /\ Witnessed(cp) /\ IsPrefix(cp.log, hlog) /\ Len(cp.log) > moveAt
+    /\ plog2' = <<Event("anchor", cp, 0)>>
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, plog, pexits, moved, moveAt, raised, retired>>
+
+\* The second parent's next anchor extends its last.
+Anchor2(cp) ==
+    /\ moved /\ plog2 /= <<>> /\ ~Full2
+    /\ cp \in signed /\ Witnessed(cp) /\ cp.t >= Last2.t /\ IsPrefix(Last2.log, cp.log) /\ cp.log /= Last2.log
+    /\ plog2' = Append(plog2, Event("anchor", cp, 0))
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, plog, pexits, moved, moveAt, raised, retired>>
+
+\* The child's bridges read the second parent's newest anchor.
+SeeAnchor2 ==
+    /\ moved /\ Last2 /= NoCp
+    /\ IsPrefix(Last2.log, hlog) /\ IsPrefix(seen, Last2.log) /\ seen /= Last2.log
+    /\ seen' = Last2.log
+    /\ UNCHANGED <<ten, hlog, signed, cos, plog, pexits, moved, moveAt, raised, retired, plog2>>
+
+SettleAnchor2(j) ==
+    /\ j \in Idx2("anchor") /\ ~Settled2(plog2[j].cp) /\ ~Full2
+    /\ Settle => IsPrefix(plog2[j].cp.log, seen)
+    /\ plog2' = Append(plog2, Event("settle", plog2[j].cp, 0))
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, plog, pexits, moved, moveAt, raised, retired>>
+
+Cite2(j, i) ==
+    /\ j \in Idx2("anchor") /\ ~Full2
+    /\ Settle => Settled2(plog2[j].cp)
+    /\ i \in 2..Len(plog2[j].cp.log) /\ plog2[j].cp.log[i] \in Vals
+    /\ ~Cited2(SubSeq(plog2[j].cp.log, 1, i))
+    /\ plog2' = Append(plog2, Event("cite", plog2[j].cp, i))
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, plog, pexits, moved, moveAt, raised, retired>>
 
 Next ==
     \/ \E v \in Vals : Send(v)
@@ -216,6 +310,14 @@ Next ==
     \/ \E c1, c2 \in signed : ReportFork(c1, c2)
     \/ \E cp \in signed : DoRebind(cp)
     \/ \E k \in 0..Len(plog) : ParentExit(k)
+    \/ Retire
+    \/ Move
+    \/ \E cp \in signed : Raise(cp)
+    \/ \E cp \in signed : Adopt(cp)
+    \/ \E cp \in signed : Anchor2(cp)
+    \/ SeeAnchor2
+    \/ \E j \in 1..Len(plog2) : SettleAnchor2(j)
+    \/ \E j \in 1..Len(plog2), i \in 2..MaxLen : Cite2(j, i)
 
 Spec == Init /\ [][Next]_vars
 
@@ -243,7 +345,8 @@ CitedWitnessed ==
 \* The safety core: every result the parent's log cites is in the history the child's members hold, through every exit
 \* of the child and of the parent.
 CitedKept ==
-    \A j \in Idx("cite") : IsPrefix(SubSeq(plog[j].cp.log, 1, plog[j].i), hlog)
+    /\ \A j \in Idx("cite") : IsPrefix(SubSeq(plog[j].cp.log, 1, plog[j].i), hlog)
+    /\ \A j \in Idx2("cite") : IsPrefix(SubSeq(plog2[j].cp.log, 1, plog2[j].i), hlog)
 
 \* Once fork evidence is logged, the parent anchors, settles and cites nothing of the child until its voters rebind it.
 ForkFreezes ==

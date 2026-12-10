@@ -374,7 +374,7 @@ wants the child's side too adds the anchored child checkpoint and checks its wit
 | False state root in a child | Nothing the rules can check | `FORK` with `false-state-<size>.checkpoint` | The child exits; see below |
 | Parent host stalls or exits | | Anchors stop | The parent exits as any swarm; members post the dropped anchors and citations again. Children run on, and their bridges keep the newest anchor they saw |
 | Parent forks | Parent's own alarms | A child bridge reads a witnessed parent checkpoint, so it sees one parent history | The parent exits as any swarm |
-| Child leaves (`parent.set` to none) | Its next anchor fails rule 8 | | The parent retires it by vote; its citations stay |
+| Child leaves (`parent.set` to none) | Its next anchor of a later checkpoint fails rule 8 | Its bridges stop reading the parent, keeping their floor | The parent retires it by vote, first if it can (question 29); its citations stay |
 
 **Fork evidence.** `child.fork` = `{"child", "a", "b", "consistency"}`: two checkpoints of the child's recorded tenure,
 each signed by `c.host_key` and cosigned by `c.witness_quorum` of `c.witnesses`, with `a.size ≤ b.size`. They are a
@@ -506,7 +506,7 @@ standbys, and at most `pending_anchors` small anchor records each.
   `rules.set` allows, to rules 6.
 - **Moving a child to another parent**: the old parent retires it, the child passes `parent.set` naming the new one,
   the new parent adopts it. Citations in the old parent stay.
-- **Leaving a federation**: the child passes `parent.set` to none; the parent retires it.
+- **Leaving a federation**: the parent retires the child, then the child passes `parent.set` to none.
 
 ### Adopting, re-parenting and the federation policy
 
@@ -552,8 +552,9 @@ retired child too, from a checkpoint that extends its settled anchor), and for t
 
 The child's side of an adoption is a `parent.set` and nothing else: its bridges read the new parent's record from then
 on, and a member in both swarms asks for the material and proposes the adoption. Moving a child is a `child.retire`
-in the old parent (or nothing, once the old parent's anchors fail rule 8), `parent.set` in the child, and
-`child.adopt` in the new one; leaving is `parent.set` to `""`.
+in the old parent, then `parent.set` in the child, and `child.adopt` in the new one, in that order (question 29: an
+old parent that hasn't retired the child can still settle anchors of it nobody watches); leaving is `child.retire`
+then `parent.set` to `""`.
 
 Built: the state's `policy.set` of rules 6 and the four windows, `parent.set`, `child.adopt`, a rebind of a retired
 child, each anchor's settle round and the floor (`internal/state/fed6.go`, `rules5.go`); the bridges' re-parenting
@@ -564,9 +565,9 @@ checker's own rules-6 state machine passes too, and which catch each of six muta
 `TestFederationAdoptsALiveSwarmAndItMovesOn`, a live swarm that votes a parent, is adopted, votes another, keeps the
 first's anchor as its floor and is adopted again, while the first's next anchor of it is refused. `TestPropertyRules6`'s
 generated logs adopt live swarms, name parents and set the federation policy and windows, valid and not, and six of
-them, which reach each of those, are conformance vectors the Python checker replays. Not built: the model's adoption
-and re-parent (`Anchor.tla`: a first anchor from a vote, as a rebind from nothing, and the child's history under a
-second parent, `CitedKept` over both, with a config that drops the kept floor and must violate `CitedKept`).
+them, which reach each of those, are conformance vectors the Python checker replays. The model has the move and the
+adoption (`Anchor.tla`, `Reparent`: a first anchor from a vote, as a rebind from nothing, and the child's history
+under a second parent, `CitedKept` over both): see [The model](#the-model), item 5.
 
 It opened questions 21 to 27, under [Open questions](#open-questions), each built as recommended.
 
@@ -609,6 +610,11 @@ What the model changed in the design, which was written with it:
    tenures.
 4. Overtaking, which the state vectors found (above), is in the model too, bounded by the settled anchor
    (`overtake-prefix`).
+5. Moving a child to a second parent (`Reparent`): `reparent` passes `Safety`, `CitedKept` over both parents' logs,
+   when the old parent retires the child first and the bridges keep their floor; without the floor (`reparent-prefix`)
+   an exit drops a cited result; and a child that moves before its old parent retires it (`reparent-unretired`) leaves
+   the old parent settling and citing anchors nobody watches, one of a branch an exit dropped among them, which no floor
+   can keep (question 29).
 
 ## Implementation
 
@@ -731,8 +737,7 @@ material without a standby's cosignature the parent needs (`TestChaosFederationS
 
 Left to do, in the order they matter:
 
-1. The model for adoption and re-parenting ([Adopting, re-parenting and the federation
-   policy](#adopting-re-parenting-and-the-federation-policy)).
+1. Question 29's last part: a bridge reading its old parent until it shows the child retired.
 2. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.
 
@@ -844,8 +849,9 @@ Questions 21 to 27 are built as recommended, for the owner's review.
 29. **What keeps an old parent's anchors after a child moves?** The old parent can still anchor the child's checkpoints
     from before its `parent.set` (their state names it), and settle and cite them, while the child's bridges read only
     the new parent. *Built: a bridge raises its exit floor to its first final checkpoint past the point where it found
-    the swarm had moved, which is past every such checkpoint. Recommended besides: move a child in the documented order,
-    the old parent retiring it first, which anchors and cites nothing more of it; what remains is the few seconds
-    between the `parent.set` and the raised floor, in which an exit below an anchor the old parent posts then could
-    still drop it. Closing those too needs the old parent's rules to refuse an anchor of a child whose later checkpoint
-    they've seen name another parent, or the bridges to read the old parent until its record shows the child retired.*
+    the swarm had moved, which keeps every such checkpoint of the child's history from then on. Recommended besides,
+    and what the model needs (`reparent` passes, `reparent-unretired` doesn't): move a child only after the old parent
+    retired it, which then anchors, settles and cites nothing more of it. An unretired move leaves the old parent
+    settling anchors nobody watches, among them one of a branch an exit dropped before the move, which no floor keeps.
+    The rules can't see the old parent's state to enforce the order; a bridge could keep reading the old parent, and
+    raising `ANCHOR`, until its record shows the child retired (not built).*
