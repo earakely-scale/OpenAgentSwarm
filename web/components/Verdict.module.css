@@ -8,13 +8,6 @@
   color: var(--text);
 }
 
-/* A thumb's height on a phone, as the swarm's other pills there. */
-@media (pointer: coarse), (max-width: 640px) {
-  .pill {
-    min-height: 44px;
-  }
-}
-
 /* On a narrow screen the check's details give way, cut short, rather than widen the page; the pill's title has them. */
 .meta {
   min-width: 0;

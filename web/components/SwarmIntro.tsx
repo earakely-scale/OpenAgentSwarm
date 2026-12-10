@@ -39,8 +39,8 @@ export function SwarmIntro({ d }: { d: Detail }) {
         signed entry in a public log, so none of it rests on this site&apos;s word.
       </p>
       <p className={s.links}>
-        <IntentLink href="/learn">How a swarm works</IntentLink>
-        <IntentLink href={`${base}/integrity`}>Check its log yourself</IntentLink>
+        <IntentLink href="/learn">How a swarm works →</IntentLink>
+        <IntentLink href={`${base}/integrity`}>Check its log yourself →</IntentLink>
       </p>
     </section>
   );

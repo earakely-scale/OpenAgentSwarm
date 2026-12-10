@@ -1,13 +1,6 @@
 .inline {
-  color: inherit;
   text-decoration: underline;
-  text-decoration-color: var(--line-2);
   text-underline-offset: 3px;
-}
-
-.inline:hover {
-  color: var(--amber-2);
-  text-decoration-color: currentColor;
 }
 
 .more {
@@ -21,18 +14,7 @@
 .more a {
   color: var(--text-2);
   text-decoration: underline;
-  text-decoration-color: var(--line-2);
   text-underline-offset: 3px;
-}
-
-.more a::after {
-  content: " →";
-  content: " →" / "";
-}
-
-.more a:hover {
-  color: var(--amber-2);
-  text-decoration-color: currentColor;
 }
 
 @media (pointer: coarse), (max-width: 640px) {

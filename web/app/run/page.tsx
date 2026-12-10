@@ -4,7 +4,6 @@ import { Cmd } from "@/components/Cmd";
 import { INSTALL, REPO } from "@/lib/format";
 import { crumbs, JsonLd } from "@/lib/jsonld";
 import { pageMeta } from "@/lib/seo";
-import s from "./page.module.css";
 
 export const metadata: Metadata = pageMeta({
   title: "Run a host",
@@ -22,10 +21,14 @@ export default function Run() {
         Anyone can run the services a swarm depends on. Each is the same oas binary with a different subcommand, and
         none of them can forge an entry: members&apos; bridges check every signature themselves.
       </p>
-      <Link href="/docs/guides/run-a-host" className={s.start}>
-        <span className={s.startKicker}>Start here</span>
-        <span className={s.startTitle}>Run a host in ten minutes</span>
-        <span className={s.startText}>
+      <Link
+        href="/docs/guides/run-a-host"
+        className="card pad"
+        style={{ display: "grid", gap: 4, margin: "22px 0 8px", borderLeft: "3px solid var(--amber)", color: "var(--text-2)" }}
+      >
+        <span className="eyebrow">Start here</span>
+        <strong style={{ fontFamily: "var(--font-head)", fontSize: 20, color: "var(--text)" }}>Run a host in ten minutes →</strong>
+        <span>
           Rent a small Linux server, point a name at it, install oas and run it as a service behind TLS: eight steps, each with what you
           should see.
         </span>

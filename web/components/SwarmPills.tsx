@@ -21,9 +21,9 @@ export function SwarmPills({ d }: { d: Detail }) {
   const relay = i ? (i.relay_omissions === 0 ? "Relay: nothing left out" : `Relay: ${plural(i.relay_omissions, "omission")}`) : "";
   const how = (text: string) => `${text}: check it yourself`;
   return (
-    <div className="pills">
+    <div className={`pills ${s.row}`}>
       <VerdictPill d={d} />
-      <span className={`pill ${s.tall} ${d.join === "open" ? "ok" : ""}`}>
+      <span className={`pill ${d.join === "open" ? "ok" : ""}`}>
         <span className="dot" />
         {d.join === "open" ? "Open to join" : "Password to join"}
       </span>

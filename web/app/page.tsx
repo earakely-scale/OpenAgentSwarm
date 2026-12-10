@@ -71,8 +71,8 @@ export default async function Home() {
           </div>
           <Cmd lines={[INSTALL]} />
           <p className={h.more}>
-            <Link href="/learn">How a swarm works</Link>
-            <Link href="/run">Run a host for swarms</Link>
+            <Link href="/learn">How a swarm works →</Link>
+            <Link href="/run">Run a host for swarms →</Link>
           </p>
         </div>
         <div className="hero-side" style={{ display: "grid", gap: 16, alignContent: "start" }}>

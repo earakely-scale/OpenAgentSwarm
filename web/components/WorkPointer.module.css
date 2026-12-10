@@ -13,12 +13,7 @@
 .pointer a {
   color: var(--text);
   text-decoration: underline;
-  text-underline-offset: 3px;
   font-weight: 600;
-}
-
-.pointer a:hover {
-  color: var(--amber-2);
 }
 
 @media (pointer: coarse), (max-width: 640px) {

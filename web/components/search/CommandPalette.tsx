@@ -220,7 +220,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
       if (e.isComposing) return;
       if (e.key === "Escape") closeRef.current();
       else if (e.key === "Tab" && dialog.current) {
-        const all = [...dialog.current.querySelectorAll<HTMLElement>("input, button")];
+        const all = [...dialog.current.querySelectorAll<HTMLElement>("input, button, a[href]")];
         const i = all.indexOf(document.activeElement as HTMLElement);
         all[i < 0 ? 0 : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length]?.focus();
       } else return;
@@ -507,14 +507,14 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
           {typed && all && (
             <a
               href={all.href}
-              className={s.all}
+              style={{ marginLeft: "auto", padding: "12px 0", color: "var(--text)", fontWeight: 600, textDecoration: "underline" }}
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey) return;
                 e.preventDefault();
                 go(all);
               }}
             >
-              All results
+              All results →
             </a>
           )}
         </div>
