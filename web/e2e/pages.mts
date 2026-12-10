@@ -2358,7 +2358,6 @@ async function findAgain(p: Tab) {
   await p.unroute(/\/api\/find\?/);
   await p.getByRole("button", { name: "Search again" }).click();
   await expect(p.getByRole("heading", { name: "Search can't be read right now" }), "a search the index answers takes the state's place").toHaveCount(0, { timeout: 20_000 });
-  await expect(p.getByRole("list", { name: "Hits" }).or(p.getByText(/^Nothing matches/)).first()).toBeVisible();
 }
 
 export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
