@@ -488,13 +488,15 @@ The prototype on this branch builds, under rules 6:
   delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
   `internal/fed`'s unit tests and conformance vectors (`conformance/fed`, which the Python checker also passes), and `TestFederationParentAndChild`: a parent and a child on one host, three
   witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a reference checked
-  offline.
+  offline; and `TestFederationChildExitKeepsTheAnchor`: the parent and the child on hosts of their own, the child's
+  host killed under an anchor every child bridge read, its members' exit to a standby from a base that keeps it, and
+  the new tenure anchored by a consistency proof from the old anchor under the standby's key.
 
 Left to do, in the order they matter:
 
 1. The rest of the child's side: posting fork evidence from a child bridge, `parent_url` set at join (today it is a
-   config field), following a parent past keys its genesis and later checkpoints don't hand over, and an end-to-end
-   run of a child exit under a parent's anchor, with the chaos suite's faults.
+   config field), following a parent past keys its genesis and later checkpoints don't hand over, and the chaos
+   suite's faults on a federation (a standby that lags the anchor, a parent that exits during a child's exit).
 2. `child.rebind` and `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types'
    windows.
 3. The Python checker's rules-6 state machine and `state6` vectors.
@@ -550,6 +552,6 @@ The owner delegated these; each has the answer the model and the prototype use, 
 16. **Who anchors, and how often?** *Recommended: any bridge in both swarms, when a citation waits on the child, and
     otherwise hourly while the child's log grows.* Anchors carry their own proof, so a race between two posters costs
     one refused entry.
-17. **Should the branch merge before the rest of the child's side is built?** *Recommended: not before an end-to-end
-    and chaos run of a child exit under a parent's anchor.* The exit rule is built and unit-tested, and an exit whose
-    every reachable standby lags the anchor now waits for one to catch up, which no test exercises yet.
+17. **Should the branch merge before the rest of the child's side is built?** *Recommended: not before a chaos run
+    of a federation.* A child's exit under an anchor works end to end, but an exit whose every reachable standby lags
+    the anchor now waits for one to catch up, and no test exercises that or a parent exiting during a child's exit.
