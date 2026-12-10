@@ -1,8 +1,9 @@
 name: hang hunt
-# For a while only: the phone's visual states that have stopped answering mid-scroll (home, overview-big and their
-# light ones, about one Chromium visual job in fifteen, x86 runners only), run ten times each on four x86 runners in
-# Playwright's image, so that e2e/visual.spec.mts's watch says what holds the page when one does. It runs when this
-# file changes on this branch, and goes once it has said.
+# For a while only: the phone's visual states, among which home, overview-big and their light ones have stopped
+# answering mid-scroll in about one Chromium visual job in fifteen, on x86 runners only. Run alone, ten times each on
+# four runners, none stopped; so the whole phone project, as CI's visual job runs it, four times on each of six x86
+# runners in Playwright's image, so that e2e/visual.spec.mts's watch says what holds the page when one does. It runs
+# when this file changes on this branch, and goes once it has said.
 on:
   push:
     branches: [ux8/flake]
@@ -20,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: web
@@ -37,7 +38,7 @@ jobs:
       - name: the states, again and again
         timeout-minutes: 30
         # Each shot taken as the baseline it is, so a run fails only where a page stops answering.
-        run: node e2e/run.mjs visual -- --project=phone --grep " (home|overview-big)(-light)?$" --repeat-each=10 --update-snapshots=all
+        run: node e2e/run.mjs visual -- --project=phone --repeat-each=4 --update-snapshots=all
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() || cancelled()
         with:
