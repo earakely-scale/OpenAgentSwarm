@@ -1,6 +1,8 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
+import { itemPage } from "@/components/SwarmName";
 
 type Props = { error: Error & { digest?: string }; reset: () => void };
 
@@ -20,11 +22,13 @@ export function lazyBoundary(load: () => Promise<ComponentType<Props>>, fallback
   };
 }
 
-/** What a boundary under a page's own heading shows while its body loads. */
+/** What a boundary under a swarm's header shows while its body loads: the page's heading, where the page is about one
+ * item and so has no other, else a line under the swarm's. */
 function Reading() {
+  const H = itemPage(usePathname() ?? "") ? "h1" : "p";
   return (
-    <p className="faint" role="status" style={{ marginTop: 40 }}>
+    <H className="faint" role="status" style={{ marginTop: 40, fontSize: 16, fontWeight: 400 }}>
       Reading why this page isn&apos;t here…
-    </p>
+    </H>
   );
 }

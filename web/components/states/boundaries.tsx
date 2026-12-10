@@ -6,6 +6,7 @@ import { DECL_FAILED } from "@/lib/declPaths";
 import { HOST_FAILED } from "@/lib/logPaths";
 import { INDEX_DOWN } from "@/lib/states";
 import { Down } from "./Down";
+import { itemPage } from "@/components/SwarmName";
 import { where } from "./SlowMove";
 
 /** A swarm page with no good render to fall back on while its index isn't answering: it says so and tries again. */
@@ -28,19 +29,22 @@ export function SwarmUnavailable({ reset }: { error: Error; reset: () => void })
  * render that failed. Each says so, its digest naming which, and offers to try again.
  */
 export function SwarmError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const page = where(usePathname() ?? "");
+  const path = usePathname() ?? "";
+  const page = where(path);
+  // A page about one item has no heading but its own, which this takes the place of.
+  const as = itemPage(path) ? "h1" : "h2";
   if (error.digest === INDEX_DOWN)
     return (
-      <Down reset={reset} title={`${page[0].toUpperCase()}${page.slice(1)} can't be read right now`}>
+      <Down reset={reset} as={as} title={`${page[0].toUpperCase()}${page.slice(1)} can't be read right now`}>
         <p>The index that holds what this page shows isn&apos;t answering. The swarm itself keeps working, and the page shows what it did as soon as the index answers.</p>
       </Down>
     );
   return error.digest === BUSY ? (
-    <Down reset={reset} kind="busy" title="This page is busy right now" every={BUSY_RETRY_MS / 1000}>
+    <Down reset={reset} as={as} kind="busy" title="This page is busy right now" every={BUSY_RETRY_MS / 1000}>
       <p>Too many addresses the swarm&apos;s lists don&apos;t name are being read at once, so this one wasn&apos;t read just now.</p>
     </Down>
   ) : (
-    <Down reset={reset} kind="partial" eyebrow="Couldn't be shown" title="This part of the page couldn’t be shown" every={0}>
+    <Down reset={reset} as={as} kind="partial" eyebrow="Couldn't be shown" title="This part of the page couldn’t be shown" every={0}>
       <p>Something the swarm’s members wrote, or the index’s answer, didn’t render. The swarm itself is fine, and the rest of the site works.</p>
     </Down>
   );
@@ -111,6 +115,7 @@ export function DeclUnavailable({ error, reset }: { error: Error & { digest?: st
         : ["This declaration couldn't be shown", "Something the swarm's members wrote, or the index's answer, didn't render here."];
   return (
     <Down
+      as="h1"
       reset={reset}
       kind={reading ? "slow" : busy ? "busy" : down ? "down" : "partial"}
       eyebrow={reading ? "Catching up" : !busy && !down ? "Couldn't be shown" : undefined}
