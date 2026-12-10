@@ -229,6 +229,8 @@ held; with the window, their bridges never keep that anchor and it never settles
   the newest anchor of its swarm in `parent-anchor.json`. An anchor whose root its own entries don't give raises
   `ANCHOR` ("the parent anchored this swarm's checkpoint of size 812, whose root this replica's entries don't give")
   and isn't kept. An anchor past its entries is kept: the parent's rules checked it against the child's witnesses.
+  A parent with no witnesses can't be followed this way, and so can't keep its children's exits from dropping what it
+  anchored: a parent names witnesses, as its children must.
 - The **exit rule**: a child's bridge signs no exit whose base is below the anchor in `parent-anchor.json`, and says
   so (`ANCHOR: not signing the exit at base …`), and its exit notice names only a standby whose cosigned copy holds
   the anchor. The file is never cut back, so a parent exit that drops anchors doesn't loosen it.

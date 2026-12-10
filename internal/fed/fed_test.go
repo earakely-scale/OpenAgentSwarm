@@ -206,3 +206,50 @@ func TestMergeLines(t *testing.T) {
 		t.Fatalf("%d signature lines, want the host's, two witnesses' and a standby's:\n%s", n, merged)
 	}
 }
+
+// A reference checks under the parent's host key and witness rule alone, and fails once any part of it is changed.
+func TestVerifyReference(t *testing.T) {
+	p := fedtest.New(parent, "", "parent", 3, 2, 1)
+	c := fedtest.New(child, parent, "child", 3, 2, 1)
+	c.State.Set("tasks/t-c000000001", []byte(`{"id":"t-c000000001","origin":{"swarm":"`+parent+`","task":"t-p000000001"},"status":"accepted"}`))
+	c.State.Set("tasks/t-c000000002", []byte(`{"id":"t-c000000002","origin":{"swarm":"`+parent+`","task":"t-p000000009"},"status":"accepted"}`))
+	p.State.Set("children/"+child, []byte(`{"id":"`+child+`","status":"active"}`))
+	p.State.Set("tasks/t-p000000001", []byte(`{"citation":{"child":"`+child+`","size":5,"state":"`+c.StateRoot()+
+		`","task":"t-c000000001"},"id":"t-p000000001","status":"accepted"}`))
+	p.State.Set("tasks/t-p000000002", []byte(`{"id":"t-p000000002","status":"open"}`))
+	p.Append("e", 7)
+	ref := fed.Reference{
+		Parent: fed.ParentSide{Checkpoint: string(p.Checkpoint(2, 0)), Leaves: p.Leaves("children/"+child, "tasks/t-p000000001")},
+		Child:  fed.ChildSide{Swarm: child, Task: "t-c000000001", Leaf: c.Leaves("tasks/t-c000000001")[0]},
+	}
+	k := p.Keys()
+	vkeys, q := k.WitnessRule()
+	found, err := fed.VerifyReference(ref, k.HostKey, vkeys, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found.Parent != parent || found.Task != "t-p000000001" || found.ChildStatus != "active" || found.ChildSize != 5 {
+		t.Fatalf("found %+v", found)
+	}
+	bad := func(why string, change func(r *fed.Reference), host string, quorum int) {
+		t.Helper()
+		r := ref
+		r.Parent.Leaves = append([]fed.Leaf(nil), ref.Parent.Leaves...)
+		change(&r)
+		if _, err := fed.VerifyReference(r, host, vkeys, quorum); err == nil {
+			t.Errorf("%s: the reference checked", why)
+		}
+	}
+	bad("another host", func(*fed.Reference) {}, fedtest.Key("x.example", "x").DIDKey(), q)
+	bad("short of the witness quorum", func(r *fed.Reference) { r.Parent.Checkpoint = string(p.Checkpoint(1, 0)) }, k.HostKey, q)
+	bad("a parent task not cited", func(r *fed.Reference) { r.Parent.Leaves[1] = p.Leaves("tasks/t-p000000002")[0] },
+		k.HostKey, q)
+	bad("a child task done for another task", func(r *fed.Reference) {
+		r.Child.Task, r.Child.Leaf = "t-c000000002", c.Leaves("tasks/t-c000000002")[0]
+	}, k.HostKey, q)
+	bad("a child task of another state", func(r *fed.Reference) {
+		c.State.Set("tasks/t-c000000003", []byte(`{}`))
+		r.Child.Leaf = c.Leaves("tasks/t-c000000001")[0]
+	}, k.HostKey, q)
+	bad("another child", func(r *fed.Reference) { r.Child.Swarm = "oas1other" }, k.HostKey, q)
+}
