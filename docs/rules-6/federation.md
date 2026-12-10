@@ -474,6 +474,54 @@ standbys, and at most `pending_anchors` small anchor records each.
   the new parent adopts it. Citations in the old parent stay.
 - **Leaving a federation**: the child passes `parent.set` to none; the parent retires it.
 
+### Adopting, re-parenting and the federation policy (design, to build)
+
+Left to do 2: `child.adopt`, `parent.set`, and `policy.set` of rules 6's new fields. Today a child can be made only
+from a genesis that names its parent, never leave or change parent, and a parent's `federation` and its `child.*`
+windows are fixed by its genesis: under rules 6 `policy.set` reads its value as rules 5 does, by exact names, and
+refuses both. What follows is the design; nothing of it is built.
+
+**`policy.set` of the new fields** (rules 6). The value may name `federation`, which replaces the whole object, `{}`
+going back to every default (as `committee` and `audit` do), checked as a genesis's is; and `windows` may name
+`child.create`, `child.retire`, `child.rebind` and `child.adopt`, with the bounds a genesis's have, a zero window
+going back to the default. Rules 5 and earlier keep refusing both, as they read no rules-6 field. A change applies to
+what comes after it: a raised `anchor_standbys` or a tightened constraint is checked at each child's next anchor (a
+child that no longer meets it can't be anchored until it fixes its policy, as now); a lowered `max_children` or
+`pending_anchors` refuses new children or anchors past it and drops none; and each anchor keeps the settle window it
+was posted under (question 22). The parent's bridge, when a member proposes such a change, names the active children
+whose last anchored policy wouldn't meet it: a warning, not a rule.
+
+**`parent.set`** (the child's, rules 6): two-thirds of its electorate in `policy.set`'s window, value
+`{"parent": "<swarm id>" or "", "parent_url": "<hint>"}`. It sets the `parent` leaf, so every later state root says
+whose child the swarm is, or that it is none; `parent_url` is a hint, checked only for form and kept out of the state
+as the genesis's is, which the child's bridges copy into their config when it passes. The old parent's next anchor of
+the child then fails rule 8, and its voters retire it; the new parent adopts it. A child's bridges switch to reading
+the new parent (its keys from its genesis, at the hint) but keep the exit floor the old one set: no exit goes below the
+newest anchor any parent showed them (question 24), so what the old parent cited stays in the child's history.
+
+**`child.adopt`** (the parent's, rules 6): two-thirds, `child.create`'s window by default, value
+`{"child", "name", "checkpoint", "leaves"}`: a witnessed checkpoint of the child and its four anchor leaves, the
+material `oas anchor-material 0` prints. The rules check it as a rebind's: under the keys its own leaves name (the
+parent's voters vouch for them, as for a genesis), cosigned by `anchor_standbys` of the standbys its policy names, the
+`parent` leaf naming this swarm (the child's consent, by its own vote), and the parent's `federation` constraints on
+its policy leaf; and `max_children`. It adds `children/<child>` with those keys and the checkpoint as its first,
+pending anchor (question 26), `proposal` and `created_round` as `child.create` sets them. It is refused for an id the
+parent holds already, whatever its status (question 25), and for the parent's own parent (question 27).
+
+The child's side of an adoption is a `parent.set` and nothing else: its bridges read the new parent's record from then
+on, and a member in both swarms asks for the material and proposes the adoption. Moving a child is a `child.retire`
+in the old parent (or nothing, once the old parent's anchors fail rule 8), `parent.set` in the child, and
+`child.adopt` in the new one; leaving is `parent.set` to `""`.
+
+To build, in order: the state's `policy.set` of rules 6 and the four windows; `parent.set`; `child.adopt`; the
+bridges' re-parenting (parent-anchor.json keyed by parent, the floor kept); `oas propose parent.set` and
+`oas propose child.adopt <material file>`; state vectors of each, which the Python checker's rules-6 state machine
+must pass too; generated logs that re-parent and adopt (`TestPropertyRules6`); and the model: `Anchor.tla` gains an
+adoption (a first anchor from a vote, as a rebind from nothing) and a re-parent (the child's history under a second
+parent, `CitedKept` over both), with a config that drops the kept floor and must violate `CitedKept`.
+
+It opens questions 21 to 27, under [Open questions](#open-questions).
+
 ## Alternatives
 
 | Alternative | What it gives | Why not |
@@ -636,7 +684,9 @@ Left to do, in the order they matter:
 
 1. The rest of the child's side: following a parent past keys its genesis and later checkpoints don't hand over. (The
    soak's faults now run in CI at test speed, as the chaos tests above.)
-2. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows.
+2. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows: designed in
+   [Adopting, re-parenting and the federation policy](#adopting-re-parenting-and-the-federation-policy-design-to-build),
+   not built.
 3. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.
 
@@ -710,3 +760,25 @@ The owner delegated these; each has the answer the model and the prototype use, 
     and a host that holds the file and doesn't log the message still stalls.* The author's own bridge counts its
     pending message as it does now. It is rules 5's question; under rules 6 it would spend a child's standbys, and with
     them its anchors.
+21. **Does `policy.set` replace `federation` whole or field by field?** *Recommended: whole, `{}` for the defaults*,
+    as `committee` and `audit` are set, so a proposal shows the whole of what it makes.
+22. **Does a lowered `settle_rounds` shorten the windows of anchors already pending?** Today pending anchors settle by
+    the current value at each tick, so a lowered one settles them early, before the child's bridges have had the window
+    they were promised. *Recommended: no: each anchor keeps the round it settles at, fixed when it is posted (a new
+    field of `ChildAnchor`), and the rules floor `settle_rounds` at 100 rounds (five minutes, five reads of a child's
+    bridge), for geneses and `policy.set` alike.* The tests' fake drand makes 100 rounds ten seconds.
+23. **What does `parent.set` carry besides the id?** *Recommended: a `parent_url` hint, kept out of the state.* Without
+    it a re-parented child's bridges have nowhere to read the new parent until a person edits each config.
+24. **Which anchor floors a re-parented child's exits?** *Recommended: the newest any parent showed its bridges,
+    kept across re-parenting and never lowered by it.* The old parent's citations stay checkable only while the child's
+    history keeps what they cite; a floor that reset with the parent would let an exit drop them.
+25. **Can a parent adopt a child it retired, or one forked?** *Recommended: not by `child.adopt`, which takes only
+    ids it doesn't hold; `child.rebind` also takes a retired child back*, from a checkpoint that extends its settled
+    anchor (or from none if it never had one), so nothing it cited before is dropped.
+26. **Is an adopted child's first anchor settled at once, as a rebind's is?** *Recommended: no, pending like any
+    other.* Nothing is delegated to the child yet, so waiting costs nothing, and every settled anchor stays one the
+    child's bridges had the full window to read and contest. (A rebind settles at once because a frozen child's
+    citations are waiting.)
+27. **Should the rules refuse cycles?** *Recommended: only the one they can see: adopting this swarm's own parent.*
+    A longer cycle needs other swarms' state to see and breaks nothing the rules rely on; each anchor is still checked
+    on its own.
