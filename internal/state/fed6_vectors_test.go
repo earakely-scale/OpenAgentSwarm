@@ -430,6 +430,39 @@ func fedVectors() []vector {
 			_, err := v.propose(v.founder, "child.create", "{}")
 			mustFailWith(c.t, err, "not supported")
 		}},
+		{"fed/rules 6 reads its kinds by exact names", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			tid := f.parentTask()
+			id := f.child.Swarm
+			for _, act := range []map[string]any{
+				{"oas": "task.delegate", "Task": tid, "child": id},
+				{"oas": "task.delegate", "task": tid, "CHILD": id},
+				{"oas": "child.anchor", "Child": id},
+				{"oas": "child.anchor", "child": id, "leaves": []any{map[string]any{"key": "host_key", "Proof": nil}}},
+				{"oas": "child.fork", "child": id, "A": "x"},
+				{"oas": "task.cite", "task": tid, "leaf": map[string]any{"Key": "tasks/t-x"}},
+				{"oas": "task.cite", "task": tid, "leaf": map[string]any{"key": "x",
+					"proof": map[string]any{"siblings": []string{}, "other": map[string]any{"Key_Hash": ""}}}},
+				{"oas": "task.create", "title": "Up to case", "Origin": map[string]any{"swarm": "s", "task": "t"}},
+			} {
+				mustFailWith(c.t, f.apply(f.founder, act, ""), "only up to case")
+			}
+			for _, act := range []map[string]any{
+				{"oas": "child.fork", "child": id, "consistency": "x"},
+				{"oas": "child.anchor", "child": id, "leaves": "x"},
+				{"oas": "task.cite", "task": tid, "leaf": map[string]any{"key": "x",
+					"proof": map[string]any{"siblings": []string{"zz"}}}},
+				{"oas": "task.delegate", "task": 5, "child": id},
+			} {
+				mustFailWith(c.t, f.apply(f.founder, act, ""), act["oas"].(string))
+			}
+			mustOK(c.t, f.apply(f.founder, map[string]any{"oas": "task.create", "title": "No origin", "origin": nil}, ""))
+			if o := f.st.Tasks[ShortID("t-", f.founder.last)].Origin; o != nil {
+				c.t.Fatalf("a null origin read as %+v", o)
+			}
+			mustOK(c.t, f.delegate(tid))
+		}},
 		{"fed/older rules read no rules-6 genesis key, in any case", func(c *vctx) {
 			genesis := func(rules int, key string, value any) error {
 				act := map[string]any{"oas": "swarm.genesis", "name": "demo", "goal": "g", "rules": rules,
