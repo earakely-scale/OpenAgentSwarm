@@ -22,18 +22,20 @@
      "shot": "arrive"
     },
     {
-     "say": "tap 'Log checks out': it opens the swarm's checks, whose intro says why to trust it",
+     "say": "tap 'Log checks out': it opens the swarm's checks, whose intro says why to trust it, and the verifier under it",
      "click": {
       "re": "integrity alarm|Log checks out"
      },
      "wait": 1500,
      "skim": {
-      "re": "Check it yourself below"
+      "role": "button",
+      "name": "Verify this swarm"
      },
      "mark": {
       "name": "real",
       "at": {
-       "re": "Check it yourself below"
+       "role": "button",
+       "name": "Verify this swarm"
       }
      },
      "shot": "integrity"
