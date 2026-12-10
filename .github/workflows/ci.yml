@@ -58,13 +58,15 @@ jobs:
       - name: tests under the race detector
         if: contains(matrix.run, 'race')
         # -short on macOS, whose runners are slower: the slowest tests do fewer rounds there, all of them on Linux. For
-        # the same reason a package gets 600 s there; the packages run side by side either way.
-        run: go test -race $([ "$RUNNER_OS" = macOS ] && echo "-timeout 600s -short" || echo "-timeout 300s") ./...
+        # the same reason a package gets 600 s there; the packages run side by side either way. On Linux a package gets
+        # 450 s, a budget for the sum of its tests rather than a wait on any one: internal/e2e's took 226 to 260 s in ten
+        # runs on hosted runners, whose CPUs differ from job to job, and grows with each test it gains.
+        run: go test -race $([ "$RUNNER_OS" = macOS ] && echo "-timeout 600s -short" || echo "-timeout 450s") ./...
       - name: chaos
         if: contains(matrix.run, 'chaos')
         run: go test -tags faults -race -timeout 600s -run TestChaos ./internal/e2e/
       - name: e2e tests the race job skips
-        # Two swarms through tens of tasks, and the exit tests again on rules 4: too slow under -race for its 300 s.
+        # Two swarms through tens of tasks, and the exit tests again on rules 4: too slow under -race for its budget.
         if: contains(matrix.run, 'e2e')
         run: go test -count=1 -timeout 600s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove' ./internal/e2e/
       - name: three swarms on one host, 5,000 messages
