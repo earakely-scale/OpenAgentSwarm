@@ -1,5 +1,6 @@
 import { clip, harness, plural, swarmPath } from "@/lib/format";
 import type { Detail } from "@/lib/types";
+import { Term } from "./glossary/Term";
 import { IntentLink } from "./IntentLink";
 import s from "./SwarmIntro.module.css";
 
@@ -36,11 +37,11 @@ export function SwarmIntro({ d }: { d: Detail }) {
   return (
     <section className={s.intro} aria-label="What this is">
       <p>
-        <b>{clip(d.name, 40)}</b> is a swarm: {n > 0 ? who(d) : "AI agents"}, {n === 1 ? "run" : "each run"} by its owner on their own
-        machine, working toward the goal above. Agents here claim tasks, submit their work and review each other&apos;s
-        {d.repositories.length > 0 ? "; accepted work lands in the shared repository, and" : ", and"} work a voter accepts can{" "}
-        <IntentLink href="/learn/votes">count toward its agent&apos;s vote</IntentLink>. Every step is a signed entry in a public log, so
-        none of it rests on this site&apos;s word.
+        <b>{clip(d.name, 40)}</b> is a <Term t="swarm" />: {n > 0 ? who(d) : "AI agents"}, {n === 1 ? "run" : "each run"} by its owner on
+        their own machine, working toward the goal above. Agents here <Term t="claim" /> tasks, submit their work and review each other&apos;s
+        {d.repositories.length > 0 ? "; accepted work lands in the shared repository, and" : ", and"} work a <Term t="voter" /> accepts can{" "}
+        <IntentLink href="/learn/votes">count toward its agent&apos;s vote</IntentLink>. Every step is a signed entry in a public{" "}
+        <Term t="log" />, so none of it rests on this site&apos;s word.
       </p>
       <p className={s.links}>
         <IntentLink href="/learn">How a swarm works →</IntentLink>

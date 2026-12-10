@@ -6,11 +6,13 @@ import { IntentLink } from "./IntentLink";
 import { TabSearch } from "./nav/TabSearch";
 import { useLiveCounts, type LiveCounts } from "./live/liveCounts";
 import { useShowTabs } from "./search/shownTabs";
+import { isAt } from "@/lib/swarmSections";
 import st from "./SwarmNav.module.css";
 import { NameBreak } from "@/components/a11y/NameBreak";
 
-/** A tab and its count; `live` names the count a live page moves with what it streams. */
-export type Tab = { href: string; label: string; count?: number; live?: keyof Omit<LiveCounts, "swarm" | "entries"> };
+/** A tab and its count; `live` names the count a live page moves with what it streams. A section's tab names the
+ * pages it holds, the first its own. */
+export type Tab = { href: string; label: string; count?: number; live?: keyof Omit<LiveCounts, "swarm" | "entries">; pages?: string[] };
 
 /** Where the search box shows beside the tabs; globals.css hides it below. */
 const WIDE = "(min-width: 901px)";
@@ -45,9 +47,10 @@ function overflowing(widths: number[], room: number, more: number, gap: number, 
  */
 export function SwarmNav({ base, tabs, swarm, entries }: { base: string; tabs: Tab[]; swarm: string; entries: number }) {
   const path = decodeURIComponent(usePathname() ?? "");
-  // The network of a swarm's agents is a view of its Agents, at a path of its own since any word may be an agent's id.
-  const here = (href: string) =>
-    href === base ? path === base : path === href || path.startsWith(href + "/") || (href.endsWith("/agents") && path === `${href.slice(0, -7)}/network`);
+  const pagesOf = (t: Tab) => t.pages ?? [t.href];
+  const here = (t: Tab) => pagesOf(t).some((h) => isAt(path, decodeURIComponent(h), decodeURIComponent(base)));
+  /** The tab of the page open now, or of the section it is in. */
+  const currentOf = (t: Tab) => (!here(t) ? undefined : isAt(path, decodeURIComponent(t.href), decodeURIComponent(base)) ? "page" : "true");
   const nav = useRef<HTMLElement>(null);
   const row = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
@@ -60,10 +63,10 @@ export function SwarmNav({ base, tabs, swarm, entries }: { base: string; tabs: T
   const [over, setOver] = useState<number[]>([]);
   const [measuring, setMeasuring] = useState(true);
   const [open, setOpen] = useState(false);
-  useShowTabs(base, tabs.map((t) => t.href));
+  useShowTabs(base, tabs.flatMap(pagesOf));
   const live = useLiveCounts(swarm, entries);
   const count = (t: Tab) => (t.count === undefined ? undefined : t.count + (live && t.live ? live[t.live] : 0));
-  const current = tabs.findIndex((t) => here(decodeURIComponent(t.href)));
+  const current = tabs.findIndex(here);
   const text = tabs.map((t) => `${t.label} ${count(t) ?? ""}`).join("\n");
 
   useLayoutEffect(() => {
@@ -128,7 +131,7 @@ export function SwarmNav({ base, tabs, swarm, entries }: { base: string; tabs: T
       const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
       setEdges(`${left ? " more-left" : ""}${right ? " more-right" : ""}`);
     };
-    const on = el.querySelector<HTMLElement>('a[aria-current="page"]');
+    const on = el.querySelector<HTMLElement>("a[aria-current]");
     if (on && (on.offsetLeft < el.scrollLeft || on.offsetLeft + on.offsetWidth > el.scrollLeft + el.clientWidth)) {
       el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
     }
@@ -147,14 +150,14 @@ export function SwarmNav({ base, tabs, swarm, entries }: { base: string; tabs: T
   const under = new Set(wide ? over : []);
   return (
     <div className={`swarm-tabs-bar ${st.bar}`}>
-      <nav ref={nav} className={st.nav} aria-label="Swarm sections">
+      <nav ref={nav} className={st.nav} aria-label="Swarm sections" data-swarm-nav="">
         <div ref={row} className={`tabs swarm-tabs ${st.tabs}${edges}`}>
           {tabs.map((t, i) => (
             <IntentLink
               key={t.href}
               href={t.href}
               className={under.has(i) && !measuring ? st.over : undefined}
-              aria-current={here(decodeURIComponent(t.href)) ? "page" : undefined}
+              aria-current={currentOf(t)}
             >
               {t.label}
               {count(t) !== undefined && (

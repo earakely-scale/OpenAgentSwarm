@@ -62,7 +62,7 @@ function Row({ swarm, f, now, whole }: { swarm: InfraSwarm; f: Filter; now: numb
         <td colSpan={PARTS.length} className={s.unchecked}>
           {swarm.followed ? (
             <>
-              Not checked here: the status checks the most recently active swarms. <IntentLink href={`${swarm.path}/integrity`}>Its integrity page</IntentLink> shows what the index checked.
+              Not checked here: the status checks the most recently active swarms. <IntentLink href={`${swarm.path}/integrity`}>Its Checks page</IntentLink> shows what the index checked.
             </>
           ) : swarm.join === "password" ? (
             "Not followed: it takes a password to join, so the index reads only its catalog entry and nothing of its log."

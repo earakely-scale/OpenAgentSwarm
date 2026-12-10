@@ -232,6 +232,21 @@ export async function overflow(page: Page): Promise<string[]> {
   });
 }
 
+/** Glossary words a page marks (components/glossary/Term.tsx) more than once, or inside a link or code. */
+export async function terms(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const e of document.querySelectorAll("[data-term]")) {
+      const t = e.getAttribute("data-term")!;
+      if (seen.has(t)) out.push(`${t} is marked twice`);
+      if (e.parentElement?.closest("a, code, pre, button")) out.push(`${t} is marked inside a link or code`);
+      seen.add(t);
+    }
+    return out;
+  });
+}
+
 /** Fields a touch screen shows with text under 16px, which Safari on a phone zooms into as they take focus and stays
  * zoomed after. */
 export async function zooms(page: Page): Promise<string[]> {
@@ -381,6 +396,7 @@ export async function check(page: Page, path: string, row: Expect) {
   expect(await motion(page), "nothing moves for a reader who asked for less motion").toEqual([]);
   expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
   expect(await zooms(page), "no field a phone zooms into as it takes focus").toEqual([]);
+  expect(await terms(page), "a word of the glossary is marked where the page first uses it, once, never in a link or code").toEqual([]);
   if (got === 200) expect(await prefetchOnSight(page), "no link on a swarm's page prefetches its page again on each refresh").toEqual([]);
   // A page's title can arrive after its body, as Next streams the metadata a slow read holds up, and a refresh of the
   // page's data (AutoRefresh, Freshen) writes the head's metadata again, the title gone for that moment: the page must

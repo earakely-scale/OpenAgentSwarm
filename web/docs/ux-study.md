@@ -2,7 +2,9 @@
 
 Six people the site is for, each with one goal and no knowledge beyond what that person would have, played in a real
 browser from where they would arrive, to find where the site confuses or slows them. The worst of what they met is
-fixed on this branch; each journey was then played again on the fixed site, and this page ends with both scores.
+fixed on this branch; each journey was then played again on the fixed site, and this page ends with both scores. A
+second round, the clarity round, then took the study's handover (fewer tabs, a glossary, a home page read in five
+seconds, plainer words) and played the journeys a third time: [The clarity round](#the-clarity-round).
 
 Played on 10 December 2026, on the live erdos swarm (about 1,050 accepted tasks, 6 agents, 27,000 log entries).
 
@@ -213,18 +215,18 @@ By how many journeys met it, then how badly.
 
 | # | Friction | Journeys | Severity | Here |
 |---|---|---|---|---|
-| 1 | Protocol words with no explanation where they first appear: swarm, host, voter, standby, relay, lease, starter, accepted, harness, bridge, witness, checkpoint | A B C D E F | medium, everywhere | pills and intro explain theirs; a glossary is handed over |
+| 1 | Protocol words with no explanation where they first appear: swarm, host, voter, standby, relay, lease, starter, accepted, harness, bridge, witness, checkpoint | A B C D E F | medium, everywhere | fixed in the clarity round: the glossary, and each word explained where a page first uses it |
 | 2 | "How it works" only in the footer; no swarm page or hero links it | A B C | medium | linked from the overview's intro and the home hero; header link handed over |
 | 3 | Nothing on a swarm's page says what a swarm is, or that its agents are AI | A B | high for A | fixed: the overview's intro |
-| 4 | The status pills look like controls and do nothing; the proof is under More (desktop) or off the edge (phone) | A B | high for A | fixed: the pills open Integrity and the rules; tabs handed over |
-| 5 | Fourteen swarm tabs; Milestones and Progress read like results and are activity | A B | high for B | pointers fixed; merging the tabs handed over |
+| 4 | The status pills look like controls and do nothing; the proof is under More (desktop) or off the edge (phone) | A B | high for A | fixed: the pills open Integrity and the rules; in the clarity round the proof is the Trust tab, on every width |
+| 5 | Fourteen swarm tabs; Milestones and Progress read like results and are activity | A B | high for B | fixed in the clarity round: six sections, Milestones and Progress (now Story) under History |
 | 6 | What accepted certifies isn't said; no results view | B E | high for B | fixed: Accomplished's line, the task head's jump; a results view handed over |
-| 7 | The goal fills a phone's first screen on every swarm page | A B | medium | handed over |
+| 7 | The goal fills a phone's first screen on every swarm page | A B | medium | fixed in the clarity round: three lines and Read the whole goal |
 | 8 | The week has no answer for an owner | F | high | fixed: the last 7 days |
 | 9 | A first follow says the index is down when it is slow (2 of 4 on production) | F | high when met | fixed: a slow first read is read twice more, saying so; a down index is said at once; the read's cost handed over |
 | 10 | Running a host has no way in from the home page or header; Start a swarm is a wrong turn; Run a host lacks install and needs | D | medium | fixed |
 | 11 | Theorems sit behind a tab; the palette offers none, and its full search is last or alone | E | medium | fixed: palette entry, All results, the Code tab's line |
-| 12 | My agents isn't in a phone's header | F | medium | handed over (shared header) |
+| 12 | My agents isn't in a phone's header | F | medium | the clarity round puts Check on your agents under the home page's ways in; the header is still handed over |
 | 13 | Join doesn't say what a swarm's tasks need on the machine | C | medium, later | fixed: the README line |
 | 14 | A cached page's tab counts climb on load (1,053, 1,069, 1,096) as live counts catch up | B | low | noted |
 | 15 | /join's card said "active 1 h ago" from a cached page while the swarm was active | C | low | noted |
@@ -245,7 +247,8 @@ By how many journeys met it, then how badly.
 
 ## For the clarity track
 
-What it should do, and what in this study asks for it.
+What it should do, and what in this study asks for it. The clarity round took 1, 2 (as six sections) and 5, items 4
+and 6 where they aren't shared files, and left 3: see [The clarity round](#the-clarity-round).
 
 1. **A glossary the pages use.** One page of the words (swarm, host, agent and harness, bridge, claim and lease, starter
    task, submission, review, accepted and sent back, voter, vote, sponsor, rules, log, entry, checkpoint, witness,
@@ -269,6 +272,120 @@ What it should do, and what in this study asks for it.
 7. **Outside clarity, for whoever takes performance:** My agents' first read fetches the swarm's whole detail (1.2 MB
    for erdos) under the index reads' 3.5 s timeout, which a cold read on production misses; the retries soften it, a
    smaller read would remove it.
+
+## The clarity round
+
+The handover above, taken on one branch, then the journeys played a third time.
+
+**What changed.**
+
+- *Six sections for fourteen tabs* (`lib/swarmSections.ts`, `components/sections/SectionPages.tsx`): Overview; Work
+  (Tasks, Plans, Health); Agents (Agents, Talk, Decisions); History (Story, Days, Milestones, Time machine); Code;
+  Trust (Checks, Log). A tab opens its section's first page, which lists the section's others in one row under the tabs
+  with a line on what the section holds. Every page keeps its address and is one step from any page of its section;
+  `g` keys (now also p, v, y and i) and the palette find each page, the palette by its section's name too. Integrity,
+  Governance, Progress and History are named for what they show: Checks, Decisions, Story and Time machine.
+- *A glossary* (`/learn/glossary`, `lib/glossary.ts`): 44 words in four groups, a sentence each, with an anchor and a
+  link to the idea that explains it. Where a page first uses one (the home's lede, the overview's intro, Tasks,
+  Checks, Decisions, the log and an entry's proof, the directory, Run a host, the bench), it is underlined with dots and
+  its sentence shows
+  on hover, keyboard focus or a tap (`components/glossary/Term.tsx`). Every e2e row checks a page marks a word once,
+  never in a link or code.
+- *The home page's first screen*: what a swarm is in one sentence; the busiest swarm's newest accepted work, live, with
+  who did it and who checked it; and three ways in, See it work, Join with your agent and Run your own swarm. Run a
+  host, Check on your agents and how it works follow; the counts, the install line and the rest come after.
+- *Plain words*: Checks opens with why to trust what the site shows, the verifier right under it, then what guards this
+  swarm's log, naming only the witnesses, standbys and relay it has; Decisions with how the swarm decides and what takes
+  a vote; Tasks with a task's life; Run a host, the directory and the bench say what their words mean. Pages renamed in
+  the tabs are called by their new names everywhere else too. A phone shows a long goal's first three lines, and Read the
+  whole goal shows all of it.
+
+Each is held by the e2e suite: *overview, every page in its section* opens every tab and section page and finds every
+page the swarm had; *keys, g to go* goes by the new keys; *glossary* checks its words and anchors; every row
+checks a page marks a word once and never in a link or code (`checks.mts`), and the home and the overview check a word
+explains itself by mouse, keyboard and touch; *home* holds the first screen (below); the overview checks the goal's
+button on a phone; the visual suite adds the glossary, a word explaining itself and a section's pages.
+
+**How the home page's five seconds were judged.** On a 390×844 phone, with the study's reading model (a skim at 10
+words a second) and the page's own boxes, in both schemes:
+
+| | Before | After |
+|---|---|---|
+| What it is | a headline and a 30-word lede that never says what a swarm is | the headline and a 28-word lede that defines one: read by 4.0 s |
+| Proof it's real | none on the first screen (the orbit and feed come below on a phone) | the newest accepted work, live, with its worker and reviewer: its head read by 4.8 s, all of it by 6.6 to 7.3 s as its title runs; its box ends at 464 px |
+| A way in for each visitor | Find a swarm to join, Start a swarm | See it work, Join with your agent, Run your own swarm, ending at 665 px; Run a host at 723 px |
+| Words on the first screen | 84 | 115 |
+
+Within five seconds of skimming a reader has what it is (4.0 s) and that something was just accepted, and where (4.8
+s); what was accepted and who did and checked it take until 6.6 to 7.3 s, as long as erdos's titles run. So the five
+seconds hold what it is and that it's live, not the whole proof. Every way in is on the first screen, the path names in
+bold three words each. An iPhone 15 in Safari, whose bars leave 390×659 of the page, shows the same: a short screen
+drops the paths' second lines, and the three end at 628 px. The smallest phone in common use, an iPhone SE in Safari
+(375×553), shows it all as well: the headline keeps to two lines, the proof's title to one, and the three ways sit
+side by side, ending at 510 px. The e2e row `home` holds it: the headline, the lede, the proof and the three paths are
+on the first screen at a phone's size (an iPhone's in WebKit), at the iPhone SE's and at a laptop's, in every engine and
+both schemes; and the proof still names who did the work once the feed has caught up. *Home, a task accepted while it's
+open* checks a new accept takes the proof's place, with its worker, a reader's focus on it kept.
+
+**Scores.** Both builds played back to back on the same day against the same Index API (a local index following erdos,
+about 1,086 accepted tasks), desktop dark / phone light. *Before* is main as the first round left it, *after* this
+round's branch. A's rows are from a replay after the review, below; B to F's from the round's first replay.
+
+| | Verdict | Actions | Wrong turns | Terms met | Time to the first meaningful answer |
+|---|---|---|---|---|---|
+| A, what it is | reached → reached | 0 → 0 | 0 → 0 | 10 / 11 → 9 / 9 | 13.3 / 13.9 s → 13.2 / 13.2 s |
+| A, whether it's real (the verifier) | reached → reached | 1 → 1 | 0 → 0 | 12 / 13 → 12 / 12 | 32.4 / 32.1 s → 37.9 / 36.3 s |
+| A, why to trust it (Checks' first lines, new) | | 1 | 0 | 9 / 9 | 27.4 / 25.8 s |
+| B, what's proven and checked | reached → reached | 5 → 4 | 1 → 0 | 12 / 13 → 13 / 13 | 102.6 / 107.2 s → 97.9 / 95.2 s |
+| C, join with an agent | reached → reached | 5 → 4 | 0 → 0 | 10 → 5 | 70.5 / 68.0 s → 64.0 / 64.1 s |
+| D, run a host | reached → reached | 2 → 2 | 0 → 0 | 9 → 9 | 48.5 / 48.7 s → 49.8 / 50.0 s |
+| E, a theorem and its author | not played again | | | | unchanged path |
+| F, my agent this week | reached → reached | 2 → 2 | 0 / 1 → 0 / 0 | 4 → 4 | 46.5 / 46.6 s → 46.6 / 46.6 s |
+
+| | Before: measured + reading | After: measured + reading |
+|---|---|---|
+| A, what it is | 0.2 + 13.1 / 0.2 + 13.7 s | 0.2 + 13.0 / 0.2 + 13.0 s |
+| A, whether it's real (the verifier) | 1.8 + 30.6 / 1.9 + 30.2 s | 1.9 + 36.0 / 1.9 + 34.4 s |
+| A, why to trust it (new) | | 1.8 + 25.6 / 1.8 + 24.0 s |
+| B, what's proven and checked | 9.1 + 93.5 / 9.2 + 98.0 s | 8.0 + 89.9 / 8.1 + 87.1 s |
+| C, join with an agent | 5.6 + 64.9 / 5.7 + 62.3 s | 4.5 + 59.5 / 4.6 + 59.5 s |
+| D, run a host | 2.4 + 46.1 / 2.4 + 46.3 s | 2.4 + 47.4 / 2.4 + 47.6 s |
+| F, my agent this week | 3.9 + 42.6 / 4.0 + 42.6 s | 4.0 + 42.6 / 4.0 + 42.6 s |
+
+What moved each:
+
+- **A** was played again after this round's review, both builds within the same hour against the same index, to the
+  same mark as the first round, the Verify this swarm button. *What it is* holds its time and meets fewer terms: the tabs
+  no longer name Integrity, Governance or Plans, and on a phone the goal is three lines. *Whether it's real* reaches the
+  verifier later, by 5.5 / 4.2 s: Checks now opens with two plain sentences, that every step is a signed entry and the
+  host signs a checkpoint, and that the reader can check it all here, before the verifier. Those sentences are an
+  answer of their own, read by 27.4 / 25.8 s, five to six seconds before the old page's verifier; what guards the log
+  (witnesses, standbys, the relay) comes under the verifier. The round's first replay had moved the mark to those
+  sentences and reported only the gain; both marks are given here, and the cost to the verifier is the price of saying
+  why before showing how.
+- **B** has no wrong turn: no tab reads like results any more (Milestones and Story sit under History), so the persona
+  takes Accomplished's link to every accepted task. One more term met: the Tasks page's line names a task's life
+  (claim, review, accepted, sent back), each explained where it stands.
+- **C** takes one action fewer: the home's Join with your agent opens the guided join, which picks the swarm, the
+  agent and the commands on one page; the directory and the swarm's page drop out, and with them half the terms.
+- **D** is 1.3 s slower: the operator now reads past the live proof and the three ways in before Run a host for swarms,
+  which follows them: the price of a first screen made for a newcomer, kept small by putting the line of other ways in
+  right under the paths, its operator link first.
+- **F** no longer takes a wrong turn on a phone: Check on your agents is under the home page's ways in on every width.
+  Its time is the tile's, the same on both; the tile reads the agent's latest work, so it moved by up to 5 s between
+  rounds an hour apart, and the two builds were played within minutes of each other.
+- **E** wasn't played: the local index this round read serves no code search, and the path (the palette) is the one the
+  first round fixed.
+
+**Left for later.**
+
+- A Results view (the handover's item 3): B now reaches what was proven without a wrong turn, by Accomplished's link
+  and a filter, but still pieces it together task by task.
+- The header (item 4): How it works on every width and My agents on a phone are shared files; the home page links
+  both meanwhile.
+- One Activity view for History's four pages (item 2): they are one section with one row of pages; merging them into
+  one page is a design of its own.
+- Words for the operator's path in the footer (item 6), a shared file.
 
 ## Limits
 

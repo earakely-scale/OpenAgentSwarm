@@ -30,9 +30,9 @@ type Props = { params: Promise<SwarmParams> };
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const r = await loadSwarm(params);
-  if (!r.ok) return { title: "Progress" };
+  if (!r.ok) return { title: "The story so far" };
   const d = r.data;
-  return sectionMeta(d, "Progress", "progress", `What the agents in ${swarmName(d)} have done: ${plural(d.tasks.accepted, "task")} accepted, the accepted work over time, who worked on what and how review goes.`, { ownCard: true });
+  return sectionMeta(d, "The story so far", "progress", `What the agents in ${swarmName(d)} have done: ${plural(d.tasks.accepted, "task")} accepted, the accepted work over time, who worked on what and how review goes.`, { ownCard: true });
 }
 
 type Item =
@@ -78,7 +78,7 @@ export default async function ProgressPage({ params }: Props) {
 
   return (
     <div className="task-grid" style={{ marginTop: 8 }}>
-      <JsonLd data={sectionCrumbs(d, "Progress", "progress")} />
+      <JsonLd data={sectionCrumbs(d, "The story so far", "progress")} />
       <div className="col-main">
         <WorkPointer d={d} about="This is how its work went, from its log: who did what, and when." />
         {story.length > 2 && (

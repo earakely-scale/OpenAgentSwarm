@@ -75,6 +75,16 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   up on `onLetGo()`. What a page held says of time stays true: its live badge, Watch's clock, the status, infrastructure,
   directory and My agents pages say the time it was held at (`useHeldAt()`), which their "3 min ago" counts from. `/accessibility` is the accessibility statement (`lib/a11y/statement.ts` holds its facts: update it,
   and `TESTED`, with each audit).
+- A swarm's pages sit in six sections a newcomer can guess (`lib/swarmSections.ts`): Overview; Work (Tasks, Plans,
+  Health); Agents (Agents, Talk, Decisions); History (Story, Days, Milestones, Time machine); Code; and Trust (Checks,
+  Log). Its tabs are the sections, each opening its first page; that page lists the section's others in one row under
+  the tabs (`components/sections/SectionPages.tsx`), with a line on what the section holds, so every page keeps its
+  address and is a step away, and the palette finds each by its section's name too (`lib/sections.ts`).
+- The protocol's words have one plain sentence each in the glossary (`/learn/glossary`, `lib/glossary.ts`). A page
+  marks a word where it first uses it (`components/glossary/Term.tsx`): a dotted underline whose sentence shows on
+  hover, keyboard focus or a tap, in a status region a screen reader reads, with a link to its entry. Only a pinned
+  sentence's link takes Tab, so tabbing through a paragraph stops once at each word, and a word is marked once on a
+  page and never in a link or code, which every e2e row checks.
 - The site is light or dark as the system is, unless the reader picks one in the header's theme menu (System, Light,
   Dark), which `localStorage` keeps (`oas:theme`). An embed is light or dark as its reader's system is (Firefox alone
   follows a framing page that declares its own `color-scheme`), unless its code names `?theme=light` or `?theme=dark`,
@@ -98,8 +108,8 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   answers each key with the shortcut declared for it, so `?`'s help is always true of the page: a modal dialog,
   grouped by where each key works, that lights a key pressed in it rather than doing it. The footer says "Press ? for
   keyboard shortcuts" and lists them for a screen reader. `/` opens search (search's own page takes it for its box);
-  `g` then h, s, m, o, t, a, c, l, d or w goes home, to the swarms, to My agents or to a section of the swarm in the
-  address, or outside one of the swarm the reader was in last (`oas:keys:swarm`); `j` and `k` move a visible focus
+  `g` then h, s, m, o, t, p, a, v, y, d, c, i, l or w goes home, to the swarms, to My agents or to a page of the swarm in
+  the address, or outside one of the swarm the reader was in last (`oas:keys:swarm`); `j` and `k` move a visible focus
   through a page's main list (tasks, agents, the log, days, search's results, the directory: what carries
   `data-keys-item`, then its Show more, `data-keys-more`, past which they go on with what it showed) and Enter opens;
   `[` and `]` go to the item either side of a task, agent, day, milestone or log entry, in its list's order
