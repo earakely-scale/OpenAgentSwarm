@@ -46,20 +46,37 @@ func TestVerifyReference(t *testing.T) {
 	}
 	write(ref)
 	rep := &verifyReport{}
-	verifyReference(path, parentID, st, rep)
+	verifyReference(path, parentID, st, nil, rep)
 	if rep.Reference == nil || rep.Reference.Task != "t-p000000001" || len(rep.Problems) > 0 {
 		t.Fatalf("report %+v", rep)
 	}
 	rep = &verifyReport{}
-	verifyReference(path, "oas1another", st, rep)
+	verifyReference(path, "oas1another", st, nil, rep)
 	if rep.Reference != nil || len(rep.Problems) != 1 || !strings.Contains(rep.Problems[0], "not this one") {
 		t.Fatalf("a reference of another swarm: %+v", rep)
+	}
+	// After an exit the state's host key is the standby's: a reference made under the host before checks under the
+	// key the replay saw for its tenure.
+	moved := *st
+	moved.HostKey, moved.Tenure = fedtest.New(parentID, "", "standby", 3, 2, 0).Keys().HostKey, 1
+	write(ref)
+	rep = &verifyReport{}
+	verifyReference(path, parentID, &moved, nil, rep)
+	if rep.Reference != nil {
+		t.Fatal("a reference of tenure 0 checked under tenure 1's host key")
+	}
+	rep = &verifyReport{}
+	rep.keys.note(1, st)
+	rep.keys.note(5, &moved)
+	verifyReference(path, parentID, &moved, nil, rep)
+	if rep.Reference == nil || len(rep.Problems) > 0 {
+		t.Fatalf("a reference made before the exit, after it: %+v", rep)
 	}
 	bad := ref
 	bad.Child.Leaf.Value = json.RawMessage(strings.Replace(string(ref.Child.Leaf.Value), "accepted", "submitted", 1))
 	write(bad)
 	rep = &verifyReport{}
-	verifyReference(path, parentID, st, rep)
+	verifyReference(path, parentID, st, nil, rep)
 	if rep.Reference != nil || len(rep.Problems) != 1 || !strings.Contains(rep.Problems[0], "doesn't check") {
 		t.Fatalf("a changed reference: %+v", rep)
 	}
