@@ -552,7 +552,8 @@ func (s *State) dormantAgent(m *Member) bool {
 // excludesCustodial lists the change types custodial principals never vote on.
 func excludesCustodial(typ string) bool {
 	switch typ {
-	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind":
+	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
+		"child.adopt", "parent.set":
 		return true
 	}
 	return false
@@ -823,7 +824,7 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		if err != nil {
 			return "", "", "", err
 		}
-		if err := s.checkPolicy5(c); err != nil {
+		if err := s.checkPolicy5(c.policyChange5); err != nil {
 			return "", "", "", err
 		}
 		if c.Witnesses != nil || c.WitnessQuorum != nil {
@@ -883,7 +884,7 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 			}
 		}
 		return ruleMajority, typ, "", nil
-	case "child.create", "child.retire", "child.rebind":
+	case "child.create", "child.retire", "child.rebind", "child.adopt", "parent.set":
 		if s.RulesIn() >= 6 {
 			return s.checkChange6(typ, value)
 		}
@@ -938,7 +939,7 @@ func (s *State) leaves(typ, value string) []string {
 	case "repo.reset":
 		name, _, _ := ParseReset(value)
 		return []string{"repo/" + name}
-	case "child.create", "child.retire", "child.rebind":
+	case "child.create", "child.retire", "child.rebind", "child.adopt", "parent.set":
 		return []string{childLeaf(typ, value)}
 	}
 	return nil
@@ -992,6 +993,8 @@ func (s *State) leaf(key string) any {
 		}
 	case "child":
 		return s.childStatus(rest)
+	case "parent":
+		return s.Parent
 	}
 	return nil
 }
@@ -1389,9 +1392,16 @@ func (s *State) applyProposal4(p *Proposal) {
 		wasOn, relay := s.CommitteeOn() != nil, s.Policy.Relay
 		s.setPolicy(c.PolicyChange)
 		s.setGov(c.GovChange)
-		s.setCommittee(c, wasOn)
-		s.setRelays5(c, wasOn, relay)
-		s.setVouching(c)
+		s.setCommittee(c.policyChange5, wasOn)
+		s.setRelays5(c.policyChange5, wasOn, relay)
+		s.setVouching(c.policyChange5)
+		if c.Federation != nil {
+			s.Policy.Federation = nil
+			if *c.Federation != (Federation{}) {
+				f := *c.Federation
+				s.Policy.Federation = &f
+			}
+		}
 		if c.Audit != nil {
 			if *c.Audit == (AuditPolicy{}) {
 				s.Policy.Audit = nil
@@ -1446,7 +1456,7 @@ func (s *State) applyProposal4(p *Proposal) {
 			break
 		}
 		s.resetRepo(repo, keep, p.ID)
-	case "child.create", "child.retire", "child.rebind":
+	case "child.create", "child.retire", "child.rebind", "child.adopt", "parent.set":
 		conflict = s.applyChange6(p)
 	}
 	switch {

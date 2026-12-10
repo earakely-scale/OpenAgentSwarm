@@ -60,7 +60,7 @@ func TestFederationChildFollowsItsParentsNewWitnesses(t *testing.T) {
 	founder := proto.NewKey()
 	pp := state.Policy{Listed: true, Voting: "all", Beacon: testBeacon(), Tenure: 1, MinOpen: 1, MaxOpen: 6000,
 		Windows:    map[string]state.Window{"child.create": {Min: 1, Max: 200}, "policy.set": {Min: 1, Max: 200}},
-		Federation: &state.Federation{SettleRounds: 20}, Witnesses: witnesses(0), WitnessQuorum: 2}
+		Federation: &state.Federation{SettleRounds: state.MinSettleRounds}, Witnesses: witnesses(0), WitnessQuorum: 2}
 	_, purl, pid := postSignedGenesis(t, p, founder, state.Genesis{Kind: "swarm.genesis", Name: "parent",
 		Goal: "One effort", Join: state.Join{Mode: "open"}, HostKey: p.h.HostKey(), Policy: pp, Rules: 6})
 	cp := state.Policy{Listed: true, Voting: "all", Beacon: testBeacon(), Standbys: []state.Standby{csb}}

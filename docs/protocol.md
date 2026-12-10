@@ -2095,14 +2095,23 @@ checks are `internal/fed`'s, which depend on no state machine.
 
 **The genesis.** A rules-6 genesis may name `parent`, a swarm id: the swarm is then a child of that swarm, which the
 state keeps as the leaf `parent`. Its policy may set `federation` = `{"settle_rounds", "anchor_standbys",
-"pending_anchors", "max_children"}`, defaults 1200, 1 (when absent), 8 and 64, and its `windows` may set
-`child.create`'s and `child.retire`'s, which are otherwise `policy.set`'s. Earlier rules read neither field.
+"pending_anchors", "max_children"}`, defaults 1200, 1 (when absent), 8 and 64, `settle_rounds` 100 to 201,600 when
+set, and its `windows` may set `child.create`'s, `child.retire`'s, `child.rebind`'s and `child.adopt`'s, each a day to
+three otherwise. Earlier rules read neither field.
+
+**`policy.set`** (rules 6) may also name `federation`, which replaces the whole (`{}` for the defaults), checked as a
+genesis's is, and `windows` of those four change types, a zero window going back to the default; its precondition
+leaves include `policy/federation` and `policy/windows/<type>`. Rules 5 and earlier refuse both.
+
+**`parent.set`** (a change type, two-thirds, `policy.set`'s window): `value` = `{"parent", "parent_url"}`, `parent` a
+swarm id other than this swarm's, or `""` to leave a federation, and `parent_url` an http(s) URL of it, a hint the
+state doesn't keep. Applied, the leaf `parent` is the new parent, which is its precondition leaf.
 
 **Children.** `children/<id>` = `{"id", "name", "status", "proposal", "created_round", "host_key", "tenure",
 "witnesses", "witness_quorum", "standbys", "anchor", "pending", "settled", "fork"}`: the keys the child's checkpoints
 are checked under (`witnesses` each `{"name", "vkey"}`, `standbys` each `{"name", "key", "vkey"}`), its newest anchor,
 its anchors not yet settled, oldest first, its settled one, each `{"size", "root", "state", "tenure", "entry",
-"round"}`, and the `child.fork` that froze it, `{"size", "entry"}`. `status` is `active`, `forked` or `retired`. The
+"round", "settles"}` (`settles` the round it settles at, fixed when it is anchored), and the `child.fork` that froze it, `{"size", "entry"}`. `status` is `active`, `forked` or `retired`. The
 map is replaced, never changed in place.
 
 **`child.create`** (a change type, two-thirds): `value` = `{"genesis": <the child's signed genesis message>}`. The
@@ -2113,10 +2122,17 @@ when proposed and again when it applies, which adds the child, `active`, with th
 witnesses and standbys. Its precondition leaf is `child/<id>`. **`child.retire`** (two-thirds): `value` is a child's
 id, not retired; it becomes `retired`, its pending anchors are dropped, and each task delegated to it reopens.
 
-**`child.rebind`** (two-thirds): `value` = `{"child", "checkpoint", "consistency", "leaves"}` for a child that isn't
-retired. The checkpoint is checked as an anchor's (below) under the keys its own leaves name, the vote being the trust,
+**`child.rebind`** (two-thirds): `value` = `{"child", "checkpoint", "consistency", "leaves"}` for any child, a retired
+one only while fewer than `max_children` are active. The checkpoint is checked as an anchor's (below) under the keys its own leaves name, the vote being the trust,
 and `consistency` must prove it extends the `settled` anchor. Applied, the child is `active` with those keys, without
 `fork` or `pending`, and the checkpoint is its `anchor` and `settled`. Its precondition leaf is `child/<id>`.
+
+**`child.adopt`** (two-thirds): `value` = `{"child", "name", "checkpoint", "leaves"}`: a swarm id this swarm holds no
+child of, neither this swarm nor its `parent`, a name of 1 to 100 bytes, and a checkpoint of that swarm checked as a
+rebind's, under the keys its own leaves name, whose `parent` leaf is this swarm; this swarm names witnesses, and fewer
+than `max_children` children are active. Applied, the child is `active` with those keys, `proposal` and
+`created_round`, and the checkpoint is its `anchor` and its one `pending` anchor, settling as any other. Its
+precondition leaf is `child/<id>`.
 
 **`child.anchor`** = `{"child", "checkpoint", "consistency", "leaves"}`, from any member. The child is `active` with
 fewer than `pending_anchors` anchors pending. The checkpoint's origin is `<name>/s/<child>/<t>` and it carries an
@@ -2133,8 +2149,9 @@ later tenure than the last anchor's, from the `settled` anchor (any, before one 
 pending anchors: an exit went below them before they settled. Effects: the anchor becomes the child's `anchor` and is
 appended to `pending` (overtaking, replaces it), and the child's keys become the ones its state names.
 
-**Settling.** A tick moves each active child's pending anchors on: the newest whose `round + settle_rounds` is at or
-before the tick's round becomes `settled`, and it and those before it leave `pending`. Hosts tick at that round.
+**Settling.** An anchor's `settles` is its `round` plus `settle_rounds` when it is anchored. A tick moves each active
+child's pending anchors on: the newest whose `settles` is at or before the tick's round becomes `settled`, and it and
+those before it leave `pending`. Hosts tick at that round.
 
 **`child.fork`** = `{"child", "a", "b", "consistency"}`, from any member: two checkpoints of the child's tenure, each
 signed by its host and cosigned by its witness quorum, which are of one size with two roots, or, the smaller first,
@@ -2172,8 +2189,9 @@ index. A child's bridge asks for those past the checkpoint its keys come from an
 keys before it, before it checks the record. Nothing in the rules changes.
 
 Under rules 5 and earlier, `child.anchor`, `child.fork`, `task.delegate` and `task.cite` are unknown kinds, a
-genesis's `parent` and `federation` and a `task.create`'s `origin` aren't read, and `child.create` and `child.retire`
-are refused as types the rules don't support.
+genesis's `parent` and `federation` and a `task.create`'s `origin` aren't read, a `policy.set` naming `federation` or a
+rules-6 change type's window is refused as before, and `child.create`, `child.retire`, `child.rebind`, `child.adopt`
+and `parent.set` are refused as types the rules don't support.
 
 ## What a bridge checks
 

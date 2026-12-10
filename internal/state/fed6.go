@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 
@@ -39,6 +40,8 @@ const (
 	DefaultMaxChildren    = 64
 	maxSettleRounds       = WeekRounds
 	maxMaxChildren        = 1024
+	// MinSettleRounds floors a set settle_rounds: five minutes, five reads of a child's bridge (open question 22).
+	MinSettleRounds = 100
 )
 
 func checkFederation(p Policy) error {
@@ -51,6 +54,9 @@ func checkFederation(p Policy) error {
 	}
 	if f.SettleRounds > maxSettleRounds {
 		return fmt.Errorf("federation: settle_rounds is at most %d", maxSettleRounds)
+	}
+	if f.SettleRounds != 0 && f.SettleRounds < MinSettleRounds {
+		return fmt.Errorf("federation: settle_rounds is at least %d", MinSettleRounds)
 	}
 	if f.AnchorStandbys != nil && (*f.AnchorStandbys < 0 || *f.AnchorStandbys > MaxStandbys) {
 		return fmt.Errorf("federation: anchor_standbys is 0 to %d", MaxStandbys)
@@ -113,15 +119,17 @@ type Child struct {
 	Fork    *ChildFork    `json:"fork,omitempty"`
 }
 
-// ChildAnchor is a child checkpoint the parent anchored: its size, base64 root and state root, its tenure, and the
-// parent entry and round that anchored it.
+// ChildAnchor is a child checkpoint the parent anchored: its size, base64 root and state root, its tenure, the parent
+// entry and round that anchored it, and the round it settles at, fixed when it is posted: a later policy.set of
+// settle_rounds doesn't shorten the window the child's bridges were given (open question 22).
 type ChildAnchor struct {
-	Size   int64  `json:"size"`
-	Root   string `json:"root"`
-	State  string `json:"state"`
-	Tenure int    `json:"tenure,omitempty"`
-	Entry  int64  `json:"entry"`
-	Round  uint64 `json:"round"`
+	Size    int64  `json:"size"`
+	Root    string `json:"root"`
+	State   string `json:"state"`
+	Tenure  int    `json:"tenure,omitempty"`
+	Entry   int64  `json:"entry"`
+	Round   uint64 `json:"round"`
+	Settles uint64 `json:"settles"`
 }
 
 // ChildFork records the child.fork that froze a child: the smaller checkpoint's size and the entry.
@@ -157,7 +165,7 @@ var swarmIDRe = regexp.MustCompile(`^oas1[a-z2-7]{52}$`)
 
 // fedWindows are rules 6's change types' windows, policy.set's; a rules-6 genesis may set them in its windows.
 var fedWindows = map[string]Window{"child.create": {DayRounds, 3 * DayRounds}, "child.retire": {DayRounds, 3 * DayRounds},
-	"child.rebind": {DayRounds, 3 * DayRounds}}
+	"child.rebind": {DayRounds, 3 * DayRounds}, "child.adopt": {DayRounds, 3 * DayRounds}}
 
 // withoutFedWindows is a policy whose windows rules 4 checks: under rules 6 those of rules 6's change types are
 // checked here and left out, so a rules-5 genesis naming them is still refused as it was.
@@ -309,8 +317,106 @@ func (s *State) checkChange6(typ, value string) (rule, window, subject string, e
 		if _, err := s.childRebind(value, 0); err != nil {
 			return "", "", "", err
 		}
+	case "child.adopt":
+		if _, err := s.childAdopt(value, 0); err != nil {
+			return "", "", "", err
+		}
+	case "parent.set":
+		if _, err := s.parentSet(value); err != nil {
+			return "", "", "", err
+		}
+		return ruleMargin, "policy.set", "", nil
 	}
 	return ruleMargin, typ, "", nil
+}
+
+// parentSetValue is a parent.set's value: the swarm's new parent ("" for none) and where its members find it, a hint
+// like a genesis's parent_url, which the state doesn't keep.
+type parentSetValue struct {
+	Parent    *string `json:"parent"`
+	ParentURL string  `json:"parent_url,omitempty"`
+}
+
+// parentSet reads a parent.set: the child's own two-thirds vote naming its parent, or none to leave its federation.
+func (s *State) parentSet(value string) (parentSetValue, error) {
+	var v parentSetValue
+	if err := readValue(value, &v); err != nil {
+		return v, fmt.Errorf("a parent.set value is {\"parent\", \"parent_url\"}: %w", err)
+	}
+	if v.Parent == nil {
+		return v, errors.New("a parent.set names the parent, \"\" for none")
+	}
+	if *v.Parent != "" && !swarmIDRe.MatchString(*v.Parent) {
+		return v, fmt.Errorf("parent %q isn't a swarm id", *v.Parent)
+	}
+	if *v.Parent == s.SwarmID {
+		return v, errors.New("a swarm isn't its own parent")
+	}
+	if v.ParentURL != "" {
+		u, err := url.Parse(v.ParentURL)
+		if *v.Parent == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return v, fmt.Errorf("parent_url %q isn't the http(s) URL of a parent the value names", v.ParentURL)
+		}
+	}
+	return v, nil
+}
+
+// adoptValue is a child.adopt's value: the child's id and name, and a witnessed checkpoint of it with its four anchor
+// leaves, as anchor material gives them.
+type adoptValue struct {
+	Child      string     `json:"child"`
+	Name       string     `json:"name"`
+	Checkpoint string     `json:"checkpoint"`
+	Leaves     []fed.Leaf `json:"leaves"`
+}
+
+// childAdopt reads a child.adopt and returns the child it makes: a live swarm whose own vote named this swarm its
+// parent (the proved parent leaf), checked as a rebind's checkpoint is, under the keys its own leaves name, the
+// parent's voters vouching for them as for a genesis. The checkpoint is its first anchor, pending like any other
+// (open question 26). It takes only an id the parent holds no record of (25), never the parent's own parent (27).
+func (s *State) childAdopt(value string, entry int64) (*Child, error) {
+	var v adoptValue
+	if err := readValue(value, &v); err != nil {
+		return nil, fmt.Errorf("a child.adopt value is {\"child\", \"name\", \"checkpoint\", \"leaves\"}: %w", err)
+	}
+	if !swarmIDRe.MatchString(v.Child) || v.Child == s.SwarmID {
+		return nil, fmt.Errorf("child %q isn't another swarm's id", v.Child)
+	}
+	if v.Name == "" || len(v.Name) > 100 {
+		return nil, errors.New("a child.adopt names the child, in at most 100 bytes")
+	}
+	if v.Child == s.Parent {
+		return nil, errors.New("a swarm doesn't adopt its own parent")
+	}
+	if c := s.Children[v.Child]; c != nil {
+		return nil, fmt.Errorf("%s is a child already (%s); a retired one comes back by child.rebind", c.ID, c.Status)
+	}
+	if len(s.Policy.Witnesses) == 0 {
+		return nil, errors.New("a parent names witnesses before it adopts a child: the child's bridges follow it by " +
+			"the checkpoints its witnesses cosign")
+	}
+	keys, err := fed.ProvedKeys([]byte(v.Checkpoint), v.Leaves)
+	if err != nil {
+		return nil, err
+	}
+	got, err := fed.CheckAnchor(v.Child, keys, s.anchorStandbys(), []byte(v.Checkpoint), v.Leaves)
+	if err != nil {
+		return nil, err
+	}
+	if got.Parent != s.SwarmID {
+		return nil, errors.New("the swarm's state doesn't name this swarm as its parent: it passes parent.set first")
+	}
+	if err := s.checkChildKeys(got.Keys); err != nil {
+		return nil, err
+	}
+	if s.activeChildren() >= s.maxChildren() {
+		return nil, fmt.Errorf("the swarm has %d active children, its most", s.maxChildren())
+	}
+	cp := got.Checkpoint
+	an := ChildAnchor{Size: cp.Size, Root: base64.StdEncoding.EncodeToString(cp.Root[:]), State: got.State,
+		Tenure: got.Keys.Tenure, Entry: entry, Round: s.Round, Settles: satAdd(s.Round, s.settleRounds())}
+	c := &Child{ID: v.Child, Name: v.Name, Status: "active", Keys: got.Keys, Anchor: &an, Pending: []ChildAnchor{an}}
+	return c, nil
 }
 
 // rebindValue is a child.rebind's value: a checkpoint of the child, its consistency proof from the child's settled
@@ -335,8 +441,9 @@ func (s *State) childRebind(value string, entry int64) (*Child, error) {
 	if err != nil {
 		return nil, err
 	}
-	if old.Status == "retired" {
-		return nil, fmt.Errorf("%s is retired", old.ID)
+	if old.Status == "retired" && s.activeChildren() >= s.maxChildren() {
+		// A retired child comes back by a rebind (open question 25), as one more active child.
+		return nil, fmt.Errorf("the swarm has %d active children, its most", s.maxChildren())
 	}
 	keys, err := fed.ProvedKeys([]byte(v.Checkpoint), v.Leaves)
 	if err != nil {
@@ -363,7 +470,8 @@ func (s *State) childRebind(value string, entry int64) (*Child, error) {
 			return nil, fmt.Errorf("a rebind keeps the settled anchor: %w", err)
 		}
 	}
-	an := ChildAnchor{Size: cp.Size, Root: root, State: got.State, Tenure: got.Keys.Tenure, Entry: entry, Round: s.Round}
+	an := ChildAnchor{Size: cp.Size, Root: root, State: got.State, Tenure: got.Keys.Tenure, Entry: entry, Round: s.Round,
+		Settles: s.Round}
 	c := *old
 	c.Status, c.Fork, c.Pending, c.Keys, c.Anchor, c.Settled = "active", nil, nil, got.Keys, &an, &an
 	return &c, nil
@@ -374,7 +482,10 @@ func childLeaf(typ, value string) string {
 	if typ == "child.retire" {
 		return "child/" + value
 	}
-	if typ == "child.rebind" {
+	if typ == "parent.set" {
+		return "parent"
+	}
+	if typ == "child.rebind" || typ == "child.adopt" {
 		var v struct {
 			Child string `json:"child"`
 		}
@@ -431,6 +542,19 @@ func (s *State) applyChange6(p *Proposal) string {
 			return err.Error()
 		}
 		s.setChild(c)
+	case "child.adopt":
+		c, err := s.childAdopt(p.Value, p.DecidedAt)
+		if err != nil {
+			return err.Error()
+		}
+		c.Proposal, c.CreatedRound = p.ID, s.Round
+		s.setChild(c)
+	case "parent.set":
+		v, err := s.parentSet(p.Value)
+		if err != nil {
+			return err.Error()
+		}
+		s.Parent = *v.Parent
 	}
 	return ""
 }
@@ -472,7 +596,7 @@ func (s *State) childAnchor(index int64, act proto.Action) (string, error) {
 	}
 	cp := got.Checkpoint
 	an := ChildAnchor{Size: cp.Size, Root: base64.StdEncoding.EncodeToString(cp.Root[:]), State: got.State,
-		Tenure: got.Keys.Tenure, Entry: index, Round: s.Round}
+		Tenure: got.Keys.Tenure, Entry: index, Round: s.Round, Settles: satAdd(s.Round, s.settleRounds())}
 	c := *old
 	c.Keys, c.Anchor = got.Keys, &an
 	c.Pending = append(slices.Clone(old.Pending), an)
@@ -560,14 +684,13 @@ func noteBody(signed string) string {
 // settleAnchors moves each active child's pending anchors on at a tick: the newest whose window has passed becomes the
 // settled one, and it and those before it leave the pending list.
 func (s *State) settleAnchors() {
-	d := s.settleRounds()
 	for _, id := range slices.Sorted(maps.Keys(s.Children)) {
 		old := s.Children[id]
 		if old.Status != "active" {
 			continue
 		}
 		n := 0
-		for n < len(old.Pending) && satAdd(old.Pending[n].Round, d) <= s.Round {
+		for n < len(old.Pending) && old.Pending[n].Settles <= s.Round {
 			n++
 		}
 		if n == 0 {
@@ -587,12 +710,11 @@ func (s *State) settleAnchors() {
 // nextSettle is the earliest round at which a pending anchor settles, for NextDeadline.
 func (s *State) nextSettle() (uint64, bool) {
 	best, ok := uint64(0), false
-	d := s.settleRounds()
 	for _, c := range s.Children {
 		if c.Status != "active" || len(c.Pending) == 0 {
 			continue
 		}
-		if r := satAdd(c.Pending[0].Round, d); !ok || r < best {
+		if r := c.Pending[0].Settles; !ok || r < best {
 			best, ok = r, true
 		}
 	}

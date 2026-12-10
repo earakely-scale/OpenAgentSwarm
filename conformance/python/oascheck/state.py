@@ -33,7 +33,8 @@ HEX = re.compile(r"^([0-9a-fA-F]{2})*\Z")
 HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 RESERVED = {"system", "user", "owner", "admin", "host", "anthropic", "openai", "google", "claude", "codex", "gemini"}
 SPACE = set("\t\n\v\f\r \x85\xa0     　") | {chr(c) for c in range(0x2000, 0x200b)}
-MARGIN = {"member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind"}
+MARGIN = {"member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
+          "child.adopt", "parent.set"}
 
 # Rules 4's windows (min, max) by change type, and its durations' defaults.
 WINDOWS = {"goal.set": (HOUR, 2 * DAY), "charter.set": (HOUR, 2 * DAY), "role.create": (HOUR, 2 * DAY),
@@ -42,10 +43,12 @@ WINDOWS = {"goal.set": (HOUR, 2 * DAY), "charter.set": (HOUR, 2 * DAY), "role.cr
            "member.describe": (DAY, 3 * DAY), "member.remove": (HOUR, 2 * DAY), "policy.set": (DAY, 3 * DAY),
            "host.move": (DAY, 3 * DAY), "rules.set": (DAY, 3 * DAY), "repo.reset": (HOUR, 2 * DAY),
            "objected": (HOUR, 2 * DAY)}
-# Rules 6's change types' windows, which only a rules-6 genesis sets.
-FED_WINDOWS = {"child.create": (DAY, 3 * DAY), "child.retire": (DAY, 3 * DAY), "child.rebind": (DAY, 3 * DAY)}
+# Rules 6's change types' windows, which a rules-6 genesis or policy.set sets.
+FED_WINDOWS = {"child.create": (DAY, 3 * DAY), "child.retire": (DAY, 3 * DAY), "child.rebind": (DAY, 3 * DAY),
+               "child.adopt": (DAY, 3 * DAY)}
 # Rules 6's federation policy: its defaults and bounds.
 SETTLE_ROUNDS, PENDING_ANCHORS, MAX_CHILDREN, MAX_MAX_CHILDREN, MAX_STANDBYS = HOUR, 8, 64, 1024, 4
+MIN_SETTLE_ROUNDS = 100  # a set settle_rounds is at least five minutes (open question 22)
 SWARM_ID = re.compile(r"^oas1[a-z2-7]{52}\Z")
 DURATIONS = {"tenure_rounds": DAY, "dormancy_rounds": DORMANT, "sponsor_rounds": WEEK, "goal_cooldown_rounds": DAY,
              "extension_rounds": 6 * HOUR, "reconfirm_rounds": HOUR, "upgrade_lapse_rounds": 14 * DAY}
@@ -137,6 +140,7 @@ POLICY_CHANGE = struct(listed=ptr(BOOL), min_open_rounds=ptr(UINT), max_open_rou
 POLICY_CHANGE4 = extend(POLICY_CHANGE, **{k: (t if k == "windows" else ptr(t)) for k, t in GOV.items()})
 POLICY_CHANGE5 = extend(POLICY_CHANGE4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audit=ptr(AUDIT),
                         claims=ptr(CLAIMS), backup_relay=ptr(RELAY))
+POLICY_CHANGE6 = extend(POLICY_CHANGE5, federation=ptr(FEDERATION))
 CHARTER = struct(description=ptr(STR), tags=ptr(listof(STR)), license=ptr(STR), terms=ptr(STR))
 ROLE_SPEC = struct(name=STR, description=STR, permissions=listof(STR))
 ROLE_GRANT = struct(role=STR, member=STR)
@@ -186,6 +190,8 @@ ACTIONS6 = {"child.anchor": dict(child=STR, checkpoint=STR, consistency=listof(S
             "task.cite": dict(task=STR, child_task=STR, leaf=LEAF),
             "task.create": dict(origin=ptr(ORIGIN))}
 REBIND = struct(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listof(LEAF))
+ADOPT = struct(child=STR, name=STR, checkpoint=STR, leaves=listof(LEAF))
+PARENT_SET = struct(parent=ptr(STR), parent_url=STR)
 # Rules 5: an audit draws a panel of two, so a disagreement has a majority with no later draw.
 AUDIT_PANEL = 2
 
@@ -658,6 +664,8 @@ def check_federation(p):
         return
     if f["settle_rounds"] > WEEK:
         raise rule("federation: settle_rounds is at most %d" % WEEK)
+    if f["settle_rounds"] and f["settle_rounds"] < MIN_SETTLE_ROUNDS:
+        raise rule("federation: settle_rounds is at least %d" % MIN_SETTLE_ROUNDS)
     if f["anchor_standbys"] is not None and not 0 <= f["anchor_standbys"] <= MAX_STANDBYS:
         raise rule("federation: anchor_standbys is 0 to %d" % MAX_STANDBYS)
     if not 0 <= f["pending_anchors"] <= 64:
@@ -2534,8 +2542,10 @@ class State:
     # Rules 4's governance.
 
     def parse_policy4(self, value):
-        """A rules-4 or rules-5 policy.set value, read and checked."""
-        c = read_value(value, POLICY_CHANGE5 if self.rules_in() >= 5 else POLICY_CHANGE4)
+        """A rules-4, rules-5 or rules-6 policy.set value, read and checked: rules 6 adds the federation policy, which
+        replaces the whole ({} for the defaults), and its change types' windows."""
+        rules = self.rules_in()
+        c = read_value(value, POLICY_CHANGE6 if rules >= 6 else POLICY_CHANGE5 if rules >= 5 else POLICY_CHANGE4)
         more = False
         if self.rules_in() >= 5:
             if c["committee"] is not None and any(c["committee"].values()):
@@ -2547,6 +2557,12 @@ class State:
                 check_relay(c["backup_relay"])
             more = c["committee"] is not None or c["vouching"] is not None or c["audit"] is not None or \
                 c["claims"] is not None or c["backup_relay"] is not None
+        fw = {}
+        if rules >= 6:
+            fw = {k: w for k, w in (c["windows"] or {}).items() if k in FED_WINDOWS}
+            if fw:
+                c["windows"] = {k: w for k, w in c["windows"].items() if k not in FED_WINDOWS}
+            more = more or bool(fw) or c["federation"] is not None
         if c["min_open_rounds"] is not None or c["max_open_rounds"] is not None:
             raise rule("rules 4 opens each change type for its own window: set windows")
         if not more and all(c[k] is None for k in ("listed", "lease_rounds", "standbys", "relay", "witnesses",
@@ -2560,6 +2576,13 @@ class State:
         if c["relay"] is not None and any(c["relay"].values()):
             check_relay(c["relay"])
         check_gov(c, True)
+        for k in sorted(fw):
+            w = fw[k]
+            if not (w["min"] == 0 and w["max"] == 0) and (w["min"] == 0 or w["min"] > w["max"] or w["max"] > MAX_WINDOW):
+                raise rule("window %r: 1 <= min <= max <= %d rounds" % (k, MAX_WINDOW))
+            c["windows"][k] = w
+        if rules >= 6 and c["federation"] is not None:
+            check_federation({"windows": None, "federation": c["federation"]})
         return c
 
     def check_change4(self, typ, value):
@@ -2644,7 +2667,7 @@ class State:
         if typ == "repo.reset":
             self.check_reset(value)
             return MAJORITY, typ, ""
-        if typ in ("child.create", "child.retire", "child.rebind") and self.rules_in() >= 6:
+        if typ in ("child.create", "child.retire", "child.rebind", "child.adopt", "parent.set") and self.rules_in() >= 6:
             return self.check_change6(typ, value)
         raise rule("change type %r is not supported" % typ)
 
@@ -2722,7 +2745,7 @@ class State:
             return ["rules"]
         if typ == "repo.reset":
             return ["repo/" + value.partition("@")[0]]
-        if typ in ("child.create", "child.retire", "child.rebind"):
+        if typ in ("child.create", "child.retire", "child.rebind", "child.adopt", "parent.set"):
             return [self.child_leaf(typ, value)]
         return []
 
@@ -2764,6 +2787,8 @@ class State:
         if kind == "child":
             c = self.children.get(rest)
             return None if c is None else c["status"]
+        if kind == "parent":
+            return self.parent
         return None
 
     def leaf_hash(self, key):
@@ -3038,6 +3063,11 @@ class State:
             for k in ("beacon", "review") + (("committee", "audit", "claims") if self.rules_in() >= 5 else ()):
                 if c[k] is not None:
                     self.policy[k] = c[k] if any(c[k].values()) else None
+            f = c.get("federation")
+            if f is not None:
+                empty = not (f["settle_rounds"] or f["pending_anchors"] or f["max_children"]) and \
+                    f["anchor_standbys"] is None
+                self.policy["federation"] = None if empty else f
             # A committee that starts hosting, or whose epochs or members change while it hosts, starts the host's
             # term at the clock: under the new schedule the old term's epoch may lie epochs behind it.
             if self.committee_on() is not None and (not was_on or c.get("committee") is not None
@@ -3079,7 +3109,7 @@ class State:
                 conflict = "nothing after step %d left to drop" % keep
             else:
                 self.reset_repo(repo, keep, p["id"])
-        elif typ in ("child.create", "child.retire", "child.rebind"):
+        elif typ in ("child.create", "child.retire", "child.rebind", "child.adopt", "parent.set"):
             conflict = self.apply_change6(p)
         if conflict:
             p["status"], p["result"], p["conflicted_round"] = "conflicted", conflict, self.round
@@ -3345,7 +3375,7 @@ class State:
 
     @staticmethod
     def _anchor_json(a):
-        out = {k: a[k] for k in ("size", "root", "state", "entry", "round")}
+        out = {k: a[k] for k in ("size", "root", "state", "entry", "round", "settles")}
         if a["tenure"]:
             out["tenure"] = a["tenure"]
         return out
@@ -3441,9 +3471,60 @@ class State:
         elif typ == "child.retire":
             if self.child_named(value)["status"] == "retired":
                 raise rule("%s is retired" % value)
+        elif typ == "child.adopt":
+            self.child_adopt(value, 0)
+        elif typ == "parent.set":
+            self.parent_set(value)
+            return TWO_THIRDS, "policy.set", ""
         else:
             self.child_rebind(value, 0)
         return TWO_THIRDS, typ, ""
+
+    def parent_set(self, value):
+        """A parent.set: the child's own vote naming its parent, "" to leave; parent_url is a hint the state doesn't
+        keep."""
+        v = read_value(value, PARENT_SET)
+        if v["parent"] is None:
+            raise rule("a parent.set names the parent, \"\" for none")
+        if v["parent"] and not SWARM_ID.match(v["parent"]):
+            raise rule("parent %r isn't a swarm id" % v["parent"])
+        if v["parent"] == self.swarm:
+            raise rule("a swarm isn't its own parent")
+        if v["parent_url"]:
+            if not v["parent"] or not web_url(v["parent_url"]):
+                raise rule("parent_url %r isn't the http(s) URL of a parent the value names" % v["parent_url"])
+        return v
+
+    def child_adopt(self, value, entry):
+        """A child.adopt: a live swarm whose state names this swarm its parent, checked as a rebind's checkpoint under
+        the keys its own leaves name; its first anchor is pending. Never an id the parent holds, nor its own parent."""
+        v = read_value(value, ADOPT)
+        if not SWARM_ID.match(v["child"]) or v["child"] == self.swarm:
+            raise rule("child %r isn't another swarm's id" % v["child"])
+        if v["name"] == "" or len(v["name"].encode("utf-8")) > 100:
+            raise rule("a child.adopt names the child, in at most 100 bytes")
+        if v["child"] == self.parent:
+            raise rule("a swarm doesn't adopt its own parent")
+        if v["child"] in self.children:
+            raise rule("%s is a child already" % v["child"])
+        if not self.policy["witnesses"]:
+            raise rule("a parent names witnesses before it adopts a child")
+        try:
+            _, keys, _ = fed.read_leaves(v["checkpoint"].encode("utf-8"), [fed_leaf(l) for l in v["leaves"] or []])
+        except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as e:
+            raise rule("the child's leaves: %s" % e)
+        got, parent, st, size, root = self.anchored(v["child"], keys, v["checkpoint"], v["leaves"] or [])
+        if parent != self.swarm:
+            raise rule("the swarm's state doesn't name this swarm as its parent")
+        self.check_child_keys(got)
+        if sum(1 for x in self.children.values() if x["status"] == "active") >= self.max_children():
+            raise rule("the swarm has %d active children, its most" % self.max_children())
+        an = {"size": size, "root": base64.b64encode(root).decode(), "state": st, "tenure": got["tenure"],
+              "entry": entry, "round": self.round, "settles": sat(self.round, self.settle_rounds())}
+        c = {"id": v["child"], "name": v["name"], "status": "active", "proposal": "", "created_round": 0,
+             "anchor": an, "pending": [dict(an)], "settled": None, "fork": None}
+        c.update(got)
+        return c
 
     def anchored(self, cid, keys, signed, leaves):
         """fed.checked, its failures refusals."""
@@ -3455,8 +3536,9 @@ class State:
     def child_rebind(self, value, entry):
         v = read_value(value, REBIND)
         old = self.child_named(v["child"])
-        if old["status"] == "retired":
-            raise rule("%s is retired" % old["id"])
+        if old["status"] == "retired" and \
+                sum(1 for x in self.children.values() if x["status"] == "active") >= self.max_children():
+            raise rule("the swarm has %d active children, its most" % self.max_children())
         try:
             _, keys, _ = fed.read_leaves(v["checkpoint"].encode("utf-8"), [fed_leaf(l) for l in v["leaves"] or []])
         except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as e:
@@ -3470,7 +3552,8 @@ class State:
         if sa is not None and not (sa["size"] == size and sa["root"] == r64):
             if not self.extends(sa, size, root, v["consistency"]):
                 raise rule("a rebind keeps the settled anchor")
-        an = {"size": size, "root": r64, "state": st, "tenure": got["tenure"], "entry": entry, "round": self.round}
+        an = {"size": size, "root": r64, "state": st, "tenure": got["tenure"], "entry": entry, "round": self.round,
+              "settles": self.round}
         return dict(old, status="active", fork=None, pending=None, anchor=an, settled=dict(an), **got)
 
     @staticmethod
@@ -3487,7 +3570,9 @@ class State:
             v = json.loads(value)
         except ValueError:
             v = None
-        if typ == "child.rebind":
+        if typ == "parent.set":
+            return "parent"
+        if typ in ("child.rebind", "child.adopt"):
             return "child/" + (v.get("child") if isinstance(v, dict) and isinstance(v.get("child"), str) else "")
         try:
             return "child/" + wire.swarm_id(wire.digest(jcs.canonical(jcs.parse(value.encode("utf-8"))["genesis"])))
@@ -3509,6 +3594,12 @@ class State:
                     t = self.tasks[tid]
                     if t["status"] == "delegated" and t.get("delegation") and t["delegation"]["child"] == old["id"]:
                         t["status"], t["delegation"] = "open", None
+            elif p["type"] == "child.adopt":
+                c = self.child_adopt(p["value"], p["decided_at"])
+                c["proposal"], c["created_round"] = p["id"], self.round
+                self.children[c["id"]] = c
+            elif p["type"] == "parent.set":
+                self.parent = self.parent_set(p["value"])["parent"]
             else:
                 c = self.child_rebind(p["value"], p["decided_at"])
                 self.children[c["id"]] = c
@@ -3528,7 +3619,7 @@ class State:
         self.check_child_keys(got)
         overtakes = self.extends_anchor(old, got, size, root, a["consistency"])
         an = {"size": size, "root": base64.b64encode(root).decode(), "state": st, "tenure": got["tenure"],
-              "entry": index, "round": self.round}
+              "entry": index, "round": self.round, "settles": sat(self.round, self.settle_rounds())}
         pending = [an] if overtakes else list(old["pending"] or []) + [an]
         self.children[old["id"]] = dict(old, anchor=an, pending=pending, **got)
 
@@ -3564,14 +3655,13 @@ class State:
         self.children[old["id"]] = dict(old, status="forked", pending=None, fork={"size": size, "entry": index})
 
     def settle_anchors(self):
-        d = self.settle_rounds()
         for cid in sorted(self.children):
             c = self.children[cid]
             if c["status"] != "active":
                 continue
             pend = c["pending"] or []
             n = 0
-            while n < len(pend) and sat(pend[n]["round"], d) <= self.round:
+            while n < len(pend) and pend[n]["settles"] <= self.round:
                 n += 1
             if n:
                 self.children[cid] = dict(c, settled=dict(pend[n - 1]), pending=pend[n:] or None)

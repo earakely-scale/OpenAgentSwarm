@@ -63,7 +63,8 @@ func TestFederationChildExitKeepsTheAnchor(t *testing.T) {
 
 	founder := proto.NewKey()
 	pp := state.Policy{Listed: true, Voting: "all", Beacon: testBeacon(),
-		Windows: map[string]state.Window{"child.create": {Min: 1, Max: 200}}, Federation: &state.Federation{SettleRounds: 20}}
+		Windows:    map[string]state.Window{"child.create": {Min: 1, Max: 200}},
+		Federation: &state.Federation{SettleRounds: state.MinSettleRounds}}
 	wr.policy(&pp, 2)
 	_, purl, pid := postSignedGenesis(t, p, founder, state.Genesis{Kind: "swarm.genesis", Name: "parent",
 		Goal: "One effort", Join: state.Join{Mode: "open"}, HostKey: p.h.HostKey(), Policy: pp, Rules: 6})

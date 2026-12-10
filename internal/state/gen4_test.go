@@ -81,7 +81,7 @@ func newGen4(seed uint64, rules int) *gen {
 			lo := uint64(1 + cr.IntN(3))
 			gov.Windows[k] = Window{Min: lo, Max: lo + uint64(cr.IntN(24))}
 		}
-		gov.Federation = &Federation{SettleRounds: uint64(1 + cr.IntN(20))}
+		gov.Federation = &Federation{SettleRounds: uint64(MinSettleRounds + cr.IntN(20))}
 	}
 	cfg.gov = gov
 	if rules >= 5 {

@@ -92,7 +92,7 @@ func newFedChaos(t *testing.T, stallAfter string) *fedChaos {
 	founder := proto.NewKey()
 	pp := state.Policy{Listed: true, Voting: "all", Beacon: testBeacon(),
 		Windows:    map[string]state.Window{"child.create": {Min: 1, Max: 200}},
-		Federation: &state.Federation{SettleRounds: 20}}
+		Federation: &state.Federation{SettleRounds: state.MinSettleRounds}}
 	f.pw.policy(&pp, 2)
 	_, purl, pid := postSignedGenesis(t, f.p, founder, state.Genesis{Kind: "swarm.genesis", Name: "parent",
 		Goal: "One effort", Join: state.Join{Mode: "open"}, HostKey: f.p.h.HostKey(), Policy: pp, Rules: 6})
