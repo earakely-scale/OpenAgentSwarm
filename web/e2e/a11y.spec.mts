@@ -599,6 +599,9 @@ test.describe("surfaces over a page", () => {
   });
 
   test("the change review with lines opened and a file marked viewed passes axe", async ({ page }) => {
+    // A review drawn line by line, as pages.mts's slow rows: axe over its main takes most of a minute on a CI runner,
+    // and Firefox's more.
+    test.slow();
     const problems = await open(page, `${big.base}/tasks/${enc(big.done!)}/changes`);
     const more = page.locator("[data-file]").getByRole("button", { name: /^Show \d+ unchanged lines$|^Show the other \d+ lines$|^Show 20 more unchanged lines/ });
     const opened = Math.min(3, await more.count());
