@@ -108,11 +108,14 @@ type Swarm struct {
 	rate     map[string][]time.Time // guarded by rateMu
 	cpMu     sync.Mutex             // guards cosigned, lastCP, lastAt, witnessed and failed
 	cosigned map[int64][]byte
-	// lastCP is the latest checkpoint every witness cosigned, lastAt when and lastTenure under which tenure's origin,
-	// which a member's poll in a large swarm may take (checkpointReuse).
+	// lastCP is the latest checkpoint the witness rule's quorum cosigned, of lastSize entries, made at lastAt under
+	// lastTenure's origin, which a member's poll in a large swarm may take (checkpointReuse); served is the largest
+	// size of any checkpoint served, cosigned by the quorum or not, below which none is reused.
 	lastCP     []byte
+	lastSize   int64
 	lastAt     time.Time
 	lastTenure int64
+	served     int64
 	maps       []sizeMap // the state maps at the latest checkpoints signed, oldest first
 	// round lets one witness round run at a time, for the latest size: rounds for older sizes that reach a witness
 	// after a newer one are refused there, and a refusal rests the witness.
@@ -1490,7 +1493,7 @@ func (s *Swarm) witnesses() []witnessTarget {
 	return out
 }
 
-// checkpointReuse is how old a checkpoint every witness cosigned may be and still answer a member's poll, in a swarm
+// checkpointReuse is how old a checkpoint the witnesses cosigned may be and still answer a member's poll, in a swarm
 // with more than batchAbove subscribers. Each member polls every few seconds and the log grows between any two polls,
 // so a checkpoint at the newest size for every poll is a witness round per poll, one round at a time: with a thousand
 // members, two hundred rounds a second. A bridge checks a checkpoint behind its replica as well as one at its size.
@@ -1517,7 +1520,11 @@ func (s *Swarm) checkpoint(reuse bool) ([]byte, error) {
 	s.mu.Lock()
 	n := s.log.Size()
 	sm, mapped := s.st.FreezeMap(n)
+	vkeys, quorum := s.st.Policy.WitnessRule()
 	s.mu.Unlock()
+	if len(vkeys) == 0 && s.h.cfg.WitnessURL != "" {
+		vkeys, quorum = []string{s.h.cfg.WitnessVKey}, 1
+	}
 	if c, ok := s.cosignedAt(n); ok {
 		return c, nil // a round that ran while this one waited covered it
 	}
@@ -1561,6 +1568,12 @@ func (s *Swarm) checkpoint(reuse bool) ([]byte, error) {
 		}
 		cp = tlog.MergeCosignatures(cp, copies...)
 		if !all {
+			s.cpMu.Lock()
+			s.served = max(s.served, n)
+			if tlog.Cosigners(cp, vkeys) >= quorum {
+				s.lastCP, s.lastSize, s.lastAt, s.lastTenure = cp, n, time.Now(), s.tenure.Load()
+			}
+			s.cpMu.Unlock()
 			return cp, nil
 		}
 	}
@@ -1571,19 +1584,23 @@ func (s *Swarm) checkpoint(reuse bool) ([]byte, error) {
 		}
 	}
 	s.cosigned[n] = cp
-	s.lastCP, s.lastAt, s.lastTenure = cp, time.Now(), s.tenure.Load()
+	s.served = max(s.served, n)
+	s.lastCP, s.lastSize, s.lastAt, s.lastTenure = cp, n, time.Now(), s.tenure.Load()
 	s.cpMu.Unlock()
 	return cp, nil
 }
 
-// recentCheckpoint is, with reuse, the latest checkpoint every witness cosigned if it is within checkpointReuse old.
+// recentCheckpoint is, with reuse, the latest checkpoint the witness rule's quorum cosigned if it is within
+// checkpointReuse old, of this tenure, and no smaller than any checkpoint served: a reader who was served a larger one
+// would take a smaller one for the log rolled back.
 func (s *Swarm) recentCheckpoint(reuse bool) ([]byte, bool) {
 	if !reuse {
 		return nil, false
 	}
 	s.cpMu.Lock()
 	defer s.cpMu.Unlock()
-	if s.lastCP == nil || time.Since(s.lastAt) > checkpointReuse || s.lastTenure != s.tenure.Load() {
+	if s.lastCP == nil || time.Since(s.lastAt) > checkpointReuse || s.lastTenure != s.tenure.Load() ||
+		s.lastSize < s.served {
 		return nil, false
 	}
 	return s.lastCP, true

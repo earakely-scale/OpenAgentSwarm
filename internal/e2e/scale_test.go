@@ -3,6 +3,7 @@ package e2e
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/witness"
 )
 
@@ -169,5 +171,150 @@ func TestFollowTakesEntriesFromEvents(t *testing.T) {
 	}
 	if got := sizedFetches.Load() - sizedBefore; got < posts/2 {
 		t.Fatalf("bob, following a host that sends sizes, fetched pages %d times for %d posts", got, posts)
+	}
+}
+
+// countedWitness serves w, counting its add-checkpoint requests, or answering 503 to everything while down.
+func countedWitness(t *testing.T, w *witness.Witness) (*atomic.Int64, *atomic.Bool, string) {
+	var rounds atomic.Int64
+	var down atomic.Bool
+	h := w.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			http.Error(rw, "down", http.StatusServiceUnavailable)
+			return
+		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/add-checkpoint") {
+			rounds.Add(1)
+		}
+		h.ServeHTTP(rw, r)
+	}))
+	t.Cleanup(srv.Close)
+	return &rounds, &down, srv.URL
+}
+
+// subscribe opens n event streams to the swarm at url and reads each one's first event.
+func subscribe(t *testing.T, ctx context.Context, url string, n int) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url+"/events", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() && !strings.HasPrefix(sc.Text(), "data: ") {
+		}
+		go io.Copy(io.Discard, resp.Body)
+	}
+}
+
+// pollSize is the size of the swarm's checkpoint at url.
+func pollSize(t *testing.T, url string) (int64, string) {
+	t.Helper()
+	resp, err := http.Get(url + "/checkpoint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	lines := strings.Split(string(raw), "\n")
+	n, _ := strconv.ParseInt(lines[1], 10, 64)
+	return n, string(raw)
+}
+
+// TestAReusedCheckpointIsNoSmallerThanOneServed: with its witness down, a host serves a checkpoint only it signed, of
+// more entries than the last one the witness cosigned. When the swarm then grows past 16 subscribers, a poll must not
+// get that older cosigned one back, which a reader would take for the log rolled back.
+func TestAReusedCheckpointIsNoSmallerThanOneServed(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w, err := witness.New(t.TempDir(), "test-witness", proto.NewKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, down, wURL := countedWitness(t, w)
+	a := startHost(t, t.TempDir(), proto.NewKey(), fakeDrand(t), wURL, w.VKey())
+	w.AddLogList(ctx, a.url+"/witness/logs")
+	founder := proto.NewKey()
+	url, id := createSwarm(t, a, founder)
+	fb := member(t, url, id, "founder", founder, a.url, w.VKey())
+	post := func() int64 {
+		t.Helper()
+		if _, err := fb.Send(ctx, map[string]any{"oas": "msg.post"}, "post", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		return fb.Progress().Entries
+	}
+	cosigned := post()
+	if n, cp := pollSize(t, url); n != cosigned || !strings.Contains(cp, "test-witness") {
+		t.Fatalf("the first poll: %d entries\n%s", n, cp)
+	}
+	down.Store(true)
+	served := post()
+	if n, _ := pollSize(t, url); n != served {
+		t.Fatalf("with the witness down a poll served %d entries, want the host's own checkpoint of %d", n, served)
+	}
+	subscribe(t, ctx, url, 20)
+	if n, _ := pollSize(t, url); n < served {
+		t.Fatalf("a poll in a large swarm got a checkpoint of %d entries after one of %d was served", n, served)
+	}
+}
+
+// TestCheckpointReuseNeedsOnlyTheQuorum: a swarm whose policy names two witnesses and needs one keeps sharing witness
+// rounds among its members' polls while one witness is down, since the other's cosignature makes a checkpoint final.
+func TestCheckpointReuseNeedsOnlyTheQuorum(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var rounds []*atomic.Int64
+	var downs []*atomic.Bool
+	var named []state.Witness
+	var ws []*witness.Witness
+	for i := 0; i < 2; i++ {
+		w, err := witness.New(t.TempDir(), fmt.Sprintf("witness.example/w%d", i), proto.NewKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, d, u := countedWitness(t, w)
+		rounds, downs, ws = append(rounds, n), append(downs, d), append(ws, w)
+		named = append(named, state.Witness{Name: fmt.Sprintf("witness.example/w%d", i), URL: u, VKey: w.VKey()})
+	}
+	a := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
+		AllowCreate: true, DisableTicks: true})
+	founder := proto.NewKey()
+	url, id := createSwarmRules(t, a, founder, state.Policy{Listed: true, Witnesses: named, WitnessQuorum: 1}, 3)
+	for _, w := range ws {
+		w.AddLogList(ctx, a.url+"/witness/logs")
+	}
+	fb := member(t, url, id, "founder", founder, a.url, "")
+	// A witness asked before it learned the log rests for a few seconds: wait until both cosign.
+	both := func() bool {
+		_, cp := pollSize(t, url)
+		return strings.Contains(cp, "witness.example/w0") && strings.Contains(cp, "witness.example/w1")
+	}
+	for i := 0; i < 100 && !both(); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !both() {
+		t.Fatal("both witnesses should cosign while up")
+	}
+	downs[1].Store(true)
+	subscribe(t, ctx, url, 20)
+	if _, cp := pollSize(t, url); !strings.Contains(cp, "witness.example/w0") {
+		t.Fatalf("the witness that is up should cosign:\n%s", cp)
+	}
+	before, start := rounds[0].Load(), time.Now()
+	for i := 0; i < 40; i++ {
+		if _, err := fb.Send(ctx, map[string]any{"oas": "msg.post"}, "post "+strconv.Itoa(i), nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		pollSize(t, url)
+		time.Sleep(100 * time.Millisecond) // past the reuse window a few times over
+	}
+	took, asked := time.Since(start), rounds[0].Load()-before
+	if most := int64(took/time.Second) + 2; asked > most {
+		t.Fatalf("40 polls in %s with one of two witnesses down asked the other for %d rounds; at most one a second is "+
+			"due", took.Round(time.Millisecond), asked)
 	}
 }
