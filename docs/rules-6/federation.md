@@ -552,7 +552,14 @@ The prototype on this branch builds, under rules 6:
   faults`): a standby that lags while the child's log grows, and the material of its checkpoint the parent takes.
   `TestFederationChildPostsForkEvidence`: the child's host and two of its three witnesses sign another history, the
   parent anchors it, and the child's bridge makes the fork evidence and posts it through its founder's parent
-  membership on the same machine, which freezes the child.
+  membership on the same machine, which freezes the child. The soak's other faults, at test speed (`-tags faults`):
+  `TestChaosFederationChildHostRollsBack`, the child's host restored from a copy of itself taken before the anchor,
+  which every member finds (`ROLLBACK`, then `FORK` once it takes another entry) and leaves for a standby from a
+  base that keeps the anchor, the new tenure anchored from it; and `TestChaosFederationWitnessOutages`, the child's
+  witnesses down (nothing past the last anchor witnessed: the child's bridge says so, and the next anchor takes once
+  they're back) and then the parent's (anchors go on from the parent membership's replica while the public record
+  stays at the last witnessed one, and every child member reads the newest once they're back). CI runs all of these
+  in one step without the race detector (`federation's faults`, in the e2e leg), in about a minute.
 - A soak of a federation on one VM: [the soak](#the-soak).
 
 ### The soak
@@ -627,9 +634,8 @@ material without a standby's cosignature the parent needs (`TestChaosFederationS
 
 Left to do, in the order they matter:
 
-1. The rest of the child's side: following a parent past keys its genesis and later checkpoints don't hand over, and
-   the chaos suite's faults on a federation in CI (the soak's run by hand; `TestChaosFederationStandbyLagsTheAnchor`
-   is the first in the suite).
+1. The rest of the child's side: following a parent past keys its genesis and later checkpoints don't hand over. (The
+   soak's faults now run in CI at test speed, as the chaos tests above.)
 2. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows.
 3. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
    of a federation.

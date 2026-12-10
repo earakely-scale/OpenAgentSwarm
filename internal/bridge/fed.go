@@ -119,6 +119,10 @@ func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string)
 			signed, size = best, bestSize
 		}
 	}
+	if from > 0 && size <= from {
+		return nil, fmt.Errorf("this bridge holds no final checkpoint of this swarm past size %d, the parent's last "+
+			"anchor, yet: none since carries its witnesses' quorum (an UNWITNESSED alarm says when they are down)", from)
+	}
 	if n := tlog.Cosigners(signed, sbKeys); n < need {
 		return nil, standbysShort(n, need, len(list), from)
 	}
