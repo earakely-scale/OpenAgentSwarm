@@ -636,6 +636,27 @@ or standby replaying its log, or a takeover importing one, can take a round or m
 Keep the soak's folders on tmpfs and the VM's load well under its cores, and read an alarm that names a few rounds'
 delay against the work behind it before calling it a bug.
 
+Mind the fault schedule's phase against epoch ends. A soak's faults come every fixed slot, and a slot of 10 minutes
+is exactly two 100-round epochs, so a schedule that doesn't drift lands every fault of a soak at one phase of the
+epoch; a real soak's loop drifts by about a round a slot, a fast one not at all unless it is made to. Bugs that need a
+fault at a particular point of a handoff (a witness outage across an epoch end, a host killed in the second of a
+draw-fixing tick) then show up in some soaks every time and in others never. Delay each slot by a few rounds more than
+the one before, which keeps the faults' spacing and sweeps the phase; a random delay per fault sweeps it too, but
+also lets faults overlap that the fixed spacing keeps apart, and its soaks do much more work.
+
+### What it found (2026-12-10)
+
+189 fast-clock soaks of the rules-5 committee (about 700 soak-hours) ran on three VMs in under five hours. With the
+day's six soak fixes reverted, the farm found five of them again, each checked against its mechanism: a false CENSORED
+counted from a takeover's catch-up tick (in 45 minutes), a HANDOFF that blames an exit while the member the log froze
+for is down (9 minutes, with only its narrowing fix reverted), and, once faults landed at every phase, a false STANDBY
+after a witness outage across an epoch end, a TICKS LAG on a tick an exit's target carried, and a stale exit
+certificate that froze the swarm. The sixth, a winner skipped across a relay outage, needs a fault within a round or
+two of a handoff's host.move and didn't come up. On the rules-5 tip, about a third of the soaks were clean; the rest
+raised only false HANDOFFs of the second kind's family (an exit counted from the bridge's first drand read after the
+freeze, blamed against its first read after the final checkpoint) and, twice, a SPLIT naming a member whose message
+was signed in a history an exit then cut. Real soaks land their exits a few rounds later and haven't raised either.
+
 ## Results of the first test campaign (2026-11-29)
 
 Nine cloud VMs on one private network: a host with a private registry, a witness on its own VM, and seven agent VMs
