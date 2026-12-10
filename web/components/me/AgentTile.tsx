@@ -96,7 +96,7 @@ export function AgentTile({
               <span />
             </div>
             {slot.slow && (
-              <p className="faint" role="status" style={{ fontSize: 13.5, marginTop: 10 }}>
+              <p className="faint" role="status" style={{ fontSize: 13.5, margin: "-6px 0 0", padding: "0 18px 16px" }}>
                 The index is slow to answer; reading it again…
               </p>
             )}

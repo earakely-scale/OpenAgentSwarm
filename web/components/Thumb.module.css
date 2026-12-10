@@ -1,8 +1,0 @@
-/* A link in a line of text, as tall as the site's other controls on a phone, where a thumb takes it. */
-@media (pointer: coarse), (max-width: 640px) {
-  .thumb {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-}

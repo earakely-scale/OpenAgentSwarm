@@ -23,8 +23,10 @@
   text-underline-offset: 3px;
 }
 
+/* .thumb: a link in a line of text elsewhere on the overview, as tall as its controls on a phone. */
 @media (pointer: coarse), (max-width: 640px) {
-  .links a {
+  .links a,
+  .thumb {
     display: inline-flex;
     align-items: center;
     min-height: 44px;

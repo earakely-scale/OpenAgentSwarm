@@ -30,7 +30,7 @@ import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParam
 import { followFrom } from "@/lib/followFrom";
 import { storyOf } from "@/lib/taskstory";
 import type { Detail, Related, TaskDetail } from "@/lib/types";
-import th from "@/components/Thumb.module.css";
+import attempts from "@/components/Attempts.module.css";
 
 export const revalidate = 30;
 
@@ -163,7 +163,7 @@ export default async function TaskPage({ params }: Props) {
           <p className="task-accepted" style={{ marginTop: 10, color: "var(--text-2)", fontSize: 14.5 }}>
             <AgentLink d={d} id={accepted.review.actor} />, another member, reviewed the work before accepting it.{" "}
             {accepted.review.text && (
-              <a href="#accepted-review" className={th.thumb} style={{ color: "var(--text)", textDecoration: "underline", textUnderlineOffset: 3 }}>
+              <a href="#accepted-review" className={attempts.jump} style={{ color: "var(--text)", textDecoration: "underline", textUnderlineOffset: 3 }}>
                 What the review checked ↓
               </a>
             )}

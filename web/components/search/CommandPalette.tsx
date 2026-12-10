@@ -494,7 +494,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
             ))}
           </div>
         )}
-        <div className={s.foot}>
+        <div className={s.foot} style={{ alignItems: "center" }}>
           <span aria-hidden="true">
             <kbd>↑</kbd>
             <kbd>↓</kbd> move <kbd>↵</kbd> open <kbd>esc</kbd> close
@@ -507,7 +507,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
           {typed && all && (
             <a
               href={all.href}
-              className={s.all}
+              style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", minHeight: 44, color: "var(--text)", fontWeight: 600, textDecoration: "underline" }}
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey) return;
                 e.preventDefault();
