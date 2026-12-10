@@ -1492,10 +1492,8 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		var batch []host.Entry
 		err = json.NewDecoder(resp.Body).Decode(&batch)
 		resp.Body.Close()
-		hostSize, sized := int64(-1), resp.Header.Get("OAS-Log-Size") != ""
-		if sized {
-			hostSize, _ = strconv.ParseInt(resp.Header.Get("OAS-Log-Size"), 10, 64)
-		}
+		hostSize, perr := strconv.ParseInt(resp.Header.Get("OAS-Log-Size"), 10, 64)
+		sized := perr == nil
 		if err != nil {
 			return &unanswered{fmt.Errorf("entries: %w", err)}
 		}

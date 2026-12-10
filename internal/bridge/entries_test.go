@@ -793,11 +793,12 @@ func TestReformattedLineIsRefused(t *testing.T) {
 
 // A page of entries that reaches the size the host read it at (OAS-Log-Size) ends a catch-up: the bridge doesn't ask
 // again for the empty page that says it is caught up, which in a large swarm was half of every member's requests and
-// half the host's. From a host that doesn't send the size it asks as before.
+// half the host's. From a host that doesn't send the size, or sends one that doesn't parse, it asks as before.
 func TestACatchUpEndsAtTheHostsSize(t *testing.T) {
 	path, g := genLog(t, 450, 0.5)
 	log := readLog(t, path)
-	for _, sized := range []bool{true, false} {
+	for _, header := range []string{"450", "", "x"} {
+		sized := header == "450"
 		dir := loadMembership(t, path, g, 300)
 		b, err := Open(dir)
 		if err != nil {
@@ -811,8 +812,8 @@ func TestACatchUpEndsAtTheHostsSize(t *testing.T) {
 			for i := from; i < len(log) && len(page) < 1000; i++ {
 				page = append(page, log[i])
 			}
-			if sized {
-				w.Header().Set("OAS-Log-Size", strconv.Itoa(len(log)))
+			if header != "" {
+				w.Header().Set("OAS-Log-Size", header)
 			}
 			enc := json.NewEncoder(w)
 			enc.SetEscapeHTML(false)
@@ -827,7 +828,7 @@ func TestACatchUpEndsAtTheHostsSize(t *testing.T) {
 			want = 1
 		}
 		if root, n := b.Root(); n != 450 || root != g.st.Root() || gets.Load() != want {
-			t.Fatalf("sized %v: %d entries, root %s, %d requests; want 450, %s, %d", sized, n, root, gets.Load(),
+			t.Fatalf("OAS-Log-Size %q: %d entries, root %s, %d requests; want 450, %s, %d", header, n, root, gets.Load(),
 				g.st.Root(), want)
 		}
 		srv.Close()
