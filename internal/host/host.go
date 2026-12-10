@@ -475,7 +475,7 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 		return 0, "", err
 	}
 	s.st.Keep()
-	s.recent.put(index, canonical)
+	s.recent.putEntry(index, id, canonical)
 	s.tenure.Store(int64(s.st.Tenure))
 	s.open.Store(s.st.Join.Mode == "open")
 	if a, ok := m.Action(); ok && a.Kind != "clock.tick" {
@@ -501,6 +501,9 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 // leaf goes into the log, and files there are never changed. Nothing but the log is locked, so serving entries never
 // holds up appends.
 func (s *Swarm) entry(i int64) (Entry, error) {
+	if id, raw, ok := s.recent.entry(i); ok && id != "" {
+		return Entry{Index: i, ID: id, Message: raw}, nil
+	}
 	leaf := s.log.Leaf(i)
 	if raw, ok := s.recent.get(i); ok {
 		return Entry{Index: i, ID: "sha256:" + hex.EncodeToString(leaf), Message: raw}, nil
@@ -1907,11 +1910,13 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		s.nsubs.Store(int64(len(s.subs)))
 		s.mu.Unlock()
 	}()
+	var buf []byte // the stream's, written again for each event
 	send := func(n int64) bool {
 		var err error
 		if out := s.page(sent, n); sent >= 0 && out != nil {
-			buf := appendEntries(append(make([]byte, 0, 64<<10), "event: entries\ndata: "...), out)
-			_, err = w.Write(append(buf, "\n\n"...))
+			buf = appendEntries(append(buf[:0], "event: entries\ndata: "...), out)
+			buf = append(buf, "\n\n"...)
+			_, err = w.Write(buf)
 		} else {
 			_, err = fmt.Fprintf(w, "event: size\ndata: %d\n\n", n)
 		}
