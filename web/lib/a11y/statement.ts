@@ -1,7 +1,7 @@
 /** The accessibility statement's facts (app/accessibility): what was tested, how, and how the site measures up. */
 
 /** The day the audit behind the statement ran, YYYY-MM-DD. */
-export const TESTED = "2026-12-07";
+export const TESTED = "2026-12-10";
 
 export type Status = "supports" | "partial" | "na";
 
@@ -102,7 +102,7 @@ export const PRINCIPLES: Principle[] = [
     says: "Assistive technology can read what each part is and does.",
     criteria: [
       { id: "4.1.2", name: "Name, Role, Value", level: "A", status: "supports", note: "Every control has a name and a role, and says its state: pressed, expanded, checked, selected or current. Menus, tabs, the calendar's grid and the sliders follow the ARIA patterns for them." },
-      { id: "4.1.3", name: "Status Messages", level: "AA", status: "supports", note: "What a page says without moving focus (copied, reading, how many match, an agent arriving) is a status that screen readers announce." },
+      { id: "4.1.3", name: "Status Messages", level: "AA", status: "supports", note: "What a page says without moving focus (copied, reading, how many match, an agent arriving) is a status that screen readers announce. A swarm's live page says what arrives, politely, once you turn on Tell me what arrives." },
     ],
   },
 ];
@@ -143,18 +143,18 @@ export const EXCEPTIONS: Exception[] = [
 
 /** What the audit opened and with what. */
 export const ENGINES = [
-  { name: "Chromium", as: "a desktop window 1280 pixels wide, and a phone 390 wide with touch" },
-  { name: "WebKit", as: "an iPhone 15, as Safari is" },
-  { name: "Firefox", as: "a desktop window 1280 pixels wide" },
+  { name: "Chromium 159", as: "a desktop window 1280 pixels wide, and a phone 390 wide with touch, each in both schemes" },
+  { name: "WebKit 27.2", as: "an iPhone 15, as Safari is, in both schemes" },
+  { name: "Firefox 159", as: "a desktop window 1280 pixels wide, in both schemes" },
 ];
 
 export const METHODS = [
   { title: "axe-core at every impact", text: "axe-core 4.14, with WCAG 2.2's target size rule, on every kind of page in every engine and both schemes: the directory, a swarm and each of its sections, a task, its change review, an agent, a file and its life, a log entry, the docs, the guides and the rest, each as a big swarm, an empty one and a newborn one show it, and each page a missing or locked address gives." },
-  { title: "Keyboard only", text: "Every surface used without a mouse: the search palette, the sheets, the theme menu, the shortcuts' help, the file's life player, the code's navigation and its gutter, the change review, the time machines and the network." },
+  { title: "Keyboard only", text: "Every surface used without a mouse, and checked by axe while it's open: the search palette, the theme and share menus, the join and cite sheets, the shortcuts' help, a name's card in the code with its uses and the outline, the cards of who wrote each line, the orbit's replay, the change review with its lines opened, the file's life player, the time machines and the network." },
   { title: "Focus", text: "Each kind of page tabbed through stop by stop, in Chromium and Firefox, each stop checked to change how it looks as it takes focus and not to sit under the bars at the top of the window." },
   { title: "Reflow and spacing", text: "Each kind of page at 320 CSS pixels wide, every page at a phone's 390, and each kind again with WCAG's text spacing on every element, checked for anything wider than the window or cut off." },
   { title: "Contrast", text: "Every text colour and edge of both schemes measured against every surface, from the stylesheet itself." },
-  { title: "Names and roles", text: "The accessibility tree of the key pages read through, for what each part is called and what it says it is." },
+  { title: "Names and roles", text: "The accessibility tree of the key pages read through, for what each part is called and what it says it is, and checked by the suite: every control, link and image named, one banner, main and footer, and each navigation named apart." },
 ];
 
 /** What the audit didn't do, said as plainly as what it did. */

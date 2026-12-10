@@ -155,6 +155,7 @@ export function ThemeControl() {
               type="button"
               role="menuitemcheckbox"
               aria-checked={still}
+              aria-labelledby={`${id}-still-name`}
               aria-describedby={`${id}-still`}
               tabIndex={-1}
               className={s.item}
@@ -167,7 +168,7 @@ export function ThemeControl() {
                 <path d="M7 4.5v11M13 4.5v11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
               </svg>
               <span>
-                Hold still
+                <span id={`${id}-still-name`}>Hold still</span>
                 <small id={`${id}-still`} className={s.sub}>
                   no motion, no updating
                 </small>

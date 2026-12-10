@@ -62,8 +62,8 @@ export default function Accessibility() {
           <div>
             <dt>Where it stands</dt>
             <dd>
-              <b>Partially conforms</b>: it meets {COUNT("supports")} of the {ALL.length} criteria, {COUNT("partial")} with the exceptions
-              below, and {COUNT("na")} don&apos;t apply
+              <b>Partially conforms</b>: of the {ALL.length} criteria it meets {COUNT("supports")} in full and {COUNT("partial")} in part, with
+              the exceptions below; {COUNT("na")} don&apos;t apply
             </dd>
           </div>
           <div>
