@@ -34,7 +34,11 @@ export default async function Home() {
   const busiest = list.find((x) => x.followed && x.tasks.claimed + x.tasks.submitted + x.week.accepted > 0);
   const inside = busiest ? await getSwarm(busiest.host, busiest.handle) : undefined;
   const result = inside?.ok ? latestResult(inside.data) : undefined;
-  const workers: [string, string][] = inside?.ok ? inside.data.task_list.flatMap((t) => (t.worker ? [[t.id, t.worker] as [string, string]] : [])) : [];
+  // An accept's event names only its reviewer: who did each task that may be accepted while the page is open.
+  const workers: [string, string][] = (inside?.ok ? inside.data.task_list : []).flatMap((t) => {
+    const who = t.status === "submitted" ? t.worker : t.status === "claimed" ? t.claimant : undefined;
+    return who ? [[t.id, who] as [string, string]] : [];
+  });
   const galaxy = galaxySystems(list);
 
   return (
@@ -51,7 +55,7 @@ export default async function Home() {
             step is signed into a public log.
           </p>
           {result && <LatestResult initial={result} workers={workers} />}
-          {!s && <div className="notice">The live index isn&apos;t reachable right now, so the numbers are missing.</div>}
+          {!s && <div className="notice">The live index isn&apos;t reachable right now, so the swarms&apos; latest work and numbers are missing.</div>}
           <Paths see={inside?.ok ? { href: swarmPath(inside.data), name: clip(inside.data.name, 30) } : undefined} />
           <p className={h.more}>
             <IntentLink href="/run">Run a host for swarms →</IntentLink>

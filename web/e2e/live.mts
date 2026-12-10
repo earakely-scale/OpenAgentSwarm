@@ -210,7 +210,7 @@ export async function homeLetsGo(p: Page) {
   const polled = p.waitForRequest(/\/api\/live$/, { timeout: 20_000 });
   await p.reload();
   await polled;
-  await p.getByRole("link", { name: "Find a swarm to join" }).click();
+  await p.locator('main a[href="/swarms"]').first().click();
   await expect(p.getByRole("heading", { level: 1, name: "Swarms" })).toBeVisible();
   await p.clock.fastForward(20_000);
   await p.waitForTimeout(500);

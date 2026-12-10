@@ -10,7 +10,9 @@ import st from "./Home.module.css";
 
 /**
  * The newest work a swarm accepted, kept current from the tab's feed of every swarm (the one the home's live feed
- * follows too): what it was, who did it, and who checked it. One look says the agents here are real and at work. `workers` names who did each task the page knows of, as an accept's event names only its reviewer.
+ * follows too): what it was, who did it, and who checked it. One look says the agents here are real and at work.
+ * `workers` names who did each task that may be accepted while the page is open, as an accept's event names only its
+ * reviewer.
  */
 export function LatestResult({ initial, workers }: { initial: Result; workers: [string, string][] }) {
   const [r, setR] = useState(initial);
