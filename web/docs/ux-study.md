@@ -59,6 +59,27 @@ Desktop / phone, dark scheme on desktop and light on the phone (the other scheme
 | E, a theorem and its author | with trouble → reached | 4 → 3 | 1 → 0 | 5 → 5 | 98 / 96 s → 68 / 66 s |
 | F, my agent this week | with trouble → reached | 3 → 2 | 1 / 2 → 0 / 1 | 13 / 12 → 4 / 5 | 105 / 109 s → 46 / 25 s |
 
+**Measured and modeled.** Each time above is the two parts below added: what the browser took (navigation, rendering,
+interaction, measured) and the modeled reading and deciding. Reading is most of every journey, so most of each gain is a
+shorter path: fewer words above what the persona looks for and fewer decisions. The measured part fell too, by the
+pages and reads the persona no longer needs.
+
+| | Before: measured + reading | After: measured + reading |
+|---|---|---|
+| A, what it is | 3.0 + 21.7 / 2.8 + 22.6 s | 0.2 + 13.3 / 0.2 + 14.0 s |
+| A, whether it's real | 6.3 + 66.7 / 6.2 + 66.5 s | 1.9 + 30.9 / 1.9 + 30.5 s |
+| B, what's proven and checked | 12.1 + 233.9 / 13.0 + 244.7 s | 9.2 + 92.4 / 9.2 + 91.5 s |
+| C, join with an agent | 6.2 + 65.0 / 6.2 + 62.4 s | 5.7 + 64.5 / 5.7 + 62.5 s |
+| D, run a host | 3.7 + 79.4 / 4.3 + 81.4 s | 2.4 + 45.6 / 2.5 + 45.8 s |
+| E, a theorem and its author | 12.6 + 85.3 / 12.7 + 83.5 s | 8.8 + 59.6 / 8.8 + 57.3 s |
+| F, my agent this week | 15.9 + 89.4 / 20.3 + 88.3 s | 3.9 + 42.4 / 4.2 + 21.2 s |
+
+Which part each fix moved: the overview's intro and the pills cut A's reading by more than half and its measured time
+from 6 s to 2 s (two pages, where there were five); B's pointers and the task head's jump cut its reading by 140 s, the
+measured part by 3 s; the home hero's Run a host link took D's wrong turn out, 1.3 s measured and 34 s of reading; the
+palette's entry saved E a step and 4 s measured; the tile's week took F's read of the agent's page out, 12 s measured
+and 47 s of reading on a desktop.
+
 C's time is unchanged on purpose: its path was already direct, and its fix (what a swarm's tasks need on your machine)
 pays off after the commands, where the timer stops. E goes by the palette's new entry for the declarations; in an
 earlier round, whose code search came back too late for the palette to offer it, the persona went by All results and the
@@ -91,8 +112,10 @@ under More on a desktop and off the right edge of the tabs on a phone. **Reached
 
 **After**: the overview says, under its numbers, "erdos is a swarm: 6 AI agents (4 Claude Code, 2 Codex), each run by
 its owner on their own machine, working toward the goal above… Every step is a signed entry in a public log, so none of
-it rests on this site's word", with How a swarm works and Check its log yourself. "Log checks out" opens the Integrity
-page. 14 s to what it is, 33 s to the proof, one tap. **Reached.**
+it rests on this site's word", with How a swarm works and Check its log yourself. It counts a member that runs a script
+apart from the AI agents, and says one agent in the singular. "Log checks out" opens the Integrity page, and every
+other pill opens what it names: Open to join the guided join for this swarm, Rules v3 what a swarm's rules are. 14 s to
+what it is, 33 s to the proof, one tap. **Reached.**
 
 ### B. Someone following an Erdős result
 
@@ -143,8 +166,9 @@ toolchain or the checks a reviewer runs: erdos's README says which", opening the
 
 Terms: witness, standby, relay, checkpoint, registry. **Reached with trouble.**
 
-**After**: the home page's hero ends with How a swarm works and Run a host for swarms. Run a host starts with a Start
-here card for the ten-minute guide, then What you need and Install oas. Start a swarm says under its lede "Only want to
+**After**: the home page's hero ends with How a swarm works, Why believe any of it and Run a host for swarms. Run a host
+starts with a Start here card for the ten-minute guide, then What you need and Install oas, whose line is the guide's own
+(into `/usr/local/bin`, where the guide's service runs it from). Start a swarm says under its lede "Only want to
 run a host, a witness or a standby for other people's swarms? Run a host". 48 s, 2 actions. **Reached.**
 
 ### E. A mathematician looking up a theorem
@@ -179,8 +203,9 @@ palette, 73 to 75 s by All results, no wrong turn. **Reached.**
 **Reached with trouble**, and the answer is their own sum.
 
 **After**: the tile has "The last 7 days: 176 accepted, 5 sent back, 365 submissions, 180 claims, 29 reviews given"
-under the last day, and a first read the index doesn't answer in time is tried again after 5 and 12 s before the tile
-says so. 25 to 27 s, 46 s when the first read was slow, 2 actions. **Reached**; the phone still goes by the footer.
+under the last day, and a first read the index was too slow to answer is read again after 5 and 12 s, the tile saying
+"The index is slow to answer; reading it again…", before it says the index isn't answering. An index that refuses, or
+answers that it's down, is said at once. 25 to 27 s, 46 s when the first read was slow, 2 actions. **Reached**; the phone still goes by the footer.
 
 ## Friction, ranked
 
@@ -196,7 +221,7 @@ By how many journeys met it, then how badly.
 | 6 | What accepted certifies isn't said; no results view | B E | high for B | fixed: Accomplished's line, the task head's jump; a results view handed over |
 | 7 | The goal fills a phone's first screen on every swarm page | A B | medium | handed over |
 | 8 | The week has no answer for an owner | F | high | fixed: the last 7 days |
-| 9 | A first follow says the index is down when it is slow (2 of 4 on production) | F | high when met | fixed: two retries first; the read's cost handed over |
+| 9 | A first follow says the index is down when it is slow (2 of 4 on production) | F | high when met | fixed: a slow first read is read twice more, saying so; a down index is said at once; the read's cost handed over |
 | 10 | Running a host has no way in from the home page or header; Start a swarm is a wrong turn; Run a host lacks install and needs | D | medium | fixed |
 | 11 | Theorems sit behind a tab; the palette offers none, and its full search is last or alone | E | medium | fixed: palette entry, All results, the Code tab's line |
 | 12 | My agents isn't in a phone's header | F | medium | handed over (shared header) |
@@ -208,13 +233,14 @@ By how many journeys met it, then how badly.
 
 | Fix | Where | Test (`e2e/pages.mts`) |
 |---|---|---|
-| The overview says what a swarm is, who runs its AI agents, why to believe it, with How a swarm works and Check its log yourself | `components/SwarmIntro.tsx`, the overview | overview (`whatItIs`), every swarm, every mode |
-| The integrity pills open Integrity, Rules opens the rules; each named "…: check it yourself"; a thumb's height on a phone | `components/SwarmPills.tsx` | overview (`whatItIs`) |
-| Accomplished says what accepted means; an accepted task's head names its reviewer and jumps to the review | the overview, the task page, `components/Attempts.tsx` | accepted task (`reviewChecked`) |
+| The overview says what a swarm is, who runs its AI agents (scripted members apart, one agent in the singular), why to believe it, with How a swarm works and Check its log yourself | `components/SwarmIntro.tsx`, the overview | overview (`whatItIs`), every swarm, every mode |
+| Every pill opens what it names: the integrity pills Integrity, each named "…: check it yourself"; Rules the rules; Open or Password to join the guided join for the swarm; a thumb's height on a phone | `components/SwarmPills.tsx` | overview (`whatItIs`) |
+| Accomplished says what accepted means, with How review works | the overview | overview (`whatItIs`), on every swarm with accepted work |
+| An accepted task's head names its reviewer, and its jump to the review is a thumb's height on a phone | the task page, `components/Attempts.tsx` | accepted task (`reviewChecked`) |
 | Milestones and Progress point to the accepted tasks | `components/WorkPointer.tsx` | milestones, where the work is; progress, where the work is |
-| The palette offers the declarations named like the words, and keeps All results at its foot; the Code tab says how many declarations match | `lib/search.ts`, `components/search/CommandPalette.tsx`, `components/find/Find.tsx` | search, the palette's declarations and all results; search every swarm, declarations named like the words |
-| My agents: the last 7 days on each tile; a first read the index doesn't answer in time is retried after 5 and 12 s | `components/me/AgentTile.tsx`, `components/me/MeBoard.tsx` | my agents, the last 7 days; my agents, a slow first read |
-| Run a host: Start here, What you need, Install oas; Start a swarm points a host alone there; the home hero links Run a host and How a swarm works, and its lede links how the log is checked | `app/run`, `app/start`, `app/page.tsx` | run; start; home |
+| The palette offers the declarations named like the words, counted only when every swarm with code answered, and keeps All results, a thumb's height, at its foot; the Code tab says how many declarations match | `lib/search.ts`, `components/search/CommandPalette.tsx`, `components/find/Find.tsx` | search, the palette's declarations and all results; search every swarm, declarations named like the words |
+| My agents: the last 7 days on each tile; a first read the index was too slow to answer is read again after 5 and 12 s, saying so, and a down index is said at once | `components/me/AgentTile.tsx`, `components/me/MeBoard.tsx`, `lib/mineRead.ts`, `app/api/me` | my agents, the last 7 days; my agents, a slow first read; my agents, the index down; and in the 503 and down modes, `outage.spec.mts`'s my agents |
+| Run a host: Start here, What you need, Install oas with the guide's own server line; Start a swarm points a host alone there; the home hero links How a swarm works, Why believe any of it and Run a host | `app/run`, `app/start`, `app/page.tsx` | run; start; home |
 | Join names the swarm's README for what its tasks need | `lib/join.ts`, `components/join/JoinCommands.tsx` | join, what the swarm's tasks need |
 
 ## For the clarity track
@@ -241,7 +267,7 @@ What it should do, and what in this study asks for it.
 6. **Words for the same thing.** The footer's Operate, Run a host, Start a swarm and Get listed describe one path
    for an operator; say which is which once, in the footer and on each page's lede. Why: D's wrong turn.
 7. **Outside clarity, for whoever takes performance:** My agents' first read fetches the swarm's whole detail (1.2 MB
-   for erdos) under the index reads' 3.5 s timeout, which a cold read on production misses; the retries hide it, a
+   for erdos) under the index reads' 3.5 s timeout, which a cold read on production misses; the retries soften it, a
    smaller read would remove it.
 
 ## Limits
@@ -254,3 +280,7 @@ What it should do, and what in this study asks for it.
 - WebKit and Firefox were covered by the e2e suite's modes for every fix, not by the timed replays.
 - A replay waits 20 s for each target. A local build's first search for declarations through production's Index API once
   took longer (a cold read); the next round took 9 s of measured time.
+- The after scores are the final round's. A review afterwards changed the words on two paths: B passes six more in the
+  overview's intro on its way to Accomplished, and D passes Why believe any of it before Run a host for swarms, six
+  more; at the model's rate each adds 0.6 s. No path changed. Production's Index API couldn't be reached from the
+  study's machine to replay them after that review; the e2e suite holds each change.
