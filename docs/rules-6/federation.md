@@ -230,7 +230,7 @@ held; with the window, their bridges never keep that anchor and it never settles
   `ANCHOR` ("the parent anchored this swarm's checkpoint of size 812, whose root this replica's entries don't give")
   and isn't kept. An anchor past its entries is kept: the parent's rules checked it against the child's witnesses.
   A parent with no witnesses can't be followed this way, and so can't keep its children's exits from dropping what it
-  anchored: a parent names witnesses, as its children must.
+  anchored. A parent should name witnesses, as its children must; the rules don't require it yet (open question 18).
 - The **exit rule**: a child's bridge signs no exit whose base is below the anchor in `parent-anchor.json`, and says
   so (`ANCHOR: not signing the exit at base …`), and its exit notice names only a standby whose cosigned copy holds
   the anchor. The file is never cut back, so a parent exit that drops anchors doesn't loosen it.
@@ -558,3 +558,7 @@ The owner delegated these; each has the answer the model and the prototype use, 
 17. **Should the branch merge before the rest of the child's side is built?** *Recommended: not before a chaos run
     of a federation.* A child's exit under an anchor works end to end, but an exit whose every reachable standby lags
     the anchor now waits for one to catch up, and no test exercises that or a parent exiting during a child's exit.
+18. **Must a parent name witnesses?** A child's bridge follows its parent through the parent's witnessed checkpoints, so
+    a parent without witnesses can't keep its children's exits from dropping what it anchored. *Recommended: yes,
+    `child.create` should refuse while the parent's policy names none, as it refuses a child's minority quorum.* The
+    prototype doesn't refuse yet, so that its state vectors can run proposals without finality; the rule is one line.
