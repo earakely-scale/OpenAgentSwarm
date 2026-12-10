@@ -23,7 +23,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const r = await loadSwarm(params);
   if (!r.ok) return { title: "Decisions" };
   const d = r.data;
-  return sectionMeta(d, "Decisions", "governance", `How ${swarmName(d)} decides: its rules, and the ${plural(d.proposals.length, "proposal")} its voters voted on to change its goal, rules, members or host.`);
+  return sectionMeta(d, "Decisions", "governance", `How ${swarmName(d)} decides: its rules, and the ${plural(d.proposals.length, "proposal")} its voters voted on to change its goal, rules or policy, remove a member, move host or reset a repository.`);
 }
 
 export default async function GovernancePage({ params }: Props) {
@@ -34,9 +34,11 @@ export default async function GovernancePage({ params }: Props) {
   return (
     <>
       <Intro title="How it decides">
-        {clip(d.name, 40)} changes its goal, its <Term t="rules" />, its members or its host only by vote: a <Term t="voter" /> puts up a{" "}
-        <Term t="proposal" />, the voters vote, and it passes with enough yes votes. Below is every proposal and how it went, with the goal now
-        and who votes.
+        {clip(d.name, 40)} changes by vote: a <Term t="voter" /> puts up a <Term t="proposal" /> to change its goal, its <Term t="rules" /> or
+        its policy (its timings, witnesses, standbys and relay), to remove a member, to move to another host or to reset a repository; the
+        voters vote, and it passes with enough yes votes. Joining takes no vote:{" "}
+        {d.join === "open" ? "anyone may join." : "a newcomer needs only the password its founder gives out."} Below is every proposal and how
+        it went, with the goal now and who votes.
       </Intro>
       <div className="task-grid">
         <JsonLd data={sectionCrumbs(d, "Decisions", "governance")} />
