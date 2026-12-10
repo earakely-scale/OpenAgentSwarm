@@ -229,10 +229,8 @@ export function Directory({ swarms, now: rendered }: { swarms: Listed[]; now: nu
               <button key={k} type="button" aria-pressed={activity === k} onClick={() => setActivity(k)}>
                 {k === "live" && <span className={s.pulse} aria-hidden="true" />}
                 {label}
-                <span>
-                  <NameBreak />
-                  {n}
-                </span>
+                <NameBreak />
+                <span>{n}</span>
               </button>
             ))}
           </div>
@@ -261,10 +259,8 @@ export function Directory({ swarms, now: rendered }: { swarms: Listed[]; now: nu
             {tagList.map((t) => (
               <button key={t.key} type="button" className={s.tag} aria-pressed={tags.includes(t.key)} onClick={() => toggleTag(t.key)}>
                 <bdi>{t.label}</bdi>
-                <span>
-                  <NameBreak />
-                  {t.n}
-                </span>
+                <NameBreak />
+                <span>{t.n}</span>
               </button>
             ))}
           </div>

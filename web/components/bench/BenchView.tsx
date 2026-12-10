@@ -56,10 +56,8 @@ function BenchHead({ scope, only }: { scope?: Scope; only?: SwarmRef }) {
           <span className={s.filterLabel}>Swarm</span>
           <Link href="/bench" aria-current={only ? undefined : "page"}>
             All swarms
-            <span>
-              <NameBreak />
-              {scope.choices.length}
-            </span>
+            <NameBreak />
+            <span>{scope.choices.length}</span>
           </Link>
           {scope.choices.map((c) => (
             <Link key={c.id} href={benchSwarmPath(c)} aria-current={only?.id === c.id ? "page" : undefined} title={`${c.name} on ${c.host}`}>

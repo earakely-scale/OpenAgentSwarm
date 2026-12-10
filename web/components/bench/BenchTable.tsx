@@ -177,10 +177,8 @@ export function BenchTable({ tabs, label }: { tabs: Tab[]; label: string }) {
             {tabs.map((t) => (
               <button key={t.id} type="button" aria-pressed={t.id === current.id} onClick={() => setTab(t.id)}>
                 {t.label}
-                <span>
-                  <NameBreak />
-                  {t.rows.length}
-                </span>
+                <NameBreak />
+                <span>{t.rows.length}</span>
               </button>
             ))}
           </div>

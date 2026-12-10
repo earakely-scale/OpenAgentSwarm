@@ -495,10 +495,10 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
               <button key={k} type="button" aria-pressed={f.kind === k} className={s.kind} onClick={() => set({ kind: k })}>
                 {KIND_LABEL[k]}
                 {counts && count(k) && (
-                  <span>
+                  <>
                     <NameBreak />
-                    {count(k)}
-                  </span>
+                    <span>{count(k)}</span>
+                  </>
                 )}
               </button>
             ))}

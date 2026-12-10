@@ -702,7 +702,7 @@ async function declarationsFiltered(p: Tab) {
 /** An index from before declarations: the kind says so, and offers the code's search instead with its counts. */
 async function noDeclarations(p: Tab) {
   if (old) return;
-  await expect(p.getByRole("button", { name: /^Code\s?1$/ }), "the other kinds keep their counts").toBeVisible();
+  await expect(p.getByRole("button", { name: /^Code\s?,\s?1$/ }), "the other kinds keep their counts").toBeVisible();
   await p.getByRole("button", { name: /^Search the code for/ }).click();
   await p.waitForURL(/\/search\?q=readme$/);
   await expect(p.getByText(/^1 file matches/)).toBeVisible();

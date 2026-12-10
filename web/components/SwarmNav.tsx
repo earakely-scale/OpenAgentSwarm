@@ -158,10 +158,10 @@ export function SwarmNav({ base, tabs, swarm, entries }: { base: string; tabs: T
             >
               {t.label}
               {count(t) !== undefined && (
-                <span>
+                <>
                   <NameBreak />
-                  {count(t)}
-                </span>
+                  <span>{count(t)}</span>
+                </>
               )}
             </IntentLink>
           ))}

@@ -275,10 +275,8 @@ export function TaskBrowser({
           {FILTERS.filter((f) => tabs.has(f.key) || f.key === filter.key).map((f) => (
             <button key={f.key} role="tab" aria-selected={f.key === filter.key} onClick={() => set("status", f.key)}>
               {f.label}
-              <span className={steady.num}>
-                <NameBreak />
-                {count(f)}
-              </span>
+              <NameBreak />
+              <span className={steady.num}>{count(f)}</span>
             </button>
           ))}
         </div>
@@ -290,10 +288,8 @@ export function TaskBrowser({
               </button>
               <button role="tab" aria-selected={view === "plans"} onClick={() => set("view", "plans")}>
                 By plan
-                <span>
-                  <NameBreak />
-                  {plans}
-                </span>
+                <NameBreak />
+                <span>{plans}</span>
               </button>
               <button role="tab" aria-selected={view === "map"} onClick={() => set("view", "map")} onPointerEnter={() => void loadMap()} onFocus={() => void loadMap()}>
                 Map

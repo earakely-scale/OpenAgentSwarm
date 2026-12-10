@@ -139,19 +139,15 @@ export function AgentCalendar({ acts, from, now, color, id }: { acts: [number, n
       <div className="seg-tabs" role="group" aria-label="Which steps">
         <button aria-pressed={kind < 0} onClick={() => setKind(-1)}>
           All
-          <span>
-            <NameBreak />
-            {acts.length}
-          </span>
+          <NameBreak />
+          <span>{acts.length}</span>
         </button>
         {KINDS.map((k, i) =>
           counts[i] ? (
             <button key={k.key} aria-pressed={kind === i} onClick={() => setKind(i)}>
               {k.tab}
-              <span>
-                <NameBreak />
-                {counts[i]}
-              </span>
+              <NameBreak />
+              <span>{counts[i]}</span>
             </button>
           ) : null,
         )}

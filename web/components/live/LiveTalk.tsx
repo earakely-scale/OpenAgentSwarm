@@ -109,10 +109,10 @@ export function TalkCount({ kind, n }: { kind: string; n: number }) {
     if (e && (kind === "all" || scopeOf(e, t.swarm) === kind)) more++;
   }
   return (
-    <span>
+    <>
       <NameBreak />
-      {n + more}
-    </span>
+      <span>{n + more}</span>
+    </>
   );
 }
 
