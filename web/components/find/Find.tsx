@@ -571,8 +571,8 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
 
       {f.kind === "code" && answer?.state === "ok" && counts && (countOf(counts, "decls") ?? 0) > 0 && (
         <p className={s.declsToo}>
-          {plural(countOf(counts, "decls")!, "declaration")} {countOf(counts, "decls") === 1 ? "is" : "are"} named like &ldquo;<bdi>{clip(f.q, 60)}</bdi>&rdquo;: theorems, lemmas and
-          definitions, each with its statement and who wrote it.{" "}
+          {plural(countOf(counts, "decls")!, "declaration")} (theorems, lemmas, definitions) {countOf(counts, "decls") === 1 ? "is" : "are"} named like &ldquo;
+          <bdi>{clip(f.q, 60)}</bdi>&rdquo;, with who wrote each.{" "}
           <button type="button" onClick={() => set({ kind: "decls" })}>
             Show the declarations
           </button>

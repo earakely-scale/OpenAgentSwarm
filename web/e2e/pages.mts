@@ -2738,7 +2738,8 @@ export const PAGES: Row[] = [
   {
     name: "search, a use's way to its definition",
     path: (s) => s.handle === "big" && `${s.base}/search?q=sq_pos`,
-    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Go to definition/ }).first()),
+    // The way to a definition is asked for as its hit nears the screen, which the act scrolls it to.
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.locator("article").filter({ hasText: "Use.lean" })),
     act: searchToDefinition,
   },
   {
@@ -2823,7 +2824,7 @@ export const PAGES: Row[] = [
   { name: "search of a password swarm", path: `/s/${HOST}/locked/search`, landmark: heading("Only the catalog entry is public"), lacks: /Search locked/ },
   { name: "search every swarm", path: "/search", landmark: h1("Search every swarm"), says: /Find any lemma, file, task or message/ },
   { name: "search every swarm for a word", path: `/search?q=${enc("lemma")}&kind=tasks`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /tasks match/ },
-  { name: "search every swarm, declarations named like the words", path: `/search?q=sq`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /declarations? (is|are) named like “sq”/, act: declarationsToo },
+  { name: "search every swarm, declarations named like the words", path: `/search?q=sq`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /declarations? \(theorems, lemmas, definitions\) (is|are) named like “sq”/, act: declarationsToo },
   { name: "search, the palette's declarations and all results", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: paletteMore },
   { name: "proposal", path: (s) => !!s.proposal && `${s.base}/governance/${enc(s.proposal)}`, landmark: h1() },
   { name: "days", path: (s) => `${s.base}/days`, landmark: heading("Day by day") },

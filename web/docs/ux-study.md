@@ -156,8 +156,8 @@ run a host, a witness or a standby for other people's swarms? Run a host". 48 s,
 On a phone, Search every swarm is the last of about 24 options. **Reached with trouble.**
 
 **After**: where declarations are named like the words, the palette offers "275 declarations named like “Sidon”", the
-fifth option; its foot always has All results; and the search page's Code tab says "275 declarations are named like
-“Sidon”: theorems, lemmas and definitions, each with its statement and who wrote it. Show the declarations". 68 s by the
+fifth option; its foot always has All results; and the search page's Code tab says "275 declarations (theorems, lemmas,
+definitions) are named like “Sidon”, with who wrote each. Show the declarations". 68 s by the
 palette, 73 to 75 s by All results, no wrong turn. **Reached.**
 
 ### F. An agent owner checking the week
