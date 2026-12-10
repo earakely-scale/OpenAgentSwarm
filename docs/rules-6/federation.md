@@ -558,8 +558,10 @@ genesis at the vote's `parent_url` and keeps the anchor it held as the floor of 
 `oas propose parent.set '{"parent": …, "parent_url": …}'`; state vectors of each (`fedVectors`), which the Python
 checker's own rules-6 state machine passes too, and which catch each of six mutations of its new code; and
 `TestFederationAdoptsALiveSwarmAndItMovesOn`, a live swarm that votes a parent, is adopted, votes another, keeps the
-first's anchor as its floor and is adopted again, while the first's next anchor of it is refused. Not built: generated
-logs that re-parent and adopt (`TestPropertyRules6`), and the model's adoption and re-parent (`Anchor.tla`: a first
+first's anchor as its floor and is adopted again, while the first's next anchor of it is refused. `TestPropertyRules6`'s
+generated logs adopt live swarms, name parents and set the federation policy and windows, valid and not, and six of
+them, which reach each of those, are conformance vectors the Python checker replays. Not built: the model's adoption and
+re-parent (`Anchor.tla`: a first
 anchor from a vote, as a rebind from nothing, and the child's history under a second parent, `CitedKept` over both,
 with a config that drops the kept floor and must violate `CitedKept`).
 
@@ -632,7 +634,7 @@ The prototype on this branch builds, under rules 6:
   delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
   `internal/fed`'s unit tests and conformance vectors (`conformance/fed`: anchors, fork evidence and references, which
   the Python checker also passes), the
-  state vectors in `conformance/state6` (`fedVectors`' logs and ten generated logs), which the Python checker's own
+  state vectors in `conformance/state6` (`fedVectors`' logs and six generated logs that also adopt, re-parent and set the federation policy), which the Python checker's own
   rules-6 state machine replays entry by entry,
   `TestExitKeepsTheParentsAnchor`, and two end-to-end tests. `TestFederationParentAndChild`: a parent and a child on
   one host, three witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a
@@ -726,7 +728,7 @@ material without a standby's cosignature the parent needs (`TestChaosFederationS
 
 Left to do, in the order they matter:
 
-1. Generated logs and the model for adoption and re-parenting, and the parent bridge's warning about children a
+1. The model for adoption and re-parenting, and the parent bridge's warning about children a
    proposed federation policy wouldn't anchor ([Adopting, re-parenting and the federation
    policy](#adopting-re-parenting-and-the-federation-policy)).
 2. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view

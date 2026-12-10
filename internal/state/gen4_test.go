@@ -77,7 +77,7 @@ func newGen4(seed uint64, rules int) *gen {
 			Draws: uint64(1 + cr.IntN(3))}
 	}
 	if rules >= 6 {
-		for _, k := range []string{"child.create", "child.retire"} {
+		for _, k := range []string{"child.create", "child.retire", "child.adopt"} {
 			lo := uint64(1 + cr.IntN(3))
 			gov.Windows[k] = Window{Min: lo, Max: lo + uint64(cr.IntN(24))}
 		}

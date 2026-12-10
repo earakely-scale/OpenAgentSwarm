@@ -34,7 +34,8 @@ never reach. In `state4/` and `state5/`, the `seed-*` logs are `randomLog4(seed,
 and rules-5 property tests count (`reached4`, `reached5`), every kind applied and every class of refusal; in `state6/`
 they are `randomLogRules(seed, 240, 6)` for the seeds in `vectorSeeds6`, which reach every federation situation
 `reached6` counts (a child created, passed, conflicted, rejected, forked and retired, a rebind open, a task delegated
-and cited, an anchor settled, after an exit too), and `vectors-fed.json` is the logs `fedVectors` drives; each
+and cited, an anchor settled, after an exit too, a live swarm adopted, a parent.set applied, the federation policy set
+by vote), and `vectors-fed.json` is the logs `fedVectors` drives; each
 `vectors-*` file is the logs one group of hand-written vectors (`rules4Vectors`, `rules5Vectors`, `committeeVectors`,
 `vouchVectors`, `vectorGroups` names the groups) drives, recorded entry by entry as each vector runs under the default
 profile, with keys and message ids derived from the vector's name (`newKey`, `newMessage`) and each entry replayed from

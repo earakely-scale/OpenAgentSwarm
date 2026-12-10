@@ -29,12 +29,13 @@ import (
 // randomLogRules(seed, logLength45, 5)), picked so that together they reach every situation reached4 (reached5, and a
 // member.vouch sent, for rules 5) reports of the first 400 seeds, every kind applied and every class of refusal.
 // vectorSeeds6 (randomLogRules(seed, logLength45, 6)) reach every federation situation reached6 reports of the first
-// 160 seeds: a child created, conflicted, rejected, still open and passed, active, forked and retired, a retirement
-// rejected, a rebind open, a task delegated and cited, and anchors settled, after an exit too.
+// 400 seeds: a child created, conflicted, rejected, still open and passed, active, forked and retired, a retirement
+// rejected, a rebind open, a task delegated and cited, anchors settled, after an exit too, a live swarm adopted and an
+// adoption refused, a parent.set applied and refused, and the federation policy set by vote.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
-	vectorSeeds6 = []uint64{3, 7, 13, 40, 43, 61, 69, 73, 123, 125}
+	vectorSeeds6 = []uint64{4, 8, 13, 26, 71, 299}
 )
 
 const logLength45 = 240

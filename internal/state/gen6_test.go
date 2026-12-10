@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/base32"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -20,10 +21,13 @@ type genFed struct {
 	tasks    map[string]string
 	proofs   map[int64]map[string]fed.Leaf // the child tasks' leaves at each size the parent anchored
 	exited   bool
+	// adoptee is a live swarm whose own vote named the generator's swarm its parent, for child.adopt.
+	adoptee *fedtest.Child
 }
 
 // randomLog6 is randomLog5 for a swarm born on rules 6, which also creates a child, anchors it with anchors valid
-// and not, delegates its tasks, cites the child's results, posts fork evidence and retires it.
+// and not, delegates its tasks, cites the child's results, posts fork evidence and retires it, adopts a live swarm,
+// names a parent of its own and sets its federation policy and rules 6's windows.
 func randomLog6(seed uint64, n int) *gen { return randomLogRules(seed, n, 6) }
 
 // newFed starts the generator's child, founded by a voter of the parent.
@@ -73,7 +77,7 @@ func (g *gen) randomFed(a *gActor) {
 		g.fedProgress(a)
 		return
 	}
-	switch k := g.r.IntN(13); {
+	switch k := g.r.IntN(19); {
 	case k < 2 || c == nil:
 		value := jsonOf(map[string]any{"genesis": f.genesis})
 		if g.chance(0.1) {
@@ -202,7 +206,54 @@ func (g *gen) randomFed(a *gActor) {
 			_ = g.send(g.leaderOr(a), map[string]any{"oas": "proposal.create",
 				"change": map[string]string{"type": "child.retire", "value": ch.Swarm}, "rationale": "done"}, "")
 		}
+	case k == 13 || k == 16:
+		fe := map[string]any{"settle_rounds": MinSettleRounds + g.r.IntN(40), "max_children": 1 + g.r.IntN(4)}
+		switch {
+		case g.chance(0.2):
+			fe = map[string]any{}
+		case g.chance(0.1):
+			fe["settle_rounds"] = MinSettleRounds - 1
+		}
+		value := map[string]any{"federation": fe}
+		if g.chance(0.5) {
+			value["windows"] = map[string]any{pick(g, []string{"child.create", "child.adopt", "child.retire"}): map[string]any{
+				"min": 1 + g.r.IntN(5), "max": 10 + g.r.IntN(50)}}
+		}
+		_ = g.send(g.leaderOr(a), map[string]any{"oas": "proposal.create",
+			"change": map[string]string{"type": "policy.set", "value": jsonOf(value)}, "rationale": "the federation"}, "")
+	case k == 14 || k == 17:
+		if f.adoptee == nil {
+			f.adoptee = fedtest.New(genSwarmID(g), g.st.SwarmID, fmt.Sprintf("adoptee-%d", g.r.Uint64()), 3, 2, 2)
+			f.adoptee.Append("genesis", 1+g.r.IntN(4))
+		}
+		ad := f.adoptee
+		ad.Append(fmt.Sprintf("a%d", g.r.Uint64()), 1)
+		if g.chance(0.15) {
+			ad.Parent = genSwarmID(g) // its state names another parent: refused
+			ad.Sync()
+		}
+		_ = g.send(g.leaderOr(a), map[string]any{"oas": "proposal.create", "change": map[string]string{
+			"type": "child.adopt", "value": jsonOf(map[string]any{"child": ad.Swarm, "name": "adopted",
+				"checkpoint": string(ad.Checkpoint(2, 2)), "leaves": ad.AnchorLeaves()})}, "rationale": "join us"}, "")
+		ad.Parent = g.st.SwarmID
+		ad.Sync()
+	case k == 15 || k == 18:
+		parent := pick(g, []string{"", genSwarmID(g), genSwarmID(g), g.st.SwarmID})
+		if f.adoptee != nil && g.chance(0.2) {
+			parent = f.adoptee.Swarm // a swarm that then adopts its own parent is refused
+		}
+		_ = g.send(g.leaderOr(a), map[string]any{"oas": "proposal.create", "change": map[string]string{
+			"type": "parent.set", "value": jsonOf(map[string]string{"parent": parent})}, "rationale": "a parent"}, "")
 	}
+}
+
+// genSwarmID is a made-up swarm id from the generator's stream.
+func genSwarmID(g *gen) string {
+	b := make([]byte, 32)
+	for i := range b {
+		b[i] = byte(g.r.Uint64())
+	}
+	return "oas1" + strings.ToLower(strings.TrimRight(base32.StdEncoding.EncodeToString(b), "="))
 }
 
 // fedProgress takes the federation's work a step on, so that logs reach citations: a task to delegate, a delegation,
@@ -280,8 +331,11 @@ func reached6(g *gen) map[string]bool {
 		}
 	}
 	for _, p := range g.st.Proposals {
-		if strings.HasPrefix(p.Type, "child.") {
+		if strings.HasPrefix(p.Type, "child.") || p.Type == "parent.set" {
 			found[p.Type+" "+p.Status] = true
+		}
+		if p.Type == "policy.set" && p.Status == "applied" && strings.Contains(p.Value, "federation") {
+			found["federation policy set"] = true
 		}
 	}
 	for _, t := range g.st.Tasks {
