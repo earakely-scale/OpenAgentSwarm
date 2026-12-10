@@ -14,6 +14,8 @@ import { ItemKeys } from "@/components/keys/ItemKeys";
 import { Markdown } from "@/components/Markdown";
 import { TaskStory } from "@/components/TaskStory";
 import { Thread } from "@/components/Thread";
+import { Nothing } from "@/components/states/StateCard";
+import { PartFailed } from "@/components/states/PartFailed";
 import { getDiff, getTask, getTaskDiff } from "@/lib/api";
 import { scholarTags } from "@/lib/citation";
 import { workNode } from "@/lib/citeLd";
@@ -48,9 +50,10 @@ async function load(params: Props["params"]) {
   const row = r.data.task_list.find((t) => t.id === id);
   if (!row) return { r, id };
   const full = await getTask(r.data.id, id);
-  // An index older than this page has no task view: show what the swarm's view has, and say so.
+  // An index older than this page has no task view, and a loaded one may not answer for it in time: show what the
+  // swarm's view has, and say which.
   const task: TaskDetail = full.ok ? full.data : { ...row, body: row.excerpt, thread: [] };
-  return { r, id, task, partial: !full.ok, at: full.ok ? full.at : undefined };
+  return { r, id, task, partial: full.ok ? undefined : full.error, at: full.ok ? full.at : undefined };
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
@@ -182,11 +185,7 @@ export default async function TaskPage({ params }: Props) {
       </header>
 
       <TaskStory d={d} task={task} story={story} now={now} />
-      {partial && (
-        <p className="notice" style={{ marginTop: 16 }}>
-          The index serving this page is older than the page, so the task&apos;s full text, thread and code aren&apos;t shown yet.
-        </p>
-      )}
+      {partial && <PartFailed what="The task's full text, thread and code" error={partial} endpoint style={{ marginTop: 16 }} />}
 
       <div className="task-grid">
         <div className="col-main">
@@ -287,6 +286,12 @@ export default async function TaskPage({ params }: Props) {
             </section>
           )}
 
+          {diff && !diff.ok && diff.error !== "not found" && (
+            <section id="change" className="card pad">
+              <h2 className="card-title">{ch?.pending ? "The proposed change, line by line" : "The change, line by line"}</h2>
+              <PartFailed what="The change, line by line," error={diff.error} />
+            </section>
+          )}
           {diff?.ok && (
             <section id="change" className={`card pad${ch?.pending ? " pending-diff" : ""}`}>
               <h2 className="card-title">{ch?.pending ? "The proposed change, line by line" : "The change, line by line"}</h2>
@@ -300,7 +305,11 @@ export default async function TaskPage({ params }: Props) {
               <span className="faint" style={{ fontSize: 13 }}>everything logged on this task, oldest first</span>
             </div>
             {task.thread.length === 0 ? (
-              <p className="faint card pad">Nothing yet.</p>
+              partial ? (
+                <p className="faint">The thread comes with the task&apos;s own record, which isn&apos;t shown (above).</p>
+              ) : (
+                <Nothing>Nothing logged on it yet. Its claim, submissions, reviews and messages show here as they happen.</Nothing>
+              )
             ) : long ? (
               <>
                 <Thread posts={task.thread.slice(0, 3)} ctx={ctx} />

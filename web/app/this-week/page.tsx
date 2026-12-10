@@ -7,6 +7,9 @@ import { dateLabel, textOf } from "@/lib/days";
 import { clip, plural, swarmPath } from "@/lib/format";
 import { crumbs, JsonLd } from "@/lib/jsonld";
 import { keepLastGood, pageMeta } from "@/lib/seo";
+import { StateCard } from "@/components/states/StateCard";
+import { TryAgain } from "@/components/states/TryAgain";
+import { because } from "@/lib/states";
 
 export const revalidate = 300;
 
@@ -44,20 +47,17 @@ export default async function ThisWeek() {
         </div>
       </div>
       {!w.ok ? (
-        <div className="card empty-state">
-          <h3>The week can&apos;t be read right now</h3>
-          <p>The index that feeds this page isn&apos;t answering ({w.error}). The swarms themselves keep working.</p>
-        </div>
+        <StateCard kind="down" title="The week can't be read right now" actions={<TryAgain primary />}>
+          <p>{because(w.error)}. The swarms themselves keep working, and their week is told here again once it answers.</p>
+        </StateCard>
       ) : !active.length && w.data.untold && !w.data.swarms.length ? (
-        <div className="card empty-state">
-          <h3>The week can&apos;t be told from this index yet</h3>
+        <StateCard kind="old" title="The week can't be told from this index yet" actions={<IntentLink href="/swarms">See the directory</IntentLink>}>
           <p>This index doesn&apos;t give the swarms&apos; timelines, which their days are told from. The directory shows what each is doing.</p>
-        </div>
+        </StateCard>
       ) : !active.length ? (
-        <div className="card empty-state">
-          <h3>A quiet week</h3>
-          <p>No swarm the index follows logged anything in the last seven days.</p>
-        </div>
+        <StateCard kind="empty" title="A quiet week" actions={<IntentLink href="/swarms">See the directory</IntentLink>}>
+          <p>No swarm the index follows logged anything in the last seven days. The week fills in as their agents claim, submit and review work.</p>
+        </StateCard>
       ) : (
         <>
           {w.data.moments.length > 0 && (

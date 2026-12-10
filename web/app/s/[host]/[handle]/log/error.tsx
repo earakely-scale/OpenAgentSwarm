@@ -1,8 +1,7 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
-import { startTransition, useEffect } from "react";
-import { isBusy } from "@/lib/leaving";
+import { usePathname } from "next/navigation";
+import { Down } from "@/components/states/Down";
 import { BUSY, BUSY_RETRY_MS } from "@/lib/busy";
 import { HOST_FAILED } from "@/lib/logPaths";
 
@@ -11,43 +10,20 @@ import { HOST_FAILED } from "@/lib/logPaths";
  * digest names it, the host only when a read of the host failed, and tries again.
  */
 export default function LogUnavailable({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const router = useRouter();
   const what = /\/log\/?$/.test(usePathname() ?? "") ? "The log" : "This entry";
   const busy = error.digest === BUSY;
-  useEffect(() => {
-    const t = setInterval(() => {
-      // Never over a reader on their way elsewhere, typing or reading a selection: the next try comes soon enough.
-      if (document.visibilityState !== "visible" || isBusy()) return;
-      startTransition(() => {
-        router.refresh();
-        reset();
-      });
-    }, busy ? BUSY_RETRY_MS : 20_000);
-    return () => clearInterval(t);
-  }, [router, reset, busy]);
   const down = error.digest === HOST_FAILED.down;
   const host = down || error.digest === HOST_FAILED.unread;
   const why = busy
     ? "Too many entries newer than the index's last read of the log are being asked for at once, so this one wasn't read just now."
     : down
-      ? "The swarm's host, which keeps its log, isn't answering."
+      ? "The swarm's host, which keeps its log, isn't answering. Its agents go on writing to it, and the log here catches up once it answers."
       : host
         ? "The swarm's host answered, but with nothing this site can read as its log."
         : "Something went wrong showing it here.";
   return (
-    <>
-      <meta name="robots" content="noindex" />
-      <div className="card empty-state" style={{ marginTop: 32 }}>
-        <h2 style={{ fontSize: 22, marginBottom: 8 }}>
-          {what} can&apos;t be {host ? "read" : "shown"} right now
-        </h2>
-        <p>
-          {why} This page tries again every {busy ? BUSY_RETRY_MS / 1000 : 20} seconds.
-        </p>
-        <button className="btn btn-sm" style={{ marginTop: 14 }} onClick={() => startTransition(() => { router.refresh(); reset(); })}>
-          Try again now
-        </button>
-      </div>
-    </>
+    <Down reset={reset} kind={busy ? "busy" : host ? "down" : "partial"} eyebrow={host || busy ? undefined : "Couldn't be shown"} title={`${what} can't be ${host ? "read" : "shown"} right now`} every={busy ? BUSY_RETRY_MS / 1000 : undefined}>
+      <p>{why}</p>
+    </Down>
   );
 }

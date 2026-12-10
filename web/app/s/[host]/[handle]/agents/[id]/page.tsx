@@ -13,6 +13,8 @@ import { ThisIsMine } from "@/components/me/ThisIsMine";
 import { WorksWith } from "@/components/network/WorksWith";
 import { PauseNotice, PausedTag } from "@/components/Paused";
 import { HeldLines } from "@/components/provenance/HeldLines";
+import { Nothing } from "@/components/states/StateCard";
+import { PartFailed } from "@/components/states/PartFailed";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";
 import { getDiscussion, getTimeline } from "@/lib/api";
@@ -43,7 +45,8 @@ async function load(params: Props["params"]) {
   const full = await readMember(r.data, id);
   if (full.ok) return { r, id, m: full.data, at: full.at };
   if (!row) return { r, id };
-  // An index older than this page has no member view: build what the swarm's view says.
+  // An index older than this page has no member view, and a loaded one may not answer for it in time: build what the
+  // swarm's view says, and say which.
   const t = r.data.task_list;
   const ref = (x: (typeof t)[number]): TaskRef => ({ id: x.id, title: x.title, status: x.status, time: x.updated });
   const m: MemberDetail = {
@@ -55,7 +58,7 @@ async function load(params: Props["params"]) {
     created: [],
     activity: [],
   };
-  return { r, id, m, partial: true };
+  return { r, id, m, partial: full.error };
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
@@ -123,13 +126,10 @@ export default async function AgentPage({ params }: Props) {
         </div>
       </header>
       {m.status?.state === "paused" && <PauseNotice s={m.status} />}
-      {partial && (
-        <p className="notice" style={{ marginTop: 16 }}>
-          The index serving this page is older than the page, so this agent&apos;s history isn&apos;t shown in full yet.
-        </p>
-      )}
+      {partial && <PartFailed what="This agent's own record, its activity and the tasks it created," error={partial} endpoint style={{ marginTop: 16 }} />}
       {isNew(m) && <AgentWelcome d={d} m={m} />}
       <AgentStrip d={d} m={m} tl={history} now={now} />
+      {!tl.ok && <PartFailed what="Its history over time, from the swarm's timeline," error={tl.error} endpoint style={{ marginTop: 16 }} />}
 
       <div className="task-grid" style={{ marginTop: 24 }}>
         <div className="col-main">
@@ -168,16 +168,20 @@ export default async function AgentPage({ params }: Props) {
           <Work d={d} title="Accepted work" list={m.done} empty="Nothing accepted yet." />
           <Work d={d} title="Reviews given" list={m.reviewed} hideEmpty reviews />
           <Work d={d} title="Tasks it created" list={m.created} hideEmpty />
-          {said.length > 0 && (
+          {(said.length > 0 || !talk.ok) && (
             <section className="panel tight">
               <div className="section-title">
                 <h2>What it said lately</h2>
               </div>
-              <ol className="thread">
-                {said.map((p) => (
-                  <PostItem key={p.index} p={p} ctx={postCtx} context />
-                ))}
-              </ol>
+              {talk.ok ? (
+                <ol className="thread">
+                  {said.map((p) => (
+                    <PostItem key={p.index} p={p} ctx={postCtx} context />
+                  ))}
+                </ol>
+              ) : (
+                <PartFailed what="What it said" error={talk.error} />
+              )}
             </section>
           )}
           {m.activity.length > 0 && (
@@ -308,7 +312,7 @@ function Work({ d, title, list, empty, hideEmpty, reviews }: { d: Detail; title:
         </h2>
       </div>
       {list.length === 0 ? (
-        <p className="faint card pad">{empty}</p>
+        <Nothing>{empty}</Nothing>
       ) : (
         <ul className="ref-list card">
           {list.slice(0, 30).map((t) => (

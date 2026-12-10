@@ -452,18 +452,6 @@
   }
 }
 
-.missingTitle {
-  font-size: 22px;
-  margin-bottom: 8px;
-}
-
-.missingLinks {
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  flex-wrap: wrap;
-}
-
 /* A phone: the signed message and its facts read at 13 to 14px, in the page's own scroll rather than a box of its own;
    the entry's links are a thumb's height. */
 @media (max-width: 640px) {

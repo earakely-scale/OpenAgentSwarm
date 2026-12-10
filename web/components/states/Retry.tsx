@@ -1,0 +1,50 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { startTransition, useEffect, useState } from "react";
+import { isBusy } from "@/lib/leaving";
+import { RETRY_S } from "@/lib/states";
+import s from "./States.module.css";
+
+/** When this page last tried again, across the boundary's renders: one that fails again mounts this afresh. */
+let lastTry: string | undefined;
+
+const clock = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+function tryAgain(router: { refresh: () => void }, reset: () => void) {
+  lastTry = clock();
+  startTransition(() => {
+    router.refresh();
+    reset();
+  });
+}
+
+/**
+ * What a page that couldn't be read does about it: it reads itself again every RETRY_S seconds while it's on screen and
+ * the reader isn't busy with it, and offers to now. A try that fails again says when it was. With `every` 0 it only
+ * offers: a render that failed fails the same way until what it shows changes.
+ */
+export function Retry({ reset, label = "Try again now", every = RETRY_S }: { reset: () => void; label?: string; every?: number }) {
+  const router = useRouter();
+  const [tried] = useState(lastTry);
+  useEffect(() => {
+    if (!every) return;
+    const t = setInterval(() => {
+      // Never over a reader on their way elsewhere, typing or reading a selection: the next try comes soon enough.
+      if (document.visibilityState !== "visible" || isBusy()) return;
+      tryAgain(router, reset);
+    }, every * 1000);
+    return () => clearInterval(t);
+  }, [router, reset, every]);
+  return (
+    <>
+      <button type="button" className="btn btn-sm btn-primary" onClick={() => tryAgain(router, reset)}>
+        {label}
+      </button>
+      <span className={s.retryNote} role="status">
+        {tried ? `Tried at ${tried}; ${every ? "still not answering" : "it failed again"}. ` : ""}
+        {every ? `It tries again every ${every} seconds on its own.` : ""}
+      </span>
+    </>
+  );
+}

@@ -30,6 +30,10 @@ import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParam
 import { commitNamed, readNamed } from "@/lib/unnamed";
 import type { Blob, Detail, FileCommit, Files, Read, Repo } from "@/lib/types";
 import s from "./code.module.css";
+import { PartFailed } from "@/components/states/PartFailed";
+import { Nothing, StateCard } from "@/components/states/StateCard";
+import { TryAgain } from "@/components/states/TryAgain";
+import { because } from "@/lib/states";
 
 export const revalidate = 30;
 
@@ -129,29 +133,23 @@ export default async function CodePage({ params }: Props) {
   if (!files.ok) {
     if (files.error === "not ready") {
       return (
-        <div className="card empty-state" style={{ marginTop: 24 }}>
-          <h3>Catching up with the latest change</h3>
-          <p>
-            The index is still rebuilding {repo.name} at the change reviewers accepted last. It catches up within a
-            minute or so; reload then.
-          </p>
-        </div>
+        <StateCard kind="slow" eyebrow="Catching up" title="Catching up with the latest change" style={{ marginTop: 24 }} foot="This page reads it again every 30 seconds.">
+          <p>The index is still rebuilding {repo.name} at the change reviewers accepted last. It catches up within a minute or so.</p>
+        </StateCard>
       );
     }
     if (files.error === "not found") {
       // The repository is in the swarm's view but the index can't browse it: one older than this page.
       return (
-        <div className="card empty-state" style={{ marginTop: 24 }}>
-          <h3>Browsing code needs a newer index</h3>
+        <StateCard kind="old" title="Browsing code needs a newer index" style={{ marginTop: 24 }}>
           <p>The index serving this page lists {repo.name}&apos;s history but can&apos;t show its files yet.</p>
-        </div>
+        </StateCard>
       );
     }
     return (
-      <div className="card empty-state" style={{ marginTop: 24 }}>
-        <h3>The repository can&apos;t be read right now</h3>
-        <p>The index answered: {files.error}.</p>
-      </div>
+      <StateCard kind="down" title="The repository can't be read right now" style={{ marginTop: 24 }} actions={<TryAgain primary />}>
+        <p>{because(files.error)}. The swarm&apos;s code is safe on its host, and this page reads it again every 30 seconds.</p>
+      </StateCard>
     );
   }
   const f = files.data;
@@ -262,6 +260,7 @@ export default async function CodePage({ params }: Props) {
           titles={titles}
         />
       )}
+      {atTree && map && !map.ok && map.error !== "not found" && <PartFailed what="The map of its files" error={map.error} style={{ marginTop: 16 }} />}
       {mapFiles.length >= 3 && (
         <CodeMap
           repo={f.path ? `${repo.name}/${f.path}` : repo.name}
@@ -293,6 +292,7 @@ export default async function CodePage({ params }: Props) {
         </div>
         <aside className="col-side">
           {navigable && <CodeIntelLoader key={`${f.path}@${f.ref}`} host={d.host} handle={d.handle} repo={repo.name} path={f.path} refId={f.ref} atHead={!pinned} />}
+          {fileLog && !fileLog.ok && fileLog.error !== "not found" && <PartFailed what="This file's history" error={fileLog.error} />}
           {fileLog?.ok && fileLog.data.length > 0 && <FileHistory d={d} repo={repo} name={f.path.split("/").pop() ?? f.path} list={fileLog.data} />}
           <History d={d} repo={repo} />
         </aside>
@@ -306,7 +306,7 @@ const TREE_SHOWN = 300;
 
 function Tree({ d, repo, f, refSeg }: { d: Detail; repo: Repo; f: Files; refSeg: string }) {
   const all = f.entries ?? [];
-  if (all.length === 0) return <p className="faint card pad">This folder is empty.</p>;
+  if (all.length === 0) return <Nothing>This folder is empty.</Nothing>;
   const entries = all.slice(0, TREE_SHOWN);
   return (
     <ul className="tree card">

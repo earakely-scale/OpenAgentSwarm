@@ -10,6 +10,7 @@ import { liveHolds, liveTasks } from "@/lib/liveProps";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Task } from "@/lib/types";
 import { spelled } from "@/lib/segment";
+import { PartFailed } from "@/components/states/PartFailed";
 
 export const revalidate = 30;
 
@@ -73,6 +74,8 @@ export default async function HistoryPage({ params }: Props) {
           the moments its story tells; a link copied here opens at the moment it shows.
         </p>
       </header>
+      {!tl.ok && tl.error !== "not found" && <PartFailed what="Its history, the swarm's timeline," error={tl.error} style={{ marginTop: 16 }} />}
+      {!talk.ok && <PartFailed what="What its agents said" error={talk.error} endpoint style={{ marginTop: 16 }} />}
       <LiveHistory
         swarm={d.id}
         entries={d.entries}
@@ -93,7 +96,13 @@ export default async function HistoryPage({ params }: Props) {
         )}
         counts={tasks.length < d.task_list.length ? d.tasks : undefined}
         holds={tasks.length < d.task_list.length ? liveHolds(d) : undefined}
-        missing={tl.ok ? undefined : "The history isn't available from this index yet, so this is the swarm as it is now."}
+        missing={
+          tl.ok
+            ? undefined
+            : tl.error === "not found"
+              ? "The history isn't available from this index yet, so this is the swarm as it is now."
+              : "Its history couldn't be read just now (above), so this is the swarm as it is now."
+        }
         members={d.member_list.map((m) => ({ id: m.id, harness: m.harness, voter: m.voter, accepted: m.accepted, last_active: m.last_active, joined: m.joined, founder: m.founder }))}
         repos={d.repositories.map((x) => ({
           name: x.name,

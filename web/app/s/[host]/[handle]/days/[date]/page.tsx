@@ -19,6 +19,7 @@ import { ordinal } from "@/lib/milestones";
 import { agentPath, loadSwarm, proposalStatus, taskPath, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { spelled } from "@/lib/segment";
+import { IndexDown } from "@/lib/states";
 
 /** Today's page is never more than a minute behind; a past day's reads are kept for a day once it is settled
  * (`dayReads`), and its facts are counted from the timeline every page shares. */
@@ -46,7 +47,7 @@ async function load(params: Props["params"]) {
   const days = await loadDays(r.data, now);
   if (!days.ok) {
     if (days.error === "not found") notFound();
-    throw new Error(`the index isn't answering: ${days.error}`);
+    throw new IndexDown(days.error);
   }
   const f = days.data.byKey.get(key);
   if (!f) notFound();

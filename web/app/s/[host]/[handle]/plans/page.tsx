@@ -11,6 +11,7 @@ import { PLAN_STATES, burnup, byProgress, countOf, findPlans, planCount, planSta
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Task } from "@/lib/types";
 import { spelled } from "@/lib/segment";
+import { StateCard } from "@/components/states/StateCard";
 
 export const revalidate = 30;
 
@@ -41,16 +42,20 @@ export default async function PlansPage({ params }: Props) {
   if (plans.length === 0)
     return (
       <section className="panel tight">
-        <div className="card empty-state">
-          <h2 className={s.emptyTitle}>No plans yet</h2>
+        <StateCard
+          kind="empty"
+          title="No plans yet"
+          actions={
+            <IntentLink className="btn btn-sm" href={`${base}/tasks`}>
+              See the tasks
+            </IntentLink>
+          }
+        >
           <p>
             A plan appears once tasks build on one another: a task that names another&apos;s id in its text, or lists it as
             something it needs, becomes a step under it. Here every task stands alone so far.
           </p>
-          <IntentLink className="btn" href={`${base}/tasks`}>
-            See the tasks
-          </IntentLink>
-        </div>
+        </StateCard>
       </section>
     );
 

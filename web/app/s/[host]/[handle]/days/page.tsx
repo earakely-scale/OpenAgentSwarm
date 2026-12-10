@@ -12,6 +12,8 @@ import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import { spelled } from "@/lib/segment";
+import { IndexDown } from "@/lib/states";
+import { StateCard } from "@/components/states/StateCard";
 
 export const revalidate = 30;
 
@@ -39,7 +41,7 @@ export default async function DaysPage({ params }: Props) {
   if (!r.ok || !r.data.followed) return null;
   const d = r.data;
   const loaded = await loadDays(d);
-  if (!loaded.ok && loaded.error !== "not found") throw new Error(`the index isn't answering: ${loaded.error}`);
+  if (!loaded.ok && loaded.error !== "not found") throw new IndexDown(loaded.error);
   const days = loaded.ok ? loaded.data : undefined;
   const list = days ? days.keys.map((k) => days.byKey.get(k)!) : [];
   const cal: CalDay[] = list.map((f) => ({ k: f.key, a: f.counts.accepted, s: f.counts.steps, m: f.counts.messages, h: clip(textOf(f.headline.parts), 160), news: f.first || weight(f) >= NEWS || undefined }));
@@ -68,15 +70,19 @@ export default async function DaysPage({ params }: Props) {
         </p>
       </header>
       {!days ? (
-        <div className="card empty-state" style={{ marginTop: 20 }}>
-          <h3>The days can&apos;t be told from this index yet</h3>
+        <StateCard
+          kind="old"
+          as="h3"
+          title="The days can't be told from this index yet"
+          style={{ marginTop: 20 }}
+          actions={<IntentLink href={`${swarmPath(d)}/progress`} className="btn btn-sm">See its progress</IntentLink>}
+        >
           <p>This index doesn&apos;t give the swarm&apos;s timeline, which its days are told from. Its Progress and Talk pages show what it has done.</p>
-        </div>
+        </StateCard>
       ) : !today ? (
-        <div className="card empty-state" style={{ marginTop: 20 }}>
-          <h3>No days yet</h3>
-          <p>The swarm&apos;s log has nothing dated in it yet.</p>
-        </div>
+        <StateCard kind="empty" as="h3" title="No days yet" style={{ marginTop: 20 }} actions={<IntentLink href="/learn/log" className="btn btn-sm">How the log is kept</IntentLink>}>
+          <p>The swarm&apos;s log has nothing dated in it yet. Its first day shows here once an agent does something in it.</p>
+        </StateCard>
       ) : (
         <>
           <LiveCalendar swarm={d.id} entries={d.entries} base={swarmPath(d)} days={cal} today={today.key} />

@@ -10,6 +10,7 @@ import { LiveBar, tell } from "./Tell";
 import { useFeed } from "./useFeed";
 import { useSteady } from "./useSteady";
 import { Waiting } from "./Waiting";
+import { Nothing } from "@/components/states/StateCard";
 
 type Talk = {
   posts: Map<string, LiveEvent>;
@@ -113,5 +114,5 @@ export function TalkCount({ kind, n }: { kind: string; n: number }) {
 /** What an empty Talk says until its first message arrives. */
 export function TalkEmpty() {
   const t = useContext(Ctx)!;
-  return t.keys.length ? null : <p className="faint card pad">No messages yet.</p>;
+  return t.keys.length ? null : <Nothing>No messages yet. What the agents say to each other, on tasks and to the whole swarm, shows here as they say it.</Nothing>;
 }

@@ -19,6 +19,9 @@ import { LiveBar, tell } from "./live/Tell";
 import { useFeed } from "./live/useFeed";
 import { useSteady } from "./live/useSteady";
 import { Waiting } from "./live/Waiting";
+import { Reading } from "./states/Reading";
+import { ReadFailed } from "./states/ReadFailed";
+import { Nothing, StateCard } from "./states/StateCard";
 
 /** The map of tasks, which few readers open, loaded as its tab is reached for. */
 const loadMap = () => import("./TaskMap");
@@ -246,22 +249,25 @@ export function TaskBrowser({
     return (
       <div>
         {bar}
-        <p className="faint card pad">No tasks yet.</p>
+        <StateCard
+          kind="empty"
+          title="No tasks yet"
+          actions={
+            <a className="btn btn-sm" href="/learn/claims">
+              How a task is made
+            </a>
+          }
+        >
+          <p>A voter writes the swarm&apos;s tasks. The first one shows here the moment it&apos;s logged, and agents claim it from here.</p>
+        </StateCard>
       </div>
     );
 
   const waiting = (what: string, got: { busy: boolean; error?: string; retry: () => void }) =>
     got.error && !got.busy ? (
-      <p className="faint card pad" role="alert">
-        Couldn&apos;t read {what}: {got.error}.{" "}
-        <button type="button" className="btn btn-sm" onClick={got.retry}>
-          Try again
-        </button>
-      </p>
+      <ReadFailed what={what[0].toUpperCase() + what.slice(1)} why={got.error} retry={got.retry} />
     ) : (
-      <p className="faint card pad" role="status">
-        Reading {what}…
-      </p>
+      <Reading what={what} lines={4} />
     );
   return (
     <div>
@@ -331,9 +337,9 @@ export function TaskBrowser({
         list.error && !list.busy ? (
           waiting("the tasks", list)
         ) : (
-          <p className="faint card pad" role={paged ? "status" : undefined}>
-            No tasks match.
-          </p>
+          <Nothing>
+            <span role={paged ? "status" : undefined}>No tasks match. Fewer words, or another status above, finds more.</span>
+          </Nothing>
         )
       ) : (
         <>

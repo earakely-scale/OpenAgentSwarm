@@ -5,6 +5,7 @@ import { plural } from "@/lib/format";
 import { COVERAGE, type Incident, type MonitorDay, type MonitorHistory } from "@/lib/status/historyModel";
 import { minutes } from "@/lib/status/model";
 import s from "./Status.module.css";
+import { StateCard } from "@/components/states/StateCard";
 
 /** How often an open page reads the record again: it changes at most every five minutes, or every half minute while
  * some days' counts are still to come. */
@@ -185,11 +186,9 @@ export function MonitorRecord({ initial }: { initial: MonitorHistory }) {
 
   if (!h.ok)
     return (
-      <div className="card empty-state">
-        <h3>The monitor&apos;s record isn&apos;t available</h3>
+      <StateCard kind="partial" eyebrow="Not read" as="h3" title="The monitor's record isn't available" foot={COVERAGE}>
         <p>{h.error}. The checks above don&apos;t wait for it: without it, the site&apos;s row goes by this page&apos;s render alone.</p>
-        <p className={s.coverage}>{COVERAGE}</p>
-      </div>
+      </StateCard>
     );
 
   const failing = h.incidents.reduce((m, i) => m + i.minutes, 0);

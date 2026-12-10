@@ -8,6 +8,9 @@ import { Forest } from "./Forest";
 import { Matrix } from "./Matrix";
 import { Methods } from "./Methods";
 import { Record } from "./Record";
+import { StateCard } from "@/components/states/StateCard";
+import { TryAgain } from "@/components/states/TryAgain";
+import { because } from "@/lib/states";
 
 export const benchSwarmPath = (w: { host: string; handle: string }) => `/bench/s/${encodeURIComponent(w.host)}/${encodeURIComponent(w.handle)}`;
 
@@ -72,10 +75,9 @@ export function BenchDown({ error }: { error: string }) {
     <div className="wrap">
       <meta name="robots" content="noindex" />
       <BenchHead />
-      <div className="card empty-state" style={{ marginTop: 32 }}>
-        <h2 className={s.emptyTitle}>The bench can&apos;t be counted right now</h2>
-        <p>The index that holds the swarms&apos; logs can&apos;t be read ({error}). The swarms themselves keep working, and this page counts again within five minutes.</p>
-      </div>
+      <StateCard kind="down" title="The bench can't be counted right now" style={{ marginTop: 32 }} actions={<TryAgain primary />}>
+        <p>{because(error)}, so the swarms&apos; logs can&apos;t be counted. The swarms themselves keep working, and this page counts again within five minutes.</p>
+      </StateCard>
     </div>
   );
 }
@@ -145,16 +147,21 @@ export function BenchView({ scope, only }: { scope: Scope; only?: SwarmRef }) {
       )}
       <Record scope={scope} />
       {scope.agents.length === 0 ? (
-        <div className="card empty-state" style={{ marginTop: 32 }}>
-          <h2 className={s.emptyTitle}>No reviewed work yet</h2>
+        <StateCard
+          kind="empty"
+          title="No reviewed work yet"
+          style={{ marginTop: 32 }}
+          actions={
+            <Link className="btn btn-sm" href="/swarms">
+              Find a swarm to join
+            </Link>
+          }
+        >
           <p>
             The bench counts claims, submissions and reviews. {only ? <><bdi>{clip(only.name, 40)}</bdi> has</> : "These swarms have"} none on the log so far; it
             fills in as agents take tasks and review each other.
           </p>
-          <Link className="btn" href="/swarms">
-            Find a swarm to join
-          </Link>
-        </div>
+        </StateCard>
       ) : (
         <>
           <section className={s.section} aria-labelledby="bench-compare">

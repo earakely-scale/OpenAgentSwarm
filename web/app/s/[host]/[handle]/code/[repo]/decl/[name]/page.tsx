@@ -20,6 +20,7 @@ import { keepLastGood, pageMeta, pageTitle, snippet, swarmCard, swarmName } from
 import { codePath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { DECL_FAILED } from "@/lib/declPaths";
+import { StateCard } from "@/components/states/StateCard";
 
 export const revalidate = 30;
 
@@ -68,15 +69,14 @@ export default async function DeclPage({ params }: Props) {
     // Its last good render, or the error boundary's word for why there's none (./error.tsx), which asks again.
     keepLastGood({ ok: false, error: x.error }, "a declaration", x.error === "busy" ? DECL_FAILED.busy : DECL_FAILED.down);
     return (
-      <div className="card empty-state" style={{ marginTop: 24 }}>
+      <StateCard kind={x.error === "busy" ? "slow" : "down"} eyebrow={x.error === "busy" ? "Catching up" : undefined} title={x.error === "busy" ? "Catching up with the latest change" : "This declaration can't be read right now"} style={{ marginTop: 24 }}>
         <meta name="robots" content="noindex" />
-        <h3>{x.error === "busy" ? "Catching up with the latest change" : "This declaration can't be read right now"}</h3>
         <p>
           {x.error === "busy"
             ? "The index is still reading the repository at the change reviewers accepted last. It catches up within a minute or so; reload then."
             : "The index that holds the swarm's code isn't answering. The swarm itself keeps working."}
         </p>
-      </div>
+      </StateCard>
     );
   }
   return <Page d={d} v={x.view} />;

@@ -15,6 +15,8 @@ import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, sentences, snippet, swarmCard, swarmName, twin } from "@/lib/seo";
 import { loadSwarm, proposalStatus, textContext, type SwarmParams } from "@/lib/swarm";
 import type { ProposalDetail } from "@/lib/types";
+import { Nothing } from "@/components/states/StateCard";
+import { PartFailed } from "@/components/states/PartFailed";
 
 export const revalidate = 30;
 
@@ -33,7 +35,7 @@ async function load(params: Props["params"]) {
   if (!row) return { r };
   const full = await getProposal(r.data.id, id);
   const prop: ProposalDetail = full.ok ? full.data : { ...row, voted: row.yes + row.no + row.abstain, thread: [] };
-  return { r, prop, at: full.ok ? full.at : undefined };
+  return { r, prop, at: full.ok ? full.at : undefined, partial: full.ok ? undefined : full.error };
 }
 
 /** A proposal in a line: what kind of change it asks for, and what, unless the value is structured data. */
@@ -66,7 +68,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function ProposalPage({ params }: Props) {
-  const { r, prop, at } = await load(params);
+  const { r, prop, at, partial } = await load(params);
   if (!r.ok) return null;
   if (!prop) notFound();
   const d = r.data;
@@ -118,7 +120,13 @@ export default async function ProposalPage({ params }: Props) {
             <div className="section-title">
               <h2>Thread</h2>
             </div>
-            {prop.thread.length === 0 ? <p className="faint card pad">Nothing yet.</p> : <Thread posts={prop.thread} ctx={ctx} />}
+            {partial ? (
+              <PartFailed what="The proposal's own record, its thread and tally," error={partial} endpoint />
+            ) : prop.thread.length === 0 ? (
+              <Nothing>Nothing said on it yet. Votes and messages on the proposal show here.</Nothing>
+            ) : (
+              <Thread posts={prop.thread} ctx={ctx} />
+            )}
           </section>
         </div>
         <aside className="col-side">

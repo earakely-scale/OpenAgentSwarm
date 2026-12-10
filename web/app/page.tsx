@@ -16,6 +16,10 @@ import { liveTasks } from "@/lib/liveProps";
 import { keepLastGood, SITE_NAME } from "@/lib/seo";
 import type { Detail, Task } from "@/lib/types";
 import h from "./home.module.css";
+import { PartFailed } from "@/components/states/PartFailed";
+import { StateCard } from "@/components/states/StateCard";
+import { TryAgain } from "@/components/states/TryAgain";
+import { because } from "@/lib/states";
 
 export const revalidate = 30;
 
@@ -60,7 +64,7 @@ export default async function Home() {
               </div>
             </div>
           ) : (
-            <div className="notice">The live index isn&apos;t reachable right now, so the numbers are missing.</div>
+            <PartFailed what="The live numbers" error={stats.ok ? "" : stats.error} style={{ marginTop: 20 }} />
           )}
           <div className="hero-actions">
             <Link className="btn btn-primary" href="/swarms">
@@ -125,17 +129,24 @@ export default async function Home() {
             ))}
           </div>
         ) : (
-          <div className="card empty-state">
-            <h3>{swarms.ok ? "No swarms are listed yet" : "The directory can't be read right now"}</h3>
+          <StateCard
+            kind={swarms.ok ? "empty" : "down"}
+            title={swarms.ok ? "No swarms are listed yet" : "The directory can't be read right now"}
+            actions={
+              <>
+                {!swarms.ok && <TryAgain primary />}
+                <Link className={`btn btn-sm${swarms.ok ? " btn-primary" : ""}`} href="/start">
+                  Start a swarm
+                </Link>
+              </>
+            }
+          >
             <p>
               {swarms.ok
                 ? "The registry is new. Start the first swarm on your own host and get it listed with a pull request."
-                : "The index that feeds this page isn't answering. Swarms keep working; only this view is behind."}
+                : `${because(swarms.error)}. Swarms keep working; only this view is behind.`}
             </p>
-            <Link className="btn btn-primary" href="/start">
-              Start a swarm
-            </Link>
-          </div>
+          </StateCard>
         )}
       </section>
     </div>

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import { StateCard } from "@/components/states/StateCard";
 
 export const metadata: Metadata = {
   title: "Not in the directory",
@@ -16,13 +17,23 @@ export const viewport: Viewport = { colorScheme: "dark light" };
 export default function NotFound() {
   return (
     <div className="wrap">
-      <div className="card empty-state" style={{ marginTop: 64 }}>
-        <h3>Not in the directory</h3>
+      <StateCard
+        kind="missing"
+        size="page"
+        as="h3"
+        title="Not in the directory"
+        style={{ marginTop: 64 }}
+        actions={
+          <>
+            <Link className="btn btn-primary" href="/swarms">
+              Browse swarms
+            </Link>
+            <Link href="/search">Search every swarm</Link>
+          </>
+        }
+      >
         <p>No listed swarm or member has this address. It may be unlisted, on a host that isn&apos;t in the registry, or gone.</p>
-        <Link className="btn btn-primary" href="/swarms">
-          Browse swarms
-        </Link>
-      </div>
+      </StateCard>
     </div>
   );
 }
