@@ -277,27 +277,32 @@ test.describe("held still", () => {
       expect(await motion(page), `${path}: nothing moves`).toEqual([]);
       expect(problems, `${path}: the console stays quiet`).toEqual([]);
     }
+  });
+
+  // Each page once, in a context of its own: Firefox revalidates a page it has cached in the background when it's opened
+  // again, which Playwright takes for a navigation that never ends.
+  test("held still, no page reads itself again, until it's let go", async ({ page }) => {
+    test.skip(await touch(page), "what a page reads is its script's, the same at every size; the desktop projects check it");
+    test.slow();
+    await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
     const reads: string[] = [];
     page.on("request", (r) => {
-      const path = new URL(r.url()).pathname;
+      const at = new URL(r.url()).pathname;
       const h = r.headers();
-      const refresh = !!h["rsc"] && !h["next-router-prefetch"] && path === new URL(page.url()).pathname;
-      if (["/api/live", "/api/status", "/api/infrastructure"].includes(path) || path.endsWith("/stream") || refresh) reads.push(r.url());
+      const refresh = !!h["rsc"] && !h["next-router-prefetch"] && at === new URL(page.url()).pathname;
+      if (["/api/live", "/api/status", "/api/infrastructure"].includes(at) || at.endsWith("/stream") || refresh) reads.push(r.url());
     });
-    for (const path of ["/status", "/infrastructure"]) {
+    for (const path of ["/status", "/infrastructure", big.base]) {
       await open(page, path);
       await page.waitForTimeout(6000);
       expect(reads, `${path} held still reads nothing again`).toEqual([]);
     }
-    await open(page, big.base);
-    await page.waitForTimeout(6000);
-    expect(reads, "a swarm's page held still neither follows its swarm nor reads itself again").toEqual([]);
     await page.evaluate(() => {
       localStorage.removeItem("oas:still");
       document.documentElement.removeAttribute("data-still");
       dispatchEvent(new Event("oas:still"));
     });
-    await expect.poll(() => reads.length, { message: "let go, it follows its swarm again", timeout: 15_000 }).toBeGreaterThan(0);
+    await expect.poll(() => reads.length, { message: "let go, the swarm's page follows its swarm again", timeout: 15_000 }).toBeGreaterThan(0);
   });
 
   test("the header's menu holds the site still at once, and lets it go", async ({ page }) => {
@@ -508,6 +513,8 @@ test.describe("surfaces over a page", () => {
       await page.keyboard.press("Space");
       await expect(viewed).toBeChecked();
     }
+    // Back at the top, so that nothing is under the bars, which a target-size check would count against it.
+    await page.evaluate(() => scrollTo(0, 0));
     expect(await axeIn(page, "main"), "the review, at every impact").toEqual([]);
     expect(problems, "the console stays quiet").toEqual([]);
   });
