@@ -73,7 +73,7 @@
     "/s/[host]/[handle]/tasks/[task]": 28,
     "/s/[host]/[handle]/tasks/[task]/changes": 28,
     "/s/[host]/[handle]/agents/[id]": 27,
-    "/s/[host]/[handle]": 25,
+    "/s/[host]/[handle]": 26,
     "/s/[host]/[handle]/code/[repo]/[ref]/[[...path]]": 25,
     "/docs/guides": 24,
     "/s/[host]/[handle]/talk": 24,
