@@ -197,7 +197,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   const [q, setQ] = useState("");
   const [answer, setAnswer] = useState<Found | null>(null);
   const [failed, setFailed] = useState("");
-  /** The query whose search last answered or failed. */
+  /** The query whose own search last answered or failed, since the palette last showed it. */
   const [settled, setSettled] = useState("");
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState<Hit[]>([]);
@@ -242,6 +242,13 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   const key = `${here?.key ?? ""}\n${query}`;
   const cached = typed ? answers.get(key) : undefined;
   const found = typed ? (cached ?? answer) : null;
+  // A query shown again, after an answer that was partial or failed and so not kept, waits for the search it sets off:
+  // what settled is let go in the render that changes the query, before anything is drawn.
+  const [shown, setShown] = useState(key);
+  if (shown !== key) {
+    setShown(key);
+    setSettled("");
+  }
   // Loading from the render that first shows a query, not from the effect after it: a list drawn in between would offer
   // commands that the next render takes away, from under an Enter.
   const loading = typed && !cached && settled !== key;
