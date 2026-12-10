@@ -644,6 +644,51 @@ draw-fixing tick) then show up in some soaks every time and in others never. Del
 the one before, which keeps the faults' spacing and sweeps the phase; a random delay per fault sweeps it too, but
 also lets faults overlap that the fixed spacing keeps apart, and its soaks do much more work.
 
+### Targeted schedules
+
+Some bugs need two faults at one instant of a handoff, or a member caught at one exact step, which a fault every slot
+reaches rarely or never. A targeted schedule plays that one sequence instead of the first slot's fault (or every
+slot's), in a short soak with no other fault, so it can run dozens of times; each below was run on the build before its
+fix, where it should go wrong every time, and after it, where it never should. Lengths are a real-pace soak's (3 s
+rounds), divided by the factor on a fast clock. Pauses are `SIGSTOP` and `SIGCONT`: a bridge or a witness that loses the
+CPU, not one that dies.
+
+- **Incoming member down, relay lost.** The standby the next epoch end hands the log to is killed 270 s before that end,
+  the relay is lost for good 40 s after it, and the standby comes back 210 s after, while members keep posting. Members
+  found the relay lost but never posted the replacement exit: a stall exit names no relay, and the check before posting
+  dropped it every pass. Frozen for good in 24 of 24 soaks before 121001c, 0 of 24 after.
+- **A winner killed as it takes over, its followers asleep.** Three of the five bridges are paused from 10 s before an
+  epoch end; the standby that takes the log over there is killed a few rounds after it does (back 480 s later); the
+  three resume 100 s after the kill; the relay is lost for good 750 s after it, between handoffs. The three held the new
+  tenure's first entries but kept following the retired host: wedged in 10 of 10 before 0fc63f8, 0 of 10 after.
+- **The relay lost as a winner takes over.** The relay is killed within a round of the handoff's winner reading its
+  host.move back from it. Bridges that hadn't read the move held the frozen log, found the relay lost and had nothing
+  they could check to follow: wedged in 18 of 18 before 847c67a, 0 of 18 after. With two bridges paused from before the
+  freeze to after it, they woke unfrozen behind a host that had retired: 18 of 18 before 799a07a (a retired host serves
+  the frozen tenure read-only), 0 of 6 after.
+- **A relayed message the rules stop taking.** Once a member's claim window is about to settle, the drive is paused; the
+  standby the next epoch end hands to is paused from a round before it, and 3 rounds after the end the member submits
+  its task with a file, so its bridge relays the submit (the log is frozen) while the file's upload reaches the host.
+  Its bridge is then paused past the claim's lease, so the rules no longer take the submit, and drops it on resuming;
+  the swarm is then kept quiet for 40 minutes, the witness down 3 of them. Before 2cc1c79 every bridge kept counting the
+  dropped submit as waiting on the host (`oas status --json`'s relay.waiting stayed 1) and, once the final checkpoint
+  stopped growing, left healthy hosts for a stall: 11 of 11 soaks, one a cascade of 19 exits in 3 minutes. After it
+  relay.waiting is 0 and no bridge finds a stall: 0 of 16. Without the witness outage neither build finds one.
+- **A claim relayed while an exit drops what it claims.** At every slot the witness is paused while the founder creates
+  three tasks; the host is killed as soon as a member's replica shows them, three members each claim one at once (their
+  bridges relay the claims: the host is gone), and the founder's bridge is paused 150 s, so the next host takes over and
+  reads the relay before the founder sends its dropped creates again. The exit's base comes before the creates, so the
+  new host refuses the claims (no such task). Before ae0c0fc it read past them for good: once the creates were logged
+  again every bridge counted the claims as waiting, raised CENSORED and left an honest host (16 of 16 soaks, 63 alarms,
+  34 omission exits). Now a host tries a refused relayed message again until it is logged or its author's chain passes
+  it: 0 of 16.
+
+Judge each run by its mechanism, not its alarm count. A CENSORED whose relay entry its author's own bridge had dropped
+as one the rules can no longer take is the refused-claim bug; a stall exit proposed in the quiet span of the
+relayed-submit schedule, where nothing else can wait, is the other; a HANDOFF that says the handoff "waits on the
+witnesses" is true when the witness was down. A process the schedule paused counts as down while paused, and a TICKS LAG
+from a bridge it paused, measuring at its resume the ticks it caught up on, is the schedule's doing.
+
 ### What it found (2026-12-10)
 
 189 fast-clock soaks of the rules-5 committee (about 700 soak-hours) ran on three VMs in under five hours. With the
@@ -656,6 +701,12 @@ two of a handoff's host.move and didn't come up. On the rules-5 tip, about a thi
 raised only false HANDOFFs of the second kind's family (an exit counted from the bridge's first drand read after the
 freeze, blamed against its first read after the final checkpoint) and, twice, a SPLIT naming a member whose message
 was signed in a history an exit then cut. Real soaks land their exits a few rounds later and haven't raised either.
+
+Both were fixed that day (45ff76f, 3018d02), with a false STANDBY the first fix let through (beae57d). The drift
+schedule then found one more, a false CENSORED of a claim relayed across an exit that dropped the task it claimed (in 2
+of 70 soaks, both upgrades), which the last schedule above reproduces every time. On the final rules-5 code (ae0c0fc),
+60 drift soaks raised no alarm that wasn't true, and the targeted schedules above came out clean: wedged 0 of 12 in each
+of the three relay-loss schedules, no stall in 11 relayed-submit soaks, no CENSORED in 16 refused-claim soaks.
 
 ## Results of the first test campaign (2026-11-29)
 
