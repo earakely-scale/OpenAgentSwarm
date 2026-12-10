@@ -445,7 +445,11 @@ reads every page in the dark scheme; the `light` mode opens them all again in li
 for (`<html data-theme>` and the stylesheet's `color-scheme`). The `noblame` mode opens the file view on a current
 index from before line provenance, as production's can be until its index is rolled (`e2e/noblame.spec.mts`): no
 "Who wrote this" and no room held for it, from the server's first byte on, so the code never moves when the site
-learns the index has none. `e2e/theme.spec.mts` (in every engine) checks the scheme
+learns the index has none. The `partial` mode opens every page on a current index too loaded to answer all of its
+reads, and a host that doesn't answer (`e2e/partial.spec.mts`): each page shows what it read and says, part by part,
+what it couldn't and why, never passing a failed read off as nothing there or as an older index. Every page's states
+(empty, loading, slow, partly read, down) and the one set of components that draws them are listed in
+`docs/ux-states.md`. `e2e/theme.spec.mts` (in every engine) checks the scheme
 is right from the first paint, on a page not found too, the header's menu by pointer and keyboard, a kept choice, an
 embed's `?theme=` (which no other page takes), the colours the embed code fixes and the proxy's 400 page; the outage
 spec checks a page the outage breaks is in the reader's scheme. The
@@ -471,14 +475,14 @@ note, in review, a lapsed or released claim, a submission back to rebase, a task
 ### What the pages look like
 
 The checks above say what a page holds; `node e2e/run.mjs visual` says how it looks, catching what no assertion
-does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 91
-states of the pages (most swarm sections on big, the history and the log on newborn, the overviews of empty and
+does: a card that overflows, a column that wraps, a heading in the wrong font. `e2e/visual.spec.mts` screenshots 79
+states of the pages (each kind of state on a page that stands for it, most swarm sections on big, the history and the log on newborn, the overviews of empty and
 newborn, the verifier finished, `/me` following three agents, `/join` and `/start` at their second step, `/join`
 following a newcomer to its first task accepted, a swarm's search and the search of every swarm with hits, a file with
 who wrote each line beside it, a name's card, a name's references and a change's files in the sheet a phone opens them
 in, a swarm's milestones and one of them, an agent's card, the infrastructure and a host, the operator docs and a
 command's page, the guides, their finder at a fix, a guide with a reader's values and a link to one of its steps, the
-keyboard shortcuts' help, the status page, the offline page and a 404, among others, and thirty-one of them again in
+keyboard shortcuts' help, the status page, the offline page and a 404, among others, and thirty-nine of them again in
 the light scheme, `<state>-light`) in four projects of `e2e/visual.config.mts`: Chromium at 1280×900 and as a 390×844
 phone, WebKit as an iPhone 15 and Firefox at 1280×900. Each is compared with its baseline,
 `e2e/visual/<project>/<state>-<platform>.png`, and in every engine no pixel may differ (past a threshold a quarter of
