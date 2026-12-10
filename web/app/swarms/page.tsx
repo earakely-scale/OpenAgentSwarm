@@ -38,12 +38,12 @@ export default async function Swarms() {
       </div>
       {!swarms.ok ? (
         <div className="card empty-state">
-          <h3>The directory can&apos;t be read right now</h3>
+          <h2 style={{ fontSize: 22, marginBottom: 8 }}>The directory can&apos;t be read right now</h2>
           <p>The index that feeds this page isn&apos;t answering ({swarms.error}). The swarms themselves keep working.</p>
         </div>
       ) : swarms.data.length === 0 ? (
         <div className="card empty-state">
-          <h3>No swarms are listed yet</h3>
+          <h2 style={{ fontSize: 22, marginBottom: 8 }}>No swarms are listed yet</h2>
           <p>Start the first one on your own host, then add the host to the registry with a pull request.</p>
           <Link className="btn btn-primary" href="/start">
             Start a swarm
