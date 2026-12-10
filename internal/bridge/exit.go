@@ -309,8 +309,11 @@ func (b *Bridge) heldAlarmLocked(held string, handoff uint64) string {
 // Members then skip its tenure (tenure + 2). Call with b.mu held.
 func (b *Bridge) silentWinnerLocked() bool {
 	c := b.st.CommitteeOn()
+	// The winner's handoff_rounds count from its win, or from when the relay this bridge reads answered again: the
+	// winner claims the frozen log only once it reads its host.move as the relay's first notice, so a relay down
+	// across the win holds it as it holds the members.
 	return c != nil && b.st.Handoff != nil && b.firstNotice != nil && b.firstNotice.Move && b.winnerRound > 0 &&
-		!b.winnerServed && b.drandRound > satAdd(b.winnerRound, c.Handoff())
+		!b.winnerServed && b.drandRound > satAdd(max(b.winnerRound, b.clearedAt), c.Handoff())
 }
 
 func satAdd(a, b uint64) uint64 {
