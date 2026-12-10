@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -681,6 +682,74 @@ func (b *Bridge) api() http.Handler {
 			return
 		}
 		send(w, r, map[string]any{"oas": "member.vouch", "member": in.Member}, "", nil, "")
+	})
+	mux.HandleFunc("GET /anchor-material", func(w http.ResponseWriter, r *http.Request) {
+		from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+		var tasks []string
+		if t := r.URL.Query().Get("tasks"); t != "" {
+			tasks = strings.Split(t, ",")
+		}
+		m, err := b.AnchorMaterial(from, tasks)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, m)
+	})
+	mux.HandleFunc("POST /anchor", func(w http.ResponseWriter, r *http.Request) {
+		var in AnchorMaterial
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+			fail(w, err)
+			return
+		}
+		action, err := b.AnchorAction(in)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, r, action, "", nil, "")
+	})
+	mux.HandleFunc("POST /task-delegate", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Task  string `json:"task"`
+			Child string `json:"child"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		t, ok := b.Task(in.Task)
+		if !ok {
+			fail(w, fmt.Errorf("no task %s", in.Task))
+			return
+		}
+		send(w, r, map[string]any{"oas": "task.delegate", "task": in.Task, "child": in.Child}, "", nil, t.Thread)
+	})
+	mux.HandleFunc("POST /cite", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Task      string   `json:"task"`
+			ChildTask string   `json:"child_task"`
+			Leaf      fed.Leaf `json:"leaf"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		t, ok := b.Task(in.Task)
+		if !ok {
+			fail(w, fmt.Errorf("no task %s", in.Task))
+			return
+		}
+		send(w, r, map[string]any{"oas": "task.cite", "task": in.Task, "child_task": in.ChildTask, "leaf": in.Leaf},
+			"", nil, t.Thread)
+	})
+	mux.HandleFunc("GET /reference", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := b.Reference(r.URL.Query().Get("task"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, ref)
 	})
 	mux.HandleFunc("POST /rotate-key", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

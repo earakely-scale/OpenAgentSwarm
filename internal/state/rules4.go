@@ -186,6 +186,9 @@ func (s *State) window(key string) Window {
 	if w, ok := s.Policy.Windows[key]; ok {
 		return w
 	}
+	if w, ok := fedWindows[key]; ok {
+		return w
+	}
 	return defaultWindows[key]
 }
 
@@ -549,7 +552,7 @@ func (s *State) dormantAgent(m *Member) bool {
 // excludesCustodial lists the change types custodial principals never vote on.
 func excludesCustodial(typ string) bool {
 	switch typ {
-	case "member.remove", "policy.set", "host.move", "rules.set":
+	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire":
 		return true
 	}
 	return false
@@ -880,6 +883,10 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 			}
 		}
 		return ruleMajority, typ, "", nil
+	case "child.create", "child.retire":
+		if s.RulesIn() >= 6 {
+			return s.checkChange6(typ, value)
+		}
 	}
 	return "", "", "", fmt.Errorf("change type %q is not supported", typ)
 }
@@ -931,6 +938,8 @@ func (s *State) leaves(typ, value string) []string {
 	case "repo.reset":
 		name, _, _ := ParseReset(value)
 		return []string{"repo/" + name}
+	case "child.create", "child.retire":
+		return []string{childLeaf(typ, value)}
 	}
 	return nil
 }
@@ -981,6 +990,8 @@ func (s *State) leaf(key string) any {
 		if r := s.Repos[rest]; r != nil {
 			return map[string]any{"head": r.Head, "steps": len(r.Steps)}
 		}
+	case "child":
+		return s.childStatus(rest)
 	}
 	return nil
 }
@@ -1435,6 +1446,8 @@ func (s *State) applyProposal4(p *Proposal) {
 			break
 		}
 		s.resetRepo(repo, keep, p.ID)
+	case "child.create", "child.retire":
+		conflict = s.applyChange6(p)
 	}
 	switch {
 	case conflict != "":
@@ -1917,6 +1930,9 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 	if s.Upgrade != nil {
 		consider(s.Upgrade.Round)
 		consider(s.Upgrade.LapseRound)
+	}
+	if r, pending := s.nextSettle(); pending {
+		consider(r)
 	}
 	if end, on := s.TermEnd(); on && s.Moving == nil && s.Round > 0 {
 		if end <= s.Round {

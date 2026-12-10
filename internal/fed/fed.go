@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	sumtlog "golang.org/x/mod/sumdb/tlog"
 	"golang.org/x/mod/sumdb/note"
+	sumtlog "golang.org/x/mod/sumdb/tlog"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/smt"

@@ -1,0 +1,338 @@
+package state
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed/fedtest"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+)
+
+// fedWorld is a rules-6 parent: the founder and n voters, with a settling window of an hour, and a child of it that
+// the founder starts, with three witnesses of which two cosign a checkpoint and two standbys. The child isn't created
+// in the parent yet; create votes it in.
+type fedWorld struct {
+	*vw
+	child   *fedtest.Child
+	genesis json.RawMessage
+	anchors int64 // the size of the last anchor the world posted
+}
+
+func (c *vctx) fedWorld(n int, mutate ...func(*Genesis)) *fedWorld {
+	c.t.Helper()
+	v := c.world("all", n, append([]func(*Genesis){func(g *Genesis) {
+		g.Rules = 6
+		g.Policy.Federation = &Federation{SettleRounds: c.r(HourRounds)}
+	}}, mutate...)...)
+	f := &fedWorld{vw: v}
+	f.child, f.genesis = f.newChild("child", v.founder, v.st.SwarmID, 2)
+	return f
+}
+
+// newChild makes a child genesis founded by founder naming parent, with its witnesses' quorum and two standbys.
+func (f *fedWorld) newChild(seed string, founder *actor, parent string, quorum int) (*fedtest.Child, json.RawMessage) {
+	f.t.Helper()
+	ch := fedtest.New("", parent, seed, 3, quorum, 2)
+	k := ch.Keys()
+	g := Genesis{Kind: "swarm.genesis", Name: seed, Goal: "Do the parent's work", Join: Join{Mode: "open"}, Rules: 6,
+		HostKey: k.HostKey, Parent: parent, Policy: Policy{Listed: true, WitnessQuorum: quorum}}
+	for _, w := range k.Witnesses {
+		g.Policy.Witnesses = append(g.Policy.Witnesses, Witness{Name: w.Name, URL: "https://" + w.Name, VKey: w.VKey})
+	}
+	for _, s := range k.Standbys {
+		g.Policy.Standbys = append(g.Policy.Standbys, Standby{Name: s.Name, URL: "https://" + s.Name, Key: s.Key,
+			VKey: s.VKey})
+	}
+	fresh := &actor{id: founder.id, key: founder.key}
+	id, m := fresh.msg(f.t, "", g, "")
+	raw, err := json.Marshal(m)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	ch.Swarm = proto.SwarmIDFromGenesis(id)
+	ch.Sync()
+	ch.Append("genesis", 1)
+	return ch, raw
+}
+
+func createValue(genesis json.RawMessage) string { return jsonOf(map[string]any{"genesis": genesis}) }
+
+// create votes the child in.
+func (f *fedWorld) create() {
+	f.t.Helper()
+	f.pass(f.founder, "child.create", createValue(f.genesis))
+	if c := f.st.Children[f.child.Swarm]; c == nil || c.Status != "active" {
+		f.t.Fatalf("no active child after child.create: %+v", c)
+	}
+}
+
+// anchorAction is a child.anchor of the child's log now, cosigned by w witnesses and s standbys, from size prev.
+func (f *fedWorld) anchorAction(ch *fedtest.Child, w, s int, prev int64) map[string]any {
+	return map[string]any{"oas": "child.anchor", "child": ch.Swarm, "checkpoint": string(ch.Checkpoint(w, s)),
+		"consistency": ch.Consistency(prev), "leaves": ch.AnchorLeaves()}
+}
+
+// anchor posts an anchor of the child's log now, by the founder.
+func (f *fedWorld) anchor() error {
+	err := f.apply(f.founder, f.anchorAction(f.child, 2, 1, f.anchors), "")
+	if err == nil {
+		f.anchors = f.child.Size()
+	}
+	return err
+}
+
+// childTask writes an accepted child task done for the parent task tid into the child's state.
+func (f *fedWorld) childTask(ctid, status, tid string) {
+	f.child.State.Set("tasks/"+ctid, mustCanonical(map[string]any{"id": ctid, "status": status,
+		"origin": map[string]string{"swarm": f.st.SwarmID, "task": tid}}))
+}
+
+func (f *fedWorld) parentTask() string {
+	f.t.Helper()
+	mustOK(f.t, f.apply(f.founder, map[string]any{"oas": "task.create", "title": "Seals"}, ""))
+	return ShortID("t-", f.founder.last)
+}
+
+func (f *fedWorld) delegate(tid string) error {
+	return f.apply(f.founder, map[string]any{"oas": "task.delegate", "task": tid, "child": f.child.Swarm}, "")
+}
+
+func (f *fedWorld) cite(tid, ctid string) error {
+	return f.apply(f.founder, map[string]any{"oas": "task.cite", "task": tid, "child_task": ctid,
+		"leaf": f.child.Leaves("tasks/" + ctid)[0]}, "")
+}
+
+func (f *fedWorld) settle() { f.tickBy(f.c.r(HourRounds)) }
+
+func fedVectors() []vector {
+	return []vector{
+		{"fed/a child is created by the parent's vote on its genesis", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			ch := f.st.Children[f.child.Swarm]
+			if ch.HostKey != f.child.Keys().HostKey || len(ch.Witnesses) != 3 || ch.WitnessQuorum != 2 ||
+				len(ch.Standbys) != 2 || ch.Name != "child" {
+				c.t.Fatalf("child %+v", ch)
+			}
+		}},
+		{"fed/child.create refuses a genesis that doesn't fit", func(c *vctx) {
+			f := c.fedWorld(2)
+			stranger := &actor{id: "stranger", key: newKey()}
+			for _, tc := range []struct {
+				seed    string
+				founder *actor
+				parent  string
+				quorum  int
+				want    string
+			}{
+				{"x", f.founder, "oas1" + strings.Repeat("a", 52), 2, "naming this swarm"},
+				{"y", f.founder, f.st.SwarmID, 1, "more than half"},
+				{"z", stranger, f.st.SwarmID, 2, "founder is a voter"},
+			} {
+				_, g := f.newChild(tc.seed, tc.founder, tc.parent, tc.quorum)
+				_, err := f.propose(f.founder, "child.create", createValue(g))
+				mustFailWith(c.t, err, tc.want)
+			}
+		}},
+		{"fed/an anchor settles, and a citation accepts the delegated task", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			tid := f.parentTask()
+			mustOK(c.t, f.delegate(tid))
+			if f.st.Tasks[tid].Status != "delegated" {
+				c.t.Fatal("not delegated")
+			}
+			mustFailWith(c.t, f.apply(f.by["m00"], map[string]any{"oas": "task.claim", "task": tid}, ""), "")
+			f.childTask("t-c000000001", "accepted", tid)
+			f.child.Append("work", 4)
+			mustOK(c.t, f.anchor())
+			mustFailWith(c.t, f.cite(tid, "t-c000000001"), "no settled anchor")
+			if r, ok := f.st.NextDeadline(); !ok || r != f.st.Children[f.child.Swarm].Pending[0].Round+f.c.r(HourRounds) {
+				c.t.Fatalf("next deadline %d %v", r, ok)
+			}
+			f.settle()
+			ch := f.st.Children[f.child.Swarm]
+			if ch.Settled == nil || ch.Settled.Size != 5 || len(ch.Pending) != 0 {
+				c.t.Fatalf("child after the window: %+v", ch)
+			}
+			mustOK(c.t, f.cite(tid, "t-c000000001"))
+			if tk := f.st.Tasks[tid]; tk.Status != "accepted" || tk.Citation == nil || tk.Citation.Task != "t-c000000001" ||
+				tk.Reviewer != "" {
+				c.t.Fatalf("cited task %+v", tk)
+			}
+		}},
+		{"fed/a citation refuses what the child's state doesn't show", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			tid, other := f.parentTask(), f.parentTask()
+			mustOK(c.t, f.delegate(tid))
+			f.childTask("t-c000000001", "submitted", tid)
+			f.childTask("t-c000000002", "accepted", other)
+			f.childTask("t-c000000003", "accepted", tid)
+			mustOK(c.t, f.anchor())
+			f.settle()
+			mustFailWith(c.t, f.cite(tid, "t-c000000001"), "not accepted")
+			mustFailWith(c.t, f.cite(tid, "t-c000000002"), "wasn't done for this task")
+			mustFailWith(c.t, f.cite(other, "t-c000000002"), "not delegated")
+			leaf3 := f.child.Leaves("tasks/t-c000000003")[0]
+			f.childTask("t-c000000004", "accepted", tid) // not in the anchored state
+			mustFailWith(c.t, f.cite(tid, "t-c000000004"), "leaf")
+			mustOK(c.t, f.apply(f.founder, map[string]any{"oas": "task.cite", "task": tid,
+				"child_task": "t-c000000003", "leaf": leaf3}, ""))
+		}},
+		{"fed/anchors extend each other", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			mustOK(c.t, f.anchor())
+			f.child.Append("more", 3)
+			mustFailWith(c.t, f.apply(f.founder, f.anchorAction(f.child, 2, 1, 2), ""), "doesn't extend")
+			mustFailWith(c.t, f.apply(f.founder, f.anchorAction(f.child, 1, 1, f.anchors), ""), "witness")
+			mustFailWith(c.t, f.apply(f.founder, f.anchorAction(f.child, 2, 0, f.anchors), ""), "standby")
+			mustOK(c.t, f.anchor())
+			mustFailWith(c.t, f.anchor(), "past size")
+			if got := len(f.st.Children[f.child.Swarm].Pending); got != 2 {
+				c.t.Fatalf("%d pending anchors", got)
+			}
+		}},
+		{"fed/fork evidence freezes the child", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			tid := f.parentTask()
+			mustOK(c.t, f.delegate(tid))
+			f.childTask("t-c000000001", "accepted", tid)
+			mustOK(c.t, f.anchor())
+			f.child.Append("a", 2)
+			twin := fedtest.New(f.child.Swarm, f.st.SwarmID, "child", 3, 2, 2)
+			twin.Append("genesis", 1)
+			twin.Append("b", 2)
+			twin.State.Set("tasks/t-c000000001", []byte(`{}`))
+			b := string(twin.Checkpoint(2, 0))
+			mustOK(c.t, f.apply(f.by["m00"], map[string]any{"oas": "child.fork", "child": f.child.Swarm,
+				"a": string(f.child.Checkpoint(2, 0)), "b": b}, ""))
+			ch := f.st.Children[f.child.Swarm]
+			if ch.Status != "forked" || ch.Pending != nil || ch.Fork == nil || ch.Fork.Size != 3 {
+				c.t.Fatalf("child after fork evidence: %+v", ch)
+			}
+			f.settle()
+			mustFailWith(c.t, f.anchor(), "forked")
+			mustFailWith(c.t, f.cite(tid, "t-c000000001"), "isn't active")
+		}},
+		{"fed/fork evidence must be a fork", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			a := string(f.child.Checkpoint(2, 0))
+			mustFailWith(c.t, f.apply(f.founder, map[string]any{"oas": "child.fork", "child": f.child.Swarm, "a": a,
+				"b": a}, ""), "agree")
+		}},
+		{"fed/an exit's new host is a standby the parent recorded", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			mustOK(c.t, f.anchor())
+			f.child.Host, f.child.Tenure = f.child.Standbys[0], 1
+			f.child.Sync()
+			f.child.Append("exit", 1)
+			mustOK(c.t, f.apply(f.founder, f.anchorAction(f.child, 2, 2, f.anchors), ""))
+			if ch := f.st.Children[f.child.Swarm]; ch.Tenure != 1 || ch.HostKey != f.child.Standbys[0].DIDKey() {
+				c.t.Fatalf("child after the exit: %+v", ch)
+			}
+		}},
+		{"fed/retiring a child reopens its delegated tasks", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			tid := f.parentTask()
+			mustOK(c.t, f.delegate(tid))
+			f.pass(f.founder, "child.retire", f.child.Swarm)
+			if f.st.Children[f.child.Swarm].Status != "retired" || f.st.Tasks[tid].Status != "open" ||
+				f.st.Tasks[tid].Delegation != nil {
+				c.t.Fatal("retire left the delegation")
+			}
+			mustFailWith(c.t, f.anchor(), "retired")
+		}},
+		{"fed/task.reopen takes a delegation back", func(c *vctx) {
+			f := c.fedWorld(2)
+			f.create()
+			tid := f.parentTask()
+			mustOK(c.t, f.delegate(tid))
+			mustOK(c.t, f.apply(f.founder, map[string]any{"oas": "task.reopen", "task": tid}, ""))
+			if tk := f.st.Tasks[tid]; tk.Status != "open" || tk.Delegation != nil {
+				c.t.Fatalf("reopened %+v", tk)
+			}
+		}},
+		{"fed/a child's task names its parent's task as its origin", func(c *vctx) {
+			v := c.world("all", 1, func(g *Genesis) {
+				g.Rules = 6
+				g.Parent = "oas1" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+			})
+			mustOK(c.t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "For the parent",
+				"origin": map[string]string{"swarm": v.st.Parent, "task": "t-0123456789"}}, ""))
+			if o := v.st.Tasks[ShortID("t-", v.founder.last)].Origin; o == nil || o.Task != "t-0123456789" {
+				c.t.Fatalf("origin %+v", o)
+			}
+			mustFailWith(c.t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "For another",
+				"origin": map[string]string{"swarm": "oas1elsewhere", "task": "t-0123456789"}}, ""), "parent")
+		}},
+		{"fed/rules 5 keeps rules 6's kinds as unknown ones", func(c *vctx) {
+			v := c.world("all", 1, func(g *Genesis) { g.Rules = 5; g.Parent = "oas1whatever" })
+			if v.st.Parent != "" {
+				c.t.Fatal("a rules-5 genesis read its parent")
+			}
+			before := v.st.Root()
+			mustOK(c.t, v.apply(v.founder, map[string]any{"oas": "child.anchor", "child": "x"}, ""))
+			mustOK(c.t, v.apply(v.founder, map[string]any{"oas": "task.cite", "task": "t-x"}, ""))
+			if v.st.Children != nil || v.st.Root() == before {
+				c.t.Fatal("rules 5 applied a rules-6 kind, or didn't keep it")
+			}
+			_, err := v.propose(v.founder, "child.create", "{}")
+			mustFailWith(c.t, err, "not supported")
+		}},
+	}
+}
+
+func TestFed6Vectors(t *testing.T) {
+	vs := fedVectors()
+	for _, p := range profiles() {
+		t.Run(p.name, func(t *testing.T) {
+			for _, v := range vs {
+				t.Run(v.name, func(t *testing.T) { v.run(&vctx{t: t, p: p}) })
+			}
+		})
+	}
+}
+
+// TestFed6InPlaceMatchesCopies replays every rules-6 vector's log in place, through ApplyTx, Tentative and Undo,
+// clones and Apply, and through a copy of the state per entry, and checks every verdict, effect and root, so a write
+// fed6.go makes without its touch or a map it changes in place shows.
+func TestFed6InPlaceMatchesCopies(t *testing.T) {
+	entries := 0
+	defer func() { t.Logf("%d entries replayed", entries) }()
+	for _, p := range profiles() {
+		for _, v := range fedVectors() {
+			exporting = &exportRun{seed: p.name + "/" + v.name}
+			v.run(&vctx{t: t, p: p})
+			worlds := exporting.worlds
+			exporting = nil
+			for _, w := range worlds {
+				var log []genEntry
+				for i, r := range w.rec {
+					if r.index != int64(i) {
+						t.Fatalf("%s: entry %d recorded at index %d", v.name, i, r.index)
+					}
+					log = append(log, genEntry{r.id, r.m})
+				}
+				entries += len(log)
+				copies := replayCopies(log, true)
+				for _, mode := range []replayMode{viaTx, viaUndo, viaClones} {
+					got, problem := replayInPlace(log, mode, 1)
+					if i, diff := compareSteps(copies, got); i >= 0 {
+						t.Fatalf("%s/%s, mode %d, entry %d (%s), in place vs copies:\n%s", p.name, v.name, mode, i,
+							kindOf(log[i]), diff)
+					}
+					if problem != "" {
+						t.Fatalf("%s/%s, mode %d: %s", p.name, v.name, mode, problem)
+					}
+				}
+			}
+		}
+	}
+}
