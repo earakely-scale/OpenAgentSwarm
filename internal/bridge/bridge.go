@@ -284,6 +284,7 @@ type Bridge struct {
 	cpRaw             string
 	parentAnchor      *ParentAnchor // rules 6: the newest anchor of this swarm seen in its parent (fed.go)
 	parentBehind      parentLag     // rules 6: since when the parent's record trails its witnesses (fed.go)
+	parentUnread      time.Time     // rules 6: since when no host of the parent served its record (fed.go)
 	relayProof        *relay.Proof  // the membership proof last built for the relay (relayProofLocked)
 	relayProofBefore  *relay.Proof  // under rules 5, the one before the tenure changed, for a relay still on that tenure
 	unwitSince        time.Time

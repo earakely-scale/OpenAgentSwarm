@@ -53,3 +53,43 @@ func TestParentRecordFreshness(t *testing.T) {
 		t.Fatalf("a record that caught up left %q", open())
 	}
 }
+
+func TestParentUnreadRaisesParent(t *testing.T) {
+	b := &Bridge{cfg: Config{ParentURL: "http://parent.example/s/p"}}
+	t0 := time.Unix(1700000000, 0)
+	open := func() []string {
+		var out []string
+		for i, a := range b.alarms {
+			if _, done := b.resolved[i]; !done {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	b.parentUnreadLocked(t0)
+	b.parentUnreadLocked(t0.Add(ParentStaleAfter / 2))
+	if len(open()) != 0 {
+		t.Fatalf("a parent unread for a while raised %q", open())
+	}
+	b.parentUnreadLocked(t0.Add(ParentStaleAfter + time.Second))
+	if a := open(); len(a) != 1 || !strings.Contains(a[0], "PARENT: no host of the parent has served this swarm's "+
+		"record") {
+		t.Fatalf("alarms %q", a)
+	}
+	b.parentUnread = time.Time{}
+	b.checkParentFreshLocked(10, 10, t0.Add(ParentStaleAfter+2*time.Second))
+	if len(open()) != 0 {
+		t.Fatalf("a parent read again left %q", open())
+	}
+}
+
+func TestParentHosts(t *testing.T) {
+	policy := []byte(`{"standbys":[{"name":"a","url":"http://a.example:8092/"},{"name":"b","url":"http://b.example"}]}`)
+	got := parentHosts(policy, "http://host.example/s/parent")
+	if len(got) != 2 || got[0] != "http://a.example:8092/s/parent" || got[1] != "http://b.example/s/parent" {
+		t.Fatalf("hosts %v", got)
+	}
+	if parentHosts(policy, "http://host.example/parent") != nil {
+		t.Fatal("hosts for a URL with no swarm handle")
+	}
+}

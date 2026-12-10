@@ -38,6 +38,9 @@ var hexDigestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // never take the swarm over: a committee's silent winner, for the chaos suite.
 var faultSilent func(s *Standby) bool
 
+// faultLagged, set only in a build with the faults tag, makes a standby cosign no newer checkpoint: one that lags.
+var faultLagged func(s *Standby) bool
+
 // Standby keeps copies of the swarms in its folder.
 type Standby struct {
 	Dir    string
@@ -375,6 +378,9 @@ func (s *Standby) keep(ctx context.Context, c *copyOf) {
 }
 
 func (s *Standby) step(ctx context.Context, c *copyOf) {
+	if faultLagged != nil && faultLagged(s) {
+		return
+	}
 	if n, ok := c.b.TakeCut(); ok {
 		s.mu.Lock()
 		c.cutTo(n)
