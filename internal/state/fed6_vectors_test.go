@@ -2,11 +2,13 @@ package state
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/fed/fedtest"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // fedWorld is a rules-6 parent: the founder and n voters, with a settling window of an hour, and a child of it that
@@ -17,15 +19,21 @@ type fedWorld struct {
 	child   *fedtest.Child
 	genesis json.RawMessage
 	anchors int64 // the size of the last anchor the world posted
+	witness *tlog.Signer
 }
 
 func (c *vctx) fedWorld(n int, mutate ...func(*Genesis)) *fedWorld {
 	c.t.Helper()
+	wit, err := tlog.NewSigner("parent-witness", newKey())
+	if err != nil {
+		c.t.Fatal(err)
+	}
 	v := c.world("all", n, append([]func(*Genesis){func(g *Genesis) {
 		g.Rules = 6
 		g.Policy.Federation = &Federation{SettleRounds: c.r(HourRounds)}
+		g.Policy.Witnesses = []Witness{{Name: "parent-witness", URL: "https://parent-witness.example", VKey: wit.VKey}}
 	}}, mutate...)...)
-	f := &fedWorld{vw: v}
+	f := &fedWorld{vw: v, witness: wit}
 	f.child, f.genesis = f.newChild("child", v.founder, v.st.SwarmID, 2)
 	return f
 }
@@ -58,10 +66,40 @@ func (f *fedWorld) newChild(seed string, founder *actor, parent string, quorum i
 
 func createValue(genesis json.RawMessage) string { return jsonOf(map[string]any{"genesis": genesis}) }
 
+// passFinal passes a proposal, which a parent with witnesses applies at the next checkpoint.final covering it.
+func (f *fedWorld) passFinal(by *actor, typ, value string) string {
+	f.t.Helper()
+	pid := f.open(by, typ, value)
+	f.allVote(pid, "yes")
+	f.tickTo(f.p(pid).MinRound)
+	f.final()
+	f.want(pid, "applied")
+	return pid
+}
+
+// final logs a checkpoint.final of the parent's log now, cosigned by its witness.
+func (f *fedWorld) final() {
+	f.t.Helper()
+	notes, err := tlog.NewSigner("test-host", f.host.key)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	note, err := notes.Checkpoint("test-host/s/"+f.st.SwarmID+"/"+fmt.Sprint(f.st.Tenure), f.index, [32]byte{1})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	cs, err := f.witness.Cosign(note)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	mustOK(f.t, f.apply(f.host, map[string]any{"oas": "checkpoint.final", "host_vkey": notes.VKey,
+		"note": string(tlog.MergeCosignatures(note, cs))}, ""))
+}
+
 // create votes the child in.
 func (f *fedWorld) create() {
 	f.t.Helper()
-	f.pass(f.founder, "child.create", createValue(f.genesis))
+	f.passFinal(f.founder, "child.create", createValue(f.genesis))
 	if c := f.st.Children[f.child.Swarm]; c == nil || c.Status != "active" {
 		f.t.Fatalf("no active child after child.create: %+v", c)
 	}
@@ -241,7 +279,7 @@ func fedVectors() []vector {
 			_, err := f.propose(f.founder, "child.rebind", rebind(twin))
 			mustFailWith(c.t, err, "keeps the settled anchor")
 			f.child.Append("more", 1)
-			f.pass(f.founder, "child.rebind", rebind(f.child))
+			f.passFinal(f.founder, "child.rebind", rebind(f.child))
 			ch := f.st.Children[f.child.Swarm]
 			if ch.Status != "active" || ch.Fork != nil || ch.Settled == nil || ch.Settled.Size != f.child.Size() ||
 				ch.Anchor.Size != f.child.Size() {
@@ -319,7 +357,7 @@ func fedVectors() []vector {
 			f.create()
 			tid := f.parentTask()
 			mustOK(c.t, f.delegate(tid))
-			f.pass(f.founder, "child.retire", f.child.Swarm)
+			f.passFinal(f.founder, "child.retire", f.child.Swarm)
 			if f.st.Children[f.child.Swarm].Status != "retired" || f.st.Tasks[tid].Status != "open" ||
 				f.st.Tasks[tid].Delegation != nil {
 				c.t.Fatal("retire left the delegation")
@@ -348,6 +386,11 @@ func fedVectors() []vector {
 			}
 			mustFailWith(c.t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "For another",
 				"origin": map[string]string{"swarm": "oas1elsewhere", "task": "t-0123456789"}}, ""), "parent")
+		}},
+		{"fed/a parent without witnesses creates no child", func(c *vctx) {
+			f := c.fedWorld(1, func(g *Genesis) { g.Policy.Witnesses = nil })
+			_, err := f.propose(f.founder, "child.create", createValue(f.genesis))
+			mustFailWith(c.t, err, "a parent names witnesses before it creates a child")
 		}},
 		{"fed/a child's genesis may name where its parent is, an http(s) URL beside the parent it names", func(c *vctx) {
 			parent := "oas1" + strings.Repeat("b", 52)

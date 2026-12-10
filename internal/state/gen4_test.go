@@ -39,7 +39,7 @@ func newGen4(seed uint64, rules int) *gen {
 	cfg := genConfig{rules: rules, v4: true, password: cr.IntN(6) == 0, voteAll: cr.IntN(3) == 0, bad: 0.06,
 		tickEvery: 3 + cr.IntN(8), lease: uint64(3 + cr.IntN(30)), minOpen: 1, maxOpen: uint64(4 + cr.IntN(24)),
 		standbys: cr.IntN(3), relay: cr.IntN(4) == 0}
-	if cr.IntN(3) == 0 {
+	if rules >= 6 || cr.IntN(3) == 0 { // a rules-6 parent names witnesses before it creates a child
 		cfg.witnesses = 1 + cr.IntN(2)
 		cfg.quorum = cr.IntN(cfg.witnesses + 1)
 	}

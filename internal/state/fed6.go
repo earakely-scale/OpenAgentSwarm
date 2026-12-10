@@ -237,6 +237,11 @@ func (s *State) childGenesis(value string) (*Child, error) {
 	if g.Rules < 6 || g.Parent != s.SwarmID {
 		return nil, errors.New("the child's genesis isn't on rules 6 naming this swarm as its parent")
 	}
+	if len(s.Policy.Witnesses) == 0 {
+		return nil, errors.New("a parent names witnesses before it creates a child: the child's bridges follow it by " +
+			"the checkpoints its witnesses cosign, and without them can't keep the child's exits from dropping what " +
+			"it anchored")
+	}
 	founder := s.Members[s.Keys[meta.Key]]
 	if founder == nil || founder.Key != meta.Key || !s.IsVoter(founder.ID) {
 		return nil, errors.New("a child's founder is a voter of its parent, signing with its key here")
