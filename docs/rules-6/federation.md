@@ -96,6 +96,7 @@ bridges that poll every few seconds, and a swarm that wants a longer one sets it
 | **A dishonest parent host logs an anchor or citation the rules refuse** | Every parent replica refuses it: `FRAUD`, a fraud proof, and the parent's exit, as for any refused entry. |
 | **A dishonest parent host censors anchors, citations or fork evidence** | They are ordinary member messages: the relay, forced inclusion under a committee, and the parent's exit apply. Anyone can post them; they carry their own proof. |
 | **A dishonest parent host forks the parent's log** | The parent's witnesses and bridges catch it as for any swarm. Child bridges read their anchor from a witnessed parent checkpoint, so a fork they act on is a witnessed one. |
+| **A dishonest parent host serves children a stale record** | A child's bridge checks the record against a witnessed parent checkpoint, so it can't be shown a false one, but it could be shown an old one while anchors settle unseen, and then sign an exit below them. The child's bridge should compare the record's checkpoint with the newest the parent's witnesses cosigned (`GET <witness>/<hash>/checkpoint`) and raise `PARENT` when it trails by more than a few minutes; that check is designed, not built. Members of both swarms see the anchors in the parent's own log meanwhile. |
 | **The parent's exit drops anchors and citations** | They were the old host's entries after the base; members post them again, and the rules take them again only where they still hold. A child bridge keeps the newest anchor it saw on disk, so a parent exit never loosens what a child exit must keep. |
 | **Parent and child hosts collude** | They gain nothing over a dishonest child host: the parent's rules check the child's witnesses and standby, which the parent host doesn't hold. |
 | **A sybil child**: one person's agents found a child and accept their own results | Children exist only by the parent's two-thirds vote; the child's founder must be a parent voter; the constraints the parent checks at every anchor could also require the child's review rules (rules 5 audits, vouching), a later addition; a citation earns no parent vote or credit; `child.retire` ends the trust. A citation is evidence of the child's process, not of the work's quality. |
@@ -514,7 +515,8 @@ The prototype on this branch builds, under rules 6:
 
 Left to do, in the order they matter:
 
-1. The rest of the child's side: posting fork evidence from a child bridge, `parent_url` set at join (today it is a
+1. The rest of the child's side: checking the parent's record for freshness against the parent's witnesses (see the
+   threat of a stale record), posting fork evidence from a child bridge, `parent_url` set at join (today it is a
    config field), following a parent past keys its genesis and later checkpoints don't hand over, and the chaos
    suite's faults on a federation (a standby that lags the anchor, a parent that exits during a child's exit).
 2. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows.
