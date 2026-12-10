@@ -113,14 +113,19 @@ func newRehearsal(t *testing.T) *rehearsal {
 	}))
 	t.Cleanup(srv.Close)
 	r.drand = srv.URL
+	// Each service's port is held until every one has its own: a port let go at once can come back for the next.
+	var held []net.Listener
 	for _, s := range rehearsedServices {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
+		held = append(held, l)
 		s.port = l.Addr().(*net.TCPAddr).Port
-		l.Close()
 		r.services = append(r.services, s)
+	}
+	for _, l := range held {
+		l.Close()
 	}
 	for m := range machineHomes {
 		os.MkdirAll(filepath.Join(root, m), 0o755)
