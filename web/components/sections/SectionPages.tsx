@@ -25,7 +25,7 @@ export function SectionPages({ base, sections, swarm, entries }: { base: string;
               {p.label}
               {count(p) !== undefined && (
                 <span>
-                  {count(p)!.toLocaleString("en-US")}
+                  {count(p)}
                   {p.note ? ` ${p.note}` : ""}
                 </span>
               )}
