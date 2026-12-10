@@ -442,7 +442,10 @@ reader, the vitals endpoint and the status record are served is the server's, th
 specs run in Chromium alone (the vitals spec's one page test expects CLS too, which only Chromium measures). The suite
 reads every page in the dark scheme; the `light` mode opens them all again in light at both sizes (`desktop-light`,
 `phone-light`), where axe checks every text's contrast, and each page's check holds it to the scheme its project asks
-for (`<html data-theme>` and the stylesheet's `color-scheme`). `e2e/theme.spec.mts` (in every engine) checks the scheme
+for (`<html data-theme>` and the stylesheet's `color-scheme`). The `noblame` mode opens the file view on a current
+index from before line provenance, as production's can be until its index is rolled (`e2e/noblame.spec.mts`): no
+"Who wrote this" and no room held for it, from the server's first byte on, so the code never moves when the site
+learns the index has none. `e2e/theme.spec.mts` (in every engine) checks the scheme
 is right from the first paint, on a page not found too, the header's menu by pointer and keyboard, a kept choice, an
 embed's `?theme=` (which no other page takes), the colours the embed code fixes and the proxy's 400 page; the outage
 spec checks a page the outage breaks is in the reader's scheme. The
@@ -746,7 +749,7 @@ in any of its forms and gives each route's 75th percentile and share rated good 
 does, and what the slow loads had in common.
 
 CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`, in shards at once that each
-build the site for their modes: the current index's with the budgets (`web-e2e (current)`), the older index's, 503's and
+build the site for their modes: the current index's with the budgets and the `noblame` mode (`web-e2e (current)`), the older index's, 503's and
 none's (`web-e2e (old 503 down)`), and WebKit's, Firefox's and the light scheme's (`web-e2e (browsers)`), each keeping
 its report, traces and server log when it fails, and the visual mode as `web-visual`, a runner per engine. A shard's
 tests are dealt by how long each took on CI, so a mode's shards end at about the same time, and its group's check fails

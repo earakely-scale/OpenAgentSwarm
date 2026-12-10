@@ -100,7 +100,7 @@ export type Row = {
   act?: (page: Tab) => Promise<void>;
 };
 
-const tab = (label: string) => (p: Tab) =>
+export const tab = (label: string) => (p: Tab) =>
   p.getByRole("navigation", { name: "Swarm sections" }).locator('a[aria-current="page"]').filter({ hasText: new RegExp(`^${label}`) });
 const h1 = (name?: string | RegExp) => (p: Tab) => p.getByRole("heading", { level: 1, name });
 const heading = (name: string | RegExp) => (p: Tab) => p.getByRole("heading", { name });
@@ -555,7 +555,7 @@ async function noDeclarations(p: Tab) {
 }
 
 /** A file whose names the index navigates: its outline beside it on a wide screen, behind a button on a phone. */
-const navigated = (p: Tab) => (wide(p) ? p.getByRole("navigation", { name: "Outline" }) : p.getByRole("button", { name: /^Outline \d/ }));
+export const navigated = (p: Tab) => (wide(p) ? p.getByRole("navigation", { name: "Outline" }) : p.getByRole("button", { name: /^Outline \d/ }));
 
 /**
  * Code navigation on big's fixtures (e2e/fake-intel.mjs): a name's card says what it means, by hover and by keyboard,
@@ -2159,7 +2159,7 @@ async function lifePlays(p: Tab) {
 }
 
 const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&os=mac&a=cc-e2e-lured`;
-const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
+export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
 export const PAGES: Row[] = [
   { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/) },

@@ -23,8 +23,9 @@ type Props = { host: string; handle: string; repo: string; path: string; refId: 
 
 /**
  * Asks the index who wrote each line of the file at the commit the page shows, once the page is idle, and only once it
- * answers loads what draws it, holding its summary's room over the code meanwhile: a page on an index from before
- * provenance gives the room back and shows the file as it always has.
+ * answers loads what draws it, holding its summary's room over the code meanwhile. The page draws it only where the
+ * index credits lines (lib/indexServes.ts), so an index from before provenance shows the file as it always has, with
+ * no room to give back; one that credits none of this file's gives it back.
  */
 export function WhoWroteLoader({ host, handle, repo, path, refId }: Props) {
   const [blame, setBlame] = useState<Blame>();
