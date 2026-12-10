@@ -339,6 +339,8 @@ export type Expect = {
   /** The status it answers, or those it may answer; 200 when not given. */
   status?: number | number[];
   landmark?: (p: Page) => Locator;
+  /** How long its landmark may take to show, when longer than an expectation's usual time. */
+  landmarkMs?: number;
   /** Text it must show. */
   says?: RegExp;
   /** Text it must not show once it shows its landmark and what it says. */
@@ -380,7 +382,7 @@ export async function check(page: Page, path: string, row: Expect) {
   const got = res!.status();
   expect(statuses.includes(got), `${path} answered ${got}; it should answer ${statuses.join(" or ")}`).toBe(true);
   await expect(page.getByRole("main"), "the page has one main landmark").toHaveCount(1);
-  if (row.landmark) await expect(row.landmark(page).first(), "the page has its landmark").toBeVisible();
+  if (row.landmark) await expect(row.landmark(page).first(), "the page has its landmark").toBeVisible({ timeout: row.landmarkMs });
   if (row.says) await expect(page.locator("main"), "the page says what it must").toContainText(row.says);
   if (row.url) await expect(page, "the page settles on its address").toHaveURL(row.url);
   if (row.lacks) await expect(page.locator("main"), "the page leaves out what it must").not.toContainText(row.lacks);

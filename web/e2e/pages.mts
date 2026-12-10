@@ -68,6 +68,8 @@ export type Row = {
   axeSkips?: string;
   path: string | ((s: Swarm) => string | undefined | false);
   landmark?: (page: Tab) => Locator;
+  /** As checks.mts's Expect: how long its landmark may take, when longer than usual. */
+  landmarkMs?: number;
   status?: number;
   /** The status it answers on an index from before the per-task, per-member, code and timeline endpoints, when not
    * `status`; a 404 shows the site's not-found page in place of the landmark. */
@@ -748,7 +750,9 @@ async function sectionsHoldEveryPage(p: Tab) {
   for (const [label, pages] of SECTION_PAGES) {
     const t = nav.getByRole("link", { name: new RegExp(`^${label}`) });
     await expect(t, `the ${label} tab opens its first page`).toHaveAttribute("href", base + pages[0]);
-    await p.goto(base + pages[0]);
+    // Not the page open already: Firefox reads a page opened again afresh in the background, which Playwright takes for
+    // a navigation that never ends.
+    if (new URL(p.url()).pathname !== base + pages[0]) await p.goto(base + pages[0]);
     await expect(t, `${label}'s first page is the page open`).toHaveAttribute("aria-current", "page");
     found.add(pages[0]);
     const sub = p.getByRole("navigation", { name: `${label} pages` });
@@ -1900,10 +1904,12 @@ async function infraFilters(p: Tab) {
 const joined = (hash: string, chose: { link?: string; turns?: number; shown?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
 /** When a returning visitor's commands first showed: before any scripted newcomer of this run joined, so each is theirs. */
 const SHOWN = Date.now() - 10 * 60_000;
-/** The guided join on newborn for one of SCRIPTED's newcomers, as a visitor who showed its commands a while ago. */
+/** The guided join on newborn for one of SCRIPTED's newcomers, as a visitor who showed its commands a while ago. The
+ * newcomer joins a moment after the page first asks for it, and the page sees it at its next ask, four seconds on: on a
+ * loaded runner, after a slow hydration and a late timer, past an expectation's usual ten. */
 const scriptedJoin = (id: string) => {
   const hash = `s=${HOST}/${SCRIPTED.swarm}&h=claude-code&os=mac&a=${id}`;
-  return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`) };
+  return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`), landmarkMs: 30_000 };
 };
 /**
  * The visitor names the agent it joined with under "What if nothing happens": once the swarm has it, the stage's title

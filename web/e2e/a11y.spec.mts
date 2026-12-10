@@ -393,6 +393,10 @@ test.describe("held still", () => {
     await open(page, `${big.base}/watch`);
     const hold = page.getByRole("button", { name: "Hold still" });
     await expect(hold).toHaveAttribute("aria-pressed", "false");
+    // Watch's controls hide while the mouse rests, as on a screen left to watch, and come back as it moves to them: a
+    // slower browser opens the page past the rest.
+    const box = (await hold.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await hold.click();
     await expect(page.locator("html")).toHaveAttribute("data-still", "");
     await expect(hold).toHaveAttribute("aria-pressed", "true");
