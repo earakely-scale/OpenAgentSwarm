@@ -486,9 +486,10 @@ The prototype on this branch builds, under rules 6:
 - Tests: state vectors for every rule under both profiles (`TestFed6Vectors`), their logs replayed in place and through
   copies (`TestFed6InPlaceMatchesCopies`), 300 generated rules-6 logs that create, anchor (across an exit too),
   delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
-  `internal/fed`'s unit tests and conformance vectors (`conformance/fed`, which the Python checker also passes), and `TestFederationParentAndChild`: a parent and a child on one host, three
-  witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a reference checked
-  offline; and `TestFederationChildExitKeepsTheAnchor`: the parent and the child on hosts of their own, the child's
+  `internal/fed`'s unit tests and conformance vectors (`conformance/fed`, which the Python checker also passes),
+  `TestExitKeepsTheParentsAnchor`, and two end-to-end tests. `TestFederationParentAndChild`: a parent and a child on
+  one host, three witnesses each with a quorum of two, a standby keeping the child, real bridges, from the vote to a
+  reference checked offline, the child's bridge reading the anchor on the way. `TestFederationChildExitKeepsTheAnchor`: the parent and the child on hosts of their own, the child's
   host killed under an anchor every child bridge read, its members' exit to a standby from a base that keeps it, and
   the new tenure anchored by a consistency proof from the old anchor under the standby's key.
 
