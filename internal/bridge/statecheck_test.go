@@ -2,7 +2,9 @@ package bridge
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
@@ -163,5 +166,46 @@ func TestTenureCertIsTheBaseEntrys(t *testing.T) {
 	b.tenureCert = kept
 	if c := b.tenureCertLocked(); c != kept {
 		t.Fatal("the certificate kept for the entry at the base wasn't reused")
+	}
+}
+
+// TestSeenFromBeforeTwoTakeoversIsComparedUpToTheFirst checks that a message's seen from a tenure two takeovers back
+// is compared with the log only up to the base of the takeover that ended that tenure. In a fast-clock soak a host was
+// killed after its members verified a checkpoint past what the exit's target had cosigned, the exit cut those entries,
+// the next host's term ended at once and a second takeover began past them; a member's message signed before the
+// exit, naming the checkpoint it verified, then reached the log, and every bridge raised SPLIT against it.
+func TestSeenFromBeforeTwoTakeoversIsComparedUpToTheFirst(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 9)
+	g.genesis(4)
+	g.grow(80, 0.2)
+	b, err := Open(loadMembership(t, path, g, g.n))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := b.entries.len()
+	first, second := n/4, n/2 // the takeovers that began tenures 2 and 3
+	b.st.Tenure, b.tenureBase = 3, second
+	b.tenureBases = []tenureAt{{2, first}, {3, second}}
+	other := base64.StdEncoding.EncodeToString(make([]byte, 32)) // a root of the history the first exit cut
+	splits := func() int {
+		k := 0
+		for _, a := range b.alarms {
+			if strings.Contains(a, "SPLIT") {
+				k++
+			}
+		}
+		return k
+	}
+	b.checkSeenLocked(n-1, 3, proto.Meta{Author: "mem1", Seen: fmt.Sprintf("%d %s 1", (first+second)/2, other)})
+	if k := splits(); k != 0 {
+		t.Fatalf("a seen from tenure 1 past the base of the takeover that ended it was compared: %v", b.alarms)
+	}
+	b.checkSeenLocked(n-1, 3, proto.Meta{Author: "mem2", Seen: fmt.Sprintf("%d %s 1", first/2, other)})
+	if k := splits(); k != 1 {
+		t.Fatalf("a seen from tenure 1 inside the log it shares raised %d SPLIT alarms, not 1: %v", k, b.alarms)
 	}
 }

@@ -1136,12 +1136,15 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 	b.mu.Lock()
 	standbys := b.exitTargetsLocked()
 	relay, target, base, frozenAt, baseNote := "", (*state.Standby)(nil), int64(0), int64(0), ""
-	if r := b.st.ReplacementRelay(); kind == "relay" && b.st.Moving != nil && r != nil {
+	if r := b.st.ReplacementRelay(); b.relayLostLocked() && b.st.Moving != nil && r != nil {
 		frozenAt = b.movedAt // a replacement's base holds the frozen log, the entry that froze it included
 		// The replacement of a lost relay takes the frozen log to the member it is frozen for, as a takeover without
 		// signatures would, its base note any member's copy of the frozen log should that member not answer; once
 		// this bridge holds the replacement's certificate and that member hasn't served for handoff_rounds, the skip of
-		// its tenure goes to the next member in rotation that answers, from the replacement's base.
+		// its tenure goes to the next member in rotation that answers, from the replacement's base. It goes out
+		// whatever this bridge found first: members whose messages wait find the host stalled too, and an exit that
+		// names no relay is one no relay orders once the swarm's is lost (ordersLocked), so posting that instead
+		// would leave the swarm frozen.
 		relay = r.VKey
 		if b.skippingLocked() {
 			tenure++
@@ -1569,7 +1572,7 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 	if s := b.entries.stored(); s < n && b.entries.missing == 0 {
 		unsaved = append(unsaved, b.entries.unsaved[:n-s]...)
 	}
-	b.st, b.entries, b.tree, b.tenureBase = b.newState(), entryFile{path: b.entries.path}, tlog.Tree{}, 0
+	b.st, b.entries, b.tree, b.tenureBase, b.tenureBases = b.newState(), entryFile{path: b.entries.path}, tlog.Tree{}, 0, nil
 	b.refused, b.frozen, b.upgrade = nil, nil, ""
 	b.closedAt, b.tickRounds, b.exitState, b.sizeMaps, b.movedAt = nil, nil, nil, nil, 0
 	b.submittedAt, b.reviewTook, b.records = nil, nil, nil

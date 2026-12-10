@@ -407,6 +407,7 @@ type Bridge struct {
 	forcedBelow  uint64
 	lagChecks    []lagCheck   // ticks that fixed review draws, to check against drand's own round
 	secondhand   bool         // the entries being applied didn't come from the host as it logged them
+	tenureBases  []tenureAt   // where each tenure this replica applied began: its host.exit's index (checkSeenLocked)
 	seenDrand    drandReading // drand's latest round as last read and verified under the swarm's beacon
 	checkErr     string       // why the last periodic check of the host's checkpoint failed, if it did
 	pausePosted  *Pause       // the worker's pause this bridge last posted (worker-status.json), nil when none
@@ -766,10 +767,19 @@ func (b *Bridge) get(ctx context.Context, path string) (*http.Response, error) {
 	return b.do(b.client, req)
 }
 
+// tenureAt is where a tenure began: the index of its host.exit, the size of the log it took over. A replica keeps one
+// per takeover it applied, a few a day under a committee.
+type tenureAt struct {
+	tenure int
+	base   int64
+}
+
 // checkSeenLocked compares the checkpoint an author says it verified, its message's seen, with this replica's log at
 // that size. A mismatch means the host showed the author another history, or the author misstates what it saw; the
 // alarm says both, once per author, and it is not counted as the host failing, since only the author vouches for
-// it. A seen from an earlier host's tenure is compared only where the logs are shared, up to the exit's base.
+// it. A seen from an earlier host's tenure is compared only where the logs are shared: up to the base of the takeover
+// that ended that tenure. A later takeover's base can be past it, when an exit cut entries the author had verified
+// and the next host relogged that far before the author's message, signed before the exit, reached the log.
 // Call with b.mu held.
 func (b *Bridge) checkSeenLocked(index int64, tenure int, meta proto.Meta) {
 	f := strings.Fields(meta.Seen)
@@ -786,10 +796,16 @@ func (b *Bridge) checkSeenLocked(index int64, tenure int, meta proto.Meta) {
 			return
 		}
 	}
+	shared := b.tenureBase
+	for _, x := range b.tenureBases {
+		if x.tenure > seenTenure {
+			shared = min(shared, x.base) // bases only grow: the first takeover after the seen's tenure bounds it
+		}
+	}
 	switch {
 	case seenTenure > tenure:
 		return // it claims a later host than this point of the log has; the exit rules handle that
-	case seenTenure != tenure && size > b.tenureBase:
+	case seenTenure != tenure && size > shared:
 		return // past the base, an earlier host's history was abandoned and can't be compared
 	}
 	why := ""
@@ -955,6 +971,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			b.frozenAt, b.handoffDrand, b.finalDrand = 0, 0, 0
 			b.tickRounds = nil // a new host is answerable only for what it could have logged
 			b.tenureBase = e.Index
+			b.tenureBases = append(b.tenureBases, tenureAt{b.st.Tenure, e.Index})
 			if b.fraud != nil && b.fraud.Index < e.Index {
 				b.fraud = nil
 			}
