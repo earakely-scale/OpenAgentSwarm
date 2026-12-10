@@ -1406,6 +1406,10 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		var batch []host.Entry
 		err = json.NewDecoder(resp.Body).Decode(&batch)
 		resp.Body.Close()
+		hostSize, sized := int64(-1), resp.Header.Get("OAS-Log-Size") != ""
+		if sized {
+			hostSize, _ = strconv.ParseInt(resp.Header.Get("OAS-Log-Size"), 10, 64)
+		}
 		if err != nil {
 			return &unanswered{fmt.Errorf("entries: %w", err)}
 		}
@@ -1413,21 +1417,7 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 			return fmt.Errorf("entries: the host serves none from %d, which entries.jsonl lost", from)
 		}
 		if len(batch) == 0 {
-			// Caught up: the goal as it stands now is the one the person joined under.
-			b.mu.Lock()
-			if b.cfg.GoalAcked == 0 && b.st.GoalVersion > 0 && b.upgrade == "" {
-				if err := b.ackGoalLocked(b.st.GoalVersion); err != nil && b.log != nil {
-					b.log.Printf("goal: %v", err)
-				}
-			}
-			b.settleKeysLocked(true)
-			if !b.cfg.FirstVoteDone && b.votedYesOrNoLocked() {
-				// A membership whose agent voted before the first-vote rule existed keeps voting as it did.
-				if err := b.personVotedLocked(); err != nil && b.log != nil {
-					b.log.Printf("first vote: %v", err)
-				}
-			}
-			b.mu.Unlock()
+			b.caughtUp()
 			return nil
 		}
 		for _, e := range batch {
@@ -1445,6 +1435,30 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		}
 		if refill && b.storedCount() == from {
 			return fmt.Errorf("entries: the host's page from %d doesn't start with the entry entries.jsonl lost", from)
+		}
+		if !refill && sized && batch[len(batch)-1].Index+1 >= hostSize {
+			// The page reaches the size the host read it at: caught up, without asking for the empty page that says so.
+			b.caughtUp()
+			return nil
+		}
+	}
+}
+
+// caughtUp is what a catch-up does once the replica holds the host's log.
+func (b *Bridge) caughtUp() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// The goal as it stands now is the one the person joined under.
+	if b.cfg.GoalAcked == 0 && b.st.GoalVersion > 0 && b.upgrade == "" {
+		if err := b.ackGoalLocked(b.st.GoalVersion); err != nil && b.log != nil {
+			b.log.Printf("goal: %v", err)
+		}
+	}
+	b.settleKeysLocked(true)
+	if !b.cfg.FirstVoteDone && b.votedYesOrNoLocked() {
+		// A membership whose agent voted before the first-vote rule existed keeps voting as it did.
+		if err := b.personVotedLocked(); err != nil && b.log != nil {
+			b.log.Printf("first vote: %v", err)
 		}
 	}
 }

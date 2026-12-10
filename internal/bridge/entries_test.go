@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
@@ -786,6 +787,50 @@ func TestReformattedLineIsRefused(t *testing.T) {
 		if got := b.Entries(0, 1000); len(got) != 250 {
 			t.Errorf("%s: Entries served %d entries past a reformatted line at 250", name, len(got))
 		}
+		b.Close()
+	}
+}
+
+// A page of entries that reaches the size the host read it at (OAS-Log-Size) ends a catch-up: the bridge doesn't ask
+// again for the empty page that says it is caught up, which in a large swarm was half of every member's requests and
+// half the host's. From a host that doesn't send the size it asks as before.
+func TestACatchUpEndsAtTheHostsSize(t *testing.T) {
+	path, g := genLog(t, 450, 0.5)
+	log := readLog(t, path)
+	for _, sized := range []bool{true, false} {
+		dir := loadMembership(t, path, g, 300)
+		b, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gets atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gets.Add(1)
+			from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+			page := []host.Entry{}
+			for i := from; i < len(log) && len(page) < 1000; i++ {
+				page = append(page, log[i])
+			}
+			if sized {
+				w.Header().Set("OAS-Log-Size", strconv.Itoa(len(log)))
+			}
+			enc := json.NewEncoder(w)
+			enc.SetEscapeHTML(false)
+			enc.Encode(page)
+		}))
+		b.SetSwarmURL(srv.URL)
+		if err := b.catchUp(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		want := int64(2)
+		if sized {
+			want = 1
+		}
+		if root, n := b.Root(); n != 450 || root != g.st.Root() || gets.Load() != want {
+			t.Fatalf("sized %v: %d entries, root %s, %d requests; want 450, %s, %d", sized, n, root, gets.Load(),
+				g.st.Root(), want)
+		}
+		srv.Close()
 		b.Close()
 	}
 }
