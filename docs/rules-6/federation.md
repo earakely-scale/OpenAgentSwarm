@@ -118,13 +118,17 @@ A child is created in two steps: its founder starts it as any swarm, naming its 
    state keeps as the leaf `parent`, so the child's every state root says whose child it is. Its founder
    is a voter of the parent and signs with the key it holds there. The genesis names at least one standby (anchoring
    needs a standby's cosignature, below) and witnesses whose quorum is a strict majority of them (`2·witness_quorum >
-   len(witnesses)`), so that two quorums always share a witness. A command to write such a genesis from the parent's
-   policy (the parent's witnesses, standbys that will take the child, a relay of the child's own) is to come; the
-   prototype's tests write it by hand.
+   len(witnesses)`), so that two quorums always share a witness. It may also name `parent_url`, where its members
+   first find the parent's record of it: a hint like the standbys' and relay's URLs, which the rules check only for
+   form and keep out of the state. `oas create --parent <the parent's link>` writes such a genesis as the founder's
+   membership in the parent, signing with that membership's key, and proposes it there (below); `oas join` takes the
+   parent's URL from the child's genesis on its card.
 2. **The parent's vote.** A parent voter proposes `child.create` with the child's signed genesis as its value. Its rule
    and window are `policy.set`'s (two-thirds, a day to three). The rules check the genesis (signature, rules version,
    `parent` naming this swarm, the founder's key that of a parent voter at proposal time, the witness and standby
-   requirements, the parent's `federation` constraints) when the proposal is created and again when it passes. When it
+   requirements, the parent's `federation` constraints) when the proposal is created and again when it passes. They
+   also refuse it while the parent's own policy names no witnesses (open question 18): the child's bridges follow the
+   parent by the checkpoints its witnesses cosign. When it
    applies, the parent's state gains `children/<child id>` (`tenure`, `anchor`, `pending`, `settled` and `fork` are left
 out while empty):
 
@@ -245,12 +249,26 @@ held; with the window, their bridges never keep that anchor and it never settles
   trails it for over five minutes (`ParentStaleAfter`): a parent's host that serves an old record could hide anchors
   until they settle.
   A parent with no witnesses can't be followed this way, and so can't keep its children's exits from dropping what it
-  anchored. A parent should name witnesses, as its children must; the rules don't require it yet (open question 18).
+  anchored, so `child.create` requires them (open question 18).
+- **Following the parent.** The bridge reads the record at `parent_url` and at each of the parent's standbys (their
+  URLs from the policy leaf of the last record it checked, kept in `parent-anchor.json`), and follows the parent to
+  whichever serves the newest tenure the parent's keys hand over to, rewriting `parent_url`: so it follows the
+  parent's exit to a standby, and isn't held back by the parent's old host restarted after its members left it, which
+  serves an old tenure nothing else flags. When no host of the parent answers for `ParentStaleAfter` it raises
+  `PARENT` ("no host of the parent has served this swarm's record for over 5m0s").
 - The **exit rule**: a child's bridge signs no exit whose base is below the anchor in `parent-anchor.json`, and says
   so (`ANCHOR: not signing the exit at base …`), and its exit notice names only a standby whose cosigned copy holds
   the anchor. The file is never cut back, so a parent exit that drops anchors doesn't loosen it.
-- Still to come on the child's side: posting fork evidence itself (a bridge that holds a witnessed checkpoint
-  contradicting the anchor keeps it for a parent member to post).
+- **Fork evidence.** The record carries the anchored checkpoint itself (`anchored`). A bridge whose entries contradict
+  the anchor builds the evidence `child.fork` takes (`fed.BuildFork`): the anchored checkpoint, its own final
+  checkpoint of the same tenure at least as large, and the consistency proof from the anchored size in its own
+  history, checked as the rules will check it. It keeps it in `fork-evidence.json`, says so in its `ANCHOR` alarm, and
+  posts it through a membership of the parent on the same machine (the child's founder has one); any other parent
+  member posts it with `oas fork <file>`.
+- **Anchor material.** A child's bridge gives the material of its latest final checkpoint with the standbys'
+  cosignatures merged in. Standbys cosign a final checkpoint a moment after it is final, so when none has cosigned the
+  latest yet, the material is of the newest final checkpoint a standby has cosigned that the bridge holds; the soak
+  found anchors refused for the race.
 - A **parent's bridge** applies anchors and citations by the rules. If it also follows the child, it checks each anchor
   against its child replica, as a child's bridge does.
 
@@ -500,12 +518,14 @@ The prototype on this branch builds, under rules 6:
   kinds, `task.create`'s `origin`, `task.reopen` of a delegation, settling at ticks with its deadline, and the
   `parent` and `children/<id>` leaves. Older rules keep the new kinds as unknown kinds and read no new field.
   `RulesVersion` is 6; `oas create` still writes rules 3.
-- The child's side: the host's public `GET /s/{h}/federation/<child>`, a child bridge's `ReadParent` and
-  `parent-anchor.json`, the `ANCHOR` and `PARENT` alarms, and the exit rule (`keepsAnchorLocked`).
+- The child's side: the host's public `GET /s/{h}/federation/<child>`, a child bridge's `ReadParent` (following the
+  parent to its standbys) and `parent-anchor.json`, the `ANCHOR` and `PARENT` alarms, fork evidence
+  (`fork-evidence.json`, posted through a parent membership), and the exit rule (`keepsAnchorLocked`); `oas create
+  --parent`, `oas join` reading `parent_url` from the genesis, and `oas task-create --origin`.
 - The bridge: `GET /anchor-material` from a child's replica (its latest final checkpoint with the lines of each standby
   whose copy cosigned it merged in, `fed.MergeLines`), `POST /anchor` (checked before it is sent),
-  `POST /task-delegate`, `POST /cite`, `GET /reference`, and `/task`'s `origin`; the CLI's `oas task-delegate`,
-  `anchor-material`, `anchor`, `cite`, `reference` and `oas verify --reference`.
+  `POST /task-delegate`, `POST /cite`, `GET /reference`, `POST /fork`, and `/task`'s `origin`; the CLI's
+  `oas task-delegate`, `anchor-material`, `anchor`, `cite`, `reference`, `fork` and `oas verify --reference`.
 - Tests: state vectors for every rule under both profiles (`TestFed6Vectors`), their logs replayed in place and through
   copies (`TestFed6InPlaceMatchesCopies`), 300 generated rules-6 logs that create, anchor (across an exit too),
   delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
@@ -515,12 +535,17 @@ The prototype on this branch builds, under rules 6:
   reference checked offline, the child's bridge reading the anchor on the way. `TestFederationChildExitKeepsTheAnchor`: the parent and the child on hosts of their own, the child's
   host killed under an anchor every child bridge read, its members' exit to a standby from a base that keeps it, and
   the new tenure anchored by a consistency proof from the old anchor under the standby's key.
+  `TestFederationChildFollowsItsParentsExit`: the parent's host killed, its members' exit to its standby, and the
+  child's bridge following it there and reading its next anchor. `TestChaosFederationStandbyLagsTheAnchor` (`-tags
+  faults`): a standby that lags while the child's log grows, and the material of its checkpoint the parent takes.
+- A soak of a federation on one VM (a parent and two children, each with its host, two standbys, a witness and a
+  relay, scripted members working delegated tasks, about two hours of faults): [the soak](#the-soak).
 
 Left to do, in the order they matter:
 
-1. The rest of the child's side: posting fork evidence from a child bridge, `parent_url` set at join (today it is a
-   config field), following a parent past keys its genesis and later checkpoints don't hand over, and the chaos
-   suite's faults on a federation (a standby that lags the anchor, a parent that exits during a child's exit).
+1. The rest of the child's side: following a parent past keys its genesis and later checkpoints don't hand over, and
+   the chaos suite's faults on a federation in CI (the soak's run by hand; `TestChaosFederationStandbyLagsTheAnchor`
+   is the first in the suite).
 2. `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types' windows.
 3. The Python checker's rules-6 state machine and `state6` vectors.
 4. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
@@ -581,4 +606,4 @@ The owner delegated these; each has the answer the model and the prototype use, 
 18. **Must a parent name witnesses?** A child's bridge follows its parent through the parent's witnessed checkpoints, so
     a parent without witnesses can't keep its children's exits from dropping what it anchored. *Recommended: yes,
     `child.create` should refuse while the parent's policy names none, as it refuses a child's minority quorum.* The
-    prototype doesn't refuse yet, so that its state vectors can run proposals without finality; the rule is one line.
+    rules refuse it.

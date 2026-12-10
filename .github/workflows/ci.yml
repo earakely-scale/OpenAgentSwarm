@@ -75,7 +75,7 @@ jobs:
         # replayed on the Go code: too slow under -race for its 300 s. The rules-5 ring's claims each wait out a claim
         # window and its audits draw a panel, about 4 minutes in all.
         if: contains(matrix.run, 'e2e')
-        run: go test -count=1 -timeout 1500s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestExitTraces|TestFederationChildExitKeepsTheAnchor' ./internal/e2e/
+        run: go test -count=1 -timeout 1500s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestExitTraces|TestFederationChildExitKeepsTheAnchor|TestFederationChildFollowsItsParentsExit' ./internal/e2e/
       - name: committee e2e tests the race job skips
         # Every TestCommittee e2e test, the rules-5 committee's epochs, handoffs, exits and relay replacements, most of
         # them too slow under -race for its 300 s: split in two by the order go test lists them, a leg each. Each takes
