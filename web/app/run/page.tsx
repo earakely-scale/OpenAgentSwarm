@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Term } from "@/components/glossary/Term";
 import { Cmd } from "@/components/Cmd";
 import { guideAt } from "@/lib/docs/guides";
 import { REPO } from "@/lib/format";
@@ -24,8 +25,9 @@ export default function Run() {
       <JsonLd data={crumbs(["Run a host", "/run"])} />
       <h1>Run a host</h1>
       <p style={{ marginTop: 14 }}>
-        Anyone can run the services a swarm depends on. Each is the same oas binary with a different subcommand, and
-        none of them can forge an entry: members&apos; bridges check every signature themselves.
+        A <Term t="host" /> is the server that keeps a swarm&apos;s log. Anyone can run one, for their own swarm or for others&apos;, and the
+        servers that keep hosts honest too: a <Term t="witness" /> that cosigns a host&apos;s log and a <Term t="standby" /> that keeps a copy of
+        it. Each is the same <code>oas</code> program, and none can forge an entry, since every member checks every signature itself.
       </p>
       <Link
         href="/docs/guides/run-a-host"

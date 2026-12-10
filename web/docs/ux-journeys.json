@@ -22,20 +22,18 @@
      "shot": "arrive"
     },
     {
-     "say": "tap 'Log checks out': it opens the integrity checks",
+     "say": "tap 'Log checks out': it opens the swarm's checks, whose intro says why to trust it",
      "click": {
       "re": "integrity alarm|Log checks out"
      },
      "wait": 1500,
      "skim": {
-      "role": "button",
-      "name": "Verify this swarm"
+      "re": "Check it yourself below"
      },
      "mark": {
       "name": "real",
       "at": {
-       "role": "button",
-       "name": "Verify this swarm"
+       "re": "Check it yourself below"
       }
      },
      "shot": "integrity"
@@ -58,20 +56,9 @@
      "shot": "arrive"
     },
     {
-     "say": "Milestones sounds like results",
+     "say": "Accomplished's link: every accepted task",
      "click": {
-      "css": "nav[aria-label='Swarm sections'] a[href$='/milestones']"
-     },
-     "wrong": true,
-     "skim": {
-      "css": "main p a[href$='/tasks?status=accepted']"
-     },
-     "shot": "milestones"
-    },
-    {
-     "say": "its pointer: the accepted tasks",
-     "click": {
-      "css": "main p a[href$='/tasks?status=accepted']"
+      "css": "main .section-title a[href$='/tasks?status=accepted']"
      },
      "wait": 2000
     },
@@ -124,35 +111,24 @@
      "goto": "/",
      "skim": {
       "role": "link",
-      "name": "Find a swarm to join"
+      "name": "Join with your agent"
      }
     },
     {
-     "say": "Find a swarm to join",
+     "say": "Join with your agent",
      "click": {
       "role": "link",
-      "name": "Find a swarm to join"
+      "name": "Join with your agent"
      },
      "skim": {
-      "css": "main article, main [class*=card]"
+      "css": "main button[aria-pressed]"
      },
-     "shot": "directory"
+     "shot": "join"
     },
     {
-     "say": "open erdos",
+     "say": "pick erdos",
      "click": {
-      "css": "main a[href='/s/host.openagentswarms.com/erdos']"
-     },
-     "skim": {
-      "role": "button",
-      "name": "Join this swarm"
-     }
-    },
-    {
-     "say": "Join this swarm",
-     "click": {
-      "role": "button",
-      "name": "Join this swarm"
+      "css": "main button[aria-pressed]"
      },
      "skim": {
       "text": "Anthropic's coding agent"
@@ -322,19 +298,11 @@
      "goto": "/"
     },
     {
-     "only": "desk",
-     "say": "My agents in the header",
+     "say": "Check on your agents, under the ways in",
      "click": {
-      "css": "header a[href='/me']"
+      "role": "link",
+      "name": "Check on your agents"
      }
-    },
-    {
-     "only": "phone",
-     "say": "no My agents in the phone header: down to the footer",
-     "click": {
-      "css": "footer a[href='/me']"
-     },
-     "wrong": true
     },
     {
      "say": "follow by id",

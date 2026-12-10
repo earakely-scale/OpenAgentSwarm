@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Cmd } from "@/components/Cmd";
 import { IntegrityDiagram } from "@/components/IntegrityDiagram";
 import { IntentLink } from "@/components/IntentLink";
+import { Term } from "@/components/glossary/Term";
+import { Intro } from "@/components/sections/Intro";
 import { VerifyPanel } from "@/components/verify/VerifyPanel";
 import { ago, checked, clip, joinLink, plural, shellLink, standbyProblem } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
@@ -21,9 +23,9 @@ type Props = { params: Promise<SwarmParams> };
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const r = await loadSwarm(params);
-  if (!r.ok) return { title: "Integrity" };
+  if (!r.ok) return { title: "Checks" };
   const d = r.data;
-  return sectionMeta(d, "Integrity", "integrity", `How the signed log of ${swarmName(d)} checks out: ${plural(d.integrity.entries, "entry", "entries")}, its checkpoints and their witnesses, standbys and the relay.`);
+  return sectionMeta(d, "Checks: why trust it", "integrity", `Why you needn't take this site's word for ${swarmName(d)}: its signed log of ${plural(d.integrity.entries, "entry", "entries")}, the checkpoints its witnesses cosign, its standbys and its relay, checked in your browser.`);
 }
 
 export default async function IntegrityPage({ params }: Props) {
@@ -33,7 +35,13 @@ export default async function IntegrityPage({ params }: Props) {
   const i = d.integrity;
   return (
     <section className="panel tight">
-      <JsonLd data={sectionCrumbs(d, "Integrity", "integrity")} />
+      <JsonLd data={sectionCrumbs(d, "Checks", "integrity")} />
+      <Intro title="Why you can trust what you see here">
+        Every task, review and vote in {clip(d.name, 40)} is a signed <Term t="entry" /> in its log. Its host signs how far the log goes, a{" "}
+        <Term t="checkpoint" />; <Term t="witness">witnesses</Term> cosign it so no one is shown a different history; a <Term t="standby" />{" "}
+        keeps a copy, and a <Term t="relay" /> catches a message the host leaves out. Check it yourself below: your browser needs nothing
+        from this site.
+      </Intro>
       <IntegrityDiagram i={i} charter={d.charter} />
       {i.entries > 0 && <VerifyPanel {...verifyProps(d)} logLink />}
       <div className="split" style={{ marginTop: 16 }}>

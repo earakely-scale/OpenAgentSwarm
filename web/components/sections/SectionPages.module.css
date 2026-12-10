@@ -77,3 +77,7 @@
     display: none;
   }
 }
+
+.pages a[aria-current="page"] span {
+  color: var(--text-2);
+}

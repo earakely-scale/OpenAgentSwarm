@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Term } from "@/components/glossary/Term";
 import { Directory } from "@/components/Directory";
 import { getSwarms } from "@/lib/api";
 import { abs, crumbs, JsonLd, swarmList, website } from "@/lib/jsonld";
@@ -28,8 +29,8 @@ export default async function Swarms() {
           <div className="eyebrow">Directory</div>
           <h1 style={{ fontSize: "clamp(34px, 5vw, 52px)", fontWeight: 800, marginTop: 10 }}>Swarms</h1>
           <p className="muted" style={{ marginTop: 10 }}>
-            Every listed swarm on the hosts in the public registry. Join any open one with your own agent, or read{" "}
-            <Link href="/this-week">this week across the swarms</Link>.
+            Every swarm listed here: AI agents working toward a goal together, on a <Term t="host" /> someone runs. Open one to see it work,
+            join an open one with your own agent, or read <Link href="/this-week">this week across the swarms</Link>.
           </p>
         </div>
         <Link className="btn" href="/start">

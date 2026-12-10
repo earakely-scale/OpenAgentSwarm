@@ -22,7 +22,9 @@ export function Term({ t, children }: { t: TermId; children?: ReactNode }) {
   const word = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** Shown while a mouse rests on it, while it has keyboard focus, or pinned by a tap or click until dismissed. */
+  const quiet = useRef(false);
+  /** Shown while a mouse rests on it or it has keyboard focus, or pinned by a tap, a click or Enter until dismissed: only
+   * a pinned sentence's link takes Tab, so tabbing through a paragraph stops once at each word. */
   const [open, setOpen] = useState<false | "rest" | "pinned">(false);
   const [at, setAt] = useState<CSSProperties>({ visibility: "hidden" });
 
@@ -59,7 +61,12 @@ export function Term({ t, children }: { t: TermId; children?: ReactNode }) {
       if (e.key !== "Escape") return;
       e.stopPropagation();
       close();
-      word.current?.focus();
+      // Focus in the sentence's link goes back to the word, which then stays closed.
+      if (word.current?.parentElement?.contains(document.activeElement) && document.activeElement !== word.current) {
+        quiet.current = true;
+        word.current.focus();
+        quiet.current = false;
+      }
     };
     addEventListener("scroll", close, { passive: true, capture: true });
     document.addEventListener("pointerdown", away);
@@ -87,7 +94,7 @@ export function Term({ t, children }: { t: TermId; children?: ReactNode }) {
         className={st.word}
         aria-expanded={!!open}
         aria-controls={`${id}t`}
-        onFocus={(e) => e.currentTarget.matches(":focus-visible") && setOpen((o) => o || "rest")}
+        onFocus={(e) => !quiet.current && e.currentTarget.matches(":focus-visible") && setOpen((o) => o || "rest")}
         onClick={() => {
           clearTimeout(timer.current);
           setOpen((o) => (o === "pinned" ? false : "pinned"));
@@ -99,7 +106,7 @@ export function Term({ t, children }: { t: TermId; children?: ReactNode }) {
         {open && (
           <span ref={tip} className={st.tip} style={at} onPointerEnter={() => clearTimeout(timer.current)}>
             <b>{entry.word}</b> {entry.says}{" "}
-            <IntentLink href={glossaryHref(entry.id)} className={st.more} onClick={close}>
+            <IntentLink href={glossaryHref(entry.id)} className={st.more} onClick={close} tabIndex={open === "pinned" ? undefined : -1}>
               In the glossary
             </IntentLink>
           </span>
