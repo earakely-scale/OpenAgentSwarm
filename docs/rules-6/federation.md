@@ -533,7 +533,8 @@ The prototype on this branch builds, under rules 6:
 - Tests: state vectors for every rule under both profiles (`TestFed6Vectors`), their logs replayed in place and through
   copies (`TestFed6InPlaceMatchesCopies`), 300 generated rules-6 logs that create, anchor (across an exit too),
   delegate, cite, fork and retire, each replayed twice in place and some through copies (`TestPropertyRules6`),
-  `internal/fed`'s unit tests and conformance vectors (`conformance/fed`, which the Python checker also passes), the
+  `internal/fed`'s unit tests and conformance vectors (`conformance/fed`: anchors, fork evidence and references, which
+  the Python checker also passes), the
   state vectors in `conformance/state6` (`fedVectors`' logs and six generated logs), which the Python checker's own
   rules-6 state machine replays entry by entry,
   `TestExitKeepsTheParentsAnchor`, and two end-to-end tests. `TestFederationParentAndChild`: a parent and a child on
@@ -588,8 +589,34 @@ parent's refusal now says so, and `oas create --parent` warns below three standb
 four faults were changed when that happened, to keep `child-b` anchoring.
 
 A second run, three standbys per swarm and every fix in from its start, ran the full fault list; its results were lost
-with its machine before they could be copied, so the soak's evidence is the first run's, and a clean second run is
-still owed (open question 17).
+with its machine before they could be copied.
+
+**Third run** (the same kit on the branch merged with rules 5's latest bridge and host fixes, three standbys per swarm,
+one binary and the full fault list from the start): one fault spent every standby `child-a` had. Its host was killed
+while a member's bridge was sending a `task.submit`; the bridge dropped the message once the rules could no longer take
+it, and the relay, which carries no files, kept it. A bridge set a relayed message naming a file aside before asking
+the rules about it, so this one never became superseded: it waited on every bridge for good, and the members found each
+standby that took `child-a` over stalled, five minutes and then one minute after it did. A relayed message the rules no
+longer take is now superseded whether or not it names a file
+(`TestARelayedMessageNamingAFileTheRulesNoLongerTakeIsSuperseded`); the bug is rules 5's, which this federation reached
+first. The run was stopped there, 35 minutes in, its judge finding nothing wrong in what it checks; open question 20 is
+what the bug leaves open.
+
+**Fourth run** (the same with that fix, one binary throughout, 2 h 27 min, `fedjudge: 0 failed`): the parent's log
+reached 1,056 entries, `child-a`'s 385 and `child-b`'s 575, across six exits, each one the fault before it called for
+and no other (`child-a` twice, `child-b` from its rolled-back host and once more, the parent twice). 119 anchors, each
+extending the one before and each the root all three members of its child hold at that size; 27 delegations and 25
+citations; all 25 references check as fetched and again at the end, under each parent member's copy and under the
+Python checker's own `verify_reference`, across the parent's three tenures. Every child bridge followed each of the
+parent's exits within 43 seconds of it, and none was held back by the parent's old host when it came back. The
+rolled-back host drew `ROLLBACK` from all three of `child-b`'s members within 6 seconds and `FORK` within 35; they left
+it 38 seconds after the fault, at a base (338) past the parent's anchor (331), which the next anchor extended. 67 alarms,
+each explained by the fault before it (36 exit notices, 11 frozen clocks, 9 unwitnessed checkpoints during the witness
+outages, 8 forks and 3 rollbacks at the rolled-back host); no `ANCHOR` and no `PARENT`. Four anchors were refused by the
+parent's bridge before it posted them, none by the rules, and each next one took: one just after `child-b`'s exit,
+before a remaining standby had cosigned a newer checkpoint; one while a fault had stopped the founder's parent bridge;
+and two during the parent's witness outage, when the parent's public record, proved under its newest witnessed
+checkpoint, still named the anchor before the last, from which the script asked for material.
 
 Left to do, in the order they matter:
 
@@ -652,6 +679,7 @@ The owner delegated these; each has the answer the model and the prototype use, 
 17. **Should the branch merge before the rest of the child's side is built?** *Recommended: not before a chaos run
     of a federation.* A child's exit under an anchor works end to end, but an exit whose every reachable standby lags
     the anchor now waits for one to catch up, and no test exercises that or a parent exiting during a child's exit.
+    The soak's first and fourth runs passed under faults on both sides ([the soak](#the-soak)).
 18. **Must a parent name witnesses?** A child's bridge follows its parent through the parent's witnessed checkpoints, so
     a parent without witnesses can't keep its children's exits from dropping what it anchored. *Recommended: yes,
     `child.create` should refuse while the parent's policy names none, as it refuses a child's minority quorum.* The
@@ -661,3 +689,11 @@ The owner delegated these; each has the answer the model and the prototype use, 
     keeps requiring `anchor_standbys` (one by default), `oas create --parent` warns below three, and the parent's bridge,
     refusing an anchor of a child whose policy names none, says that its voters must name one.* Counting the new host's own
     standby key would let a host vouch for its own state, which is what the standby's cosignature rules out.
+20. **What does a relayed message naming a file count for once its author is gone?** The relay carries no files: a host
+    that takes the swarm over holds only the files authors upload to it. A message the rules still take that names a
+    file its author never uploads to the new host (its bridge gone for good) waits on every bridge, which finds each
+    host stalled in turn until the standbys run out. *Recommended, not built: a bridge counts such a message toward a
+    stall only once the host serves the file, which any member can ask of it; an absent author then stalls no host,
+    and a host that holds the file and doesn't log the message still stalls.* The author's own bridge counts its
+    pending message as it does now. It is rules 5's question; under rules 6 it would spend a child's standbys, and with
+    them its anchors.
