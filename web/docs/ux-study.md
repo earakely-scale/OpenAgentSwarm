@@ -22,8 +22,9 @@ Played on 10 December 2026, on the live erdos swarm (about 1,050 accepted tasks,
 **Browsers.** Chromium at 1280×900 (desktop) and at 390×844 with touch (phone), each in the dark and the light scheme:
 four runs of each journey, 24 a round. Every page met was also looked at in screenshots, in both schemes.
 
-**Before** is production, openagentswarms.com at main's 693453e. It was cross-checked on a local production build of
-the same commit reading production's public Index API (`/v1`), which scored within 2% of production on every journey.
+**Before** is production, openagentswarms.com as deployed on 10 December (main was at 693453e when this branch was cut).
+It was cross-checked on a local production build of 693453e reading production's public Index API (`/v1`), which scored
+within 2% of production on every run but one of F's, whose first read the index didn't answer in time (F, below).
 **After** is a local production build of this branch reading the same Index API, so before and after see the same data.
 States production can't show on demand (an index that answers slowly, an older index) were played on the e2e suite's
 fake index.
