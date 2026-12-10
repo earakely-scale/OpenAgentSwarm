@@ -1946,6 +1946,9 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		if !allowed() {
 			return false
 		}
+		// A notification dropped while the stream was busy writing (its channel full) would leave the last entries
+		// unannounced until the next append: send the log's size as it is now.
+		n = max(n, s.log.Size())
 		var err error
 		if out := s.page(sent, n); sent >= 0 && out != nil {
 			buf = appendEntries(append(buf[:0], "event: entries\ndata: "...), out)
