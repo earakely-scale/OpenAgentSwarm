@@ -267,6 +267,19 @@ func noteDecided(t *testing.T, note string) int {
 // base note is a checkpoint the member they froze for signed for its tenure, so they carry their replicas up to that
 // base, follow that member, and sign the replacement. The next member takes the swarm over through the backup.
 func TestCommitteeMembersWhoMissedAMoveFollowItPastALostRelay(t *testing.T) {
+	missedAMovePastALostRelay(t, false)
+}
+
+// TestCommitteeMembersWhoMissedTheFreezeFollowItPastALostRelay is the same handoff with bob and carol asleep across
+// the freeze as well: they wake after the host they follow handed the swarm on, holding the log up to before its
+// epoch.end. That host serves what they lack read-only (Retire) until the swarm is two tenures past it, so they reach
+// the freeze, find the relay lost and follow the new host as above. Without it the host answered 404 at once, their
+// log never froze, and a bridge whose log isn't frozen never turns to the replacement relay.
+func TestCommitteeMembersWhoMissedTheFreezeFollowItPastALostRelay(t *testing.T) {
+	missedAMovePastALostRelay(t, true)
+}
+
+func missedAMovePastALostRelay(t *testing.T, asleep bool) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
 	}
@@ -327,34 +340,60 @@ func TestCommitteeMembersWhoMissedAMoveFollowItPastALostRelay(t *testing.T) {
 		t.Fatalf("%d voters; the test needs four, so that bob and carol hold back the quorum", v)
 	}
 
-	// bob and carol read the relay as they start again, then not again before it is lost.
-	stopBob()
-	stopCarol()
-	bob, carol = reopen(bob), reopen(carol)
-	stopBob, stopCarol = run(bob, time.Hour), run(carol, time.Hour)
 	st := fb.State()
 	frozen, in := st.Tenure, st.LeaderOf(st.EpochOf(func() uint64 { e, _ := st.TermEnd(); return e }()))
-	// The incoming member's host.move waits until bob and carol hold the frozen log, as members that read the old host
-	// in time do; the relay is lost once the founder and alice follow the incoming member.
-	holding := func() bool { return bob.State().Moving != nil && carol.State().Moving != nil }
-	watch := func(r *http.Request) {
-		for end := time.Now().Add(20 * time.Second); r.Method == http.MethodPost && !holding() && time.Now().Before(end); {
-			time.Sleep(50 * time.Millisecond)
+	old := -1
+	for i, s := range c.members {
+		if s.Info().Key == st.HostKey {
+			old = i
 		}
-	}
-	c.relayWatch.Store(&watch)
-	until("the founder and alice to follow "+in.Name, 60*time.Second, func() bool {
-		return fb.State().Tenure == frozen+1 && following(fb, alice) && fb.State().HostKey == in.Key
-	})
-	c.relayGone.Store(true)
-	c.relayWatch.Store(nil)
-	if bs, cs := bob.State(), carol.State(); bs.Tenure != frozen || cs.Tenure != frozen || bs.Moving == nil ||
-		cs.Moving == nil {
-		t.Fatalf("bob (tenure %d, moving %v) and carol (tenure %d, moving %v) should hold tenure %d's frozen log",
-			bs.Tenure, bs.Moving, cs.Tenure, cs.Moving, frozen)
 	}
 	stopBob()
 	stopCarol()
+	if asleep {
+		// bob and carol sleep through the freeze and the takeover; the host they follow hands the swarm on meanwhile.
+		if old < 0 {
+			t.Fatalf("tenure %d's host is no committee member", frozen)
+		}
+		handle := c.url[strings.LastIndex(c.url, "/s/")+3:]
+		until("the founder and alice to follow "+in.Name+", and "+c.members[old].Info().Name+" to hand the swarm on",
+			60*time.Second, func() bool {
+				_, serving := c.members[old].Host.Tenure(handle, c.id)
+				return fb.State().Tenure == frozen+1 && following(fb, alice) && fb.State().HostKey == in.Key && !serving
+			})
+		c.relayGone.Store(true)
+		if bs, cs := bob.State(), carol.State(); bs.Tenure != frozen || cs.Tenure != frozen || bs.Moving != nil ||
+			cs.Moving != nil {
+			t.Fatalf("bob (tenure %d, moving %v) and carol (tenure %d, moving %v) should hold tenure %d's log short "+
+				"of its freeze", bs.Tenure, bs.Moving, cs.Tenure, cs.Moving, frozen)
+		}
+	} else {
+		// bob and carol read the relay as they start again, then not again before it is lost.
+		bob, carol = reopen(bob), reopen(carol)
+		stopBob, stopCarol = run(bob, time.Hour), run(carol, time.Hour)
+		// The incoming member's host.move waits until bob and carol hold the frozen log, as members that read the
+		// old host in time do; the relay is lost once the founder and alice follow the incoming member.
+		holding := func() bool { return bob.State().Moving != nil && carol.State().Moving != nil }
+		watch := func(r *http.Request) {
+			for end := time.Now().Add(20 * time.Second); r.Method == http.MethodPost && !holding() &&
+				time.Now().Before(end); {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		c.relayWatch.Store(&watch)
+		until("the founder and alice to follow "+in.Name, 60*time.Second, func() bool {
+			return fb.State().Tenure == frozen+1 && following(fb, alice) && fb.State().HostKey == in.Key
+		})
+		c.relayGone.Store(true)
+		c.relayWatch.Store(nil)
+		if bs, cs := bob.State(), carol.State(); bs.Tenure != frozen || cs.Tenure != frozen || bs.Moving == nil ||
+			cs.Moving == nil {
+			t.Fatalf("bob (tenure %d, moving %v) and carol (tenure %d, moving %v) should hold tenure %d's frozen log",
+				bs.Tenure, bs.Moving, cs.Tenure, cs.Moving, frozen)
+		}
+		stopBob()
+		stopCarol()
+	}
 	bob, carol = reopen(bob), reopen(carol)
 	t.Cleanup(run(bob, 300*time.Millisecond))
 	t.Cleanup(run(carol, 300*time.Millisecond))

@@ -124,8 +124,10 @@ of an epoch long gone.
 4. Bridges follow the relay's first notice as for a move, and repoint once the new leader serves the swarm with the
    `host.exit` at the base and a card naming its key. A replica that holds exactly the frozen log keeps its state rather
    than replaying from the genesis: the state at the base is the state it holds.
-5. The outgoing host stops serving the frozen tenure once its own standby copy follows the new leader, and keeps a copy
-   as a standby until its next turn, when it imports again under that tenure's origin.
+5. The outgoing host stops hosting the frozen tenure once its own standby copy follows the new leader, and keeps a copy
+   as a standby until its next turn, when it imports again under that tenure's origin. It goes on serving the frozen
+   tenure read-only (its entries, tiles, latest witnessed checkpoint and card, nothing logged or signed) until its copy
+   follows a tenure two past it, so that a member that missed the `epoch.end` reaches the freeze.
 
 `host.exit` under rules 5 with a committee: its target stays in `standbys` (rules 4 drops it), and must not be the
 current host but during a handoff. During a handoff the target `moving` names needs no signatures; any other member,

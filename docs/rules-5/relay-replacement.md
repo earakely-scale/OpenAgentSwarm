@@ -349,6 +349,19 @@ replacement of that tenure names the same member at the frozen base (`FollowAny`
 another member, or a skip of the member's tenure, carries no checkpoint the member signed for it, so it moves no one
 this way; and every bridge stranded so reads the same first notice in the same witnessed mailbox.
 
+A bridge asleep across the freeze as well (`TestCommitteeMembersWhoMissedTheFreezeFollowItPastALostRelay`) wakes
+holding the log short of the `epoch.end`, and the host it follows handed the swarm on within a second of the takeover.
+A bridge finds the relay lost only while its log is frozen, so it would never turn to the replacement relay and never
+reach the rule above. So the outgoing host serves the frozen tenure read-only after it hands the swarm on: its entries,
+tiles, consistency proofs, latest witnessed checkpoint and card as they stood, nothing logged or signed, no send,
+upload or event stream (`host.Retire`). The bridge catches up to the freeze from it, finds the relay lost, and goes on
+as above. It serves so until its standby's copy follows a tenure two past the one it handed on, or the standby
+restarts. By then the incoming member served its whole term and the handoff after it went through, which needed the
+stranded bridges' signatures where they were more than a third of the electorate; serving longer would help none of
+them, and a bridge two tenures behind carries the tenures it missed from the relay's notices, as any bridge that slept
+through tenures does. The copy, not a clock, bounds it, so a swarm held up at the next handoff keeps the frozen log
+served for as long as it is held up.
+
 **Residual.** Faulty members who withhold their signatures: with carried signatures, a faulty minority that signs
 nothing can leave honest members split between an exit decided on the lost relay and the replacement, each short of
 two-thirds. The model's faulty members sign everything.
