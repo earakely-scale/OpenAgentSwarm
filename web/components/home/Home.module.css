@@ -58,13 +58,25 @@
   animation: arrive 900ms ease-out;
 }
 
+/* The next arrival's animation is another by name, so it plays again on the same link, which keeps any focus on it. */
+.freshAgain {
+  animation: arriveAgain 900ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .fresh {
+  .fresh,
+  .freshAgain {
     animation: none;
   }
 }
 
 @keyframes arrive {
+  from {
+    color: var(--amber);
+  }
+}
+
+@keyframes arriveAgain {
   from {
     color: var(--amber);
   }
@@ -206,6 +218,32 @@
   }
 
   .pathText span {
+    display: none;
+  }
+}
+
+/* A short phone screen: the proof's title on one line and the three ways in side by side. */
+@media (max-width: 640px) and (max-height: 620px) {
+  .proofTitle {
+    -webkit-line-clamp: 1;
+  }
+
+  .paths {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .path {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 10px;
+  }
+
+  .pathText b {
+    font-size: 14.5px;
+  }
+
+  .arrow {
     display: none;
   }
 }

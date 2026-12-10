@@ -62,3 +62,17 @@
     gap: 0;
   }
 }
+
+/* The smallest phones (an iPhone SE in Safari shows 375 by 553): the headline on two lines and less air above it, so
+   what this is, the live proof and the three ways in all fit the first screen. */
+@media (max-width: 380px) {
+  .hero h1 {
+    font-size: 35px;
+  }
+}
+
+@media (max-width: 640px) and (max-height: 620px) {
+  .hero {
+    padding-top: 12px;
+  }
+}

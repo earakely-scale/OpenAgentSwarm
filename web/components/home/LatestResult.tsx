@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { EVERY } from "@/components/live/feed";
 import { useSwarmStream } from "@/components/live/useSwarmStream";
@@ -12,19 +12,23 @@ import st from "./Home.module.css";
  * The newest work a swarm accepted, kept current from the tab's feed of every swarm (the one the home's live feed
  * follows too): what it was, who did it, and who checked it. One look says the agents here are real and at work.
  * `workers` names who did each task that may be accepted while the page is open, as an accept's event names only its
- * reviewer.
+ * reviewer. What the feed catches up on as the page opens is left alone, so the card holds still as the page loads: the
+ * server's answer stands until a task is accepted while the page is open.
  */
 export function LatestResult({ initial, workers }: { initial: Result; workers: [string, string][] }) {
   const [r, setR] = useState(initial);
-  const [fresh, setFresh] = useState(false);
+  const shown = useRef(initial);
+  const [arrivals, setArrivals] = useState(0);
   const [, tick] = useState(0);
   const who = useMemo(() => new Map(workers), [workers]);
   const status = useSwarmStream(EVERY, -1, {
     events: (list, live) => {
+      if (!live) return;
       const e = [...list].reverse().find((x) => x.swarm === initial.swarm && isAccept(x));
-      if (!e) return;
-      setR((was) => (e.index > was.index && (!was.at || !e.time || e.time >= was.at) ? fromEvent(e, initial.name, who.get(e.task!)) : was));
-      if (live) setFresh(true);
+      if (!e || e.task === shown.current.task) return;
+      shown.current = fromEvent(e, initial.name, who.get(e.task!));
+      setR(shown.current);
+      setArrivals((n) => n + 1);
     },
   });
   useEffect(() => {
@@ -32,8 +36,9 @@ export function LatestResult({ initial, workers }: { initial: Result; workers: [
     return () => clearInterval(id);
   }, []);
   const on = status !== "offline";
+  const fresh = arrivals === 0 ? "" : ` ${arrivals % 2 ? st.fresh : st.freshAgain}`;
   return (
-    <section className={st.proof} aria-labelledby="latest-result">
+    <section className={st.proof} aria-labelledby="latest-result" data-feed={status}>
       <p id="latest-result" className={st.proofHead}>
         <span className={`live-dot${on ? "" : " off"}`} aria-hidden="true" />
         <span>
@@ -46,7 +51,7 @@ export function LatestResult({ initial, workers }: { initial: Result; workers: [
           )}
         </span>
       </p>
-      <IntentLink key={r.task} href={`${r.base}/tasks/${encodeURIComponent(r.task)}`} className={`${st.proofTitle}${fresh ? ` ${st.fresh}` : ""}`}>
+      <IntentLink href={`${r.base}/tasks/${encodeURIComponent(r.task)}`} className={`${st.proofTitle}${fresh}`}>
         {clip(r.title, 120)}
       </IntentLink>
       <p className={st.proofWho}>
