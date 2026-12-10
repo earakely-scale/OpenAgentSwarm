@@ -161,3 +161,51 @@
     display: none;
   }
 }
+
+/* A phone shows the proof's head on one line, its title in two and each path's line in one; a short screen (an iPhone
+   with Safari's bars showing) drops the paths' lines, so the three ways in are on the first screen. */
+.proofHead > span:last-child {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .proof {
+    margin-top: 16px;
+    padding: 11px 14px 12px;
+  }
+
+  .proofHead > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .proofTitle {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .paths {
+    gap: 6px;
+    margin-top: 14px;
+  }
+
+  .pathText span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 640px) and (max-height: 760px) {
+  .path {
+    min-height: 46px;
+    padding: 6px 14px;
+  }
+
+  .pathText span {
+    display: none;
+  }
+}

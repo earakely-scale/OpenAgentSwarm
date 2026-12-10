@@ -1,5 +1,19 @@
 .hero {
-  padding-top: 40px;
+  padding-top: 24px;
+}
+
+.hero :global(p.lede) {
+  margin-top: 14px;
+}
+
+@media (min-width: 640px) {
+  .hero {
+    padding-top: 40px;
+  }
+
+  .hero :global(p.lede) {
+    margin-top: 20px;
+  }
 }
 
 @media (min-width: 980px) {

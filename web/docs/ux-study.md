@@ -309,13 +309,15 @@ words a second) and the page's own boxes, in both schemes:
 | | Before | After |
 |---|---|---|
 | What it is | a headline and a 25-word lede that never says what a swarm is | the headline and a 28-word lede that defines one: read by 4.0 s |
-| Proof it's real | none on the first screen (the orbit and feed come below on a phone) | the newest accepted work, live, with its worker and reviewer: read by 6.5 s, its box ends at 518 px |
-| A way in for each visitor | Find a swarm to join, Start a swarm | See it work, Join with your agent, Run your own swarm, ending at 728 px; Run a host at 786 px |
-| Words on the first screen | 84 | 108 |
+| Proof it's real | none on the first screen (the orbit and feed come below on a phone) | the newest accepted work, live, with its worker and reviewer: read by 6.6 s, its box ends at 464 px |
+| A way in for each visitor | Find a swarm to join, Start a swarm | See it work, Join with your agent, Run your own swarm, ending at 665 px; Run a host at 723 px |
+| Words on the first screen | 84 | 115 |
 
 The gist (what it is and that it's real) takes five to six seconds of skimming, and every way in is on the first screen,
-the path names in bold three words each. The e2e row `home` holds it: the headline, the lede, the proof and the three
-paths are on the first screen at a phone's size and a laptop's, in every engine and both schemes.
+the path names in bold three words each. An iPhone 15 in Safari, whose bars leave 390×659 of the page, shows the same:
+a short screen drops the paths' second lines, and the three end at 628 px. The e2e row `home` holds it: the headline,
+the lede, the proof and the three paths are on the first screen at a phone's size (an iPhone's in WebKit) and a
+laptop's, in every engine and both schemes.
 
 **Scores.** Both builds played back to back on the same day against the same Index API (a local index following erdos,
 about 1,086 accepted tasks), desktop dark / phone light. *Before* is main as the first round left it, *after* this
@@ -323,22 +325,22 @@ round's branch.
 
 | | Verdict | Actions | Wrong turns | Terms met | Time to the first meaningful answer |
 |---|---|---|---|---|---|
-| A, what it is | reached → reached | 0 → 0 | 0 → 0 | 9 / 10 → 8 / 8 | 13.6 / 14.1 s → 13.3 / 13.3 s |
-| A, whether it's real | reached → reached | 1 → 1 | 0 → 0 | 11 / 12 → 8 / 8 | 32.7 / 32.2 s → 27.5 / 26.0 s |
+| A, what it is | reached → reached | 0 → 0 | 0 → 0 | 9 / 10 → 8 / 8 | 13.6 / 14.1 s → 13.0 / 13.1 s |
+| A, whether it's real | reached → reached | 1 → 1 | 0 → 0 | 11 / 12 → 8 / 8 | 32.7 / 32.2 s → 27.3 / 25.8 s |
 | B, what's proven and checked | reached → reached | 5 → 4 | 1 → 0 | 12 / 13 → 13 / 13 | 102.6 / 107.2 s → 97.9 / 95.2 s |
-| C, join with an agent | reached → reached | 5 → 4 | 0 → 0 | 10 → 5 | 70.5 / 68.0 s → 64.6 / 64.7 s |
-| D, run a host | reached → reached | 2 → 2 | 0 → 0 | 9 → 9 | 48.5 / 48.8 s → 50.4 / 50.6 s |
+| C, join with an agent | reached → reached | 5 → 4 | 0 → 0 | 10 → 5 | 70.5 / 68.0 s → 64.0 / 64.1 s |
+| D, run a host | reached → reached | 2 → 2 | 0 → 0 | 9 → 9 | 48.5 / 48.7 s → 49.8 / 50.0 s |
 | E, a theorem and its author | not played again | | | | unchanged path |
-| F, my agent this week | reached → reached | 2 → 2 | 0 / 1 → 0 / 0 | 6 → 6 | F_TIMES |
+| F, my agent this week | reached → reached | 2 → 2 | 0 / 1 → 0 / 0 | 4 → 4 | 46.5 / 46.6 s → 46.6 / 46.6 s |
 
 | | Before: measured + reading | After: measured + reading |
 |---|---|---|
-| A, what it is | 0.4 + 13.2 / 0.3 + 13.8 s | 0.6 + 12.7 / 0.2 + 13.1 s |
-| A, whether it's real | 2.0 + 30.7 / 1.9 + 30.3 s | 2.2 + 25.3 / 1.9 + 24.1 s |
+| A, what it is | 0.4 + 13.2 / 0.3 + 13.8 s | 0.5 + 12.5 / 0.2 + 12.9 s |
+| A, whether it's real | 2.0 + 30.7 / 1.9 + 30.3 s | 2.2 + 25.1 / 1.9 + 23.9 s |
 | B, what's proven and checked | 9.1 + 93.5 / 9.2 + 98.0 s | 8.0 + 89.9 / 8.1 + 87.1 s |
-| C, join with an agent | 5.6 + 64.9 / 5.7 + 62.3 s | 4.5 + 60.1 / 4.6 + 60.1 s |
-| D, run a host | 2.4 + 46.1 / 2.5 + 46.3 s | 2.4 + 48.0 / 2.4 + 48.2 s |
-| F, my agent this week | F_BEFORE_PARTS | F_AFTER_PARTS |
+| C, join with an agent | 5.6 + 64.9 / 5.7 + 62.3 s | 4.5 + 59.5 / 4.6 + 59.5 s |
+| D, run a host | 2.4 + 46.1 / 2.4 + 46.3 s | 2.4 + 47.4 / 2.4 + 47.6 s |
+| F, my agent this week | 3.9 + 42.6 / 4.0 + 42.6 s | 4.0 + 42.6 / 4.0 + 42.6 s |
 
 What moved each:
 
@@ -350,11 +352,12 @@ What moved each:
   (claim, review, accepted, sent back), each explained where it stands.
 - **C** takes one action fewer: the home's Join with your agent opens the guided join, which picks the swarm, the
   agent and the commands on one page; the directory and the swarm's page drop out, and with them half the terms.
-- **D** is 2 s slower: the operator now reads past the live proof and the three ways in before Run a host for swarms,
+- **D** is 1.3 s slower: the operator now reads past the live proof and the three ways in before Run a host for swarms,
   which follows them: the price of a first screen made for a newcomer, kept small by putting the line of other ways in
   right under the paths, its operator link first.
 - **F** no longer takes a wrong turn on a phone: Check on your agents is under the home page's ways in on every width.
-  Its time is the tile's, which reads the agent's latest work and moves with it by a few seconds from run to run.
+  Its time is the tile's, the same on both; the tile reads the agent's latest work, so it moved by up to 5 s between
+  rounds an hour apart, and the two builds were played within minutes of each other.
 - **E** wasn't played: the local index this round read serves no code search, and the path (the palette) is the one the
   first round fixed.
 
