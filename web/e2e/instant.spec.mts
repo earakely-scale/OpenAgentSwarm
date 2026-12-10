@@ -243,6 +243,24 @@ test.describe("moving around a swarm", () => {
     expect(loads, "the router made the move: the browser loaded no page of its own").toEqual([`${BIG}/tasks`]);
   });
 
+  test("a read of the page in flight as the reader leaves by the address bar lets them go, its address's fragment and all", async ({ page }) => {
+    // The network with an agent picked, which its address holds, and its read of itself held, so that the browser's
+    // navigation meets the read in flight: Safari and Firefox call it off, and Next loads the page's own address again.
+    await open(page, `${BIG}/network#a=founder`);
+    let sent!: () => void;
+    const out = new Promise<void>((r) => (sent = r));
+    await page.route(
+      (url) => url.pathname === `${BIG}/network` && url.searchParams.has("_rsc"),
+      (route) => (route.request().headers()["next-router-prefetch"] ? route.continue() : (sent(), new Promise<void>(() => {}))),
+    );
+    await page.evaluate(() => (window as unknown as { next: { router: { refresh: () => void } } }).next.router.refresh());
+    await out;
+    await page.goto(`${BIG}/agents/founder`);
+    await expect(page, "the reader reaches the page they asked for").toHaveURL(`${BIG}/agents/founder`);
+    await expect(page.getByRole("heading", { level: 1, name: "founder" })).toBeVisible();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
   test("keys stepping through a list fetch the whole page only of the item they stop on", async ({ page }, info) => {
     test.skip(!!info.project.use.hasTouch, "the list's keys are a keyboard's");
     await open(page, `${BIG}/tasks`);
