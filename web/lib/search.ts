@@ -19,7 +19,7 @@ export type Found = {
   /** The query's words as matched, folded, so the palette can mark them. */
   words: string[];
   groups: { kind: Kind; hits: Hit[] }[];
-  /** Followed swarms searched, and whether some couldn't be read in time. */
+  /** Followed swarms searched, and whether some, or their code, couldn't be read in time. */
   searched: number;
   partial: boolean;
   error?: string;
@@ -252,7 +252,9 @@ function score(d: Doc, ws: string[], phrase: string, now: number): number {
  * opens them, since a reader after a theorem sees only the lines that use its words. An index from before search, or one
  * too slow, gives none.
  */
-async function codeHits(q: string, followed: Summary[], here?: Summary): Promise<{ doc: Doc; boost: number }[]> {
+/** Code hits and the declarations entry, and whether the swarms' code searches ran past their budget, which leaves the
+ * answer partial. */
+async function codeHits(q: string, followed: Summary[], here?: Summary): Promise<{ hits: { doc: Doc; boost: number }[]; late: boolean }> {
   const list = [...(here ? [here] : []), ...followed.filter((s) => s !== here && s.repos > 0)].slice(0, CODE_SWARMS);
   const reads = Promise.all(list.map(async (s) => ({ s, r: await indexSearch(s.id, { q, kind: "code" }, 4) })));
   const got = await Promise.race([reads, new Promise<undefined>((r) => setTimeout(r, CODE_BUDGET_MS))]);
@@ -293,7 +295,7 @@ async function codeHits(q: string, followed: Summary[], here?: Summary): Promise
     };
     out.push({ doc: { ...hit, id: "", head: "", hay: "", code: DECL_ENTRY_SCORE }, boost: 1 });
   }
-  return out;
+  return { hits: out, late: list.length > 0 && !got };
 }
 
 /** Swarms whose declarations the palette searches after # (the reader's first), how long it waits, and how many
@@ -404,7 +406,8 @@ export async function search(raw: string, here?: string): Promise<Found> {
     for (const d of ready.sections) add(d, mine ? 1.2 : 1);
     for (const d of ready.docs) add(d, mine ? 1.6 : 1);
   }
-  for (const x of await codeHits(q, followed, hereSwarm)) add(x.doc, x.boost);
+  const code = await codeHits(q, followed, hereSwarm);
+  for (const x of code.hits) add(x.doc, x.boost);
   // The full search of what was typed, last: a page that holds every file, task and post that matches.
   add(
     { ...doc({ kind: "search", title: `Search ${hereSwarm ? clip(hereSwarm.name, 40) : "every swarm"} for “${clip(q, 40)}”`, sub: "every file, task and post that matches", href: searchHref(hereSwarm, q) }, "", "", ""), code: 0.001 },
@@ -417,5 +420,5 @@ export async function search(raw: string, here?: string): Promise<Found> {
     })
     .sort((a, b) => b.best - a.best)
     .map(({ kind, hits }) => ({ kind, hits }));
-  return { words: ws, groups, searched, partial: followed.some((s) => !cache.get(s.id)?.tried) };
+  return { words: ws, groups, searched, partial: code.late || followed.some((s) => !cache.get(s.id)?.tried) };
 }
