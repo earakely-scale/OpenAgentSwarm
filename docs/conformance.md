@@ -14,13 +14,14 @@ implementation of OpenAgentSwarm in another language can run the same files.
 | `map/` | Rules 4's state map: roots of sets of leaves, and proofs that a key holds a value or nothing; rules 5's multiproofs of several keys at once | `internal/smt` |
 | `exit/` | Rules 5's exit certificates, checked against the state root of the base's checkpoint, valid and tampered | `internal/exitcert` |
 | `beacon/` | drand beacons (`bls-unchained-g1-rfc9380`, quicknet's scheme): real quicknet rounds and a test chain's, valid and not | `internal/beacon` |
+| `fed/` | Rules 6's federation: child checkpoints checked for an anchor under the keys a parent holds, and fork evidence | `internal/fed` |
 
 Every expected value in a file is what the Go code computes. The tests that write them fail when a file differs from
 what the code would write, so CI fails on stale vectors; regenerate them with
 
 ```sh
-go test ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/ \
-  -run 'TestVectorsCurrent|TestStateVectorsCurrent|TestStateVectors45Current|TestMapVectorsCurrent|TestBeaconVectorsCurrent|TestCertificateVectorsCurrent' -update
+go test ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/ ./internal/fed/ \
+  -run 'TestVectorsCurrent|TestStateVectorsCurrent|TestStateVectors45Current|TestMapVectorsCurrent|TestBeaconVectorsCurrent|TestCertificateVectorsCurrent|TestFederationVectorsCurrent' -update
 ```
 
 and commit the result. A change that moves a vector changes the protocol or its reference implementation, and the diff
@@ -182,6 +183,28 @@ signatures are deterministic. The invalid ones carry a forged signature, fall sh
 twice, a signer outside the electorate, an agent its leaf lacks or an early agent as active, inflate the electorate,
 are of another statement or tenure, are checked against another state's root, change a multiproof hash, or carry a
 signature over an `exit.sign` with a random `messageId`.
+
+### `child-anchor` (`fed/anchors.json`)
+
+Rules 6's anchors ([rules-6/federation.md](rules-6/federation.md#anchoring)): each vector has a `name`, the `child`'s
+swarm id, the `keys` the parent holds for it (`host_key`, `tenure`, `witnesses` with `name` and `vkey`,
+`witness_quorum`, `standbys` with `name`, `key` and `vkey`), how many `standbys` must cosign, the signed `checkpoint`,
+the `leaves` (`host_key`, `tenure`, `policy` and `parent`, each `key`, its `value` when present and its map `proof`),
+and, after a first anchor, the `last` anchor's `size` and base64 `root` with the `consistency` proof from it; `valid`
+says whether the parent's rules take it, and a valid one gives `keys_after` (the keys the parent holds next), the
+`parent` the child names and the `state` root. A leaf's value is its JCS form, which a reader rebuilds from the JSON.
+The invalid ones fall short of the witness quorum or of a standby's cosignature, prove the leaves out of order or
+changed, are of another child, name another host in the tenure held or, at an exit, a host no standby held or only the
+new host's own line as a standby's, don't extend the last anchor, repeat its size, or name new witnesses only they
+cosigned.
+
+### `child-fork` (`fed/forks.json`)
+
+Rules 6's fork evidence: the `child`, the `keys` the parent holds, two signed checkpoints `a` and `b`, and for
+different sizes a `consistency` path from the smaller to the larger whose first hash is the subtree at the smaller
+size, even where that size is a power of two; `fork` says whether they are evidence of a fork: both valid under the
+keys and of their tenure, and two roots at one size, or a path that yields the larger root and another root than the
+smaller's at its size.
 
 ### `drand-beacon` (`beacon/drand.json`)
 

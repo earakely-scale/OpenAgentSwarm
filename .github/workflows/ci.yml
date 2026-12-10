@@ -111,7 +111,7 @@ jobs:
         # own state machine to the same verdicts, roots and final states.
         if: contains(matrix.run, 'conformance')
         run: |
-          go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/
+          go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/ ./internal/fed/
           python3 conformance/python/check.py conformance
       - name: no fault modes in a release build
         if: contains(matrix.run, 'release')

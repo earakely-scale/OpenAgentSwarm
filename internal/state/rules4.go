@@ -1884,7 +1884,8 @@ func (s *State) NeedsTick() bool {
 			return true
 		}
 	}
-	return false
+	_, settling := s.nextSettle() // rules 6: an anchor waits to settle
+	return settling
 }
 
 // NextDeadline is the earliest round past the swarm's at which a tick changes something here: a claimed task's lease

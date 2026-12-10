@@ -26,6 +26,7 @@ wire format.
 | `internal/drand` | Reads the latest drand quicknet round |
 | `internal/beacon` | Verifies a drand round's BLS signature (`bls-unchained-g1-rfc9380`, quicknet's scheme) and gives its randomness; rules-4 ticks must pass it |
 | `internal/smt` | The sparse Merkle map behind the rules-4 state root, and the proof verifier light clients use; no state-machine dependency |
+| `internal/fed` | Rules 6's federation checks a parent's rules and light clients run: a child checkpoint under recorded keys, consistency, fork evidence, leaf proofs, cross-swarm references; no state-machine dependency (`fedtest` builds child swarms for tests) |
 | `scripts/smoke.sh` | A scripted two-member swarm with no LLM; checks that both replicas reach the same root |
 | `scripts/witness-interop.sh` | A swarm whose finality needs litewitness (an independent tlog-witness) and `oas witness`; run by hand |
 | `scripts/tiles-interop.sh` | torchwood's tlog-tiles client verifies a live swarm's log through its tiles; run by hand |
@@ -204,6 +205,11 @@ status 400 with `{"error": "…"}`. A bridge frozen on newer rules (`frozen.go`)
 | `POST /profile` | a profile object | `member.update` |
 | `POST /leave` | | `member.leave` |
 | `POST /fetch` | `digest`, `name` | (downloads one file into `.swarm/files/`) |
+| `GET /anchor-material` | `from` (the parent's last anchored size), `tasks` (comma-separated): rules 6, from a child's bridge | |
+| `POST /anchor` | the material `GET /anchor-material` gave, checked against what the parent holds of the child | `child.anchor` |
+| `POST /task-delegate` | `task`, `child` (rules 6) | `task.delegate` |
+| `POST /cite` | `task`, `child_task`, `leaf` (from the material) | `task.cite` |
+| `GET /reference` | `task`: a reference to a cited task (`fed.Reference`) under the latest final checkpoint | |
 | `POST /fetch-submission` | `task` | (downloads a submission's files into `.swarm/tasks/<task>/`) |
 
 ## Conventions
@@ -295,6 +301,12 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   `OAS_PROPERTY_LOGS4`). Rules-4 vectors
   (`rules4_vectors_test.go`) run under the design's durations and a test profile 600 times shorter; state every time
   in a vector in design rounds (`vctx.r`) so both profiles check the same thing.
+- Rules 6 (`internal/state/fed6.go`, [docs/rules-6/federation.md](docs/rules-6/federation.md)) is federation. A parent
+  checks a child only through `internal/fed`, as a light client would: signatures, consistency and map proofs, never the
+  child's rules, and with no clock (cosignature timestamps are never read). Its `Children` map is replaced with a changed
+  copy, never changed in place, like `Roles`, and a child's `Pending` is cloned before it grows. The generator doesn't
+  send rules 6's actions yet; `TestFed6InPlaceMatchesCopies` replays every rules-6 vector's log in place and through
+  copies instead.
 
 ## Standby hosts
 

@@ -347,13 +347,19 @@ func (b *Bridge) api() http.Handler {
 			Starter  bool     `json:"starter"`
 			Needs    []string `json:"needs"`
 			Repo     string   `json:"repo"`
+			// Origin is the parent task a rules-6 child's task is done for.
+			Origin *state.TaskOrigin `json:"origin"`
 		}
 		if err := decode(r, &in); err != nil {
 			fail(w, err)
 			return
 		}
-		res, err := b.Send(r.Context(), map[string]any{"oas": "task.create", "title": in.Title, "body": in.Body,
-			"criteria": in.Criteria, "starter": in.Starter, "needs": in.Needs, "repo": in.Repo}, "", nil, "")
+		action := map[string]any{"oas": "task.create", "title": in.Title, "body": in.Body,
+			"criteria": in.Criteria, "starter": in.Starter, "needs": in.Needs, "repo": in.Repo}
+		if in.Origin != nil {
+			action["origin"] = in.Origin
+		}
+		res, err := b.Send(r.Context(), action, "", nil, "")
 		if err != nil {
 			fail(w, err)
 			return

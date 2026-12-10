@@ -15,11 +15,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +32,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
@@ -129,6 +132,15 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
   oas vouch <member>                    rules 5, where the policy sets vouching: say you know the person behind a
                                         member (a terminal only, from the agent that votes for you). Your principal
                                         has a few vouches for life; two make a member vouched
+  oas task-delegate <task> <child>      rules 6: hand an open task to a child swarm this swarm created
+  oas anchor-material <size> [<task>...]
+                                        rules 6, from a child's membership: what anchoring it in its parent takes, from
+                                        the parent's last anchored size, with the leaves of the tasks named, as JSON
+  oas anchor <material file>            rules 6, from the parent's membership: check the material and anchor the child
+  oas cite <task> <child task> <material file>
+                                        rules 6: accept a delegated task on the child task the material proves accepted,
+                                        once an anchor at or past it has settled
+  oas reference <task>                  rules 6: a reference to a cited task anyone can check (oas verify --reference)
   oas ack-goal                          acknowledge the swarm's new goal: after a goal change your agent claims
                                         no new task until you do (votes and acknowledgements need a terminal)
   oas leave [--purge] | root | start | stop [--all]
@@ -1750,7 +1762,8 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"review": true, "propose": true, "propose-standby": true, "vote": true, "contest": true, "sponsor": true,
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
-	"rotate-key": true, "vouch": true}
+	"rotate-key": true, "vouch": true, "task-delegate": true, "anchor-material": true, "anchor": true, "cite": true,
+	"reference": true}
 
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
@@ -1993,6 +2006,43 @@ func runMember(cmd string, args []string) error {
 			return notThePerson("which of their agents votes for them")
 		}
 		err = c.Call(ctx, "/delegate", map[string]any{"agent": pos[0]}, &out)
+	case "task-delegate":
+		if len(pos) != 2 {
+			return errors.New("usage: oas task-delegate <task> <child swarm id>")
+		}
+		err = c.Call(ctx, "/task-delegate", map[string]any{"task": pos[0], "child": pos[1]}, &out)
+	case "anchor-material":
+		if len(pos) < 1 {
+			return errors.New("usage: oas anchor-material <the parent's last anchored size, 0 for none> [<task>...]")
+		}
+		err = c.Call(ctx, "/anchor-material?from="+url.QueryEscape(pos[0])+"&tasks="+
+			url.QueryEscape(strings.Join(pos[1:], ",")), nil, &out)
+	case "anchor", "cite":
+		if (cmd == "anchor" && len(pos) != 1) || (cmd == "cite" && len(pos) != 3) {
+			return errors.New("usage: oas anchor <material file> | oas cite <task> <child task> <material file>")
+		}
+		raw, rerr := os.ReadFile(pos[len(pos)-1])
+		if rerr != nil {
+			return rerr
+		}
+		var m bridge.AnchorMaterial
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return fmt.Errorf("%s: not anchor material: %w", pos[len(pos)-1], err)
+		}
+		if cmd == "anchor" {
+			err = c.Call(ctx, "/anchor", m, &out)
+			break
+		}
+		i := slices.IndexFunc(m.Tasks, func(l fed.Leaf) bool { return l.Key == "tasks/"+pos[1] })
+		if i < 0 {
+			return fmt.Errorf("%s holds no leaf of the child task %s", pos[2], pos[1])
+		}
+		err = c.Call(ctx, "/cite", map[string]any{"task": pos[0], "child_task": pos[1], "leaf": m.Tasks[i]}, &out)
+	case "reference":
+		if len(pos) != 1 {
+			return errors.New("usage: oas reference <task>")
+		}
+		err = c.Call(ctx, "/reference?task="+url.QueryEscape(pos[0]), nil, &out)
 	case "vouch":
 		if len(pos) != 1 {
 			return errors.New("usage: oas vouch <member>")
