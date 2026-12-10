@@ -1,0 +1,259 @@
+------------------------------- MODULE Anchor -------------------------------
+(***************************************************************************)
+(* Anchoring a child swarm in its parent's log (rules 6, docs/rules-6/).  *)
+(* The child is a log of entries whose host signs checkpoints that its    *)
+(* witnesses cosign; a host of tenure 0 may be faulty and sign any log,   *)
+(* and the witnesses in FaultyW cosign anything. An exit moves the child  *)
+(* to the next tenure: the new, honest host carries a witnessed base and  *)
+(* appends its host.exit ("x"). The parent's log is a sequence of events  *)
+(* its rules accepted: an anchor of a witnessed child checkpoint, the     *)
+(* settling of an anchor once its window passed, a citation of an entry   *)
+(* in a settled anchor, fork evidence, and a rebind its voters passed.    *)
+(* The parent's host may exit too, which cuts its log back to any point.  *)
+(* The child's bridges remember the newest anchor they saw, which an      *)
+(* anchor's window lets them see before it settles.                       *)
+(*                                                                         *)
+(* Consistency, Settle, KeepAnchors and SameTenure switch on the rules    *)
+(* the design adds; off, the model is a parent without them, whose        *)
+(* counterexamples the *-prefix configs keep.                             *)
+(***************************************************************************)
+EXTENDS Naturals, FiniteSets, Sequences, TLC
+
+CONSTANTS
+    Witnesses,      \* the child's witnesses
+    FaultyW,        \* the witnesses that cosign anything
+    Quorum,         \* the child's witness_quorum
+    Vals,           \* the entries a member can send; two let a faulty host fork
+    MaxLen,         \* bound on a child log's length, genesis included
+    MaxSigned,      \* bound on the checkpoints the child's hosts sign
+    MaxTenure,      \* bound on the child's exits
+    MaxParent,      \* bound on the parent's anchors, settlings and citations
+    MaxParentExits, \* bound on the parent's exits
+    FaultyHost,     \* the child's first host may sign two histories
+    Rebind,         \* the parent's voters may rebind a child whose anchors can't go on
+    Consistency,    \* the parent's rules take an anchor only if it extends the last one
+    Settle,         \* a citation needs a settled anchor: one the child's bridges saw in its window
+    KeepAnchors,    \* a child bridge signs no exit whose base is below the newest anchor it saw
+    SameTenure      \* fork evidence is two checkpoints of one tenure, the tenure of the last anchor
+
+ASSUME Quorum \in 1..Cardinality(Witnesses) /\ FaultyW \subseteq Witnesses
+ASSUME MaxLen >= 2 /\ MaxSigned >= 1 /\ MaxTenure \in Nat /\ MaxParent \in Nat /\ MaxParentExits \in Nat
+ASSUME {FaultyHost, Rebind, Consistency, Settle, KeepAnchors, SameTenure} \subseteq BOOLEAN
+
+Genesis == <<"g">>
+ExitEntry == "x"
+\* Every log a faulty first host can sign.
+ZeroLogs == {Genesis \o s : s \in UNION {[1..n -> Vals] : n \in 0..(MaxLen - 1)}}
+NoCp == [t |-> 0, log |-> <<>>]
+
+VARIABLES
+    ten,     \* the child's tenure
+    hlog,    \* the log the child's current host serves its members and standbys
+    signed,  \* the checkpoints the child's hosts signed: [t, log]
+    cos,     \* the cosignatures: <<witness, checkpoint>>
+    seen,    \* the newest anchor the child's bridges saw (kept on disk, so a parent exit doesn't take it back)
+    plog,    \* the parent's log of federation events: [k, cp, i]
+    pexits
+
+vars == <<ten, hlog, signed, cos, seen, plog, pexits>>
+
+IsPrefix(s, t) == Len(s) <= Len(t) /\ SubSeq(t, 1, Len(s)) = s
+Compatible(s, t) == IsPrefix(s, t) \/ IsPrefix(t, s)
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
+Cosigners(cp) == {w \in Witnesses : <<w, cp>> \in cos}
+Witnessed(cp) == Cardinality(Cosigners(cp)) >= Quorum
+Event(k, cp, i) == [k |-> k, cp |-> cp, i |-> i]
+
+Idx(k) == {j \in 1..Len(plog) : plog[j].k = k}
+\* A rebind starts the parent's anchors of the child again from the checkpoint its voters named.
+EpochStart == IF Idx("rebind") = {} THEN 0 ELSE Max(Idx("rebind"))
+ChainIdx == {j \in Idx("anchor") \cup Idx("rebind") : j >= EpochStart}
+Last == IF ChainIdx = {} THEN NoCp ELSE plog[Max(ChainIdx)].cp
+Forked == \E j \in Idx("fork") : j > EpochStart
+Settled(cp) == \E j \in Idx("settle") : plog[j].cp = cp
+SettledCps == {plog[j].cp : j \in Idx("settle")}
+LastSettled == IF SettledCps = {} THEN NoCp
+               ELSE CHOOSE c \in SettledCps : \A d \in SettledCps : Len(d.log) <= Len(c.log)
+Cited(log) == \E j \in Idx("cite") : SubSeq(plog[j].cp.log, 1, plog[j].i) = log
+Full == Cardinality(Idx("anchor") \cup Idx("settle") \cup Idx("cite")) >= MaxParent
+\* Two witnessed checkpoints of one tenure that neither extends: proof that the child's host showed two histories and
+\* that the witnesses' quorum let it.
+ForkPair(c1, c2) == c1 \in signed /\ c2 \in signed /\ Witnessed(c1) /\ Witnessed(c2)
+                    /\ ~Compatible(c1.log, c2.log)
+                    /\ (SameTenure => c1.t = c2.t /\ c1.t = Last.t)
+LiveFork == \E c1, c2 \in signed : ForkPair(c1, c2)
+
+TypeOK ==
+    /\ ten \in 0..MaxTenure
+    /\ hlog \in Seq(Vals \cup {"g", ExitEntry}) /\ Len(hlog) <= MaxLen
+    /\ \A c \in signed : c.t \in 0..MaxTenure /\ Len(c.log) <= MaxLen
+    /\ cos \subseteq Witnesses \X signed
+    /\ seen \in Seq(Vals \cup {"g", ExitEntry})
+    /\ \A j \in 1..Len(plog) : plog[j].k \in {"anchor", "settle", "cite", "fork", "rebind"}
+    /\ pexits \in 0..MaxParentExits
+
+Init ==
+    /\ ten = 0 /\ hlog = Genesis /\ signed = {} /\ cos = {} /\ seen = <<>>
+    /\ plog = <<>> /\ pexits = 0
+
+(******************************* The child ********************************)
+
+\* A member's entry, logged by the current host.
+Send(v) ==
+    /\ Len(hlog) < MaxLen
+    /\ hlog' = Append(hlog, v)
+    /\ UNCHANGED <<ten, signed, cos, seen, plog, pexits>>
+
+\* The host signs a checkpoint of the log it serves; a faulty first host signs any log it likes.
+Sign(log) ==
+    /\ \/ log = hlog
+       \/ FaultyHost /\ ten = 0 /\ log \in ZeroLogs
+    /\ [t |-> ten, log |-> log] \notin signed /\ Cardinality(signed) < MaxSigned
+    /\ signed' = signed \cup {[t |-> ten, log |-> log]}
+    /\ UNCHANGED <<ten, hlog, cos, seen, plog, pexits>>
+
+\* A witness cosigns a checkpoint of the tenure's origin only if it extends the last one it cosigned there; a faulty
+\* witness cosigns anything. (Cosigning an earlier tenure's checkpoints after an exit adds nothing a cosignature before
+\* it didn't.)
+Cosign(w, cp) ==
+    /\ cp \in signed /\ cp.t = ten /\ <<w, cp>> \notin cos
+    /\ w \in FaultyW \/ \A c \in signed : <<w, c>> \in cos /\ c.t = cp.t => IsPrefix(c.log, cp.log)
+    /\ cos' = cos \cup {<<w, cp>>}
+    /\ UNCHANGED <<ten, hlog, signed, seen, plog, pexits>>
+
+\* The child's bridges read the parent's newest anchor and keep it if their replica holds it. One that doesn't is the
+\* evidence ReportFork posts, or a reason not to let the anchor settle.
+SeeAnchor ==
+    /\ Last /= NoCp
+    /\ IsPrefix(Last.log, hlog) /\ ~IsPrefix(Last.log, seen)
+    /\ seen' = Last.log
+    /\ UNCHANGED <<ten, hlog, signed, cos, plog, pexits>>
+
+\* An exit: two-thirds of the child's exit electorate sign a base, a witnessed checkpoint of this tenure that the target
+\* standby cosigned, and the standby takes over from it, logging its host.exit at the base.
+Exit(cp) ==
+    /\ ten < MaxTenure
+    /\ cp \in signed /\ cp.t = ten /\ Witnessed(cp) /\ Len(cp.log) < MaxLen
+    /\ KeepAnchors => IsPrefix(seen, cp.log)
+    /\ ten' = ten + 1
+    /\ hlog' = Append(cp.log, ExitEntry)
+    /\ UNCHANGED <<signed, cos, seen, plog, pexits>>
+
+(******************************* The parent *******************************)
+
+\* child.anchor: the parent's rules check the checkpoint's signatures and its witness quorum, that it is of the last
+\* anchor's tenure or a later one, and, with Consistency, a consistency proof from the last anchor.
+Anchor(cp) ==
+    /\ cp \in signed /\ Witnessed(cp) /\ ~Forked /\ ~Full
+    /\ cp.t >= Last.t
+    /\ IF Consistency THEN IsPrefix(Last.log, cp.log) /\ cp.log /= Last.log
+       ELSE cp.t > Last.t \/ Len(cp.log) > Len(Last.log)
+    /\ plog' = Append(plog, Event("anchor", cp, 0))
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+
+\* A tick past an anchor's window settles it. With Settle, the window is long enough for the child's bridges to see the
+\* anchor and to object to one their replicas don't hold; the model gives them that time by settling only an anchor
+\* they kept.
+SettleAnchor(j) ==
+    /\ j \in Idx("anchor") \cup Idx("rebind") /\ j >= EpochStart /\ ~Forked /\ ~Full
+    /\ ~Settled(plog[j].cp)
+    /\ Settle => IsPrefix(plog[j].cp.log, seen)
+    /\ plog' = Append(plog, Event("settle", plog[j].cp, 0))
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+
+\* task.cite: a parent task delegated to the child is accepted on a proof that the child accepted its result, the
+\* entry at position i, in an anchor's state: with Settle a settled anchor, without it any.
+Cite(j, i) ==
+    /\ j \in Idx("anchor") \cup Idx("rebind") /\ ~Forked /\ ~Full
+    /\ Settle => Settled(plog[j].cp)
+    /\ i \in 2..Len(plog[j].cp.log) /\ plog[j].cp.log[i] \in Vals
+    /\ ~Cited(SubSeq(plog[j].cp.log, 1, i))
+    /\ plog' = Append(plog, Event("cite", plog[j].cp, i))
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+
+\* child.fork: anyone posts two checkpoints the parent's rules can check; the child is frozen.
+ReportFork(c1, c2) ==
+    /\ ~Forked /\ ForkPair(c1, c2)
+    /\ plog' = Append(plog, Event("fork", c1, 0))
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+
+\* child.rebind: the parent's voters name a witnessed checkpoint of the child's current tenure to anchor from, when the
+\* child is frozen or its log no longer extends the last anchor. The rules take it only if it extends every settled
+\* anchor, so what was cited stays.
+DoRebind(cp) ==
+    /\ Rebind
+    /\ Forked \/ ~IsPrefix(Last.log, hlog)
+    /\ cp \in signed /\ cp.t = ten /\ Witnessed(cp) /\ IsPrefix(cp.log, hlog)
+    /\ IsPrefix(LastSettled.log, cp.log)
+    /\ Cardinality(Idx("rebind")) < MaxTenure + 1
+    /\ plog' = Append(plog, Event("rebind", cp, 0))
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen, pexits>>
+
+\* The parent's host fails and its members leave it: the log goes back to a base, and what came after is posted again.
+ParentExit(k) ==
+    /\ pexits < MaxParentExits /\ k < Len(plog)
+    /\ plog' = SubSeq(plog, 1, k)
+    /\ pexits' = pexits + 1
+    /\ UNCHANGED <<ten, hlog, signed, cos, seen>>
+
+Next ==
+    \/ \E v \in Vals : Send(v)
+    \/ \E l \in ZeroLogs \cup {hlog} : Sign(l)
+    \/ \E w \in Witnesses, cp \in signed : Cosign(w, cp)
+    \/ SeeAnchor
+    \/ \E cp \in signed : Exit(cp)
+    \/ \E cp \in signed : Anchor(cp)
+    \/ \E j \in 1..Len(plog) : SettleAnchor(j)
+    \/ \E j \in 1..Len(plog), i \in 2..MaxLen : Cite(j, i)
+    \/ \E c1, c2 \in signed : ReportFork(c1, c2)
+    \/ \E cp \in signed : DoRebind(cp)
+    \/ \E k \in 0..Len(plog) : ParentExit(k)
+
+Spec == Init /\ [][Next]_vars
+
+\* The honest witnesses are interchangeable (safety configs only).
+Sym == Permutations(Witnesses \ FaultyW)
+
+\* For the liveness configs: fork evidence, once it exists, is posted.
+FairSpec == Spec /\ WF_vars(\E c1, c2 \in signed : ReportFork(c1, c2))
+
+(****************************** Properties *********************************)
+
+\* The parent's anchors of the child, from its last rebind on, are one history: each extends the one before.
+AnchorChain ==
+    \A a, b \in ChainIdx : a < b => IsPrefix(plog[a].cp.log, plog[b].cp.log)
+
+\* A settled anchor stays under every anchor and rebind the parent logs after it.
+SettledKept ==
+    \A s \in Idx("settle"), j \in Idx("anchor") \cup Idx("rebind") :
+        s < j => IsPrefix(plog[s].cp.log, plog[j].cp.log)
+
+\* Every result the parent cites is in a checkpoint the child's witness quorum cosigned.
+CitedWitnessed ==
+    \A j \in Idx("cite") : Witnessed(plog[j].cp)
+
+\* The safety core: every result the parent's log cites is in the history the child's members hold, through every exit
+\* of the child and of the parent.
+CitedKept ==
+    \A j \in Idx("cite") : IsPrefix(SubSeq(plog[j].cp.log, 1, plog[j].i), hlog)
+
+\* Once fork evidence is logged, the parent anchors, settles and cites nothing of the child until its voters rebind it.
+ForkFreezes ==
+    \A f \in Idx("fork"), j \in Idx("anchor") \cup Idx("settle") \cup Idx("cite") :
+        (f < j) => \E r \in Idx("rebind") : f < r /\ r < j
+
+\* Fork evidence the parent logged shows two witnessed checkpoints of one tenure.
+NoFalseFork ==
+    \A f \in Idx("fork") : \E c1, c2 \in signed :
+        Witnessed(c1) /\ Witnessed(c2) /\ ~Compatible(c1.log, c2.log) /\ c1.t = c2.t
+
+\* With any two quorums sharing an honest witness, a tenure has one witnessed history.
+OneWitnessedHistory ==
+    \A c1, c2 \in signed : Witnessed(c1) /\ Witnessed(c2) /\ c1.t = c2.t => Compatible(c1.log, c2.log)
+
+Safety == TypeOK /\ AnchorChain /\ SettledKept /\ CitedWitnessed /\ CitedKept /\ ForkFreezes /\ NoFalseFork
+
+\* Liveness: a fork the parent can check is reported, and the child stays frozen until a rebind.
+ForkDetected == LiveFork ~> (Forked \/ ~LiveFork)
+
+=============================================================================

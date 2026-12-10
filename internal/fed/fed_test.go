@@ -1,0 +1,191 @@
+package fed_test
+
+import (
+	"strings"
+	"testing"
+
+	sumtlog "golang.org/x/mod/sumdb/tlog"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed/fedtest"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
+)
+
+const (
+	child  = "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	parent = "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+)
+
+func newChild(t *testing.T) *fedtest.Child {
+	t.Helper()
+	c := fedtest.New(child, parent, t.Name(), 3, 2, 2)
+	c.Append("e", 5)
+	return c
+}
+
+func TestAnchorChecks(t *testing.T) {
+	c := newChild(t)
+	k := c.Keys()
+	got, err := fed.CheckAnchor(child, k, 1, c.Checkpoint(2, 1), c.AnchorLeaves())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Checkpoint.Size != 5 || got.State != c.StateRoot() || got.Parent != parent || got.Keys.HostKey != k.HostKey {
+		t.Fatalf("checked %+v", got)
+	}
+	refuse := func(why string, k fed.Keys, standbys int, signed []byte, leaves []fed.Leaf, want string) {
+		t.Helper()
+		_, err := fed.CheckAnchor(child, k, standbys, signed, leaves)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want an error with %q", why, err, want)
+		}
+	}
+	refuse("one witness", k, 1, c.Checkpoint(1, 1), c.AnchorLeaves(), "1 of the 2 witness")
+	refuse("no standby", k, 1, c.Checkpoint(3, 0), c.AnchorLeaves(), "0 of the 1 standby")
+	refuse("leaves out of order", k, 1, c.Checkpoint(2, 1), c.Leaves("tenure", "host_key", "policy", "parent"), "in order")
+	other := newChild(t)
+	other.State.Set("tasks/t-0000000000", []byte(`{}`))
+	refuse("another state's leaves", k, 1, c.Checkpoint(2, 1), other.AnchorLeaves(), "leaf")
+	wrong := k
+	wrong.HostKey = fedtest.Key("host.example", "someone else").DIDKey()
+	refuse("another host", wrong, 1, c.Checkpoint(2, 1), c.AnchorLeaves(), "another host")
+	if _, err := fed.CheckAnchor("oas1other", k, 1, c.Checkpoint(2, 1), c.AnchorLeaves()); err == nil {
+		t.Error("an anchor of one swarm passed as another's")
+	}
+}
+
+// An exit takes the child to one of its standbys; the parent takes the new host only if it is one it recorded.
+func TestAnchorAcrossAnExit(t *testing.T) {
+	c := newChild(t)
+	k := c.Keys()
+	c.Host, c.Tenure = c.Standbys[0], 1
+	c.Sync()
+	c.Append("after", 2)
+	got, err := fed.CheckAnchor(child, k, 1, c.Checkpoint(2, 2), c.AnchorLeaves())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Keys.Tenure != 1 || got.Keys.HostKey != c.Standbys[0].DIDKey() {
+		t.Fatalf("keys %+v", got.Keys)
+	}
+	// The new host's own line doesn't count as a standby's.
+	if _, err := fed.CheckAnchor(child, k, 2, c.Checkpoint(2, 2), c.AnchorLeaves()); err == nil {
+		t.Error("the new host counted as its own standby")
+	}
+	stranger := newChild(t)
+	stranger.Host, stranger.Tenure = fedtest.Key("evil.example", "evil"), 1
+	stranger.Sync()
+	if _, err := fed.CheckAnchor(child, k, 1, stranger.Checkpoint(2, 1), stranger.AnchorLeaves()); err == nil ||
+		!strings.Contains(err.Error(), "isn't one of the standbys") {
+		t.Errorf("a host that no standby recorded took over: %v", err)
+	}
+}
+
+// New witnesses are taken only from a checkpoint both the old and the new quorum cosigned.
+func TestWitnessHandover(t *testing.T) {
+	c := newChild(t)
+	k := c.Keys()
+	old := c.Witnesses
+	fresh := []fedtest.Signer{fedtest.Key("n1.example", "n1"), fedtest.Key("n2.example", "n2"),
+		fedtest.Key("n3.example", "n3")}
+	c.Witnesses = fresh
+	c.Sync()
+	c.Witnesses = append(append([]fedtest.Signer{}, fresh...), old...)
+	both := c.Checkpoint(5, 1)
+	onlyNew := c.Checkpoint(3, 1)
+	c.Witnesses = append(append([]fedtest.Signer{}, old...), fresh...)
+	onlyOld := c.Checkpoint(2, 1)
+	c.Witnesses = fresh
+	got, err := fed.CheckAnchor(child, k, 1, both, c.AnchorLeaves())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Keys.Witnesses[0].Name != "n1.example" {
+		t.Fatalf("keys %+v", got.Keys)
+	}
+	if _, err := fed.CheckAnchor(child, k, 1, onlyNew, c.AnchorLeaves()); err == nil ||
+		!strings.Contains(err.Error(), "0 of the 2 witness") {
+		t.Errorf("new witnesses alone handed over: %v", err)
+	}
+	if _, err := fed.CheckAnchor(child, k, 1, onlyOld, c.AnchorLeaves()); err == nil ||
+		!strings.Contains(err.Error(), "handover") {
+		t.Errorf("old witnesses alone handed over: %v", err)
+	}
+}
+
+func TestExtends(t *testing.T) {
+	c := newChild(t)
+	first := c.Checkpoint(2, 1)
+	cp1, _ := tlog.ParseCheckpointText(strings.SplitN(string(first), "\n\n", 2)[0] + "\n")
+	c.Append("more", 4)
+	cp2, _ := tlog.ParseCheckpointText(strings.SplitN(string(c.Checkpoint(2, 1)), "\n\n", 2)[0] + "\n")
+	if err := fed.Extends(cp1.Size, cp1.Root, cp2, c.Consistency(cp1.Size)); err != nil {
+		t.Fatal(err)
+	}
+	if err := fed.Extends(cp1.Size, c.Root(3), cp2, c.Consistency(cp1.Size)); err == nil {
+		t.Error("a checkpoint extended a root it doesn't hold")
+	}
+	if err := fed.Extends(cp2.Size, cp2.Root, cp2, nil); err == nil {
+		t.Error("an anchor of the same size passed")
+	}
+}
+
+// The roots CheckFork computes from a path are the tree's roots at both sizes, for every pair of sizes.
+func TestForkPathRoots(t *testing.T) {
+	c := newChild(t)
+	c.Append("t", 35)
+	for n := int64(2); n <= c.Size(); n++ {
+		for m := int64(1); m < n; m++ {
+			p, err := fed.ForkProof(m, n, c.Log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, root, err := fed.RootsForTest(p, m, n)
+			if err != nil {
+				t.Fatalf("%d→%d: %v", m, n, err)
+			}
+			if old != c.Root(m) || root != c.Root(n) {
+				t.Fatalf("%d→%d: wrong roots", m, n)
+			}
+		}
+	}
+}
+
+func TestForkEvidence(t *testing.T) {
+	a := newChild(t)
+	b := newChild(t) // the same keys and the same first five entries
+	k := a.Keys()
+	a.Append("a", 3)
+	b.Append("b", 3)
+	ca, cb := a.Checkpoint(2, 0), b.Checkpoint(2, 0)
+	if err := fed.CheckFork(child, k, ca, cb, nil); err != nil {
+		t.Fatalf("same size, two roots: %v", err)
+	}
+	b.Append("b", 4)
+	cb = b.Checkpoint(2, 0)
+	for _, m := range []int64{8} {
+		p, err := fed.ForkProof(m, b.Size(), b.Log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fed.CheckFork(child, k, ca, cb, fed.EncodeProof(p)); err != nil {
+			t.Fatalf("a larger checkpoint that doesn't extend: %v", err)
+		}
+	}
+	// A checkpoint and its own extension are no fork, whatever path is offered.
+	a2 := a.Checkpoint(2, 0)
+	a.Append("a", 4)
+	p, _ := fed.ForkProof(8, a.Size(), a.Log)
+	if err := fed.CheckFork(child, k, a2, a.Checkpoint(2, 0), fed.EncodeProof(p)); err == nil {
+		t.Error("an extension passed as a fork")
+	}
+	// Nor is a pair one of whose checkpoints lacks the witness quorum.
+	if err := fed.CheckFork(child, k, a.Checkpoint(1, 0), cb, nil); err == nil {
+		t.Error("an unwitnessed checkpoint made a fork")
+	}
+	var bogus sumtlog.TreeProof
+	bogus = append(bogus, sumtlog.Hash{1}, sumtlog.Hash{2})
+	if err := fed.CheckFork(child, k, a2, cb, fed.EncodeProof(bogus)); err == nil {
+		t.Error("a made-up path made a fork")
+	}
+}
