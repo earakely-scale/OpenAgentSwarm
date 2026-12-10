@@ -230,11 +230,10 @@ held; with the window, their bridges never keep that anchor and it never settles
   `ANCHOR` ("the parent anchored this swarm's checkpoint of size 812, whose root this replica's entries don't give")
   and isn't kept. An anchor past its entries is kept: the parent's rules checked it against the child's witnesses.
 - The **exit rule**: a child's bridge signs no exit whose base is below the anchor in `parent-anchor.json`, and says
-  so (`ANCHOR: not signing the exit at base …`). The file is never cut back, so a parent exit that drops anchors
-  doesn't loosen it.
+  so (`ANCHOR: not signing the exit at base …`), and its exit notice names only a standby whose cosigned copy holds
+  the anchor. The file is never cut back, so a parent exit that drops anchors doesn't loosen it.
 - Still to come on the child's side: posting fork evidence itself (a bridge that holds a witnessed checkpoint
-  contradicting the anchor keeps it for a parent member to post), and preferring an exit target that holds the
-  anchor (a standby that cosigned it).
+  contradicting the anchor keeps it for a parent member to post).
 - A **parent's bridge** applies anchors and citations by the rules. If it also follows the child, it checks each anchor
   against its child replica, as a child's bridge does.
 
@@ -493,9 +492,9 @@ The prototype on this branch builds, under rules 6:
 
 Left to do, in the order they matter:
 
-1. The rest of the child's side: posting fork evidence from a child bridge, choosing an exit target that holds the
-   anchor, `parent_url` set at join (today it is a config field), and following a parent past keys its genesis and
-   later checkpoints don't hand over.
+1. The rest of the child's side: posting fork evidence from a child bridge, `parent_url` set at join (today it is a
+   config field), following a parent past keys its genesis and later checkpoints don't hand over, and an end-to-end
+   run of a child exit under a parent's anchor, with the chaos suite's faults.
 2. `child.rebind` and `child.adopt`, `parent.set`, and `policy.set` of `federation` and the child change types'
    windows.
 3. The Python checker's rules-6 state machine and `state6` vectors.
@@ -551,6 +550,6 @@ The owner delegated these; each has the answer the model and the prototype use, 
 16. **Who anchors, and how often?** *Recommended: any bridge in both swarms, when a citation waits on the child, and
     otherwise hourly while the child's log grows.* Anchors carry their own proof, so a race between two posters costs
     one refused entry.
-17. **Should the branch merge before the rest of the child's side is built?** *Recommended: not before the exit
-    target's choice and a chaos run of a child exit under a parent's anchor.* The exit rule is built, but an exit whose
-    only reachable target lags the anchor now waits; the target's choice decides how long.
+17. **Should the branch merge before the rest of the child's side is built?** *Recommended: not before an end-to-end
+    and chaos run of a child exit under a parent's anchor.* The exit rule is built and unit-tested, and an exit whose
+    every reachable standby lags the anchor now waits for one to catch up, which no test exercises yet.

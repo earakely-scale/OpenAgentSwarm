@@ -1147,10 +1147,14 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 			standbys = append([]state.Standby{*b.st.Moving}, standbys...)
 		}
 	}
+	floor := int64(0) // rules 6: a target that holds the parent's newest anchor of this swarm, so the exit keeps it
+	if b.parentAnchor != nil {
+		floor = b.parentAnchor.Size
+	}
 	b.mu.Unlock()
 	for _, sb := range standbys {
 		size, note, err := b.fetchStandbyNote(ctx, sb)
-		if err != nil || size == 0 || size < frozenAt || base > 0 && (size < base || baseNote == "") {
+		if err != nil || size == 0 || size < frozenAt || size < floor || base > 0 && (size < base || baseNote == "") {
 			continue
 		}
 		if base > 0 {
