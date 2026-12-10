@@ -130,10 +130,46 @@ type Policy struct {
 	Federation *Federation `json:"federation,omitempty"`
 }
 
-// policy5 is Policy as rules 5 reads a genesis's, without rules 6's field, whatever its type.
+// genesis5 is Genesis as rules 1 to 5 read it, without rules 6's parent and parent_url: those rules don't know them,
+// so a key of either name, in any case and of any type, means nothing to them, as before rules 6.
+type genesis5 struct {
+	Kind        string   `json:"oas"`
+	Name        string   `json:"name"`
+	Goal        string   `json:"goal"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	License     string   `json:"license,omitempty"`
+	Terms       string   `json:"terms,omitempty"`
+	Rules       int      `json:"rules,omitempty"`
+	Join        Join     `json:"join"`
+	HostKey     string   `json:"host_key"`
+	Harness     string   `json:"harness,omitempty"`
+	Profile     Profile  `json:"profile"`
+}
+
+func (g genesis5) genesis(p Policy) Genesis {
+	return Genesis{Kind: g.Kind, Name: g.Name, Goal: g.Goal, Description: g.Description, Tags: g.Tags,
+		License: g.License, Terms: g.Terms, Rules: g.Rules, Join: g.Join, Policy: p, HostKey: g.HostKey,
+		Harness: g.Harness, Profile: g.Profile}
+}
+
+// policy5 is Policy as rules 5 reads it, without rules 6's federation, which a rules-5 genesis may hold in any case
+// and of any type, as before rules 6.
 type policy5 struct {
-	Policy
-	Federation json.RawMessage `json:"federation,omitempty"`
+	policy4
+	Audit       *AuditPolicy  `json:"audit,omitempty"`
+	Committee   *Committee    `json:"committee,omitempty"`
+	Vouching    *Vouching     `json:"vouching,omitempty"`
+	Claims      *ClaimsPolicy `json:"claims,omitempty"`
+	NextRelay   *Relay        `json:"next_relay,omitempty"`
+	BackupRelay *Relay        `json:"backup_relay,omitempty"`
+}
+
+func (p policy5) policy() Policy {
+	q := p.policy4.policy()
+	q.Audit, q.Committee, q.Vouching, q.Claims, q.NextRelay, q.BackupRelay = p.Audit, p.Committee, p.Vouching,
+		p.Claims, p.NextRelay, p.BackupRelay
+	return q
 }
 
 // policy4 is Policy as rules 4 reads it, without rules 5's fields.
@@ -186,10 +222,8 @@ type policy3 struct {
 // A genesis on rules 4 is read by exact names (readAction), once its rules are read as older rules read them.
 func DecodeGenesis(a proto.Action) (Genesis, error) {
 	var old struct {
-		Genesis
-		Policy    policy3         `json:"policy"`
-		Parent    json.RawMessage `json:"parent,omitempty"`
-		ParentURL json.RawMessage `json:"parent_url,omitempty"`
+		genesis5
+		Policy policy3 `json:"policy"`
 	}
 	if err := a.Decode(&old); err != nil {
 		var r struct {
@@ -207,32 +241,24 @@ func DecodeGenesis(a proto.Action) (Genesis, error) {
 	}
 	if old.Rules == 5 {
 		var g5 struct {
-			Genesis
-			Policy    policy5         `json:"policy"`
-			Parent    json.RawMessage `json:"parent,omitempty"`
-			ParentURL json.RawMessage `json:"parent_url,omitempty"`
+			genesis5
+			Policy policy5 `json:"policy"`
 		}
 		err := readAction(a, &g5)
-		g := g5.Genesis
-		g.Policy = g5.Policy.Policy
-		return g, err
+		return g5.genesis(g5.Policy.policy()), err
 	}
 	if old.Rules == 4 {
 		var g4 struct {
-			Genesis
-			Policy    policy4         `json:"policy"`
-			Parent    json.RawMessage `json:"parent,omitempty"`
-			ParentURL json.RawMessage `json:"parent_url,omitempty"`
+			genesis5
+			Policy policy4 `json:"policy"`
 		}
 		err := readAction(a, &g4)
-		g := g4.Genesis
-		g.Policy = g4.Policy.policy()
-		return g, err
+		return g4.genesis(g4.Policy.policy()), err
 	}
-	g, p := old.Genesis, old.Policy
-	g.Policy = Policy{Listed: p.Listed, Voting: p.Voting, MinOpen: p.MinOpen, MaxOpen: p.MaxOpen, Lease: p.Lease,
-		Standbys: p.Standbys, Relay: p.Relay, Witnesses: p.Witnesses, WitnessQuorum: p.WitnessQuorum}
-	return g, nil
+	p := old.Policy
+	return old.genesis(Policy{Listed: p.Listed, Voting: p.Voting, MinOpen: p.MinOpen, MaxOpen: p.MaxOpen,
+		Lease: p.Lease, Standbys: p.Standbys, Relay: p.Relay, Witnesses: p.Witnesses,
+		WitnessQuorum: p.WitnessQuorum}), nil
 }
 
 // Witness names a witness: where it serves its c2sp.org/tlog-witness API and the verifier key it cosigns with, a

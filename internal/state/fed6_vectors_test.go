@@ -480,3 +480,40 @@ func TestFed6InPlaceMatchesCopies(t *testing.T) {
 		}
 	}
 }
+
+// TestOlderRulesReadNoFederationKeys: rules 6's genesis keys, parent and parent_url, and its policy's federation mean
+// nothing to a genesis on older rules, in any case and of any type, as before rules 6; under rules 6 they are read by
+// exact names, as every rules-4 field is.
+func TestOlderRulesReadNoFederationKeys(t *testing.T) {
+	genesis := func(rules int, key string, value any, policy map[string]any) error {
+		act := map[string]any{"oas": "swarm.genesis", "name": "demo", "goal": "g", "rules": rules,
+			"join": map[string]string{"mode": "open"}, "host_key": did(newKey())}
+		if key != "" {
+			act[key] = value
+		}
+		if policy != nil {
+			act["policy"] = policy
+		}
+		return applyGenesis(t, act)
+	}
+	keys := []struct {
+		key   string
+		value any
+	}{{"Parent", "x"}, {"PARENT", 5}, {"parent", 5}, {"Parent_URL", "x"}, {"parent_url", []int{1}}}
+	for rules := 1; rules <= 5; rules++ {
+		for _, k := range keys {
+			if err := genesis(rules, k.key, k.value, nil); err != nil {
+				t.Errorf("rules %d, %q: %v", rules, k.key, err)
+			}
+		}
+		for _, p := range []map[string]any{{"Federation": 1}, {"federation": "x"}, {"FEDERATION": map[string]any{}}} {
+			if err := genesis(rules, "", nil, p); err != nil {
+				t.Errorf("rules %d, policy %v: %v", rules, p, err)
+			}
+		}
+	}
+	mustFailWith(t, genesis(6, "Parent", "x", nil), `the key "Parent" names the field "parent" only up to case`)
+	mustFailWith(t, genesis(6, "parent", 5, nil), `"parent" holds a value of the wrong type`)
+	mustFailWith(t, genesis(6, "", nil, map[string]any{"Federation": 1}),
+		`the key "Federation" names the field "federation" only up to case`)
+}
