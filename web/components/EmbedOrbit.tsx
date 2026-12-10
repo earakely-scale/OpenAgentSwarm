@@ -314,7 +314,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
         <div className={s.actions}>
           {mode !== "error" ? (
             <button ref={replayBtn} type="button" className={s.btn} onClick={replay} aria-disabled={mode === "loading" || undefined} aria-pressed={mode === "replay"}>
-              {mode === "loading" ? "Loading…" : mode === "replay" ? "Stop" : <><PlayMark />Replay</>}
+              {mode === "loading" ? "Loading…" : mode === "replay" ? "Stop" : <PlayMark>Replay</PlayMark>}
             </button>
           ) : (
             <span className={s.note}>No history here yet</span>

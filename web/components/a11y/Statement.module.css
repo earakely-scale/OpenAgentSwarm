@@ -186,6 +186,33 @@
   background: var(--amber-ink);
 }
 
+/* With the system's own colours forced, the knob and an on switch's fill keep them, so the state still shows. */
+@media (forced-colors: active) {
+  .switch {
+    forced-color-adjust: none;
+    background: Canvas;
+    border-color: CanvasText;
+  }
+
+  .switch i {
+    background: CanvasText;
+  }
+
+  .switch[aria-checked="true"] {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .switch[aria-checked="true"] i {
+    background: HighlightText;
+  }
+
+  .switch:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 .settingName {
   display: block;
   font-weight: 650;

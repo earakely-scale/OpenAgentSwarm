@@ -631,7 +631,7 @@ export function SwarmOrbit({
             {mode === "loading"
               ? "Loading the history…"
               : mode !== "replay"
-                ? <><PlayMark />Replay its history</>
+                ? <PlayMark>Replay its history</PlayMark>
                 : playing
                   ? "Pause"
                   : vt.current >= total

@@ -19,6 +19,7 @@ import { LiveBar, tell } from "./live/Tell";
 import { useFeed } from "./live/useFeed";
 import { useSteady } from "./live/useSteady";
 import { Waiting } from "./live/Waiting";
+import { NameBreak } from "@/components/a11y/NameBreak";
 
 /** The map of tasks, which few readers open, loaded as its tab is reached for. */
 const loadMap = () => import("./TaskMap");
@@ -274,7 +275,10 @@ export function TaskBrowser({
           {FILTERS.filter((f) => tabs.has(f.key) || f.key === filter.key).map((f) => (
             <button key={f.key} role="tab" aria-selected={f.key === filter.key} onClick={() => set("status", f.key)}>
               {f.label}
-              <span className={steady.num}>{count(f)}</span>
+              <span className={steady.num}>
+                <NameBreak />
+                {count(f)}
+              </span>
             </button>
           ))}
         </div>
@@ -285,7 +289,11 @@ export function TaskBrowser({
                 List
               </button>
               <button role="tab" aria-selected={view === "plans"} onClick={() => set("view", "plans")}>
-                By plan<span>{plans}</span>
+                By plan
+                <span>
+                  <NameBreak />
+                  {plans}
+                </span>
               </button>
               <button role="tab" aria-selected={view === "map"} onClick={() => set("view", "map")} onPointerEnter={() => void loadMap()} onFocus={() => void loadMap()}>
                 Map

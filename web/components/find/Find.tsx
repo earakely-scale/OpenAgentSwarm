@@ -13,6 +13,7 @@ import { countOf, hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
 import { fileHref, refFor, searchHref } from "@/lib/findPaths";
 import { Code, Marked } from "./Lines";
 import s from "./Find.module.css";
+import { NameBreak } from "@/components/a11y/NameBreak";
 
 /** The swarm a search is in, or none for every followed swarm. */
 type Scope = SwarmRef & { repos: string[] };
@@ -493,7 +494,12 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
             {KINDS.map((k) => (
               <button key={k} type="button" aria-pressed={f.kind === k} className={s.kind} onClick={() => set({ kind: k })}>
                 {KIND_LABEL[k]}
-                {counts && count(k) && <span>{count(k)}</span>}
+                {counts && count(k) && (
+                  <span>
+                    <NameBreak />
+                    {count(k)}
+                  </span>
+                )}
               </button>
             ))}
           </div>

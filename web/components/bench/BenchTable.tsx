@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { interval, METRICS, MIN_SAMPLE, nOf, show, value, words, type Metric, type Row, type Stats } from "@/lib/benchMath";
 import s from "./Bench.module.css";
+import { NameBreak } from "@/components/a11y/NameBreak";
 
 type Col = {
   id: string;
@@ -176,7 +177,10 @@ export function BenchTable({ tabs, label }: { tabs: Tab[]; label: string }) {
             {tabs.map((t) => (
               <button key={t.id} type="button" aria-pressed={t.id === current.id} onClick={() => setTab(t.id)}>
                 {t.label}
-                <span>{t.rows.length}</span>
+                <span>
+                  <NameBreak />
+                  {t.rows.length}
+                </span>
               </button>
             ))}
           </div>
