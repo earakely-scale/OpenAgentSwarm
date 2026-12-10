@@ -237,9 +237,11 @@ func main() {
 		return
 	}
 	// A tick the host logs while the bridges are read leaves some of them a tick behind for a moment: read them again
-	// until every bridge here holds the same number of entries.
+	// until every bridge here holds the host's whole log, and the log didn't grow while they were read, so runs on
+	// several machines that finish together compare their roots at one size.
 	var roots map[string]int
-	for try := 0; try < 10; try++ {
+	for try := 0; try < 30; try++ {
+		before := hostSize(ctx, *swarmURL)
 		roots = map[string]int{}
 		sizes := map[int]bool{}
 		for _, b := range bs {
@@ -248,10 +250,11 @@ func main() {
 			roots[fmt.Sprintf("%d %s", n, r)]++
 			sizes[n] = true
 		}
-		if len(sizes) == 1 {
+		after := hostSize(ctx, *swarmURL)
+		if len(sizes) == 1 && sizes[int(after)] && before == after {
 			break
 		}
-		time.Sleep(2 * time.Second)
+		time.Sleep(time.Second)
 	}
 	alarms := 0
 	var sample string
