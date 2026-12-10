@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -134,25 +135,7 @@ func TestARelayedMessageAheadOfTheReplicaWaits(t *testing.T) {
 // raise CENSORED against a committee's new host, and exit from it, over a task.submit sent during the handoff, whose
 // bundle only the outgoing host held. A message naming no file is omitted as before.
 func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
-	// Rules 3, whose tasks are submitted as soon as they are claimed, without rules 5's claim windows.
-	path := filepath.Join(t.TempDir(), "log.jsonl")
-	g := newLoadLog(t, path, 7)
-	founder := &loadActor{id: "founder", key: g.key()}
-	if !g.send(founder, state.Genesis{Kind: "swarm.genesis", Name: "load", Goal: "Carry a load",
-		Join: state.Join{Mode: "open"}, HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: 3,
-		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20}}, "", nil) {
-		t.Fatal("genesis refused")
-	}
-	g.members, g.byID[founder.id] = append(g.members, founder), founder
-	for i := 0; i < 5; i++ {
-		a := &loadActor{id: fmt.Sprintf("load-%d", i), key: g.key()}
-		if !g.send(a, map[string]any{"oas": "member.join", "harness": "scripted"}, "", nil) {
-			t.Fatalf("join of %s refused", a.id)
-		}
-		g.members, g.byID[a.id] = append(g.members, a), a
-	}
-	g.grow(400, 0.3)
-	log := readLog(t, path)
+	path, g, log := submitsLog(t)
 	check := func(kind string, files bool) string {
 		t.Helper()
 		for i := 150; i < len(log); i++ {
@@ -195,6 +178,82 @@ func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
 	if s := check("msg.post", false); s != "omitted" {
 		t.Fatalf("a relayed post, past the grace: %s", s)
 	}
+}
+
+// submitsLog is a rules-3 log of 400 entries by a founder and five members, whose tasks are submitted as soon as they
+// are claimed (no rules-5 claim windows), with files.
+func submitsLog(t *testing.T) (string, *loadLog, []host.Entry) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 7)
+	founder := &loadActor{id: "founder", key: g.key()}
+	if !g.send(founder, state.Genesis{Kind: "swarm.genesis", Name: "load", Goal: "Carry a load",
+		Join: state.Join{Mode: "open"}, HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: 3,
+		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20}}, "", nil) {
+		t.Fatal("genesis refused")
+	}
+	g.members, g.byID[founder.id] = append(g.members, founder), founder
+	for i := 0; i < 5; i++ {
+		a := &loadActor{id: fmt.Sprintf("load-%d", i), key: g.key()}
+		if !g.send(a, map[string]any{"oas": "member.join", "harness": "scripted"}, "", nil) {
+			t.Fatalf("join of %s refused", a.id)
+		}
+		g.members, g.byID[a.id] = append(g.members, a), a
+	}
+	g.grow(400, 0.3)
+	return path, g, readLog(t, path)
+}
+
+// A relayed message that names a file and that the rules can no longer take (its author's chain moved on: the author's
+// bridge dropped it and sent another in its place) is superseded, as one naming no file is. It used to wait for good,
+// since a message naming a file was set aside before the rules were asked: every bridge counted it toward the host's
+// stall, and every host that took the swarm over stalled the same way. In the federation soak a child's bridge dropped
+// a task.submit as its host died, the relay kept it, and the child's members left two healthy standbys in turn within
+// eight minutes, spending every standby it had.
+func TestARelayedMessageNamingAFileTheRulesNoLongerTakeIsSuperseded(t *testing.T) {
+	path, g, log := submitsLog(t)
+	for i := 150; i < len(log); i++ {
+		var m proto.Message
+		if json.Unmarshal(log[i].Message, &m) != nil {
+			continue
+		}
+		a, _ := m.Action()
+		meta, _ := m.SwarmMeta()
+		if a.Kind != "task.submit" || len(state.NamedFiles(m)) == 0 {
+			continue
+		}
+		// Another message in its place in its author's chain, not logged: the one logged at i took its place.
+		other := m
+		other.MessageID = "another-" + m.MessageID
+		meta.Key, meta.Sig = "", ""
+		if err := proto.Sign(&other, meta, g.byID[meta.Author].key); err != nil {
+			t.Fatal(err)
+		}
+		id, _, err := proto.ID(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := Open(loadMembership(t, path, g, int64(i+1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer b.Close()
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		r := &RelayedEntry{ID: id, Author: meta.Author, Kind: a.Kind, Round: 1 << 40, Status: "waiting", m: other,
+			n: meta.N}
+		b.relayed = []*RelayedEntry{r}
+		b.checkRelayedLocked("relay-1")
+		if r.Status != "superseded" {
+			t.Fatalf("a relayed task.submit naming a file, in a place its author's chain took with another: %s", r.Status)
+		}
+		b.lastAdvance, b.waitingSince = time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)
+		if f := b.failureLocked(); f != "" {
+			t.Fatalf("an hour later, with nothing else waiting, the host is found failed: %s", f)
+		}
+		return
+	}
+	t.Fatal("no task.submit naming a file past entry 150")
 }
 
 // A message that reached the relay while the swarm had no host gets its grace from when the host that took the swarm

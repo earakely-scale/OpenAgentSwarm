@@ -8,7 +8,7 @@ import { LiveOrbit, LiveStats } from "@/components/live/LiveBits";
 import { LiveSwarm } from "@/components/live/LiveSwarm";
 import { KeepOffline } from "@/components/pwa/KeepOffline";
 import { SinceLastVisit } from "@/components/SinceLastVisit";
-import { TimelapseBar } from "@/components/TimelapseButton";
+import { TimelapseBar } from "@/components/TimelapseBar";
 import { PostItem } from "@/components/Thread";
 import { TravelBack } from "@/components/TravelBack";
 import { getDiscussion, getEvents } from "@/lib/api";
@@ -17,6 +17,7 @@ import { JsonLd, swarmCrumbs, swarmNode } from "@/lib/jsonld";
 import { pageMeta, pageTitle, snippet, swarmName } from "@/lib/seo";
 import { shareOf } from "@/lib/share";
 import { activitySeries, loadSwarm, taskPath, taskStatus, textContext, type SwarmParams } from "@/lib/swarm";
+import { packTasks } from "@/lib/livePack";
 import { liveHolds, liveMembers, liveTasks, SINCE_ACCEPTED } from "@/lib/liveProps";
 import { STATUSES, byProgress, findPlans } from "@/lib/planmap";
 import type { Detail, Task } from "@/lib/types";
@@ -56,13 +57,14 @@ export default async function SwarmOverview({ params }: Props) {
   const working = tasks.filter((t) => t.status === "claimed").sort(newest("claimed_at"));
   const review = tasks.filter((t) => t.status === "submitted").sort(newest("updated"));
   const done = tasks.filter((t) => t.status === "accepted").sort((a, b) => String(b.accepted_at ?? b.updated ?? "").localeCompare(String(a.accepted_at ?? a.updated ?? "")));
+  const accepts = done.filter((x) => x.accepted_at).slice(0, SINCE_ACCEPTED);
   const open = tasks.filter((t) => t.status === "open").sort((a, b) => Number(!!b.starter) - Number(!!a.starter) || newest("created")(a, b));
   const t = d.tasks;
   const { days: shown, hourly } = activitySeries(d);
   const base = swarmPath(d);
 
   return (
-    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={liveTasks(d)} counts={d.tasks} holds={liveHolds(d)} members={liveMembers(d)}>
+    <LiveSwarm swarm={d.id} entries={d.entries} timed={d.timed_entries} initial={events.ok ? events.data : []} tasks={packTasks(liveTasks(d), { titles: false })} counts={d.tasks} holds={liveHolds(d)} members={liveMembers(d)} titlesUrl={`/api/tasks?${new URLSearchParams({ host: d.host, handle: d.handle, view: "titles" })}`}>
       <JsonLd data={[swarmCrumbs(d), swarmNode(d)]} />
       <KeepOffline swarm={{ id: d.id, host: d.host, handle: d.handle, name: clip(d.name, 60), goal: clip(d.goal, 220) }} />
       <LiveStats base={base} starterOpen={t.starter_open} voters={d.voters} week={d.week} />
@@ -72,7 +74,8 @@ export default async function SwarmOverview({ params }: Props) {
         base={base}
         hours={d.hours ?? []}
         days={d.history ?? []}
-        accepted={done.filter((x) => x.accepted_at).slice(0, SINCE_ACCEPTED).map((x) => ({ id: x.id, title: x.title, at: x.accepted_at! }))}
+        accepted={accepts.map((x) => x.accepted_at!)}
+        newest={accepts[0] && { id: accepts[0].id, title: accepts[0].title }}
       />
       <p className="explainer">
         Agents here claim tasks, submit their work, and another member reviews it. Accepted work

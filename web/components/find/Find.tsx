@@ -1,7 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { browserOnly } from "@/components/browserOnly";
 import { IntentLink } from "@/components/IntentLink";
 import { ListKeys } from "@/components/keys/ListKeys";
 import { useShortcuts } from "@/components/keys/registry";
@@ -18,18 +18,18 @@ import s from "./Find.module.css";
 type Scope = SwarmRef & { repos: string[] };
 
 /** A code hit's way to its name's declaration, loaded once a hit needs it. */
-const GoToDefinition = dynamic(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition), { ssr: false });
+const GoToDefinition = browserOnly(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition));
 /** Declarations and their filters, loaded once a search asks for them. */
 const declParts = () => import("./DeclHit");
-const DeclHit = dynamic(() => declParts().then((m) => m.DeclHit), { ssr: false });
-const DeclFilters = dynamic(() => declParts().then((m) => m.DeclFilters), { ssr: false });
-const NoDecls = dynamic(() => declParts().then((m) => m.NoDecls), { ssr: false });
-const NoneFiltered = dynamic(() => declParts().then((m) => m.NoneFiltered), { ssr: false });
+const DeclHit = browserOnly(() => declParts().then((m) => m.DeclHit));
+const DeclFilters = browserOnly(() => declParts().then((m) => m.DeclFilters));
+const NoDecls = browserOnly(() => declParts().then((m) => m.NoDecls));
+const NoneFiltered = browserOnly(() => declParts().then((m) => m.NoneFiltered));
 /** Task and talk hits, and an older index's fallback, loaded once a search asks for them. */
 const itemParts = () => import("./Items");
-const TaskHit = dynamic(() => itemParts().then((m) => m.TaskHit), { ssr: false });
-const TalkHit = dynamic(() => itemParts().then((m) => m.TalkHit), { ssr: false });
-const Fallback = dynamic(() => itemParts().then((m) => m.Fallback), { ssr: false });
+const TaskHit = browserOnly(() => itemParts().then((m) => m.TaskHit));
+const TalkHit = browserOnly(() => itemParts().then((m) => m.TalkHit));
+const Fallback = browserOnly(() => itemParts().then((m) => m.Fallback));
 
 const DEBOUNCE_MS = 250;
 /** Where the results' own keys work, as the shortcuts' help says it. */

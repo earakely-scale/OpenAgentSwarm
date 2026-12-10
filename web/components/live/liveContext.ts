@@ -19,6 +19,8 @@ export type Live = {
   since: LiveEvent[];
   /** The events the read's hourly counts don't hold yet, oldest first: those after the last clock tick it had seen. */
   untimed: LiveEvent[];
+  /** The titles of accepted work the page's document left out, by id, once it has read them (LiveSwarm's titlesUrl). */
+  titles: ReadonlyMap<string, string>;
   /** Calls f with each arrival from now on; returns how to stop. */
   listen: (f: (a: Arrival) => void) => () => void;
 };

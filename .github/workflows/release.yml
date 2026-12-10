@@ -16,8 +16,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # CI's limit: the state package takes about 200 s under -race on a hosted runner, past the 180 s this had.
-      - run: go test -race -timeout 300s ./...
+      # CI's budget on Linux, a package's whole run: internal/e2e takes 226 to 260 s under -race on a hosted runner.
+      - run: go test -race -timeout 450s ./...
       - name: build
         run: |
           mkdir dist

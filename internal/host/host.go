@@ -79,6 +79,9 @@ type Host struct {
 	poke   chan struct{} // an entry was logged: Run looks again for the earliest deadline
 	mu     sync.RWMutex
 	swarms map[string]*Swarm
+	// retiring holds, by handle, a swarm this host handed on and still serves read-only (Retire): its log, entries,
+	// witnessed checkpoint and card as they stood when it handed the swarm on, until ForgetRetired drops it.
+	retiring map[string]*Swarm
 }
 
 // Swarm is one swarm's log and replica on the host. The log holds each entry's hash; its message is in
@@ -115,6 +118,10 @@ type Swarm struct {
 	relayDown time.Time
 	retired   atomic.Bool // the host handed the swarm on (Retire): its event streams end
 	held      atomic.Bool // loaded at start under Config.HoldLoaded and not yet released: nothing is logged
+	// relayRefused holds the relay's messages the rules refused when this host read them and whose authors' chains
+	// haven't passed them: the rules can take one later, once an entry it rests on is logged (a task its claim names,
+	// sent again after an exit dropped it), and every bridge holds it as left out from then on.
+	relayRefused []relayedMsg
 }
 
 var handleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
@@ -135,7 +142,8 @@ func New(cfg Config) (*Host, error) {
 		return nil, err
 	}
 	h := &Host{cfg: cfg, signer: signer, drand: drand.New(cfg.DrandURL), swarms: map[string]*Swarm{},
-		poke: make(chan struct{}, 1)}
+		retiring: map[string]*Swarm{},
+		poke:     make(chan struct{}, 1)}
 	entries, _ := os.ReadDir(filepath.Join(cfg.Dir, "swarms"))
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -358,6 +366,7 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 		return nil, err
 	}
 	s.dir = dir
+	h.dropRetiringLocked(handle)
 	h.swarms[handle] = s
 	return s, nil
 }
@@ -496,6 +505,10 @@ func (s *Swarm) entry(i int64) (Entry, error) {
 		return Entry{Index: i, ID: "sha256:" + hex.EncodeToString(leaf), Message: raw}, nil
 	}
 	raw, err := os.ReadFile(filepath.Join(s.dir, "msgs", hex.EncodeToString(leaf)))
+	if err != nil && s.retired.Load() {
+		// Handed on (Retire): the folder is kept aside, and the swarm still serves its entries from there.
+		raw, err = os.ReadFile(filepath.Join(s.h.cfg.Dir, "swarms", ".retired-"+s.Handle, "msgs", hex.EncodeToString(leaf)))
+	}
 	if err != nil {
 		return Entry{}, fmt.Errorf("entry %d: %w", i, err)
 	}
@@ -520,13 +533,15 @@ var relayClient = &http.Client{Timeout: 2 * time.Second}
 
 // DrainRelay logs the messages the swarm's relay holds that its log lacks, before a tick: a message that reached
 // only the relay, because a member couldn't reach this host for a while or the host was down, is logged rather than
-// left to become an omission members would hold against an honest host. A message the rules refuse (one logged
-// already, or one its author's chain has moved past) is skipped, as are exit messages, which never enter a log.
+// left to become an omission members would hold against an honest host. A message the rules refuse is held and tried
+// again before each tick until they take it or its author's chain has moved past it (one logged already included);
+// exit messages, which never enter a log, are skipped.
 func (s *Swarm) DrainRelay(ctx context.Context) {
 	s.mu.Lock()
 	rel, id := s.st.Policy.Relay, s.st.SwarmID
 	if rel != nil && rel.Name+" "+rel.URL != s.relayAt {
 		s.relayAt, s.relayNext, s.relayDown = rel.Name+" "+rel.URL, 0, time.Time{} // another relay: read it from the start
+		s.relayRefused = nil
 	}
 	from, down, at := s.relayNext, s.relayDown, s.relayAt
 	s.mu.Unlock()
@@ -569,7 +584,13 @@ func (s *Swarm) DrainRelay(ctx context.Context) {
 			refused := faultRefuse != nil && faultRefuse(s, meta.Author)
 			if verr == nil && meta.Swarm == id && a.Kind != "host.failure" && a.Kind != "exit.sign" && !refused &&
 				!(faultStall != nil && faultStall(s)) {
-				s.append(m)
+				if _, _, err := s.append(m); err != nil {
+					s.mu.Lock()
+					if s.relayAt == at {
+						s.holdRefusedLocked(e.Index, m, meta)
+					}
+					s.mu.Unlock()
+				}
 			}
 		}
 		s.mu.Lock()
@@ -577,6 +598,66 @@ func (s *Swarm) DrainRelay(ctx context.Context) {
 			s.relayNext = max(s.relayNext, e.Index+1)
 		}
 		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	s.retryRefusedLocked()
+	s.mu.Unlock()
+}
+
+// relayedMsg is a relay's message the rules refused when the host read it.
+type relayedMsg struct {
+	index  int64
+	m      proto.Message
+	author string
+	n      uint64
+}
+
+// maxRelayRefused bounds the relay's refused messages a host holds to try again: the oldest go first.
+const maxRelayRefused = 256
+
+// holdRefusedLocked keeps a relay's message the rules refused, to try again before each tick, unless its author's
+// chain has passed it already.
+func (s *Swarm) holdRefusedLocked(index int64, m proto.Message, meta proto.Meta) {
+	if mem := s.st.Members[meta.Author]; mem != nil && meta.N <= mem.N {
+		return
+	}
+	for _, r := range s.relayRefused {
+		if r.index == index {
+			return
+		}
+	}
+	s.relayRefused = append(s.relayRefused, relayedMsg{index: index, m: m, author: meta.Author, n: meta.N})
+	if len(s.relayRefused) > maxRelayRefused {
+		s.relayRefused = s.relayRefused[len(s.relayRefused)-maxRelayRefused:]
+	}
+}
+
+// retryRefusedLocked logs the held relay messages the rules take now, in the relay's order and again while one goes
+// in, and lets go of those logged or passed by their authors' chains. It runs right before each tick and epoch.end,
+// under the lock they are logged under: a bridge holds a relayed message the rules take as left out once the log
+// ticks past its grace without it, however long ago the host first read it.
+func (s *Swarm) retryRefusedLocked() {
+	if len(s.relayRefused) == 0 || s.st.Moving != nil || s.held.Load() || (faultStall != nil && faultStall(s)) {
+		return
+	}
+	for progress := true; progress; {
+		progress = false
+		kept := s.relayRefused[:0]
+		for _, r := range s.relayRefused {
+			if faultRefuse != nil && faultRefuse(s, r.author) {
+				kept = append(kept, r)
+				continue
+			}
+			if _, _, err := s.appendLocked(r.m); err == nil {
+				progress = true
+				continue
+			}
+			if mem := s.st.Members[r.author]; mem != nil && r.n <= mem.N {
+				continue // its author's chain passed it: the rules never take it now
+			}
+			kept = append(kept, r)
+		}
+		s.relayRefused = kept
 	}
 }
 
@@ -661,6 +742,7 @@ func (s *Swarm) tickAt(b drand.Beacon) error {
 	// Build, sign and append under one lock, so the root is the state right before the tick.
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.retryRefusedLocked()
 	if b.Round < s.st.Round || s.st.TickRound(b.Round) != b.Round {
 		return nil // a submission came in meanwhile whose draw round comes first; the next tick is at it
 	}
@@ -700,6 +782,7 @@ func (s *Swarm) endTerm(ctx context.Context, latest drand.Beacon) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.retryRefusedLocked()
 	if r, ok := s.st.EpochEndRound(latest.Round); !ok || r != round {
 		return nil // the swarm moved on meanwhile
 	}
@@ -722,9 +805,14 @@ func (s *Swarm) endTerm(ctx context.Context, latest drand.Beacon) error {
 // Beacon is drand's latest beacon as this host reads it, for a standby that names the round it takes a swarm over at.
 func (h *Host) Beacon(ctx context.Context) (drand.Beacon, error) { return h.drand.Latest(ctx) }
 
-// Retire stops serving a swarm this host handed on to another committee member: it leaves the host's list and its
+// Retire stops hosting a swarm this host handed on to another committee member: it leaves the host's list and its
 // folder is kept aside as .retired-<handle> (replacing an older one), so the host can take it over again at a later
-// turn. Its event streams end at their next keepalive, and its log closes a minute later, after reads in flight.
+// turn. Its event streams end at their next keepalive. Under a committee it goes on serving, read-only, what a late
+// member needs to reach the freeze it handed on from: the log, its entries, its latest witnessed checkpoint and the
+// card, as they stood (servedRetired); nothing more is logged or signed there, and sends and uploads find no swarm.
+// A member that missed the epoch.end before the host retired would otherwise find its host gone and its log not
+// frozen, and, with the relay lost too, never turn to the replacement relay, which only a frozen log does. It serves so
+// until ForgetRetired drops it, its log closing a minute later, after reads in flight; a restart serves it no more.
 func (h *Host) Retire(handle string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -732,6 +820,7 @@ func (h *Host) Retire(handle string) error {
 	if s == nil {
 		return nil
 	}
+	h.dropRetiringLocked(handle)
 	swarms := filepath.Join(h.cfg.Dir, "swarms")
 	aside := filepath.Join(swarms, ".retired-"+handle)
 	os.RemoveAll(aside)
@@ -743,8 +832,46 @@ func (h *Host) Retire(handle string) error {
 	}
 	delete(h.swarms, handle)
 	s.retired.Store(true)
-	time.AfterFunc(time.Minute, func() { s.log.Close() })
+	s.mu.Lock()
+	committee := s.st.CommitteeOn() != nil
+	s.mu.Unlock()
+	if committee {
+		h.retiring[handle] = s
+	} else {
+		time.AfterFunc(time.Minute, func() { s.log.Close() })
+	}
 	return nil
+}
+
+// ForgetRetired stops serving the swarm this host retired under handle once the swarm is at tenure, as a standby's
+// copy follows it, two or more past the one this host handed on: the incoming member has served its own term, and
+// the next handoff after it went through, so a member still short of the freeze is two tenures behind and carries
+// them from the relay's notices as any member that slept through them does.
+func (h *Host) ForgetRetired(handle string, tenure int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.retiring[handle]; s != nil && tenure >= s.tenure.Load()+2 {
+		h.dropRetiringLocked(handle)
+	}
+}
+
+// dropRetiringLocked stops serving a retired swarm under handle, if any. Call with h.mu held.
+func (h *Host) dropRetiringLocked(handle string) {
+	if s := h.retiring[handle]; s != nil {
+		delete(h.retiring, handle)
+		time.AfterFunc(time.Minute, func() { s.log.Close() })
+	}
+}
+
+// servedRetired is the swarm a read-only route serves under handle: the one this host hosts, or one it retired and
+// still serves read-only.
+func (h *Host) servedRetired(handle string) *Swarm {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if s := h.swarms[handle]; s != nil {
+		return s
+	}
+	return h.retiring[handle]
 }
 
 // drainForced logs, right after a rules-5 takeover's host.exit and before anything else, the members' messages the
@@ -759,6 +886,7 @@ func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64)
 	if err != nil {
 		return err
 	}
+	s.relayRefused = nil // the mailbox is read whole again
 	from := int64(0)
 	for _, e := range entries {
 		var m proto.Message
@@ -774,6 +902,8 @@ func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64)
 						// The relay carries no files: its author's bridge uploads the file here and sends it again.
 						log.Printf("swarm %s: relay entry %d, %s's %s, names %s, which this host doesn't hold yet",
 							s.Handle, e.Index, meta.Author, a.Kind, string(missing))
+					} else if err != nil {
+						s.holdRefusedLocked(e.Index, m, meta)
 					}
 				}
 			}
@@ -1062,13 +1192,13 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("POST /api/swarms", h.create)
 	mux.HandleFunc("GET /api/standby/swarms", h.standbySwarms)
 	mux.HandleFunc("GET /witness/lists", h.witnessLists)
-	mux.HandleFunc("GET /s/{h}/.well-known/agent-card.json", h.withSwarm(h.card))
+	mux.HandleFunc("GET /s/{h}/.well-known/agent-card.json", h.withServed(h.card))
 	mux.HandleFunc("POST /s/{h}/a2a", h.withSwarm(h.a2a))
-	mux.HandleFunc("GET /s/{h}/checkpoint", h.withSwarm(h.checkpoint))
-	mux.HandleFunc("GET /s/{h}/tile/{path...}", h.withSwarm(h.tile))
-	mux.HandleFunc("GET /s/{h}/entries", h.withSwarm(h.member(h.entries)))
+	mux.HandleFunc("GET /s/{h}/checkpoint", h.withServed(h.checkpoint))
+	mux.HandleFunc("GET /s/{h}/tile/{path...}", h.withServed(h.tile))
+	mux.HandleFunc("GET /s/{h}/entries", h.withServed(h.member(h.entries)))
 	mux.HandleFunc("GET /s/{h}/events", h.withSwarm(h.member(h.events)))
-	mux.HandleFunc("GET /s/{h}/proof", h.withSwarm(h.proof))
+	mux.HandleFunc("GET /s/{h}/proof", h.withServed(h.proof))
 	mux.HandleFunc("POST /s/{h}/files", h.withSwarm(h.member(h.upload)))
 	mux.HandleFunc("GET /s/{h}/files/{digest}", h.withSwarm(h.member(h.download)))
 	mux.HandleFunc("GET /s/{h}/summary", h.withSwarm(h.summary))
@@ -1082,6 +1212,18 @@ type swarmHandler func(w http.ResponseWriter, r *http.Request, s *Swarm)
 func (h *Host) withSwarm(f swarmHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s := h.swarm(r.PathValue("h"))
+		if s == nil {
+			http.Error(w, "no such swarm", http.StatusNotFound)
+			return
+		}
+		f(w, r, s)
+	}
+}
+
+// withServed is withSwarm for the read-only routes a retired swarm still answers (Retire).
+func (h *Host) withServed(f swarmHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s := h.servedRetired(r.PathValue("h"))
 		if s == nil {
 			http.Error(w, "no such swarm", http.StatusNotFound)
 			return
@@ -1542,6 +1684,19 @@ func (s *Swarm) keepMap(m state.SizeMap, note []byte) {
 	s.maps = kept
 }
 
+// latestCosigned is the checkpoint of the largest size the witnesses cosigned as the policy asks, if any.
+func (s *Swarm) latestCosigned() ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	best, ok := int64(-1), false
+	for n := range s.cosigned {
+		if n > best {
+			best, ok = n, true
+		}
+	}
+	return s.cosigned[best], ok
+}
+
 func (s *Swarm) cosignedAt(n int64) ([]byte, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1683,6 +1838,17 @@ func (h *Host) witnessLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Host) checkpoint(w http.ResponseWriter, r *http.Request, s *Swarm) {
+	if s.retired.Load() {
+		// Handed on: the latest checkpoint the witnesses cosigned, never a new one.
+		cp, ok := s.latestCosigned()
+		if !ok {
+			http.Error(w, "this host handed the swarm on and holds no witnessed checkpoint of it", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write(cp)
+		return
+	}
 	cp, err := s.Checkpoint()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

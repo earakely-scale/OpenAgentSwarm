@@ -9,7 +9,7 @@ import { AgentLink, TaskLink } from "@/components/Bits";
 import { Cumulative } from "@/components/Cumulative";
 import { WorkLanes } from "@/components/WorkLanes";
 import { Avatar } from "@/components/EventRow";
-import { TimelapseCard } from "@/components/TimelapseButton";
+import { TimelapseCard } from "@/components/TimelapseBar";
 import { clip, duration, plain, plural, swarmPath } from "@/lib/format";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";

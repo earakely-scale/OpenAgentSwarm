@@ -189,9 +189,11 @@ func (b *Bridge) handoffAlarmLocked() {
 	// log had no final checkpoint yet when the stall came due, the first read after one covered it, whether or not a
 	// HANDOFF alarm named the checkpoint meanwhile: a witness back just as the stall came due lets go of a hold no
 	// alarm named. A checkpoint that came before then, as a witness's cosignature does a few seconds after any
-	// freeze, held nothing the exit rule counts: members find the stall handoff_rounds after their first read.
+	// freeze, held nothing the exit rule counts: members find the stall handoff_rounds after their first read. Unless
+	// the witnesses held it: the host served the frozen log's checkpoint without their cosignatures, as with a witness
+	// down across the freeze, and the member couldn't claim the log until they cosigned it, however close to the stall.
 	clear := b.clearedAt
-	if b.finalDrand > satAdd(b.handoffDrand, c.Handoff()) {
+	if b.finalDrand > satAdd(b.handoffDrand, c.Handoff()) || b.finalHeld && b.finalDrand > b.handoffDrand {
 		clear = max(clear, b.finalDrand)
 	}
 	from := max(b.handoffDrand, clear)
@@ -662,6 +664,23 @@ func (b *Bridge) checkBaseLocked(n exitNotice) bool {
 	return st.Moving == nil
 }
 
+// holdsServedNoteLocked says whether this replica holds the checkpoint a notice's base note is, signed for tenure by
+// the host holding key (servedNoteLocked checked its witnesses): its root at that size, so the log that host served
+// extends this replica's. Call with b.mu held.
+func (b *Bridge) holdsServedNoteLocked(n exitNotice, tenure int, key string) bool {
+	vkey := noteKey(n.BaseNote, b.cfg.SwarmID, tenure, key)
+	if vkey == "" {
+		return false
+	}
+	witnesses, _ := b.witnessRuleLocked()
+	cp, err := tlog.ParseCheckpoint([]byte(n.BaseNote), vkey, witnesses...)
+	if err != nil || cp.Size > b.tree.Size() {
+		return false
+	}
+	root, err := b.tree.Root(cp.Size)
+	return err == nil && root == cp.Root
+}
+
 // keepHostNoteLocked keeps a notice's base note as the host's latest checkpoint when the host this membership follows
 // signed it: under a rules-5 committee a base note may be the host's before it, or a winner's this replica was carried
 // to. Call with b.mu held.
@@ -737,9 +756,10 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	if b.skippingLocked() {
 		want, afterRepl = want+1, false
 	}
-	var notice, behind, skip, served *exitNotice
+	var notice, behind, skip, served, ahead *exitNotice
 	var won uint64
 	var sigs []proto.Message
+	aheadRead := false
 	for _, r := range b.exitMsgs {
 		a, _ := r.m.Action()
 		switch a.Kind {
@@ -774,6 +794,16 @@ func (b *Bridge) progressExit(ctx context.Context) {
 			if !afterRepl {
 				afterRepl = !n.Move && b.exitCert != nil && n.Statement == b.exitCert.Statement
 				continue
+			}
+			if frozen && !aheadRead && b.st.Moving != nil && want == b.st.Tenure+1 && n.Statement.Tenure == want+1 {
+				// The relay's first notice of the tenure after the one the frozen log waits on, read only for evidence
+				// that the member it froze for took that tenure over: a checkpoint of it, past this replica, the member
+				// signed and the witnesses cosigned, in a notice not the member's own, as a winner's served mark is.
+				aheadRead = true
+				if r.key != b.st.Moving.Key && n.Statement.BaseSize > b.tree.Size() && b.servedNoteLocked(n,
+					state.ExitStatement{Tenure: want, Target: *b.st.Moving, BaseSize: b.tree.Size()}) {
+					ahead = &n
+				}
 			}
 			if notice != nil || behind != nil || n.Statement.Tenure != want {
 				continue
@@ -824,6 +854,27 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	if behind != nil {
 		b.mu.Unlock()
 		b.fetchCarried(ctx, behind.Statement)
+		return
+	}
+	if ahead != nil && (notice == nil || !notice.Move && notice.Statement.Target == *b.st.Moving) {
+		// The member the log froze for served its tenure, but this bridge read no host.move of it and holds no
+		// certificate that leads there: the relay that held the move was lost before this bridge read it, and the
+		// replacement relay holds, first, a notice of the tenure after, which the members who followed the move post
+		// once that member's own term ends. Without this the bridge would wait for good on a notice of the member's
+		// tenure no relay will hold, and refuse that one as not its next. Carry the replica up to that notice's base,
+		// then follow the member where it serves, as a bridge that read the move does; any notice of its tenure this
+		// bridge holds (its replacement, which names the same member) leads to the same host.
+		x, n, in := ahead.Statement, *ahead, *b.st.Moving
+		b.mu.Unlock()
+		b.fetchCarried(ctx, x)
+		b.mu.Lock()
+		cert := b.tenureExitLocked()
+		follow := cert != nil && cert.Statement.Tenure == want && cert.Statement.Target == in &&
+			b.cfg.HostKey != b.st.HostKey && b.holdsServedNoteLocked(n, want, in.Key)
+		b.mu.Unlock()
+		if follow {
+			b.tryRepoint(ctx, *cert)
+		}
 		return
 	}
 	if notice != nil {
@@ -1338,6 +1389,15 @@ func (b *Bridge) unfollowedTenureLocked() *ExitCert {
 		b.unfollowedSince = time.Now()
 	}
 	if time.Since(b.unfollowedSince) < unfollowedGrace {
+		return nil
+	}
+	return b.tenureExitLocked()
+}
+
+// tenureExitLocked is the host.exit that began the replica's tenure, as the certificate tryRepoint follows, or nil.
+// Call with b.mu held.
+func (b *Bridge) tenureExitLocked() *ExitCert {
+	if b.st.Tenure == 0 || b.tenureBase < 1 || b.tenureBase >= b.entries.len() {
 		return nil
 	}
 	r := b.entries.reader(&b.tree)
