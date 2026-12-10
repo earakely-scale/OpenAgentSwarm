@@ -105,11 +105,12 @@ type Swarm struct {
 	rate     map[string][]time.Time // guarded by rateMu
 	cpMu     sync.Mutex             // guards cosigned, lastCP, lastAt, witnessed and failed
 	cosigned map[int64][]byte
-	// lastCP is the latest checkpoint every witness cosigned, and lastAt when, which a member's poll in a large swarm
-	// may take (checkpointReuse).
-	lastCP []byte
-	lastAt time.Time
-	maps   []sizeMap // the state maps at the latest checkpoints signed, oldest first
+	// lastCP is the latest checkpoint every witness cosigned, lastAt when and lastTenure under which tenure's origin,
+	// which a member's poll in a large swarm may take (checkpointReuse).
+	lastCP     []byte
+	lastAt     time.Time
+	lastTenure int64
+	maps       []sizeMap // the state maps at the latest checkpoints signed, oldest first
 	// round lets one witness round run at a time, for the latest size: rounds for older sizes that reach a witness
 	// after a newer one are refused there, and a refusal rests the witness.
 	round     sync.Mutex
@@ -1558,7 +1559,7 @@ func (s *Swarm) checkpoint(reuse bool) ([]byte, error) {
 		}
 	}
 	s.cosigned[n] = cp
-	s.lastCP, s.lastAt = cp, time.Now()
+	s.lastCP, s.lastAt, s.lastTenure = cp, time.Now(), s.tenure.Load()
 	s.cpMu.Unlock()
 	return cp, nil
 }
@@ -1570,7 +1571,7 @@ func (s *Swarm) recentCheckpoint(reuse bool) ([]byte, bool) {
 	}
 	s.cpMu.Lock()
 	defer s.cpMu.Unlock()
-	if s.lastCP == nil || time.Since(s.lastAt) > checkpointReuse {
+	if s.lastCP == nil || time.Since(s.lastAt) > checkpointReuse || s.lastTenure != s.tenure.Load() {
 		return nil, false
 	}
 	return s.lastCP, true
