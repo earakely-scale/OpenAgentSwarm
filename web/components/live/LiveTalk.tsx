@@ -11,6 +11,7 @@ import { useFeed } from "./useFeed";
 import { useSteady } from "./useSteady";
 import { Waiting } from "./Waiting";
 import { Nothing } from "@/components/states/Nothing";
+import { NameBreak } from "@/components/a11y/NameBreak";
 
 type Talk = {
   posts: Map<string, LiveEvent>;
@@ -108,7 +109,12 @@ export function TalkCount({ kind, n }: { kind: string; n: number }) {
     const e = t.posts.get(k);
     if (e && (kind === "all" || scopeOf(e, t.swarm) === kind)) more++;
   }
-  return <span>{n + more}</span>;
+  return (
+    <>
+      <NameBreak />
+      <span>{n + more}</span>
+    </>
+  );
 }
 
 /** What an empty Talk says until its first message arrives. */

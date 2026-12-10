@@ -66,6 +66,15 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   before the host's, so no one reader can turn the rest away, and a read turned away waits the `Retry-After` it names.
   A message is checked however deep a member nests it, up to the depth a bridge decodes.
 - When the index can't be read, pages say so rather than showing zeros.
+- Hold still, in the header's theme menu, on Watch and on `/accessibility`, stops everything that moves on its own and
+  stops pages updating themselves until the reader lets it go (`oas:still`, `<html data-still>`, set by the head's
+  script before the first paint): what moves asks `lib/still.ts`'s `stillQuery()` or `isStill()` where it would ask the
+  reduced-motion query, which stops the motion alone, and whatever reads or counts on by itself (the tab's feed of a
+  swarm, AutoRefresh and Freshen, the status and infrastructure pages, My agents, the log's newest entries, the start and
+  join watches after their first answer, the error pages' tries again, every "12s ago") asks `heldStill()`, and catches
+  up on `onLetGo()`. What a page held says of time stays true: its live badge, Watch's clock, the status, infrastructure,
+  directory and My agents pages say the time it was held at (`useHeldAt()`), which their "3 min ago" counts from. `/accessibility` is the accessibility statement (`lib/a11y/statement.ts` holds its facts: update it,
+  and `TESTED`, with each audit).
 - The site is light or dark as the system is, unless the reader picks one in the header's theme menu (System, Light,
   Dark), which `localStorage` keeps (`oas:theme`). An embed is light or dark as its reader's system is (Firefox alone
   follows a framing page that declares its own `color-scheme`), unless its code names `?theme=light` or `?theme=dark`,
@@ -424,7 +433,7 @@ binary files, a standby that doesn't answer and raised alarms). It builds the si
 its landmark, keep the console free of errors and hydration warnings, run no member's script, hold still on the phone,
 fit the screen's width, show no field under 16px on a touch screen (Safari on a phone zooms into one as it takes focus),
 on a swarm's page hold no link that prefetches whenever it's in view (each refresh, every 30 seconds, would read every
-such link's page again: a swarm's links prefetch when a reader reaches for one, `IntentLink`) and pass axe with nothing serious or critical, and a row's `act` tries what the page must do when used (the review by
+such link's page again: a swarm's links prefetch when a reader reaches for one, `IntentLink`) and pass axe at every impact, WCAG 2.2's target size among its rules, and a row's `act` tries what the page must do when used (the review by
 keyboard, an agent picked in the network); images, badges, JSON and XML are fetched and checked for what they hold;
 every page's JSON-LD must parse, hold what its type needs and carry no raw `<`.
 `e2e/pwa.spec.mts` checks the app: the manifest and icons, installability from one manifest however the visitor got
@@ -441,8 +450,9 @@ again, in WebKit as Safari on an iPhone 15 (touch, less motion) and in Firefox a
 reader, the vitals endpoint and the status record are served is the server's, the same in every browser, so those
 specs run in Chromium alone (the vitals spec's one page test expects CLS too, which only Chromium measures). The suite
 reads every page in the dark scheme; the `light` mode opens them all again in light at both sizes (`desktop-light`,
-`phone-light`), where axe checks every text's contrast, and each page's check holds it to the scheme its project asks
-for (`<html data-theme>` and the stylesheet's `color-scheme`). The `noblame` mode opens the file view on a current
+`phone-light`), where axe checks every text's contrast, and the `light-engines` mode in WebKit and Firefox too
+(`iphone-light`, `firefox-light`); each page's check holds it to the scheme its project asks for (`<html data-theme>`
+and the stylesheet's `color-scheme`). The `noblame` mode opens the file view on a current
 index from before line provenance, as production's can be until its index is rolled (`e2e/noblame.spec.mts`): no
 "Who wrote this" and no room held for it, from the server's first byte on, so the code never moves when the site
 learns the index has none. The `partial` mode opens every page on a current index too loaded to answer all of its
@@ -452,14 +462,20 @@ what it couldn't and why, never passing a failed read off as nothing there or as
 `docs/ux-states.md`. `e2e/theme.spec.mts` (in every engine) checks the scheme
 is right from the first paint, on a page not found too, the header's menu by pointer and keyboard, a kept choice, an
 embed's `?theme=` (which no other page takes), the colours the embed code fixes and the proxy's 400 page; the outage
-spec checks a page the outage breaks is in the reader's scheme. The
+spec checks a page the outage breaks is in the reader's scheme. `e2e/a11y.spec.mts` (in every engine, both schemes:
+the light-engines mode runs WebKit and Firefox in light) checks WCAG 2.2 AA past what axe sees: every text colour of
+`globals.css` against every surface and every field's edge, focus on every stop of each kind of page (it changes how the
+stop looks and isn't under the bars), reflow at 320 CSS pixels and on a phone held on its side, WCAG's text spacing, Hold still (`lib/still.ts`:
+nothing moves, and over a minute on a fast clock no page reads itself again or changes what it says), the skip link, scrubbers that move without a drag, each surface over a
+page (the palette, the menus, the join and cite sheets, the code's cards, uses and outline, the gutter's cards, the
+orbit's replay, the review with its lines opened) used from the keyboard and checked by axe while open, the
+accessibility tree of key pages for names and landmarks, and no name run into its count (`components/a11y/NameBreak.tsx`); `/accessibility` is the statement it backs. The
 oldest browsers the site works in are `browserslist` in `package.json`, which Next compiles for: Chrome and Edge 111
 (`color-mix()`), Safari 16.4 and Firefox 121, the first Firefox with `:has()`, which the talk filter, the bench's
 metric switch and the embeds' and Watch's hidden site chrome need. Where Playwright can't drive a browser as a visitor would, the suite says so beside the step it skips or the
 workaround it takes (Playwright's offline mode in Firefox, which doesn't reach the service worker, and a crash of
 Firefox's content process once axe and a role locator have both read an element's `ariaLabelledByElements`). A new page
-is one line in `PAGES`; the accessibility debt the suite found on main is `DEBT` beside it, each line excusing one rule
-inside one kind of element, to shrink, never grow. Each mode's server writes to `test-results/<mode>-server.log`, whose
+is one line in `PAGES`; `DEBT` beside it excuses one axe rule inside one kind of element, and is empty: keep it so. Each mode's server writes to `test-results/<mode>-server.log`, whose
 end is printed when the mode fails, and a mode fails on any violation of the site's policy a browser reported there.
 
 `node e2e/run.mjs current -- -g task` runs one mode and the tests that match, `-- --shard=2/4` the second of four
@@ -754,7 +770,7 @@ does, and what the slow loads had in common.
 
 CI runs the first two as `web` and the rest as `web-e2e` in `.github/workflows/ci.yml`, in shards at once that each
 build the site for their modes: the current index's with the budgets and the `noblame` mode (`web-e2e (current)`), the older index's, 503's and
-none's (`web-e2e (old 503 down)`), and WebKit's, Firefox's and the light scheme's (`web-e2e (browsers)`), each keeping
+none's (`web-e2e (old 503 down)`), and WebKit's, Firefox's and the light scheme's in every engine (`web-e2e (browsers)`), each keeping
 its report, traces and server log when it fails, and the visual mode as `web-visual`, a runner per engine. A shard's
 tests are dealt by how long each took on CI, so a mode's shards end at about the same time, and its group's check fails
 unless they ran every test once. When a change moves where the time goes and a mode's shards drift apart, refresh

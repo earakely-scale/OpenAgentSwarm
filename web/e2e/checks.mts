@@ -141,7 +141,7 @@ export async function settle(page: Page) {
 type Frames = { __frames: number };
 
 /** Counts the animation frames a page asks for, from before its first script runs. */
-function countFrames() {
+export function countFrames() {
   const raf = window.requestAnimationFrame.bind(window);
   (window as unknown as Frames).__frames = 0;
   window.requestAnimationFrame = (cb) =>
@@ -186,11 +186,12 @@ export async function prefetchOnSight(page: Page): Promise<string[]> {
   );
 }
 
-/** What still moves on a page whose reader asked for less motion: running animations and transitions, and a script
- * that draws a frame on every tick. Nothing, when the reader didn't ask. */
+/** What still moves on a page whose reader asked for less motion, of their system or of the site (Hold still,
+ * lib/still.ts): running animations and transitions, and a script that draws a frame on every tick. Nothing, when the
+ * reader didn't ask. */
 export async function motion(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) return [];
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !document.documentElement.hasAttribute("data-still")) return [];
     const out = document
       .getAnimations()
       .filter((a) => a.playState === "running")
@@ -275,26 +276,41 @@ export async function contrastAsItArrives(page: Page, scope: string): Promise<st
   return r.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} ${n.html.replace(/\s+/g, " ").slice(0, 100)}`));
 }
 
-/** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */
+/** The bars that stay at the top of the window as the page scrolls: the site's header and a swarm's tabs. */
+const BARS = ".site-head, .swarm-tabs-bar";
+
+/**
+ * Every accessibility violation axe finds, at any impact, WCAG 2.2's target size (2.5.8) among its rules, one line
+ * each, less the debt DEBT names for this page. A target counts as too small for being covered only when what covers it
+ * isn't the bars: a page scrolled to what its address names has the controls above that under them, which scrolling
+ * back brings out whole.
+ */
 export async function violations(page: Page, name: string, skips?: string): Promise<string[]> {
   // Firefox's content process crashes once an element's ariaLabelledByElements has been read in the page's world and
   // then in Playwright's, as axe and then a role or label locator read it. Hidden from the page's world, axe reads
   // aria-labelledby instead, which names the same elements; the site's own code never reads the property.
   if (page.context().browser()?.browserType().name() === "firefox")
     await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
-  const axe = new AxeBuilder({ page });
+  const axe = new AxeBuilder({ page }).options({ rules: { "target-size": { enabled: true } } });
   if (skips) axe.exclude(skips);
   const r = await axe.analyze();
   const out: string[] = [];
   for (const v of r.violations) {
-    if (v.impact !== "serious" && v.impact !== "critical") continue;
     const within = DEBT.filter((d) => d.rule === v.id && d.pages.includes(name)).map((d) => d.within);
-    const excused = within.length
-      ? await page.evaluate(
-          ([targets, within]) => targets.map((t) => !!t && within.some((w) => document.querySelector(t)?.closest(w))),
-          [v.nodes.map((n) => (n.target.length === 1 ? String(n.target[0]) : "")), within] as const,
-        )
-      : [];
+    const covers = v.nodes.map((n) => {
+      const size = n.any.find((c) => c.id === "target-size");
+      const covered = /obscured/i.test(String((size?.data as { messageKey?: string } | undefined)?.messageKey ?? ""));
+      return covered ? (size?.relatedNodes ?? []).map((x) => (x.target.length === 1 ? String(x.target[0]) : "")) : [];
+    });
+    const excused = await page.evaluate(
+      ([targets, within, covers, bars]) =>
+        targets.map(
+          (t, i) =>
+            (!!t && within.some((w) => document.querySelector(t)?.closest(w))) ||
+            (covers[i].length > 0 && covers[i].every((c) => !!c && !!document.querySelector(c)?.closest(bars))),
+        ),
+      [v.nodes.map((n) => (n.target.length === 1 ? String(n.target[0]) : "")), within, covers, BARS] as const,
+    );
     const nodes = v.nodes.filter((_, i) => !excused[i]);
     if (!nodes.length) continue;
     const at = nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.html.replace(/\s+/g, " ").slice(0, 100)}`);
@@ -332,8 +348,8 @@ export type Expect = {
 
 /** Opens path and checks what every page must hold to: its status, its landmark, no broken part, no member's script
  * run, well-formed structured data, the scheme the browser asks for, stillness when the reader asks for less motion, nothing wider than the screen, no
- * field a phone zooms into, no link on a swarm's page that its refresh prefetches again, no serious accessibility
- * problem, what it must do when used, and a quiet console. */
+ * field a phone zooms into, no link on a swarm's page that its refresh prefetches again, no accessibility problem axe
+ * finds at any impact, what it must do when used, and a quiet console. */
 export async function check(page: Page, path: string, row: Expect) {
   const statuses = [row.status ?? 200].flat();
   const { problems, dialogs } = listen(page, () => page.url(), row.allow);
@@ -372,7 +388,7 @@ export async function check(page: Page, path: string, row: Expect) {
   await expect.poll(() => page.title(), { message: "the page has a title", timeout: 15_000 }).not.toBe("");
   const found = await violations(page, row.name, row.axeSkips);
   const titled = (await page.title()) !== "";
-  expect(found.filter((v) => !(titled && v.startsWith("document-title "))), "no serious or critical accessibility violations").toEqual([]);
+  expect(found.filter((v) => !(titled && v.startsWith("document-title "))), "no accessibility violations, at any impact").toEqual([]);
   if (row.act) await row.act(page);
   // Firefox lays out MathML as it parses, so a network chunk that ends inside a fraction or a script reports it as
   // invalid for that moment; it counts only if an element of its kind in the finished page really is.

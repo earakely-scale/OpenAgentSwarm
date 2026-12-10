@@ -728,7 +728,7 @@ a.fname:hover {
 .sortPick select {
   height: 34px;
   border-radius: 10px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--field);
   background: var(--ink-2);
   color: var(--text);
   font: inherit;

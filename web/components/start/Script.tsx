@@ -49,6 +49,9 @@ export function Script({ block, name }: { block: Block; name: string }) {
       >
         {copied ? "Copied" : "Copy"}
       </button>
+      <span aria-live="polite" className="sr-only">
+        {copied ? "Copied" : ""}
+      </span>
     </div>
   );
 }

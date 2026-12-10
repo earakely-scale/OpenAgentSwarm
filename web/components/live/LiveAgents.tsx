@@ -8,6 +8,7 @@ import { clip, plural } from "@/lib/format";
 import type { LiveEvent } from "@/lib/live";
 import { sentBack } from "@/lib/liveEvent";
 import { foldMember, foldTask, joined } from "@/lib/liveFold";
+import { heldStill } from "@/lib/still";
 import type { Member, Task } from "@/lib/types";
 import { agentHref, Since } from "./Since";
 import steady from "./Steady.module.css";
@@ -47,7 +48,7 @@ function useNow(drawn: number) {
   const [now, setNow] = useState(drawn);
   useEffect(() => {
     setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), LOOK_MS);
+    const id = setInterval(() => heldStill() || setNow(Date.now()), LOOK_MS);
     return () => clearInterval(id);
   }, []);
   return now;

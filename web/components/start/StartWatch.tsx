@@ -9,6 +9,7 @@ import { sitePath, type HostURL, type Start, type Watched, type WatchedSwarm } f
 import { Preview } from "./Preview";
 import s from "./Start.module.css";
 import t from "./Steps.module.css";
+import { heldStill } from "@/lib/still";
 
 type Props = { st: Start; u: HostURL; watched?: Watched; at?: number; real?: WatchedSwarm };
 
@@ -21,7 +22,7 @@ export function StartWatch({ st, u, watched, at, real }: Props) {
   const [now, setNow] = useState<number>();
   useEffect(() => {
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    const timer = window.setInterval(() => heldStill() || setNow(Date.now()), 5000);
     return () => window.clearInterval(timer);
   }, []);
   if (!st.listed)

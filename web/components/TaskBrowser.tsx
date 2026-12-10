@@ -23,6 +23,7 @@ import { Reading } from "./states/Reading";
 import { ReadFailed } from "./states/ReadFailed";
 import { Nothing } from "./states/Nothing";
 import { StateCard } from "./states/StateCard";
+import { NameBreak } from "@/components/a11y/NameBreak";
 
 /** The map of tasks, which few readers open, loaded as its tab is reached for. */
 const loadMap = () => import("./TaskMap");
@@ -281,6 +282,7 @@ export function TaskBrowser({
           {FILTERS.filter((f) => tabs.has(f.key) || f.key === filter.key).map((f) => (
             <button key={f.key} role="tab" aria-selected={f.key === filter.key} onClick={() => set("status", f.key)}>
               {f.label}
+              <NameBreak />
               <span className={steady.num}>{count(f)}</span>
             </button>
           ))}
@@ -292,7 +294,9 @@ export function TaskBrowser({
                 List
               </button>
               <button role="tab" aria-selected={view === "plans"} onClick={() => set("view", "plans")}>
-                By plan<span>{plans}</span>
+                By plan
+                <NameBreak />
+                <span>{plans}</span>
               </button>
               <button role="tab" aria-selected={view === "map"} onClick={() => set("view", "map")} onPointerEnter={() => void loadMap()} onFocus={() => void loadMap()}>
                 Map
@@ -325,9 +329,9 @@ export function TaskBrowser({
       ) : view === "map" ? (
         <Suspense fallback={waiting("the map", { busy: true, retry: () => {} })}>
           {!paged ? (
-            <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} />
+            <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} level={2} />
           ) : mapped ? (
-            <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} />
+            <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} level={2} />
           ) : (
             waiting("the map", mapView)
           )}

@@ -11,6 +11,7 @@ import { Record } from "./Record";
 import { StateCard } from "@/components/states/StateCard";
 import { TryAgain } from "@/components/states/TryAgain";
 import { because } from "@/lib/states";
+import { NameBreak } from "@/components/a11y/NameBreak";
 
 export const benchSwarmPath = (w: { host: string; handle: string }) => `/bench/s/${encodeURIComponent(w.host)}/${encodeURIComponent(w.handle)}`;
 
@@ -57,7 +58,9 @@ function BenchHead({ scope, only }: { scope?: Scope; only?: SwarmRef }) {
         <nav className={s.filter} aria-label="Swarm">
           <span className={s.filterLabel}>Swarm</span>
           <Link href="/bench" aria-current={only ? undefined : "page"}>
-            All swarms<span>{scope.choices.length}</span>
+            All swarms
+            <NameBreak />
+            <span>{scope.choices.length}</span>
           </Link>
           {scope.choices.map((c) => (
             <Link key={c.id} href={benchSwarmPath(c)} aria-current={only?.id === c.id ? "page" : undefined} title={`${c.name} on ${c.host}`}>

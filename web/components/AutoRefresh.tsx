@@ -6,6 +6,7 @@ import { isLanding, setLanding } from "@/lib/landing";
 import { isBusy, isLeaving, leave } from "@/lib/leaving";
 import type { LiveEvent } from "@/lib/live";
 import type { FeedSnap } from "./live/feed";
+import { heldStill } from "@/lib/still";
 
 /** When the page last read the index again, whichever part of it asked: each refresh puts off the next scheduled one. */
 let refreshedAt = 0;
@@ -211,7 +212,7 @@ const SOON_TRIES = 2;
  * a part says the rest of the page would contradict it over, and otherwise at most every few minutes, once something
  * no part shows arrived or a lease the page shows ran out. A page that follows nothing, or whose feed is down, reads
  * the index every `seconds` while it's visible, and as soon as a tab hidden that long is seen again. Every read waits
- * for the reader to be still (refresh).
+ * for the reader to be still (refresh), and none goes out while they hold the site still (lib/still.ts).
  */
 export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   const router = useRouter();
@@ -246,7 +247,7 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
     let soonOn: LiveEvent | undefined;
     let soonTries = 0;
     const tick = () => {
-      if (pending || document.visibilityState !== "visible") return;
+      if (pending || document.visibilityState !== "visible" || heldStill()) return;
       const now = Date.now();
       const f = followed();
       if (f?.soon !== soonOn) {
@@ -294,7 +295,7 @@ const stale = () => [...reads.values()].some((t) => Date.now() - t > STALE_MS);
 
 /** Refreshes while a read is stale, a few times a page: a refresh can come back before the cache refetched. */
 function retry(again: () => void) {
-  if (timer || tries >= 3 || !stale()) return;
+  if (timer || tries >= 3 || !stale() || heldStill()) return;
   tries++;
   timer = setTimeout(() => {
     timer = undefined;

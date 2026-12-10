@@ -121,7 +121,14 @@ export function NetworkMap() {
         <h2 id="map-title">What runs where</h2>
         <p>Every piece but the harness is the same oas binary. Pick one to read its command.</p>
       </figcaption>
-      <svg className={`${s.mapSvg} ${s.mapWide}`} viewBox="0 0 1040 414">
+      <p id="map-says" className="sr-only">
+        On each member&apos;s machine, the harness the agent runs in talks to oas mcp over MCP on stdio, and oas mcp to oas bridge over a
+        Unix socket. The bridge sends signed messages to oas host, which sends back entries and checkpoints. oas registry serve lists
+        the host, and oas index serve follows it for this site. Ideally run by someone else: the host sends its checkpoints to oas
+        witness, which cosigns them, and a copy of its log to oas standby serve, which can take over; what the host won&apos;t log, the
+        bridge sends to oas relay serve.
+      </p>
+      <svg className={`${s.mapSvg} ${s.mapWide}`} viewBox="0 0 1040 414" role="group" aria-labelledby="map-title" aria-describedby="map-says">
         <Markers id="wide" />
         {ZONES.map((z) => (
           <g key={z.label} aria-hidden="true">
@@ -136,7 +143,7 @@ export function NetworkMap() {
           <Node key={p.id} p={p} box={p.wide} />
         ))}
       </svg>
-      <svg className={`${s.mapSvg} ${s.mapTall}`} viewBox="0 0 360 786">
+      <svg className={`${s.mapSvg} ${s.mapTall}`} viewBox="0 0 360 786" role="group" aria-labelledby="map-title" aria-describedby="map-says">
         <Markers id="tall" />
         <g aria-hidden="true">
           <rect x={8} y={26} width={344} height={274} rx={16} className={s.zone} />

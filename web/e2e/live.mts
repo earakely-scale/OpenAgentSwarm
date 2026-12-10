@@ -237,7 +237,7 @@ export async function agentsLive(p: Page) {
 export async function talkLive(p: Page) {
   await mark(p);
   await atTop(p, "ol.talk");
-  const all = p.locator(".talk-filter label").first().locator("span");
+  const all = p.locator(".talk-filter label").first().locator("span").last();
   const before = Number(await all.textContent());
   const reads = await push(p, [event("newborn", { kind: "msg.post", actor: "founder", harness: "claude-code", text: "posted a message", excerpt: "A word the feed brought.", thread: newborn.id })]);
   await expect(p.locator("ol.talk > li").first(), "the message goes on top").toContainText("A word the feed brought.", { timeout: 15_000 });

@@ -1,6 +1,5 @@
 import type { Tracker } from "@/lib/nav";
-
-const still = typeof window === "undefined" ? undefined : window.matchMedia("(prefers-reduced-motion: reduce)");
+import { isStill } from "@/lib/still";
 
 /** How long a move takes before it shows that it is under way, with the bar (NavProgress, whose delay moves.css
  * repeats): a quicker one shows none. A move that waits on the server, its page not yet in from a reach for its link
@@ -73,10 +72,11 @@ const tell = () => watchers.forEach((w) => w());
 
 /**
  * Marks a move by a link as begun; a link to the page the reader is on moves nowhere. Unless the reader asks for less
- * motion, the root carries data-moving from now until the move's view transition has played: what the moves' styles
- * (moves.css) and the swarm page's transition (PageTransition) key on, rather than the transition's types, which
- * React gives whichever transition commits first, a lazy part of the page revealed while the move waits included. A
- * move to a page whose reach hasn't arrived reads it itself, so that reach no longer answers for the page.
+ * motion or holds the site still (lib/still.ts), the root carries data-moving from now until the move's view
+ * transition has played: what the moves' styles (moves.css) and the swarm page's transition (PageTransition) key on,
+ * rather than the transition's types, which React gives whichever transition commits first, a lazy part of the page
+ * revealed while the move waits included. A move to a page whose reach hasn't arrived reads it itself, so that reach
+ * no longer answers for the page.
  */
 function started(href: string) {
   const url = new URL(href, location.href);
@@ -98,7 +98,7 @@ function started(href: string) {
       late = true;
       tell();
     }, LATE_MS);
-  if (!still?.matches) document.documentElement.dataset.moving = "";
+  if (!isStill()) document.documentElement.dataset.moving = "";
   tell();
 }
 
@@ -116,7 +116,7 @@ export const navLate = () => late;
 
 /** Whether a move under way is one a swarm's page fades for: one answered from what the reach fetched, or quick, for a
  * reader who doesn't ask for less motion. */
-export const navFades = () => from !== undefined && !late && !still?.matches;
+export const navFades = () => from !== undefined && !late && !isStill();
 
 /** Marks the move done: its page is shown, or it gave up. The root keeps data-moving while the move's view transition
  * plays, and for a fading move whose transition hasn't begun yet, until it begins or BEGINS_MS has passed. */

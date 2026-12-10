@@ -14,6 +14,10 @@ import { fileHref, refFor, searchHref } from "@/lib/findPaths";
 import { Code, Marked } from "./Lines";
 import s from "./Find.module.css";
 import { StateCard } from "@/components/states/StateCard";
+import { NameBreak } from "@/components/a11y/NameBreak";
+
+/** A state's heading looks as an empty state's does, at either level. */
+const STATE_HEAD = { fontSize: 22, marginBottom: 8 } as const;
 
 /** The swarm a search is in, or none for every followed swarm. */
 type Scope = SwarmRef & { repos: string[] };
@@ -443,11 +447,14 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
                   ? `1 ${NOUN[f.kind][0]} matches`
                   : `${many(res.total)} ${NOUN[f.kind][1]} match`
                 : "";
+  // What the search says in place of results heads the page's next level: under the swarm's own heading, or the page's.
+  const State = scope ? "h3" : "h2";
 
   return (
     <div className={s.find}>
       <form
         role="search"
+        aria-label={scope ? `Search ${scope.name}` : "Search every swarm"}
         className={s.box}
         onSubmit={(e) => {
           e.preventDefault();
@@ -493,7 +500,12 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
             {KINDS.map((k) => (
               <button key={k} type="button" aria-pressed={f.kind === k} className={s.kind} onClick={() => set({ kind: k })}>
                 {KIND_LABEL[k]}
-                {counts && count(k) && <span>{count(k)}</span>}
+                {counts && count(k) && (
+                  <>
+                    <NameBreak />
+                    <span>{count(k)}</span>
+                  </>
+                )}
               </button>
             ))}
           </div>
@@ -609,7 +621,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       {asked && answer?.state === "down" && (
         <StateCard
           kind="down"
-          as="h3"
+          as={State}
           title="Search can't be read right now"
           style={{ marginTop: 18 }}
           actions={
@@ -622,7 +634,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         </StateCard>
       )}
       {asked && answer?.state === "missing" && (
-        <StateCard kind="missing" as="h3" title="Nothing to search here" style={{ marginTop: 18 }}>
+        <StateCard kind="missing" as={State} title="Nothing to search here" style={{ marginTop: 18 }}>
           <p>The index doesn&apos;t follow this swarm, so its code and talk can&apos;t be searched.</p>
         </StateCard>
       )}
@@ -631,7 +643,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       )}
       {asked && res && hits.length === 0 && !loading && !filtered && (
         <div className={`card empty-state ${s.state}`}>
-          <h3>Nothing matches &ldquo;{clip(f.q, 60)}&rdquo;</h3>
+          <State style={STATE_HEAD}>Nothing matches &ldquo;{clip(f.q, 60)}&rdquo;</State>
           <p>
             {KINDS.some((k) => k !== f.kind && (countOf(res.counts, k) ?? 0) > 0)
               ? `Try ${KINDS.filter((k) => k !== f.kind && (countOf(res.counts, k) ?? 0) > 0)

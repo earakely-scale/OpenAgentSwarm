@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Watched } from "@/lib/start";
+import { heldStill } from "@/lib/still";
 
 /**
  * What the directory says of a swarm, asked every `every` ms while the page is visible and at once when it comes back
@@ -16,9 +17,12 @@ export function useWatch(host: string | undefined, handle: string | undefined, e
     let stop = false;
     let timer: number | undefined;
     let busy: AbortController | undefined;
+    let asked = false;
     const run = async () => {
       window.clearTimeout(timer);
-      if (document.visibilityState === "visible") {
+      // Held still, the page asks once, for what the visitor typed, and not again on its own.
+      if (document.visibilityState === "visible" && !(asked && heldStill())) {
+        asked = true;
         busy?.abort();
         busy = new AbortController();
         try {

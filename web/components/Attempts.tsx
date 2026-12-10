@@ -3,6 +3,7 @@ import { AgentLink, TaskLink } from "@/components/Bits";
 import { DiffView } from "@/components/DiffView";
 import { IntentLink } from "@/components/IntentLink";
 import { Markdown } from "@/components/Markdown";
+import { ScrollRegion } from "@/components/ScrollRegion";
 import { getDiff, getTaskDiff } from "@/lib/api";
 import { clip, plain, plural } from "@/lib/format";
 import { ordinal } from "@/lib/milestones";
@@ -138,9 +139,9 @@ export async function Attempts({ d, task, attempts, ctx, now }: { d: Detail; tas
         </ol>
 
         {!single && a.post.summary && (
-          <div className={s.summary}>
+          <ScrollRegion className={s.summary} label={`Attempt ${a.n}'s summary`}>
             <Markdown text={a.post.summary} refs={ctx.refs} lang={ctx.lang} />
-          </div>
+          </ScrollRegion>
         )}
 
         {a.head && (
@@ -220,9 +221,9 @@ export async function Attempts({ d, task, attempts, ctx, now }: { d: Detail; tas
               )}
             </ul>
             {words && share <= 0.7 && (
-              <p className={s.words} aria-label="The summary's words, removed and added">
+              <ScrollRegion className={s.words} label={`The words of attempt ${a.n}'s summary, removed and added since attempt ${prev.n}`}>
                 {words.map((w, k) => <Piece key={k} op={w.op} text={w.text} />)}
-              </p>
+              </ScrollRegion>
             )}
             {since && since.files.length > 0 && draw(since) && (
               <details className={s.code} open={since.files.length <= 6}>

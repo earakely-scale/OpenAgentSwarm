@@ -110,6 +110,8 @@ test.describe("the light and dark schemes", () => {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitemradio", { name: "Dark" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitemcheckbox", { name: "Hold still" }), "past the schemes, the choice to hold still").toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(system, "the arrows wrap").toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toBeHidden();
@@ -117,6 +119,7 @@ test.describe("the light and dark schemes", () => {
     expect(await scheme(page), "nothing was chosen").toBe("light");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("End");
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
     expect(await scheme(page)).toBe("dark");
     // Tab leaves the menu closed and goes on past the button, not to the top of the page.

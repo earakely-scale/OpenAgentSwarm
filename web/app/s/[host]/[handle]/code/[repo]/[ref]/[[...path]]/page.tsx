@@ -400,7 +400,7 @@ async function FileBlob({
       ) : markdown ? (
         <>
           <div className="pad prose-card">
-            <Markdown text={blob.text} {...ctx} />
+            <Markdown text={blob.text} {...ctx} top={2} />
           </div>
           <details className="source">
             <summary>Source</summary>

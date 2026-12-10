@@ -2,7 +2,7 @@ import { useId } from "react";
 import { why } from "@/lib/states";
 import { Glyph } from "./Glyph";
 import s from "./PartFailed.module.css";
-import { TryAgain } from "./TryAgain";
+import { OnItsOwn, TryAgain } from "./TryAgain";
 
 /**
  * One part of a page that couldn't be read while the rest was: it says which part, why, that the rest of the page is
@@ -26,7 +26,7 @@ export function PartFailed({ what, error, endpoint, style }: { what: string; err
     <div className={s.partFailed} data-state="partial" style={style}>
       <Glyph kind="partial" size={18} />
       <p className={s.partText} id={id}>
-        {what} can&apos;t be read right now: {w.said}. Everything else here was read as usual, and the page tries again every 30 seconds.
+        {what} can&apos;t be read right now: {w.said}. Everything else here was read as usual, <OnItsOwn />.
       </p>
       <TryAgain describedBy={id} />
     </div>

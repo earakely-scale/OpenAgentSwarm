@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useKeptStill } from "@/lib/still";
 import s from "./PartFailed.module.css";
 
 const clock = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -35,4 +36,10 @@ export function TryAgain({ describedBy, primary }: { describedBy?: string; prima
       </span>
     </>
   );
+}
+
+/** What the page does about a part it couldn't read meanwhile: reads itself again every 30 seconds (AutoRefresh), or,
+ * while the reader holds the site still, waits for them. */
+export function OnItsOwn() {
+  return useKeptStill() ? "and, held still, the page waits for you to try again" : "and the page tries again every 30 seconds";
 }

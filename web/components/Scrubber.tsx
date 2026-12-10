@@ -1,8 +1,9 @@
 "use client";
 
-import { memo, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import type { Bin } from "@/lib/history";
 import s from "./TimeMachine.module.css";
+import { useEscape } from "./a11y/useEscape";
 
 export type ScrubMark = { v: number; tone: string; text: string };
 export type Tick = { v: number; label: string };
@@ -70,6 +71,7 @@ export function Scrubber({ total, v, stops, marks, ticks, wave, valueText, onScr
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const [tip, setTip] = useState<ScrubMark | null>(null);
+  useEscape(!!tip, useCallback(() => setTip(null), []));
   const markStops = useMemo(() => [...new Set(marks.map((m) => m.v))].sort((a, b) => a - b), [marks]);
   const pct = total > 0 ? Math.min(100, Math.max(0, (v / total) * 100)) : 100;
 

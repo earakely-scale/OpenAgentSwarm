@@ -101,7 +101,8 @@ function Lanes({ lane, task, linked }: { lane: Swimlane; task: TaskDetail; linke
 
   return (
     <figure className={s.lanes}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={said(task, lane)}>
+      <p className="sr-only">{said(task, lane)}</p>
+      <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
         {lane.lanes.map((l, i) => (
           <rect key={`bg${l.key}`} x={0} y={ys[i]} width={W} height={l.kind === "talk" ? TALK : LANE} className={i % 2 ? s.bgOdd : s.bg} />
         ))}

@@ -9,6 +9,7 @@ import type { ChangeSource, FileLines, RangeOption, ReviewChange, ReviewFile } f
 import { CAP, FileDiff } from "./FileDiff";
 import { FileTree } from "./FileTree";
 import s from "./Review.module.css";
+import { isStill } from "@/lib/still";
 
 /** The sheets a phone opens the files and the rail in, loaded as one is reached for: a desk never opens them. */
 const loadSheet = () => import("../Sheet");
@@ -98,7 +99,7 @@ const [onNarrow, narrowNow] = media(NARROW);
 /** Where the tree shows until the reader picks; the stylesheet's own breakpoint for it. */
 const [onRoomy, roomyNow] = media("(min-width: 1440px)");
 
-const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = () => typeof window !== "undefined" && isStill();
 const rangeKey = (from: string | undefined, to: string) => `${from ?? ""}..${to}`;
 
 type Props = {
