@@ -593,6 +593,49 @@ oas-load --swarm http://host:8080/s/loadtest --members 8 --prefix vm1 --duration
 
 Run one per machine with distinct `--prefix` values, give the host a high `--rate`, and kill things while it runs.
 
+## Fast-clock soaks
+
+A scripted soak (a host, a committee of four standbys, a witness, a relay and a backup relay, five scripted members
+and a fault every ten minutes) finds the timing bugs no unit test thought of, but at drand's pace a run takes four
+hours. A fast-clock build runs the same soak with every round, and every wait the code paces against rounds, a factor
+shorter, so a VM runs several such soaks at once, each in a fraction of the time.
+
+```sh
+go build -tags fastclock -o oas ./cmd/oas
+go build -tags fastclock -o oas-drand ./cmd/oas-drand
+export OAS_FASTCLOCK_ROUND=300ms OAS_FASTCLOCK_DRAND=http://127.0.0.1:18899
+oas-drand --listen 127.0.0.1:18899 --seed soak &
+curl -s $OAS_FASTCLOCK_DRAND/info   # public_key and hash for the policy; genesis_time and period for epoch ends
+oas create ... --policy '{"beacon":{"chain_hash":"<hash>","public_key":"<public_key>","period":3,
+  "scheme":"bls-unchained-g1-rfc9380"}, ...}'
+```
+
+`oas-drand` signs its rounds as quicknet does, under a key derived from `--seed`, one every
+`OAS_FASTCLOCK_ROUND`. Every process of the soak (host, standbys, relays, witness, bridges and the CLI) runs with both
+variables: `proto.DrandURL` is then the local beacon, so the host advertises it, `oas create` and `oas join` write it
+into each membership, and the bridges' frozen-clock, tick-lag, stall and handoff checks run against it; the policy
+pins its key, so ticks verify. Rounds in the policy (epochs, handoff rounds, windows, the relay's grace) keep their
+values and so their meaning; wall-clock flags given to the soak (`--tick`, `--stall-after`) are the real soak's
+divided by the factor.
+
+What shrinks with the round: `proto.RoundDuration` (rounds to time and back: the host's estimate of drand's round
+between reads, a deadline's wake, the bridge's frozen-clock and tick-lag measures, the handoff's drand reads, a
+claim's lease), and every wait through `proto.Paced`: the bridge's checkpoint and relay polls, the wait before it
+relays a message (`RelayAfter`), the default stall, the patience before an UNWITNESSED, STANDBY lag or unkept
+STANDBY alarm and before it asks the witnesses about the relay's mailbox, the follow backoff, the forced-message
+patience, the standby's copy and takeover loops and its hold after a restart, the host's and relay's witness retries,
+rate windows and the host's drainForced bound, the witness's log-list pulls, and the drand client's cache. What
+doesn't: HTTP timeouts for a peer that doesn't answer, file locks, the worker's day budgets and model turns, and
+display conversions of rounds to dates. A release build has none of it: `RoundDuration` is the constant 3 s and
+`Paced` returns its argument.
+
+What a fast clock can't shrink is the work: network round trips, CPU (signatures, BLS, replay), disk syncs and
+process start-up take as long as they do, so each is the factor's times as large a share of a round. At 300 ms rounds
+on one machine, loopback requests and signature checks are a few milliseconds, well inside a round; a restarted host
+or standby replaying its log, or a takeover importing one, can take a round or more where at 3 s it took a fraction.
+Keep the soak's folders on tmpfs and the VM's load well under its cores, and read an alarm that names a few rounds'
+delay against the work behind it before calling it a bug.
+
 ## Results of the first test campaign (2026-11-29)
 
 Nine cloud VMs on one private network: a host with a private registry, a witness on its own VM, and seven agent VMs

@@ -113,13 +113,23 @@ jobs:
         run: |
           go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/
           python3 conformance/python/check.py conformance
-      - name: no fault modes in a release build
+      - name: no fault modes or fast clock in a release build
         if: contains(matrix.run, 'release')
         run: |
           go build -tags faults -o oas-faults ./cmd/oas
           grep -aq OAS_FAULT_CENSOR_FILE oas-faults
+          go build -tags fastclock -o oas-fastclock ./cmd/oas
+          grep -aq OAS_FASTCLOCK_ROUND oas-fastclock
           go build -o oas ./cmd/oas
           if grep -aq OAS_FAULT_CENSOR_FILE oas; then echo "a release build has fault modes"; exit 1; fi
+          if grep -aq OAS_FASTCLOCK oas; then echo "a release build has the fast clock"; exit 1; fi
+      - name: fast-clock build
+        # The soak build (docs/testing.md, Fast-clock soaks): it vets, its clock parses and paces, and its beacon signs
+        # rounds a swarm verifies.
+        if: contains(matrix.run, 'release')
+        run: |
+          go vet -tags fastclock ./...
+          go test -tags fastclock -count=1 ./internal/proto/ ./cmd/oas-drand/
       - name: smoke
         if: contains(matrix.run, 'release')
         run: go build -o oas ./cmd/oas && bash scripts/smoke.sh ./oas

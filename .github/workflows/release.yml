@@ -30,6 +30,7 @@ jobs:
             done
           done
           if grep -alq OAS_FAULT_CENSOR_FILE dist/*; then echo "a release build has fault modes"; exit 1; fi
+          if grep -alq OAS_FASTCLOCK dist/*; then echo "a release build has the fast clock"; exit 1; fi
           (cd dist && sha256sum * > SHA256SUMS)
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
