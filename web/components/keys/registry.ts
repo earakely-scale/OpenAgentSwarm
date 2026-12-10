@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 /** Where the help lists a shortcut: the site's own, the g keys that go to a page, or the page's. */
 export type Group = "site" | "go" | "page";
@@ -45,13 +45,15 @@ export function onDeclared(f: () => void) {
 
 /**
  * Declares shortcuts while the calling component is mounted, so that the help is always true of the page: a key
- * answers while its declaration does, and runs the latest `run` the component rendered.
+ * answers while its declaration does, and runs the latest `run` the component rendered. Declared as the page that holds
+ * them is put in place, in the same commit: a move's passive effects can come a moment after its page is drawn (later
+ * still under a view transition), and a key pressed in between would answer for the page before.
  */
 export function useShortcuts(list: Shortcut[]) {
   const latest = useRef(list);
   latest.current = list;
   const sig = list.map((x) => `${x.keys.join(" | ")}\u0000${x.does}\u0000${x.group ?? ""}\u0000${x.where ?? ""}\u0000${x.run ? 1 : 0}`).join("\n");
-  useEffect(() => {
+  useLayoutEffect(() => {
     const n = ++made;
     declared.set(n, { n, list: () => latest.current.map((x, i) => ({ ...x, run: x.run && (() => latest.current[i]?.run?.()) })) });
     changed();

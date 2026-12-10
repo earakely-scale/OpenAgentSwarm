@@ -1,21 +1,19 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { browserOnly } from "@/components/browserOnly";
 import { plural } from "@/lib/format";
 import type { LifeProps } from "@/lib/life";
 import { lifeHash, stepOf } from "@/lib/lifeLink";
 
 /** The player and its stylesheet load when it opens: every other file view, and every page beside them, go without. */
-const LifePlayer = dynamic(() => import("./LifePlayer").then((m) => m.LifePlayer), {
-  ssr: false,
-  loading: () => (
-    <p className="faint pad" role="status">
-      Opening the file&apos;s life…
-    </p>
-  ),
-});
+const LifePlayer = browserOnly(
+  () => import("./LifePlayer").then((m) => m.LifePlayer),
+  <p className="faint pad" role="status">
+    Opening the file&apos;s life…
+  </p>,
+);
 
 type Open = { at: number; play: boolean; focus: boolean };
 

@@ -8,21 +8,21 @@
       "kb": 356
     },
     "overview": {
-      "lcp": 2167,
+      "lcp": 1726,
       "cls": 0.0005,
       "moved": 8,
       "tbt": 93,
-      "kb": 346
+      "kb": 341
     },
     "file": {
-      "lcp": 2300,
-      "cls": 0.0163,
-      "moved": 71,
+      "lcp": 2282,
+      "cls": 0.0005,
+      "moved": 11,
       "tbt": 97,
-      "kb": 373
+      "kb": 358
     },
     "search": {
-      "lcp": 1686,
+      "lcp": 1638,
       "cls": 0.0036,
       "moved": 35,
       "tbt": 86,
@@ -36,14 +36,14 @@
       "kb": 270
     },
     "milestone": {
-      "lcp": 1666,
+      "lcp": 1658,
       "cls": 0.0005,
       "moved": 8,
       "tbt": 96,
       "kb": 249
     },
     "agent-card": {
-      "lcp": 1666,
+      "lcp": 1658,
       "cls": 0.0005,
       "moved": 8,
       "tbt": 93,
@@ -112,10 +112,10 @@
       "cls": 0.0005
     },
     "file@360 late": {
-      "cls": 0.007
+      "cls": 0.0006
     },
     "file@390 late": {
-      "cls": 0.0139
+      "cls": 0.0006
     },
     "home@360 late": {
       "cls": 0.0009

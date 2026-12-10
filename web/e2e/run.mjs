@@ -3,9 +3,9 @@
  * The end-to-end suite: the fake index, a production build of the site for each way the index can be (current, older,
  * answering 503), since a deploy prerenders some pages from the index it finds, then each mode in turn against a
  * production server of its own: the current index in Chromium at desktop and phone sizes, then in WebKit as an iPhone
- * and in Firefox (webkit, firefox), then in the light scheme (light), an older one, 503 and none. Each server runs from a fresh copy of its build, so what
- * one mode renders and caches never reaches another; down is the outage build reading a closed port, from the server
- * and from the browser alike.
+ * and in Firefox (webkit, firefox), then in the light scheme (light), one from before line provenance (noblame), an
+ * older one, 503 and none. Each server runs from a fresh copy of its build, so what one mode renders and caches never
+ * reaches another; down is the outage build reading a closed port, from the server and from the browser alike.
  * Each server's output goes to test-results/<mode>-server.log, and its end is printed when its mode fails. A mode fails
  * too when a browser reported a violation of the site's policy to the server, as the log says.
  *
@@ -13,7 +13,7 @@
  * from a build and a server whose clock is VISUAL_NOW (e2e/fixed-clock.mjs) on a fake index pinned and stopped there,
  * so that a run draws the same pixels as the last.
  *
- *   node e2e/run.mjs [current|webkit|firefox|light|old|503|down ...] [-- playwright args]
+ *   node e2e/run.mjs [current|webkit|firefox|light|noblame|old|503|down ...] [-- playwright args]
  *   node e2e/run.mjs visual [-- --project=desktop --update-snapshots=missing ...]
  *
  * A --project after -- runs that project in place of the mode's. A --shard=<i>/<n> after -- runs the i-th of n shards of
@@ -91,14 +91,17 @@ const vacant = (port) =>
   });
 
 const MODES = new Map([
-  ["current", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts", "pwa.spec.mts", "vitals.spec.mts", "status.spec.mts", "security.spec.mts", "theme.spec.mts", "verdict.spec.ts", "cite.spec.mts"], projects: ["desktop", "phone"] }],
+  ["current", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts", "pwa.spec.mts", "vitals.spec.mts", "status.spec.mts", "security.spec.mts", "theme.spec.mts", "verdict.spec.ts", "cite.spec.mts", "instant.spec.mts"], projects: ["desktop", "phone"] }],
   // The other engines open what the browser runs: the pages and the app. What a crawler, a feed reader, the vitals
   // endpoint or the status record is served is the server's, the same whoever asks; the vitals spec's page report
   // expects CLS, which only Chromium measures.
-  ["webkit", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts", "cite.spec.mts"], projects: ["iphone"] }],
-  ["firefox", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts", "cite.spec.mts"], projects: ["firefox"] }],
+  ["webkit", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts", "cite.spec.mts", "instant.spec.mts"], projects: ["iphone"] }],
+  ["firefox", { build: "current", index: () => INDEX, spec: ["pages.spec.mts", "pwa.spec.mts", "security.spec.mts", "theme.spec.mts", "cite.spec.mts", "instant.spec.mts"], projects: ["firefox"] }],
   // The light scheme: every page again at both sizes, its contrast and layout as axe and the overflow check read them.
   ["light", { build: "current", index: () => INDEX, spec: "pages.spec.mts", projects: ["desktop-light", "phone-light"] }],
+  // A current index that credits no lines yet, from before provenance, as production's can be for a while: the file view
+  // it serves, on the current build, since no page it changes is prerendered.
+  ["noblame", { build: "current", index: () => `${INDEX}/noblame`, spec: "noblame.spec.mts", projects: ["desktop", "phone"] }],
   // What an older index lacks shows in what a page holds, not in how it's laid out: desktop is enough.
   ["old", { build: "old", index: () => `${INDEX}/old`, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts"], projects: ["desktop"] }],
   ["503", { build: "outage", index: () => `${INDEX}/503`, spec: "outage.spec.mts", projects: ["desktop", "phone"] }],

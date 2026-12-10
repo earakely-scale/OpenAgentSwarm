@@ -5,6 +5,7 @@
  * sees them, and the fake index's data stays as it is.
  */
 import { expect, type Page, type Request, type Route } from "@playwright/test";
+import { contrastAsItArrives } from "./checks.mts";
 import { build, HOST } from "./fake-index.mjs";
 
 const data = build(process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date());
@@ -35,10 +36,12 @@ export async function holdFeed(p: Page) {
   const h: Held = { routes: [], failed: new Set(), events: [], reads: 0 };
   held.set(p, h);
   p.on("requestfailed", (r) => h.failed.add(r));
-  // A read of the page's data again, not a link's prefetch, which a focused or hovered link makes.
+  // A read of the page's own data again: a link's prefetch, and the whole page a link fetches as a reader reaches for
+  // it (IntentLink), are another page's.
   p.on("request", (r) => {
     const headers = r.headers();
-    if ((headers["rsc"] || new URL(r.url()).searchParams.has("_rsc")) && !headers["next-router-prefetch"]) h.reads++;
+    const url = new URL(r.url());
+    if ((headers["rsc"] || url.searchParams.has("_rsc")) && !headers["next-router-prefetch"] && url.pathname === new URL(p.url()).pathname) h.reads++;
   });
   await p.route(/\/v1\/swarms\/[^/]+\/stream/, (route) => {
     const swarm = swarmIn(route.request().url());
@@ -58,6 +61,9 @@ export async function holdFeed(p: Page) {
  */
 export async function push(p: Page, events: object[]) {
   const h = held.get(p)!;
+  // A page a cache kept from long ago reads itself again a few times as it opens (Freshen), and a read waits for the
+  // reader to be still: those go out first, so that a read after the events is one they brought.
+  await expect(p.locator("html"), "the page has no read of its own still to go out").not.toHaveAttribute("data-reading", { timeout: 20_000 });
   h.events.push(...(events as Ev[]));
   // Each swarm's newest ask the page still waits on; its older ones it gave up on, or will.
   const newest = new Map<string | null, Route>();
@@ -275,4 +281,6 @@ export async function todayLive(p: Page) {
   const list = p.getByRole("region", { name: "As it happens" });
   await expect(list.locator("li").first(), "what happened shows at once").toContainText("claimed", { timeout: 15_000 });
   await stayed(p, reads);
+  // It lights up as it arrives, and its time, faint at rest, stays readable on the light: axe once saw it mid-fade.
+  expect(await contrastAsItArrives(p, 'section[aria-labelledby="day-live"] ol > li:first-child'), "what just arrived keeps its contrast as it lights up").toEqual([]);
 }
