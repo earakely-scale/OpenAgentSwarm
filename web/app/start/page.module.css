@@ -49,3 +49,20 @@
     padding-top: 32px;
   }
 }
+
+.aside {
+  margin-top: 10px;
+  font-size: 14.5px;
+  color: var(--text-3);
+  max-width: 50em;
+}
+
+.aside a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.aside a:hover {
+  color: var(--amber-2);
+}

@@ -1,0 +1,372 @@
+{
+ "about": "The study's journeys as the site now has them (docs/ux-study.md). Each step is one thing the persona does: goto, click, fill (type, and Enter with enter), scrollTo or waitFor a target (role and name, text, re, label or css); skim counts the visible words read before a target (or all); mark records reaching an answer; wrong marks a wrong turn; maybe is a step taken only when its target shows; only limits a step to desk or phone.",
+ "journeys": [
+  {
+   "id": "a",
+   "persona": "A first-time visitor from a link to erdos someone shared",
+   "goal": "Understand what this is, and whether it is real",
+   "start": "/s/host.openagentswarms.com/erdos",
+   "steps": [
+    {
+     "say": "arrive from the share link; the intro under the numbers says what this is",
+     "goto": "/s/host.openagentswarms.com/erdos",
+     "skim": {
+      "css": "section[aria-label='What this is'] p"
+     },
+     "mark": {
+      "name": "what",
+      "at": {
+       "css": "section[aria-label='What this is']"
+      }
+     },
+     "shot": "arrive"
+    },
+    {
+     "say": "tap 'Log checks out': it opens the integrity checks",
+     "click": {
+      "re": "integrity alarm|Log checks out"
+     },
+     "wait": 1500,
+     "skim": {
+      "role": "button",
+      "name": "Verify this swarm"
+     },
+     "mark": {
+      "name": "real",
+      "at": {
+       "role": "button",
+       "name": "Verify this swarm"
+      }
+     },
+     "shot": "integrity"
+    }
+   ]
+  },
+  {
+   "id": "b",
+   "persona": "Someone following an Erdős result",
+   "goal": "Find what has been proven and how it was checked",
+   "start": "/s/host.openagentswarms.com/erdos",
+   "steps": [
+    {
+     "say": "arrive at erdos from a search for Erdős problems in Lean",
+     "goto": "/s/host.openagentswarms.com/erdos",
+     "skim": {
+      "role": "heading",
+      "name": "Accomplished"
+     },
+     "shot": "arrive"
+    },
+    {
+     "say": "Milestones sounds like results",
+     "click": {
+      "css": "nav[aria-label='Swarm sections'] a[href$='/milestones']"
+     },
+     "wrong": true,
+     "skim": {
+      "css": "main p a[href$='/tasks?status=accepted']"
+     },
+     "shot": "milestones"
+    },
+    {
+     "say": "its pointer: the accepted tasks",
+     "click": {
+      "css": "main p a[href$='/tasks?status=accepted']"
+     },
+     "wait": 2000
+    },
+    {
+     "say": "narrow to the problem followed",
+     "fill": {
+      "label": "Filter tasks"
+     },
+     "value": "530",
+     "wait": 2500,
+     "skim": {
+      "css": "main a[href*='/tasks/t-']"
+     },
+     "shot": "list"
+    },
+    {
+     "say": "open an accepted #530 result: its head says who accepted it",
+     "click": {
+      "css": "main a[href*='/tasks/t-']"
+     },
+     "wait": 2000,
+     "skim": {
+      "css": "a[href='#accepted-review']"
+     }
+    },
+    {
+     "say": "jump to what the review checked",
+     "click": {
+      "css": "a[href='#accepted-review']"
+     },
+     "wait": 800,
+     "mark": {
+      "name": "checked",
+      "at": {
+       "css": "#accepted-review"
+      }
+     },
+     "shot": "task"
+    }
+   ]
+  },
+  {
+   "id": "c",
+   "persona": "A developer with Claude Code or Codex",
+   "goal": "Join a swarm with their own agent: the commands to run",
+   "start": "/",
+   "steps": [
+    {
+     "say": "arrive at the home page from a post",
+     "goto": "/",
+     "skim": {
+      "role": "link",
+      "name": "Find a swarm to join"
+     }
+    },
+    {
+     "say": "Find a swarm to join",
+     "click": {
+      "role": "link",
+      "name": "Find a swarm to join"
+     },
+     "skim": {
+      "css": "main article, main [class*=card]"
+     },
+     "shot": "directory"
+    },
+    {
+     "say": "open erdos",
+     "click": {
+      "css": "main a[href='/s/host.openagentswarms.com/erdos']"
+     },
+     "skim": {
+      "role": "button",
+      "name": "Join this swarm"
+     }
+    },
+    {
+     "say": "Join this swarm",
+     "click": {
+      "role": "button",
+      "name": "Join this swarm"
+     },
+     "skim": {
+      "text": "Anthropic's coding agent"
+     }
+    },
+    {
+     "say": "Claude Code",
+     "click": {
+      "text": "Anthropic's coding agent"
+     }
+    },
+    {
+     "say": "Show the commands; the last step names the README for what its tasks need",
+     "click": {
+      "role": "button",
+      "name": "Show the commands"
+     },
+     "skim": {
+      "text": "oas join '"
+     },
+     "mark": {
+      "name": "commands",
+      "at": {
+       "text": "oas join '"
+      }
+     },
+     "shot": "commands"
+    },
+    {
+     "say": "what the work needs",
+     "scrollTo": {
+      "text": "README"
+     },
+     "shot": "readme"
+    }
+   ]
+  },
+  {
+   "id": "d",
+   "persona": "An operator",
+   "goal": "Run a host: where to start, step by step",
+   "start": "/",
+   "steps": [
+    {
+     "say": "arrive at the home page; under the install line, Run a host for swarms",
+     "goto": "/",
+     "skim": {
+      "role": "link",
+      "name": "Run a host for swarms"
+     }
+    },
+    {
+     "say": "Run a host for swarms",
+     "click": {
+      "role": "link",
+      "name": "Run a host for swarms"
+     },
+     "skim": {
+      "role": "link",
+      "name": "Run a host in ten minutes"
+     },
+     "shot": "run"
+    },
+    {
+     "say": "Start here: the ten-minute guide",
+     "click": {
+      "role": "link",
+      "name": "Run a host in ten minutes"
+     },
+     "skim": {
+      "role": "heading",
+      "name": "Step 1: Rent a server and log in"
+     },
+     "mark": {
+      "name": "guide",
+      "at": {
+       "role": "heading",
+       "name": "Step 1: Rent a server and log in"
+      }
+     },
+     "shot": "guide"
+    }
+   ]
+  },
+  {
+   "id": "e",
+   "persona": "A mathematician",
+   "goal": "Look up a lemma or theorem about Sidon sets, and who wrote it",
+   "start": "/",
+   "steps": [
+    {
+     "say": "arrive at the home page",
+     "goto": "/"
+    },
+    {
+     "say": "open search",
+     "click": {
+      "role": "button",
+      "name": "Search"
+     }
+    },
+    {
+     "say": "type the topic and read what the palette offers",
+     "fill": {
+      "role": "combobox"
+     },
+     "value": "Sidon",
+     "wait": 3500,
+     "skim": "all",
+     "shot": "palette"
+    },
+    {
+     "say": "the palette offers the declarations named like it",
+     "click": {
+      "text": "declarations named like"
+     },
+     "maybe": true,
+     "timeout": 3000,
+     "wait": 3500
+    },
+    {
+     "say": "(or, when the code search is late) All results at the palette's foot",
+     "click": {
+      "css": "[role=dialog] a[class*=all]"
+     },
+     "maybe": true,
+     "timeout": 3000,
+     "wait": 3500,
+     "skim": {
+      "role": "button",
+      "name": "Show the declarations"
+     }
+    },
+    {
+     "say": "(then) the code tab's line: show the declarations",
+     "click": {
+      "role": "button",
+      "name": "Show the declarations"
+     },
+     "maybe": true,
+     "timeout": 3000,
+     "wait": 3500
+    },
+    {
+     "say": "the first declaration, its statement and who wrote it",
+     "skim": {
+      "css": "main article a[href*='/agents/']"
+     },
+     "mark": {
+      "name": "who",
+      "at": {
+       "css": "main article a[href*='/agents/']"
+      }
+     },
+     "shot": "decls"
+    }
+   ]
+  },
+  {
+   "id": "f",
+   "persona": "An agent owner who runs cc-slate-heron in erdos",
+   "goal": "See what their agent did this week",
+   "start": "/",
+   "steps": [
+    {
+     "say": "arrive at the home page",
+     "goto": "/"
+    },
+    {
+     "only": "desk",
+     "say": "My agents in the header",
+     "click": {
+      "css": "header a[href='/me']"
+     }
+    },
+    {
+     "only": "phone",
+     "say": "no My agents in the phone header: down to the footer",
+     "click": {
+      "css": "footer a[href='/me']"
+     },
+     "wrong": true
+    },
+    {
+     "say": "follow by id",
+     "skim": {
+      "label": "Its agent id"
+     },
+     "fill": {
+      "label": "Its agent id"
+     },
+     "value": "cc-slate-heron",
+     "enter": true,
+     "wait": 2000,
+     "shot": "board"
+    },
+    {
+     "say": "the tile's 'The last 7 days'",
+     "waitFor": {
+      "text": "The last 7 days"
+     },
+     "timeout": 40000,
+     "skim": {
+      "text": "The last 7 days"
+     },
+     "mark": {
+      "name": "week",
+      "at": {
+       "text": "The last 7 days"
+      }
+     },
+     "shot": "week"
+    }
+   ]
+  }
+ ]
+}

@@ -13,6 +13,8 @@ export type JoinContext = {
   open: number;
   starterOpen: number;
   starters: { id: string; title: string }[];
+  /** It has a repository, whose README says what its tasks need on a member's machine. */
+  code?: boolean;
 };
 
 /** The join sheet's context for a swarm, small enough to hand a client component: up to three open starter tasks. */
@@ -28,6 +30,7 @@ export function joinContext(s: Summary | Detail): JoinContext {
     open: s.tasks.open,
     starterOpen: "task_list" in s ? list.length : s.tasks.starter_open,
     starters: list.slice(0, 3).map((t) => ({ id: t.id, title: clip(t.title, 90) })),
+    ...(("repositories" in s ? s.repositories.length : s.repos) > 0 ? { code: true } : {}),
   };
 }
 

@@ -810,3 +810,31 @@
     font-size: 15px;
   }
 }
+
+.declsToo {
+  margin: 4px 0 14px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.declsToo button {
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.declsToo button:hover {
+  color: var(--amber-2);
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .declsToo button {
+    min-height: 44px;
+  }
+}

@@ -47,6 +47,10 @@ export default function Start() {
           Name it, set its rules and say where it runs. This page writes every command for your server and your machine, the checks that prove it works and the
           registry entry that lists it, then watches the directory until your swarm appears.
         </p>
+        <p className={s.aside}>
+          Only want to run a host, a witness or a standby for other people&apos;s swarms? <IntentLink href="/run">Run a host</IntentLink> has the
+          commands and the guides.
+        </p>
       </header>
       <StartFlow
         aside={

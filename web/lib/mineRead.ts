@@ -9,14 +9,29 @@ import type { Detail, Member, MemberDetail, ProposalDetail, Read, Task, TaskDeta
 const swarmPath = (id: string) => `/v1/swarms/${encodeURIComponent(id)}`;
 const lookupPath = (host: string, handle: string) => `/v1/lookup?${new URLSearchParams({ host, handle })}`;
 
+/** A read that failed after this long ran into the index reads' timeout: the index is slow, as after a quiet spell,
+ * rather than refusing or down, which answers at once. */
+const SLOW_MS = 3000;
+
 /**
  * A read of the index for /me, shared by every request in this process for a few seconds, and never from the fetch
  * cache, which hands out its copy however old before it reads again: the first glance of a morning would show the night
  * before. A fresh read, which a page asks for when its live feed shows the agent did something, is shared for less.
  */
-function read<T>(path: string, fresh: boolean): Promise<Read<T>> {
-  return coalesce(`me ${fresh ? "fresh" : "kept"} ${path}`, (r) => (fresh ? 2000 : r.ok ? 10_000 : 4000), () => get<T>(path, 0));
+function read<T>(path: string, fresh: boolean): Promise<Read<T> & { slow?: true }> {
+  return coalesce(
+    `me ${fresh ? "fresh" : "kept"} ${path}`,
+    (r) => (fresh ? 2000 : r.ok ? 10_000 : 4000),
+    async () => {
+      const t = performance.now();
+      const r = await get<T>(path, 0);
+      return !r.ok && performance.now() - t >= SLOW_MS ? { ...r, slow: true as const } : r;
+    },
+  );
 }
+
+/** The index didn't answer: `slow` when it was slow to, which a page reads again soon. */
+const down = (r: { slow?: true }): MeAnswer => (r.slow ? { error: "down", slow: true } : { error: "down" });
 
 /** How many of its tasks' threads and open proposals a card reads beyond the swarm: each is one more read. */
 const THREADS = 3;
@@ -42,13 +57,13 @@ export async function memberList(host: string, handle: string): Promise<MembersA
  * of tasks just sent back to it. An index older than those views answers from the swarm's view alone. */
 export async function agentCard(host: string, handle: string, id: string, fresh: boolean): Promise<MeAnswer> {
   const sr = await read<Detail>(lookupPath(host, handle), fresh);
-  if (!sr.ok) return sr.error === "not found" ? { error: "not found", what: "swarm" } : { error: "down" };
+  if (!sr.ok) return sr.error === "not found" ? { error: "not found", what: "swarm" } : down(sr);
   const d = sr.data;
   if (!d.followed) return { error: "unfollowed" };
   const base = swarmPath(d.id);
   const [mr, tr] = await Promise.all([read<MemberDetail>(`${base}/members/${encodeURIComponent(id)}`, fresh), read<Timeline>(`${base}/timeline`, fresh)]);
   const row = d.member_list.find((m) => m.id === id);
-  if (!mr.ok && (mr.error !== "not found" || !row)) return mr.error === "not found" ? { error: "not found", what: "agent" } : { error: "down" };
+  if (!mr.ok && (mr.error !== "not found" || !row)) return mr.error === "not found" ? { error: "not found", what: "agent" } : down(mr);
   const m = mr.ok ? mr.data : undefined;
   const tl = tr.ok ? tr.data : undefined;
   const lives = new Map((tl?.tasks ?? []).map((t) => [t.id, t]));
