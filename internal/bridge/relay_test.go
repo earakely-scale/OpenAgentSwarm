@@ -196,3 +196,60 @@ func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
 		t.Fatalf("a relayed post, past the grace: %s", s)
 	}
 }
+
+// A message that reached the relay while the swarm had no host gets its grace from when the host that took the swarm
+// over could log it, this bridge's first drand read in its tenure, not from that host's first tick: it ticks first at
+// the rounds its clock owed, from before it took over. A validation soak had three bridges raise CENSORED against a
+// new host that had taken the swarm over a few rounds before, over a task.claim sent while the old host was down,
+// counted from a catch-up tick 20 rounds before the tick that "left it out".
+func TestRelayGraceCountsFromTheTakeoverNotACatchUpTick(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 8)
+	g.genesis(4)
+	g.grow(300, 0.3)
+	log := readLog(t, path)
+	at := -1
+	var m proto.Message
+	for i := 150; i < len(log) && at < 0; i++ {
+		var x proto.Message
+		if json.Unmarshal(log[i].Message, &x) != nil {
+			continue
+		}
+		if a, _ := x.Action(); a.Kind == "msg.post" && len(state.NamedFiles(x)) == 0 {
+			at, m = i, x
+		}
+	}
+	if at < 0 {
+		t.Fatal("no msg.post past entry 150")
+	}
+	meta, _ := m.SwarmMeta()
+	b, err := Open(loadMembership(t, path, g, int64(at)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	status := func(unread bool, ticks ...uint64) string {
+		t.Helper()
+		r := &RelayedEntry{ID: log[at].ID, Author: meta.Author, Kind: "msg.post", Status: "waiting", m: m, n: meta.N,
+			Round: 990} // received while the swarm had no host
+		b.relayed, b.tickRounds = []*RelayedEntry{r}, nil
+		for _, round := range ticks {
+			b.tickRounds = append(b.tickRounds, tickAt{index: int64(at - 1), round: round})
+		}
+		b.st.Tenure, b.tenureUnread, b.tenureFrom = 1, unread, 1000 // the new host took over at about round 1000
+		b.checkRelayedLocked("relay-1")
+		return r.Status
+	}
+	// Its first tick is at round 995, a round its clock owed from before the takeover.
+	if s := status(false, 995, 1015); s != "waiting" {
+		t.Fatalf("a tick 15 rounds after the takeover, 20 after the host's catch-up tick: %s", s)
+	}
+	if s := status(true, 995, 1030); s != "waiting" {
+		t.Fatalf("before this bridge read drand in the new tenure: %s", s)
+	}
+	if s := status(false, 995, 1020); s != "omitted" {
+		t.Fatalf("a tick the grace after the takeover: %s", s)
+	}
+}
