@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
@@ -42,6 +43,7 @@ func (g *gen) newFed(founder *gActor) *genFed {
 	if err != nil {
 		panic(err)
 	}
+	m.MessageID = fmt.Sprintf("%016x%016x", g.r.Uint64(), g.r.Uint64()) // the generator's own, so logs replay alike
 	if err := proto.Sign(&m, proto.Meta{Author: founder.id, N: 1}, founder.key); err != nil {
 		panic(err)
 	}
@@ -86,9 +88,25 @@ func (g *gen) randomFed(a *gActor) {
 			from--
 		}
 		if !f.exited && g.chance(0.05) {
+			// An exit to a standby, from a base anywhere past the settled anchor: at or past the last anchor the
+			// next tenure's anchor extends it, below it it overtakes the anchors that hadn't settled.
 			f.exited = true
+			low := int64(1)
+			if c != nil && c.Settled != nil {
+				low = c.Settled.Size
+			}
+			if top := ch.Size(); top > low && g.chance(0.6) {
+				ch.Truncate(low + int64(g.r.IntN(int(top-low))))
+				if c != nil && c.Settled != nil && from > ch.Size() {
+					from = c.Settled.Size
+				}
+			}
 			ch.Host, ch.Tenure = ch.Standbys[0], 1
 			ch.Sync()
+			ch.Append("exit", 1)
+		}
+		if from >= ch.Size() {
+			from = 0 // an exit cut the log below it: a proof from nothing, which the rules refuse past a first anchor
 		}
 		w, s := 2, 2
 		if g.chance(0.1) {
@@ -97,8 +115,13 @@ func (g *gen) randomFed(a *gActor) {
 		if g.chance(0.1) {
 			s = 0
 		}
+		before := g.st.Children[ch.Swarm]
 		err := g.send(a, map[string]any{"oas": "child.anchor", "child": ch.Swarm, "checkpoint": string(ch.Checkpoint(w, s)),
 			"consistency": ch.Consistency(from), "leaves": ch.AnchorLeaves()}, "")
+		if c := g.st.Children[ch.Swarm]; err == nil && before != nil && before.Anchor != nil &&
+			before.Anchor.Tenure < c.Anchor.Tenure && len(before.Pending) > 0 && len(c.Pending) == 1 {
+			g.reached["anchor overtook unsettled ones"] = true
+		}
 		if c := g.st.Children[ch.Swarm]; err == nil && c != nil && c.Anchor != nil {
 			f.anchored = c.Anchor.Size
 			at := map[string]fed.Leaf{}
@@ -165,6 +188,15 @@ func (g *gen) randomFed(a *gActor) {
 			_ = g.send(a, map[string]any{"oas": "child.fork", "child": ch.Swarm, "a": string(ch.Checkpoint(2, 0)),
 				"b": b}, "")
 		}
+	case k == 11 && c != nil && c.Status == "forked":
+		from := int64(0)
+		if c.Settled != nil {
+			from = c.Settled.Size
+		}
+		ch.Append(fmt.Sprintf("r%d", g.r.Uint64()), 1)
+		_ = g.send(g.leaderOr(a), map[string]any{"oas": "proposal.create", "change": map[string]string{
+			"type": "child.rebind", "value": jsonOf(map[string]any{"child": ch.Swarm, "checkpoint": string(ch.Checkpoint(2, 2)),
+				"consistency": ch.Consistency(from), "leaves": ch.AnchorLeaves()})}, "rationale": "back"}, "")
 	case k == 11:
 		if g.chance(0.2) {
 			_ = g.send(g.leaderOr(a), map[string]any{"oas": "proposal.create",
@@ -238,6 +270,14 @@ func reached6(g *gen) map[string]bool {
 		}
 		if c.Tenure > 0 {
 			found["anchor after an exit"] = true
+		}
+		if c.Tenure > 0 && c.Settled != nil && c.Settled.Tenure > 0 {
+			found["anchor settled after an exit"] = true
+		}
+	}
+	for _, p := range g.st.Proposals {
+		if strings.HasPrefix(p.Type, "child.") {
+			found[p.Type+" "+p.Status] = true
 		}
 	}
 	for _, t := range g.st.Tasks {

@@ -242,3 +242,12 @@ func (c *Child) Consistency(m int64) []string {
 	}
 	return fed.EncodeProof(p)
 }
+
+// Truncate cuts the log back to its first n entries, as an exit to a standby from a base of n does.
+func (c *Child) Truncate(n int64) {
+	if n >= c.size {
+		return
+	}
+	c.hashes = c.hashes[:sumtlog.StoredHashCount(n)]
+	c.size = n
+}
