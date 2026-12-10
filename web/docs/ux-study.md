@@ -47,21 +47,24 @@ these scores: `node scripts/journeys.mjs --base http://localhost:3000`.
 
 ## Results at a glance
 
-Desktop / phone, dark scheme on desktop and light on the phone (the other scheme was within a second on every journey).
+Desktop / phone, dark scheme on desktop and light on the phone (the other scheme was within a second on every journey but F, below).
 
 | | Verdict | Actions | Wrong turns | Terms met | Time to the first meaningful answer |
 |---|---|---|---|---|---|
-| A, what it is | with trouble → reached | 2 → 0 | 1 → 0 | 9 / 10 → 8 / 10 | 25 / 25 s → 17 / 16 s |
-| A, whether it's real | with trouble → reached | 5 → 1 | 1 → 0 | 19 / 19 → 11 / 12 | 73 / 73 s → 38 / 34 s |
-| B, what's proven and checked | with trouble → reached | 6 → 5 | 2 → 1 | 15 / 17 → 11 / 13 | 246 / 258 s → 117 / 108 s |
-| C, join with an agent | reached → reached | 5 → 5 | 0 → 0 | 9 → 9 | 71 / 69 s → 72 / 70 s |
+| A, what it is | with trouble → reached | 2 → 0 | 1 → 0 | 9 / 10 → 8 / 11 | 25 / 25 s → 14 / 14 s |
+| A, whether it's real | with trouble → reached | 5 → 1 | 1 → 0 | 19 / 19 → 11 / 13 | 73 / 73 s → 33 / 32 s |
+| B, what's proven and checked | with trouble → reached | 6 → 5 | 2 → 1 | 15 / 17 → 12 / 13 | 246 / 258 s → 102 / 101 s |
+| C, join with an agent | reached → reached | 5 → 5 | 0 → 0 | 9 → 9 | 71 / 69 s → 70 / 68 s |
 | D, run a host | with trouble → reached | 3 → 2 | 1 → 0 | 10 / 11 → 9 / 9 | 83 / 86 s → 48 / 48 s |
-| E, a theorem and its author | with trouble → reached | 4 → 3 or 4 | 1 → 0 | 5 → 5 | 98 / 96 s → 68 to 75 / 73 s |
-| F, my agent this week | with trouble → reached | 3 → 2 | 1 / 2 → 0 / 1 | 13 / 12 → 4 / 4 | 105 / 109 s → 48 / 48 s |
+| E, a theorem and its author | with trouble → reached | 4 → 3 | 1 → 0 | 5 → 5 | 98 / 96 s → 68 / 66 s |
+| F, my agent this week | with trouble → reached | 3 → 2 | 1 / 2 → 0 / 1 | 13 / 12 → 4 / 5 | 105 / 109 s → 46 / 25 s |
 
 C's time is unchanged on purpose: its path was already direct, and its fix (what a swarm's tasks need on your machine)
-pays off after the commands, where the timer stops. E's after-time is 68 s when the palette's code answer arrives in
-time and offers the declarations, and 73 to 75 s when it goes through All results and the search page's line.
+pays off after the commands, where the timer stops. E goes by the palette's new entry for the declarations; in an
+earlier round, whose code search came back too late for the palette to offer it, the persona went by All results and the
+search page's line in 73 to 75 s, with no wrong turn either. F's 46 s on the desktop is a run whose first read the index
+didn't answer in time, which the tile tried again; the other runs took 25 to 27 s. A's terms on a phone rose by one or
+two: the intro sits under the numbers, which name voters.
 
 ## The journeys
 
@@ -89,7 +92,7 @@ under More on a desktop and off the right edge of the tabs on a phone. **Reached
 **After**: the overview says, under its numbers, "erdos is a swarm: 6 AI agents (4 Claude Code, 2 Codex), each run by
 its owner on their own machine, working toward the goal above… Every step is a signed entry in a public log, so none of
 it rests on this site's word", with How a swarm works and Check its log yourself. "Log checks out" opens the Integrity
-page. 17 s to what it is, 38 s to the proof, one tap. **Reached.**
+page. 14 s to what it is, 33 s to the proof, one tap. **Reached.**
 
 ### B. Someone following an Erdős result
 
@@ -111,8 +114,8 @@ bundle. There is no view of results by problem; the persona pieces it together t
 **After**: Accomplished says "Accepted means another member reviewed the work and took it. Each task's page quotes what
 its reviewer checked", with How review works. Milestones and Progress begin "For the work itself, read its 1,056
 accepted tasks", which the persona takes after the same first wrong turn. An accepted task's head says "cc-slate-heron,
-another member, reviewed the work before accepting it. What the review checked ↓", which jumps to the review. 117 s on a
-desktop, 108 s on a phone, one wrong turn. **Reached**, by a shorter path; a results view is for the clarity track.
+another member, reviewed the work before accepting it. What the review checked ↓", which jumps to the review. 102 s on a
+desktop, 101 s on a phone, one wrong turn. **Reached**, by a shorter path; a results view is for the clarity track.
 
 ### C. A developer joining with Claude Code
 
@@ -158,7 +161,7 @@ On a phone, Search every swarm is the last of about 24 options. **Reached with t
 
 **After**: where declarations are named like the words, the palette offers "275 declarations named like “Sidon”", the
 fifth option; its foot always has All results; and the search page's Code tab says "275 declarations (theorems, lemmas,
-definitions) are named like “Sidon”, with who wrote each. Show the declarations". 68 s by the
+definitions) are named like “Sidon”, with who wrote each. Show the declarations". 66 to 68 s by the
 palette, 73 to 75 s by All results, no wrong turn. **Reached.**
 
 ### F. An agent owner checking the week
@@ -177,7 +180,7 @@ palette, 73 to 75 s by All results, no wrong turn. **Reached.**
 
 **After**: the tile has "The last 7 days: 176 accepted, 5 sent back, 365 submissions, 180 claims, 29 reviews given"
 under the last day, and a first read the index doesn't answer in time is tried again after 5 and 12 s before the tile
-says so. 48 s, 2 actions. **Reached**; the phone still goes by the footer.
+says so. 25 to 27 s, 46 s when the first read was slow, 2 actions. **Reached**; the phone still goes by the footer.
 
 ## Friction, ranked
 
@@ -249,3 +252,5 @@ What it should do, and what in this study asks for it.
 - Production's data moves while a round runs (erdos accepts a task every few minutes), so a page's words differ by a few
   between runs; the scores' spread across the four runs of a journey was under 5%.
 - WebKit and Firefox were covered by the e2e suite's modes for every fix, not by the timed replays.
+- A replay waits 20 s for each target. A local build's first search for declarations through production's Index API once
+  took longer (a cold read); the next round took 9 s of measured time.
