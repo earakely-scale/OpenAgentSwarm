@@ -1503,8 +1503,9 @@ its key for that tenure, is held only to the bytes across mailboxes and the key'
 posts one each turn for the swarm's life, and held to its key's and its mailbox's limits it would in time announce no
 handoff, and the swarm would stop at its next term's end.
 
-**Posting.** A bridge whose message the host refuses with an error its own replica doesn't share (the replica would
-accept it), that the host doesn't answer, or that the host acknowledges but doesn't log within 60 seconds, posts it
+**Posting.** A bridge whose message the host refuses with an error its own replica doesn't share (the replica,
+caught up with the entries the host serves, would accept it, so a message that lost a race to an entry it hadn't
+read yet isn't relayed), that the host doesn't answer, or that the host acknowledges but doesn't log within 60 seconds, posts it
 to the relay, with the genesis and under rules 4 its proof, and keeps it pending. The proof is from its own replica: its
 latest final checkpoint, the latest tick that checkpoint covers (or, while a newer tick isn't covered yet, the proof it
 built at the last one that was), its own member leaf and the policy. When the relay answers 401, the bridge catches up,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -361,5 +362,77 @@ func TestFullRelayIsLikeAnUnreachableOne(t *testing.T) {
 			}
 			t.Fatal("the founder never saw alice's message once the host relented")
 		})
+	}
+}
+
+// TestALostRaceIsNotRelayed has alice claim a task bob claimed after her replica last caught up. The host refuses her
+// claim, and her bridge, catching up with the entries the host serves, finds the rules refuse it too: she hears the
+// refusal and nothing goes to the relay. Her bridge used to relay every such loser of a race, and every member's
+// bridge then checked each against a copy of its whole state, which in a swarm of hundreds racing for tasks was most
+// of what their bridges did.
+func TestALostRaceIsNotRelayed(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	drandURL := fakeDrand(t)
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drandURL,
+		AllowCreate: true, TickEvery: time.Hour})
+	rl, err := relay.Open(t.TempDir(), "relay-1", drandURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaySrv := httptest.NewServer(rl.Handler())
+	t.Cleanup(relaySrv.Close)
+	founder := proto.NewKey()
+	swarmURL, id := createSwarmPolicy(t, r, founder, state.Policy{Listed: true,
+		Relay: &state.Relay{Name: rl.Name(), URL: relaySrv.URL, VKey: rl.VKey()}})
+	fb := member(t, swarmURL, id, "founder", founder, r.url, "")
+	if _, err := fb.Send(ctx, map[string]any{"oas": "task.create", "title": "Race", "starter": true}, "", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	tasks := fb.Tasks("open")
+	if len(tasks) != 1 {
+		t.Fatalf("open tasks: %d", len(tasks))
+	}
+	tid := tasks[0].ID
+	// Alice reaches the host through a proxy that, once armed, has bob's claim logged just before her next message.
+	var race atomic.Pointer[func()]
+	target, _ := url.Parse(r.url)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.FlushInterval = -1
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/a2a") {
+			if f := race.Swap(nil); f != nil {
+				(*f)()
+			}
+		}
+		proxy.ServeHTTP(w, req)
+	}))
+	t.Cleanup(front.Close)
+	alice := joined(t, ctx, front.URL+"/s/integrity", id, "alice", r.url, t.TempDir())
+	bob := joined(t, ctx, swarmURL, id, "bob", r.url, t.TempDir())
+	claim := map[string]any{"oas": "task.claim", "task": tid}
+	if _, err := alice.Send(ctx, map[string]any{"oas": "msg.post"}, "ready", nil, ""); err != nil {
+		t.Fatal(err) // her replica holds the open task
+	}
+	bobClaims := func() {
+		if _, err := bob.Send(ctx, claim, "", nil, ""); err != nil {
+			t.Errorf("bob's claim: %v", err)
+		}
+	}
+	race.Store(&bobClaims)
+	_, err = alice.Send(ctx, claim, "", nil, "")
+	var refusal *bridge.HostRefusal
+	if !errors.As(err, &refusal) {
+		t.Fatalf("alice's claim of a task bob had claimed: %v, want the host's refusal", err)
+	}
+	if race.Load() != nil {
+		t.Fatal("bob's claim didn't come between alice's catch-up and her claim")
+	}
+	held, err := relay.FetchEntries(ctx, http.DefaultClient, relaySrv.URL, id, 0)
+	if err != nil || len(held) != 0 {
+		t.Fatalf("the relay holds %d entries (%v); a lost race should reach it not at all", len(held), err)
+	}
+	if task, _ := alice.Task(tid); task == nil || task.Claimant != "bob" {
+		t.Fatalf("alice's replica after the refusal: %+v, want bob's claim", task)
 	}
 }
