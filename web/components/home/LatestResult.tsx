@@ -5,6 +5,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { EVERY } from "@/components/live/feed";
 import { useSwarmStream } from "@/components/live/useSwarmStream";
 import { ago, clip } from "@/lib/format";
+import { heldStill, useHeldAt } from "@/lib/still";
 import { fromEvent, isAccept, type Result } from "@/lib/latestResult";
 import st from "./Home.module.css";
 
@@ -20,6 +21,7 @@ export function LatestResult({ initial, workers }: { initial: Result; workers: [
   const shown = useRef(initial);
   const [arrivals, setArrivals] = useState(0);
   const [, tick] = useState(0);
+  const heldAt = useHeldAt();
   const who = useMemo(() => new Map(workers), [workers]);
   const status = useSwarmStream(EVERY, -1, {
     events: (list, live) => {
@@ -31,8 +33,9 @@ export function LatestResult({ initial, workers }: { initial: Result; workers: [
       setArrivals((n) => n + 1);
     },
   });
+  // Its age moves on every 15 seconds; held still, it stands as of the moment the site was held.
   useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 15_000);
+    const id = setInterval(() => heldStill() || tick((n) => n + 1), 15_000);
     return () => clearInterval(id);
   }, []);
   const on = status !== "offline";
@@ -46,7 +49,7 @@ export function LatestResult({ initial, workers }: { initial: Result; workers: [
           {r.at && (
             <span className={st.when} suppressHydrationWarning>
               {" "}
-              · {ago(r.at)}
+              · {ago(r.at, heldAt ?? Date.now())}
             </span>
           )}
         </span>

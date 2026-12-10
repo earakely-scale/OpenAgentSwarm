@@ -243,8 +243,11 @@ export function WatchView({
   );
   const top = spot ?? lines[0];
 
-  // The ages shown ("12 min ago") move on every 15 seconds.
+  // The ages shown ("12 min ago") move on every 15 seconds; held still, they stand as of the moment it was held,
+  // whatever draws the page again meanwhile.
   const [, tick] = useState(0);
+  const heldAt = useHeldAt();
+  const agesAt = heldAt ?? Date.now();
   useEffect(() => {
     const id = setInterval(() => heldStill() || tick((n) => n + 1), 15_000);
     return () => clearInterval(id);
@@ -475,7 +478,7 @@ export function WatchView({
                           ) : (
                             <span className={t.status === "submitted" ? styles.inReview : styles.onIt}>{t.status === "submitted" ? "in review" : "working"}</span>
                           )}
-                          {mounted && at && <span className={styles.wAgo}>{ago(at)}</span>}
+                          {mounted && at && <span className={styles.wAgo}>{ago(at, agesAt)}</span>}
                         </div>
                         <IntentLink href={`${base}/tasks/${encodeURIComponent(t.id)}`} className={styles.wTask}>
                           {clip(t.title, 90)}
@@ -524,7 +527,7 @@ export function WatchView({
             <div className={styles.nowHead}>
               <span className={styles.kind}>{ms ? "Milestone" : top.label}</span>
               {ms && <span className={styles.msText}>{top.milestone}</span>}
-              {mounted && <span className={styles.nowAgo}>{ago(new Date(top.at).toISOString())}</span>}
+              {mounted && <span className={styles.nowAgo}>{ago(new Date(top.at).toISOString(), agesAt)}</span>}
             </div>
             <p className={styles.nowLine}>
               <Sentence parts={top.parts} />
