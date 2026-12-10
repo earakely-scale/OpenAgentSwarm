@@ -410,6 +410,10 @@ of the child's own, also still to come.
   keeping the strict-majority quorum.
 - **Standbys may be shared**, as machines: a standby serves every swarm that names it. Its cosignature counts on an
   anchor only for a child whose policy names it.
+- **A child spends a standby on each exit.** The standby that takes a child over hosts it and leaves its policy's
+  standbys, and a host's own checkpoint is no independent check of its state, so a child whose exits used up its
+  standbys can't be anchored until its voters name another (a `policy.set`, a day by default). The soak's child with two
+  standbys reached that after its second exit. A child should name at least three (open question 19).
 - **Relays are not shared by default.** A relay bounds its mailboxes and bytes across all the swarms it serves, and a
   flood of made-up swarms can fill it (red-team-relay.md, "Open"), which under a committee stops a handoff. One relay
   for every child would make that one flood stop every child. Each child names its own relay; the parent's relay may
@@ -610,3 +614,8 @@ The owner delegated these; each has the answer the model and the prototype use, 
     a parent without witnesses can't keep its children's exits from dropping what it anchored. *Recommended: yes,
     `child.create` should refuse while the parent's policy names none, as it refuses a child's minority quorum.* The
     rules refuse it.
+19. **How many standbys must a child name?** Each exit spends one: the standby that takes the child over leaves the
+    policy's standbys, and with none left no anchor can carry a standby's cosignature. *Recommended: `child.create`
+    keeps requiring `anchor_standbys` (one by default), `oas create --parent` warns below three, and a child's bridge
+    says, when asked for anchor material with none left, that its voters must name one.* Counting the new host's own
+    standby key would let a host vouch for its own state, which is what the standby's cosignature rules out.

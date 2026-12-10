@@ -1109,6 +1109,10 @@ func runCreate(args []string) error {
 		Profile: state.Profile{Description: "Founder of " + *name}}
 	if parent != nil {
 		g.Parent, g.ParentURL = parent.cfg.SwarmID, parent.cfg.SwarmURL
+		if len(standbys) < 3 {
+			fmt.Fprintf(os.Stderr, "note: the child names %d standbys; each exit spends one, and with none left its "+
+				"parent can't anchor it until its voters name another, so name at least three\n", len(standbys))
+		}
 	}
 	if *policyJSON != "" {
 		if err := decodePolicy(*policyJSON, &g.Policy); err != nil {
