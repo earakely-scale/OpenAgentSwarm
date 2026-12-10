@@ -84,9 +84,12 @@ type Host struct {
 // Swarm is one swarm's log and replica on the host. The log holds each entry's hash; its message is in
 // msgs/<hash>, which is where entries are read back from.
 type Swarm struct {
-	recent    recentEntries
-	nsubs     atomic.Int64 // len(subs), read by each subscriber's event stream without the swarm's lock
-	open      atomic.Bool  // the join mode is open, so reads need no member's signature; read without the swarm's lock
+	recent recentEntries
+	nsubs  atomic.Int64 // len(subs), read by each subscriber's event stream without the swarm's lock
+	open   atomic.Bool  // the join mode is open, so reads need no member's signature; read without the swarm's lock
+	// readers changes with every entry that may change who may read a gated swarm (a member leaving, removed or
+	// rotating its key, a policy change): an event stream checks its reader again when it moved.
+	readers   atomic.Int64
 	Handle    string
 	ID        string
 	dir       string
@@ -429,6 +432,12 @@ func (s *Swarm) freshen() {
 	}
 }
 
+// keepsReaders are the entry kinds that never change who may read a gated swarm; any other may (a leave, a key
+// rotation, a vote or tick that applies a removal or a policy change), and has event streams check their readers.
+var keepsReaders = map[string]bool{"msg.post": true, "member.join": true, "member.update": true, "task.create": true,
+	"task.claim": true, "task.renew": true, "task.release": true, "task.submit": true, "task.review": true,
+	"task.reveal": true, "task.reopen": true}
+
 // missingFile is the refusal of an entry naming a file this host doesn't hold.
 type missingFile string
 
@@ -479,6 +488,9 @@ func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
 	s.recent.putEntry(index, id, canonical)
 	s.tenure.Store(int64(s.st.Tenure))
 	s.open.Store(s.st.Join.Mode == "open")
+	if a, ok := m.Action(); !ok || !keepsReaders[a.Kind] {
+		s.readers.Add(1)
+	}
 	if a, ok := m.Action(); ok && a.Kind != "clock.tick" {
 		s.sinceTick++
 		if a.Kind == "host.exit" {
@@ -1894,6 +1906,24 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	// in each event, so it follows the log without a fetch per event; past what one event carries, it gets the size
 	// and fetches, and the stream carries on from that size.
 	sent := int64(-1)
+	// The reader's key when the stream opened, which member checked; in a gated swarm the stream ends once the reader
+	// no longer may read (it left, was removed or rotated its key, or a standby was dropped), so no more of the log
+	// reaches it.
+	s.mu.Lock()
+	reader, readers := readerKey(r, s.st), s.readers.Load()
+	s.mu.Unlock()
+	allowed := func() bool {
+		if now := s.readers.Load(); now != readers {
+			readers = now
+			if !s.open.Load() {
+				s.mu.Lock()
+				key := readerKey(r, s.st)
+				s.mu.Unlock()
+				return key != "" && key == reader
+			}
+		}
+		return true
+	}
 	if r.URL.Query().Get("entries") == "1" {
 		if from, err := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64); err == nil && from >= 0 {
 			sent = from
@@ -1913,6 +1943,9 @@ func (h *Host) events(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	}()
 	var buf []byte // the stream's, written again for each event
 	send := func(n int64) bool {
+		if !allowed() {
+			return false
+		}
 		var err error
 		if out := s.page(sent, n); sent >= 0 && out != nil {
 			buf = appendEntries(append(buf[:0], "event: entries\ndata: "...), out)
