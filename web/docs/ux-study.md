@@ -297,6 +297,12 @@ The handover above, taken on one branch, then the journeys played a third time.
   task's life; Run a host, the directory and the bench say what their words mean. A phone shows a long goal's first
   three lines, with Read the whole goal.
 
+Each is held by the e2e suite: *overview, every page in its section* opens every tab and section page and finds every
+page the swarm had; *keys, g to go* goes by the new keys; *glossary* checks its words and anchors; every row
+checks a page marks a word once and never in a link or code (`checks.mts`), and the home and the overview check a word
+explains itself by mouse, keyboard and touch; *home* holds the first screen (below); the overview checks the goal's
+button on a phone; the visual suite adds the glossary, a word explaining itself and a section's pages.
+
 **How the home page's five seconds were judged.** On a 390×844 phone, with the study's reading model (a skim at 10
 words a second) and the page's own boxes, in both schemes:
 

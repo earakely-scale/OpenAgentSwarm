@@ -557,6 +557,14 @@ async function whatItIs(p: Tab) {
     await expect(pills.getByRole("link", { name: /^Rules v\d+: what a swarm's rules are$/ })).toHaveAttribute("href", "/learn/votes#rules");
   }
   await thumbSized(p, await pills.getByRole("link").all());
+  // On a phone a long goal shows three lines and a button for the rest; a wider screen shows it whole.
+  const more = p.getByRole("button", { name: "Read the whole goal" });
+  if (wide(p) || d.goal.length <= 120) await expect(more, "no button for a goal shown whole").toBeHidden();
+  else {
+    await thumbSized(p, [more]);
+    await more.click();
+    await expect(p.getByRole("button", { name: "Show less of the goal" }), "the button shows the whole goal").toHaveAttribute("aria-expanded", "true");
+  }
 }
 
 /** An accepted task's head names who reviewed it, and a link there, a thumb's height on a phone, brings what that
