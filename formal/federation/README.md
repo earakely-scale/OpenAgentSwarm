@@ -54,23 +54,24 @@ quorum and a standby agree on is outside the model, as it is outside what the pa
 ## Results
 
 Run on 16 cores (a c6i.4xlarge), TLC 1.7.4, `check.sh` (`deep` only when named). Three witnesses throughout; logs of
-up to three entries, genesis included, over the values `a` and `b` (`a` alone where the host is honest); at most four
-checkpoints signed in all (`MaxSigned`, five where the host is honest); one exit of the child and one of the parent;
+up to three entries, genesis included, over the values `a` and `b` (`a` alone where the host is honest); at most five
+checkpoints signed in all where the host is honest, four for `faulty` and three for `collude` (`MaxSigned`); one exit
+of the child and one of the parent;
 at most three anchors, settlings and citations in the parent's log (`MaxParent`), with fork reports and up to two
 rebinds besides. Symmetry over the honest witnesses, but for `forks-live`.
 
 | Config | Faults | What | Result |
 |---|---|---|---|
-| `honest` | none | `Safety`, `OneWitnessedHistory` | pass: 473,875 distinct states (1,788,021 generated), depth 32, 26 s |
-| `faulty` | a forking first host, one faulty witness, quorum 3 of 3 | `Safety`, `OneWitnessedHistory` | pass: 1,907,388 distinct states (9,754,228 generated), depth 30, 76 s |
-| `collude` | a forking first host and one faulty witness past the quorum rule (2 of 3) | `Safety` | pass: 12,432,515 distinct states (70,809,815 generated), depth 26, 13 min |
-| `forks-live` | as `collude`, no parent exit or rebind | `ForkDetected` | pass: 648,263 distinct states (2,710,540 generated), depth 20, 70 s |
-| `nocons-prefix` | as `collude`, without `Consistency` | `AnchorChain` | `AnchorChain` violated, as expected (106,617 distinct states) |
-| `settle-prefix` | as `collude`, without `Settle` | `CitedKept` | `CitedKept` violated, as expected (10,317 distinct states) |
-| `keep-prefix` | none, without `KeepAnchors` | `CitedKept` | `CitedKept` violated, as expected (5,702 distinct states) |
-| `tenure-prefix` | none, without `SameTenure` | `NoFalseFork` | `NoFalseFork` violated, as expected (3,052 distinct states) |
-| `quorum-prefix` | as `collude` | `OneWitnessedHistory` | `OneWitnessedHistory` violated, as expected (17,478 distinct states) |
-| `overtake-prefix` | none, without `KeepSettled` or `KeepAnchors` | `SettledKept` | RESULT_OVERTAKE |
+| `honest` | none | `Safety`, `OneWitnessedHistory` | pass: 544,260 distinct states (2,063,246 generated), depth 32, 21 s |
+| `faulty` | a forking first host, one faulty witness, quorum 3 of 3 | `Safety`, `OneWitnessedHistory` | pass: 1,922,098 distinct states (9,804,782 generated), depth 30, 60 s |
+| `collude` | a forking first host and one faulty witness past the quorum rule (2 of 3) | `Safety` | pass: 12,460,259 distinct states (70,926,791 generated), depth 26, 14 min |
+| `forks-live` | as `collude`, no parent exit or rebind | `ForkDetected` | pass: 661,463 distinct states (2,743,724 generated), depth 22 |
+| `nocons-prefix` | as `collude`, without `Consistency` | `AnchorChain` | `AnchorChain` violated, as expected (145,043 distinct states) |
+| `settle-prefix` | as `collude`, without `Settle` | `CitedKept` | `CitedKept` violated, as expected (8,875 distinct states) |
+| `keep-prefix` | none, without `KeepAnchors` | `CitedKept` | `CitedKept` violated, as expected (6,970 distinct states) |
+| `tenure-prefix` | none, without `SameTenure` | `NoFalseFork` | `NoFalseFork` violated, as expected (6,204 distinct states) |
+| `quorum-prefix` | as `collude` | `OneWitnessedHistory` | `OneWitnessedHistory` violated, as expected (19,949 distinct states) |
+| `overtake-prefix` | none, without `KeepSettled` or `KeepAnchors` | `SettledKept` | `SettledKept` violated, as expected (20,093 distinct states) |
 | `deep` | as `faulty`, logs of four entries, two exits of the child, four events in the parent's log | `Safety`, `OneWitnessedHistory` | RESULT_DEEP |
 
 What the counterexamples show:
