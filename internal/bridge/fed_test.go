@@ -150,3 +150,26 @@ func TestAnchorOfAChildWithoutStandbys(t *testing.T) {
 		t.Fatalf("an anchor without a standby's cosignature, of a child naming none: %v", err)
 	}
 }
+
+// Material the parent's anchors would refuse for want of standby cosignatures says why, by what the policy names.
+func TestStandbysShortSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		n, need, named int
+		from           int64
+		want           string
+	}{
+		{0, 1, 0, 40, "this swarm's policy names no standby (each exit spends one), and the parent's anchors need " +
+			"the cosignatures of 1"},
+		{0, 2, 1, 40, "names only one standby"},
+		{1, 3, 2, 40, "names only 2 standbys"},
+		{0, 1, 2, 40, "no standby of this swarm has cosigned a final checkpoint past size 40, the parent's last " +
+			"anchor, yet"},
+		{1, 2, 3, 40, "only one of this swarm's standbys has cosigned a final checkpoint past size 40"},
+		{2, 3, 4, 40, "only 2 of this swarm's standbys have cosigned"},
+		{0, 1, 2, 0, "no standby of this swarm has cosigned a final checkpoint yet"},
+	} {
+		if got := standbysShort(c.n, c.need, c.named, c.from).Error(); !strings.Contains(got, c.want) {
+			t.Errorf("standbysShort(%d, %d, %d, %d) = %q, want %q in it", c.n, c.need, c.named, c.from, got, c.want)
+		}
+	}
+}

@@ -121,7 +121,8 @@ func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string)
 	}
 	if from > 0 && size <= from {
 		return nil, fmt.Errorf("this bridge holds no final checkpoint of this swarm past size %d, the parent's last "+
-			"anchor, yet: none since carries its witnesses' quorum (an UNWITNESSED alarm says when they are down)", from)
+			"anchor: ask again once the log has grown past it and the witnesses have cosigned that (UNWITNESSED says "+
+			"when they don't)", from)
 	}
 	if n := tlog.Cosigners(signed, sbKeys); n < need {
 		return nil, standbysShort(n, need, len(list), from)
@@ -151,17 +152,27 @@ func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string)
 // checkpoint past from, the parent's anchors need the cosignatures of need, and the policy names named.
 func standbysShort(n, need, named int, from int64) error {
 	if named < need {
-		return fmt.Errorf("this swarm's policy names %d standbys (each exit spends one), and the parent's anchors need "+
-			"the cosignatures of %d: the parent can anchor it again once its voters name more (oas propose-standby <url>)",
-			named, need)
+		names := fmt.Sprintf("only %d standbys", named)
+		switch named {
+		case 0:
+			names = "no standby"
+		case 1:
+			names = "only one standby"
+		}
+		return fmt.Errorf("this swarm's policy names %s (each exit spends one), and the parent's anchors need the "+
+			"cosignatures of %d: the parent can anchor it again once its voters name more (oas propose-standby <url>)",
+			names, need)
 	}
 	past := ""
 	if from > 0 {
 		past = fmt.Sprintf(" past size %d, the parent's last anchor,", from)
 	}
-	who := "no standby of this swarm has"
-	if n > 0 {
-		who = fmt.Sprintf("only %d of this swarm's standbys have", n)
+	who := fmt.Sprintf("only %d of this swarm's standbys have", n)
+	switch n {
+	case 0:
+		who = "no standby of this swarm has"
+	case 1:
+		who = "only one of this swarm's standbys has"
 	}
 	return fmt.Errorf("%s cosigned a final checkpoint%s yet, and the parent's anchors need the cosignatures of %d: "+
 		"ask again in a moment (a standby cosigns a final checkpoint shortly after it is final; if none does, see "+
