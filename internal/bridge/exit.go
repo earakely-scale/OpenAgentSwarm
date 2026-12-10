@@ -83,13 +83,9 @@ func (b *Bridge) failureLocked() string {
 	}
 	stall := b.stallAfter()
 	waiting := b.pending != nil
-	// Under rules 5 a relayed message waits until a final checkpoint covers it, not only until the host logs it: a host
-	// that logs messages and never has its checkpoints witnessed stalls. One naming a file waits on the host only once
-	// the host serves the file (probeRelayedFiles): the author's own bridge counts its pending message as before.
-	final := sizeOf(b.cp)
+	final, caught := sizeOf(b.cp), b.caughtUpLocked()
 	for _, r := range b.relayed {
-		waiting = waiting || (r.Status == "waiting" && (r.filesServed || len(state.NamedFiles(r.m)) == 0)) ||
-			(b.st.RulesIn() >= 5 && r.Status == "logged" && r.Logged >= final)
+		waiting = waiting || b.relayedWaitsLocked(r, caught, final)
 	}
 	// The host gets stall_after from when this bridge first saw a message wait, too: in a swarm quiet for longer, a
 	// message relayed once isn't a stall before the host could have logged it.
@@ -113,6 +109,34 @@ func (b *Bridge) failureLocked() string {
 		return "relay"
 	}
 	return b.committeeFailureLocked()
+}
+
+// relayedWaitsLocked says whether a relayed message counts as waiting on the host. Under rules 5 a logged one waits
+// until a final checkpoint covers it, not only until the host logs it: a host that logs messages and never has its
+// checkpoints witnessed stalls. One past a gap in its author's chain, or that the rules refuse here, waits on the host
+// only while this replica isn't caught up with a host that answers (caught): a host that never served the entries it
+// rests on, or a dead one, stalls, while a host this replica holds whole can't log it either. One naming a file waits
+// unless the host answers that it lacks the file (probeRelayedFiles): its author's own bridge counts its pending
+// message, and a host that doesn't answer stalls. Call with b.mu held.
+func (b *Bridge) relayedWaitsLocked(r *RelayedEntry, caught bool, final int64) bool {
+	switch r.Status {
+	case "waiting":
+		if r.gap {
+			return !caught
+		}
+		return len(state.NamedFiles(r.m)) == 0 || !(r.filesAbsent && b.hostAnswered)
+	case "refused":
+		return !caught
+	case "logged":
+		return b.st.RulesIn() >= 5 && r.Logged >= final
+	}
+	return false
+}
+
+// caughtUpLocked says whether the host answered this bridge's last checkpoint read and the replica holds every entry
+// the newest checkpoint it served covers. Call with b.mu held.
+func (b *Bridge) caughtUpLocked() bool {
+	return b.hostAnswered && b.hostSize > 0 && b.entries.len() >= b.hostSize
 }
 
 // committeeFailureLocked is a rules-5 committee's own finding against the host, as drand (read by this bridge) has
@@ -1536,8 +1560,9 @@ func (b *Bridge) followHostLocked(cert ExitCert, url, key, vkey, witnessVKey str
 	b.cfg.SwarmURL, b.cfg.HostKey, b.cfg.HostVKey, b.cfg.WitnessVKey = url, key, vkey, witnessVKey
 	b.cp, b.cpRaw, b.hostSize, b.followFrom, b.cpSeen, b.lastAdvance = nil, "", 0, 0, nil, time.Now()
 	for _, r := range b.relayed {
-		r.filesServed = false // the new host holds only the files authors upload to it
+		r.filesAbsent = false // asked again of the new host
 	}
+	b.hostAnswered = false
 	b.omissions, b.forkSeen, b.noticePosted, b.exitCert, b.exitSigned = nil, false, false, nil, nil
 	b.firstNotice, b.moveClaimed = nil, false
 	b.fraud, b.tenureBase = nil, cert.Statement.BaseSize // the new host answers only for what it logs
@@ -1683,7 +1708,7 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 	}
 	b.st, b.entries, b.tree, b.tenureBase, b.tenureBases = b.newState(), entryFile{path: b.entries.path}, tlog.Tree{}, 0, nil
 	b.refused, b.frozen, b.upgrade = nil, nil, ""
-	b.closedAt, b.tickRounds, b.exitState, b.sizeMaps, b.movedAt = nil, nil, nil, nil, 0
+	b.closedAt, b.exitState, b.sizeMaps, b.movedAt = nil, nil, nil, 0
 	b.submittedAt, b.reviewTook, b.records = nil, nil, nil
 	if b.fast != nil {
 		b.fast = nil // the rebuild replays the whole log kept
@@ -1709,6 +1734,9 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 		r.searched = min(r.searched, b.entries.len())
 		if r.Status == "logged" && r.Logged >= b.entries.len() {
 			r.Status, r.Logged = "waiting", 0
+		}
+		if r.Status == "superseded" {
+			r.Status = "waiting" // the exit may have cut the entry that passed it
 		}
 	}
 	for _, p := range b.pendingChainLocked() {
