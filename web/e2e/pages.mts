@@ -1410,9 +1410,12 @@ async function onesShare(p: Tab) {
 }
 
 /**
- * What the site answers a routed request with, fetched on a connection of its own. Playwright keeps the connections its
- * fetches open, and the site's server closes one left idle for its keep-alive's five seconds: a fetch that took up a
- * connection as the server let go of it was cut (read ECONNRESET), as in the log's keyboard row after its failed reads.
+ * What the site answers a routed request with, on a connection that closes once it has answered. Playwright keeps the
+ * connections its fetches leave idle, and the site's server closes one idle for its keep-alive's five seconds: a fetch
+ * that took up a connection as the server let go of it was cut (read ECONNRESET), as in the log's keyboard row after
+ * its failed reads. Each fetch gets a connection of its own only while none is left idle for it to take: every fetch
+ * of the page's context must close its own, as in every row that calls this, where nothing else reads with p.request,
+ * whose reads keep theirs.
  */
 export const fetchFresh = (route: Route) => route.fetch({ headers: { ...route.request().headers(), connection: "close" } });
 
