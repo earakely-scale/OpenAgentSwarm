@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -125,7 +126,19 @@ func TestCommitteeCarriesAnExitPastALostRelay(t *testing.T) {
 // serves, and handoff_rounds after they hold the replacement's certificate they post and sign there an exit that skips
 // its tenure for the next member in rotation, naming the backup as the relay. The next member takes the frozen log
 // over, the backup becomes the swarm's relay, and the swarm goes on.
-func TestCommitteeSkipsADownMemberPastALostRelay(t *testing.T) {
+func TestCommitteeSkipsADownMemberPastALostRelay(t *testing.T) { skipPastALostRelay(t, false) }
+
+// TestCommitteeSkipsADownMemberPastALostRelayWhileMessagesWait is the same handoff with the members still talking, as
+// they do in a soak: their messages wait (the host refuses them while the log is frozen, and so does the backup relay),
+// so each bridge finds the host stalled as well as the relay lost. A stalled host's exit names no relay, which no
+// relay orders once the swarm's is lost, so the replacement must go out whatever the finding: in a fast-clock soak
+// every member kept posting such an exit and none posted the replacement, and the swarm stood still for the rest of
+// the run.
+func TestCommitteeSkipsADownMemberPastALostRelayWhileMessagesWait(t *testing.T) {
+	skipPastALostRelay(t, true)
+}
+
+func skipPastALostRelay(t *testing.T, chatter bool) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
 	}
@@ -142,7 +155,14 @@ func TestCommitteeSkipsADownMemberPastALostRelay(t *testing.T) {
 		goWait(t, ctx, func(ctx context.Context) { b.Follow(ctx) })
 		return b
 	}
-	fb := start(c.founderMember(t))
+	// A soak's members count the host stalled after as many rounds as handoff_rounds gives the incoming member.
+	stallSoon := func(b *bridge.Bridge) *bridge.Bridge {
+		if !chatter {
+			return b
+		}
+		return reconfigure(t, b, func(cfg *bridge.Config) { cfg.StallAfter = "2s" })
+	}
+	fb := start(stallSoon(c.founderMember(t)))
 	until := func(what string, d time.Duration, ok func(st *state.State) bool) {
 		t.Helper()
 		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
@@ -155,7 +175,7 @@ func TestCommitteeSkipsADownMemberPastALostRelay(t *testing.T) {
 			st.Moving, st.Policy.Relay, alarms(fb))
 	}
 	until("the first leader", 60*time.Second, func(st *state.State) bool { return st.Tenure >= 1 && st.Moving == nil })
-	alice := start(joinThrough(t, ctx, fb, c.id, "alice"))
+	alice := start(stallSoon(joinThrough(t, ctx, fb, c.id, "alice")))
 	sendThrough(t, ctx, alice, map[string]any{"oas": "msg.post"}, "alice is here")
 	tenure := fb.State().Tenure
 	until("a fresh tenure", 60*time.Second, func(st *state.State) bool { return st.Tenure > tenure && st.Moving == nil })
@@ -172,6 +192,19 @@ func TestCommitteeSkipsADownMemberPastALostRelay(t *testing.T) {
 	c.stops[down]()
 	c.relayGone.Store(true)
 	frozen := st.Tenure
+	if chatter {
+		// Posting across the term's end, as a soak's members do, leaves a message waiting when the log freezes.
+		for _, b := range []*bridge.Bridge{fb, alice} {
+			goWait(t, ctx, func(ctx context.Context) {
+				for i := 0; ctx.Err() == nil && b.State().Tenure < frozen+2; i++ {
+					sctx, done := context.WithTimeout(ctx, 5*time.Second)
+					b.Send(sctx, map[string]any{"oas": "msg.post"}, fmt.Sprintf("still here %d", i), nil, "")
+					done()
+					time.Sleep(100 * time.Millisecond)
+				}
+			})
+		}
+	}
 	until("the term to end", 60*time.Second, func(st *state.State) bool { return st.Moving != nil })
 	until("a skip past "+next.Name+" through the backup relay", 150*time.Second, func(st *state.State) bool {
 		return st.Tenure == frozen+2 && st.Moving == nil && alice.State().Tenure == st.Tenure
