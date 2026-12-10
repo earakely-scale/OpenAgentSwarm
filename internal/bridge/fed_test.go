@@ -134,3 +134,13 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
+
+// A child whose exits used up its standbys gets no anchor material, and is told how to get anchored again.
+func TestAnchorMaterialWithoutStandbys(t *testing.T) {
+	st := state.New()
+	st.Rules, st.Parent = 6, "oas1"+strings.Repeat("p", 52)
+	b := &Bridge{st: st}
+	if _, err := b.AnchorMaterial(t.Context(), 0, nil); err == nil || !strings.Contains(err.Error(), "propose-standby") {
+		t.Fatalf("material without standbys: %v", err)
+	}
+}

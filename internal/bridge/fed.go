@@ -71,6 +71,10 @@ func (b *Bridge) AnchorMaterial(ctx context.Context, from int64, tasks []string)
 	if b.st.RulesIn() < 6 || b.st.Parent == "" {
 		return nil, errors.New("this swarm names no parent")
 	}
+	if len(list) == 0 {
+		return nil, errors.New("this swarm's policy names no standby, and an anchor needs a standby's cosignature: " +
+			"the parent can anchor it again once its voters name one (oas propose-standby <url>)")
+	}
 	if b.cp == nil {
 		return nil, errors.New("this bridge holds no final checkpoint yet")
 	}
