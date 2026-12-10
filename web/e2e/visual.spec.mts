@@ -382,21 +382,66 @@ function still() {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
+/** What a promise gives within `ms`, or undefined. */
+const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<undefined>((r) => setTimeout(r, ms))]);
+
+/**
+ * A watch on a Chromium page, for saying where it is held should it stop answering: the CPU each of the browser's
+ * processes spends in a second, which tells a page at work from one waiting on another process, then the script its
+ * main thread runs, paused through the debugger. The debugger is on from the start, since a pause interrupts a running
+ * script only in a session that enabled it before, the enable itself waiting for the script to end as an evaluate does.
+ */
+async function watched(page: Page) {
+  const browser = page.context().browser();
+  if (browser?.browserType().name() !== "chromium") return { why: async () => "", done: async () => {} };
+  const cdp = await page.context().newCDPSession(page);
+  const urls = new Map<string, string>();
+  cdp.on("Debugger.scriptParsed", ({ scriptId, url }) => urls.set(scriptId, url));
+  await cdp.send("Debugger.enable");
+  const why = async () => {
+    const system = await browser.newBrowserCDPSession();
+    const cpu = async () => new Map((await system.send("SystemInfo.getProcessInfo")).processInfo.map((p) => [`${p.type} ${p.id}`, p.cpuTime]));
+    const before = await within(cpu(), 2000);
+    await new Promise((r) => setTimeout(r, 1000));
+    const after = await within(cpu(), 2000);
+    const spent = before && after ? [...after].map(([k, t]) => `${k} ${(t - (before.get(k) ?? 0)).toFixed(2)} s`).join(", ") : "the browser didn't say";
+    system.detach().catch(() => {});
+    const paused = new Promise<string>((done) =>
+      cdp.once("Debugger.paused", async ({ callFrames }) => {
+        const frames: string[] = [];
+        for (const f of callFrames.slice(0, 6)) {
+          const { scriptId, lineNumber, columnNumber = 0 } = f.location;
+          const source = await within(cdp.send("Debugger.getScriptSource", { scriptId }), 1000);
+          const near = source?.scriptSource.split("\n")[lineNumber]?.slice(Math.max(0, columnNumber - 80), columnNumber + 80);
+          frames.push(`${f.functionName || "(anonymous)"} at ${urls.get(scriptId) || scriptId}:${lineNumber + 1}:${columnNumber + 1}${near ? ` «${near}»` : ""}`);
+        }
+        done(frames.join(" ← "));
+      }),
+    );
+    await within(cdp.send("Debugger.pause"), 2000);
+    const script = (await within(paused, 3000)) ?? "none in 3 s: it runs no script, held in the engine's own work or a wait on another process";
+    await within(cdp.send("Debugger.resume"), 1000);
+    return `; CPU in a second: ${spent}; its script: ${script}`;
+  };
+  return { why, done: () => cdp.detach() };
+}
+
 /**
  * Scrolls down the part compared and back, a half screen at a time, so whatever waits to be seen to draw itself (the
  * orbit's dots, a lazy section) has drawn as a visitor scrolling would see it. Meanwhile the sticky bars stay where they
  * rest at the top (relative, with no offset), sticky again for the shot: one that stuck during the scroll, Chromium as a
  * phone draws back a device pixel off as often as not. Each step is the test's own, so a page that stops drawing (as
- * Chromium as a phone has, a few times in a hundred runs, for the rest of a test's 90 s) fails saying where, and whether
- * the page still answers at all.
+ * Chromium as a phone has, a few times in a hundred runs, for the rest of a test's 90 s) fails saying where, whether
+ * the page still answers at all and what holds it (watched).
  */
 async function scrolledThrough(page: Page, cap: number) {
+  const watch = await watched(page);
   const step = async (what: string, run: () => Promise<unknown>) => {
     let stuck: ReturnType<typeof setTimeout> | undefined;
     const quiet = new Promise<never>((_, fail) => {
       stuck = setTimeout(async () => {
-        const answers = await Promise.race([page.evaluate(() => document.visibilityState).catch((e) => `no: ${e}`), new Promise((r) => setTimeout(() => r("no answer in 2 s"), 2000))]);
-        fail(new Error(`the page drew no frame for 20 s ${what}; asked its visibility, it said: ${answers}`));
+        const answers = await within(page.evaluate(() => document.visibilityState).catch((e) => `no: ${e}`), 2000);
+        fail(new Error(`the page drew no frame for 20 s ${what}; asked its visibility, it said: ${answers ?? "no answer in 2 s"}${await watch.why()}`));
       }, 20_000);
     });
     try {
@@ -436,6 +481,7 @@ async function scrolledThrough(page: Page, cap: number) {
       await frames();
     }),
   );
+  await watch.done();
 }
 
 /** Waits until nothing more arrives or changes: the network quiet, the fonts in, every image decoded, nothing busy,
