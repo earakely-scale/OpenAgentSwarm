@@ -41,5 +41,8 @@ export default defineConfig({
       testMatch: ["pages.spec.mts", "a11y.spec.mts"],
       use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, reducedMotion: "reduce", colorScheme: "light" },
     },
+    // The other engines in the light scheme (run.mjs's light-engines mode): every page and the accessibility checks.
+    { name: "iphone-light", testMatch: ["pages.spec.mts", "a11y.spec.mts"], use: { ...devices["iPhone 15"], browserName: "webkit", reducedMotion: "reduce", colorScheme: "light" } },
+    { name: "firefox-light", testMatch: ["pages.spec.mts", "a11y.spec.mts"], use: { browserName: "firefox", viewport: { width: 1280, height: 900 }, colorScheme: "light" } },
   ],
 });
