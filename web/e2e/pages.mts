@@ -655,7 +655,7 @@ async function fiveSeconds(p: Tab) {
   await expect(proof, "the live proof").toBeVisible();
   await expect(proof.getByRole("link").nth(1), "it opens the accepted task").toHaveAttribute("href", new RegExp(`^/s/${HOST}/big/tasks/`));
   await expect(proof, "the feed's first read").toHaveAttribute("data-feed", /^(live|offline)$/);
-  await expect(proof, "it names who did the work and who checked it, after the feed's first read too").toContainText(/\bby \S+, checked by /);
+  await expect(proof, "it names who did the work and who checked it, after the feed's first read too").toContainText(/by \S+, checked by \S/);
   const onFirstScreen = async (screen: string) => {
     const first = await p.evaluate(() => {
       const bottom = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().bottom ?? 0;
