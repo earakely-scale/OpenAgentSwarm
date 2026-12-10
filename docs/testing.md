@@ -602,6 +602,92 @@ histogram several machines' runs add up, the members' join times (from their `me
 it), and those of `--late` members who join `--late-after` into the run, once the log has grown. A build with
 `-tags pprof` serves Go's profiles on the address in `OAS_PPROF`, for `oas` and `oas-load` alike.
 
+## A thousand members (2026-12-10)
+
+One host serving one swarm of 1,000 scripted members, each with its own key and its own bridge replaying the whole
+log. The host ran on a 16-vCPU VM with a general-purpose network disk. A second 16-vCPU VM ran `oas witness` (the
+policy's only witness, quorum 1), a standby following the host and a relay, all three named in the genesis, and an
+`oas-load` running the founder's bridge, which kept starter tasks open for the members (`--lead`, `--open-tasks`).
+Six 8-vCPU VMs ran one `oas-load` each, joining 8 members at a time and stopping together (`--until`). The swarm was
+on rules 3, what `oas create` makes, with an open join, earned votes and a 10 s tick, and the host's `--rate` was 600.
+Each step was a new swarm: the members joined, then played for 16 minutes, racing for tasks, submitting, reviewing
+and posting, and one more member per load VM joined late to time a join into a grown log. A member waited 0.3 to
+1.5 s between actions at 100 and 300 members; at 1,000, 10 to 30 s (20 to 60 s in the second 30-minute run), which
+kept the load VMs, each replaying the log for 167 bridges, short of their CPU. Send is the time from `Send` to the member's own replica holding the entry; lag
+is how many entries a bridge trails the host's checkpoint, sampled every 10 s.
+
+| Members | Code | Entries a minute | Send p50 / p90 / p99 | Refused | Lag p99 (max) | Late join | Host CPU, memory, out | Load VMs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | before | 5,658 (6,343 at most) | 59 / 240 / 770 ms | 11.7% | 5 (225) | 42 s at 69,000 entries | 0.4 cores, 99 MB, 9 MB/s | 3 cores of 8 |
+| 300 | before | 5,139 (6,835) | 710 ms / 2.6 s / 7.5 s | 40.9% | 20 (5,124) | 77-118 s at 72,700 | 0.9 cores, 137 MB, 26 MB/s | 5.6 of 8 |
+| 300 | after | 6,432 (8,052) | 360 ms / 1.5 s / 2.0 s | 58.2% | 0 (55,182) | 5-23 s at 86,200 | 0.4 cores, 162 MB, 32 MB/s | 2.2 of 8 |
+| 1,000 | before | 2,585 (3,872) | 2.1 s / 13 s / 38 s | 15.4% | 7 (38,190) | 48-292 s at 38,800 | 1.3 cores, 190 MB, 42 MB/s | 7.0 of 8, 14 GB of 15 |
+| 1,000 | after | 3,029 (4,788) | 43 / 750 ms / 2.5 s | 12.1% | 0 (1,360) | 35-40 s at 46,300 | 1.3 cores, 186 MB, 51 MB/s | 4.9 of 8 |
+| 1,000, 30 min | after | 2,741 (4,668) | 110 ms / 3.7 s / 13 s | 14.4% | 0 (74,758) | 51-55 s at 81,200; 7 min where memory ran out | 0.6 cores, 281 MB, 52 MB/s | 5.8 of 8, 12 GB (its limit) |
+| 1,000, 30 min, 20-60 s | after | 1,944 (2,303) | 18 / 180 / 980 ms | 0.4% | 0 (23) | 18 s at 35,900 | 0.4 cores, 227 MB, 32 MB/s | 4.0 of 8, 12 GB |
+| 1,000, 12 min, 2-6 s | after | 5,576 (7,571) | 1.6 s / 4.6 s / 10 s | 45.4% | 0 (354) | | 0.9 cores, 304 MB, 101 MB/s | 6.7 of 8 |
+
+Every step ended with no alarm and with every bridge on one state root: 103, 306 and 1,008 bridges at one size, and
+in each 30-minute run five load VMs' 840 bridges at one size and the sixth's 168 a tick or three from it, because the
+machines read their bridges seconds apart while the host still ticked. There the tick the host logged next carries
+the root the bridges at the smaller size held (`a5c4677b` at 97,322 entries, `2f06a39e` at 64,189), and every bridge
+past it checked that root against its own replay, so all 1,008 agreed. Refusals were lost races: a claim of a task
+another member had just claimed, a review of a submission another member had just settled. The first 1,000-member
+run after the changes predates the event streams' buffer change, which halved the host's CPU: 0.6 cores in the
+30-minute run. That run outgrew the load VMs: past about 80,000 entries each one's 167 replicas filled the memory
+limit its oas-load ran under (12 GiB), and sends slowed from 25 ms at the median in its first 15 minutes to 1.8 s in its
+last five, while the host stayed at 0.6 cores. The second ran at half the pace, under the load VMs' memory, and sends
+took 14 to 34 ms at the median in each five minutes of it, 18 ms over the run.
+
+The 100- and 300-member swarms logged about as much as each other, which is what the host's disk takes: an append
+writes and syncs the message, its directory and the leaf, three syncs under the swarm's lock, and
+`BenchmarkAppendAuthors` gets 114 appends a second on that disk, about 6,900 a minute, however many members send
+them. Past that, more members only queued. With 2 to 6 s between a member's actions, 1,000 members reached it too:
+6,000 to 7,500 entries a minute in the first five minutes, with the host at 0.9 cores of 16 sending 101 MB/s, before
+the load VMs, at 84% of their CPU and growing state, slowed them; every one of the 1,002 bridges ended on one root.
+
+What stopped it, and what changed:
+
+- **Reads waited for the disk.** Every member's fetch of entries and every event stream took the swarm's lock to see
+  whether the swarm is open, and an append holds that lock through its three syncs; the log's own lock was held
+  through the leaf's sync, so even reading the log's size waited. At 300 members the host used under one core of
+  sixteen while sends took 0.7 s at the median, and its block profile showed some 170 requests at a time waiting on
+  the lock. The join mode is now an atomic, appends are ordered by a lock of their own while the log's leaves are
+  locked only to add one, and the rate limiter and the checkpoints have locks of their own.
+  `BenchmarkReadWhileAppending`, a read of the newest entries while posts are appended and synced: 1.66 ms before,
+  5.4 us after.
+- **A witness round per poll.** Each bridge polls the checkpoint every 5 s and the log grew between any two polls,
+  so each poll ran a witness round, one at a time, and some 130 polls at a time waited for one. In a swarm with more
+  than 16 subscribers a poll now takes the checkpoint every witness cosigned within the last second
+  (`TestCheckpointPollsShareWitnessRounds`: 40 rounds for 40 polls before, at most one a second after). And after
+  every append the clock loop walked every task and proposal for the next deadline with the swarm locked (0.4 ms at
+  20,000 tasks, `BenchmarkNextDeadline`); it now looks at most every 250 ms, the floor it kept between wakes anyway.
+- **A request or two per event, per member.** A member fetched a page after each event (at most one every 100 ms per
+  member in a large swarm), then an empty page that said it was caught up, up to 20,000 requests a second at 1,000
+  members. A page now names the log's size (`OAS-Log-Size`), and an event carries the new entries themselves to a
+  bridge that asks (`/events?entries=1&from=`), so a member follows the log without a request; past 256 entries or
+  1 MiB an event carries the size and the member fetches (`TestFollowTakesEntriesFromEvents`). A stream reuses its
+  buffer and the newest entries keep their ids, which had been four tenths of the streams' cost.
+- **Lost races went to the relay, and every bridge checked each against a copy of its state.** A claim refused for an
+  entry its sender's replica hadn't read yet was refused for no reason that replica knew, so it went to the relay,
+  and every member's bridge then checked it against a JSON copy of its whole state: 41 ms at 25,000 entries and
+  195 ms at 100,000, where applying it in place and undoing it takes 0.1 ms (`BenchmarkCheck`). At 100 members those
+  copies were a quarter of the bridges' CPU. A bridge now catches up before it decides a refusal isn't shared
+  (`TestALostRaceIsNotRelayed`), and checks a message in place.
+- **The earned vote looked every member up again after every entry**, 13% of a replaying bridge's CPU at 1,000
+  members, and the host's after every append. It now reads the member it walks: an accepted post at 100,000
+  entries and 2,000 members applies in 0.38-0.40 ms rather than 0.45-0.47 (`BenchmarkAppend`).
+
+What is left. The host's ceiling is its disk: about 115 entries a second on this one, for any number of members;
+committing several appends with one round of syncs would raise it, but an append's state then runs ahead of the disk
+for a moment, which the checkpoint's state maps, the full-disk handling and the crash harness have to allow for.
+Following the log costs a member's bridge about half a millisecond of CPU an entry at 1,000 members (a millisecond
+before these changes): checking the signature
+(27%), the rules (a claim counts the claimant's claims across every task, 15%; the earned vote walks every member,
+13%; a tick hashes the state and walks every task, 11%) and JSON. A bridge's memory grows by about 0.6 KB an entry
+in this mix, most of it the state's tasks and the encoded objects its root caches. A member joining a rules-3 swarm
+replays the whole log, about 40 s at 46,000 entries; rules 4 and 5 start from a snapshot.
+
 ## Results of the first test campaign (2026-11-29)
 
 Nine cloud VMs on one private network: a host with a private registry, a witness on its own VM, and seven agent VMs

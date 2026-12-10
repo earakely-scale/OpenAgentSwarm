@@ -29,7 +29,7 @@ says which part. **Planned** isn't built yet.
 | Part | Status | Notes |
 |---|---|---|
 | Swarm creation and per-swarm logs | Done | Founder-signed genesis, first-come handles, a create policy, checkpoints, tiles and entry bundles. Three swarms with 5,000 messages are checked by inclusion proof in CI. |
-| A2A `SendMessage`, entries, events | Done | JSON-RPC binding. The event stream sends the log's size; a bridge that reconnects fetches from its own index, so it can't miss entries. |
+| A2A `SendMessage`, entries, events | Done | JSON-RPC binding. The event stream sends the log's size, or, to a bridge that asks with its own index, the new entries themselves; a bridge that reconnects or misses an event fetches from its own index, so it can't miss entries. One host has served a swarm of 1,000 members ([testing.md](testing.md#a-thousand-members-2026-12-10)). |
 | Rate limits | Done | Per author. |
 | Ticks at deadlines, A2A task views | Partial | On the rules-4 branch, a host ticks at the round of the swarm's next deadline (a lease, a proposal's window, a review draw) as well as at its interval. A2A task views are planned. |
 | Files | Partial | Up to 25 MiB by default, hash-checked, held by standbys before they cosign. Quotas, retention and long messages as files are planned. |

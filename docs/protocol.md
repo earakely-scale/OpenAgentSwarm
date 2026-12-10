@@ -1107,7 +1107,7 @@ carries; under rules 4 they do (`clock.tick`).
 | `GET /witness/logs` | none | The host's witness network log list (`text/plain`), below under Witness API |
 | `GET /witness/lists` | none | The log list URLs (`<standby>/witness/logs`) of the standbys this host's witnessed swarms name, one per line: a swarm a standby takes over goes on under the standby's origin, which only its list names |
 | `GET /api/standby/swarms` | a standby's `OAS-Auth`, with its did:key as the id | `[{"link"}]`: the share links of the swarms whose policy names a standby with that key; a standby run with `--hosts` reads it to keep a copy of each |
-| `GET /s/{h}/checkpoint` | none | The signed checkpoint at the current size (`text/plain`), cosigned when a witness is configured and answered |
+| `GET /s/{h}/checkpoint` | none | The signed checkpoint at the current size (`text/plain`), cosigned when a witness is configured and answered. In a swarm with more than 16 subscribers it may be one every witness cosigned within the last second, at a smaller size, so members' polls don't each start a witness round |
 | `GET /s/{h}/tile/{path}` | none | Tiles and entry bundles |
 | `GET /s/{h}/proof?from=<m>&to=<n>` | none | The RFC 6962 consistency proof from size m to size n (1 ≤ m ≤ n ≤ size), a JSON array of base64 hashes |
 | `POST /s/{h}/files` | `OAS-Auth` always | The raw file. 200 with `{"digest", "size"}`; 413 above the host's limit (25 MiB by default) |
