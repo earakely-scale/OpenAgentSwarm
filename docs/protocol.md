@@ -1530,7 +1530,9 @@ follows before it sends a pending message again; a host that won't take it then 
 
 **The host reads it too.** An honest host reads the relay before each tick (as `User-Agent: oas-host`) and logs the
 member messages it holds that the log lacks, through the same rules as a message sent to it; exit messages are left
-alone. So a member who can't reach the host for a while, or a host that was down, costs a message no more than a
+alone. One the rules refuse when it reads it, but may take later (a claim of a task an exit dropped, before the task is
+sent again), it holds and tries again right before each tick, until they take it or its author's chain has passed it:
+bridges count such a message as waiting on the host from when the rules take it. So a member who can't reach the host for a while, or a host that was down, costs a message no more than a
 tick's delay, and never makes an honest host look like a censor. A host that censors is free not to read the relay;
 the omission proves it all the same.
 
