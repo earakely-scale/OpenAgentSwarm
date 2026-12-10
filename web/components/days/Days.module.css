@@ -1109,10 +1109,10 @@ a.cell:hover {
   outline-offset: 1px;
 }
 
-/* The day shown is outlined already, the one with focus too: focus draws the site's ring over it. */
+/* The day shown is outlined already, the one with focus too: focus draws the site's ring over it, outside today's. */
 .cell:focus-visible {
   outline: 2px solid var(--amber);
-  outline-offset: 2px;
+  outline-offset: 4px;
 }
 
 .cell.out {
