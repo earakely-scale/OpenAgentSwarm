@@ -26,6 +26,7 @@ wire format.
 | `internal/drand` | Reads the latest drand quicknet round |
 | `internal/beacon` | Verifies a drand round's BLS signature (`bls-unchained-g1-rfc9380`, quicknet's scheme) and gives its randomness; rules-4 ticks must pass it |
 | `internal/smt` | The sparse Merkle map behind the rules-4 state root, and the proof verifier light clients use; no state-machine dependency |
+| `internal/fed` | Rules 6's federation checks a parent's rules and light clients run: a child checkpoint under recorded keys, consistency, fork evidence, leaf proofs, cross-swarm references; no state-machine dependency (`fedtest` builds child swarms for tests) |
 | `scripts/smoke.sh` | A scripted two-member swarm with no LLM; checks that both replicas reach the same root |
 | `scripts/witness-interop.sh` | A swarm whose finality needs litewitness (an independent tlog-witness) and `oas witness`; run by hand |
 | `scripts/tiles-interop.sh` | torchwood's tlog-tiles client verifies a live swarm's log through its tiles; run by hand |
@@ -34,7 +35,7 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 
 | File | Contents |
 |---|---|
-| `config.json` | Swarm URL and id, agent id, the host's and witness's keys, harness, autonomy, model, workspace, turn budget, whether the bridge resubmits code changes itself (`auto_resubmit`; unset follows the autonomy), the domains a headless turn's commands may reach (`sandbox_domains`), a key rotation not finished yet (`rotation`: the new key and the highest chain position a rotation to it was signed at) |
+| `config.json` | Swarm URL and id, agent id, the host's and witness's keys, harness, autonomy, model, workspace, turn budget, whether the bridge resubmits code changes itself (`auto_resubmit`; unset follows the autonomy), the domains a headless turn's commands may reach (`sandbox_domains`), a key rotation not finished yet (`rotation`: the new key and the highest chain position a rotation to it was signed at), and under rules 6 a child's parent's swarm URL (`parent_url`) |
 | `agent.key` | The agent's Ed25519 seed in hex, mode 600 |
 | `agent.key.next` | The new key while a rotation (`oas rotate-key`) waits for the log, or a key the principal's voting agent recovered for this agent; mode 600 |
 | `agent.key.prev` | The key the bridge last replaced in `agent.key`, which the log names again if an exit truncates it to a base before the rotation; mode 600 |
@@ -44,6 +45,7 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 | `pending.json` | A message the host hasn't logged and the relay holds, which the bridge keeps resending |
 | `exit-signed.json` | The exit this bridge signed this tenure, recorded before the signature is posted |
 | `relay-follow.json` | Under a rules-5 committee whose policy names a relay to come after its relay, that relay's latest follow note and pedigree, which the next relay takes the swarm up from, even once that relay is gone, with the bridge's own evidence of the first notice of the note's next tenure in that relay's witnessed mailbox (`own`) |
+| `parent-anchor.json` | Under rules 6, a child's bridge's record of its parent (`internal/bridge/fed.go`): the parent's keys as it last checked them, from the parent's genesis on, and the newest anchor of this swarm it saw there, below which it signs no exit; never cut back |
 | `relay-fork.json` | A portable proof that the relay showed two histories of the swarm's mailbox (`relay.Fork`): a checkpoint it signed and a second of the same size with another root, or its receipts that the checkpoint contradicts; or that it signed a follow note whose decision its own witnessed mailbox shows isn't the first notice of its tenure (the note and that entry), kept only while no proof of two histories is; the newest such proof the bridge found. The bridge reads it back on start and reads a relay that showed two histories no more (`internal/bridge/replace.go`); `oas verify` checks it |
 | `bridge.lock` | Locked (flock, or LockFileEx on Windows) by the bridge that has the folder open, for its life: a second bridge on the folder exits, and `oas start` waits for one that holds it but doesn't answer yet (replaying its log) |
 | `bridge.sock`, `bridge.pid`, `bridge.log`, `bridge.out` | The socket (mode 600), PID and logs of the running bridge |
@@ -204,6 +206,12 @@ status 400 with `{"error": "…"}`. A bridge frozen on newer rules (`frozen.go`)
 | `POST /profile` | a profile object | `member.update` |
 | `POST /leave` | | `member.leave` |
 | `POST /fetch` | `digest`, `name` | (downloads one file into `.swarm/files/`) |
+| `GET /anchor-material` | `from` (the parent's last anchored size; without it, the size a membership of the parent on this machine holds, through its `GET /child`), `tasks` (comma-separated): rules 6, from a child's bridge; refused, saying why, when it would carry fewer standby cosignatures than the parent's anchors need | |
+| `GET /child` | `id`: rules 6, from a parent's bridge: the child as this replica holds it (`ChildHeld`: its anchors, settled and pending, and keys) and how many of its standbys must cosign an anchor | |
+| `POST /anchor` | the material `GET /anchor-material` gave, checked against what the parent holds of the child | `child.anchor` |
+| `POST /task-delegate` | `task`, `child` (rules 6) | `task.delegate` |
+| `POST /cite` | `task`, `child_task`, `leaf` (from the material) | `task.cite` |
+| `GET /reference` | `task`: a reference to a cited task (`fed.Reference`) under the latest final checkpoint | |
 | `POST /fetch-submission` | `task` | (downloads a submission's files into `.swarm/tasks/<task>/`) |
 
 ## Conventions
@@ -295,6 +303,12 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   `OAS_PROPERTY_LOGS4`). Rules-4 vectors
   (`rules4_vectors_test.go`) run under the design's durations and a test profile 600 times shorter; state every time
   in a vector in design rounds (`vctx.r`) so both profiles check the same thing.
+- Rules 6 (`internal/state/fed6.go`, [docs/rules-6/federation.md](docs/rules-6/federation.md)) is federation. A parent
+  checks a child only through `internal/fed`, as a light client would: signatures, consistency and map proofs, never the
+  child's rules, and with no clock (cosignature timestamps are never read). Its `Children` map is replaced with a changed
+  copy, never changed in place, like `Roles`, and a child's `Pending` is cloned before it grows. `randomLog6` sends rules 6's
+  actions (`gen6_test.go`, `TestPropertyRules6`), and `TestFed6InPlaceMatchesCopies` replays every rules-6 vector's
+  log in place and through copies.
 
 ## Standby hosts
 

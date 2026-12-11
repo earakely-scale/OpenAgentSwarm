@@ -1,0 +1,863 @@
+{
+ "description": "Rules 6: cross-swarm references, checked offline under the parent's host key and witness rule alone (fed.VerifyReference): a parent checkpoint and its children/<child> and tasks/<task> leaves, and the child task's leaf under the state root the parent task's citation names; valid ones with what they show.",
+ "format": "oas-conformance/v1",
+ "kind": "child-reference",
+ "vectors": [
+  {
+   "name": "a parent task accepted on a citation of the child task",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000001",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000001"
+        },
+        "id": "t-p000000001",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "b97bbd71b757804cddeb61331f66c4f75b6d7419994daabad14443421ffbcff2",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "05e514f8a4604bc03bd17fc6046126f1cb15c3252ff14e4cfdf8fa9b3faeac50"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000001",
+     "leaf": {
+      "key": "tasks/t-c000000001",
+      "value": {
+       "id": "t-c000000001",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000001"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "d2baa76c93932603f59fcc7b7da5ef9f601d4d6da2b95a26b705ac614a678f4e",
+        "e9623dfe18ad036cdcbeef5d89a364e6057ca37f4e9739c1403a3a487a7f7cea"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": true,
+   "found": {
+    "parent": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "size": 7,
+    "task": "t-p000000001",
+    "child_status": "active",
+    "child_state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+    "child_size": 5
+   }
+  },
+  {
+   "name": "another host's key",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000001",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000001"
+        },
+        "id": "t-p000000001",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "b97bbd71b757804cddeb61331f66c4f75b6d7419994daabad14443421ffbcff2",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "05e514f8a4604bc03bd17fc6046126f1cb15c3252ff14e4cfdf8fa9b3faeac50"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000001",
+     "leaf": {
+      "key": "tasks/t-c000000001",
+      "value": {
+       "id": "t-c000000001",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000001"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "d2baa76c93932603f59fcc7b7da5ef9f601d4d6da2b95a26b705ac614a678f4e",
+        "e9623dfe18ad036cdcbeef5d89a364e6057ca37f4e9739c1403a3a487a7f7cea"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6MkhDRLj5xPoRWYjEDM8cYKygKwFsH2iqnFhUPTEHgtSHE6",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "short of the witness quorum",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000001",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000001"
+        },
+        "id": "t-p000000001",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "b97bbd71b757804cddeb61331f66c4f75b6d7419994daabad14443421ffbcff2",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "05e514f8a4604bc03bd17fc6046126f1cb15c3252ff14e4cfdf8fa9b3faeac50"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000001",
+     "leaf": {
+      "key": "tasks/t-c000000001",
+      "value": {
+       "id": "t-c000000001",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000001"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "d2baa76c93932603f59fcc7b7da5ef9f601d4d6da2b95a26b705ac614a678f4e",
+        "e9623dfe18ad036cdcbeef5d89a364e6057ca37f4e9739c1403a3a487a7f7cea"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "the parent leaves in the other order",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "tasks/t-p000000001",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000001"
+        },
+        "id": "t-p000000001",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "b97bbd71b757804cddeb61331f66c4f75b6d7419994daabad14443421ffbcff2",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "05e514f8a4604bc03bd17fc6046126f1cb15c3252ff14e4cfdf8fa9b3faeac50"
+        ]
+       }
+      },
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000001",
+     "leaf": {
+      "key": "tasks/t-c000000001",
+      "value": {
+       "id": "t-c000000001",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000001"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "d2baa76c93932603f59fcc7b7da5ef9f601d4d6da2b95a26b705ac614a678f4e",
+        "e9623dfe18ad036cdcbeef5d89a364e6057ca37f4e9739c1403a3a487a7f7cea"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "a parent leaf's value changed",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "forked"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000001",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000001"
+        },
+        "id": "t-p000000001",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "b97bbd71b757804cddeb61331f66c4f75b6d7419994daabad14443421ffbcff2",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "05e514f8a4604bc03bd17fc6046126f1cb15c3252ff14e4cfdf8fa9b3faeac50"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000001",
+     "leaf": {
+      "key": "tasks/t-c000000001",
+      "value": {
+       "id": "t-c000000001",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000001"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "d2baa76c93932603f59fcc7b7da5ef9f601d4d6da2b95a26b705ac614a678f4e",
+        "e9623dfe18ad036cdcbeef5d89a364e6057ca37f4e9739c1403a3a487a7f7cea"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "a parent task not cited",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000002",
+       "value": {
+        "id": "t-p000000002",
+        "status": "open"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "3112688cb80a05ef4ce4c87b8bfc09f6a359d0fa66465c19b361144d4f6c8c18",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "7747c198ae8886a0a458d9594d9f4f9f1de6afabbfdff9cb7164a3c24b3e81cb"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000001",
+     "leaf": {
+      "key": "tasks/t-c000000001",
+      "value": {
+       "id": "t-c000000001",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000001"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "d2baa76c93932603f59fcc7b7da5ef9f601d4d6da2b95a26b705ac614a678f4e",
+        "e9623dfe18ad036cdcbeef5d89a364e6057ca37f4e9739c1403a3a487a7f7cea"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "a child task done for another task",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000001",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000001"
+        },
+        "id": "t-p000000001",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "b97bbd71b757804cddeb61331f66c4f75b6d7419994daabad14443421ffbcff2",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "05e514f8a4604bc03bd17fc6046126f1cb15c3252ff14e4cfdf8fa9b3faeac50"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000002",
+     "leaf": {
+      "key": "tasks/t-c000000002",
+      "value": {
+       "id": "t-c000000002",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000009"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "9553528306f0690736d58178dbecc945fcad0c0328dbe0e641a03789b0675775",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "62376b645bbee87b08dd41734fff3c308955d9eab3c63ff6aa01deb1b124c955"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "a cited child task done for another parent task",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000005",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000005"
+        },
+        "id": "t-p000000005",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6829a4d4ad10aaa789bc4d73e4c6a46ac436d6ad12e231cb17ac766d38168604"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000005",
+     "leaf": {
+      "key": "tasks/t-c000000005",
+      "value": {
+       "id": "t-c000000005",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000009"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "8c4d8e5ff17967d68eb6fca2cdab3854faf3ad9792a7eebced9fef1c8b964dc2",
+        "279aeed1d47cf2a9274983247eeb0ed7724453ff5805b194c7527503ccbe4c67"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "a cited child task not accepted",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000006",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000006"
+        },
+        "id": "t-p000000006",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "3112688cb80a05ef4ce4c87b8bfc09f6a359d0fa66465c19b361144d4f6c8c18",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "58c7dd3b190607a891b580d60f72bc8bd6b4531cfa9aee814ca2db952f57b1c4"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000006",
+     "leaf": {
+      "key": "tasks/t-c000000006",
+      "value": {
+       "id": "t-c000000006",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000006"
+       },
+       "status": "submitted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "8c4d8e5ff17967d68eb6fca2cdab3854faf3ad9792a7eebced9fef1c8b964dc2",
+        "ce7dc058f13d9b9c7d6d2e1b8fe90bba4efc86a7719564c68e80fa0f3caab8a3",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "66127caccf14b4d6d22813a82124e4f88d11d1b8ec5eae1994b35b4b85c63838"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "another child",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000001",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000001"
+        },
+        "id": "t-p000000001",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "b97bbd71b757804cddeb61331f66c4f75b6d7419994daabad14443421ffbcff2",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "05e514f8a4604bc03bd17fc6046126f1cb15c3252ff14e4cfdf8fa9b3faeac50"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1dddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "task": "t-c000000001",
+     "leaf": {
+      "key": "tasks/t-c000000001",
+      "value": {
+       "id": "t-c000000001",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000001"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "d2baa76c93932603f59fcc7b7da5ef9f601d4d6da2b95a26b705ac614a678f4e",
+        "e9623dfe18ad036cdcbeef5d89a364e6057ca37f4e9739c1403a3a487a7f7cea"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  },
+  {
+   "name": "a child task proved in another state than the cited one",
+   "reference": {
+    "parent": {
+     "checkpoint": "host.example/s/oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n7\nEndwMTq9obmpTlJePeSChDU6DR5dfCISwh7bxBXsSl8=\noas-state smt-sha256:b99166a94f50c19713b4a196f086e6366fd8dd6a61b80a7cfb07a8ad1296a34b\n\n— host.example bkFNHY8VfzjZSacQ/a2E4nkFYLO9zyMlVQuhXvMb9N/9ze7l6azZgq333CCH62RIx0HcIFi70pWoVtqmpG9Gh68pVgY=\n— w1.example jGksFQAAAABlU/EA8K0REAE3T4sFtLHBm3mwiue1Y31R2C1ZA1gSewyBRx1i8FiGrhUqigMqB/LyTBbGQ8vX7hiHCE7ADbyv4dcoCg==\n— w2.example Fc+MQQAAAABlU/EAguRSNODkcL7GrZfr6QhLgZRJwBalSxY04BKysRbStPgZN4t7PfMM1oFeVo/lGmdkhQQRBlL0bfUsDeTL2ZFHAA==\n",
+     "leaves": [
+      {
+       "key": "children/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "id": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status": "active"
+       },
+       "proof": {
+        "siblings": [
+         "d51321ba310b9166fcab341ac47d5c6f3cf90b98a3db696e4e1595f44fb87751",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "241a3d9fa48e0c9a52cbebc9df521771515b25185763ac12733081da39927164",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "6e22d3de61bdc4d3fad4bf373373233011b5c84ae11f0c60c5188d44c988ed2f"
+        ]
+       }
+      },
+      {
+       "key": "tasks/t-p000000001",
+       "value": {
+        "citation": {
+         "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "size": 5,
+         "state": "smt-sha256:a719251ef12073ee7c54a659c6f07984638bc310eb79d9648f970c4d75dba8da",
+         "task": "t-c000000001"
+        },
+        "id": "t-p000000001",
+        "status": "accepted"
+       },
+       "proof": {
+        "siblings": [
+         "1315c6cc9e5a3a3dbf1f3a896dea130cacc246075b95c60f7b1e57ebb42ea11c",
+         "b97bbd71b757804cddeb61331f66c4f75b6d7419994daabad14443421ffbcff2",
+         "0000000000000000000000000000000000000000000000000000000000000000",
+         "05e514f8a4604bc03bd17fc6046126f1cb15c3252ff14e4cfdf8fa9b3faeac50"
+        ]
+       }
+      }
+     ]
+    },
+    "child": {
+     "swarm": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "task": "t-c000000001",
+     "leaf": {
+      "key": "tasks/t-c000000001",
+      "value": {
+       "id": "t-c000000001",
+       "origin": {
+        "swarm": "oas1parentaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "task": "t-p000000001"
+       },
+       "status": "accepted"
+      },
+      "proof": {
+       "siblings": [
+        "d9987ac777d0f09ec13e564c5124f4416cdac056c14c28ea74c50db68ceb47da",
+        "2428a98771c66316cebc38f175c885d988d39f91679be893f8266dd3e86c96d3",
+        "e9623dfe18ad036cdcbeef5d89a364e6057ca37f4e9739c1403a3a487a7f7cea"
+       ]
+      }
+     }
+    }
+   },
+   "host_key": "did:key:z6Mkmn7LBjfuNKpz24oGHz4ubG7NFnjmG1waevuAz2921Rop",
+   "witnesses": [
+    "w1.example+8c692c15+BHgOVSydWBtw6SFy57t3CikwR2y0l7mZAGEOaFD2D4XL",
+    "w2.example+15cf8c41+BOLEsuqUpKL9iV7HKWEVwHimZlsIsEuLqJDk5lI57DJE",
+    "w3.example+f094cbcb+BJfSYySvjrKdpwYFdxGrSBDO7MufrJ50OcGkfwk++JId"
+   ],
+   "quorum": 2,
+   "valid": false
+  }
+ ]
+}

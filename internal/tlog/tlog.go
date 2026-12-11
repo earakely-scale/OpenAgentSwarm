@@ -581,6 +581,9 @@ func (t *Tree) reader() sumtlog.HashReader {
 	})
 }
 
+// Reader reads the tree's stored hashes, for proofs the tree's own methods don't make.
+func (t *Tree) Reader() sumtlog.HashReader { return t.reader() }
+
 // Add appends a leaf.
 func (t *Tree) Add(leaf []byte) error {
 	hs, err := sumtlog.StoredHashes(t.n, leaf, t.reader())

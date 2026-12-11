@@ -1,0 +1,284 @@
+{
+ "description": "Rules 6: fork evidence, two checkpoints of the tenure a parent holds, valid under its keys, that no consistency proof joins; the path's first hash is the subtree at the smaller size, also where that size is a power of two.",
+ "format": "oas-conformance/v1",
+ "kind": "child-fork",
+ "vectors": [
+  {
+   "name": "two roots at one size",
+   "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "keys": {
+    "host_key": "did:key:z6MkvYkUiq37kANZoURGp8u4B6NyyDAkjk6XJhugy1mMryiq",
+    "witnesses": [
+     {
+      "name": "w1.example",
+      "vkey": "w1.example+e0c0f5dd+BNoxSM67TvxPxD7pPnqniDKzEBO3R1HkURV6QHVPprQm"
+     },
+     {
+      "name": "w2.example",
+      "vkey": "w2.example+6eab61ac+BFueGL+5La2S4QIuEOqMSBqA/mI/vpQRerM9f9+a7t3L"
+     },
+     {
+      "name": "w3.example",
+      "vkey": "w3.example+c7072c13+BLSvmcbwymX9yoqSnB7q7OjJMdic9HjLgQSashdEA6mF"
+     }
+    ],
+    "witness_quorum": 2,
+    "standbys": [
+     {
+      "name": "s1.example",
+      "key": "did:key:z6MkhZ5BTq1CDV93iQLEiwzvDDUk4SAToY3xi2h1monnPvcf",
+      "vkey": "s1.example+9fc0c722+AS4QQuh3C+2Q5UjCLvYxMhprCXptcG+Y1YPOgMSuD9Jo"
+     },
+     {
+      "name": "s2.example",
+      "key": "did:key:z6Mknc4uqeRAKcaLBEbQg4rfAo88NEyhrLzFZbBbaAhcsnKV",
+      "vkey": "s2.example+76b2d9a6+AXkfIkLsAsG38tB6LSGTqksPlbhTn5PU8U4Ow9v7jDpE"
+     }
+    ]
+   },
+   "a": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n8\nf8F1VEJUw6IF9FCFMAODDq77LMve4ygZIzupLq3kQ58=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfLXEYXUFnrn2lKUKnpAXEm+dUnKTB1X2MmN+d36DpTpmCYGn5XCgH1Wk+rKZIGsos/iUpZ/OJEGRT9FLzGFF+As=\n— w1.example 4MD13QAAAABlU/EALupjg5r7ICjCx4365FDoXHjxg/3CCOLmySHpNI2D9maAXVLXZhW9DCETTa/JPAlv7aHALRUaCgEUV7+Dy7djDQ==\n— w2.example bqthrAAAAABlU/EAKjO7hVXgw42ukUhkcv04m00Yohs5Y4i6unsB/+lwtdTmJrbKEB7+sT/YvQRX/pnE/uOrEe4KM/6ifnD9iZw7BQ==\n",
+   "b": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n8\nmWVsTgFo/CstPiQQWD+pfxj87gZl/lRKDpfJsw0WaRI=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfHIHDMMjdYhWP7aW4fy6lG6kKRsrULqMWrPIXXbvjKdp2Ih8PXr/pabHJ7Ro+3ezjYhtYUgnTjGd5j1xpDlFYgU=\n— w1.example 4MD13QAAAABlU/EA1ilTlxPaO9HEEUrxak1GNyiBSW4J80f8IE5feXVZ7BDBlm9+pNFOxC826nyF3Cq3u0GGfkKgM3iGkiZekYzJAA==\n— w2.example bqthrAAAAABlU/EAlLycRaPN4HSV0Ac03ZTSGyEL2jbB1KWIX0m1EgEY5WRT+kSqRv9MYkiD6al7mJaNBvME9qrCrH7/5sY55tHOCw==\n",
+   "fork": true
+  },
+  {
+   "name": "one checkpoint twice",
+   "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "keys": {
+    "host_key": "did:key:z6MkvYkUiq37kANZoURGp8u4B6NyyDAkjk6XJhugy1mMryiq",
+    "witnesses": [
+     {
+      "name": "w1.example",
+      "vkey": "w1.example+e0c0f5dd+BNoxSM67TvxPxD7pPnqniDKzEBO3R1HkURV6QHVPprQm"
+     },
+     {
+      "name": "w2.example",
+      "vkey": "w2.example+6eab61ac+BFueGL+5La2S4QIuEOqMSBqA/mI/vpQRerM9f9+a7t3L"
+     },
+     {
+      "name": "w3.example",
+      "vkey": "w3.example+c7072c13+BLSvmcbwymX9yoqSnB7q7OjJMdic9HjLgQSashdEA6mF"
+     }
+    ],
+    "witness_quorum": 2,
+    "standbys": [
+     {
+      "name": "s1.example",
+      "key": "did:key:z6MkhZ5BTq1CDV93iQLEiwzvDDUk4SAToY3xi2h1monnPvcf",
+      "vkey": "s1.example+9fc0c722+AS4QQuh3C+2Q5UjCLvYxMhprCXptcG+Y1YPOgMSuD9Jo"
+     },
+     {
+      "name": "s2.example",
+      "key": "did:key:z6Mknc4uqeRAKcaLBEbQg4rfAo88NEyhrLzFZbBbaAhcsnKV",
+      "vkey": "s2.example+76b2d9a6+AXkfIkLsAsG38tB6LSGTqksPlbhTn5PU8U4Ow9v7jDpE"
+     }
+    ]
+   },
+   "a": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n8\nf8F1VEJUw6IF9FCFMAODDq77LMve4ygZIzupLq3kQ58=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfLXEYXUFnrn2lKUKnpAXEm+dUnKTB1X2MmN+d36DpTpmCYGn5XCgH1Wk+rKZIGsos/iUpZ/OJEGRT9FLzGFF+As=\n— w1.example 4MD13QAAAABlU/EALupjg5r7ICjCx4365FDoXHjxg/3CCOLmySHpNI2D9maAXVLXZhW9DCETTa/JPAlv7aHALRUaCgEUV7+Dy7djDQ==\n— w2.example bqthrAAAAABlU/EAKjO7hVXgw42ukUhkcv04m00Yohs5Y4i6unsB/+lwtdTmJrbKEB7+sT/YvQRX/pnE/uOrEe4KM/6ifnD9iZw7BQ==\n",
+   "b": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n8\nf8F1VEJUw6IF9FCFMAODDq77LMve4ygZIzupLq3kQ58=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfLXEYXUFnrn2lKUKnpAXEm+dUnKTB1X2MmN+d36DpTpmCYGn5XCgH1Wk+rKZIGsos/iUpZ/OJEGRT9FLzGFF+As=\n— w1.example 4MD13QAAAABlU/EALupjg5r7ICjCx4365FDoXHjxg/3CCOLmySHpNI2D9maAXVLXZhW9DCETTa/JPAlv7aHALRUaCgEUV7+Dy7djDQ==\n— w2.example bqthrAAAAABlU/EAKjO7hVXgw42ukUhkcv04m00Yohs5Y4i6unsB/+lwtdTmJrbKEB7+sT/YvQRX/pnE/uOrEe4KM/6ifnD9iZw7BQ==\n",
+   "fork": false
+  },
+  {
+   "name": "a larger checkpoint that doesn't extend",
+   "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "keys": {
+    "host_key": "did:key:z6MkvYkUiq37kANZoURGp8u4B6NyyDAkjk6XJhugy1mMryiq",
+    "witnesses": [
+     {
+      "name": "w1.example",
+      "vkey": "w1.example+e0c0f5dd+BNoxSM67TvxPxD7pPnqniDKzEBO3R1HkURV6QHVPprQm"
+     },
+     {
+      "name": "w2.example",
+      "vkey": "w2.example+6eab61ac+BFueGL+5La2S4QIuEOqMSBqA/mI/vpQRerM9f9+a7t3L"
+     },
+     {
+      "name": "w3.example",
+      "vkey": "w3.example+c7072c13+BLSvmcbwymX9yoqSnB7q7OjJMdic9HjLgQSashdEA6mF"
+     }
+    ],
+    "witness_quorum": 2,
+    "standbys": [
+     {
+      "name": "s1.example",
+      "key": "did:key:z6MkhZ5BTq1CDV93iQLEiwzvDDUk4SAToY3xi2h1monnPvcf",
+      "vkey": "s1.example+9fc0c722+AS4QQuh3C+2Q5UjCLvYxMhprCXptcG+Y1YPOgMSuD9Jo"
+     },
+     {
+      "name": "s2.example",
+      "key": "did:key:z6Mknc4uqeRAKcaLBEbQg4rfAo88NEyhrLzFZbBbaAhcsnKV",
+      "vkey": "s2.example+76b2d9a6+AXkfIkLsAsG38tB6LSGTqksPlbhTn5PU8U4Ow9v7jDpE"
+     }
+    ]
+   },
+   "a": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n8\nf8F1VEJUw6IF9FCFMAODDq77LMve4ygZIzupLq3kQ58=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfLXEYXUFnrn2lKUKnpAXEm+dUnKTB1X2MmN+d36DpTpmCYGn5XCgH1Wk+rKZIGsos/iUpZ/OJEGRT9FLzGFF+As=\n— w1.example 4MD13QAAAABlU/EALupjg5r7ICjCx4365FDoXHjxg/3CCOLmySHpNI2D9maAXVLXZhW9DCETTa/JPAlv7aHALRUaCgEUV7+Dy7djDQ==\n— w2.example bqthrAAAAABlU/EAKjO7hVXgw42ukUhkcv04m00Yohs5Y4i6unsB/+lwtdTmJrbKEB7+sT/YvQRX/pnE/uOrEe4KM/6ifnD9iZw7BQ==\n",
+   "b": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n12\nhd8IlGbS5m2T5MIazdm9Bmn9AdgbkDC2qN50cmJmVWM=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfNqozwmTSCCvqgkmzdk1Xpq5S9ZXZciv9OhTbg3BLC9B0wuat3bBGLdqY69m1L2ZyknYDmsbETZd6Qs9eg+e8wc=\n— w1.example 4MD13QAAAABlU/EAOjuKsZediNt7QNYdf9aZZkx42H6ncn1BBsiKJNG5FUJGFU2Ve00VfZSUuedtVfVGJVpzAyxckioi3q4DkNLGCg==\n— w2.example bqthrAAAAABlU/EAE4b8ROqloz4d3Ogt53c76pu25v5cduUVuN+IYUx21HH4g9FkhPdLLWBvV7Ec4vhqjAGAzOusNYB/5/EUIfOmAQ==\n",
+   "consistency": [
+    "mWVsTgFo/CstPiQQWD+pfxj87gZl/lRKDpfJsw0WaRI=",
+    "5JOg/k4hIOn3luyVr/tbBlFMga3TL2kBP3qmcC/KuoQ="
+   ],
+   "fork": true
+  },
+  {
+   "name": "a larger checkpoint extending a power-of-two size",
+   "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "keys": {
+    "host_key": "did:key:z6MkvYkUiq37kANZoURGp8u4B6NyyDAkjk6XJhugy1mMryiq",
+    "witnesses": [
+     {
+      "name": "w1.example",
+      "vkey": "w1.example+e0c0f5dd+BNoxSM67TvxPxD7pPnqniDKzEBO3R1HkURV6QHVPprQm"
+     },
+     {
+      "name": "w2.example",
+      "vkey": "w2.example+6eab61ac+BFueGL+5La2S4QIuEOqMSBqA/mI/vpQRerM9f9+a7t3L"
+     },
+     {
+      "name": "w3.example",
+      "vkey": "w3.example+c7072c13+BLSvmcbwymX9yoqSnB7q7OjJMdic9HjLgQSashdEA6mF"
+     }
+    ],
+    "witness_quorum": 2,
+    "standbys": [
+     {
+      "name": "s1.example",
+      "key": "did:key:z6MkhZ5BTq1CDV93iQLEiwzvDDUk4SAToY3xi2h1monnPvcf",
+      "vkey": "s1.example+9fc0c722+AS4QQuh3C+2Q5UjCLvYxMhprCXptcG+Y1YPOgMSuD9Jo"
+     },
+     {
+      "name": "s2.example",
+      "key": "did:key:z6Mknc4uqeRAKcaLBEbQg4rfAo88NEyhrLzFZbBbaAhcsnKV",
+      "vkey": "s2.example+76b2d9a6+AXkfIkLsAsG38tB6LSGTqksPlbhTn5PU8U4Ow9v7jDpE"
+     }
+    ]
+   },
+   "a": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n4\n0NG5CQJfJRvG8YlF39wSqmSwuZ0p+2fugHI8uGfkkpM=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfHVFrjs9rsnGwNiGfqzJV8ppQirbDFEX9VR2ccqe++re1Tbub6NCDytvkAAMqtJhP4rEKiLiltcVkJ5SK3OUJwM=\n— w1.example 4MD13QAAAABlU/EAHRL8kBBDaa7qDDIyPTJkgXCbLVIophYg/UvH++3Qs02HQmvMP2mDnN+VGvYnLieDvBWO5mICYLYlx+fdMM2/Ag==\n— w2.example bqthrAAAAABlU/EA7OIaM3q+1k66RBmWxLHCkr7FlZFq0Hs434LLm6Oa3NhNY8+0PEFX/BxEZ3mexfzYk4C314DmeKJtefvJ0ov4Dw==\n",
+   "b": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n12\nhd8IlGbS5m2T5MIazdm9Bmn9AdgbkDC2qN50cmJmVWM=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfNqozwmTSCCvqgkmzdk1Xpq5S9ZXZciv9OhTbg3BLC9B0wuat3bBGLdqY69m1L2ZyknYDmsbETZd6Qs9eg+e8wc=\n— w1.example 4MD13QAAAABlU/EAOjuKsZediNt7QNYdf9aZZkx42H6ncn1BBsiKJNG5FUJGFU2Ve00VfZSUuedtVfVGJVpzAyxckioi3q4DkNLGCg==\n— w2.example bqthrAAAAABlU/EAE4b8ROqloz4d3Ogt53c76pu25v5cduUVuN+IYUx21HH4g9FkhPdLLWBvV7Ec4vhqjAGAzOusNYB/5/EUIfOmAQ==\n",
+   "consistency": [
+    "0NG5CQJfJRvG8YlF39wSqmSwuZ0p+2fugHI8uGfkkpM=",
+    "2Xnqp4Evls+Hs0tACh11xYnstt89Qb59vqiveou+z8o=",
+    "5JOg/k4hIOn3luyVr/tbBlFMga3TL2kBP3qmcC/KuoQ="
+   ],
+   "fork": false
+  },
+  {
+   "name": "a larger checkpoint not extending a power-of-two size",
+   "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "keys": {
+    "host_key": "did:key:z6MkvYkUiq37kANZoURGp8u4B6NyyDAkjk6XJhugy1mMryiq",
+    "witnesses": [
+     {
+      "name": "w1.example",
+      "vkey": "w1.example+e0c0f5dd+BNoxSM67TvxPxD7pPnqniDKzEBO3R1HkURV6QHVPprQm"
+     },
+     {
+      "name": "w2.example",
+      "vkey": "w2.example+6eab61ac+BFueGL+5La2S4QIuEOqMSBqA/mI/vpQRerM9f9+a7t3L"
+     },
+     {
+      "name": "w3.example",
+      "vkey": "w3.example+c7072c13+BLSvmcbwymX9yoqSnB7q7OjJMdic9HjLgQSashdEA6mF"
+     }
+    ],
+    "witness_quorum": 2,
+    "standbys": [
+     {
+      "name": "s1.example",
+      "key": "did:key:z6MkhZ5BTq1CDV93iQLEiwzvDDUk4SAToY3xi2h1monnPvcf",
+      "vkey": "s1.example+9fc0c722+AS4QQuh3C+2Q5UjCLvYxMhprCXptcG+Y1YPOgMSuD9Jo"
+     },
+     {
+      "name": "s2.example",
+      "key": "did:key:z6Mknc4uqeRAKcaLBEbQg4rfAo88NEyhrLzFZbBbaAhcsnKV",
+      "vkey": "s2.example+76b2d9a6+AXkfIkLsAsG38tB6LSGTqksPlbhTn5PU8U4Ow9v7jDpE"
+     }
+    ]
+   },
+   "a": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n4\neddOSQcLTIZFUyaIEsMgLpHFwq1fz+uxgqaRoF8GFSw=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfKJWb7Ql4QtCJPDH+rc6UXWvi2k0DwChZrN18+9YH56PPP1o8zRGqFKQ7FWXUMjXa1KGhMNTVly76ra9BL9RHAY=\n— w1.example 4MD13QAAAABlU/EAez233wEWvjDZts7+1COr+ddDfmcAeiKX1GGMLVU9MgDhHG5RDvxQL4lUclv4BVFME6GdpSPl0RcXzKE4inDmCg==\n— w2.example bqthrAAAAABlU/EAjDofQ0V3GGyuy9X/sTV7EDIvMfnEYXKEykpY9/hoqJpteJ529uhyC2HIDknKq97Gk1Vk5W6wifAGqAslEXDSDA==\n",
+   "b": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n12\nhd8IlGbS5m2T5MIazdm9Bmn9AdgbkDC2qN50cmJmVWM=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfNqozwmTSCCvqgkmzdk1Xpq5S9ZXZciv9OhTbg3BLC9B0wuat3bBGLdqY69m1L2ZyknYDmsbETZd6Qs9eg+e8wc=\n— w1.example 4MD13QAAAABlU/EAOjuKsZediNt7QNYdf9aZZkx42H6ncn1BBsiKJNG5FUJGFU2Ve00VfZSUuedtVfVGJVpzAyxckioi3q4DkNLGCg==\n— w2.example bqthrAAAAABlU/EAE4b8ROqloz4d3Ogt53c76pu25v5cduUVuN+IYUx21HH4g9FkhPdLLWBvV7Ec4vhqjAGAzOusNYB/5/EUIfOmAQ==\n",
+   "consistency": [
+    "0NG5CQJfJRvG8YlF39wSqmSwuZ0p+2fugHI8uGfkkpM=",
+    "2Xnqp4Evls+Hs0tACh11xYnstt89Qb59vqiveou+z8o=",
+    "5JOg/k4hIOn3luyVr/tbBlFMga3TL2kBP3qmcC/KuoQ="
+   ],
+   "fork": true
+  },
+  {
+   "name": "a checkpoint and its extension",
+   "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "keys": {
+    "host_key": "did:key:z6MkvYkUiq37kANZoURGp8u4B6NyyDAkjk6XJhugy1mMryiq",
+    "witnesses": [
+     {
+      "name": "w1.example",
+      "vkey": "w1.example+e0c0f5dd+BNoxSM67TvxPxD7pPnqniDKzEBO3R1HkURV6QHVPprQm"
+     },
+     {
+      "name": "w2.example",
+      "vkey": "w2.example+6eab61ac+BFueGL+5La2S4QIuEOqMSBqA/mI/vpQRerM9f9+a7t3L"
+     },
+     {
+      "name": "w3.example",
+      "vkey": "w3.example+c7072c13+BLSvmcbwymX9yoqSnB7q7OjJMdic9HjLgQSashdEA6mF"
+     }
+    ],
+    "witness_quorum": 2,
+    "standbys": [
+     {
+      "name": "s1.example",
+      "key": "did:key:z6MkhZ5BTq1CDV93iQLEiwzvDDUk4SAToY3xi2h1monnPvcf",
+      "vkey": "s1.example+9fc0c722+AS4QQuh3C+2Q5UjCLvYxMhprCXptcG+Y1YPOgMSuD9Jo"
+     },
+     {
+      "name": "s2.example",
+      "key": "did:key:z6Mknc4uqeRAKcaLBEbQg4rfAo88NEyhrLzFZbBbaAhcsnKV",
+      "vkey": "s2.example+76b2d9a6+AXkfIkLsAsG38tB6LSGTqksPlbhTn5PU8U4Ow9v7jDpE"
+     }
+    ]
+   },
+   "a": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n8\nf8F1VEJUw6IF9FCFMAODDq77LMve4ygZIzupLq3kQ58=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfLXEYXUFnrn2lKUKnpAXEm+dUnKTB1X2MmN+d36DpTpmCYGn5XCgH1Wk+rKZIGsos/iUpZ/OJEGRT9FLzGFF+As=\n— w1.example 4MD13QAAAABlU/EALupjg5r7ICjCx4365FDoXHjxg/3CCOLmySHpNI2D9maAXVLXZhW9DCETTa/JPAlv7aHALRUaCgEUV7+Dy7djDQ==\n— w2.example bqthrAAAAABlU/EAKjO7hVXgw42ukUhkcv04m00Yohs5Y4i6unsB/+lwtdTmJrbKEB7+sT/YvQRX/pnE/uOrEe4KM/6ifnD9iZw7BQ==\n",
+   "b": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n12\nw34UTV4MVYGBTmK/vKwRYIZ+8XVXnK8XcSL0E/53gto=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfGT7ehWEwoRKkEvnzPJa5OYBhUhKVoaBJDbjq9Zo7UTpVxNomzvQyPn7NgUhljSGR+C7YbRSxHBFpFMghKIQSAE=\n— w1.example 4MD13QAAAABlU/EAbnpciiZPxUAoAwfmRPWMqbpvOd6uqGnntZy4H2rNlUq0qvU/J+a9cUnS8T11O256pewvOjbONm07LLvV3cKlDw==\n— w2.example bqthrAAAAABlU/EACLwPVPDDqIGNDIfc9N3/S4xyw59OP4Jnx8DnntxwolxQ0xpynYS7kpvZ+Wuvp3c0x8eIVYh2eKHGeJX2z92rCg==\n",
+   "consistency": [
+    "f8F1VEJUw6IF9FCFMAODDq77LMve4ygZIzupLq3kQ58=",
+    "7ccRIJ1QJZy8vMpoRwRoijcNJ10Syy+QeVXjDPGZk8s="
+   ],
+   "fork": false
+  },
+  {
+   "name": "a checkpoint short of its witness quorum",
+   "child": "oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "keys": {
+    "host_key": "did:key:z6MkvYkUiq37kANZoURGp8u4B6NyyDAkjk6XJhugy1mMryiq",
+    "witnesses": [
+     {
+      "name": "w1.example",
+      "vkey": "w1.example+e0c0f5dd+BNoxSM67TvxPxD7pPnqniDKzEBO3R1HkURV6QHVPprQm"
+     },
+     {
+      "name": "w2.example",
+      "vkey": "w2.example+6eab61ac+BFueGL+5La2S4QIuEOqMSBqA/mI/vpQRerM9f9+a7t3L"
+     },
+     {
+      "name": "w3.example",
+      "vkey": "w3.example+c7072c13+BLSvmcbwymX9yoqSnB7q7OjJMdic9HjLgQSashdEA6mF"
+     }
+    ],
+    "witness_quorum": 2,
+    "standbys": [
+     {
+      "name": "s1.example",
+      "key": "did:key:z6MkhZ5BTq1CDV93iQLEiwzvDDUk4SAToY3xi2h1monnPvcf",
+      "vkey": "s1.example+9fc0c722+AS4QQuh3C+2Q5UjCLvYxMhprCXptcG+Y1YPOgMSuD9Jo"
+     },
+     {
+      "name": "s2.example",
+      "key": "did:key:z6Mknc4uqeRAKcaLBEbQg4rfAo88NEyhrLzFZbBbaAhcsnKV",
+      "vkey": "s2.example+76b2d9a6+AXkfIkLsAsG38tB6LSGTqksPlbhTn5PU8U4Ow9v7jDpE"
+     }
+    ]
+   },
+   "a": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n12\nw34UTV4MVYGBTmK/vKwRYIZ+8XVXnK8XcSL0E/53gto=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfGT7ehWEwoRKkEvnzPJa5OYBhUhKVoaBJDbjq9Zo7UTpVxNomzvQyPn7NgUhljSGR+C7YbRSxHBFpFMghKIQSAE=\n— w1.example 4MD13QAAAABlU/EAbnpciiZPxUAoAwfmRPWMqbpvOd6uqGnntZy4H2rNlUq0qvU/J+a9cUnS8T11O256pewvOjbONm07LLvV3cKlDw==\n",
+   "b": "host.example/s/oas1childaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0\n8\nmWVsTgFo/CstPiQQWD+pfxj87gZl/lRKDpfJsw0WaRI=\noas-state smt-sha256:7c8e62a8bd0a312be5c22faee51b93df12f940ae178c90079d6c0c8a8c2133a9\n\n— host.example KBFmfHIHDMMjdYhWP7aW4fy6lG6kKRsrULqMWrPIXXbvjKdp2Ih8PXr/pabHJ7Ro+3ezjYhtYUgnTjGd5j1xpDlFYgU=\n— w1.example 4MD13QAAAABlU/EA1ilTlxPaO9HEEUrxak1GNyiBSW4J80f8IE5feXVZ7BDBlm9+pNFOxC826nyF3Cq3u0GGfkKgM3iGkiZekYzJAA==\n— w2.example bqthrAAAAABlU/EAlLycRaPN4HSV0Ac03ZTSGyEL2jbB1KWIX0m1EgEY5WRT+kSqRv9MYkiD6al7mJaNBvME9qrCrH7/5sY55tHOCw==\n",
+   "fork": false
+  }
+ ]
+}

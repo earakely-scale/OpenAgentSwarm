@@ -3,7 +3,9 @@ package state
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
@@ -237,14 +239,28 @@ type policyChange5 struct {
 	BackupRelay *Relay        `json:"backup_relay,omitempty"`
 }
 
-// parsePolicy reads a rules-4 or later policy.set value, with rules 5's committee and audit policy from rules 5 on.
-func (s *State) parsePolicy(v string) (policyChange5, error) {
+// policyChange6 is a rules-6 policy.set's value: rules 5's fields and the federation policy, which replaces the
+// swarm's whole ({} goes back to its defaults, open question 21); its windows may also name rules 6's change types.
+type policyChange6 struct {
+	policyChange5
+	Federation *Federation `json:"federation,omitempty"`
+}
+
+// parsePolicy reads a rules-4 or later policy.set value, with rules 5's committee and audit policy from rules 5 on, and
+// rules 6's federation policy and change types' windows from rules 6 on.
+func (s *State) parsePolicy(v string) (policyChange6, error) {
 	if s.RulesIn() < 5 {
 		c, err := parsePolicyChange4(v)
-		return policyChange5{policyChange4: c}, err
+		return policyChange6{policyChange5: policyChange5{policyChange4: c}}, err
 	}
-	var c policyChange5
-	if err := readValue(v, &c); err != nil {
+	var c policyChange6
+	var err error
+	if s.RulesIn() >= 6 {
+		err = readValue(v, &c)
+	} else {
+		err = readValue(v, &c.policyChange5)
+	}
+	if err != nil {
 		return c, fmt.Errorf("a policy change is a JSON object of policy fields: %w", err)
 	}
 	if c.Committee != nil && *c.Committee != (Committee{}) {
@@ -268,8 +284,29 @@ func (s *State) parsePolicy(v string) (policyChange5, error) {
 			return c, err
 		}
 	}
-	return c, c.policyChange4.check(c.Committee != nil || c.Vouching != nil || c.Audit != nil || c.Claims != nil ||
-		c.BackupRelay != nil)
+	fw := map[string]Window{}
+	if s.RulesIn() >= 6 {
+		for k, w := range c.Windows {
+			if _, ok := fedWindows[k]; ok {
+				fw[k] = w
+				delete(c.Windows, k)
+			}
+		}
+	}
+	if err := c.policyChange4.check(c.Committee != nil || c.Vouching != nil || c.Audit != nil || c.Claims != nil ||
+		c.BackupRelay != nil || len(fw) > 0 || c.Federation != nil); err != nil {
+		return c, err
+	}
+	for _, k := range slices.Sorted(maps.Keys(fw)) {
+		if w := fw[k]; w != (Window{}) && (w.Min == 0 || w.Min > w.Max || w.Max > maxWindowRounds) {
+			return c, fmt.Errorf("window %q: 1 ≤ min ≤ max ≤ %d rounds", k, maxWindowRounds)
+		}
+		c.Windows[k] = fw[k]
+	}
+	if c.Federation != nil {
+		return c, checkFederation(Policy{Federation: c.Federation})
+	}
+	return c, nil
 }
 
 // checkPolicy5 checks a rules-5 policy change against the standbys it leaves a committee with.

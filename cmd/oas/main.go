@@ -15,11 +15,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +32,8 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
@@ -129,6 +133,19 @@ Act in a swarm (--swarm <name> [--agent <id>] picks a membership; the only one i
   oas vouch <member>                    rules 5, where the policy sets vouching: say you know the person behind a
                                         member (a terminal only, from the agent that votes for you). Your principal
                                         has a few vouches for life; two make a member vouched
+  oas task-delegate <task> <child>      rules 6: hand an open task to a child swarm this swarm created
+  oas anchor-material [<size>] [<task>...]
+                                        rules 6, from a child's membership: what anchoring it in its parent takes, from
+                                        the parent's last anchored size (without one, as a membership of the parent on
+                                        this machine holds it), with the leaves of the tasks named, as JSON
+  oas anchor <material file>            rules 6, from the parent's membership: check the material and anchor the child
+  oas adopt <material file> <name>      rules 6, from a membership of the parent: propose adopting a live swarm whose
+                                        own vote (parent.set) named this swarm its parent, from material its
+                                        membership printed with oas anchor-material 0
+  oas cite <task> <child task> <material file>
+                                        rules 6: accept a delegated task on the child task the material proves accepted,
+                                        once an anchor at or past it has settled
+  oas reference <task>                  rules 6: a reference to a cited task anyone can check (oas verify --reference)
   oas ack-goal                          acknowledge the swarm's new goal: after a goal change your agent claims
                                         no new task until you do (votes and acknowledgements need a terminal)
   oas leave [--purge] | root | start | stop [--all]
@@ -930,11 +947,28 @@ func runCreate(args []string) error {
 		`{"windows":{"role.grant":{"min":20,"max":400}},"tenure_rounds":20} (the rules check them)`)
 	committeeFlag := fs.String("committee", "", "rules 5: make the standbys a host committee that leads in turn, "+
 		"<epoch_rounds>[,<handoff_rounds>] in drand rounds of 3 s (0 for the defaults, 1200 and 200)")
+	parentLink := fs.String("parent", "", "rules 6: found a child of the swarm at this link, <url>#<id>, as the agent's "+
+		"membership there, a voter of it: the child's genesis is signed with that agent's key and proposed there "+
+		"as a child.create")
 	var m memberFlags
 	m.bind(fs)
 	fs.Parse(args)
 	if *hostURL == "" || *name == "" || *goal == "" {
 		return errors.New("--host, --name and --goal are required")
+	}
+	var parent *parentMembership
+	if *parentLink != "" {
+		rulesSet := false
+		fs.Visit(func(f *flag.Flag) { rulesSet = rulesSet || f.Name == "rules" })
+		if *rules < 6 && rulesSet {
+			return fmt.Errorf("--parent: a child is on rules 6 or later, not %d", *rules)
+		}
+		*rules = max(*rules, 6)
+		var err error
+		if parent, err = findParentMembership(*parentLink, m.agent); err != nil {
+			return err
+		}
+		m.agent = parent.cfg.Agent
 	}
 	if *rules < 1 || *rules > state.RulesVersion {
 		return fmt.Errorf("--rules %d: this oas applies rules 1 to %d", *rules, state.RulesVersion)
@@ -1017,6 +1051,11 @@ func runCreate(args []string) error {
 		return err
 	}
 	writeJoinManifest(dir, plan.manifest())
+	if parent != nil {
+		if err := parent.shareKey(dir); err != nil {
+			return err
+		}
+	}
 	key, err := bridge.LoadKey(dir, true)
 	if err != nil {
 		return err
@@ -1072,6 +1111,13 @@ func runCreate(args []string) error {
 			Standbys: standbys, Relay: rp, Witnesses: witnesses, WitnessQuorum: *witnessQuorum, Committee: flagCommittee,
 			BackupRelay: backup},
 		Profile: state.Profile{Description: "Founder of " + *name}}
+	if parent != nil {
+		g.Parent, g.ParentURL = parent.cfg.SwarmID, parent.cfg.SwarmURL
+		if len(standbys) < 3 {
+			fmt.Fprintf(os.Stderr, "note: the child names %d standbys; each exit spends one, and with none left its "+
+				"parent can't anchor it until its voters name another, so name at least three\n", len(standbys))
+		}
+	}
 	if *policyJSON != "" {
 		if err := decodePolicy(*policyJSON, &g.Policy); err != nil {
 			return err
@@ -1107,12 +1153,18 @@ func runCreate(args []string) error {
 		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains, MaxClaims: m.maxClaims,
 		DrandURL:     drandFor(hi.DrandChain),
 		AutoResubmit: m.resubmitSetting(), FastStart: m.fastSetting()}
+	if parent != nil {
+		cfg.ParentURL = g.ParentURL
+	}
 	if err := bridge.WriteConfig(dir, cfg); err != nil {
 		return err
 	}
 	os.MkdirAll(m.workspace, 0o755)
 	setCurrent(dir)
 	fmt.Printf("Created %s (%s) as %s.\nShare: '%s#%s'\n", created.Handle, created.Swarm, m.agent, created.URL, created.Swarm)
+	if parent != nil {
+		parent.proposeChild(msg, *name)
+	}
 	for _, sb := range g.Policy.Standbys {
 		fmt.Printf("Standby %s takes over only once it keeps a copy: its operator runs oas standby add --dir <its "+
 			"folder> '%s#%s', unless it runs with --hosts naming this host\n", sb.Name, created.URL, created.Swarm)
@@ -1123,11 +1175,87 @@ func runCreate(args []string) error {
 	return nil
 }
 
+// parentMembership is the membership a rules-6 child's founder holds in the parent, whose key signs the child's
+// genesis: the parent's rules take a child founded by one of its voters, signing with the key it votes with.
+type parentMembership struct {
+	dir string
+	cfg bridge.Config
+}
+
+// findParentMembership finds this machine's membership in the swarm at link, <url>#<id>, as agent, or as its only
+// agent there when agent is empty.
+func findParentMembership(link, agent string) (*parentMembership, error) {
+	_, id, ok := strings.Cut(link, "#")
+	if !ok || id == "" {
+		return nil, fmt.Errorf("--parent %s: a swarm link, <url>#<id>", link)
+	}
+	paths, err := memberships()
+	if err != nil {
+		return nil, err
+	}
+	var found []*parentMembership
+	for _, p := range paths {
+		dir := filepath.Dir(p)
+		cfg, err := bridge.ReadConfig(dir)
+		if err != nil || cfg.SwarmID != id || (agent != "" && cfg.Agent != agent) {
+			continue
+		}
+		found = append(found, &parentMembership{dir: dir, cfg: cfg})
+	}
+	switch {
+	case len(found) == 0 && agent != "":
+		return nil, fmt.Errorf("--parent: %s isn't a member of %s on this machine; a child is founded by a voter of "+
+			"its parent", agent, id)
+	case len(found) == 0:
+		return nil, fmt.Errorf("--parent: no membership of %s on this machine; a child is founded by a voter of its "+
+			"parent", id)
+	case len(found) > 1:
+		return nil, fmt.Errorf("--parent: several agents here are members of %s; name one with --agent", id)
+	}
+	return found[0], nil
+}
+
+// shareKey gives the child's new membership folder the parent membership's agent key.
+func (p *parentMembership) shareKey(dir string) error {
+	key, err := bridge.LoadKey(p.dir, false)
+	if err != nil {
+		return fmt.Errorf("the parent membership's key: %w", err)
+	}
+	path := filepath.Join(dir, "agent.key")
+	if _, err := os.Stat(path); err == nil {
+		if mine, err := bridge.LoadKey(dir, false); err != nil || !mine.Equal(key) {
+			return fmt.Errorf("%s holds another key than the parent membership's", path)
+		}
+		return nil
+	}
+	return durable.WriteFile(path, []byte(hex.EncodeToString(key.Seed())), 0o600)
+}
+
+// proposeChild proposes the child's genesis as a child.create in the parent, through the parent membership's bridge,
+// and keeps the value beside the parent membership for a proposal by hand when that bridge isn't running.
+func (p *parentMembership) proposeChild(genesis proto.Message, name string) {
+	value, _ := json.Marshal(map[string]any{"genesis": genesis})
+	file := filepath.Join(p.dir, "child-create-"+name+".json")
+	durable.WriteFile(file, value, 0o600)
+	var res bridge.Result
+	err := bridge.NewClient(p.dir).Call(context.Background(), "/propose", map[string]any{"type": "child.create",
+		"value": string(value), "rationale": "found the child swarm " + name}, &res)
+	if err != nil {
+		fmt.Printf("Proposing the child in its parent failed (%v); propose it as %s with: oas propose child.create "+
+			"\"$(cat %s)\" --rationale <why>\n", err, p.cfg.Agent, file)
+		return
+	}
+	fmt.Printf("Proposed the child in its parent %s as %s (%s): it is a child once the parent's vote passes.\n",
+		p.cfg.Handle, state.ShortID("p-", res.ID), p.cfg.Agent)
+}
+
 func runJoin(args []string) error {
 	fs := newFlagSet("join", flag.ExitOnError)
 	var m memberFlags
 	m.bind(fs)
 	requireSigned := fs.Bool("require-signed", false, "refuse a swarm whose card isn't signed")
+	parentURL := fs.String("parent-url", "", "a rules-6 child's parent's swarm URL, whose record of the child the "+
+		"bridge reads (default: the parent_url the child's genesis names)")
 	var url string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		url, args = args[0], args[1:]
@@ -1218,12 +1346,19 @@ func runJoin(args []string) error {
 		StallAfter: m.stallAfter, TurnTimeout: m.turnTimeout, SandboxDomains: m.sandboxDomains, MaxClaims: m.maxClaims,
 		DrandURL:     drandFor(str("drand_chain")),
 		AutoResubmit: m.resubmitSetting(), FastStart: m.fastSetting()}
+	cfg.ParentURL = *parentURL
+	if cfg.ParentURL == "" {
+		cfg.ParentURL = genesisParentURL(params)
+	}
 	if err := bridge.WriteConfig(dir, cfg); err != nil {
 		return err
 	}
 	os.MkdirAll(m.workspace, 0o755)
 	setCurrent(dir)
 	fmt.Printf("Joined %s as %s (now your current membership; switch with oas use).\n", name, m.agent)
+	if cfg.ParentURL != "" {
+		fmt.Printf("Its parent's record of it is read at %s.\n", cfg.ParentURL)
+	}
 	if m.noStart {
 		return nil
 	}
@@ -1232,6 +1367,25 @@ func runJoin(args []string) error {
 	}
 	fmt.Printf("\nNext: %s\n", harnessHint(m.harness, dir))
 	return nil
+}
+
+// genesisParentURL is the parent_url a rules-6 child's genesis, on its card, names: where the bridge first reads the
+// parent's record of the child.
+func genesisParentURL(params map[string]any) string {
+	raw, _ := json.Marshal(params["genesis"])
+	var m proto.Message
+	if json.Unmarshal(raw, &m) != nil {
+		return ""
+	}
+	act, ok := m.Action()
+	if !ok {
+		return ""
+	}
+	g, err := state.DecodeGenesis(act)
+	if err != nil || g.Rules < 6 || g.Parent == "" {
+		return ""
+	}
+	return g.ParentURL
 }
 
 // sendJoin signs and sends the join. A refusal takes back what join made; a send whose answer was lost keeps the key,
@@ -1750,7 +1904,8 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"review": true, "propose": true, "propose-standby": true, "vote": true, "contest": true, "sponsor": true,
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
-	"rotate-key": true, "vouch": true}
+	"rotate-key": true, "vouch": true, "task-delegate": true, "anchor-material": true, "anchor": true, "cite": true,
+	"reference": true, "fork": true, "adopt": true}
 
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
@@ -1814,6 +1969,8 @@ func runMember(cmd string, args []string) error {
 	criteria := fs.String("criteria", "", "acceptance criteria")
 	starter := fs.Bool("starter", false, "a five-minute task for newcomers")
 	repoFlag := fs.String("repo", "", "the shared repository a code task changes")
+	origin := fs.String("origin", "", "task-create, in a rules-6 child: the parent task delegated to this swarm that the "+
+		"task is done for, <parent swarm id>/<task>")
 	remote := fs.String("remote", "", "git remote URL for repo export")
 	branch := fs.String("branch", "main", "branch for repo export")
 	summary := fs.String("summary", "", "submission summary")
@@ -1898,8 +2055,16 @@ func runMember(cmd string, args []string) error {
 		err = c.Call(ctx, "/post", map[string]any{"body": strings.Join(pos, " "), "to": splitList(*to),
 			"thread": *thread}, &out)
 	case "task-create":
-		err = c.Call(ctx, "/task", map[string]any{"title": *title, "body": *body, "criteria": *criteria,
-			"starter": *starter, "repo": *repoFlag}, &out)
+		in := map[string]any{"title": *title, "body": *body, "criteria": *criteria, "starter": *starter,
+			"repo": *repoFlag}
+		if *origin != "" {
+			swarm, task, ok := strings.Cut(*origin, "/")
+			if !ok || swarm == "" || task == "" {
+				return errors.New("--origin is <parent swarm id>/<task>")
+			}
+			in["origin"] = state.TaskOrigin{Swarm: swarm, Task: task}
+		}
+		err = c.Call(ctx, "/task", in, &out)
 	case "submit-code":
 		err = c.Call(ctx, "/submit-code", map[string]any{"task": arg(0), "summary": *summary}, &out)
 	case "repo":
@@ -1993,6 +2158,74 @@ func runMember(cmd string, args []string) error {
 			return notThePerson("which of their agents votes for them")
 		}
 		err = c.Call(ctx, "/delegate", map[string]any{"agent": pos[0]}, &out)
+	case "task-delegate":
+		if len(pos) != 2 {
+			return errors.New("usage: oas task-delegate <task> <child swarm id>")
+		}
+		err = c.Call(ctx, "/task-delegate", map[string]any{"task": pos[0], "child": pos[1]}, &out)
+	case "anchor-material":
+		q, tasks := "", pos
+		if len(pos) > 0 {
+			if _, perr := strconv.ParseUint(pos[0], 10, 63); perr == nil {
+				q, tasks = "from="+pos[0]+"&", pos[1:]
+			}
+		}
+		err = c.Call(ctx, "/anchor-material?"+q+"tasks="+url.QueryEscape(strings.Join(tasks, ",")), nil, &out)
+	case "adopt":
+		if len(pos) != 2 {
+			return errors.New("usage: oas adopt <material file> <name>")
+		}
+		raw, rerr := os.ReadFile(pos[0])
+		if rerr != nil {
+			return rerr
+		}
+		var m bridge.AnchorMaterial
+		if err := json.Unmarshal(raw, &m); err != nil || m.Child == "" {
+			return fmt.Errorf("%s: not anchor material: %v", pos[0], err)
+		}
+		value, _ := json.Marshal(map[string]any{"child": m.Child, "name": pos[1], "checkpoint": m.Checkpoint,
+			"leaves": m.Leaves})
+		err = c.Call(ctx, "/propose", map[string]any{"type": "child.adopt", "value": string(value),
+			"rationale": *rationale}, &out)
+	case "anchor", "cite":
+		if (cmd == "anchor" && len(pos) != 1) || (cmd == "cite" && len(pos) != 3) {
+			return errors.New("usage: oas anchor <material file> | oas cite <task> <child task> <material file>")
+		}
+		raw, rerr := os.ReadFile(pos[len(pos)-1])
+		if rerr != nil {
+			return rerr
+		}
+		var m bridge.AnchorMaterial
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return fmt.Errorf("%s: not anchor material: %w", pos[len(pos)-1], err)
+		}
+		if cmd == "anchor" {
+			err = c.Call(ctx, "/anchor", m, &out)
+			break
+		}
+		i := slices.IndexFunc(m.Tasks, func(l fed.Leaf) bool { return l.Key == "tasks/"+pos[1] })
+		if i < 0 {
+			return fmt.Errorf("%s holds no leaf of the child task %s", pos[2], pos[1])
+		}
+		err = c.Call(ctx, "/cite", map[string]any{"task": pos[0], "child_task": pos[1], "leaf": m.Tasks[i]}, &out)
+	case "fork":
+		if len(pos) != 1 {
+			return errors.New("usage: oas fork <evidence file>")
+		}
+		raw, rerr := os.ReadFile(pos[0])
+		if rerr != nil {
+			return rerr
+		}
+		var f fed.Fork
+		if err := json.Unmarshal(raw, &f); err != nil || f.Child == "" {
+			return fmt.Errorf("%s: not fork evidence: %v", pos[0], err)
+		}
+		err = c.Call(ctx, "/fork", f, &out)
+	case "reference":
+		if len(pos) != 1 {
+			return errors.New("usage: oas reference <task>")
+		}
+		err = c.Call(ctx, "/reference?task="+url.QueryEscape(pos[0]), nil, &out)
 	case "vouch":
 		if len(pos) != 1 {
 			return errors.New("usage: oas vouch <member>")

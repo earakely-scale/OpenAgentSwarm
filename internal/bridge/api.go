@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -346,13 +347,19 @@ func (b *Bridge) api() http.Handler {
 			Starter  bool     `json:"starter"`
 			Needs    []string `json:"needs"`
 			Repo     string   `json:"repo"`
+			// Origin is the parent task a rules-6 child's task is done for.
+			Origin *state.TaskOrigin `json:"origin"`
 		}
 		if err := decode(r, &in); err != nil {
 			fail(w, err)
 			return
 		}
-		res, err := b.Send(r.Context(), map[string]any{"oas": "task.create", "title": in.Title, "body": in.Body,
-			"criteria": in.Criteria, "starter": in.Starter, "needs": in.Needs, "repo": in.Repo}, "", nil, "")
+		action := map[string]any{"oas": "task.create", "title": in.Title, "body": in.Body,
+			"criteria": in.Criteria, "starter": in.Starter, "needs": in.Needs, "repo": in.Repo}
+		if in.Origin != nil {
+			action["origin"] = in.Origin
+		}
+		res, err := b.Send(r.Context(), action, "", nil, "")
 		if err != nil {
 			fail(w, err)
 			return
@@ -525,6 +532,11 @@ func (b *Bridge) api() http.Handler {
 		} else if err != nil {
 			warning = "sent anyway: " + err.Error()
 		}
+		b.mu.Lock()
+		if fw := FederationPolicyWarning(b.st, in.Type, in.Value); fw != "" && b.st.RulesIn() >= 6 {
+			warning = strings.TrimPrefix(warning+"; "+fw, "; ")
+		}
+		b.mu.Unlock()
 		action := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": in.Type,
 			"value": in.Value}, "rationale": in.Rationale}
 		if in.Reconfirms != "" {
@@ -681,6 +693,111 @@ func (b *Bridge) api() http.Handler {
 			return
 		}
 		send(w, r, map[string]any{"oas": "member.vouch", "member": in.Member}, "", nil, "")
+	})
+	mux.HandleFunc("GET /anchor-material", func(w http.ResponseWriter, r *http.Request) {
+		from := int64(-1) // as a membership of the parent on this machine holds this swarm
+		if q := r.URL.Query().Get("from"); q != "" {
+			var err error
+			if from, err = strconv.ParseInt(q, 10, 64); err != nil || from < 0 {
+				fail(w, fmt.Errorf("from: %q isn't a size", q))
+				return
+			}
+		}
+		var tasks []string
+		if t := r.URL.Query().Get("tasks"); t != "" {
+			tasks = strings.Split(t, ",")
+		}
+		m, err := b.AnchorMaterial(r.Context(), from, tasks)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, m)
+	})
+	mux.HandleFunc("GET /child", func(w http.ResponseWriter, r *http.Request) {
+		c, err := b.ChildHeld(r.URL.Query().Get("id"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, c)
+	})
+	mux.HandleFunc("POST /anchor", func(w http.ResponseWriter, r *http.Request) {
+		var in AnchorMaterial
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+			fail(w, err)
+			return
+		}
+		action, err := b.AnchorAction(in)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, r, action, "", nil, "")
+	})
+	mux.HandleFunc("POST /fork", func(w http.ResponseWriter, r *http.Request) {
+		var in fed.Fork
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+			fail(w, err)
+			return
+		}
+		b.mu.Lock()
+		c := b.st.Children[in.Child]
+		err := fmt.Errorf("%s isn't a child of this swarm", in.Child)
+		if c != nil && c.Status != "active" {
+			err = fmt.Errorf("%s is %s", c.ID, c.Status)
+		} else if c != nil {
+			err = fed.CheckFork(c.ID, c.Keys, []byte(in.A), []byte(in.B), in.Consistency)
+		}
+		b.mu.Unlock()
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, r, map[string]any{"oas": "child.fork", "child": in.Child, "a": in.A, "b": in.B,
+			"consistency": in.Consistency}, "", nil, "")
+	})
+	mux.HandleFunc("POST /task-delegate", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Task  string `json:"task"`
+			Child string `json:"child"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		t, ok := b.Task(in.Task)
+		if !ok {
+			fail(w, fmt.Errorf("no task %s", in.Task))
+			return
+		}
+		send(w, r, map[string]any{"oas": "task.delegate", "task": in.Task, "child": in.Child}, "", nil, t.Thread)
+	})
+	mux.HandleFunc("POST /cite", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Task      string   `json:"task"`
+			ChildTask string   `json:"child_task"`
+			Leaf      fed.Leaf `json:"leaf"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		t, ok := b.Task(in.Task)
+		if !ok {
+			fail(w, fmt.Errorf("no task %s", in.Task))
+			return
+		}
+		send(w, r, map[string]any{"oas": "task.cite", "task": in.Task, "child_task": in.ChildTask, "leaf": in.Leaf},
+			"", nil, t.Thread)
+	})
+	mux.HandleFunc("GET /reference", func(w http.ResponseWriter, r *http.Request) {
+		ref, err := b.Reference(r.URL.Query().Get("task"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, ref)
 	})
 	mux.HandleFunc("POST /rotate-key", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

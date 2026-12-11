@@ -161,3 +161,13 @@ func (s *Swarm) ForgeTick(key ed25519.PrivateKey) (int64, error) {
 	}
 	return s.ForceAppend(tick)
 }
+
+// ForgetHandovers makes the host hold, as the swarm's last handover, keys of another host in its tenure: keys no
+// checkpoint of its own hands over from, as after an exit to a standby the last handover's keys don't name.
+func (s *Swarm) ForgetHandovers() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := keysOf(s.st)
+	k.HostKey = proto.DIDKey(ed25519.PrivateKey(proto.NewKey()).Public().(ed25519.PublicKey))
+	s.ho = handovers{ready: true, keys: k, witnesses: s.st.Policy.Witnesses}
+}

@@ -22,7 +22,7 @@ concurrency:
 jobs:
   # The Go checks on a runner per part: the race detector's (with chaos), the state property test's, the builds' (every
   # platform, the release build's smoke, crash, the npm packages) and the e2e tests the race job skips with the
-  # committee's red team, so that a run takes the longest part rather than their sum. Each leg names the steps it runs,
+  # committee's red team and the federation's faults, so that a run takes the longest part rather than their sum. Each leg names the steps it runs,
   # and gets 20 minutes unless it names more: the property and e2e legs 35, so that their tests' own 30 run out first.
   # test (ubuntu-latest) and test (macos-latest) pass when every leg of theirs does.
   go-linux:
@@ -36,7 +36,7 @@ jobs:
           - { part: race, run: [lint, race, chaos, swarms, memory] }
           - { part: property, run: [property, conformance], minutes: 35 }
           - { part: builds, run: [platforms, release, crash] }
-          - { part: e2e, run: [e2e, redteam], minutes: 35 }
+          - { part: e2e, run: [e2e, redteam, federation], minutes: 35 }
           - { part: committee-1, run: [committee], minutes: 35 }
           - { part: committee-2, run: [committee], minutes: 35 }
     steps: &go
@@ -78,6 +78,14 @@ jobs:
         # window and its audits draw a panel, about 4 minutes in all.
         if: contains(matrix.run, 'e2e')
         run: go test -count=1 -timeout 1500s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestExitTraces' ./internal/e2e/
+      - name: federation's faults
+        # A rules-6 parent and child through the faults the federation soak runs by hand (docs/rules-6/federation.md,
+        # the soak), at test speed: a child's host killed, the parent's killed with its children following it, a
+        # child's host rolled back (ROLLBACK, FORK, and an exit past the anchor), either swarm's witnesses down, a
+        # standby lagging and an anchor of another history, with the federation's other end-to-end tests. About a
+        # minute; most skip under -race, which they're too slow for.
+        if: contains(matrix.run, 'federation')
+        run: go test -tags faults -count=1 -timeout 900s -run 'TestFederation|TestChaosFederation' ./internal/e2e/
       - name: committee e2e tests the race job skips
         # Every TestCommittee e2e test, the rules-5 committee's epochs, handoffs, exits and relay replacements, most of
         # them too slow under -race for its 300 s: split in two by the order go test lists them, a leg each. Each takes
@@ -113,7 +121,7 @@ jobs:
         # own state machine to the same verdicts, roots and final states.
         if: contains(matrix.run, 'conformance')
         run: |
-          go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/
+          go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/ ./internal/fed/
           python3 conformance/python/check.py conformance
       - name: no fault modes in a release build
         if: contains(matrix.run, 'release')

@@ -201,7 +201,13 @@ func waitEntries(t *testing.T, swarmURL string, n int64) {
 // member writes a membership folder for agent at swarmURL and opens its bridge (without the socket).
 func member(t *testing.T, swarmURL, swarmID, agent string, key ed25519.PrivateKey, hostURL, witnessVKey string) *bridge.Bridge {
 	t.Helper()
-	dir := t.TempDir()
+	return memberAt(t, t.TempDir(), swarmURL, swarmID, agent, key, hostURL, witnessVKey)
+}
+
+// memberAt is member in a folder of the caller's.
+func memberAt(t *testing.T, dir, swarmURL, swarmID, agent string, key ed25519.PrivateKey, hostURL,
+	witnessVKey string) *bridge.Bridge {
+	t.Helper()
 	hk, vk := hostVKey(t, hostURL)
 	if key != nil {
 		writeKey(t, dir, key)

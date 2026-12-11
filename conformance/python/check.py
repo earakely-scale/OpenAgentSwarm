@@ -1,5 +1,6 @@
 """Checks OpenAgentSwarm's conformance vectors (docs/conformance.md) with its own JCS, Ed25519, JWS, RFC 6962 proofs,
-signed notes, cosignatures, BLS12-381 and state machine of rules 1 to 5, on the standard library alone.
+signed notes, cosignatures, BLS12-381, state machine of rules 1 to 6 and rules 6's anchor, fork and reference checks,
+on the standard library alone.
 
 Usage: python3 check.py <conformance dir>
 """
@@ -14,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from oascheck import bls, chain, ed25519, exitcert, jcs, merkle, note, smt, state, wire  # noqa: E402
+from oascheck import bls, chain, ed25519, exitcert, fed, jcs, merkle, note, smt, state, wire  # noqa: E402
 
 FORMAT = "oas-conformance/v1"
 
@@ -182,6 +183,28 @@ def check_exit_certificate(v):
     return None
 
 
+def check_child_anchor(v):
+    try:
+        got, parent, root = fed.check_anchor(v["child"], v["keys"], v["standbys"], v["checkpoint"].encode("utf-8"),
+                                             v["leaves"], v.get("last"), v.get("consistency"))
+    except (ValueError, KeyError, TypeError) as e:
+        return None if not v["valid"] else "refused: %s" % e
+    if not v["valid"]:
+        return "accepted; the vector refuses it"
+    want = dict(v["keys_after"], tenure=v["keys_after"].get("tenure", 0))
+    if got != want or parent != v.get("parent", "") or root != v["state"]:
+        return "found keys %r, parent %r, state %r" % (got, parent, root)
+    return None
+
+
+def check_child_fork(v):
+    try:
+        f = fed.is_fork(v["child"], v["keys"], v["a"].encode("utf-8"), v["b"].encode("utf-8"), v.get("consistency"))
+    except (ValueError, KeyError, TypeError):
+        f = False
+    return None if f == v["fork"] else "fork says %s" % f
+
+
 def check_beacon(v):
     """The message a round's signature signs, the BLS pairing check (oascheck/bls.py), and a valid round's
     randomness."""
@@ -220,12 +243,23 @@ def check_bytes(name, entries, final_state):
     return problems
 
 
+def check_child_reference(v):
+    try:
+        got = fed.verify_reference(v["reference"], v["host_key"], v["witnesses"], v["quorum"])
+    except (ValueError, KeyError, TypeError) as e:
+        return None if not v["valid"] else "refused: %s" % e
+    if not v["valid"]:
+        return "the reference checks; the vector refuses it"
+    return None if got == v["found"] else "shows %r" % got
+
+
 CHECKS = {"jcs": check_jcs, "jcs-number": check_number, "did-key": check_did, "ed25519": check_ed25519,
           "message-id": check_message_id, "swarm-id": check_swarm_id, "message-signature": check_signature,
           "rfc6962-hash": check_hash, "inclusion-proof": check_inclusion, "consistency-proof": check_consistency,
           "checkpoint": check_checkpoint, "cosignature": check_cosignature, "state-map": check_state_map,
           "state-multiproof": check_multiproof, "exit-certificate": check_exit_certificate,
-          "drand-beacon": check_beacon}
+          "drand-beacon": check_beacon, "child-anchor": check_child_anchor, "child-fork": check_child_fork,
+          "child-reference": check_child_reference}
 
 
 def run(root):

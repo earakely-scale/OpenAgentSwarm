@@ -958,7 +958,7 @@ func (b *Bridge) progressExit(ctx context.Context) {
 	if signing {
 		// An exit handing the frozen log back to the host it leaves is signed only once this bridge would name it.
 		back := b.st.Handoff != nil && notice.Statement.Target.Key == b.st.HostKey && !b.backToHostLocked()
-		signing = base.ExitVoter(me.ID) && !back
+		signing = base.ExitVoter(me.ID) && !back && b.keepsAnchorLocked(notice.Statement.BaseSize)
 	}
 	// The replacement of a lost relay is signed whether or not its target answers: its certificate is what lets the
 	// members skip that target if it never serves.
@@ -1211,10 +1211,14 @@ func (b *Bridge) postNotice(ctx context.Context, kind string, tenure int) {
 			standbys = append([]state.Standby{*b.st.Moving}, standbys...)
 		}
 	}
+	floor := int64(0) // rules 6: a target that holds the parent's newest anchor of this swarm, so the exit keeps it
+	if b.parentAnchor != nil {
+		floor = b.parentAnchor.Size
+	}
 	b.mu.Unlock()
 	for _, sb := range standbys {
 		size, note, err := b.fetchStandbyNote(ctx, sb)
-		if err != nil || size == 0 || size < frozenAt || base > 0 && (size < base || baseNote == "") {
+		if err != nil || size == 0 || size < frozenAt || size < floor || base > 0 && (size < base || baseNote == "") {
 			continue
 		}
 		if base > 0 {

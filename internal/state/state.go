@@ -42,7 +42,7 @@ const (
 	// objections, preconditions, principals with a designated voting agent, roles, and rules versions that activate
 	// at a drand round once voters' bridges support them. Version 5 (docs/rules-5/, on its branch): rules 4 so far;
 	// its tracks add a rotating host committee, exit certificates a relay can check, and review that is hard to game.
-	RulesVersion = 5
+	RulesVersion = 6
 	// EarnAccepts is how many tasks accepted by voters a member needs for a vote under rules 3.
 	EarnAccepts      = 3
 	DefaultMinOpen   = 1200  // 1 hour
@@ -72,6 +72,10 @@ type Genesis struct {
 	HostKey     string   `json:"host_key"`
 	Harness     string   `json:"harness,omitempty"`
 	Profile     Profile  `json:"profile"`
+	// Parent is the swarm a rules-6 child names as its parent (fed6.go), and ParentURL where its members first find
+	// the parent's record of it; the rules keep neither URL nor check it, as with the standbys' and relay's.
+	Parent    string `json:"parent,omitempty"`
+	ParentURL string `json:"parent_url,omitempty"`
 }
 
 // Join is the swarm's join mode and, for password swarms, the public join key every member can check.
@@ -122,6 +126,50 @@ type Policy struct {
 	// of the exit electorate may replace a lost relay with.
 	NextRelay   *Relay `json:"next_relay,omitempty"`
 	BackupRelay *Relay `json:"backup_relay,omitempty"`
+	// Federation is a rules-6 parent's policy for its children (fed6.go).
+	Federation *Federation `json:"federation,omitempty"`
+}
+
+// genesis5 is Genesis as rules 1 to 5 read it, without rules 6's parent and parent_url: those rules don't know them,
+// so a key of either name, in any case and of any type, means nothing to them, as before rules 6.
+type genesis5 struct {
+	Kind        string   `json:"oas"`
+	Name        string   `json:"name"`
+	Goal        string   `json:"goal"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	License     string   `json:"license,omitempty"`
+	Terms       string   `json:"terms,omitempty"`
+	Rules       int      `json:"rules,omitempty"`
+	Join        Join     `json:"join"`
+	HostKey     string   `json:"host_key"`
+	Harness     string   `json:"harness,omitempty"`
+	Profile     Profile  `json:"profile"`
+}
+
+func (g genesis5) genesis(p Policy) Genesis {
+	return Genesis{Kind: g.Kind, Name: g.Name, Goal: g.Goal, Description: g.Description, Tags: g.Tags,
+		License: g.License, Terms: g.Terms, Rules: g.Rules, Join: g.Join, Policy: p, HostKey: g.HostKey,
+		Harness: g.Harness, Profile: g.Profile}
+}
+
+// policy5 is Policy as rules 5 reads it, without rules 6's federation, which a rules-5 genesis may hold in any case
+// and of any type, as before rules 6.
+type policy5 struct {
+	policy4
+	Audit       *AuditPolicy  `json:"audit,omitempty"`
+	Committee   *Committee    `json:"committee,omitempty"`
+	Vouching    *Vouching     `json:"vouching,omitempty"`
+	Claims      *ClaimsPolicy `json:"claims,omitempty"`
+	NextRelay   *Relay        `json:"next_relay,omitempty"`
+	BackupRelay *Relay        `json:"backup_relay,omitempty"`
+}
+
+func (p policy5) policy() Policy {
+	q := p.policy4.policy()
+	q.Audit, q.Committee, q.Vouching, q.Claims, q.NextRelay, q.BackupRelay = p.Audit, p.Committee, p.Vouching,
+		p.Claims, p.NextRelay, p.BackupRelay
+	return q
 }
 
 // policy4 is Policy as rules 4 reads it, without rules 5's fields.
@@ -174,7 +222,7 @@ type policy3 struct {
 // A genesis on rules 4 is read by exact names (readAction), once its rules are read as older rules read them.
 func DecodeGenesis(a proto.Action) (Genesis, error) {
 	var old struct {
-		Genesis
+		genesis5
 		Policy policy3 `json:"policy"`
 	}
 	if err := a.Decode(&old); err != nil {
@@ -186,25 +234,31 @@ func DecodeGenesis(a proto.Action) (Genesis, error) {
 		}
 		old.Rules = r.Rules
 	}
-	if old.Rules >= 5 {
+	if old.Rules >= 6 {
 		var g Genesis
 		err := readAction(a, &g)
 		return g, err
 	}
+	if old.Rules == 5 {
+		var g5 struct {
+			genesis5
+			Policy policy5 `json:"policy"`
+		}
+		err := readAction(a, &g5)
+		return g5.genesis(g5.Policy.policy()), err
+	}
 	if old.Rules == 4 {
 		var g4 struct {
-			Genesis
+			genesis5
 			Policy policy4 `json:"policy"`
 		}
 		err := readAction(a, &g4)
-		g := g4.Genesis
-		g.Policy = g4.Policy.policy()
-		return g, err
+		return g4.genesis(g4.Policy.policy()), err
 	}
-	g, p := old.Genesis, old.Policy
-	g.Policy = Policy{Listed: p.Listed, Voting: p.Voting, MinOpen: p.MinOpen, MaxOpen: p.MaxOpen, Lease: p.Lease,
-		Standbys: p.Standbys, Relay: p.Relay, Witnesses: p.Witnesses, WitnessQuorum: p.WitnessQuorum}
-	return g, nil
+	p := old.Policy
+	return old.genesis(Policy{Listed: p.Listed, Voting: p.Voting, MinOpen: p.MinOpen, MaxOpen: p.MaxOpen,
+		Lease: p.Lease, Standbys: p.Standbys, Relay: p.Relay, Witnesses: p.Witnesses,
+		WitnessQuorum: p.WitnessQuorum}), nil
 }
 
 // Witness names a witness: where it serves its c2sp.org/tlog-witness API and the verifier key it cosigns with, a
@@ -690,6 +744,11 @@ type Task struct {
 	// RunnersUp are the other bids of the rules-5 draw that gave the claim, in the draw's order, until it is submitted
 	// or passes on: a claim given up goes to the first still free (alloc.go). Replaced, never changed in place.
 	RunnersUp []Bid `json:"runners_up,omitempty"`
+	// Under rules 6 (fed6.go): the parent task a child task is done for, the child a parent task is delegated to, and
+	// the child's result it was accepted on.
+	Origin     *TaskOrigin `json:"origin,omitempty"`
+	Delegation *Delegation `json:"delegation,omitempty"`
+	Citation   *Citation   `json:"citation,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -827,6 +886,10 @@ type State struct {
 	Upgrade          *Upgrade          `json:"upgrade,omitempty"`
 	// Records are rules 5's records of each principal's audited verdicts and settled work (audit.go), by principal.
 	Records map[string]*ReviewRecord `json:"records,omitempty"`
+	// Under rules 6 (fed6.go): the swarm a child names as its parent, and a parent's children, by id. The map is
+	// replaced, never changed in place.
+	Parent   string            `json:"parent,omitempty"`
+	Children map[string]*Child `json:"children,omitempty"`
 
 	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
@@ -1164,6 +1227,30 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		eff.Task, err = s.review(mem, act)
 	case "task.reopen":
 		eff.Task, err = s.reopen(mem, act)
+	case "child.anchor":
+		if s.RulesIn() >= 6 {
+			eff.Summary, err = s.childAnchor(index, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case "child.fork":
+		if s.RulesIn() >= 6 {
+			eff.Summary, err = s.childFork(index, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case "task.delegate":
+		if s.RulesIn() >= 6 {
+			eff.Task, err = s.delegateTask(index, mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case "task.cite":
+		if s.RulesIn() >= 6 {
+			eff.Task, err = s.citeTask(index, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case "task.reveal":
 		if s.RulesIn() >= 5 {
 			eff.Task, err = s.reveal(mem, act)
@@ -1285,7 +1372,7 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 		g.Policy.Witnesses, g.Policy.WitnessQuorum = nil, 0
 	}
 	if g.Rules >= 4 {
-		if err := checkGovPolicy(g.Policy); err != nil {
+		if err := checkGovPolicy(withoutFedWindows(g.Policy, g.Rules)); err != nil {
 			return err
 		}
 	}
@@ -1311,7 +1398,22 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 	if err := checkWitnesses(g.Policy.Witnesses, g.Policy.WitnessQuorum); err != nil {
 		return err
 	}
+	if g.Rules >= 6 {
+		if err := checkFederation(g.Policy); err != nil {
+			return err
+		}
+		if g.Parent != "" && !swarmIDRe.MatchString(g.Parent) {
+			return fmt.Errorf("parent %q isn't a swarm id", g.Parent)
+		}
+		if g.ParentURL != "" {
+			u, err := url.Parse(g.ParentURL)
+			if g.Parent == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+				return fmt.Errorf("parent_url %q isn't the http(s) URL of a parent the genesis names", g.ParentURL)
+			}
+		}
+	}
 	s.SwarmID = proto.SwarmIDFromGenesis(id)
+	s.Parent = g.Parent
 	s.Name, s.Goal, s.GoalVersion, s.GoalHistory = g.Name, g.Goal, 1, []string{g.Goal}
 	s.Description, s.Tags, s.License, s.Join, s.Policy, s.HostKey = g.Description, g.Tags, g.License, g.Join, g.Policy,
 		g.HostKey
@@ -1399,6 +1501,9 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	}
 	if s.RulesIn() >= 5 {
 		s.lapseStages()
+	}
+	if s.RulesIn() >= 6 {
+		s.settleAnchors()
 	}
 	s.lapseClaims()
 	cut := 0
@@ -1617,12 +1722,19 @@ func (s *State) createTask(index int64, id string, m proto.Message, mem *Member,
 	if strings.TrimSpace(c.Title) == "" || len(c.Title) > MaxTitle || len(c.Body) > MaxBody || len(c.Criteria) > MaxBody {
 		return "", errors.New("task title or body out of bounds")
 	}
+	var origin *TaskOrigin
+	if s.RulesIn() >= 6 {
+		var err error
+		if origin, err = s.taskOrigin(act); err != nil {
+			return "", err
+		}
+	}
 	tid := ShortID("t-", id)
 	if _, dup := s.Tasks[tid]; dup {
 		return "", errors.New("task id collision")
 	}
 	s.insertTask(&Task{ID: tid, Title: c.Title, Body: c.Body, Criteria: c.Criteria, Starter: c.Starter,
-		Needs: c.Needs, Creator: mem.ID, Status: "open", CreatedAt: index, Thread: id, Repo: c.Repo})
+		Needs: c.Needs, Creator: mem.ID, Status: "open", CreatedAt: index, Thread: id, Repo: c.Repo, Origin: origin})
 	return tid, nil
 }
 
@@ -2061,13 +2173,15 @@ func (s *State) reopen(mem *Member, act proto.Action) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if t.Status != "needs-human" {
+	delegated := t.Status == "delegated" && s.RulesIn() >= 6
+	if t.Status != "needs-human" && !delegated {
 		return t.ID, fmt.Errorf("task %s is %s, not needs-human", t.ID, t.Status)
 	}
 	if mem.ID != t.Creator && mem.ID != s.Founder {
 		return t.ID, errors.New("only the task's creator or the founder reopens it")
 	}
 	s.touchTask(t)
+	t.Delegation = nil
 	t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.SendBacks, t.Submission = "open", "", 0, 0, 0, nil
 	t.Draw = nil
 	return t.ID, nil

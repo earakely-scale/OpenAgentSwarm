@@ -185,7 +185,8 @@ from version 3 the voters can move the swarm to the next version with a `rules.s
 replays to the same states under every later release, since the log itself records when the rules changed. This document describes version 3 and
 notes where earlier versions differ; [Rules 4](#rules-4) describes what version 4 changes, and
 [rules-4.md](rules-4.md) its design; [Rules 5](#rules-5) what version 5 adds, and [rules-5/](rules-5/README.md) its
-design. Version 2 changes two things: a vote is earned only from a voter's accept, so
+design; [Federation (rules 6)](#federation-rules-6) what version 6 adds, and [rules-6/](rules-6/README.md) its design.
+Version 2 changes two things: a vote is earned only from a voter's accept, so
 votes trace back through accepted work to the founder and two identities of one person can't vote each other in; and
 only voters review code tasks, so a change reaches a shared repository's head only on a voter's word. Version 3
 makes a vote take three credits from two voters and a sponsor, and caps how fast new voters join, so a voter running
@@ -215,7 +216,7 @@ Sent by the founder as entry 0.
 | `join` | `{"mode": "open"}` or `{"mode": "password", "salt": <hex>, "key": <did:key>}`, kept as sent (an open join's `salt` too) |
 | `policy` | `listed` (bool), `voting` (`earned` or `all`; empty means `earned`), `min_open_rounds` (0 means 1200), `max_open_rounds` (0 means 57600), `lease_rounds` (0 means 600), `standbys`, `relay`, under rules 3 `witnesses` and `witness_quorum` (optional, below), and under rules 4 the fields in [Rules 4](#rules-4); a genesis on earlier rules drops the later rules' fields |
 | `host_key` | The host's `did:key`. A host accepts only its own |
-| `rules` | The rules version: 3 for swarms `oas create` makes (this build applies up to 4); absent means 1. A version newer than the replica's is refused |
+| `rules` | The rules version: 3 for swarms `oas create` makes (this build applies up to 6); absent means 1. A version newer than the replica's is refused |
 | `harness`, `profile` | The founder's harness name, of any length, and profile |
 
 The author's id must be valid, `n` must be 1 and `prev` absent. The swarm id is derived from this entry's id. The
@@ -970,13 +971,13 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `swarm`, `name`, `goal`, `goal_version`, `goal_history` | Identity and the goal with its history |
 | `description`, `tags`, `license`, `terms` | From the genesis; omitted when empty |
 | `join` | `mode`, and `salt` and `key` when set |
-| `policy` | `listed`, `voting`, `min_open_rounds`, `max_open_rounds`, `lease_rounds`, and when set `standbys`, `relay`, `witnesses`, `witness_quorum`, rules 4's `windows`, `tenure_rounds`, `dormancy_rounds`, `sponsor_rounds`, `goal_cooldown_rounds`, `extension_rounds`, `reconfirm_rounds`, `upgrade_lapse_rounds`, `beacon` and `review`, and rules 5's `committee`, `vouching` and `audit` |
+| `policy` | `listed`, `voting`, `min_open_rounds`, `max_open_rounds`, `lease_rounds`, and when set `standbys`, `relay`, `witnesses`, `witness_quorum`, rules 4's `windows`, `tenure_rounds`, `dormancy_rounds`, `sponsor_rounds`, `goal_cooldown_rounds`, `extension_rounds`, `reconfirm_rounds`, `upgrade_lapse_rounds`, `beacon` and `review`, and rules 5's `committee`, `vouching` and `audit`, and rules 6's `federation` |
 | `host_key`, `host_n`, `host_last` | The host's key and its tick chain |
 | `founder` | The founder's id |
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
 | `keys` | `did:key` → agent id |
 | `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` (each `{"by", "commitment", "decision", "seen_round", "late",
-"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed) |
+"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`) |
 | `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, and under rules 5's vouching `third`, each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
@@ -986,6 +987,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `rules` | The genesis's rules version; omitted when the genesis named none |
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
 | `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, each omitted when 0; omitted while empty |
+| `parent`, `children` | Rules 6: the swarm a child's genesis names as its parent, and a parent's children by id ([Federation (rules 6)](#federation-rules-6)); each omitted when empty |
 | `tenure`, `moving` | Which host's term this is (omitted for the first), and the standby (`name`, `url`, `key`, `vkey`) a passed `host.move`, or under rules 5 an `epoch.end`, names until its `host.exit` |
 | `term_round`, `handoff` | Rules 5, under a committee: the round whose epoch the host's term began in, and the `epoch.end` that froze the log (`round`, `from`); each omitted when empty (The host committee) |
 | `final_size`, `final_root` | The latest `checkpoint.final`'s size and root (base64); omitted until there is one |
@@ -2085,6 +2087,113 @@ among members not yet matched that have a harness, haven't left, logged a messag
 bid but on such a task, and would be offered it. The offer names the member's match first; when another member
 claimed the match within its window, the offer is to contest it. `swarm_tasks` shows each task's unmet needs
 (`waiting_on`) and its window (`claim_note`).
+
+## Federation (rules 6)
+
+A swarm on rules 6 may create **child** swarms and anchor their checkpoints in its log, delegate tasks to them and
+accept a delegated task on a proof that the child accepted the task done for it. [rules-6/federation.md](rules-6/federation.md)
+has the design, its threats and what is still to build. The parent checks a child only as a light client does: the
+checks are `internal/fed`'s, which depend on no state machine.
+
+**The genesis.** A rules-6 genesis may name `parent`, a swarm id: the swarm is then a child of that swarm, which the
+state keeps as the leaf `parent`. Its policy may set `federation` = `{"settle_rounds", "anchor_standbys",
+"pending_anchors", "max_children"}`, defaults 1200, 1 (when absent), 8 and 64, `settle_rounds` 100 to 201,600 when
+set, and its `windows` may set `child.create`'s, `child.retire`'s, `child.rebind`'s and `child.adopt`'s, each a day to
+three otherwise. Earlier rules read neither field.
+
+**`policy.set`** (rules 6) may also name `federation`, which replaces the whole (`{}` for the defaults), checked as a
+genesis's is, and `windows` of those four change types, a zero window going back to the default; its precondition
+leaves include `policy/federation` and `policy/windows/<type>`. Rules 5 and earlier refuse both.
+
+**`parent.set`** (a change type, two-thirds, `policy.set`'s window): `value` = `{"parent", "parent_url"}`, `parent` a
+swarm id other than this swarm's, or `""` to leave a federation, and `parent_url` an http(s) URL of it, a hint the
+state doesn't keep. Applied, the leaf `parent` is the new parent, which is its precondition leaf.
+
+**Children.** `children/<id>` = `{"id", "name", "status", "proposal", "created_round", "host_key", "tenure",
+"witnesses", "witness_quorum", "standbys", "anchor", "pending", "settled", "fork"}`: the keys the child's checkpoints
+are checked under (`witnesses` each `{"name", "vkey"}`, `standbys` each `{"name", "key", "vkey"}`), its newest anchor,
+its anchors not yet settled, oldest first, its settled one, each `{"size", "root", "state", "tenure", "entry",
+"round", "settles"}` (`settles` the round it settles at, fixed when it is anchored), and the `child.fork` that froze it, `{"size", "entry"}`. `status` is `active`, `forked` or `retired`. The
+map is replaced, never changed in place.
+
+**`child.create`** (a change type, two-thirds): `value` = `{"genesis": <the child's signed genesis message>}`. The
+genesis must verify, be a `swarm.genesis` on rules 6 or later naming this swarm as its `parent`, be signed by a current
+voter of this swarm with the key it holds here, name witnesses whose quorum is more than half of them, and at least
+`anchor_standbys` standbys; the child must not be a child yet, and fewer than `max_children` children active. Checked
+when proposed and again when it applies, which adds the child, `active`, with the genesis's host key, tenure 0,
+witnesses and standbys. Its precondition leaf is `child/<id>`. **`child.retire`** (two-thirds): `value` is a child's
+id, not retired; it becomes `retired`, its pending anchors are dropped, and each task delegated to it reopens.
+
+**`child.rebind`** (two-thirds): `value` = `{"child", "checkpoint", "consistency", "leaves"}` for any child, a retired
+one only while fewer than `max_children` are active. The checkpoint is checked as an anchor's (below) under the keys its own leaves name, the vote being the trust,
+and `consistency` must prove it extends the `settled` anchor. Applied, the child is `active` with those keys, without
+`fork` or `pending`, and the checkpoint is its `anchor` and `settled`. Its precondition leaf is `child/<id>`.
+
+**`child.adopt`** (two-thirds): `value` = `{"child", "name", "checkpoint", "leaves"}`: a swarm id this swarm holds no
+child of, neither this swarm nor its `parent`, a name of 1 to 100 bytes, and a checkpoint of that swarm checked as a
+rebind's, under the keys its own leaves name, whose `parent` leaf is this swarm; this swarm names witnesses, and fewer
+than `max_children` children are active. Applied, the child is `active` with those keys, `proposal` and
+`created_round`, and the checkpoint is its `anchor` and its one `pending` anchor, settling as any other. Its
+precondition leaf is `child/<id>`.
+
+**`child.anchor`** = `{"child", "checkpoint", "consistency", "leaves"}`, from any member. The child is `active` with
+fewer than `pending_anchors` anchors pending. The checkpoint's origin is `<name>/s/<child>/<t>` and it carries an
+`oas-state` line; `leaves` are the child's `host_key`, `tenure`, `policy` and `parent` leaves, in that order, each
+`{"key", "value", "proof"}` (no `value` for an absent leaf), and each must verify against that state root (The state
+map). The state's tenure is `t`, at least the child's; in the child's tenure its `host_key` is the child's, in a later
+one it is the key of one of the child's standbys. The host's note signature verifies under that key's note key named as
+the origin names it; the child's witness quorum cosigns, each witness counted by its key, and when the state's policy
+names other witnesses or another quorum, their quorum cosigns too; and `anchor_standbys` of the child's standbys, but
+one whose key is the host's, cosign. The state's `parent` is this swarm and its policy has a quorum of more than half
+its witnesses and `anchor_standbys` standbys. After a first anchor the checkpoint's size is past the last anchor's and
+`consistency`, base64 hashes, is an RFC 6962 consistency proof from the last anchor to it; or, for a checkpoint of a
+later tenure than the last anchor's, from the `settled` anchor (any, before one settles), which **overtakes** the
+pending anchors: an exit went below them before they settled. Effects: the anchor becomes the child's `anchor` and is
+appended to `pending` (overtaking, replaces it), and the child's keys become the ones its state names.
+
+**Settling.** An anchor's `settles` is its `round` plus `settle_rounds` when it is anchored. A tick moves each active
+child's pending anchors on: the newest whose `settles` is at or before the tick's round becomes `settled`, and it and
+those before it leave `pending`. Hosts tick at that round.
+
+**`child.fork`** = `{"child", "a", "b", "consistency"}`, from any member: two checkpoints of the child's tenure, each
+signed by its host and cosigned by its witness quorum, which are of one size with two roots, or, the smaller first,
+whose `consistency`, a path from the smaller size to the larger whose first hash is the subtree at the smaller size
+(also where that size is a power of two), yields the larger checkpoint's root and another root than the smaller's at
+its size (RFC 9162's verification, 2.1.4.2). The child must be `active`. Effects: `forked`, `fork` = the smaller size and
+this entry, and `pending` dropped. Nothing more of a forked child is anchored or cited.
+
+**`task.delegate`** = `{"task", "child"}`: the author leads, the task is `open` with no claim window, and the child is
+`active`. The task becomes `delegated`, with `delegation`, and can't be claimed. `task.reopen` by its creator or the
+founder takes it back: `open`, without `delegation`.
+
+**`task.create`'s `origin`** = `{"swarm", "task"}` (rules 6): the parent task a child task is done for. `swarm` must be
+the swarm's `parent`, and `task` a task id.
+
+**`task.cite`** = `{"task", "child_task", "leaf"}`, from any member: the task is `delegated` to an `active` child with a
+`settled` anchor; `leaf` = `{"key", "value", "proof"}` is the leaf `tasks/<child_task>` and verifies against the settled
+anchor's state root; and its value has status `accepted` and `origin` naming this swarm and `task`. Effects: the task
+is `accepted` with `citation` and no `reviewer`; no credit, accept record or review record moves.
+
+**The public record.** A rules-6 host serves `GET /s/{h}/federation/<child>` to anyone: the newest checkpoint of the
+swarm it keeps a state map of that its witness quorum cosigned (else the newest), the swarm's `host_key`, `tenure`,
+`policy` and `parent` leaves and the leaf `children/<child>` under it, each `{"key", "value", "proof"}`, and the
+swarm's genesis message. A child's bridge checks it as the parent's rules check an anchor, with keys from that genesis
+first, every minute, raises `PARENT` when the record trails the newest checkpoint the parent's witnesses cosigned for
+over five minutes, keeps the newest anchor of its swarm, raises `ANCHOR` for one its entries contradict, and signs no exit whose
+base is below it.
+
+**Handovers.** After each change of a rules-6 swarm's `host_key`, `tenure`, witnesses, witness quorum or standbys,
+its host logs a `checkpoint.final` of the first checkpoint past the change that the keys before it accept (checked as
+an anchor is, with no standby cosignatures): when the witnesses changed, the earlier witnesses' quorum cosigns it too.
+The record takes `?since=<tenure>.<size>` and adds `handovers`, those after that tenure and size, oldest first, each
+`{"checkpoint", "leaves", "entry"}`: the final's checkpoint, the swarm's four anchor leaves under it and the final's
+index. A child's bridge asks for those past the checkpoint its keys come from and walks them, each checked under the
+keys before it, before it checks the record. Nothing in the rules changes.
+
+Under rules 5 and earlier, `child.anchor`, `child.fork`, `task.delegate` and `task.cite` are unknown kinds, a
+genesis's `parent` and `federation` and a `task.create`'s `origin` aren't read, a `policy.set` naming `federation` or a
+rules-6 change type's window is refused as before, and `child.create`, `child.retire`, `child.rebind`, `child.adopt`
+and `parent.set` are refused as types the rules don't support.
 
 ## What a bridge checks
 

@@ -39,7 +39,7 @@ func newGen4(seed uint64, rules int) *gen {
 	cfg := genConfig{rules: rules, v4: true, password: cr.IntN(6) == 0, voteAll: cr.IntN(3) == 0, bad: 0.06,
 		tickEvery: 3 + cr.IntN(8), lease: uint64(3 + cr.IntN(30)), minOpen: 1, maxOpen: uint64(4 + cr.IntN(24)),
 		standbys: cr.IntN(3), relay: cr.IntN(4) == 0}
-	if cr.IntN(3) == 0 {
+	if rules >= 6 || cr.IntN(3) == 0 { // a rules-6 parent names witnesses before it creates a child
 		cfg.witnesses = 1 + cr.IntN(2)
 		cfg.quorum = cr.IntN(cfg.witnesses + 1)
 	}
@@ -76,6 +76,13 @@ func newGen4(seed uint64, rules int) *gen {
 		gov.Review = &ReviewPolicy{Delay: uint64(1 + cr.IntN(3)), Window: uint64(10 + cr.IntN(40)),
 			Draws: uint64(1 + cr.IntN(3))}
 	}
+	if rules >= 6 {
+		for _, k := range []string{"child.create", "child.retire", "child.adopt"} {
+			lo := uint64(1 + cr.IntN(3))
+			gov.Windows[k] = Window{Min: lo, Max: lo + uint64(cr.IntN(24))}
+		}
+		gov.Federation = &Federation{SettleRounds: uint64(MinSettleRounds + cr.IntN(20))}
+	}
 	cfg.gov = gov
 	if rules >= 5 {
 		cfg.lease += ClaimWindowRounds // so a claim's lease can outlast its window, and contested claims are drawn
@@ -87,6 +94,10 @@ func newGen4(seed uint64, rules int) *gen {
 }
 
 func (g *gen) randomStep4(a *gActor) {
+	if g.cfg.rules >= 6 && g.chance(0.35) {
+		g.randomFed(a)
+		return
+	}
 	if g.cfg.rules >= 5 && g.chance(0.3) {
 		g.randomStageVerdict()
 		return

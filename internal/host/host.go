@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -122,6 +124,8 @@ type Swarm struct {
 	// haven't passed them: the rules can take one later, once an entry it rests on is logged (a task its claim names,
 	// sent again after an exit dropped it), and every bridge holds it as left out from then on.
 	relayRefused []relayedMsg
+	// ho is the swarm's handovers under rules 6: the checkpoints a light client of the swarm walks its keys along.
+	ho handovers
 }
 
 var handleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
@@ -990,19 +994,28 @@ func (s *Swarm) Finalize() error {
 	vkeys, quorum := s.st.Policy.WitnessRule()
 	frozen := s.st.Moving != nil || s.held.Load() || (faultStall != nil && faultStall(s)) ||
 		s.st.RulesIn() > s.st.Supports()
+	// Rules 6: a final checkpoint also follows each change of the swarm's keys, cosigned by the witnesses of its last
+	// handover as well when they changed, so a light client walks from the keys it holds to these.
+	s.ensureHandoversLocked()
+	handover, oldVKeys, oldQuorum := s.handoverDueLocked()
 	s.mu.Unlock()
-	if !wait || frozen || len(vkeys) == 0 {
+	if !wait && !handover || frozen || len(vkeys) == 0 {
 		return nil
 	}
 	cp, err := s.Checkpoint()
 	if err != nil {
 		return err
 	}
-	if tlog.Cosigners(cp, vkeys) < quorum {
+	if tlog.Cosigners(cp, vkeys) < quorum || !wait && tlog.Cosigners(cp, oldVKeys) < oldQuorum {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !wait && s.handoverLeavesLocked(cp) == nil {
+		// Not a handover the last one's keys accept (a host its standbys didn't name): a final would hand nothing
+		// over, and one would follow every tick.
+		return nil
+	}
 	id := s.st.SwarmID
 	m, err := proto.NewMessage(id, map[string]any{"oas": "checkpoint.final", "note": string(cp),
 		"host_vkey": s.h.signer.VKey}, "")
@@ -1012,7 +1025,10 @@ func (s *Swarm) Finalize() error {
 	if err := proto.Sign(&m, proto.Meta{Swarm: id, Author: "host", N: s.st.HostN + 1, Prev: s.st.HostLast}, s.h.cfg.Key); err != nil {
 		return err
 	}
-	_, _, err = s.appendLocked(m)
+	index, _, err := s.appendLocked(m)
+	if err == nil {
+		s.tookHandoverLocked(cp, index)
+	}
 	return err
 }
 
@@ -1203,6 +1219,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{h}/files/{digest}", h.withSwarm(h.member(h.download)))
 	mux.HandleFunc("GET /s/{h}/summary", h.withSwarm(h.summary))
 	mux.HandleFunc("GET /s/{h}/state", h.withSwarm(h.member(h.stateLeaf)))
+	mux.HandleFunc("GET /s/{h}/federation/{child}", h.withSwarm(h.federation))
 	mux.HandleFunc("GET /s/{h}/snapshot", h.withSwarm(h.member(h.snapshot)))
 	return mux
 }
@@ -1578,6 +1595,14 @@ type witnessTarget struct{ url, vkey string }
 func (s *Swarm) witnesses() []witnessTarget {
 	s.mu.Lock()
 	named := s.st.Policy.Witnesses
+	if due, old, _ := s.handoverDueLocked(); due && len(old) > 0 {
+		// Rules 6: the witnesses of the swarm's last handover cosign the first checkpoint that names the new ones.
+		for _, w := range s.ho.witnesses {
+			if !slices.ContainsFunc(named, func(x state.Witness) bool { return x.VKey == w.VKey }) {
+				named = append(slices.Clone(named), w)
+			}
+		}
+	}
 	s.mu.Unlock()
 	var out []witnessTarget
 	for _, w := range named {
@@ -2101,6 +2126,94 @@ func (h *Host) stateLeaf(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		return
 	}
 	writeJSON(w, StateLeaf{LeafProof: lp, TickMessage: e.Message})
+}
+
+// FederationLeaves is what a rules-6 parent's host serves anyone about one of its children: the newest checkpoint it
+// keeps a state map of with its cosignatures so far, the parent's own anchor leaves (host_key, tenure, policy and
+// parent) and the child's leaf children/<child> under it, and the parent's genesis, whose id is the swarm id the
+// child names, so a child's bridge can take the parent's first keys from it (docs/rules-6/federation.md, open
+// question 15).
+type FederationLeaves struct {
+	Checkpoint string        `json:"checkpoint"`
+	Leaves     []fed.Leaf    `json:"leaves"`
+	Child      fed.Leaf      `json:"child"`
+	Genesis    proto.Message `json:"genesis"`
+	// Anchored is the signed checkpoint of the child's newest anchor, as its child.anchor carried it: the child's
+	// replicas make fork evidence of it when it isn't their history.
+	Anchored string `json:"anchored,omitempty"`
+	// Handovers are the parent's handovers after the tenure and size a request names (since=<tenure>.<size>), oldest
+	// first: a child's bridge walks them from the keys it holds before it checks the checkpoint.
+	Handovers []Handover `json:"handovers,omitempty"`
+}
+
+// federation serves FederationLeaves: a federation's public record, served without sign-in.
+func (h *Host) federation(w http.ResponseWriter, r *http.Request, s *Swarm) {
+	s.mu.Lock()
+	kept, rules := s.maps, s.st.RulesIn()
+	vkeys, quorum := s.st.Policy.WitnessRule()
+	var hos []Handover
+	var hoErr error
+	if since := r.URL.Query().Get("since"); since != "" && rules >= 6 {
+		s.ensureHandoversLocked()
+		hos, hoErr = s.handoversAfterLocked(since)
+	}
+	s.mu.Unlock()
+	if rules < 6 || len(kept) == 0 {
+		http.Error(w, "no rules-6 state map is kept", http.StatusNotFound)
+		return
+	}
+	if hoErr != nil {
+		code := http.StatusBadRequest
+		if hoErr == errHandoversUnread {
+			code = http.StatusServiceUnavailable
+		}
+		http.Error(w, hoErr.Error(), code)
+		return
+	}
+	k := kept[len(kept)-1]
+	for i := len(kept) - 1; i >= 0; i-- { // the newest the witnesses have cosigned, if any
+		if tlog.Cosigners(kept[i].note, vkeys) >= quorum {
+			k = kept[i]
+			break
+		}
+	}
+	out := FederationLeaves{Checkpoint: string(k.note), Handovers: hos}
+	for _, key := range fed.AnchorLeaves {
+		out.Leaves = append(out.Leaves, leafOf(k.m.Prove(key)))
+	}
+	out.Child = leafOf(k.m.Prove("children/" + r.PathValue("child")))
+	var c state.Child
+	if out.Child.Value != nil && json.Unmarshal(out.Child.Value, &c) == nil && c.Anchor != nil {
+		if e, err := s.entry(c.Anchor.Entry); err == nil {
+			var m proto.Message
+			var a struct {
+				Checkpoint string `json:"checkpoint"`
+			}
+			if json.Unmarshal(e.Message, &m) == nil {
+				if act, ok := m.Action(); ok && act.Decode(&a) == nil {
+					out.Anchored = a.Checkpoint
+				}
+			}
+		}
+	}
+	e, err := s.entry(0)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := json.Unmarshal(e.Message, &out.Genesis); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, out)
+}
+
+func leafOf(lp state.LeafProof) fed.Leaf {
+	l := fed.Leaf{Key: lp.Key, Proof: lp.Proof}
+	if lp.Found {
+		l.Value = lp.Value
+	}
+	return l
 }
 
 // snapshot streams the state map at a rules-4 tick this host keeps (state.KeptTicks of the latest), the newest
