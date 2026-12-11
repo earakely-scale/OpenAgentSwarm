@@ -23,7 +23,7 @@ export function DeclsButton(props: DeclsOf) {
           <Suspense
             fallback={
               <p className={s.decls} role="status">
-                Reading its change…
+                Reading its change and its declarations…
               </p>
             }
           >

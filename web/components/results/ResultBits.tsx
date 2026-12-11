@@ -1,8 +1,10 @@
 import { Ago } from "@/components/Bits";
 import { Avatar } from "@/components/Avatar";
 import { IntentLink } from "@/components/IntentLink";
+import { PartFailed } from "@/components/states/PartFailed";
 import { clip, plural, swarmPath } from "@/lib/format";
 import { CHECK_STATES, dayOf, perDay, problemURL, statesOf, type CheckState, type Group, type Result, type Results, type Seen, type Tally } from "@/lib/results";
+import type { Unread } from "@/lib/resultsRead";
 import { agentPath, taskPath } from "@/lib/swarm";
 import { CheckLink } from "./ResultsFilters";
 import s from "./Results.module.css";
@@ -222,17 +224,13 @@ const short = (h: string) => h.slice(0, 7);
 
 /** The swarm's latest independent check of each of its repositories, said once for the page: what it found at which
  * head, when, and how many of the results in that repository it holds; or that the swarm has none, so each result rests
- * on its review. */
-export function CheckLine({ d, checks, results, missed, hasCode }: { d: Where; checks: (Seen & { repo?: string })[]; results: Result[]; missed: boolean; hasCode: boolean }) {
-  if (missed)
-    return (
-      <p className={`${s.checkLine} ${s.toneNone}`}>
-        <span className={s.mark} aria-hidden="true">
-          ?
-        </span>
-        <span>The index didn&apos;t answer for the swarm&apos;s messages just now, so where its independent check leaves each result isn&apos;t shown until the next refresh.</span>
-      </p>
-    );
+ * on its review. Its messages, where the checks are, and its timeline, which places them, as partly read states when
+ * the index didn't answer for them. */
+export function CheckLine({ d, checks, results, unread, hasCode }: { d: Where; checks: (Seen & { repo?: string })[]; results: Result[]; unread: Unread; hasCode: boolean }) {
+  if (unread.messages) return <PartFailed what="The swarm's talk, which holds its independent checks," error={unread.messages} endpoint />;
+  const placed = unread.timeline && checks.length > 0 && (
+    <PartFailed what="Its timeline, which places each result against the check," error={unread.timeline} style={{ marginTop: 10 }} />
+  );
   if (!checks.length)
     return hasCode ? (
       <p className={`${s.checkLine} ${s.toneNone}`}>
@@ -250,6 +248,7 @@ export function CheckLine({ d, checks, results, missed, hasCode }: { d: Where; c
       {checks.map((v) => (
         <Checked key={`${v.repo ?? ""} ${v.post}`} d={d} v={v} states={statesOf(results.filter((x) => x.repo === v.repo))} />
       ))}
+      {placed}
     </>
   );
 }

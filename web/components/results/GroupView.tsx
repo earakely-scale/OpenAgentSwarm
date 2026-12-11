@@ -103,7 +103,7 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
   if (!got.ok) return null;
   const d = got.data;
   if (!d.followed) notFound();
-  const { r, missed, decls } = await readResults(d);
+  const { r, unread, decls } = await readResults(d);
   const g = groupAt(r, segment(p.group));
   const k = pageNumber(p.page === undefined ? undefined : segment(p.page));
   if (!g || !k || k > pagesOf(g)) notFound();
@@ -186,7 +186,7 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
           </div>
         </dl>
         {ribboned(life) && <Ribbon rs={g.results} life={life} what={g.problem !== undefined ? `on #${g.problem}` : "accepted"} />}
-        <CheckLine d={d} checks={r.checks} results={g.results} missed={missed.includes("messages")} hasCode={d.repositories.length > 0} />
+        <CheckLine d={d} checks={r.checks} results={g.results} unread={unread} hasCode={d.repositories.length > 0} />
         <ResultsShare url={abs(resultsPath(d, g.key))} text={line(d, r, g)} image={`${resultsPath(d, g.key)}/opengraph-image`} imageName={`${d.handle}-results-${g.key}.png`}>
           <CiteControls work={resultsWork(d, r, resultsPath(d, g.key), read, g)} name={`${name}, in ${swarmName(d)}`} />
           {g.problem !== undefined && (

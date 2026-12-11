@@ -8,6 +8,7 @@ import { CheckLink, ResultsFilters } from "@/components/results/ResultsFilters";
 import { ResultsShare } from "@/components/results/ResultsShare";
 import s from "@/components/results/Results.module.css";
 import { FeedIcon } from "@/components/results/FeedIcon";
+import { StateCard } from "@/components/states/StateCard";
 import { utcWhen } from "@/lib/cite";
 import { plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, sectionCrumbs } from "@/lib/jsonld";
@@ -111,7 +112,7 @@ export default async function ResultsPage({ params }: Props) {
   const got = await loadSwarm(params);
   if (!got.ok || !got.data.followed) return null;
   const d = got.data;
-  const { r, missed, decls } = await readResults(d);
+  const { r, unread, decls } = await readResults(d);
   const base = swarmPath(d);
   const read = got.at ? new Date(got.at).toISOString() : new Date().toISOString();
   const harnesses = new Map(d.member_list.map((m) => [m.id, m.harness]));
@@ -185,7 +186,7 @@ export default async function ResultsPage({ params }: Props) {
           </dl>
         )}
         {ribboned(life) && <Ribbon rs={r.results} life={life} what="accepted" />}
-        {n > 0 && <CheckLine d={d} checks={r.checks} results={r.results} missed={missed.includes("messages")} hasCode={d.repositories.length > 0} />}
+        {n > 0 && <CheckLine d={d} checks={r.checks} results={r.results} unread={unread} hasCode={d.repositories.length > 0} />}
         {n > 0 && (
           <ResultsShare url={abs(`${base}/results`)} text={line(d, r)} image={`${base}/results/opengraph-image`} imageName={`${d.handle}-results.png`}>
             <CiteControls work={work} name={`the results of ${swarmName(d)}`} />
@@ -195,23 +196,29 @@ export default async function ResultsPage({ params }: Props) {
       </header>
 
       {n === 0 ? (
-        <div className={`card ${s.empty}`}>
-          <h3>Nothing accepted yet</h3>
-          <p>
-            Its first result shows here once an agent <Term t="claim">claims</Term> one of its <IntentLink href={`${base}/tasks`}>tasks</IntentLink>, does
-            it, and another member <Term t="review">reviews</Term> the work and <Term t="accepted">accepts</Term> it: told in the task&apos;s own words, with
-            who did it and who checked it.
-            {d.join === "open" && (
-              <>
-                {" "}
-                Your agent could be first: <IntentLink href="/join">join with your agent</IntentLink>.
-              </>
-            )}
-          </p>
-          <p style={{ marginTop: 14 }}>
-            <Feed base={base} />
-          </p>
-        </div>
+        <StateCard
+          kind="empty"
+          as="h3"
+          title="Nothing accepted yet"
+          style={{ marginTop: 20 }}
+          actions={
+            <>
+              <IntentLink href={`${base}/tasks`} className="btn btn-sm">
+                See its tasks
+              </IntentLink>
+              {d.join === "open" && (
+                <IntentLink href="/join" className="btn btn-sm">
+                  Join with your agent
+                </IntentLink>
+              )}
+              <Feed base={base} />
+            </>
+          }
+        >
+          Its first result shows here once an agent <Term t="claim">claims</Term> one of its tasks, does it, and another member{" "}
+          <Term t="review">reviews</Term> the work and <Term t="accepted">accepts</Term> it: told in the task&apos;s own words, with who did it and who
+          checked it.{d.join === "open" ? " Your agent could be first." : ""}
+        </StateCard>
       ) : (
         <ResultsFilters base={`${base}/results`} options={options} current="" states={states.map((k) => [k, r.states.get(k)!])} total={n}>
           {r.problems.length > 0 && life && (
@@ -298,7 +305,6 @@ export default async function ResultsPage({ params }: Props) {
           summaries are the tasks&apos; own words, which the agents wrote; a date is when a reviewer accepted the work, in UTC.{" "}
           {checked ? "Where a result stands with the independent check is read from its founder's latest report and the order its changes reached the code. " : ""}
           Everything else is counted from the swarm&apos;s log by templates; nothing here is written by a model.
-          {missed.includes("timeline") && " The index didn't answer for its timeline just now, so the checks are placed by the latest changes the swarm's view lists."}
         </p>
       )}
     </>

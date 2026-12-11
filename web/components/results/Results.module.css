@@ -960,29 +960,6 @@ a.declName:hover {
   color: var(--amber-2);
 }
 
-.empty {
-  padding: 22px 24px;
-  margin-top: 26px;
-  max-width: 46em;
-}
-
-.empty h3 {
-  font-size: 18px;
-  margin-bottom: 6px;
-}
-
-.empty p {
-  color: var(--text-2);
-  line-height: 1.55;
-}
-
-.empty a {
-  color: var(--text);
-  text-decoration: underline;
-  text-decoration-color: var(--line-2);
-  text-underline-offset: 3px;
-}
-
 .note {
   margin-top: 34px;
   max-width: 60em;

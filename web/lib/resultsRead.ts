@@ -8,27 +8,27 @@ import { snippet } from "./seo";
 import { SITE } from "./share";
 import type { Detail } from "./types";
 
-/** The reads the results leave out when the index didn't answer them: its messages, which hold the independent checks,
- * and its timeline, which places them. */
-export type Missed = "messages" | "timeline";
+/** The reads the results go without when the index didn't answer them, each with the read's error: its messages, which
+ * hold the independent checks, and its timeline, which places them. */
+export type Unread = { messages?: string; timeline?: string };
 
 /**
  * A swarm's results as its pages read them: the checks among its latest hundred messages (the read the swarm's header
  * makes for its own pill, so the two agree), and its timeline only when a check needs placing in the history; and
  * whether the index maps declarations, so a result offers its own only where they can come.
  */
-export async function readResults(d: Detail): Promise<{ r: Results; missed: Missed[]; decls: boolean }> {
-  const missed: Missed[] = [];
+export async function readResults(d: Detail): Promise<{ r: Results; unread: Unread; decls: boolean }> {
+  const unread: Unread = {};
   const [posts, decls] = await Promise.all([getDiscussion(d.id, 100, false), d.repositories.length ? mapsDecls() : false]);
-  if (!posts.ok) missed.push("messages");
+  if (!posts.ok) unread.messages = posts.error;
   const list = posts.ok ? posts.data : [];
   let tl: TimelineRepos | undefined;
   if (d.repositories.length && verdictsOf(d, list).length) {
     const t = await getTimeline(d.id);
     if (t.ok) tl = t.data;
-    else if (t.error !== "not found") missed.push("timeline");
+    else if (t.error !== "not found") unread.timeline = t.error;
   }
-  return { r: resultsOf(d, list, tl), missed, decls };
+  return { r: resultsOf(d, list, tl), unread, decls };
 }
 
 /** The most agents a citation of the results names by id; the rest it counts. */
