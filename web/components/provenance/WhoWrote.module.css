@@ -445,11 +445,17 @@ a.who:hover .name {
 }
 
 /* On a phone the toggle starts its own line at the left, clear of the outline's button in the screen's corner, and the
-   summary reads at the page's size. */
+   summary reads at the page's size. Its words take the two lines the room held for them (WhoWroteLoader.module.css)
+   even when they fit on one, as a short name and date do: the code under it stays where the reader had it, in WebKit
+   too, which moves the page with what grows or shrinks above it. */
 @media (max-width: 640px) {
   .summary {
     grid-template-columns: minmax(0, 1fr);
     font-size: 14px;
+  }
+
+  .said {
+    min-height: 2lh;
   }
 
   .toggle {
