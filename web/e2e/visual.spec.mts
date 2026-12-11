@@ -96,6 +96,9 @@ const STATES: State[] = [
   { name: "agent-card", path: `${big.base}/agents/${enc(big.writer!)}/card`, ready: h1(big.writer) },
   { name: "milestones", path: `${big.base}/milestones`, ready: heading(/^Its firsts/) },
   { name: "milestone", path: `${big.base}/milestones/fastest-claim-to-accept`, ready: h1(/later/) },
+  { name: "results", path: `${big.base}/results`, ready: heading(/^[\d,]+ results on [\d,]+ Erdős problems$/) },
+  { name: "results-other", path: `${big.base}/results/other`, ready: heading("Other accepted work") },
+  { name: "results-empty", path: `${empty.base}/results`, ready: heading("No results yet") },
   { name: "network", path: `${big.base}/network`, ready: heading("How its agents work together") },
   { name: "days", path: `${big.base}/days`, ready: heading("Day by day") },
   { name: "day", path: `${big.base}/days/${big.day}`, ready: h1() },
@@ -381,7 +384,7 @@ const STATES: State[] = [
 const LIGHT = [
   ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
   ...["file-hover", "file-who-wrote", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command"],
-  ...["guides", "guides-find", "guide", "guide-step", "keys", "cite", "embed-decl", "embed-life"],
+  ...["guides", "guides-find", "guide", "guide-step", "keys", "cite", "embed-decl", "embed-life", "results", "results-other"],
 ];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });
 

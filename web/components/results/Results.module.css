@@ -256,8 +256,28 @@
   color: var(--text-3);
 }
 
+.select {
+  position: relative;
+  display: inline-flex;
+}
+
+.select::after {
+  content: "";
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -6px;
+  border-right: 2px solid var(--text-2);
+  border-bottom: 2px solid var(--text-2);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
 .picker select {
-  min-height: 44px;
+  appearance: none;
+  height: 44px;
   max-width: min(72vw, 340px);
   padding: 0 34px 0 12px;
   border: 1px solid var(--field);

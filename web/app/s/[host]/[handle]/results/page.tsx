@@ -27,7 +27,7 @@ export async function generateStaticParams() {
 type Props = { params: Promise<SwarmParams> };
 
 /** Problems shown as cards, the most results first; every problem is in the index below them. */
-const FEATURED = 9;
+const FEATURED = 6;
 /** The newest results the page shows whole; each problem's page has all of its own. */
 const LATEST = 8;
 /** Results beyond the problems shown here, or, in a swarm whose tasks name none, results shown before "all". */

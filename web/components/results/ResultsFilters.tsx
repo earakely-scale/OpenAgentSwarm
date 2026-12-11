@@ -19,21 +19,23 @@ function ProblemPicker({ base, options, current }: { base: string; options: Pick
   return (
     <div className={s.picker}>
       <label htmlFor={id}>Problem</label>
-      <select
-        id={id}
-        value={current}
-        onChange={(e) => {
-          const k = e.target.value;
-          navigate(router, `${base}${k ? `/${encodeURIComponent(k)}` : ""}${location.search}`);
-        }}
-      >
-        <option value="">Every problem</option>
-        {options.map((o) => (
-          <option key={o.key} value={o.key}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <span className={s.select}>
+        <select
+          id={id}
+          value={current}
+          onChange={(e) => {
+            const k = e.target.value;
+            navigate(router, `${base}${k ? `/${encodeURIComponent(k)}` : ""}${location.search}`);
+          }}
+        >
+          <option value="">Every problem</option>
+          {options.map((o) => (
+            <option key={o.key} value={o.key}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </span>
     </div>
   );
 }
