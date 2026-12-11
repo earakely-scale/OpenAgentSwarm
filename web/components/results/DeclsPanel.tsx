@@ -36,7 +36,10 @@ async function read<T>(url: string, signal: AbortSignal): Promise<{ busy: number
 async function load(p: DeclsOf, signal: AbortSignal): Promise<State> {
   const diff = await read<ReviewChange | { error: string }>(`/api/diff?${new URLSearchParams({ swarm: p.swarm, task: p.task })}`, signal);
   if ("busy" in diff) return { state: "wait", why: "Too many reads at once.", retry: diff.busy };
-  if ("error" in diff.data) return { state: "failed", why: diff.data.error === "not ready" ? "The index is still reading its code." : "The index can't give its change just now." };
+  if ("error" in diff.data) {
+    const e = diff.data.error;
+    return { state: "failed", why: e === "not ready" ? "The index is still reading its code." : e === "not found" ? "The index doesn't hold its change." : "The index can't give its change just now." };
+  }
   const change = diff.data;
   const files = declaredIn(change).slice(0, MAX_FILES);
   const found: Found[] = [];

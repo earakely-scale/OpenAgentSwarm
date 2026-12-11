@@ -62,7 +62,7 @@ export function CheckBadge({ d, c, checked }: { d: Where; c: Check; checked: boo
     );
   return checked ? (
     <div className={s.check}>
-      <span>no independent check</span>
+      <span>no independent check says</span>
     </div>
   ) : null;
 }

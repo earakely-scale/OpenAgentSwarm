@@ -209,10 +209,6 @@
   --tone: var(--bad);
 }
 
-.toneWarn {
-  --tone: var(--warn);
-}
-
 .toneNone {
   --tone: var(--line-2);
 }
@@ -298,18 +294,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
   min-width: 0;
-}
-
-.chips legend {
-  float: left;
-  margin-right: 6px;
-  padding: 0;
-  font-size: 14px;
-  color: var(--text-3);
 }
 
 .chip {

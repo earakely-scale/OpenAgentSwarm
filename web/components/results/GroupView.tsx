@@ -54,7 +54,7 @@ export async function groupMeta(params: Promise<GroupParams>): Promise<Metadata>
     title: pageTitle(`${name}: results${k > 1 ? `, page ${k}` : ""}`, swarmName(d)),
     description: line(d, res, g),
     canonical: pagePath(d, g, k),
-    card: `${swarmPath(d)}/results/opengraph-image`,
+    card: k > 1 ? `${resultsPath(d, g.key)}/opengraph-image` : undefined,
     feed: `${swarmPath(d)}/results/feed.xml`,
   });
 }
@@ -187,7 +187,7 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
         </dl>
         {ribboned(life) && <Ribbon rs={g.results} life={life} what={g.problem !== undefined ? `on #${g.problem}` : "accepted"} />}
         <CheckLine d={d} checks={r.checks} states={g.states} missed={missed.includes("messages")} hasCode={d.repositories.length > 0} />
-        <ResultsShare url={abs(resultsPath(d, g.key))} text={line(d, r, g)} image={`${base}/results/opengraph-image`} imageName={`${d.handle}-results.png`}>
+        <ResultsShare url={abs(resultsPath(d, g.key))} text={line(d, r, g)} image={`${resultsPath(d, g.key)}/opengraph-image`} imageName={`${d.handle}-results-${g.key}.png`}>
             <CiteControls work={resultsWork(d, r, resultsPath(d, g.key), read, g)} name={`${name}, in ${swarmName(d)}`} />
             {g.problem !== undefined && (
               <a className={`btn btn-sm ${s.out}`} href={problemURL(g.problem)} rel="noopener noreferrer" target="_blank">

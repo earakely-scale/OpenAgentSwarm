@@ -30,8 +30,9 @@ type Props = { params: Promise<SwarmParams> };
 const FEATURED = 6;
 /** The newest results the page shows whole; each problem's page has all of its own. */
 const LATEST = 8;
-/** Results beyond the problems shown here, or, in a swarm whose tasks name none, results shown before "all". */
+/** Results beyond the problems the page shows before it links to all of them. */
 const BEYOND = 6;
+/** Results a swarm whose tasks name no problem shows before it links to all of them. */
 const UNGROUPED = 30;
 
 const fmt = (n: number) => n.toLocaleString("en-US");
