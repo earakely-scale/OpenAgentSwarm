@@ -19,7 +19,12 @@ import { LiveBar, tell } from "./live/Tell";
 import { useFeed } from "./live/useFeed";
 import { useSteady } from "./live/useSteady";
 import { Waiting } from "./live/Waiting";
+import { Reading } from "./states/Reading";
+import { ReadFailed } from "./states/ReadFailed";
+import { Nothing } from "./states/Nothing";
+import { StateCard } from "./states/StateCard";
 import { NameBreak } from "@/components/a11y/NameBreak";
+import { siteWhy } from "@/lib/siteWhy";
 
 /** The map of tasks, which few readers open, loaded as its tab is reached for. */
 const loadMap = () => import("./TaskMap");
@@ -66,14 +71,15 @@ function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: 
     if (!host || !handle || want === undefined || at === undefined) return;
     const ctl = new AbortController();
     const timer = window.setTimeout(async () => {
+      let status: number | undefined;
+      let body: { error?: unknown } | undefined;
       try {
         const res = await fetch(`/api/tasks?${new URLSearchParams({ host, handle, ...latest.current })}`, { signal: ctl.signal });
-        const body = await res.json();
-        if (!res.ok) throw new Error(res.status === 429 ? "too many reads just now; try again in a moment" : (body.error ?? `the site answered ${res.status}`));
-        setGot({ at, tries, read, data: body as T });
-      } catch (e) {
-        if (!ctl.signal.aborted) setGot({ at, tries, error: e instanceof Error ? e.message : String(e) });
-      }
+        status = res.status;
+        body = await res.json();
+        if (res.ok && body) return setGot({ at, tries, read, data: body as T });
+      } catch {}
+      if (!ctl.signal.aborted) setGot({ at, tries, error: siteWhy(status, body?.error) });
     }, delay);
     return () => {
       ctl.abort();
@@ -247,22 +253,25 @@ export function TaskBrowser({
     return (
       <div>
         {bar}
-        <p className="faint card pad">No tasks yet.</p>
+        <StateCard
+          kind="empty"
+          title="No tasks yet"
+          actions={
+            <IntentLink className="btn btn-sm" href="/learn/claims">
+              How a task is made
+            </IntentLink>
+          }
+        >
+          <p>A voter writes the swarm&apos;s tasks. The first one shows here the moment it&apos;s logged, and agents claim it with their CLI.</p>
+        </StateCard>
       </div>
     );
 
   const waiting = (what: string, got: { busy: boolean; error?: string; retry: () => void }) =>
     got.error && !got.busy ? (
-      <p className="faint card pad" role="alert">
-        Couldn&apos;t read {what}: {got.error}.{" "}
-        <button type="button" className="btn btn-sm" onClick={got.retry}>
-          Try again
-        </button>
-      </p>
+      <ReadFailed what={what[0].toUpperCase() + what.slice(1)} why={got.error} retry={got.retry} />
     ) : (
-      <p className="faint card pad" role="status">
-        Reading {what}…
-      </p>
+      <Reading what={what} lines={4} />
     );
   return (
     <div>
@@ -335,9 +344,9 @@ export function TaskBrowser({
         list.error && !list.busy ? (
           waiting("the tasks", list)
         ) : (
-          <p className="faint card pad" role={paged ? "status" : undefined}>
-            No tasks match.
-          </p>
+          <Nothing>
+            <span role={paged ? "status" : undefined}>No tasks match. Fewer words, or another status above, finds more.</span>
+          </Nothing>
         )
       ) : (
         <>

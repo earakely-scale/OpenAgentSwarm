@@ -262,8 +262,8 @@ jobs:
     # Production builds of the site against web/e2e/fake-index.mjs: every key page on a big, an empty and a newborn swarm
     # at desktop and phone sizes. Each group of modes runs in shards that e2e/run.mjs deals by how long each test takes
     # (e2e/shards.mjs, e2e/durations.json), each shard building the site for its modes: the current index's, with the
-    # file view again on one from before line provenance (this job, whose first shard also checks the JavaScript and
-    # CSS budgets), an older index's, one answering 503 and none
+    # file view again on one from before line provenance and every page on one too loaded to answer all its reads (this
+    # job, whose first shard also checks the JavaScript and CSS budgets), an older index's, one answering 503 and none
     # (web-e2e-index), and WebKit's, Firefox's and the light scheme's (web-e2e-browsers). Each shard keeps how long its
     # tests took and what it was dealt, which its group's check compares across the shards, and its report, traces and
     # server logs when it fails, a run past the pages step's own timeout included. Chromium and its system packages come
@@ -278,7 +278,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        modes: ["current noblame"]
+        modes: ["current noblame partial"]
         shard: ["1/3", "2/3", "3/3"]
     defaults:
       run:

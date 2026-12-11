@@ -1,0 +1,37 @@
+/* Nothing in a part: a dashed frame, so it reads as a space left empty rather than as a card of content. */
+
+.nothing {
+  --tone: var(--text-3);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 14px 18px;
+  border: 1px dashed var(--line-2);
+  border-radius: var(--radius);
+  color: var(--tone);
+}
+
+.nothing p {
+  flex: 1 1 14em;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 14.5px;
+}
+
+.nothingAction {
+  font-size: 14px;
+}
+
+.nothingAction a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nothingAction a:hover {
+  color: var(--amber-2);
+}

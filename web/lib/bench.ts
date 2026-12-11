@@ -117,6 +117,12 @@ const timeline = (id: string): Promise<Read<Timeline>> =>
 
 const ref = (s: Summary): SwarmRef => ({ id: s.id, host: s.host, handle: s.handle, name: tidy(s.name) || s.handle });
 
+/**
+ * Why a swarm the bench couldn't read wasn't read, when the index didn't answer for it rather than lacks timelines: a
+ * group no swarm it read holds may be in that one, so its page is down, not missing.
+ */
+export const unread = (scope: Scope) => scope.skipped.find((x) => x.why !== "not found")?.why;
+
 /** Reads the followed swarms, or the one `only` names, and walks every task's steps into each agent's record. */
 export async function loadScope(only?: { host: string; handle: string }): Promise<Read<Scope>> {
   const list = await followed();

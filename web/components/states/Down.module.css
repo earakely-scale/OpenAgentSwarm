@@ -1,0 +1,28 @@
+/* What a page that couldn't be read adds to its state: when it tries again, and where to read what's down. */
+
+.retryNote {
+  flex-basis: 100%;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 18px;
+  font-size: 14px;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.links a:hover {
+  color: var(--amber-2);
+}

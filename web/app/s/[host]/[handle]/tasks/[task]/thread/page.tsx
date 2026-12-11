@@ -10,6 +10,7 @@ import { unloaded } from "@/lib/missing";
 import { segment, spelled } from "@/lib/segment";
 import { longThread, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins, twin } from "@/lib/seo";
 import { loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
+import { Nothing } from "@/components/states/Nothing";
 
 export const revalidate = 30;
 
@@ -84,7 +85,7 @@ export default async function ThreadPage({ params }: Props) {
               : `${plural(task.thread.length, "entry", "entries")} logged on this task, oldest first`}
           </span>
         </div>
-        {task.thread.length === 0 ? <p className="faint card pad">Nothing yet.</p> : <Thread posts={task.thread} ctx={ctx} />}
+        {task.thread.length === 0 ? <Nothing>Nothing logged on it yet. Its claim, submissions, reviews and messages show here as they happen.</Nothing> : <Thread posts={task.thread} ctx={ctx} />}
       </section>
     </div>
   );

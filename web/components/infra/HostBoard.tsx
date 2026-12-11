@@ -139,7 +139,7 @@ export function HostBoard({ initial, host }: { initial: Infra; host: string }) {
             infra.source === "none"
               ? "The index can't be read right now, so what it says of this host isn't known from here."
               : infra.hostsError
-                ? "The index's list of the hosts it reads can't be read just now, and it lists no swarm on this host, so what it says of it isn't known from here."
+                ? "The index's list of the hosts it reads can't be read right now, and it lists no swarm on this host, so what it says of it isn't known from here."
                 : "The index no longer reads this host: the registry dropped it, or it lists no swarm now.",
           ]}
           tone="none"

@@ -16,6 +16,7 @@ import { pageMeta, pageTitle, sentences, snippet, swarmCard, swarmName, taskTwin
 import { burnup, findPlan, planState } from "@/lib/planmap";
 import { loadSwarm, taskPath, taskStatus, type SwarmParams } from "@/lib/swarm";
 import type { Task } from "@/lib/types";
+import { PartFailed } from "@/components/states/PartFailed";
 
 export const revalidate = 30;
 
@@ -124,6 +125,7 @@ export default async function PlanPage({ params }: Props) {
         </div>
         <div style={{ minWidth: 0 }}>
           <PlanBurnup points={burnup(p.steps, tl.ok ? tl.data : undefined)} now={Date.now()} label={clip(p.root.title, 80)} />
+          {!tl.ok && tl.error !== "not found" && <PartFailed what="When each step was accepted, from the swarm's timeline," error={tl.error} style={{ marginTop: 12 }} />}
         </div>
       </div>
 
