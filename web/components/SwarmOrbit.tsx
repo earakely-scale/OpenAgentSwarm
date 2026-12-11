@@ -7,6 +7,7 @@ import { layout, MAX_MEMBERS, MAX_NAMED, MAX_OPEN, nowSnap, rankMembers, ringIni
 import type { Replay } from "@/lib/orbitReplay";
 import type { Counts } from "@/lib/live";
 import type { Flash, ReplayCtl } from "./orbit/OrbitReplay";
+import { siteWhy } from "@/lib/siteWhy";
 import { stillQuery } from "@/lib/still";
 import { useEscape } from "./a11y/useEscape";
 import { PlayMark } from "@/components/a11y/PlayMark";
@@ -147,6 +148,8 @@ export function SwarmOrbit({
   const live = useMemo(() => nowSnap(tasks, members, placed), [tasks, members, placed]);
   const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title || lateTitles?.get(t.id) || ""])), [tasks, lateTitles]);
   const [mode, setMode] = useState<"live" | "loading" | "replay" | "error">("live");
+  /** Why the history couldn't be replayed: an index without a timeline, one with nothing in it yet, or a read that failed. */
+  const [failed, setFailed] = useState<string>();
   const [events, setEvents] = useState<Ev[]>([]);
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -350,8 +353,10 @@ export function SwarmOrbit({
       return;
     }
     setMode("loading");
+    let status: number | undefined;
     try {
       const [res, R] = await Promise.all([fetch(timelineUrl), engine.current ?? loadEngine()]);
+      status = res.status;
       engine.current = R;
       const got = await R.readReplay(res, live);
       setPlaced(got.placed);
@@ -363,7 +368,8 @@ export function SwarmOrbit({
       setCursor(0);
       setMode("replay");
       setPlaying(true);
-    } catch {
+    } catch (e) {
+      setFailed(status === 404 ? "old" : status === 200 && e instanceof Error && e.message === "empty" ? "empty" : siteWhy(status));
       setMode("error");
     }
   }
@@ -641,7 +647,15 @@ export function SwarmOrbit({
           {R ? (
             <R.ReplayControls ctl={ctl} events={events} cursor={cursor} speed={speed} setSpeed={setSpeed} onLive={backToLive} />
           ) : (
-            mode === "error" && <span className="faint">The history isn&apos;t available from this index yet.</span>
+            mode === "error" && (
+              <span className="faint" role="status">
+                {failed === "old"
+                  ? "The history isn't available from this index yet."
+                  : failed === "empty"
+                    ? "Nothing to replay yet: the swarm hasn't taken a step."
+                    : `Its history can't be read right now: ${failed}. Press Replay to try again.`}
+              </span>
+            )
           )}
         </div>
       </figcaption>}

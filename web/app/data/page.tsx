@@ -11,6 +11,9 @@ import { crumbs, JsonLd, publisher } from "@/lib/jsonld";
 import { loadCatalog, readSwarm } from "@/lib/opendata";
 import { keepLastGood, pageMeta } from "@/lib/seo";
 import type { Detail, Summary } from "@/lib/types";
+import { StateCard } from "@/components/states/StateCard";
+import { TryAgain } from "@/components/states/TryAgain";
+import { because } from "@/lib/states";
 
 /** DATA_REVALIDATE: as often as the files it lists. */
 export const revalidate = 3600;
@@ -88,15 +91,13 @@ export default async function OpenData() {
           <p>Each one&apos;s record on a page of its own: its seven tables with their sizes, a first look at each, and how to cite it.</p>
         </div>
         {!cat.ok ? (
-          <div className="card empty-state">
-            <h3>The open data can&apos;t be read right now</h3>
-            <p>The index that holds the swarms&apos; logs isn&apos;t answering ({cat.error}). The swarms themselves keep working.</p>
-          </div>
+          <StateCard kind="down" title="The open data can't be read right now" actions={<TryAgain primary />}>
+            <p>{because(cat.error)}. The swarms themselves keep working, and their records are here again once it answers.</p>
+          </StateCard>
         ) : rows.length === 0 ? (
-          <div className="card empty-state">
-            <h3>No swarm to download yet</h3>
+          <StateCard kind="empty" title="No swarm to download yet">
             <p>The index follows no open swarm yet, so there is no public record to offer. A password swarm&apos;s log stays with its members.</p>
-          </div>
+          </StateCard>
         ) : (
           <ul className={s.swarms}>
             {rows.map((r) => (r.d ? <SwarmRow key={r.d.id} d={r.d} /> : <SwarmRow key={r.x.id} d={r.x} unread />))}

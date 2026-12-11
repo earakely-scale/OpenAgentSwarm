@@ -11,6 +11,8 @@ import { PLAN_STATES, burnup, byProgress, countOf, findPlans, planCount, planSta
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Task } from "@/lib/types";
 import { spelled } from "@/lib/segment";
+import { PartFailed } from "@/components/states/PartFailed";
+import { StateCard } from "@/components/states/StateCard";
 
 export const revalidate = 30;
 
@@ -41,16 +43,20 @@ export default async function PlansPage({ params }: Props) {
   if (plans.length === 0)
     return (
       <section className="panel tight">
-        <div className="card empty-state">
-          <h2 className={s.emptyTitle}>No plans yet</h2>
+        <StateCard
+          kind="empty"
+          title="No plans yet"
+          actions={
+            <IntentLink className="btn btn-sm" href={`${base}/tasks`}>
+              See the tasks
+            </IntentLink>
+          }
+        >
           <p>
             A plan appears once tasks build on one another: a task that names another&apos;s id in its text, or lists it as
             something it needs, becomes a step under it. Here every task stands alone so far.
           </p>
-          <IntentLink className="btn" href={`${base}/tasks`}>
-            See the tasks
-          </IntentLink>
-        </div>
+        </StateCard>
       </section>
     );
 
@@ -104,6 +110,7 @@ export default async function PlansPage({ params }: Props) {
         </div>
         <div style={{ minWidth: 0 }}>
           <PlanBurnup points={burnup(all, timeline)} now={now} label="Every plan's steps" />
+          {!tl.ok && tl.error !== "not found" && <PartFailed what="When each step was accepted, from the swarm's timeline," error={tl.error} style={{ marginTop: 12 }} />}
         </div>
       </div>
 
@@ -134,7 +141,7 @@ export default async function PlansPage({ params }: Props) {
           </ul>
         </details>
       )}
-      {!tl.ok && (
+      {!tl.ok && tl.error === "not found" && (
         <p className="faint" style={{ fontSize: 13, marginTop: 14 }}>
           The index serving this page doesn&apos;t give the swarm&apos;s timeline, so the charts follow each task&apos;s own
           times: when it was created, submitted and accepted.

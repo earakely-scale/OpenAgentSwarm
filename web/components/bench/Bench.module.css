@@ -154,11 +154,6 @@
   max-width: 52em;
 }
 
-.emptyTitle {
-  font-size: 22px;
-  margin-bottom: 8px;
-}
-
 /* The record: every review decision on a time line */
 
 .record {

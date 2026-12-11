@@ -10,6 +10,10 @@ export const XSS: string[];
 export const MATH: string;
 /** Newborn's first task's title: a dollar amount and brackets that aren't a tag. */
 export const PRIZED: string;
+/** On big, a member and a task whose own reads answer 503, and a declaration whose definition read answers 500. */
+export const UNREAD: { swarm: string; member: string; task: string; decl: string };
+/** The reads an index too loaded to answer every one leaves out under /partial. */
+export const PARTIAL: RegExp;
 /** A newcomer of one swarm that joins a moment after it is first asked for. */
 export const ARRIVAL: { swarm: string; id: string; afterMs: number; idleMs: number };
 /** Newcomers of one swarm that join a moment after they are first asked for, then work through a script of steps. */

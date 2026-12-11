@@ -18,6 +18,8 @@ import { activitySeries, loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { spelled } from "@/lib/segment";
 import { WorkPointer } from "@/components/WorkPointer";
+import { Nothing } from "@/components/states/Nothing";
+import { PartFailed } from "@/components/states/PartFailed";
 
 export const revalidate = 30;
 
@@ -81,6 +83,7 @@ export default async function ProgressPage({ params }: Props) {
       <JsonLd data={sectionCrumbs(d, "The story so far", "progress")} />
       <div className="col-main">
         <WorkPointer d={d} about="This is how its work went, from its log: who did what, and when." />
+        {!tl.ok && tl.error !== "not found" && <PartFailed what="Its story and how its work flows, from the swarm's timeline," error={tl.error} style={{ marginTop: 16 }} />}
         {story.length > 2 && (
           <section className="panel tight">
             <div className="section-title">
@@ -130,7 +133,9 @@ export default async function ProgressPage({ params }: Props) {
             </span>
           </div>
           {days.size === 0 ? (
-            <p className="faint card pad">Nothing accepted yet.</p>
+            <Nothing action={<IntentLink href="/learn/review">How review works →</IntentLink>}>
+              Nothing accepted yet. Each piece of work shows here, by day, once another member reviews it and takes it.
+            </Nothing>
           ) : (
             [...days.entries()].map(([day, list]) => (
               <div key={day} className="day">

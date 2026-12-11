@@ -6,6 +6,7 @@ import { isLanding, setLanding } from "@/lib/landing";
 import { isBusy, isLeaving, leave } from "@/lib/leaving";
 import type { LiveEvent } from "@/lib/live";
 import type { FeedSnap } from "./live/feed";
+import { readAgain } from "@/lib/readAgain";
 import { heldStill } from "@/lib/still";
 
 /** When the page last read the index again, whichever part of it asked: each refresh puts off the next scheduled one. */
@@ -210,9 +211,10 @@ const SOON_TRIES = 2;
  * Keeps a page current. A swarm's page whose parts follow its events (follow) is read again only for what they can't
  * show: soon after the feed missed events, once soon after a read that was behind when it came, soon after an event
  * a part says the rest of the page would contradict it over, and otherwise at most every few minutes, once something
- * no part shows arrived or a lease the page shows ran out. A page that follows nothing, or whose feed is down, reads
- * the index every `seconds` while it's visible, and as soon as a tab hidden that long is seen again. Every read waits
- * for the reader to be still (refresh), and none goes out while they hold the site still (lib/still.ts).
+ * no part shows arrived or a lease the page shows ran out. A page that follows nothing, whose feed is down or one of
+ * whose parts couldn't be read (lib/readAgain.ts), reads the index every `seconds` while it's visible, and as soon as
+ * a tab hidden that long is seen again. Every read waits for the reader to be still (refresh), and none goes out while
+ * they hold the site still (lib/still.ts).
  */
 export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   const router = useRouter();
@@ -239,6 +241,12 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   }, []);
   useEffect(() => setLanding(reading), [reading]);
   useEffect(() => {
+    readAgain.scheduling++;
+    return () => {
+      readAgain.scheduling--;
+    };
+  }, []);
+  useEffect(() => {
     refreshedAt = Date.now();
     wanted = 0;
     let behind = false;
@@ -254,7 +262,7 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
         soonOn = f?.soon;
         soonTries = 0;
       }
-      if (!f || f.down) {
+      if (!f || f.down || readAgain.unread) {
         if (now - refreshedAt >= seconds * 1000) refresh(router);
       } else if (wanted > refreshedAt) refresh(router);
       else if (f.unshown && !behind && f.unshown.received - refreshedAt < BEHIND_MS) {

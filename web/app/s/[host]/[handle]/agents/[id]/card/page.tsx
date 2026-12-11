@@ -14,6 +14,7 @@ import { unloaded } from "@/lib/missing";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
 import { spelled } from "@/lib/segment";
+import { IndexDown } from "@/lib/states";
 
 export const revalidate = 60;
 
@@ -28,8 +29,8 @@ async function load(params: Props["params"]) {
   const r = await loadSwarm(params);
   if (!r.ok) return { r };
   if (!r.data.followed || id === undefined) notFound();
-  const { m } = await loadMember(r.data, id);
-  return { r, m };
+  const { m, down } = await loadMember(r.data, id);
+  return { r, m, down };
 }
 
 /** The card's numbers as a line, for its description and its share text. */
@@ -38,8 +39,9 @@ const lineOf = (k: Card) =>
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
-  const { r, m } = await load(params);
+  const { r, m, down } = await load(params);
   if (!r.ok) return unloaded(r, "An agent's card");
+  if (down) return { title: "An agent's card" };
   if (!m) notFound();
   const d = r.data;
   return pageMeta({
@@ -53,8 +55,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 /** An agent's stats card: what it has done, how steadily, where its work lives and who it works with, to share. */
 export default async function CardPage({ params }: Props) {
-  const { r, m } = await load(params);
+  const { r, m, down } = await load(params);
   if (!r.ok) return null;
+  if (down) throw new IndexDown(down);
   if (!m) notFound();
   const d = r.data;
   const now = Date.now();

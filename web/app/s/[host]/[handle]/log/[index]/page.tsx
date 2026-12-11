@@ -19,6 +19,7 @@ import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import { actionKind, EXT, metaFieldOf, swarmMeta } from "@/lib/verify/message";
 import { spelled } from "@/lib/segment";
 import { readNamed } from "@/lib/unnamed";
+import { StateCard } from "@/components/states/StateCard";
 
 export const revalidate = 30;
 
@@ -64,10 +65,9 @@ export default async function EntryPage({ params }: Props) {
   if (!e?.ok) {
     keepLastGood({ ok: false, error: e?.error ?? "unknown" }, "the swarm's host", e?.down ? HOST_FAILED.down : HOST_FAILED.unread);
     return (
-      <p className="faint card pad">
-        {e?.down ? "The swarm's host isn't answering" : "The swarm's host answered with nothing this site can read as its log"} ({e?.error}), so this
-        entry can&apos;t be shown right now.
-      </p>
+      <StateCard kind="down" title="This entry can't be read right now" style={{ marginTop: 24 }}>
+        <p>{e?.down ? "The swarm's host, which keeps its log, isn't answering." : "The swarm's host answered with nothing this site can read as its log."}</p>
+      </StateCard>
     );
   }
   const v = e.entry;

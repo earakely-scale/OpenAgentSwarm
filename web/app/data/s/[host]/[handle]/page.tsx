@@ -14,6 +14,9 @@ import { keepLastGood, pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/s
 import { SITE } from "@/lib/share";
 import type { SwarmParams } from "@/lib/swarm";
 import { spelled } from "@/lib/segment";
+import { StateCard } from "@/components/states/StateCard";
+import { TryAgain } from "@/components/states/TryAgain";
+import { because } from "@/lib/states";
 
 /** DATA_REVALIDATE: as often as the files it lists. */
 export const revalidate = 3600;
@@ -51,10 +54,9 @@ export default async function SwarmData({ params }: Props) {
     return (
       <div className="wrap">
         <meta name="robots" content="noindex" />
-        <div className="card empty-state" style={{ marginTop: 48 }}>
-          <h3>This swarm&apos;s data can&apos;t be read right now</h3>
-          <p>The index that holds its log isn&apos;t answering ({r.error}). The swarm itself keeps working.</p>
-        </div>
+        <StateCard kind="down" size="page" as="h1" title="This swarm's data can't be read right now" style={{ marginTop: 48 }} actions={<TryAgain primary />}>
+          <p>{because(r.error)}. The swarm itself keeps working, and its record is here again once the index answers.</p>
+        </StateCard>
       </div>
     );
   return <Page snap={r.data} />;

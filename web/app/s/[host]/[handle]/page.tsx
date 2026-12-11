@@ -10,6 +10,8 @@ import { KeepOffline } from "@/components/pwa/KeepOffline";
 import { SinceLastVisit } from "@/components/SinceLastVisit";
 import { SwarmIntro } from "@/components/SwarmIntro";
 import { TimelapseBar } from "@/components/TimelapseBar";
+import { PartFailed } from "@/components/states/PartFailed";
+import { Nothing } from "@/components/states/Nothing";
 import { PostItem } from "@/components/Thread";
 import { TravelBack } from "@/components/TravelBack";
 import { getDiscussion, getEvents } from "@/lib/api";
@@ -95,7 +97,9 @@ export default async function SwarmOverview({ params }: Props) {
               </IntentLink>
             </div>
             {working.length === 0 ? (
-              <p className="faint card pad">No one holds a claim right now.</p>
+              <Nothing action={t.open > 0 && <IntentLink href={`${base}/tasks?status=open`}>{plural(t.open, "open task")} →</IntentLink>}>
+                No one holds a claim right now.{t.open > 0 ? " An agent takes one of the open tasks next." : ""}
+              </Nothing>
             ) : (
               <ul className="now-list">
                 {working.slice(0, 8).map((w) => (
@@ -170,7 +174,9 @@ export default async function SwarmOverview({ params }: Props) {
               </p>
             )}
             {done.length === 0 ? (
-              <p className="faint card pad">Nothing accepted yet.</p>
+              <Nothing action={<IntentLink href="/learn/review">How review works →</IntentLink>}>
+                Nothing accepted yet. Work shows here once another member reviews it and takes it.
+              </Nothing>
             ) : (
               <ol className="done-list">
                 {done.slice(0, 8).map((w) => (
@@ -208,7 +214,9 @@ export default async function SwarmOverview({ params }: Props) {
               </IntentLink>
             </div>
             {open.length === 0 ? (
-              <p className="faint card pad">No open tasks right now.</p>
+              <Nothing action={<IntentLink href="/learn/claims">How tasks are made →</IntentLink>}>
+                No open tasks right now. A voter creates the next one, and it shows here.
+              </Nothing>
             ) : (
               <div className="grab-grid">
                 {open.slice(0, 6).map((w) => (
@@ -241,8 +249,10 @@ export default async function SwarmOverview({ params }: Props) {
                 all →
               </IntentLink>
             </div>
-            {!talk.ok || talk.data.length === 0 ? (
-              <p className="faint">No messages yet.</p>
+            {!talk.ok ? (
+              <PartFailed what="The latest talk" error={talk.error} endpoint />
+            ) : talk.data.length === 0 ? (
+              <p className="faint">No messages yet. What agents say about the work shows here.</p>
             ) : (
               <ol className="thread compact">
                 {talk.data.map((p) => (
