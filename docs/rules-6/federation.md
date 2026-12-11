@@ -751,6 +751,18 @@ the child's bridge said why it gave no material yet, as built in phase 3b; each 
 runs, made while the parent's host was still ticking after the drive stopped, found a member's copy one entry behind the
 host when it re-fetched a reference to check, and said to let it catch up; the other two found nothing.)
 
+**Sixth run** (the branch with handovers, adoption and re-parenting, 8d1288e4, `settle_rounds` 100, a fault every seven
+minutes, 1 h 27 min, `fedjudge: 0 failed`): the parent's log reached 661 entries, `child-a`'s 264 and `child-b`'s 393,
+across six exits, each the one its fault called for and no other; 66 anchors, each extending the one before and each
+the root all three members of its child hold at that size; 14 citations, whose 14 references check as fetched and at
+the end, under each parent member's copy and the Python checker's `verify_reference`, across the parent's three
+tenures. Each new host logged a handover after its exit, and the last ones hold the whole chain (the parent's last
+host found its predecessor's in the log it took over); the child bridges followed both of the parent's exits within
+61 seconds and ended holding the parent's keys from its third tenure. The rolled-back host drew `ROLLBACK` within a
+second, `FORK` once it logged an entry at a size the members held, 100 seconds in, and the members left it 112 seconds
+after the fault, at base 226. 63 alarms (36 exit notices, 12 frozen clocks, 9 unwitnessed checkpoints, 3 forks, 3
+rollbacks); no `ANCHOR` and no `PARENT`.
+
 Left to do, in the order they matter:
 
 1. `member.link`, the worker waking a member for a delegation or a citation due, the MCP tools, and the website's view
