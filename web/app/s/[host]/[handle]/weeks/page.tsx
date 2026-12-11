@@ -86,27 +86,29 @@ export default async function WeeksPage({ params }: Props) {
         <>
           <div className="card pad" style={{ marginTop: 18 }}>
             <h3 className="card-title">Work accepted each week</h3>
-            <ol className={`dg-weeksChart${dense ? ` dg-dense` : ""}`}>
-              {chart.map(({ week, report }) => (
-                <li key={week.key} className={report.current ? "dg-soFar" : undefined}>
-                  <IntentLink href={weekPath(d, week.key)}>
-                    <b>{report.counts.accepted.toLocaleString("en-US")}</b>
-                    <span className="sr-only"> accepted in </span>
-                    <i className="dg-track" aria-hidden="true">
-                      <span style={{ height: `${Math.max(1.5, (report.counts.accepted / max) * 100)}%` }} />
-                    </i>
-                    <small>W{week.n}</small>
-                    <span className="sr-only">
-                      , {weekSpan(week)}
-                      {report.current ? ", so far" : ""}
-                    </span>
-                  </IntentLink>
-                </li>
-              ))}
-            </ol>
-            <div className="dg-weeksAxis" aria-hidden="true">
-              <span>{weekSpan(chart[0].week)}</span>
-              {chart.length > 1 && <span>{chart.at(-1)!.report.current ? "this week, so far" : weekSpan(chart.at(-1)!.week)}</span>}
+            <div className={`dg-plot${dense ? ` dg-dense` : ""}`}>
+              <ol className={`dg-weeksChart${dense ? ` dg-dense` : ""}`}>
+                {chart.map(({ week, report }) => (
+                  <li key={week.key} className={report.current ? "dg-soFar" : undefined}>
+                    <IntentLink href={weekPath(d, week.key)}>
+                      <b>{report.counts.accepted.toLocaleString("en-US")}</b>
+                      <span className="sr-only"> accepted in </span>
+                      <i className="dg-track" aria-hidden="true">
+                        <span style={{ height: `${Math.max(1.5, (report.counts.accepted / max) * 100)}%` }} />
+                      </i>
+                      <small>W{week.n}</small>
+                      <span className="sr-only">
+                        , {weekSpan(week)}
+                        {report.current ? ", so far" : ""}
+                      </span>
+                    </IntentLink>
+                  </li>
+                ))}
+              </ol>
+              <div className="dg-weeksAxis" aria-hidden="true">
+                <span>{weekSpan(chart[0].week)}</span>
+                {chart.length > 1 && <span>{chart.at(-1)!.report.current ? "this week, so far" : weekSpan(chart.at(-1)!.week)}</span>}
+              </div>
             </div>
           </div>
 

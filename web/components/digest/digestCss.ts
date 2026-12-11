@@ -190,8 +190,13 @@ a.dg-wday:hover {
   color: var(--text-3);
 }
 .dg-by .avatar {
-  vertical-align: middle;
-  margin-right: 7px;
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 9px;
+  vertical-align: baseline;
+  margin-right: 6px;
 }
 .dg-by a {
   color: var(--text-2);
@@ -287,6 +292,12 @@ a.dg-decl:hover {
   font-size: 12.5px;
   overflow-wrap: anywhere;
   min-width: 0;
+}
+.dg-decl small {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
 }
 .dg-links {
   display: flex;
@@ -719,9 +730,18 @@ a.dg-pin:hover {
 .dg-weeksChart .dg-soFar .dg-track span {
   background: repeating-linear-gradient(135deg, var(--amber) 0 4px, color-mix(in srgb, var(--amber) 45%, transparent) 4px 8px);
 }
+.dg-plot:not(.dg-dense) {
+  width: fit-content;
+  max-width: 100%;
+}
+.dg-plot:not(.dg-dense) .dg-weeksChart {
+  min-width: 100%;
+  justify-content: space-between;
+}
 .dg-weeksAxis {
   display: flex;
   justify-content: space-between;
+  gap: 16px;
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-3);
@@ -739,6 +759,41 @@ a.dg-pin:hover {
   .dg-who td:nth-child(7),
   .dg-who th:nth-child(7) {
     display: none;
+  }
+}
+
+/* A phone keeps who did the work, and how much was accepted and reviewed, beside each name. */
+@media (max-width: 560px) {
+  .dg-who td:nth-child(5),
+  .dg-who th:nth-child(5),
+  .dg-who td:nth-child(8),
+  .dg-who th:nth-child(8) {
+    display: none;
+  }
+}
+
+/* A thumb's target: every link that stands on its own, 44px tall at least. */
+@media (pointer: coarse) {
+  .dg-links a,
+  .dg-groupHead a,
+  a.dg-newsDay,
+  a.dg-decl,
+  a.dg-pin,
+  .dg-compare thead a,
+  .dg-debateTop > a,
+  .dg-who th[scope="row"] a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  a.dg-pin {
+    min-width: 44px;
+    justify-content: center;
+    margin-right: 10px;
+  }
+  .dg-hlTitle a {
+    display: block;
+    padding: 11px 0;
   }
 }
 `;

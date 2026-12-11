@@ -277,7 +277,7 @@ export async function WeekView({ x }: { x: Loaded }) {
               <h2 id="who">Who did what</h2>
               <p>the agents by work accepted, then reviews given</p>
             </div>
-            <WhoDid d={d} agents={withSpeakers(r, spoke, days.harnessOf)} said={spoke} complete={reads.said.complete} />
+            <WhoDid d={d} r={r} agents={withSpeakers(r, spoke, days.harnessOf)} said={spoke} complete={reads.said.complete} />
           </section>
 
           <section className={s.section} aria-labelledby="code">
@@ -308,7 +308,7 @@ export async function WeekView({ x }: { x: Loaded }) {
           {r.joins.length > 0 && <Joins d={d} f={r} word="week" />}
           <section className="card pad">
             <h2 className="card-title">{r.current ? "Open and waiting now" : "Open and waiting as the week ended"}</h2>
-            <OpenLine d={d} open={stuck.open} review={stuck.review.length} held={stuck.held.length} current={r.current} />
+            <OpenLine d={d} open={stuck.open} review={stuck.review.length} held={stuck.held.length} current={r.current} then={historyAt} />
             <StuckList d={d} stuck={stuck} end={r.current ? now : r.end} today={r.current} />
           </section>
           {r.proposals.length > 0 && <Votes d={d} list={r.proposals} />}

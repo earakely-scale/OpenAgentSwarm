@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import { Term } from "@/components/glossary/Term";
-import { DigestStyle } from "./DigestStyle";
 import { notFound } from "next/navigation";
 import { CopyLink } from "@/components/CopyLink";
 import { CodeDayView, DateStrip, dayPath, HourBars, Sentence, StuckList, VersusList } from "@/components/days/DayBits";
@@ -8,8 +6,10 @@ import s from "@/components/days/Days.module.css";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { ItemKeys } from "@/components/keys/ItemKeys";
+import { Term } from "@/components/glossary/Term";
 import { DayLive } from "@/components/live/DayLive";
 import { proposalKind } from "@/components/ProposalBits";
+import { StateCard } from "@/components/states/StateCard";
 import { loadDays } from "@/lib/dayRead";
 import { acts, dateLabel, hhmm, numbersLine, parseKey, stuckAt, stuckNow, textOf, versus, type DayFacts } from "@/lib/days";
 import { dayReport, spanWord } from "@/lib/digest";
@@ -17,20 +17,22 @@ import { clip, harness, plural, swarmPath } from "@/lib/format";
 import { isoSeconds } from "@/lib/history";
 import { weekOf } from "@/lib/isoWeek";
 import { JsonLd, publisher, swarmCrumbs, swarmRef, type Node } from "@/lib/jsonld";
-import { dayChanged, pageMeta, pageTitle, sentences, snippet, swarmName } from "@/lib/seo";
+import { dayChanged, pageMeta, pageTitle, sectionMeta, sentences, snippet, swarmName } from "@/lib/seo";
 import { SITE } from "@/lib/share";
 import { segment } from "@/lib/segment";
 import { IndexDown } from "@/lib/states";
 import { agentPath, loadSwarm, proposalStatus, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { ByProblem, Compare, Debates, Firsts, Highlights, NewDecls, Numbers, OpenLine, WhoDid } from "./DigestBits";
+import { DigestStyle } from "./DigestStyle";
 import { tell } from "./report";
 
 /** A swarm's days feed, which every day's page names. */
 export const daysFeed = (d: { host: string; handle: string }) => `${swarmPath(d)}/days/feed.xml`;
 export const weekPath = (d: { host: string; handle: string }, key: string) => `${swarmPath(d)}/weeks/${key}`;
 
-/** The swarm and the day a date names, or why there is none: a date it hasn't lived, or an index without a timeline. */
+/** The swarm and the day a date names, or why there is none: a date it hasn't lived, or an index without a timeline,
+ * where today's page, a tab of every swarm, says so (`old`) and a dated day isn't there. */
 export async function loadDay(params: Promise<SwarmParams>, date: string | undefined) {
   const r = await loadSwarm(params);
   if (!r.ok) {
@@ -44,8 +46,9 @@ export async function loadDay(params: Promise<SwarmParams>, date: string | undef
   if (!key) notFound();
   const days = await loadDays(r.data, now);
   if (!days.ok) {
-    if (days.error === "not found") notFound();
-    return { down: days.error };
+    if (days.error !== "not found") return { down: days.error };
+    if (date === undefined) return { old: r.data };
+    notFound();
   }
   const f = days.data.byKey.get(key);
   if (!f) notFound();
@@ -57,6 +60,7 @@ type Loaded = Awaited<ReturnType<typeof loadDay>>;
 /** A day's metadata: its headline and numbers, and its dated address, which today's page names as its own too, with
  * the dated page's card (`today`), since a page that names its address loses the card a parent route draws. */
 export function dayMeta(x: Loaded, today = false): Metadata {
+  if (x?.old) return sectionMeta(x.old, "Today", "today", `Today in ${swarmName(x.old)}, told from its log.`, { empty: true });
   if (!x || "down" in x) return { title: "A day" };
   const { d, f } = x;
   const head = textOf(f.headline.parts);
@@ -79,6 +83,22 @@ export function dayMeta(x: Loaded, today = false): Metadata {
 export async function DayView({ x }: { x: Loaded }) {
   if (!x) return null;
   if ("down" in x) throw new IndexDown(x.down!);
+  if (x.old)
+    return (
+      <StateCard
+        kind="old"
+        as="h1"
+        title="Today can't be told from this index yet"
+        style={{ marginTop: 28 }}
+        actions={
+          <IntentLink href={`${swarmPath(x.old)}/progress`} className="btn btn-sm">
+            See its story
+          </IntentLink>
+        }
+      >
+        <p>This index doesn&apos;t give the swarm&apos;s timeline, which its days are told from. Its Story and Talk pages show what it has done.</p>
+      </StateCard>
+    );
   const { d, days, tl, f, now } = x;
   const base = swarmPath(d);
   const r = dayReport(days, f, now);
@@ -235,7 +255,7 @@ export async function DayView({ x }: { x: Loaded }) {
               <h2 id="who">Who did what</h2>
               <p>the agents by work accepted, then reviews given</p>
             </div>
-            <WhoDid d={d} agents={withSpeakers(f, spoke, days.harnessOf)} said={spoke} complete={reads.said.complete} />
+            <WhoDid d={d} r={r} agents={withSpeakers(f, spoke, days.harnessOf)} said={spoke} complete={reads.said.complete} />
           </section>
 
           <section className={s.section} aria-labelledby="code">
@@ -266,7 +286,7 @@ export async function DayView({ x }: { x: Loaded }) {
           {f.joins.length > 0 && <Joins d={d} f={f} />}
           <section className="card pad">
             <h2 className="card-title">{f.today ? "Open and waiting now" : "Open and waiting at midnight"}</h2>
-            <OpenLine d={d} open={stuck.open} review={stuck.review.length} held={stuck.held.length} current={f.today} />
+            <OpenLine d={d} open={stuck.open} review={stuck.review.length} held={stuck.held.length} current={f.today} then={historyAt} />
             <StuckList d={d} stuck={stuck} end={f.today ? now : f.end} today={f.today} />
           </section>
           <section className="card pad">

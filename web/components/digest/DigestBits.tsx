@@ -144,14 +144,24 @@ export function kindWord(kind: string, count: number) {
   return label.endsWith("s") ? label + "es" : label + "s";
 }
 
-/** A declaration's chip, linked to the search for it by name, which finds where it is declared. */
-function DeclChip({ d, x, bare }: { d: Where; x: PatchDecl; bare?: boolean }) {
+/** A declaration's chip, linked to the search for it by name, which finds where it is declared; `file` names the
+ * file too, for a name declared in more than one. */
+function DeclChip({ d, x, bare, file }: { d: Where; x: PatchDecl; bare?: boolean; file?: boolean }) {
   return (
     <IntentLink className="dg-decl" href={searchHref(d, x.name, "decls")} title={`${x.kind} ${x.name}, in ${x.path}`}>
       {!bare && <i>{Object.hasOwn(DECL_KIND_LABEL, x.kind) ? DECL_KIND_LABEL[x.kind] : x.kind}</i>}
       <bdi>{clip(x.name, 60)}</bdi>
+      {file && <small>{clip(x.path.split("/").at(-1) ?? x.path, 40)}</small>}
     </IntentLink>
   );
+}
+
+/** The names declared more than once among these, each in a file of its own. */
+function namedTwice(list: PatchDecl[]) {
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const x of list) (seen.has(x.name) ? twice : seen).add(x.name);
+  return twice;
 }
 
 /** How many declarations a highlight names before the rest are counted. */
@@ -242,8 +252,8 @@ export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { 
                     Added {plural(h.decls.length, "declaration")}
                     {h.declsCut ? " at least" : ""}:
                   </span>
-                  {h.decls.slice(0, HL_DECLS).map((x) => (
-                    <DeclChip key={x.path + x.name} d={d} x={x} />
+                  {h.decls.slice(0, HL_DECLS).map((x, _, shown) => (
+                    <DeclChip key={x.path + x.name} d={d} x={x} file={namedTwice(shown).has(x.name)} />
                   ))}
                   {h.decls.length > HL_DECLS && <span>and {n(h.decls.length - HL_DECLS)} more</span>}
                 </div>
@@ -487,8 +497,8 @@ export function NewDecls({ d, r, code, failed }: { d: Where; r: Report; code: Co
             <div key={k} className="dg-kindRow">
               <h3>{kindWord(k, c)}</h3>
               <div className="dg-decls">
-                {names.slice(0, NAMES).map((x) => (
-                  <DeclChip key={x.path + x.name} d={d} x={x} bare />
+                {names.slice(0, NAMES).map((x, _, shown) => (
+                  <DeclChip key={x.path + x.name} d={d} x={x} bare file={namedTwice(shown).has(x.name)} />
                 ))}
                 {names.length > NAMES && <span>and {n(names.length - NAMES)} more</span>}
               </div>
@@ -605,12 +615,12 @@ const AGENTS = 10;
 
 /** Who did what: the agents by work accepted, then reviews given, with what else they did, and each one's share of
  * the work accepted as a bar. */
-export function WhoDid({ d, agents, said, complete }: { d: Where; agents: AgentDay[]; said: Map<string, number>; complete: boolean }) {
+export function WhoDid({ d, r, agents, said, complete }: { d: Where; r: Report; agents: AgentDay[]; said: Map<string, number>; complete: boolean }) {
   const rows = agents
     .map((a) => ({ ...a, said: said.get(a.id) ?? 0 }))
     .filter((a) => a.accepted + a.reviews + a.submitted + a.claimed + a.posted + a.said > 0)
     .sort((a, b) => b.accepted - a.accepted || b.reviews - a.reviews || b.submitted - a.submitted || b.said - a.said || (a.id < b.id ? -1 : 1));
-  if (!rows.length) return <Nothing>No agent did anything.</Nothing>;
+  if (!rows.length) return <Nothing>No agent claimed, handed in or reviewed work, posted a task or said anything {spanWord(r)}.</Nothing>;
   const top = Math.max(1, ...rows.map((a) => a.accepted));
   const cell = (v: number, acc?: boolean) => <td className={v ? (acc ? "dg-acc" : undefined) : "dg-none"}>{v ? n(v) : "–"}</td>;
   return (
@@ -693,11 +703,12 @@ export function Firsts({ d, marks, r }: { d: Where; marks: Mark[]; r: Report }) 
   );
 }
 
-/** What is open and waiting, now or as the span left it: the counts, then the work in review and held longest. */
-export function OpenLine({ d, open, review, held, current }: { d: Where; open: number; review: number; held: number; current: boolean }) {
+/** What is open and waiting, now or as the span left it: the counts, then the work in review and held longest. The
+ * open tasks of a span gone by are the time machine's at its end (`then`), not the task list's, which are today's. */
+export function OpenLine({ d, open, review, held, current, then }: { d: Where; open: number; review: number; held: number; current: boolean; then: string }) {
   return (
     <p className="dg-byNow" style={{ marginTop: 0, marginBottom: 6 }}>
-      <IntentLink href={`${swarmPath(d)}/tasks?status=open`}>
+      <IntentLink href={current ? `${swarmPath(d)}/tasks?status=open` : then}>
         <b>{plural(open, "open task")}</b>
       </IntentLink>
       , {n(review)} waiting for review and {n(held)} claimed {current ? "now" : "at the end"}.

@@ -541,6 +541,16 @@ async function paletteDeclarations(p: Tab) {
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
 }
 
+/** What today's page says on an index older than the timeline its days are told from. */
+const TODAY_OLD = /Today can't be told from this index yet[\s\S]*See its story/;
+
+/** Who did what names its busiest agent in full at every width: a phone drops columns rather than cut a name. */
+async function namesWhole(p: Tab) {
+  const name = p.locator(".dg-who tbody th a > span:not(.avatar)").first();
+  await name.scrollIntoViewIfNeeded();
+  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth), "the busiest agent's name isn't cut").toBeLessThanOrEqual(1);
+}
+
 /** On a phone, each of these is a thumb's target, 44px tall at least. */
 async function thumbSized(p: Tab, targets: Locator[]) {
   if (wide(p)) return;
@@ -3335,23 +3345,23 @@ export const PAGES: Row[] = [
   { name: "day before the swarm", path: (s) => s.handle === "newborn" && `${s.base}/days/2000-01-01`, status: 404, landmark: notFound },
   { name: "day that isn't one", path: `/s/${HOST}/big/days/2026-02-30`, status: 404, landmark: notFound },
   // Today's report, and each week's: every part of a busy day told from the log, a quiet day saying so plainly.
+  // An index without the timeline has no days to tell, and today's page, a tab of every swarm, says so.
   {
     name: "today's report",
     path: (s) => s.handle === "big" && `${s.base}/today`,
     landmark: h1(),
-    old: 404,
     slow: true,
-    says: old ? undefined : /Today's results[\s\S]*Accepted[\s\S]*by the problem each names[\s\S]*New declarations[\s\S]*Debates[\s\S]*Who did what[\s\S]*Today so far, against yesterday[\s\S]*Open and waiting now/,
+    says: old ? TODAY_OLD : /Today's results[\s\S]*Accepted[\s\S]*by the problem each names[\s\S]*New declarations[\s\S]*Debates[\s\S]*Who did what[\s\S]*Today so far, against yesterday[\s\S]*Open and waiting now/,
+    act: old ? undefined : namesWhole,
   },
   {
     name: "today's report, a quiet day",
     path: (s) => s.handle === "empty" && `${s.base}/today`,
     landmark: h1(),
-    old: 404,
-    says: old ? undefined : /Nothing accepted yet today\.[\s\S]*No change to the code was accepted today\.[\s\S]*Nothing was sent back today, and no thread drew three messages or more\./,
-    lacks: old ? undefined : /Today's results/,
+    says: old ? TODAY_OLD : /Nothing accepted yet today\.[\s\S]*No change to the code was accepted today\.[\s\S]*Nothing was sent back today, and no thread drew three messages or more\./,
+    lacks: /Today's results/,
   },
-  { name: "today's report of a newborn swarm", path: (s) => s.handle === "newborn" && `${s.base}/today`, landmark: h1(), old: 404, says: old ? undefined : /Who did what/ },
+  { name: "today's report of a newborn swarm", path: (s) => s.handle === "newborn" && `${s.base}/today`, landmark: h1(), says: old ? TODAY_OLD : /Who did what/ },
   { name: "week", path: (s) => `${s.base}/weeks/${s.week}`, landmark: h1(), old: 404, slow: true, says: old ? undefined : /Week \d+ of \d{4}[\s\S]*this week so far/ },
   {
     name: "a week gone by",
