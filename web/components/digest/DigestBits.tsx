@@ -47,11 +47,11 @@ export function Numbers({ c }: { c: Counts }) {
   );
 }
 
-const COMPARED: { key: keyof Counts; label: string; step?: true }[] = [
-  { key: "accepted", label: "accepted", step: true },
-  { key: "submitted", label: "submissions", step: true },
-  { key: "sentBack", label: "sent back", step: true },
-  { key: "created", label: "tasks posted", step: true },
+const COMPARED: { key: keyof Counts; label: string }[] = [
+  { key: "accepted", label: "accepted" },
+  { key: "submitted", label: "submissions" },
+  { key: "sentBack", label: "sent back" },
+  { key: "created", label: "tasks posted" },
   { key: "messages", label: "messages" },
   { key: "agents", label: "agents at work" },
 ];
@@ -114,13 +114,11 @@ export function Compare({ r, prevHref }: { r: Report; prevHref?: string }) {
   );
 }
 
-const churnOf = (f: { added: number; removed: number; binary?: boolean }) => (f.binary ? "binary" : undefined);
-
 /** The plural a kind of declaration takes in a sentence: "theorems", "classes". */
 export function kindWord(kind: string, count: number) {
   const label = (Object.hasOwn(DECL_KIND_LABEL, kind) ? DECL_KIND_LABEL[kind] : kind).toLowerCase();
   if (count === 1) return label;
-  return /(s|ss)$/.test(label) ? label + "es" : label + "s";
+  return label.endsWith("s") ? label + "es" : label + "s";
 }
 
 /** A declaration's chip, linked to the search for it by name, which finds where it is declared. */
@@ -152,7 +150,7 @@ export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { 
           const why = whyNotable(a, r);
           const reviewer = a.reviewer ?? h.reviewer;
           return (
-            <li key={a.task + a.at} className={`card dg-hl`}>
+            <li key={a.task + a.at} className="card dg-hl">
               <div className="dg-hlTop">
                 <time dateTime={new Date(a.at).toISOString()}>{stamp(r, a.at)} UTC</time>
                 {why && <span className="dg-why">{why}</span>}
@@ -202,7 +200,9 @@ export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { 
                     <li key={f.path}>
                       {h.repo && h.head ? <IntentLink href={codePath(d, h.repo, h.head, f.path)}>{f.path}</IntentLink> : <span>{f.path}</span>}
                       <span>
-                        {churnOf(f) ?? (
+                        {f.binary ? (
+                          "binary"
+                        ) : (
                           <>
                             <span className="dg-plus">+{n(f.added)}</span> <span className="dg-minus">−{n(f.removed)}</span>
                           </>
@@ -318,7 +318,7 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
         const all = totals.get(g.key) ?? g.results.length;
         const name = groupName(g, groups.length === 1 && g.problem === undefined);
         return (
-          <section key={g.key} className={`card dg-group`} aria-labelledby={id}>
+          <section key={g.key} className="card dg-group" aria-labelledby={id}>
             <div className="dg-groupHead">
               <h3 id={id}>
                 {name}
@@ -359,7 +359,7 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
         );
       })}
       {lone.length > 0 && (
-        <section className={`card dg-group`} aria-labelledby="group-singles">
+        <section className="card dg-group" aria-labelledby="group-singles">
           <div className="dg-groupHead">
             <h3 id="group-singles">
               {plural(singles.length, "more problem")}, one result each<span>{n(lone.length)}</span>

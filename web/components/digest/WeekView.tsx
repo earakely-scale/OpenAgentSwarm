@@ -100,7 +100,7 @@ export function WeekBars({ d, w, days, now }: { d: Detail; w: IsoWeek; days: Day
                 {body}
               </IntentLink>
             ) : (
-              <span className={`dg-wday dg-off`}>{body}</span>
+              <span className="dg-wday dg-off">{body}</span>
             )}
           </li>
         );
