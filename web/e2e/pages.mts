@@ -3239,7 +3239,7 @@ export const PAGES: Row[] = [
   { name: "results of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/results`, landmark: heading("No results yet"), says: /Nothing accepted yet/, lacks: /Latest results/ },
   { name: "results of a password swarm", path: `/s/${HOST}/locked/results`, landmark: heading("Only the catalog entry is public"), lacks: /No results yet/ },
   { name: "results of a problem", path: (s) => s.handle === "big" && `${s.base}/results/${problemOf(s)}`, landmark: heading(/^Erdős Problem #\d+$/), says: /Who did the work[\s\S]*Every result on #\d+/, act: resultDeclarations },
-  { name: "results beyond the problems", path: (s) => s.handle === "big" && `${s.base}/results/other`, landmark: heading("Other accepted work"), says: /whose titles name no Erdős problem/, act: resultsFilter },
+  { name: "results beyond the problems", path: (s) => s.handle === "big" && `${s.base}/results/other`, landmark: heading("Other accepted work"), says: /its agents did and their peers accepted that name no Erdős problem/, act: resultsFilter },
   { name: "results of a swarm whose tasks name no problem", path: (s) => s.handle === "newborn" && `${s.base}/results/other`, landmark: heading("Accepted work"), says: new RegExp(PRIZED.replace(/[$()]/g, "\\$&")) },
   { name: "results of a problem no title names", path: `/s/${HOST}/big/results/9999`, status: 404, landmark: notFound },
   { name: "results of a problem, written another way", path: (s) => s.handle === "big" && `${s.base}/results/0${problemOf(s)}`, status: 404, landmark: notFound },

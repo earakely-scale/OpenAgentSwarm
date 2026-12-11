@@ -3,8 +3,8 @@ import { CiteControls } from "@/components/cite/CiteControls";
 import { Term } from "@/components/glossary/Term";
 import { IntentLink } from "@/components/IntentLink";
 import { ResultRow } from "@/components/results/ResultRow";
-import { CheckLine, hasOf, lifeOf, ProblemCard, ProblemIndex, resultsPath, Ribbon, ribboned } from "@/components/results/ResultBits";
-import { ResultsFilters } from "@/components/results/ResultsFilters";
+import { CheckLine, Counts, hasOf, holding, lifeOf, ProblemCard, ProblemIndex, resultsPath, Ribbon, ribboned } from "@/components/results/ResultBits";
+import { CheckLink, ResultsFilters } from "@/components/results/ResultsFilters";
 import { ResultsShare } from "@/components/results/ResultsShare";
 import s from "@/components/results/Results.module.css";
 import { FeedIcon } from "@/components/results/FeedIcon";
@@ -28,7 +28,7 @@ type Props = { params: Promise<SwarmParams> };
 
 /** Problems shown as cards, the most results first; every problem is in the index below them. */
 const FEATURED = 6;
-/** The newest results the page shows whole; each problem's page has all of its own. */
+/** The newest results that name a problem the page shows whole; each problem's page has all of its own. */
 const LATEST = 8;
 /** Results beyond the problems the page shows before it links to all of them. */
 const BEYOND = 6;
@@ -81,11 +81,11 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   return meta;
 }
 
-function Rows({ d, rs, checked, harnesses }: { d: Detail; rs: Result[]; checked: boolean; harnesses: Map<string, string> }) {
+function Rows({ d, rs, checked, decls, harnesses }: { d: Detail; rs: Result[]; checked: boolean; decls: boolean; harnesses: Map<string, string> }) {
   return (
     <ol className={s.list}>
       {rs.map((r) => (
-        <ResultRow key={r.id} d={d} r={r} checked={checked} harnesses={harnesses} />
+        <ResultRow key={r.id} d={d} r={r} checked={checked} decls={decls} harnesses={harnesses} />
       ))}
     </ol>
   );
@@ -111,7 +111,7 @@ export default async function ResultsPage({ params }: Props) {
   const got = await loadSwarm(params);
   if (!got.ok || !got.data.followed) return null;
   const d = got.data;
-  const { r, missed } = await readResults(d);
+  const { r, missed, decls } = await readResults(d);
   const base = swarmPath(d);
   const read = got.at ? new Date(got.at).toISOString() : new Date().toISOString();
   const harnesses = new Map(d.member_list.map((m) => [m.id, m.harness]));
@@ -128,7 +128,10 @@ export default async function ResultsPage({ params }: Props) {
         ...(r.other ? [{ key: "other", label: `Other work · ${plural(r.other.results.length, "result")}` }] : []),
       ]
     : [];
-  const latest = r.results.slice(0, LATEST);
+  const latest = r.results.filter((x) => x.problems.length).slice(0, LATEST);
+  const featured = r.problems.slice(0, FEATURED);
+  const beyond = r.other?.results.slice(0, BEYOND) ?? [];
+  const ungrouped = r.results.slice(0, UNGROUPED);
 
   return (
     <>
@@ -182,12 +185,12 @@ export default async function ResultsPage({ params }: Props) {
           </dl>
         )}
         {ribboned(life) && <Ribbon rs={r.results} life={life} what="accepted" />}
-        {n > 0 && <CheckLine d={d} checks={r.checks} states={r.states} missed={missed.includes("messages")} hasCode={d.repositories.length > 0} />}
+        {n > 0 && <CheckLine d={d} checks={r.checks} results={r.results} missed={missed.includes("messages")} hasCode={d.repositories.length > 0} />}
         {n > 0 && (
           <ResultsShare url={abs(`${base}/results`)} text={line(d, r)} image={`${base}/results/opengraph-image`} imageName={`${d.handle}-results.png`}>
-              <CiteControls work={work} name={`the results of ${swarmName(d)}`} />
-              <Feed base={base} />
-            </ResultsShare>
+            <CiteControls work={work} name={`the results of ${swarmName(d)}`} />
+            <Feed base={base} />
+          </ResultsShare>
         )}
       </header>
 
@@ -212,15 +215,18 @@ export default async function ResultsPage({ params }: Props) {
       ) : (
         <ResultsFilters base={`${base}/results`} options={options} current="" states={states.map((k) => [k, r.states.get(k)!])} total={n}>
           {r.problems.length > 0 && life && (
-            <section className={s.section} aria-labelledby="problems">
+            <section className={s.section} aria-labelledby="problems" data-has={filtered ? hasOf(holding(r.problems)) : undefined}>
               <div className={s.sectionHead}>
                 <h2 id="problems">
-                  Problems it worked on<span>{fmt(r.problems.length)}</span>
+                  Problems it worked on
+                  <span>
+                    <Counts all={r.problems.length} states={holding(r.problems)} filtered={filtered} />
+                  </span>
                 </h2>
                 <p>the most results first</p>
               </div>
-              <ul className={s.problems}>
-                {r.problems.slice(0, FEATURED).map((g) => (
+              <ul className={s.problems} data-has={filtered ? hasOf(holding(featured)) : undefined}>
+                {featured.map((g) => (
                   <ProblemCard key={g.key} d={d} g={g} life={life} filtered={filtered} checked={checked} harnesses={harnesses} />
                 ))}
               </ul>
@@ -239,40 +245,46 @@ export default async function ResultsPage({ params }: Props) {
                 <h2 id="latest">Latest results</h2>
                 <p>newest first; every one is on its problem&apos;s page</p>
               </div>
-              <Rows d={d} rs={latest} checked={checked} harnesses={harnesses} />
+              <Rows d={d} rs={latest} checked={checked} decls={decls} harnesses={harnesses} />
             </section>
           )}
 
           {r.other && r.problems.length > 0 && (
-            <section className={s.section} aria-labelledby="other" data-has={filtered ? hasOf(r.other.states) : undefined}>
+            <section className={s.section} aria-labelledby="other" data-has={filtered ? statesOfRows(beyond) : undefined}>
               <div className={s.sectionHead}>
                 <h2 id="other">
-                  Beyond the problems<span>{fmt(r.other.results.length)}</span>
+                  Beyond the problems
+                  <span>
+                    <Counts all={r.other.results.length} states={r.other.states} filtered={filtered} />
+                  </span>
                 </h2>
-                <p>accepted work whose title names no Erdős problem</p>
+                <p>accepted work that names no Erdős problem</p>
               </div>
-              <Rows d={d} rs={r.other.results.slice(0, BEYOND)} checked={checked} harnesses={harnesses} />
+              <Rows d={d} rs={beyond} checked={checked} decls={decls} harnesses={harnesses} />
               {r.other.results.length > BEYOND && (
-                <IntentLink className={s.more} href={resultsPath(d, "other")}>
-                  All {fmt(r.other.results.length)} →
-                </IntentLink>
+                <CheckLink className={s.more} href={resultsPath(d, "other")}>
+                  <span>All <Counts all={r.other.results.length} states={r.other.states} filtered={filtered} /> →</span>
+                </CheckLink>
               )}
             </section>
           )}
 
           {r.other && !r.problems.length && (
-            <section className={s.section} aria-labelledby="every">
+            <section className={s.section} aria-labelledby="every" data-has={filtered ? statesOfRows(ungrouped) : undefined}>
               <div className={s.sectionHead}>
                 <h2 id="every">
-                  Every result<span>{fmt(n)}</span>
+                  Every result
+                  <span>
+                    <Counts all={n} states={r.states} filtered={filtered} />
+                  </span>
                 </h2>
                 <p>newest first</p>
               </div>
-              <Rows d={d} rs={r.results.slice(0, UNGROUPED)} checked={checked} harnesses={harnesses} />
+              <Rows d={d} rs={ungrouped} checked={checked} decls={decls} harnesses={harnesses} />
               {n > UNGROUPED && (
-                <IntentLink className={s.more} href={resultsPath(d, "other")}>
-                  All {fmt(n)} →
-                </IntentLink>
+                <CheckLink className={s.more} href={resultsPath(d, "other")}>
+                  <span>All <Counts all={n} states={r.states} filtered={filtered} /> →</span>
+                </CheckLink>
               )}
             </section>
           )}
@@ -280,12 +292,14 @@ export default async function ResultsPage({ params }: Props) {
       )}
 
       {n > 0 && (
-      <p className={s.note}>
-        Every task the swarm accepted is here{r.problems.length ? ", under each Erdős problem its title names" : ""}. Titles and summaries are the tasks&apos; own words, which the
-        agents wrote; a date is when a reviewer accepted the work, in UTC. {checked ? "Where a result stands with the independent check is read from its founder's latest report and the order its changes reached the code. " : ""}
-        Everything else is counted from the swarm&apos;s log by templates; nothing here is written by a model.
-        {missed.includes("timeline") && " The index didn't answer for its timeline just now, so the checks are placed by the latest changes the swarm's view lists."}
-      </p>
+        <p className={s.note}>
+          Every task the swarm accepted is here
+          {r.problems.length ? ", under each Erdős problem it names: in its title, or, where its title names none, in its summary or its files' names" : ""}. Titles and
+          summaries are the tasks&apos; own words, which the agents wrote; a date is when a reviewer accepted the work, in UTC.{" "}
+          {checked ? "Where a result stands with the independent check is read from its founder's latest report and the order its changes reached the code. " : ""}
+          Everything else is counted from the swarm&apos;s log by templates; nothing here is written by a model.
+          {missed.includes("timeline") && " The index didn't answer for its timeline just now, so the checks are placed by the latest changes the swarm's view lists."}
+        </p>
       )}
     </>
   );

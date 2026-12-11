@@ -2,8 +2,9 @@ import { Ago } from "@/components/Bits";
 import { Avatar } from "@/components/Avatar";
 import { IntentLink } from "@/components/IntentLink";
 import { clip, plural, swarmPath } from "@/lib/format";
-import { CHECK_STATES, dayOf, perDay, problemURL, type CheckState, type Group, type Result, type Results, type Seen, type Tally } from "@/lib/results";
+import { CHECK_STATES, dayOf, perDay, problemURL, statesOf, type CheckState, type Group, type Result, type Results, type Seen, type Tally } from "@/lib/results";
 import { agentPath, taskPath } from "@/lib/swarm";
+import { CheckLink } from "./ResultsFilters";
 import s from "./Results.module.css";
 
 type Where = { host: string; handle: string };
@@ -57,6 +58,13 @@ export function Ribbon({ rs, life, small, what }: { rs: Result[]; life: { start:
 
 /** The states a group holds, for the filter's stylesheet to keep or hide it by. */
 export const hasOf = (states: Map<CheckState, number>) => CHECK_STATES.filter((k) => (states.get(k) ?? 0) > 0).join(" ");
+
+/** How many of the groups hold a result in each state, for a count of them under the filter. */
+export function holding(gs: Group[]): Map<CheckState, number> {
+  const m = new Map<CheckState, number>();
+  for (const g of gs) for (const [k, n] of g.states) if (n) m.set(k, (m.get(k) ?? 0) + 1);
+  return m;
+}
 
 /** A count for every check the filter can show: the stylesheet shows the one shown. */
 export function Counts({ all, states, filtered }: { all: number; states: Map<CheckState, number>; filtered: boolean }) {
@@ -113,7 +121,7 @@ export function ProblemCard({ d, g, life, filtered, checked, harnesses }: { d: W
       <div className={s.problemHead}>
         <div className={s.problemName}>
           <small>{g.problem !== undefined ? "Erdős problem" : "Beyond the problems"}</small>
-          <IntentLink href={href}>{g.problem !== undefined ? `#${g.problem}` : "Other work"}</IntentLink>
+          <CheckLink href={href}>{g.problem !== undefined ? `#${g.problem}` : "Other work"}</CheckLink>
         </div>
         <div className={s.count}>
           <b>
@@ -132,7 +140,7 @@ export function ProblemCard({ d, g, life, filtered, checked, harnesses }: { d: W
       </div>
       {checked && <Mix g={g} />}
       <div className={s.cardLinks}>
-        <IntentLink href={href}>{g.results.length === 1 ? "Its result →" : `All ${fmt(g.results.length)} →`}</IntentLink>
+        <CheckLink href={href}>{g.results.length === 1 ? "Its result →" : `All ${fmt(g.results.length)} →`}</CheckLink>
         {g.problem !== undefined && (
           <a className={s.out} href={problemURL(g.problem)} rel="noopener noreferrer" target="_blank" aria-label={`Erdős Problem #${g.problem} on erdosproblems.com`}>
             erdosproblems.com
@@ -160,14 +168,14 @@ export function ProblemIndex({ d, groups, filtered }: { d: Where; groups: Group[
     <ol className={s.index}>
       {byNumber.map((g) => (
         <li key={g.key} data-has={filtered ? hasOf(g.states) : undefined}>
-          <IntentLink href={resultsPath(d, g.key)} style={{ ["--heat" as string]: `${Math.round((Math.log1p(g.results.length) / most) * 24)}%` }}>
+          <CheckLink href={resultsPath(d, g.key)} style={{ ["--heat" as string]: `${Math.round((Math.log1p(g.results.length) / most) * 24)}%` }}>
             #{g.problem}{" "}
             <span>
               {"· "}
               <Counts all={g.results.length} states={g.states} filtered={filtered} />
               <span className="sr-only">{g.results.length === 1 ? " result" : " results"}</span>
             </span>
-          </IntentLink>
+          </CheckLink>
         </li>
       ))}
     </ol>
@@ -212,9 +220,10 @@ export function People({ d, g, harnesses }: { d: Where; g: Group | Results; harn
 
 const short = (h: string) => h.slice(0, 7);
 
-/** The swarm's latest independent check, said once for the page: what it found at which head, when, and how many of
- * the results it holds; or that the swarm has none, so each result rests on its review. */
-export function CheckLine({ d, checks, states, missed, hasCode }: { d: Where; checks: (Seen & { repo?: string })[]; states: Map<CheckState, number>; missed: boolean; hasCode: boolean }) {
+/** The swarm's latest independent check of each of its repositories, said once for the page: what it found at which
+ * head, when, and how many of the results in that repository it holds; or that the swarm has none, so each result rests
+ * on its review. */
+export function CheckLine({ d, checks, results, missed, hasCode }: { d: Where; checks: (Seen & { repo?: string })[]; results: Result[]; missed: boolean; hasCode: boolean }) {
   if (missed)
     return (
       <p className={`${s.checkLine} ${s.toneNone}`}>
@@ -224,8 +233,7 @@ export function CheckLine({ d, checks, states, missed, hasCode }: { d: Where; ch
         <span>The index didn&apos;t answer for the swarm&apos;s messages just now, so where its independent check leaves each result isn&apos;t shown until the next refresh.</span>
       </p>
     );
-  const v = checks[0];
-  if (!v)
+  if (!checks.length)
     return hasCode ? (
       <p className={`${s.checkLine} ${s.toneNone}`}>
         <span className={s.mark} aria-hidden="true">
@@ -237,6 +245,17 @@ export function CheckLine({ d, checks, states, missed, hasCode }: { d: Where; ch
         </span>
       </p>
     ) : null;
+  return (
+    <>
+      {checks.map((v) => (
+        <Checked key={`${v.repo ?? ""} ${v.post}`} d={d} v={v} states={statesOf(results.filter((x) => x.repo === v.repo))} />
+      ))}
+    </>
+  );
+}
+
+/** One repository's latest check, and how the results in that repository stand with it. */
+function Checked({ d, v, states }: { d: Where; v: Seen & { repo?: string }; states: Map<CheckState, number> }) {
   const n = (k: CheckState) => states.get(k) ?? 0;
   const report = `${swarmPath(d)}/talk#post-${v.post}`;
   const told = [

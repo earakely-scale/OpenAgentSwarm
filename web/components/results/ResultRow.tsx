@@ -70,10 +70,10 @@ export function CheckBadge({ d, c, checked }: { d: Where; c: Check; checked: boo
 /**
  * One accepted result as its task tells it: when, its title and the start of its submission's summary, who did it and
  * who reviewed and accepted it, the problems it names with their pages here and on erdosproblems.com, and its
- * declarations on asking. `checked` says the swarm has an independent check at all; `here`, the problem whose page the
- * row is on, which it doesn't link to again.
+ * declarations on asking where the index maps them (`decls`). `checked` says the swarm has an independent check at all;
+ * `here`, the problem whose page the row is on, which it doesn't link to again.
  */
-export function ResultRow({ d, r, checked, harnesses, here }: { d: Where; r: Result; checked: boolean; harnesses: Map<string, string>; here?: number }) {
+export function ResultRow({ d, r, checked, decls, harnesses, here }: { d: Where; r: Result; checked: boolean; decls: boolean; harnesses: Map<string, string>; here?: number }) {
   const day = dayOf(r.at);
   const [n, mon, year] = day.split(" ");
   return (
@@ -129,7 +129,7 @@ export function ResultRow({ d, r, checked, harnesses, here }: { d: Where; r: Res
               </a>
             </span>
           ))}
-          {r.repo && <DeclsButton swarm={d.id} host={d.host} handle={d.handle} task={r.id} repo={r.repo} />}
+          {r.repo && decls && <DeclsButton swarm={d.id} host={d.host} handle={d.handle} task={r.id} repo={r.repo} />}
         </div>
       </div>
       <CheckBadge d={d} c={r.check} checked={checked} />

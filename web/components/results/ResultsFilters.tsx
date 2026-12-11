@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
+import { IntentLink } from "@/components/IntentLink";
 import { replaceAddress } from "@/lib/landing";
 import { navigate } from "@/lib/nav";
 import { CHECK_LABEL, type CheckState } from "@/lib/results";
@@ -11,6 +12,14 @@ const TONE: Record<CheckState, string> = { verified: "var(--ok)", failed: "var(-
 
 type Show = "all" | CheckState;
 export type PickerOption = { key: string; label: string };
+
+const Shown = createContext<Show>("all");
+
+/** A link to more of the results that keeps the check shown. */
+export function CheckLink({ href, ...rest }: ComponentProps<typeof IntentLink>) {
+  const show = useContext(Shown);
+  return <IntentLink href={show === "all" ? href : `${href}?check=${show}`} {...rest} />;
+}
 
 /** The problem to read: going to its page keeps the check shown. */
 function ProblemPicker({ base, options, current }: { base: string; options: PickerOption[]; current: string }) {
@@ -98,7 +107,7 @@ export function ResultsFilters({
         </div>
       )}
       <div className={s.scope} data-show={show}>
-        {children}
+        <Shown.Provider value={show}>{children}</Shown.Provider>
       </div>
     </>
   );

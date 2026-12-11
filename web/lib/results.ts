@@ -75,24 +75,42 @@ export const numbered = (d: { goal: string; tags?: string[] }) => /erdosproblems
 
 const NAMED = /Erd[őöo]s(?:['’]s)?(?:\s+problems?)?\s*#\s?(\d{1,4})((?:\s*(?:\/|,|and|or)\s*#\s?\d{1,4})*)/giu;
 const LISTED = /#\s?(\d{1,4})/g;
-const FORMAL = /\berdos_(\d{1,4})(?!\d)/g;
+/** A Formal Conjectures statement's name, erdos_261 or erdos_261.variants.i, but not a name inside another's path:
+ * minimum_overlap.variants.upper.erdos_1955 is after Erdős's paper of 1955. */
+const FORMAL = /(?<![\p{L}\p{N}_.])erdos_(\d{1,4})(?!\d)/gu;
+/** A file, folder or module named after a problem: experiments/erdos530/, Erdos5.lean, ErdosSwarm.Erdos530Gap. */
+const FILED = /(?<![\p{L}\p{N}_])[Ee]rdos(\d{1,4})(?=[/A-Z._]|$)/gu;
 /** A bare "#530", but not a pull request's, an issue's or a log entry's number. */
 const BARE = /(?<![\p{L}\p{N}&_#])(?<!\b(?:PRs?|pull request|pull|issues?|entry|entries|msg|message)\s*)#(\d{1,4})(?!\d)/giu;
 
-/** The Erdős problems a task's title names, in the order it names them: "Erdős #629/#901", Formal Conjectures' names
- * (erdos_261.variants), and in a numbered swarm a bare "#530". */
-export function problemsOf(title: string, isNumbered: boolean): number[] {
+/** The problems a text names outright: "Erdős #629/#901" and Formal Conjectures' names. */
+function namedIn(text: string, add: (s: string) => void) {
+  for (const m of text.matchAll(NAMED)) {
+    add(m[1]);
+    for (const k of (m[2] ?? "").matchAll(LISTED)) add(k[1]);
+  }
+  for (const m of text.matchAll(FORMAL)) add(m[1]);
+}
+
+/**
+ * The Erdős problems a task names, in the order it names them, the plainest way it names any: "Erdős #629/#901" or a
+ * Formal Conjectures name in its title; else a file or module named after one in its title; else, in a numbered swarm,
+ * a bare "#530" there; else any of those but a bare number in its summary. A problem a title only cites beside the one
+ * it names ("Erdős #44 … from the accepted #30 bound") isn't one it worked on.
+ */
+export function problemsOf(title: string, isNumbered: boolean, summary = ""): number[] {
   const out: number[] = [];
   const add = (s: string) => {
     const n = Number(s);
     if (n > 0 && !out.includes(n)) out.push(n);
   };
-  for (const m of title.matchAll(NAMED)) {
-    add(m[1]);
-    for (const k of (m[2] ?? "").matchAll(LISTED)) add(k[1]);
+  namedIn(title, add);
+  if (!out.length) for (const m of title.matchAll(FILED)) add(m[1]);
+  if (!out.length && isNumbered) for (const m of title.matchAll(BARE)) add(m[1]);
+  if (!out.length) {
+    namedIn(summary, add);
+    for (const m of summary.matchAll(FILED)) add(m[1]);
   }
-  for (const m of title.matchAll(FORMAL)) add(m[1]);
-  if (isNumbered) for (const m of title.matchAll(BARE)) add(m[1]);
   return out;
 }
 
@@ -225,7 +243,7 @@ export function resultsOf(d: Detail, posts: Post[] = [], tl?: TimelineRepos): Re
       repo: t.repo,
       starter: t.starter,
       sendBacks: t.send_backs,
-      problems: problemsOf(t.title, isNumbered),
+      problems: problemsOf(t.title, isNumbered, t.summary),
       check: checkOf(t, hs, placed),
     }))
     .sort(newest);

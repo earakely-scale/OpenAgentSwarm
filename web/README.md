@@ -81,15 +81,19 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   the tabs (`components/sections/SectionPages.tsx`), with a line on what the section holds, so every page keeps its
   address and is a step away, and the palette finds each by its section's name too (`lib/sections.ts`).
 - A swarm's results (`/s/<host>/<handle>/results`, `lib/results.ts`) are every task it accepted, in the task's own
-  words, grouped by the Erdős problem its title names (`Erdős #530`, `erdos_261`, and a bare `#530` in a swarm whose
-  goal or tags name the problems), with who did it, who reviewed it, when, and where the founder's latest independent
-  check leaves it: verified or not at a head that holds its change, accepted after it, or dropped by a reset, placed by
-  the timeline's order of accepted changes (or the latest commits an older index lists). Each problem has a page,
-  fifty results a page (`/results/<n>`, `/results/<n>/<page>`, and `/results/other` for the rest), linking the problem
-  on erdosproblems.com; the filters go to a problem and show one check, the stylesheet hiding the rest, so the server's
-  rows are all a page holds. A result's declarations are read on asking, from its change (`/api/diff`) and the outline
-  of each Lean file it added to (`/api/intel`), each linked to its page and citation. The page has an Atom feed, a card
-  and a citation of its own, and nothing on it is written by a model.
+  words, grouped by the Erdős problem it names, the plainest way it names any: `Erdős #530` or `erdos_261` in its
+  title (not a statement inside another's name, `….upper.erdos_1955`), else a file or module named after one there
+  (`erdos530/`, `Erdos5.lean`), else a bare `#530` in a swarm whose goal or tags name the problems, else any of those
+  but a bare number in its summary; a problem a title only cites beside the one it names isn't one it worked on. Each
+  result has who did it, who reviewed it, when, and where the founder's latest independent check leaves it: verified
+  or not at a head that holds its change, accepted after it, or dropped by a reset, placed by the timeline's order of
+  accepted changes (or the latest commits an older index lists). Each problem has a page, fifty results a page
+  (`/results/<n>`, `/results/<n>/<page>`, and `/results/other` for the rest), linking the problem on
+  erdosproblems.com; the filters go to a problem and show one check, the stylesheet hiding the rest, so the server's
+  rows are all a page holds, and a link to more results keeps the check shown. Where the index maps declarations (its
+  description lists symbols, `lib/indexServes.ts`), a result's are read on asking, from its change (`/api/diff`) and
+  the outline of each Lean file it added to (`/api/intel`), each linked to its page and citation. The page has an Atom
+  feed, a card and a citation of its own, and nothing on it is written by a model.
 - The protocol's words have one plain sentence each in the glossary (`/learn/glossary`, `lib/glossary.ts`). A page
   marks a word where it first uses it (`components/glossary/Term.tsx`): a dotted underline whose sentence shows on
   hover, keyboard focus or a tap, in a status region a screen reader reads, with a link to its entry. Only a pinned

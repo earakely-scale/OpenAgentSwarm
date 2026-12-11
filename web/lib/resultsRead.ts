@@ -2,6 +2,7 @@ import "server-only";
 import { getDiscussion, getTimeline } from "./api";
 import { citeKey, type CiteWork } from "./citation";
 import { agentOf, maintainerOf } from "./citeWork";
+import { mapsDecls } from "./indexServes";
 import { resultsOf, verdictsOf, type Group, type Results, type TimelineRepos } from "./results";
 import { snippet } from "./seo";
 import { SITE } from "./share";
@@ -13,11 +14,12 @@ export type Missed = "messages" | "timeline";
 
 /**
  * A swarm's results as its pages read them: the checks among its latest hundred messages (the read the swarm's header
- * makes for its own pill, so the two agree), and its timeline only when a check needs placing in the history.
+ * makes for its own pill, so the two agree), and its timeline only when a check needs placing in the history; and
+ * whether the index maps declarations, so a result offers its own only where they can come.
  */
-export async function readResults(d: Detail): Promise<{ r: Results; missed: Missed[] }> {
+export async function readResults(d: Detail): Promise<{ r: Results; missed: Missed[]; decls: boolean }> {
   const missed: Missed[] = [];
-  const posts = await getDiscussion(d.id, 100, false);
+  const [posts, decls] = await Promise.all([getDiscussion(d.id, 100, false), d.repositories.length ? mapsDecls() : false]);
   if (!posts.ok) missed.push("messages");
   const list = posts.ok ? posts.data : [];
   let tl: TimelineRepos | undefined;
@@ -26,7 +28,7 @@ export async function readResults(d: Detail): Promise<{ r: Results; missed: Miss
     if (t.ok) tl = t.data;
     else if (t.error !== "not found") missed.push("timeline");
   }
-  return { r: resultsOf(d, list, tl), missed };
+  return { r: resultsOf(d, list, tl), missed, decls };
 }
 
 /** The most agents a citation of the results names by id; the rest it counts. */

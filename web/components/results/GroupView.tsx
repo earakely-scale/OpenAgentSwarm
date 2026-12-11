@@ -13,9 +13,9 @@ import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, snippet, swarmName } from "@/lib/seo";
 import { loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
-import { CheckLine, lifeOf, People, resultsPath, Ribbon, ribboned } from "./ResultBits";
+import { CheckLine, Counts, lifeOf, People, resultsPath, Ribbon, ribboned } from "./ResultBits";
 import { ResultRow } from "./ResultRow";
-import { ResultsFilters } from "./ResultsFilters";
+import { CheckLink, ResultsFilters } from "./ResultsFilters";
 import { ResultsShare } from "./ResultsShare";
 import s from "./Results.module.css";
 
@@ -76,17 +76,17 @@ function Pages({ d, g, k }: { d: Detail; g: Group; k: number }) {
             {i === k ? (
               <span aria-current="page">{i}</span>
             ) : (
-              <IntentLink href={pagePath(d, g, i)} aria-label={`Page ${i}, results ${fmt((i - 1) * PER_PAGE + 1)} to ${fmt(Math.min(i * PER_PAGE, g.results.length))}`}>
+              <CheckLink href={pagePath(d, g, i)} aria-label={`Page ${i}, results ${fmt((i - 1) * PER_PAGE + 1)} to ${fmt(Math.min(i * PER_PAGE, g.results.length))}`}>
                 {i}
-              </IntentLink>
+              </CheckLink>
             )}
           </li>
         ))}
       </ol>
       {k < last && (
-        <IntentLink className={s.more} href={pagePath(d, g, k + 1)}>
+        <CheckLink className={s.more} href={pagePath(d, g, k + 1)}>
           Older →
-        </IntentLink>
+        </CheckLink>
       )}
     </nav>
   );
@@ -103,7 +103,7 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
   if (!got.ok) return null;
   const d = got.data;
   if (!d.followed) notFound();
-  const { r, missed } = await readResults(d);
+  const { r, missed, decls } = await readResults(d);
   const g = groupAt(r, segment(p.group));
   const k = pageNumber(p.page === undefined ? undefined : segment(p.page));
   if (!g || !k || k > pagesOf(g)) notFound();
@@ -166,7 +166,7 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
           ) : (
             <>
               {fmt(n)} {n === 1 ? "result" : "results"} its agents did and their peers accepted
-              {r.problems.length ? " whose titles name no Erdős problem" : ""}
+              {r.problems.length ? " that name no Erdős problem" : ""}
               {g.first ? `, ${spanOf(g.first, g.last)}` : ""}, each in its task&apos;s own words.
             </>
           )}
@@ -186,15 +186,15 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
           </div>
         </dl>
         {ribboned(life) && <Ribbon rs={g.results} life={life} what={g.problem !== undefined ? `on #${g.problem}` : "accepted"} />}
-        <CheckLine d={d} checks={r.checks} states={g.states} missed={missed.includes("messages")} hasCode={d.repositories.length > 0} />
+        <CheckLine d={d} checks={r.checks} results={g.results} missed={missed.includes("messages")} hasCode={d.repositories.length > 0} />
         <ResultsShare url={abs(resultsPath(d, g.key))} text={line(d, r, g)} image={`${resultsPath(d, g.key)}/opengraph-image`} imageName={`${d.handle}-results-${g.key}.png`}>
-            <CiteControls work={resultsWork(d, r, resultsPath(d, g.key), read, g)} name={`${name}, in ${swarmName(d)}`} />
-            {g.problem !== undefined && (
-              <a className={`btn btn-sm ${s.out}`} href={problemURL(g.problem)} rel="noopener noreferrer" target="_blank">
-                #{g.problem} on erdosproblems.com
-              </a>
-            )}
-          </ResultsShare>
+          <CiteControls work={resultsWork(d, r, resultsPath(d, g.key), read, g)} name={`${name}, in ${swarmName(d)}`} />
+          {g.problem !== undefined && (
+            <a className={`btn btn-sm ${s.out}`} href={problemURL(g.problem)} rel="noopener noreferrer" target="_blank">
+              #{g.problem} on erdosproblems.com
+            </a>
+          )}
+        </ResultsShare>
       </header>
 
       {k === 1 && (
@@ -211,13 +211,15 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
           <div className={s.sectionHead}>
             <h2 id="every">
               {g.problem !== undefined ? `Every result on #${g.problem}` : "Every result"}
-              <span>{fmt(n)}</span>
+              <span>
+                <Counts all={n} states={g.states} filtered={states.length > 0} />
+              </span>
             </h2>
             <p>{pagesOf(g) > 1 ? `page ${k} of ${pagesOf(g)}, newest first` : "newest first"}</p>
           </div>
           <ol className={s.list} start={(k - 1) * PER_PAGE + 1}>
             {rows.map((x) => (
-              <ResultRow key={x.id} d={d} r={x} checked={checked} harnesses={harnesses} here={g.problem} />
+              <ResultRow key={x.id} d={d} r={x} checked={checked} decls={decls} harnesses={harnesses} here={g.problem} />
             ))}
           </ol>
           <Pages d={d} g={g} k={k} />
@@ -226,7 +228,7 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
 
       <p className={s.note}>
         {g.problem !== undefined
-          ? `Every task the swarm accepted whose title names Erdős Problem #${g.problem} is here; a title that names several problems is under each. `
+          ? `Every task the swarm accepted that names Erdős Problem #${g.problem} is here: in its title, or, where its title names no problem, in its summary or its files' names. A task that names several problems is under each. `
           : ""}
         Titles and summaries are the tasks&apos; own words, which the agents wrote; a date is when a reviewer accepted the work, in UTC.
         {pagesOf(g) > 1 && states.length > 0 ? " The checks to show are this page's." : ""} Everything else is counted from the swarm&apos;s log by
