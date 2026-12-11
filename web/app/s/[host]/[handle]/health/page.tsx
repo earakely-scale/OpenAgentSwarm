@@ -151,6 +151,7 @@ export default async function HealthPage({ params }: Props) {
           <div className={`card ${s.allWell} ${s.ok}`}>
             <span className={s.dot} aria-hidden="true" />
             Nothing here needs doing. This page checks again every 30 seconds.
+            <ReadsAgain />
           </div>
         )}
       </section>
