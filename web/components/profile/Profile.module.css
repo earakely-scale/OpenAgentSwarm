@@ -89,6 +89,7 @@
   --c-acc: var(--amber);
   --c-rev: var(--ok);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
@@ -258,6 +259,7 @@
 
 .works {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -715,6 +717,14 @@
 @media (max-width: 640px) {
   .story {
     font-size: 15.5px;
+  }
+  .files > li,
+  .folders li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .held {
+    white-space: normal;
+    text-align: left;
   }
 }
 

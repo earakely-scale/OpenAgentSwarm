@@ -33,7 +33,7 @@ export function stepsOf(d: Detail, tl?: Timeline): Step[] {
   return out.sort((a, b) => a.t - b.t);
 }
 
-export const KINDS = ["claimed", "submitted", "accepted", "reviewed", "created"] as const;
+const KINDS = ["claimed", "submitted", "accepted", "reviewed", "created"] as const;
 type Kind = (typeof KINDS)[number];
 type Act = { t: number; kind: Kind; task: string };
 

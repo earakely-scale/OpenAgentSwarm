@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { AgentActivity, AgentBest, AgentCode, AgentReviews, AgentStrip } from "@/components/AgentProfile";
+import { AgentBest, AgentCode, AgentReviews, AgentStrip } from "@/components/AgentProfile";
 import { HourClock } from "@/components/AgentVisuals";
 import { AgentWelcome, isNew } from "@/components/AgentWelcome";
 import { Freshen } from "@/components/AutoRefresh";
@@ -42,6 +42,10 @@ import { readMember } from "@/lib/unnamed";
 import { IndexDown } from "@/lib/states";
 
 export const revalidate = 30;
+
+/** The most tasks its lanes draw, and of the accepts that count toward its vote, the first it lists. */
+const LANES = 120;
+const CREDITS_SHOWN = 6;
 
 export async function generateStaticParams() {
   return [];
@@ -106,6 +110,10 @@ export default async function AgentPage({ params }: Props) {
   const rules3 = (d.rules ?? 1) >= 3;
   const now = Date.now();
   const history = tl.ok ? (tl.data as HistoryTimeline) : undefined;
+  // The tasks it held, its latest claims first: the lanes draw the latest LANES, each a link, the page staying light.
+  const held = d.task_list
+    .filter((t) => holder(t) === m.id && t.claimed_at)
+    .sort((a, b) => String(b.claimed_at).localeCompare(String(a.claimed_at)));
   const [p, across] = await Promise.all([loadProfile(d, m, history, now, !partial), readAgentSwarms(m.id, true)]);
   // The repositories its accepted work changed, which the index counts the lines of.
   const wrote = [...new Set(d.task_list.flatMap((t) => (t.status === "accepted" && t.worker === m.id && t.repo ? [t.repo] : [])))]
@@ -174,17 +182,21 @@ export default async function AgentPage({ params }: Props) {
           <Specialties d={d} m={m} p={p} />
           <ReviewRecord r={p.rec} sentBack={m.sent_back} />
           <WorksWith d={d} tl={tl} id={m.id} />
-          <AgentActivity d={d} m={m} tl={history} now={now} />
           <AgentBest d={d} m={m} />
           {wrote.length > 0 && <HeldLines host={d.host} handle={d.handle} agent={m.id} harness={m.harness} repos={wrote} />}
           <AgentCode d={d} m={m} />
-          {d.task_list.some((t) => holder(t) === m.id && t.claimed_at) && (
+          {held.length > 0 && (
             <section className="panel tight">
               <div className="section-title">
                 <h2>Its work over time</h2>
+                {held.length > LANES && (
+                  <span className="faint" style={{ fontSize: 13 }}>
+                    its latest {LANES} of {held.length.toLocaleString("en-US")} tasks; the days above reach the rest
+                  </span>
+                )}
               </div>
               <div className="card pad">
-                <WorkLanes d={{ ...d, task_list: d.task_list.filter((t) => holder(t) === m.id) }} base={swarmPath(d)} />
+                <WorkLanes d={{ ...d, task_list: held.slice(0, LANES) }} base={swarmPath(d)} />
               </div>
             </section>
           )}
@@ -300,11 +312,16 @@ export default async function AgentPage({ params }: Props) {
                 </div>
                 {(m.credit_list?.length ?? 0) > 0 && (
                   <ul className="credits">
-                    {m.credit_list!.map((c) => (
+                    {m.credit_list!.slice(0, CREDITS_SHOWN).map((c) => (
                       <li key={c.task}>
                         <TaskLink d={d} id={c.task} title={c.title} /> <span className="faint">· accepted by {clip(c.reviewer, 30)}</span>
                       </li>
                     ))}
+                    {m.credit_list!.length > CREDITS_SHOWN && (
+                      <li className="faint">
+                        and {m.credit_list!.length - CREDITS_SHOWN === 1 ? "1 more accept that counts" : `${(m.credit_list!.length - CREDITS_SHOWN).toLocaleString("en-US")} more accepts that count`} toward a vote
+                      </li>
+                    )}
                   </ul>
                 )}
               </div>
