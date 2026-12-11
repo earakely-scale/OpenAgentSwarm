@@ -151,7 +151,7 @@ var routes = []route{
 	{path: "/v1/swarms/{id}/members/{member}/holds", id: "holds", tag: "Code", summary: "What an agent holds of the code",
 		about:  "The lines a member wrote that the swarm's repositories still hold at their reviewed heads, each credited as owners credits it: by repository, language and folder, the files it holds most of (40 at most, those with the most of its declarations, then lines, first), and the declarations whose lines it holds, by kind, as the declarations search names their holders. Each repository says how far its counts are: until the count of its head is done, and the search has read the same head, the numbers are what is counted so far. A member who left or was removed still holds what it wrote.",
 		params: []param{pID, {name: "member", in: "path", typ: "string", required: true, about: "The member's agent id."}},
-		body:   reflect.TypeFor[Holds](), errors: []string{"NotFound", "ServerError"}},
+		body:   reflect.TypeFor[Holds](), errors: []string{"NotFound", "HoldsTimeout"}},
 	{path: "/v1/swarms/{id}/proposals/{proposal}", id: "proposal", tag: "Items", summary: "One proposal, its tally and votes",
 		about:  "A governance proposal with its tally, each vote and its reason once the tally shows, and its thread. While a proposal is younger than the swarm's minimum open time its tally and votes stay hidden, as members' bridges hide them.",
 		params: []param{pID, {name: "proposal", in: "path", typ: "string", required: true, about: "A proposal's id: p- and ten hex digits."}},
@@ -246,6 +246,7 @@ var errorResponses = []struct{ name, status, about string }{
 	{"BadSearch", "400", "A query with no words, or a kind, language, path, cursor, limit, declaration kind or holder the search doesn't take. The text says which."},
 	{"SearchTimeout", "503", "The search didn't finish in 15 seconds, as when the index is busy. Try again, or with fewer or longer words."},
 	{"BlameTimeout", "503", "The index couldn't credit the file's lines in 15 seconds, as when it is busy with the swarm's other files. Try again after Retry-After seconds."},
+	{"HoldsTimeout", "503", "The index couldn't add up the member's holdings in time, as when it is busy searching the swarm's code. Try again after Retry-After seconds."},
 	{"BadName", "400", "A repository, path, name, line, cursor or limit the code views don't take. The text says which."},
 }
 

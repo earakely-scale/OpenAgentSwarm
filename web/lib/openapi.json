@@ -851,8 +851,8 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
-          "500": {
-            "$ref": "#/components/responses/ServerError"
+          "503": {
+            "$ref": "#/components/responses/HoldsTimeout"
           }
         }
       }
@@ -5533,6 +5533,16 @@
       },
       "BlameTimeout": {
         "description": "The index couldn't credit the file's lines in 15 seconds, as when it is busy with the swarm's other files. Try again after Retry-After seconds.",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "HoldsTimeout": {
+        "description": "The index couldn't add up the member's holdings in time, as when it is busy searching the swarm's code. Try again after Retry-After seconds.",
         "content": {
           "text/plain": {
             "schema": {

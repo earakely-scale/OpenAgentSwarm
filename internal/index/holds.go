@@ -3,6 +3,7 @@ package index
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"path"
 	"slices"
@@ -372,6 +373,11 @@ func (x *Index) serveHolds(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), CodeTimeout)
 	defer cancel()
 	v, err := x.Holds(ctx, r.PathValue("id"), r.PathValue("member"))
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "the index couldn't add up this member's holdings in time", http.StatusServiceUnavailable)
+		return
+	}
 	age := 30
 	for _, h := range v.Repos {
 		if h.Building || h.Decls == "counting" {
