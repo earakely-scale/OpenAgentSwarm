@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { startTransition, useEffect } from "react";
 import { BUSY, BUSY_RETRY_MS } from "@/lib/busy";
 import { DECL_FAILED } from "@/lib/declPaths";
+import { heldStill, useKeptStill } from "@/lib/still";
 
 /**
  * A declaration with no good render to fall back on: the index still reading the code at the latest change (which it
@@ -13,11 +14,12 @@ import { DECL_FAILED } from "@/lib/declPaths";
 export default function DeclUnavailable({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const router = useRouter();
   const busy = error.digest === BUSY;
+  const held = useKeptStill();
   const reading = error.digest === DECL_FAILED.busy;
   const every = busy ? BUSY_RETRY_MS : reading ? 10_000 : 30_000;
   useEffect(() => {
     const t = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || heldStill()) return;
       startTransition(() => {
         router.refresh();
         reset();
@@ -38,7 +40,7 @@ export default function DeclUnavailable({ error, reset }: { error: Error & { dig
       <div className="card empty-state" style={{ marginTop: 32 }}>
         <h2 style={{ fontSize: 22, marginBottom: 8 }}>{title}</h2>
         <p>
-          {why} This page asks again every {every / 1000} seconds.
+          {why} {held ? "Held still, this page waits for you to try again." : `This page asks again every ${every / 1000} seconds.`}
         </p>
         <button
           className="btn btn-sm"

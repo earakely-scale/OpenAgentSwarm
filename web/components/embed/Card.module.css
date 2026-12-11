@@ -84,6 +84,14 @@
   padding: 8px 16px 12px;
 }
 
+/* The card's title, its document's one heading, drawn as its link is. */
+.heading {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+
 .name {
   display: block;
   font-family: var(--font-mono);

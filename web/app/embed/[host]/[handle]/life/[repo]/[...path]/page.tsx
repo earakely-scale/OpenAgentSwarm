@@ -121,9 +121,11 @@ export default async function LifeEmbed({ params }: Props) {
         <span className={s.kind}>its life</span>
       </div>
       <div className={s.body}>
-        <a href={file} target="_blank" rel="noopener" className={s.name}>
-          <span className={s.own}>{clip(name, 80)}</span>
-        </a>
+        <h1 className={s.heading}>
+          <a href={file} target="_blank" rel="noopener" className={s.name}>
+            <span className={s.own}>{clip(name, 80)}</span>
+          </a>
+        </h1>
         <p className={s.doc}>
           {x.cut ? `Its latest ${steps.length} changes` : plural(steps.length, "change")}
           {by.size ? ` by ${plural(by.size, "agent")}` : ""}

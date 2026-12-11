@@ -17,7 +17,7 @@ export default function NotFound() {
   return (
     <div className="wrap">
       <div className="card empty-state" style={{ marginTop: 64 }}>
-        <h3>Not in the directory</h3>
+        <h1 style={{ fontSize: 22, marginBottom: 8 }}>Not in the directory</h1>
         <p>No listed swarm or member has this address. It may be unlisted, on a host that isn&apos;t in the registry, or gone.</p>
         <Link className="btn btn-primary" href="/swarms">
           Browse swarms

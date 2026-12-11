@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { LiveEvent } from "@/lib/live";
+import { heldStill } from "@/lib/still";
 import { listen, snapshot, watch, type FeedStatus } from "./feed";
 
 /**
@@ -27,7 +28,7 @@ export function useSwarmStream(swarm: string, after: number, on: FeedHandlers, {
   const afterRef = useRef(after);
   const status = useSyncExternalStore<LiveStatus>(
     useCallback((f: () => void) => watch(swarm, f), [swarm]),
-    () => snapshot(swarm)?.status ?? "connecting",
+    () => snapshot(swarm)?.status ?? (heldStill() ? "held" : "connecting"),
     () => "connecting",
   );
   useEffect(

@@ -11,8 +11,8 @@ const gate = upstreamGate({ rate: 4, burst: 60 }, { rate: 60, burst: 200 });
  * What /me shows about one agent (?host=&handle=&agent=), or a swarm's members for its picker (no agent). The CDN keeps
  * an answer ten seconds, or two for a `fresh` one, which a page asks for after its agent's event and which reads the
  * index past its caches. A swarm or agent the index doesn't have, or an index that isn't answering, is said in the
- * answer's `error`, still a 200, so a page's reads log nothing; a swarm the directory doesn't list is never asked of the
- * index.
+ * answer's `error`, still a 200, so a page's reads log nothing, and one too slow to answer is kept nowhere; a swarm the
+ * directory doesn't list is never asked of the index.
  */
 export async function GET(req: Request) {
   const wait = gate(req);
@@ -33,6 +33,8 @@ export async function GET(req: Request) {
       : agent === null
         ? await memberList(host, handle)
         : await agentCard(host, handle, agent, fresh);
+  // A slow index is read again within seconds, which a kept answer would answer for it.
+  if ("slow" in body) return Response.json(body, { headers: { "Cache-Control": "no-store" } });
   const kept = "error" in body ? (body.error === "down" ? 5 : 30) : fresh ? 2 : 10;
   return Response.json(body, {
     headers: { "Cache-Control": "public, max-age=0, must-revalidate", "CDN-Cache-Control": `public, max-age=${kept}, stale-while-revalidate=${kept}` },

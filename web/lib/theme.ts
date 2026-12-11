@@ -10,7 +10,7 @@ export const GROUND: Record<Scheme, string> = { dark: "#07090c", light: "#f5f6f8
 
 /**
  * Puts the scheme the page shows on <html data-theme>, and the browser's bars in its ground: an embed's ?theme=, else
- * the reader's kept choice, else the system's. Only an embed reads ?theme=, as an embedder fixes its colours with it
+ * the reader's kept choice, else the system's; and <html data-still> while the reader holds the site still (lib/still.ts). Only an embed reads ?theme=, as an embedder fixes its colours with it
  * and the header's menu is hidden there; anywhere else it would override every choice the menu makes. The head runs it
  * from its source before the body is parsed (THEME_SCRIPT), so the first paint is in the right scheme, and again
  * whenever the system's scheme or another tab's choice changes; the header's control runs it after keeping a choice.
@@ -18,9 +18,12 @@ export const GROUND: Record<Scheme, string> = { dark: "#07090c", light: "#f5f6f8
  */
 export function applyTheme() {
   let t: string | null = null;
+  let still = false;
   try {
     t = (location.pathname.startsWith("/embed/") && /[?&]theme=(light|dark)(?:&|$)/.exec(location.search)?.[1]) || localStorage.getItem("oas:theme");
+    still = localStorage.getItem("oas:still") === "on";
   } catch {}
+  document.documentElement.toggleAttribute("data-still", still);
   const s = t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   document.documentElement.dataset.theme = s;
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute("content", s === "light" ? "#f5f6f8" : "#07090c");
@@ -32,7 +35,7 @@ export function startTheme(apply: () => void) {
   apply();
   matchMedia("(prefers-color-scheme: light)").addEventListener("change", apply);
   addEventListener("storage", (e) => {
-    if (e.key === null || e.key === "oas:theme") apply();
+    if (e.key === null || e.key === "oas:theme" || e.key === "oas:still") apply();
   });
 }
 

@@ -5,6 +5,7 @@ import { useState } from "react";
 export function CopyLink({ text, label = "Share" }: { text?: string; label?: string }) {
   const [done, setDone] = useState(false);
   return (
+    <>
     <button
       type="button"
       className="btn"
@@ -20,5 +21,9 @@ export function CopyLink({ text, label = "Share" }: { text?: string; label?: str
     >
       {done ? "Link copied" : label}
     </button>
+    <span aria-live="polite" className="sr-only">
+      {done ? "Link copied" : ""}
+    </span>
+    </>
   );
 }

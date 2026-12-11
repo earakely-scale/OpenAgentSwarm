@@ -28,6 +28,7 @@ import { Check } from "./Check";
 import { HARNESS_TEXT } from "./harnesses";
 import type { NameState } from "./JoinCommands";
 import s from "./JoinFlow.module.css";
+import { heldStill } from "@/lib/still";
 
 const STORE = "oas.join";
 /** The address a swarm's Join sheet links to for another swarm: the flow starts afresh but for the visitor's preferences. */
@@ -369,9 +370,12 @@ function useArrival(swarm: string | undefined, agent: string, shown: number | un
       const waited = Date.now() - Math.max(at ?? 0, began);
       return waited < 180_000 ? 4000 : waited < 1_800_000 ? 10_000 : 30_000;
     };
+    let asked = false;
     const run = async () => {
       window.clearTimeout(timer);
-      if (document.visibilityState === "visible") {
+      // Held still, the page asks once, for the agent the visitor named, and not again on its own.
+      if (document.visibilityState === "visible" && !(asked && heldStill())) {
+        asked = true;
         busy?.abort();
         busy = new AbortController();
         try {

@@ -12,7 +12,8 @@
    colour is mixed from, --scrim what darkens the page behind a sheet, --fill-ink the text on a dot or badge filled
    with a harness's or a state's colour, and --shade what a harness's colour is mixed toward to tell its agents apart:
    lighter in dark, deeper in light, so that text on them keeps reading; --quiet is what the agents a map's legend
-   doesn't name fade toward, near the ground. */
+   doesn't name fade toward, near the ground; --field is a text field's edge, which alone tells it from the ground, so
+   it has 3:1 against every ground (WCAG 1.4.11). */
 :root,
 [data-theme="dark"] {
   --ink-0: #07090c;
@@ -23,7 +24,7 @@
   --line-2: #2e3a4b;
   --text: #e8edf4;
   --text-2: #a9b4c3;
-  --text-3: #7a8698;
+  --text-3: #7f8b9d;
   --amber: #f5b83d;
   --amber-2: #ffd27a;
   --amber-ink: #2a1d05;
@@ -40,6 +41,7 @@
   --fill-ink: #0b0e12;
   --shade: #ffffff;
   --quiet: #3a4350;
+  --field: #606d81;
   color-scheme: dark;
 }
 
@@ -71,6 +73,7 @@
   --fill-ink: #ffffff;
   --shade: #000000;
   --quiet: #aab3bf;
+  --field: #7a8494;
   color-scheme: light;
 }
 
@@ -106,6 +109,14 @@ body {
   textarea {
     font-size: max(16px, var(--field-font, 1em)) !important;
   }
+}
+
+/* A field that draws an edge draws it in --field, whatever its own rule's colour: each :not() lifts the rule over a
+   component's class. */
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"]),
+select:not([hidden]),
+textarea:not([hidden]) {
+  border-color: var(--field);
 }
 
 a {
@@ -163,6 +174,9 @@ code,
   --bars: 61px;
   --clear: calc(var(--bars) + 19px);
   scroll-padding-top: var(--clear);
+  /* And what comes into view from below rests clear of the window's bottom edge: Firefox on Linux leaves a link a pixel
+     of which shows there where it is when it takes focus, out of sight. */
+  scroll-padding-bottom: 24px;
 }
 
 :root:has(.swarm-tabs-bar) {
@@ -232,6 +246,13 @@ code,
 
 .nav .only-wide {
   display: none;
+}
+
+/* At 320 CSS pixels, a 1280-pixel window at 400%, every control of the header still fits (WCAG 1.4.10). */
+@media (max-width: 360px) {
+  .site-head .nav a {
+    padding-inline: 4px;
+  }
 }
 
 /* From where the whole nav and the theme menu fit beside the brand and the search. */
@@ -1279,6 +1300,9 @@ select.toggle {
 
 .prose a {
   color: var(--amber-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber-2) 40%, transparent);
+  text-underline-offset: 2px;
 }
 
 .constellation {
@@ -3244,7 +3268,7 @@ select.toggle {
   width: 180px;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field);
   background: var(--ink-1);
   color: var(--text);
   padding: 0 10px;
@@ -4664,7 +4688,7 @@ a.stat:hover {
   }
 
   .site-foot ul {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
     gap: 0 12px;
   }
 

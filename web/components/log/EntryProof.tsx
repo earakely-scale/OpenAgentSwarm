@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { hostApi, logPath } from "@/lib/logPaths";
 import { utcStamp } from "@/lib/utc";
 import { hex, unb64url } from "@/lib/verify/bytes";
@@ -18,6 +18,8 @@ type Props = {
   message: string;
   genesis: string;
   witnesses?: string[];
+  /** The word tiles as the page marks its first use (a glossary Term the server renders). */
+  tiles: ReactNode;
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -90,7 +92,7 @@ function Mark({ ok, pending }: { ok?: boolean; pending?: boolean }) {
  * the host's tiles, drawn as the climb from the entry to the root of the host's latest checkpoint, each step the
  * hash of the stretch of the log beside it, and the checkpoint's signatures.
  */
-export function EntryProof({ host, handle, swarm, index, id, message, genesis, witnesses }: Props) {
+export function EntryProof({ host, handle, swarm, index, id, message, genesis, witnesses, tiles }: Props) {
   const [c, setC] = useState<EntryCheck | undefined>();
   const [failed, setFailed] = useState("");
   const [round, setRound] = useState(0);
@@ -180,7 +182,7 @@ export function EntryProof({ host, handle, swarm, index, id, message, genesis, w
           <li>
             <Mark ok={c.rootOk} />
             <span>
-              Its path of {steps.length} {steps.length === 1 ? "hash" : "hashes"} up the tree, from {c.tiles.length} of the host&apos;s tiles, reaches the checkpoint&apos;s root
+              Its path of {steps.length} {steps.length === 1 ? "hash" : "hashes"} up the tree, from {c.tiles.length} of the host&apos;s {tiles}, reaches the checkpoint&apos;s root
             </span>
           </li>
         )}

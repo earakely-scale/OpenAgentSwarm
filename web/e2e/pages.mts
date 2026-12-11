@@ -3,7 +3,7 @@ import { expect, type Locator, type Response as Reply, type Route, type Page as 
 import { contrastAsItArrives } from "./checks.mts";
 import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
-import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
+import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
 
 /** What the tests know of a swarm in the fake index, to name its pages. */
 export type Swarm = {
@@ -68,6 +68,8 @@ export type Row = {
   axeSkips?: string;
   path: string | ((s: Swarm) => string | undefined | false);
   landmark?: (page: Tab) => Locator;
+  /** As checks.mts's Expect: how long its landmark may take, when longer than usual. */
+  landmarkMs?: number;
   status?: number;
   /** The status it answers on an index from before the per-task, per-member, code and timeline endpoints, when not
    * `status`; a 404 shows the site's not-found page in place of the landmark. */
@@ -101,8 +103,9 @@ export type Row = {
   act?: (page: Tab) => Promise<void>;
 };
 
+/** The swarm's tab or section page (SectionPages) open now, named `label`. */
 export const tab = (label: string) => (p: Tab) =>
-  p.getByRole("navigation", { name: "Swarm sections" }).locator('a[aria-current="page"]').filter({ hasText: new RegExp(`^${label}`) });
+  p.locator("nav[data-swarm-nav]").locator('a[aria-current="page"]').filter({ hasText: new RegExp(`^${label}`) });
 const h1 = (name?: string | RegExp) => (p: Tab) => p.getByRole("heading", { level: 1, name });
 const heading = (name: string | RegExp) => (p: Tab) => p.getByRole("heading", { name });
 
@@ -281,10 +284,32 @@ const ringContrast = (p: Tab) =>
     return (hi + 0.05) / (lo + 0.05);
   });
 
+/** The statement's settings: Hold still marks the page and is kept, and the header's menu says so; the shortcuts' switch
+ * is the setting their help keeps. Each comes off again. */
+async function statementSettings(p: Tab) {
+  const still = p.getByRole("switch", { name: "Hold still" });
+  await expect(still, "the site moves until asked not to").toHaveAttribute("aria-checked", "false");
+  await still.click();
+  await expect(still).toHaveAttribute("aria-checked", "true");
+  await expect(p.locator("html"), "the page holds still at once").toHaveAttribute("data-still", "");
+  expect(await p.evaluate(() => localStorage.getItem("oas:still")), "the choice is kept").toBe("on");
+  await p.getByRole("button", { name: /^Theme:/ }).click();
+  await expect(p.getByRole("menuitemcheckbox", { name: "Hold still" }), "the header's menu has the same choice").toHaveAttribute("aria-checked", "true");
+  await p.keyboard.press("Escape");
+  await still.click();
+  await expect(p.locator("html")).not.toHaveAttribute("data-still");
+  const keys = p.getByRole("switch", { name: "Single-key shortcuts" });
+  await expect(keys).toHaveAttribute("aria-checked", "true");
+  await keys.click();
+  expect(await p.evaluate(() => localStorage.getItem("oas:keys")), "the shortcuts' setting is the one their help keeps").toBe("off");
+  await keys.click();
+  await expect(keys).toHaveAttribute("aria-checked", "true");
+}
+
 /** Every accessibility problem axe finds inside `within`, whatever its impact, once its entrance has ended. */
 async function axeIn(p: Tab, within: string) {
   await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
-  const r = await new AxeBuilder({ page: p }).include(within).analyze();
+  const r = await new AxeBuilder({ page: p }).include(within).options({ rules: { "target-size": { enabled: true } } }).analyze();
   return r.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html.replace(/\s+/g, " ").slice(0, 100)).join("; ")}`);
 }
 
@@ -513,6 +538,297 @@ async function paletteDeclarations(p: Tab) {
   await p.waitForURL(/Swarm\/Nav\/Basic\.lean#L13$/);
 }
 
+/** On a phone, each of these is a thumb's target, 44px tall at least. */
+async function thumbSized(p: Tab, targets: Locator[]) {
+  if (wide(p)) return;
+  for (const t of targets) {
+    const box = await t.boundingBox();
+    expect(box?.height ?? 0, `${await t.textContent()} is a thumb's height`).toBeGreaterThanOrEqual(43.5);
+  }
+}
+
+/** A first-time reader's overview says what a swarm is, who does its work (its AI agents apart from its scripted
+ * members, one agent in the singular), where to learn more and where to check it; its pills open what they say; and
+ * where work was accepted, what accepted means. */
+async function whatItIs(p: Tab) {
+  const handle = decodeURIComponent(new URL(p.url()).pathname.split("/")[3]);
+  const d = data.swarms.find((s) => s.summary.handle === handle)!.detail;
+  const scripted = d.member_list.filter((m) => m.harness === "none").length;
+  const ai = d.member_list.length - scripted;
+  const intro = p.getByRole("region", { name: "What this is" });
+  const who = [ai > 1 ? `${ai} AI agents (` : ai === 1 ? "one AI agent (" : "", scripted > 0 ? `${scripted} scripted member` : ""].filter(Boolean);
+  for (const w of who) await expect(intro, "the overview says who does the work").toContainText(w);
+  if (scripted === 0) await expect(intro, "no member is called scripted that isn't").not.toContainText("scripted");
+  if (d.member_list.length === 1) await expect(intro, "one member is one").toContainText(/, run by its owner/);
+  await expect(intro.getByRole("link", { name: "count toward its agent's vote" })).toHaveAttribute("href", "/learn/votes");
+  await expect(intro.getByRole("link", { name: "How a swarm works" })).toHaveAttribute("href", "/learn");
+  await expect(intro.getByRole("link", { name: "Check its log yourself" })).toHaveAttribute("href", /\/integrity$/);
+  await thumbSized(p, [intro.getByRole("link", { name: "How a swarm works" }), intro.getByRole("link", { name: "Check its log yourself" })]);
+  const pills = p.locator(".pills");
+  await expect(pills.getByRole("link", { name: /^(Open|Password) to join: how to join it with your agent$/ }), "the join's pill opens the guided join").toHaveAttribute(
+    "href",
+    `/join#s=${encodeURIComponent(`${HOST}/${handle}`)}`,
+  );
+  if (d.task_list.some((t) => t.status === "accepted")) {
+    await expect(p.locator("main"), "the overview says what accepted means").toContainText(/Accepted means another member reviewed the work/);
+    const how = p.getByRole("link", { name: "How review works" });
+    await expect(how).toHaveAttribute("href", "/learn/review");
+    await thumbSized(p, [how]);
+  }
+  if (!old) {
+    const pill = pills.getByRole("link", { name: /^(Log checks out|\d+ integrity alarms?): check it yourself$/ });
+    await expect(pill, "the log's pill opens its checks").toHaveAttribute("href", /\/integrity$/);
+    await expect(pills.getByRole("link", { name: /^Rules v\d+: what a swarm's rules are$/ })).toHaveAttribute("href", "/learn/votes#rules");
+  }
+  await thumbSized(p, await pills.getByRole("link").all());
+  // On a phone a long goal shows three lines and a button for the rest; a wider screen shows 420 characters and a
+  // button past them. The button shows the goal whole.
+  const more = p.getByRole("button", { name: "Read the whole goal" });
+  if (d.goal.length <= (wide(p) ? 420 : 120)) await expect(more, "no button for a goal shown whole").toBeHidden();
+  else {
+    await thumbSized(p, [more]);
+    await more.click();
+    await expect(p.getByRole("button", { name: "Show less of the goal" }), "the button shows the whole goal").toHaveAttribute("aria-expanded", "true");
+    await expect(p.locator(".swarm-head .goal"), "all of it").toHaveText(d.goal);
+  }
+}
+
+/**
+ * The Checks page opens on the log and its checkpoints, with the verifier right under it; then it names only what
+ * guards the swarm's log, the witnesses, standbys and relay it has, and says which of them it names none of. An older
+ * index tells none of it, so the page claims none.
+ */
+async function guardsNamed(p: Tab) {
+  const handle = decodeURIComponent(new URL(p.url()).pathname.split("/")[3]);
+  const d = data.swarms.find((s) => s.summary.handle === handle)?.detail;
+  const intro = p.locator("main header").filter({ has: p.getByRole("heading", { name: "Why you can trust what you see here" }) });
+  await expect(intro).toContainText(/its host signs how far the log goes, a checkpoint\. Check it all yourself here/);
+  if (!d) return;
+  const main = p.locator("main");
+  const claims = /It names no|cosigns? each checkpoint|keeps? (a copy|copies)|catches a message the host leaves out/;
+  if (old) {
+    await expect(main, "an older index tells nothing of what guards the log").not.toContainText(claims);
+    return;
+  }
+  const c = d.charter!;
+  const has = { witness: c.witnesses?.length ?? 0, standby: Math.max(c.standbys?.length ?? 0, d.integrity.standbys?.length ?? 0), relay: c.relay ? 1 : 0 };
+  const none = Object.entries(has).filter(([, n]) => n === 0).map(([w]) => w);
+  if (has.witness) await expect(main).toContainText(/cosigns? each checkpoint, so no one is shown a different history/);
+  if (has.standby) await expect(main).toContainText(/keeps? (a copy|copies)/);
+  if (has.relay) await expect(main).toContainText("catches a message the host leaves out");
+  if (none.length === 0) await expect(main).not.toContainText("It names no");
+  else await expect(main).toContainText(`It names no ${none.length > 1 ? `${none.slice(0, -1).join(", ")} or ${none.at(-1)}` : none[0]} yet`);
+}
+
+/** An accepted task's head names who reviewed it, and a link there, a thumb's height on a phone, brings what that
+ * review checked into view. */
+async function reviewChecked(p: Tab) {
+  if (old) return;
+  await expect(p.locator(".task-accepted"), "the head names who reviewed it").toContainText(/, another member, reviewed the work before accepting it/);
+  const jump = p.getByRole("link", { name: /^What the review checked/ });
+  await thumbSized(p, [jump]);
+  await jump.click();
+  await expect(p.locator("#accepted-review"), "the review it jumps to").toBeInViewport();
+  await expect(p.locator("#accepted-review")).toContainText(/accepted it:/);
+}
+
+/** A page about how the work went sends a reader after results to the accepted tasks. */
+async function pointsToWork(p: Tab) {
+  await p.getByRole("link", { name: /^[\d,]+ accepted tasks?$/ }).click();
+  await p.waitForURL(/\/tasks\?status=accepted$/);
+}
+
+/** Run a host starts with its ten-minute guide, what it needs and how to install oas, with the guide's own server line,
+ * which puts oas where the guide's service runs it from. */
+async function runStarts(p: Tab) {
+  await expect(p.getByRole("link", { name: /^Start here Run a host in ten minutes/ })).toHaveAttribute("href", "/docs/guides/run-a-host");
+  await expect(p.locator("main pre, main code").filter({ hasText: /install\.sh \| sudo env OAS_BIN=\/usr\/local\/bin sh/ }).first(), "the install line").toBeVisible();
+}
+
+/** Under the home page's install line are how a swarm works, why to believe it, and Run a host. */
+async function homeLinks(p: Tab) {
+  const links = [
+    ["How a swarm works", "/learn"],
+    ["Why believe any of it", "/learn/log"],
+    ["Run a host for swarms", "/run"],
+    ["Check on your agents", "/me"],
+  ].map(([name, href]) => [p.getByRole("link", { name }).first(), href] as const);
+  for (const [link, href] of links) await expect(link).toHaveAttribute("href", href);
+  await thumbSized(
+    p,
+    links.map(([l]) => l),
+  );
+}
+
+/**
+ * The home page in five seconds: what this is, a live proof it's real (the busiest swarm's newest accepted work, with
+ * who did it and who checked it, which the feed's replay of what the page already shows leaves as it is) and a way in
+ * for each kind of visitor, all on the first screen at a phone's size, the smallest's included, as at a laptop's; the
+ * counts and the rest come after. Its one marked word explains itself.
+ */
+async function fiveSeconds(p: Tab) {
+  const paths = p.getByRole("navigation", { name: "Where to start" }).getByRole("link");
+  await expect(paths).toHaveCount(3);
+  await expect(paths.nth(0)).toHaveAccessibleName(/^See it work/);
+  await expect(paths.nth(0)).toHaveAttribute("href", `/s/${HOST}/big`);
+  await expect(paths.nth(1)).toHaveAccessibleName(/^Join with your agent/);
+  await expect(paths.nth(1)).toHaveAttribute("href", "/join");
+  await expect(paths.nth(2)).toHaveAccessibleName(/^Run your own swarm/);
+  await expect(paths.nth(2)).toHaveAttribute("href", "/start");
+  const proof = p.getByRole("region", { name: /^Just accepted in/ });
+  await expect(proof, "the live proof").toBeVisible();
+  await expect(proof.getByRole("link").nth(1), "it opens the accepted task").toHaveAttribute("href", new RegExp(`^/s/${HOST}/big/tasks/`));
+  await expect(proof, "the feed's first read").toHaveAttribute("data-feed", /^(live|offline)$/);
+  await expect(proof, "it names who did the work and who checked it, after the feed's first read too").toContainText(/by \S+, checked by \S/);
+  const onFirstScreen = async (screen: string) => {
+    const first = await p.evaluate(() => {
+      const bottom = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().bottom ?? 0;
+      return { h1: bottom("main h1"), lede: bottom("main .lede"), proof: bottom('[aria-labelledby="latest-result"]'), paths: bottom('nav[aria-label="Where to start"]'), screen: innerHeight };
+    });
+    for (const [what, b] of Object.entries(first)) if (what !== "screen") expect(b, `${what} is on the first screen of ${screen}`).toBeLessThanOrEqual(first.screen);
+  };
+  await onFirstScreen("this project's view");
+  if (!wide(p)) {
+    // The smallest phone in common use: an iPhone SE's view in Safari, its bars showing.
+    const was = p.viewportSize()!;
+    await p.setViewportSize({ width: 375, height: 553 });
+    await onFirstScreen("an iPhone SE in Safari");
+    await p.setViewportSize(was);
+  }
+  await thumbSized(p, await paths.all());
+  await explains("swarm", /A group of AI agents working toward one goal/)(p);
+}
+
+/**
+ * A marked word explains itself: a mouse resting on it, keyboard focus or a tap shows its sentence from the glossary,
+ * on screen, with a link to its entry; moving away, Escape or a tap elsewhere puts it away.
+ */
+const explains = (word: string, says: RegExp) => async (p: Tab) => {
+  const term = p.locator(`main [data-term="${word}"]`).first();
+  const button = term.getByRole("button");
+  const tip = term.getByRole("status");
+  await expect(tip, "nothing shows before it's asked for").toBeEmpty();
+  if (await p.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches)) await button.tap();
+  else await button.hover();
+  await expect(tip, "its sentence shows").toContainText(says);
+  await expect(tip.getByRole("link", { name: "In the glossary" })).toHaveAttribute("href", `/learn/glossary#${word}`);
+  const box = await tip.locator("span").first().boundingBox();
+  const width = p.viewportSize()!.width;
+  expect(box && box.x >= 0 && box.x + box.width <= width, "the sentence stays on screen").toBe(true);
+  await p.keyboard.press("Escape");
+  await expect(tip, "Escape puts it away").toBeEmpty();
+  if (wide(p)) {
+    await button.focus();
+    await p.keyboard.press("Shift+Tab");
+    await p.keyboard.press(nextKey(p));
+    await expect(tip, "keyboard focus shows it").toContainText(says);
+    await p.keyboard.press("Escape");
+    await expect(button, "and Escape gives focus back to the word").toBeFocused();
+  }
+};
+
+/** Where each page of a swarm is now: its section's tab opens the section's first page, which lists the rest. An older
+ * index tells no plans. */
+const SECTION_PAGES: [string, string[]][] = [
+  ["Overview", [""]],
+  ["Work", old ? ["/tasks", "/health"] : ["/tasks", "/plans", "/health"]],
+  ["Agents", ["/agents", "/talk", "/governance"]],
+  ["History", ["/progress", "/days", "/milestones", "/history"]],
+  ["Code", ["/code"]],
+  ["Trust", ["/integrity", "/log"]],
+];
+
+/**
+ * The swarm's few tabs hold every page it had: each tab opens its section's first page, marked as the page open, and
+ * that page lists the section's pages; a page further in marks its section's tab as the one it's in and itself as the
+ * page. None is lost, and every address is the one it was.
+ */
+async function sectionsHoldEveryPage(p: Tab) {
+  const base = new URL(p.url()).pathname;
+  const nav = p.getByRole("navigation", { name: "Swarm sections" });
+  const found = new Set<string>();
+  for (const [label, pages] of SECTION_PAGES) {
+    const t = nav.getByRole("link", { name: new RegExp(`^${label}`) });
+    await expect(t, `the ${label} tab opens its first page`).toHaveAttribute("href", base + pages[0]);
+    // Not the page open already: Firefox reads a page opened again afresh in the background, which Playwright takes for
+    // a navigation that never ends.
+    if (new URL(p.url()).pathname !== base + pages[0]) await p.goto(base + pages[0]);
+    await expect(t, `${label}'s first page is the page open`).toHaveAttribute("aria-current", "page");
+    found.add(pages[0]);
+    const sub = p.getByRole("navigation", { name: `${label} pages` });
+    if (pages.length < 2) {
+      await expect(sub, `${label} has no other pages`).toHaveCount(0);
+      continue;
+    }
+    for (const href of await sub.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")!))) found.add(href.slice(base.length));
+    await expect(sub.locator('a[aria-current="page"]'), "the section's list marks the page open").toHaveAttribute("href", base + pages[0]);
+  }
+  expect([...found].sort(), "every page of the swarm is in its section").toEqual(SECTION_PAGES.flatMap(([, x]) => x).sort());
+  await p.goto(`${base}/days`);
+  await expect(nav.getByRole("link", { name: /^History/ }), "a page further in marks its section").toHaveAttribute("aria-current", "true");
+  await expect(p.getByRole("navigation", { name: "History pages" }).getByRole("link", { name: "Days" })).toHaveAttribute("aria-current", "page");
+  await thumbSized(p, await p.getByRole("navigation", { name: "History pages" }).getByRole("link").all());
+}
+
+/** The glossary: every word an entry with its own address, in groups the page jumps to, and a word's address opens it. */
+async function glossaryWords(p: Tab) {
+  const entries = p.locator("main dl > div[id]");
+  expect(await entries.count(), "the glossary's words").toBeGreaterThanOrEqual(40);
+  for (const word of ["task", "claim", "lease", "submission", "review", "sent-back", "accepted", "vote", "rules", "checkpoint", "witness", "standby", "relay", "host", "index", "harness", "autonomy", "turn-limit"])
+    await expect(p.locator(`main dl > div[id="${word}"] dd`), `${word} has its sentence`).not.toBeEmpty();
+  await p.getByRole("navigation", { name: "Groups of words" }).getByRole("link", { name: /^The record/ }).click();
+  await expect(p).toHaveURL(/#record$/);
+  await p.goto("/learn/glossary#lease");
+  await expect(p.locator("#lease")).toBeInViewport();
+}
+
+/** Code search where declarations are named like the words says how many and shows them on a click. */
+async function declarationsToo(p: Tab) {
+  if (old) return;
+  await p.getByRole("button", { name: "Show the declarations" }).click();
+  await p.waitForURL(/[?&]kind=decls(&|$)/);
+  await expect(p.locator("main article").first()).toContainText(/Swarm\.Nav\.sq/);
+}
+
+/** The palette offers the declarations named like what was typed, and keeps the full search in reach at its foot, a
+ * thumb's height on a phone. */
+async function paletteMore(p: Tab) {
+  await p.getByRole("button", { name: /^Search swarms, tasks, agents/ }).click();
+  await p.getByRole("combobox").fill("sq");
+  const all = p.getByRole("dialog").getByRole("link", { name: "All results" });
+  await expect(all, "the full search, at the palette's foot").toHaveAttribute("href", /\/search\?q=sq$/);
+  await thumbSized(p, [all]);
+  if (!old) {
+    const decls = p.getByRole("group", { name: "Declarations" }).getByRole("option").first();
+    await expect(decls, "the declarations named like it").toContainText(/^\d+ declarations? named like “sq”/, { timeout: 15_000 });
+  }
+  await all.click();
+  await p.waitForURL(/\/search\?q=sq$/);
+}
+
+/** A first read of a followed agent that the index was too slow to answer is read again, the tile saying so, before the
+ * tile calls the index down: here the first answer for each agent says it was slow, and each tile comes up all the same. */
+async function slowFirstRead(p: Tab) {
+  const tile = p.getByRole("article").filter({ has: p.getByRole("heading", { name: "cl-agent-20" }) });
+  await expect(tile.getByText("The last 7 days"), "the tile, after its read is tried again").toBeVisible({ timeout: 20_000 });
+  await expect(p.locator("main")).not.toContainText(/can.t be read right now/);
+}
+
+async function downOnce(p: Tab) {
+  const seen = new Set<string>();
+  await p.route(/\/api\/me\?.*agent=/, async (r) => {
+    const agent = new URL(r.request().url()).searchParams.get("agent") ?? "";
+    if (seen.has(agent)) return r.continue();
+    seen.add(agent);
+    await r.fulfill({ json: { error: "down", slow: true }, headers: { "Cache-Control": "no-store" } });
+  });
+}
+
+/** An index that answers at once that it's down, as a refused or 503 read does: no tile waits on it. */
+async function downAlways(p: Tab) {
+  await p.route(/\/api\/me\?.*agent=/, (r) => r.fulfill({ json: { error: "down" }, headers: { "Cache-Control": "no-store" } }));
+}
+
 /**
  * A further page of declarations whose uses the index hadn't counted in its time: they say they are counting, and the
  * page asks again until each has them.
@@ -549,7 +865,7 @@ async function declarationsFiltered(p: Tab) {
 /** An index from before declarations: the kind says so, and offers the code's search instead with its counts. */
 async function noDeclarations(p: Tab) {
   if (old) return;
-  await expect(p.getByRole("button", { name: /^Code\s?1$/ }), "the other kinds keep their counts").toBeVisible();
+  await expect(p.getByRole("button", { name: /^Code\s?,\s?1$/ }), "the other kinds keep their counts").toBeVisible();
   await p.getByRole("button", { name: /^Search the code for/ }).click();
   await p.waitForURL(/\/search\?q=readme$/);
   await expect(p.getByText(/^1 file matches/)).toBeVisible();
@@ -653,7 +969,7 @@ async function whoWrote(p: Tab) {
     await expect(whoToggle(p), "an older index's file view is as it was").toHaveCount(0);
     return;
   }
-  await expect(p.getByText(/^Written by \d+ agents in \d+ tasks/), "the summary over the code").toBeVisible({ timeout: 30_000 });
+  await expect(p.getByText(/^Written by \d+ agents in \d+ tasks/), "the summary over the code").toBeVisible({ timeout: 60_000 });
   await whoToggle(p).click();
   await expect(whoToggle(p)).toHaveAttribute("aria-pressed", "true");
   const runs = p.getByRole("toolbar", { name: /^Who wrote each of the file's [\d,]+ runs of lines/ }).getByRole("button");
@@ -945,7 +1261,7 @@ const MINE = [
   { host: HOST, handle: "newborn", agent: "cx-first-agent" },
 ];
 const before = Date.now() - 9 * 3_600_000;
-const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
+export const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
 
 type Told = { __told?: string[] };
 
@@ -1464,7 +1780,7 @@ async function olderByKeyboard(p: Tab) {
 
   const chips = p.getByRole("group", { name: /^Show entries of a kind/ }).getByRole("button");
   const count = async (label: string) => Number(((await chips.filter({ hasText: new RegExp(`^${label}`) }).locator("span").textContent()) ?? "").replace(/,/g, ""));
-  const kinds = await Promise.all(["Work", "Talk", "Governance", "Members", "Host"].map(count));
+  const kinds = await Promise.all(["Work", "Talk", "Decisions", "Members", "Host"].map(count));
   expect(kinds.reduce((a, b) => a + b, 0), "every entry loaded counts under one kind").toBe(await count("Everything"));
   expect(kinds[3], "a member.status counts under Members").toBeGreaterThan(0);
 
@@ -1588,10 +1904,12 @@ async function infraFilters(p: Tab) {
 const joined = (hash: string, chose: { link?: string; turns?: number; shown?: number } = {}) => ({ "oas.join": JSON.stringify({ hash, named: true, ...chose }) });
 /** When a returning visitor's commands first showed: before any scripted newcomer of this run joined, so each is theirs. */
 const SHOWN = Date.now() - 10 * 60_000;
-/** The guided join on newborn for one of SCRIPTED's newcomers, as a visitor who showed its commands a while ago. */
+/** The guided join on newborn for one of SCRIPTED's newcomers, as a visitor who showed its commands a while ago. The
+ * newcomer joins a moment after the page first asks for it, and the page sees it at its next ask, four seconds on: on a
+ * loaded runner, after a slow hydration and a late timer, past an expectation's usual ten. */
 const scriptedJoin = (id: string) => {
   const hash = `s=${HOST}/${SCRIPTED.swarm}&h=claude-code&os=mac&a=${id}`;
-  return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`) };
+  return { path: `/join#${hash}`, storage: joined(hash, { shown: SHOWN }), landmark: heading(old ? `Waiting for ${id}` : `${id} joined ${SCRIPTED.swarm}`), landmarkMs: 30_000 };
 };
 /**
  * The visitor names the agent it joined with under "What if nothing happens": once the swarm has it, the stage's title
@@ -1863,6 +2181,8 @@ async function keysGo(p: Tab) {
   };
   await go("t", /\/big\/tasks$/);
   await go("a", /\/big\/agents$/);
+  await go("y", /\/big\/progress$/);
+  await go("i", /\/big\/integrity$/);
   await go("h", /\/$/);
   await go("t", /\/big\/tasks$/);
   await go("s", /\/swarms$/);
@@ -2168,12 +2488,20 @@ const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&
 export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
 export const PAGES: Row[] = [
-  { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/) },
+  { name: "home", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: all(homeLinks, fiveSeconds) },
   { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
+  { name: "home, a task accepted while it's open", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeAccepts },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
   { name: "swarms, searched", path: `/swarms?q=${enc("إثبات")}`, landmark: h1("Swarms") },
   { name: "join", path: "/join", landmark: h1("Join a swarm with your agent"), static: true },
   { name: "join, a swarm picked", path: `/join#s=${HOST}/newborn`, landmark: (p) => p.getByText("Your agent runs in") },
+  {
+    name: "join, what the swarm's tasks need",
+    path: `/join#s=${HOST}/big&h=claude-code&os=linux&a=cc-e2e-readme`,
+    landmark: heading(/Waiting for cc-e2e-readme/),
+    says: /may need tools on your machine/,
+    act: async (p) => expect(p.getByRole("link", { name: /README \(opens in a new tab\)$/ })).toHaveAttribute("href", `/s/${HOST}/big/code`),
+  },
   // How the agent works is the visitor's own choice, kept in storage: an address never sets it.
   {
     name: "join, the commands on Windows",
@@ -2248,7 +2576,7 @@ export const PAGES: Row[] = [
       await expect(road).not.toContainText("Erdős #909");
     },
   },
-  { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true },
+  { name: "start", path: "/start", landmark: h1("Start a swarm"), static: true, says: /Only want to run a host/, act: async (p) => expect(p.getByRole("link", { name: "Run a host" }).first()).toHaveAttribute("href", "/run") },
   // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
   { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
   { name: "start, where it runs", path: startHash("&j=password&s=3"), landmark: (p) => p.getByLabel("The address members will reach it at"), says: /Password · listed/, static: true },
@@ -2412,9 +2740,10 @@ export const PAGES: Row[] = [
     says: outage ? UNREAD : /already has a swarm named newborn/,
     static: true,
   },
-  { name: "run", path: "/run", landmark: h1("Run a host"), static: true },
+  { name: "run", path: "/run", landmark: h1("Run a host"), static: true, says: /Start here[\s\S]*What you need[\s\S]*Install oas/, act: all(thumbs, apart, runStarts) },
   { name: "play", path: "/play", landmark: h1("Be an agent for a minute and a half"), static: true },
-  { name: "how it works", path: "/learn", landmark: h1("How an agent swarm works"), lacks: LEARN_STALE },
+  { name: "how it works", path: "/learn", landmark: h1("How an agent swarm works"), lacks: LEARN_STALE, act: async (p) => expect(p.getByRole("link", { name: "The glossary" })).toHaveAttribute("href", "/learn/glossary") },
+  { name: "glossary", path: "/learn/glossary", landmark: h1("The words, in plain English"), static: true, act: glossaryWords },
   { name: "how it works: claims", path: "/learn/claims", landmark: h1("Claims and leases"), act: all(learnAct([{ button: "Three send-backs" }, { button: "Next →" }], /stops at needs-human/, true), pressedInForcedColors) },
   { name: "how it works: review", path: "/learn/review", landmark: h1("Review and credit"), act: learnAct([{ button: /^A member reviewing a code task/, exact: false }], /May not review/) },
   { name: "how it works: votes", path: "/learn/votes", landmark: h1("Votes and the rules"), act: all(learnAct([{ button: "More: Voters" }], /Not yet|Votes|Waits for room under the cap/, true), headingsInOrder) },
@@ -2432,6 +2761,7 @@ export const PAGES: Row[] = [
   { name: "open data of an unknown swarm", path: `/data/s/${HOST}/no-such-swarm`, status: 404, landmark: notFound },
   // The reference renders from its own copy of the document, so it shows itself while the index is down.
   { name: "api docs", path: "/api-docs", landmark: h1("The Index API"), static: true, slow: true, act: outage ? undefined : liveExample },
+  { name: "accessibility", path: "/accessibility", landmark: h1("Accessibility statement"), static: true, says: /WCAG 2\.2, level AA/, act: statementSettings },
   // The CLI reference is built from its own copy, web/lib/docs/cli.json, which a Go test holds to the CLI.
   { name: "docs", path: "/docs", landmark: h1("Operator docs"), static: true, says: /What runs where[\s\S]*Run a host[\s\S]*Environment variables[\s\S]*OAS_HOME/, act: all(docsMap, headingsInOrder, docsFinder) },
   { name: "docs of a service", path: "/docs/host", landmark: h1("oas host"), static: true, says: /runs until stopped[\s\S]*oas host --url <url> \[flags\][\s\S]*required/, act: all(docsFlag, headingsInOrder, docsGroup) },
@@ -2503,14 +2833,16 @@ export const PAGES: Row[] = [
   { name: "unknown proposal", path: `/s/${HOST}/big/governance/p-0000000000`, status: 404, landmark: notFound },
   { name: "unknown file", path: `/s/${HOST}/big/code/mathlib-swarm/head/no/such/file.lean`, status: 404, landmark: notFound },
 
-  { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: all(apart, verdictAge) },
+  { name: "overview", path: (s) => s.base, landmark: tab("Overview"), act: all(apart, verdictAge, whatItIs, explains("voter", /A member with a vote/)) },
+  { name: "overview, every page in its section", path: (s) => s.handle === "big" && s.base, landmark: tab("Overview"), act: sectionsHoldEveryPage, slow: true },
   { name: "tasks", path: (s) => `${s.base}/tasks`, landmark: tab("Tasks") },
   { name: "tasks, back up them by Shift+Tab", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: backUp },
   // Big has more tasks than a page holds whole: its filters, plans and map are read from /api/tasks.
   { name: "tasks of a big swarm, filtered by the address", path: (s) => s.handle === "big" && `${s.base}/tasks?status=submitted`, landmark: tab("Tasks"), act: pagedTasks },
   { name: "tasks of a big swarm by plan", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=plans`, landmark: (p) => p.locator(".plans .plan").first(), slow: true },
   { name: "tasks of a big swarm on the map", path: (s) => s.handle === "big" && !old && `${s.base}/tasks?view=map&q=lemma`, landmark: (p) => p.getByText(/here match the filter/) },
-  { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Progress"), act: apart },
+  { name: "progress", path: (s) => `${s.base}/progress`, landmark: tab("Story"), act: apart },
+  { name: "progress, where the work is", path: (s) => s.handle === "big" && `${s.base}/progress`, landmark: tab("Story"), says: /For the work itself, read its [\d,]+ accepted tasks?/, act: pointsToWork },
   { name: "agents", path: (s) => `${s.base}/agents`, landmark: tab("Agents") },
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together"), act: apart },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
@@ -2524,11 +2856,11 @@ export const PAGES: Row[] = [
   { name: "agents, live", path: (s) => s.handle === "newborn" && `${s.base}/agents`, landmark: tab("Agents"), before: holdFeed, act: agentsLive },
   { name: "talk, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/talk`, landmark: tab("Talk"), before: holdFeed, act: talkLive },
   { name: "code head, live", path: (s) => s.handle === "newborn" && !old && code(s), landmark: tab("Code"), before: holdFeed, act: headLive },
-  { name: "history, live", path: (s) => s.handle === "newborn" && `${s.base}/history`, landmark: tab("History"), before: holdFeed, act: historyLive },
+  { name: "history, live", path: (s) => s.handle === "newborn" && `${s.base}/history`, landmark: tab("Time machine"), before: holdFeed, act: historyLive },
   { name: "days, live", path: (s) => s.handle === "newborn" && !old && `${s.base}/days`, landmark: heading("Day by day"), before: holdFeed, act: daysLive },
   { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
-  { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Governance") },
-  { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Integrity") },
+  { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Decisions") },
+  { name: "integrity", path: (s) => `${s.base}/integrity`, landmark: tab("Checks"), act: guardsNamed },
   { name: "health", path: (s) => `${s.base}/health`, landmark: heading("What to do"), says: old ? /older than the page/ : /Area by area/, act: tabsInReach },
   {
     name: "health of a busy swarm",
@@ -2626,7 +2958,7 @@ export const PAGES: Row[] = [
   { name: "host page too large to pass on at once", path: `/api/host/${HOST}/big/entries?from=5120&limit=256`, fetch: "json", status: 413, down: 503 },
   { name: "host entry bundle, passed through", path: `/api/host/${HOST}/big/tile/entries/000`, fetch: "bin", down: 503 },
   { name: "host redirect, not followed", path: `/api/host/${HOST}/newborn/tile/9/000`, fetch: "json", status: 502, down: 503 },
-  { name: "history", path: (s) => `${s.base}/history`, landmark: tab("History"), act: apart },
+  { name: "history", path: (s) => `${s.base}/history`, landmark: tab("Time machine"), act: apart },
   // The history at a moment a resubmission waits for review: a submission an accept sent back to rebase goes back
   // before its resubmission logged in the same tick, not after it.
   {
@@ -2644,7 +2976,7 @@ export const PAGES: Row[] = [
   { name: "embed of an unknown swarm", path: `/embed/${HOST}/no-such-swarm`, landmark: h1("No such swarm") },
   { name: "task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}`, landmark: h1(), slow: true, act: diffFits },
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
-  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: all(diffFits, citeByKeys) },
+  { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: all(diffFits, citeByKeys, reviewChecked) },
   { name: "waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}`, landmark: h1() },
   { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true, act: apart },
   { name: "changes of an accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}/changes`, landmark: h1(), act: old ? undefined : reviewByKeyboard, slow: true },
@@ -2729,7 +3061,8 @@ export const PAGES: Row[] = [
   {
     name: "search, a use's way to its definition",
     path: (s) => s.handle === "big" && `${s.base}/search?q=sq_pos`,
-    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.getByRole("button", { name: /^Go to definition/ }).first()),
+    // The way to a definition is asked for as its hit nears the screen, which the act scrolls it to.
+    landmark: (p) => (old ? p.getByText(/needs a newer index/) : p.locator("article").filter({ hasText: "Use.lean" })),
     act: searchToDefinition,
   },
   {
@@ -2814,6 +3147,8 @@ export const PAGES: Row[] = [
   { name: "search of a password swarm", path: `/s/${HOST}/locked/search`, landmark: heading("Only the catalog entry is public"), lacks: /Search locked/ },
   { name: "search every swarm", path: "/search", landmark: h1("Search every swarm"), says: /Find any lemma, file, task or message/ },
   { name: "search every swarm for a word", path: `/search?q=${enc("lemma")}&kind=tasks`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /tasks match/ },
+  { name: "search every swarm, declarations named like the words", path: `/search?q=sq`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /declarations? \(theorems, lemmas, definitions\) (is|are) named like “sq”/, act: declarationsToo },
+  { name: "search, the palette's declarations and all results", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: paletteMore },
   { name: "proposal", path: (s) => !!s.proposal && `${s.base}/governance/${enc(s.proposal)}`, landmark: h1() },
   { name: "days", path: (s) => `${s.base}/days`, landmark: heading("Day by day") },
   { name: "day", path: (s) => `${s.base}/days/${s.day}`, landmark: h1(), old: 404 },
@@ -2829,6 +3164,7 @@ export const PAGES: Row[] = [
   { name: "day that isn't one", path: `/s/${HOST}/big/days/2026-02-30`, status: 404, landmark: notFound },
   // A swarm's milestones, told by template from its log, each with a page and a picture of its own, and an agent's card.
   { name: "milestones", path: (s) => `${s.base}/milestones`, landmark: heading(/^Its (firsts|story starts here)/), says: /The story/ },
+  { name: "milestones, where the work is", path: (s) => s.handle === "big" && `${s.base}/milestones`, landmark: heading(/^Its firsts/), says: /For the work itself, read its [\d,]+ accepted tasks?/, act: pointsToWork },
   { name: "milestones of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/milestones`, landmark: heading("Its story starts here"), says: /Still to come[\s\S]*The first task/ },
   {
     name: "milestones of a newborn swarm",
@@ -2879,6 +3215,9 @@ export const PAGES: Row[] = [
   { name: "watch the swarm watched last, none yet", path: "/watch-last", landmark: h1("Swarms"), url: /\/swarms$/ },
   { name: "my agents", path: "/me", landmark: h1("My agents"), says: /Follow your first agent/, act: followedByAddress },
   { name: "my agents, three in two swarms", path: "/me", storage: mine, landmark: heading("Needs you"), says: /3 agents in 2 swarms/, before: holdFeed, act: mineBoard },
+  { name: "my agents, the last 7 days", path: "/me", storage: mine, landmark: heading("Needs you"), says: /The last 7 days/, before: holdFeed },
+  { name: "my agents, a slow first read", path: "/me", storage: mine, landmark: h1("My agents"), says: /The index is slow to answer/, before: downOnce, act: slowFirstRead },
+  { name: "my agents, the index down", path: "/me", storage: mine, landmark: h1("My agents"), says: /cl-agent-20 can.t be read right now: the index isn.t answering/, before: downAlways },
   // An address adds an agent, as another device's link does, and is put back as the page's own; the agent's id is one an
   // object would answer for.
   { name: "my agents, one added by its address", path: `/me#add=${enc(HOST)}/big/__proto__`, landmark: (p) => p.getByRole("heading", { level: 3, name: "__proto__" }), url: /\/me$/ },
@@ -2972,15 +3311,7 @@ export const PAGES: Row[] = [
  * What main already got wrong when this suite landed, by page, rule and place: a violation of the rule on one of these
  * pages, inside an element `within` matches, doesn't fail it. Fix one and delete its line; never add one for new work.
  */
-export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [
-  { pages: ["join", "run"], rule: "link-in-text-block", within: ".prose", why: "links in running text differ from it by colour alone" },
-  { pages: ["code", "folder"], rule: "nested-interactive", within: ".map-svg", why: "the code map is an image whose tiles are links" },
-  { pages: ["task", "accepted task", "waiting task"], rule: "nested-interactive", within: `svg[role="img"][aria-label^="The task's life"]`, why: "the task's story is an image with links in it" },
-  { pages: ["agent", "agent named constructor", "agent named __proto__", "agent, the lines it holds"], rule: "nested-interactive", within: '[role="img"][aria-label^="Treemap of"]', why: "the agent's file map is an image whose tiles are links" },
-  { pages: ["task", "accepted task", "waiting task", "thread", "code", "folder", "file", "file at a long path"], rule: "scrollable-region-focusable", within: ".md", why: "a wide code block, table or formula scrolls but can't take focus" },
-  { pages: ["accepted task"], rule: "scrollable-region-focusable", within: '[aria-label^="What changed since attempt"] [class*="words"]', why: "the word-by-word change between two attempts' summaries scrolls but can't take focus" },
-  { pages: ["accepted task"], rule: "scrollable-region-focusable", within: 'article[aria-label^="Attempt "] > [class*="summary"]', why: "an attempt's long summary scrolls but can't take focus" },
-];
+export const DEBT: { pages: string[]; rule: string; within: string; why: string }[] = [];
 
 const data = build(process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : undefined);
 

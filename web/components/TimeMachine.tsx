@@ -34,10 +34,12 @@ import {
 import { unpack, type Packed } from "@/lib/historyPack";
 import type { Counts as Whole, Hold, HoldRow } from "@/lib/live";
 import { ordinal, type Milestone } from "@/lib/milestones";
+import { heldStill } from "@/lib/still";
 import { nowSnap, type Ev } from "@/lib/orbit";
 import { Scrubber, type ScrubMark, type Tick } from "./Scrubber";
 import { SwarmOrbit, type OrbitMoment } from "./SwarmOrbit";
 import s from "./TimeMachine.module.css";
+import { PlayMark } from "@/components/a11y/PlayMark";
 
 /** The orbit draws again only when the moment it is given changes, not on every frame the scrubber moves. */
 const Orbit = memo(SwarmOrbit);
@@ -300,7 +302,7 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, h
   useEffect(() => {
     const tick = () => setClock(Date.now());
     tick();
-    const t = setInterval(tick, 30_000);
+    const t = setInterval(() => heldStill() || tick(), 30_000);
     return () => clearInterval(t);
   }, []);
   const boardNow = moment.live ? Math.max(clock, Number.isFinite(moment.at) ? moment.at : 0) : moment.at;
@@ -402,11 +404,11 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, h
                     "Pause"
                   ) : atNow ? (
                     <>
-                      <span className={s.wide}>▶ Play its history</span>
-                      <span className={s.narrow}>▶ Play</span>
+                      <span className={s.wide}><PlayMark>Play its history</PlayMark></span>
+                      <span className={s.narrow}><PlayMark>Play</PlayMark></span>
                     </>
                   ) : (
-                    "▶ Play"
+                    <PlayMark>Play</PlayMark>
                   )}
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => !atNow && jumpMark(1)} aria-disabled={atNow || undefined} aria-label="Next moment in the story">
