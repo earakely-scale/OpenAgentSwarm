@@ -11,6 +11,7 @@ import { decodedParam } from "@/lib/marks";
 import { spelled } from "@/lib/segment";
 import { keepLastGood } from "@/lib/seo";
 import { SITE } from "@/lib/share";
+import { INDEX_DOWN } from "@/lib/states";
 import { agentPath, codePath, loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { MemberDetail } from "@/lib/types";
 
@@ -53,7 +54,7 @@ export default async function AgentEmbed({ params }: Props) {
   const back = `${SITE}${swarmPath({ host: decodedParam(host) ?? host, handle: decodedParam(handle) ?? handle })}`;
   if (!r.ok || !m) {
     const missing = (!r.ok && r.error === "not found") || (r.ok && (!r.data.followed || !down));
-    if (!missing) keepLastGood({ ok: false, error: (!r.ok && r.error) || down || "down" }, "an agent's card");
+    if (!missing) keepLastGood({ ok: false, error: (!r.ok && r.error) || down || "down" }, "an agent's card", INDEX_DOWN);
     return (
       <Gone
         title={missing ? "No such agent" : "This agent can't be shown right now"}
