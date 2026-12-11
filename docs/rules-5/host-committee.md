@@ -199,8 +199,13 @@ member's bridge sends each message it checks against the state as it will be onc
 after this member's messages the relay already holds, and answers with the relay entry and that the next host logs it
 (`relay_entry`, `relayed`): the CLI and the MCP tools report it as sent, not as a failure. A message the rules refuse is
 still refused. The next host logs them, in the relay's order, right after its `host.exit`. The next host can't log a
-message that names a file from the relay, which carries no files, and no bridge counts that against it: its author's
-bridge uploads the file to the new host and sends the message again.
+message that names a file from the relay, which carries no files, and no bridge counts that against it while it
+answers that it doesn't hold the file: its author's bridge uploads the file to the new host and sends the message
+again. The host holds such a message and logs it once the file is there, at the latest right before its next tick, and
+from when the host serves the file, a member whose message it still doesn't log finds it stalled. A message the rules
+refuse at its turn (a claim of a task the old host's log had and the base cut) is held too and logged right before the
+tick after the rules take it; a bridge holds a tick against the host only if the rules took the message right before
+it.
 
 *Why before its first clock entry.* So the censored messages land at the clock the old term ended at, and a deadline
 that passed only because the term changed (a vote whose proposal the new leader's first tick would close, a claim its
@@ -212,7 +217,7 @@ every bridge sees, so the new leader can't pick the winner.
 
 *Why bridges check the order, at the run's first wrong entry.* A check that only asked, at the new host's first clock
 entry, whether each forced message the rules still take is in the log can't see a choice: a new leader that logs the
-second of two competing claims first leaves the first one refused by the rules, so superseded, not omitted, and the
+second of two competing claims first leaves the first one refused by the rules, so refused, not omitted, and the
 leader picked the winner after all. Nor can it see a forced message the leader made the rules refuse by logging a later
 message first (the same author's next entry, a vote that closes the proposal). Walking the relay's order from the state
 after the `host.exit` finds both at the entry where the run goes wrong, and an honest leader, which logs everything the
@@ -226,7 +231,7 @@ the frozen log existed, so any new leader that reads the relay after taking over
 read the relay doesn't take over yet.
 
 *What it can't do.* A message the old leader held back until its own clock closed the window (a vote on a proposal
-that closed within its term) is superseded before the handoff; forced inclusion can't revive it. That is `DISPUTED`
+that closed within its term) is refused by the rules before the handoff; forced inclusion can't revive it. That is `DISPUTED`
 today and stays so. The bound below is for messages the rules still take at the handoff: a vote sent at least an epoch
 before its proposal closes.
 

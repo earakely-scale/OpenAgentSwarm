@@ -61,6 +61,21 @@ type RelayedEntry struct {
 	key      string // the did:key that signed it
 	n        uint64 // its place in its author's chain
 	searched int64  // how much of the log was looked through for it
+	// filesAbsent is set while the host this membership follows answers that it lacks a file the message names.
+	filesAbsent bool
+	// gap is set while this replica lacks an earlier message of the author's chain.
+	gap bool
+	// disputes is set for a vote the relay held by the round its proposal closed at without it.
+	disputes bool
+	// omitTick is the first tick past its grace right before which the rules took it, unlogged: an omission once a read
+	// of the relay that began after this bridge applied that tick shows the relay answering (checkRelayedLocked).
+	omitTick *tickAt
+}
+
+// tickAt is a clock.tick's index in the log and the drand round it names.
+type tickAt struct {
+	index int64
+	round uint64
 }
 
 // Omission is a portable failure proof: the relay's signed receipt says it held a message from a drand round, and the
@@ -73,11 +88,6 @@ type Omission struct {
 	Round     uint64      `json:"round"`
 	TickIndex int64       `json:"tick_index"`
 	TickRound uint64      `json:"tick_round"`
-}
-
-type tickAt struct {
-	index int64
-	round uint64
 }
 
 // replicaRejects reports whether the rules, as this replica stands, would refuse m. Under rules 5 a log frozen for a
@@ -854,6 +864,7 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 		if read != nil && !errors.Is(read, errRelayForked) {
 			b.log.Printf("relay: %v", read)
 		}
+		b.probeRelayedFiles(ctx)
 		b.pollDrand(ctx)
 		b.mu.Lock()
 		b.noteRelayReadLocked(read != nil)
@@ -885,6 +896,61 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 	}
 }
 
+// maxFileProbes bounds the files a relay pass asks the host about.
+const maxFileProbes = 16
+
+// probeRelayedFiles asks the host this membership follows whether it holds the files that the relayed messages still
+// waiting name. Such a message doesn't count toward a stall while the host answers that it lacks one
+// (failureLocked): the relay carries no files, so a host that took the swarm over holds only those authors upload to
+// it, and a message naming one its author never uploaded, its bridge gone for good, would otherwise find every host
+// stalled in turn until the standbys ran out. A host that holds the file and doesn't log the message still stalls, as
+// does one that doesn't answer: a dead host is left by the members whose replicas never reached its end.
+func (b *Bridge) probeRelayedFiles(ctx context.Context) {
+	type probe struct {
+		r     *RelayedEntry
+		files []string
+	}
+	b.mu.Lock()
+	var probes []probe
+	n := 0
+	for _, r := range b.relayed {
+		if r.Status != "waiting" || r.gap {
+			continue
+		}
+		if files := state.NamedFiles(r.m); len(files) > 0 && n+len(files) <= maxFileProbes {
+			n += len(files)
+			probes = append(probes, probe{r, files})
+		}
+	}
+	base := b.cfg.SwarmURL
+	b.mu.Unlock()
+	for _, p := range probes {
+		absent := false
+		for _, d := range p.files {
+			absent = absent || b.hostLacks(ctx, base, d)
+		}
+		b.mu.Lock()
+		if b.cfg.SwarmURL == base { // not moved to another host meanwhile
+			p.r.filesAbsent = absent
+		}
+		b.mu.Unlock()
+	}
+}
+
+// hostLacks says whether the host at base answers that it doesn't hold the file with digest d.
+func (b *Bridge) hostLacks(ctx context.Context, base, d string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, base+"/files/"+strings.TrimPrefix(d, "sha256:"), nil)
+	if err != nil {
+		return false
+	}
+	resp, err := b.do(b.client, req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusNotFound
+}
+
 // ReadRelay fetches new relay entries, checks each one (the relay's receipt, the author's signature, the swarm), and
 // then checks every entry still waiting against the log. Under a rules-5 committee, where the relay's order decides
 // each tenure, it takes an entry only once a checkpoint of the relay's mailbox that the policy's witness quorum
@@ -910,6 +976,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	from, mbox := b.relayNext, b.mailbox
 	forced, below := b.forcedState, b.forcedBelow
 	forked := b.forkedLocked(rp)
+	readFrom := b.st.Round // the replica's clock as this read begins
 	b.mu.Unlock()
 	if rp == nil {
 		return nil
@@ -946,7 +1013,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 		return err
 	}
 	b.relayBehind.Store(len(waiting) > 0)
-	if b.takeRelayed(rp, mbox, from, checked, waiting, forced, below) {
+	if b.takeRelayed(rp, mbox, from, checked, waiting, forced, below, readFrom) {
 		// After the entries are taken, so the note kept carries any decision this bridge acted on.
 		b.keepFollow(ctx, *rp, len(entries) > 0)
 	}
@@ -954,9 +1021,9 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 }
 
 // takeRelayed takes the entries ReadRelay checked into this bridge's view of the relay, unless it was read again
-// meanwhile, and says whether it did.
+// meanwhile, and says whether it did. readFrom is the swarm round this replica stood at as the read began.
 func (b *Bridge) takeRelayed(rp *state.Relay, mbox *relay.Witnessed, from int64, checked []*RelayedEntry,
-	waiting []relay.Entry, forced *state.State, below uint64) bool {
+	waiting []relay.Entry, forced *state.State, below uint64, readFrom uint64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.mailbox != mbox || b.relayNext != from {
@@ -980,6 +1047,7 @@ func (b *Bridge) takeRelayed(rp *state.Relay, mbox *relay.Witnessed, from int64,
 	if forced != nil && forced == b.forcedState && !owed {
 		b.forcedRead = true // read after the takeover: it holds every message the new host owed
 	}
+	b.relayReadFrom = readFrom
 	b.checkRelayedLocked(rp.Name)
 	return true
 }
@@ -1077,8 +1145,9 @@ func (b *Bridge) witnessedPrefix(ctx context.Context, rp state.Relay, rule mailb
 	return n, err
 }
 
-// checkRelayedLocked settles each waiting relay entry: logged, superseded, or, once the log has ticked RelayGrace
-// rounds past its receipt without it, omitted, which is a failure proof. A vote the relay held before its proposal
+// checkRelayedLocked settles each relay entry still open: logged; superseded once its author's chain passed it;
+// refused while the rules refuse it otherwise, judged again at each pass since an entry it rests on may be logged later;
+// or waiting. Omissions are found as ticks are applied (omitAtTickLocked). A vote the relay held before its proposal
 // closed, missing from the log, makes the proposal disputed. Call with b.mu held.
 func (b *Bridge) checkRelayedLocked(relayName string) {
 	b.checkForcedLocked(relayName)
@@ -1086,18 +1155,31 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		if r.Status == "logged" || r.Status == "superseded" || r.Status == "exit" {
 			continue
 		}
+		r.gap = false
 		if idx, ok := b.loggedLocked(r.ID, &r.searched); ok {
-			r.Status, r.Logged = "logged", idx
+			r.Status, r.Logged, r.omitTick = "logged", idx, nil
+			continue
+		}
+		if t := r.omitTick; t != nil && t.round <= b.relayReadFrom && (r.Status == "waiting" || r.Status == "refused") {
+			// The relay answered a read that began after this bridge applied the tick: the host, which drains the relay
+			// right before each tick, could have read it too.
+			r.Status, r.omitTick = "omitted", nil
+			b.omissions = append(b.omissions, Omission{Relay: relayName, Entry: r.entry, Author: r.Author, Kind: r.Kind,
+				Round: r.Round, TickIndex: t.index, TickRound: t.round})
+			b.alarm(fmt.Sprintf("CENSORED: the host left out %s's %s, which relay %s has held since round %d (relay "+
+				"entry %d); the rules took it right before the tick to round %d at entry %d", r.Author, r.Kind, relayName,
+				r.Round, r.Index, t.round, t.index))
 			continue
 		}
 		if r.Proposal != "" {
-			if p := b.st.Proposals[r.Proposal]; p != nil && b.disputed[r.Proposal] == "" {
+			if p := b.st.Proposals[r.Proposal]; p != nil {
 				closed, ok := b.closedAt[r.Proposal]
 				inElectorate := false
 				for _, e := range p.Electorate {
 					inElectorate = inElectorate || e == r.Author
 				}
-				if ok && r.Round <= closed && inElectorate {
+				r.disputes = ok && r.Round <= closed && inElectorate
+				if r.disputes && b.disputed[r.Proposal] == "" {
 					if b.disputed == nil {
 						b.disputed = map[string]string{}
 					}
@@ -1114,49 +1196,91 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		if b.st.Moving != nil && b.st.RulesIn() >= 5 {
 			continue // a log frozen for a change of host takes nothing now; the next host owes it
 		}
-		if mem := b.st.Members[r.Author]; mem != nil && r.n > mem.N+1 {
+		mem := b.st.Members[r.Author]
+		if mem != nil && r.n > mem.N+1 {
 			// This replica lacks the author's earlier messages, which the host logged and didn't serve it, or didn't
-			// log: it can't judge this one yet, which waits until it catches up rather than counting as superseded.
+			// log: it can't judge this one yet. It waits, and counts toward a stall only while this replica isn't caught
+			// up with a host that answers (failureLocked).
+			r.Status, r.gap = "waiting", true
 			continue
 		}
 		err := b.refusesLocked(r.ID, r.m)
 		if errors.Is(err, state.ErrNewerRules) {
 			continue // newer rules than this build applies: it can't say whether the host should log it
 		}
-		if err != nil && r.Proposal == "" {
-			// The author's chain moved on, or the action no longer applies: so too for a message naming a file, which
-			// would otherwise wait, and stall every host, for good.
-			r.Status = "superseded"
-			continue
-		}
-		if len(state.NamedFiles(r.m)) > 0 {
-			// The relay carries no files: the host can't log a message naming one until its author uploads it, so
-			// leaving it out proves nothing against the host (its author's bridge uploads it and resends).
-			continue
-		}
-		// Count the grace from the receipt, or, for a message that reached the relay before the current host took
-		// over, from this bridge's first drand read in its tenure: it could only have logged the message from then on.
-		// Its first ticks don't say when that was: a host that takes the swarm over ticks first at the rounds its
-		// clock owed, from before it took over (tickUp), as the frozen clock's measure allows.
-		from := r.Round
-		if b.st.Tenure > 0 {
-			if b.tenureUnread {
-				continue // no drand read in this tenure yet: it can't say when the host could log the message
-			}
-			from = max(from, b.tenureFrom)
-		}
-		for _, t := range b.tickRounds {
-			if t.round >= from+state.RelayGrace {
-				r.Status = "omitted"
-				b.omissions = append(b.omissions, Omission{Relay: relayName, Entry: r.entry, Author: r.Author,
-					Kind: r.Kind, Round: r.Round, TickIndex: t.index, TickRound: t.round})
-				b.alarm(fmt.Sprintf("CENSORED: the host left out %s's %s, which relay %s has held since round %d "+
-					"(relay entry %d); the log ticked to round %d at entry %d without it", r.Author, r.Kind, relayName,
-					r.Round, r.Index, t.round, t.index))
-				break
-			}
+		switch {
+		case err != nil && r.Proposal == "" && mem != nil && r.n <= mem.N:
+			r.Status = "superseded" // its author's chain passed it: the rules never take it now
+		case err != nil:
+			// The rules refuse it here, as the host does: an entry it rests on may be logged later (a task its claim
+			// names, sent again after an exit cut it), or this replica may lack one the host logged. A vote stays open
+			// for the dispute check above.
+			r.Status = "refused"
+		default:
+			r.Status = "waiting"
 		}
 	}
+}
+
+// omitAtTickLocked marks for omission each relay entry still open that the rules take right before the tick at index, of
+// drand round round, which this bridge is about to apply, when the tick is RelayGrace rounds past the entry's receipt
+// and it names no file: an honest host tries every relayed message it holds again right before each tick, under the
+// lock it logs the tick under (retryRefusedLocked), so one the rules take then is one it left out. A tick before the
+// rules took it is no evidence: an entry it rests on may have been logged only after (a task sent again after an exit),
+// and the host logs it at its next drain. The grace counts from the receipt, or, for a message that reached the relay
+// before the current host took over, from this bridge's first drand read in its tenure: it could only have logged the
+// message from then on. Its first ticks don't say when that was: a host that takes the swarm over ticks first at the
+// rounds its clock owed, from before it took over (tickUp). A vote that disputes its proposal (the relay held it by the
+// round the proposal closed at without it) is omitted at a tick past its grace though the rules refuse it since: the
+// dispute is resolved by leaving the host, the exit cutting its log back to before the close. The entry is omitted once
+// a read of the relay that began after this bridge applied the tick shows the relay answering (checkRelayedLocked): a
+// relay lost before the host's next drain could read it held a message the host never could, and a relay this bridge
+// replaces takes its entries with it. Call with b.mu held and b.st the state before the tick.
+func (b *Bridge) omitAtTickLocked(index int64, round uint64) {
+	if b.frozen != nil || (b.st.Tenure > 0 && b.tenureUnread) {
+		return
+	}
+	for _, r := range b.relayed {
+		if (r.Status != "waiting" && r.Status != "refused") || len(state.NamedFiles(r.m)) > 0 {
+			continue
+		}
+		from := r.Round
+		if b.st.Tenure > 0 {
+			from = max(from, b.tenureFrom)
+		}
+		if round < from+state.RelayGrace {
+			continue
+		}
+		if idx, ok := b.loggedLocked(r.ID, &r.searched); ok {
+			r.Status, r.Logged = "logged", idx
+			continue
+		}
+		if mem := b.st.Members[r.Author]; mem != nil && r.n > mem.N+1 {
+			continue
+		}
+		if _, err := b.st.Clone().ApplyTx(index, r.ID, r.m); err != nil && !r.disputes {
+			continue
+		}
+		if r.omitTick == nil {
+			r.omitTick = &tickAt{index, round}
+		}
+	}
+}
+
+// tickRoundOf is the drand round a clock.tick names, and whether m is one. An epoch.end isn't one: the log it freezes
+// takes nothing more, and the next host owes the relay's messages at its takeover (checkForcedLocked).
+func tickRoundOf(m proto.Message) (uint64, bool) {
+	a, ok := m.Action()
+	if !ok || a.Kind != "clock.tick" {
+		return 0, false
+	}
+	var v struct {
+		Round uint64 `json:"round"`
+	}
+	if a.Decode(&v) != nil {
+		return 0, false
+	}
+	return v.Round, true
 }
 
 // checkForcedLocked holds a rules-5 host that took the swarm over to forced inclusion: right after its host.exit it

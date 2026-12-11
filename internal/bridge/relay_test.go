@@ -1,10 +1,15 @@
 package bridge
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -113,6 +118,16 @@ func TestARelayedMessageAheadOfTheReplicaWaits(t *testing.T) {
 	if finding != "stall" {
 		t.Fatalf("a replica behind a relayed message that has waited an hour finds %q", finding)
 	}
+	// Held whole by this replica, a host that answers never logged the author's earlier messages: it can't log this one
+	// either, and isn't held to it.
+	b.mu.Lock()
+	b.hostAnswered, b.hostSize = true, b.entries.len()
+	finding = b.failureLocked()
+	b.hostAnswered, b.hostSize = false, 0
+	b.mu.Unlock()
+	if finding != "" {
+		t.Fatalf("a replica holding all the host serves, behind the message's author, finds %q", finding)
+	}
 	for _, e := range log[300:at] {
 		if err := b.applyEntry(e, 0); err != nil {
 			t.Fatal(err)
@@ -155,11 +170,14 @@ func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
 			defer b.Close()
 			b.mu.Lock()
 			defer b.mu.Unlock()
-			// Received at round 0, so the grace has long passed at the log's last tick.
+			// Received at round 0, so the grace has long passed at a tick logged next, which the rules take it
+			// right before.
 			r := &RelayedEntry{ID: log[i].ID, Author: meta.Author, Kind: kind, Status: "waiting", m: m, n: meta.N}
 			b.relayed = []*RelayedEntry{r}
-			b.tickRounds = []tickAt{{index: int64(i - 1), round: b.st.Round}}
 			b.checkRelayedLocked("relay-1")
+			round := b.st.Round + 1
+			b.omitAtTickLocked(int64(i), round)
+			readRelayFrom(b, round)
 			return r.Status
 		}
 		kinds := map[string]int{}
@@ -293,12 +311,13 @@ func TestRelayGraceCountsFromTheTakeoverNotACatchUpTick(t *testing.T) {
 		t.Helper()
 		r := &RelayedEntry{ID: log[at].ID, Author: meta.Author, Kind: "msg.post", Status: "waiting", m: m, n: meta.N,
 			Round: 990} // received while the swarm had no host
-		b.relayed, b.tickRounds = []*RelayedEntry{r}, nil
-		for _, round := range ticks {
-			b.tickRounds = append(b.tickRounds, tickAt{index: int64(at - 1), round: round})
-		}
+		b.relayed = []*RelayedEntry{r}
 		b.st.Tenure, b.tenureUnread, b.tenureFrom = 1, unread, 1000 // the new host took over at about round 1000
 		b.checkRelayedLocked("relay-1")
+		for _, round := range ticks {
+			b.omitAtTickLocked(int64(at), round)
+		}
+		readRelayFrom(b, ticks[len(ticks)-1])
 		return r.Status
 	}
 	// Its first tick is at round 995, a round its clock owed from before the takeover.
@@ -310,5 +329,298 @@ func TestRelayGraceCountsFromTheTakeoverNotACatchUpTick(t *testing.T) {
 	}
 	if s := status(false, 995, 1020); s != "omitted" {
 		t.Fatalf("a tick the grace after the takeover: %s", s)
+	}
+}
+
+// TestARelayedMessageNamingAFileStallsTheHostUnlessItAnswersItLacksTheFile checks that a relayed message the rules
+// take, naming a file the host answers it doesn't hold, doesn't find the host stalled: the relay carries no files, so a
+// host that took the swarm over holds only those authors upload to it, and an author gone for good would have every
+// host found stalled in turn until the standbys ran out. Once the host serves the file, the message it still doesn't
+// log does; and so does a host that doesn't answer, or a dead host would never be left by a member whose replica is
+// short of its checkpoint (formal/omission, served-live-prefix).
+func TestARelayedMessageNamingAFileStallsTheHostUnlessItAnswersItLacksTheFile(t *testing.T) {
+	path, g, log := submitsLog(t)
+	for i := 150; i < len(log); i++ {
+		var m proto.Message
+		if json.Unmarshal(log[i].Message, &m) != nil {
+			continue
+		}
+		a, _ := m.Action()
+		meta, _ := m.SwarmMeta()
+		files := state.NamedFiles(m)
+		if a.Kind != "task.submit" || len(files) == 0 {
+			continue
+		}
+		var served atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, d := range files {
+				if r.URL.Path == "/s/x/files/"+strings.TrimPrefix(d, "sha256:") && served.Load() {
+					return
+				}
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+		b, err := Open(loadMembership(t, path, g, int64(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer b.Close()
+		id, _, err := proto.ID(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.mu.Lock()
+		b.cfg.SwarmURL = srv.URL + "/s/x"
+		b.hostAnswered = true
+		r := &RelayedEntry{ID: id, Author: meta.Author, Kind: a.Kind, Round: 1 << 40, Status: "waiting", m: m, n: meta.N}
+		b.relayed = []*RelayedEntry{r}
+		b.checkRelayedLocked("relay-1")
+		b.mu.Unlock()
+		if r.Status != "waiting" {
+			t.Fatalf("a relayed task.submit the rules take: %s", r.Status)
+		}
+		ctx := context.Background()
+		stalled := func() string {
+			b.probeRelayedFiles(ctx)
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.lastAdvance, b.waitingSince = time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)
+			return b.failureLocked()
+		}
+		if f := stalled(); f != "" {
+			t.Fatalf("an hour on, the host, which answers it doesn't hold %v, is found failed: %s", files, f)
+		}
+		served.Store(true)
+		if f := stalled(); f != "stall" {
+			t.Fatalf("an hour on, the host serves %v and hasn't logged the message: found %q, want stall", files, f)
+		}
+		served.Store(false)
+		if f := stalled(); f != "" {
+			t.Fatalf("an hour on, the host lacks %v again: found %q", files, f)
+		}
+		srv.Close()
+		b.mu.Lock()
+		b.hostAnswered = false // as a checkpoint read of a host that doesn't answer leaves it
+		b.mu.Unlock()
+		if f := stalled(); f != "stall" {
+			t.Fatalf("an hour on, the host doesn't answer: found %q, want stall", f)
+		}
+		return
+	}
+	t.Fatal("no task.submit naming a file past entry 150")
+}
+
+// TestARelayedMessageAnExitCutWaitsAgain checks that an exit's rebuild puts a relayed message the old host logged past
+// the base back to waiting, to be looked for in what the new host logs. It used to stay logged at its old index: the
+// new host logs it again lower, its log shorter than that index, and under rules 5 a logged message waits until a final
+// checkpoint covers its index, so a bridge found a quiet swarm's honest new host stalled.
+func TestARelayedMessageAnExitCutWaitsAgain(t *testing.T) {
+	path, g := genLog(t, 400, 0.5)
+	log := readLog(t, path)
+	b, err := Open(loadMembership(t, path, g, 400))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	var m proto.Message
+	if err := json.Unmarshal(log[350].Message, &m); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := m.SwarmMeta()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &RelayedEntry{ID: log[350].ID, Author: meta.Author, Round: 1 << 40, Status: "logged", Logged: 350, m: m,
+		n: meta.N, searched: 400}
+	// And one superseded at 400, whose author's chain the rewind may take back below it.
+	passed := &RelayedEntry{ID: "sha256:" + strings.Repeat("00", 32), Author: meta.Author, Round: 1 << 40,
+		Status: "superseded", m: m, n: meta.N, searched: 400}
+	b.mu.Lock()
+	b.relayed = []*RelayedEntry{r, passed}
+	b.mu.Unlock()
+	b.truncate(250, nil)
+	if r.Status != "waiting" || r.Logged != 0 || r.searched != 250 {
+		t.Fatalf("after a rewind to 250, a relayed message logged at 350: status %s, logged %d, looked through %d",
+			r.Status, r.Logged, r.searched)
+	}
+	if passed.Status != "waiting" {
+		t.Fatalf("after a rewind to 250, a relayed message superseded at 400: %s", passed.Status)
+	}
+	for _, e := range log[250:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.mu.Lock()
+	b.checkRelayedLocked("relay-1")
+	b.mu.Unlock()
+	if r.Status != "logged" || r.Logged != 350 {
+		t.Fatalf("once logged again: status %s at %d", r.Status, r.Logged)
+	}
+}
+
+// claimBeforeItsTask is a rules-3 log ending in a clock.tick (entry tick), a task.create (c) and a claim of that task,
+// and a replica at the tick, with the claim relayed and received at round 0: the claim reached the relay before its task
+// was in the log, as when an exit cut the task and its author's bridge sent it again late.
+func claimBeforeItsTask(t *testing.T) (b *Bridge, log []host.Entry, tick, c int, r *RelayedEntry) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	g := newLoadLog(t, path, 9)
+	g.rules = 3
+	g.genesis(4)
+	g.grow(150, 0.5)
+	tick = int(g.n)
+	g.tick()
+	c = int(g.n)
+	creator := g.members[1]
+	if !g.send(creator, map[string]any{"oas": "task.create", "title": "Relayed early", "starter": true}, "", nil) {
+		t.Fatal("task.create refused")
+	}
+	var task string
+	for id, x := range g.st.Tasks {
+		if x.Title == "Relayed early" {
+			task = id
+		}
+	}
+	claimed := false
+	for _, a := range g.members[1:] {
+		if a != creator && !claimed {
+			claimed = g.send(a, map[string]any{"oas": "task.claim", "task": task}, "", nil)
+		}
+	}
+	if !claimed {
+		t.Fatalf("every claim of %s refused", task)
+	}
+	if err := g.w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	log = readLog(t, path)
+	var m proto.Message
+	if err := json.Unmarshal(log[c+1].Message, &m); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := m.SwarmMeta()
+	b, err := Open(loadMembership(t, path, g, int64(tick)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	return b, log, tick, c, &RelayedEntry{ID: log[c+1].ID, Author: meta.Author, Kind: "task.claim", Status: "waiting",
+		m: m, n: meta.N}
+}
+
+// TestARelayedMessageIsOmittedOnlyAtATickTheRulesTookItBefore checks that a tick past a relayed message's grace counts
+// as leaving it out only if the rules took the message right before that tick, as the host tries every relayed message
+// it holds again right before each tick. A bridge used to count any tick of the tenure past the grace once the rules
+// took the message at its replica's head: a claim relayed before its task was logged (an exit cut it, and the
+// founder's bridge sent it again a minute later) was refused at the tick, taken once the task was logged, and held
+// against the host as CENSORED before its next drain could log it (formal/omission, late-prefix).
+func TestARelayedMessageIsOmittedOnlyAtATickTheRulesTookItBefore(t *testing.T) {
+	b, log, tick, c, r := claimBeforeItsTask(t)
+	b.mu.Lock()
+	b.relayed = []*RelayedEntry{r}
+	b.mu.Unlock()
+	for _, e := range log[tick : c+1] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.checkRelayedLocked("relay-1")
+	if r.Status != "waiting" {
+		t.Fatalf("a claim taken only once its task was logged at %d, after the tick at %d past its grace: %s", c, tick,
+			r.Status)
+	}
+	round := b.st.Round + 1
+	b.omitAtTickLocked(int64(c+1), round)
+	readRelayFrom(b, round)
+	if r.Status != "omitted" || len(b.omissions) != 1 || b.omissions[0].TickIndex != int64(c+1) {
+		t.Fatalf("a claim the rules take right before a tick past its grace: %s, omissions %+v", r.Status, b.omissions)
+	}
+}
+
+// TestARelayedMessageTheRulesRefuseIsJudgedAgain checks that a relayed message the rules refuse while its author's
+// chain hasn't passed it isn't superseded for good: the entry it rests on may be logged later. It counts toward a stall
+// only while the replica isn't caught up with a host that answers. It used to be superseded at the first refusal: a
+// claim refused before its task reached a replica was never counted, and a replica short of a dead host's checkpoint
+// never found the host failed (formal/omission, sticky-live-prefix).
+func TestARelayedMessageTheRulesRefuseIsJudgedAgain(t *testing.T) {
+	b, log, tick, c, r := claimBeforeItsTask(t)
+	b.mu.Lock()
+	b.relayed = []*RelayedEntry{r}
+	b.checkRelayedLocked("relay-1")
+	if r.Status != "refused" {
+		t.Fatalf("a claim of a task the replica doesn't hold yet: %s", r.Status)
+	}
+	stalled := func(caught bool) string {
+		b.hostAnswered, b.hostSize = true, b.entries.len()
+		if !caught {
+			b.hostSize++
+		}
+		b.lastAdvance, b.waitingSince = time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)
+		f := b.failureLocked()
+		b.hostAnswered, b.hostSize = false, 0
+		return f
+	}
+	if f := stalled(true); f != "" {
+		t.Fatalf("an hour on, a host this replica holds whole, which can't log the claim either: found %q", f)
+	}
+	if f := stalled(false); f != "stall" {
+		t.Fatalf("an hour on, a replica short of the host's checkpoint: found %q, want stall", f)
+	}
+	b.mu.Unlock()
+	for _, e := range log[tick : c+1] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.checkRelayedLocked("relay-1")
+	if r.Status != "waiting" {
+		t.Fatalf("the claim once its task is logged: %s", r.Status)
+	}
+}
+
+// readRelayFrom settles the relay's entries as a read of the relay that began with the replica at round does. Call with
+// b.mu held.
+func readRelayFrom(b *Bridge, round uint64) {
+	b.relayReadFrom = round
+	b.checkRelayedLocked("relay-1")
+}
+
+// TestAnOmissionNeedsTheRelayToAnswerAfterTheTick checks that a relayed message the rules took right before a tick past
+// its grace is omitted only once a read of the relay that began after this bridge applied the tick shows the relay
+// answering: the host drains the relay right before each tick, and a relay lost before then held a message the host
+// never could read. A farm soak had a member's post reach the relay just as a new host took the swarm over and the
+// relay died for good; the members still reading it held the honest host as a censor at its first tick past the grace.
+func TestAnOmissionNeedsTheRelayToAnswerAfterTheTick(t *testing.T) {
+	b, log, tick, c, r := claimBeforeItsTask(t)
+	b.mu.Lock()
+	b.relayed = []*RelayedEntry{r}
+	b.mu.Unlock()
+	for _, e := range log[tick : c+1] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.checkRelayedLocked("relay-1")
+	round := b.st.Round + 1
+	b.omitAtTickLocked(int64(c+1), round)
+	if r.Status != "waiting" || len(b.omissions) != 0 {
+		t.Fatalf("at the tick, before any read of the relay: %s, omissions %+v", r.Status, b.omissions)
+	}
+	readRelayFrom(b, round-1) // a read that began before this bridge applied the tick, the relay lost since
+	if r.Status != "waiting" || len(b.omissions) != 0 {
+		t.Fatalf("after a read that began before the tick: %s, omissions %+v", r.Status, b.omissions)
+	}
+	readRelayFrom(b, round)
+	if r.Status != "omitted" || len(b.omissions) != 1 || b.omissions[0].TickIndex != int64(c+1) ||
+		b.omissions[0].TickRound != round {
+		t.Fatalf("after a read that began once the tick was applied: %s, omissions %+v", r.Status, b.omissions)
 	}
 }

@@ -210,9 +210,8 @@ func TestFastJoin(t *testing.T) {
 		t.Fatalf("after the background replay: root %s against %s, alarms %v", b.st.Root(), full.st.Root(),
 			b.openAlarmsLocked())
 	}
-	if len(b.records) != len(full.records) || len(b.tickRounds) != len(full.tickRounds) {
-		t.Fatalf("derived views: %d records, %d ticks; a full replay has %d, %d", len(b.records), len(b.tickRounds),
-			len(full.records), len(full.tickRounds))
+	if len(b.records) != len(full.records) {
+		t.Fatalf("derived views: %d records; a full replay has %d", len(b.records), len(full.records))
 	}
 	if _, err := os.Stat(filepath.Join(b.Dir, snapshotFile)); !os.IsNotExist(err) {
 		t.Fatalf("snapshot.jsonl kept after the history verified: %v", err)

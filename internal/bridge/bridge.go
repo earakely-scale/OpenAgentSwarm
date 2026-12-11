@@ -310,7 +310,9 @@ type Bridge struct {
 	// mailbox log, which under a rules-5 committee takes entries only as a witnessed checkpoint covers them (mailbox.go).
 	relayRule string
 	mailbox   *relay.Witnessed
-	follow    *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
+	// relayReadFrom is the swarm round this replica stood at when the relay read checkRelayedLocked last settled began.
+	relayReadFrom uint64
+	follow        *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
 	// forked holds the note keys of the relays this bridge holds a fork proof against (replace.go): it reads none of
 	// them again, and finds such a relay lost at once, and for good, whenever the log is frozen for a change of host.
 	forked map[string]bool
@@ -350,7 +352,6 @@ type Bridge struct {
 	omissions    []Omission        // failure proofs: relay messages the host left out
 	disputed     map[string]string // proposals that closed without a vote the relay held on time
 	closedAt     map[string]uint64 // the round each proposal closed at, in this replay
-	tickRounds   []tickAt          // each tick's log index and round
 	refused      map[int64]bool    // log indexes of entries the rules refused (each raised an alarm)
 	forkSeen     bool              // the host showed this bridge a fork
 	lastAdvance  time.Time         // when the final checkpoint last grew
@@ -407,6 +408,7 @@ type Bridge struct {
 	forcedBelow  uint64
 	lagChecks    []lagCheck   // ticks that fixed review draws, to check against drand's own round
 	secondhand   bool         // the entries being applied didn't come from the host as it logged them
+	hostAnswered bool         // the host answered the last checkpoint read with a checkpoint that verifies
 	tenureBases  []tenureAt   // where each tenure this replica applied began: its host.exit's index (checkSeenLocked)
 	seenDrand    drandReading // drand's latest round as last read and verified under the swarm's beacon
 	checkErr     string       // why the last periodic check of the host's checkpoint failed, if it did
@@ -880,6 +882,9 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 // held.
 func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
 	tenure, goal, relayBefore, handoff := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay, b.st.Handoff != nil
+	if round, ok := tickRoundOf(m); ok && !b.secondhand && e.Index >= b.tenureBase {
+		b.omitAtTickLocked(e.Index, round)
+	}
 	var eff state.Effect
 	var err error
 	if b.frozen == nil {
@@ -977,7 +982,6 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 				}
 			}
 			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = 0, 0, 0, false
-			b.tickRounds = nil // a new host is answerable only for what it could have logged
 			b.tenureBase = e.Index
 			b.tenureBases = append(b.tenureBases, tenureAt{b.st.Tenure, e.Index})
 			if b.fraud != nil && b.fraud.Index < e.Index {
@@ -991,10 +995,8 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 		}
 		if eff.Kind == "epoch.end" && b.st.Handoff != nil {
 			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = b.st.Handoff.Round, 0, 0, false
-			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Handoff.Round})
 		}
 		if eff.Kind == "clock.tick" {
-			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Round})
 			// Only a tick fetched as the host's newest, or logged after the replica last held the host's whole log,
 			// is measured, and only once a checkpoint said which that is: a replay or a catch-up meets ticks logged
 			// long before this bridge received them, while a host that follows a tick with another entry before this
@@ -1645,18 +1647,26 @@ func (b *Bridge) CheckCheckpoint(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	unanswered := func(err error) error {
+		b.mu.Lock()
+		if b.cfg.SwarmURL == base {
+			b.hostAnswered = false
+		}
+		b.mu.Unlock()
+		return err
+	}
 	resp, err := b.do(b.client, req)
 	if err != nil {
-		return err
+		return unanswered(err)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	resp.Body.Close()
 	// A host that stopped mid-answer, or answered with an error, served no checkpoint to doubt.
 	if err != nil {
-		return err
+		return unanswered(err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("the host answered %s", resp.Status)
+		return unanswered(fmt.Errorf("the host answered %s", resp.Status))
 	}
 	cp, err := tlog.ParseCheckpoint(raw, hostVKey, witnesses...)
 	b.mu.Lock()
@@ -1664,6 +1674,7 @@ func (b *Bridge) CheckCheckpoint(ctx context.Context) error {
 	if b.cfg.SwarmURL != base {
 		return nil // an exit moved this bridge to another host meanwhile
 	}
+	b.hostAnswered = err == nil
 	if err != nil {
 		b.alarm("checkpoint doesn't verify: " + err.Error())
 		return err
