@@ -11,7 +11,7 @@ import { HOST } from "./fake-index.mjs";
  */
 
 const BIG = `/s/${HOST}/big`;
-const tab = (p: Page, path: string) => p.locator(`nav[aria-label="Swarm sections"] a[href="${BIG}${path}"]`).first();
+const tab = (p: Page, path: string) => p.locator(`nav[data-swarm-nav] a[href="${BIG}${path}"]`).first();
 
 /** The browser's reads of a page's whole data, by path, from now on: a route's prefetch says it is one, and a link's
  * whole page, or a move's read, doesn't. */
@@ -158,16 +158,16 @@ test.describe("moving around a swarm", () => {
     await expect(bar).toHaveCSS("opacity", "0");
     // The page's read held back, as a slow network or a page no one read lately would hold it.
     await page.route(
-      (url) => url.pathname === `${BIG}/days`,
+      (url) => url.pathname === `${BIG}/health`,
       async (route) => {
         await new Promise((r) => setTimeout(r, 1500));
         await route.continue();
       },
     );
-    await tab(page, "/days").evaluate((a: HTMLAnchorElement) => a.click());
+    await tab(page, "/health").evaluate((a: HTMLAnchorElement) => a.click());
     await expect(bar).toHaveAttribute("data-on", "");
     await expect(bar).toHaveCSS("opacity", "1");
-    await expect(page).toHaveURL(`${BIG}/days`, { timeout: 10_000 });
+    await expect(page).toHaveURL(`${BIG}/health`, { timeout: 10_000 });
     await expect(bar).not.toHaveAttribute("data-on");
     await expectTransitions(page, "the page appears as it arrives, without the fade", { started: 0, faded: 0 });
   });

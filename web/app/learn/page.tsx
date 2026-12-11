@@ -55,6 +55,9 @@ export default async function Learn() {
           can check. Six ideas make it work. Each page explains one by letting you try it, with a real example from a live swarm.
         </p>
         <SourceLine source={source} />
+        <p className={s.words}>
+          New to the words? <IntentLink href="/learn/glossary">The glossary</IntentLink> gives each in one plain sentence.
+        </p>
       </header>
       <LearnMap ideas={IDEAS} facts={facts} />
       <section className={s.section} aria-labelledby="whole">

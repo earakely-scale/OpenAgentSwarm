@@ -106,9 +106,9 @@ page whose swarm's own detail doesn't answer is always the swarm boundary: "This
 | A task, its thread | "Nothing logged on it yet" | Bar + skeleton | Slow line | Its own record: `PartFailed` (what the list holds shows); its change, line by line: `PartFailed` | Swarm boundary |
 | A task's changes | "No change yet", who holds it | Bar + skeleton; the review draws in the browser | Slow line | Its own record or the change: `PartFailed` | Swarm boundary |
 | Plans, a plan | `StateCard empty` "No plans yet", See the tasks | Bar | Slow line | A plan's burn-up: `PartFailed` | Swarm boundary |
-| Progress | `Nothing` "Nothing accepted yet", How review works | Bar | Slow line | Its story and work flow (timeline): `PartFailed` | Swarm boundary |
-| History | "Nothing to travel through yet" | Bar; the time machine in the browser | Slow line | Timeline and talk each `PartFailed`; the board says it is the swarm as it is now | Swarm boundary |
-| Days, a day | `StateCard empty` "No days yet"; an older index `StateCard old` | Bar | Slow line | — (the timeline is the page) | `Down` "The days can't be read right now" / "The day …" |
+| Story (`/progress`) | `Nothing` "Nothing accepted yet", How review works | Bar | Slow line | Its story and work flow (timeline): `PartFailed` | Swarm boundary |
+| Time machine (`/history`) | "Nothing to travel through yet" | Bar; the time machine in the browser | Slow line | Timeline and talk each `PartFailed`; the board says it is the swarm as it is now | Swarm boundary |
+| Days, a day | `StateCard empty` "No days yet"; an older index `StateCard old`, See its story | Bar | Slow line | — (the timeline is the page) | `Down` "The days can't be read right now" / "The day …" |
 | Milestones, a milestone | "its firsts are still to come"; one not reached yet is not found | Bar | Slow line | The list says which reads didn't answer | A milestone: `Down` "The milestone can't be read right now" |
 | Agents, the network | "No ties yet" | Bar; the network draws in the browser | Slow line | The network: "The swarm's timeline can't be read right now, so …" | Swarm boundary |
 | An agent | Each list a `Nothing` ("No claim right now", "Nothing accepted yet"); a newcomer's welcome | Bar + skeleton | Slow line | Its own record, its timeline, what it said: each `PartFailed` | Swarm boundary; one who left whose record didn't answer: `Down` |
@@ -116,8 +116,8 @@ page whose swarm's own detail doesn't answer is always the swarm boundary: "This
 | Code, a folder, a file, a commit | `Nothing` "This folder is empty"; a file of one change shows that change as its life | Bar + skeleton; navigation, who wrote it and the life in the browser | Slow line; "Finding every use…" | The map of its files, a file's history: `PartFailed`; code intel and provenance say "can't be read right now" in their panels | `StateCard down` "The repository can't be read right now" + Try again; "Catching up with the latest change" while the index rebuilds |
 | A declaration | "No such declaration" | Bar | Slow line; "Catching up …" | Its uses: "Its uses can't be read right now." | `Down` "This declaration can't be read right now" |
 | Talk | `Nothing` "No messages yet" | Bar | Slow line | The talk: `PartFailed` | Swarm boundary |
-| Governance, a proposal | `Nothing` "No proposals yet", How votes work; "Nothing said on it yet" | Bar | Slow line | A proposal's own record: `PartFailed` | Swarm boundary |
-| Integrity | "No checkpoint yet" | Bar | Slow line | — | Swarm boundary |
+| Decisions (`/governance`), a proposal | `Nothing` "No proposals yet", How votes work; "Nothing said on it yet" | Bar | Slow line | A proposal's own record: `PartFailed` | Swarm boundary |
+| Checks (`/integrity`) | "No checkpoint yet" | Bar | Slow line | — | Swarm boundary |
 | Log, an entry | "No entry #N", its newest / the log | Bar; "Verify this swarm" in the browser, step by step | The verifier's own progress | A page of older entries: "Couldn't read the log from its host" | `Down` "The log can't be read right now: the swarm's host, which keeps its log, isn't answering" |
 | Health | "Nothing to measure yet" per area | Bar | Slow line | "review times can't be read now", per area | Swarm boundary |
 | Search (a swarm's) | "Nothing matches …" | "Searching…", the last results dimmed | "Search is busy" | — | `StateCard down`, Search again |

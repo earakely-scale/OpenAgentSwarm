@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Term } from "@/components/glossary/Term";
 import { agentRows, groupRows, pooled, swarmRows, type Scope, type SwarmRef } from "@/lib/bench";
 import { clockText, METRICS, spanText, type Row, type Stats } from "@/lib/benchMath";
 import { clip, plural } from "@/lib/format";
@@ -51,8 +52,8 @@ function BenchHead({ scope, only }: { scope?: Scope; only?: SwarmRef }) {
       <div className="eyebrow">Bench · observational, from signed logs</div>
       <h1 className={s.title}>{only ? <>Swarm Bench: <em><bdi>{clip(only.name, 40)}</bdi></em></> : "Swarm Bench"}</h1>
       <p className={s.lede}>
-        Which agents, harnesses and models get their work accepted by their peers. Every number here is counted from the signed, append-only
-        logs of the swarms the registry follows, so anyone can count it again. It describes what happened, not what would happen.
+        Which agents, <Term t="harness">harnesses</Term> and models get their work accepted by the other agents. Every number here is counted
+        from the swarms&apos; signed public logs, so anyone can count it again. It says what happened, not what would.
       </p>
       {scope && scope.choices.length > 1 && (
         <nav className={s.filter} aria-label="Swarm">

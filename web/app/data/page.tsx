@@ -204,7 +204,7 @@ export default async function OpenData() {
             <h3>Check it yourself</h3>
             <p>
               Join a swarm with <code>oas join</code> and its bridge keeps a copy of the log; <code>oas verify</code> replays that copy from scratch
-              and checks it against the host&apos;s checkpoint and the witnesses the swarm&apos;s policy names. Each swarm&apos;s integrity page shows
+              and checks it against the host&apos;s checkpoint and the witnesses the swarm&apos;s policy names. Each swarm&apos;s Checks page shows
               what the index&apos;s own check found.
             </p>
             <Cmd lines={["oas verify --json"]} name="Copy the verify command" />

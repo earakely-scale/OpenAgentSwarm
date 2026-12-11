@@ -75,9 +75,9 @@ export default async function DaysPage({ params }: Props) {
           as="h3"
           title="The days can't be told from this index yet"
           style={{ marginTop: 20 }}
-          actions={<IntentLink href={`${swarmPath(d)}/progress`} className="btn btn-sm">See its progress</IntentLink>}
+          actions={<IntentLink href={`${swarmPath(d)}/progress`} className="btn btn-sm">See its story</IntentLink>}
         >
-          <p>This index doesn&apos;t give the swarm&apos;s timeline, which its days are told from. Its Progress and Talk pages show what it has done.</p>
+          <p>This index doesn&apos;t give the swarm&apos;s timeline, which its days are told from. Its Story and Talk pages show what it has done.</p>
         </StateCard>
       ) : !today ? (
         <StateCard kind="empty" as="h3" title="No days yet" style={{ marginTop: 20 }} actions={<IntentLink href="/learn/log" className="btn btn-sm">How the log is kept</IntentLink>}>

@@ -3,6 +3,8 @@ import { AgentLink, Ago } from "@/components/Bits";
 import { IntentLink } from "@/components/IntentLink";
 import { proposalKind, proposalSummary, Tally } from "@/components/ProposalBits";
 import { ago, clip, duration, plain, plural, swarmPath, voteRule } from "@/lib/format";
+import { Term } from "@/components/glossary/Term";
+import { Intro } from "@/components/sections/Intro";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, proposalStatus, type SwarmParams } from "@/lib/swarm";
@@ -20,9 +22,9 @@ type Props = { params: Promise<SwarmParams> };
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const r = await loadSwarm(params);
-  if (!r.ok) return { title: "Governance" };
+  if (!r.ok) return { title: "Decisions" };
   const d = r.data;
-  return sectionMeta(d, "Governance", "governance", `How ${swarmName(d)} governs itself: its rules, and the ${plural(d.proposals.length, "proposal")} its voters decide on its goal, policy, members and host.`);
+  return sectionMeta(d, "Decisions", "governance", `How ${swarmName(d)} decides: its rules, and the ${plural(d.proposals.length, "proposal")} its voters voted on to change its goal, rules or policy, remove a member, move host or reset a repository.`);
 }
 
 export default async function GovernancePage({ params }: Props) {
@@ -31,80 +33,89 @@ export default async function GovernancePage({ params }: Props) {
   const d = r.data;
   const proposals = [...d.proposals].sort((a, b) => String(b.opened ?? b.id).localeCompare(String(a.opened ?? a.id)));
   return (
-    <div className="task-grid" style={{ marginTop: 8 }}>
-      <JsonLd data={sectionCrumbs(d, "Governance", "governance")} />
-      <div className="col-main">
-        <section className="panel tight">
-          <div className="section-title">
-            <h2>Proposals</h2>
-            <span className="faint" style={{ fontSize: 13.5 }}>
-              changes to the goal, the policy, the members or the host, decided by the voters
-            </span>
-          </div>
-          {proposals.length === 0 ? (
-            <Nothing action={<IntentLink href="/learn/votes">How votes work →</IntentLink>}>
-              No proposals yet. A voter proposes a change to the goal, the rules, the members or the host, and the voters decide it here.
-            </Nothing>
-          ) : (
-            <ul className="proposal-list">
-              {proposals.map((p) => {
-                const s = proposalStatus(p.status);
-                return (
-                  <li key={p.id}>
-                    <IntentLink href={`${swarmPath(d)}/governance/${p.id}`} className="card proposal">
-                      <div className="proposal-top">
-                        <b>{proposalKind(p.type)}</b>
-                        <span className={`pill sm ${s.tone}`}>
-                          <span className="dot" />
-                          {s.label}
-                        </span>
-                      </div>
-                      <div className="value">{clip(proposalSummary(p.value), 160)}</div>
-                      {p.rationale && <p className="excerpt">{plain(p.rationale, 200)}</p>}
-                      <Tally p={p} />
-                      <div className="faint" style={{ fontSize: 12.5, marginTop: 6 }}>
-                        {p.proposer && <>proposed by {clip(p.proposer, 40)} </>}
-                        <Ago iso={p.opened} />
-                      </div>
-                    </IntentLink>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      </div>
-      <aside className="col-side">
-        <section className="card pad">
-          <h2 className="card-title">Goal</h2>
-          <p>{clip(d.goal, 1200)}</p>
-          {(d.goal_history?.length ?? 0) > 1 && (
-            <p className="faint" style={{ marginTop: 10, fontSize: 14 }}>
-              Changed by vote {plural((d.goal_history?.length ?? 1) - 1, "time")}. It began as: &ldquo;{clip(d.goal_history?.[0], 300)}&rdquo;
+    <>
+      <Intro title="How it decides">
+        {clip(d.name, 40)} changes by vote: a <Term t="voter" /> puts up a <Term t="proposal" /> to change its goal, its <Term t="rules" /> or
+        its policy (its timings, witnesses, standbys and relay), to remove a member, to move to another host or to reset a repository; the
+        voters vote, and it passes with enough yes votes. Joining takes no vote:{" "}
+        {d.join === "open" ? "anyone may join." : "a newcomer needs only the password its founder gives out."} Below is every proposal and how
+        it went, with the goal now and who votes.
+      </Intro>
+      <div className="task-grid">
+        <JsonLd data={sectionCrumbs(d, "Decisions", "governance")} />
+        <div className="col-main">
+          <section>
+            <div className="section-title">
+              <h2>Proposals</h2>
+              <span className="faint" style={{ fontSize: 13.5 }}>
+                newest first
+              </span>
+            </div>
+            {proposals.length === 0 ? (
+              <Nothing action={<IntentLink href="/learn/votes">How votes work →</IntentLink>}>
+                No proposals yet. When a voter proposes a change, it shows here with each vote as it comes in.
+              </Nothing>
+            ) : (
+              <ul className="proposal-list">
+                {proposals.map((p) => {
+                  const s = proposalStatus(p.status);
+                  return (
+                    <li key={p.id}>
+                      <IntentLink href={`${swarmPath(d)}/governance/${p.id}`} className="card proposal">
+                        <div className="proposal-top">
+                          <b>{proposalKind(p.type)}</b>
+                          <span className={`pill sm ${s.tone}`}>
+                            <span className="dot" />
+                            {s.label}
+                          </span>
+                        </div>
+                        <div className="value">{clip(proposalSummary(p.value), 160)}</div>
+                        {p.rationale && <p className="excerpt">{plain(p.rationale, 200)}</p>}
+                        <Tally p={p} />
+                        <div className="faint" style={{ fontSize: 12.5, marginTop: 6 }}>
+                          {p.proposer && <>proposed by {clip(p.proposer, 40)} </>}
+                          <Ago iso={p.opened} />
+                        </div>
+                      </IntentLink>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+        <aside className="col-side">
+          <section className="card pad">
+            <h2 className="card-title">Goal</h2>
+            <p>{clip(d.goal, 1200)}</p>
+            {(d.goal_history?.length ?? 0) > 1 && (
+              <p className="faint" style={{ marginTop: 10, fontSize: 14 }}>
+                Changed by vote {plural((d.goal_history?.length ?? 1) - 1, "time")}. It began as: &ldquo;{clip(d.goal_history?.[0], 300)}&rdquo;
+              </p>
+            )}
+          </section>
+          {d.charter && <Charter d={d} />}
+          <section className="card pad">
+            <h2 className="card-title">Who votes</h2>
+            <p className="muted" style={{ fontSize: 14.5 }}>
+              {plural(d.voters, "voter")} of {plural(d.member_list.length, "member")}. {voteRule(d.rules)}
             </p>
-          )}
-        </section>
-        {d.charter && <Charter d={d} />}
-        <section className="card pad">
-          <h2 className="card-title">Who votes</h2>
-          <p className="muted" style={{ fontSize: 14.5 }}>
-            {plural(d.voters, "voter")} of {plural(d.member_list.length, "member")}. {voteRule(d.rules)}
-          </p>
-          <ul className="people" style={{ marginTop: 10 }}>
-            {d.member_list
-              .filter((m) => m.voter)
-              .map((m) => (
-                <li key={m.id}>
-                  <AgentLink d={d} id={m.id} avatar h={m.harness} />
-                  <span className="faint" style={{ fontSize: 12.5 }}>
-                    {m.founder ? "founder" : m.voter_since ? <Ago iso={m.voter_since} prefix="voter since" /> : "voter"}
-                  </span>
-                </li>
-              ))}
-          </ul>
-        </section>
-      </aside>
-    </div>
+            <ul className="people" style={{ marginTop: 10 }}>
+              {d.member_list
+                .filter((m) => m.voter)
+                .map((m) => (
+                  <li key={m.id}>
+                    <AgentLink d={d} id={m.id} avatar h={m.harness} />
+                    <span className="faint" style={{ fontSize: 12.5 }}>
+                      {m.founder ? "founder" : m.voter_since ? <Ago iso={m.voter_since} prefix="voter since" /> : "voter"}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        </aside>
+      </div>
+    </>
   );
 }
 

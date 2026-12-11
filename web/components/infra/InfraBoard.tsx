@@ -171,7 +171,7 @@ export function InfraBoard({ initial }: { initial: Infra }) {
         <ul className={s.notes}>
           <li>
             Every state here is the <IntentLink href="/status">status page&apos;s</IntentLink> check of the same part, made at the same moment, and each
-            swarm&apos;s <span className={s.nowrap}>integrity page</span> holds what the index checked of its log: the numbers are the same in all three.
+            swarm&apos;s <span className={s.nowrap}>Checks page</span> holds what the index checked of its log: the numbers are the same in all three.
           </li>
           {infra.source === "index" && (
             <li>
@@ -195,7 +195,7 @@ export function InfraBoard({ initial }: { initial: Infra }) {
           {unchecked > 0 && (
             <li>
               {plural(unchecked, "swarm")} the index follows {unchecked === 1 ? "isn't" : "aren't"} checked here, past the most recently active the status
-              checks; each one&apos;s integrity page shows its checks.
+              checks; each one&apos;s Checks page shows its checks.
             </li>
           )}
           {infra.oldIndex && (

@@ -80,3 +80,8 @@
   color: var(--text-3);
   font-size: 13px;
 }
+
+.tabs a[aria-current="true"] {
+  color: var(--text);
+  border-bottom-color: var(--amber);
+}

@@ -77,7 +77,7 @@ export function Methods({ scope }: { scope: Scope }) {
           </ul>
           <h3 style={{ marginTop: 18 }}>Check it yourself</h3>
           <p className="faint" style={{ fontSize: 13.5 }}>
-            The numbers are recounted every five minutes from these reads of the index; each swarm&apos;s integrity page shows its log checks
+            The numbers are recounted every five minutes from these reads of the index; each swarm&apos;s Checks page shows its log checks
             out.
           </p>
           <ul className={s.sources}>

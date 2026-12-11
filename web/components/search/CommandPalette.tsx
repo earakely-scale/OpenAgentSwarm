@@ -39,7 +39,18 @@ const RECENT = "oas.palette.recent";
 const KEEP = 6;
 /** A query goes to the server once typing pauses this long, so a typed word costs one search, not one a letter. */
 const DEBOUNCE_MS = 200;
+/** A partial answer, which says more is still loading, is asked for again this long after, past the two seconds a
+ * browser or the CDN keeps it, and this many times at most. */
+const AGAIN_MS = 2500;
+const AGAIN = 3;
 const BUSY = "busy";
+
+/** Resolves after `ms`, or rejects as aborted once `signal` is. */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done, stop) => {
+    const id = setTimeout(done, ms);
+    signal.addEventListener("abort", () => (clearTimeout(id), stop(new DOMException("aborted", "AbortError"))), { once: true });
+  });
 
 function readRecent(): Hit[] {
   try {
@@ -266,29 +277,34 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
       return;
     }
     const ctl = new AbortController();
+    let shownOne = false;
     const t = setTimeout(async () => {
       try {
         const p = new URLSearchParams({ q: query });
         if (here) p.set("in", here.key);
-        let r = await fetch(`/api/search?${p}`, { signal: ctl.signal });
-        // Turned away while the site is busy: try again when it says, twice at most.
-        for (let tries = 2; r.status === 429 && tries > 0; tries--) {
-          const ms = Math.min(10, Number(r.headers.get("Retry-After")) || 2) * 1000;
-          await new Promise((done, stop) => {
-            const id = setTimeout(done, ms);
-            ctl.signal.addEventListener("abort", () => (clearTimeout(id), stop(new DOMException("aborted", "AbortError"))), { once: true });
-          });
-          r = await fetch(`/api/search?${p}`, { signal: ctl.signal });
+        for (let again = AGAIN; ; again--) {
+          let r = await fetch(`/api/search?${p}`, { signal: ctl.signal });
+          // Turned away while the site is busy: try again when it says, twice at most.
+          for (let tries = 2; r.status === 429 && tries > 0; tries--) {
+            await pause(Math.min(10, Number(r.headers.get("Retry-After")) || 2) * 1000, ctl.signal);
+            r = await fetch(`/api/search?${p}`, { signal: ctl.signal });
+          }
+          if (r.status === 429) throw new Error(BUSY);
+          const body = (await r.json()) as Found;
+          if (body.error) throw new Error(body.error);
+          if (!body.partial) answers.set(key, body);
+          if (answers.size > 40) answers.delete(answers.keys().next().value!);
+          setAnswer(body);
+          setFailed("");
+          setSettled(key);
+          shownOne = true;
+          // Some swarms, or their code, didn't answer in time: what they give a moment later fills the answer in.
+          if (!body.partial || again === 0) break;
+          await pause(AGAIN_MS, ctl.signal);
         }
-        if (r.status === 429) throw new Error(BUSY);
-        const body = (await r.json()) as Found;
-        if (body.error) throw new Error(body.error);
-        if (!body.partial) answers.set(key, body);
-        if (answers.size > 40) answers.delete(answers.keys().next().value!);
-        setAnswer(body);
-        setFailed("");
       } catch (e) {
-        if ((e as Error).name !== "AbortError") {
+        // A later ask that fails leaves the partial answer it was filling in.
+        if ((e as Error).name !== "AbortError" && !shownOne) {
           setAnswer(null);
           setFailed((e as Error).message === BUSY ? "Search is busy right now; try again in a moment." : "Search can't reach the index right now.");
         }

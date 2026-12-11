@@ -28,9 +28,9 @@ const TITLE = 100;
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const r = await loadSwarm(params);
-  if (!r.ok) return { title: "History" };
+  if (!r.ok) return { title: "Time machine" };
   const d = r.data;
-  return sectionMeta(d, "History", "history", `Travel through the history of ${swarmName(d)}: its orbit, task board, agents, talk and code as they were at any moment, from its first step to now.`);
+  return sectionMeta(d, "Time machine", "history", `Travel through the history of ${swarmName(d)}: its orbit, task board, agents, talk and code as they were at any moment, from its first step to now.`);
 }
 
 /** When a task came into the state it is in now. */
@@ -65,7 +65,7 @@ export default async function HistoryPage({ params }: Props) {
 
   return (
     <>
-      <JsonLd data={sectionCrumbs(d, "History", "history")} />
+      <JsonLd data={sectionCrumbs(d, "Time machine", "history")} />
       <header style={{ marginTop: 28 }}>
         <h2 style={{ fontSize: 26 }}>Travel through its history</h2>
         <p className="faint" style={{ marginTop: 6, fontSize: 15, maxWidth: 760 }}>

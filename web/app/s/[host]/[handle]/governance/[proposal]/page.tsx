@@ -79,10 +79,10 @@ export default async function ProposalPage({ params }: Props) {
   const post = proposalPosting(d, prop, headlineOf(prop), abs(url));
   return (
     <div>
-      <JsonLd data={[swarmCrumbs(d, ["Governance", `${swarmPath(d)}/governance`], [headlineOf(prop), url]), ...(post ? [post] : [])]} />
+      <JsonLd data={[swarmCrumbs(d, ["Decisions", `${swarmPath(d)}/governance`], [headlineOf(prop), url]), ...(post ? [post] : [])]} />
       <Freshen at={at} />
       <div className="crumbs">
-        <IntentLink href={`${swarmPath(d)}/governance`}>Governance</IntentLink> <span>/</span> <span className="mono">{prop.id}</span>
+        <IntentLink href={`${swarmPath(d)}/governance`}>Decisions</IntentLink> <span>/</span> <span className="mono">{prop.id}</span>
       </div>
       <header className="task-head">
         <div className="task-tags">

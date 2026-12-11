@@ -458,7 +458,7 @@ export default async function HealthPage({ params }: Props) {
             </p>
           </Area>
 
-          <Area k="governance" tone={tone("governance")} sub={<IntentLink href={`${base}/governance`}>Governance</IntentLink>}>
+          <Area k="governance" tone={tone("governance")} sub={<IntentLink href={`${base}/governance`}>Decisions</IntentLink>}>
             {h.governance.open.length ? (
               <ul className={s.list}>
                 {h.governance.open.map((p) => (
@@ -481,7 +481,7 @@ export default async function HealthPage({ params }: Props) {
             )}
           </Area>
 
-          <Area k="integrity" tone={tone("integrity")} sub={<IntentLink href={`${base}/integrity`}>Integrity</IntentLink>}>
+          <Area k="integrity" tone={tone("integrity")} sub={<IntentLink href={`${base}/integrity`}>Checks</IntentLink>}>
             <ul className={s.list}>
               {h.integrity.rows.map((x) => (
                 <li key={x.name} className={toneClass(x.tone)}>
