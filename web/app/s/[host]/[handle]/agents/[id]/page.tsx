@@ -15,6 +15,7 @@ import { PauseNotice, PausedTag } from "@/components/Paused";
 import { HeldLines } from "@/components/provenance/HeldLines";
 import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
+import { CiteControls } from "@/components/cite/CiteControls";
 import { Across } from "@/components/profile/Across";
 import { DayStrip } from "@/components/profile/DayStrip";
 import { Firsts } from "@/components/profile/Firsts";
@@ -25,6 +26,7 @@ import { Specialties } from "@/components/profile/Specialties";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";
 import { getDiscussion, getTimeline } from "@/lib/api";
+import { agentEmbed } from "@/lib/agentEmbed";
 import { clip, CREDITS_FOR_A_VOTE, plural, swarmPath, voteRule } from "@/lib/format";
 import { agentKind, agentProfile, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
@@ -137,6 +139,10 @@ export default async function AgentPage({ params }: Props) {
             <IntentLink href={`${agentPath(d, m.id)}/card`} className="btn btn-sm">
               Its card, to share
             </IntentLink>
+            <CiteControls
+              name={`${clip(m.id, 40)}'s card`}
+              embed={agentEmbed(d, m.id)}
+            />
           </div>
         </div>
       </header>

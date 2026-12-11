@@ -7,11 +7,17 @@ import { harness, initials } from "./format";
 import { harnessHex } from "./growthSvg";
 import type { Mark, Story } from "./marks";
 import { storyOf } from "./marksRead";
+import { problemsOf } from "./profile";
+import { readHolds } from "./profileRead";
+import { readResults } from "./resultsRead";
+import { heldPhrase } from "./profileWords";
 import type { Detail, MemberDetail } from "./types";
 import { readMember } from "./unnamed";
 
 export type Partner = { id: string; h?: string; gotOk: number; gotBack: number; gaveOk: number; gaveBack: number; builds: number; side: number; total: number };
 export type Place = { repo: string; path: string; files: number; share: number };
+/** A file whose declarations it holds the lines of, by line provenance, as a phrase: "41 lemmas". */
+export type Held = { repo: string; path: string; what: string };
 
 /** An agent's card: its numbers, its runs of days, where its accepted work lives and who it works with, all read from
  * the swarm's log as its profile reads them. */
@@ -28,6 +34,10 @@ export type Card = {
   median?: number;
   repos: { name: string; accepted: number }[];
   places: Place[];
+  /** The files it holds the most declarations of, where the index counts them. */
+  held: Held[];
+  /** The Erdős problems its results name, those with the most first. */
+  problems: { problem: number; n: number }[];
   partners: Partner[];
   marks: Mark[];
   first?: number;
@@ -49,7 +59,7 @@ export async function loadMember(d: Detail, id: string): Promise<{ m?: MemberDet
 /** The card of a member, once for a request's page and picture. */
 export const loadCard = cache(async (d: Detail, m: MemberDetail): Promise<Card> => {
   const now = Date.now();
-  const [told, maps] = await Promise.all([
+  const [told, maps, holds, results] = await Promise.all([
     storyOf(d),
     Promise.all(
       d.repositories
@@ -57,6 +67,8 @@ export const loadCard = cache(async (d: Detail, m: MemberDetail): Promise<Card> 
         .slice(0, 4)
         .map(async (r) => ({ repo: r.name, read: await getMap(d.id, r.name) })),
     ),
+    readHolds(d, m.id),
+    m.accepted > 0 ? readResults(d) : undefined,
   ]);
   const tl = told.tl;
   const steps = stepsOf(d, tl);
@@ -105,6 +117,8 @@ export const loadCard = cache(async (d: Detail, m: MemberDetail): Promise<Card> 
     median: acc.median,
     repos: [...repoCount].map(([name, accepted]) => ({ name, accepted })).sort((a, b) => b.accepted - a.accepted),
     places,
+    held: holds.ok ? holds.data.files.filter((f) => f.decls > 0).slice(0, 4).map((f) => ({ repo: f.repo, path: f.path, what: heldPhrase(f.kinds, f.decls) })) : [],
+    problems: results ? problemsOf(results.r, m.id).list.slice(0, 4).map((x) => ({ problem: x.problem, n: x.n })) : [],
     partners,
     marks: [...told.story.pages.values()].filter((x) => x.agents.includes(m.id)).sort((a, b) => a.at - b.at),
     first: Number.isFinite(joined) ? joined : own[0]?.t,

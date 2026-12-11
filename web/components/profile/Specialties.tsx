@@ -8,7 +8,7 @@ import type { Profile } from "@/lib/profileLoad";
 import { CHECK_LABEL } from "@/lib/results";
 import { codePath } from "@/lib/swarm";
 import type { Detail, MemberDetail } from "@/lib/types";
-import { heldPhrase, kindWord, langName } from "./words";
+import { heldPhrase, kindWord, langName } from "@/lib/profileWords";
 import s from "./Profile.module.css";
 
 /** Steps of the agent's colour for its languages, as its code map shades its folders. */

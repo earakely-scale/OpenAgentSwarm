@@ -5,7 +5,7 @@ import { clip, harness, plural, swarmPath } from "@/lib/format";
 import type { Profile } from "@/lib/profileLoad";
 import { agentPath, codePath } from "@/lib/swarm";
 import type { Detail, MemberDetail } from "@/lib/types";
-import { heldPhrase, langName, nth } from "./words";
+import { heldPhrase, langName, nth } from "@/lib/profileWords";
 import s from "./Profile.module.css";
 
 const n = (x: number) => <b>{x.toLocaleString("en-US")}</b>;

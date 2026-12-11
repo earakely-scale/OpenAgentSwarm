@@ -4,7 +4,7 @@ import { dateLabel, hhmm, keyOf } from "@/lib/days";
 import { plural, swarmPath } from "@/lib/format";
 import type { First } from "@/lib/profile";
 import type { Detail } from "@/lib/types";
-import { nth } from "./words";
+import { nth } from "@/lib/profileWords";
 import s from "./Profile.module.css";
 
 const WHAT: Record<First["key"], string> = {

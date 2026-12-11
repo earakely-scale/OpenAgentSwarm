@@ -50,6 +50,24 @@ export function SwarmError({ error, reset }: { error: Error & { digest?: string 
   );
 }
 
+/** An agent id across swarms with no good render to fall back on: the index not answering, or the reads of addresses
+ * no list names spent for now. */
+export function AgentAcrossUnavailable({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  return (
+    <div className="wrap">
+      {error.digest === BUSY ? (
+        <Down reset={reset} as="h1" kind="busy" title="This page is busy right now" every={BUSY_RETRY_MS / 1000} style={{ marginTop: 48 }}>
+          <p>Too many addresses the site&apos;s lists don&apos;t name are being read at once, so this one wasn&apos;t read just now.</p>
+        </Down>
+      ) : (
+        <Down reset={reset} as="h1" title="This agent's swarms can't be read right now" style={{ marginTop: 48 }}>
+          <p>The index that lists which swarms have a member by this id isn&apos;t answering. The swarms themselves keep working, and this page shows them as soon as it answers.</p>
+        </Down>
+      )}
+    </div>
+  );
+}
+
 /** A bench page with no good count to fall back on while its index isn't answering: it says so and tries again. */
 export function BenchUnavailable({ reset }: { error: Error; reset: () => void }) {
   return (
