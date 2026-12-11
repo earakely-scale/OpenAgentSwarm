@@ -88,7 +88,7 @@ export function WeekBars({ d, w, days, now }: { d: Detail; w: IsoWeek; days: Day
             <span className="dg-wd">{wd}</span>
             <span className="dg-wn">
               {f ? f.counts.accepted.toLocaleString("en-US") : "–"}
-              <small>{f ? "accepted" : w.start + i * DAY_MS > now ? "to come" : "before it"}</small>
+              <small>{f ? "accepted" : w.start + i * DAY_MS > now ? "to come" : "before the start"}</small>
             </span>
             <span className="sr-only">{f ? `${dateLabel(k)}: ${numbersLine(f.counts)}` : `${dateLabel(k)}: ${w.start + i * DAY_MS > now ? "still to come" : "before the swarm began"}`}</span>
           </>
