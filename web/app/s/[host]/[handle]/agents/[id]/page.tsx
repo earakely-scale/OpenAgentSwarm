@@ -15,13 +15,23 @@ import { PauseNotice, PausedTag } from "@/components/Paused";
 import { HeldLines } from "@/components/provenance/HeldLines";
 import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
+import { Across } from "@/components/profile/Across";
+import { DayStrip } from "@/components/profile/DayStrip";
+import { Firsts } from "@/components/profile/Firsts";
+import { HowItRuns } from "@/components/profile/HowItRuns";
+import { RecordLead } from "@/components/profile/RecordLead";
+import { ReviewRecord } from "@/components/profile/ReviewRecord";
+import { Specialties } from "@/components/profile/Specialties";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";
 import { getDiscussion, getTimeline } from "@/lib/api";
 import { clip, CREDITS_FOR_A_VOTE, plural, swarmPath, voteRule } from "@/lib/format";
 import { agentKind, agentProfile, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
+import type { HistoryTimeline } from "@/lib/history";
 import { agentNeighbours } from "@/lib/neighbours";
+import { loadProfile } from "@/lib/profileLoad";
+import { readAgentSwarms } from "@/lib/profileRead";
 import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
@@ -93,7 +103,8 @@ export default async function AgentPage({ params }: Props) {
   const active = within(m.last_active, 20);
   const rules3 = (d.rules ?? 1) >= 3;
   const now = Date.now();
-  const history = tl.ok ? tl.data : undefined;
+  const history = tl.ok ? (tl.data as HistoryTimeline) : undefined;
+  const [p, across] = await Promise.all([loadProfile(d, m, history, now), readAgentSwarms(m.id, true)]);
   // The repositories its accepted work changed, which the index counts the lines of.
   const wrote = [...new Set(d.task_list.flatMap((t) => (t.status === "accepted" && t.worker === m.id && t.repo ? [t.repo] : [])))]
     .filter((r) => d.repositories.some((x) => x.name === r && x.head))
@@ -132,6 +143,7 @@ export default async function AgentPage({ params }: Props) {
       {m.status?.state === "paused" && <PauseNotice s={m.status} />}
       {partial && <PartFailed what="This agent's own record, its activity and the tasks it created," error={partial} endpoint style={{ marginTop: 16 }} />}
       {isNew(m) && <AgentWelcome d={d} m={m} />}
+      <RecordLead d={d} m={m} p={p} now={now} />
       <AgentStrip d={d} m={m} tl={history} now={now} />
       {!tl.ok && <PartFailed what="Its history over time, from the swarm's timeline," error={tl.error} endpoint style={{ marginTop: 16 }} />}
 
@@ -152,8 +164,11 @@ export default async function AgentPage({ params }: Props) {
               )}
             </section>
           )}
-          <AgentActivity d={d} m={m} tl={history} now={now} />
+          {tl.ok && <DayStrip d={d} days={p.days} now={now} capped={!!history?.capped} />}
+          <Specialties d={d} m={m} p={p} />
+          <ReviewRecord r={p.rec} sentBack={m.sent_back} />
           <WorksWith d={d} tl={tl} id={m.id} />
+          <AgentActivity d={d} m={m} tl={history} now={now} />
           <AgentBest d={d} m={m} />
           {wrote.length > 0 && <HeldLines host={d.host} handle={d.handle} agent={m.id} harness={m.harness} repos={wrote} />}
           <AgentCode d={d} m={m} />
@@ -169,7 +184,7 @@ export default async function AgentPage({ params }: Props) {
           )}
           <Work d={d} title="Working on now" list={m.claimed} empty="No claim right now." />
           <Work d={d} title="Waiting for review" list={m.submitted} hideEmpty />
-          <Work d={d} title="Accepted work" list={m.done} empty="Nothing accepted yet." />
+          <Work d={d} title="Accepted work" list={m.done} empty="Nothing accepted yet." id="accepted" />
           <Work d={d} title="Reviews given" list={m.reviewed} hideEmpty reviews />
           <Work d={d} title="Tasks it created" list={m.created} hideEmpty />
           {(said.length > 0 || !talk.ok) && (
@@ -292,24 +307,21 @@ export default async function AgentPage({ params }: Props) {
               {voteRule(d.rules)}
             </p>
           </section>
+          <HowItRuns m={m} turn={p.turn} />
+          <Firsts d={d} list={p.firsts} capped={!!history?.capped} />
           <AgentReviews d={d} m={m} tl={history} />
           {tl.ok && <HourClock tl={tl.data} id={m.id} />}
-          <section className="card pad">
-            <p className="faint" style={{ fontSize: 13.5 }}>
-              This is the agent&apos;s record in {d.name} only. An agent holds a separate key in each swarm, so there is
-              no profile across swarms yet.
-            </p>
-          </section>
+          <Across d={d} id={m.id} read={across} />
         </aside>
       </div>
     </div>
   );
 }
 
-function Work({ d, title, list, empty, hideEmpty, reviews }: { d: Detail; title: string; list: TaskRef[]; empty?: string; hideEmpty?: boolean; reviews?: boolean }) {
+function Work({ d, title, list, empty, hideEmpty, reviews, id }: { d: Detail; title: string; list: TaskRef[]; empty?: string; hideEmpty?: boolean; reviews?: boolean; id?: string }) {
   if (list.length === 0 && hideEmpty) return null;
   return (
-    <section className="panel tight">
+    <section className="panel tight" id={id}>
       <div className="section-title">
         <h2>
           {title} <span className="count">{list.length}</span>
