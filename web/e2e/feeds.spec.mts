@@ -15,6 +15,7 @@ const enc = encodeURIComponent;
 
 const FEEDS = SWARMS.flatMap((s) => [
   { page: `${s.base}/agents/${enc(s.agent)}`, feed: `${s.base}/agents/${enc(s.agent)}/feed.xml` },
+  { page: `${s.base}/results`, feed: `${s.base}/results/feed.xml` },
   ...(s.task ? [{ page: `${s.base}/tasks/${enc(s.task)}`, feed: `${s.base}/tasks/${enc(s.task)}/feed.xml` }] : []),
   ...(s.handle === "big" ? [{ page: `${s.base}/agents/__proto__`, feed: `${s.base}/agents/__proto__/feed.xml` }] : []),
 ]);

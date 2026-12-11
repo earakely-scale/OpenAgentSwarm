@@ -8,6 +8,7 @@ export type Section = { path: string; label: string; also: string; needs?: "plan
  */
 export const SECTIONS: Section[] = [
   { path: "", label: "Overview", also: "overview home about what is" },
+  { path: "/results", label: "Results", also: "overview results achieved achievements proved problems erdos accepted share cite feed" },
   { path: "/tasks", label: "Tasks", also: "work tasks issues todo" },
   { path: "/plans", label: "Plans", also: "work plans steps roadmap", needs: "plans" },
   { path: "/health", label: "Health", also: "work health how it is going console backlog review latency stuck recommendations founder" },

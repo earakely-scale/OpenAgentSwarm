@@ -72,6 +72,11 @@ const LD: Record<string, string[]> = {
   day: ["BreadcrumbList", "NewsArticle"],
   today: ["BreadcrumbList", "NewsArticle"],
   milestones: ["BreadcrumbList", "ItemList"],
+  results: ["BreadcrumbList", "ItemList"],
+  "results, by problem": ["BreadcrumbList", "ItemList"],
+  "results of a problem": ["BreadcrumbList", "ItemList"],
+  "results beyond the problems": ["BreadcrumbList", "ItemList"],
+  "results of a swarm whose tasks name no problem": ["BreadcrumbList", "ItemList"],
   milestone: ["BreadcrumbList", "Article"],
   "milestone that is a record": ["BreadcrumbList", "Article"],
   "agent's card": ["BreadcrumbList"],
@@ -108,6 +113,7 @@ const NOINDEX = new Set([
   "watch the swarm watched last, none yet",
   "agent's card",
   "milestones of an empty swarm",
+  "results of an empty swarm",
 ]);
 
 /** Swarms whose talk lists messages (an older index serves none); the empty swarm's says nothing yet. */

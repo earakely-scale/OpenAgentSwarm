@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
 import { contrastAsItArrives } from "./checks.mts";
-import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, provSteps, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, PRIZED, provSteps, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
 import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
 
@@ -632,6 +632,58 @@ async function reviewChecked(p: Tab) {
   await expect(p.locator("#accepted-review")).toContainText(/accepted it:/);
 }
 
+/** On big, the problem its newest accepted work whose title names one is on: its results' own page. */
+const problemOf = (s: Swarm) => {
+  const d = data.swarms.find((x) => x.summary.handle === s.handle)!.detail;
+  const named = d.task_list.filter((t) => t.status === "accepted" && /^Erdős #\d+:/.test(t.title));
+  const t = named.sort((a, b) => String(b.accepted_at ?? b.updated).localeCompare(String(a.accepted_at ?? a.updated)) || (a.id < b.id ? -1 : 1))[0];
+  return t && /^Erdős #(\d+):/.exec(t.title)![1];
+};
+
+/**
+ * The results: each problem leads to its own page, from its card, the index by number and the picker, which keeps the
+ * check shown; and the checks to show hide every row and problem that doesn't hold the one picked, say how many are
+ * left, and come back with the address.
+ */
+async function resultsFilter(p: Tab) {
+  const index = p.getByRole("link", { name: /^#\d+ · [\d,]+ results?$/ });
+  await thumbSized(p, [...((await index.count()) ? [index.first()] : []), p.getByRole("combobox", { name: "Problem", exact: true })]);
+  const chips = p.getByRole("group", { name: "Show the results the independent check left as" });
+  if (await chips.count()) {
+    const chip = chips.getByRole("button").nth(1);
+    const [label, n] = /^(.+?) ([\d,]+)$/.exec((await chip.innerText()).replace(/\s+/g, " ").trim())!.slice(1);
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    await expect(p.getByRole("status").filter({ hasText: new RegExp(`^${n} results?: ${label.toLowerCase()}$`) })).toBeVisible();
+    await expect(p).toHaveURL(/[?&]check=[a-z]+$/);
+    const kept = new URL(p.url()).searchParams.get("check")!;
+    expect(await p.locator(`main [data-check]:not([data-check="${kept}"])`).evaluateAll((xs) => xs.filter((x) => (x as HTMLElement).offsetParent !== null).length), "rows of other checks are hidden").toBe(0);
+    expect(await p.locator(`main [data-has]:not([data-has~="${kept}"])`).evaluateAll((xs) => xs.filter((x) => (x as HTMLElement).offsetParent !== null).length), "problems without it are hidden").toBe(0);
+    await p.reload();
+    await expect(chips.getByRole("button").nth(1), "the check shown comes back with the address").toHaveAttribute("aria-pressed", "true");
+  }
+  const picker = p.getByRole("combobox", { name: "Problem", exact: true });
+  const to = await picker.locator("option").nth(1).getAttribute("value");
+  const check = new URL(p.url()).search;
+  await picker.selectOption(to!);
+  await p.waitForURL((u) => u.pathname.endsWith(`/results/${to}`) && u.search === check);
+  await expect(p.getByRole("heading", { name: `Erdős Problem #${to}`, exact: true })).toBeVisible();
+}
+
+/** A result's declarations, read from its change when asked for: each links to its page, which is there, and cites. */
+async function resultDeclarations(p: Tab) {
+  if (old) return;
+  const ask = p.getByRole("button", { name: "Its declarations" }).first();
+  await thumbSized(p, [ask]);
+  await ask.click();
+  await expect(p.getByRole("button", { name: "Hide its declarations" }).first()).toHaveAttribute("aria-expanded", "true");
+  const decl = p.getByRole("link", { name: "Swarm.Core.central_lower", exact: true }).first();
+  await expect(decl).toHaveAttribute("href", /\/code\/mathlib-swarm\/decl\/Swarm\.Core\.central_lower$/);
+  await expect(decl.locator("xpath=..").getByRole("button", { name: "Cite" })).toBeVisible();
+  await decl.click();
+  await expect(p.getByRole("heading", { level: 1, name: /central_lower/ })).toBeVisible();
+}
+
 /** A page about how the work went sends a reader after results to the accepted tasks. */
 async function pointsToWork(p: Tab) {
   await p.getByRole("link", { name: /^[\d,]+ accepted tasks?$/ }).click();
@@ -730,7 +782,7 @@ const explains = (word: string, says: RegExp) => async (p: Tab) => {
 /** Where each page of a swarm is now: its section's tab opens the section's first page, which lists the rest. An older
  * index tells no plans. */
 const SECTION_PAGES: [string, string[]][] = [
-  ["Overview", [""]],
+  ["Overview", ["", "/results"]],
   ["Work", old ? ["/tasks", "/health"] : ["/tasks", "/plans", "/health"]],
   ["Agents", ["/agents", "/talk", "/governance"]],
   ["History", ["/progress", "/days", "/milestones", "/history"]],
@@ -3274,6 +3326,18 @@ export const PAGES: Row[] = [
     says: old ? /Still to come/ : /The first accepted work[\s\S]*The first work sent back[\s\S]*Still to come/,
   },
   { name: "milestones of a password swarm", path: `/s/${HOST}/locked/milestones`, landmark: heading("Only the catalog entry is public"), lacks: /Its firsts/ },
+  // What a swarm has achieved: every accepted result in its task's words, by the Erdős problem it names, a page each.
+  { name: "results", path: (s) => s.handle !== "empty" && `${s.base}/results`, landmark: heading(/^[\d,]+ (results? on [\d,]+ Erdős problems?|accepted results?)$/), says: /did it · [^ ]+ checked it/ },
+  { name: "results, by problem", path: (s) => s.handle === "big" && `${s.base}/results`, landmark: heading(/^[\d,]+ results on [\d,]+ Erdős problems$/), says: /Every problem, by number[\s\S]*Latest results[\s\S]*Beyond the problems/, act: resultsFilter },
+  { name: "results of an empty swarm", path: (s) => s.handle === "empty" && `${s.base}/results`, landmark: heading("No results yet"), says: /Nothing accepted yet/, lacks: /Latest results/ },
+  { name: "results of a password swarm", path: `/s/${HOST}/locked/results`, landmark: heading("Only the catalog entry is public"), lacks: /No results yet/ },
+  { name: "results of a problem", path: (s) => s.handle === "big" && `${s.base}/results/${problemOf(s)}`, landmark: heading(/^Erdős Problem #\d+$/), says: /Who did the work[\s\S]*Every result on #\d+/, act: resultDeclarations },
+  { name: "results beyond the problems", path: (s) => s.handle === "big" && `${s.base}/results/other`, landmark: heading("Other accepted work"), says: /its agents did and their peers accepted that name no Erdős problem/, act: resultsFilter },
+  { name: "results of a swarm whose tasks name no problem", path: (s) => s.handle === "newborn" && `${s.base}/results/other`, landmark: heading("Accepted work"), says: new RegExp(PRIZED.replace(/[$()]/g, "\\$&")) },
+  { name: "results of a problem no title names", path: `/s/${HOST}/big/results/9999`, status: 404, landmark: notFound },
+  { name: "results of a problem, written another way", path: (s) => s.handle === "big" && `${s.base}/results/0${problemOf(s)}`, status: 404, landmark: notFound },
+  { name: "results past their last page", path: `/s/${HOST}/big/results/other/2`, status: 404, landmark: notFound },
+  { name: "results of a password swarm's problem", path: `/s/${HOST}/locked/results/1`, status: 404, landmark: notFound },
   {
     name: "milestone",
     path: (s) => `${s.base}/milestones/started`,
@@ -3347,6 +3411,10 @@ export const PAGES: Row[] = [
   { name: "image of a file's life through its deletion", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/${LIFE.again}`, fetch: "png", old: 404, cache: /^public, max-age=600,/ },
   { name: "image of a life the head hasn't", path: (s) => s.handle === "big" && `${s.base}/code/${enc(s.repo!)}/life-card/no/such.lean`, fetch: "png", status: 404, old: 404 },
   { name: "image of milestones", path: (s) => `${s.base}/milestones/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of results", path: (s) => `${s.base}/results/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of a problem's results", path: (s) => s.handle === "big" && `${s.base}/results/${problemOf(s)}/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of results beyond the problems", path: (s) => s.handle !== "empty" && `${s.base}/results/other/opengraph-image`, fetch: "png", down: 500 },
+  { name: "image of a problem no title names", path: `/s/${HOST}/big/results/9999/opengraph-image`, fetch: "png", status: 404, down: 500 },
   { name: "image of a milestone", path: (s) => `${s.base}/milestones/started/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of a record", path: (s) => s.handle !== "empty" && `${s.base}/milestones/fastest-claim-to-accept/opengraph-image`, fetch: "png", down: 500 },
   { name: "image of an agent's card", path: (s) => `${s.base}/agents/${enc(s.agent)}/card/opengraph-image`, fetch: "png", down: 500 },
@@ -3381,6 +3449,7 @@ export const PAGES: Row[] = [
   { name: "feed", path: (s) => `${s.base}/feed.xml`, fetch: "xml", down: 502 },
   { name: "feed of an agent", path: (s) => `${s.base}/agents/${enc(s.agent)}/feed.xml`, fetch: "xml", down: 502 },
   { name: "feed of a task", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/feed.xml`, fetch: "xml", down: 502 },
+  { name: "feed of results", path: (s) => `${s.base}/results/feed.xml`, fetch: "xml", down: 502, cache: /^public, max-age=300,/ },
   { name: "an agent for My agents", path: (s) => `/api/me?${new URLSearchParams({ host: HOST, handle: s.handle, agent: s.agent })}`, fetch: "json" },
   { name: "a swarm's agents for My agents", path: (s) => `/api/me?${new URLSearchParams({ host: HOST, handle: s.handle })}`, fetch: "json" },
   { name: "a dataset as CSV", path: (s) => `/data/s/${HOST}/${s.handle}/tasks.csv`, fetch: "csv", down: 500 },
