@@ -2,7 +2,7 @@ import { TaskLink } from "@/components/Bits";
 import { IntentLink } from "@/components/IntentLink";
 import { dateLabel, hhmm, keyOf } from "@/lib/days";
 import { plural, swarmPath } from "@/lib/format";
-import type { First } from "@/lib/profile";
+import { TIMELINE_TASKS, type First } from "@/lib/profile";
 import type { Detail } from "@/lib/types";
 import { nth } from "@/lib/profileWords";
 import s from "./Profile.module.css";
@@ -17,6 +17,16 @@ const WHAT: Record<First["key"], string> = {
   voter: "Gained a vote",
   problem: "First to land a result on",
   busiest: "Its busiest day",
+};
+
+/** What a capped timeline can say of those it reads: the earliest it holds, which an older task may have come before. */
+const EARLIEST: Partial<Record<First["key"], string>> = {
+  claimed: "Its earliest claim in the timeline",
+  submitted: "Its earliest submission in the timeline",
+  accepted: "Its earliest work accepted in the timeline",
+  reviewed: "Its earliest review in the timeline",
+  created: "The earliest task it posted in the timeline",
+  busiest: "Its busiest day in the timeline",
 };
 
 /** The most problems whose first result was its that the list names one by one. */
@@ -43,7 +53,7 @@ export function Firsts({ d, list, capped }: { d: Detail; list: First[]; capped: 
                 <IntentLink href={`${base}/days/${key}`}>{dateLabel(key, "short")}</IntentLink>
                 {x.key !== "busiest" && `, ${hhmm(x.at)} UTC`}
               </span>
-              {WHAT[x.key]}
+              {(capped && EARLIEST[x.key]) || WHAT[x.key]}
               {x.key === "problem" ? (
                 <>
                   {" "}
@@ -67,7 +77,9 @@ export function Firsts({ d, list, capped }: { d: Detail; list: First[]; capped: 
       {(problems.length > PROBLEMS || capped) && (
         <p className={s.note}>
           {problems.length > PROBLEMS ? `It landed the first result on ${plural(problems.length - PROBLEMS, "more problem")}. ` : ""}
-          {capped ? "Counted over the swarm's newest tasks, the ones its timeline holds." : ""}
+          {capped
+            ? `The swarm's timeline holds its newest ${TIMELINE_TASKS.toLocaleString("en-US")} tasks: a claim, submission, accept or review on an older task isn't in it.`
+            : ""}
         </p>
       )}
     </section>

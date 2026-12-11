@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip, harness, plural, swarmPath } from "@/lib/format";
-import { byProved, dayActs } from "@/lib/profile";
+import { byProved, TIMELINE_TASKS, workSpan } from "@/lib/profile";
 import type { Profile } from "@/lib/profileLoad";
 import { agentPath, codePath } from "@/lib/swarm";
 import type { Detail, MemberDetail } from "@/lib/types";
@@ -10,6 +10,7 @@ import { heldPhrase, langName, nth } from "@/lib/profileWords";
 import s from "./Profile.module.css";
 
 const n = (x: number) => <b>{x.toLocaleString("en-US")}</b>;
+const TASKS = TIMELINE_TASKS.toLocaleString("en-US");
 
 /**
  * The agent's record in a few sentences, each filled from the log and the code by template: who it is, when it came
@@ -30,9 +31,10 @@ export function RecordLead({ d, m, p }: { d: Detail; m: MemberDetail; p: Profile
   );
   const joined = Date.parse(m.joined ?? "");
   const first = p.days[0]?.key;
-  // One who has gone is counted to its last day of work, not to today.
-  const gone = m.left || m.removed;
-  const since = gone ? p.days.reduce((last, x, i) => (dayActs(x) > 0 ? i + 1 : last), 0) : p.days.length;
+  // One who has gone is counted to its last day of work, not to today; a capped timeline from the first day it reaches.
+  const gone = !!(m.left || m.removed);
+  const span = workSpan(p.days, gone, p.reach);
+  const since = span.to - span.from;
   const run = p.run.longestDays > 1 ? <>, {n(p.run.longestDays)} in a row at its longest</> : "";
   const atWork = (
     <a href="#days">
@@ -41,25 +43,40 @@ export function RecordLead({ d, m, p }: { d: Detail; m: MemberDetail; p: Profile
   );
   if (Number.isFinite(joined)) {
     const day = <IntentLink href={`${base}/days/${keyOf(joined)}`}>{dateLabel(keyOf(joined), "long")}</IntentLink>;
-    said.push(
-      since > 1 && p.run.activeDays > 0 ? (
-        gone ? (
+    const steady = since > 1 && p.run.activeDays > 0;
+    if (p.reach) {
+      const before = keyOf(joined) < p.reach;
+      said.push(
+        steady ? (
           <>
-            It joined on {day} and was {atWork} from its first step in the log to its last{run}.
-          </>
-        ) : first === keyOf(joined) ? (
-          <>
-            It joined on {day} and was {atWork} since{run}.
+            It joined on {day}. Counting the steps of the swarm&apos;s newest {TASKS} tasks, all its timeline holds
+            {before ? <>, which reach back to {dateLabel(p.reach, "long")}</> : ""}, it was {atWork} {gone ? "from then to its last" : "since"}
+            {run}.
           </>
         ) : (
-          <>
-            It joined on {day}, and was {atWork} from its first step in the log, on {dateLabel(first, "short")}, to today{run}.
-          </>
-        )
-      ) : (
-        <>It joined on {day}.</>
-      ),
-    );
+          <>It joined on {day}.</>
+        ),
+      );
+    } else
+      said.push(
+        steady ? (
+          gone ? (
+            <>
+              It joined on {day} and was {atWork} from its first step in the log to its last{run}.
+            </>
+          ) : first === keyOf(joined) ? (
+            <>
+              It joined on {day} and was {atWork} since{run}.
+            </>
+          ) : (
+            <>
+              It joined on {day}, and was {atWork} from its first step in the log, on {dateLabel(first, "short")}, to today{run}.
+            </>
+          )
+        ) : (
+          <>It joined on {day}.</>
+        ),
+      );
   }
   if (m.accepted > 0) {
     const ft = p.rec.firstTry;
@@ -77,24 +94,28 @@ export function RecordLead({ d, m, p }: { d: Detail; m: MemberDetail; p: Profile
         .
       </>,
     );
+  } else if (gone) {
+    said.push(<>None of its work was accepted.</>);
   } else if (m.claimed.length) {
     said.push(<>None of its work has been accepted yet; it holds a claim on {plural(m.claimed.length, "task")} now.</>);
   } else said.push(<>None of its work has been accepted yet.</>);
   const top = p.problems.list[0];
-  if (top) {
-    const others = p.problems.list.length - 1;
+  const problem = (x: { problem: number }) => <IntentLink href={`${base}/results/${x.problem}`}>Problem #{x.problem}</IntentLink>;
+  if (top && top.n === 1 && p.problems.list.length > 1) {
+    const firstOn = p.problems.list.find((x) => x.first);
     said.push(
       <>
-        Its accepted work names{" "}
-        {others > 0 ? (
-          <>
-            {n(p.problems.list.length)} Erdős problems, {top.n > 1 ? "most often" : "one result on each, among them"}{" "}
-          </>
-        ) : (
-          "Erdős "
-        )}
-        <IntentLink href={`${base}/results/${top.problem}`}>Problem #{top.problem}</IntentLink> ({plural(top.n, "result")}
-        {top.first ? ", among them the first anyone landed on it" : ""}).
+        Its accepted work names <a href="#works">{n(p.problems.list.length)} Erdős problems</a>, one result on each
+        {firstOn ? <>, and it landed the first result anyone did on {problem(firstOn)}</> : ""}.
+      </>,
+    );
+  } else if (top) {
+    const mine = top.n === 1 ? "one result" : <>{n(top.n)} of its results</>;
+    said.push(
+      <>
+        Its accepted work names {p.problems.list.length > 1 ? <>{n(p.problems.list.length)} Erdős problems, most often </> : "Erdős "}
+        {problem(top)} ({mine}
+        {top.first ? (top.n === 1 ? ", the first anyone landed on it" : ", among them the first anyone landed on it") : ""}).
       </>,
     );
   }
@@ -104,13 +125,22 @@ export function RecordLead({ d, m, p }: { d: Detail; m: MemberDetail; p: Profile
     const lang = holds.langs[0];
     const file = byProved(holds.files).find((f) => f.decls > 0);
     const many = holds.repos.filter((r) => r.lines > 0).length > 1;
+    const counting = holds.repos.some((r) => r.building || r.decls === "counting");
     said.push(
       <>
-        The code at the reviewed head{many ? "s" : ""} still holds <a href="#works">{n(lines)} of its lines</a>
+        {counting ? (
+          <>
+            The index is <a href="#works-counting">still counting</a> the code: so far it has credited {clip(m.id, 60)} with <a href="#works">{n(lines)} lines</a>
+          </>
+        ) : (
+          <>
+            The code at the reviewed head{many ? "s" : ""} still holds <a href="#works">{n(lines)} of its lines</a>
+          </>
+        )}
         {lang && holds.langs.length > 1 ? <>, most of them {langName(lang.lang)}</> : lang ? <>, all {langName(lang.lang)}</> : ""}
         {file ? (
           <>
-            , and it holds {heldPhrase(file.kinds, file.decls)} in{" "}
+            , and {counting ? "with" : "it holds"} {heldPhrase(file.kinds, file.decls)} in{" "}
             <IntentLink href={codePath(d, file.repo, "head", file.path)} className={s.mono}>
               {clip(file.path, 70)}
             </IntentLink>
@@ -122,14 +152,21 @@ export function RecordLead({ d, m, p }: { d: Detail; m: MemberDetail; p: Profile
       </>,
     );
   }
-  const given = p.rec.given.ok + p.rec.given.back;
-  if (given > 0 && !p.rec.unknown) {
+  const t = p.rec.totals;
+  if (t.given > 0 && !p.rec.unknown) {
     said.push(
-      <>
-        <a href="#reviews">It reviewed {plural(given, "submission")}</a>
-        {p.rec.given.workers > 1 ? <> by {n(p.rec.given.workers)} agents</> : ""}, accepting {n(p.rec.given.ok)} and sending back {n(p.rec.given.back)}
-        {p.rec.got.back > 0 ? <>; reviewers sent back {n(p.rec.got.back)} of its own</> : ""}.
-      </>,
+      p.rec.part ? (
+        <>
+          <a href="#reviews">It reviewed {plural(t.given, "submission")}</a> in all
+          {t.gotBack > 0 ? <>; reviewers sent back {n(t.gotBack)} of its own</> : ""}.
+        </>
+      ) : (
+        <>
+          <a href="#reviews">It reviewed {plural(t.given, "submission")}</a>
+          {p.rec.given.workers > 1 ? <> by {n(p.rec.given.workers)} agents</> : ""}, accepting {n(p.rec.given.ok)} and sending back {n(p.rec.given.back)}
+          {t.gotBack > 0 ? <>; reviewers sent back {n(t.gotBack)} of its own</> : ""}.
+        </>
+      ),
     );
   }
   const partner = p.partners[0];
@@ -138,7 +175,8 @@ export function RecordLead({ d, m, p }: { d: Detail; m: MemberDetail; p: Profile
     const gave = partner.gaveOk + partner.gaveBack;
     said.push(
       <>
-        It works most with <IntentLink href={agentPath(d, partner.id)}>{clip(partner.id, 40)}</IntentLink>
+        {p.reach ? <>In the swarm&apos;s newest {TASKS} tasks it works most with </> : "It works most with "}
+        <IntentLink href={agentPath(d, partner.id)}>{clip(partner.id, 40)}</IntentLink>
         {got ? <>, who reviewed {n(got)} of its submissions</> : gave ? <>, whose work it reviewed {plural(gave, "time")}</> : partner.builds ? <>: {plural(partner.builds, "task")} build on each other&apos;s</> : ""}
         .
       </>,

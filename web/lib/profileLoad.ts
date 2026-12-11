@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { streaks, actsOf, stepsOf } from "./agentstats";
 import { aggregate, collabOf, partnersOf } from "./collab";
-import { buildDays, type Days } from "./days";
+import { buildDays, keyOf, type Days } from "./days";
 import type { HistoryTimeline } from "./history";
 import { daysOf, firstsOf, problemsOf, reviewRecord, turnLimitOf, type Day, type First, type Problem, type ReviewRecord, type TurnLimit } from "./profile";
 import { readHolds } from "./profileRead";
@@ -21,6 +21,8 @@ export type Profile = {
   days: Day[];
   /** The swarm's days, which the record's firsts and days are counted from; undefined without a timeline. */
   swarmDays?: Days;
+  /** The first day a capped timeline reaches, its oldest task's first step; undefined when it holds every task. */
+  reach?: string;
   firsts: First[];
   turn: TurnLimit;
   partners: Partner[];
@@ -62,6 +64,7 @@ export const loadProfile = cache(async (d: Detail, m: MemberDetail, tl: HistoryT
     rec: reviewRecord(d, m, tl, own),
     days,
     swarmDays,
+    ...(tl?.capped && swarmDays?.steps.length ? { reach: keyOf(swarmDays.steps[0].at) } : {}),
     firsts: firstsOf(d, m, tl, swarmDays, results, days),
     turn: turnLimitOf(m),
     partners,

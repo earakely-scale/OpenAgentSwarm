@@ -16,6 +16,9 @@ const ms = (iso?: string) => {
   return Number.isFinite(t) ? t : undefined;
 };
 
+/** The tasks the index's timeline carries, the most recently created (internal/index/timeline.go MaxTimelineTasks). */
+export const TIMELINE_TASKS = 3000;
+
 /** One review in the timeline: who gave it on whose submission, accept or send-back, and when. */
 type Review = { t: number; task: string; reviewer: string; worker?: string; ok: boolean };
 
@@ -44,6 +47,16 @@ export type ReviewRecord = {
   firstTry: { clean: number; total: number };
   /** Changes a voted reset dropped: those it accepted, and its own; undefined where the index doesn't say. */
   dropped?: { accepted: number; own: number };
+  /**
+   * The totals the record states: the timeline's counts when it holds every task, else its row on the board, which
+   * counts every review it gave and every accept and send-back of its work.
+   */
+  totals: { given: number; gotOk: number; gotBack: number };
+  /**
+   * The counts above the totals cover part of its reviews only: the swarm's newest tasks, all a capped timeline holds,
+   * or the newest reviews its own page lists.
+   */
+  part?: "timeline" | "page";
   /** Counted from the timeline (else from its own page's list of reviews and its board row), over its newest tasks. */
   timeline: boolean;
   /** Neither the timeline nor its own page could be read: its reviews aren't known. */
@@ -58,6 +71,7 @@ export type ReviewRecord = {
  */
 export function reviewRecord(d: Detail, m: MemberDetail, tl: HistoryTimeline | undefined, own: boolean): ReviewRecord {
   const acc = acceptance(stepsOf(d, tl), d, m.id, !!tl);
+  const board = { given: m.reviews, gotOk: m.accepted, gotBack: m.sent_back };
   if (!tl) {
     const ok = m.reviewed.filter((r) => r.decision === "accept").length;
     return {
@@ -65,6 +79,8 @@ export function reviewRecord(d: Detail, m: MemberDetail, tl: HistoryTimeline | u
       backs: { later: 0, byIt: 0, open: 0 },
       got: { ok: m.accepted, back: m.sent_back, reviewers: 0 },
       firstTry: { clean: acc.clean, total: acc.total },
+      totals: { ...board, given: Math.max(m.reviews, m.reviewed.length) },
+      ...(m.reviewed.length < m.reviews ? { part: "page" as const } : {}),
       timeline: false,
       capped: false,
       ...(own ? {} : { unknown: true }),
@@ -97,12 +113,17 @@ export function reviewRecord(d: Detail, m: MemberDetail, tl: HistoryTimeline | u
         if (by === m.id) dropped.accepted++;
       }
   }
+  const given = { ok: mine.filter((r) => r.ok).length, back: mine.filter((r) => !r.ok).length, workers: new Set(mine.map((r) => r.worker).filter(Boolean)).size };
+  const gotOk = got.filter((r) => r.ok).length;
+  const gotBack = got.length - gotOk;
   return {
-    given: { ok: mine.filter((r) => r.ok).length, back: mine.filter((r) => !r.ok).length, workers: new Set(mine.map((r) => r.worker).filter(Boolean)).size },
+    given,
     backs,
-    got: { ok: got.filter((r) => r.ok).length, back: got.filter((r) => !r.ok).length, reviewers: new Set(got.map((r) => r.reviewer)).size },
+    got: { ok: gotOk, back: gotBack, reviewers: new Set(got.map((r) => r.reviewer)).size },
     firstTry: { clean: acc.clean, total: acc.total },
     dropped,
+    totals: tl.capped ? board : { given: given.ok + given.back, gotOk, gotBack },
+    ...(tl.capped ? { part: "timeline" as const } : {}),
     timeline: true,
     capped: !!tl.capped,
   };
@@ -112,6 +133,17 @@ export function reviewRecord(d: Detail, m: MemberDetail, tl: HistoryTimeline | u
 export type Day = { key: string; claimed: number; submitted: number; accepted: number; reviews: number; posted: number };
 
 export const dayActs = (x: Day) => x.claimed + x.submitted + x.accepted + x.reviews + x.posted;
+
+/**
+ * The days its record counts it at work over: from its first day, or from the first a capped timeline reaches when
+ * that is later, to today, or to its last day of work for one that has gone.
+ */
+export function workSpan(days: Day[], gone: boolean, reach?: string): { from: number; to: number } {
+  const to = gone ? days.reduce((last, x, i) => (dayActs(x) > 0 ? i + 1 : last), 0) : days.length;
+  const at = reach === undefined ? 0 : days.findIndex((x) => x.key >= reach);
+  const from = at < 0 ? days.length : at;
+  return { from, to: Math.max(from, to) };
+}
 
 /** Each day from its first in the swarm to today, as the swarm's days count its part of each. */
 export function daysOf(days: Days, id: string, joined?: string): Day[] {

@@ -178,7 +178,7 @@ export default async function AgentPage({ params }: Props) {
               )}
             </section>
           )}
-          {tl.ok && <DayStrip d={d} days={p.days} now={now} capped={!!history?.capped} />}
+          {tl.ok && <DayStrip d={d} days={p.days} now={now} reach={p.reach} />}
           <Specialties d={d} m={m} p={p} />
           <ReviewRecord r={p.rec} sentBack={m.sent_back} />
           <WorksWith d={d} tl={tl} id={m.id} />
