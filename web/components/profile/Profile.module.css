@@ -135,17 +135,25 @@
   background: var(--c-claim);
 }
 
+/* A row-reverse scroller starts at its end, so a long strip opens on its latest days. */
 .scroll {
+  display: flex;
+  flex-direction: row-reverse;
   overflow-x: auto;
   min-width: 0;
   scrollbar-width: thin;
 }
 
+.scroll > div {
+  flex: 1 0 auto;
+}
+
+/* 21px columns 3px apart: each day's link is a 24px target, as a pointer of any kind needs. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(var(--n), minmax(12px, 1fr));
+  grid-template-columns: repeat(var(--n), minmax(21px, 1fr));
   column-gap: 3px;
-  min-width: calc(var(--n) * 15px);
+  min-width: calc(var(--n) * 24px);
 }
 
 .cols {
@@ -195,6 +203,16 @@
   height: 2px;
   background: var(--line);
   border-radius: 2px;
+}
+
+.unread {
+  display: block;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--line-2) 0 3px, transparent 3px 6px);
+}
+
+.legendOf {
+  color: var(--text-3);
 }
 
 .today {
@@ -272,6 +290,10 @@
   font-weight: 600;
 }
 
+.sub :global(.gloss-word) {
+  text-transform: inherit;
+}
+
 .langBar {
   display: flex;
   height: 12px;
@@ -343,11 +365,15 @@
   gap: 8px;
 }
 
-.files > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.files > li,
+.folder {
+  display: flex;
+  flex-wrap: wrap;
   gap: 2px 12px;
   align-items: baseline;
+}
+
+.files > li {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -355,13 +381,16 @@
 }
 
 .path {
+  flex: 1 1 18rem;
   font-family: var(--font-mono);
   font-size: 13.5px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   min-width: 0;
 }
 
 .held {
+  flex: none;
+  margin-left: auto;
   font-size: 13px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
@@ -374,7 +403,7 @@
 }
 
 .fileMeta {
-  grid-column: 1 / -1;
+  flex: 0 0 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -417,7 +446,7 @@
 }
 
 .share {
-  grid-column: 1 / -1;
+  flex: 0 0 100%;
   display: block;
   height: 4px;
   border-radius: 99px;
@@ -440,14 +469,23 @@
   font-size: 13.5px;
 }
 
-.folders li {
+.folders > li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 3px 12px;
-  align-items: baseline;
+  gap: 6px;
 }
 
 .folders .path {
+  flex-basis: 14rem;
+  font-size: 13px;
+}
+
+.inside {
+  margin: 0 0 0 7px;
+  padding: 0 0 0 14px;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  border-left: 1px solid var(--line-2);
   font-size: 13px;
 }
 
@@ -718,11 +756,8 @@
   .story {
     font-size: 15.5px;
   }
-  .files > li,
-  .folders li {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .held {
+    margin-left: 0;
     white-space: normal;
     text-align: left;
   }

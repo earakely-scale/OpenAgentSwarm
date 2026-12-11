@@ -1295,7 +1295,6 @@ async function lifeAddsPastShown(p: Tab) {
   await expect(pane.getByRole("button", { name: /^\d+ lines from before this step/ }), "they're folded as from before it").toHaveCount(2);
 }
 
-/** An agent's lines still at the head, counted from every file's blame, and what the count read. */
 /**
  * An agent's record: its story links to the parts of the page that show each fact whole, its days link to their
  * reports, its specialties draw its languages, and its card's embed opens in the cite sheet. An older index has no
@@ -1321,6 +1320,7 @@ async function agentRecord(p: Tab) {
   await p.keyboard.press("Escape");
 }
 
+/** An agent's lines still at the head, counted from every file's blame, and what the count read. */
 async function heldLines(p: Tab) {
   const held = p.getByRole("region", { name: "Lines it still holds" });
   if (old) {

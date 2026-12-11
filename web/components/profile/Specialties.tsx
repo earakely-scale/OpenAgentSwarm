@@ -7,6 +7,7 @@ import { declPath } from "@/lib/declPaths";
 import { clip, harness, plural, swarmPath } from "@/lib/format";
 import { byProved } from "@/lib/profile";
 import type { Profile } from "@/lib/profileLoad";
+import type { Holds } from "@/lib/profileTypes";
 import { CHECK_LABEL } from "@/lib/results";
 import { codePath } from "@/lib/swarm";
 import type { Detail, MemberDetail } from "@/lib/types";
@@ -20,6 +21,39 @@ const FOLDERS = 6;
 
 const pct = (n: number, of: number) => (of > 0 ? Math.round((100 * n) / of) : 0);
 const share = (n: number, of: number) => (of > 0 && n * 100 < of ? "under 1%" : `${pct(n, of)}%`);
+/** The folders one level deep it lists, and under each the most it lists of those inside. */
+const TOPS = 4;
+const INSIDE = 3;
+
+/** A path that a line breaks at its folders' slashes before it breaks inside a name. */
+const Path = ({ p }: { p: string }) =>
+  p.split("/").map((part, i, all) => (
+    <span key={i}>
+      {part}
+      {i < all.length - 1 && (
+        <>
+          /<wbr />
+        </>
+      )}
+    </span>
+  ));
+
+type Folder = Holds["folders"][number];
+
+/** Its folders one level deep, each with those inside it that the answer lists, as each counts everything under it. */
+function treeOf(folders: Folder[]) {
+  const tops: { f: Folder; inside: Folder[] }[] = [];
+  const byPath = new Map<string, Folder[]>();
+  for (const f of folders) {
+    const cut = f.path.indexOf("/");
+    if (cut < 0) {
+      const inside: Folder[] = [];
+      byPath.set(`${f.repo}\u0000${f.path}`, inside);
+      tops.push({ f, inside });
+    } else byPath.get(`${f.repo}\u0000${f.path.slice(0, cut)}`)?.push(f);
+  }
+  return tops;
+}
 
 /**
  * What its accepted work touched, by line provenance: the languages of the lines the reviewed code still holds of it,
@@ -38,6 +72,7 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
   const where = (repo: string, path: string) => `${many ? `${repo}: ` : ""}${path}`;
   const base = swarmPath(d);
   const { list, other } = p.problems;
+  const tree = treeOf(holds?.folders ?? []);
   if (!d.repositories.length && !list.length) return null;
   return (
     <section className="panel tight" id="works" aria-labelledby="works-head">
@@ -95,7 +130,7 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
                 {byProved(holds!.files).slice(0, FILES).map((f) => (
                   <li key={`${f.repo}/${f.path}`}>
                     <IntentLink href={codePath(d, f.repo, "head", f.path)} className={s.path}>
-                      {clip(where(f.repo, f.path), 120)}
+                      <Path p={clip(where(f.repo, f.path), 120)} />
                     </IntentLink>
                     <span className={s.held}>
                       {f.decls > 0 && (
@@ -129,29 +164,30 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
                 <p className={s.note}>and {plural(holds!.files.length + (holds!.more ?? 0) - FILES, "more file")} with lines of its own.</p>
               )}
             </div>
-            {holds!.folders.length > 1 && (
+            {tree.length > 0 && holds!.folders.length > 1 && (
               <div>
-                <h3 className={s.sub}>Its folders</h3>
+                <h3 className={s.sub}>Its folders, each counted whole</h3>
                 <ul className={s.folders}>
-                  {holds!.folders.slice(0, FOLDERS).map((f) => (
+                  {tree.slice(0, TOPS).map(({ f, inside }) => (
                     <li key={`${f.repo}/${f.path}`}>
-                      <IntentLink href={codePath(d, f.repo, "head", f.path)} className={s.path}>
-                        {f.path ? `${clip(where(f.repo, f.path), 70)}/` : many ? `${f.repo}, its root` : "the root"}
-                      </IntentLink>
-                      <span className={s.held}>
-                        <b>{plural(f.lines, "line")}</b>
-                        {f.decls > 0 ? ` · ${plural(f.decls, "declaration")}` : ""} · {share(f.lines, f.of)} of the folder
-                      </span>
-                      <span className={s.share} aria-hidden="true">
-                        <i style={{ width: `${Math.max(2, pct(f.lines, f.of))}%` }} />
-                      </span>
+                      <FolderRow d={d} f={f} name={`${clip(where(f.repo, f.path), 70)}/`} />
+                      {inside.length > 0 && (
+                        <ul className={s.inside} aria-label={`Inside ${clip(f.path, 70)}`}>
+                          {inside.slice(0, INSIDE).map((x) => (
+                            <li key={x.path}>
+                              <FolderRow d={d} f={x} name={`${clip(x.path.slice(f.path.length + 1), 70)}/`} />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   ))}
                 </ul>
+                {tree.length > TOPS && <p className={s.note}>and {plural(tree.length - TOPS, "more folder")} it holds lines in.</p>}
               </div>
             )}
             {counting.length > 0 && (
-              <p className={s.note}>
+              <p className={s.note} id="works-counting">
                 The index is still counting {counting.length === 1 && !many ? "the code" : counting.map((r) => r.name).join(", ")} at its latest head: these are the
                 lines and declarations it has credited so far.
               </p>
@@ -189,5 +225,22 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
         )}
       </div>
     </section>
+  );
+}
+
+function FolderRow({ d, f, name }: { d: Detail; f: Folder; name: string }) {
+  return (
+    <div className={s.folder}>
+      <IntentLink href={codePath(d, f.repo, "head", f.path)} className={s.path}>
+        <Path p={name} />
+      </IntentLink>
+      <span className={s.held}>
+        <b>{plural(f.lines, "line")}</b>
+        {f.decls > 0 ? ` · ${plural(f.decls, "declaration")}` : ""} · {share(f.lines, f.of)} of the folder
+      </span>
+      <span className={s.share} aria-hidden="true">
+        <i style={{ width: `${Math.max(2, pct(f.lines, f.of))}%` }} />
+      </span>
+    </div>
   );
 }
