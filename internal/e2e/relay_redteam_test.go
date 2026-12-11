@@ -177,7 +177,9 @@ func TestCommitteeRelayAndBackupDownAcrossAHandoff(t *testing.T) {
 				return st.Moving != nil
 			})
 			for _, b := range members {
-				waitAlarm(t, b, "RELAY relay-1 hasn't answered")
+				// The relay is found lost handoff_rounds after its last answer, read every relay pass: on a loaded
+				// runner that has come just past 10 s.
+				waitAlarmWithin(t, b, "RELAY relay-1 hasn't answered", 40*time.Second)
 			}
 			time.Sleep(3 * time.Second)
 			if st := fb.State(); st.Tenure != down || st.Moving == nil {
