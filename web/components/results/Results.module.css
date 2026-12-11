@@ -603,9 +603,6 @@
   font-size: 12px;
 }
 
-.index a span::before {
-  content: "· ";
-}
 
 /* One result: when, what it was in its own words, who did and checked it, and where the check leaves it */
 
@@ -671,11 +668,6 @@
   font-size: 11.5px;
 }
 
-a.tag:hover {
-  border-color: var(--amber);
-  color: var(--amber-2);
-}
-
 .rowTitle {
   font-family: var(--font-body);
   font-size: 16.5px;
@@ -729,8 +721,15 @@ a.tag:hover {
   font-size: 13.5px;
 }
 
+.pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
 .links > a,
-.links > button {
+.links > button,
+.pair > a {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -747,7 +746,8 @@ a.tag:hover {
 }
 
 .links > a:hover,
-.links > button:hover {
+.links > button:hover,
+.pair > a:hover {
   color: var(--amber-2);
 }
 
@@ -1053,4 +1053,40 @@ a.declName:hover {
   font-size: 13px;
   color: var(--ok);
   min-width: 1px;
+}
+
+/* A thumb's target on a phone */
+
+@media (max-width: 720px), (pointer: coarse) {
+  .links > a,
+  .links > button,
+  .pair > a,
+  .cardLinks a,
+  .more,
+  .index a,
+  .declName,
+  .check a,
+  .who a,
+  .chip,
+  .pages ol a,
+  .pages ol span {
+    min-height: 44px;
+  }
+
+  .index a,
+  .who a,
+  .check a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .index a {
+    padding-top: 0;
+  }
+
+  .problemName a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }

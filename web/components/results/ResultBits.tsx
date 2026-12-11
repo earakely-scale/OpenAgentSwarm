@@ -160,14 +160,12 @@ export function ProblemIndex({ d, groups, filtered }: { d: Where; groups: Group[
     <ol className={s.index}>
       {byNumber.map((g) => (
         <li key={g.key} data-has={filtered ? hasOf(g.states) : undefined}>
-          <IntentLink
-            href={resultsPath(d, g.key)}
-            aria-label={`Erdős Problem #${g.problem}: ${plural(g.results.length, "result")}`}
-            style={{ ["--heat" as string]: `${Math.round((Math.log1p(g.results.length) / most) * 24)}%` }}
-          >
-            #{g.problem}
-            <span aria-hidden="true">
+          <IntentLink href={resultsPath(d, g.key)} style={{ ["--heat" as string]: `${Math.round((Math.log1p(g.results.length) / most) * 24)}%` }}>
+            #{g.problem}{" "}
+            <span>
+              {"· "}
               <Counts all={g.results.length} states={g.states} filtered={filtered} />
+              <span className="sr-only">{g.results.length === 1 ? " result" : " results"}</span>
             </span>
           </IntentLink>
         </li>

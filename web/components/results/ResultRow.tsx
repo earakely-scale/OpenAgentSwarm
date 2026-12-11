@@ -69,10 +69,11 @@ export function CheckBadge({ d, c, checked }: { d: Where; c: Check; checked: boo
 
 /**
  * One accepted result as its task tells it: when, its title and the start of its submission's summary, who did it and
- * who reviewed and accepted it, the problems it names with their pages on erdosproblems.com, and its declarations on
- * asking. `checked` says the swarm has an independent check at all.
+ * who reviewed and accepted it, the problems it names with their pages here and on erdosproblems.com, and its
+ * declarations on asking. `checked` says the swarm has an independent check at all; `here`, the problem whose page the
+ * row is on, which it doesn't link to again.
  */
-export function ResultRow({ d, r, checked, harnesses }: { d: Where; r: Result; checked: boolean; harnesses: Map<string, string> }) {
+export function ResultRow({ d, r, checked, harnesses, here }: { d: Where; r: Result; checked: boolean; harnesses: Map<string, string>; here?: number }) {
   const day = dayOf(r.at);
   const [n, mon, year] = day.split(" ");
   return (
@@ -91,9 +92,9 @@ export function ResultRow({ d, r, checked, harnesses }: { d: Where; r: Result; c
         {(r.problems.length > 0 || r.starter || !r.repo) && (
           <div className={s.tags}>
             {r.problems.map((p) => (
-              <IntentLink key={p} className={s.tag} href={`${swarmPath(d)}/results/${p}`} aria-label={`Erdős Problem #${p}: its results`}>
+              <span key={p} className={s.tag}>
                 #{p}
-              </IntentLink>
+              </span>
             ))}
             {r.starter && <span className={s.tag}>starter</span>}
             {!r.repo && <span className={s.tag}>written</span>}
@@ -121,9 +122,12 @@ export function ResultRow({ d, r, checked, harnesses }: { d: Where; r: Result; c
         <div className={s.links}>
           {r.repo && <IntentLink href={`${taskPath(d, r.id)}/changes`}>Its change</IntentLink>}
           {r.problems.map((p) => (
-            <a key={p} className={s.out} href={problemURL(p)} rel="noopener noreferrer" target="_blank">
-              #{p} on erdosproblems.com
-            </a>
+            <span key={p} className={s.pair}>
+              {p !== here && <IntentLink href={`${swarmPath(d)}/results/${p}`}>All on #{p}</IntentLink>}
+              <a className={s.out} href={problemURL(p)} rel="noopener noreferrer" target="_blank" aria-label={`Erdős Problem #${p} on erdosproblems.com`}>
+                {p === here ? `#${p} on erdosproblems.com` : "erdosproblems.com"}
+              </a>
+            </span>
           ))}
           {r.repo && <DeclsButton swarm={d.id} host={d.host} handle={d.handle} task={r.id} repo={r.repo} />}
         </div>

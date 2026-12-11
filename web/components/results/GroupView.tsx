@@ -134,7 +134,7 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
             "@type": "ItemList",
             name: `${name}: results of ${swarmName(d)}`,
             numberOfItems: n,
-            itemListElement: rows.map((x, i) => ({ "@type": "ListItem", position: (k - 1) * PER_PAGE + i + 1, name: snippet(x.title, 110) || x.id, url: abs(taskPath(d, x.id)) })),
+            itemListElement: rows.map((x, i) => ({ "@type": "ListItem", position: i + 1, name: snippet(x.title, 110) || x.id, url: abs(taskPath(d, x.id)) })),
           },
         ]}
       />
@@ -217,7 +217,7 @@ export async function GroupView({ params }: { params: Promise<GroupParams> }) {
           </div>
           <ol className={s.list} start={(k - 1) * PER_PAGE + 1}>
             {rows.map((x) => (
-              <ResultRow key={x.id} d={d} r={x} checked={checked} harnesses={harnesses} />
+              <ResultRow key={x.id} d={d} r={x} checked={checked} harnesses={harnesses} here={g.problem} />
             ))}
           </ol>
           <Pages d={d} g={g} k={k} />
