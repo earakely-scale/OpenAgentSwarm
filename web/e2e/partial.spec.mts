@@ -34,13 +34,18 @@ function documentStatus(page: Page) {
 }
 
 const newborn = SWARMS.find((s) => s.handle === "newborn")!;
+/** A row's page once, though several rows open it. A day's page is the exception: its date is the fake index's, from
+ * the clock, so whether two rows' days fall on the same date depends on the hour a shard lists its tests, and a mode's
+ * shards must list the same tests (e2e/shards.mjs). Each row's day is its own test. */
+const DAY = /\/days\/\d{4}-\d{2}-\d{2}$/;
 const seen = new Set<string>();
 for (const row of PAGES) {
   if (row.fetch || row.static || row.name.startsWith("states: ")) continue;
   const all = visits(row);
   const one = all.find((v) => v.swarm === "newborn") ?? all[0];
-  if (!one || seen.has(one.path)) continue;
-  seen.add(one.path);
+  const key = one && (DAY.test(one.path) ? `${row.name}\n${one.path}` : one.path);
+  if (!one || seen.has(key)) continue;
+  seen.add(key);
   test(`${row.name}${one.swarm ? ` on ${one.swarm}` : ""} (${one.path})`, async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "what a loaded index leaves out shows in what a page holds; the states' rows below are at both sizes");
     if (row.slow) test.slow();
