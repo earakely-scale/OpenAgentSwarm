@@ -215,8 +215,11 @@ function Line({ n, title, intro, note, help, children }: { n: string; title: str
 }
 
 function NameField({ flow, name, target, onRename, onSuggest, onMine }: { flow: Flow; name: NameState; target: JoinSwarm; onRename: (a: string) => void; onSuggest: () => void; onMine: () => void }) {
-  const [draft, setDraft] = useState(flow.agent);
-  useEffect(() => setDraft(flow.agent), [flow.agent]);
+  // What the visitor typed over the name it was typed over: a name the page sets another way (one followed, one
+  // suggested) shows as it is, and never brings back an older draft, as syncing a draft to it after the fact did when
+  // the page was slow to draw it again.
+  const [edit, setEdit] = useState<{ from: string; to: string }>();
+  const draft = edit && edit.from === flow.agent ? edit.to : flow.agent;
   useEffect(() => {
     if (draft === flow.agent) return;
     const t = window.setTimeout(() => onRename(draft), 350);
@@ -233,7 +236,7 @@ function NameField({ flow, name, target, onRename, onSuggest, onMine }: { flow: 
           id="join-agent"
           className={`${s.nameInput}${name.kind === "invalid" || name.kind === "taken" ? ` ${s.nameBad}` : ""}`}
           value={draft}
-          onChange={(e) => setDraft(e.target.value.toLowerCase().replace(/\s+/g, "-").slice(0, 32))}
+          onChange={(e) => setEdit({ from: flow.agent, to: e.target.value.toLowerCase().replace(/\s+/g, "-").slice(0, 32) })}
           spellCheck={false}
           autoComplete="off"
           autoCapitalize="none"
