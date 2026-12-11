@@ -3217,7 +3217,7 @@ export const PAGES: Row[] = [
     landmark: h1("founder"),
     says: /None of its work has been accepted yet[\s\S]*How it runs[\s\S]*Turn limit/,
   },
-  { name: "agent's record, one who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404, says: /which it has since left|removed by a vote/ },
+  { name: "agent's record, one who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404, says: old ? undefined : /which it has since left|removed by a vote/ },
   { name: "agent's embed", path: (s) => `/embed/${HOST}/${s.handle}/agents/${enc(s.busiest ?? s.agent)}`, landmark: h1() },
   { name: "agent's embed, an agent named __proto__", path: (s) => s.handle === "big" && `/embed/${HOST}/big/agents/__proto__`, landmark: h1("__proto__") },
   { name: "agent's embed, not there", path: `/embed/${HOST}/big/agents/no-such-agent`, landmark: h1("No such agent") },
