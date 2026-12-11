@@ -48,7 +48,7 @@ func TestFederationAdoptsALiveSwarmAndItMovesOn(t *testing.T) {
 	founder := proto.NewKey()
 	parentOf := func(name string, wr *witnessRig) (string, string, *bridge.Bridge) {
 		pp := state.Policy{Listed: true, Voting: "all", Beacon: testBeacon(), Tenure: 1, MinOpen: 1, MaxOpen: 6000,
-			Windows:    map[string]state.Window{"child.adopt": {Min: 1, Max: 200}},
+			Windows:    map[string]state.Window{"child.adopt": {Min: 1, Max: 200}, "child.retire": {Min: 1, Max: 200}},
 			Federation: &state.Federation{SettleRounds: state.MinSettleRounds}}
 		wr.policy(&pp, 2)
 		_, url, id := postSignedGenesis(t, p, founder, state.Genesis{Kind: "swarm.genesis", Name: name,
@@ -76,6 +76,9 @@ func TestFederationAdoptsALiveSwarmAndItMovesOn(t *testing.T) {
 	pass := func(b *bridge.Bridge, kind string, value any) {
 		t.Helper()
 		raw, _ := json.Marshal(value)
+		if v, ok := value.(string); ok { // a value that is no JSON, as child.retire's child id
+			raw = []byte(v)
+		}
 		client := bridge.NewClient(b.Dir)
 		waitFor(t, "the bridge's socket", func() bool { return client.Alive(ctx) })
 		var res bridge.Result
@@ -156,7 +159,8 @@ func TestFederationAdoptsALiveSwarmAndItMovesOn(t *testing.T) {
 		held = lb.ParentAnchorSeen()
 		return held != nil && held.Parent == qid
 	})
-	if held.Size < first || lb.Config().ParentURL != qurl || held.Keys.Witnesses[0].VKey != wq.vkeys[0] {
+	if held.Size < first || lb.Config().ParentURL != qurl || held.Keys.Witnesses[0].VKey != wq.vkeys[0] ||
+		held.Old == nil || held.Old.Parent != pid {
 		t.Fatalf("after the move the bridge holds %+v at %s", held, lb.Config().ParentURL)
 	}
 	if err := bridge.NewClient(pb.Dir).Call(ctx, "/anchor", pre, nil); err != nil {
@@ -174,6 +178,17 @@ func TestFederationAdoptsALiveSwarmAndItMovesOn(t *testing.T) {
 		!strings.Contains(err.Error(), "no longer names this swarm as its parent") {
 		t.Fatalf("the first parent's anchor of a checkpoint past the move: %v", err)
 	}
+
+	// The first parent retires the swarm, and its bridge stops reading the first.
+	pass(pb, "child.retire", lid)
+	waitWindow(t, "the first parent retiring the swarm", func() bool {
+		ch := pb.State().Children[lid]
+		return ch != nil && ch.Status == "retired"
+	})
+	waitWindow(t, "the bridge done with the first parent", func() bool {
+		lb.ReadParent(ctx)
+		return lb.ParentAnchorSeen().Old == nil
+	})
 	for _, a := range alarms(lb) {
 		if strings.Contains(a, "PARENT") || strings.Contains(a, "ANCHOR") {
 			t.Fatalf("adoption and moving on raised %s", a)

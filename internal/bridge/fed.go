@@ -371,6 +371,18 @@ type ParentAnchor struct {
 	// checkpoints from before that, whose state names it, and the bridge no longer reads it, so Size rises to the
 	// first final checkpoint the bridge holds at or past MovedAt, which no exit goes below.
 	MovedAt int64 `json:"moved_at,omitempty"`
+	// Old is the parent the swarm left by parent.set, which the bridge reads until its record shows the swarm retired:
+	// it can still anchor the swarm's checkpoints from before the move (open question 29).
+	Old *OldParent `json:"old,omitempty"`
+}
+
+// OldParent is what a bridge keeps of the parent its swarm left: where it reads it and the keys it checks it under.
+type OldParent struct {
+	Parent  string     `json:"parent"`
+	URL     string     `json:"url"`
+	Keys    fed.Keys   `json:"keys"`
+	Checked *ParentPos `json:"checked,omitempty"`
+	Hosts   []string   `json:"hosts,omitempty"`
 }
 
 // ParentPos is a parent checkpoint's tenure and size.
@@ -413,6 +425,7 @@ func (b *Bridge) ParentAnchorSeen() *ParentAnchor {
 // passes, then this swarm's leaf under it, and keeps the newest anchor. An anchor whose root this replica's entries
 // don't give raises ANCHOR and isn't kept; a parent no host of which answers for ParentStaleAfter raises PARENT.
 func (b *Bridge) ReadParent(ctx context.Context) error {
+	defer b.readOldParent(ctx)
 	b.mu.Lock()
 	parent, rules := b.st.Parent, b.st.RulesIn()
 	b.floorPastMoveLocked(parent)
@@ -423,7 +436,7 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 		if held.Parent != "" && held.Parent != parent {
 			// The swarm's vote named another parent: its keys come from that parent's genesis, at the URL the vote
 			// named, and only the anchor this bridge saw stays, as the floor of its exits.
-			floor, held = &ParentAnchor{Size: p.Size, Root: p.Root, MovedAt: p.MovedAt}, nil
+			floor, held = &ParentAnchor{Size: p.Size, Root: p.Root, MovedAt: p.MovedAt, Old: p.Old}, nil
 		}
 	}
 	if (held == nil || floor != nil) && parent != "" {
@@ -483,9 +496,10 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 		AnchorStandbys: parentAnchorStandbys(fl.Leaves[2].Value), Checked: &ParentPos{Tenure: got.Keys.Tenure,
 			Size: got.Checkpoint.Size}, Parent: parent}
 	if held != nil {
-		next.Size, next.Root, next.Status, next.MovedAt = held.Size, held.Root, held.Status, held.MovedAt
+		next.Size, next.Root, next.Status, next.MovedAt, next.Old = held.Size, held.Root, held.Status, held.MovedAt,
+			held.Old
 	} else if floor != nil {
-		next.Size, next.Root, next.MovedAt = floor.Size, floor.Root, floor.MovedAt
+		next.Size, next.Root, next.MovedAt, next.Old = floor.Size, floor.Root, floor.MovedAt, floor.Old
 	}
 	var c state.Child
 	if fl.Child.Value != nil {
@@ -573,6 +587,11 @@ func (b *Bridge) floorPastMoveLocked(parent string) {
 	next := *p
 	if p.Parent != "" && p.Parent != parent && p.MovedAt == 0 {
 		next.MovedAt = max(b.entries.len(), 1)
+		next.Old = nil
+		if p.Status != "retired" {
+			next.Old = &OldParent{Parent: p.Parent, URL: b.cfg.ParentURL, Keys: p.Keys, Checked: p.Checked,
+				Hosts: p.Hosts}
+		}
 	}
 	if next.MovedAt > 0 && b.cp != nil && b.cp.Size >= next.MovedAt {
 		if b.cp.Size > next.Size {
@@ -581,8 +600,84 @@ func (b *Bridge) floorPastMoveLocked(parent string) {
 		}
 		next.MovedAt = 0
 	}
-	if next.MovedAt == p.MovedAt && next.Size == p.Size {
+	if next.MovedAt == p.MovedAt && next.Size == p.Size && next.Old == p.Old {
 		return
+	}
+	raw, _ := json.Marshal(next)
+	if err := durable.WriteFile(filepath.Join(b.Dir, "parent-anchor.json"), raw, 0o600); err != nil {
+		b.log.Printf("parent: %v", err)
+		return
+	}
+	b.parentAnchor = &next
+}
+
+// readOldParent reads the record of the parent this swarm left until it shows the swarm retired: that parent can still
+// anchor the swarm's checkpoints from before the move, whose state names it. An anchor this replica's entries give
+// raises the exit floor, as the parent's own would; one they don't raises ANCHOR (open question 29).
+func (b *Bridge) readOldParent(ctx context.Context) {
+	b.mu.Lock()
+	var old *OldParent
+	if b.parentAnchor != nil && b.parentAnchor.Old != nil {
+		o := *b.parentAnchor.Old
+		old = &o
+	}
+	b.mu.Unlock()
+	if old == nil {
+		return
+	}
+	urls := []string{old.URL}
+	for _, u := range old.Hosts {
+		if !slices.Contains(urls, u) {
+			urls = append(urls, u)
+		}
+	}
+	var (
+		fl  *host.FederationLeaves
+		got *fed.Checked
+		at  string
+	)
+	for _, u := range urls {
+		l, g, err := b.parentRecordAt(ctx, u, old.Parent, &ParentAnchor{Keys: old.Keys, Checked: old.Checked})
+		if err != nil {
+			continue
+		}
+		if got == nil || g.Keys.Tenure > got.Keys.Tenure || g.Keys.Tenure == got.Keys.Tenure &&
+			g.Checkpoint.Size > got.Checkpoint.Size {
+			fl, got, at = l, g, u
+		}
+	}
+	if fl == nil {
+		return
+	}
+	var c state.Child
+	if fl.Child.Value != nil && json.Unmarshal(fl.Child.Value, &c) != nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p := b.parentAnchor
+	if p == nil || p.Old == nil || p.Old.Parent != old.Parent {
+		return
+	}
+	next := *p
+	if c.Status == "retired" {
+		b.log.Printf("parent: %s, which this swarm left, retired it; no longer read", old.Parent)
+		next.Old = nil
+	} else {
+		o := OldParent{Parent: old.Parent, URL: at, Keys: got.Keys, Hosts: parentHosts(fl.Leaves[2].Value, at),
+			Checked: &ParentPos{Tenure: got.Keys.Tenure, Size: got.Checkpoint.Size}}
+		next.Old = &o
+		if a := c.Anchor; a != nil && a.Size > next.Size {
+			root, err := b.tree.Root(min(a.Size, b.tree.Size()))
+			switch {
+			case a.Size <= b.tree.Size() && err == nil && base64.StdEncoding.EncodeToString(root[:]) != a.Root:
+				b.alarmFor("anchor-old", fmt.Sprintf("ANCHOR: %s, the parent this swarm left, anchored its checkpoint "+
+					"of size %d, whose root this replica's entries don't give, and can still settle and cite it: its "+
+					"voters retire this swarm there", old.Parent, a.Size))
+			default:
+				next.Size, next.Root = a.Size, a.Root
+			}
+		}
 	}
 	raw, _ := json.Marshal(next)
 	if err := durable.WriteFile(filepath.Join(b.Dir, "parent-anchor.json"), raw, 0o600); err != nil {

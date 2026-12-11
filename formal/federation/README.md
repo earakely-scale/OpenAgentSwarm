@@ -124,8 +124,9 @@ vectors.
    bounds it by the settled anchor (`overtake-prefix`).
 5. Moving a child: the bridges keep their floor across the move (`reparent-prefix`), and a child moves only after its
    old parent retired it (`reparent-unretired`): otherwise the old parent settles and cites anchors nobody watches.
-   The rules can't enforce the order (the child can't see the old parent's state), so the design says it and the
-   bridges' raised floor narrows what an unretired move risks to anchors outside the child's history.
+   The rules can't enforce the order (the child can't see the old parent's state), so the design says it; the bridges
+   raise their floor past the move and read the old parent until it retires the child, which narrows what an
+   unretired move risks to an anchor outside the child's history, which they raise `ANCHOR` for.
 
 ## Running it
 
