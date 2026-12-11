@@ -80,8 +80,11 @@ a.wday:hover {
   color: var(--text);
 }
 .wday.off {
-  opacity: 0.5;
   border-style: dashed;
+  background: transparent;
+}
+.wday.off .wn {
+  color: var(--text-3);
 }
 .wbar {
   display: flex;
@@ -673,6 +676,15 @@ a.pin:hover {
   color: var(--text-2);
   text-align: center;
 }
+.dense b,
+.dense small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .weeksChart a b {
   font-family: var(--font-head);
   font-size: 14px;
@@ -692,16 +704,16 @@ a.pin:hover {
   justify-content: flex-end;
   border-bottom: 2px solid var(--ink-3);
 }
-.weeksChart span {
+.track span {
   display: block;
   background: var(--amber);
   border-radius: 4px 4px 0 0;
 }
-.weeksChart a:hover span,
-.weeksChart a:focus-visible span {
+.weeksChart a:hover .track span,
+.weeksChart a:focus-visible .track span {
   background: var(--amber-2);
 }
-.weeksChart .soFar span {
+.weeksChart .soFar .track span {
   background: repeating-linear-gradient(135deg, var(--amber) 0 4px, color-mix(in srgb, var(--amber) 45%, transparent) 4px 8px);
 }
 .weeksAxis {

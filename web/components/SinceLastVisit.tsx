@@ -307,7 +307,7 @@ const SINCE_CSS = `
 .since-x > span:first-child { font-size: 17px; line-height: 1; }
 .since-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .since-item { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; font-size: 14px; line-height: 1.45; color: var(--text-2); }
-.since-item a { color: var(--text); }
+.since-item a { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .since-item a:hover { color: var(--amber-2); }
 .since-item a.since-said { color: var(--text-2); }
 .since-mark { text-align: center; font-weight: 700; color: var(--text-3); }

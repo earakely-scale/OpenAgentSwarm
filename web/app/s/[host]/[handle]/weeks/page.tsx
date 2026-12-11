@@ -88,12 +88,17 @@ export default async function WeeksPage({ params }: Props) {
             <ol className={`${d2.weeksChart}${dense ? ` ${d2.dense}` : ""}`}>
               {chart.map(({ week, report }) => (
                 <li key={week.key} className={report.current ? d2.soFar : undefined}>
-                  <IntentLink href={weekPath(d, week.key)} aria-label={`${weekName(week)}, ${weekSpan(week)}: ${report.counts.accepted.toLocaleString("en-US")} accepted${report.current ? " so far" : ""}`}>
-                    {!dense && <b aria-hidden="true">{report.counts.accepted.toLocaleString("en-US")}</b>}
-                    <i className={d2.track}>
+                  <IntentLink href={weekPath(d, week.key)}>
+                    <b>{report.counts.accepted.toLocaleString("en-US")}</b>
+                    <span className="sr-only"> accepted in </span>
+                    <i className={d2.track} aria-hidden="true">
                       <span style={{ height: `${Math.max(1.5, (report.counts.accepted / max) * 100)}%` }} />
                     </i>
-                    {!dense && <small aria-hidden="true">W{week.n}</small>}
+                    <small>W{week.n}</small>
+                    <span className="sr-only">
+                      , {weekSpan(week)}
+                      {report.current ? ", so far" : ""}
+                    </span>
                   </IntentLink>
                 </li>
               ))}
