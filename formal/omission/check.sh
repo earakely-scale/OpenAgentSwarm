@@ -54,8 +54,8 @@ expect=(
   "proposed-file-fb pass"
 )
 
-# The proposed rules at two drand rounds over every scenario, and the relay fix's scope with every author prompt:
-# millions to tens of millions of states each.
+# The relay fix's scope with every author prompt, the file scenario's liveness with cuts, and the proposed rules at two
+# drand rounds over the claim and file scenarios: millions to over a hundred million states each.
 deep=" relayfix proposed-live-file-cut proposed-live-rules4-cut proposed-claim proposed-file-a proposed-file-fb "
 spec() { echo Omission.tla; }
 # TLC 1.7 reports a broken temporal property without naming it. A config that expects one checks it alone, so its

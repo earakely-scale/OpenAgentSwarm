@@ -87,7 +87,7 @@ and liveness are checked (a stall needs no tick, and one round keeps the state s
 rounds, the authors whose bridges may let drand move on before they send; with one, the authors whose bridges may stay
 away through a quiet `stall_after` (an author whose bridge is up acts before it, so a state where it still has
 something to send is no stall). TLC v1.7.4 on a 16-core Linux VM, six workers at low priority beside a Go test run,
-`proposed-claim` ten; `check.sh`'s default set took about thirteen minutes so.
+`proposed-claim` ten; run that way, `check.sh`'s default set took about thirteen minutes.
 
 | Config | Messages | Away | Scope | Rules | Checks | Result | Distinct states (generated) | Depth | Time |
 |---|---|---|---|---|---|---|---|---|---|
@@ -113,14 +113,16 @@ something to send is no stall). TLC v1.7.4 on a 16-core Linux VM, six workers at
 | `proposed-stall-gap` | c, k, g | F, A | cut, deaths, 1 round | proposed | `Safety` | pass | 2,797,332 (18,309,008) | 24 | 38 s |
 | `proposed-stall-file` | c, k, s, x | A | handoffs, deaths, 1 round | proposed | `Safety` | pass | 23,148,054 (150,716,532) | 23 | 306 s |
 | `proposed-claim` | c, k, g | F, A | cut, deaths | proposed | `Safety` | pass | 35,326,836 (241,191,307) | 26 | 602 s |
-| `proposed-file-a` | c, k, s, x | A | handoffs, deaths | proposed | `Safety` | running |  |  |  |
-| `proposed-file-fb` | c, k, s, x | F, B | handoffs, deaths | proposed | `Safety` | running |  |  |  |
+| `proposed-file-a` | c, k, s, x | A | handoffs | proposed | `Safety` | pass | 147,694,368 (1,424,481,496) | 24 | 3342 s |
+| `proposed-file-fb` | c, k, s, x | F, B | handoffs | proposed | `Safety` | running |  |  |  |
 
 The deep configs (`relayfix`, `proposed-live-file-cut`, `proposed-live-rules4-cut`, `proposed-claim`,
 `proposed-file-a`, `proposed-file-fb`) run only when named. The file scenario with exits that cut entries is checked for
 liveness (`proposed-live-file-cut`) but not for safety: at one drand round with A away it passed 54 million distinct
 states unfinished. The rules exits that cut need (`KeepLogged`, `Supersede`, the gap) are checked with cuts in the
-claim and gap scenario (`proposed-stall-gap`, `proposed-claim`).
+claim and gap scenario (`proposed-stall-gap`, `proposed-claim`). The deep file configs at two rounds leave dead hosts
+out too: with them, `proposed-file-a` passed 180 million distinct states unfinished, its queue filling the VM's disk.
+They ran beside each other, eight and six workers.
 
 
 ## What TLC found
