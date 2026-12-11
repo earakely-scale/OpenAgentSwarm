@@ -13,6 +13,7 @@ import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { spelled } from "@/lib/segment";
+import { ReadsAgain } from "@/components/states/ReadsAgain";
 
 export const revalidate = 30;
 
@@ -159,6 +160,7 @@ export default async function HealthPage({ params }: Props) {
           {h.timeline === "old"
             ? "The index serving this page is older than the page: it gives no timeline, so review times, review load, send-back notes and throughput by hour aren't shown."
             : "The swarm's timeline can't be read right now, so review times, review load and send-back notes aren't shown; the page tries again in 30 seconds."}
+          {h.timeline !== "old" && <ReadsAgain />}
         </p>
       )}
 

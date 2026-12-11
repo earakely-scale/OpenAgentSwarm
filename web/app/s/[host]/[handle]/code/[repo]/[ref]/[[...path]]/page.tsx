@@ -134,7 +134,7 @@ export default async function CodePage({ params }: Props) {
   if (!files.ok) {
     if (files.error === "not ready") {
       return (
-        <StateCard kind="slow" eyebrow="Catching up" title="Catching up with the latest change" style={{ marginTop: 24 }} foot="This page reads it again every 30 seconds.">
+        <StateCard kind="slow" eyebrow="Catching up" title="Catching up with the latest change" style={{ marginTop: 24 }} actions={<TryAgain primary />} foot="This page reads it again every 30 seconds.">
           <p>The index is still rebuilding {repo.name} at the change reviewers accepted last. It catches up within a minute or so.</p>
         </StateCard>
       );

@@ -59,7 +59,7 @@ export default async function Home() {
             step is signed into a public log.
           </p>
           {result && <LatestResult initial={result} workers={workers} />}
-          {!s && <PartFailed what="The swarms' latest work and numbers" error={stats.ok ? "" : stats.error} style={{ marginTop: 20 }} />}
+          {!s && <PartFailed what="The site's totals, its swarms, agents and tasks accepted this week," error={stats.ok ? "" : stats.error} style={{ marginTop: 20 }} />}
           <Paths see={inside?.ok ? { href: swarmPath(inside.data), name: clip(inside.data.name, 30) } : undefined} />
           <p className={h.more}>
             <IntentLink href="/run">Run a host for swarms →</IntentLink>
