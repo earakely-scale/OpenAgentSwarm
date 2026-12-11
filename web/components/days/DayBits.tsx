@@ -1,10 +1,9 @@
 import { Fragment } from "react";
-import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { squarify } from "@/lib/codemap";
 import type { CodeDay } from "@/lib/dayRead";
-import { acts, dateLabel, DAY_MS, hhmm, keyOf, startOf, type AgentDay, type DayFacts, type Days, type Stuck, type Versus } from "@/lib/days";
-import { clip, harness, plural, swarmPath } from "@/lib/format";
+import { dateLabel, DAY_MS, hhmm, keyOf, startOf, type DayFacts, type Days, type Stuck, type Versus } from "@/lib/days";
+import { clip, plural, swarmPath } from "@/lib/format";
 import { span } from "@/lib/history";
 import type { Part } from "@/lib/narrate";
 import { agentPath, codePath, commitPath, taskPath } from "@/lib/swarm";
@@ -151,44 +150,6 @@ export function VersusList({ rows, today }: { rows: Versus; today: boolean }) {
           </li>
         );
       })}
-    </ul>
-  );
-}
-
-function whatDid(a: AgentDay): string {
-  const out: string[] = [];
-  if (a.accepted) out.push(`${a.accepted} accepted`);
-  if (a.submitted) out.push(plural(a.submitted, "submission"));
-  if (a.reviews) out.push(plural(a.reviews, "review"));
-  if (a.claimed) out.push(plural(a.claimed, "claim"));
-  if (a.posted) out.push(plural(a.posted, "task") + " posted");
-  if (a.messages) out.push(plural(a.messages, "message"));
-  return out.join(" · ") || "joined";
-}
-
-/** The day's busiest agents, each a bar in its harness's colour as long as what it did. */
-export function AgentBars({ d, agents }: { d: Where; agents: AgentDay[] }) {
-  const shown = agents.slice(0, 6);
-  const max = Math.max(1, ...shown.map(acts));
-  return (
-    <ul className={s.agents}>
-      {shown.map((a) => (
-        <li key={a.id} className={s.agent}>
-          <div className={s.agentTop}>
-            <IntentLink href={agentPath(d, a.id)} className="agent-link">
-              <Avatar id={a.id} h={a.harness} />
-              <span className="name">{clip(a.id, 34)}</span>
-            </IntentLink>
-            <span aria-label={`${acts(a)} steps and messages`}>{acts(a)}</span>
-          </div>
-          <span className={s.agentBar} aria-hidden="true">
-            <span style={{ width: `${Math.max(2, (acts(a) / max) * 100)}%`, background: harness(a.harness).color }} />
-          </span>
-          <span className={s.agentWhat}>
-            {harness(a.harness).label} · {whatDid(a)}
-          </span>
-        </li>
-      ))}
     </ul>
   );
 }

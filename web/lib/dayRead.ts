@@ -1,9 +1,7 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
-import { get, getDiff, getTask, getTimeline } from "./api";
-import { buildDays, DAY_MS, HOUR, type DayFacts, type Days } from "./days";
+import { get, getDiff, getTimeline } from "./api";
+import { buildDays, type Days } from "./days";
 import { declsInPatch, type PatchDecl } from "./declsPatch";
-import { plain } from "./format";
 import { headAt, type HistoryTimeline, type Step } from "./history";
 import type { Detail, FileStat, Post, Read } from "./types";
 
@@ -62,27 +60,6 @@ export async function postsOfDay(id: string, f: Span, strict = false): Promise<D
     before = oldest.index;
   }
   return { posts: out.reverse(), complete: false };
-}
-
-/** The most send-backs a day reads the notes of, newest first. */
-const NOTES = 8;
-
-/** What each reviewer wrote when sending work back that day, by task and time, from the tasks' threads. */
-export async function sendBackNotes(id: string, f: DayFacts, strict = false): Promise<Map<string, string>> {
-  const tasks = [...new Set([...f.backs].reverse().map((b) => b.task))].slice(0, NOTES);
-  const reads = await Promise.all(tasks.map((t) => getTask(id, t)));
-  const out = new Map<string, string>();
-  for (const r of reads) {
-    if (!r.ok) {
-      if (strict) throw new Error(r.error);
-      continue;
-    }
-    for (const p of r.data.thread) {
-      const t = Date.parse(p.time ?? "");
-      if (p.kind === "task.review" && p.decision !== "accept" && t >= f.start && t < f.end && p.text) out.set(`${r.data.id} ${t}`, plain(p.text, 260));
-    }
-  }
-  return out;
 }
 
 export type CodeChange = Step & { subject?: string; title?: string };
@@ -162,31 +139,6 @@ export async function codeOfDay(d: Detail, tl: HistoryTimeline, f: Span, days: D
 }
 
 const sum = (files: FileStat[], k: "added" | "removed") => files.reduce((n, x) => n + x[k], 0);
-
-/** What a day's page reads beyond its facts: its messages, its send-back notes and its code. */
-export type DayReads = { talk: DayPosts; notes: Map<string, string>; code: CodeDay[] };
-
-/** How long after a day ends the index may still be taking in its last entries, before its reads are kept. */
-const SETTLE_MS = HOUR;
-
-async function readsOf(d: Detail, tl: HistoryTimeline, f: DayFacts, days: Days, strict: boolean) {
-  const [talk, notes, code] = await Promise.all([postsOfDay(d.id, f, strict), sendBackNotes(d.id, f, strict), codeOfDay(d, tl, f, days, strict)]);
-  return { talk, notes: [...notes], code };
-}
-
-/**
- * A day's reads, kept for a day once the day is over and settled, since what it said, what was sent back and what
- * the code became don't change after; today's are read afresh. A read that fails isn't kept.
- */
-export async function dayReads(d: Detail, tl: HistoryTimeline, f: DayFacts, days: Days, now: number): Promise<DayReads> {
-  let r: Awaited<ReturnType<typeof readsOf>> | undefined;
-  if (now >= f.end + SETTLE_MS) {
-    const kept = unstable_cache(() => readsOf(d, tl, f, days, true), ["day-reads", d.id, f.key], { revalidate: DAY_MS / 1000 });
-    r = await kept().catch(() => undefined);
-  }
-  r ??= await readsOf(d, tl, f, days, false);
-  return { talk: r.talk, notes: new Map(r.notes), code: r.code };
-}
 
 export type Thread = { key: string; task?: string; proposal?: string; posts: Post[]; people: string[] };
 
