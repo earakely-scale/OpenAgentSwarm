@@ -175,7 +175,9 @@ func TestARelayedMessageNamingAFileIsNoOmission(t *testing.T) {
 			r := &RelayedEntry{ID: log[i].ID, Author: meta.Author, Kind: kind, Status: "waiting", m: m, n: meta.N}
 			b.relayed = []*RelayedEntry{r}
 			b.checkRelayedLocked("relay-1")
-			b.omitAtTickLocked(int64(i), b.st.Round+1)
+			round := b.st.Round + 1
+			b.omitAtTickLocked(int64(i), round)
+			readRelayFrom(b, round)
 			return r.Status
 		}
 		kinds := map[string]int{}
@@ -315,6 +317,7 @@ func TestRelayGraceCountsFromTheTakeoverNotACatchUpTick(t *testing.T) {
 		for _, round := range ticks {
 			b.omitAtTickLocked(int64(at), round)
 		}
+		readRelayFrom(b, ticks[len(ticks)-1])
 		return r.Status
 	}
 	// Its first tick is at round 995, a round its clock owed from before the takeover.
@@ -530,7 +533,9 @@ func TestARelayedMessageIsOmittedOnlyAtATickTheRulesTookItBefore(t *testing.T) {
 		t.Fatalf("a claim taken only once its task was logged at %d, after the tick at %d past its grace: %s", c, tick,
 			r.Status)
 	}
-	b.omitAtTickLocked(int64(c+1), b.st.Round+1)
+	round := b.st.Round + 1
+	b.omitAtTickLocked(int64(c+1), round)
+	readRelayFrom(b, round)
 	if r.Status != "omitted" || len(b.omissions) != 1 || b.omissions[0].TickIndex != int64(c+1) {
 		t.Fatalf("a claim the rules take right before a tick past its grace: %s, omissions %+v", r.Status, b.omissions)
 	}
@@ -576,5 +581,46 @@ func TestARelayedMessageTheRulesRefuseIsJudgedAgain(t *testing.T) {
 	b.checkRelayedLocked("relay-1")
 	if r.Status != "waiting" {
 		t.Fatalf("the claim once its task is logged: %s", r.Status)
+	}
+}
+
+// readRelayFrom settles the relay's entries as a read of the relay that began with the replica at round does. Call with
+// b.mu held.
+func readRelayFrom(b *Bridge, round uint64) {
+	b.relayReadFrom = round
+	b.checkRelayedLocked("relay-1")
+}
+
+// TestAnOmissionNeedsTheRelayToAnswerAfterTheTick checks that a relayed message the rules took right before a tick past
+// its grace is omitted only once a read of the relay that began after this bridge applied the tick shows the relay
+// answering: the host drains the relay right before each tick, and a relay lost before then held a message the host
+// never could read. A farm soak had a member's post reach the relay just as a new host took the swarm over and the
+// relay died for good; the members still reading it held the honest host as a censor at its first tick past the grace.
+func TestAnOmissionNeedsTheRelayToAnswerAfterTheTick(t *testing.T) {
+	b, log, tick, c, r := claimBeforeItsTask(t)
+	b.mu.Lock()
+	b.relayed = []*RelayedEntry{r}
+	b.mu.Unlock()
+	for _, e := range log[tick : c+1] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.checkRelayedLocked("relay-1")
+	round := b.st.Round + 1
+	b.omitAtTickLocked(int64(c+1), round)
+	if r.Status != "waiting" || len(b.omissions) != 0 {
+		t.Fatalf("at the tick, before any read of the relay: %s, omissions %+v", r.Status, b.omissions)
+	}
+	readRelayFrom(b, round-1) // a read that began before this bridge applied the tick, the relay lost since
+	if r.Status != "waiting" || len(b.omissions) != 0 {
+		t.Fatalf("after a read that began before the tick: %s, omissions %+v", r.Status, b.omissions)
+	}
+	readRelayFrom(b, round)
+	if r.Status != "omitted" || len(b.omissions) != 1 || b.omissions[0].TickIndex != int64(c+1) ||
+		b.omissions[0].TickRound != round {
+		t.Fatalf("after a read that began once the tick was applied: %s, omissions %+v", r.Status, b.omissions)
 	}
 }

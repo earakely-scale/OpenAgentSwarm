@@ -310,7 +310,9 @@ type Bridge struct {
 	// mailbox log, which under a rules-5 committee takes entries only as a witnessed checkpoint covers them (mailbox.go).
 	relayRule string
 	mailbox   *relay.Witnessed
-	follow    *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
+	// relayReadFrom is the swarm round this replica stood at when the relay read checkRelayedLocked last settled began.
+	relayReadFrom uint64
+	follow        *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
 	// forked holds the note keys of the relays this bridge holds a fork proof against (replace.go): it reads none of
 	// them again, and finds such a relay lost at once, and for good, whenever the log is frozen for a change of host.
 	forked map[string]bool

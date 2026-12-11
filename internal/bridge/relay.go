@@ -67,6 +67,15 @@ type RelayedEntry struct {
 	gap bool
 	// disputes is set for a vote the relay held by the round its proposal closed at without it.
 	disputes bool
+	// omitTick is the first tick past its grace right before which the rules took it, unlogged: an omission once a read
+	// of the relay that began after this bridge applied that tick shows the relay answering (checkRelayedLocked).
+	omitTick *tickAt
+}
+
+// tickAt is a clock.tick's index in the log and the drand round it names.
+type tickAt struct {
+	index int64
+	round uint64
 }
 
 // Omission is a portable failure proof: the relay's signed receipt says it held a message from a drand round, and the
@@ -937,6 +946,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 	from, mbox := b.relayNext, b.mailbox
 	forced, below := b.forcedState, b.forcedBelow
 	forked := b.forkedLocked(rp)
+	readFrom := b.st.Round // the replica's clock as this read begins
 	b.mu.Unlock()
 	if rp == nil {
 		return nil
@@ -973,7 +983,7 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 		return err
 	}
 	b.relayBehind.Store(len(waiting) > 0)
-	if b.takeRelayed(rp, mbox, from, checked, waiting, forced, below) {
+	if b.takeRelayed(rp, mbox, from, checked, waiting, forced, below, readFrom) {
 		// After the entries are taken, so the note kept carries any decision this bridge acted on.
 		b.keepFollow(ctx, *rp, len(entries) > 0)
 	}
@@ -981,9 +991,9 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 }
 
 // takeRelayed takes the entries ReadRelay checked into this bridge's view of the relay, unless it was read again
-// meanwhile, and says whether it did.
+// meanwhile, and says whether it did. readFrom is the swarm round this replica stood at as the read began.
 func (b *Bridge) takeRelayed(rp *state.Relay, mbox *relay.Witnessed, from int64, checked []*RelayedEntry,
-	waiting []relay.Entry, forced *state.State, below uint64) bool {
+	waiting []relay.Entry, forced *state.State, below uint64, readFrom uint64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.mailbox != mbox || b.relayNext != from {
@@ -1007,6 +1017,7 @@ func (b *Bridge) takeRelayed(rp *state.Relay, mbox *relay.Witnessed, from int64,
 	if forced != nil && forced == b.forcedState && !owed {
 		b.forcedRead = true // read after the takeover: it holds every message the new host owed
 	}
+	b.relayReadFrom = readFrom
 	b.checkRelayedLocked(rp.Name)
 	return true
 }
@@ -1116,7 +1127,18 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		}
 		r.gap = false
 		if idx, ok := b.loggedLocked(r.ID, &r.searched); ok {
-			r.Status, r.Logged = "logged", idx
+			r.Status, r.Logged, r.omitTick = "logged", idx, nil
+			continue
+		}
+		if t := r.omitTick; t != nil && t.round <= b.relayReadFrom && (r.Status == "waiting" || r.Status == "refused") {
+			// The relay answered a read that began after this bridge applied the tick: the host, which drains the relay
+			// right before each tick, could have read it too.
+			r.Status, r.omitTick = "omitted", nil
+			b.omissions = append(b.omissions, Omission{Relay: relayName, Entry: r.entry, Author: r.Author, Kind: r.Kind,
+				Round: r.Round, TickIndex: t.index, TickRound: t.round})
+			b.alarm(fmt.Sprintf("CENSORED: the host left out %s's %s, which relay %s has held since round %d (relay "+
+				"entry %d); the rules took it right before the tick to round %d at entry %d", r.Author, r.Kind, relayName,
+				r.Round, r.Index, t.round, t.index))
 			continue
 		}
 		if r.Proposal != "" {
@@ -1171,7 +1193,7 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 	}
 }
 
-// omitAtTickLocked finds omitted each relay entry still open that the rules take right before the tick at index, of
+// omitAtTickLocked marks for omission each relay entry still open that the rules take right before the tick at index, of
 // drand round round, which this bridge is about to apply, when the tick is RelayGrace rounds past the entry's receipt
 // and it names no file: an honest host tries every relayed message it holds again right before each tick, under the
 // lock it logs the tick under (retryRefusedLocked), so one the rules take then is one it left out. A tick before the
@@ -1181,8 +1203,10 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 // message from then on. Its first ticks don't say when that was: a host that takes the swarm over ticks first at the
 // rounds its clock owed, from before it took over (tickUp). A vote that disputes its proposal (the relay held it by the
 // round the proposal closed at without it) is omitted at a tick past its grace though the rules refuse it since: the
-// dispute is resolved by leaving the host, the exit cutting its log back to before the close. Call with b.mu held and
-// b.st the state before the tick.
+// dispute is resolved by leaving the host, the exit cutting its log back to before the close. The entry is omitted once
+// a read of the relay that began after this bridge applied the tick shows the relay answering (checkRelayedLocked): a
+// relay lost before the host's next drain could read it held a message the host never could, and a relay this bridge
+// replaces takes its entries with it. Call with b.mu held and b.st the state before the tick.
 func (b *Bridge) omitAtTickLocked(index int64, round uint64) {
 	if b.frozen != nil || (b.st.Tenure > 0 && b.tenureUnread) {
 		return
@@ -1208,12 +1232,9 @@ func (b *Bridge) omitAtTickLocked(index int64, round uint64) {
 		if _, err := b.st.Clone().ApplyTx(index, r.ID, r.m); err != nil && !r.disputes {
 			continue
 		}
-		r.Status = "omitted"
-		b.omissions = append(b.omissions, Omission{Relay: b.relayName, Entry: r.entry, Author: r.Author, Kind: r.Kind,
-			Round: r.Round, TickIndex: index, TickRound: round})
-		b.alarm(fmt.Sprintf("CENSORED: the host left out %s's %s, which relay %s has held since round %d (relay entry "+
-			"%d); the rules took it right before the tick to round %d at entry %d", r.Author, r.Kind, b.relayName,
-			r.Round, r.Index, round, index))
+		if r.omitTick == nil {
+			r.omitTick = &tickAt{index, round}
+		}
 	}
 }
 
