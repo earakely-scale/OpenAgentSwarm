@@ -180,7 +180,7 @@ export async function DayView({ x }: { x: Loaded }) {
                 <h2 id="highlights">{f.today ? "Today's results" : "The day's results"}</h2>
                 <p>told in full: what its reviewer wrote, what it changed</p>
               </div>
-              <Highlights d={d} r={r} list={told.highlights} reads={reads.highlights} results={told.results} harnessOf={days.harnessOf} />
+              <Highlights d={d} r={r} list={told.highlights} reads={reads.highlights} results={told.results} harnessOf={days.harnessOf} failed={reads.failed.includes("changes")} />
             </section>
           )}
 

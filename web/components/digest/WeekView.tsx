@@ -221,7 +221,7 @@ export async function WeekView({ x }: { x: Loaded }) {
                 <h2 id="highlights">The week&apos;s results</h2>
                 <p>told in full: what its reviewer wrote, what it changed</p>
               </div>
-              <Highlights d={d} r={r} list={told.highlights} reads={reads.highlights} results={told.results} harnessOf={days.harnessOf} />
+              <Highlights d={d} r={r} list={told.highlights} reads={reads.highlights} results={told.results} harnessOf={days.harnessOf} failed={reads.failed.includes("changes")} />
             </section>
           )}
 

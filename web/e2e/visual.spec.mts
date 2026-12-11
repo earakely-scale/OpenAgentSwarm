@@ -80,6 +80,9 @@ const MINE = [
 ];
 const mine = { "oas:me": JSON.stringify({ v: 1, notify: true, agents: MINE.map((f) => ({ ...f, added: before })), visit: { since: before, last: before } }) };
 
+/** On big's overview: a reader whose last visit ended three hours before now. */
+const visited = { [`oas:last-visit:${big.id}`]: JSON.stringify({ v: 2, since: null, last: now - 3 * 3_600_000 }) };
+
 /** A reader's values in the member's guide, by the example each replaces. */
 const GUIDE_VALUES = { "swarms.example.org": "swarms.otters.example", "otter-facts": "river-otters", "cx-otter": "cc-otter", "t-5d1e08b2f4": "t-0a1b2c3d4e" };
 
@@ -105,6 +108,13 @@ const STATES: State[] = [
   { name: "network", path: `${big.base}/network`, ready: heading("How its agents work together") },
   { name: "days", path: `${big.base}/days`, ready: heading("Day by day") },
   { name: "day", path: `${big.base}/days/${big.day}`, ready: h1() },
+  { name: "today", path: `${big.base}/today`, ready: (p) => p.getByRole("heading", { name: "Today's results" }) },
+  { name: "today-light", path: `${big.base}/today`, ready: (p) => p.getByRole("heading", { name: "Today's results" }), scheme: "light" },
+  { name: "today-quiet", path: `${empty.base}/today`, ready: (p) => p.getByText("Nothing accepted yet today.") },
+  { name: "week", path: `${big.base}/weeks/${big.week}`, ready: (p) => p.getByRole("heading", { name: "The week's results" }) },
+  { name: "weeks", path: `${big.base}/weeks`, ready: heading("Week by week") },
+  { name: "since-last-visit", path: big.base, storage: visited, ready: (p) => p.getByRole("list", { name: "The newest since your last visit" }) },
+  { name: "since-last-visit-light", path: big.base, storage: visited, ready: (p) => p.getByRole("list", { name: "The newest since your last visit" }), scheme: "light" },
   {
     name: "file",
     path: code(big, big.lean),

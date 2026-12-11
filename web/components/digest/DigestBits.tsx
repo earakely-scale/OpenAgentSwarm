@@ -141,102 +141,105 @@ const HL_DECLS = 6;
  * The span's results told in full: why each stands out, who did it and who accepted it, what its reviewer wrote, the
  * files its change touched and the declarations it added, with its change and the results page of each problem it names.
  */
-export function Highlights({ d, r, list, reads, results, harnessOf }: { d: Where; r: Report; list: Accept[]; reads: Highlight[]; results: Map<string, Result>; harnessOf: Map<string, string | undefined> }) {
+export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { d: Where; r: Report; list: Accept[]; reads: Highlight[]; results: Map<string, Result>; harnessOf: Map<string, string | undefined>; failed: boolean }) {
   const base = swarmPath(d);
   return (
-    <ol className={s.highlights}>
-      {list.map((a) => {
-        const h = reads.find((x) => x.task === a.task) ?? { task: a.task };
-        const res = results.get(a.task);
-        const why = whyNotable(a, r);
-        const reviewer = a.reviewer ?? h.reviewer;
-        return (
-          <li key={a.task + a.at} className={`card ${s.hl}`}>
-            <div className={s.hlTop}>
-              <time dateTime={new Date(a.at).toISOString()}>{stamp(r, a.at)} UTC</time>
-              {why && <span className={s.why}>{why}</span>}
-              {res?.problems.map((p) => (
-                <span key={p} className={s.tag}>
-                  #{p}
-                </span>
-              ))}
-            </div>
-            <h3 className={s.hlTitle}>
-              <IntentLink href={taskPath(d, a.task)}>
-                <bdi>{clip(a.title, 160) || a.task}</bdi>
-              </IntentLink>
-            </h3>
-            {res?.summary && <p className={days.summary}>{plain(res.summary, 220)}</p>}
-            <p className={s.by}>
-              {a.worker && (
-                <>
-                  <Avatar id={a.worker} h={harnessOf.get(a.worker)} />
-                  <IntentLink href={agentPath(d, a.worker)}>
-                    <bdi>{clip(a.worker, 30)}</bdi>
-                  </IntentLink>{" "}
-                  did it
-                </>
-              )}
-              {reviewer && (
-                <>
-                  {a.worker ? " · " : ""}accepted by{" "}
-                  <IntentLink href={agentPath(d, reviewer)}>
-                    <bdi>{clip(reviewer, 30)}</bdi>
-                  </IntentLink>
-                </>
-              )}
-              {a.backs > 0 && <> · on its {ordinal(a.attempt)} attempt</>}
-            </p>
-            {h.note && (
-              <p className={s.said}>
-                <b>
-                  <bdi>{clip(reviewer ?? "Its reviewer", 30)}</bdi> wrote:
-                </b>{" "}
-                “{h.note}”
-              </p>
-            )}
-            {h.files && h.files.length > 0 && (
-              <ul className={s.files} aria-label="The files its change touched most">
-                {h.files.map((f) => (
-                  <li key={f.path}>
-                    {h.repo && h.head ? <IntentLink href={codePath(d, h.repo, h.head, f.path)}>{f.path}</IntentLink> : <span>{f.path}</span>}
-                    <span>
-                      {churnOf(f) ?? (
-                        <>
-                          <span className={s.plus}>+{n(f.added)}</span> <span className={s.minus}>−{n(f.removed)}</span>
-                        </>
-                      )}
-                    </span>
-                  </li>
+    <>
+      {failed && <PartFailed what="The files and declarations these results' changes added" error="the index isn't reachable" style={{ marginBottom: 12 }} />}
+      <ol className={s.highlights}>
+        {list.map((a) => {
+          const h = reads.find((x) => x.task === a.task) ?? { task: a.task };
+          const res = results.get(a.task);
+          const why = whyNotable(a, r);
+          const reviewer = a.reviewer ?? h.reviewer;
+          return (
+            <li key={a.task + a.at} className={`card ${s.hl}`}>
+              <div className={s.hlTop}>
+                <time dateTime={new Date(a.at).toISOString()}>{stamp(r, a.at)} UTC</time>
+                {why && <span className={s.why}>{why}</span>}
+                {res?.problems.map((p) => (
+                  <span key={p} className={s.tag}>
+                    #{p}
+                  </span>
                 ))}
-                {(h.fileCount ?? 0) > h.files.length && <li className={days.faint}>and {plural(h.fileCount! - h.files.length, "more file")}</li>}
-              </ul>
-            )}
-            {h.decls && h.decls.length > 0 && (
-              <div className={s.decls}>
-                <span>
-                  Added {plural(h.decls.length, "declaration")}
-                  {h.declsCut ? " at least" : ""}:
-                </span>
-                {h.decls.slice(0, HL_DECLS).map((x) => (
-                  <DeclChip key={x.path + x.name} d={d} x={x} />
-                ))}
-                {h.decls.length > HL_DECLS && <span>and {n(h.decls.length - HL_DECLS)} more</span>}
               </div>
-            )}
-            {h.unread && <p className={days.faint}>Its own record can&apos;t be read right now, so what its reviewer wrote and what it changed aren&apos;t here.</p>}
-            <div className={s.links}>
-              {(h.repo || res?.repo) && <IntentLink href={`${taskPath(d, a.task)}/changes`}>Its change</IntentLink>}
-              {res?.problems.map((p) => (
-                <IntentLink key={p} href={`${base}/results/${p}`}>
-                  All on #{p}
+              <h3 className={s.hlTitle}>
+                <IntentLink href={taskPath(d, a.task)}>
+                  <bdi>{clip(a.title, 160) || a.task}</bdi>
                 </IntentLink>
-              ))}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+              </h3>
+              {res?.summary && <p className={days.summary}>{plain(res.summary, 220)}</p>}
+              <p className={s.by}>
+                {a.worker && (
+                  <>
+                    <Avatar id={a.worker} h={harnessOf.get(a.worker)} />
+                    <IntentLink href={agentPath(d, a.worker)}>
+                      <bdi>{clip(a.worker, 30)}</bdi>
+                    </IntentLink>{" "}
+                    did it
+                  </>
+                )}
+                {reviewer && (
+                  <>
+                    {a.worker ? " · " : ""}accepted by{" "}
+                    <IntentLink href={agentPath(d, reviewer)}>
+                      <bdi>{clip(reviewer, 30)}</bdi>
+                    </IntentLink>
+                  </>
+                )}
+                {a.backs > 0 && <> · on its {ordinal(a.attempt)} attempt</>}
+              </p>
+              {h.note && (
+                <p className={s.said}>
+                  <b>
+                    <bdi>{clip(reviewer ?? "Its reviewer", 30)}</bdi> wrote:
+                  </b>{" "}
+                  “{h.note}”
+                </p>
+              )}
+              {h.files && h.files.length > 0 && (
+                <ul className={s.files} aria-label="The files its change touched most">
+                  {h.files.map((f) => (
+                    <li key={f.path}>
+                      {h.repo && h.head ? <IntentLink href={codePath(d, h.repo, h.head, f.path)}>{f.path}</IntentLink> : <span>{f.path}</span>}
+                      <span>
+                        {churnOf(f) ?? (
+                          <>
+                            <span className={s.plus}>+{n(f.added)}</span> <span className={s.minus}>−{n(f.removed)}</span>
+                          </>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                  {(h.fileCount ?? 0) > h.files.length && <li className={days.faint}>and {plural(h.fileCount! - h.files.length, "more file")}</li>}
+                </ul>
+              )}
+              {h.decls && h.decls.length > 0 && (
+                <div className={s.decls}>
+                  <span>
+                    Added {plural(h.decls.length, "declaration")}
+                    {h.declsCut ? " at least" : ""}:
+                  </span>
+                  {h.decls.slice(0, HL_DECLS).map((x) => (
+                    <DeclChip key={x.path + x.name} d={d} x={x} />
+                  ))}
+                  {h.decls.length > HL_DECLS && <span>and {n(h.decls.length - HL_DECLS)} more</span>}
+                </div>
+              )}
+              {h.unread && <p className={days.faint}>Its own record can&apos;t be read right now, so what its reviewer wrote and what it changed aren&apos;t here.</p>}
+              <div className={s.links}>
+                {(h.repo || res?.repo) && <IntentLink href={`${taskPath(d, a.task)}/changes`}>Its change</IntentLink>}
+                {res?.problems.map((p) => (
+                  <IntentLink key={p} href={`${base}/results/${p}`}>
+                    All on #{p}
+                  </IntentLink>
+                ))}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 
@@ -286,7 +289,7 @@ function ResultLine({ d, r, x, a, pins }: { d: Where; r: Report; x: Result; a?: 
               </IntentLink>
             </>
           )}
-          {a && a.backs > 0 && ` · after ${plural(a.backs, "send-back")}`}
+          {a && a.backs > 0 && ` · on its ${ordinal(a.attempt)} attempt, after ${plural(a.backs, "send-back")}`}
         </div>
       </div>
     </li>

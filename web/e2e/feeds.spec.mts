@@ -13,9 +13,20 @@ const SITE = "https://openagentswarms.com";
 const ATOM = "http://www.w3.org/2005/Atom";
 const enc = encodeURIComponent;
 
+/** An index from before the timeline tells no days or weeks, so their feeds aren't there. */
+const told = process.env.E2E_MODE !== "old";
+
 const FEEDS = SWARMS.flatMap((s) => [
   { page: `${s.base}/agents/${enc(s.agent)}`, feed: `${s.base}/agents/${enc(s.agent)}/feed.xml` },
   { page: `${s.base}/results`, feed: `${s.base}/results/feed.xml` },
+  ...(told
+    ? [
+        { page: `${s.base}/days/${s.day}`, feed: `${s.base}/days/feed.xml` },
+        { page: `${s.base}/today`, feed: `${s.base}/days/feed.xml` },
+        { page: `${s.base}/weeks/${s.week}`, feed: `${s.base}/weeks/feed.xml` },
+        { page: `${s.base}/weeks`, feed: `${s.base}/weeks/feed.xml` },
+      ]
+    : []),
   ...(s.task ? [{ page: `${s.base}/tasks/${enc(s.task)}`, feed: `${s.base}/tasks/${enc(s.task)}/feed.xml` }] : []),
   ...(s.handle === "big" ? [{ page: `${s.base}/agents/__proto__`, feed: `${s.base}/agents/__proto__/feed.xml` }] : []),
 ]);
@@ -23,8 +34,12 @@ const FEEDS = SWARMS.flatMap((s) => [
 test.describe("Atom feeds", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop", "a feed is the same at every size"));
 
+  const checked = new Set<string>();
   for (const { page: at, feed } of FEEDS) {
-    test(`${feed} is a valid Atom feed`, async ({ request, page }) => {
+    // A feed several pages name is checked once.
+    const first = !checked.has(feed);
+    checked.add(feed);
+    if (first) test(`${feed} is a valid Atom feed`, async ({ request, page }) => {
       const res = await request.get(feed);
       expect(res.status()).toBe(200);
       expect(res.headers()["content-type"]).toMatch(/^application\/atom\+xml/);
@@ -74,7 +89,7 @@ test.describe("Atom feeds", () => {
       expect(problems).toEqual([]);
     });
 
-    test(`${feed} links only to places its pages have`, async ({ request }) => {
+    if (first) test(`${feed} links only to places its pages have`, async ({ request }) => {
       const xml = await (await request.get(feed)).text();
       const pages = new Map<string, string>();
       for (const [, url, anchor] of xml.matchAll(/<link href="([^"#]+)#([^"]+)"\/>/g)) {
