@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { holdRefresh } from "@/components/AutoRefresh";
 import type { StateKind } from "@/lib/states";
 import { Retry } from "./Retry";
 import { StateCard } from "./StateCard";
@@ -27,6 +28,9 @@ type Props = {
  * that say what's down and why the swarm goes on meanwhile. Kept out of search results.
  */
 export function Down({ reset, title, children, kind = "down", eyebrow, as = "h2", every, links = kind === "down", style }: Props) {
+  // The page under it answered with an error, which a refresh of the page would load the whole document again for:
+  // only Retry, which asks first, reads it again.
+  useEffect(() => holdRefresh(), []);
   return (
     <>
       <meta name="robots" content="noindex" />
