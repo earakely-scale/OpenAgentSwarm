@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { check, OUTAGE, SERVER_RENDER_FAILED } from "./checks.mts";
-import { PAGES, SWARMS, visits } from "./pages.mts";
+import { PAGES, SWARMS, TRIED_AGAIN, visits } from "./pages.mts";
 
 /**
  * Every page on an index too loaded to answer all of its reads (e2e/fake-index.mjs's /partial): the directory, each
@@ -20,6 +20,9 @@ const ALLOW = new RegExp(
 /** What a page with nothing to show without its read says: the index isn't answering, or, of a declaration, that the
  * index is still reading the code (its 503's meaning there). */
 const SAYS_WHY = new RegExp(`${OUTAGE.source}|Catching up with the latest change`);
+
+/** What a page says of an index older than it, which the partial index isn't. */
+const OLDER = /older than the page|from this index|doesn.t give|needs a newer index/;
 
 /** What the page's document answered. */
 function documentStatus(page: Page) {
@@ -46,7 +49,7 @@ for (const row of PAGES) {
     // than that it isn't there.
     await check(page, one.path, { name: row.name, status: [row.status ?? 200, 200, 500], storage: row.storage, allow: ALLOW, axeSkips: row.axeSkips });
     if (status() === 500 || (row.status === 404 && status() === 200)) await expect(page.locator("body"), "a page with nothing to show without its read says why").toContainText(SAYS_WHY);
-    await expect(page.locator("main"), "a failed read is never passed off as an older index").not.toContainText(/older than the page/);
+    await expect(page.locator("main"), "a failed read is never passed off as an older index").not.toContainText(OLDER);
   });
 }
 
@@ -70,7 +73,7 @@ for (const s of STATES) {
     if (s.status !== 500 && s.name !== "search") {
       const part = page.locator('[data-state="partial"]').first();
       await part.getByRole("button", { name: "Try again" }).click();
-      await expect(part.getByRole("status"), "a try the index doesn't answer either says when it was").toHaveText(/^Tried again at \d\d:\d\d:\d\d: still not answering\.$/, { timeout: 20_000 });
+      await expect(part.getByRole("status"), "a try that comes back without the part says when it was, and why").toHaveText(TRIED_AGAIN, { timeout: 20_000 });
     }
   });
 }

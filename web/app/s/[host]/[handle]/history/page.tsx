@@ -103,6 +103,7 @@ export default async function HistoryPage({ params }: Props) {
               ? "The history isn't available from this index yet, so this is the swarm as it is now."
               : "Its history couldn't be read just now (above), so this is the swarm as it is now."
         }
+        unread={!tl.ok && tl.error !== "not found"}
         members={d.member_list.map((m) => ({ id: m.id, harness: m.harness, voter: m.voter, accepted: m.accepted, last_active: m.last_active, joined: m.joined, founder: m.founder }))}
         repos={d.repositories.map((x) => ({
           name: x.name,

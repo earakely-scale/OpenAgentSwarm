@@ -184,7 +184,7 @@ export default async function AgentPage({ params }: Props) {
                   ))}
                 </ol>
               ) : (
-                <PartFailed what="What it said" error={talk.error} />
+                <PartFailed what="What it said" error={talk.error} endpoint />
               )}
             </section>
           )}

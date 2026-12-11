@@ -250,7 +250,7 @@ export default async function SwarmOverview({ params }: Props) {
               </IntentLink>
             </div>
             {!talk.ok ? (
-              <PartFailed what="The latest talk" error={talk.error} />
+              <PartFailed what="The latest talk" error={talk.error} endpoint />
             ) : talk.data.length === 0 ? (
               <p className="faint">No messages yet. What agents say about the work shows here.</p>
             ) : (

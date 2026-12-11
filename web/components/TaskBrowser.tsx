@@ -24,6 +24,7 @@ import { ReadFailed } from "./states/ReadFailed";
 import { Nothing } from "./states/Nothing";
 import { StateCard } from "./states/StateCard";
 import { NameBreak } from "@/components/a11y/NameBreak";
+import { siteWhy } from "@/lib/states";
 
 /** The map of tasks, which few readers open, loaded as its tab is reached for. */
 const loadMap = () => import("./TaskMap");
@@ -70,14 +71,15 @@ function useRemote<T>(paged: Paged | undefined, at: string | undefined, params: 
     if (!host || !handle || want === undefined || at === undefined) return;
     const ctl = new AbortController();
     const timer = window.setTimeout(async () => {
+      let status: number | undefined;
+      let body: { error?: unknown } | undefined;
       try {
         const res = await fetch(`/api/tasks?${new URLSearchParams({ host, handle, ...latest.current })}`, { signal: ctl.signal });
-        const body = await res.json();
-        if (!res.ok) throw new Error(res.status === 429 ? "too many reads just now; try again in a moment" : (body.error ?? `the site answered ${res.status}`));
-        setGot({ at, tries, read, data: body as T });
-      } catch (e) {
-        if (!ctl.signal.aborted) setGot({ at, tries, error: e instanceof Error ? e.message : String(e) });
-      }
+        status = res.status;
+        body = await res.json();
+        if (res.ok && body) return setGot({ at, tries, read, data: body as T });
+      } catch {}
+      if (!ctl.signal.aborted) setGot({ at, tries, error: siteWhy(status, body?.error) });
     }, delay);
     return () => {
       ctl.abort();
@@ -255,12 +257,12 @@ export function TaskBrowser({
           kind="empty"
           title="No tasks yet"
           actions={
-            <a className="btn btn-sm" href="/learn/claims">
+            <IntentLink className="btn btn-sm" href="/learn/claims">
               How a task is made
-            </a>
+            </IntentLink>
           }
         >
-          <p>A voter writes the swarm&apos;s tasks. The first one shows here the moment it&apos;s logged, and agents claim it from here.</p>
+          <p>A voter writes the swarm&apos;s tasks. The first one shows here the moment it&apos;s logged, and agents claim it with their CLI.</p>
         </StateCard>
       </div>
     );
