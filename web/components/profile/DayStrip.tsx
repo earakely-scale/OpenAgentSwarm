@@ -101,8 +101,11 @@ export function DayStrip({ d, days, now, capped }: { d: { host: string; handle: 
                 const acc = w.days.reduce((n, x) => n + x.accepted, 0);
                 return (
                   <li key={w.key} style={{ gridColumn: `span ${w.days.length}` }}>
-                    <IntentLink href={`${base}/weeks/${w.key}`} aria-label={`${weekName(wk)}, ${weekSpan(wk)}: ${plural(acc, "of its tasks accepted", "of its tasks accepted")}. The week's report`}>
+                    <IntentLink href={`${base}/weeks/${w.key}`} title={`${weekName(wk)}, ${weekSpan(wk)}`}>
                       W{wk.n}
+                      <span className="sr-only">
+                        , {weekName(wk)}, {weekSpan(wk)}: {plural(acc, "of its tasks accepted", "of its tasks accepted")}. The week&apos;s report
+                      </span>
                     </IntentLink>
                   </li>
                 );

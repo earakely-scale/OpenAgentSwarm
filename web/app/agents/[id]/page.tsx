@@ -165,8 +165,8 @@ export default async function AgentAcross({ params }: Props) {
                 {x.member.joined && x.member.last_active && " · "}
                 {x.member.last_active && <Ago iso={x.member.last_active} prefix="last active" />}
               </p>
-              <IntentLink href={agentPath(x, id)} className={`btn btn-sm ${a.open}`} aria-label={`Its record in ${clip(x.name || x.handle, 60)}`}>
-                Its record there →
+              <IntentLink href={agentPath(x, id)} className={`btn btn-sm ${a.open}`}>
+                Its record there<span className="sr-only">, in {clip(x.name || x.handle, 60)}</span> →
               </IntentLink>
             </li>
           );

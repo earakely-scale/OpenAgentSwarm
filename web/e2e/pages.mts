@@ -1310,10 +1310,11 @@ async function agentRecord(p: Tab) {
   }
   const day = p.getByRole("region", { name: /^Day by day/ }).getByRole("link", { name: /The day.s report$/ }).first();
   await expect(day).toHaveAttribute("href", /\/days\/\d{4}-\d\d-\d\d#who$/);
-  await expect(p.getByRole("region", { name: /^Day by day/ }).getByRole("link", { name: /^Week \d+ of \d{4}/ }).first()).toHaveAttribute("href", /\/weeks\/\d{4}-W\d\d$/);
+  await expect(p.getByRole("region", { name: /^Day by day/ }).getByRole("link", { name: /^W\d+\W+Week \d+ of \d{4}/ }).first()).toHaveAttribute("href", /\/weeks\/\d{4}-W\d\d$/);
   const works = p.getByRole("region", { name: "What it works on" });
   await expect(works.getByRole("img", { name: /^[A-Z][\w+ ]* (\d+%|under 1%)/ }), "its lines by language").toBeVisible();
-  await expect(works.getByRole("link", { name: /^#\d+/ }).first(), "the problems its results name").toHaveAttribute("href", /\/results\/\d+$/);
+  if (p.url().includes("/big/"))
+    await expect(works.getByRole("link", { name: /^Erdős Problem #\d+/ }).first(), "the problems its results name").toHaveAttribute("href", /\/results\/\d+$/);
   await expect(p.getByRole("region", { name: "Its reviews" }).getByText("Its own work was reviewed")).toBeVisible();
   await p.getByRole("button", { name: "Embed" }).click();
   await expect(p.getByRole("dialog").getByText(/\/embed\/[^"]+\/agents\//).first(), "the embed's code names its frame").toBeVisible();

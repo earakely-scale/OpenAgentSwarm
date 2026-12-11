@@ -162,7 +162,8 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
                 const states = [...x.states].filter(([k]) => k !== "reviewed").map(([k, v]) => `${v} ${CHECK_LABEL[k].toLowerCase()}`);
                 return (
                   <li key={x.problem}>
-                    <IntentLink href={`${base}/results/${x.problem}`} aria-label={`Erdős Problem #${x.problem}: ${plural(x.n, "result")} of its, of ${x.of} in all${x.first ? ", the first among them" : ""}${states.length ? `; ${states.join(", ")}` : ""}`}>
+                    <IntentLink href={`${base}/results/${x.problem}`} title={states.length ? states.join(", ") : undefined}>
+                      <span className="sr-only">Erdős Problem </span>
                       <b>#{x.problem}</b>
                       <span>
                         {plural(x.n, "result")}
