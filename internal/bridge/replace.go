@@ -159,7 +159,7 @@ func (b *Bridge) noteRelayReadLocked(failed bool) {
 			b.forcedFailing = time.Time{}
 		case b.forcedFailing.IsZero():
 			b.forcedFailing = time.Now()
-		case time.Since(b.forcedFailing) > forcedPatience:
+		case time.Since(b.forcedFailing) > proto.Paced(forcedPatience):
 			b.forcedState, b.forcedFailing = nil, time.Time{}
 			b.alarm(fmt.Sprintf("RELAY %s, which ordered the takeover at entry %d, didn't answer for %s: this bridge "+
 				"can't check that the new host logged the messages it held first, and reads %s, the swarm's relay now",
@@ -429,12 +429,12 @@ func (b *Bridge) readReplacement(ctx context.Context) {
 
 // lateWindow is how long after an unsigned handoff began a tenure a bridge looks for a skip of it on the replacement
 // relay: the members that skip it find the relay lost and its incoming member silent, a handoff_rounds each, and three
-// of them at drand's three seconds a round covers that.
+// of them at drand's pace covers that.
 func lateWindow(c *state.Committee) time.Duration {
 	if c == nil {
 		return 0
 	}
-	return time.Duration(3*c.Handoff()) * 3 * time.Second
+	return time.Duration(3*c.Handoff()) * proto.RoundDuration
 }
 
 // readRelayEntries reads a page of a relay's entries for the swarm from index from.

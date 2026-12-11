@@ -1308,7 +1308,7 @@ func (b *Bridge) Follow(ctx context.Context) {
 	go func() { defer wg.Done(); b.verifyLoop(ctx) }()
 	go func() { defer wg.Done(); b.revealLoop(ctx) }()
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
-	backoff := time.Second
+	backoff := proto.Paced(time.Second)
 	for ctx.Err() == nil {
 		err := b.followOnce(ctx)
 		if ctx.Err() != nil {
@@ -1320,7 +1320,7 @@ func (b *Bridge) Follow(ctx context.Context) {
 			return
 		case <-time.After(backoff):
 		}
-		if backoff < 8*time.Second {
+		if backoff < proto.Paced(8*time.Second) {
 			backoff *= 2
 		}
 	}
@@ -1480,8 +1480,8 @@ func (b *Bridge) storedCount() int64 {
 
 // checkpoints verifies the host's signed checkpoint against the replica every few seconds.
 func (b *Bridge) checkpoints(ctx context.Context) {
-	every := 5 * time.Second
-	if b.UnwitnessedAfter > 0 && b.UnwitnessedAfter < 10*time.Second {
+	every := proto.Paced(5 * time.Second)
+	if b.UnwitnessedAfter > 0 && b.UnwitnessedAfter < proto.Paced(10*time.Second) {
 		every = b.UnwitnessedAfter / 4
 	}
 	if b.CheckpointEvery > 0 {
@@ -1646,7 +1646,7 @@ func (b *Bridge) adoptCheckpointLocked(cp *tlog.Checkpoint, raw []byte, witnesse
 				}
 				limit := b.UnwitnessedAfter
 				if limit == 0 {
-					limit = 3 * time.Minute
+					limit = proto.Paced(3 * time.Minute)
 				}
 				if time.Since(b.unwitSince) > limit && !b.unwitWarned {
 					b.unwitWarned = true
@@ -1727,7 +1727,7 @@ func (b *Bridge) CheckStandbys(ctx context.Context) {
 		}
 	}
 	b.mu.Unlock()
-	lagLimit := DefaultStandbyLag
+	lagLimit := proto.Paced(DefaultStandbyLag)
 	if d, err := time.ParseDuration(b.cfg.StandbyLag); err == nil && d > 0 {
 		lagLimit = d
 	}
@@ -1752,7 +1752,7 @@ func (b *Bridge) CheckStandbys(ctx context.Context) {
 		// lag limit.
 		unkeptAfter := b.UnkeptAfter
 		if unkeptAfter <= 0 {
-			unkeptAfter = DefaultUnkeptAfter
+			unkeptAfter = proto.Paced(DefaultUnkeptAfter)
 		}
 		if errors.Is(err, errNotKept) && c.unkeptAt.IsZero() {
 			c.unkeptAt = time.Now()
@@ -1954,7 +1954,7 @@ func FetchStandbyInfo(ctx context.Context, url string) (state.Standby, error) {
 func (b *Bridge) standbyLoop(ctx context.Context) {
 	for ctx.Err() == nil {
 		b.CheckStandbys(ctx)
-		b.waitOn(ctx, nil, 10*time.Second)
+		b.waitOn(ctx, nil, proto.Paced(10*time.Second))
 	}
 }
 
@@ -3028,7 +3028,7 @@ func (b *Bridge) Serve(ctx context.Context) error {
 
 // renewLoop keeps this agent's claim alive while it works.
 func (b *Bridge) renewLoop(ctx context.Context) {
-	t := time.NewTicker(2 * time.Minute)
+	t := time.NewTicker(proto.Paced(2 * time.Minute))
 	defer t.Stop()
 	skipped := ""
 	for {

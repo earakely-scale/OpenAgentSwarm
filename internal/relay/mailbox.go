@@ -18,6 +18,7 @@ import (
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
@@ -209,7 +210,7 @@ func (r *Relay) cosign(swarm string) {
 		olds := map[string]int64{}
 		for _, w := range ws {
 			olds[w.vkey] = l.cosigned[w.vkey]
-			if time.Since(l.failed[w.vkey]) < witnessRetry || l.latestN == n && l.cosigned[w.vkey] >= n {
+			if time.Since(l.failed[w.vkey]) < proto.Paced(witnessRetry) || l.latestN == n && l.cosigned[w.vkey] >= n {
 				olds[w.vkey] = -1 // resting, or its cosignature of this checkpoint is held
 			}
 		}

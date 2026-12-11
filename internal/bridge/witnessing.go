@@ -308,7 +308,7 @@ func (b *Bridge) noteMailboxLocked(waiting []relay.Entry) {
 func (b *Bridge) watchMailbox(ctx context.Context) {
 	b.mu.Lock()
 	rp, rule := b.readingRelayLocked(), b.mailboxRuleLocked()
-	patience := max(mailboxPatience, 3*b.RelayEvery)
+	patience := max(proto.Paced(mailboxPatience), 3*b.RelayEvery)
 	due := rp != nil && rule.on && b.mailboxWaiting > 0 && time.Since(b.mailboxSince) > patience &&
 		time.Since(b.mailboxProbed) > patience
 	var ws []state.Witness

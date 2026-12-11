@@ -28,6 +28,7 @@ import (
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
@@ -180,7 +181,7 @@ func (w *Witness) pullSince(ctx context.Context, since time.Time) {
 	if len(w.lists) == 0 || w.lastPull.After(since) {
 		return
 	}
-	if wait := PullAfter - time.Since(w.lastDemand); wait > 0 {
+	if wait := proto.Paced(PullAfter) - time.Since(w.lastDemand); wait > 0 {
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
@@ -296,7 +297,7 @@ func (w *Witness) Sources() Sources {
 
 // Run rereads the log lists every PullEvery until ctx ends.
 func (w *Witness) Run(ctx context.Context) {
-	t := time.NewTicker(PullEvery)
+	t := time.NewTicker(proto.Paced(PullEvery))
 	defer t.Stop()
 	for {
 		select {

@@ -129,7 +129,7 @@ var handleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
 // New opens a host and every swarm under cfg.Dir.
 func New(cfg Config) (*Host, error) {
 	if cfg.TickEvery == 0 {
-		cfg.TickEvery = 30 * time.Second
+		cfg.TickEvery = proto.Paced(30 * time.Second)
 	}
 	if cfg.MaxFile == 0 {
 		cfg.MaxFile = 25 << 20
@@ -333,7 +333,7 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 		ordered = s.st.Policy.Relay
 	}
 	if err == nil && s.st.RulesIn() >= 5 {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), proto.Paced(30*time.Second))
 		err = s.drainForced(ctx, ordered, below)
 		if r := s.st.ReplacementRelay(); err != nil && r != nil && (ordered == nil || *r != *ordered) {
 			// The relay that ordered the takeover is gone, as when the members carried an exit's signatures past a lost
@@ -545,7 +545,7 @@ func (s *Swarm) DrainRelay(ctx context.Context) {
 	}
 	from, down, at := s.relayNext, s.relayDown, s.relayAt
 	s.mu.Unlock()
-	if rel == nil || rel.URL == "" || time.Since(down) < 30*time.Second {
+	if rel == nil || rel.URL == "" || time.Since(down) < proto.Paced(30*time.Second) {
 		return
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/relay/v1/%s/messages?from=%d",
@@ -968,7 +968,7 @@ func (s *Swarm) forcedEntries(ctx context.Context, rel state.Relay, below uint64
 		case <-ctx.Done():
 			return nil, fmt.Errorf("relay %s's mailbox isn't witnessed past entry %d, short of messages the new host "+
 				"owes", rel.Name, len(taken))
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(proto.Paced(300 * time.Millisecond)):
 		}
 	}
 }
@@ -1095,7 +1095,7 @@ func (h *Host) drandNow() uint64 {
 	if b.Round == 0 {
 		return 0
 	}
-	return b.Round + uint64(time.Since(at)/(proto.DrandPeriod*time.Second))
+	return b.Round + uint64(time.Since(at)/proto.RoundDuration)
 }
 
 // nextWake is how long until the earliest swarm deadline's round is published, so a lease lapses, a proposal closes
@@ -1114,11 +1114,11 @@ func (h *Host) nextWake() time.Duration {
 		}
 		w := time.Duration(0)
 		if d > now {
-			w = time.Duration(d-now)*proto.DrandPeriod*time.Second + 500*time.Millisecond
+			w = time.Duration(d-now)*proto.RoundDuration + proto.Paced(500*time.Millisecond)
 		}
 		wait = min(wait, w)
 	}
-	return max(wait, 250*time.Millisecond)
+	return max(wait, proto.Paced(250*time.Millisecond))
 }
 
 // Create starts a swarm from a signed genesis message.
@@ -1550,7 +1550,7 @@ func (s *Swarm) allow(author string) bool {
 	now := time.Now()
 	var keep []time.Time
 	for _, t := range s.rate[author] {
-		if now.Sub(t) < time.Minute {
+		if now.Sub(t) < proto.Paced(time.Minute) {
 			keep = append(keep, t)
 		}
 	}
@@ -1711,7 +1711,7 @@ func (s *Swarm) witness(w witnessTarget, cp []byte, n int64) ([]byte, error) {
 	}
 	old, failed := s.witnessed[w.vkey], s.failed[w.vkey]
 	s.mu.Unlock()
-	if time.Since(failed) < witnessRetry {
+	if time.Since(failed) < proto.Paced(witnessRetry) {
 		return nil, errWitnessResting
 	}
 	signed, err := s.askWitness(w, cp, n, old)

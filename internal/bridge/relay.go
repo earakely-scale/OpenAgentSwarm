@@ -143,7 +143,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 	}
 	wait := b.RelayAfter
 	if wait <= 0 {
-		wait = DefaultRelayAfter
+		wait = proto.Paced(DefaultRelayAfter)
 	}
 	deadline := time.Now().Add(wait)
 	for {
@@ -161,7 +161,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 		go b.catchUp(ctx)
 		select {
 		case <-ch:
-		case <-time.After(2 * time.Second):
+		case <-time.After(proto.Paced(2 * time.Second)):
 		case <-ctx.Done():
 			return res, ctx.Err()
 		}
@@ -813,7 +813,7 @@ func (b *Bridge) RelayChecked() bool { return b.relayChecked.Load() }
 func (b *Bridge) relayLoop(ctx context.Context) {
 	every := b.RelayEvery
 	if every <= 0 {
-		every = 10 * time.Second
+		every = proto.Paced(10 * time.Second)
 	}
 	for ctx.Err() == nil {
 		if b.sendMu.TryLock() {

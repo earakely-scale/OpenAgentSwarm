@@ -265,13 +265,13 @@ func NewMessage(contextID string, action any, text string) (Message, error) {
 	return m, nil
 }
 
-// Time: drand quicknet rounds.
+// Time: drand quicknet rounds. RoundDuration, Paced and DrandURL are in clock.go, or in fastclock.go for a fast-clock
+// test build.
 
 const (
 	DrandChain   = "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971"
 	DrandGenesis = 1692803367
 	DrandPeriod  = 3
-	DrandURL     = "https://api.drand.sh/" + DrandChain
 )
 
 // SwarmIDFromGenesis is the self-certifying swarm id: "oas1" plus base32 of the genesis message's SHA-256.
