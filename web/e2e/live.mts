@@ -334,6 +334,13 @@ export async function sinceLive(p: Page) {
   await mark(p);
   const card = p.getByRole("region", { name: /^Since your last visit/ });
   await expect(card, "the card says how long ago the visit was and what has happened since").toContainText(/^Since your last visit \d+ h ago: [\d,]+ tasks? accepted/);
+  // Counted from the log's own steps, every one since the visit and none before it.
+  const since = Date.parse((await card.getAttribute("data-since"))!);
+  const steps = big.timeline!.tasks.flatMap((t) => t.steps);
+  const n = (kind: string) => steps.filter((s) => s.kind === kind && Date.parse(s.at) > since).length;
+  const words = (k: number, one: string, after = "") => `${k.toLocaleString("en-US")} ${k === 1 ? one : one + "s"}${after}`;
+  const counted = [words(n("accepted"), "task", " accepted"), words(n("submitted"), "submission"), words(n("created"), "new task")].filter((x) => !x.startsWith("0 "));
+  await expect(card.getByRole("heading", { level: 2 }), "each count is the log's, exactly").toContainText(`ago: ${counted.join(", ")}`);
   const list = card.getByRole("list", { name: "The newest since your last visit" });
   await expect(list.getByRole("listitem").first(), "it names the newest of it").toBeVisible({ timeout: 15_000 });
   await expect(card.getByRole("link", { name: "Today's report" })).toHaveAttribute("href", `${new URL(p.url()).pathname}/today`);

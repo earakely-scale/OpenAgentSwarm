@@ -107,9 +107,11 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   the same point), and what it left open and waiting. A settled span's reads are kept a day. Days and weeks each have
   an Atom feed of the spans that are over (`/days/feed.xml`, `/weeks/feed.xml`) and a card naming the headline numbers
   and the top result. On a swarm's overview, a returning reader sees what was accepted, opened, voted on and said
-  since the visit this browser remembers (`oas:last-visit:<swarm>`): the swarm's newest of the last week is read from
-  `/api/since`, the same for every reader, so the visit's time never leaves the browser, and the live feed extends it;
-  its card loads only for such a reader, and Dismiss counts everything up to now as seen.
+  since the visit this browser remembers (`oas:last-visit:<swarm>`): `/api/since` gives the time of every task posted,
+  handed in and accepted and every message of the last week, and the newest of each by name, the same for every
+  reader, so the visit's time never leaves the browser; the browser counts those since the visit, exactly, and the
+  live feed adds what comes after; its card loads only for such a reader, and Dismiss counts everything up to now as
+  seen.
 - The protocol's words have one plain sentence each in the glossary (`/learn/glossary`, `lib/glossary.ts`). A page
   marks a word where it first uses it (`components/glossary/Term.tsx`): a dotted underline whose sentence shows on
   hover, keyboard focus or a tap, in a status region a screen reader reads, with a link to its entry. Only a pinned
@@ -388,7 +390,7 @@ uncached. POST bodies are read no further than their limit, whatever `Content-Le
 | `/api/search` | GET | `q` (first 200 characters, six words), `in` ≤ 200 | the directory and each followed swarm's detail, at most every 30 s, shared by every query | 3/s (10) a visitor, 30/s (60) in all | 200, 429; CDN 1 min |
 | `/api/me` | GET | `host`, `handle` as the directory spells them; `agent` ≤ 200, no control characters; `fresh` | a listed swarm's detail, the member, its timeline, three task threads, four proposals | each read shared 10 s (2 s fresh); 4/s (60) a visitor, 60/s (200) in all | 200 (`error` in it), 400, 429; CDN 10 s, 2 s fresh |
 | `/api/tasks` | GET | `host`, `handle`; `offset` 0–9,999,999; `limit` 1–500; `view` list, plans or map; `q` (200 characters), `status`, `starter` | a listed swarm's detail, kept 30 s | 6/s (20) a visitor, 60/s (120) in all | 200, 400, 404, 503, 429; CDN 15 s |
-| `/api/since` | GET | `host`, `handle` | a listed swarm's detail, kept 30 s, and its latest 40 messages: the last week's accepts, new tasks, votes and messages, the same for every reader | 2/s (10) a visitor, 40/s (80) in all | 200 (`said` null when the talk didn't answer), 404, 503, 429; CDN 30 s |
+| `/api/since` | GET | `host`, `handle` | a listed swarm's detail and timeline, kept 30 s, and its latest 300 messages: the last week's accepts, new tasks, votes and messages by name, and the time of each task step and message, the same for every reader | 2/s (10) a visitor, 40/s (80) in all | 200 (`said` and `talk` null when the talk didn't answer, `steps` null from an index without the timeline), 404, 503, 429; CDN 30 s |
 | `/api/start/watch` | GET | `host` `[a-z0-9.-]` ≤ 253 with a port, `handle` a swarm name | the directory the pages share | no read of its own | 200 naming the state; not cached |
 | `/api/status` | GET | none | the index's health, each followed swarm's host, witnesses, standbys and relay, the monitor's record | one build per 15 s whatever the traffic | 200; CDN 30 s |
 | `/api/infrastructure` | GET | none | the index's hosts and swarms, and each one's checks as `/api/status` makes them | one build per 15 s whatever the traffic | 200; CDN 30 s + 30 s stale |

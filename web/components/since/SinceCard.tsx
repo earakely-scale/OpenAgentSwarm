@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { useLive } from "@/components/live/liveContext";
 import { agentHref, Since, taskHref } from "@/components/live/Since";
@@ -8,11 +8,10 @@ import { proposalKind } from "@/components/ProposalBits";
 import { Reading } from "@/components/states/Reading";
 import { ReadFailed } from "@/components/states/ReadFailed";
 import { clip } from "@/lib/format";
+import type { LiveEvent } from "@/lib/live";
 import { timeOf } from "@/lib/liveEvent";
-import { SINCE_ACCEPTED } from "@/lib/liveProps";
-import type { SinceAnswer } from "@/lib/sinceTypes";
+import { SINCE_DAYS, SINCE_EACH, timesOf, type SinceAnswer, type StepKind } from "@/lib/sinceTypes";
 import { siteWhy } from "@/lib/siteWhy";
-import type { Day } from "@/lib/types";
 
 /** How many of the things that happened since the card names, and at most how many of each kind first, so a busy
  * swarm's accepts don't crowd out what was said; the counts say how many in all. */
@@ -25,9 +24,14 @@ type Item =
   | { kind: "vote"; key: string; at: string; proposal?: string; what: string; who?: string; live?: boolean }
   | { kind: "said"; key: string; at: string; index: number; who: string; task?: string; text: string; live?: boolean };
 
+/** A count as the card says it: how many, a floor where the answer can't hold them all. */
+type Count = { n: number; floor?: boolean };
+
 function plural(n: number, one: string) {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : one + "s"}`;
 }
+
+const said = (c: Count, one: string, after = "") => `${c.floor ? "at least " : ""}${plural(c.n, one)}${after}`;
 
 /** The answer's rows as things that happened. */
 function itemsOf(a: SinceAnswer): Item[] {
@@ -39,18 +43,29 @@ function itemsOf(a: SinceAnswer): Item[] {
   ];
 }
 
+/** A vote's id, as the protocol makes it from the entry that opened it, whose id the live event carries as its thread. */
+const proposalOf = (e: LiveEvent) => (e.thread?.startsWith("sha256:") ? `p-${e.thread.slice(7, 17)}` : undefined);
+
+const stepOf = (e: LiveEvent): StepKind | undefined =>
+  e.kind === "task.create" ? "created" : e.kind === "task.submit" ? "submitted" : e.kind === "task.review" && e.text === "accepted a submission" ? "accepted" : undefined;
+
 const MARK: Record<Item["kind"], string> = { accepted: "✓", opened: "+", vote: "◆", said: "“" };
 
-type Got = { state: "reading" } | { state: "ok"; items: Item[]; said: boolean } | { state: "failed"; why: string };
+/** The answer, with the events the page knew when it came: those the swarm's feed brings after are counted on top. */
+type Got = { state: "reading" } | { state: "ok"; a: SinceAnswer; items: Item[]; early: LiveEvent[] } | { state: "failed"; why: string };
 
 /**
- * What happened in a swarm since this browser last looked at it (`since`): how much was accepted, handed in, posted
- * and said, and the newest of it, named. The swarm's newest of the last week, the same for every reader, is read once
- * the page has painted (`url`, /api/since), and this keeps what is newer than the visit, with what the swarm's live feed
- * brings after; the visit's time never leaves the browser.
+ * What happened in a swarm since this browser last looked at it (`since`): how much was posted, handed in, accepted and
+ * said, counted from every step and message of the last week (`url`, /api/since, the same for every reader, read once
+ * the page has painted), with what the swarm's live feed brings after, and the newest of it named. The visit's time
+ * never leaves the browser.
  */
-export default function SinceCard({ since, base, hours, days, accepted, url, onDismiss }: { since: number; base: string; hours: Day[]; days: Day[]; accepted: string[]; url: string; onDismiss: () => void }) {
+export default function SinceCard({ since, base, url, onDismiss }: { since: number; base: string; url: string; onDismiss: () => void }) {
   const live = useLive();
+  const known = useRef<LiveEvent[]>([]);
+  useEffect(() => {
+    known.current = live?.events ?? [];
+  });
   const [got, setGot] = useState<Got>({ state: "reading" });
   const [round, setRound] = useState(0);
 
@@ -66,7 +81,7 @@ export default function SinceCard({ since, base, hours, days, accepted, url, onD
             return;
           }
           const a = (await res.json()) as SinceAnswer;
-          setGot({ state: "ok", items: itemsOf(a), said: a.said !== null });
+          setGot({ state: "ok", a, items: itemsOf(a), early: known.current });
         })
         .catch((e) => {
           if (e?.name !== "AbortError") setGot({ state: "failed", why: siteWhy() });
@@ -80,50 +95,74 @@ export default function SinceCard({ since, base, hours, days, accepted, url, onD
     };
   }, [since, url, round]);
 
-  // What the swarm's live feed brought since the page was read: newer than anything the read holds.
+  // What the swarm's live feed brought since the page was read, named.
   const fresh = useMemo<Item[]>(() => {
     if (!live) return [];
     const out: Item[] = [];
     for (const e of live.since) {
       const at = timeOf(e);
-      if (e.kind === "task.review" && e.text === "accepted a submission" && e.task)
-        out.push({ kind: "accepted", key: `a ${e.task}`, at, task: e.task, title: e.task_title ?? e.task, worker: live.world.tasks.get(e.task)?.worker, live: true });
-      else if (e.kind === "task.create" && e.task) out.push({ kind: "opened", key: `o ${e.task}`, at, task: e.task, title: e.task_title ?? e.task, who: e.actor, live: true });
-      else if (e.kind === "proposal.create") out.push({ kind: "vote", key: `v ${e.index}`, at, what: proposalKind(e.detail ?? ""), who: e.actor, live: true });
-      else if (e.kind === "msg.post") out.push({ kind: "said", key: `s ${e.index}`, at, index: e.index, who: e.actor, task: e.task, text: e.excerpt ?? "", live: true });
+      const k = stepOf(e);
+      if (k === "accepted" && e.task) out.push({ kind: "accepted", key: `a ${e.task}`, at, task: e.task, title: e.task_title ?? e.task, worker: live.world.tasks.get(e.task)?.worker, live: true });
+      else if (k === "created" && e.task) out.push({ kind: "opened", key: `o ${e.task}`, at, task: e.task, title: e.task_title ?? e.task, who: e.actor, live: true });
+      else if (e.kind === "proposal.create") {
+        const proposal = proposalOf(e);
+        out.push({ kind: "vote", key: `v ${proposal ?? e.index}`, at, proposal, what: proposalKind(e.detail ?? ""), who: e.actor, live: true });
+      } else if (e.kind === "msg.post") out.push({ kind: "said", key: `s ${e.index}`, at, index: e.index, who: e.actor, task: e.task, text: e.excerpt ?? "", live: true });
     }
     return out;
   }, [live]);
 
+  const ago = Math.round((Date.now() - since) / 60000);
+  const when = ago < 90 ? `${ago} min ago` : ago < 60 * 48 ? `${Math.round(ago / 60)} h ago` : `${Math.round(ago / 1440)} days ago`;
   const after = (at: string) => Date.parse(at) > since;
   const byKey = new Map<string, Item>();
   for (const x of [...(got.state === "ok" ? got.items : []), ...fresh]) if (after(x.at) && !byKey.has(x.key)) byKey.set(x.key, x);
   const items = [...byKey.values()].sort((a, b) => b.at.localeCompare(a.at));
   const named = (k: Item["kind"]) => items.filter((x) => x.kind === k).length;
 
-  // The counts: the swarm's hourly and daily activity since the visit with what the feed brought since, or what the
-  // items name where that's more.
-  const inSpan = (d: Day) => Date.parse(d.day.length > 10 ? d.day + ":00:00Z" : d.day + "T23:59:59Z") >= since;
-  const span = hours.length && Date.parse(hours[0].day + ":00:00Z") <= since ? hours : days;
-  const sum = (k: keyof Omit<Day, "day">) => span.filter(inSpan).reduce((m, d) => m + d[k], 0);
-  const freshOf = (k: Item["kind"]) => fresh.filter((x) => x.kind === k && after(x.at)).length;
-  const listed = accepted.filter(after).length;
-  // A page sends the newest SINCE_ACCEPTED accepts: when every one is since the visit, the counts say how many in all.
-  const all = accepted.length >= SINCE_ACCEPTED && listed === accepted.length ? Math.max(listed, sum("accepted")) : listed;
-  const acc = Math.max(named("accepted"), all + freshOf("accepted"));
-  const posted = Math.max(named("opened"), sum("created") + freshOf("opened"));
-  const said = Math.max(named("said"), sum("messages") + freshOf("said"));
-  const votes = named("vote");
-  const parts = [
-    acc && plural(acc, "task") + " accepted",
-    sum("submitted") && plural(sum("submitted"), "submission"),
-    posted && plural(posted, "new task"),
-    votes && plural(votes, "vote") + " opened",
-    said && plural(said, "message"),
-  ].filter(Boolean);
-  if (parts.length === 0) return null;
-  const ago = Math.round((Date.now() - since) / 60000);
-  const when = ago < 90 ? `${ago} min ago` : ago < 60 * 48 ? `${Math.round(ago / 60)} h ago` : `${Math.round(ago / 1440)} days ago`;
+  let head = `Since your last visit ${when}`;
+  let counts: Count[] = [];
+  if (got.state === "ok") {
+    const { a, early } = got;
+    const from = Date.parse(a.from);
+    // A visit before the answer reaches back is counted from where it does.
+    const start = Math.max(since, from);
+    const events = new Map<number, LiveEvent>();
+    for (const e of [...early, ...(live?.since ?? [])]) events.set(e.index, e);
+    const later = [...events.values()].filter((e) => Date.parse(timeOf(e)) > start);
+    // A step the answer holds is either older than its recent minutes or one of their tasks' (lib/sinceTypes.ts).
+    const steps = (k: StepKind): Count | undefined => {
+      const s = a.steps;
+      if (!s) return undefined;
+      const recent = new Set(s.recent[k]);
+      const recentFrom = from + s.recentFrom * 1000;
+      const more = later.filter((e) => stepOf(e) === k && !!e.task && !recent.has(e.task) && Date.parse(timeOf(e)) >= recentFrom).length;
+      return { n: timesOf(s[k], from).filter((t) => t > start).length + more, floor: s.capped };
+    };
+    const talk = a.talk;
+    const messages: Count | undefined = talk
+      ? {
+          n: timesOf(talk.at, from).filter((t) => t > start).length + later.filter((e) => e.kind === "msg.post" && e.index > talk.newest).length,
+          floor: talk.reach !== undefined && start < from + talk.reach * 1000,
+        }
+      : undefined;
+    const votes: Count = { n: named("vote"), floor: a.votes.length >= SINCE_EACH && a.votes.every((v) => Date.parse(v[3]) > start) };
+    const acc = steps("accepted");
+    const handed = steps("submitted");
+    const posted = steps("created");
+    const parts = [
+      acc?.n && said(acc, "task", " accepted"),
+      handed?.n && said(handed, "submission"),
+      posted?.n && said(posted, "new task"),
+      votes.n && said(votes, "vote", " opened"),
+      messages?.n && said(messages, "message"),
+    ].filter(Boolean);
+    const where = since < from ? `, in the last ${SINCE_DAYS} days alone` : "";
+    if (parts.length) head = `Since your last visit ${when}${where}: ${parts.join(", ")}.`;
+    else if (a.steps && talk && !items.length) head = `Since your last visit ${when}${where}, no task was posted, handed in or accepted, no vote was opened and nothing was said.`;
+    else if (!items.length) return null;
+    counts = [acc, posted, votes, messages].filter((c): c is Count => !!c);
+  }
   const quota = new Map<Item["kind"], number>();
   const first = items.filter((x) => {
     const k = quota.get(x.kind) ?? 0;
@@ -131,7 +170,8 @@ export default function SinceCard({ since, base, hours, days, accepted, url, onD
     return k < EACH[x.kind];
   });
   const shown = [...first, ...items.filter((x) => !first.includes(x))].slice(0, SHOWN).sort((a, b) => b.at.localeCompare(a.at));
-  const more = Math.max(0, acc + posted + votes + said - shown.length);
+  const more = Math.max(0, counts.reduce((n, c) => n + c.n, 0) - shown.length);
+  const floor = counts.some((c) => c.floor);
   return (
     <section className="since-card" aria-labelledby="since-head" data-since={new Date(since).toISOString()}>
       <style href="since-card" precedence="medium">
@@ -139,9 +179,7 @@ export default function SinceCard({ since, base, hours, days, accepted, url, onD
       </style>
       <div className="since-head">
         <span className="since-pip" aria-hidden="true" />
-        <h2 id="since-head">
-          Since your last visit {when}: {parts.join(", ")}.
-        </h2>
+        <h2 id="since-head">{head}</h2>
         <button type="button" className="since-x" onClick={onDismiss} aria-label="Dismiss: count everything up to now as seen">
           <span aria-hidden="true">×</span>
           <span className="since-x-word" aria-hidden="true">
@@ -168,10 +206,15 @@ export default function SinceCard({ since, base, hours, days, accepted, url, onD
         </ol>
       )}
       <p className="since-foot">
-        {more > 0 && <span>and {more.toLocaleString("en-US")} more since</span>}
+        {more > 0 && (
+          <span>
+            and {floor ? "at least " : ""}
+            {more.toLocaleString("en-US")} more since
+          </span>
+        )}
         <IntentLink href={`${base}/today`}>Today&apos;s report</IntentLink>
         <IntentLink href={`${base}/talk`}>All the talk</IntentLink>
-        {got.state === "ok" && !got.said && <span>The talk couldn&apos;t be read just now, so no message is named.</span>}
+        {got.state === "ok" && !got.a.said && <span>The talk couldn&apos;t be read just now, so no message is named or counted.</span>}
       </p>
     </section>
   );

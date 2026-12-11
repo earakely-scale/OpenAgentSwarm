@@ -1,7 +1,6 @@
 "use client";
 
 import { lazy, Suspense, useEffect, useState } from "react";
-import type { Day } from "@/lib/types";
 
 /** The card itself, which only a returning reader's browser loads: a first visit, and every crawler, costs nothing. */
 const SinceCard = lazy(() => import("./since/SinceCard"));
@@ -22,7 +21,7 @@ function stored(swarm: string): Partial<Seen> | null {
  * What happened in a swarm since this browser last looked at it. When the reader last looked is kept in this browser
  * only and never sent; dismissing the card counts the visit as seen up to now.
  */
-export function SinceLastVisit({ swarm, base, hours, days, accepted, url }: { swarm: string; base: string; hours: Day[]; days: Day[]; accepted: string[]; url: string }) {
+export function SinceLastVisit({ swarm, base, url }: { swarm: string; base: string; url: string }) {
   const [since, setSince] = useState<number | null>(null);
   const [gone, setGone] = useState(false);
   useEffect(() => {
@@ -61,7 +60,7 @@ export function SinceLastVisit({ swarm, base, hours, days, accepted, url }: { sw
   };
   return (
     <Suspense fallback={null}>
-      <SinceCard since={since} base={base} hours={hours} days={days} accepted={accepted} url={url} onDismiss={dismiss} />
+      <SinceCard since={since} base={base} url={url} onDismiss={dismiss} />
     </Suspense>
   );
 }

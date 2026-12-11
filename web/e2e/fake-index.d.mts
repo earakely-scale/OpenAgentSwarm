@@ -1,4 +1,4 @@
-import type { Detail, Member, Repo, RepoMap, Stats, Summary } from "../lib/types";
+import type { Detail, Member, Repo, RepoMap, Stats, Summary, Timeline } from "../lib/types";
 
 export const HOST: string;
 /** Hosts the registry lists past HOST, with no swarm: one whose catalog lists none, one the index can't reach. */
@@ -43,7 +43,7 @@ export const OUT_OF_TIME: string;
 /** A swarm as the fake builds it; `gone` holds the members who joined and left, whom the member list no longer has,
  * `rebased` the claimed tasks whose last submission went back to rebase, and `bridged` the waiting task its worker's
  * bridge resubmitted, with the base of its first submission. */
-export type FakeSwarm = { id: string; summary: Summary; detail: Detail; map?: RepoMap; repo?: Repo; gone?: Member[]; rebased?: Set<string>; bridged?: Map<string, string> };
+export type FakeSwarm = { id: string; summary: Summary; detail: Detail; timeline?: Timeline; map?: RepoMap; repo?: Repo; gone?: Member[]; rebased?: Set<string>; bridged?: Map<string, string> };
 /** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
  * and cosigned by its witness, of this log or of the one `origin` names. */
 export type FakeLog = {
