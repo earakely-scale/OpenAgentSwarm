@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip, harness, plural, swarmPath } from "@/lib/format";
-import { byProved } from "@/lib/profile";
+import { byProved, dayActs } from "@/lib/profile";
 import type { Profile } from "@/lib/profileLoad";
 import { agentPath, codePath } from "@/lib/swarm";
 import type { Detail, MemberDetail } from "@/lib/types";
@@ -11,14 +11,12 @@ import s from "./Profile.module.css";
 
 const n = (x: number) => <b>{x.toLocaleString("en-US")}</b>;
 
-const DAY = 86_400_000;
-
 /**
  * The agent's record in a few sentences, each filled from the log and the code by template: who it is, when it came
  * and how steadily it has worked, what of its work was accepted and where it lives in the code, the problems it worked
  * on, its reviews and who it works with most. Each fact links to where the page, or the swarm, shows it whole.
  */
-export function RecordLead({ d, m, p, now }: { d: Detail; m: MemberDetail; p: Profile; now: number }) {
+export function RecordLead({ d, m, p }: { d: Detail; m: MemberDetail; p: Profile }) {
   const h = harness(m.harness);
   const base = swarmPath(d);
   const said: ReactNode[] = [];
@@ -32,7 +30,9 @@ export function RecordLead({ d, m, p, now }: { d: Detail; m: MemberDetail; p: Pr
   );
   const joined = Date.parse(m.joined ?? "");
   const first = p.days[0]?.key;
-  const since = p.days.length;
+  // One who has gone is counted to its last day of work, not to today.
+  const gone = m.left || m.removed;
+  const since = gone ? p.days.reduce((last, x, i) => (dayActs(x) > 0 ? i + 1 : last), 0) : p.days.length;
   const run = p.run.longestDays > 1 ? <>, {n(p.run.longestDays)} in a row at its longest</> : "";
   const atWork = (
     <a href="#days">
@@ -43,7 +43,11 @@ export function RecordLead({ d, m, p, now }: { d: Detail; m: MemberDetail; p: Pr
     const day = <IntentLink href={`${base}/days/${keyOf(joined)}`}>{dateLabel(keyOf(joined), "long")}</IntentLink>;
     said.push(
       since > 1 && p.run.activeDays > 0 ? (
-        first === keyOf(joined) ? (
+        gone ? (
+          <>
+            It joined on {day} and was {atWork} from its first step in the log to its last{run}.
+          </>
+        ) : first === keyOf(joined) ? (
           <>
             It joined on {day} and was {atWork} since{run}.
           </>

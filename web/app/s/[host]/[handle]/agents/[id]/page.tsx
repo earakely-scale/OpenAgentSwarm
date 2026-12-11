@@ -157,7 +157,7 @@ export default async function AgentPage({ params }: Props) {
       {m.status?.state === "paused" && <PauseNotice s={m.status} />}
       {partial && <PartFailed what="This agent's own record, its activity and the tasks it created," error={partial} endpoint style={{ marginTop: 16 }} />}
       {isNew(m) && <AgentWelcome d={d} m={m} />}
-      <RecordLead d={d} m={m} p={p} now={now} />
+      <RecordLead d={d} m={m} p={p} />
       <AgentStrip d={d} m={m} tl={history} now={now} />
       {!tl.ok && <PartFailed what="Its history over time, from the swarm's timeline," error={tl.error} endpoint style={{ marginTop: 16 }} />}
 
