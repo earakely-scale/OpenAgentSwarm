@@ -2517,7 +2517,7 @@ function heldMove(ms: number) {
       await (wide(p) ? link.click() : link.tap());
       await expect(p.locator('[data-skeleton="task"]'), "a skeleton of the task stands in for it").toBeVisible();
       await expect(p.getByRole("status").filter({ hasText: "Opening the task" }), "and says, to a screen reader, what it waits for").toBeAttached();
-      const note = p.getByRole("status").filter({ hasText: /^Still opening the task: the index is slow right now\. It shows as soon as the index answers, or says why it can.t\.$/ });
+      const note = p.getByRole("status").filter({ hasText: /^Still opening the task: it.s taking longer than usual\. It shows as soon as it arrives, or says why it can.t\.$/ });
       if (ms > SLOW_MS) {
         await expect(note, "past three seconds a line says which page is on its way, and why").toBeVisible({ timeout: ms });
         expect(Date.now() - at, "and not before three seconds").toBeGreaterThanOrEqual(SLOW_MS - 50);
@@ -2533,12 +2533,38 @@ function heldMove(ms: number) {
   };
 }
 
-/** A part that couldn't be read, tried again from its button: the page is read again, and the part says when. */
+/** What a part's try says when it comes back without the part: that a new render still couldn't read it, or that the
+ * site gave back the copy of the page it keeps, and from when. */
+export const TRIED_AGAIN = /^Tried again at \d\d:\d\d:\d\d: (the page came back read afresh at \d\d:\d\d:\d\d, and it couldn.t be read then either|the site gave back its copy of this page from \d\d:\d\d:\d\d, which it keeps 30 seconds before it asks the index again)\.$/;
+
+/** A part that couldn't be read, tried again from its button: the page is read again, and the part says when, and what
+ * came back. */
 async function partTriedAgain(p: Tab) {
   const part = p.locator('[data-state="partial"]').first();
+  await expect(part.getByRole("status"), "its live region is there before it speaks").toBeAttached();
   await part.getByRole("button", { name: "Try again" }).click();
-  await expect(part.getByRole("status"), "a try the index doesn't answer either says when it was").toHaveText(/^Tried again at \d\d:\d\d:\d\d: still not answering\.$/, { timeout: 20_000 });
+  await expect(part.getByRole("status"), "a try that comes back without the part says when it was, and why").toHaveText(TRIED_AGAIN, { timeout: 20_000 });
   await expect(part.getByRole("button", { name: "Try again" }), "and can be tried again").toBeEnabled();
+}
+
+/**
+ * A page with nothing to show while the index doesn't answer stays as it is: its document loads once, however long it
+ * waits (a read of a page that answers with an error would have Next load the whole document again), and a try the
+ * reader makes that the server doesn't answer either says when it was.
+ */
+async function downStays(p: Tab) {
+  let loads = 0;
+  const loaded = () => loads++;
+  p.on("domcontentloaded", loaded);
+  try {
+    await p.waitForTimeout(8000);
+    expect(loads, "the page doesn't load itself again").toBe(0);
+    await p.getByRole("button", { name: "Try again now" }).click();
+    await expect(p.getByText(/^Tried at \d\d:\d\d:\d\d; still not answering\./), "a try the server doesn't answer says when it was").toBeVisible({ timeout: 20_000 });
+    expect(loads, "nor for a try").toBe(0);
+  } finally {
+    p.off("domcontentloaded", loaded);
+  }
 }
 
 /** The search's own read turned away as the index not answering, then let through: the search says so, and offers to
@@ -3381,7 +3407,7 @@ export const PAGES: Row[] = [
     says: old
       ? /This agent.s own record, its activity and the tasks it created, needs a newer index/
       : /This agent.s own record, its activity and the tasks it created, can.t be read right now: the index isn.t ready to answer it yet\. Everything else here was read as usual/,
-    lacks: old ? undefined : /older than the page/,
+    lacks: old ? undefined : /older than the page|from this index|doesn.t give|needs a newer index/,
     // The agent's file map, an image whose tiles are links, is the "agent" row's to check (DEBT).
     axeSkips: '[role="img"][aria-label^="Treemap of"]',
     act: old ? undefined : partTriedAgain,
@@ -3391,7 +3417,7 @@ export const PAGES: Row[] = [
     path: `/s/${HOST}/${UNANSWERED.swarm}/tasks/${UNANSWERED.task}`,
     landmark: h1(),
     says: old ? /The task.s full text, thread and code needs a newer index/ : /The task.s full text, thread and code can.t be read right now[\s\S]*The thread comes with the task.s own record, which isn.t shown/,
-    lacks: /older than the page|Nothing logged on it yet/,
+    lacks: old ? /older than the page|Nothing logged on it yet/ : /older than the page|from this index|doesn.t give|needs a newer index|Nothing logged on it yet/,
   },
   {
     name: "states: down, a declaration the index can't read",
@@ -3401,6 +3427,8 @@ export const PAGES: Row[] = [
     landmark: heading("This declaration can't be read right now"),
     says: old ? undefined : /Not answering[\s\S]*The index that holds the swarm.s code isn.t answering[\s\S]*It tries again every 30 seconds on its own/,
     allow: new RegExp(`${RENDER_FAILED.source}|${RENDER_FAILED_FIREFOX.source}`),
+    act: old ? undefined : downStays,
+    slow: true,
   },
   {
     name: "states: down, a search the index doesn't answer",
