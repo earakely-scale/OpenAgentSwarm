@@ -52,8 +52,8 @@ func TestHoldsCountLinesLeadsAndDeclarations(t *testing.T) {
 
 	b := holdsOf("bob", []heldIn{in})
 	if f := b.Files[0]; f.Path != "tools/check.py" || f.Lang != "python" || f.Decls != 5 ||
-		!reflect.DeepEqual(f.Kinds, map[string]int{"def": 4, "class": 1}) || len(f.Names) != 3 || f.Names[0] != "card_le" {
-		t.Errorf("bob's Python, its private and nested functions counted but not named: %+v", f)
+		!reflect.DeepEqual(f.Kinds, map[string]int{"def": 4, "class": 1}) || len(f.Names) != 3 || f.Names[0] != "Checker" {
+		t.Errorf("bob's Python, its private and nested functions counted but not named, its class first: %+v", f)
 	}
 	if !reflect.DeepEqual(b.Kinds, map[string]int{"def": 4, "class": 1, "theorem": 1}) || b.Repos[0].Declared != 6 {
 		t.Errorf("bob's kinds: %v, %d declared", b.Kinds, b.Repos[0].Declared)

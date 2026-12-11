@@ -1048,7 +1048,7 @@ var fieldDocs = map[string]string{
 	"HeldFile.lead":  "It holds more of the file's lines than any other worker and than the lines no accepted change brought.",
 	"HeldFile.decls": "The declarations whose lines it holds there.",
 	"HeldFile.kinds": "Those by kind.",
-	"HeldFile.names": "The full names of up to three of them that others can name, those with the most lines first.",
+	"HeldFile.names": "The full names of up to three of them that others can name: theorems and lemmas first, then structures, classes and inductive types, then definitions, each the one with the most lines first.",
 
 	"AgentSwarm.swarm":   "The swarm's id.",
 	"AgentSwarm.host":    "Its host.",

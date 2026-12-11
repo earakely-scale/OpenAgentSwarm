@@ -3971,7 +3971,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The full names of up to three of them that others can name, those with the most lines first."
+            "description": "The full names of up to three of them that others can name: theorems and lemmas first, then structures, classes and inductive types, then definitions, each the one with the most lines first."
           }
         },
         "required": [

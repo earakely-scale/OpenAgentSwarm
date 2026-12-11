@@ -4,6 +4,7 @@ import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
 import { declPath } from "@/lib/declPaths";
 import { clip, harness, plural, swarmPath } from "@/lib/format";
+import { byProved } from "@/lib/profile";
 import type { Profile } from "@/lib/profileLoad";
 import { CHECK_LABEL } from "@/lib/results";
 import { codePath } from "@/lib/swarm";
@@ -86,9 +87,9 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
               </div>
             )}
             <div>
-              <h3 className={s.sub}>The files it holds most of</h3>
+              <h3 className={s.sub}>The files it holds most of, the most theorems and lemmas first</h3>
               <ul className={s.files}>
-                {holds!.files.slice(0, FILES).map((f) => (
+                {byProved(holds!.files).slice(0, FILES).map((f) => (
                   <li key={`${f.repo}/${f.path}`}>
                     <IntentLink href={codePath(d, f.repo, "head", f.path)} className={s.path}>
                       {clip(where(f.repo, f.path), 120)}

@@ -7,7 +7,7 @@ import { harness, initials } from "./format";
 import { harnessHex } from "./growthSvg";
 import type { Mark, Story } from "./marks";
 import { storyOf } from "./marksRead";
-import { problemsOf } from "./profile";
+import { byProved, problemsOf } from "./profile";
 import { readHolds } from "./profileRead";
 import { readResults } from "./resultsRead";
 import { heldPhrase } from "./profileWords";
@@ -117,7 +117,7 @@ export const loadCard = cache(async (d: Detail, m: MemberDetail): Promise<Card> 
     median: acc.median,
     repos: [...repoCount].map(([name, accepted]) => ({ name, accepted })).sort((a, b) => b.accepted - a.accepted),
     places,
-    held: holds.ok ? holds.data.files.filter((f) => f.decls > 0).slice(0, 4).map((f) => ({ repo: f.repo, path: f.path, what: heldPhrase(f.kinds, f.decls) })) : [],
+    held: holds.ok ? byProved(holds.data.files).filter((f) => f.decls > 0).slice(0, 4).map((f) => ({ repo: f.repo, path: f.path, what: heldPhrase(f.kinds, f.decls) })) : [],
     problems: results ? problemsOf(results.r, m.id).list.slice(0, 4).map((x) => ({ problem: x.problem, n: x.n })) : [],
     partners,
     marks: [...told.story.pages.values()].filter((x) => x.agents.includes(m.id)).sort((a, b) => a.at - b.at),

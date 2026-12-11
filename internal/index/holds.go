@@ -243,6 +243,10 @@ func holdsOf(member string, ins []heldIn) Holds {
 	return out
 }
 
+// heldRank puts the statements a file proves ahead of what they are about when Holds names a file's declarations:
+// theorems and lemmas, then the types they are about, then definitions.
+var heldRank = map[string]int{"theorem": 3, "lemma": 3, "structure": 2, "class": 2, "inductive": 2, "def": 1, "abbrev": 1}
+
 // countHeldDecls counts the declarations member holds among a repository's files into each file, the repository's row and
 // kinds, and says in the row how far that is: counted from the search's reading of the commit the count is of, or
 // counting while either is still on its way.
@@ -261,8 +265,8 @@ func countHeldDecls(in heldIn, member string, mine map[string]*HeldFile, hr *Hel
 		hr.Decls = "counting"
 	}
 	type named struct {
-		full  string
-		lines int
+		full        string
+		lines, rank int
 	}
 	tops := map[string][]named{}
 	rs := in.rs
@@ -290,11 +294,13 @@ func countHeldDecls(in heldIn, member string, mine map[string]*HeldFile, hr *Hel
 		hr.Declared++
 		kinds[k]++
 		if !row.hidden {
-			tops[d.path] = append(tops[d.path], named{row.full, h.Lines})
+			tops[d.path] = append(tops[d.path], named{row.full, h.Lines, heldRank[k]})
 		}
 	}
 	for p, list := range tops {
-		slices.SortStableFunc(list, func(a, b named) int { return cmp.Or(b.lines-a.lines, cmp.Compare(a.full, b.full)) })
+		slices.SortStableFunc(list, func(a, b named) int {
+			return cmp.Or(b.rank-a.rank, b.lines-a.lines, cmp.Compare(a.full, b.full))
+		})
 		for _, n := range list[:min(len(list), maxHeldNames)] {
 			mine[p].Names = append(mine[p].Names, n.full)
 		}

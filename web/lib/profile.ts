@@ -218,3 +218,10 @@ export function turnLimitOf(m: MemberDetail): TurnLimit {
   }
   return { limit: latest?.n, at: latest?.at, pauses, kept: m.activity.length, since: m.activity.at(-1)?.time };
 }
+
+/** The theorems and lemmas among a file's declarations: what it proves. */
+export const provedIn = (kinds?: Record<string, number>) => (kinds?.theorem ?? 0) + (kinds?.lemma ?? 0);
+
+/** Files as the profile lists them: those where it holds the most theorems and lemmas first, then declarations, then lines. */
+export const byProved = <F extends { kinds?: Record<string, number>; decls: number; lines: number }>(files: F[]) =>
+  [...files].sort((a, b) => provedIn(b.kinds) - provedIn(a.kinds) || b.decls - a.decls || b.lines - a.lines);

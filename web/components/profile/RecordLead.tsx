@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { IntentLink } from "@/components/IntentLink";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip, harness, plural, swarmPath } from "@/lib/format";
+import { byProved } from "@/lib/profile";
 import type { Profile } from "@/lib/profileLoad";
 import { agentPath, codePath } from "@/lib/swarm";
 import type { Detail, MemberDetail } from "@/lib/types";
@@ -97,7 +98,7 @@ export function RecordLead({ d, m, p, now }: { d: Detail; m: MemberDetail; p: Pr
   const lines = holds?.repos.reduce((x, r) => x + r.lines, 0) ?? 0;
   if (holds && lines > 0) {
     const lang = holds.langs[0];
-    const file = holds.files.find((f) => f.decls > 0);
+    const file = byProved(holds.files).find((f) => f.decls > 0);
     const many = holds.repos.filter((r) => r.lines > 0).length > 1;
     said.push(
       <>
