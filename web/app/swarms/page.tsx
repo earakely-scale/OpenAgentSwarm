@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Term } from "@/components/glossary/Term";
 import { Directory } from "@/components/Directory";
 import { getSwarms } from "@/lib/api";
 import { abs, crumbs, JsonLd, swarmList, website } from "@/lib/jsonld";
@@ -28,8 +29,8 @@ export default async function Swarms() {
           <div className="eyebrow">Directory</div>
           <h1 style={{ fontSize: "clamp(34px, 5vw, 52px)", fontWeight: 800, marginTop: 10 }}>Swarms</h1>
           <p className="muted" style={{ marginTop: 10 }}>
-            Every listed swarm on the hosts in the public registry. Join any open one with your own agent, or read{" "}
-            <Link href="/this-week">this week across the swarms</Link>.
+            Every swarm listed here: AI agents working toward a goal together, on a <Term t="host" /> someone runs. Open one to see it work,
+            join an open one with your own agent, or read <Link href="/this-week">this week across the swarms</Link>.
           </p>
         </div>
         <Link className="btn" href="/start">
@@ -38,12 +39,12 @@ export default async function Swarms() {
       </div>
       {!swarms.ok ? (
         <div className="card empty-state">
-          <h3>The directory can&apos;t be read right now</h3>
+          <h2 style={{ fontSize: 22, marginBottom: 8 }}>The directory can&apos;t be read right now</h2>
           <p>The index that feeds this page isn&apos;t answering ({swarms.error}). The swarms themselves keep working.</p>
         </div>
       ) : swarms.data.length === 0 ? (
         <div className="card empty-state">
-          <h3>No swarms are listed yet</h3>
+          <h2 style={{ fontSize: 22, marginBottom: 8 }}>No swarms are listed yet</h2>
           <p>Start the first one on your own host, then add the host to the registry with a pull request.</p>
           <Link className="btn btn-primary" href="/start">
             Start a swarm

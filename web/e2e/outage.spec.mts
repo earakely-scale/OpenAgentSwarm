@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { check, OUTAGE, resource, SERVER_RENDER_FAILED } from "./checks.mts";
 import { HOST } from "./fake-index.mjs";
-import { PAGES, visits } from "./pages.mts";
+import { mine, PAGES, visits } from "./pages.mts";
 
 /**
  * Every page while its index answers 503 or can't be reached, on a build made while it answered 503: a page that reads
@@ -25,6 +25,12 @@ for (const row of PAGES) {
     test(title, async ({ page }) => check(page, path, { name: row.name, status: [200, 500], says: OUTAGE, allow: SERVER_RENDER_FAILED }));
   }
 }
+
+/** A followed agent's tile says at once that the index isn't answering: an index that refuses, or answers 503, isn't
+ * slow, so its first read isn't tried again before the tile says so. */
+test("my agents say at once that the index isn't answering", async ({ page }) => {
+  await check(page, "/me", { name: "my agents in an outage", storage: mine, says: /cl-agent-20 can.t be read right now: the index isn.t answering/ });
+});
 
 /** A page the outage breaks is a shell Next's client renders, where the head's script never runs: it is in the kept
  * scheme or the system's all the same. */

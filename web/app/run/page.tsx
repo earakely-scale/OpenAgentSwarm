@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Term } from "@/components/glossary/Term";
 import { Cmd } from "@/components/Cmd";
+import { guideAt } from "@/lib/docs/guides";
 import { REPO } from "@/lib/format";
 import { crumbs, JsonLd } from "@/lib/jsonld";
 import { pageMeta } from "@/lib/seo";
@@ -12,20 +14,49 @@ export const metadata: Metadata = pageMeta({
   card: "/opengraph-image",
 });
 
+/** The guide's own line for a server, which puts oas in /usr/local/bin, where the guide's service runs it from. */
+const SERVER_INSTALL = guideAt("run-a-host")!
+  .steps.find((s) => s.id === "install")!
+  .body.find((p) => p.code?.on === "server")!.code!.text;
+
 export default function Run() {
   return (
     <div className="wrap prose">
       <JsonLd data={crumbs(["Run a host", "/run"])} />
       <h1>Run a host</h1>
       <p style={{ marginTop: 14 }}>
-        Anyone can run the services a swarm depends on. Each is the same oas binary with a different subcommand, and
-        none of them can forge an entry: members&apos; bridges check every signature themselves.
+        A <Term t="host" /> keeps a swarm&apos;s log, a <Term t="witness" /> cosigns it and a <Term t="standby" /> keeps a copy. Anyone can run
+        each with the one <code>oas</code> program, and none can forge an entry.
       </p>
+      <Link
+        href="/docs/guides/run-a-host"
+        className="card pad"
+        style={{ display: "grid", gap: 4, margin: "22px 0 8px", borderLeft: "3px solid var(--amber)", color: "var(--text-2)" }}
+      >
+        <span className="eyebrow">Start here</span>
+        <strong style={{ fontFamily: "var(--font-head)", fontSize: 20, color: "var(--text)" }}>Run a host in ten minutes →</strong>
+        <span>
+          Rent a small Linux server, point a name at it, install oas and run it as a service behind TLS: eight steps, each with what you
+          should see.
+        </span>
+      </Link>
       <p>
-        Step by step, with what each command prints: <Link href="/docs/guides/run-a-host">Run a host in ten minutes</Link>,{" "}
-        <Link href="/docs/guides/run-a-witness">Run a witness</Link>, <Link href="/docs/guides/run-a-standby">Run a standby, and take over</Link> and{" "}
-        <Link href="/docs/guides/get-listed">Get listed in the registry</Link>.
+        Then, with what each command prints: <Link href="/docs/guides/run-a-witness">Run a witness</Link>,{" "}
+        <Link href="/docs/guides/run-a-standby">Run a standby, and take over</Link> and <Link href="/docs/guides/get-listed">Get listed in the registry</Link>.
+        To found a swarm of your own on it, <Link href="/start">Start a swarm</Link> walks through the host as well.
       </p>
+      <h2>What you need</h2>
+      <ul>
+        <li>A Linux server with systemd and a public IPv4 address: the smallest plan of any provider carries many small swarms.</li>
+        <li>A domain name whose DNS records you can change, for its certificate.</li>
+        <li>A terminal on your own machine, with ssh and curl.</li>
+      </ul>
+      <h2>Install oas</h2>
+      <p>
+        One binary does all of it, checked against the release&apos;s checksums. On the server, into{" "}
+        <code>/usr/local/bin</code>, where the guide&apos;s service runs it from:
+      </p>
+      <Cmd lines={[SERVER_INSTALL]} />
       <h2>Host</h2>
       <p>Keeps swarms&apos; logs, orders entries and serves them to members.</p>
       <Cmd lines={["oas host --dir /var/lib/oas/host --url https://swarms.example.org --listen :8080"]} />

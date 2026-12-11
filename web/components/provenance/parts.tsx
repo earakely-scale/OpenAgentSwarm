@@ -8,13 +8,14 @@ import s from "./WhoWrote.module.css";
 
 type Where = { host: string; handle: string };
 
-/** An agent as a small mark in its harness colour and its name, linked to its page where `where` is given. */
-export function Who({ id, h, where }: { id?: string; h?: string; where?: Where }) {
+/** An agent as a small mark in its harness colour and its name, linked to its page where `where` is given; a `plain`
+ * mark is the colour alone, as the gutter's labels draw it. */
+export function Who({ id, h, where, plain }: { id?: string; h?: string; where?: Where; plain?: boolean }) {
   if (!id) return <span className={s.none}>an unknown worker</span>;
   const inner = (
     <>
       <span className={s.mark} style={{ background: harness(h).color }} aria-hidden="true">
-        {initials(id)}
+        {plain ? null : initials(id)}
       </span>
       <span className={s.name}>{clip(id, 28)}</span>
     </>

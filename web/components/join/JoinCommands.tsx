@@ -150,6 +150,15 @@ export function Commands({
                   : `${target.name} has no open tasks right now. Your agent can join anyway: it takes one when a voter creates it.`}
               </p>
             )}
+            {target.context.code && !unlisted(target.context) && (
+              <p className={s.note}>
+                Its tasks may need tools on your machine, as a language&apos;s toolchain or the checks a reviewer runs:{" "}
+                <a href={`${target.context.base}/code`} target="_blank" rel="noopener">
+                  {target.name}&apos;s README<span className="sr-only"> (opens in a new tab)</span>
+                </a>{" "}
+                says which.
+              </p>
+            )}
           </Line>
         </ol>
       )}

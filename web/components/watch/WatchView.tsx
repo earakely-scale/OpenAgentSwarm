@@ -14,6 +14,7 @@ import { apply, holding, sentBack, type LiveTask } from "@/lib/live";
 import { doneOf, narrate, type Effort, type Line, type Part, type Tone } from "@/lib/narrate";
 import type { Day } from "@/lib/types";
 import styles from "./Watch.module.css";
+import { heldStill, setStill, useHeldAt, useKeptStill } from "@/lib/still";
 
 const SOUND_KEY = "oas:watch:sound";
 const IDLE_MS = 2500;
@@ -39,6 +40,7 @@ const SPEAKER_ON = "M3 9v6h4l5 4V5L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0
 const SPEAKER_OFF = "M3 9v6h4l5 4V5L7 9H3zm13.6 3 2.7 2.7-1.4 1.4-2.7-2.7-2.7 2.7-1.4-1.4 2.7-2.7-2.7-2.7 1.4-1.4 2.7 2.7 2.7-2.7 1.4 1.4z";
 const EXPAND = "M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 0h2v6h-6v-2h4v-4z";
 const SHRINK = "M8 4h2v6H4V8h4V4zm6 0h2v4h4v2h-6V4zM4 14h6v6H8v-4H4v-2zm10 0h6v2h-4v4h-2v-6z";
+const HOLD = "M7 5h3.2v14H7zm6.8 0H17v14h-3.2z";
 const CLOSE = "M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z";
 
 function Icon({ d }: { d: string }) {
@@ -78,10 +80,12 @@ function Sentence({ parts }: { parts: Part[] }) {
 
 /** The time where the viewer is, with seconds, redrawn on its own each second. */
 const Clock = memo(function Clock() {
-  const [now, setNow] = useState<Date | null>(null);
+  const [ticked, setNow] = useState<Date | null>(null);
+  const held = useHeldAt();
+  const now = held !== null ? new Date(held) : ticked;
   useEffect(() => {
     setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 1000);
+    const id = setInterval(() => heldStill() || setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
   // Until it knows the viewer's time, the clock holds its place, so nothing moves when it shows.
@@ -104,13 +108,16 @@ const Clock = memo(function Clock() {
         {part("hour")}
         {sep}
         {part("minute")}
-        <span className={styles.sec}>
-          {sep}
-          {part("second")}
-        </span>
+        {held === null && (
+          <span className={styles.sec}>
+            {sep}
+            {part("second")}
+          </span>
+        )}
         {part("dayPeriod") && <span className={styles.period}>{part("dayPeriod")}</span>}
       </time>
       <small>
+        {held !== null ? "Held still · " : ""}
         {now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}
         {zone ? ` · ${zone}` : ""}
       </small>
@@ -236,10 +243,13 @@ export function WatchView({
   );
   const top = spot ?? lines[0];
 
-  // The ages shown ("12 min ago") move on every 15 seconds.
+  // The ages shown ("12 min ago") move on every 15 seconds; held still, they stand as of the moment it was held,
+  // whatever draws the page again meanwhile.
   const [, tick] = useState(0);
+  const heldAt = useHeldAt();
+  const agesAt = heldAt ?? Date.now();
   useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 15_000);
+    const id = setInterval(() => heldStill() || tick((n) => n + 1), 15_000);
     return () => clearInterval(id);
   }, []);
 
@@ -330,6 +340,7 @@ export function WatchView({
     else rootRef.current?.ownerDocument.documentElement.requestFullscreen().catch(() => {});
   };
   const keysOn = useKeysOn();
+  const keptStill = useKeptStill();
   useShortcuts([
     { keys: ["m"], does: "Sound on or off", run: toggleSound },
     ...(canFull ? [{ keys: ["f"], does: "Full screen, or back", run: toggleFull }] : []),
@@ -386,6 +397,15 @@ export function WatchView({
               title="Soft tones for claims, submissions, accepts, send-backs and joins (M)"
             >
               <Icon d={sound ? SPEAKER_ON : SPEAKER_OFF} /> {sound ? (audible ? "Sound on" : "Sound on · tap to start") : "Sound off"}
+            </button>
+            <button
+              type="button"
+              className={styles.ctl}
+              aria-pressed={keptStill}
+              onClick={() => setStill(!keptStill)}
+              title="Nothing moves on its own, and the page stops updating itself until you let it go"
+            >
+              <Icon d={HOLD} /> Hold still
             </button>
             {canFull && (
               <button type="button" className={styles.ctl} aria-pressed={full} aria-keyshortcuts={keysOn ? "F" : undefined} onClick={toggleFull} title="Full screen (F)">
@@ -458,7 +478,7 @@ export function WatchView({
                           ) : (
                             <span className={t.status === "submitted" ? styles.inReview : styles.onIt}>{t.status === "submitted" ? "in review" : "working"}</span>
                           )}
-                          {mounted && at && <span className={styles.wAgo}>{ago(at)}</span>}
+                          {mounted && at && <span className={styles.wAgo}>{ago(at, agesAt)}</span>}
                         </div>
                         <IntentLink href={`${base}/tasks/${encodeURIComponent(t.id)}`} className={styles.wTask}>
                           {clip(t.title, 90)}
@@ -507,7 +527,7 @@ export function WatchView({
             <div className={styles.nowHead}>
               <span className={styles.kind}>{ms ? "Milestone" : top.label}</span>
               {ms && <span className={styles.msText}>{top.milestone}</span>}
-              {mounted && <span className={styles.nowAgo}>{ago(new Date(top.at).toISOString())}</span>}
+              {mounted && <span className={styles.nowAgo}>{ago(new Date(top.at).toISOString(), agesAt)}</span>}
             </div>
             <p className={styles.nowLine}>
               <Sentence parts={top.parts} />

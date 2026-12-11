@@ -223,7 +223,7 @@ test.describe("the site as an app", () => {
     // A click on a slow WebKit before the page has hydrated can be lost to the page's own work as it starts (an open
     // issue); this test is about the worker, so it clicks once the keyboard layer, which mounts after hydration, is up.
     await expect(page.locator("footer section[aria-labelledby]")).toBeAttached({ timeout: 20_000 });
-    await page.getByRole("navigation", { name: "Swarm sections" }).getByRole("link", { name: /^Tasks/ }).click();
+    await page.getByRole("navigation", { name: "Swarm sections" }).getByRole("link", { name: /^Work/ }).click();
     await expect(page).toHaveURL(/\/tasks$/);
     const caches = await cached(page);
     const names = Object.keys(caches);
@@ -250,7 +250,7 @@ test.describe("the site as an app", () => {
     await expect(page.getByRole("heading", { name: "What had just happened" })).toBeVisible();
     expect(await page.evaluate(() => (window as { __xss?: unknown }).__xss), "no member's script ran").toBeUndefined();
     expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
-    expect(await violations(page, "offline"), "no serious or critical accessibility violations").toEqual([]);
+    expect(await violations(page, "offline"), "no accessibility violations, at any impact").toEqual([]);
 
     // Search fetches nothing offline, even on its way to a click, and says why it doesn't open.
     const search = page.getByRole("button", { name: /^Search swarms/ });

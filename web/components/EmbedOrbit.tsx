@@ -14,6 +14,8 @@ import { AutoRefresh } from "./AutoRefresh";
 import { useSandboxed } from "./EmbedDocument";
 import { Logo } from "./Logo";
 import s from "./Embed.module.css";
+import { stillQuery } from "@/lib/still";
+import { PlayMark } from "@/components/a11y/PlayMark";
 
 const REPLAY_S = 20;
 const REFRESH_S = 30;
@@ -71,9 +73,11 @@ export function EmbedSwarm({ initial, site, href }: { initial: EmbedData; site: 
         <a href={site} target="_blank" rel="noopener" className={s.brand} aria-label="OpenAgentSwarms">
           <Logo size={22} />
         </a>
-        <a href={href} target="_blank" rel="noopener" className={s.name}>
-          {name}
-        </a>
+        <h1 className={s.name}>
+          <a href={href} target="_blank" rel="noopener">
+            {name}
+          </a>
+        </h1>
         <span className={s.host}>{clip(data.host, 40)}</span>
         {data.lastActive && (
           <span className={`${s.live}${live ? ` ${s.on}` : ""}`} suppressHydrationWarning>
@@ -145,7 +149,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
     const el = canvas.current!;
     const ctx = el.getContext("2d")!;
     const st = state.current;
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const reduce = stillQuery();
     let fonts: Fonts = pageFonts();
     let wide = true;
     // One motion for the embed's life: a refresh hands it the ring's order, and only work it hasn't seen pops in.
@@ -310,7 +314,7 @@ function EmbedOrbit({ name, href, timelineUrl, members, tasks, whole }: { name: 
         <div className={s.actions}>
           {mode !== "error" ? (
             <button ref={replayBtn} type="button" className={s.btn} onClick={replay} aria-disabled={mode === "loading" || undefined} aria-pressed={mode === "replay"}>
-              {mode === "loading" ? "Loading…" : mode === "replay" ? "Stop" : "▶ Replay"}
+              {mode === "loading" ? "Loading…" : mode === "replay" ? "Stop" : <PlayMark>Replay</PlayMark>}
             </button>
           ) : (
             <span className={s.note}>No history here yet</span>

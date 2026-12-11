@@ -36,6 +36,9 @@ export function CommandLine({ cmd, name }: { cmd: string; name: string }) {
       >
         {copied ? "Copied" : "Copy"}
       </button>
+      <span aria-live="polite" className="sr-only">
+        {copied ? "Copied" : ""}
+      </span>
     </div>
   );
 }

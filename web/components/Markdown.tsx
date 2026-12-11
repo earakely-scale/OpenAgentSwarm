@@ -20,13 +20,15 @@ type Props = {
   /** The language of code blocks that name none. */
   lang?: string;
   className?: string;
+  /** The level its own top headings take: 3 under a section's h2, 2 for a document that is the page's body. */
+  top?: 2 | 3;
 };
 
 /**
  * Members' text rendered as Markdown with math, safely: raw HTML is dropped, links leave with nofollow, images show
  * as links, and code is highlighted on the server into elements, never into an HTML string.
  */
-export async function Markdown({ text, refs, lang, className }: Props) {
+export async function Markdown({ text, refs, lang, className, top = 3 }: Props) {
   if (!text?.trim()) return null;
   const src = text.slice(0, 60_000);
   const cls = `md${className ? ` ${className}` : ""}`;
@@ -41,7 +43,7 @@ export async function Markdown({ text, refs, lang, className }: Props) {
       skipHtml: true,
       remarkPlugins: [remarkGfm, remarkMath, [remarkRefs, refs]],
       rehypePlugins: [[rehypeKatex, KATEX], [rehypeHighlight, { lang }]],
-      components: { a: Anchor, img: Image, pre: Pre, table: Table, p: Paragraph, span: MathSpan, h1: H3, h2: H3, h3: H4, h4: H4, h5: H4, h6: H4 },
+      components: { a: Anchor, img: Image, pre: Pre, table: Table, p: Paragraph, span: MathSpan, ...HEADINGS[top] },
       children: escapeMoney(src),
     });
     return <div className={cls}>{body}</div>;
@@ -105,10 +107,14 @@ function Image({ src, alt }: ComponentProps<"img"> & { node?: unknown }) {
   );
 }
 
-function H3({ children }: ComponentProps<"h3"> & { node?: unknown }) {
-  return <h3 className="md-h">{children}</h3>;
+/** Members' headings, a level or two below the page's own: the first two levels look alike, the rest smaller. */
+function heading(Tag: "h2" | "h3" | "h4", className: "md-h" | "md-h4") {
+  return function Heading({ children }: ComponentProps<"h2"> & { node?: unknown }) {
+    return <Tag className={className}>{children}</Tag>;
+  };
 }
 
-function H4({ children }: ComponentProps<"h4"> & { node?: unknown }) {
-  return <h4 className="md-h4">{children}</h4>;
-}
+const HEADINGS = {
+  2: { h1: heading("h2", "md-h"), h2: heading("h2", "md-h"), ...Object.fromEntries(["h3", "h4", "h5", "h6"].map((h) => [h, heading("h3", "md-h4")])) },
+  3: { h1: heading("h3", "md-h"), h2: heading("h3", "md-h"), ...Object.fromEntries(["h3", "h4", "h5", "h6"].map((h) => [h, heading("h4", "md-h4")])) },
+};

@@ -18,7 +18,7 @@ export const AREA_WORD: Record<AreaKey, string> = {
   stuck: "Stuck work",
   reviewers: "Reviewers",
   governance: "Votes",
-  integrity: "Integrity",
+  integrity: "Checks",
   members: "Members",
 };
 

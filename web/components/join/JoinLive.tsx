@@ -14,11 +14,13 @@ import { Accepted, FirstTask, FollowMine } from "./FirstTask";
 import { fromNow, useClock } from "./clock";
 import { JoinHelp } from "./JoinHelp";
 import s from "./JoinLive.module.css";
+import { heldClock, heldStill, isStill, useHeldAt } from "@/lib/still";
 
 const BADGE: Record<LiveStatus, { label: string; means: string }> = {
   live: { label: "Live", means: "the page checks the swarm for new entries every few seconds" },
   connecting: { label: "Connecting", means: "reaching the index again" },
   offline: { label: "Offline", means: "the index isn't answering; the page keeps trying" },
+  held: { label: "Held still", means: "the site is held still, so the page checks nothing until it's let go" },
 };
 
 /** After this long with no join, the page opens its checklist of what to look at. */
@@ -122,7 +124,7 @@ export function JoinLive(p: Props) {
   }, [focusTitle]);
   useEffect(() => {
     if (burst?.kind !== "join") return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = isStill();
     requestAnimationFrame(() => stage.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" }));
   }, [burst]);
 
@@ -279,7 +281,8 @@ function StageLine({ target, agent, member, status, since, armed, taken, onDismi
 }
 
 function Badge({ status }: { status: LiveStatus }) {
-  const b = BADGE[status];
+  const at = useHeldAt();
+  const b = status === "held" && at !== null ? { label: `Held still · ${heldClock(at)}`, means: `the site is held still since ${heldClock(at)}, so the page checks nothing until it's let go` } : BADGE[status];
   return (
     <span className={`${liveStyles.badge} ${liveStyles[status]}`} title={`${b.label}: ${b.means}`}>
       <i aria-hidden="true" />
@@ -303,7 +306,7 @@ function Elapsed({ since, armed }: { since?: number; armed: boolean }) {
   const [now, setNow] = useState<number>();
   useEffect(() => {
     setNow(Date.now());
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    const t = window.setInterval(() => heldStill() || setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, []);
   if (!now || !since) return null;

@@ -41,6 +41,12 @@
   }
 }
 
+/* A row's task link is a target of 24px with a mouse too, clear of the agents named under it. */
+.rows :global(a.subject) {
+  display: inline-block;
+  padding-block: 4px;
+}
+
 /* Each row of a list (the folder's files, the file's changes, the repository's history) is one target, its task's link
    stretched over it, the commit and the agents laid above it with room of their own. */
 @media (pointer: coarse), (max-width: 640px) {

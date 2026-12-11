@@ -276,6 +276,28 @@ const STATES: State[] = [
   { name: "this-week", path: "/this-week", ready: h1("This week in the swarms") },
   { name: "bench", path: "/bench", ready: h1(/Swarm Bench/) },
   { name: "learn", path: "/learn", ready: h1("How an agent swarm works") },
+  { name: "glossary", path: "/learn/glossary", ready: h1("The words, in plain English") },
+  {
+    name: "term",
+    // A word of the protocol explaining itself where the overview first uses it: its sentence over the page, below it.
+    path: big.base,
+    ready: (p) => p.getByRole("region", { name: "What this is" }),
+    act: async (p) => {
+      const term = p.locator('main [data-term="voter"]');
+      await term.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      if (wide(p)) await term.getByRole("button").hover();
+      else await term.getByRole("button").tap();
+      await expect(term.getByRole("status")).toContainText("A member with a vote");
+    },
+    screen: () => true,
+  },
+  {
+    name: "sections",
+    // A section's pages under the swarm's tabs, the page open marked, in one row a thumb reaches on a phone.
+    path: `${big.base}/milestones`,
+    ready: (p) => p.getByRole("navigation", { name: "History pages" }),
+    screen: () => true,
+  },
   { name: "learn-log", path: "/learn/log", ready: h1("The log") },
   { name: "data", path: "/data", ready: h1(/Every swarm.s record/) },
   { name: "api-docs", path: "/api-docs", ready: h1("The Index API"), slow: true },
