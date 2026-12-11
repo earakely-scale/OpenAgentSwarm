@@ -1114,11 +1114,6 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		if b.st.Moving != nil && b.st.RulesIn() >= 5 {
 			continue // a log frozen for a change of host takes nothing now; the next host owes it
 		}
-		if len(state.NamedFiles(r.m)) > 0 {
-			// The relay carries no files: the host can't log a message naming one until its author uploads it, so
-			// leaving it out proves nothing against the host (its author's bridge uploads it and resends).
-			continue
-		}
 		if mem := b.st.Members[r.Author]; mem != nil && r.n > mem.N+1 {
 			// This replica lacks the author's earlier messages, which the host logged and didn't serve it, or didn't
 			// log: it can't judge this one yet, which waits until it catches up rather than counting as superseded.
@@ -1129,7 +1124,14 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			continue // newer rules than this build applies: it can't say whether the host should log it
 		}
 		if err != nil && r.Proposal == "" {
-			r.Status = "superseded" // the author's chain moved on, or the action no longer applies
+			// The author's chain moved on, or the action no longer applies: so too for a message naming a file, which
+			// would otherwise wait, and stall every host, for good.
+			r.Status = "superseded"
+			continue
+		}
+		if len(state.NamedFiles(r.m)) > 0 {
+			// The relay carries no files: the host can't log a message naming one until its author uploads it, so
+			// leaving it out proves nothing against the host (its author's bridge uploads it and resends).
 			continue
 		}
 		// Count the grace from the receipt, or, for a message that reached the relay before the current host took

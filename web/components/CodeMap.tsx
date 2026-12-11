@@ -222,7 +222,9 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
         onPointerLeave={() => setTip(null)}
       >
         {view === "files" ? (
-          <svg viewBox={`0 0 ${W} ${H}`} className="map-svg" data-colour={colour} role="img" aria-label={`Treemap of ${repo}: each file a tile sized by its bytes, coloured by ${colour === "agent" ? "the agent whose accepted change last touched it" : "its kind"}`}>
+          <>
+          <p className="sr-only">{`Treemap of ${repo}: each file a tile sized by its bytes, coloured by ${colour === "agent" ? "the agent whose accepted change last touched it" : "its kind"}`}</p>
+          <svg viewBox={`0 0 ${W} ${H}`} className="map-svg" data-colour={colour} aria-hidden="true">
             {tiles.map((t, i) => (t.dir ? <DirTile key={`d${i}`} t={t} base={base} /> : null))}
             {tiles.map((t, i) =>
               t.file ? (
@@ -238,6 +240,7 @@ export function CodeMap({ repo, base, agentBase, files, members, titles, truncat
               ) : null,
             )}
           </svg>
+          </>
         ) : (
           <Imports graph={graph} base={base} colours={colours} hot={hot} setHot={setHot} />
         )}
@@ -431,7 +434,9 @@ function Imports({
   const chars = Math.floor((boxW - 14) / 7);
   const libChars = Math.floor((libW - 16) / 7);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="map-svg imports" style={W > 1000 ? { minWidth: W * 0.8 } : undefined} role="img" aria-label={`Import graph: ${nodes.filter((n) => !n.library).length} Lean files and the libraries they build on`}>
+    <>
+    <p className="sr-only">{`Import graph: ${nodes.filter((n) => !n.library).length} Lean files and the libraries they build on`}</p>
+    <svg viewBox={`0 0 ${W} ${H}`} className="map-svg imports" style={W > 1000 ? { minWidth: W * 0.8 } : undefined} aria-hidden="true">
       <g className="edges">
         {edges.map((e, i) => {
           const a = pos.get(e.from)!;
@@ -490,5 +495,6 @@ function Imports({
         );
       })}
     </svg>
+    </>
   );
 }

@@ -82,6 +82,9 @@ export function Footer() {
               <a href={`${REPO}/blob/main/SECURITY.md`}>Security</a>
             </li>
             <li>
+              <IntentLink href="/accessibility">Accessibility</IntentLink>
+            </li>
+            <li>
               <a href={`${REPO}/issues/new?labels=report&title=Report:`}>Report a swarm</a>
             </li>
           </ul>

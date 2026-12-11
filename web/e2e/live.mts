@@ -5,6 +5,7 @@
  * sees them, and the fake index's data stays as it is.
  */
 import { expect, type Page, type Request, type Route } from "@playwright/test";
+import { contrastAsItArrives } from "./checks.mts";
 import { build, HOST } from "./fake-index.mjs";
 
 const data = build(process.env.FAKE_INDEX_NOW ? new Date(process.env.FAKE_INDEX_NOW) : new Date());
@@ -35,10 +36,12 @@ export async function holdFeed(p: Page) {
   const h: Held = { routes: [], failed: new Set(), events: [], reads: 0 };
   held.set(p, h);
   p.on("requestfailed", (r) => h.failed.add(r));
-  // A read of the page's data again, not a link's prefetch, which a focused or hovered link makes.
+  // A read of the page's own data again: a link's prefetch, and the whole page a link fetches as a reader reaches for
+  // it (IntentLink), are another page's.
   p.on("request", (r) => {
     const headers = r.headers();
-    if ((headers["rsc"] || new URL(r.url()).searchParams.has("_rsc")) && !headers["next-router-prefetch"]) h.reads++;
+    const url = new URL(r.url());
+    if ((headers["rsc"] || url.searchParams.has("_rsc")) && !headers["next-router-prefetch"] && url.pathname === new URL(p.url()).pathname) h.reads++;
   });
   await p.route(/\/v1\/swarms\/[^/]+\/stream/, (route) => {
     const swarm = swarmIn(route.request().url());
@@ -58,6 +61,9 @@ export async function holdFeed(p: Page) {
  */
 export async function push(p: Page, events: object[]) {
   const h = held.get(p)!;
+  // A page a cache kept from long ago reads itself again a few times as it opens (Freshen), and a read waits for the
+  // reader to be still: those go out first, so that a read after the events is one they brought.
+  await expect(p.locator("html"), "the page has no read of its own still to go out").not.toHaveAttribute("data-reading", { timeout: 20_000 });
   h.events.push(...(events as Ev[]));
   // Each swarm's newest ask the page still waits on; its older ones it gave up on, or will.
   const newest = new Map<string | null, Route>();
@@ -204,7 +210,7 @@ export async function homeLetsGo(p: Page) {
   const polled = p.waitForRequest(/\/api\/live$/, { timeout: 20_000 });
   await p.reload();
   await polled;
-  await p.getByRole("link", { name: "Find a swarm to join" }).click();
+  await p.locator('main a[href="/swarms"]:visible').first().click();
   await expect(p.getByRole("heading", { level: 1, name: "Swarms" })).toBeVisible();
   await p.clock.fastForward(20_000);
   await p.waitForTimeout(500);
@@ -214,6 +220,33 @@ export async function homeLetsGo(p: Page) {
   await p.clock.fastForward(12_000);
   await p.waitForTimeout(1000);
   expect(polls, "no poll of every swarm once the home page is left").toBe(0);
+}
+
+/**
+ * The home's live proof takes a task the busiest swarm accepts while the page is open, with who did the work, and a
+ * reader's focus on it stays; what the feed catches up on as the page opens leaves it as the server drew it.
+ */
+export async function homeAccepts(p: Page) {
+  const big = swarmOf("big");
+  const t = (big.detail.task_list as { id: string; title: string; status: string; worker?: string }[]).find((x) => x.status === "submitted" && x.worker)!;
+  const accept = event("big", { kind: "task.review", actor: "e2e-reviewer", text: "accepted the submission", task: t.id, task_title: t.title });
+  let reads = 0;
+  await p.route(/\/api\/live$/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    if (++reads > 1) body.events.unshift(accept);
+    await route.fulfill({ response: res, json: body });
+  });
+  await p.reload();
+  const proof = p.getByRole("region", { name: /^Just accepted in/ });
+  const title = proof.getByRole("link").nth(1);
+  const drawn = (await title.textContent())!;
+  await expect(proof, "the feed's first read").toHaveAttribute("data-feed", "live", { timeout: 20_000 });
+  await expect(title, "the catch-up leaves it as drawn").toHaveText(drawn);
+  await title.focus();
+  await expect(title, "a task accepted while the page is open takes its place").toHaveAttribute("href", new RegExp(`/tasks/${t.id}$`), { timeout: 20_000 });
+  await expect(proof, "with who did the work").toContainText(`by ${t.worker}, checked by e2e-reviewer`);
+  await expect(title, "and the reader's focus on it stays").toBeFocused();
 }
 
 /** An agent who joins gets a card at the end of the grid, and the count moves. */
@@ -231,7 +264,7 @@ export async function agentsLive(p: Page) {
 export async function talkLive(p: Page) {
   await mark(p);
   await atTop(p, "ol.talk");
-  const all = p.locator(".talk-filter label").first().locator("span");
+  const all = p.locator(".talk-filter label").first().locator("span").last();
   const before = Number(await all.textContent());
   const reads = await push(p, [event("newborn", { kind: "msg.post", actor: "founder", harness: "claude-code", text: "posted a message", excerpt: "A word the feed brought.", thread: newborn.id })]);
   await expect(p.locator("ol.talk > li").first(), "the message goes on top").toContainText("A word the feed brought.", { timeout: 15_000 });
@@ -275,4 +308,6 @@ export async function todayLive(p: Page) {
   const list = p.getByRole("region", { name: "As it happens" });
   await expect(list.locator("li").first(), "what happened shows at once").toContainText("claimed", { timeout: 15_000 });
   await stayed(p, reads);
+  // It lights up as it arrives, and its time, faint at rest, stays readable on the light: axe once saw it mid-fade.
+  expect(await contrastAsItArrives(p, 'section[aria-labelledby="day-live"] ol > li:first-child'), "what just arrived keeps its contrast as it lights up").toEqual([]);
 }

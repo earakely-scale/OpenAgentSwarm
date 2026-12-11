@@ -407,6 +407,7 @@ type Bridge struct {
 	forcedBelow  uint64
 	lagChecks    []lagCheck   // ticks that fixed review draws, to check against drand's own round
 	secondhand   bool         // the entries being applied didn't come from the host as it logged them
+	tenureBases  []tenureAt   // where each tenure this replica applied began: its host.exit's index (checkSeenLocked)
 	seenDrand    drandReading // drand's latest round as last read and verified under the swarm's beacon
 	checkErr     string       // why the last periodic check of the host's checkpoint failed, if it did
 	pausePosted  *Pause       // the worker's pause this bridge last posted (worker-status.json), nil when none
@@ -423,6 +424,9 @@ type Bridge struct {
 	// the bases it went back to, to send again then.
 	carryCap    int64
 	carriedMine []proto.Message
+	// unfollowedSince is when this replica was first found in a tenure whose host the membership doesn't follow
+	// (unfollowedTenureLocked), zero while it follows the tenure's host.
+	unfollowedSince time.Time
 	// cutTo is the fewest entries a takeover from an earlier base left the replica with since a standby last took it
 	// (TakeCut), and cut says there was one.
 	cutTo int64
@@ -436,8 +440,10 @@ type Bridge struct {
 	relayBehind  atomic.Bool
 	// Under a rules-5 committee: drand's round when this bridge first read it after a final checkpoint covered the
 	// frozen log, from which the incoming member can claim it; the outgoing host is an exit's target only handoff_rounds
-	// after that.
+	// after that. finalHeld: the host served a checkpoint of the frozen log the witnesses hadn't cosigned, so they held
+	// that final checkpoint up (handoffAlarmLocked).
 	finalDrand uint64
+	finalHeld  bool
 	// Under rules 5, after a takeover's host.exit fetched from the host: the state right after it and the index after
 	// it, where the relay's held messages must follow in the relay's order (checkForcedLocked), and whether this bridge
 	// has read the relay since.
@@ -769,10 +775,19 @@ func (b *Bridge) get(ctx context.Context, path string) (*http.Response, error) {
 	return b.do(b.client, req)
 }
 
+// tenureAt is where a tenure began: the index of its host.exit, the size of the log it took over. A replica keeps one
+// per takeover it applied, a few a day under a committee.
+type tenureAt struct {
+	tenure int
+	base   int64
+}
+
 // checkSeenLocked compares the checkpoint an author says it verified, its message's seen, with this replica's log at
 // that size. A mismatch means the host showed the author another history, or the author misstates what it saw; the
 // alarm says both, once per author, and it is not counted as the host failing, since only the author vouches for
-// it. A seen from an earlier host's tenure is compared only where the logs are shared, up to the exit's base.
+// it. A seen from an earlier host's tenure is compared only where the logs are shared: up to the base of the takeover
+// that ended that tenure. A later takeover's base can be past it, when an exit cut entries the author had verified
+// and the next host relogged that far before the author's message, signed before the exit, reached the log.
 // Call with b.mu held.
 func (b *Bridge) checkSeenLocked(index int64, tenure int, meta proto.Meta) {
 	f := strings.Fields(meta.Seen)
@@ -789,10 +804,16 @@ func (b *Bridge) checkSeenLocked(index int64, tenure int, meta proto.Meta) {
 			return
 		}
 	}
+	shared := b.tenureBase
+	for _, x := range b.tenureBases {
+		if x.tenure > seenTenure {
+			shared = min(shared, x.base) // bases only grow: the first takeover after the seen's tenure bounds it
+		}
+	}
 	switch {
 	case seenTenure > tenure:
 		return // it claims a later host than this point of the log has; the exit rules handle that
-	case seenTenure != tenure && size > b.tenureBase:
+	case seenTenure != tenure && size > shared:
 		return // past the base, an earlier host's history was abandoned and can't be compared
 	}
 	why := ""
@@ -955,9 +976,10 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 					b.lateBase, b.lateAt = e.Index, time.Now()
 				}
 			}
-			b.frozenAt, b.handoffDrand, b.finalDrand = 0, 0, 0
+			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = 0, 0, 0, false
 			b.tickRounds = nil // a new host is answerable only for what it could have logged
 			b.tenureBase = e.Index
+			b.tenureBases = append(b.tenureBases, tenureAt{b.st.Tenure, e.Index})
 			if b.fraud != nil && b.fraud.Index < e.Index {
 				b.fraud = nil
 			}
@@ -968,7 +990,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			b.movedAt = e.Index + 1
 		}
 		if eff.Kind == "epoch.end" && b.st.Handoff != nil {
-			b.frozenAt, b.handoffDrand, b.finalDrand = b.st.Handoff.Round, 0, 0
+			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = b.st.Handoff.Round, 0, 0, false
 			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Handoff.Round})
 		}
 		if eff.Kind == "clock.tick" {
@@ -1712,6 +1734,9 @@ func (b *Bridge) adoptCheckpointLocked(cp *tlog.Checkpoint, raw []byte, witnesse
 	}
 	if len(witnesses) > 0 {
 		if tlog.Cosigners(raw, witnesses) < quorum {
+			if b.frozenAt > 0 && cp.Size >= b.entries.len() {
+				b.finalHeld = true // the frozen log's checkpoint, which the witnesses haven't cosigned
+			}
 			if b.cp == nil || cp.Size > b.cp.Size {
 				if b.unwitSince.IsZero() {
 					b.unwitSince = time.Now()

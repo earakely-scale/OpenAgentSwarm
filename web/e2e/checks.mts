@@ -38,9 +38,14 @@ const REFUSED = /^Fetch API cannot load (\S+) due to access control checks\.$/m;
 /** Next's word for a read of the page whose request failed. Safari and Firefox cancel a page's requests as a navigation
  * of it starts, before the pagehide Next waits for to keep quiet, so a refresh in flight as the test moves the page says
  * it (and stays out of the way, components/AutoRefresh.tsx). Said within a moment of a navigation of the page, the read
- * is the leaving page's; the test's servers drop no connection, so it can't be another failure. */
-const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. TypeError: (Load failed|NetworkError when attempting to fetch resource\.)/;
+ * is the leaving page's; the test's servers drop no connection, so it can't be another failure. The error comes as its
+ * text, or, from a Firefox page already on its way out, as a handle Playwright can no longer read (JSHandle@object). */
+const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. (TypeError: (Load failed|NetworkError when attempting to fetch resource\.)|JSHandle@object$)/;
 const LEFT_MS = 2000;
+/** Firefox's word for a static file the site's worker answers (lib/pwa/worker.ts) whose load a navigation of the page
+ * called off (NS_BINDING_ABORTED): the worker's fetch of it is cancelled with it, its answer fails, and Firefox says so
+ * of the page it leaves. Within a moment of a navigation of the page, it is the leaving page's, as LEFT_READ is. */
+const LEFT_LOAD = /^\[JavaScript Error: "Failed to load ‘\S+\/_next\/static\/\S+’\. A ServiceWorker intercepted the request and encountered an unexpected error\."/;
 
 type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
 
@@ -105,7 +110,7 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
     const where = m.location().url;
     if (where && own && (where === own() || documents.has(where)) && m.text().startsWith("Failed to load resource")) return;
     if (allow?.test(`${m.text()} ${where}`)) return;
-    const left = LEFT_READ.test(m.text());
+    const left = LEFT_READ.test(m.text()) || LEFT_LOAD.test(m.text());
     if (left && Date.now() - moved <= LEFT_MS) return;
     const said = `console ${m.type()}: ${explain(m.text())}${where ? ` (${where})` : ""}`;
     problems.push(said);
@@ -136,7 +141,7 @@ export async function settle(page: Page) {
 type Frames = { __frames: number };
 
 /** Counts the animation frames a page asks for, from before its first script runs. */
-function countFrames() {
+export function countFrames() {
   const raf = window.requestAnimationFrame.bind(window);
   (window as unknown as Frames).__frames = 0;
   window.requestAnimationFrame = (cb) =>
@@ -181,11 +186,12 @@ export async function prefetchOnSight(page: Page): Promise<string[]> {
   );
 }
 
-/** What still moves on a page whose reader asked for less motion: running animations and transitions, and a script
- * that draws a frame on every tick. Nothing, when the reader didn't ask. */
+/** What still moves on a page whose reader asked for less motion, of their system or of the site (Hold still,
+ * lib/still.ts): running animations and transitions, and a script that draws a frame on every tick. Nothing, when the
+ * reader didn't ask. */
 export async function motion(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) return [];
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !document.documentElement.hasAttribute("data-still")) return [];
     const out = document
       .getAnimations()
       .filter((a) => a.playState === "running")
@@ -226,6 +232,21 @@ export async function overflow(page: Page): Promise<string[]> {
   });
 }
 
+/** Glossary words a page marks (components/glossary/Term.tsx) more than once, or inside a link or code. */
+export async function terms(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const e of document.querySelectorAll("[data-term]")) {
+      const t = e.getAttribute("data-term")!;
+      if (seen.has(t)) out.push(`${t} is marked twice`);
+      if (e.parentElement?.closest("a, code, pre, button")) out.push(`${t} is marked inside a link or code`);
+      seen.add(t);
+    }
+    return out;
+  });
+}
+
 /** Fields a touch screen shows with text under 16px, which Safari on a phone zooms into as they take focus and stays
  * zoomed after. */
 export async function zooms(page: Page): Promise<string[]> {
@@ -239,26 +260,72 @@ export async function zooms(page: Page): Promise<string[]> {
   });
 }
 
-/** Serious and critical accessibility violations, one line each, less the debt DEBT names for this page. */
+/**
+ * The colour-contrast problems in `scope` at the first frame of its arrival: what a row that has just arrived says while
+ * its light is brightest, which axe on a settled page never sees. Its animations are started again and held there,
+ * however long ago it arrived, so a slow runner checks what a fast one does; a row that lights nothing up says so,
+ * unless the reader asked for less motion, when it stays as it rests.
+ */
+export async function contrastAsItArrives(page: Page, scope: string): Promise<string[]> {
+  const at = page.locator(scope).first();
+  const { held, still } = await at.evaluate((el) => {
+    const each = [el, ...el.querySelectorAll("*")] as HTMLElement[];
+    for (const e of each) e.style.setProperty("animation-name", "none");
+    void el.getBoundingClientRect();
+    for (const e of each) {
+      e.style.removeProperty("animation-name");
+      if (!e.getAttribute("style")) e.removeAttribute("style");
+    }
+    const all = each.flatMap((e) => e.getAnimations());
+    for (const a of all) {
+      a.pause();
+      a.currentTime = 0;
+    }
+    return { held: all.length, still: matchMedia("(prefers-reduced-motion: reduce)").matches };
+  });
+  if (!held) return still ? [] : [`${scope} lights nothing up as it arrives`];
+  if (page.context().browser()?.browserType().name() === "firefox")
+    await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
+  const r = await new AxeBuilder({ page }).include(scope).withRules(["color-contrast"]).analyze();
+  await at.evaluate((el) => [el, ...el.querySelectorAll("*")].flatMap((e) => e.getAnimations()).forEach((a) => a.finish()));
+  return r.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} ${n.html.replace(/\s+/g, " ").slice(0, 100)}`));
+}
+
+/** The bars that stay at the top of the window as the page scrolls: the site's header and a swarm's tabs. */
+const BARS = ".site-head, .swarm-tabs-bar";
+
+/**
+ * Every accessibility violation axe finds, at any impact, WCAG 2.2's target size (2.5.8) among its rules, one line
+ * each, less the debt DEBT names for this page. A target counts as too small for being covered only when what covers it
+ * isn't the bars: a page scrolled to what its address names has the controls above that under them, which scrolling
+ * back brings out whole.
+ */
 export async function violations(page: Page, name: string, skips?: string): Promise<string[]> {
   // Firefox's content process crashes once an element's ariaLabelledByElements has been read in the page's world and
   // then in Playwright's, as axe and then a role or label locator read it. Hidden from the page's world, axe reads
   // aria-labelledby instead, which names the same elements; the site's own code never reads the property.
   if (page.context().browser()?.browserType().name() === "firefox")
     await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
-  const axe = new AxeBuilder({ page });
+  const axe = new AxeBuilder({ page }).options({ rules: { "target-size": { enabled: true } } });
   if (skips) axe.exclude(skips);
   const r = await axe.analyze();
   const out: string[] = [];
   for (const v of r.violations) {
-    if (v.impact !== "serious" && v.impact !== "critical") continue;
     const within = DEBT.filter((d) => d.rule === v.id && d.pages.includes(name)).map((d) => d.within);
-    const excused = within.length
-      ? await page.evaluate(
-          ([targets, within]) => targets.map((t) => !!t && within.some((w) => document.querySelector(t)?.closest(w))),
-          [v.nodes.map((n) => (n.target.length === 1 ? String(n.target[0]) : "")), within] as const,
-        )
-      : [];
+    const covers = v.nodes.map((n) => {
+      const size = n.any.find((c) => c.id === "target-size");
+      const covered = /obscured/i.test(String((size?.data as { messageKey?: string } | undefined)?.messageKey ?? ""));
+      return covered ? (size?.relatedNodes ?? []).map((x) => (x.target.length === 1 ? String(x.target[0]) : "")) : [];
+    });
+    const excused = await page.evaluate(
+      ([targets, within, covers, bars]) =>
+        targets.map(
+          (t, i) =>
+            (!!t && within.some((w) => document.querySelector(t)?.closest(w))) ||
+            (covers[i].length > 0 && covers[i].every((c) => !!c && !!document.querySelector(c)?.closest(bars))),
+        ),
+      [v.nodes.map((n) => (n.target.length === 1 ? String(n.target[0]) : "")), within, covers, BARS] as const,
+    );
     const nodes = v.nodes.filter((_, i) => !excused[i]);
     if (!nodes.length) continue;
     const at = nodes.slice(0, 3).map((n) => `${n.target.join(" ")} ${n.html.replace(/\s+/g, " ").slice(0, 100)}`);
@@ -272,6 +339,8 @@ export type Expect = {
   /** The status it answers, or those it may answer; 200 when not given. */
   status?: number | number[];
   landmark?: (p: Page) => Locator;
+  /** How long its landmark may take to show, when longer than an expectation's usual time. */
+  landmarkMs?: number;
   /** Text it must show. */
   says?: RegExp;
   /** Text it must not show once it shows its landmark and what it says. */
@@ -296,8 +365,8 @@ export type Expect = {
 
 /** Opens path and checks what every page must hold to: its status, its landmark, no broken part, no member's script
  * run, well-formed structured data, the scheme the browser asks for, stillness when the reader asks for less motion, nothing wider than the screen, no
- * field a phone zooms into, no link on a swarm's page that its refresh prefetches again, no serious accessibility
- * problem, what it must do when used, and a quiet console. */
+ * field a phone zooms into, no link on a swarm's page that its refresh prefetches again, no accessibility problem axe
+ * finds at any impact, what it must do when used, and a quiet console. */
 export async function check(page: Page, path: string, row: Expect) {
   const statuses = [row.status ?? 200].flat();
   const { problems, dialogs } = listen(page, () => page.url(), row.allow);
@@ -313,7 +382,7 @@ export async function check(page: Page, path: string, row: Expect) {
   const got = res!.status();
   expect(statuses.includes(got), `${path} answered ${got}; it should answer ${statuses.join(" or ")}`).toBe(true);
   await expect(page.getByRole("main"), "the page has one main landmark").toHaveCount(1);
-  if (row.landmark) await expect(row.landmark(page).first(), "the page has its landmark").toBeVisible();
+  if (row.landmark) await expect(row.landmark(page).first(), "the page has its landmark").toBeVisible({ timeout: row.landmarkMs });
   if (row.says) await expect(page.locator("main"), "the page says what it must").toContainText(row.says);
   if (row.url) await expect(page, "the page settles on its address").toHaveURL(row.url);
   if (row.lacks) await expect(page.locator("main"), "the page leaves out what it must").not.toContainText(row.lacks);
@@ -329,6 +398,7 @@ export async function check(page: Page, path: string, row: Expect) {
   expect(await motion(page), "nothing moves for a reader who asked for less motion").toEqual([]);
   expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
   expect(await zooms(page), "no field a phone zooms into as it takes focus").toEqual([]);
+  expect(await terms(page), "a word of the glossary is marked where the page first uses it, once, never in a link or code").toEqual([]);
   if (got === 200) expect(await prefetchOnSight(page), "no link on a swarm's page prefetches its page again on each refresh").toEqual([]);
   // A page's title can arrive after its body, as Next streams the metadata a slow read holds up, and a refresh of the
   // page's data (AutoRefresh, Freshen) writes the head's metadata again, the title gone for that moment: the page must
@@ -336,7 +406,7 @@ export async function check(page: Page, path: string, row: Expect) {
   await expect.poll(() => page.title(), { message: "the page has a title", timeout: 15_000 }).not.toBe("");
   const found = await violations(page, row.name, row.axeSkips);
   const titled = (await page.title()) !== "";
-  expect(found.filter((v) => !(titled && v.startsWith("document-title "))), "no serious or critical accessibility violations").toEqual([]);
+  expect(found.filter((v) => !(titled && v.startsWith("document-title "))), "no accessibility violations, at any impact").toEqual([]);
   if (row.act) await row.act(page);
   // Firefox lays out MathML as it parses, so a network chunk that ends inside a fraction or a script reports it as
   // invalid for that moment; it counts only if an element of its kind in the finished page really is.

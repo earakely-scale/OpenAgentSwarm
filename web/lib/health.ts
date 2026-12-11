@@ -644,7 +644,7 @@ export function healthOf(
     const bad = irows.filter((r) => r.tone === "bad" || r.tone === "warn").length;
     scores.push({
       key: "integrity",
-      label: "Integrity",
+      label: "Checks",
       tone: worst,
       figure: bad ? plural(bad, "issue") : "sound",
       caption: `${ig.checkpoint ? `checkpoint ${ig.checkpoint.toLocaleString("en-US")} of ${ig.entries.toLocaleString("en-US")}` : "no checkpoint yet"} · ${plural(standbys.length, "standby", "standbys")}`,

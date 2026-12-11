@@ -12,7 +12,7 @@ import { answering, starts, useShortcutList } from "./resolve";
 import { announce, help, openHelp, said as told, useKeysOn } from "./settings";
 import { clearBars, noteMore, step } from "./step";
 import s from "./Keys.module.css";
-import { leave } from "@/lib/leaving";
+import { navigate } from "@/lib/nav";
 
 lists.step = step;
 
@@ -48,10 +48,14 @@ const SITE_SPOTS = [
 const SWARM_SPOTS: { key: string; label: (name: string) => string; path: string }[] = [
   { key: "o", label: (n) => `The overview of ${n}`, path: "" },
   { key: "t", label: (n) => `The tasks of ${n}`, path: "/tasks" },
+  { key: "p", label: (n) => `The plans of ${n}`, path: "/plans" },
   { key: "a", label: (n) => `The agents of ${n}`, path: "/agents" },
-  { key: "c", label: (n) => `The code of ${n}`, path: "/code" },
-  { key: "l", label: (n) => `The log of ${n}`, path: "/log" },
+  { key: "v", label: (n) => `What ${n} decided by vote`, path: "/governance" },
+  { key: "y", label: (n) => `The story of ${n}`, path: "/progress" },
   { key: "d", label: (n) => `The days of ${n}`, path: "/days" },
+  { key: "c", label: (n) => `The code of ${n}`, path: "/code" },
+  { key: "i", label: (n) => `The checks of ${n}: why to trust it`, path: "/integrity" },
+  { key: "l", label: (n) => `The log of ${n}`, path: "/log" },
   { key: "w", label: (n) => `Watch ${n} live`, path: "/watch" },
 ];
 /** The reader's kept theme, as the header's menu keeps it, so t's line in the help says it. */
@@ -159,7 +163,7 @@ export default function Keyboard() {
     }
   }, [on, path, slash]);
 
-  const go = (to: string) => () => (leave(), router.push(to));
+  const go = (to: string) => () => navigate(router, to);
   const goes: Shortcut[] = [
     ...SITE_SPOTS.map((x) => ({ keys: [`g ${x.key}`], does: x.label, group: "go" as const, run: go(x.path) })),
     ...(swarm?.spots ?? []).map((x) => ({ keys: [`g ${x.key}`], does: x.label, group: "go" as const, run: go(x.path) })),

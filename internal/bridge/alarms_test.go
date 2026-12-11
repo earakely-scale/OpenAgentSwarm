@@ -261,7 +261,9 @@ func TestAFinalCheckpointBeforeTheStallWasDueStillHeldTheHandoff(t *testing.T) {
 		if open := alarmsAt(b, 158, false); len(open) != 0 {
 			t.Fatalf("before the stall is due: %q", open)
 		}
-		b.finalDrand = 160
+		// The witness came back as the stall came due (handoffDrand 151 + 10), and this bridge's next read, at 162, was
+		// its first with a final checkpoint covering the frozen log; no pass named the checkpoint meanwhile.
+		b.finalDrand = 162
 		if exit {
 			b.firstNotice = &exitNotice{Kind: "handoff", Author: "alice", Round: 163,
 				Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[2]}}
@@ -271,13 +273,13 @@ func TestAFinalCheckpointBeforeTheStallWasDueStillHeldTheHandoff(t *testing.T) {
 			t.Fatalf("handoff_rounds haven't passed since a final checkpoint covered the frozen log: %q", open)
 		}
 		if exit && (len(open) != 1 || !strings.Contains(open[0], "alice's exit to sb-c at entry 9, received at round "+
-			"163, before sb-b") || !strings.Contains(open[0], "with the way clear (from round 160") ||
+			"163, before sb-b") || !strings.Contains(open[0], "with the way clear (from round 162") ||
 			!strings.Contains(open[0], "waits on that exit, not on sb-b")) {
 			t.Fatalf("an exit posted before the member had handoff_rounds from the final checkpoint: %q", open)
 		}
-		open = alarmsAt(b, 171, false)
+		open = alarmsAt(b, 173, false)
 		named := len(open) == 1 && strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") &&
-			strings.Contains(open[0], "past round 160,")
+			strings.Contains(open[0], "past round 162,")
 		if named == exit {
 			t.Fatalf("handoff_rounds after the final checkpoint, an exit first %v: %q", exit, open)
 		}
@@ -316,6 +318,47 @@ func TestAWinnerHeldByTheRelayIsntSilent(t *testing.T) {
 	if len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b won the relay for tenure 2 at round 152") ||
 		!b.silentWinnerLocked() {
 		t.Fatalf("handoff_rounds after the relay answered, the winner silent: %q", open)
+	}
+}
+
+// TestAFinalCheckpointSecondsAfterTheFreezeHoldsNothing checks the handoff of the fast-clock soaks' false HANDOFF: the
+// frozen log's final checkpoint came a few rounds after this bridge's first read, as the witness cosigns any freeze, and
+// the member the log froze for was down. Members find the stall handoff_rounds after their first read and exit; the
+// alarm names the member, not the exit, since nothing held the member up when the stall came due.
+func TestAFinalCheckpointSecondsAfterTheFreezeHoldsNothing(t *testing.T) {
+	b := frozenForSBB()
+	b.finalDrand = 154
+	b.firstNotice = &exitNotice{Kind: "handoff", Author: "alice", Round: 162,
+		Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[2]}}
+	open := alarmsAt(b, 165, false)
+	if len(open) != 1 || !strings.Contains(open[0], "STANDBY sb-b hasn't taken the swarm over") {
+		t.Fatalf("an exit after the stall was due, the final checkpoint long since there: %q", open)
+	}
+}
+
+// TestAFinalCheckpointTheWitnessesHeldHoldsTheMember checks the handoff of the fast-clock soaks' false STANDBY: the
+// witness was down across the freeze and back a few rounds before the stall was due, so the frozen log's final
+// checkpoint came before then, but the host had served it without the witness's cosignature: the witness held it, and
+// the member couldn't claim the log until then. A member's exit, posted once it found the stall, came first. The alarm
+// names the exit, not the member, which had no handoff_rounds with the way clear. A checkpoint the witness cosigned at
+// once (the case above) still holds nothing.
+func TestAFinalCheckpointTheWitnessesHeldHoldsTheMember(t *testing.T) {
+	exitFirst := func(held bool) *Bridge {
+		b := frozenForSBB()
+		b.finalDrand, b.finalHeld = 158, held
+		b.firstNotice = &exitNotice{Kind: "stall", Author: "alice", Round: 160,
+			Statement: state.ExitStatement{Tenure: 2, BaseSize: 9, Target: b.st.Policy.Standbys[2]}}
+		return b
+	}
+	open := alarmsAt(exitFirst(true), 165, false)
+	if len(open) != 1 || !strings.Contains(open[0], "HANDOFF: the relay's first notice of tenure 2 is alice's exit to "+
+		"sb-c at entry 9, received at round 160, before sb-b") || !strings.Contains(open[0], "from round 158") ||
+		!strings.Contains(open[0], "not on sb-b") || strings.Contains(open[0], "--remove") {
+		t.Fatalf("an exit while the witness held the final checkpoint: %q", open)
+	}
+	if open := alarmsAt(exitFirst(false), 165, false); len(open) != 1 ||
+		!strings.Contains(open[0], "STANDBY sb-b hasn't taken") {
+		t.Fatalf("an exit after a final checkpoint the witness cosigned at once: %q", open)
 	}
 }
 

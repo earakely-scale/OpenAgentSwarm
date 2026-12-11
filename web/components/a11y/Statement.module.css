@@ -1,0 +1,506 @@
+/* /accessibility: the statement, its settings, its exceptions and every criterion. */
+
+.page {
+  padding-top: 40px;
+  padding-bottom: 24px;
+}
+
+.head {
+  max-width: 860px;
+}
+
+.head h1 {
+  margin-top: 10px;
+  font-size: clamp(32px, 5vw, 50px);
+  font-weight: 800;
+}
+
+.lede {
+  margin-top: 14px;
+  font-size: 17.5px;
+  color: var(--text-2);
+  max-width: 44em;
+}
+
+/* In short: the facts, and how the criteria divide. */
+
+.facts {
+  margin-top: 32px;
+  padding: 22px 24px;
+}
+
+.facts dl {
+  margin: 0;
+  display: grid;
+  gap: 14px 28px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+
+.facts dt {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.facts dd {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.facts dd b {
+  color: var(--text);
+}
+
+.facts a {
+  color: var(--amber-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber-2) 40%, transparent);
+  text-underline-offset: 2px;
+}
+
+.meter {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  margin-top: 22px;
+}
+
+.meter i {
+  border-radius: 3px;
+  min-width: 6px;
+}
+
+.supports {
+  --tone: var(--ok);
+}
+
+.partial {
+  --tone: var(--warn);
+}
+
+.na {
+  --tone: var(--text-3);
+}
+
+.meter i,
+.legend i {
+  background: var(--tone);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.legend b {
+  color: var(--text);
+}
+
+/* Sections */
+
+.section {
+  margin-top: 56px;
+}
+
+.section > h2 {
+  font-size: 26px;
+}
+
+.intro {
+  margin-top: 10px;
+  max-width: 46em;
+  color: var(--text-2);
+}
+
+/* The settings */
+
+.settings {
+  margin-top: 18px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+
+.setting {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.switch {
+  flex: none;
+  position: relative;
+  width: 46px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 999px;
+  border: 1px solid var(--field);
+  background: var(--ink-2);
+  cursor: pointer;
+  padding: 0;
+}
+
+.switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition: transform 0.15s ease;
+}
+
+.switch[aria-checked="true"] {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+
+.switch[aria-checked="true"] i {
+  transform: translateX(18px);
+  background: var(--amber-ink);
+}
+
+/* With the system's own colours forced, the knob and an on switch's fill keep them, so the state still shows. */
+@media (forced-colors: active) {
+  .switch {
+    forced-color-adjust: none;
+    background: Canvas;
+    border-color: CanvasText;
+  }
+
+  .switch i {
+    background: CanvasText;
+  }
+
+  .switch[aria-checked="true"] {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .switch[aria-checked="true"] i {
+    background: HighlightText;
+  }
+
+  .switch:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+.settingName {
+  display: block;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.settingSays {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.settingSays kbd {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 0 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  color: var(--text);
+}
+
+/* How it was tested */
+
+.methods {
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  counter-reset: method;
+}
+
+.methods li {
+  counter-increment: method;
+  position: relative;
+  padding: 16px 18px 16px 52px;
+  background: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.methods li::before {
+  content: counter(method);
+  position: absolute;
+  left: 16px;
+  top: 15px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--amber);
+  border: 1px solid color-mix(in srgb, var(--amber) 50%, var(--line));
+}
+
+.methods h3 {
+  font-size: 16px;
+}
+
+.methods p {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.split {
+  margin-top: 24px;
+  display: grid;
+  gap: 20px 40px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+}
+
+.small {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.plain {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+.plain li + li {
+  margin-top: 8px;
+}
+
+.plain b {
+  color: var(--text);
+}
+
+/* Known exceptions */
+
+.exceptions {
+  margin-top: 18px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+
+.exception {
+  padding: 18px 20px;
+  border-color: color-mix(in srgb, var(--warn) 35%, var(--line));
+  scroll-margin-top: 12px;
+}
+
+.exception h3 {
+  font-size: 17px;
+}
+
+.exception p {
+  margin-top: 8px;
+  font-size: 14.5px;
+  color: var(--text-2);
+}
+
+.against {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.against a,
+.note a,
+.aside a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--amber-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber-2) 40%, transparent);
+  text-underline-offset: 2px;
+}
+
+.instead b {
+  color: var(--text);
+}
+
+/* Every criterion */
+
+.principle {
+  margin-top: 28px;
+}
+
+.principle h3 {
+  font-size: 20px;
+}
+
+.principle h3 span {
+  font-family: var(--font-body);
+  font-size: 14.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-3);
+  margin-left: 8px;
+}
+
+.criteria {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  overflow: hidden;
+}
+
+.criterion {
+  display: grid;
+  grid-template-columns: 4.2em minmax(0, 1fr) auto;
+  gap: 2px 14px;
+  align-items: baseline;
+  padding: 12px 18px;
+  scroll-margin-top: 12px;
+}
+
+.criterion + .criterion {
+  border-top: 1px solid var(--line);
+}
+
+.criterion:target {
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+}
+
+.cid {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.cname {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.cname a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cname a:hover {
+  color: var(--amber-2);
+}
+
+.level {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 5px;
+  color: var(--text-2);
+}
+
+.status {
+  justify-self: end;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--tone);
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--tone) 50%, var(--line));
+}
+
+.note {
+  grid-column: 2 / -1;
+  font-size: 14px;
+  color: var(--text-2);
+  max-width: 62em;
+}
+
+@media (max-width: 640px) {
+  .criterion {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px 14px;
+  }
+
+  .cid {
+    grid-column: 1 / -1;
+  }
+
+  .note {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Report a problem */
+
+.report {
+  margin-top: 64px;
+  padding: 24px;
+  border-color: color-mix(in srgb, var(--amber) 35%, var(--line));
+}
+
+.report h2 {
+  font-size: 24px;
+}
+
+.report > p {
+  margin-top: 10px;
+  max-width: 46em;
+  color: var(--text-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.report .aside {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--text-3);
+}

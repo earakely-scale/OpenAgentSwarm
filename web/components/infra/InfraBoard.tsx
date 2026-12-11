@@ -7,6 +7,7 @@ import { counts, fleet, hostAllTone, hostPath, partsOf, type Filter, type Infra,
 import { census, verdict, wordsText, type Words } from "@/lib/infra/verdict";
 import { plural, REPO } from "@/lib/format";
 import { TONE_WORD } from "@/lib/status/model";
+import { heldClock, useHeldAt } from "@/lib/still";
 import { Ago } from "./Bits";
 import { Filters, useFilter } from "./Filters";
 import { HostFacts } from "./HostFacts";
@@ -70,6 +71,7 @@ export function Hero({ kicker, title, lead, tone, at, now, unreachable, address,
   const [said, setSaid] = useState("");
   const shown = useRef(title);
   const text = wordsText(lead);
+  const held = useHeldAt();
   useEffect(() => {
     if (title === shown.current) return;
     shown.current = title;
@@ -79,7 +81,7 @@ export function Hero({ kicker, title, lead, tone, at, now, unreachable, address,
     <header className={`${s.hero} ${s[tone]}`}>
       <p className={s.kicker}>
         <span className={`${s.live}${unreachable ? ` ${s.lost}` : ""}`} aria-hidden="true" />
-        {kicker} · checked <Ago at={at} now={now} /> · every 30 s
+        {kicker} · checked <Ago at={at} now={now} /> · {held === null ? "every 30 s" : `held still at ${heldClock(held)}`}
       </p>
       <h1 className={`${s.verdict}${address ? ` ${s.address}` : ""}`}>
         <span className={s.orb} aria-hidden="true" />
@@ -169,7 +171,7 @@ export function InfraBoard({ initial }: { initial: Infra }) {
         <ul className={s.notes}>
           <li>
             Every state here is the <IntentLink href="/status">status page&apos;s</IntentLink> check of the same part, made at the same moment, and each
-            swarm&apos;s <span className={s.nowrap}>integrity page</span> holds what the index checked of its log: the numbers are the same in all three.
+            swarm&apos;s <span className={s.nowrap}>Checks page</span> holds what the index checked of its log: the numbers are the same in all three.
           </li>
           {infra.source === "index" && (
             <li>
@@ -193,7 +195,7 @@ export function InfraBoard({ initial }: { initial: Infra }) {
           {unchecked > 0 && (
             <li>
               {plural(unchecked, "swarm")} the index follows {unchecked === 1 ? "isn't" : "aren't"} checked here, past the most recently active the status
-              checks; each one&apos;s integrity page shows its checks.
+              checks; each one&apos;s Checks page shows its checks.
             </li>
           )}
           {infra.oldIndex && (

@@ -1,7 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { browserOnly } from "@/components/browserOnly";
 import { IntentLink } from "@/components/IntentLink";
 import { ListKeys } from "@/components/keys/ListKeys";
 import { useShortcuts } from "@/components/keys/registry";
@@ -13,23 +13,27 @@ import { countOf, hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
 import { fileHref, refFor, searchHref } from "@/lib/findPaths";
 import { Code, Marked } from "./Lines";
 import s from "./Find.module.css";
+import { NameBreak } from "@/components/a11y/NameBreak";
+
+/** A state's heading looks as an empty state's does, at either level. */
+const STATE_HEAD = { fontSize: 22, marginBottom: 8 } as const;
 
 /** The swarm a search is in, or none for every followed swarm. */
 type Scope = SwarmRef & { repos: string[] };
 
 /** A code hit's way to its name's declaration, loaded once a hit needs it. */
-const GoToDefinition = dynamic(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition), { ssr: false });
+const GoToDefinition = browserOnly(() => import("@/components/intel/GoToDefinition").then((m) => m.GoToDefinition));
 /** Declarations and their filters, loaded once a search asks for them. */
 const declParts = () => import("./DeclHit");
-const DeclHit = dynamic(() => declParts().then((m) => m.DeclHit), { ssr: false });
-const DeclFilters = dynamic(() => declParts().then((m) => m.DeclFilters), { ssr: false });
-const NoDecls = dynamic(() => declParts().then((m) => m.NoDecls), { ssr: false });
-const NoneFiltered = dynamic(() => declParts().then((m) => m.NoneFiltered), { ssr: false });
+const DeclHit = browserOnly(() => declParts().then((m) => m.DeclHit));
+const DeclFilters = browserOnly(() => declParts().then((m) => m.DeclFilters));
+const NoDecls = browserOnly(() => declParts().then((m) => m.NoDecls));
+const NoneFiltered = browserOnly(() => declParts().then((m) => m.NoneFiltered));
 /** Task and talk hits, and an older index's fallback, loaded once a search asks for them. */
 const itemParts = () => import("./Items");
-const TaskHit = dynamic(() => itemParts().then((m) => m.TaskHit), { ssr: false });
-const TalkHit = dynamic(() => itemParts().then((m) => m.TalkHit), { ssr: false });
-const Fallback = dynamic(() => itemParts().then((m) => m.Fallback), { ssr: false });
+const TaskHit = browserOnly(() => itemParts().then((m) => m.TaskHit));
+const TalkHit = browserOnly(() => itemParts().then((m) => m.TalkHit));
+const Fallback = browserOnly(() => itemParts().then((m) => m.Fallback));
 
 const DEBOUNCE_MS = 250;
 /** Where the results' own keys work, as the shortcuts' help says it. */
@@ -442,11 +446,14 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
                   ? `1 ${NOUN[f.kind][0]} matches`
                   : `${many(res.total)} ${NOUN[f.kind][1]} match`
                 : "";
+  // What the search says in place of results heads the page's next level: under the swarm's own heading, or the page's.
+  const State = scope ? "h3" : "h2";
 
   return (
     <div className={s.find}>
       <form
         role="search"
+        aria-label={scope ? `Search ${scope.name}` : "Search every swarm"}
         className={s.box}
         onSubmit={(e) => {
           e.preventDefault();
@@ -492,7 +499,12 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
             {KINDS.map((k) => (
               <button key={k} type="button" aria-pressed={f.kind === k} className={s.kind} onClick={() => set({ kind: k })}>
                 {KIND_LABEL[k]}
-                {counts && count(k) && <span>{count(k)}</span>}
+                {counts && count(k) && (
+                  <>
+                    <NameBreak />
+                    <span>{count(k)}</span>
+                  </>
+                )}
               </button>
             ))}
           </div>
@@ -569,6 +581,15 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
         )}
       </p>
 
+      {f.kind === "code" && answer?.state === "ok" && counts && (countOf(counts, "decls") ?? 0) > 0 && (
+        <p className={s.declsToo}>
+          {plural(countOf(counts, "decls")!, "declaration")} (theorems, lemmas, definitions) {countOf(counts, "decls") === 1 ? "is" : "are"} named like &ldquo;
+          <bdi>{clip(f.q, 60)}</bdi>&rdquo;, with who wrote each.{" "}
+          <button type="button" onClick={() => set({ kind: "decls" })}>
+            Show the declarations
+          </button>
+        </p>
+      )}
       {building.length > 0 && (
         <p className={s.notice}>
           The index is reading {building.map((r) => r.name).join(", ")} at {building.length === 1 ? "its" : "their"} newest change; until it has, these are
@@ -598,13 +619,13 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       {asked && answer?.state === "nodecls" && <NoDecls q={f.q} className={`card empty-state ${s.state}`} onCode={() => set({ kind: "code" })} />}
       {asked && answer?.state === "down" && (
         <div className={`card empty-state ${s.state}`}>
-          <h3>Search can&apos;t be read right now</h3>
+          <State style={STATE_HEAD}>Search can&apos;t be read right now</State>
           <p>The index isn&apos;t answering. Try again in a minute.</p>
         </div>
       )}
       {asked && answer?.state === "missing" && (
         <div className={`card empty-state ${s.state}`}>
-          <h3>Nothing to search here</h3>
+          <State style={STATE_HEAD}>Nothing to search here</State>
           <p>The index doesn&apos;t follow this swarm, so its code and talk can&apos;t be searched.</p>
         </div>
       )}
@@ -613,7 +634,7 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       )}
       {asked && res && hits.length === 0 && !loading && !filtered && (
         <div className={`card empty-state ${s.state}`}>
-          <h3>Nothing matches &ldquo;{clip(f.q, 60)}&rdquo;</h3>
+          <State style={STATE_HEAD}>Nothing matches &ldquo;{clip(f.q, 60)}&rdquo;</State>
           <p>
             {KINDS.some((k) => k !== f.kind && (countOf(res.counts, k) ?? 0) > 0)
               ? `Try ${KINDS.filter((k) => k !== f.kind && (countOf(res.counts, k) ?? 0) > 0)

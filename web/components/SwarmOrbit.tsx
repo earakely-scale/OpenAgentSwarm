@@ -3,30 +3,13 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { clip, harness, plural } from "@/lib/format";
 import { frameStep } from "@/lib/frame";
-import {
-  eventsOf,
-  layout,
-  MAX_MEMBERS,
-  MAX_NAMED,
-  MAX_OPEN,
-  nowSnap,
-  rankMembers,
-  replayStart,
-  replayTo,
-  ringInitials,
-  ringOrder,
-  TALL,
-  TONE,
-  WIDE,
-  type Ev,
-  type Geo,
-  type OrbitMember,
-  type OrbitState,
-  type OrbitTask,
-  type Snap,
-} from "@/lib/orbit";
+import { layout, MAX_MEMBERS, MAX_NAMED, MAX_OPEN, nowSnap, rankMembers, ringInitials, ringOrder, TALL, TONE, WIDE, type Ev, type Geo, type OrbitMember, type OrbitState, type OrbitTask, type Snap } from "@/lib/orbit";
+import type { Replay } from "@/lib/orbitReplay";
 import type { Counts } from "@/lib/live";
-import type { Timeline } from "@/lib/types";
+import type { Flash, ReplayCtl } from "./orbit/OrbitReplay";
+import { stillQuery } from "@/lib/still";
+import { useEscape } from "./a11y/useEscape";
+import { PlayMark } from "@/components/a11y/PlayMark";
 
 export type { OrbitMember, OrbitTask };
 
@@ -38,32 +21,12 @@ export type OrbitMoment = { snap: Snap; played?: Ev[]; jump?: boolean };
 
 const unchanging = () => () => {};
 
-type Flash = { key: number; task: string; from: string; color: string };
 type NameSpot = { x: number; y: number; anchor: "start" | "middle" | "end"; chars: number };
 
-const REPLAY_SECONDS = 60;
-/** How often a playing replay redraws its dots; the animation loop moves them every frame in between. */
-const PAINT_MS = 100;
+/** The replay, its engine and its controls, loaded when a reader first reaches for it: most visits never do. */
+type Engine = typeof import("./orbit/OrbitReplay");
+const loadEngine = () => import("./orbit/OrbitReplay");
 
-const VERB: Record<string, string> = {
-  created: "created",
-  claimed: "claimed",
-  submitted: "submitted",
-  accepted: "accepted",
-  sent_back: "sent back",
-  reopened: "reopened",
-  released: "let go of",
-};
-
-/** How many events are at or before virtual time v, counted from a nearby answer. */
-function cursorAt(events: Ev[], v: number, from = 0): number {
-  let c = Math.max(0, Math.min(from, events.length));
-  while (c > 0 && events[c - 1].v > v) c--;
-  while (c < events.length && events[c].v <= v) c++;
-  return c;
-}
-
-const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 const round = (v: number) => Math.round(v * 100) / 100;
 
 /**
@@ -159,6 +122,7 @@ export function SwarmOrbit({
   counts: all,
   compact,
   moment,
+  lateTitles,
 }: {
   name: string;
   base: string;
@@ -175,11 +139,13 @@ export function SwarmOrbit({
    * as often as not, and at a big swarm's size they'd be most of the page.
    */
   moment?: OrbitMoment;
+  /** The titles of work `tasks` names without one, read once the page has loaded. */
+  lateTitles?: ReadonlyMap<string, string>;
 }) {
   const inBrowser = useSyncExternalStore(unchanging, () => true, () => false);
   const [placed, setPlaced] = useState<Map<string, number>>();
   const live = useMemo(() => nowSnap(tasks, members, placed), [tasks, members, placed]);
-  const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title])), [tasks]);
+  const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title || lateTitles?.get(t.id) || ""])), [tasks, lateTitles]);
   const [mode, setMode] = useState<"live" | "loading" | "replay" | "error">("live");
   const [events, setEvents] = useState<Ev[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -188,12 +154,20 @@ export function SwarmOrbit({
   const [flashes, setFlashes] = useState<Flash[]>([]);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
+  useEscape(
+    !!hover || !!focus,
+    useCallback(() => {
+      setHover(null);
+      setFocus(null);
+    }, []),
+  );
   const [replayTitles, setReplayTitles] = useState<Map<string, string>>(new Map());
 
-  // The replay is played on in place as its cursor moves; React draws it at most every PAINT_MS while it plays.
-  const replayRef = useRef(replayStart());
+  // The replay is played on in place as its cursor moves; React draws it a few times a second while it plays.
+  const engine = useRef<Engine>(undefined);
+  const replayRef = useRef<Replay>(undefined);
   // The last frame is the swarm as it is now: some changes (a lapsed lease, a rebase, a member leaving) write no post.
-  const snap = moment ? moment.snap : mode === "replay" && cursor < events.length ? replayRef.current.snap : live;
+  const snap = moment ? moment.snap : mode === "replay" && cursor < events.length && replayRef.current ? replayRef.current.snap : live;
 
   // The ring's agents keep their slots across refreshes; only those that drop out of the busiest give theirs up.
   const ringRef = useRef<string[] | undefined>(undefined);
@@ -226,6 +200,10 @@ export function SwarmOrbit({
   snapRef.current = snap;
   const liveRef = useRef(live);
   liveRef.current = live;
+  const ctl = useMemo<ReplayCtl>(
+    () => ({ vt, cursor: cursorRef, replay: replayRef, pending, flashKey, snap: snapRef, live: liveRef, kick, scrub: scrubRef, clock: clockRef, setCursor, setFlashes, setPlaying }),
+    [],
+  );
 
   // Live: work that changed since the last refresh draws its arc, an accept from its reviewer, a new claim or a sent-back
   // one from its agent, a submission from its worker.
@@ -273,7 +251,7 @@ export function SwarmOrbit({
   }, []);
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mq = stillQuery();
     const onMotion = () => {
       reduce.current = mq.matches;
       kick.current();
@@ -359,61 +337,11 @@ export function SwarmOrbit({
   useEffect(() => kick.current(moment?.jump), [snap, cursor, moment]);
   useEffect(() => kick.current(true), [geo, big]);
 
-  // The replay's clock: advances virtual time, plays each event it passes, and lets React redraw a few times a second.
-  useEffect(() => {
-    if (mode !== "replay" || !playing || !events.length) return;
-    let raf = 0;
-    let last = performance.now();
-    let painted = 0;
-    let dirty = false;
-    const rate = (total / (REPLAY_SECONDS * 1000)) * speed;
-    const paint = () => {
-      dirty = false;
-      setCursor(cursorRef.current);
-      const fresh = pending.current.splice(0);
-      if (fresh.length) setFlashes((f) => [...f, ...fresh].slice(-8));
-    };
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      const dt = frameStep(now, last, 64);
-      last = now;
-      vt.current = Math.min(total, vt.current + dt * rate);
-      const from = cursorRef.current;
-      const c = cursorAt(events, vt.current, from);
-      if (scrubRef.current) scrubRef.current.value = String(Math.round(vt.current));
-      if (clockRef.current) clockRef.current.textContent = clockAt(events, vt.current, c - 1);
-      if (c !== from) {
-        for (let i = from; i < c; i++) {
-          const e = events[i];
-          if ((e.kind === "accepted" || e.kind === "sent_back") && e.task && e.actor)
-            pending.current.push({ key: ++flashKey.current, task: e.task, from: e.actor, color: e.kind === "accepted" ? "var(--amber)" : "var(--bad)" });
-        }
-        pending.current = pending.current.slice(-8);
-        cursorRef.current = c;
-        replayRef.current = replayTo(replayRef.current, events, c);
-        snapRef.current = c < events.length ? replayRef.current.snap : liveRef.current;
-        kick.current();
-        dirty = true;
-      }
-      const done = vt.current >= total;
-      if (dirty && (done || now - painted >= PAINT_MS)) {
-        painted = now;
-        paint();
-      }
-      if (done) setPlaying(false);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      if (dirty) paint();
-    };
-  }, [mode, playing, events, total, speed]);
-
   async function replay() {
-    if (events.length) {
+    if (events.length && engine.current) {
       vt.current = 0;
       cursorRef.current = 0;
-      replayRef.current = replayStart();
+      replayRef.current = engine.current.replayStart();
       pending.current = [];
       setFlashes([]);
       setCursor(0);
@@ -423,20 +351,15 @@ export function SwarmOrbit({
     }
     setMode("loading");
     try {
-      const res = await fetch(timelineUrl);
-      if (!res.ok) throw new Error(String(res.status));
-      const tl = (await res.json()) as Timeline;
-      const ev = eventsOf(tl, live);
-      if (!ev.length) throw new Error("empty");
-      const end = replayTo(replayStart(), ev, ev.length);
-      const core = new Map<string, number>();
-      for (const [id, t] of end.snap.tasks) if (t.s === "accepted" && t.order !== undefined) core.set(id, t.order);
-      setPlaced(core);
-      setReplayTitles(new Map(tl.tasks.map((t) => [t.id, t.title])));
-      setEvents(ev);
+      const [res, R] = await Promise.all([fetch(timelineUrl), engine.current ?? loadEngine()]);
+      engine.current = R;
+      const got = await R.readReplay(res, live);
+      setPlaced(got.placed);
+      setReplayTitles(got.titles);
+      setEvents(got.events);
       vt.current = 0;
       cursorRef.current = 0;
-      replayRef.current = replayStart();
+      replayRef.current = R.replayStart();
       setCursor(0);
       setMode("replay");
       setPlaying(true);
@@ -457,15 +380,6 @@ export function SwarmOrbit({
     if (mode !== "replay") return replay();
     if (vt.current >= total) return replay();
     setPlaying((p) => !p);
-  }
-
-  function scrub(v: number) {
-    vt.current = v;
-    const c = cursorAt(events, v, cursorRef.current);
-    cursorRef.current = c;
-    replayRef.current = replayTo(replayRef.current, events, c);
-    setCursor(c);
-    if (clockRef.current) clockRef.current.textContent = clockAt(events, v, c - 1);
   }
 
   const view = layout(order, snap, 0, big, geo);
@@ -516,7 +430,7 @@ export function SwarmOrbit({
           compact ? 28 : narrow ? 30 : 21,
         )
       : undefined;
-  const ticker = mode === "replay" ? events.slice(Math.max(0, cursor - 4), cursor).reverse() : [];
+  const R = mode === "replay" ? engine.current : undefined;
   const hoverTask = hover ? snap.tasks.get(hover.id) : undefined;
   const label = `${name}: ${plural(mode === "replay" || moment ? shownMembers.length + leftOut : order.length, "agent")}, ${counts.accepted} tasks accepted, ${counts.claimed} in progress, ${counts.submitted} in review, ${counts.open} open${counts.human ? `, ${counts.human} ${counts.human === 1 ? "needs" : "need"} a person` : ""}`;
   const inked = (r: number, chars: number) => ({ "--s": (Math.min(1, r / (24 * big)) * (chars > 2 ? 0.78 : 1)).toFixed(2) }) as CSSProperties;
@@ -668,28 +582,16 @@ export function SwarmOrbit({
         )}
         {hover && hoverTask && (
           <div className={`orbit-tip${hover.y < H * 0.25 ? " below" : ""}`} style={{ left: `${(hover.x / W) * 100}%`, top: `${(hover.y / H) * 100}%` }} role="tooltip">
-            <b>{clip(allTitles.get(hover.id) ?? hover.id, 90)}</b>
+            <b>{clip(allTitles.get(hover.id) || hover.id, 90)}</b>
             <span>
               {hoverTask.s === "claimed" ? `held by ${hoverTask.who}` : hoverTask.s === "submitted" ? `in review, by ${hoverTask.who}` : hoverTask.s === "accepted" ? "accepted" : hoverTask.s === "human" ? "waiting for a person" : "open"}
             </span>
           </div>
         )}
-        {mode === "replay" && (
-          <span ref={clockRef} className="orbit-bigclock mono" aria-hidden="true">
-            {events.length ? clockAt(events, 0) : ""}
-          </span>
-        )}
+        {R && <R.ReplayClock ctl={ctl} events={events} />}
         </div>
-        {mode === "replay" && !moment && (
-          <div className="orbit-ticker" aria-live={playing ? "off" : "polite"}>
-            {ticker.map((e, i) => (
-              <div key={cursor - 1 - i} className={i === 0 ? "tick-now" : undefined}>
-                <time>{hhmm(e.at)}</time> <b>{clip(e.actor ?? "", 20)}</b>{" "}
-                {e.kind === "joined" ? "joined the swarm" : <>{VERB[e.kind] ?? e.kind} <q>{clip(replayTitles.get(e.task ?? "") ?? e.task ?? "", 54)}</q></>}
-              </div>
-            ))}
-          </div>
-        )}
+        {R && !moment && <R.ReplayTicker events={events} cursor={cursor} titles={replayTitles} playing={playing} />}
+        {R && playing && <R.ReplayDriver ctl={ctl} events={events} speed={speed} />}
       </div>
       {!moment && <figcaption className="orbit-bar">
         {compact && (
@@ -722,61 +624,27 @@ export function SwarmOrbit({
             type="button"
             className={`btn btn-sm${mode === "replay" ? "" : " btn-primary"}`}
             onClick={primary}
+            onPointerEnter={() => void loadEngine()}
+            onFocus={() => void loadEngine()}
             aria-busy={mode === "loading" || undefined}
           >
             {mode === "loading"
               ? "Loading the history…"
               : mode !== "replay"
-                ? "▶ Replay its history"
+                ? <PlayMark>Replay its history</PlayMark>
                 : playing
                   ? "Pause"
                   : vt.current >= total
                     ? "Replay again"
                     : "Play"}
           </button>
-          {mode === "replay" ? (
-            <>
-              <input
-                ref={scrubRef}
-                type="range"
-                min={0}
-                max={Math.max(1, Math.round(total))}
-                step={Math.max(1, Math.round(total / 200))}
-                defaultValue={0}
-                aria-label="Replay position"
-                aria-valuetext={cursor > 0 && events[cursor - 1] ? `${new Date(events[cursor - 1].at).toISOString().slice(5, 16).replace("T", " ")} UTC` : "the start"}
-                onChange={(e) => {
-                  setPlaying(false);
-                  scrub(Number(e.target.value));
-                }}
-              />
-              <button type="button" className="btn btn-sm" onClick={() => setSpeed((s) => (s >= 4 ? 1 : s * 2))} aria-label={`Replay speed, ${speed}×`}>
-                {speed}×
-              </button>
-              <button type="button" className="btn btn-sm" onClick={backToLive}>
-                Live
-              </button>
-            </>
+          {R ? (
+            <R.ReplayControls ctl={ctl} events={events} cursor={cursor} speed={speed} setSpeed={setSpeed} onLive={backToLive} />
           ) : (
-            <>
-              {mode === "error" && <span className="faint">The history isn&apos;t available from this index yet.</span>}
-            </>
+            mode === "error" && <span className="faint">The history isn&apos;t available from this index yet.</span>
           )}
         </div>
       </figcaption>}
     </figure>
   );
-}
-
-/** The replay's clock in UTC: the real time between the two events around a virtual time, looked for from `from`. */
-function clockAt(events: Ev[], v: number, from = 0): string {
-  if (!events.length) return "";
-  let i = Math.max(0, Math.min(from, events.length - 1));
-  while (i > 0 && events[i].v > v) i--;
-  while (i < events.length - 1 && events[i + 1].v <= v) i++;
-  const a = events[i];
-  const b = events[Math.min(i + 1, events.length - 1)];
-  const f = b.v > a.v ? Math.min(1, Math.max(0, (v - a.v) / (b.v - a.v))) : 0;
-  const t = a.at + (b.at - a.at) * f;
-  return `${new Date(t).toISOString().slice(5, 16).replace("T", " ")} UTC`;
 }

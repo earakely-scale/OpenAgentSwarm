@@ -1,10 +1,11 @@
 "use client";
 
 import { IntentLink } from "./IntentLink";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ago, clip, namesText, plain } from "@/lib/format";
+import { replaceAddress } from "@/lib/landing";
 import { isTaskEvent } from "@/lib/liveEvent";
 import type { LiveEvent } from "@/lib/live";
 import { accepts, foldTask, foldTasks, rebased, type TaskFold } from "@/lib/liveFold";
@@ -18,7 +19,11 @@ import { LiveBar, tell } from "./live/Tell";
 import { useFeed } from "./live/useFeed";
 import { useSteady } from "./live/useSteady";
 import { Waiting } from "./live/Waiting";
-import { TaskMap } from "./TaskMap";
+import { NameBreak } from "@/components/a11y/NameBreak";
+
+/** The map of tasks, which few readers open, loaded as its tab is reached for. */
+const loadMap = () => import("./TaskMap");
+const TaskMap = lazy(() => loadMap().then((m) => ({ default: m.TaskMap })));
 
 const TONE: Record<string, [string, string]> = {
   open: ["open", ""],
@@ -113,7 +118,6 @@ export function TaskBrowser({
   /** The swarm's lease, in seconds: a claim the feed brings runs out after it. */
   lease?: number;
 }) {
-  const router = useRouter();
   const path = usePathname();
   const [heard, setHeard] = useState(0);
   const folded = useRef<TaskFold | undefined>(undefined);
@@ -152,7 +156,9 @@ export function TaskBrowser({
     const search = next.toString();
     known.current = search;
     setQuery(search);
-    router.replace(`${path}${search ? `?${search}` : ""}`, { scroll: false });
+    // Written as the page's own address, as every filter is: a navigation of the router to it would read the page
+    // again and scroll it to its top, from under a reader who left the words box for a row or Show more.
+    replaceAddress(`${path}${search ? `?${search}` : ""}`);
   };
   const f: Filter = useMemo(() => ({ status: filter.key, starters, q: q.trim() }), [filter.key, starters, q]);
   const whole = useMemo(() => (paged ? [] : filtered(tasks, f)), [paged, tasks, f]);
@@ -269,6 +275,7 @@ export function TaskBrowser({
           {FILTERS.filter((f) => tabs.has(f.key) || f.key === filter.key).map((f) => (
             <button key={f.key} role="tab" aria-selected={f.key === filter.key} onClick={() => set("status", f.key)}>
               {f.label}
+              <NameBreak />
               <span className={steady.num}>{count(f)}</span>
             </button>
           ))}
@@ -280,9 +287,11 @@ export function TaskBrowser({
                 List
               </button>
               <button role="tab" aria-selected={view === "plans"} onClick={() => set("view", "plans")}>
-                By plan<span>{plans}</span>
+                By plan
+                <NameBreak />
+                <span>{plans}</span>
               </button>
-              <button role="tab" aria-selected={view === "map"} onClick={() => set("view", "map")}>
+              <button role="tab" aria-selected={view === "map"} onClick={() => set("view", "map")} onPointerEnter={() => void loadMap()} onFocus={() => void loadMap()}>
                 Map
               </button>
             </div>
@@ -311,13 +320,15 @@ export function TaskBrowser({
           waiting("the plans", planView)
         )
       ) : view === "map" ? (
-        !paged ? (
-          <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} />
-        ) : mapped ? (
-          <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} />
-        ) : (
-          waiting("the map", mapView)
-        )
+        <Suspense fallback={waiting("the map", { busy: true, retry: () => {} })}>
+          {!paged ? (
+            <TaskMap tasks={tasks} base={base} harnesses={harnesses} matches={isFiltered ? whole : undefined} level={2} />
+          ) : mapped ? (
+            <TaskMap tasks={mapped.tasks} base={base} harnesses={harnesses} matches={mapMatches && mapped.tasks.filter((t) => mapMatches.has(t.id))} totals={mapped} level={2} />
+          ) : (
+            waiting("the map", mapView)
+          )}
+        </Suspense>
       ) : paged && !remote ? (
         waiting("the tasks", list)
       ) : rowsShown.length === 0 ? (

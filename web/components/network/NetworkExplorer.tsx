@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { replaceAddress } from "@/lib/landing";
@@ -10,20 +9,20 @@ import { factsOf, sameTasks, type Seg } from "@/lib/collabStory";
 import { clip, harness, initials, plural } from "@/lib/format";
 import { frameStep } from "@/lib/frame";
 import type { Bin } from "@/lib/history";
+import { browserOnly } from "../browserOnly";
 import { IntentLink } from "../IntentLink";
 import { Scrubber, type ScrubMark, type Tick } from "../Scrubber";
 import type { Side } from "./NetworkCanvas";
 import { PairsTable } from "./PairsTable";
 import s from "./Network.module.css";
+import { isStill } from "@/lib/still";
 
-const NetworkCanvas = dynamic(() => import("./NetworkCanvas"), {
-  ssr: false,
-  loading: () => (
-    <div className={s.stageWrap}>
-      <div className={s.stageWait}>Drawing the network…</div>
-    </div>
-  ),
-});
+const NetworkCanvas = browserOnly(
+  () => import("./NetworkCanvas").then((m) => m.default),
+  <div className={s.stageWrap}>
+    <div className={s.stageWait}>Drawing the network…</div>
+  </div>,
+);
 
 const KIND_CLASS = [s.accept, s.sendback, s.build, s.side];
 
@@ -138,7 +137,7 @@ export function NetworkExplorer({ c, base, name, note }: { c: Collab; base: stri
   };
 
   useEffect(() => {
-    setCanPlay(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+    setCanPlay(!isStill());
     const h = location.hash;
     const a = /(?:^#|&)a=([^&]+)/.exec(h);
     if (a) {
@@ -339,7 +338,7 @@ export function NetworkExplorer({ c, base, name, note }: { c: Collab; base: stri
           onPick={pick}
           onOpen={open}
           idPrefix="agent-node"
-          hint="Hover an agent to see its ties, click to open it, drag to move it; Ctrl or ⌘ and scroll to zoom."
+          hint="Hover an agent to see its ties, click to open it, drag to move it; double-click a spot to bring it closer, or Ctrl or ⌘ and scroll to zoom."
         >
           {focus !== null && agg.active[focus] ? (
             <Card c={c} agg={agg} i={focus} groups={groups} bridges={bridges} side={side} base={base} touched={touched && focus === sel} onClose={sel === focus ? () => setSel(null) : undefined} />

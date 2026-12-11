@@ -24,28 +24,42 @@ function setOnly<T extends object>(o: T): T {
   return o;
 }
 
+/** A task as a live page holds it. Of accepted work, the bulk of a big swarm's set, a page reads only who did it, who
+ * accepted it and when: the orbit's core, and what the offline page keeps. */
 const live = (t: Task): LiveTask =>
-  setOnly({
-    id: t.id,
-    title: clip(t.title, TITLE),
-    status: t.status,
-    claimant: t.claimant,
-    worker: t.worker,
-    reviewer: t.reviewer,
-    starter: t.starter,
-    send_backs: t.send_backs,
-    claimed_at: t.claimed_at,
-    submitted_at: t.submitted_at,
-    accepted_at: t.accepted_at,
-  });
+  setOnly(
+    t.status === "accepted"
+      ? { id: t.id, title: clip(t.title, TITLE), status: t.status, worker: t.worker, reviewer: t.reviewer, accepted_at: t.accepted_at }
+      : {
+          id: t.id,
+          title: clip(t.title, TITLE),
+          status: t.status,
+          claimant: t.claimant,
+          worker: t.worker,
+          reviewer: t.reviewer,
+          starter: t.starter,
+          send_backs: t.send_backs,
+          claimed_at: t.claimed_at,
+          submitted_at: t.submitted_at,
+          accepted_at: t.accepted_at,
+        },
+  );
 
 const newest = (k: "accepted_at" | "updated") => (a: Task, b: Task) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
+
+/** The accepted work a live page holds, its orbit's core: the newest, oldest first. */
+const acceptedCore = (tasks: Task[]) =>
+  tasks
+    .filter((t) => t.status === "accepted")
+    .sort(newest("accepted_at"))
+    .slice(0, HOLD.accepted)
+    .reverse();
 
 /** The tasks a live page holds, in the order the orbit places them: its core's oldest accepted work first. */
 export function liveTasks(d: Detail): LiveTask[] {
   const by = (s: string) => d.task_list.filter((t) => t.status === s);
   const byId = (a: Task, b: Task) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const accepted = by("accepted").sort(newest("accepted_at")).slice(0, HOLD.accepted).reverse();
+  const accepted = acceptedCore(d.task_list);
   // The ring shows the work waiting for a person first, then open work, both by id; a few past it take a claimed one's place.
   const ring = [...by("needs-human").sort(byId), ...by("open").sort(byId)].slice(0, HOLD.ring);
   const perAgent = new Map<string, number>();
@@ -63,6 +77,10 @@ export function liveTasks(d: Detail): LiveTask[] {
           .slice(0, HOLD.held);
   return [...held, ...ring, ...accepted].map(live);
 }
+
+/** The titles of the accepted work a live page holds, as a page whose document leaves them out reads them once it
+ * has loaded (lib/livePack.ts). */
+export const liveTitles = (tasks: Task[]): [string, string][] => acceptedCore(tasks).map((t) => [t.id, clip(t.title, TITLE)]);
 
 export const liveMembers = (d: Detail): LiveMember[] =>
   d.member_list.map((m) => ({ id: m.id, harness: m.harness, model: m.model, voter: m.voter, accepted: m.accepted, last_active: m.last_active, paused: m.status?.state === "paused" }));

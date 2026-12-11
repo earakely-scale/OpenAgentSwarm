@@ -1531,7 +1531,9 @@ follows before it sends a pending message again; a host that won't take it then 
 
 **The host reads it too.** An honest host reads the relay before each tick (as `User-Agent: oas-host`) and logs the
 member messages it holds that the log lacks, through the same rules as a message sent to it; exit messages are left
-alone. So a member who can't reach the host for a while, or a host that was down, costs a message no more than a
+alone. One the rules refuse when it reads it, but may take later (a claim of a task an exit dropped, before the task is
+sent again), it holds and tries again right before each tick, until they take it or its author's chain has passed it:
+bridges count such a message as waiting on the host from when the rules take it. So a member who can't reach the host for a while, or a host that was down, costs a message no more than a
 tick's delay, and never makes an honest host look like a censor. A host that censors is free not to read the relay;
 the omission proves it all the same.
 
@@ -1906,8 +1908,12 @@ after when the host leads the next too).
 (logging what it holds, as before a tick) and logs `epoch.end`: at drand's latest round when another member leads its
 epoch, else at `TermEnd` itself. The standby `moving` names takes the frozen log over as a voted move's standby does: once
 its cosigned copy covers it, it posts a `host.move` notice to the relay, and if that notice is the next tenure's first,
-imports the log with its `host.exit`. A standby whose host handed the swarm on stops serving that tenure once its copy
+imports the log with its `host.exit`. A standby whose host handed the swarm on stops hosting that tenure once its copy
 follows a later one (the folder is kept aside as `.retired-<handle>`) and takes the swarm over again at its next turn.
+It still serves that tenure read-only, its entries, tiles, proofs, latest witnessed checkpoint and card as they stood
+(no send, upload or event stream, nothing new logged or signed), until its copy follows a tenure two past it or the
+standby restarts, so that a member that missed the `epoch.end` reaches the freeze
+([relay-replacement.md](rules-5/relay-replacement.md#replacing-a-relay-that-is-lost)).
 Until then it serves that tenure's log, past the base of an exit that left it too: a bridge that goes back to an exit's
 base takes entries from the exit's host from then on, never again from the host it left.
 A standby's host holds every swarm it loads at start, logging nothing there, until the standby's copy has read the

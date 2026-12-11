@@ -1,0 +1,32 @@
+/* The site held still (lib/still.ts): what moves on its own stops, as it does for a system that asks for less motion,
+   and what would glide, from a sheet to a scroll, arrives at once. */
+html[data-still] *,
+html[data-still] *::before,
+html[data-still] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-still] {
+  scroll-behavior: auto !important;
+}
+
+html[data-still]::view-transition-group(*),
+html[data-still]::view-transition-old(*),
+html[data-still]::view-transition-new(*) {
+  animation: none !important;
+}
+
+/* What an animation draws in, where motion is welcome, shows whole: the import graph's edges. */
+html[data-still] .map-svg.imports .edges path {
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+}
+
+/* A move under way still shows that it is, as a bar that stays put. */
+html[data-still] .nav-progress[data-on]::before {
+  width: auto;
+  transform: none;
+  background: var(--amber);
+}

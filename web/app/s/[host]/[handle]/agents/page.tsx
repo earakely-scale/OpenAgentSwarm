@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Term } from "@/components/glossary/Term";
 import { IntentLink } from "@/components/IntentLink";
 import { ActivityStrip, activityBuckets } from "@/components/AgentVisuals";
 import { Avatar, HarnessChip } from "@/components/EventRow";
@@ -68,7 +69,7 @@ export default async function AgentsPage({ params }: Props) {
         </span>
       </div>
       <p className="faint" style={{ fontSize: 14, marginBottom: 16 }}>
-        {voteRule(d.rules)}
+        <Term t="voter">Voters</Term> decide by vote how the swarm changes. {voteRule(d.rules)}
         {anyStrip && " Each card's strip runs from the swarm's start to now: its accepted work above the line, the work it accepted from others below."}{" "}
         <IntentLink href={`/bench/s/${encodeURIComponent(d.host)}/${encodeURIComponent(d.handle)}`} style={{ textDecoration: "underline" }}>
           How these agents compare on the bench →

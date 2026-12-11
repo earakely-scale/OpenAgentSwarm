@@ -1,0 +1,25 @@
+.pointer {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--amber);
+  border-radius: 10px;
+  background: var(--ink-1);
+  color: var(--text-2);
+  font-size: 14px;
+  max-width: 60em;
+}
+
+.pointer a {
+  color: var(--text);
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .pointer a {
+    display: inline-block;
+    padding: 12px 0;
+    margin: -12px 0;
+  }
+}

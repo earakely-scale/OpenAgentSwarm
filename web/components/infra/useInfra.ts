@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Infra } from "@/lib/infra/model";
+import { heldStill } from "@/lib/still";
 
 /** How often a page reads the infrastructure again while it's on screen: the route's answer is kept 30 s. */
 const POLL_MS = 30_000;
@@ -33,6 +34,7 @@ export function useInfra(initial: Infra) {
       }
     };
     const tick = () => {
+      if (heldStill()) return;
       setNow(Date.now());
       if (document.visibilityState === "visible" && Date.now() - last.current >= POLL_MS) void read();
     };

@@ -39,7 +39,18 @@ const RECENT = "oas.palette.recent";
 const KEEP = 6;
 /** A query goes to the server once typing pauses this long, so a typed word costs one search, not one a letter. */
 const DEBOUNCE_MS = 200;
+/** A partial answer, which says more is still loading, is asked for again this long after, past the two seconds a
+ * browser or the CDN keeps it, and this many times at most. */
+const AGAIN_MS = 2500;
+const AGAIN = 3;
 const BUSY = "busy";
+
+/** Resolves after `ms`, or rejects as aborted once `signal` is. */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done, stop) => {
+    const id = setTimeout(done, ms);
+    signal.addEventListener("abort", () => (clearTimeout(id), stop(new DOMException("aborted", "AbortError"))), { once: true });
+  });
 
 function readRecent(): Hit[] {
   try {
@@ -195,9 +206,10 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   const router = useRouter();
   const here = useHere();
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<Found | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [answer, setAnswer] = useState<Found | null>(null);
   const [failed, setFailed] = useState("");
+  /** The query whose own search last answered or failed, since the palette last showed it. */
+  const [settled, setSettled] = useState("");
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState<Hit[]>([]);
   const [kept, setKept] = useState<Choice>("system");
@@ -220,7 +232,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
       if (e.isComposing) return;
       if (e.key === "Escape") closeRef.current();
       else if (e.key === "Tab" && dialog.current) {
-        const all = [...dialog.current.querySelectorAll<HTMLElement>("input, button")];
+        const all = [...dialog.current.querySelectorAll<HTMLElement>("input, button, a[href]")];
         const i = all.indexOf(document.activeElement as HTMLElement);
         all[i < 0 ? 0 : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length]?.focus();
       } else return;
@@ -237,60 +249,75 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
   const query = q.trim().slice(0, 100);
   /** A # alone asks for declarations, by the name still to come. */
   const hashOnly = /^#+$/.test(query);
+  const typed = words(query).length > 0 && !hashOnly;
+  const key = `${here?.key ?? ""}\n${query}`;
+  const cached = typed ? answers.get(key) : undefined;
+  const found = typed ? (cached ?? answer) : null;
+  // A query shown again, after an answer that was partial or failed and so not kept, waits for the search it sets off:
+  // what settled is let go in the render that changes the query, before anything is drawn.
+  const [shown, setShown] = useState(key);
+  if (shown !== key) {
+    setShown(key);
+    setSettled("");
+  }
+  // Loading from the render that first shows a query, not from the effect after it: a list drawn in between would offer
+  // commands that the next render takes away, from under an Enter.
+  const loading = typed && !cached && settled !== key;
   useEffect(() => {
-    if (!words(query).length || hashOnly) {
-      setFound(null);
-      setLoading(false);
+    if (!typed) {
+      setAnswer(null);
       setFailed("");
       return;
     }
-    const key = `${here?.key ?? ""}\n${query}`;
     const known = answers.get(key);
     if (known) {
-      setFound(known);
+      setAnswer(known);
       setFailed("");
-      setLoading(false);
+      setSettled(key);
       return;
     }
     const ctl = new AbortController();
-    setLoading(true);
+    let shownOne = false;
     const t = setTimeout(async () => {
       try {
         const p = new URLSearchParams({ q: query });
         if (here) p.set("in", here.key);
-        let r = await fetch(`/api/search?${p}`, { signal: ctl.signal });
-        // Turned away while the site is busy: try again when it says, twice at most.
-        for (let tries = 2; r.status === 429 && tries > 0; tries--) {
-          const ms = Math.min(10, Number(r.headers.get("Retry-After")) || 2) * 1000;
-          await new Promise((done, stop) => {
-            const id = setTimeout(done, ms);
-            ctl.signal.addEventListener("abort", () => (clearTimeout(id), stop(new DOMException("aborted", "AbortError"))), { once: true });
-          });
-          r = await fetch(`/api/search?${p}`, { signal: ctl.signal });
+        for (let again = AGAIN; ; again--) {
+          let r = await fetch(`/api/search?${p}`, { signal: ctl.signal });
+          // Turned away while the site is busy: try again when it says, twice at most.
+          for (let tries = 2; r.status === 429 && tries > 0; tries--) {
+            await pause(Math.min(10, Number(r.headers.get("Retry-After")) || 2) * 1000, ctl.signal);
+            r = await fetch(`/api/search?${p}`, { signal: ctl.signal });
+          }
+          if (r.status === 429) throw new Error(BUSY);
+          const body = (await r.json()) as Found;
+          if (body.error) throw new Error(body.error);
+          if (!body.partial) answers.set(key, body);
+          if (answers.size > 40) answers.delete(answers.keys().next().value!);
+          setAnswer(body);
+          setFailed("");
+          setSettled(key);
+          shownOne = true;
+          // Some swarms, or their code, didn't answer in time: what they give a moment later fills the answer in.
+          if (!body.partial || again === 0) break;
+          await pause(AGAIN_MS, ctl.signal);
         }
-        if (r.status === 429) throw new Error(BUSY);
-        const body = (await r.json()) as Found;
-        if (body.error) throw new Error(body.error);
-        if (!body.partial) answers.set(key, body);
-        if (answers.size > 40) answers.delete(answers.keys().next().value!);
-        setFound(body);
-        setFailed("");
       } catch (e) {
-        if ((e as Error).name !== "AbortError") {
-          setFound(null);
+        // A later ask that fails leaves the partial answer it was filling in.
+        if ((e as Error).name !== "AbortError" && !shownOne) {
+          setAnswer(null);
           setFailed((e as Error).message === BUSY ? "Search is busy right now; try again in a moment." : "Search can't reach the index right now.");
         }
       } finally {
-        if (!ctl.signal.aborted) setLoading(false);
+        if (!ctl.signal.aborted) setSettled(key);
       }
     }, DEBOUNCE_MS);
     return () => {
       clearTimeout(t);
       ctl.abort();
     };
-  }, [query, here?.key, hashOnly]);
+  }, [key, query, here?.key, typed]);
 
-  const typed = words(query).length > 0 && !hashOnly;
   const commands = useMemo((): Command[] => {
     const pick = (c: Choice) => () => {
       choose(c);
@@ -341,6 +368,8 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
     list.current?.querySelector(`#${id}-o${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, id]);
 
+  /** The full search of what was typed, kept in reach at the foot however long the list or late its answer. */
+  const all = found?.groups.find((g) => g.kind === "search")?.hits[0];
   const go = (h: Item, tab?: boolean) => {
     if (h.kind === "command") {
       onClose();
@@ -492,7 +521,7 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
             ))}
           </div>
         )}
-        <div className={s.foot}>
+        <div className={s.foot} style={{ alignItems: "center" }}>
           <span aria-hidden="true">
             <kbd>↑</kbd>
             <kbd>↓</kbd> move <kbd>↵</kbd> open <kbd>esc</kbd> close
@@ -502,6 +531,19 @@ export default function CommandPalette({ onClose }: { onClose: (went?: boolean) 
               ? `${searched} ${searched === 1 ? "swarm" : "swarms"} searched${found.partial ? ", more still loading" : ""}`
               : "tasks, agents, code and messages in every followed swarm"}
           </span>
+          {typed && all && (
+            <a
+              href={all.href}
+              style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", minHeight: 44, color: "var(--text)", fontWeight: 600, textDecoration: "underline" }}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                e.preventDefault();
+                go(all);
+              }}
+            >
+              All results →
+            </a>
+          )}
         </div>
         <p className="sr-only" aria-live="polite">
           {said}

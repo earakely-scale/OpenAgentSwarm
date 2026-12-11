@@ -327,6 +327,41 @@ supersedes it as the committee's skip of a late winner does: the bridge goes bac
 target. A standby's copy, which reads no drand, sees the replacement and the skip that take the swarm to it the same
 way.
 
+**A move some members missed** (the validation farm's third wedge, `TestCommitteeMembersWhoMissedAMoveFollowItPastALostRelay`).
+The relay may be lost just after the incoming member read its `host.move` back and took the swarm over: the bridges
+that read the move follow it, while one that read the relay before the move and not after holds the frozen log and
+nothing that leads past it. No relay will hold a notice of that tenure for it: the replacement relay is taken up from
+the note of a bridge that followed the move, and its first notice is the replacement of the tenure after, which those
+bridges post once the new host's own term ends. Nor can it post a replacement of its own, which needs a base note it
+can check, while every standby's copy has moved on to the new host's log. Where those bridges are a third of the
+electorate or fewer, the replacement of the tenure after never gathers the quorum, and the swarm stays frozen for good.
+So a bridge whose log is frozen for the incoming member, holding no notice of that member's tenure but a replacement
+(which names the same member), takes the first notice of the tenure after in the mailbox of the relay it orders by as
+evidence that the member served, when that notice, not the member's own, carries as its base note a checkpoint of the
+member's tenure past the frozen log, signed by the member under that tenure's log origin and cosigned by the witness
+rule's quorum: the served mark a winner's skip already reads. It carries its replica up to that base, from the
+notice's target and the committee's copies, every entry checked by the rules (the member's `host.exit` at the frozen
+base among them), and once its replica holds that checkpoint's root at its size, so that the member's log extends
+the frozen log, follows the member where it serves, as a bridge that read the move does. The notice of the
+tenure after is then its next, decided as any. This decides nothing: the member took its tenure over only on reading
+its move back as the lost relay's first notice, a checkpoint it signed for that tenure exists only once it did, and a
+replacement of that tenure names the same member at the frozen base (`FollowAny`). An exit that took the tenure to
+another member, or a skip of the member's tenure, carries no checkpoint the member signed for it, so it moves no one
+this way; and every bridge stranded so reads the same first notice in the same witnessed mailbox.
+
+A bridge asleep across the freeze as well (`TestCommitteeMembersWhoMissedTheFreezeFollowItPastALostRelay`) wakes
+holding the log short of the `epoch.end`, and the host it follows handed the swarm on within a second of the takeover.
+A bridge finds the relay lost only while its log is frozen, so it would never turn to the replacement relay and never
+reach the rule above. So the outgoing host serves the frozen tenure read-only after it hands the swarm on: its entries,
+tiles, consistency proofs, latest witnessed checkpoint and card as they stood, nothing logged or signed, no send,
+upload or event stream (`host.Retire`). The bridge catches up to the freeze from it, finds the relay lost, and goes on
+as above. It serves so until its standby's copy follows a tenure two past the one it handed on, or the standby
+restarts. By then the incoming member served its whole term and the handoff after it went through, which needed the
+stranded bridges' signatures where they were more than a third of the electorate; serving longer would help none of
+them, and a bridge two tenures behind carries the tenures it missed from the relay's notices, as any bridge that slept
+through tenures does. The copy, not a clock, bounds it, so a swarm held up at the next handoff keeps the frozen log
+served for as long as it is held up.
+
 **Residual.** Faulty members who withhold their signatures: with carried signatures, a faulty minority that signs
 nothing can leave honest members split between an exit decided on the lost relay and the replacement, each short of
 two-thirds. The model's faulty members sign everything.
@@ -688,6 +723,12 @@ deciding on each again, needs the proof each was posted with, which the mailbox 
   each member's replacement, and `backup-far-prefix` shows the far lie's wedge on the red team's build (`yields`).
   Skips, and which swarms stamp ordinals, aren't modelled there.
 
+`Replace.tla` has one handoff, and its bridges follow the incoming member's `host.exit` of either kind on the decision
+of the replacement relay's first replacement whether or not it gathered the quorum (`FollowAny`); it doesn't model
+how a bridge with no certificate learns that the member served, nor a replacement relay whose first notice is of the
+tenure after, posted by the bridges that followed the move. [A move some members missed](#replacing-a-relay-that-is-lost)
+is that case: modelling it needs a second handoff in `Replace.tla`, left to do.
+
 What the model changed in the design, before code ran: a bridge finds the relay lost whether or not it read a first
 notice from it (`lostunread-prefix`); bridges follow the incoming member's `host.exit` of either kind
 (`followexact-prefix`); and the incoming member's standby reads the replacement relay while the log is frozen, not only
@@ -805,3 +846,6 @@ Built (rules 1 to 4 replay as before; their vectors and golden digests are uncha
 - What [A follow note that lies about its decision](#a-follow-note-that-lies-about-its-decision) leaves open: a relay
   that lies without claiming leaves no portable proof, the tenure a voted committee's stamping starts in, and a made-up
   note of a tenure between a bridge's kept note and its replica.
+- A second handoff in `Replace.tla`, for [a move some members missed](#replacing-a-relay-that-is-lost): the incoming
+  member's term ends, the bridges that followed it post the replacement of the tenure after, and the stranded bridges
+  follow the member on the served mark that notice carries.

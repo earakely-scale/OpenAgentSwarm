@@ -77,6 +77,18 @@ const saved = (page: Page) =>
 const update = (page: Page) => page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.update()));
 
 /**
+ * Has the registration look for a new worker, and resolves once another worker than the one in charge has taken
+ * charge: a deploy's worker installs first, copying or fetching each file of its offline shell, as long as a busy
+ * machine takes, and then takes the page over. It asks the new worker nothing, so what the page makes of it, it made
+ * on its own.
+ */
+async function deploy(page: Page) {
+  await page.evaluate(() => ((window as { __was?: unknown }).__was = navigator.serviceWorker.controller));
+  await update(page);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== (window as { __was?: unknown }).__was, null, { timeout: 30_000 });
+}
+
+/**
  * The site behind a proxy of the test's own, on an origin of its own, which can change what /sw.js and the pages say:
  * a new deploy as a browser meets it, since nothing on the way to a worker's script can be intercepted otherwise.
  */
@@ -211,7 +223,7 @@ test.describe("the site as an app", () => {
     // A click on a slow WebKit before the page has hydrated can be lost to the page's own work as it starts (an open
     // issue); this test is about the worker, so it clicks once the keyboard layer, which mounts after hydration, is up.
     await expect(page.locator("footer section[aria-labelledby]")).toBeAttached({ timeout: 20_000 });
-    await page.getByRole("navigation", { name: "Swarm sections" }).getByRole("link", { name: /^Tasks/ }).click();
+    await page.getByRole("navigation", { name: "Swarm sections" }).getByRole("link", { name: /^Work/ }).click();
     await expect(page).toHaveURL(/\/tasks$/);
     const caches = await cached(page);
     const names = Object.keys(caches);
@@ -238,7 +250,7 @@ test.describe("the site as an app", () => {
     await expect(page.getByRole("heading", { name: "What had just happened" })).toBeVisible();
     expect(await page.evaluate(() => (window as { __xss?: unknown }).__xss), "no member's script ran").toBeUndefined();
     expect(await overflow(page), "nothing reaches past the right edge").toEqual([]);
-    expect(await violations(page, "offline"), "no serious or critical accessibility violations").toEqual([]);
+    expect(await violations(page, "offline"), "no accessibility violations, at any impact").toEqual([]);
 
     // Search fetches nothing offline, even on its way to a click, and says why it doesn't open.
     const search = page.getByRole("button", { name: /^Search swarms/ });
@@ -278,7 +290,7 @@ test.describe("the site as an app", () => {
 
       site.rules.sw = (b) => b.replace(/const BUILD = "[^"]+";/, 'const BUILD = "e2e-next";');
       site.rules.html = (b) => b.replace("<head>", '<head><meta name="e2e-deploy" content="next">');
-      await update(page);
+      await deploy(page);
       const notice = page.getByRole("status").filter({ hasText: "The site was updated since this page opened." });
       await expect(notice).toBeVisible();
       await expect.poll(async () => Object.keys(await cached(page)).filter((n) => !n.endsWith("-e2e-next")), { message: "no earlier build's caches", timeout: 20_000 }).toEqual([]);
@@ -304,7 +316,7 @@ test.describe("the site as an app", () => {
       await page.waitForTimeout(500);
       site.rules.sw = (b) => b.replace(/const BUILD = "[^"]+";/, 'const BUILD = "e2e-next";');
       site.rules.gone = true;
-      await update(page);
+      await deploy(page);
       await expect(page.getByRole("status").filter({ hasText: "The site was updated since this page opened." })).toBeVisible();
       await page.waitForTimeout(1500);
       await expect(page.getByText("This page couldn't load")).toHaveCount(0);
