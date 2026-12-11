@@ -672,10 +672,15 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--amber);
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 
+/* The label's link reaches 24px tall (WCAG 2.5.8) without moving its line: its padding is taken back by its margin, and
+   the label's own margin keeps the echo's first link clear of it. */
 .echo b a {
+  display: inline-block;
+  padding-block: 3px;
+  margin-block: -3px;
   color: inherit;
   font-weight: inherit;
 }
@@ -812,6 +817,11 @@
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+  }
+
+  .echo b a {
+    margin-block: 0;
+    padding-block: 0;
   }
 
   .who {

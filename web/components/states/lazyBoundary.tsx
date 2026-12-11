@@ -27,8 +27,10 @@ export function lazyBoundary(load: () => Promise<ComponentType<Props>>, fallback
 function Reading() {
   const H = itemPage(usePathname() ?? "") ? "h1" : "p";
   return (
-    <H className="faint" role="status" style={{ marginTop: 40, fontSize: 16, fontWeight: 400 }}>
-      Reading why this page isn&apos;t here…
-    </H>
+    <div role="status" style={{ marginTop: 40 }}>
+      <H className="faint" style={{ fontSize: 16, fontWeight: 400 }}>
+        Reading why this page isn&apos;t here…
+      </H>
+    </div>
   );
 }
