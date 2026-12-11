@@ -44,8 +44,10 @@ const LEFT_READ = /^Failed to fetch RSC payload for \S+\. Falling back to browse
 const LEFT_MS = 2000;
 /** Firefox's word for a static file the site's worker answers (lib/pwa/worker.ts) whose load a navigation of the page
  * called off (NS_BINDING_ABORTED): the worker's fetch of it is cancelled with it, its answer fails, and Firefox says so
- * of the page it leaves. Within a moment of a navigation of the page, it is the leaving page's, as LEFT_READ is. */
-const LEFT_LOAD = /^\[JavaScript Error: "Failed to load ‘\S+\/_next\/static\/\S+’\. A ServiceWorker intercepted the request and encountered an unexpected error\."/;
+ * of the page it leaves, as it does of a font whose download the navigation called off (status 2152398850 is
+ * NS_BINDING_ABORTED). Within a moment of a navigation of the page, it is the leaving page's, as LEFT_READ is. */
+const LEFT_LOAD =
+  /^\[JavaScript Error: "(Failed to load ‘\S+\/_next\/static\/\S+’\. A ServiceWorker intercepted the request and encountered an unexpected error\.|downloadable font: download failed \(.*\): status=2152398850 source: \S+\/_next\/static\/media\/)/;
 
 type Violation = { directive: string; blocked: string; disposition: string; source: string; line: number; sample: string };
 
