@@ -736,6 +736,19 @@ checkpoint, still named the anchor before the last, from which the script asked 
 bridge takes the anchor to extend from a membership of the parent on its machine, and says why rather than give
 material without a standby's cosignature the parent needs (`TestChaosFederationStandbyLagsTheAnchor`).
 
+**Fifth run** (the same kit on the branch with rules 5's final code, 3d68f157, one binary throughout, 2 h 27 min,
+`fedjudge: 0 failed`): the parent's log reached 1,056 entries, `child-a`'s 420 and `child-b`'s 572, across six exits,
+each the one its fault called for and no other. 120 anchors, each extending the one before and each the root all three
+members of its child hold at that size; 26 citations, and all 26 references check as fetched and again at the end,
+under each parent member's copy and under the Python checker's own `verify_reference`, across the parent's three
+tenures. Every child bridge followed each of the parent's exits within 33 seconds of it. The rolled-back host drew
+`ROLLBACK` within 6 seconds and `FORK` within 26 at all of `child-b`'s members, which left it 27 seconds after the
+fault, at base 340. 69 alarms (36 exit notices, 15 frozen clocks, 9 unwitnessed checkpoints, 6 forks, 3 rollbacks); no
+`ANCHOR` and no `PARENT`. Three anchors were refused by the parent's bridge before it posted them and seventeen times
+the child's bridge said why it gave no material yet, as built in phase 3b; each next anchor took. (One of three judge
+runs, made while the parent's host was still ticking after the drive stopped, found a member's copy one entry behind the
+host when it re-fetched a reference to check, and said to let it catch up; the other two found nothing.)
+
 Left to do, in the order they matter:
 
 1. Question 29's last part: a bridge reading its old parent until it shows the child retired.
