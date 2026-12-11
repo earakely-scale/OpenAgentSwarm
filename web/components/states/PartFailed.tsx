@@ -1,7 +1,8 @@
 import { useId } from "react";
 import { why } from "@/lib/states";
 import { Glyph } from "./Glyph";
-import s from "./PartFailed.module.css";
+import { StateStyle } from "./StateStyle";
+import { FAILED_CSS } from "./styles";
 import { OnItsOwn } from "./Again";
 import { TryAgain } from "./TryAgain";
 
@@ -15,18 +16,20 @@ export function PartFailed({ what, error, endpoint, style }: { what: string; err
   const w = why(error, endpoint);
   if (w.old) {
     return (
-      <div className={s.partFailed} data-state="old" style={style}>
+      <div className="state-failed" data-state="old" style={style}>
+      <StateStyle name="failed" css={FAILED_CSS} />
         <Glyph kind="old" size={18} />
-        <p className={s.partText}>
+        <p className="state-failed-text">
           {what} needs a newer index: {w.said}. Everything else here is as the index gave it.
         </p>
       </div>
     );
   }
   return (
-    <div className={s.partFailed} data-state="partial" style={style}>
+    <div className="state-failed" data-state="partial" style={style}>
+      <StateStyle name="failed" css={FAILED_CSS} />
       <Glyph kind="partial" size={18} />
-      <p className={s.partText} id={id}>
+      <p className="state-failed-text" id={id}>
         {what} can&apos;t be read right now: {w.said}. Everything else here was read as usual, <OnItsOwn />.
       </p>
       <TryAgain describedBy={id} />

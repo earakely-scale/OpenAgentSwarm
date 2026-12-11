@@ -3,7 +3,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { navFrom, navTo, watchNav } from "@/components/nav/track";
 import { SLOW_MS } from "@/lib/states";
-import s from "./SlowMove.module.css";
 
 /** What a swarm's section is called in a sentence, by its path segment. */
 const SECTIONS = new Map([
@@ -59,7 +58,7 @@ export function SlowMove() {
     return () => clearTimeout(t);
   }, [from]);
   return (
-    <div className={s.slowMove} role="status" data-slow-move="" data-on={slow ? "" : undefined}>
+    <div className="state-slow-move" role="status" data-slow-move="" data-on={slow ? "" : undefined}>
       {slow && (
         <>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true" focusable="false">

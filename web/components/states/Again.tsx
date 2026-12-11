@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { useReadAgain } from "./useReadAgain";
 import { useKeptStill } from "@/lib/still";
-import s from "./PartFailed.module.css";
 
 const clock = (t = Date.now()) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -61,7 +60,7 @@ export function Again({ describedBy, primary, at }: { describedBy?: string; prim
       >
         {busy ? "Reading again…" : "Try again"}
       </button>
-      <span className={s.tried} role="status">
+      <span className="state-tried" role="status">
         {busy ? "" : (said ?? "")}
       </span>
     </>

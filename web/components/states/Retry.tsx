@@ -5,7 +5,6 @@ import { startTransition, useCallback, useEffect, useRef, useState } from "react
 import { isBusy } from "@/lib/leaving";
 import { RETRY_S } from "@/lib/states";
 import { heldStill, useKeptStill } from "@/lib/still";
-import s from "./Down.module.css";
 
 /** The reader's last try of a page, kept across the boundary's renders: a try the server answers but whose render fails
  * again in the browser mounts this afresh, within moments. */
@@ -72,7 +71,7 @@ export function Retry({ reset, label = "Try again now", every = RETRY_S }: { res
       <button type="button" className="btn btn-sm btn-primary" aria-disabled={trying || undefined} onClick={() => void again(true)}>
         {trying ? "Trying…" : label}
       </button>
-      <span className={s.retryNote} role="status">
+      <span className="state-retry-note" role="status">
         {tried && !trying ? `Tried at ${tried}; ${every ? "still not answering" : "it failed again"}. ` : ""}
         {!every ? "" : held ? "Held still, it waits for you to try again." : `It tries again every ${every} seconds on its own.`}
       </span>

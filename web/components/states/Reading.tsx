@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { SLOW_MS } from "@/lib/states";
 import { Glyph } from "./Glyph";
-import s from "./Reading.module.css";
+import { StateStyle } from "./StateStyle";
+import { READING_CSS } from "./styles";
 
 /** The widths of a placeholder's lines: a paragraph's ragged edge. */
 const WIDTHS = ["94%", "82%", "68%", "88%", "56%"];
@@ -19,13 +20,14 @@ export function Reading({ what, lines = 3, style }: { what: string; lines?: numb
     return () => clearTimeout(t);
   }, []);
   return (
-    <div className={s.reading} data-state={slow ? "slow" : "loading"} aria-busy="true" style={style}>
-      <div className={s.readingLines} aria-hidden="true">
+    <div className="state-reading" data-state={slow ? "slow" : "loading"} aria-busy="true" style={style}>
+      <StateStyle name="reading" css={READING_CSS} />
+      <div className="state-reading-lines" aria-hidden="true">
         {Array.from({ length: lines }, (_, i) => (
-          <span key={i} className={s.bar} style={{ width: WIDTHS[i % WIDTHS.length] }} />
+          <span key={i} className="state-bar" style={{ width: WIDTHS[i % WIDTHS.length] }} />
         ))}
       </div>
-      <p className={s.readingSaid} role="status">
+      <p className="state-reading-said" role="status">
         <Glyph kind={slow ? "slow" : "loading"} size={16} />
         <span>{slow ? `Still reading ${what}: it's taking longer than usual. This says so if it can't be read.` : `Reading ${what}…`}</span>
       </p>

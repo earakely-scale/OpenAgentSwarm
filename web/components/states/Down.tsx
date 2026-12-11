@@ -6,7 +6,8 @@ import { holdRefresh } from "@/components/AutoRefresh";
 import type { StateKind } from "@/lib/states";
 import { Retry } from "./Retry";
 import { StateCard } from "./StateCard";
-import s from "./Down.module.css";
+import { StateStyle } from "./StateStyle";
+import { DOWN_CSS } from "./styles";
 
 type Props = {
   reset: () => void;
@@ -34,6 +35,7 @@ export function Down({ reset, title, children, kind = "down", eyebrow, as = "h2"
   return (
     <>
       <meta name="robots" content="noindex" />
+      <StateStyle name="down" css={DOWN_CSS} />
       <StateCard
         kind={kind}
         size="page"
@@ -44,7 +46,7 @@ export function Down({ reset, title, children, kind = "down", eyebrow, as = "h2"
         actions={<Retry reset={reset} every={every} />}
         foot={
           links && (
-          <span className={s.links}>
+          <span className="state-links">
             <Link href="/status">What&apos;s working now</Link>
             <Link href="/learn/failures">How a swarm rides out an outage</Link>
           </span>

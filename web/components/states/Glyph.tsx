@@ -1,5 +1,6 @@
 import type { StateKind } from "@/lib/states";
-import s from "./Glyph.module.css";
+import { StateStyle } from "./StateStyle";
+import { GLYPH_CSS } from "./styles";
 
 /** Each state's mark, drawn in its tone's colour: an orbit no one is on, a read's dots, a clock, a grid missing a
  * square, a link broken between two nodes, a lens over nothing, a turn waited for, and an arrow up to a newer index. */
@@ -12,9 +13,9 @@ const MARKS: Record<StateKind, React.ReactNode> = {
   ),
   loading: (
     <>
-      <circle className={s.dot} cx="6" cy="12" r="1.8" fill="currentColor" stroke="none" />
-      <circle className={s.dot} cx="12" cy="12" r="1.8" fill="currentColor" stroke="none" />
-      <circle className={s.dot} cx="18" cy="12" r="1.8" fill="currentColor" stroke="none" />
+      <circle className="state-dot" cx="6" cy="12" r="1.8" fill="currentColor" stroke="none" />
+      <circle className="state-dot" cx="12" cy="12" r="1.8" fill="currentColor" stroke="none" />
+      <circle className="state-dot" cx="18" cy="12" r="1.8" fill="currentColor" stroke="none" />
     </>
   ),
   slow: (
@@ -60,8 +61,11 @@ const MARKS: Record<StateKind, React.ReactNode> = {
 
 export function Glyph({ kind, size = 22 }: { kind: StateKind; size?: number }) {
   return (
-    <svg className={s.mark} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      {MARKS[kind]}
-    </svg>
+    <>
+      <StateStyle name="glyph" css={GLYPH_CSS} />
+      <svg className="state-mark" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        {MARKS[kind]}
+      </svg>
+    </>
   );
 }

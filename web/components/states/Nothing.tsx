@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Glyph } from "./Glyph";
-import s from "./Nothing.module.css";
+import { StateStyle } from "./StateStyle";
+import { NOTHING_CSS } from "./styles";
 
 /**
  * Nothing in one part of a page that has other things: a quiet line in a dashed frame, so a list with nothing in it reads
@@ -8,10 +9,11 @@ import s from "./Nothing.module.css";
  */
 export function Nothing({ children, action, style }: { children: ReactNode; action?: ReactNode; style?: CSSProperties }) {
   return (
-    <div className={s.nothing} data-state="empty" style={style}>
+    <div className="state-nothing" data-state="empty" style={style}>
+      <StateStyle name="nothing" css={NOTHING_CSS} />
       <Glyph kind="empty" size={18} />
       <p>{children}</p>
-      {action && <span className={s.nothingAction}>{action}</span>}
+      {action && <span className="state-nothing-action">{action}</span>}
     </div>
   );
 }

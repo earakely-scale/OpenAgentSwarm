@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import { EYEBROW, type StateKind } from "@/lib/states";
 import { Glyph } from "./Glyph";
-import s from "./StateCard.module.css";
+import { StateStyle } from "./StateStyle";
+import { CARD_CSS } from "./styles";
 
 type Props = {
   kind: StateKind;
@@ -25,16 +26,17 @@ type Props = {
  */
 export function StateCard({ kind, title, as: H = "h2", size = "part", eyebrow, actions, foot, children, style }: Props) {
   return (
-    <div className={`card ${s.card} ${size === "page" ? s.page : s.part}`} data-state={kind} style={style}>
-      <span className={s.badge}>
+    <div className={`card state-card ${size === "page" ? "state-page" : "state-part"}`} data-state={kind} style={style}>
+      <StateStyle name="card" css={CARD_CSS} />
+      <span className="state-badge">
         <Glyph kind={kind} size={size === "page" ? 26 : 22} />
       </span>
-      <div className={s.body}>
-        <p className={s.eyebrow}>{eyebrow ?? EYEBROW[kind]}</p>
-        <H className={s.title}>{title}</H>
-        {children && <div className={s.lead}>{children}</div>}
-        {actions && <div className={s.actions}>{actions}</div>}
-        {foot && <p className={s.foot}>{foot}</p>}
+      <div className="state-body">
+        <p className="state-eyebrow">{eyebrow ?? EYEBROW[kind]}</p>
+        <H className="state-title">{title}</H>
+        {children && <div className="state-lead">{children}</div>}
+        {actions && <div className="state-actions">{actions}</div>}
+        {foot && <p className="state-foot">{foot}</p>}
       </div>
     </div>
   );
