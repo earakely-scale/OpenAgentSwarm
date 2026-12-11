@@ -24,7 +24,7 @@ import { ReadFailed } from "./states/ReadFailed";
 import { Nothing } from "./states/Nothing";
 import { StateCard } from "./states/StateCard";
 import { NameBreak } from "@/components/a11y/NameBreak";
-import { siteWhy } from "@/lib/states";
+import { siteWhy } from "@/lib/siteWhy";
 
 /** The map of tasks, which few readers open, loaded as its tab is reached for. */
 const loadMap = () => import("./TaskMap");

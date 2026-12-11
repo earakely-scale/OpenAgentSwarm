@@ -7,7 +7,7 @@ import { layout, MAX_MEMBERS, MAX_NAMED, MAX_OPEN, nowSnap, rankMembers, ringIni
 import type { Replay } from "@/lib/orbitReplay";
 import type { Counts } from "@/lib/live";
 import type { Flash, ReplayCtl } from "./orbit/OrbitReplay";
-import { siteWhy } from "@/lib/states";
+import { siteWhy } from "@/lib/siteWhy";
 import { stillQuery } from "@/lib/still";
 import { useEscape } from "./a11y/useEscape";
 import { PlayMark } from "@/components/a11y/PlayMark";
