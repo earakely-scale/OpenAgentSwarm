@@ -35,6 +35,11 @@
   color: var(--text-3);
 }
 
+/* Empty, it takes no room but stays a live region, so that what it says when a try comes back is announced. */
 .tried:empty {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

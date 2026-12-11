@@ -27,7 +27,7 @@ export function Reading({ what, lines = 3, style }: { what: string; lines?: numb
       </div>
       <p className={s.readingSaid} role="status">
         <Glyph kind={slow ? "slow" : "loading"} size={16} />
-        <span>{slow ? `Still reading ${what}: the index is slower than usual. This says so if it doesn't answer.` : `Reading ${what}…`}</span>
+        <span>{slow ? `Still reading ${what}: it's taking longer than usual. This says so if it can't be read.` : `Reading ${what}…`}</span>
       </p>
     </div>
   );

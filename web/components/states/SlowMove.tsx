@@ -43,8 +43,9 @@ export function where(to: string) {
 }
 
 /**
- * Over a swarm's page, once a move to another of its pages has waited SLOW_MS on the server: a line that says which page
- * is on its way and why it takes a while, gone as the page arrives. The skeleton (Pending) or the page left in place
+ * Over a swarm's page, once a move to another of its pages has waited SLOW_MS: a line that says which page is on its
+ * way and that it will say why if it can't come, gone as the page arrives. It names no cause: the page can't tell a
+ * slow index from a slow connection. The skeleton (Pending) or the page left in place
  * stays meanwhile, and the bar (NavProgress) runs.
  */
 export function SlowMove() {
@@ -66,7 +67,7 @@ export function SlowMove() {
             <path d="M12 7.5V12l3.2 2" />
           </svg>
           <span>
-            Still opening {slow}: the index is slow right now. It shows as soon as the index answers, or says why it can&apos;t.
+            Still opening {slow}: it&apos;s taking longer than usual. It shows as soon as it arrives, or says why it can&apos;t.
           </span>
         </>
       )}

@@ -15,10 +15,22 @@ type Where = { host: string; handle: string; name: string };
 /** JSON for a script element: every '<' escaped, so no text a member wrote can close the script or open a comment in it. */
 export const ldJson = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");
 
-/** A page's structured data, one node or several in one graph. */
+/** A short digest of a text (FNV-1a), to key an element by what it holds. */
+function digest(s: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * A page's structured data, one node or several in one graph. Keyed by its text: React writes a new text into the
+ * script element it has, a change of a script's text Trusted Types refuses and the browser logs, as a page read again
+ * whose data changed would; a new element takes its text before it's placed.
+ */
 export function JsonLd({ data }: { data: Node | Node[] }) {
   const doc = Array.isArray(data) ? { "@context": "https://schema.org", "@graph": data } : { "@context": "https://schema.org", ...data };
-  return createElement("script", { type: "application/ld+json", dangerouslySetInnerHTML: { __html: ldJson(doc) } });
+  const text = ldJson(doc);
+  return createElement("script", { key: digest(text), type: "application/ld+json", dangerouslySetInnerHTML: { __html: text } });
 }
 
 export const abs = (path: string) => SITE + path;
