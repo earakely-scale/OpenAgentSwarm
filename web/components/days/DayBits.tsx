@@ -333,7 +333,7 @@ function Change({ d, repo, c }: { d: Where; repo: string; c: CodeDay["changes"][
 }
 
 /** One repository's day: what its accepted changes changed together, and each change. */
-export function CodeDayView({ d, code, historyAt, today }: { d: Where; code: CodeDay; historyAt: string; today: boolean }) {
+export function CodeDayView({ d, code, historyAt, today, max = Infinity }: { d: Where; code: CodeDay; historyAt: string; today: boolean; max?: number }) {
   const files = code.files ?? [];
   const top = [...files].sort((a, b) => churn(b) - churn(a)).slice(0, 8);
   const peak = Math.max(1, ...top.map(churn));
@@ -390,10 +390,15 @@ export function CodeDayView({ d, code, historyAt, today }: { d: Where; code: Cod
         <details className={s.moreChanges}>
           <summary>{(code.changes.length - CHANGES).toLocaleString("en-US")} more changes</summary>
           <ol className={s.changes}>
-            {code.changes.slice(CHANGES).map((c) => (
+            {code.changes.slice(CHANGES, max).map((c) => (
               <Change key={c.head + c.at} d={d} repo={code.repo} c={c} />
             ))}
           </ol>
+          {code.changes.length > max && (
+            <p className={s.meta} style={{ marginTop: 8 }}>
+              and {plural(code.changes.length - max, "more change")}, each on its day&apos;s page
+            </p>
+          )}
         </details>
       )}
       <p className={s.meta} style={{ marginTop: 12 }}>

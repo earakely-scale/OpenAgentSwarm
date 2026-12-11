@@ -2,6 +2,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { get, getDiff, getTask, getTimeline } from "./api";
 import { buildDays, DAY_MS, HOUR, type DayFacts, type Days } from "./days";
+import { declsInPatch, type PatchDecl } from "./declsPatch";
 import { plain } from "./format";
 import { headAt, type HistoryTimeline, type Step } from "./history";
 import type { Detail, FileStat, Post, Read } from "./types";
@@ -23,16 +24,20 @@ export async function loadDays(d: Detail, now = Date.now()): Promise<Read<Days> 
   return { ok: true, data: days, tl: tl.data };
 }
 
+/** A stretch of the swarm's life a page tells: a day or a week, from its start to just before its end. */
+export type Span = { start: number; end: number };
+
 /** The index pages back through its latest messages this many at a time, and keeps this many in all. */
 const PAGE = 300;
 const RECENT = 1000;
 
-export type DayPosts = { posts: Post[]; complete: boolean };
+/** `failed` when a read of the talk didn't answer, which `complete` alone can't tell from talk older than the index keeps. */
+export type DayPosts = { posts: Post[]; complete: boolean; failed?: boolean };
 
 /** The day's messages, oldest first, read back page by page from the newest until the day's start is passed.
  * `complete` unless the index's recent messages begin after the day did, or the index is one that can't page back
  * and answers `before` with its newest messages again. With `strict`, a failed read throws. */
-export async function postsOfDay(id: string, f: DayFacts, strict = false): Promise<DayPosts> {
+export async function postsOfDay(id: string, f: Span, strict = false): Promise<DayPosts> {
   const out: Post[] = [];
   let before = 0;
   let read = 0;
@@ -41,7 +46,7 @@ export async function postsOfDay(id: string, f: DayFacts, strict = false): Promi
     const r = await get<Post[]>(q);
     if (!r.ok) {
       if (strict) throw new Error(r.error);
-      return { posts: out.reverse(), complete: false };
+      return { posts: out.reverse(), complete: false, failed: true };
     }
     if (before && r.data.some((p) => p.index >= before)) return { posts: out.reverse(), complete: false };
     const list = r.data;
@@ -93,6 +98,10 @@ export type CodeDay = {
   removed?: number;
   /** The index lists only the repository's latest commits, so the day's changes may be more than these. */
   partial: boolean;
+  /** The Lean declarations its changes added over the span, read from the diff, which the index cuts past its size
+   * limit (`declsCut`). */
+  decls?: PatchDecl[];
+  declsCut?: boolean;
 };
 
 /** How many commits a repository's entry in the swarm's detail lists at most. */
@@ -102,7 +111,7 @@ const LISTED = 40;
  * Each repository's accepted changes that day, and what they changed together: from the timeline's record of every
  * change when the index gives one, else from the latest commits, timed by their tasks' accepts.
  */
-export async function codeOfDay(d: Detail, tl: HistoryTimeline, f: DayFacts, days: Days, strict = false): Promise<CodeDay[]> {
+export async function codeOfDay(d: Detail, tl: HistoryTimeline, f: Span, days: Days, strict = false): Promise<CodeDay[]> {
   const accepted = new Map<string, number>();
   for (const s of days.steps) if (s.kind === "accepted") accepted.set(s.task, s.at);
   const out: CodeDay[] = [];
@@ -137,7 +146,14 @@ export async function codeOfDay(d: Detail, tl: HistoryTimeline, f: DayFacts, day
     const day: CodeDay = { repo: repo.name, changes, from: before, to, partial: partial && before === undefined };
     if (to && known && to !== before) {
       const diff = await getDiff(d.id, repo.name, before, to);
-      if (diff.ok) Object.assign(day, { files: diff.data.files, added: sum(diff.data.files, "added"), removed: sum(diff.data.files, "removed") });
+      if (diff.ok)
+        Object.assign(day, {
+          files: diff.data.files,
+          added: sum(diff.data.files, "added"),
+          removed: sum(diff.data.files, "removed"),
+          decls: declsInPatch(diff.data.patch ?? ""),
+          ...(diff.data.truncated ? { declsCut: true } : {}),
+        });
       else if (strict) throw new Error(diff.error);
     }
     out.push(day);

@@ -80,7 +80,7 @@ export default async function SwarmOverview({ params }: Props) {
         hours={d.hours ?? []}
         days={d.history ?? []}
         accepted={accepts.map((x) => x.accepted_at!)}
-        newest={accepts[0] && { id: accepts[0].id, title: accepts[0].title }}
+        url={`/api/since?${new URLSearchParams({ host: d.host, handle: d.handle })}`}
       />
 
       <LiveOrbit name={d.name} base={base} timelineUrl={`/v1/swarms/${encodeURIComponent(d.id)}/timeline`} />

@@ -2,7 +2,7 @@ import type { IntelSymbol } from "./intelTypes";
 import type { ReviewChange } from "./reviewTypes";
 
 /** A Lean declaration's first line: its attributes and modifiers, its keyword and its name as written. */
-const DECL = /^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|nonrec|partial|unsafe|scoped)\s+)*(theorem|lemma|def|abbrev|instance|structure|class|inductive|irreducible_def|opaque|axiom)\s+([^\s:({[⦃]+)/u;
+export const DECL = /^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|nonrec|partial|unsafe|scoped)\s+)*(theorem|lemma|def|abbrev|instance|structure|class|inductive|irreducible_def|opaque|axiom)\s+([^\s:({[⦃]+)/u;
 
 /** The most Lean files of one change whose declarations are looked up. */
 export const MAX_FILES = 6;

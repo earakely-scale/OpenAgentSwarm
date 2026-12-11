@@ -408,7 +408,9 @@ export function versus(days: Days, f: DayFacts): Versus {
  * swarm says its lease ran out, and `unrenewed` when a replay finds its lease out with no later step to show it was
  * renewed, which the log doesn't record. */
 export type Waiting = { task: string; title: string; who?: string; since: number; rebase?: boolean; lapsed?: boolean; unrenewed?: boolean };
-export type Stuck = { review: Waiting[]; held: Waiting[]; human: number };
+/** What waits: the submissions in review and the claims held, oldest first, the work waiting for a person, and the
+ * tasks open to claim. */
+export type Stuck = { review: Waiting[]; held: Waiting[]; human: number; open: number };
 
 /**
  * What a past day left waiting at its end, replayed from the steps: submissions in review longest, and claims held
@@ -475,7 +477,8 @@ export function stuckAt(days: Days, end: number, leaseSeconds: number): Stuck {
         unrenewed: s === "claimed" && end - v.renewed > leaseSeconds * 1000 && !heldOn(id, v),
       }))
       .sort((a, b) => a.since - b.since);
-  return { review: list("submitted"), held: list("claimed"), human: [...st.values()].filter((v) => v.s === "human").length };
+  const count = (s: string) => [...st.values()].filter((v) => v.s === s).length;
+  return { review: list("submitted"), held: list("claimed"), human: count("human"), open: count("open") };
 }
 
 /** What waits now, from the task list: today's page says what the swarm says of itself. */
@@ -492,7 +495,7 @@ export function stuckNow(tasks: Task[], now: number): Stuck {
     .filter((t) => t.status === "claimed")
     .map((t) => ({ task: t.id, title: t.title, who: t.claimant, since: at(t.claimed_at ?? t.updated), lapsed: !!t.lease_until && Date.parse(t.lease_until) < now }))
     .sort((a, b) => a.since - b.since);
-  return { review, held, human: tasks.filter((t) => t.status === "needs-human").length };
+  return { review, held, human: tasks.filter((t) => t.status === "needs-human").length, open: tasks.filter((t) => t.status === "open").length };
 }
 
 /** How newsworthy a day is: its biggest story's score, which a first day's start, leading it, may be below. */

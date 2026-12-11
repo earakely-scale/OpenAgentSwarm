@@ -785,7 +785,7 @@ const SECTION_PAGES: [string, string[]][] = [
   ["Overview", ["", "/results"]],
   ["Work", old ? ["/tasks", "/health"] : ["/tasks", "/plans", "/health"]],
   ["Agents", ["/agents", "/talk", "/governance"]],
-  ["History", ["/progress", "/days", "/milestones", "/history"]],
+  ["History", ["/progress", "/today", "/days", "/weeks", "/milestones", "/history"]],
   ["Code", ["/code"]],
   ["Trust", ["/integrity", "/log"]],
 ];
