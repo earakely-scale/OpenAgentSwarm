@@ -240,3 +240,89 @@ func TestTicksLagNotForATickAnExitCarried(t *testing.T) {
 		b.Close()
 	}
 }
+
+// TestTicksLagNotForATickAnotherHostLogged checks that a bridge doesn't measure a tick that the host it follows serves
+// but another host logged. A member stranded on a host that left the swarm keeps following it; when the swarm comes
+// back to that host turns later, the host serves the tenures in between at once, all logged after the replica last
+// held its whole log, and their ticks read as long late against drand then. A tick the host itself logged is still
+// measured.
+func TestTicksLagNotForATickAnotherHostLogged(t *testing.T) {
+	path, g, entries, at, round := drawTickLog(t)
+	latest := round + 1000
+	drandSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"round":%d,"randomness":"00","signature":"%s"}`, latest,
+			hex.EncodeToString(g.chain.Sign(latest)))
+	}))
+	defer drandSrv.Close()
+	full, err := Open(loadMembership(t, path, g, at+2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := full.tree.Root(at + 2)
+	full.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := tlog.NewSigner("back.example", g.host.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/checkpoint"):
+			cp, err := signer.Checkpoint("back.example/s/"+g.st.SwarmID+"/0", at+2, root)
+			if err != nil {
+				t.Error(err)
+			}
+			w.Write(cp)
+		case strings.HasSuffix(r.URL.Path, "/entries"):
+			from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+			out := []host.Entry{}
+			for i := from; i < at+2; i++ {
+				out = append(out, entries[i])
+			}
+			json.NewEncoder(w).Encode(out)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	for _, c := range []struct {
+		name    string
+		hostKey func(logged string) string
+		lag     bool
+	}{
+		{"the host that logged it", func(logged string) string { return logged }, true},
+		{"a host that took the swarm over since", func(string) string { return "another host's key" }, false},
+	} {
+		dir := loadMembership(t, path, g, at)
+		b, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.mu.Lock()
+		b.cfg.DrandURL, b.cfg.SwarmURL, b.cfg.HostVKey = drandSrv.URL, srv.URL+"/s/lag", signer.VKey
+		b.cfg.HostKey = c.hostKey(b.st.HostKey)
+		b.hostSize, b.followFrom = at, at // the replica held the host's whole log, and the tick came after it
+		b.mu.Unlock()
+		ctx := context.Background()
+		if err := b.CheckCheckpoint(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.catchUp(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if n := b.EntryCount(); n != at+2 {
+			t.Fatalf("%s: the replica holds %d entries, want %d", c.name, n, at+2)
+		}
+		b.pollDrand(ctx)
+		lag := false
+		for _, a := range b.alarms {
+			lag = lag || strings.Contains(a, "TICKS LAG")
+		}
+		if lag != c.lag {
+			t.Fatalf("a tick from %s: TICKS LAG raised %v, want %v (alarms %v)", c.name, lag, c.lag, b.alarms)
+		}
+		b.Close()
+	}
+}

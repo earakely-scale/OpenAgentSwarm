@@ -998,10 +998,13 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			// Only a tick fetched as the host's newest, or logged after the replica last held the host's whole log,
 			// is measured, and only once a checkpoint said which that is: a replay or a catch-up meets ticks logged
 			// long before this bridge received them, while a host that follows a tick with another entry before this
-			// bridge looks mustn't hide it. One logged before the tenure's base, or that an exit's target carried
-			// after the host stopped serving it, was received from another host than the one that logged it.
+			// bridge looks mustn't hide it. One logged before the tenure's base, that an exit's target carried after
+			// the host stopped serving it, or that another host logged (the host this bridge follows took the swarm
+			// over since, and serves the tenures in between at once) was received from another host than the one
+			// that logged it.
 			measured := b.cfg.DrandURL != "" && line == 0 && !b.secondhand && b.hostSize > 0 &&
-				e.Index >= b.tenureBase && (e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
+				e.Index >= b.tenureBase && (b.cfg.HostKey == "" || b.cfg.HostKey == b.st.HostKey) &&
+				(e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
 			if c, ok := drawLagCheck(b.st, e.Index, eff.Scheduled); ok && measured {
 				b.lagChecks = append(b.lagChecks, c)
 			}
