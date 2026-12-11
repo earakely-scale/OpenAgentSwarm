@@ -244,7 +244,7 @@ export function Highlights({ d, r, list, reads, results, harnessOf }: { d: Where
  * named in a line each, and the most rows a fold holds: past it, the results page has them. */
 const ROWS = 4;
 const GROUPS = 8;
-const FOLD = 60;
+const FOLD = { day: 60, week: 15 };
 
 const BADGE = new Set([1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]);
 
@@ -308,6 +308,7 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
   const rest = cards.slice(GROUPS);
   const lone = [...new Map(singles.map((g) => [g.results[0].id, g.results[0]])).values()];
   const word = spanWord(r);
+  const fold = FOLD[r.kind];
   return (
     <div className={s.groups}>
       {shown.map((g) => {
@@ -340,13 +341,14 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
                   {word}
                 </summary>
                 <ol className={days.rows}>
-                  {g.results.slice(ROWS, FOLD).map((x) => (
+                  {g.results.slice(ROWS, fold).map((x) => (
                     <ResultLine key={x.id} d={d} r={r} x={x} a={accepts.get(x.id)} />
                   ))}
                 </ol>
-                {g.results.length > FOLD && (
+                {g.results.length > fold && (
                   <p className={days.empty}>
-                    And {n(g.results.length - FOLD)} more, on <IntentLink href={`${base}/results/${g.key}`}>{name}&apos;s page</IntentLink>.
+                    And {n(g.results.length - fold)} more {word}, among <IntentLink href={`${base}/results/${g.key}`}>{name}&apos;s results</IntentLink>
+                    {r.kind === "week" ? " and on each day's page" : ""}.
                   </p>
                 )}
               </details>
@@ -372,13 +374,14 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
                 {n(lone.length - ROWS - 2)} more {word}
               </summary>
               <ol className={days.rows}>
-                {lone.slice(ROWS + 2, FOLD).map((x) => (
+                {lone.slice(ROWS + 2, fold).map((x) => (
                   <ResultLine key={x.id} d={d} r={r} x={x} a={accepts.get(x.id)} pins />
                 ))}
               </ol>
-              {lone.length > FOLD && (
+              {lone.length > fold && (
                 <p className={days.empty}>
-                  And {n(lone.length - FOLD)} more, in <IntentLink href={`${base}/results`}>Results</IntentLink>.
+                  And {n(lone.length - fold)} more {word}, in <IntentLink href={`${base}/results`}>Results</IntentLink>
+                  {r.kind === "week" ? " and on each day's page" : ""}.
                 </p>
               )}
             </details>
@@ -409,7 +412,7 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
             A reset or a reopening since has taken these out of the swarm&apos;s accepted work.
           </p>
           <ol className={days.rows}>
-            {gone.slice(0, FOLD).map((a) => (
+            {gone.slice(0, fold).map((a) => (
               <ResultLine key={a.task + a.at} d={d} r={r} x={{ id: a.task, title: a.title, summary: "", problems: [], check: { state: "reviewed" } }} a={a} />
             ))}
           </ol>

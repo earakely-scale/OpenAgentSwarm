@@ -180,11 +180,12 @@ a.wday:hover {
 }
 .by {
   font-size: 13.5px;
+  line-height: 1.6;
   color: var(--text-3);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
+}
+.by :global(.avatar) {
+  vertical-align: middle;
+  margin-right: 7px;
 }
 .by a {
   color: var(--text-2);
@@ -228,6 +229,10 @@ a.wday:hover {
 }
 .files a:hover {
   color: var(--amber-2);
+}
+.files li > span:last-child {
+  flex: none;
+  white-space: nowrap;
 }
 .plus {
   color: var(--ok);
