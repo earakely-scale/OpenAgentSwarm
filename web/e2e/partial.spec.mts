@@ -22,7 +22,7 @@ const ALLOW = new RegExp(
 const SAYS_WHY = new RegExp(`${OUTAGE.source}|Catching up with the latest change`);
 
 /** What a page says of an index older than it, which the partial index isn't. */
-const OLDER = /older than the page|from this index|doesn.t give|needs a newer index/;
+const OLDER = /older than the page|from this index|index( serving this page)? doesn.t give|needs a newer index/;
 
 /** What the page's document answered. */
 function documentStatus(page: Page) {

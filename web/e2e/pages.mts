@@ -3407,7 +3407,7 @@ export const PAGES: Row[] = [
     says: old
       ? /This agent.s own record, its activity and the tasks it created, needs a newer index/
       : /This agent.s own record, its activity and the tasks it created, can.t be read right now: the index isn.t ready to answer it yet\. Everything else here was read as usual/,
-    lacks: old ? undefined : /older than the page|from this index|doesn.t give|needs a newer index/,
+    lacks: old ? undefined : /older than the page|from this index|index( serving this page)? doesn.t give|needs a newer index/,
     // The agent's file map, an image whose tiles are links, is the "agent" row's to check (DEBT).
     axeSkips: '[role="img"][aria-label^="Treemap of"]',
     act: old ? undefined : partTriedAgain,
@@ -3417,7 +3417,7 @@ export const PAGES: Row[] = [
     path: `/s/${HOST}/${UNANSWERED.swarm}/tasks/${UNANSWERED.task}`,
     landmark: h1(),
     says: old ? /The task.s full text, thread and code needs a newer index/ : /The task.s full text, thread and code can.t be read right now[\s\S]*The thread comes with the task.s own record, which isn.t shown/,
-    lacks: old ? /older than the page|Nothing logged on it yet/ : /older than the page|from this index|doesn.t give|needs a newer index|Nothing logged on it yet/,
+    lacks: old ? /older than the page|Nothing logged on it yet/ : /older than the page|from this index|index( serving this page)? doesn.t give|needs a newer index|Nothing logged on it yet/,
   },
   {
     name: "states: down, a declaration the index can't read",
