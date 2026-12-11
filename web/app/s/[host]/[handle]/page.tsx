@@ -156,8 +156,8 @@ export default async function SwarmOverview({ params }: Props) {
           <section className="panel tight">
             <div className="section-title">
               <h2>Accomplished</h2>
-              <IntentLink href={`${base}/tasks?status=accepted`} className="more">
-                all {t.accepted} →
+              <IntentLink href={`${base}/results`} className="more">
+                all {t.accepted} results →
               </IntentLink>
             </div>
             {done.length > 0 && (

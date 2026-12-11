@@ -184,7 +184,7 @@ function tally(ids: (string | undefined)[]): Tally[] {
   return [...n].map(([id, k]) => ({ id, n: k })).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-function statesOf(rs: Result[]): Map<CheckState, number> {
+export function statesOf(rs: Result[]): Map<CheckState, number> {
   const m = new Map<CheckState, number>();
   for (const r of rs) m.set(r.check.state, (m.get(r.check.state) ?? 0) + 1);
   return m;

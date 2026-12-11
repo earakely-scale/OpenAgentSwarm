@@ -586,7 +586,7 @@
   padding: 7px 11px 0;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--ink-1);
+  background: color-mix(in srgb, var(--amber) var(--heat, 0%), var(--ink-1));
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 13px;
@@ -599,7 +599,7 @@
 }
 
 .index a span {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
 }
 
@@ -1002,4 +1002,55 @@ a.declName:hover {
 .declsWrap {
   flex-basis: 100%;
   min-width: 0;
+}
+
+/* A long group's pages */
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 18px;
+}
+
+.pages ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pages ol a,
+.pages ol span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.pages ol a:hover {
+  border-color: var(--amber);
+  color: var(--amber-2);
+}
+
+.pages ol span[aria-current] {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  color: var(--text);
+}
+
+.copied {
+  font-size: 13px;
+  color: var(--ok);
+  min-width: 1px;
 }

@@ -155,11 +155,16 @@ const spanText = (g: Group) => {
 /** Every problem by its number, each with how many results it has. */
 export function ProblemIndex({ d, groups, filtered }: { d: Where; groups: Group[]; filtered: boolean }) {
   const byNumber = [...groups].sort((a, b) => a.problem! - b.problem!);
+  const most = Math.log1p(Math.max(1, ...groups.map((g) => g.results.length)));
   return (
     <ol className={s.index}>
       {byNumber.map((g) => (
         <li key={g.key} data-has={filtered ? hasOf(g.states) : undefined}>
-          <IntentLink href={resultsPath(d, g.key)} aria-label={`Erdős Problem #${g.problem}: ${plural(g.results.length, "result")}`}>
+          <IntentLink
+            href={resultsPath(d, g.key)}
+            aria-label={`Erdős Problem #${g.problem}: ${plural(g.results.length, "result")}`}
+            style={{ ["--heat" as string]: `${Math.round((Math.log1p(g.results.length) / most) * 24)}%` }}
+          >
             #{g.problem}
             <span aria-hidden="true">
               <Counts all={g.results.length} states={g.states} filtered={filtered} />
@@ -230,7 +235,7 @@ export function CheckLine({ d, checks, states, missed, hasCode }: { d: Where; ch
         </span>
         <span>
           Its founder hasn&apos;t posted an independent check of its code among its latest messages, so each result here rests on its <b>review</b>: another
-          member read it, ran the swarm&apos;s checks and accepted it.
+          member went through the work and accepted it.
         </span>
       </p>
     ) : null;

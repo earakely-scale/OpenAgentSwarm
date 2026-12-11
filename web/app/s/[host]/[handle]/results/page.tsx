@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { CiteControls } from "@/components/cite/CiteControls";
 import { Term } from "@/components/glossary/Term";
 import { IntentLink } from "@/components/IntentLink";
-import { ShareBar } from "@/components/milestones/ShareBar";
 import { ResultRow } from "@/components/results/ResultRow";
 import { CheckLine, hasOf, lifeOf, ProblemCard, ProblemIndex, resultsPath, Ribbon, ribboned } from "@/components/results/ResultBits";
 import { ResultsFilters } from "@/components/results/ResultsFilters";
+import { ResultsShare } from "@/components/results/ResultsShare";
 import s from "@/components/results/Results.module.css";
 import { FeedIcon } from "@/components/results/FeedIcon";
 import { utcWhen } from "@/lib/cite";
@@ -183,12 +183,10 @@ export default async function ResultsPage({ params }: Props) {
         {ribboned(life) && <Ribbon rs={r.results} life={life} what="accepted" />}
         {n > 0 && <CheckLine d={d} checks={r.checks} states={r.states} missed={missed.includes("messages")} hasCode={d.repositories.length > 0} />}
         {n > 0 && (
-          <div className={s.actions}>
-            <ShareBar url={abs(`${base}/results`)} text={line(d, r)} image={`${base}/results/opengraph-image`} imageName={`${d.handle}-results.png`}>
+          <ResultsShare url={abs(`${base}/results`)} text={line(d, r)} image={`${base}/results/opengraph-image`} imageName={`${d.handle}-results.png`}>
               <CiteControls work={work} name={`the results of ${swarmName(d)}`} />
               <Feed base={base} />
-            </ShareBar>
-          </div>
+            </ResultsShare>
         )}
       </header>
 

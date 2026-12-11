@@ -730,7 +730,7 @@ const explains = (word: string, says: RegExp) => async (p: Tab) => {
 /** Where each page of a swarm is now: its section's tab opens the section's first page, which lists the rest. An older
  * index tells no plans. */
 const SECTION_PAGES: [string, string[]][] = [
-  ["Overview", [""]],
+  ["Overview", ["", "/results"]],
   ["Work", old ? ["/tasks", "/health"] : ["/tasks", "/plans", "/health"]],
   ["Agents", ["/agents", "/talk", "/governance"]],
   ["History", ["/progress", "/days", "/milestones", "/history"]],

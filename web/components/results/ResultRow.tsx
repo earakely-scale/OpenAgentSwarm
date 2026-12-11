@@ -119,7 +119,6 @@ export function ResultRow({ d, r, checked, harnesses }: { d: Where; r: Result; c
           )}
         </p>
         <div className={s.links}>
-          <IntentLink href={taskPath(d, r.id)}>The task</IntentLink>
           {r.repo && <IntentLink href={`${taskPath(d, r.id)}/changes`}>Its change</IntentLink>}
           {r.problems.map((p) => (
             <a key={p} className={s.out} href={problemURL(p)} rel="noopener noreferrer" target="_blank">
