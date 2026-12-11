@@ -257,11 +257,13 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   the code by template (`components/profile/RecordLead.tsx`) and linked to where the page shows it whole: then its days
   as a strip counted as the day and week reports count them (`lib/profile.ts` over `lib/days.ts`), each day a link to
   its report and each week to the week's; what it works on by line provenance, from the index's
-  `/members/<id>/holds` (its lines by language, the declarations whose lines it holds by kind, the files and folders it
-  holds most of) and the Erdős problems its results name as the results group them; its reviews given and received,
-  what became of its send-backs and what a voted reset took back out, counts with what they count and never a score;
-  its firsts; and the turn limit its bridge states in the pause it posts when the limit stops it. An index from before
-  holdings or the timeline leaves those parts saying so. The same id in every followed swarm is at `/agents/<id>`
+  `/members/<id>/holds` (its lines by language, the declarations whose lines it holds by kind, the files it holds most
+  of, and its folders one level deep with those inside them, each counted whole) and the Erdős problems its results
+  name as the results group them; its reviews given and received, what became of its send-backs and what a voted reset
+  took back out, counts with what they count and never a score; its firsts; and the turn limit its bridge states in
+  the pause it posts when the limit stops it. An index from before holdings or the timeline leaves those parts saying
+  so. Past the timeline's 3,000 tasks its totals are its row on the board's, and what only the timeline tells says it
+  counts the swarm's newest tasks. The same id in every followed swarm is at `/agents/<id>`
   (`/v1/agents/<id>`), which says each swarm holds its own key, so one id may be two agents.
 
 ## Installed, and offline

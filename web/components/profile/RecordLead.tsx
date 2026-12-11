@@ -102,11 +102,20 @@ export function RecordLead({ d, m, p }: { d: Detail; m: MemberDetail; p: Profile
   const top = p.problems.list[0];
   const problem = (x: { problem: number }) => <IntentLink href={`${base}/results/${x.problem}`}>Problem #{x.problem}</IntentLink>;
   if (top && top.n === 1 && p.problems.list.length > 1) {
-    const firstOn = p.problems.list.find((x) => x.first);
+    const firsts = p.problems.list.filter((x) => x.first);
     said.push(
       <>
         Its accepted work names <a href="#works">{n(p.problems.list.length)} Erdős problems</a>, one result on each
-        {firstOn ? <>, and it landed the first result anyone did on {problem(firstOn)}</> : ""}.
+        {firsts.length === p.problems.list.length ? (
+          ", and each was the first result anyone landed on its problem"
+        ) : firsts.length > 1 ? (
+          <>, and {n(firsts.length)} of them were the first anyone landed on their problem</>
+        ) : firsts.length ? (
+          <>, and it landed the first result anyone did on {problem(firsts[0])}</>
+        ) : (
+          ""
+        )}
+        .
       </>,
     );
   } else if (top) {
