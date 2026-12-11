@@ -52,8 +52,10 @@ type Props = {
   base: string;
   /** The timeline, when the index gives one, and the tasks it can show (lib/historyPack.ts). */
   history: Packed;
-  /** Why there's no timeline, when there isn't one. */
+  /** Why there's no timeline, when there isn't one, and whether it's because its read failed rather than that the
+   * index doesn't give one. */
   missing?: string;
+  unread?: boolean;
   /** The counts of all the swarm's tasks now, and what each agent holds of them, when the tasks sent are only those the
    * history can show. */
   counts?: Whole;
@@ -177,7 +179,7 @@ function dayTicks(st: Story): Tick[] {
   return shown;
 }
 
-export function TimeMachine({ id, name, base, history, missing, counts: whole, holds: holdRows, members, repos, talk, messages, allTalk, renderedAt }: Props) {
+export function TimeMachine({ id, name, base, history, missing, unread, counts: whole, holds: holdRows, members, repos, talk, messages, allTalk, renderedAt }: Props) {
   const holds = useMemo(() => (holdRows ? new Map(holdRows.map(([who, claimed, submitted]) => [who, { claimed, submitted }])) : undefined), [holdRows]);
   const { timeline, tasks } = useMemo(() => unpack(history), [history]);
   const story = useMemo(() => (timeline ? storyOf(timeline, tasks, members, repos) : undefined), [timeline, tasks, members, repos]);
@@ -462,7 +464,7 @@ export function TimeMachine({ id, name, base, history, missing, counts: whole, h
         <div className={s.orbitBox} ref={orbitBox}>
           <Orbit name={name} base={base} timelineUrl={`/v1/swarms/${encodeURIComponent(id)}/timeline`} members={members} tasks={tasks} counts={moment.live ? whole : undefined} moment={orbit} />
         </div>
-        <Happened base={base} story={story} moment={moment} titles={story?.titles} />
+        <Happened base={base} story={story} unread={unread} moment={moment} titles={story?.titles} />
       </div>
 
       <Board base={base} moment={moment} now={boardNow} byId={byId} titles={story?.titles} whole={moment.live ? whole : undefined} />
@@ -522,13 +524,15 @@ function ShareMoment({ link }: { link: () => string }) {
 }
 
 /** The last few things that happened by the moment, newest first. */
-const Happened = memo(function Happened({ base, story, moment, titles }: { base: string; story?: Story; moment: Moment; titles?: Map<string, string> }) {
+const Happened = memo(function Happened({ base, story, unread, moment, titles }: { base: string; story?: Story; unread?: boolean; moment: Moment; titles?: Map<string, string> }) {
   const list = story ? story.events.slice(Math.max(0, moment.cursor - 6), moment.cursor).reverse() : [];
   return (
     <section className={`card ${s.happened}`} aria-label="What had just happened">
       <h2 className={s.h}>{moment.live ? "Latest" : "Just before"}</h2>
       {list.length === 0 ? (
-        <p className="faint">{story ? "Nothing yet: this is before the swarm's first step." : "The history isn't available from this index."}</p>
+        <p className="faint">
+          {story ? "Nothing yet: this is before the swarm's first step." : unread ? "Its history couldn't be read just now." : "The history isn't available from this index."}
+        </p>
       ) : (
         <ol className={s.events}>
           {list.map((e, i) => (

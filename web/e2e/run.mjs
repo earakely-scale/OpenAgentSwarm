@@ -10,11 +10,14 @@
  * Each server's output goes to test-results/<mode>-server.log, and its end is printed when its mode fails. A mode fails
  * too when a browser reported a violation of the site's policy to the server, as the log says.
  *
+ * The partial mode serves the current build on an index too loaded to answer every read (some answer 503) and a host
+ * that doesn't answer, so each page's partly read states show (e2e/partial.spec.mts).
+ *
  * The visual mode runs alone and only when named: key pages' screenshots against their baselines (e2e/visual.spec.mts),
  * from a build and a server whose clock is VISUAL_NOW (e2e/fixed-clock.mjs) on a fake index pinned and stopped there,
  * so that a run draws the same pixels as the last.
  *
- *   node e2e/run.mjs [current|webkit|firefox|light|light-engines|noblame|old|503|down ...] [-- playwright args]
+ *   node e2e/run.mjs [current|webkit|firefox|light|light-engines|noblame|partial|old|503|down ...] [-- playwright args]
  *   node e2e/run.mjs visual [-- --project=desktop --update-snapshots=missing ...]
  *
  * A --project after -- runs that project in place of the mode's. A --shard=<i>/<n> after -- runs the i-th of n shards of
@@ -108,6 +111,9 @@ const MODES = new Map([
   ["noblame", { build: "current", index: () => `${INDEX}/noblame`, spec: "noblame.spec.mts", projects: ["desktop", "phone"] }],
   // What an older index lacks shows in what a page holds, not in how it's laid out: desktop is enough.
   ["old", { build: "old", index: () => `${INDEX}/old`, spec: ["pages.spec.mts", "seo.spec.mts", "feeds.spec.mts"], projects: ["desktop"] }],
+  // An index too loaded to answer every read (the fake index's /partial), its swarms' host not answering: each page shows
+  // what it read and says, part by part, what it couldn't. The current build, its stream and its host repointed there.
+  ["partial", { build: "current", index: () => `${INDEX}/partial`, repoint: INDEX, env: { OAS_HOST_URLS: HOSTS.replace(`${INDEX}/_host`, `${INDEX}/partial/_host`) }, spec: "partial.spec.mts", projects: ["desktop", "phone"] }],
   ["503", { build: "outage", index: () => `${INDEX}/503`, spec: "outage.spec.mts", projects: ["desktop", "phone"] }],
   ["down", { build: "outage", index: async () => `http://127.0.0.1:${await closedPort()}`, spec: "outage.spec.mts", repoint: `${INDEX}/503`, projects: ["desktop", "phone"] }],
   ["visual", { build: "visual", index: () => INDEX, spec: "visual.spec.mts", config: "e2e/visual.config.mts", env: STOPPED, projects: ["desktop", "phone", "iphone", "firefox"] }],

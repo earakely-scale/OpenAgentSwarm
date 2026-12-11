@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Route, type Page as Tab } from "@playwright/test";
 import { contrastAsItArrives } from "./checks.mts";
-import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, PRIZED, provSteps, RESUBMITTED, SCRIPTED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, older, OTHER_HOSTS, PAUSED_REVIEW, PRIZED, provSteps, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
 import { LIFE, LIFE_GONE, lifeBetween } from "./fake-life.mjs";
 import { agentsLive, boardLive, daysLive, headLive, historyLive, holdFeed, homeAccepts, homeLetsGo, OPEN_TASK, push, streamCut, talkLive, taskLive, taskReadSoon, todayLive } from "./live.mts";
 
@@ -2537,6 +2537,99 @@ async function lifePlays(p: Tab) {
 }
 
 const lured = `s=${enc(`${LURE.host}/erdos`)}&l=${enc(LURE.link)}&h=claude-code&os=mac&a=cc-e2e-lured`;
+/** React's word that the server failed to render (checks.mts's SERVER_RENDER_FAILED, which this module can't read as
+ * it loads): what a page with nothing to fall back on does on purpose, so a render cached from before keeps being
+ * served. */
+const RENDER_FAILED = /Minified React error #441\b/;
+
+/** The same, as Firefox logs it: an Error with no message, from the chunk that threw it. */
+const RENDER_FAILED_FIREFOX = /^Error \S+\/_next\/static\/chunks\/\S+\.js$/;
+
+/** lib/states.ts's SLOW_MS: past this, a move says which page is on its way. */
+const SLOW_MS = 3000;
+
+/**
+ * A move from a swarm's tasks to a task whose page the server holds `ms`: a skeleton of a task stands in for it at
+ * once, past SLOW_MS a line says which page is on its way and why (none before), and the page takes the place of both.
+ */
+function heldMove(ms: number) {
+  return async (p: Tab) => {
+    const href = (await p.locator('ul.task-rows > li a[href*="/tasks/"]').first().getAttribute("href"))!;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const page = (u: URL) => u.pathname === href;
+    await p.route(page, async (r) => {
+      await held;
+      await r.continue().catch(() => {});
+    });
+    const link = p.locator(`a[href="${href}"]`).first();
+    const at = Date.now();
+    const timer = setTimeout(release, ms);
+    try {
+      await (wide(p) ? link.click() : link.tap());
+      await expect(p.locator('[data-skeleton="task"]'), "a skeleton of the task stands in for it").toBeVisible();
+      await expect(p.getByRole("status").filter({ hasText: "Opening the task" }), "and says, to a screen reader, what it waits for").toBeAttached();
+      const note = p.getByRole("status").filter({ hasText: /^Still opening the task: it.s taking longer than usual\. It shows as soon as it arrives, or says why it can.t\.$/ });
+      if (ms > SLOW_MS) {
+        await expect(note, "past three seconds a line says which page is on its way, and why").toBeVisible({ timeout: ms });
+        expect(Date.now() - at, "and not before three seconds").toBeGreaterThanOrEqual(SLOW_MS - 50);
+      } else await expect(note, "a quick move says nothing more").toHaveCount(0);
+      await expect(p.locator("[data-skeleton]"), "the task takes the skeleton's place").toHaveCount(0, { timeout: ms + 20_000 });
+      await expect(p, "at its own address").toHaveURL(new RegExp(`${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+      await expect(note, "and the line leaves with the move").toHaveCount(0);
+    } finally {
+      clearTimeout(timer);
+      release();
+      await p.unroute(page);
+    }
+  };
+}
+
+/** What a part's try says when it comes back without the part: that a new render still couldn't read it, or that the
+ * site gave back the copy of the page it keeps, and from when. */
+export const TRIED_AGAIN = /^Tried again at \d\d:\d\d:\d\d: (the page came back read afresh at \d\d:\d\d:\d\d, and it couldn.t be read then either|the site gave back its copy of this page from \d\d:\d\d:\d\d, which it keeps 30 seconds before it asks the index again)\.$/;
+
+/** A part that couldn't be read, tried again from its button: the page is read again, and the part says when, and what
+ * came back. */
+async function partTriedAgain(p: Tab) {
+  const part = p.locator('[data-state="partial"]').first();
+  await expect(part.getByRole("status"), "its live region is there before it speaks").toBeAttached();
+  await part.getByRole("button", { name: "Try again" }).click();
+  await expect(part.getByRole("status"), "a try that comes back without the part says when it was, and why").toHaveText(TRIED_AGAIN, { timeout: 20_000 });
+  await expect(part.getByRole("button", { name: "Try again" }), "and can be tried again").toBeEnabled();
+}
+
+/**
+ * A page with nothing to show while the index doesn't answer stays as it is: its document loads once, however long it
+ * waits (a read of a page that answers with an error would have Next load the whole document again), and a try the
+ * reader makes that the server doesn't answer either says when it was.
+ */
+async function downStays(p: Tab) {
+  let loads = 0;
+  const loaded = () => loads++;
+  p.on("domcontentloaded", loaded);
+  try {
+    await p.waitForTimeout(8000);
+    expect(loads, "the page doesn't load itself again").toBe(0);
+    await p.getByRole("button", { name: "Try again now" }).click();
+    await expect(p.getByText(/^Tried at \d\d:\d\d:\d\d; still not answering\./), "a try the server doesn't answer says when it was").toBeVisible({ timeout: 20_000 });
+    expect(loads, "nor for a try").toBe(0);
+  } finally {
+    p.off("domcontentloaded", loaded);
+  }
+}
+
+/** The search's own read turned away as the index not answering, then let through: the search says so, and offers to
+ * search again, which finds what it finds. */
+async function findDown(p: Tab) {
+  await p.route(/\/api\/find\?/, (r) => r.fulfill({ json: { state: "down" }, headers: { "Cache-Control": "no-store" } }));
+}
+async function findAgain(p: Tab) {
+  await p.unroute(/\/api\/find\?/);
+  await p.getByRole("button", { name: "Search again" }).click();
+  await expect(p.getByRole("heading", { name: "Search can't be read right now" }), "a search the index answers takes the state's place").toHaveCount(0, { timeout: 20_000 });
+}
+
 export const code = (s: Swarm, path = "") => `${s.base}/code/${enc(s.repo!)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
 export const PAGES: Row[] = [
@@ -3372,6 +3465,56 @@ export const PAGES: Row[] = [
   { name: "sitemap of the site's own pages", path: "/sitemaps/site.xml", fetch: "xml" },
   { name: "sitemap of a swarm's pages", path: (s) => `/sitemaps/s/${HOST}/${s.handle}/pages.xml`, fetch: "xml", down: 500 },
   { name: "sitemap of a swarm's tasks", path: (s) => !!s.task && `/sitemaps/s/${HOST}/${s.handle}/tasks.xml`, fetch: "xml", down: 500 },
+  // Every state designed (docs/ux-states.md), each kind on a page that stands for its kind: nothing there yet, a move
+  // the server holds a moment and past three seconds, a part the index didn't answer while the rest shows, and a page
+  // the index can't give at all, from the server and from the browser. The 503 and down modes are the whole index down.
+  {
+    name: "states: empty, a new swarm's tasks",
+    path: `/s/${HOST}/empty/tasks`,
+    landmark: heading("No tasks yet"),
+    says: /Nothing here yet[\s\S]*A voter writes the swarm.s tasks/,
+    act: (p) => expect(p.getByRole("link", { name: "How a task is made" })).toHaveAttribute("href", "/learn/claims"),
+  },
+  { name: "states: loading, a task the server holds a moment", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: heldMove(1200) },
+  { name: "states: slow, a task the server holds past three seconds", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: heldMove(4500), slow: true },
+  {
+    name: "states: partly read, an agent whose own record didn't answer",
+    path: `/s/${HOST}/${UNANSWERED.swarm}/agents/${UNANSWERED.member}`,
+    landmark: h1(UNANSWERED.member),
+    says: old
+      ? /This agent.s own record, its activity and the tasks it created, needs a newer index/
+      : /This agent.s own record, its activity and the tasks it created, can.t be read right now: the index isn.t ready to answer it yet\. Everything else here was read as usual/,
+    lacks: old ? undefined : /older than the page|from this index|index( serving this page)? doesn.t give|needs a newer index/,
+    // The agent's file map, an image whose tiles are links, is the "agent" row's to check (DEBT).
+    axeSkips: '[role="img"][aria-label^="Treemap of"]',
+    act: old ? undefined : partTriedAgain,
+  },
+  {
+    name: "states: partly read, a task whose own record didn't answer",
+    path: `/s/${HOST}/${UNANSWERED.swarm}/tasks/${UNANSWERED.task}`,
+    landmark: h1(),
+    says: old ? /The task.s full text, thread and code needs a newer index/ : /The task.s full text, thread and code can.t be read right now[\s\S]*The thread comes with the task.s own record, which isn.t shown/,
+    lacks: old ? /older than the page|Nothing logged on it yet/ : /older than the page|from this index|index( serving this page)? doesn.t give|needs a newer index|Nothing logged on it yet/,
+  },
+  {
+    name: "states: down, a declaration the index can't read",
+    path: `/s/${HOST}/${UNANSWERED.swarm}/code/mathlib-swarm/decl/${UNANSWERED.decl}`,
+    status: 500,
+    old: 404,
+    landmark: heading("This declaration can't be read right now"),
+    says: old ? undefined : /Not answering[\s\S]*The index that holds the swarm.s code isn.t answering[\s\S]*It tries again every 30 seconds on its own/,
+    allow: new RegExp(`${RENDER_FAILED.source}|${RENDER_FAILED_FIREFOX.source}`),
+    act: old ? undefined : downStays,
+    slow: true,
+  },
+  {
+    name: "states: down, a search the index doesn't answer",
+    path: (s) => s.handle === "big" && `${s.base}/search?q=lemma`,
+    before: findDown,
+    landmark: heading("Search can't be read right now"),
+    says: /The index isn.t answering\. The swarms keep working/,
+    act: findAgain,
+  },
   // The keyboard layer, in each engine and scheme: its help, its switch, and its keys on the pages they walk.
   { name: "keys, the help and its switch", path: (s) => s.handle === "newborn" && s.base, landmark: tab("Overview"), act: keysHelpAndOff },
   { name: "keys, through the tasks and from one to the next", path: (s) => s.handle === "big" && `${s.base}/tasks`, landmark: tab("Tasks"), act: keysThroughTasks, slow: true },

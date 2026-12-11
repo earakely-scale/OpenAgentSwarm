@@ -208,6 +208,38 @@ func TestEntriesFileSurvivesTornAndFailedWrites(t *testing.T) {
 	}
 }
 
+// TestEntriesAWriteRefusedAreStoredWithNoNewEntry checks that entries a write refused (a full disk) are stored once the
+// file takes them again, on the checkpoint loop's pass, not only with the next entry. A crash soak's swarm went quiet
+// right after a full disk: every replica held its last entry in memory only, the file one entry short of the log.
+func TestEntriesAWriteRefusedAreStoredWithNoNewEntry(t *testing.T) {
+	skipIfRoot(t)
+	path, g := genLog(t, 220, 0.5)
+	log := readLog(t, path)
+	dir := loadMembership(t, path, g, 200)
+	file := filepath.Join(dir, "entries.jsonl")
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	os.Chmod(file, 0o400)
+	for _, e := range log[200:] {
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Chmod(file, 0o600)
+	if n := len(readLog(t, file)); n != 200 {
+		t.Fatalf("with the file read-only: %d lines, want 200", n)
+	}
+	b.mu.Lock()
+	b.storeUnsavedLocked()
+	b.mu.Unlock()
+	if n := len(readLog(t, file)); n != 220 {
+		t.Fatalf("after a checkpoint pass with the file writable again: %d lines, want 220", n)
+	}
+}
+
 // truncate, as an exit does, rebuilds the replica from the file's first entries, cuts the file there and returns
 // the member's own messages from after them.
 func TestTruncateRebuildsFromTheFile(t *testing.T) {

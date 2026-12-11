@@ -171,7 +171,7 @@ test.describe("citing a declaration", () => {
     expect(busy!.status(), "no answer a cache keeps").toBe(500);
     expect(busy!.headers()["cache-control"]).toMatch(/no-store/);
     await expect(page.getByRole("heading", { name: "Catching up with the latest change" })).toBeVisible();
-    await expect(page.getByText(/This page asks again every 10 seconds\./)).toBeVisible();
+    await expect(page.getByText(/It tries again every 10 seconds on its own\./)).toBeVisible();
     await expect(page.locator('meta[name="robots"][content="noindex"]').first()).toBeAttached();
     const card = await page.goto(`/embed/${HOST}/big/decl/${encodeURIComponent(big.repo!)}/ErdosSwarm.${READING}`);
     expect(card!.status(), "an embed keeps its last good render on the sites that frame it").toBe(500);

@@ -37,11 +37,12 @@ export type Card = {
 };
 
 /** The member the address names, its whole record when the index has one, else its row in the swarm's list. */
-export async function loadMember(d: Detail, id: string): Promise<{ m?: MemberDetail; partial?: boolean }> {
+export async function loadMember(d: Detail, id: string): Promise<{ m?: MemberDetail; partial?: boolean; down?: string }> {
   const full = await readMember(d, id);
   if (full.ok) return { m: full.data };
   const row = d.member_list.find((x) => x.id === id);
-  if (!row) return {};
+  // One who left is in no list: the index not answering for them is an outage, not a 404.
+  if (!row) return full.error === "not found" ? {} : { down: full.error };
   return { m: { ...row, claimed: [], submitted: [], done: [], reviewed: [], created: [], activity: [] }, partial: true };
 }
 

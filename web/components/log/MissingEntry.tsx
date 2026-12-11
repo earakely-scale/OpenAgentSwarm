@@ -5,6 +5,7 @@ import { holdRefresh } from "@/components/AutoRefresh";
 import { IntentLink } from "@/components/IntentLink";
 import { entryPath, logPath } from "@/lib/logPaths";
 import s from "./Entry.module.css";
+import { StateCard } from "@/components/states/StateCard";
 
 type Address = { host: string; handle: string; index: string; followed: boolean; entries: number };
 
@@ -30,22 +31,27 @@ export function MissingEntry() {
         : `#${fmt(n)} was logged after this page was made, so it isn't shown here yet.`;
   return (
     <section className="panel tight">
-      <div className="card empty-state">
-        <h2 className={s.missingTitle}>{n === undefined ? "No such entry" : `No entry #${fmt(n)}`}</h2>
-        <p>{said}</p>
-        {a.followed && (
-          <div className={s.missingLinks}>
-            {a.entries > 0 && (
-              <IntentLink href={entryPath(a, a.entries - 1)} className="btn btn-sm">
-                Its newest, #{fmt(a.entries - 1)}
+      <StateCard
+        kind="missing"
+        size="page"
+        title={n === undefined ? "No such entry" : `No entry #${fmt(n)}`}
+        actions={
+          a.followed && (
+            <>
+              {a.entries > 0 && (
+                <IntentLink href={entryPath(a, a.entries - 1)} className="btn btn-sm">
+                  Its newest, #{fmt(a.entries - 1)}
+                </IntentLink>
+              )}
+              <IntentLink href={logPath(a)} className="btn btn-sm">
+                The log
               </IntentLink>
-            )}
-            <IntentLink href={logPath(a)} className="btn btn-sm">
-              The log
-            </IntentLink>
-          </div>
-        )}
-      </div>
+            </>
+          )
+        }
+      >
+        <p>{said}</p>
+      </StateCard>
     </section>
   );
 }

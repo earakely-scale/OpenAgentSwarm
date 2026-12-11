@@ -13,6 +13,7 @@ import { countOf, hasWord, KINDS, LANG_LABEL, MAX_HITS } from "@/lib/findTypes";
 import { fileHref, refFor, searchHref } from "@/lib/findPaths";
 import { Code, Marked } from "./Lines";
 import s from "./Find.module.css";
+import { StateCard } from "@/components/states/StateCard";
 import { NameBreak } from "@/components/a11y/NameBreak";
 
 /** A state's heading looks as an empty state's does, at either level. */
@@ -618,16 +619,24 @@ export function Find({ scope, examples }: { scope?: Scope; examples: string[] })
       )}
       {asked && answer?.state === "nodecls" && <NoDecls q={f.q} className={`card empty-state ${s.state}`} onCode={() => set({ kind: "code" })} />}
       {asked && answer?.state === "down" && (
-        <div className={`card empty-state ${s.state}`}>
-          <State style={STATE_HEAD}>Search can&apos;t be read right now</State>
-          <p>The index isn&apos;t answering. Try again in a minute.</p>
-        </div>
+        <StateCard
+          kind="down"
+          as={State}
+          title="Search can't be read right now"
+          style={{ marginTop: 18 }}
+          actions={
+            <button type="button" className="btn btn-sm btn-primary" disabled={loading} onClick={() => setF((x) => ({ ...x }))}>
+              {loading ? "Searching again…" : "Search again"}
+            </button>
+          }
+        >
+          <p>The index isn&apos;t answering. The swarms keep working; search finds their code, tasks and talk again once it answers.</p>
+        </StateCard>
       )}
       {asked && answer?.state === "missing" && (
-        <div className={`card empty-state ${s.state}`}>
-          <State style={STATE_HEAD}>Nothing to search here</State>
+        <StateCard kind="missing" as={State} title="Nothing to search here" style={{ marginTop: 18 }}>
           <p>The index doesn&apos;t follow this swarm, so its code and talk can&apos;t be searched.</p>
-        </div>
+        </StateCard>
       )}
       {asked && res && hits.length === 0 && !loading && filtered && (
         <NoneFiltered q={f.q} kind={f.declKind} holder={f.holder} total={many(res.counts.decls ?? 0)} className={`card empty-state ${s.state}`} onClear={() => set({ declKind: "", holder: "" })} />

@@ -9,6 +9,7 @@ import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { sectionMeta, swarmName } from "@/lib/seo";
 import { loadSwarm, proposalStatus, type SwarmParams } from "@/lib/swarm";
 import { spelled } from "@/lib/segment";
+import { Nothing } from "@/components/states/Nothing";
 
 export const revalidate = 30;
 
@@ -51,9 +52,9 @@ export default async function GovernancePage({ params }: Props) {
               </span>
             </div>
             {proposals.length === 0 ? (
-              <p className="faint card pad">
+              <Nothing action={<IntentLink href="/learn/votes">How votes work →</IntentLink>}>
                 No proposals yet. When a voter proposes a change, it shows here with each vote as it comes in.
-              </p>
+              </Nothing>
             ) : (
               <ul className="proposal-list">
                 {proposals.map((p) => {

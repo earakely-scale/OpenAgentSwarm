@@ -19,6 +19,7 @@ import { storyOf } from "@/lib/marksRead";
 import { keepLastGood, pageMeta, pageTitle, sentences, snippet, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
 import { spelled } from "@/lib/segment";
+import { INDEX_DOWN } from "@/lib/states";
 
 export const revalidate = 60;
 
@@ -45,7 +46,7 @@ async function load(params: Props["params"]) {
   const told = await storyOf(r.data);
   const m = told.story.pages.get(slug);
   if (!m) {
-    if (told.missed.length) keepLastGood({ ok: false, error: `no answer for its ${told.missed.join(" and ")}` }, "a milestone");
+    if (told.missed.length) return { down: `no answer for its ${told.missed.join(" and ")}` };
     notFound();
   }
   return { d: r.data, m, now, ...told };
@@ -54,7 +55,7 @@ async function load(params: Props["params"]) {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
   const x = await load(params);
-  if (!x) return { title: "A milestone" };
+  if (!x || "down" in x) return { title: "A milestone" };
   const { d, m } = x;
   const text = markText(m.parts);
   return pageMeta({
@@ -71,6 +72,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function MarkPage({ params }: Props) {
   const x = await load(params);
   if (!x) return null;
+  if ("down" in x) keepLastGood({ ok: false, error: x.down! }, "a milestone", INDEX_DOWN);
+  if ("down" in x) return null;
   const { d, m, now, story } = x;
   const base = marksPath(d);
   const url = abs(markPath(d, m.slug!));

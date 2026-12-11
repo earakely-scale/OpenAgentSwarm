@@ -20,6 +20,7 @@ import { hasWork, pageMeta, pageTitle, sentences, snippet, swarmName, taskTwins,
 import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParams } from "@/lib/swarm";
 import { storyOf, type Attempt } from "@/lib/taskstory";
 import type { Detail, Diff, Read, TaskDetail } from "@/lib/types";
+import { PartFailed } from "@/components/states/PartFailed";
 
 export const revalidate = 30;
 
@@ -42,7 +43,7 @@ async function load(params: Props["params"]) {
   if (!row) return { r, id };
   const full = await getTask(r.data.id, id);
   const task: TaskDetail = full.ok ? full.data : { ...row, body: row.excerpt, thread: [] };
-  return { r, id, task, partial: !full.ok, at: full.ok ? full.at : undefined };
+  return { r, id, task, partial: full.ok ? undefined : full.error, at: full.ok ? full.at : undefined };
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
@@ -261,7 +262,7 @@ export default async function ChangesPage({ params }: Props) {
       </header>
 
       {partial ? (
-        <p className={`notice ${h.notice}`}>The index serving this page is older than the page, so the task&apos;s change can&apos;t be shown here yet.</p>
+        <PartFailed what="The task's own record, which names its change," error={partial} endpoint style={{ marginTop: 20 }} />
       ) : !task.change ? (
         <section className={`card ${h.empty}`}>
           <h2>No change yet</h2>
@@ -311,7 +312,7 @@ export default async function ChangesPage({ params }: Props) {
       ) : !diff ? (
         <p className={`notice ${h.notice}`}>The index hasn&apos;t fetched the submission&apos;s bundle yet, so its change isn&apos;t shown; it shows here once the index has it.</p>
       ) : !diff.ok ? (
-        <p className={`notice ${h.notice}`}>The index couldn&apos;t give this change right now ({diff.error}).</p>
+        <PartFailed what="This change" error={diff.error} style={{ marginTop: 20 }} />
       ) : null}
 
       {prepared && source ? (

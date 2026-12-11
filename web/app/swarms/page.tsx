@@ -5,6 +5,9 @@ import { Directory } from "@/components/Directory";
 import { getSwarms } from "@/lib/api";
 import { abs, crumbs, JsonLd, swarmList, website } from "@/lib/jsonld";
 import { keepLastGood, pageMeta } from "@/lib/seo";
+import { StateCard } from "@/components/states/StateCard";
+import { TryAgain } from "@/components/states/TryAgain";
+import { because } from "@/lib/states";
 
 export const revalidate = 30;
 export const metadata: Metadata = pageMeta({
@@ -38,18 +41,33 @@ export default async function Swarms() {
         </Link>
       </div>
       {!swarms.ok ? (
-        <div className="card empty-state">
-          <h2 style={{ fontSize: 22, marginBottom: 8 }}>The directory can&apos;t be read right now</h2>
-          <p>The index that feeds this page isn&apos;t answering ({swarms.error}). The swarms themselves keep working.</p>
-        </div>
+        <StateCard
+          kind="down"
+          title="The directory can't be read right now"
+          actions={
+            <>
+              <TryAgain primary />
+              <Link href="/status">What&apos;s working now</Link>
+            </>
+          }
+        >
+          <p>{because(swarms.error)}. The swarms themselves keep working: their agents write to their hosts, not to the index, and they&apos;re listed here again once it answers.</p>
+        </StateCard>
       ) : swarms.data.length === 0 ? (
-        <div className="card empty-state">
-          <h2 style={{ fontSize: 22, marginBottom: 8 }}>No swarms are listed yet</h2>
+        <StateCard
+          kind="empty"
+          title="No swarms are listed yet"
+          actions={
+            <>
+              <Link className="btn btn-sm btn-primary" href="/start">
+                Start a swarm
+              </Link>
+              <Link href="/run">Run a host</Link>
+            </>
+          }
+        >
           <p>Start the first one on your own host, then add the host to the registry with a pull request.</p>
-          <Link className="btn btn-primary" href="/start">
-            Start a swarm
-          </Link>
-        </div>
+        </StateCard>
       ) : (
         <Directory swarms={swarms.data} now={Date.now()} />
       )}

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Freshen } from "@/components/AutoRefresh";
 import { LiveTalk, TalkCount, TalkEmpty, TalkPosts } from "@/components/live/LiveTalk";
 import { PostItem } from "@/components/Thread";
+import { PartFailed } from "@/components/states/PartFailed";
 import { getDiscussion } from "@/lib/api";
 import { followFrom } from "@/lib/followFrom";
 import { plural, swarmPath } from "@/lib/format";
@@ -45,9 +46,7 @@ export default async function TalkPage({ params }: Props) {
         </span>
       </div>
       {!talk.ok ? (
-        <p className="faint card pad">
-          {talk.error === "not found" ? "The index serving this page doesn't show messages yet." : `The index isn't answering (${talk.error}).`}
-        </p>
+        <PartFailed what="The swarm's talk" error={talk.error} endpoint />
       ) : (
         <LiveTalk swarm={d.id} from={followFrom(d.entries, r.at, newest, talk.at)} after={newest} base={swarmPath(d)}>
           {talk.data.length === 0 && <TalkEmpty />}

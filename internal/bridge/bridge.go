@@ -702,6 +702,15 @@ func (b *Bridge) persistLocked() {
 	}
 }
 
+// storeUnsavedLocked stores the entries a write refused (a full disk), once the file takes them: they used to wait for
+// the next entry, which a quiet swarm may not log for long, the replica holding them only in memory meanwhile. The first
+// refusal was logged as it happened. Call with b.mu held.
+func (b *Bridge) storeUnsavedLocked() {
+	if !b.readOnly && len(b.entries.unsaved) > 0 {
+		b.entries.save()
+	}
+}
+
 // SyncEntries syncs entries.jsonl and returns how many entries it holds, for a standby about to vouch that it holds
 // them.
 func (b *Bridge) SyncEntries() (int64, error) {
@@ -1609,6 +1618,7 @@ func (b *Bridge) checkpoints(ctx context.Context) {
 			b.checkErr = err.Error()
 		}
 		behind := b.hostSize > b.entries.len() || b.entries.bad > 0 || b.entries.missing > 0
+		b.storeUnsavedLocked()
 		b.mu.Unlock()
 		if behind {
 			if err := b.catchUp(ctx); err != nil {
