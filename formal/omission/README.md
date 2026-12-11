@@ -114,7 +114,7 @@ something to send is no stall). TLC v1.7.4 on a 16-core Linux VM, six workers at
 | `proposed-stall-file` | c, k, s, x | A | handoffs, deaths, 1 round | proposed | `Safety` | pass | 23,148,054 (150,716,532) | 23 | 306 s |
 | `proposed-claim` | c, k, g | F, A | cut, deaths | proposed | `Safety` | pass | 35,326,836 (241,191,307) | 26 | 602 s |
 | `proposed-file-a` | c, k, s, x | A | handoffs | proposed | `Safety` | pass | 147,694,368 (1,424,481,496) | 24 | 3342 s |
-| `proposed-file-fb` | c, k, s, x | F, B | handoffs | proposed | `Safety` | running |  |  |  |
+| `proposed-file-fb` | c, k, s, x | F, B | handoffs | proposed | `Safety` | pass | 147,780,144 (1,428,862,891) | 24 | 4140 s |
 
 The deep configs (`relayfix`, `proposed-live-file-cut`, `proposed-live-rules4-cut`, `proposed-claim`,
 `proposed-file-a`, `proposed-file-fb`) run only when named. The file scenario with exits that cut entries is checked for
