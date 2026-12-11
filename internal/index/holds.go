@@ -58,7 +58,7 @@ type HeldLang struct {
 	Files int    `json:"files"`
 }
 
-// HeldFolder is a worker's part of one folder, two levels deep at most.
+// HeldFolder is a worker's part of one folder and everything under it, for the folders one and two levels deep.
 type HeldFolder struct {
 	Repo  string `json:"repo"`
 	Path  string `json:"path"`
@@ -81,14 +81,19 @@ type HeldFile struct {
 	Names []string       `json:"names,omitempty"`
 }
 
-// heldFolder is a file's folder as Holds groups it: its directory, cut to two levels, "" for the root.
-func heldFolder(p string) string {
+// heldFolders are the folders Holds counts a file's lines into: those holding it one and two levels deep, none for
+// a file at the root, so a folder's count is of everything under it.
+func heldFolders(p string) []string {
 	dir := path.Dir(p)
 	if dir == "." {
-		return ""
+		return nil
 	}
 	parts := strings.Split(dir, "/")
-	return strings.Join(parts[:min(2, len(parts))], "/")
+	out := []string{parts[0]}
+	if len(parts) > 1 {
+		out = append(out, parts[0]+"/"+parts[1])
+	}
+	return out
 }
 
 // heldIn is what Holds reads of one repository: its head, its count of owners as it stands (the commit counted,
@@ -179,13 +184,17 @@ func holdsOf(member string, ins []heldIn) Holds {
 				}
 			}
 			hr.Of += of
-			fk := [2]string{in.name, heldFolder(p)}
-			fo := folders[fk]
-			if fo == nil {
-				fo = &HeldFolder{Repo: in.name, Path: fk[1]}
-				folders[fk] = fo
+			var fos []*HeldFolder
+			for _, dir := range heldFolders(p) {
+				fk := [2]string{in.name, dir}
+				fo := folders[fk]
+				if fo == nil {
+					fo = &HeldFolder{Repo: in.name, Path: dir}
+					folders[fk] = fo
+				}
+				fo.Of += of
+				fos = append(fos, fo)
 			}
-			fo.Of += of
 			n := per[member]
 			if n == 0 {
 				continue
@@ -203,8 +212,10 @@ func holdsOf(member string, ins []heldIn) Holds {
 			if lead {
 				hr.Leads++
 			}
-			fo.Lines += n
-			fo.Files++
+			for _, fo := range fos {
+				fo.Lines += n
+				fo.Files++
+			}
 			l := langs[hf.Lang]
 			if l == nil {
 				l = &HeldLang{Lang: hf.Lang}
@@ -215,7 +226,9 @@ func holdsOf(member string, ins []heldIn) Holds {
 		}
 		countHeldDecls(in, member, mine, &hr, out.Kinds)
 		for _, hf := range mine {
-			folders[[2]string{in.name, heldFolder(hf.Path)}].Decls += hf.Decls
+			for _, dir := range heldFolders(hf.Path) {
+				folders[[2]string{in.name, dir}].Decls += hf.Decls
+			}
 			files = append(files, *hf)
 		}
 		out.Repos = append(out.Repos, hr)

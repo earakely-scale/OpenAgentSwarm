@@ -534,7 +534,7 @@ var typeDocs = map[string]string{
 	"Holds":          "What one worker holds of a swarm's code at its repositories' reviewed heads, by line provenance.",
 	"HeldRepo":       "A worker's part of one repository, and how far the counts behind it are.",
 	"HeldLang":       "The lines a worker holds in one language, as the search names a file's language by its extension.",
-	"HeldFolder":     "A worker's part of one folder: a file's directory, two levels deep at most, \"\" for the repository's root.",
+	"HeldFolder":     "A worker's part of one folder one or two levels deep, counting every file under it: a folder two levels deep is also counted in the one above it, and a file at the repository's root is in no folder.",
 	"HeldFile":       "A worker's part of one file: its lines there, whether it leads the file, and the declarations it holds.",
 	"AgentSwarm":     "One followed swarm where a member goes by an agent id, and its row there.",
 	"RepoMap":        "Every file of a repository's reviewed commit, with its size, the accepted change that last touched it and, for a Lean file, the modules it imports.",
@@ -1036,9 +1036,9 @@ var fieldDocs = map[string]string{
 
 	"HeldFolder.repo":  "The repository.",
 	"HeldFolder.path":  "The folder.",
-	"HeldFolder.lines": "The lines it holds there.",
+	"HeldFolder.lines": "The lines it holds there, in the folder and every folder under it.",
 	"HeldFolder.files": "The files holding them.",
-	"HeldFolder.of":    "Every line counted there.",
+	"HeldFolder.of":    "Every line counted there, in the folder and every folder under it.",
 	"HeldFolder.decls": "The declarations it holds there.",
 
 	"HeldFile.repo":  "The repository.",

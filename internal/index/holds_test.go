@@ -40,8 +40,8 @@ func TestHoldsCountLinesLeadsAndDeclarations(t *testing.T) {
 	if want := []HeldLang{{"lean", 8, 1}, {"markdown", 3, 1}}; !reflect.DeepEqual(a.Langs, want) {
 		t.Errorf("alice's languages: %+v", a.Langs)
 	}
-	if want := []HeldFolder{{"lib", "ErdosSwarm", 8, 1, 22, 2}, {"lib", "", 3, 1, 3, 0}}; !reflect.DeepEqual(a.Folders, want) {
-		t.Errorf("alice's folders: %+v", a.Folders)
+	if want := []HeldFolder{{"lib", "ErdosSwarm", 8, 1, 22, 2}}; !reflect.DeepEqual(a.Folders, want) {
+		t.Errorf("alice's folders, the root's files in none: %+v", a.Folders)
 	}
 
 	p := holdsOf("__proto__", []heldIn{in})
@@ -98,7 +98,27 @@ func TestHoldsListTheFilesHeldMostAndCountTheRest(t *testing.T) {
 	}
 	h := holdsOf("alice", []heldIn{in})
 	if len(h.Files) != MaxHeldFiles || h.More != 5 || h.Files[0].Lines != MaxHeldFiles+5 || len(h.Folders) != MaxHeldFolders ||
-		h.Folders[0].Path != "d14/e" {
-		t.Errorf("%d files and %d more, the first %+v; %d folders, the first %+v", len(h.Files), h.More, h.Files[0], len(h.Folders), h.Folders[0])
+		h.Folders[0].Path != "d14" || h.Folders[1].Path != "d14/e" {
+		t.Errorf("%d files and %d more, the first %+v; %d folders, the first %+v", len(h.Files), h.More, h.Files[0], len(h.Folders), h.Folders[:2])
+	}
+}
+
+// A folder's count is of everything under it, so a folder one level deep is never less than one below it, and lists
+// ahead of it.
+func TestHoldsCountAFolderWithEverythingUnderIt(t *testing.T) {
+	in := heldIn{name: "lib", head: "h", counted: "h", done: true,
+		byHead: map[string]BlameChange{"h1": {Author: "alice", Head: "h1"}, "h2": {Author: "bob", Head: "h2"}},
+		files: map[string]*fileCount{
+			"A/top.lean":      {lines: map[string]int{"h1": 5, "h2": 5}},
+			"A/B/mid.lean":    {lines: map[string]int{"h1": 7}},
+			"A/B/C/deep.lean": {lines: map[string]int{"h1": 2, "h2": 8}},
+			"A/D/other.lean":  {lines: map[string]int{"h2": 4}},
+			"top.lean":        {lines: map[string]int{"h1": 1}},
+			"Z/only-bob.lean": {lines: map[string]int{"h2": 9}},
+		}}
+	h := holdsOf("alice", []heldIn{in})
+	want := []HeldFolder{{"lib", "A", 14, 3, 31, 0}, {"lib", "A/B", 9, 2, 17, 0}}
+	if !reflect.DeepEqual(h.Folders, want) {
+		t.Errorf("alice's folders: %+v", h.Folders)
 	}
 }

@@ -8,7 +8,11 @@ import { holderOf } from "./fake-decls.mjs";
 export const MAX_HELD_FILES = 40;
 export const MAX_HELD_FOLDERS = 24;
 
-const folderOf = (p) => p.split("/").slice(0, -1).slice(0, 2).join("/");
+/** The folders a file's lines count into, one and two levels deep, none for a file at the root: a folder counts everything under it. */
+const foldersOf = (p) => {
+  const dirs = p.split("/").slice(0, -1);
+  return dirs.length ? [dirs[0], ...(dirs.length > 1 ? [`${dirs[0]}/${dirs[1]}`] : [])] : [];
+};
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -34,10 +38,12 @@ export function holdsOf({ repo, head, member, files, blame, decls, langOf }) {
       else none += n;
     }
     repoRow.of += b.blamed;
-    const fk = folderOf(f.path);
-    const fo = folders.get(fk) ?? { repo, path: fk, lines: 0, files: 0, of: 0, decls: 0 };
-    folders.set(fk, fo);
-    fo.of += b.blamed;
+    const fos = foldersOf(f.path).map((fk) => {
+      const fo = folders.get(fk) ?? { repo, path: fk, lines: 0, files: 0, of: 0, decls: 0 };
+      folders.set(fk, fo);
+      fo.of += b.blamed;
+      return fo;
+    });
     const n = per.get(member) ?? 0;
     if (!n) continue;
     const lead = n > none && [...per].every(([a, k]) => a === member || k < n);
@@ -46,8 +52,10 @@ export function holdsOf({ repo, head, member, files, blame, decls, langOf }) {
     repoRow.lines += n;
     repoRow.files++;
     if (lead) repoRow.leads++;
-    fo.lines += n;
-    fo.files++;
+    for (const fo of fos) {
+      fo.lines += n;
+      fo.files++;
+    }
     const l = langs.get(lang) ?? { lang, lines: 0, files: 0 };
     langs.set(lang, l);
     l.lines += n;
@@ -64,7 +72,7 @@ export function holdsOf({ repo, head, member, files, blame, decls, langOf }) {
     hf.decls++;
     repoRow.declared++;
     kinds[r.sym.kind] = (kinds[r.sym.kind] ?? 0) + 1;
-    folders.get(folderOf(r.sym.path)).decls++;
+    for (const fk of foldersOf(r.sym.path)) folders.get(fk).decls++;
     if (!r.inside && !r.sym.name?.startsWith("_")) hf.tops.push([r.sym.full, h.lines]);
   }
   const list = [...mine.values()]

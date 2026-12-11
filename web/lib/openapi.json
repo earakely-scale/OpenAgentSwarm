@@ -3891,7 +3891,7 @@
       },
       "HeldFolder": {
         "type": "object",
-        "description": "A worker's part of one folder: a file's directory, two levels deep at most, \"\" for the repository's root.",
+        "description": "A worker's part of one folder one or two levels deep, counting every file under it: a folder two levels deep is also counted in the one above it, and a file at the repository's root is in no folder.",
         "properties": {
           "repo": {
             "type": "string",
@@ -3903,7 +3903,7 @@
           },
           "lines": {
             "type": "integer",
-            "description": "The lines it holds there."
+            "description": "The lines it holds there, in the folder and every folder under it."
           },
           "files": {
             "type": "integer",
@@ -3911,7 +3911,7 @@
           },
           "of": {
             "type": "integer",
-            "description": "Every line counted there."
+            "description": "Every line counted there, in the folder and every folder under it."
           },
           "decls": {
             "type": "integer",
