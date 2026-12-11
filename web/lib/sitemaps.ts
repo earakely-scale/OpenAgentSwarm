@@ -5,6 +5,7 @@ import { docsPaths } from "./docs/cli";
 import { swarmPath } from "./format";
 import { hostPath } from "./infra/model";
 import { findPlans } from "./planmap";
+import { pagesOf, resultsOf } from "./results";
 import { dayChanged, hasWork, longThread } from "./seo";
 import { SITE } from "./share";
 import { agentPath, codePath, commitPath, taskPath } from "./swarm";
@@ -71,6 +72,7 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
   if (kind === "code") return code(d);
   const t = d.tasks;
   const plans = findPlans(d.task_list);
+  const r = resultsOf(d);
   const sections = [
     ...(t.open + t.claimed + t.submitted + t.accepted + t.needs_human > 0 ? ["tasks"] : []),
     ...(plans.length ? ["plans"] : []),
@@ -96,6 +98,11 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
       .filter((x) => x.created + x.claimed + x.submitted + x.accepted + x.sent_back + x.messages > 0)
       .map((x) => ({ path: `${base}/days/${x.day}`, lastmod: dayChanged(Date.parse(`${x.day}T00:00:00Z`), at) })),
     ...d.proposals.map((p) => ({ path: `${base}/governance/${enc(p.id)}` })),
+    // An empty swarm's results page isn't indexed; a group's later pages are listed as its first is.
+    ...(r.results.length ? [{ path: `${base}/results`, lastmod: r.results[0]?.at }] : []),
+    ...[...r.problems, ...(r.other ? [r.other] : [])].flatMap((g) =>
+      Array.from({ length: pagesOf(g) }, (_, i) => ({ path: `${base}/results/${g.key}${i ? `/${i + 1}` : ""}`, lastmod: g.last })),
+    ),
   ];
 }
 

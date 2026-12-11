@@ -7,7 +7,7 @@ import { utcWhen } from "@/lib/cite";
 import { plural, swarmPath } from "@/lib/format";
 import { abs, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
-import { groupAt, groupName, offered, problemURL, resultsOf, spanOf, statesOf, type Group, type Results } from "@/lib/results";
+import { groupAt, groupName, offered, pagesOf, PER_PAGE, problemURL, resultsOf, spanOf, statesOf, type Group, type Results } from "@/lib/results";
 import { readResults, resultsWork } from "@/lib/resultsRead";
 import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, snippet, swarmName } from "@/lib/seo";
@@ -22,14 +22,12 @@ import s from "./Results.module.css";
 export type GroupParams = SwarmParams & { group: string; page?: string };
 
 /** Results a page of a group lists; a group with more has pages of its own, the newest first. */
-export const PER_PAGE = 50;
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** A page's number as its address writes it: 2 and up, with no leading zero; the first page is the group's own. */
 export const pageNumber = (s?: string) => (s === undefined ? 1 : /^[1-9]\d{0,5}$/.test(s) && s !== "1" ? Number(s) : undefined);
 
-const pagesOf = (g: Group) => Math.max(1, Math.ceil(g.results.length / PER_PAGE));
 const pagePath = (d: { host: string; handle: string }, g: Group, k: number) => resultsPath(d, g.key) + (k > 1 ? `/${k}` : "");
 
 /** What a group's page says it holds. */

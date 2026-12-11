@@ -267,6 +267,12 @@ export function resultsOf(d: Detail, posts: Post[] = [], tl?: TimelineRepos): Re
   };
 }
 
+/** Results a group's page lists, newest first; later ones go on its numbered pages. */
+export const PER_PAGE = 50;
+
+/** How many pages a group's results fill. */
+export const pagesOf = (g: Group) => Math.max(1, Math.ceil(g.results.length / PER_PAGE));
+
 /** The group an address under the results page names: a problem by its number as the page writes it, or "other". */
 export function groupAt(r: Results, key: string): Group | undefined {
   if (key === "other") return r.other;
