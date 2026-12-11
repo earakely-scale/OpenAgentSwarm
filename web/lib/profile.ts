@@ -46,6 +46,8 @@ export type ReviewRecord = {
   dropped?: { accepted: number; own: number };
   /** Counted from the timeline (else from its own page's list of reviews and its board row), over its newest tasks. */
   timeline: boolean;
+  /** Neither the timeline nor its own page could be read: its reviews aren't known. */
+  unknown?: boolean;
   capped: boolean;
 };
 
@@ -54,7 +56,7 @@ export type ReviewRecord = {
  * (an older index) the member's own list of its reviews and its board row stand in, and what became of a send-back,
  * which only the timeline tells, is left out.
  */
-export function reviewRecord(d: Detail, m: MemberDetail, tl?: HistoryTimeline): ReviewRecord {
+export function reviewRecord(d: Detail, m: MemberDetail, tl: HistoryTimeline | undefined, own: boolean): ReviewRecord {
   const acc = acceptance(stepsOf(d, tl), d, m.id, !!tl);
   if (!tl) {
     const ok = m.reviewed.filter((r) => r.decision === "accept").length;
@@ -65,6 +67,7 @@ export function reviewRecord(d: Detail, m: MemberDetail, tl?: HistoryTimeline): 
       firstTry: { clean: acc.clean, total: acc.total },
       timeline: false,
       capped: false,
+      ...(own ? {} : { unknown: true }),
     };
   }
   const all = reviewsIn(tl);
@@ -153,7 +156,8 @@ export function firstsOf(d: Detail, m: MemberDetail, tl: Timeline | undefined, d
   const out: First[] = [];
   const joined = ms(m.joined);
   if (joined !== undefined) out.push({ key: "joined", at: joined });
-  const acts = actsOf(stepsOf(d, tl), d, m.id);
+  // Without a timeline the swarm's view holds each task's latest steps alone, which name no first.
+  const acts = tl ? actsOf(stepsOf(d, tl), d, m.id) : [];
   for (const kind of ["claimed", "submitted", "accepted", "reviewed", "created"] as const) {
     const a = acts.find((x) => x.kind === kind);
     if (!a) continue;

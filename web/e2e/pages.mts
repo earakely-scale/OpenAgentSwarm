@@ -29,6 +29,8 @@ export type Swarm = {
   agent: string;
   /** A member whose accepted work the repository's head still holds. */
   writer?: string;
+  /** The member with the most work accepted, when any has some. */
+  busiest?: string;
   /** How many members it has now. */
   members: number;
   /** A member who joined and left, so the timeline and the log know them but the member list doesn't. */
@@ -1294,6 +1296,30 @@ async function lifeAddsPastShown(p: Tab) {
 }
 
 /** An agent's lines still at the head, counted from every file's blame, and what the count read. */
+/**
+ * An agent's record: its story links to the parts of the page that show each fact whole, its days link to their
+ * reports, its specialties draw its languages, and its card's embed opens in the cite sheet. An older index has no
+ * timeline or holdings, which the page says.
+ */
+async function agentRecord(p: Tab) {
+  const lead = p.getByRole("region", { name: /^Its record, from the swarm.s log/ });
+  await expect(lead.getByRole("link", { name: /of its tasks were accepted$/ })).toHaveAttribute("href", "#accepted");
+  if (old) {
+    await expect(p.getByText(/What it holds of the code needs a newer index/), "an older index holds no holdings, and the page says so").toBeVisible();
+    return;
+  }
+  const day = p.getByRole("region", { name: /^Day by day/ }).getByRole("link", { name: /The day.s report$/ }).first();
+  await expect(day).toHaveAttribute("href", /\/days\/\d{4}-\d\d-\d\d#who$/);
+  await expect(p.getByRole("region", { name: /^Day by day/ }).getByRole("link", { name: /^Week \d+ of \d{4}/ }).first()).toHaveAttribute("href", /\/weeks\/\d{4}-W\d\d$/);
+  const works = p.getByRole("region", { name: "What it works on" });
+  await expect(works.getByRole("img", { name: /^[A-Z][\w+ ]* (\d+%|under 1%)/ }), "its lines by language").toBeVisible();
+  await expect(works.getByRole("link", { name: /^#\d+/ }).first(), "the problems its results name").toHaveAttribute("href", /\/results\/\d+$/);
+  await expect(p.getByRole("region", { name: "Its reviews" }).getByText("Its own work was reviewed")).toBeVisible();
+  await p.getByRole("button", { name: "Embed" }).click();
+  await expect(p.getByRole("dialog").getByText(/\/embed\/[^"]+\/agents\//).first(), "the embed's code names its frame").toBeVisible();
+  await p.keyboard.press("Escape");
+}
+
 async function heldLines(p: Tab) {
   const held = p.getByRole("region", { name: "Lines it still holds" });
   if (old) {
@@ -3183,6 +3209,21 @@ export const PAGES: Row[] = [
   { name: "agent named __proto__", path: (s) => s.handle === "big" && `${s.base}/agents/__proto__`, landmark: h1("__proto__") },
   { name: "agent who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404 },
   { name: "agent, the lines it holds", path: (s) => !!s.writer && `${s.base}/agents/${enc(s.writer)}`, landmark: h1(), act: heldLines },
+  { name: "agent's record, the busiest", path: (s) => !!s.busiest && `${s.base}/agents/${enc(s.busiest)}`, landmark: h1(), slow: true, act: agentRecord },
+  {
+    name: "agent's record, no work yet",
+    path: (s) => s.handle === "empty" && `${s.base}/agents/founder`,
+    landmark: h1("founder"),
+    says: /None of its work has been accepted yet[\s\S]*How it runs[\s\S]*Turn limit/,
+  },
+  { name: "agent's record, one who left", path: (s) => !!s.left && `${s.base}/agents/${enc(s.left)}`, landmark: h1(), old: 404, says: /which it has since left|removed by a vote/ },
+  { name: "agent's embed", path: (s) => `/embed/${HOST}/${s.handle}/agents/${enc(s.busiest ?? s.agent)}`, landmark: h1() },
+  { name: "agent's embed, an agent named __proto__", path: (s) => s.handle === "big" && `/embed/${HOST}/big/agents/__proto__`, landmark: h1("__proto__") },
+  { name: "agent's embed, not there", path: `/embed/${HOST}/big/agents/no-such-agent`, landmark: h1("No such agent") },
+  { name: "agent across swarms", path: "/agents/founder", landmark: h1(/founder/), says: old ? /doesn.t list an agent id.s swarms/ : /A member by this id in \d+ swarms[\s\S]*may be one agent or two/ },
+  { name: "agent across swarms, named __proto__", path: "/agents/__proto__", landmark: h1(/__proto__/) },
+  { name: "agent across swarms, constructor", path: "/agents/constructor", landmark: h1(/constructor/) },
+  { name: "agent across swarms, an id no swarm has", path: (s) => !old && s.handle === "big" && "/agents/no-such-agent", status: 404, landmark: notFound },
   { name: "folder", path: (s) => !!s.folder && code(s, s.folder), landmark: tab("Code"), old: 404, act: apart },
   { name: "file", path: (s) => !!s.file && code(s, s.file), landmark: tab("Code"), old: 404, act: apart },
   { name: "Lean file", path: (s) => !!s.lean && code(s, s.lean), landmark: tab("Code"), old: 404, slow: true, axeSkips: "[data-intel-code] pre" },
@@ -3651,6 +3692,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     plan: d.task_list.find((t) => !(t.refs ?? []).some((r) => r !== t.id) && d.task_list.some((u) => u.id !== t.id && u.refs?.includes(t.id)))?.id,
     agent: (d.member_list.find((m) => /[<>]/.test(m.id)) ?? d.member_list.at(-1)!).id,
     writer: d.task_list.find((t) => t.status === "accepted" && t.repo && t.worker && (map?.files ?? []).some((f) => f.author === t.worker))?.worker,
+    busiest: [...d.member_list].sort((a, b) => b.accepted - a.accepted).find((m) => m.accepted > 0)?.id,
     members: d.member_list.length,
     left: gone?.[0]?.id,
     repo: repo?.name,

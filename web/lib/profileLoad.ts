@@ -30,8 +30,8 @@ export type Profile = {
   ranked: number;
 };
 
-/** An agent's record for its profile, read once for a request's page and pictures. */
-export const loadProfile = cache(async (d: Detail, m: MemberDetail, tl: HistoryTimeline | undefined, now: number): Promise<Profile> => {
+/** An agent's record for its profile, read once for a request's page and pictures; `own` says its own page was read. */
+export const loadProfile = cache(async (d: Detail, m: MemberDetail, tl: HistoryTimeline | undefined, now: number, own = true): Promise<Profile> => {
   const [holds, read] = await Promise.all([readHolds(d, m.id), d.task_list.some((t) => t.status === "accepted") ? readResults(d) : undefined]);
   const swarmDays = tl
     ? buildDays({ name: d.name, tl, tasks: d.task_list, members: d.member_list, proposals: d.proposals, history: d.history, started: d.charter?.started, now })
@@ -59,7 +59,7 @@ export const loadProfile = cache(async (d: Detail, m: MemberDetail, tl: HistoryT
     holds,
     results,
     problems: results ? problemsOf(results, m.id) : { list: [], other: 0 },
-    rec: reviewRecord(d, m, tl),
+    rec: reviewRecord(d, m, tl, own),
     days,
     swarmDays,
     firsts: firstsOf(d, m, tl, swarmDays, results, days),

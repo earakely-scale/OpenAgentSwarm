@@ -118,7 +118,7 @@ export function RecordLead({ d, m, p, now }: { d: Detail; m: MemberDetail; p: Pr
     );
   }
   const given = p.rec.given.ok + p.rec.given.back;
-  if (given > 0) {
+  if (given > 0 && !p.rec.unknown) {
     said.push(
       <>
         <a href="#reviews">It reviewed {plural(given, "submission")}</a>

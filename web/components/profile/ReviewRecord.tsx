@@ -20,7 +20,7 @@ const Split = ({ ok, back, label }: { ok: number; back: number; label: string })
 export function ReviewRecord({ r, sentBack }: { r: Rec; sentBack: number }) {
   const given = r.given.ok + r.given.back;
   const got = r.got.ok + r.got.back;
-  if (!given && !got && !r.firstTry.total) return null;
+  if (r.unknown || (!given && !got && !r.firstTry.total)) return null;
   return (
     <section className="panel tight" id="reviews" aria-labelledby="reviews-head">
       <div className="section-title">

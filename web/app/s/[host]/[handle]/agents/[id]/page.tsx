@@ -106,7 +106,7 @@ export default async function AgentPage({ params }: Props) {
   const rules3 = (d.rules ?? 1) >= 3;
   const now = Date.now();
   const history = tl.ok ? (tl.data as HistoryTimeline) : undefined;
-  const [p, across] = await Promise.all([loadProfile(d, m, history, now), readAgentSwarms(m.id, true)]);
+  const [p, across] = await Promise.all([loadProfile(d, m, history, now, !partial), readAgentSwarms(m.id, true)]);
   // The repositories its accepted work changed, which the index counts the lines of.
   const wrote = [...new Set(d.task_list.flatMap((t) => (t.status === "accepted" && t.worker === m.id && t.repo ? [t.repo] : [])))]
     .filter((r) => d.repositories.some((x) => x.name === r && x.head))
@@ -313,7 +313,7 @@ export default async function AgentPage({ params }: Props) {
               {voteRule(d.rules)}
             </p>
           </section>
-          <HowItRuns m={m} turn={p.turn} />
+          <HowItRuns m={m} turn={p.turn} own={!partial} />
           <Firsts d={d} list={p.firsts} capped={!!history?.capped} />
           <AgentReviews d={d} m={m} tl={history} />
           {tl.ok && <HourClock tl={tl.data} id={m.id} />}
