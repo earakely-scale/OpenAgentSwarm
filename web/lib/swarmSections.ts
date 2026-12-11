@@ -56,7 +56,9 @@ export function swarmSections(d: Detail): SwarmSection[] {
       about: "What happened, and when.",
       pages: [
         { href: `${base}/progress`, label: "Story" },
+        { href: `${base}/today`, label: "Today" },
         { href: `${base}/days`, label: "Days" },
+        { href: `${base}/weeks`, label: "Weeks" },
         { href: `${base}/milestones`, label: "Milestones" },
         { href: `${base}/history`, label: "Time machine" },
       ],

@@ -327,3 +327,38 @@ export async function todayLive(p: Page) {
   // It lights up as it arrives, and its time, faint at rest, stays readable on the light: axe once saw it mid-fade.
   expect(await contrastAsItArrives(p, 'section[aria-labelledby="day-live"] ol > li:first-child'), "what just arrived keeps its contrast as it lights up").toEqual([]);
 }
+
+/** The overview's "since your last visit", for a reader whose last visit ended `hours` ago: what its read names shows,
+ * what the feed brings after goes on top as it comes, and dismissing it counts the visit as seen up to now. */
+export async function sinceLive(p: Page) {
+  await mark(p);
+  const card = p.getByRole("region", { name: /^Since your last visit/ });
+  await expect(card, "the card says how long ago the visit was and what has happened since").toContainText(/^Since your last visit \d+ h ago: [\d,]+ tasks? accepted/);
+  // Counted from the log's own steps, every one since the visit and none before it.
+  const since = Date.parse((await card.getAttribute("data-since"))!);
+  const steps = big.timeline!.tasks.flatMap((t) => t.steps);
+  const n = (kind: string) => steps.filter((s) => s.kind === kind && Date.parse(s.at) > since).length;
+  const words = (k: number, one: string, after = "") => `${k.toLocaleString("en-US")} ${k === 1 ? one : one + "s"}${after}`;
+  const counted = [words(n("accepted"), "task", " accepted"), words(n("submitted"), "submission"), words(n("created"), "new task")].filter((x) => !x.startsWith("0 "));
+  await expect(card.getByRole("heading", { level: 2 }), "each count is the log's, exactly").toContainText(`ago: ${counted.join(", ")}`);
+  const list = card.getByRole("list", { name: "The newest since your last visit" });
+  await expect(list.getByRole("listitem").first(), "it names the newest of it").toBeVisible({ timeout: 15_000 });
+  await expect(card.getByRole("link", { name: "Today's report" })).toHaveAttribute("href", `${new URL(p.url()).pathname}/today`);
+  const said = "A thought on the bound, said a moment ago";
+  const reads = await push(p, [event("big", { kind: "msg.post", actor: "founder", harness: "claude-code", text: "posted a message", excerpt: said, thread: big.id })]);
+  await expect(list.getByRole("listitem").first(), "what the feed brings goes on top, as just now").toContainText(said, { timeout: 15_000 });
+  await expect(list.getByRole("listitem").first()).toContainText("just now");
+  await stayed(p, reads);
+  const before = Date.now();
+  await card.getByRole("button", { name: /^Dismiss/ }).click();
+  await expect(card, "dismissed, it goes").toHaveCount(0);
+  const kept = await p.evaluate((id) => JSON.parse(localStorage.getItem(`oas:last-visit:${id}`) ?? "{}"), big.id);
+  expect(kept.since, "and the visit counts as seen up to now").toBeGreaterThanOrEqual(before - 1000);
+}
+
+/** A reader whose last visit to a swarm ended `hours` ago, as this browser keeps it, with the page's feed held. */
+export const visitedAgo = (handle: string, hours: number) => async (p: Page) => {
+  await holdFeed(p);
+  const id = swarmOf(handle).id;
+  await p.addInitScript(([key, value]) => localStorage.setItem(key, value), [`oas:last-visit:${id}`, JSON.stringify({ v: 2, since: null, last: Date.now() - hours * 3_600_000 })]);
+};

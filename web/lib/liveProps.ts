@@ -14,10 +14,6 @@ export const HOLD = { accepted: MAX_ACCEPTED, ring: MAX_OPEN + 20, perAgent: 8, 
 /** The most of a title a live view shows: the play-by-play's, the orbit's and Watch's are all shorter. */
 const TITLE = 120;
 
-/** The most accepts a swarm's page sends for what happened since a visit: the newest, which name the latest and count
- * the rest unless every one is since the visit. */
-export const SINCE_ACCEPTED = 200;
-
 /** The object without its unset keys, each of which React would send as "$undefined": a fifth of a live task's size. */
 function setOnly<T extends object>(o: T): T {
   for (const k of Object.keys(o) as (keyof T)[]) if (o[k] === undefined) delete o[k];

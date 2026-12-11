@@ -21,7 +21,7 @@ import { pageMeta, pageTitle, snippet, swarmName } from "@/lib/seo";
 import { shareOf } from "@/lib/share";
 import { activitySeries, loadSwarm, taskPath, taskStatus, textContext, type SwarmParams } from "@/lib/swarm";
 import { packTasks } from "@/lib/livePack";
-import { liveHolds, liveMembers, liveTasks, SINCE_ACCEPTED } from "@/lib/liveProps";
+import { liveHolds, liveMembers, liveTasks } from "@/lib/liveProps";
 import { STATUSES, byProgress, findPlans } from "@/lib/planmap";
 import type { Detail, Task } from "@/lib/types";
 import { spelled } from "@/lib/segment";
@@ -61,7 +61,6 @@ export default async function SwarmOverview({ params }: Props) {
   const working = tasks.filter((t) => t.status === "claimed").sort(newest("claimed_at"));
   const review = tasks.filter((t) => t.status === "submitted").sort(newest("updated"));
   const done = tasks.filter((t) => t.status === "accepted").sort((a, b) => String(b.accepted_at ?? b.updated ?? "").localeCompare(String(a.accepted_at ?? a.updated ?? "")));
-  const accepts = done.filter((x) => x.accepted_at).slice(0, SINCE_ACCEPTED);
   const open = tasks.filter((t) => t.status === "open").sort((a, b) => Number(!!b.starter) - Number(!!a.starter) || newest("created")(a, b));
   const t = d.tasks;
   const { days: shown, hourly } = activitySeries(d);
@@ -74,14 +73,7 @@ export default async function SwarmOverview({ params }: Props) {
       <LiveStats base={base} starterOpen={t.starter_open} voters={d.voters} week={d.week} />
       <SwarmIntro d={d} />
       <Story d={d} />
-      <SinceLastVisit
-        swarm={d.id}
-        base={base}
-        hours={d.hours ?? []}
-        days={d.history ?? []}
-        accepted={accepts.map((x) => x.accepted_at!)}
-        newest={accepts[0] && { id: accepts[0].id, title: accepts[0].title }}
-      />
+      <SinceLastVisit swarm={d.id} base={base} url={`/api/since?${new URLSearchParams({ host: d.host, handle: d.handle })}`} />
 
       <LiveOrbit name={d.name} base={base} timelineUrl={`/v1/swarms/${encodeURIComponent(d.id)}/timeline`} />
       <TimelapseBar swarm={shareOf(d)} />

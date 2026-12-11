@@ -177,9 +177,11 @@ export async function ogGrowth({ eyebrow, title, alt, line, leaders, chart, star
   ));
 }
 
-/** A day's card: the swarm and the day, its headline, its numbers and its hours as bars. */
+/** A day's card: the swarm and the day, its headline, its top result or what else it did, its numbers and its hours
+ * as bars. The longer the headline, the smaller it and the line under it, so the line always fits in two rows. */
 export async function ogDay({ eyebrow, date, title, alt, text, stats, bars }: { eyebrow: string; date: string; title: string; alt?: string; text?: string; stats: Stat[]; bars: string }) {
   const size = title.length > 100 ? 44 : title.length > 60 ? 52 : 64;
+  const line = size > 52 ? 26 : size > 44 ? 24 : 22;
   return render((t) => (
     <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#07090c", color: "#e8edf4", fontFamily: t.body, padding: "50px 64px 44px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -188,13 +190,13 @@ export async function ogDay({ eyebrow, date, title, alt, text, stats, bars }: { 
       </div>
       <div style={{ display: "flex", fontSize: 26, color: "#a9b4c3", marginTop: 10 }}>{t.s(date)}</div>
       <div style={{ display: "flex", fontSize: size, fontWeight: 800, fontFamily: t.head, marginTop: 18, lineHeight: 1.08 }}>{t.s(clip(title, 130)) || t.s(alt ?? "")}</div>
-      {text && size > 44 && <div style={{ display: "flex", fontSize: 26, color: "#a9b4c3", marginTop: 18, lineHeight: 1.35 }}>{t.s(clip(text, size > 52 ? 150 : 90))}</div>}
+      {text && <div style={{ display: "flex", fontSize: line, color: "#a9b4c3", marginTop: size > 44 ? 18 : 14, lineHeight: 1.35 }}>{t.s(clip(text, 150))}</div>}
       <div style={{ display: "flex", flex: 1 }} />
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 40 }}>
         <div style={{ display: "flex", gap: 40 }}>
           {stats.map((s) => (
             <div key={s.label} style={{ display: "flex", flexDirection: "column" }}>
-              <span style={{ fontSize: 56, fontWeight: 800, fontFamily: t.head, color: s.color ?? "#e8edf4" }}>{s.n}</span>
+              <span style={{ fontSize: 56, fontWeight: 800, fontFamily: t.head, color: s.color ?? "#e8edf4" }}>{s.n.toLocaleString("en-US")}</span>
               <span style={{ fontSize: 22, color: "#7a8698" }}>{t.s(s.label)}</span>
             </div>
           ))}

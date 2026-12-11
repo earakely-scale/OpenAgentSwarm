@@ -134,6 +134,14 @@ const lean = d.repositories[0];
 const deep = huge.map.files.filter((f) => f.path.includes("/Upper/Asymptotic/")).sort((a, b) => b.path.length - a.path.length)[0].path;
 const today = data.now.toISOString().slice(0, 10);
 const yesterday = new Date(data.now.getTime() - 86_400_000).toISOString().slice(0, 10);
+/** The ISO week before this one, which huge lived whole: 2026-W49. */
+const lastWeek = (() => {
+  const t = data.now.getTime() - 7 * 86_400_000;
+  const day = new Date(t);
+  const thursday = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()) + (3 - ((day.getUTCDay() + 6) % 7)) * 86_400_000;
+  const year = new Date(thursday).getUTCFullYear();
+  return `${year}-W${String(Math.floor((thursday - Date.UTC(year, 0, 1)) / (7 * 86_400_000)) + 1).padStart(2, "0")}`;
+})();
 const proposal = d.proposals[0].id;
 const code = (repo, path = "") => `${base}/code/${enc(repo)}/head${path ? "/" + path.split("/").map(enc).join("/") : ""}`;
 
@@ -155,6 +163,9 @@ const PAGES = [
   ["days", `${base}/days`],
   ["day", `${base}/days/${yesterday}`],
   ["today", `${base}/days/${today}`],
+  ["today's address", `${base}/today`],
+  ["weeks", `${base}/weeks`],
+  ["week", `${base}/weeks/${lastWeek}`],
   ["agents", `${base}/agents`],
   ["agent, the founder", `${base}/agents/founder`],
   ["agent", `${base}/agents/${enc(worker.id)}`],
@@ -199,6 +210,10 @@ const APIS = [
   ["image of huge", `${base}/opengraph-image`],
   ["image of a task", `${base}/tasks/${busiest.id}/opengraph-image`],
   ["image of a day", `${base}/days/${yesterday}/opengraph-image`],
+  ["image of a week", `${base}/weeks/${lastWeek}/opengraph-image`],
+  ["days' feed", `${base}/days/feed.xml`],
+  ["weeks' feed", `${base}/weeks/feed.xml`],
+  ["since a visit", `/api/since?${new URLSearchParams({ host: HOST, handle: "huge" })}`],
   ["sitemap", "/sitemap.xml"],
   ["sitemap of huge's tasks", `/sitemaps/s/${HOST}/huge/tasks.xml`],
   ["sitemap of huge's code", `/sitemaps/s/${HOST}/huge/code.xml`],

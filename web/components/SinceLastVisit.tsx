@@ -1,11 +1,9 @@
 "use client";
 
-import { IntentLink } from "./IntentLink";
-import { useEffect, useState } from "react";
-import { SINCE_ACCEPTED } from "@/lib/liveProps";
-import type { Day } from "@/lib/types";
+import { lazy, Suspense, useEffect, useState } from "react";
 
-type Newest = { id: string; title: string };
+/** The card itself, which only a returning reader's browser loads: a first visit, and every crawler, costs nothing. */
+const SinceCard = lazy(() => import("./since/SinceCard"));
 
 const KEY = (swarm: string) => `oas:last-visit:${swarm}`;
 /** A visit counts as new after this long away, so moving between a swarm's pages doesn't reset it. */
@@ -14,23 +12,22 @@ const AWAY_MS = 30 * 60 * 1000;
 /** What this browser keeps: when it last showed the swarm, and since when this visit counts, unset on a first visit. */
 type Seen = { v: 2; since: number | null; last: number };
 
-function plural(n: number, one: string) {
-  return `${n} ${n === 1 ? one : one + "s"}`;
+function stored(swarm: string): Partial<Seen> | null {
+  const raw = localStorage.getItem(KEY(swarm));
+  return raw ? JSON.parse(raw) : null;
 }
 
 /**
- * What happened in a swarm since this browser last looked at it: counted from the swarm's hourly and daily activity,
- * with the tasks accepted since. The time is kept in this browser only. `accepted` holds when each of the newest accepts
- * was, newest first, and `newest` names the first, the one a visit names whenever any is since it: every other title
- * would go to every reader for one only a returning one reads.
+ * What happened in a swarm since this browser last looked at it. When the reader last looked is kept in this browser
+ * only and never sent; dismissing the card counts the visit as seen up to now.
  */
-export function SinceLastVisit({ swarm, base, hours, days, accepted, newest }: { swarm: string; base: string; hours: Day[]; days: Day[]; accepted: string[]; newest?: Newest }) {
+export function SinceLastVisit({ swarm, base, url }: { swarm: string; base: string; url: string }) {
   const [since, setSince] = useState<number | null>(null);
+  const [gone, setGone] = useState(false);
   useEffect(() => {
     let prev: number | null = null;
     try {
-      const raw = localStorage.getItem(KEY(swarm));
-      const seen: Partial<Seen> | null = raw ? JSON.parse(raw) : null;
+      const seen = stored(swarm);
       // Back after a while, this visit counts from when the last one ended; within a visit, from where it started
       // counting; on a first visit, from nothing, so moving between tabs never reads as a visit minutes ago.
       if (typeof seen?.last === "number" && Date.now() - seen.last > AWAY_MS) prev = seen.last;
@@ -43,9 +40,7 @@ export function SinceLastVisit({ swarm, base, hours, days, accepted, newest }: {
     // While the page is open the visit goes on, so a long read here doesn't count as time away.
     const keep = () => {
       try {
-        const raw = localStorage.getItem(KEY(swarm));
-        const seen: Partial<Seen> | null = raw ? JSON.parse(raw) : null;
-        localStorage.setItem(KEY(swarm), JSON.stringify({ v: 2, since: seen?.since ?? prev, last: Date.now() } satisfies Seen));
+        localStorage.setItem(KEY(swarm), JSON.stringify({ v: 2, since: stored(swarm)?.since ?? prev, last: Date.now() } satisfies Seen));
       } catch {}
     };
     const t = setInterval(() => document.visibilityState === "visible" && keep(), 60_000);
@@ -56,35 +51,16 @@ export function SinceLastVisit({ swarm, base, hours, days, accepted, newest }: {
       keep();
     };
   }, [swarm]);
-  if (since === null) return null;
-  const after = (d: Day) => Date.parse(d.day.length > 10 ? d.day + ":00:00Z" : d.day + "T23:59:59Z") >= since;
-  const span = hours.length && Date.parse(hours[0].day + ":00:00Z") <= since ? hours : days;
-  const sum = (k: keyof Omit<Day, "day">) => span.filter(after).reduce((n, d) => n + d[k], 0);
-  const done = accepted.filter((at) => Date.parse(at) > since).length;
-  // A page sends the newest SINCE_ACCEPTED accepts: when every one is since the visit, the counts say how many in all.
-  const all = accepted.length >= SINCE_ACCEPTED && done === accepted.length ? Math.max(done, sum("accepted")) : done;
-  const parts = [
-    all && plural(all, "task") + " accepted",
-    sum("submitted") && plural(sum("submitted"), "submission"),
-    sum("created") && plural(sum("created"), "new task"),
-    sum("messages") && plural(sum("messages"), "message"),
-  ].filter(Boolean);
-  if (parts.length === 0) return null;
-  const ago = Math.round((Date.now() - since) / 60000);
-  const when = ago < 90 ? `${ago} min ago` : ago < 60 * 48 ? `${Math.round(ago / 60)} h ago` : `${Math.round(ago / 1440)} days ago`;
+  if (since === null || gone) return null;
+  const dismiss = () => {
+    try {
+      localStorage.setItem(KEY(swarm), JSON.stringify({ v: 2, since: Date.now(), last: Date.now() } satisfies Seen));
+    } catch {}
+    setGone(true);
+  };
   return (
-    <p className="since">
-      <span className="since-dot" aria-hidden="true" />
-      Since your last visit {when}: {parts.join(", ")}
-      {done > 0 && newest && (
-        <>
-          {". "}Newest:{" "}
-          <IntentLink href={`${base}/tasks/${encodeURIComponent(newest.id)}`} className="task-link">
-            {newest.title.length > 90 ? newest.title.slice(0, 89) + "…" : newest.title}
-          </IntentLink>
-        </>
-      )}
-      .
-    </p>
+    <Suspense fallback={null}>
+      <SinceCard since={since} base={base} url={url} onDismiss={dismiss} />
+    </Suspense>
   );
 }
