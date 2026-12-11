@@ -52,7 +52,9 @@ for (const row of PAGES) {
     const status = documentStatus(page);
     // An item the lists don't name may be one the reads that didn't answer would have found: its page can say so rather
     // than that it isn't there.
-    await check(page, one.path, { name: row.name, status: [row.status ?? 200, 200, 500], storage: row.storage, allow: ALLOW, axeSkips: row.axeSkips });
+    // A page that goes on to another address by design (the swarm watched last, none yet, opens the directory) is read
+    // once it's there, not as it leaves.
+    await check(page, one.path, { name: row.name, status: [row.status ?? 200, 200, 500], storage: row.storage, allow: ALLOW, axeSkips: row.axeSkips, url: row.url });
     if (status() === 500 || (row.status === 404 && status() === 200)) await expect(page.locator("body"), "a page with nothing to show without its read says why").toContainText(SAYS_WHY);
     await expect(page.locator("main"), "a failed read is never passed off as an older index").not.toContainText(OLDER);
   });
