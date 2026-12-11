@@ -389,7 +389,7 @@
 }
 
 .held {
-  flex: none;
+  flex: 0 1 auto;
   margin-left: auto;
   font-size: 13px;
   color: var(--text-2);

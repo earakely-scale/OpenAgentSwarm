@@ -17,7 +17,8 @@ import s from "./Profile.module.css";
 /** Steps of the agent's colour for its languages, as its code map shades its folders. */
 const SHADES = [0, 28, 48, 14, 38, 60];
 const FILES = 6;
-const FOLDERS = 6;
+/** The most folders a holdings answer lists (internal/index/holds.go MaxHeldFolders): one that lists as many may hold more. */
+const FOLDERS_LISTED = 24;
 
 const pct = (n: number, of: number) => (of > 0 ? Math.round((100 * n) / of) : 0);
 const share = (n: number, of: number) => (of > 0 && n * 100 < of ? "under 1%" : `${pct(n, of)}%`);
@@ -183,7 +184,12 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
                     </li>
                   ))}
                 </ul>
-                {tree.length > TOPS && <p className={s.note}>and {plural(tree.length - TOPS, "more folder")} it holds lines in.</p>}
+                {tree.length > TOPS && (
+                  <p className={s.note}>
+                    and {holds!.folders.length >= FOLDERS_LISTED ? "at least " : ""}
+                    {plural(tree.length - TOPS, "more folder")} it holds lines in.
+                  </p>
+                )}
               </div>
             )}
             {counting.length > 0 && (
