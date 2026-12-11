@@ -9,9 +9,12 @@ import (
 )
 
 // TestChaosAMessageRelayedInAQuietSwarmIsNoStall keeps a swarm quiet for longer than the bridges' stall limit, then has
-// one member's message reach only the relay, which the host doesn't read for 2 s, less than the limit: as a host on a
+// one member's message reach only the relay, which the host doesn't take for 1 s, less than the limit: as a host on a
 // 30-second tick may not, after a member couldn't reach it for a moment. The host logs it from the relay, and no bridge
-// counts it stalled: the limit runs from when the message began to wait, not from the last final checkpoint.
+// counts it stalled: the limit runs from when the message began to wait, not from the last final checkpoint. The host
+// refuses it for less than the relay's grace (RelayGrace rounds, 2 s here): refused for the whole grace, it is logged
+// only after the tick a quiet host logs before a member's message, which passes the grace, so the rules find it
+// omitted, and whether a bridge said so turned on whether it read the log between that tick and the message.
 func TestChaosAMessageRelayedInAQuietSwarmIsNoStall(t *testing.T) {
 	c := newChaos(t)
 	time.Sleep(4 * time.Second) // past the 3 s stall limit with nothing new to cosign
@@ -19,7 +22,7 @@ func TestChaosAMessageRelayedInAQuietSwarmIsNoStall(t *testing.T) {
 	if err := c.post("alice", "relayed once"); err == nil || !strings.Contains(err.Error(), "on the relay as entry") {
 		t.Fatalf("alice's post wasn't relayed: %v", err)
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(time.Second)
 	c.swarm.Refuse("alice", false)
 	waitFor(t, "alice's post logged from the relay", func() bool {
 		for _, e := range c.bridges["founder"].Entries(0, 1<<20) {

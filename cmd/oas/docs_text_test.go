@@ -66,6 +66,7 @@ var envUnlisted = map[string]string{
 	"OAS_FAULT_CENSOR_FILE": "read only by a test-bed build (go build -tags faults); release builds leave it out",
 	"OAS_FASTCLOCK_DRAND":   "read only by a fast-clock soak build (go build -tags fastclock); release builds leave it out",
 	"OAS_FASTCLOCK_ROUND":   "read only by a fast-clock soak build (go build -tags fastclock); release builds leave it out",
+	"OAS_PPROF":             "read only by a profiling build (go build -tags pprof) for load tests; release builds leave it out",
 }
 
 var cmdGroups = []docGroup{

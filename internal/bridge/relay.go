@@ -86,18 +86,19 @@ type tickAt struct {
 // member's messages the relay holds ahead of it, so a message sent during a handoff goes to the relay rather than back
 // to its author.
 func (b *Bridge) replicaRejects(m proto.Message) bool {
-	b.mu.Lock()
-	c, idx := b.st.Clone(), b.entries.len()
-	var ahead []*pendingMsg
-	if c.Moving != nil && c.RulesIn() >= 5 {
-		c.Moving, c.Handoff = nil, nil
-		ahead = b.pendingChainLocked()
-	}
-	b.mu.Unlock()
 	id, _, err := proto.ID(m)
 	if err != nil {
 		return true
 	}
+	b.mu.Lock()
+	if !(b.st.Moving != nil && b.st.RulesIn() >= 5) {
+		defer b.mu.Unlock()
+		return b.refusesLocked(id, m) != nil
+	}
+	c, idx := b.st.Clone(), b.entries.len()
+	c.Moving, c.Handoff = nil, nil
+	ahead := b.pendingChainLocked()
+	b.mu.Unlock()
 	for _, p := range ahead {
 		if p.id == id {
 			break
@@ -109,6 +110,35 @@ func (b *Bridge) replicaRejects(m proto.Message) bool {
 	}
 	_, err = c.ApplyTx(idx, id, m)
 	return err != nil
+}
+
+// refusesLocked is the rules' verdict on m as the replica's next entry: it applies m in place and undoes it, which
+// costs what applying one entry does, where a copy of the state costs what the whole state does. Call with b.mu held.
+func (b *Bridge) refusesLocked(id string, m proto.Message) error {
+	if _, err := b.st.Tentative(b.entries.len(), id, m); err != nil {
+		return err
+	}
+	b.st.Undo()
+	return nil
+}
+
+// refusalShared says whether this replica, brought up to what the host serves, refuses m as the host just did. A
+// message that lost a race, such as a claim of a task another member claimed a moment before, is refused for a reason
+// the log holds: once the replica holds that entry the refusal is shared, and only a refusal the log doesn't explain
+// goes to the relay.
+func (b *Bridge) refusalShared(ctx context.Context, m proto.Message) bool {
+	if b.replicaRejects(m) {
+		return true
+	}
+	// A vote is judged on the replica it was signed against: one the host refused in its proposal's closing round must
+	// reach the relay, where it shows the proposal disputed, even once a catch-up would read the close.
+	if a, ok := m.Action(); ok && a.Kind == "vote.cast" {
+		return false
+	}
+	if b.catchUp(ctx) != nil {
+		return false
+	}
+	return b.replicaRejects(m)
 }
 
 // pendingChainLocked is this member's messages the relay holds and the log doesn't yet, in chain order: the pending one,
@@ -136,7 +166,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 	res, err := SendMessage(ctx, b.client, b.swarmURL(), m)
 	if err != nil {
 		var hr *HostRefusal
-		if errors.As(err, &hr) && (hr.Code == rateLimited || b.replicaRejects(m)) {
+		if errors.As(err, &hr) && (hr.Code == rateLimited || b.refusalShared(ctx, m)) {
 			return Result{}, err
 		}
 		return b.toRelay(ctx, m, id, err)
@@ -1089,8 +1119,7 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			// log: it can't judge this one yet, which waits until it catches up rather than counting as superseded.
 			continue
 		}
-		c, idx := b.st.Clone(), b.entries.len()
-		_, err := c.ApplyTx(idx, r.ID, r.m)
+		err := b.refusesLocked(r.ID, r.m)
 		if errors.Is(err, state.ErrNewerRules) {
 			continue // newer rules than this build applies: it can't say whether the host should log it
 		}

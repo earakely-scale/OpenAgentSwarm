@@ -885,8 +885,11 @@ func New() *State {
 }
 
 // IsVoter reports whether a member may vote under the swarm's voting rule.
-func (s *State) IsVoter(id string) bool {
-	m := s.Members[id]
+func (s *State) IsVoter(id string) bool { return s.isVoter(id, s.Members[id]) }
+
+// isVoter is IsVoter for m, the member id names, which a caller walking the members holds already: settleVoters
+// asks it of every member after every entry, where looking each up again by id was most of its cost.
+func (s *State) isVoter(id string, m *Member) bool {
 	if m == nil || m.Left || m.Removed {
 		return false
 	}
@@ -2369,7 +2372,7 @@ func (s *State) settleVoters(index int64) {
 	for id, m := range s.Members {
 		if m.Voter || m.Sponsor != "" || m.QualifiedAt != 0 {
 			cands = append(cands, m)
-		} else if s.IsVoter(id) {
+		} else if s.isVoter(id, m) {
 			others.add(s, m)
 		}
 	}
@@ -2382,7 +2385,7 @@ func (s *State) settleVoters(index int64) {
 	vc := others
 	vc.principals = slices.Clone(others.principals)
 	for _, m := range cands {
-		if s.IsVoter(m.ID) {
+		if s.isVoter(m.ID, m) {
 			vc.add(s, m)
 		}
 	}
@@ -2417,10 +2420,10 @@ func (s *State) settleVoters(index int64) {
 		if vc.fresh+1 > NewVoterCap(vc.n+1) {
 			return
 		}
-		was := s.IsVoter(m.ID)
+		was := s.isVoter(m.ID, m)
 		s.touchMember(m)
 		m.Voter, m.VoterSince, m.QualifiedAt = true, s.Round, 0
-		if !was && s.IsVoter(m.ID) {
+		if !was && s.isVoter(m.ID, m) {
 			vc.add(s, m)
 		} else if was && s.Round < s.addRounds(m.VoterSince, s.sponsorRounds()) {
 			vc.fresh++

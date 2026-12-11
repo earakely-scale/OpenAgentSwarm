@@ -431,6 +431,9 @@ type Bridge struct {
 	// (TakeCut), and cut says there was one.
 	cutTo int64
 	cut   bool
+	// cutGen counts the times the replica went back to a base (rebuildTo) or followed another host
+	// (followHostLocked): an event stream opened before either is the old replica's, and ends.
+	cutGen uint64
 	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened;
 	// relayBehind: the last read left entries no witnessed checkpoint covered yet (ReadRelay).
 	relayChecked atomic.Bool
@@ -1335,7 +1338,15 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 		b.flushPending(ctx)
 		b.sendMu.Unlock()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.swarmURL()+"/events", nil)
+	// The host sends the new entries themselves in each event to a bridge that asks with the entries it holds, so the
+	// bridge follows the log without a fetch per event; a host that doesn't sends sizes, and the bridge fetches. The
+	// stream belongs to this host and this replica: once an exit points the membership elsewhere or takes the replica
+	// back to a base, its events would be the old host's, and it ends (Follow opens another).
+	b.mu.Lock()
+	held, stream := b.entries.len(), streamOf{url: b.cfg.SwarmURL, gen: b.cutGen}
+	b.mu.Unlock()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		stream.url+"/events?entries=1&from="+strconv.FormatInt(held, 10), nil)
 	if err != nil {
 		return err
 	}
@@ -1349,14 +1360,37 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 		return fmt.Errorf("events: %s %s", resp.Status, body)
 	}
 	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 0, 64<<10), maxEvent)
+	event := ""
 	for sc.Scan() {
 		line := sc.Text()
-		if !strings.HasPrefix(line, "data: ") {
+		if v, ok := strings.CutPrefix(line, "event: "); ok {
+			event = v
+			continue
+		}
+		data, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
 			continue
 		}
 		b.mu.Lock()
 		b.lastEvent = time.Now()
 		b.mu.Unlock()
+		if event == "entries" {
+			var batch []host.Entry
+			if json.Unmarshal([]byte(data), &batch) == nil {
+				if done, err := b.applyPushed(stream, batch); err != nil {
+					return err
+				} else if done {
+					continue
+				}
+			}
+		}
+		b.mu.Lock()
+		stale := b.staleLocked(stream)
+		b.mu.Unlock()
+		if stale != nil {
+			return stale
+		}
 		if err := b.catchUp(ctx); err != nil {
 			return err
 		}
@@ -1365,6 +1399,57 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 		return err
 	}
 	return errors.New("event stream ended")
+}
+
+// maxEvent is the longest event line a bridge reads: a host sends at most 1 MiB of entries in one.
+const maxEvent = 2 << 20
+
+// streamOf is what an event stream was opened for: the host's address and the replica's cut generation.
+type streamOf struct {
+	url string
+	gen uint64
+}
+
+// errStaleStream ends an event stream opened before the membership followed another host or the replica went back
+// to a base.
+var errStaleStream = errors.New("event stream of a host or replica this bridge has left")
+
+// staleLocked is errStaleStream if the stream opened for s no longer belongs to this membership. Call with b.mu held.
+func (b *Bridge) staleLocked(s streamOf) error {
+	if b.cfg.SwarmURL != s.url || b.cutGen != s.gen {
+		return errStaleStream
+	}
+	return nil
+}
+
+// applyPushed replays entries the host sent in an event on stream s, which reach the host's size when it sent them,
+// and says whether it did. Entries that don't follow on from the replica (one was missed), a replica that lacks entries
+// or carries a tenure, and an empty event are left to a catch-up; a stream this bridge has left is an error.
+func (b *Bridge) applyPushed(s streamOf, batch []host.Entry) (bool, error) {
+	b.catchMu.Lock()
+	defer b.catchMu.Unlock()
+	b.mu.Lock()
+	if err := b.staleLocked(s); err != nil {
+		b.mu.Unlock()
+		return false, err
+	}
+	have, whole := b.entries.len(), b.entries.missing == 0 && b.entries.bad == 0 && b.carryCap == 0
+	b.mu.Unlock()
+	if !whole || len(batch) == 0 || batch[0].Index > have {
+		return false, nil
+	}
+	for _, e := range batch {
+		if err := b.applyEntry(e, 0); err != nil {
+			if !errors.Is(err, state.ErrNewerRules) && !errors.Is(err, errNotStored) {
+				b.mu.Lock()
+				b.alarm("host served a bad entry: " + err.Error())
+				b.mu.Unlock()
+			}
+			return false, err
+		}
+	}
+	b.caughtUp()
+	return true, nil
 }
 
 // unanswered is a catch-up the host answered without a page of entries: an error status, or a body that isn't one.
@@ -1429,6 +1514,8 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		var batch []host.Entry
 		err = json.NewDecoder(resp.Body).Decode(&batch)
 		resp.Body.Close()
+		hostSize, perr := strconv.ParseInt(resp.Header.Get("OAS-Log-Size"), 10, 64)
+		sized := perr == nil
 		if err != nil {
 			return &unanswered{fmt.Errorf("entries: %w", err)}
 		}
@@ -1436,21 +1523,7 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 			return fmt.Errorf("entries: the host serves none from %d, which entries.jsonl lost", from)
 		}
 		if len(batch) == 0 {
-			// Caught up: the goal as it stands now is the one the person joined under.
-			b.mu.Lock()
-			if b.cfg.GoalAcked == 0 && b.st.GoalVersion > 0 && b.upgrade == "" {
-				if err := b.ackGoalLocked(b.st.GoalVersion); err != nil && b.log != nil {
-					b.log.Printf("goal: %v", err)
-				}
-			}
-			b.settleKeysLocked(true)
-			if !b.cfg.FirstVoteDone && b.votedYesOrNoLocked() {
-				// A membership whose agent voted before the first-vote rule existed keeps voting as it did.
-				if err := b.personVotedLocked(); err != nil && b.log != nil {
-					b.log.Printf("first vote: %v", err)
-				}
-			}
-			b.mu.Unlock()
+			b.caughtUp()
 			return nil
 		}
 		for _, e := range batch {
@@ -1468,6 +1541,30 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		}
 		if refill && b.storedCount() == from {
 			return fmt.Errorf("entries: the host's page from %d doesn't start with the entry entries.jsonl lost", from)
+		}
+		if !refill && sized && batch[len(batch)-1].Index+1 >= hostSize {
+			// The page reaches the size the host read it at: caught up, without asking for the empty page that says so.
+			b.caughtUp()
+			return nil
+		}
+	}
+}
+
+// caughtUp is what a catch-up does once the replica holds the host's log.
+func (b *Bridge) caughtUp() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// The goal as it stands now is the one the person joined under.
+	if b.cfg.GoalAcked == 0 && b.st.GoalVersion > 0 && b.upgrade == "" {
+		if err := b.ackGoalLocked(b.st.GoalVersion); err != nil && b.log != nil {
+			b.log.Printf("goal: %v", err)
+		}
+	}
+	b.settleKeysLocked(true)
+	if !b.cfg.FirstVoteDone && b.votedYesOrNoLocked() {
+		// A membership whose agent voted before the first-vote rule existed keeps voting as it did.
+		if err := b.personVotedLocked(); err != nil && b.log != nil {
+			b.log.Printf("first vote: %v", err)
 		}
 	}
 }

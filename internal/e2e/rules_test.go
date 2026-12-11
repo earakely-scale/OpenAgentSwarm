@@ -210,6 +210,7 @@ func TestBridgeOnOlderRulesKeepsChecking(t *testing.T) {
 	// A host serving a post signed for the founder by a key no member named: the older bridge still catches it.
 	forger := proto.NewKey()
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		sizesOnly(req)
 		up, _ := http.NewRequestWithContext(req.Context(), req.Method, r.url+req.URL.RequestURI(), nil)
 		up.Header = req.Header.Clone()
 		resp, err := http.DefaultClient.Do(up)

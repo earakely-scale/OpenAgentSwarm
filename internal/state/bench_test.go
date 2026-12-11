@@ -202,3 +202,55 @@ func BenchmarkHeap(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkNextDeadline looks for the earliest deadline of a large state, which walks every task and proposal: the
+// host did it after every entry it logged, with the swarm locked.
+func BenchmarkNextDeadline(b *testing.B) {
+	for _, sz := range benchRuleSizes(benchSizes[1:]) {
+		b.Run(sizeName(sz.rules, sz.members, sz.tasks, sz.entries), func(b *testing.B) {
+			_, st := largeState(b, sz.rules, sz.members, sz.tasks, sz.entries)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				st.NextDeadline()
+			}
+		})
+	}
+}
+
+// BenchmarkCheck asks whether the rules take a message as a large state's next entry, as a bridge does for one the
+// host refused and for each one the relay holds: on a copy of the state, as it did, and in place, applying the
+// message and undoing it, as it does now.
+func BenchmarkCheck(b *testing.B) {
+	for _, sz := range benchRuleSizes(benchSizes[1:]) {
+		b.Run(sizeName(sz.rules, sz.members, sz.tasks, sz.entries), func(b *testing.B) {
+			g, st := largeState(b, sz.rules, sz.members, sz.tasks, sz.entries)
+			author := g.members[len(g.members)/2]
+			for _, c := range []struct {
+				name   string
+				action map[string]any
+			}{{"refused", map[string]any{"oas": "task.claim", "task": "t-none"}}, {"accepted", map[string]any{"oas": "msg.post"}}} {
+				id, m := g.message(author, st.SwarmID, c.action, "")
+				idx := int64(len(g.log))
+				root := st.Root()
+				b.Run(c.name+"/copy", func(b *testing.B) {
+					b.ReportAllocs()
+					for i := 0; i < b.N; i++ {
+						st.Clone().ApplyTx(idx, id, m)
+					}
+				})
+				b.Run(c.name+"/in-place", func(b *testing.B) {
+					b.ReportAllocs()
+					for i := 0; i < b.N; i++ {
+						if _, err := st.Tentative(idx, id, m); err == nil {
+							st.Undo()
+						}
+					}
+				})
+				if st.Root() != root || st.Entries != idx {
+					b.Fatal("checking a message changed the state")
+				}
+			}
+		})
+	}
+}

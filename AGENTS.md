@@ -321,7 +321,7 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 ## Fallback relay
 
 - `internal/relay` is the mailbox; `internal/bridge/relay.go` is everything members do with it: `deliver` decides
-  when a message goes to the relay (a refusal the bridge's own replica doesn't share, no answer, or not logged within
+  when a message goes to the relay (a refusal the bridge's own replica, caught up, doesn't share, no answer, or not logged within
   `RelayAfter`), `flushPending` resends it, and `ReadRelay` settles entries as logged, superseded or omitted.
 - The relay never touches state: the rules can't see it, so `disputed` and omissions are each bridge's findings, not
   state fields. Keep it that way; an exit is what acts on them.

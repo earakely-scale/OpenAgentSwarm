@@ -1102,12 +1102,12 @@ carries; under rules 4 they do (`clock.tick`).
 | `POST /api/swarms` | none; the host must accept new swarms | Body `{"message": <signed genesis>}`. 200 with `{"handle", "swarm", "url"}`, or 400 with the reason as text |
 | `GET /s/{h}/.well-known/agent-card.json` | none | The swarm's Agent Card, signed, with an ETag (Caching, below) |
 | `POST /s/{h}/a2a` | none: messages are signed | JSON-RPC 2.0, below |
-| `GET /s/{h}/entries?from=<i>&limit=<n>` | `OAS-Auth` unless the swarm is open | A JSON array of `{"index", "id", "message"}` from index `i`, at most 1000. `message` is the exact canonical bytes, embedded as JSON. An empty array means the reader is caught up, so a host that can't read an entry it logged answers 500, never a shorter array |
-| `GET /s/{h}/events` | `OAS-Auth` unless the swarm is open | Server-sent events: `event: size` with `data: <log size>` on connect and after each append; a comment every 15 s |
+| `GET /s/{h}/entries?from=<i>&limit=<n>` | `OAS-Auth` unless the swarm is open | A JSON array of `{"index", "id", "message"}` from index `i`, at most 1000. `message` is the exact canonical bytes, embedded as JSON. An empty array means the reader is caught up, so a host that can't read an entry it logged answers 500, never a shorter array. The `OAS-Log-Size` header gives the log's size the page was read at, so a reader whose page reaches it is caught up without asking again |
+| `GET /s/{h}/events?entries=1&from=<n>` | `OAS-Auth` unless the swarm is open | Server-sent events: `event: size` with `data: <log size>` on connect and after each append; a comment every 15 s. With `entries=1` and `from`, the entries the reader holds, an event carries the new entries instead, `event: entries` with `data:` a JSON array as `entries` serves it, from where the stream left off up to the log's size; past 256 entries or 1 MiB it sends the size, the reader fetches, and the stream goes on from that size. In a swarm with more than 16 subscribers, a subscriber gets at most one event every 100 ms while entries keep arriving |
 | `GET /witness/logs` | none | The host's witness network log list (`text/plain`), below under Witness API |
 | `GET /witness/lists` | none | The log list URLs (`<standby>/witness/logs`) of the standbys this host's witnessed swarms name, one per line: a swarm a standby takes over goes on under the standby's origin, which only its list names |
 | `GET /api/standby/swarms` | a standby's `OAS-Auth`, with its did:key as the id | `[{"link"}]`: the share links of the swarms whose policy names a standby with that key; a standby run with `--hosts` reads it to keep a copy of each |
-| `GET /s/{h}/checkpoint` | none | The signed checkpoint at the current size (`text/plain`), cosigned when a witness is configured and answered |
+| `GET /s/{h}/checkpoint` | none | The signed checkpoint at the current size (`text/plain`), cosigned when a witness is configured and answered. In a swarm with more than 16 subscribers it may be one every witness cosigned within the last second, at a smaller size, so members' polls don't each start a witness round |
 | `GET /s/{h}/tile/{path}` | none | Tiles and entry bundles |
 | `GET /s/{h}/proof?from=<m>&to=<n>` | none | The RFC 6962 consistency proof from size m to size n (1 ≤ m ≤ n ≤ size), a JSON array of base64 hashes |
 | `POST /s/{h}/files` | `OAS-Auth` always | The raw file. 200 with `{"digest", "size"}`; 413 above the host's limit (25 MiB by default) |
@@ -1503,8 +1503,9 @@ its key for that tenure, is held only to the bytes across mailboxes and the key'
 posts one each turn for the swarm's life, and held to its key's and its mailbox's limits it would in time announce no
 handoff, and the swarm would stop at its next term's end.
 
-**Posting.** A bridge whose message the host refuses with an error its own replica doesn't share (the replica would
-accept it), that the host doesn't answer, or that the host acknowledges but doesn't log within 60 seconds, posts it
+**Posting.** A bridge whose message the host refuses with an error its own replica doesn't share (the replica,
+caught up with the entries the host serves, would accept it, so a message that lost a race to an entry it hadn't
+read yet isn't relayed), that the host doesn't answer, or that the host acknowledges but doesn't log within 60 seconds, posts it
 to the relay, with the genesis and under rules 4 its proof, and keeps it pending. The proof is from its own replica: its
 latest final checkpoint, the latest tick that checkpoint covers (or, while a newer tick isn't covered yet, the proof it
 built at the last one that was), its own member leaf and the policy. When the relay answers 401, the bridge catches up,
