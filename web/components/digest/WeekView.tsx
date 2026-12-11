@@ -52,8 +52,9 @@ export async function loadWeek(params: Promise<SwarmParams>, key: string) {
 
 type Loaded = Awaited<ReturnType<typeof loadWeek>>;
 
-/** When a week's page last changed: its last second, or now while it is under way. */
-const weekChanged = (r: Report, now: number) => new Date(Math.min(r.end - 1000, now)).toISOString();
+/** When a week's page last changed: the swarm's last act within it, or its last second, as a day's is. */
+const weekChanged = (r: Report, lastActive: string | undefined, now: number) =>
+  new Date(Math.max(r.start, Math.min(r.end - 1000, Date.parse(lastActive ?? "") || now, now))).toISOString();
 
 export function weekMeta(x: Loaded): Metadata {
   if (!x || "down" in x) return { title: "A week" };
@@ -65,7 +66,7 @@ export function weekMeta(x: Loaded): Metadata {
     canonical: weekPath(d, w.key),
     feed: weeksFeed(d),
     noindex: !r.current && r.counts.steps + r.counts.messages === 0,
-    article: { published: new Date(w.start).toISOString(), modified: weekChanged(r, x.now) },
+    article: { published: new Date(w.start).toISOString(), modified: weekChanged(r, d.last_active, x.now) },
   });
 }
 
@@ -149,7 +150,7 @@ export async function WeekView({ x }: { x: Loaded }) {
     headline: snippet(textOf(r.headline.parts), 110),
     description: numbersLine(c),
     datePublished: new Date(w.start).toISOString(),
-    dateModified: weekChanged(r, now),
+    dateModified: weekChanged(r, d.last_active, now),
     url,
     mainEntityOfPage: url,
     image: [`${url}/opengraph-image`],

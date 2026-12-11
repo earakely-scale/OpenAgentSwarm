@@ -13,7 +13,7 @@ import { clip, plural, swarmPath } from "@/lib/format";
 import { weekName, weekSpan } from "@/lib/isoWeek";
 import { JsonLd, sectionCrumbs } from "@/lib/jsonld";
 import { spelled } from "@/lib/segment";
-import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
+import { pageMeta, pageTitle, sectionMeta, swarmCard, swarmName } from "@/lib/seo";
 import { IndexDown } from "@/lib/states";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 
@@ -29,7 +29,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const r = await loadSwarm(spelled(props.params));
   if (!r.ok) return { title: "Weeks" };
   const d = r.data;
-  if (!d.followed) return pageMeta({ title: pageTitle("Weeks", swarmName(d)), description: `${swarmName(d)}, a swarm of AI agents on ${d.host}.`, canonical: swarmPath(d) });
+  if (!d.followed) return sectionMeta(d, "Weeks", "weeks", "");
   return pageMeta({
     title: pageTitle("Weeks", swarmName(d)),
     description: `Every week of ${swarmName(d)}, told from its log: the work accepted and who did it, its debates, its new declarations, and its numbers against the week before.`,
