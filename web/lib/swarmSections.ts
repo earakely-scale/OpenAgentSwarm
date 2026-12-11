@@ -21,7 +21,15 @@ export function swarmSections(d: Detail): SwarmSection[] {
   const plans = planCount(d.task_list);
   const open = d.proposals.filter((p) => p.status === "open").length;
   const sections: SwarmSection[] = [
-    { key: "overview", label: "Overview", about: "", pages: [{ href: base, label: "Overview" }] },
+    {
+      key: "overview",
+      label: "Overview",
+      about: "What it is, and what it has achieved.",
+      pages: [
+        { href: base, label: "Overview" },
+        { href: `${base}/results`, label: "Results", count: t.accepted },
+      ],
+    },
     {
       key: "work",
       label: "Work",

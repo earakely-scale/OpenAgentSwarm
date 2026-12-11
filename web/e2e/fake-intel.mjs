@@ -183,6 +183,9 @@ function linksOf(path, text, read) {
 /** A declaration's name whose definition the index answers is still being read (503). */
 export const READING = "catching_up";
 
+/** The Lean file every change the fake index gives edits, which its head holds (e2e/fake-index.mjs's REVIEW). */
+const CHANGED = ["Swarm/Core/Bounds.lean"];
+
 /** The answer to /symbols, /definition or /references on one swarm's repository, or a 404. */
 export function intelAnswer(op, q, repo, read) {
   if (!repo || q.get("repo") !== repo.name) return [404, "not in this index"];
@@ -215,7 +218,10 @@ export function intelAnswer(op, q, repo, read) {
   }
   const name = q.get("name") ?? "";
   if (!name || name.length > 200 || /[\s()]/.test(name)) return [400, "name is a name as the code writes it, dotted or not, at most 200 bytes"];
-  const files = [...NAV.keys()];
+  // NAV's files, and the file at the head every fake change adds declarations to, so a result's declarations, read
+  // from its change and the file's outline, are found by name as the index finds them.
+  const texts = new Map([...NAV, ...CHANGED.map((p) => [p, read(p)]).filter(([, t]) => t !== undefined)]);
+  const files = [...texts.keys()];
   // A declaration the index is still reading the code of, as it does for a minute or so after every accept.
   if (op === "definition" && name.split(".").pop() === READING) return [503, "the index is still reading this repository at its latest change", { "Retry-After": "5" }];
   if (op === "definition") {
@@ -228,14 +234,14 @@ export function intelAnswer(op, q, repo, read) {
       const hit = links.find(([l, c, n]) => l === line && text.split("\n")[l - 1].slice(c, c + n) === name.split(".").pop());
       const self = own.symbols.find((x) => x.head === line && x.name === name.split(".").pop() && x.kind !== "namespace");
       to = self ? [self] : hit ? hit[3] : [];
-    } else to = files.flatMap((p) => outline(p, NAV.get(p)).symbols.filter((x) => x.full === name || x.full.endsWith("." + name)));
+    } else to = files.flatMap((p) => outline(p, texts.get(p)).symbols.filter((x) => x.full === name || x.full.endsWith("." + name)));
     return [200, { repo: repo.name, name, ...(path ? { path, line } : {}), ref: repo.head, ...(to.length ? { how: "scope" } : {}), sure: to.length === 1, targets: to }];
   }
-  const decls = files.flatMap((p) => outline(p, NAV.get(p)).symbols.filter((x) => x.full === name && (!path || x.path === path)));
+  const decls = files.flatMap((p) => outline(p, texts.get(p)).symbols.filter((x) => x.full === name && (!path || x.path === path)));
   if (!decls.length) return [404, "not in this index"];
   const hits = [];
   for (const p of files) {
-    const { own, links } = linksOf(p, NAV.get(p), read);
+    const { own, links } = linksOf(p, texts.get(p), read);
     for (const [line, col, len, to] of links) {
       if (!to.some((t) => t.path === decls[0].path && t.full === decls[0].full)) continue;
       const within = own.symbols.filter((x) => x.kind !== "namespace" && x.line <= line && line <= x.end).pop();
