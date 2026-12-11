@@ -180,7 +180,7 @@ const ROUND = new Set([5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]);
 
 /** The span's results to tell in full: the most notable, the newest first among equals. */
 export function highlightsOf(r: Report, n: number): Accept[] {
-  const finished = new Set(r.plans.map((p) => p.root));
+  const finished = new Set(r.plans.map((p) => p.task));
   return [...r.accepts].sort((a, b) => notability(b, finished) - notability(a, finished) || b.at - a.at).slice(0, n);
 }
 
@@ -189,7 +189,7 @@ export function whyNotable(a: Accept, r: Report): string | undefined {
   if (a.n === 1) return "the swarm's first accepted work";
   if (a.n !== undefined && ROUND.has(a.n)) return `the ${ordinal(a.n)} accepted`;
   if (a.firstFor) return "its worker's first accepted work";
-  if (r.plans.some((p) => p.root === a.task)) return "finishes a plan";
+  if (r.plans.some((p) => p.task === a.task)) return "finishes a plan";
   if (a.backs >= 1) return `accepted after ${plural(a.backs, "send-back")}`;
   return undefined;
 }

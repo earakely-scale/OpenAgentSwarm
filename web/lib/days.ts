@@ -84,7 +84,8 @@ export type DayFacts = {
   agents: AgentDay[];
   /** Task steps by UTC hour, and the accepts among them. */
   hours: { steps: number[]; accepted: number[] };
-  plans: { root: string; title: string; size: number; last?: string }[];
+  /** Plans done this day: each one's root, and the task whose accept finished it, with its worker. */
+  plans: { root: string; title: string; size: number; task: string; last?: string }[];
   proposals: Proposal[];
   headline: Headline;
   also: Headline[];
@@ -238,7 +239,7 @@ export function buildDays(log: SwarmLog): Days {
     const lastId = ids.reduce((a, b) => (lastAccept.get(b)! > lastAccept.get(a)! ? b : a));
     const f = dayOf(lastAccept.get(lastId)!);
     if (!f) continue;
-    f.plans.push({ root: p.root.id, title: p.root.title, size: ids.length, last: f.accepts.find((a) => a.task === lastId)?.worker });
+    f.plans.push({ root: p.root.id, title: p.root.title, size: ids.length, task: lastId, last: f.accepts.find((a) => a.task === lastId)?.worker });
   }
   for (const p of log.proposals) {
     const at = Date.parse(p.opened ?? "");

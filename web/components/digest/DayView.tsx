@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Term } from "@/components/glossary/Term";
 import { DigestStyle } from "./DigestStyle";
 import { notFound } from "next/navigation";
 import { CopyLink } from "@/components/CopyLink";
@@ -179,7 +180,9 @@ export async function DayView({ x }: { x: Loaded }) {
             <section className={s.section} aria-labelledby="highlights">
               <div className={s.sectionHead}>
                 <h2 id="highlights">{f.today ? "Today's results" : "The day's results"}</h2>
-                <p>told in full: what its reviewer wrote, what it changed</p>
+                <p>
+                  told in full: what its <Term t="review">reviewer</Term> wrote, what it changed
+                </p>
               </div>
               <Highlights d={d} r={r} list={told.highlights} reads={reads.highlights} results={told.results} harnessOf={days.harnessOf} failed={reads.failed.includes("changes")} />
             </section>
@@ -208,7 +211,9 @@ export async function DayView({ x }: { x: Loaded }) {
           <section className={s.section} aria-labelledby="declarations">
             <div className={s.sectionHead}>
               <h2 id="declarations">New declarations</h2>
-              <p>what the accepted changes added to the code, by kind</p>
+              <p>
+                the Lean <Term t="declaration">declarations</Term> the accepted changes added, by kind
+              </p>
             </div>
             <NewDecls d={d} r={r} code={reads.code} failed={reads.failed.includes("code")} />
           </section>
@@ -218,7 +223,9 @@ export async function DayView({ x }: { x: Loaded }) {
               <h2 id="debates">
                 Debates<span>{plural(c.messages, "message")}</span>
               </h2>
-              <p>threads with a send-back or many messages</p>
+              <p>
+                threads with a <Term t="sent-back">send-back</Term> or many messages
+              </p>
             </div>
             <Debates d={d} r={r} list={reads.debates} backs={f.backs} titleOf={days.titleOf} proposals={d.proposals} harnessOf={days.harnessOf} said={reads.said} failed={reads.failed.includes("talk")} />
           </section>

@@ -8,14 +8,14 @@ import { PartFailed } from "@/components/states/PartFailed";
 import { proposalKind } from "@/components/ProposalBits";
 import type { CodeDay } from "@/lib/dayRead";
 import type { Counts } from "@/lib/dayNumbers";
-import { dateLabel, hhmm, type Accept, type AgentDay } from "@/lib/days";
+import { dateLabel, hhmm, keyOf, type Accept, type AgentDay } from "@/lib/days";
 import { DECL_KIND_LABEL } from "@/lib/declKinds";
 import { byKind, type PatchDecl } from "@/lib/declsPatch";
 import { prevName, spanWord, stamp, whyNotable, type Report } from "@/lib/digest";
 import type { Debate, Highlight, ReportReads } from "@/lib/digestRead";
 import { searchHref } from "@/lib/findPaths";
 import { clip, plain, plural, swarmPath } from "@/lib/format";
-import type { Mark, Tone } from "@/lib/marks";
+import { isoOf, type Mark, type Tone } from "@/lib/marks";
 import { ordinal } from "@/lib/milestones";
 import { groupName, type Group, type Result } from "@/lib/results";
 import { agentPath, codePath, taskPath } from "@/lib/swarm";
@@ -660,7 +660,7 @@ export function Firsts({ d, marks, r }: { d: Where; marks: Mark[]; r: Report }) 
           <div style={{ minWidth: 0 }}>
             <span className="dg-firstLabel">
               {m.slug ? <IntentLink href={markPath(d, m.slug)}>{m.label}</IntentLink> : m.label}
-              {m.value ? ` · ${m.value}` : ""} · <time dateTime={new Date(m.at).toISOString()}>{stamp(r, m.at)}</time>
+              {m.value ? ` · ${m.value}` : ""} · <time dateTime={isoOf(m)}>{m.span === "day" ? (r.kind === "day" ? "all day" : dateLabel(keyOf(m.at), "short")) : stamp(r, m.at)}</time>
             </span>
             <MarkSentence d={d} parts={m.parts} />
           </div>

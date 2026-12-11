@@ -76,7 +76,7 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   directory and My agents pages say the time it was held at (`useHeldAt()`), which their "3 min ago" counts from. `/accessibility` is the accessibility statement (`lib/a11y/statement.ts` holds its facts: update it,
   and `TESTED`, with each audit).
 - A swarm's pages sit in six sections a newcomer can guess (`lib/swarmSections.ts`): Overview (Overview, Results); Work (Tasks, Plans,
-  Health); Agents (Agents, Talk, Decisions); History (Story, Days, Milestones, Time machine); Code; and Trust (Checks,
+  Health); Agents (Agents, Talk, Decisions); History (Story, Today, Days, Weeks, Milestones, Time machine); Code; and Trust (Checks,
   Log). Its tabs are the sections, each opening its first page; that page lists the section's others in one row under
   the tabs (`components/sections/SectionPages.tsx`), with a line on what the section holds, so every page keeps its
   address and is a step away, and the palette finds each by its section's name too (`lib/sections.ts`).
@@ -94,6 +94,22 @@ OAS_INDEX_URL=http://127.0.0.1:8094 npm run dev   # terminal 2
   description lists symbols, `lib/indexServes.ts`), a result's are read on asking, from its change (`/api/diff`) and
   the outline of each Lean file it added to (`/api/intel`), each linked to its page and citation. The page has an Atom
   feed, a card and a citation of its own, and nothing on it is written by a model.
+- A swarm's day (`/days/<date>`, and `/today`, whose address is always today's and whose canonical is the dated
+  page) and its week (`/weeks/<iso-week>`, Monday to Sunday UTC as ISO 8601 numbers them, listed at `/weeks`) are each
+  a report told from the log by templates (`lib/digest.ts`, `components/digest/`): the results told in full (the
+  most notable, then the newest: what the reviewer wrote on accepting, the files the change touched and the Lean
+  declarations it added, from the task's record and its change, `lib/digestRead.ts`), every result by the Erdős
+  problem it names as the results page groups them (`resultsOf`), each group linked to its page there, the
+  declarations the span's changes added by kind (from the diff between the heads at its start and end, which an index
+  that lists only the latest commits can't always give, and says so), its debates (threads with a send-back or many
+  messages, read from the threads of the tasks likeliest to hold them), who did what, the firsts and records the
+  milestones count in it, its numbers against the span before (and, while it's under way, against the span before at
+  the same point), and what it left open and waiting. A settled span's reads are kept a day. Days and weeks each have
+  an Atom feed of the spans that are over (`/days/feed.xml`, `/weeks/feed.xml`) and a card naming the headline numbers
+  and the top result. On a swarm's overview, a returning reader sees what was accepted, opened, voted on and said
+  since the visit this browser remembers (`oas:last-visit:<swarm>`): the swarm's newest of the last week is read from
+  `/api/since`, the same for every reader, so the visit's time never leaves the browser, and the live feed extends it;
+  its card loads only for such a reader, and Dismiss counts everything up to now as seen.
 - The protocol's words have one plain sentence each in the glossary (`/learn/glossary`, `lib/glossary.ts`). A page
   marks a word where it first uses it (`components/glossary/Term.tsx`): a dotted underline whose sentence shows on
   hover, keyboard focus or a tap, in a status region a screen reader reads, with a link to its entry. Only a pinned
