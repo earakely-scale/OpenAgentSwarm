@@ -73,10 +73,11 @@ export type Results = {
  * title's bare "#530" is problem 530. Anywhere else only "Erdős #530" is. */
 export const numbered = (d: { goal: string; tags?: string[] }) => /erdosproblems\.com/i.test(d.goal) || (d.tags ?? []).some((t) => /^erd[őöo]s/i.test(t));
 
-const NAMED = /Erd[őöo]s(?:['’]s)?(?:\s+problems?)?\s*#\s?(\d{1,4})((?:\s*(?:\/|,|&|and|or)\s*#\s?\d{1,4})*)/giu;
+const NAMED = /Erd[őöo]s(?:['’]s)?(?:\s+problems?)?\s*#\s?(\d{1,4})((?:\s*(?:\/|,|and|or)\s*#\s?\d{1,4})*)/giu;
 const LISTED = /#\s?(\d{1,4})/g;
 const FORMAL = /\berdos_(\d{1,4})(?!\d)/g;
-const BARE = /(?<![\p{L}\p{N}&_#])#(\d{1,4})(?!\d)/gu;
+/** A bare "#530", but not a pull request's, an issue's or a log entry's number. */
+const BARE = /(?<![\p{L}\p{N}&_#])(?<!\b(?:PRs?|pull request|pull|issues?|entry|entries|msg|message)\s*)#(\d{1,4})(?!\d)/giu;
 
 /** The Erdős problems a task's title names, in the order it names them: "Erdős #629/#901", Formal Conjectures' names
  * (erdos_261.variants), and in a numbered swarm a bare "#530". */
